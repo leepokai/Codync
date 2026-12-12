@@ -1,0 +1,106 @@
+name: Release follow-up
+
+# What a person (or an agent polling for an hour) used to do after a release PR merged into main:
+# - every push to main goes back into dev, and the merged release branch is deleted;
+# - a release run (main's deploy and tagging, host, desktop, phone submits, release gate) that fails opens an issue.
+# A conflict going back into dev opens an issue too: that is the one case that needs someone.
+# Why it is built this way: docs/guides/development.md#after-the-merge
+on:
+  push:
+    branches: [main]
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- runs no code of the run: it only opens an issue, for this repository's own runs
+    workflows: ["Cloudflare deploy", "Auto Tag", "codync-host", "Release desktop", "Submit iOS", "Submit Android", "Release gate"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  # dev must hold everything main has (the release's merge commit and version bump). The push uses TAP_TOKEN, as the
+  # tag does: a push made with GITHUB_TOKEN would start no workflows on dev.
+  back-merge:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    # One at a time and never cancelled: a second main push waits for the first's push to dev.
+    concurrency:
+      group: release-back-merge
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read # which release/* branch the pushed commit merged
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: dev
+          fetch-depth: 0
+          token: ${{ secrets.TAP_TOKEN }} # zizmor: ignore[artipacked] -- kept to push the merge to dev; no step uploads the checkout
+      - name: Merge main into dev
+        id: merge
+        run: |
+          git config user.name leepokai
+          git config user.email 109857817+leepokai@users.noreply.github.com
+          for _ in 1 2 3; do
+            git fetch -q origin main dev
+            git checkout -q -B dev origin/dev
+            if git merge-base --is-ancestor origin/main HEAD; then echo "dev already holds main"; exit 0; fi
+            if ! git merge --no-edit -m "merge: bring main back into dev" origin/main; then
+              git merge --abort
+              echo "conflict=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            # dev moved while merging: fetch and merge again
+            git push origin HEAD:dev && exit 0
+          done
+          echo "::error::dev kept moving: main was not merged back"
+          exit 1
+      - name: Open an issue for the conflict
+        if: steps.merge.outputs.conflict == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          gh issue create --title "main does not merge into dev ($SHA)" \
+            --body "Merging main ($SHA) back into dev conflicts, so dev lacks the release. Merge it by hand: \`git fetch origin && git checkout --detach origin/dev && git merge origin/main\`, resolve keeping both sides' intent, push to dev. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          exit 1
+      # The release PR's branch is merged by now (a squash or an ordinary branch is not named release/*).
+      - name: Delete the merged release branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          # Only while it still is at the merged head: a rerun must not delete a later release's branch of the same name.
+          gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '.[] | select(.merged_at != null and (.head.ref | startswith("release/"))) | "\(.head.ref) \(.head.sha)"' |
+          while read -r branch head; do
+            git push --force-with-lease="$branch:$head" origin ":$branch" || echo "::warning::$branch was not deleted: already gone, or it has moved"
+          done
+
+  # The runs of a version tag (head_branch is the tag), and main's deploy and tagging, without which no tag run ever
+  # starts; dev's and pull requests' runs are theirs to watch. The release gate is not a tag's run (it follows the
+  # uploads and updates `latest` on the default branch): any failure of it counts.
+  release-run-failed:
+    if: >-
+      github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      ((startsWith(github.event.workflow_run.head_branch, 'v') && github.event.workflow_run.event == 'push') ||
+      (contains(fromJSON('["Cloudflare deploy", "Auto Tag"]'), github.event.workflow_run.name) && github.event.workflow_run.head_branch == 'main') ||
+      github.event.workflow_run.name == 'Release gate')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open (or comment on) an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
+          URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          # The gate's, the deploy's and the tagging's runs sit on main, not a tag: no tag in their title.
+          if [ "$WORKFLOW" = "Release gate" ] || [ "$TAG" = main ]; then title="$WORKFLOW failed"; else title="$WORKFLOW failed for $TAG"; fi
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "Failed again: $URL"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "The release run failed: $URL. Read its log; the fix is the next patch release unless it can be rerun."
+          fi

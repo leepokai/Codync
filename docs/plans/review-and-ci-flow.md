@@ -9,7 +9,7 @@ merges, [after code change](../guides/after-code-change.md) is what runs.
 | [Scanners on each pull request's diff](#security-scanning) | Built |
 | [Older findings kept private](#security-scanning) | Planned |
 | [Cloudflare deploys from CI](#cloudflare-deploys-from-ci) | Built |
-| [Release follow-up in CI](#release-follow-up-in-ci) | In progress: [#931](https://github.com/leepokai/Codync/pull/931) open |
+| [Release follow-up in CI](#release-follow-up-in-ci) | Built |
 
 ## Cloud review of a change
 
@@ -65,7 +65,7 @@ How it works: [deploying from CI](../guides/environments-and-deployment.md#deplo
 
 ## Release follow-up in CI
 
-In [#931](https://github.com/leepokai/Codync/pull/931), stacked on #929: CI does what the release
+How it works: [after the merge](../guides/development.md#after-the-merge). CI does what the release
 agent polled for after a release pull request merges (back-merging `main` into `dev`, deleting the
 release branch, opening an issue for a failed release run), and the release workflow's mechanical
 steps move to cheaper models.

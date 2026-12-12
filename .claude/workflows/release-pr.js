@@ -5,7 +5,7 @@ export const meta = {
   phases: [
     { title: 'Prepare', detail: 'what the release holds; release branch, version, notes, real agents, the PR' },
     { title: 'Gate', detail: 'CI and Greptile on the head; verified findings fixed on the release branch, at most 4 rounds' },
-    { title: 'Release', detail: 'only with {merge: true}: cloud prerequisites checked, merge commit into main, main\'s Cloudflare deploy (cloud/, relay/, discord/: .github/workflows/cloudflare-deploy.yml, which Auto Tag waits for) and the release runs watched, the release branch into dev, cleanup' },
+    { title: 'Release', detail: 'only with {merge: true}: cloud prerequisites checked, merge commit into main; CI then deploys main\'s Workers, tags, merges main back into dev, deletes the release branch and opens an issue for a failed release run (.github/workflows/release-followup.yml); only the local worktree is cleaned up here' },
   ],
 }
 
@@ -93,15 +93,12 @@ const MERGED = {
   },
   required: ['status', 'detail'],
 }
-const FOLLOWED = {
+const CLEANED = {
   type: 'object',
   properties: {
     status: { type: 'string', enum: ['done', 'incomplete'] },
-    tag: { type: 'string' },
-    runs: { type: 'array', items: { type: 'object', properties: { workflow: { type: 'string' }, conclusion: { type: 'string' }, url: { type: 'string' } }, required: ['workflow', 'conclusion'] } },
-    dev_merge: { type: 'string', description: 'how the release branch got back into dev' },
     cleanup: { type: 'string' },
-    detail: { type: 'string', description: 'for incomplete, which steps are left' },
+    detail: { type: 'string', description: 'for incomplete, what is left' },
   },
   required: ['status', 'detail'],
 }
@@ -109,7 +106,7 @@ const FOLLOWED = {
 phase('Prepare')
 const facts = await agent(`Read-only: report what a release of dev into main would hold. ${PATHS}
 \`git fetch origin --tags\`, then compare origin/main with origin/dev (MARKETING_VERSION: as tools/bump-version.py reads it; MIN_APP: host/src/compat.rs; crate versions: each crate's Cargo.toml; every open PR into main: \`gh pr list --repo ${REPO} --base main --state open --json number,headRefName,isCrossRepository\`). When one of them is a same-repository release/X.Y.Z branch, compare origin/main with that branch instead of origin/dev for everything but nothing_to_release: it is what would ship.`,
-  { label: 'inspect', phase: 'Prepare', schema: FACTS })
+  { label: 'inspect', phase: 'Prepare', schema: FACTS, model: 'sonnet' })
 if (!facts) return { outcome: 'stopped', why: 'inspecting dev did not finish' }
 // Only our own release/X.Y.Z branch is ever reused. A release PR straight from dev (the old flow) is closed as superseded by this one; any other PR into main (a contributor's, a hotfix) is left alone and reported.
 const openRelease = facts.open_prs.find((p) => !p.cross_repository && /^release\/\d+\.\d+\.\d+$/.test(p.head))
@@ -165,7 +162,7 @@ const gateRound = (round, pushed) => agent(`Run the merge gate of release PR #${
 1. Commit what's uncommitted there (Conventional Commit in English saying what it fixes), then \`git push origin HEAD:${branch}\`; nothing new to push is fine. Refused as non-fast-forward: status head_moved (someone else pushed to the release branch; never pull or force). <sha> is then \`git rev-parse HEAD\`${pushed.length ? '; earlier rounds pushed ' + pushed.join(', ') : ''}.
 2. \`python3 tools/pr-gate.py ${pr} --wait 540 --approve-ci <sha>\`; rerun it while it exits 2 (not settled) or 3 (a GitHub call failed), up to 420 minutes in all (a release PR also runs the iPhone's macOS checks, which pr-gate.py requires there: the Maestro suite takes about an hour and a quarter on its five simulators, and macOS jobs have queued for hours first), then status timed_out. Exit 4: status head_moved. Once every check has finished and the head is unchanged, if Greptile still hasn't reviewed <sha> 10 minutes later, comment \`@greptileai review\` once (never while still pushing).
 3. Exit 1: status not_ready. Exit 0: status ready. Either way list in findings each failing check (run id and job; \`gh run view <run> --log-failed\`), the findings in Greptile's latest summary of <sha>, each entry of the gate's \`unhandled\` (url, severity and why) and every unresolved review thread of Greptile, Codex or Claude, whatever commit it was left on: a later push doesn't fix it and a summary needn't repeat it (\`gh api graphql\` on the PR's reviewThreads: id, isResolved, isOutdated, path, line, originalLine (an outdated thread's line is null: use originalLine) and the first comment of each thread whose author is greptile-apps, chatgpt-codex-connector or github-actions). The check's pass alone says nothing about open findings, and pr-gate.py itself stays at exit 1 while its \`unhandled\` names a finding (no reply, also one its reviewer resolved; a P0, P1 or unrated one without a reply starting \`Fixed in <sha>\` or \`False positive:\`; or a thread left open); a release needs Greptile's 4/5 whatever paths it touches.`,
-  { label: `gate:${round}`, phase: 'Gate', schema: GATE })
+  { label: `gate:${round}`, phase: 'Gate', schema: GATE, model: 'sonnet' })
 
 const fixRound = (round, gate) => agent(`Make release PR #${pr} pass its gate, in the worktree ${worktree} (branch ${branch}); work only there, commit fixes there but don't push (the next gate round does). ${PATHS} ${UNTRUSTED}
 The gate: ${gate.gate ?? ''}
@@ -229,32 +226,22 @@ status ready only when 1 and 2 hold and main lacks nothing; otherwise needs_main
   if (cloud?.status !== 'ready') return end({ outcome: 'ask', pr, gate, fixes, cloud, why: cloud?.detail ?? 'checking cloud/ did not finish', next: `Nothing merged. Ask the user to settle the cloud prerequisites; once they are, ${rerun}.` })
 }
 const merged = await agent(`Merge release PR #${pr}, which passed its gate on ${gate.head}: \`gh pr merge ${pr} --repo ${REPO} --merge --match-head-commit ${gate.head}\`, a merge commit, never squash or rebase (the crate mirrors only fast-forward). Do nothing else. If it fails: status merge_failed with why. Otherwise status merged with merge_commit (\`gh pr view ${pr} --repo ${REPO} --json mergeCommit\`).`,
-  { label: 'merge', phase: 'Release', schema: MERGED })
+  { label: 'merge', phase: 'Release', schema: MERGED, model: 'haiku' })
 if (merged?.status !== 'merged') {
   return end({ outcome: 'stopped', pr, version, facts, gate, fixes, merge: merged, why: merged?.detail ?? 'merging did not finish', next: `Check \`gh pr view ${pr} --json state,mergeCommit\` before saying anything: if it did merge, the release steps after the merge (watching main's Cloudflare deploy and the release runs, merging ${branch} into dev, cleanup) are still to do. If not, report why; the release branch and its worktree are kept.` })
 }
 
-// A missing merge_commit still leaves the follow-up a runnable ancestor check.
-const mergeCommit = /^[0-9a-f]{40}$/.test(merged.merge_commit ?? '') ? merged.merge_commit : `$(gh pr view ${pr} --repo ${REPO} --json mergeCommit --jq .mergeCommit.oid)`
-const steps = [
-  `Watch main's Cloudflare deploy (cloud/, relay/, discord/ as the merge changed them; it runs before the tag, which starts only when it succeeded): \`gh run list --repo ${REPO} --workflow cloudflare-deploy.yml --commit ${mergeCommit}\`, then \`gh run watch <id> --exit-status\`. Read its job summary: each Worker's status and what production went through. A run that failed is NOT rerun by you: report its failure (\`gh run view <id> --log-failed\`), what production is in (a version rolled back is safe, exit 4 "rollback failed" is urgent) and that the tag waits for a green rerun after a person fixes it; then go on with the steps below that don't depend on it.`,
-  `Bring the release branch back into dev from the worktree ${worktree}: \`git fetch origin\`, \`git checkout --detach origin/dev\`, \`git merge --no-edit origin/${branch}\` (resolve conflicts keeping both sides' intent, never dropping another agent's hunk), \`git push origin HEAD:dev\` (fetch and merge again if dev moved).`,
-  tags
-    ? `Watch the release: Auto Tag on the merge commit creates v${version}; then the tag's runs (codync-host, Release desktop, Submit iOS, Submit Android: \`gh run list --repo ${REPO} --branch v${version}\`), polled every few minutes for up to 90 minutes. Report each run's conclusion and URL; for a failure, read its log and say what failed (its fix is the next patch release, not this run).`
-    : 'No version bump, so no tag and no release runs: nothing to watch.',
-  `Cleanup: \`git worktree remove --force ${worktree}\` from the main checkout, \`git branch -D ${branch}\`, \`git push origin --delete ${branch}\`, then ${MAIN_PULL} (never --autostash: other agents' uncommitted work stays untouched; if it refuses, leave the main checkout as it is and say so in cleanup: the step still counts as done).`,
-]
+// What came after the merge is CI's now (.github/workflows/release-followup.yml, docs/guides/development.md#after-the-merge):
+// main goes back into dev, the release branch is deleted, a failed release run opens an issue. Only the local
+// worktree is left, which nothing but this computer can remove.
+const cleaned = await agent(`Release PR #${pr} (version ${version}) is merged into main. Remove its local worktree: \`git worktree remove --force ${worktree}\` and \`git branch -D ${branch}\`, run from the main checkout. ${PATHS} Nothing else: don't touch dev, the remote branch or the main checkout's files. status done once both are removed.`,
+  { label: 'cleanup', phase: 'Release', schema: CLEANED, model: 'haiku' })
 
-const followed = await agent(`Release PR #${pr} (version ${version}) is merged into main as ${mergeCommit}, finish the release, in this order. ${PATHS}
-${steps.map((s, n) => `${n + 1}. ${s}`).join('\n')}
-status done once every step is; otherwise incomplete, with the steps left in detail.`,
-  { label: 'follow-up', phase: 'Release', schema: FOLLOWED })
-
-const done = followed?.status === 'done'
+const done = cleaned?.status === 'done'
 return end({
   outcome: done ? 'released' : 'merged_incomplete',
-  pr, version, facts, gate, fixes, merge: merged, release: followed,
+  pr, version, facts, gate, fixes, merge: merged, cleanup: cleaned,
   next: done
-    ? 'Report to the user the release: version, PR, the fixes made at the gate, each release run, the Cloudflare deploy of main (its run and what it did), and the open PRs into main it left alone (other_prs) or closed (superseded).'
-    : `#${pr} is merged into main, but the release did not finish: ${followed?.detail || 'the follow-up did not return'}. Report it and do what is left of: ${steps.join(' / ')}`,
+    ? `Report to the user the release: version, PR, the fixes made at the gate, and the open PRs into main it left alone (other_prs) or closed (superseded). ${tags ? `CI does the rest and opens an issue when something fails: the Cloudflare deploy of main, then Auto Tag creates v${version} and the release runs, and main goes back into dev (\`gh run list --repo ${REPO} --commit ${merged.merge_commit ?? 'the merge commit'}\` shows them). Don't poll them.` : 'No version bump, so no tag and no release runs; CI still deploys main\'s Workers and merges main back into dev.'}`
+    : `#${pr} is merged into main, but its local cleanup did not finish: ${cleaned?.detail || 'it did not return'}. Report it and run: git worktree remove --force ${worktree}; git branch -D ${branch}`,
 })

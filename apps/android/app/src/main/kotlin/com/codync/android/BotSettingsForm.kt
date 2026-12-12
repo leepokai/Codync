@@ -239,9 +239,8 @@ private fun CardRows.computerUseRow(state: AppState, draft: BotDraft, change: (B
 /** What turning on "Use the computer" does on this computer, or what it needs first. */
 private fun computerUseDetail(screen: ScreenState): String = when {
     !screen.controlReady -> "Let this bot use apps. On that computer, open Codync → Settings → Computer access to set up permissions first."
-    screen.enabled -> "Let this bot see the screen and use the mouse and keyboard. You can watch and take over from your phone."
-    screen.computerUse -> "Let this bot see the screen and use the mouse and keyboard."
-    else -> "Let this bot see the screen and use the mouse and keyboard. On that computer, open Codync → Settings → Computer access to set up permissions first."
+    screen.available -> "Let this bot see the screen and use the mouse and keyboard. You can watch and take over from your phone."
+    else -> "Let this bot see the screen and use the mouse and keyboard."
 }
 
 // Only from a host that has it (its bots say).

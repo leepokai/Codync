@@ -9,7 +9,7 @@ import { AnchoredPanel } from '../../components/Menu'
 import { ModalHeader, Sheet, SheetPage, useDismiss } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { controlReady } from '../../lib/screen-state'
+import { controlReady, screenAvailable } from '../../lib/screen-state'
 import { useStore } from '../../store/context'
 import { useAgentModels } from './agent-models'
 import { ModelPicker } from './ModelPicker'
@@ -303,11 +303,9 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
               detail={
                 !controlReady(store.screen)
                   ? 'Let this bot use apps. On that computer, open Codync → Settings → Computer access to set up permissions first.'
-                  : store.screen.enabled
+                  : screenAvailable(store.screen)
                   ? 'Let this bot see the screen and use the mouse and keyboard. You can watch and take over from your phone.'
-                  : store.screen.computerUse
-                    ? 'Let this bot see the screen and use the mouse and keyboard.'
-                    : "Let this bot see the screen and use the mouse and keyboard. On that computer, open Codync → Settings → Computer access to set up permissions first."
+                  : 'Let this bot see the screen and use the mouse and keyboard.'
               }
               on={draft.computer ?? false}
               onChange={(on) => set('computer', on)}

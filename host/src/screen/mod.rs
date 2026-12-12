@@ -28,8 +28,9 @@
 //!     bandwidth ([`quality::Profile`]; `maxLongEdge` 0 = no cap)
 //!   - `candidate {session, candidate}` → `{}`: apply one candidate after answering.
 //!   - `close {session}`, `closeAll {}`
-//!   - `focusedField {pid?}` → `{app, pid, url?, secure}`: the focused control of that app (the
-//!     frontmost one by default), for `type_login` (Windows has no helper: `focus_windows.rs`)
+//!   - macOS: `focusedField {pid?}` → `{app, pid, url?, secure}`: the focused control of that app
+//!     (the frontmost one by default), for `type_login` (Linux and Windows read it in the host:
+//!     `focus_linux.rs`, `focus_windows.rs`)
 //!   - macOS: `driverTools {}` → `{tools}` and `driverCall {name, arguments}` → MCP `CallToolResult`: the
 //!     computer-use driver's MCP `tools/list` and `tools/call`, which Codync Screen runs on a pipe only it holds
 //!   - Linux, for bots on desktops the driver doesn't support (`helper_tools.rs`):
@@ -43,6 +44,10 @@
 
 mod computer;
 mod cua;
+#[cfg(target_os = "linux")]
+mod focus_linux;
+#[cfg(any(target_os = "linux", test))]
+mod focus_tree;
 #[cfg(windows)]
 mod focus_windows;
 mod helper;
@@ -251,6 +256,7 @@ impl Screen {
         let st = self.status.locked().clone();
         let connected = self.link.locked().is_some();
         let viewers = self.sessions.locked().values().filter(|v| v.started()).count();
+        let computer_use = self.computer_use();
         let c = self.control.locked();
         json!({
             "enabled": self.enabled(),
@@ -262,7 +268,7 @@ impl Screen {
             "displays": st.displays,
             "userControl": c.user.is_some(),
             "agentBot": c.agent.as_ref().map(|h| h.bot.as_str()),
-            "computerUse": self.computer_use(),
+            "computerUse": computer_use,
             "viewers": viewers,
         })
     }

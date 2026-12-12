@@ -1,7 +1,7 @@
 //! Viewers of the screen (phones, the desktop app): prepared WebRTC sessions, offers, takeover and the on/off switch.
 
 use super::quality::{Profile, Summary, Tuner};
-use super::{Control, EndedViewer, KV_ENABLED, Screen, Viewer, ViewerState};
+use super::{EndedViewer, KV_ENABLED, Screen, Viewer, ViewerState};
 use crate::LockExt;
 use crate::hub::Hub;
 use anyhow::{Context, Result, anyhow, bail};
@@ -241,7 +241,9 @@ impl Screen {
                 tracing::warn!(error = format!("{error:#}"), "couldn't close screen sessions");
             }
             self.end_viewers(&mut self.sessions.locked(), |_, _| true);
-            *self.control.locked() = Control::default();
+            // Only the remote takeover ends: a bot's turn keeps the computer lock, since on Linux X11 and Sway
+            // (and Windows) bots act without Remote screen.
+            self.control.locked().user = None;
         }
         self.emit();
         Ok(())

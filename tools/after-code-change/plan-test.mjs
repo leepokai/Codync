@@ -253,7 +253,7 @@ const real = (summary) => ({ ...replied, findings: [{ source: 'claude', summary,
 w = await go({ 'gate:1': { ...ready, findings: ['lost write'] }, 'gate-fix:1': real('lost write') })
 check(!w.calls.includes('merge') && w.r.blocked.includes('lost write'), `a real finding nobody fixed stops it, green gate or not: ${w.calls} ${w.r.blocked}`)
 w = await go({ 'gate:1': red, 'e2e:2': { ...passed, fixes: ['walk fix'] }, 'gate:3': red })
-check(w.calls.join().endsWith('e2e:2,docs,gate:3,gate-fix:3,gate:4,e2e:2,docs,merge'), `a fix made after the walk again is walked and documented too: ${w.calls}`)
+check(w.calls.join().endsWith('e2e:2,docs,gate:3,gate-fix:3,gate:4,e2e:2,docs,gate:5,merge'), `a fix made after the walk again is walked and documented too: ${w.calls}`)
 w = await go({ 'gate:1': red, 'gate:2': red, 'gate:3': red, 'gate-fix:3': real('stale rings') })
 check(!w.calls.includes('merge') && /change no code/.test(w.prompts['gate-fix:3']) && w.r.blocked.includes('2 rounds') && w.r.blocked.includes('stale rings'), `two rounds of fixes, then a real defect stops it: ${w.calls} ${w.r.blocked}`)
 check(!/change no code/.test(w.prompts['gate-fix:2']), 'the second round still fixes')

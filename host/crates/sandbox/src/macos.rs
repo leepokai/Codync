@@ -101,18 +101,29 @@ pub(crate) fn profile(policy: &Policy) -> (String, Vec<(String, PathBuf)>) {
         sections.push(format!("(deny file-write* (subpath (param \"{key}\")))"));
         // The folders above a locked path, inside a writable root, can't be renamed away (taking the locked path
         // with them) nor be created or replaced by another folder (bringing a new one in).
-        for ancestor in locked.ancestors().skip(1) {
-            if !policy.writable.iter().any(|root| ancestor.starts_with(root) && ancestor != root) {
-                break;
-            }
+        for ancestor in ancestors_in_roots(policy, locked) {
             let key = param("ANCESTOR", ancestor);
             sections.push(format!("(deny file-write-unlink file-write-create (literal (param \"{key}\")))"));
+        }
+    }
+    for hidden in &policy.hidden {
+        // Nor can the folders above a hidden path: under its new name the hidden path would be readable.
+        for ancestor in ancestors_in_roots(policy, hidden) {
+            let key = param("ANCESTOR", ancestor);
+            sections.push(format!("(deny file-write-unlink (literal (param \"{key}\")))"));
         }
     }
     sections.push(FCNTL.to_string());
     // Typing into the terminal the sandboxed tree shares with its parent.
     sections.push(format!("(deny file-ioctl (ioctl-command {}))", libc::TIOCSTI));
     (sections.join("\n"), params)
+}
+
+/// The folders above `path` that lie inside a writable root (the root itself has its own rule).
+fn ancestors_in_roots<'a>(policy: &'a Policy, path: &'a Path) -> impl Iterator<Item = &'a Path> {
+    path.ancestors()
+        .skip(1)
+        .take_while(|ancestor| policy.writable.iter().any(|root| ancestor.starts_with(root) && *ancestor != root))
 }
 
 pub(crate) fn probe() -> Support {
@@ -169,16 +180,16 @@ mod tests {
     }
 
     #[test]
-    fn paths_are_parameters_not_profile_text() {
-        let (profile, params) = profile(&Policy::default().write("/tmp/a\") (allow default) (\""));
-        assert!(!profile.contains("allow default"));
-        assert_eq!(params.len(), 3);
-    }
-}
-    #[test]
     fn the_resolver_socket_is_reopened_after_unix_sockets_are_denied() {
         let (profile, _) = profile(&Policy::default());
         let deny = profile.find("(deny network-outbound (remote unix-socket))").unwrap();
         assert!(profile.find("/private/var/run/mDNSResponder").unwrap() > deny);
     }
 
+    #[test]
+    fn paths_are_parameters_not_profile_text() {
+        let (profile, params) = profile(&Policy::default().write("/tmp/a\") (allow default) (\""));
+        assert!(!profile.contains("allow default"));
+        assert_eq!(params.len(), 3);
+    }
+}

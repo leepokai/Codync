@@ -205,6 +205,19 @@ fn hidden_paths_cant_be_read_but_revealed_ones_can() {
 }
 
 #[test]
+fn renaming_a_folder_above_a_hidden_path_doesnt_make_it_readable() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("hidden-rename");
+    fs::create_dir_all(f.project.join("a/keys")).unwrap();
+    fs::write(f.project.join("a/keys/id"), "private").unwrap();
+    let policy = f.policy().hide(f.project.join("a/keys"));
+    let (_, out, _) = run(&policy, &f.project, "mv a b; cat b/keys/id a/keys/id");
+    assert!(!out.contains("private"), "{out}");
+}
+
+#[test]
 fn secret_environment_variables_dont_reach_the_tree() {
     if !usable() {
         return;

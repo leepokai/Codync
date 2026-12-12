@@ -189,7 +189,7 @@ One thing has one word: on screen, in the user manual, in what a bot is told, in
 | thread | The conversation where a bot's task is done away from the chat, started for it. Like the chat, it has its own transcript, and a worker working in it. It holds one task at a time and may go on to the next; the user can write to it. A task that waits has no thread yet. In code a thread bot (`BotConfig::thread_of`, id `thread-<uuid>`) | task (the old code name), agent, worker (for the conversation), session |
 | worker | The agent working in a thread: it does the task from its brief, asks through the thread's cards and hands back the report. One per thread, with its own agent process; it can change session while the thread and its transcript stay. In code the thread bot's actor and agent | thread (for the agent), subagent |
 | event box | Where a bot's tasks wait until a thread takes them | box alone on screen, queue |
-| threads at once | How many threads one bot runs at the same time (`maxThreads`, 1 to 6 or Unlimited) | place, slot, agents at once |
+| threads at once | How many threads one bot runs at the same time (`maxThreads`, 1 to 99 or Unlimited) | place, slot, agents at once |
 | brief | What a task's worker is told to do; written by the coordinator, a routine or another bot | prompt |
 | report | What a worker hands back when its task ends; the coordinator turns it into a message in the chat | result (the field inside a report keeps the name) |
 | reply | A user message answering an earlier message of its chat, with that message's quote | |

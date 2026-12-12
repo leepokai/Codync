@@ -11,7 +11,7 @@ use crate::chat::work::{self, Failure, Outcome, Source};
 use crate::hub::BotStatus;
 use crate::prompt::{Element, NoteKind, Tag, note};
 use crate::remote::push::{self, AlertKind};
-use crate::store::{BotConfig, EntryKind, Lane, now_ms};
+use crate::store::{BotConfig, Entry, EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::{self, Incoming, StopReason};
 use serde_json::{Value, json};
@@ -448,6 +448,8 @@ impl Actor {
         if self.turn.is_none() {
             return false;
         }
+        // Read before the turn's end clears it: the cards it raised are the ones made since.
+        let started_at = self.hub.runtime(&self.id()).started_at;
         // A compaction is no use of the session: the agent still stops on the clock of the last turn before it.
         let compaction = self.compacting.is_some();
         self.after_turn(done);
@@ -631,11 +633,17 @@ impl Actor {
         let held_back = final_text.is_none() && matches!(reacted, Reacted::Refused);
         // A turn the host started that found nothing worth saying (a follow-up's `(pass)`): the same.
         let passed = final_text.is_none() && host_turn.is_some();
+        // Its card already said the user is needed, so the turn that asked doesn't also say it is done.
+        let asks = goes_on == Some(Held::Choice) || self.card_waits(started_at);
         if !self.stop_requested
             && !grouped
             && host_turn.is_none_or(HostTurn::alerts)
             && let Some(kind) = turn_alert(failed, &stop_reason, more || held_back || passed)
         {
+            if asks && kind == AlertKind::Done {
+                analytics::alert_skipped(&self.hub, kind);
+                return waits;
+            }
             let body = final_text.unwrap_or_else(|| match (kind, reacted) {
                 (AlertKind::Done, Reacted::With(emoji)) => format!("Reacted {emoji} to your message"),
                 (AlertKind::Done, _) => "Finished.".into(),
@@ -648,6 +656,20 @@ impl Actor {
 }
 
 impl Actor {
+    /// Whether a choice card raised since `started_at` (ms) in this conversation still waits on the user. By time, not
+    /// by turn number: a plan card can carry a queued message's. A thread's card in its bot's chat isn't the turn's own.
+    fn card_waits(&self, started_at: Option<i64>) -> bool {
+        let Some(started_at) = started_at else { return false };
+        let own = |c: &Entry| c.created_at >= started_at && c.data["decision"] == true && c.data["thread"].is_null();
+        match self.hub.store.waiting_cards(&self.cfg.id) {
+            Ok(cards) => cards.iter().any(own),
+            Err(error) => {
+                tracing::warn!(error = format!("{error:#}"), "couldn't read the chat's waiting cards");
+                false
+            }
+        }
+    }
+
     /// Says why the running turn ended early; `stopReason` tells scripts (`codync-host send`) without the words.
     fn stop_notice(&self, text: &str, reason: &str) {
         self.notice_data(json!({"text": text, "style": NoticeStyle::Info, "stopReason": reason}));

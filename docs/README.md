@@ -104,6 +104,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Require sign-in](plans/require-sign-in.md) (built; [optional sign-in](plans/optional-sign-in.md) changed it)
 - [Optional sign-in](plans/optional-sign-in.md) (signed-out phones, computers in no account, the relay only within an account; built, the rollout steps remain)
 - [Windows remote screen](plans/windows-remote-screen.md) (a screen helper for Windows; planned)
+- [Computer use and remote screen, split](plans/computer-use-split.md) (bots' computer control in a `codync-computer` crate, remote screen in optional helpers, the screen.sock protocol as shared fixtures, per-computer capabilities; proposed)
 - [Android parity and acceptance](plans/android-app.md)
 - [Event box](plans/event-box.md) (a bot's long work as tasks in a box, taken by a bounded number of its threads; built, stage by stage)
 - [codync-network and cloud assistants: what's left](plans/codync-network-next.md) (network screens in every app, access rules, Codync's own relays, and the rest, in build order)

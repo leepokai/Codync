@@ -21,6 +21,12 @@ test('only a settled approval has an ending, and the answer is part of it', () =
   assert.notEqual(settledAs(entry('answered', 'a')), settledAs(entry('answered', 'r')))
 })
 
+test('a card asked again after a restart does not fold with a plainly expired one', () => {
+  const expired = (askedAgain?: boolean) => ({ kind: 'permission', data: { status: 'expired', askedAgain } }) as unknown as Entry
+  assert.notEqual(settledAs(expired(true)), settledAs(expired()))
+  assert.equal(settledAs(expired(true)), settledAs(expired(true)))
+})
+
 test('a request of no kind takes its symbol from its verb', () => {
   assert.equal(requestIcon('execute', '`date`'), 'terminal')
   assert.equal(requestIcon('other', 'memory-search_history: search_history'), 'magnifyingglass')

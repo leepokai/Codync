@@ -76,7 +76,9 @@ export function settledAs(e: Entry): string | null {
   if (e.kind !== 'permission' || !e.data.status || e.data.status === 'pending') return null
   const chosen = e.data.options?.find((o) => o.optionId === e.data.selected)
   const name = nativeName(chosen?.name)
-  return `${e.data.status}:${chosen?.kind ?? ''}${name ? `:${name}` : ''}`
+  // A card asked again after a restart reads unlike a plainly expired one, so the two don't fold together.
+  const again = e.data.askedAgain === true ? ':again' : ''
+  return `${e.data.status}${again}:${chosen?.kind ?? ''}${name ? `:${name}` : ''}`
 }
 
 /**

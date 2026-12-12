@@ -25,6 +25,10 @@ Run `timeout 120 node tools/after-code-change/plan.mjs --base <base>` (plus `--t
 
 Every step has a time limit (each e2e walk with its fixes 30 / 60 / 120 minutes by tier, the local review 15 / 30 / 45, docs 15) and so does every shell command: a foreground command with a timeout, `timeout <seconds>` around anything longer. Stop processes only by port or PID (`node tools/stop-port.mjs <port>`, `--sandbox` for the worktree's `npm run dev`, or `kill <pid>`), never `pkill -f`.
 
+## Evidence
+
+Write the reproduction (a fix) or the acceptance criteria (a feature) before the work. Every "verified" claim in your report and in the pull request's *Evidence* table carries a command with its output and commit sha, a CI run link, or a screenshot or Maestro report; your own words are not evidence. Mark a claim without it **unverified**, never drop it ([evidence](../../../docs/guides/after-code-change.md#evidence)).
+
 ## 1. E2E, as the writer
 
 - Stop only this task's old app/host processes before rebuilding or installing. Never stop the shared Codync Dev, production app, or another session's sandbox. Track what you start.

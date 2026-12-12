@@ -1,7 +1,7 @@
 export const meta = {
   name: 'after-code-change',
   description: 'Finish a code change (a diff with no code in it goes straight to its pull request): walk it end to end, open the pull request into dev, where CI, Claude, Codex and Greptile review it, check and fix what they found (2 rounds at most), the walk again if code changed, the docs, and merge; someone else\'s pull request, which gets no cloud Claude review, is also read by a local reviewer first (docs/guides/after-code-change.md)',
-  whenToUse: 'For every code change of our own, once it is written and its tests pass, before its pull request (a diff of docs alone, or none, ends right after the plan; issues and PRs from other people go through review-issue-pr, which runs this on them). Run it from the change\'s worktree. args: {change: what changed, what it is for and which flows to walk, ship?: false to stop before the pull request (the workflows that have their own), pr?: {number, headRef, head: the security-checked sha} for someone else\'s pull request (pushed to its branch and squash-merged; review-issue-pr sets it), check?: [findings the local reviewer must settle], maxRounds?: rounds of fixes to the reviewers\' findings (default 2), untrusted?: true for an outside contributor\'s pull request the maintainer hasn\'t approved for this Mac (its code runs only in the codync-untrusted VM; review-issue-pr sets it), walk?: true to walk the change\'s flows (its reproduction) even when the plan picks no app test, base?: git ref (default origin/dev), tier?: "light" | "standard" | "full" (forces the tier; by default tools/after-code-change/plan.mjs picks it from the diff), atLeast?: the lowest tier to run, dir?: the worktree\'s path when not run from it}',
+  whenToUse: 'For every code change of our own, once it is written and its tests pass, before its pull request (a diff of docs alone, or none, ends right after the plan; issues and PRs from other people go through review-issue-pr, which runs this on them). Run it from the change\'s worktree. args: {change: what changed, what it is for and which flows to walk, ship?: false to stop before the pull request (the workflows that have their own), pr?: {number, headRef, head: the security-checked sha} for someone else\'s pull request (pushed to its branch and squash-merged; review-issue-pr sets it), check?: [findings the local reviewer must settle], maxRounds?: rounds of fixes to the reviewers\' findings (default 2), untrusted?: true for an outside contributor\'s pull request the maintainer hasn\'t approved for this Mac (its code runs only in the codync-untrusted VM; review-issue-pr sets it), walk?: true to walk the change\'s flows (its reproduction) even when the plan picks no app test, base?: git ref (default origin/dev), tier?: "light" | "standard" | "full" (forces the tier; by default tools/after-code-change/plan.mjs picks it from the diff), atLeast?: the lowest tier to run, (change states the reproduction for a fix, the acceptance criteria written before the work for a feature) dir?: the worktree\'s path when not run from it}',
   phases: [
     { title: 'Plan', detail: 'tools/after-code-change/plan.mjs reads the diff: no code changed ends here; else it picks the tier and the e2e tests' },
     { title: 'E2E', detail: 'one agent walks the changed flows and fixes what the change broke (3 rounds at most), then commits' },
@@ -75,6 +75,8 @@ const withLimit = (minutes, label, work) => {
 }
 
 const STRINGS = { type: 'array', items: { type: 'string' } }
+// A claim counts only with something a tool printed or recorded (docs/guides/after-code-change.md#evidence).
+const proven = (checks) => checks.map((c) => (c.result === 'pass' && !c.evidence?.trim() ? { ...c, result: 'not_run', detail: `unverified, no evidence: ${c.detail}` } : c))
 // The repository is public: a hole people already run must not be announced before it is fixed (docs/guides/security-check.md).
 const PRIVATE_RULE = 'A security hole that is already in dev or main (this change neither adds nor worsens it) is never written where the public can read it: not in a comment, a thread reply, a commit message or a pull request body, and not in noted or needsUser. Put it in privateSecurity, which only the maintainer reads.'
 const PRIVATE = { ...STRINGS, description: 'security holes already in dev or main: never posted anywhere public' }
@@ -116,8 +118,9 @@ const CHECKS = {
           flow: { type: 'string' },
           result: { type: 'string', enum: ['pass', 'fail', 'preexisting', 'not_run'], description: 'preexisting: broken the same way without this change, so not its failure' },
           detail: { type: 'string', description: 'what was seen; for fail or preexisting the symptom, for not_run why' },
+          evidence: { type: 'string', description: 'the command you ran, the end of its output and the commit sha; or a CI run link; or the path of a screenshot or Maestro report. Your own words are not evidence: empty when you have none' },
         },
-        required: ['platform', 'flow', 'result', 'detail'],
+        required: ['platform', 'flow', 'result', 'detail', 'evidence'],
       },
     },
     fixes: { ...STRINGS, description: 'what you fixed in the change so a flow passes; empty when nothing needed it' },
@@ -157,7 +160,7 @@ const REVIEW = {
     unchecked: { ...STRINGS, description: 'parts of the diff you did not get to for lack of time; they hold the merge' },
     privateSecurity: PRIVATE,
     subagents: { type: 'integer', description: 'how many you started' },
-    tests: { type: 'string', description: 'which tests ran and their result' },
+    tests: { type: 'string', description: 'each test command you ran, its result lines and the commit sha' },
   },
   required: ['fixed', 'needsUser', 'noted', 'unchecked', 'subagents', 'tests'],
 }
@@ -202,7 +205,7 @@ log(`Tier: ${tier}. ${planned.reasons.join(' ')}`)
 
 const OPEN_PR = theirs
   ? `It is someone else's pull request #${theirs.number} (<n> = ${theirs.number}): open no other, and leave its title and body. 1) Commit anything left uncommitted in this worktree; when origin/dev has moved on and conflicts, \`git merge origin/dev\` and resolve (never a rebase or force push). 2) \`git fetch <remote> ${theirs.headRef}\`, then \`git merge-base --is-ancestor ${theirs.head} FETCH_HEAD && git merge-base --is-ancestor FETCH_HEAD HEAD\`: when that fails, the author pushed commits nobody has security-checked, so push nothing and stop (head_moved). Else ${PUSH}.`
-  : `It goes into dev through a pull request, never a local merge or a push to dev (docs/guides/clean-code.md#into-dev-through-a-pull-request). 1) Commit anything left uncommitted in this worktree; when origin/dev has moved on and conflicts, \`git merge origin/dev\` and resolve (no rebase or force push once the PR is open). 2) \`git push -u origin HEAD\`, then \`gh pr create --base dev\` with the body filled from .github/pull_request_template.md: every Validation item kept and ticked ("N/A: <why>" where it does not apply, nothing ticked that did not happen), this report's review (fixed, needsUser, noted) and e2e checks under Notes.`
+  : `It goes into dev through a pull request, never a local merge or a push to dev (docs/guides/clean-code.md#into-dev-through-a-pull-request). 1) Commit anything left uncommitted in this worktree; when origin/dev has moved on and conflicts, \`git merge origin/dev\` and resolve (no rebase or force push once the PR is open). 2) \`git push -u origin HEAD\`, then \`gh pr create --base dev\` with the body filled from .github/pull_request_template.md: every Validation item kept and ticked ("N/A: <why>" where it does not apply, nothing ticked that did not happen), this report's e2e checks under Notes, and the Evidence table filled from the e2e checks and your own runs: one row per claim, its evidence (command and output with the commit sha, CI run link, screenshot or Maestro report) and who ran it; a claim without evidence is written as unverified, never left out.`
 const MERGE = theirs
   ? `\`gh pr merge <n> --squash --match-head-commit <sha> --subject "<Conventional Commit subject> (#<n>)"\``
   : `\`gh pr merge <n> --merge --match-head-commit <sha> --subject "merge: <what changes> (#<n>)"\` (a merge commit, never squash: worktree cleanup tells a merged branch by ancestry)`
@@ -245,7 +248,7 @@ const GATE_FIX = {
     unrelated: { ...STRINGS, description: 'failures this change didn\'t cause, with the evidence' },
     needsUser: { ...STRINGS, description: 'findings whose fix is a product or design decision' },
     privateSecurity: PRIVATE,
-    tests: { type: 'string' },
+    tests: { type: 'string', description: 'each test command you ran, its result lines and the commit sha' },
     resolved: { ...STRINGS, description: 'our own pull request only: the threads you replied to and resolved' },
     replies: {
       type: 'array',
@@ -263,7 +266,7 @@ const waitForGate = (result, round) => withLimit(LIMITS.gate, `gate:${round}`, a
 ${scope}
 ${shell(LIMITS.gate)}
 ${OPEN_PR}
-${theirs ? '' : 'A pull request of this branch that is already open is reused: commit anything left, `git push`, leave its body.'} A branch with nothing beyond ${base}: status nothing. A push refused as non-fast-forward: status head_moved (never force).
+${theirs ? '' : 'A pull request of this branch that is already open is reused: commit anything left, `git push`, and change nothing in its body but the Evidence table, brought up to date with the report and this head\'s CI runs.'} A branch with nothing beyond ${base}: status nothing. A push refused as non-fast-forward: status head_moved (never force).
 The report for Notes: ${JSON.stringify({ e2e: result.e2e, blocked: result.blocked })}
 3) With <sha> = \`git rev-parse HEAD\`, run \`python3 ${TOOLS}/pr-gate.py <n> --wait 540 --approve-ci <sha>\`; rerun it while it exits 2 (not settled) or 3 (a GitHub call failed), about 45 minutes at most, then status timed_out. Exit 4: status head_moved. Once CI has finished, if Greptile still hasn't reviewed <sha> after 10 minutes, comment \`@greptileai review\` once. Exit 0: status ready. Exit 1: status not_ready. Either way list in findings each failing check (run id and job), each thread in its \`unhandled\` (url and why), a Greptile score below its \`min_score\` (5 when \`sensitive\` names paths), and every finding in Greptile's latest summary: the check passing says nothing about open findings. Return pr, and head = <sha>.`,
   { label: `gate:${round}`, phase: 'Merge', schema: GATE, model: 'sonnet' }))
@@ -365,7 +368,7 @@ const ship = async (result) => {
     if (fixedSince && e2e.walk) {
       phase('Retest')
       const again = await walk(`Fixes for what the reviewers found changed the code after the first walk: ${JSON.stringify(fixes.flatMap((f) => f.applied))}. Walk the flows they touch once more.`, 2, 'Retest')
-      checks = again?.checks ?? [{ platform: 'any', flow: 'e2e', result: 'not_run', detail: `The second walk returned nothing within its ${e2eMinutes}-minute limit.` }]
+      checks = proven(again?.checks ?? [{ platform: 'any', flow: 'e2e', result: 'not_run', detail: `The second walk returned nothing within its ${e2eMinutes}-minute limit.` }])
       walkedAgain = again?.fixes ?? []
       e2eFixes.push(...walkedAgain)
       result = { ...result, e2e: { checks, fixes: e2eFixes }, blocked: blocker() }
@@ -469,6 +472,7 @@ ${shell(e2eMinutes)}
 ${intro}
 ${appsText}
 A flow the change broke is yours to fix: the smallest correct fix at its root cause, the tests of what you touched, then that flow again. Three rounds of fixing at most; what still fails after the third is a \`fail\` check, and you stop there. A failure the change didn't cause is noted and left alone.
+Every check carries its evidence (mask tokens, keys and emails): a pass without it is reported as unverified. A fix is shown in the app by walking its reproduction; a feature by walking each acceptance criterion the change states, one check each.
 Walk each flow once, as a person would, until it clearly passes or fails, and note what you saw; don't explore beyond the listed flows and tests. A spec that skips itself (its own \`test.skip\` with a reason, such as one that needs macOS Accessibility in an agent session) is a not_run check with that reason: never rerun it or argue about it. A failure the change didn't cause is \`preexisting\`, not \`fail\`: show it with one piece of evidence, either the same spec failing in the latest desktop-e2e run on dev (\`gh run list --workflow desktop-e2e.yml --branch dev --limit 3\`) or a single rerun; never rerun it more than once, check out the base, or start a second sandbox to prove it. Add or update only the spec or flow each changed flow needs and touch no other test. Edit an existing test only for a reason that matches the behavior the change says it changes, and list each such edit with its reason in the check's evidence; without such a reason the failing test found a regression, so fix the code, never the test. ${untrusted ? 'Keep it quick. ' : SANDBOX}${untrusted ? 'When done, stop anything you started.' : 'When done, leave this worktree\'s `npm run dev` running (it is stopped after the merge) but stop anything else you started.'}
 Last, ${COMMIT}`,
   { label: `e2e:${round}`, phase: name, schema: CHECKS, model: 'opus' }))
@@ -520,7 +524,7 @@ const report = async () => {
 phase('E2E')
 if (e2e.walk) {
   const first = await walk('Walk the flows the change touches with the tests below.', 1, 'E2E')
-  checks = first?.checks ?? [{ platform: 'any', flow: 'e2e', result: 'not_run', detail: `The e2e agent returned nothing within its ${e2eMinutes}-minute limit.` }]
+  checks = proven(first?.checks ?? [{ platform: 'any', flow: 'e2e', result: 'not_run', detail: `The e2e agent returned nothing within its ${e2eMinutes}-minute limit.` }])
   e2eFixes.push(...(first?.fixes ?? []))
 } else {
   checks = [{ platform: 'any', flow: 'nothing to walk', result: 'not_run', detail: `The change reaches no app (${planned.reasons.join(' ')}); its own tests are its check.` }]
@@ -601,7 +605,7 @@ log(`Review: ${review.fixed.length} fixed, ${review.needsUser.length} for the us
 if (review.fixed.length && e2e.walk) {
   phase('Retest')
   const again = await walk(`The reviewer changed the code after the first walk: ${JSON.stringify(review.fixed.map((f) => f.summary))}. Walk the same flows once more.`, 2, 'Retest')
-  checks = again?.checks ?? [{ platform: 'any', flow: 'e2e', result: 'not_run', detail: `The second walk returned nothing within its ${e2eMinutes}-minute limit.` }]
+  checks = proven(again?.checks ?? [{ platform: 'any', flow: 'e2e', result: 'not_run', detail: `The second walk returned nothing within its ${e2eMinutes}-minute limit.` }])
   e2eFixes.push(...(again?.fixes ?? []))
   if (checks.some((c) => c.result === 'fail')) return report()
 }

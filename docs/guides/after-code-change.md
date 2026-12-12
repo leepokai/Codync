@@ -8,6 +8,17 @@ Every code change of our own goes through this, from the moment it is written. I
 4. **Walk it again**, only if those fixes changed code, then **docs**, on the final code. A commit from either is pushed and passes the gate like any other.
 5. **Merge**, once [the gate](clean-code.md#into-dev-through-a-pull-request) passes. It stops and reports instead when a failure isn't this change's (`dev` has it too: that one is left alone) or a finding needs a product decision, and it never merges on a walk in which no check ran (every one `not_run`).
 
+## Evidence
+
+Every "verified" claim, in the report and in the pull request, carries evidence: a command with its output and the commit sha, a CI run link, or a screenshot or Maestro report. A written description is not evidence. A claim without it is marked **unverified**, never dropped. Tokens, keys and emails are masked, and [older security holes](security-check.md#older-holes-stay-private) are left out.
+
+| Change | What it claims |
+|---|---|
+| Fix | The problem exists; the test fails without the fix; it passes with it; the reproduction was walked in the app; the other checks are green |
+| Feature | The acceptance criteria written **before** the work (in `change` and the pull request), each with its own evidence |
+
+The pull request's *Evidence* table lists claim, evidence and who ran it. The workflow reports a passing e2e check that has no evidence as unverified; it can't tell whether the evidence is real, and CI doesn't check the table.
+
 ## Running it
 
 In Claude Code the `after-code-change` workflow (`.claude/workflows/after-code-change.js`) runs all five once the change is written and its tests pass. Start it from the change's worktree:

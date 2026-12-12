@@ -156,7 +156,7 @@ p = run(['apps/maestro/welcome.yaml'], { os: 'win32' })
 check(p.e2e.phone === 'android' && p.e2e.desktop === 'windows', `Windows walks Android and the Windows app: ${p.e2e.phone} ${p.e2e.desktop}`)
 
 const head = 'a'.repeat(40)
-const passed = { checks: [{ platform: 'macOS', flow: 'x', result: 'pass', detail: '' }], fixes: [], head }
+const passed = { checks: [{ platform: 'macOS', flow: 'x', result: 'pass', detail: '', evidence: 'npm test: ok @abc' }], fixes: [], head }
 const failing = { checks: [{ platform: 'macOS', flow: 'f', result: 'fail', detail: 'd' }], fixes: [] }
 const ready = { status: 'ready', pr: 7, head, findings: [], detail: '' }
 const red = { status: 'not_ready', pr: 7, head, findings: ['host clippy'], detail: '' }
@@ -225,6 +225,8 @@ for (const walked of [skippedAll, { ...passed, checks: [] }]) {
   w = await flow({ change: 'x', ship: true }, bigger, { 'e2e:1': walked })
   check(w.r.blocked === 'no end-to-end check ran' && !w.calls.includes('merge') && w.r.next.includes('is not merged'), `a walk that tested nothing never merges: ${w.calls} ${w.r.blocked}`)
 }
+w = await flow({ change: 'x', ship: true }, bigger, { 'e2e:1': { ...passed, checks: [{ ...passed.checks[0], evidence: ' ' }] } })
+check(w.r.blocked === 'no end-to-end check ran' && w.r.e2e.checks[0].detail.startsWith('unverified') && !w.calls.includes('merge'), `a pass with no evidence is unverified: ${w.r.blocked}`)
 w = await flow({ change: 'x' }, bigger, { 'e2e:1': { ...passed, checks: [{ ...skippedAll.checks[0], result: 'preexisting' }] } })
 check(w.r.blocked === null, `a flow dev already breaks was still walked: ${w.r.blocked}`)
 w = await flow({ change: 'x' }, run(['tools/native-host.mjs']))

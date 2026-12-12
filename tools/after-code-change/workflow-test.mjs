@@ -23,7 +23,7 @@ const check = (ok, what) => { if (!ok) { failures++; console.error('FAIL', what)
 
 const head = 'a'.repeat(40)
 const plan = (e2e) => ({ tier: 'standard', reasons: ['r'], code: true, subagents: 0, e2e: { walk: true, platforms: 'this', wholeSuite: false, specs: ['chat.spec.ts'], maestro: [], ...e2e } })
-const walked = { checks: [{ platform: 'linux', flow: 'chat', result: 'pass', detail: 'ok' }], fixes: [], head }
+const walked = { checks: [{ platform: 'linux', flow: 'chat', result: 'pass', detail: 'ok', evidence: 'run: ok' }], fixes: [], head }
 const review = { fixed: [], needsUser: [], noted: [], unchecked: [], subagents: 0, tests: 'ok' }
 const answers = (e2e) => ({ plan: plan(e2e), 'e2e:': walked, commit: { head }, review, docs: { status: 'none', files: [], why: 'x' } })
 const outside = { change: 'a fix', untrusted: true, ship: false, dir: '/w', pr: { number: 7, headRef: 'fix/x', head } }

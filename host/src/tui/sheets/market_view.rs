@@ -72,6 +72,17 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, m: &Market) {
                 };
                 (mark, s(b, "name").into(), s(b, "description").into(), status.into_owned())
             }
+            // An older host's connectors keep their ↵ sign-in: it has no page to open.
+            Row::Installed(c) if !app.has_connector_page() => {
+                let right = match s(c, "auth") {
+                    "signedOut" => tr("↵ sign in"),
+                    _ if c["canSignIn"] == true => tr("↵ sign in instead of the token"),
+                    _ if c["kind"] == "composio" => std::borrow::Cow::Borrowed("Composio"),
+                    _ => tr("installed"),
+                };
+                let detail = c["command"].as_str().or(c["url"].as_str()).unwrap_or(s(c, "description"));
+                ("✓", s(c, "name").into(), detail.into(), right.into_owned())
+            }
             Row::Installed(c) => {
                 let detail = c["command"].as_str().or(c["url"].as_str()).unwrap_or(s(c, "description"));
                 if c["needsReconnect"] == true {
@@ -116,7 +127,10 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, m: &Market) {
     }
     let keys = match m.tab {
         Tab::Agents => tr("tab switch · ↵ install / sign in · ^r refresh · esc close"),
-        Tab::Connectors => tr("tab switch · ↵ open / add · ^e reconnect · ^x remove · ^r refresh · esc"),
+        Tab::Connectors if app.has_connector_page() => {
+            tr("tab switch · ↵ open / add · ^e reconnect · ^x remove · ^r refresh · esc")
+        }
+        Tab::Connectors => tr("tab switch · ↵ add / sign in · ^x remove · ^r refresh · esc"),
         Tab::Skills => tr("tab switch · ↵ details · ^x remove · esc close"),
     };
     let loading = m.loading && m.tab == Tab::Connectors && !rows.is_empty();

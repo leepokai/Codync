@@ -2988,5 +2988,6 @@
   "Signed out": "Desconectado",
   "Tools ({count})": "Ferramentas ({count})",
   "No tools listed.": "Nenhuma ferramenta listada.",
-  "Last error": "Último erro"
+  "Last error": "Último erro",
+  "tab switch · ↵ add / sign in · ^x remove · ^r refresh · esc": "tab alternar · ↵ adicionar / entrar · ^x remover · ^r atualizar · esc"
 }

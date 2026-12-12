@@ -23,6 +23,23 @@ pub struct ConnectorPage {
     pub max_scroll: Cell<usize>,
 }
 
+/// The first host with an installed connector's page (`connectorDetails`) and `needsReconnect` in its listing: an
+/// older one answers `unknown method`, so its connectors keep the sign-in they had.
+pub(in crate::tui) const CONNECTOR_PAGE_SINCE: &str = "2.62.0";
+
+impl App {
+    /// Whether the computer's host has installed connector pages.
+    pub(in crate::tui) fn has_connector_page(&self) -> bool {
+        crate::compat::at_least(&self.host_version, CONNECTOR_PAGE_SINCE)
+    }
+}
+
+/// On a host without the page: whether connector `c` still offers its sign-in (signed out, or one that can replace
+/// its token with a sign-in).
+pub fn signs_in(c: &Value) -> bool {
+    c["auth"] == "signedOut" || c["canSignIn"] == true
+}
+
 /// What Reconnect does for a connector, by how it signs in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reconnect {
@@ -363,6 +380,37 @@ mod tests {
         app.on_sheet_reply(Reply::ConnectorKeysSaved("c1".into()), Ok(json!({})));
         let Some(Overlay::Connector(p)) = app.overlays.last() else { panic!("back on the page") };
         assert!(p.loading, "the page checks the connector again");
+    }
+
+    /// ↵ on an installed connector: its page on a host that has one, its sign-in on an older host (which has no
+    /// `connectorDetails` and lists a signed-out connector without `needsReconnect`).
+    #[tokio::test]
+    async fn enter_opens_the_page_only_on_a_host_that_has_it() {
+        use super::super::super::app::{App, next_request, recording_host};
+        use super::super::{Market, Tab};
+        for (version, method) in [("2.61.2", "connectorSignIn"), (CONNECTOR_PAGE_SINCE, "connectorDetails")] {
+            let (base, mut requests) = recording_host().await;
+            let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+            let mut app = App::new(crate::tui::net::Client::new(&base, Some("token")), tx, String::new());
+            app.host_version = version.into();
+            app.plugins.0 = vec![json!({"id": "linear", "name": "Linear", "auth": "signedOut", "keys": []})];
+            app.overlays.push(Overlay::Market(Box::new(Market {
+                tab: Tab::Connectors,
+                query: Editor::default(),
+                searched: Some(String::new()),
+                registry: vec![],
+                next: None,
+                skills: None,
+                loading: false,
+                cursor: 0,
+                error: None,
+            })));
+            app.on_key(KeyEvent::from(KeyCode::Enter));
+            let sent = next_request(&mut requests).await;
+            assert!(sent.starts_with(&format!("POST /api/{method}")), "{version}: {sent}");
+            let page = app.overlays.iter().any(|o| matches!(o, Overlay::Connector(_)));
+            assert_eq!(page, method == "connectorDetails", "{version}");
+        }
     }
 
     #[tokio::test]

@@ -2988,5 +2988,6 @@
   "Signed out": "已登出",
   "Tools ({count})": "工具（{count}）",
   "No tools listed.": "沒有列出任何工具。",
-  "Last error": "最近的錯誤"
+  "Last error": "最近的錯誤",
+  "tab switch · ↵ add / sign in · ^x remove · ^r refresh · esc": "Tab 切換 · ↵ 新增 / 登入 · ^x 移除 · ^r 重新整理 · Esc"
 }

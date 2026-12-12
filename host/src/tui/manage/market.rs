@@ -164,7 +164,7 @@ impl App {
                     self.reconnect_connector(&c, way);
                     return None;
                 }
-                if c["canSignIn"] == true {
+                if super::connector::signs_in(&c) {
                     self.connector_sign_in(&s(&c, "id"));
                 }
             }
@@ -208,10 +208,16 @@ impl App {
                 self.open_agent(&id, false);
                 return None;
             }
-            Act::Connector(c) => {
+            Act::Connector(c) if self.has_connector_page() => {
                 self.overlays.push(Overlay::Market(m));
                 self.open_connector(&c);
                 return None;
+            }
+            // An older host has no page: ↵ signs in where the connector asks for that, as it always did.
+            Act::Connector(c) => {
+                if super::connector::signs_in(&c) {
+                    self.connector_sign_in(&s(&c, "id"));
+                }
             }
             Act::Custom => {
                 self.overlays.push(Overlay::Market(m));

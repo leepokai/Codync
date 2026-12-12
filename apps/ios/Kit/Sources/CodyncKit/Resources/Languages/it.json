@@ -2988,5 +2988,6 @@
   "Signed out": "Disconnesso",
   "Tools ({count})": "Strumenti ({count})",
   "No tools listed.": "Nessuno strumento elencato.",
-  "Last error": "Ultimo errore"
+  "Last error": "Ultimo errore",
+  "tab switch · ↵ add / sign in · ^x remove · ^r refresh · esc": "tab cambia · ↵ aggiungi / accedi · ^x rimuovi · ^r aggiorna · esc"
 }

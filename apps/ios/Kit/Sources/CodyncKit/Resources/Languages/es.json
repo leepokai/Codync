@@ -2988,5 +2988,6 @@
   "Signed out": "Sesión cerrada",
   "Tools ({count})": "Herramientas ({count})",
   "No tools listed.": "No hay herramientas.",
-  "Last error": "Último error"
+  "Last error": "Último error",
+  "tab switch · ↵ add / sign in · ^x remove · ^r refresh · esc": "tab cambiar · ↵ añadir / iniciar sesión · ^x eliminar · ^r actualizar · esc"
 }

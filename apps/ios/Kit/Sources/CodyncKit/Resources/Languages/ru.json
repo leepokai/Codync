@@ -2988,5 +2988,6 @@
   "Signed out": "Вход не выполнен",
   "Tools ({count})": "Инструменты: {count}",
   "No tools listed.": "Инструментов нет.",
-  "Last error": "Последняя ошибка"
+  "Last error": "Последняя ошибка",
+  "tab switch · ↵ add / sign in · ^x remove · ^r refresh · esc": "tab переключить · ↵ добавить / войти · ^x удалить · ^r обновить · esc"
 }

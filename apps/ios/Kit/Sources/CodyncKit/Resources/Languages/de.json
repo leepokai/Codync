@@ -2988,5 +2988,6 @@
   "Signed out": "Abgemeldet",
   "Tools ({count})": "Werkzeuge ({count})",
   "No tools listed.": "Keine Werkzeuge aufgeführt.",
-  "Last error": "Letzter Fehler"
+  "Last error": "Letzter Fehler",
+  "tab switch · ↵ add / sign in · ^x remove · ^r refresh · esc": "tab wechseln · ↵ hinzufügen / anmelden · ^x entfernen · ^r aktualisieren · esc"
 }

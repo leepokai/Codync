@@ -2988,5 +2988,6 @@
   "Signed out": "로그아웃됨",
   "Tools ({count})": "도구 ({count})",
   "No tools listed.": "표시할 도구가 없습니다.",
-  "Last error": "마지막 오류"
+  "Last error": "마지막 오류",
+  "tab switch · ↵ add / sign in · ^x remove · ^r refresh · esc": "tab 전환 · ↵ 추가 / 로그인 · ^x 제거 · ^r 새로고침 · esc"
 }

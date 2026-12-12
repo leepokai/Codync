@@ -2988,5 +2988,6 @@
   "Signed out": "サインアウト済み",
   "Tools ({count})": "ツール（{count}）",
   "No tools listed.": "ツールはありません。",
-  "Last error": "最後のエラー"
+  "Last error": "最後のエラー",
+  "tab switch · ↵ add / sign in · ^x remove · ^r refresh · esc": "タブ切り替え · ↵ 追加/サインイン · ^x 削除 · ^r 更新 · Esc"
 }

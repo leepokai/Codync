@@ -295,12 +295,13 @@ function InstalledView({ back }: { back: () => void }) {
                       icon={c.kind === 'composio' ? <AppLogo url={c.logo} name={c.name} /> : <ServiceLogo name={c.name} registryName={c.registryName} />}
                       onOpen={() => setViewing({ connector: c, reconnect: false })}
                       trailing={(
-                        <>
+                        // Its buttons' clicks stay here: the row's own open would replace the Reconnect page's start.
+                        <HStack as="span" gap={14} onClick={(e) => e.stopPropagation()}>
                           {signingIn === c.id ? <Spinner /> : c.needsReconnect ? (
                             <Button onClick={() => setViewing({ connector: c, reconnect: true })}>Reconnect</Button>
                           ) : c.canSignIn ? <Button onClick={() => void signIn(c.id)}>Sign in</Button> : null}
                           <RemoveButton title={c.name} onClick={() => setRemoving({ id: c.id, name: c.name, isSkill: false })} />
-                        </>
+                        </HStack>
                       )}
                     />
                   ))}

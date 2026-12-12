@@ -49,7 +49,12 @@ import kotlinx.coroutines.launch
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(connector.id, load) {
         loading = true
-        try { details = store.connectorDetails(connector.id) }
+        try {
+            val loaded = store.connectorDetails(connector.id)
+            details = loaded
+            // Its check may have just recorded a refused key: the library's row follows.
+            if (loaded.needsReconnect != installed.needsReconnect) store.refreshPlugins()
+        }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { error = failure.message ?: "That didn't go through." }
         finally { loading = false }

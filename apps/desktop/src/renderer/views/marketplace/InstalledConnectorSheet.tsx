@@ -8,7 +8,7 @@ import { useTr } from '../../lib/use-language'
 import { fill } from '@shared/fill'
 import { ConnectorCredentialEditor } from './CredentialsView'
 import { installedStatus, lastError, reconnectAction, signInLabel, sourceLabel, type InstalledStatus } from './installed-connector'
-import { errorText, market, type ConnectorDetails, type InstalledConnector } from './market-models'
+import { errorText, market, needsReconnect, type ConnectorDetails, type InstalledConnector } from './market-models'
 import { AppLogo, ErrorText, FormSheet, ServiceLogo } from './pieces'
 import { usePlugins } from './plugins'
 
@@ -37,7 +37,10 @@ export function InstalledConnectorSheet({ connector, onRemove, startReconnect = 
   const load = async () => {
     setLoading(true)
     try {
-      setDetails(await market.connectorDetails(await store.ready(), connector.id))
+      const loaded = await market.connectorDetails(await store.ready(), connector.id)
+      setDetails(loaded)
+      // Its check may have just recorded a refused key: the library's row follows.
+      if (loaded.needsReconnect !== needsReconnect(current)) void plugins.refresh()
     } catch (e) {
       setError(errorText(e))
     }
@@ -61,8 +64,8 @@ export function InstalledConnectorSheet({ connector, onRemove, startReconnect = 
   }
 
   useEffect(() => {
-    void load()
-    if (startReconnect) void reconnect()
+    // The row's Reconnect starts once the page has its check: a key editor opened as this page mounts closes at once.
+    void load().then(() => (startReconnect ? reconnect() : undefined))
     // Once, as it opens.
   }, [])
 

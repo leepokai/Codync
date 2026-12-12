@@ -156,8 +156,11 @@ struct InstalledConnectorSheet: View {
         loading = true
         details = nil
         do {
-            details = try await model.connectorDetails(id)
+            let loaded = try await model.connectorDetails(id)
+            details = loaded
             error = nil
+            // Its check may have just recorded a refused key: the library's row follows.
+            if loaded.needsReconnect != (installed?.needsReconnecting ?? false) { await model.refreshPlugins() }
         } catch is CancellationError {
             return
         } catch {

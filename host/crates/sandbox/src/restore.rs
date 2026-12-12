@@ -13,8 +13,12 @@ use std::path::{Component, Path};
 use crate::locks::Entry;
 
 /// Replaces whatever is at `path` (absolute, resolved, inside `root`) with `entry`. Folders between `root` and the
-/// path that are missing are recreated, and anything else there (a symlink the tree made) is replaced; above
+/// path that are missing are recreated, private to the user (their old permissions aren't kept, so nothing restored
+/// inside them becomes readable to others), and anything else there (a symlink the tree made) is replaced; above
 /// `root` nothing is changed and a symlink fails the restore.
+/// The mode a folder the restore recreates gets.
+const PRIVATE_DIR: libc::mode_t = 0o700;
+
 pub(crate) fn restore(root: &Path, path: &Path, entry: &Entry) -> io::Result<()> {
     let name = path.file_name().ok_or_else(|| invalid("a locked path needs a file name"))?;
     let below = path.parent().and_then(|p| p.strip_prefix(root).ok()).ok_or_else(|| invalid("outside its root"))?;
@@ -26,9 +30,9 @@ pub(crate) fn restore(root: &Path, path: &Path, entry: &Entry) -> io::Result<()>
             Some(st) if is_dir(&st) => {}
             Some(_) => {
                 remove_at(&dir, &name)?;
-                mkdir_at(&dir, &name, 0o777)?;
+                mkdir_at(&dir, &name, PRIVATE_DIR)?;
             }
-            None => mkdir_at(&dir, &name, 0o777)?,
+            None => mkdir_at(&dir, &name, PRIVATE_DIR)?,
         }
         dir = open_at(&dir, &name, libc::O_RDONLY | libc::O_DIRECTORY)?;
     }

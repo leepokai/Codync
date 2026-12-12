@@ -70,7 +70,12 @@ impl Snapshot {
         let mut changed = Vec::new();
         for (root, path, before) in &self.roots {
             let mut budget = Budget { bytes: 0, entries: 0 };
-            let now = if ancestors_intact(path) { read(path, &mut budget).ok() } else { None };
+            let now = match ancestors(path) {
+                Ancestors::Intact => read(path, &mut budget).ok(),
+                // A folder above it is gone, so the path is too: changed only if it existed.
+                Ancestors::Missing => Some(Entry::Missing),
+                Ancestors::Swapped => None,
+            };
             if now.as_ref() == Some(before) {
                 continue;
             }
@@ -151,8 +156,27 @@ fn open_file(path: &Path) -> io::Result<fs::File> {
 }
 
 /// Whether every folder above `path` is still a real folder (not a symlink the tree put there).
-fn ancestors_intact(path: &Path) -> bool {
-    path.ancestors().skip(1).all(|dir| fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()))
+/// What lies above a locked path, from `/` down.
+enum Ancestors {
+    /// Real folders all the way.
+    Intact,
+    /// A folder is missing (with nothing in its place), so the path is missing too.
+    Missing,
+    /// Something other than a folder (a symlink the tree made) stands where a folder was.
+    Swapped,
+}
+
+fn ancestors(path: &Path) -> Ancestors {
+    let mut above: Vec<&Path> = path.ancestors().skip(1).collect();
+    above.reverse();
+    for dir in above {
+        match fs::symlink_metadata(dir) {
+            Ok(meta) if meta.is_dir() => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ancestors::Missing,
+            _ => return Ancestors::Swapped,
+        }
+    }
+    Ancestors::Intact
 }
 
 fn has_special(entry: &Entry) -> bool {
@@ -237,6 +261,32 @@ mod tests {
         assert_eq!(fs::read_to_string(outside.join("config")).unwrap(), "mine");
         assert!(!outside.join("hooks").exists());
         assert_eq!(fs::read_to_string(git.join("config")).unwrap(), "[core]");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_missing_lock_whose_folder_never_existed_is_left_alone() {
+        let dir = scratch("untouched");
+        let hooks = dir.join(".git/hooks");
+        let snapshot = Snapshot::take(std::slice::from_ref(&hooks), std::slice::from_ref(&dir)).unwrap();
+        assert_eq!(snapshot.restore(), Vec::<PathBuf>::new(), "nothing changed");
+        assert!(!dir.join(".git").exists(), "no folder made for it");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn folders_the_restore_recreates_are_private() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = scratch("private");
+        let config = dir.join("private/config");
+        fs::create_dir(dir.join("private")).unwrap();
+        fs::write(&config, "token").unwrap();
+        fs::set_permissions(&config, fs::Permissions::from_mode(0o644)).unwrap();
+        let snapshot = Snapshot::take(std::slice::from_ref(&config), std::slice::from_ref(&dir)).unwrap();
+        fs::remove_dir_all(dir.join("private")).unwrap();
+        assert_eq!(snapshot.restore(), vec![config.clone()]);
+        let mode = fs::metadata(dir.join("private")).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode & 0o077, 0, "others can't look inside: {mode:o}");
         fs::remove_dir_all(&dir).unwrap();
     }
 

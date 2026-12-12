@@ -414,6 +414,9 @@ pub(super) struct Task {
     /// report starts with it when the one that follows only points back to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<String>,
+    /// What a routine run's turns streamed across the task, kept on its run row when the task ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub streamed: Option<crate::routines::Streamed>,
     #[serde(default)]
     pub hops: u8,
     pub created_at: i64,
@@ -575,6 +578,7 @@ impl Task {
             restarted: false,
             settling: None,
             progress: None,
+            streamed: None,
             hops,
             created_at: now_ms(),
             started_at: None,

@@ -235,7 +235,17 @@ pub(super) fn begin(hub: &Hub, bot: &str, task: &mut Task) -> Result<Begin> {
             if let Some(folder) = prepared.folder.as_deref().filter(|f| !std::path::Path::new(f).is_dir()) {
                 let detail = routines::could_not_start(format!("its folder {folder} is gone"));
                 let ran = routines::Ran { timed_out: false, thread: None };
-                hub.routines.complete(hub, run, routines::Status::Failed, Some(detail), None, &ran)?;
+                hub.routines.complete(
+                    hub,
+                    run,
+                    &routines::Completion {
+                        status: routines::Status::Failed,
+                        detail: Some(detail),
+                        text: None,
+                        streamed: None,
+                    },
+                    &ran,
+                )?;
                 return Ok(Begin::Gone);
             }
             task.brief = prepared.prompt;
@@ -333,7 +343,12 @@ fn routine_result(hub: &Hub, bot: &str, task: &Task, run: &str) -> Result<()> {
         hub.add_entry_once(&routines::reply_id(run), &Lane::main(bot), EntryKind::Agent, turn, &data)?;
     }
     let ran = routines::Ran { timed_out: task.failure == Some(Failure::TimedOut), thread: task.thread.as_deref() };
-    hub.routines.complete(hub, run, status, detail, text, &ran)
+    hub.routines.complete(
+        hub,
+        run,
+        &routines::Completion { status, detail, text, streamed: task.streamed.clone() },
+        &ran,
+    )
 }
 
 /// Try again on an ended `task` that isn't the bot's own: a routine runs again, as a new run and a new task.
@@ -369,7 +384,18 @@ pub(super) fn settle_runs(hub: &Arc<Hub>) {
             hub.routines.unbox(&hub.store, &run)
         } else {
             let ran = routines::Ran { timed_out: false, thread: None };
-            hub.routines.complete(hub, &run, routines::Status::Interrupted, Some(super::CUT_OFF.into()), None, &ran)
+            let streamed = tasks.iter().find(of_run).and_then(|task| task.streamed.clone());
+            hub.routines.complete(
+                hub,
+                &run,
+                &routines::Completion {
+                    status: routines::Status::Interrupted,
+                    detail: Some(super::CUT_OFF.into()),
+                    text: None,
+                    streamed,
+                },
+                &ran,
+            )
         };
         if let Err(error) = settled {
             host_error!(hub, "couldn't settle a routine run the box lost", run, error = format!("{error:#}"));
@@ -475,5 +501,44 @@ mod tests {
         let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
         let plain = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
         assert_eq!(source_of(&store, &plain), Source::Bot);
+    }
+
+    #[tokio::test]
+    async fn a_box_routine_run_keeps_its_result_and_streamed_trace() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let bot = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&bot).expect("saved");
+        let thread = crate::store::BotConfig { id: "t1".into(), thread_of: Some("b1".into()), ..bot };
+        hub.store.save_bot(&thread).expect("saved");
+        let routine = json!({"id": "r", "botId": "b1", "name": "Check", "instruction": "x", "triggers": [],
+            "enabled": true, "createdAt": 0, "updatedAt": 0, "nextRuns": [], "webhookKey": "k", "deleted": false});
+        let run = json!({"id": "run-s1", "routineId": "r", "botId": "b1", "status": "running", "createdAt": 0,
+            "startedAt": 1, "finishedAt": null, "detail": null, "event": null, "deliveryId": null});
+        hub.store.kv_set("routines.v1", &json!({"routines": [routine], "runs": [run]}).to_string()).expect("saved");
+        hub.routines.restore(&hub.store).expect("restored");
+        let task = json!({"id": "task-s1", "title": "Check", "brief": "x", "status": "working", "order": 1,
+            "createdAt": 0, "startedAt": 1, "thread": "t1",
+            "source": {"kind": "routine", "id": "r", "run": "run-s1"}});
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([task]).to_string()).expect("saved");
+
+        let mut first = crate::routines::Streamed::default();
+        first.account("Lanzo la generación en segundo plano y actualizo el estado.");
+        super::super::account_streamed(&hub, &thread, &first);
+        let mut second = crate::routines::Streamed::default();
+        second.account("Listo: informe generado.");
+        super::super::account_streamed(&hub, &thread, &second);
+
+        super::super::finished(&hub, &thread, super::super::Outcome::Done(Some("Listo: informe generado.".into())));
+
+        let state: serde_json::Value =
+            serde_json::from_str(&hub.store.kv_read("routines.v1").expect("read").expect("state")).expect("json");
+        let saved = &state["runs"][0];
+        assert_eq!(saved["status"], json!("succeeded"));
+        assert_eq!(saved["result"], json!("Listo: informe generado."), "the run row keeps its output");
+        assert_eq!(saved["streamed"]["segments"], json!(2), "both of the run's turns are accounted");
+        assert_eq!(saved["streamed"]["chars"], json!(83));
+        let archived = crate::service::data_dir().join("routine-results").join("run-s1.md");
+        assert_eq!(std::fs::read_to_string(&archived).expect("archived on disk"), "Listo: informe generado.");
+        let _ = std::fs::remove_file(archived);
     }
 }

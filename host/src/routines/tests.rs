@@ -110,6 +110,44 @@ fn duplicate_delivery_is_idempotent_and_cross_bot_edits_fail() {
     assert!(routines.enqueue(&store, "bot", "routine", Value::Null, None, false).is_ok(), "a new one queues behind");
 }
 #[test]
+fn streamed_accounts_closed_segments_and_fingerprints_the_last_one() {
+    let first = "intermediate status line";
+    let second = "Lanzo la generación en segundo plano…\n";
+    let mut streamed = Streamed::default();
+    assert_eq!(streamed.segments, 0);
+    assert_eq!(streamed.chars, 0);
+    streamed.account(first);
+    streamed.account(second);
+    assert_eq!(streamed.segments, 2);
+    assert_eq!(streamed.chars, (first.chars().count() + second.chars().count()) as u64);
+    assert_eq!(streamed.tail, checksum(second), "the tail is the last segment");
+    assert_ne!(streamed.tail, checksum(first));
+}
+
+#[test]
+fn streamed_merges_turns_of_the_same_run() {
+    let mut first = Streamed::default();
+    first.account("one");
+    let mut second = Streamed::default();
+    second.account("two\nthree");
+    first.merge(&Streamed::default());
+    first.merge(&second);
+    assert_eq!(first.segments, 3);
+    assert_eq!(first.chars, 12);
+    assert_eq!(first.tail, checksum("two\nthree"), "the last non-empty turn owns the tail");
+}
+
+#[test]
+fn runs_saved_before_streaming_fingerprints_have_none() {
+    let r = routine();
+    let run = new_run(&r, Value::Null, None);
+    let mut saved = serde_json::to_value(&run).unwrap();
+    saved.as_object_mut().unwrap().remove("streamed");
+    let restored: Run = serde_json::from_value(saved).unwrap();
+    assert!(restored.streamed.is_none(), "rows written before the fingerprint default to none");
+}
+
+#[test]
 fn a_delivery_while_a_retry_waits_is_queued() {
     let (store, routines) = seeded();
     let mut waiting = new_run(&routine(), json!({"text": "first"}), None);

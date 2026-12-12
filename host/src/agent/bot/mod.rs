@@ -157,6 +157,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         reports: Vec::new(),
         prompt_call: None,
         seg: Seg::None,
+        streamed: crate::routines::Streamed::default(),
         tools: HashMap::new(),
         detached_before: None,
         agent_turn: None,
@@ -427,6 +428,8 @@ struct Actor {
     last_text: Option<String>,
     /// Streamed narration entries of this attempt, oldest first: read by `Actor::so_far` on a mid-turn takeover.
     turn_notes: Vec<String>,
+    /// Text segments the turn closed, fingerprinted for the routine run's audit row.
+    streamed: crate::routines::Streamed,
     /// Messages the bot sent the user this turn (`send_message`); none: its last text is the reply.
     sent: Vec<String>,
     /// The bot's `react` this turn; with no message sent, it is the reply.

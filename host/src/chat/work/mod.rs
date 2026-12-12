@@ -641,6 +641,25 @@ pub fn works_on(store: &Store, cfg: &BotConfig) -> bool {
     task_of(store, cfg).is_some()
 }
 
+/// Adds the turn thread `cfg` just finished to its routine run's streamed fingerprint, so a run
+/// that took several turns (background work, a requested report) keeps all of them.
+pub fn account_streamed(hub: &Hub, cfg: &BotConfig, streamed: &crate::routines::Streamed) {
+    if !cfg.is_thread() || streamed.segments == 0 {
+        return;
+    }
+    let Some(bot) = cfg.thread_of.as_deref() else { return };
+    let changed = tasks::change(hub, bot, |tasks| {
+        let Some(task) = tasks::of_thread_mut(tasks, &cfg.id).filter(|task| task.source.is_routine()) else {
+            return Ok(false);
+        };
+        task.streamed.get_or_insert_with(crate::routines::Streamed::default).merge(streamed);
+        Ok(true)
+    });
+    if let Err(error) = changed {
+        tracing::warn!(thread = %cfg.id, error = format!("{error:#}"), "couldn't record the routine run's streamed text");
+    }
+}
+
 /// Posts the host's request for thread `cfg`'s report (`why`) in its thread. Whether it could.
 fn ask_for_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) -> bool {
     let (said, told) = prompts::settle(why);

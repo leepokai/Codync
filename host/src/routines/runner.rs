@@ -2,8 +2,8 @@
 //! when it reaches the front; the durable outbox reports its outcome separately, so
 //! restarting never needs to rerun the work merely to tell the user how it went.
 use super::{
-    Arc, Context, EntryKind, Hub, Lane, LockExt, Result, Routine, Routines, Run, Status, Store, Value, cancel_run,
-    default_timeout, json, may_run, new_run, now_ms, retry,
+    Arc, Completion, Context, EntryKind, Hub, Lane, LockExt, Result, Routine, Routines, Run, Status, Store, Value,
+    cancel_run, default_timeout, json, may_run, new_run, now_ms, retry,
 };
 use crate::prompt::{Element, Tag};
 use crate::remote::push::{AlertKind, AlertSource};
@@ -176,31 +176,25 @@ impl Routines {
         Ok(Some(prepared))
     }
 
-    pub fn complete(
-        &self,
-        hub: &Hub,
-        id: &str,
-        status: Status,
-        detail: Option<String>,
-        text: Option<String>,
-        ran: &Ran,
-    ) -> Result<()> {
-        let failed = matches!(status, Status::Failed | Status::Interrupted);
+    pub fn complete(&self, hub: &Hub, id: &str, done: &Completion, ran: &Ran) -> Result<()> {
+        let failed = matches!(done.status, Status::Failed | Status::Interrupted);
         // A run that hit its time limit could hold the bot that long again.
         let safe = failed && !ran.timed_out && !retry::acted(hub, id, ran.thread);
+        // A reply that ends in `(pass)` says nothing, even with a line before it (a quiet run that added a
+        // reason first): the text stays in the run's trace.
+        let result = done.text.as_ref().filter(|t| !crate::chat::group::ends_in_pass(t)).cloned();
         let withdrawn = self.change(&hub.store, |s| {
             let i = s.runs.iter().position(|r| r.id == id).context("routine run not found")?;
             let mut withdrawn = Vec::new();
             let r = &mut s.runs[i];
             if r.status.active() {
                 let now = now_ms();
-                r.status = status;
+                r.status = done.status;
                 r.finished_at = Some(now);
-                r.detail = detail;
-                // A reply that ends in `(pass)` says nothing, even with a line before it (a quiet run that added a
-                // reason first): the text stays in the run's trace.
-                r.result = text.filter(|t| !crate::chat::group::ends_in_pass(t));
+                r.detail.clone_from(&done.detail);
+                r.result.clone_from(&result);
                 r.report_pending = r.result.is_some() || failed;
+                r.streamed.clone_from(&done.streamed);
                 if failed {
                     withdrawn = retry::after_failure(s, i, safe, now);
                 }
@@ -210,6 +204,9 @@ impl Routines {
             }
             Ok(withdrawn)
         })?;
+        if let Some(text) = result {
+            archive_result(id, &text);
+        }
         retry::withdraw(hub, &withdrawn);
         Ok(())
     }
@@ -244,9 +241,10 @@ impl Routines {
         })
     }
 
-    /// Retry reporting independently of the run itself: a successful run's reply is already in the chat and only
-    /// alerts; a failed one leaves a notice, which alerts unless the run is tried again on its own. The entry ID
-    /// deduplicates a crash after SQLite inserted the notice but before this ack.
+    /// Retry reporting independently of the run itself: a successful run's reply should already be in the chat,
+    /// so it only alerts; a failed one leaves a notice, which alerts unless the run is tried again on its own.
+    /// The entry ID deduplicates a crash after SQLite inserted the notice but before this ack. The run row keeps
+    /// its result until retention prunes it, so an output whose streamed copy never landed is still recoverable.
     fn publish(&self, hub: &Hub) -> Result<()> {
         let pending: Vec<_> = self.state.locked().runs.iter().filter(|r| r.report_pending).cloned().collect();
         for run in pending {
@@ -269,8 +267,9 @@ impl Routines {
             };
             self.change(&hub.store, |s| {
                 if let Some(r) = s.runs.iter_mut().find(|r| r.id == run.id) {
+                    // The result stays on the row until retention prunes it: when the streamed
+                    // copy in the chat never materialized, the output is still recoverable.
                     r.report_pending = false;
-                    r.result = None;
                 }
                 Ok(())
             })?;
@@ -409,9 +408,137 @@ fn run_prompt(routine: &Routine, event: &str) -> String {
         .to_string()
 }
 
+/// The run's output on disk, past the run row's retention: a run whose streamed reply never
+/// reached the chat (a corrupted session, a crash before the entries landed) still has its
+/// result here.
+fn archive_result(run_id: &str, text: &str) {
+    archive_result_to(&crate::service::data_dir().join("routine-results"), run_id, text);
+}
+
+fn archive_result_to(dir: &std::path::Path, run_id: &str, text: &str) {
+    let written = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(dir.join(format!("{run_id}.md")), text));
+    if let Err(error) = written {
+        tracing::warn!(%error, run_id, "couldn't archive the routine run's result");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_hub(name: &str) -> Arc<Hub> {
+        let dir = std::env::temp_dir().join(format!("codync-runner-{name}-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(&dir.join("t.db")).unwrap();
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
+        Hub::new(store, "test".into(), identity, "test".into(), 0)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_reported_run_keeps_its_result_for_the_audit() {
+        let hub = test_hub("publish");
+        let routine = super::super::tests::routine();
+        hub.routines
+            .change(&hub.store, |s| {
+                let mut run = new_run(&routine, Value::Null, None);
+                run.status = Status::Succeeded;
+                run.finished_at = Some(now_ms());
+                run.result = Some("the verdict".into());
+                run.report_pending = true;
+                s.routines.push(routine);
+                s.runs.push(run);
+                Ok(())
+            })
+            .unwrap();
+        hub.routines.publish(&hub).unwrap();
+        let state = hub.routines.state.locked();
+        let run = &state.runs[0];
+        assert!(!run.report_pending);
+        assert_eq!(run.result.as_deref(), Some("the verdict"), "the row keeps the output past publication");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_finished_run_archives_its_result() {
+        let hub = test_hub("complete");
+        let routine = super::super::tests::routine();
+        hub.routines
+            .change(&hub.store, |s| {
+                let mut run = new_run(&routine, Value::Null, None);
+                run.status = Status::Running;
+                s.routines.push(routine);
+                s.runs.push(run);
+                Ok(())
+            })
+            .unwrap();
+        let id = hub.routines.state.locked().runs[0].id.clone();
+        let mut streamed = crate::routines::Streamed::default();
+        streamed.account("GO: warmup clean");
+        hub.routines
+            .complete(
+                &hub,
+                &id,
+                &Completion {
+                    status: Status::Succeeded,
+                    detail: None,
+                    text: Some("GO: warmup clean".into()),
+                    streamed: Some(streamed),
+                },
+                &Ran { timed_out: false, thread: None },
+            )
+            .unwrap();
+        assert_eq!(hub.routines.state.locked().runs[0].result.as_deref(), Some("GO: warmup clean"));
+        assert_eq!(hub.routines.state.locked().runs[0].streamed.as_ref().unwrap().segments, 1);
+        let archived = crate::service::data_dir().join("routine-results").join(format!("{id}.md"));
+        assert_eq!(std::fs::read_to_string(archived).unwrap(), "GO: warmup clean");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_run_that_died_mid_work_keeps_what_it_streamed() {
+        // The turn that "succeeds" after dying mid-work leaves a final text that says nothing
+        // (an intermediate status line, or none at all): the retained result alone can't show
+        // the run stopped early. The streamed fingerprint survives publication, so the audit
+        // can tell this from a quiet run that did nothing.
+        let hub = test_hub("partial");
+        let routine = super::super::tests::routine();
+        hub.routines
+            .change(&hub.store, |s| {
+                let mut run = new_run(&routine, Value::Null, None);
+                run.status = Status::Running;
+                s.routines.push(routine);
+                s.runs.push(run);
+                Ok(())
+            })
+            .unwrap();
+        let id = hub.routines.state.locked().runs[0].id.clone();
+        let mut streamed = crate::routines::Streamed::default();
+        streamed.account("Lanzo la generación en segundo plano y, mientras tanto, actualizo el estado.");
+        hub.routines
+            .complete(
+                &hub,
+                &id,
+                &Completion { status: Status::Succeeded, detail: None, text: None, streamed: Some(streamed) },
+                &Ran { timed_out: false, thread: None },
+            )
+            .unwrap();
+        hub.routines.publish(&hub).unwrap();
+        let state = hub.routines.state.locked();
+        let run = &state.runs[0];
+        assert!(run.result.is_none());
+        let streamed = run.streamed.as_ref().expect("the fingerprint of what streamed stays on the row");
+        assert_eq!(streamed.segments, 1);
+        assert!(streamed.chars > 0);
+        let archived = crate::service::data_dir().join("routine-results").join(format!("{id}.md"));
+        assert!(!archived.exists(), "no final text: nothing to archive, the fingerprint carries the trace");
+    }
+
+    #[test]
+    fn the_archived_result_lands_on_disk_verbatim() {
+        let dir = std::env::temp_dir().join(format!("codync-archive-{}", uuid::Uuid::new_v4()));
+        archive_result_to(&dir, "run-1", "line one\nline two\n");
+        assert_eq!(std::fs::read_to_string(dir.join("run-1.md")).unwrap(), "line one\nline two\n");
+        archive_result_to(&dir, "run-1", "second version");
+        assert_eq!(std::fs::read_to_string(dir.join("run-1.md")).unwrap(), "second version", "a retry overwrites");
+    }
 
     #[test]
     fn a_runs_event_stays_inside_its_guarded_trigger_data() {

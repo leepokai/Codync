@@ -445,6 +445,7 @@ impl Actor {
         self.agent_error = None;
         self.joined_failure = None;
         self.seg = Seg::None;
+        self.streamed = crate::routines::Streamed::default();
         self.tools.clear();
         self.plan_entry = None;
         self.last_text = None;
@@ -574,6 +575,7 @@ impl Actor {
         } else {
             Ok(final_text.clone())
         });
+        crate::chat::work::account_streamed(&self.hub, &self.cfg, &self.streamed);
         let goes_on = self.end_task(|| {
             if stopped {
                 Outcome::Stopped

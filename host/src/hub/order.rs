@@ -57,10 +57,16 @@ impl Hub {
 
     /// Apps connected now hear the switch as a `hopReview` event, the others in their next `hello`.
     pub fn set_hop_review(&self, on: bool) -> Result<()> {
-        if on { self.store.kv_set(HOP_REVIEW, "1") } else { self.store.kv_delete(HOP_REVIEW) }?;
-        // One step: the switch a send samples and the permits it may take are set together.
-        self.team.set_review_on(on);
-        let _ = self.events.send(serde_json::json!({"type": "hopReview", "enabled": on}));
+        // One step under the request lock a send takes: the key a restart reads, the switch a send samples and the
+        // event the apps hear change together. Two apps toggling at once cannot leave the key and the running value
+        // disagreeing (the one saved last wins in both), and the events keep that order.
+        self.team.flip_review(
+            on,
+            || if on { self.store.kv_set(HOP_REVIEW, "1") } else { self.store.kv_delete(HOP_REVIEW) },
+            || {
+                let _ = self.events.send(serde_json::json!({"type": "hopReview", "enabled": on}));
+            },
+        )?;
         // A process that already listed tools keeps that list until it restarts. Turning review on
         // is when a running non-lead, or a lead who already has a lift, gains the five tools.
         if on {
@@ -286,6 +292,53 @@ mod tests {
         assert!(hub.team.review_on());
         assert!(hub.team.explain("b", refusal, "why").is_ok(), "the review is open again, not stranded approved");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Two apps toggling the switch at once cannot leave the saved key and the running switch disagreeing: the save
+    /// happens in the same step under the lock a send samples. While that lock is held away from a toggle, the toggle
+    /// must not have saved anything yet; once it lands, the key, the running value and a restart's view all agree.
+    #[tokio::test]
+    async fn a_hop_review_toggle_saves_and_switches_in_one_step() {
+        let dir = std::env::temp_dir().join(format!("codync-hop-review-toggle-step-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("test.db");
+        {
+            let store = Store::open(&path).unwrap();
+            let hub = Hub::new(store, "order-test".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+            let mut saved_while_blocked = None;
+            let toggle = hub.team.with_lock_held(|| {
+                let toggle = {
+                    let hub = hub.clone();
+                    std::thread::spawn(move || hub.set_hop_review(true).unwrap())
+                };
+                let deadline = std::time::Instant::now() + std::time::Duration::from_millis(250);
+                while std::time::Instant::now() < deadline && hub.store.kv_get(super::HOP_REVIEW).is_none() {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                saved_while_blocked = hub.store.kv_get(super::HOP_REVIEW);
+                toggle
+            });
+            toggle.join().unwrap();
+            assert_eq!(
+                saved_while_blocked, None,
+                "a toggle saved the key while it was held at the switch, so a restart could disagree with the running value"
+            );
+            assert!(hub.hop_review_enabled(), "the toggle lands once the lock is free");
+            assert_eq!(hub.store.kv_get(super::HOP_REVIEW).as_deref(), Some("1"));
+            hub.set_hop_review(false).unwrap();
+            assert_eq!(
+                hub.store.kv_get(super::HOP_REVIEW),
+                None,
+                "turning it off takes the key with it in the same step"
+            );
+            assert!(!hub.hop_review_enabled());
+        }
+        // A host started over that store samples what the last toggle saved.
+        let store = Store::open(&path).unwrap();
+        let hub = Hub::new(store, "order-test".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+        hub.start().unwrap();
+        assert!(!hub.hop_review_enabled(), "the restart reads the switch the last toggle saved");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The switch survives a restart: a host started over a store whose key is set samples it as on, so a user who

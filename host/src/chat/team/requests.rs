@@ -514,6 +514,29 @@ impl Requests {
         }
     }
 
+    /// Turns hop review on or off, saving the key that seeds it at the next start in the same step and under the same
+    /// lock a send samples (`save`), then announces it (`announce`). Two apps toggling at once therefore cannot leave
+    /// the saved key and the running value disagreeing, and the apps hear the toggles in the order they landed.
+    pub fn flip_review(&self, on: bool, save: impl FnOnce() -> Result<()>, announce: impl FnOnce()) -> Result<()> {
+        let mut state = self.0.locked();
+        save()?;
+        state.review = on;
+        if !on {
+            state.review_epoch += 1;
+            state.approval_wakes.clear();
+            state.clear_permits();
+        }
+        announce();
+        Ok(())
+    }
+
+    /// Runs `while_held` with the request lock taken: a test sees whether a toggle saves before it can switch.
+    #[cfg(test)]
+    pub(crate) fn with_lock_held<R>(&self, while_held: impl FnOnce() -> R) -> R {
+        let _g = self.0.locked();
+        while_held()
+    }
+
     /// Spends `actor`'s permit when this send is the approved one. None when it is stale, missing, or a control turn.
     /// Tests use this to see whether a permit is still there. The send path claims through
     /// `claim_approved_send_within`.

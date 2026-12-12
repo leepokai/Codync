@@ -154,7 +154,7 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 50 # covers the 30 min wait for the dev cloud deploy below
     permissions:
       contents: write
       actions: read

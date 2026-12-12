@@ -31,7 +31,7 @@ The tools come from [cua-driver](https://github.com/trycua/cua) (MIT), which wor
 `host/src/screen/cua.rs` owns it. Telemetry and update checks are off.
 
 - **macOS**: Codync Screen runs `cua-driver mcp --direct --embedded` on its own stdin and stdout and relays the host's `driverTools` and `driverCall` to it as MCP `tools/list` and `tools/call`. One driver process serves every bot; it exits when Codync Screen does (its stdin closes) and starts again on the next call.
-- **Windows and Linux**: the host starts one daemon for every bot on first use, stopped with the host (`CUA_DRIVER_PARENT_LIVENESS_STDIN`: its stdin closes when the host ends, crash included), and speaks its line protocol with the session `codync-<bot>`: on Linux on a socket in a folder only this user can open (`$XDG_RUNTIME_DIR/codync[-dev]-cua`, mode 0700), on Windows on a named pipe with a random name.
+- **Windows and Linux**: the host starts one daemon for every bot on first use, stopped with the host (`CUA_DRIVER_PARENT_LIVENESS_STDIN`: its stdin closes when the host ends, crash included), and speaks its line protocol with the session `codync-<bot>`: on Linux on a socket in a folder only this user can open (`codync[-dev]-cua`, mode 0700, in `$XDG_RUNTIME_DIR`, else in Codync's data folder), on Windows on a named pipe with a random name.
 
 ### Who can reach the driver
 

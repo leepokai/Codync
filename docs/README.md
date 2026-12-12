@@ -91,6 +91,7 @@ Source review, a passing build, local integration tests and production acceptanc
 
 ## Plans
 
+- [Cloud review and CI automation](plans/review-and-ci-flow.md) (review on the pull request, Cloudflare deploys and release follow-up from CI; in progress)
 - [Personal agent: daily and project work](plans/personal-agent-experience.md) (the roadmap's first milestone; in progress) and [bots, projects and threads](plans/bots-projects-threads.md) (built; open questions left)
 - [Learning from DeepSeek's Super-agent](plans/superagent-lessons.md) (built except §2; §4 built, then reverted)
 - [Idle stop and the prompt cache](plans/idle-and-prompt-cache.md) (partly built)

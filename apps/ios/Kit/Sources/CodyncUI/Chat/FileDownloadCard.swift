@@ -25,7 +25,8 @@ struct FileDownloadCard: View {
         .padding(14)
         .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 16))
         .contentShape(RoundedRectangle(cornerRadius: 16))
-        .onTapGesture { if file.preview != nil { preview() } }
+        // Only a card that opens takes the tap: on any other it stays the conversation's, which puts the keyboard away.
+        .gesture(TapGesture().onEnded { preview() }, isEnabled: file.preview != nil)
         .contextActions(reactions: menu.reactions) {
             (file.preview == nil ? [] : [MenuItem("Preview", icon: "eye", action: preview)])
                 + menu.items(copy: file.showsAsImage ? ImageCopy.menuItems(source, model: model) : menu.textCopy)

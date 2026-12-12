@@ -120,7 +120,8 @@ const CHECKS = {
   required: ['checks', 'fixes', 'head'],
 }
 
-const HEAD = { type: 'object', properties: { head: { type: 'string' } }, required: ['head'] }
+// The pattern sends back an answer with words around the sha, which the script would read as no commit.
+const HEAD = { type: 'object', properties: { head: { type: 'string', pattern: '^[0-9a-f]{40}$' } }, required: ['head'] }
 
 const REVIEW = {
   type: 'object',

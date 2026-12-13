@@ -43,9 +43,8 @@ fn host_program() -> Option<String> {
     std::env::current_exe().ok()?.file_name()?.to_str().map(str::to_owned)
 }
 
-/// Whether detached work holds a restart after the agent loses its servers or fails to reopen a session.
-/// On Windows only reported tasks hold a restart: a process listing groups the agent's engine and its MCP servers
-/// with background work ([`runs_something_else`]).
+/// Whether the process tree alone identifies detached work that holds a restart.
+/// Windows jobs group the agent's engine and its MCP servers with background work ([`runs_something_else`]).
 #[cfg(unix)]
 pub(super) async fn holds_restart(acp: &Acp) -> bool {
     background_work(acp).await

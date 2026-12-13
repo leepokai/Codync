@@ -5,13 +5,28 @@ it refuses the bot's model. It logs every request to requests.jsonl in its folde
 import json
 import os
 import pathlib
+import socket
 import subprocess
 import sys
 import threading
 import time
 import uuid
 
+
+def listen_for_background_work():
+    server = socket.socket()
+    for port in range(20_000 + uuid.uuid4().int % 10_000, 32_000):
+        try:
+            server.bind(("127.0.0.1", port))
+        except OSError:
+            continue
+        server.listen()
+        return server
+    raise RuntimeError("no available port in the dev server range")
+
+
 if "background-worker" in sys.argv:
+    server = listen_for_background_work() if os.name == "nt" else None
     identity = f"{os.getpid()} {os.getppid()}"
     pathlib.Path("background.ready").write_text(identity, encoding="utf-8")
     deadline = time.monotonic() + 30

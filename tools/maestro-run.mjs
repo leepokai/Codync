@@ -120,7 +120,9 @@ function maestro(args, files, retries, results) {
     if (passed) return true
     // The driver is gone: no report (it never came up, as after an app crash on CI: "iOS driver not ready in time" on
     // every run after it, pairing included) or one saying so. A fresh boot gives the next attempt or run a working one.
-    if (reached.every((o) => o.unreported) || driverLost(text)) rebootSimulators(args[args.indexOf('--device') + 1].split(','))
+    // Before a retry, boot again even when the report doesn't say so: the driver can die after its last flow, and every
+    // flow of the retry then failed to connect to it.
+    if (left || reached.every((o) => o.unreported) || driverLost(text)) rebootSimulators(args[args.indexOf('--device') + 1].split(','))
     if (!left) return false
     const failed = text ? failedFlows(text) : []
     const again = files.filter((file) => failed.some((name) => basename(name, '.yaml') === basename(file, '.yaml')))

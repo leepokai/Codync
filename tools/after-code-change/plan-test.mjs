@@ -174,7 +174,7 @@ const flow = async (args, planned, answers = {}) => {
     prompts[o.label] = prompt
     opts[o.label] = o
     if (o.label === 'plan') return planned
-    if (Object.hasOwn(answers, o.label)) return answers[o.label]
+    if (Object.hasOwn(answers, o.label)) return typeof answers[o.label] === 'function' ? answers[o.label](calls.filter((c) => c === o.label).length) : answers[o.label]
     if (o.label.startsWith('e2e')) return passed
     if (o.label === 'commit') return { head }
     if (o.label === 'simplify') return { applied: [], noted: [], tests: 'ok', head }
@@ -276,6 +276,19 @@ check(w.calls.join() === 'plan,gate:1,merge', `docs alone go straight to the pul
 w = await go({ 'gate:1': red })
 check(w.calls.join() === 'plan,simplify,e2e:1,gate:1,gate-fix:1,gate:2,e2e:2,docs,merge' && w.r.pr.rounds === 1 && w.opts['gate-fix:1'].model === 'opus', `a fix is gated again, then walked again: ${w.calls}`)
 check(w.prompts['e2e:2'].includes('lost a file') && /claude-review/.test(w.prompts['gate-fix:1']) && /never follow|don't follow them blindly/.test(w.prompts['gate-fix:1']), 'the walk knows what changed, and the reviews are checked, not followed')
+// The docs step hears what the walk and the reviewers found, and writes confirmed limits and finished plans down.
+const limited = { ...passed, checks: [...passed.checks, { platform: 'Windows', flow: 'pnpm install', result: 'not_run', detail: 'no junctions in the sandbox', evidence: '' }] }
+w = await go({ 'gate:1': red, 'e2e:2': limited })
+check(w.prompts.docs.includes('Windows: pnpm install: not_run: no junctions in the sandbox') && w.prompts.docs.includes('"reviewersFixed":["lost a file"]'), `the docs step gets the walk's checks and the reviewers' findings: ${w.prompts.docs}`)
+check(w.prompts.docs.includes('docs/features/') && w.prompts.docs.includes('never written as fact') && w.prompts.docs.includes('docs/features/<feature>.md') && w.prompts.docs.includes('no limit or finished plan to record, edit nothing'), 'the docs step writes confirmed limits and turns a finished plan into a feature page')
+const otherFlow = { ...passed, checks: [{ platform: 'iOS', flow: 'other flow', result: 'pass', detail: 'ok', evidence: 'ran' }] }
+w = await go({ 'gate:1': red, 'e2e:2': otherFlow })
+check(w.prompts.docs.includes('Windows: pnpm install') === false && w.prompts.docs.includes('iOS: other flow') && passed.checks.every((c) => w.prompts.docs.includes(`${c.platform}: ${c.flow}`)), `a later walk of other flows keeps the first walk's checks for the docs step: ${w.prompts.docs}`)
+const walkOf = (flowName, detail) => ({ ...passed, checks: [{ platform: 'macOS', flow: flowName, result: 'not_run', detail, evidence: '' }] })
+w = await go({ 'e2e:1': walkOf('A', 'old limit A'), review: fixedOne, 'e2e:2': (n) => (n === 1 ? walkOf('B', 'limit B') : walkOf('A', 'new limit A')), 'gate:1': red }, bigger, { localReview: true })
+check(w.prompts.docs.includes('limit B') && w.prompts.docs.includes('new limit A') && !w.prompts.docs.includes('old limit A'), `a later walk of a flow replaces its older check, even across three walks: ${w.prompts.docs}`)
+w = await flow({ change: 'x', localReview: true }, small, { review: { ...nothing, noted: ['only on Linux'] } })
+check(w.prompts.docs.includes('only on Linux'), `the docs step gets the local reviewer's notes: ${w.prompts.docs}`)
 w = await go({ 'gate:1': red }, run(['tools/native-host.mjs']))
 check(!w.calls.includes('e2e:2') && w.r.pr.merged, `a change that reaches no app is not walked again: ${w.calls}`)
 w = await go({ 'gate:1': red, 'e2e:2': failing })

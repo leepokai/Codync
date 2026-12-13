@@ -50,9 +50,8 @@ impl Snapshot {
             .iter()
             .map(|path| {
                 let entry = read(path, &mut budget)?;
-                if has_special(&entry) {
-                    let special = io::Error::new(io::ErrorKind::InvalidInput, "a locked path holds a special file");
-                    return Err(crate::Error::Io(path.clone(), special));
+                if let Some(why) = unrestorable(&entry) {
+                    return Err(crate::Error::Io(path.clone(), io::Error::new(io::ErrorKind::InvalidInput, why)));
                 }
                 let root = writable
                     .iter()
@@ -180,11 +179,15 @@ fn ancestors(path: &Path) -> Ancestors {
     Ancestors::Intact
 }
 
-fn has_special(entry: &Entry) -> bool {
+/// Why `entry` couldn't be put back, refused when the snapshot is taken rather than half-restored later: a special
+/// file anywhere, and on Windows a symlink or junction too (the standard library can't make a junction, and a symlink
+/// needs Developer Mode or an administrator).
+fn unrestorable(entry: &Entry) -> Option<&'static str> {
     match entry {
-        Entry::Special => true,
-        Entry::Dir { children, .. } => children.iter().any(|(_, child)| has_special(child)),
-        _ => false,
+        Entry::Special => Some("a locked path holds a special file"),
+        Entry::Link(_) if cfg!(windows) => Some("a locked path holds a link, which can't be restored on Windows"),
+        Entry::Dir { children, .. } => children.iter().find_map(|(_, child)| unrestorable(child)),
+        _ => None,
     }
 }
 

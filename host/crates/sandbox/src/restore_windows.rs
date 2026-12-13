@@ -173,6 +173,16 @@ mod tests {
     }
 
     #[test]
+    fn a_snapshot_of_a_locked_folder_holding_a_junction_is_refused() {
+        let root = tree("junction-inside");
+        let hooks = root.join(r"project\.git\hooks");
+        junction(&hooks.join("shared"), &root.join("outside"));
+        let taken = crate::locks::Snapshot::take(std::slice::from_ref(&hooks), &[root.join("project")]);
+        assert!(taken.is_err(), "it would be deleted on restore and never put back");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn a_read_only_file_and_a_missing_path_are_put_back() {
         let root = tree("files");
         let project = root.join("project");

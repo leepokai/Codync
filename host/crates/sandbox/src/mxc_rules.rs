@@ -38,7 +38,9 @@ pub(crate) fn rules(policy: &Policy, volumes: &[PathBuf]) -> Result<Rules, crate
         denied: Vec::new(),
     };
     for hidden in &policy.hidden {
-        if hidden.parent().and_then(|above| nearest(policy, above)) == Some(Rule::Write) {
+        // Any writable folder above it, however deep a revealed one sits between them, can rename the hidden path
+        // (or a folder holding it) away from its rule.
+        if policy.writable.iter().any(|w| hidden.parent().is_some_and(|above| above.starts_with(w))) {
             return Err(crate::Error::Unenforceable(format!(
                 "{} is inside a writable folder, so it could be renamed out from under its rule",
                 hidden.display()
@@ -139,6 +141,12 @@ mod tests {
     fn a_hidden_path_inside_a_writable_root_is_refused() {
         let t = Tree::new("hidden-in-writable");
         let policy = Policy::default().write(t.0.join("project")).hide(t.0.join("project/keys"));
+        assert!(matches!(rules(&policy, &[]), Err(crate::Error::Unenforceable(_))));
+        // A revealed folder between them doesn't help: `project/a` can still be renamed away.
+        let policy = Policy::default()
+            .write(t.0.join("project"))
+            .reveal(t.0.join("project/a/r"))
+            .hide(t.0.join("project/a/r/keys"));
         assert!(matches!(rules(&policy, &[]), Err(crate::Error::Unenforceable(_))));
         // A writable folder inside a hidden one, and a hidden one inside that's revealed again, are fine.
         let policy = Policy::default().hide(t.0.join("hidden")).write(t.0.join("hidden/revealed"));

@@ -223,6 +223,9 @@ impl App {
         // Its header names its permissions as its agent lists them.
         if let Some(p) = &task.permissions {
             self.want_models(&p.agent, p.login_profile.as_deref());
+            if !task.is_plan() {
+                self.refresh_scoped_modes(&thread, &p.agent, p.login_profile.as_deref());
+            }
         }
         self.refresh_thread_pr(bot, &thread, task.pr.clone());
         let mut sheet = ThreadSheet::new(bot.to_owned(), task.id.clone(), thread);

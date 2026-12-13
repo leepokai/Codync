@@ -201,18 +201,41 @@ impl Actor {
         budget: Duration,
         progress: impl Fn(&str),
     ) -> Result<Conn> {
-        let (cmd, server) = resolve_candidate(&self.cfg, candidate, &env, progress).await?;
+        let (mut cmd, server) = resolve_candidate(&self.cfg, candidate, &env, progress).await?;
+        // Turbo is a launch flag on the official CLI only: the registry fallback has no such flag and a custom
+        // command is the user's own. The bot's mode and this turn's ceiling are checked again before every turn.
+        let turbo_flag =
+            server == codync_agent::backends::Server::Cli && super::modes::turbo_process_allowed(&self.cfg, &self.hub);
+        if turbo_flag {
+            if !cmd.args.is_empty() {
+                cmd.args.push(' ');
+            }
+            cmd.args.push_str(codync_agent::turbo::SKIP_PERMISSIONS);
+        }
         let mut command = [cmd.acp()];
         // A user-scope `codync` network server the agent loads knows it serves a bot.
         env.push((crate::mcp::BOT_ENV.into(), self.cfg.id.clone()));
         self.hub.set_runtime(&self.id(), |r| r.activity = "Starting agent…".into());
         own_memory::apply(&self.cfg, &mut env, &mut command).await;
         let background = if self.cfg.is_thread() { Background::Reported } else { Background::Unreported };
-        let conn = start_agent(&self.cfg.backend, server, &command[0], &self.cfg.cwd, &env, budget, background)
-            .await
-            .inspect_err(|e| {
-            tracing::info!(command = command[0].as_str(), error = format!("{e:#}"), "agent failed to start");
-        })?;
+        let conn =
+            match start_agent(&self.cfg.backend, server, &command[0], &self.cfg.cwd, &env, budget, background).await {
+                Ok(mut conn) => {
+                    // Only the flag Codync added is Turbo's: one in the user's own command is theirs to keep.
+                    conn.turbo = turbo_flag;
+                    if turbo_flag {
+                        analytics::turbo_launch(&self.hub, analytics::TurboLaunch::Started);
+                    }
+                    conn
+                }
+                Err(e) => {
+                    tracing::info!(command = command[0].as_str(), error = format!("{e:#}"), "agent failed to start");
+                    if turbo_flag {
+                        analytics::turbo_launch(&self.hub, analytics::TurboLaunch::Failed(&e));
+                    }
+                    return Err(e);
+                }
+            };
         self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &command[0]);
         crate::agent::shim::started(&self.hub, &self.cfg.backend, &conn.acp);
         Ok(conn)

@@ -81,6 +81,8 @@ SENSITIVE = (
     "apps/android/app/src/main/kotlin/com/codync/android/PushService.kt", "*/core/PushRelay.kt",
     # The cloud, the relays and the network between computers.
     "cloud/*", "relay/*", "private-relay/*", "host/crates/network/*",
+    # The OS sandbox that holds agents (plan threads, sandboxed bots).
+    "host/crates/sandbox/*", "host/src/sandbox/*", "host/src/sandbox.rs",
 )
 FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
 # (workflow, job) of the iPhone's macOS checks: kit.yml and ios-e2e.yml run only on pull requests into main

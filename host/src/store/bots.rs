@@ -366,6 +366,7 @@ mod tests {
             workflow: None,
             section: None,
             notify: None,
+            notification_level: None,
             projects: vec![],
             project_settings: None,
             shared_folders: std::collections::BTreeMap::new(),

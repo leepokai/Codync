@@ -57,6 +57,8 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// A group that is a conversation between two bots, opened from a bot's chat: in no list of bots. Nil for any other.
     public var conversation: Conversation?
     public var notify: Bool?
+    /// Its own notification level over each device's; nil follows them.
+    public var notificationLevel: NotificationLevel?
     /// Installed connector / skill ids this bot uses (see `Market.swift`).
     public var connectors: [String]
     public var skills: [String]
@@ -301,6 +303,7 @@ extension Bot {
         hidden = try c.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
         conversation = try? c.decodeIfPresent(Conversation.self, forKey: .conversation)
         notify = try c.decodeIfPresent(Bool.self, forKey: .notify)
+        notificationLevel = try c.decodeIfPresent(NotificationLevel.self, forKey: .notificationLevel)
         connectors = try c.decodeIfPresent([String].self, forKey: .connectors) ?? []
         skills = try c.decodeIfPresent([String].self, forKey: .skills) ?? []
         computer = try c.decodeIfPresent(Bool.self, forKey: .computer) ?? false

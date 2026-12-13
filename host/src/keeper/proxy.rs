@@ -71,7 +71,7 @@ async fn forward(keeper: &Arc<Keeper>, request: Request) -> Result<Response, Sta
     let url = target(&record, rest, request.uri().query()).map_err(|_| StatusCode::BAD_REQUEST)?;
     let (parts, body) = request.into_parts();
     let body = axum::body::to_bytes(body, MAX_BODY).await.map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)?;
-    if record.oauth.as_ref().is_some_and(|o| o.expires_at != 0 && o.expires_at <= now() + EARLY_SECS) {
+    if record.oauth.as_ref().is_some_and(expiring) {
         record = refreshed(keeper, &slot, record).await;
     }
     check_grant(keeper, &token, &slot, &record, &upstream)?;
@@ -85,6 +85,13 @@ async fn forward(keeper: &Arc<Keeper>, request: Request) -> Result<Response, Sta
         }
     }
     Ok(response(answer))
+}
+
+/// Whether a sign-in's token is due for a refresh: `EARLY_SECS` before it expires, or only once it has when nothing
+/// can renew it (no refresh token), since a refresh then ends the sign-in and the token still works until then.
+fn expiring(o: &record::OAuth) -> bool {
+    let early = if o.refresh_token.is_some() { EARLY_SECS } else { 0 };
+    o.expires_at != 0 && o.expires_at <= now() + early
 }
 
 /// The body and token refresh may have waited while the host replaced the connection.

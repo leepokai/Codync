@@ -177,7 +177,7 @@ text that isn't UTF-8). Closing it cancels the transfer and drops the copy.
 The content is untrusted. Text, HTML and SVG included, is shown as its source and never rendered or
 run. Links in a PDF open nothing.
 
-- iPhone: PDFKit's `PDFView`; a temporary file, deleted on close.
+- iPhone: PDFKit's `PDFView`; the file is read into memory and never written to disk.
 - Android: `PdfRenderer` in an isolated process (`isolatedProcess`), since the parser reads an
   untrusted file; a temporary file in the cache, deleted on close.
 - Desktop: Electron's built-in PDF viewer on the bytes served from `codync-preview://<file id>`

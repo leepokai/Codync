@@ -52,6 +52,8 @@ struct BotDetailsView: View {
     @State private var scroll = ScrollPosition(edge: .top)
     @State private var identityHeight: CGFloat = 0
     @State private var underTabs = false
+    /// Counts a blank sheet once it has stayed a moment (`detailsPageOutOfView`).
+    @State private var outOfView: Task<Void, Never>?
 
     init(botId: String, request: DetailsRequest, openCard: ((WorkTask) -> Void)? = nil, openArtifact: @escaping (ArtifactTarget) -> Void) {
         self.botId = botId
@@ -91,7 +93,16 @@ struct BotDetailsView: View {
                         .environment(\.cardStyle, .outlined)
                         .environment(\.noteLines, 2)
                 } header: {
-                    tabs
+                    // The tabs are pinned, so out of view the sheet is blank: its scroll sits past the page's end. The
+                    // frame between picking a page and the scroll back is blank too, so only one that stays counts.
+                    tabs.onScrollVisibilityChange(threshold: 0.01) { shown in
+                        outOfView?.cancel()
+                        guard !shown else { return }
+                        outOfView = Task {
+                            try? await Task.sleep(for: .seconds(1))
+                            if !Task.isCancelled { Analytics.shared.capture(.detailsPageOutOfView) }
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 20)

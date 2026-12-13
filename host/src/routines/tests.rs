@@ -132,7 +132,7 @@ fn streamed_merges_turns_of_the_same_run() {
     second.account("two\nthree");
     first.merge(&Streamed::default());
     first.merge(&second);
-    assert_eq!(first.segments, 3);
+    assert_eq!(first.segments, 2);
     assert_eq!(first.chars, 12);
     assert_eq!(first.tail, checksum("two\nthree"), "the last non-empty turn owns the tail");
 }

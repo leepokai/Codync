@@ -583,6 +583,8 @@ export interface ToolLabel {
 
 export interface EntryData {
   conversation?: ConversationLink
+  /** notice: why a turn ended early (`cancelled`: the user stopped it). */
+  stopReason?: string
   /** notice: the agent summarized its context; kept out of the chat. */
   compaction?: Compaction
   /** notice: the bot's chat starts over with this handoff (see `HandoffNotice`). */

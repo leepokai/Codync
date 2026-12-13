@@ -2941,6 +2941,7 @@
   "Already handed to the bot, too late to edit.": "이미 bot에 전달되어 편집할 수 없습니다.",
   "Handing it to the bot. Try again in a moment.": "bot에 전달하는 중입니다. 잠시 후 다시 시도하세요.",
   "That message isn't waiting anymore.": "이 메시지는 더 이상 대기 중이 아닙니다.",
+  "Nothing stopped to bring back.": "되돌릴 중지된 메시지가 없습니다.",
   "Back in the message box to edit": "입력란으로 돌아왔습니다. 편집할 수 있습니다",
   "Y edits": "Y 편집",
   "E edits": "E 편집",

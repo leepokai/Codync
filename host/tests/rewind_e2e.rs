@@ -83,3 +83,51 @@ async fn a_rewind_stops_the_running_turn_first() {
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(!host.prompts(&bot).iter().any(|p| p.contains("three waits")));
 }
+
+/// Whether the chat's last entry is a Stop's "Stopped." notice.
+async fn just_stopped(host: &Host, bot: &str) -> bool {
+    chat(host, bot).await.last().is_some_and(|e| e["kind"] == "notice" && e["data"]["stopReason"] == "cancelled")
+}
+
+#[tokio::test]
+async fn up_after_a_stop_brings_the_stopped_message_back_and_only_then() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Stops", "rewind_agent.py", "").await;
+    host.reply(&bot, "one WRITE a.txt").await;
+    let answered = host.call("recallStopped", json!({"botId": bot})).await;
+    assert_eq!(answered["refused"], "gone", "a message answered in full never comes back");
+
+    host.call("send", json!({"botId": bot, "text": "two HOLD", "clientNonce": "n-two"})).await;
+    common::eventually("the turn runs", Duration::from_secs(30), async || {
+        host.prompts(&bot).iter().any(|p| p.contains("HOLD"))
+    })
+    .await;
+    host.call("send", json!({"botId": bot, "text": "three waits", "clientNonce": "n-three"})).await;
+    host.call("stop", json!({"botId": bot})).await;
+    common::eventually("the turn stopped", Duration::from_secs(30), async || just_stopped(&host, &bot).await).await;
+
+    let back = host.call("recallStopped", json!({"botId": bot, "draftMerged": false})).await;
+    assert_eq!(back["text"], "two HOLD\n\nthree waits", "the stopped message and the one Stop dropped: {back}");
+    let left = texts(&chat(&host, &bot).await);
+    assert!(left.iter().any(|t| t.starts_with("one")), "{left:?}");
+    assert!(!left.iter().any(|t| t.contains("two") || t == "Stopped."), "{left:?}");
+    assert!(host.workspace(&bot).join("a.txt").exists(), "the folder stays as it is");
+    let again = host.call("recallStopped", json!({"botId": bot})).await;
+    assert_eq!(again["refused"], "gone", "nothing stopped is left");
+
+    // A message sent after a Stop ends the moment.
+    host.call("send", json!({"botId": bot, "text": "four HOLD", "clientNonce": "n-four"})).await;
+    common::eventually("the turn runs", Duration::from_secs(30), async || {
+        host.prompts(&bot).iter().any(|p| p.contains("four HOLD"))
+    })
+    .await;
+    host.call("stop", json!({"botId": bot})).await;
+    common::eventually("the turn stopped", Duration::from_secs(30), async || just_stopped(&host, &bot).await).await;
+    host.reply(&bot, "five").await;
+    assert_eq!(host.call("recallStopped", json!({"botId": bot})).await["refused"], "gone");
+    let refused = host.refused("recallStopped", json!({"botId": "nope"})).await;
+    assert!(refused.contains("unknown bot"), "{refused}");
+}

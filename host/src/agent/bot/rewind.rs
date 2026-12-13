@@ -6,7 +6,7 @@
 //! artifacts) stays. A running turn of this chat is stopped first; the rewind happens once the running turn has ended
 //! (`next_in_queue`).
 
-use super::{Actor, Queued};
+use super::{Actor, Queued, RecallAsk, RecallRefused, Recalled};
 use crate::agent::{versions, workspace};
 use crate::analytics::{self, Event};
 use crate::chat::work;
@@ -14,7 +14,7 @@ use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, EntryKind};
 use anyhow::Result;
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use tokio::sync::oneshot;
@@ -70,6 +70,11 @@ impl std::fmt::Display for Refused {
 }
 
 impl std::error::Error for Refused {}
+
+/// One of the user's own messages (not one the host wrote for them).
+fn own_message(e: &Entry) -> bool {
+    e.kind == EntryKind::User.as_str() && e.data["from"] != "host"
+}
 
 /// What became of the bot's folder (`folder` on the reply and the event).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -146,7 +151,7 @@ impl Actor {
             return;
         }
         let Some(pending) = self.rewinding.take() else { return };
-        let result = self.rewound(&pending.entry, pending.folder).await;
+        let result = self.rewound(&pending.entry, pending.folder).await.map(|(done, _)| done);
         match &result {
             Ok(done) => {
                 let p = json!({
@@ -154,6 +159,7 @@ impl Actor {
                     "folder": done.folder,
                     "removed": done.removed,
                     "stopped": pending.stopped,
+                    "via": "menu",
                     "thread": self.cfg.is_thread(),
                     "agent": self.cfg.backend,
                 });
@@ -167,13 +173,13 @@ impl Actor {
     fn rewind_failed(&self, error: &anyhow::Error) {
         tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't rewind the chat");
         let reason = error.downcast_ref::<Refused>().map_or("other", |r| r.as_str());
-        let p = json!({"outcome": "failed", "reason": reason, "thread": self.cfg.is_thread()});
+        let p = json!({"outcome": "failed", "reason": reason, "thread": self.cfg.is_thread(), "via": "menu"});
         analytics::capture(&self.hub, Event::ChatRewound, p.as_object().cloned().unwrap_or_default());
     }
 
     /// Takes the chat back to `entry`, lets the session go and owes the next message a recap; with `folder`, brings
-    /// the bot's folder back too. The message's text, for the user's message box.
-    async fn rewound(&mut self, entry: &Entry, folder: bool) -> Result<Rewound> {
+    /// the bot's folder back too. The message's text, for the user's message box, and the entries taken back.
+    async fn rewound(&mut self, entry: &Entry, folder: bool) -> Result<(Rewound, Vec<Entry>)> {
         // The message may have gone meanwhile (a Stop's cancelled message is still there; an unqueue isn't).
         let entry = self.rewind_point(&entry.id)?;
         let removed = self.hub.rewind_entries(&self.cfg.id, entry.seq)?;
@@ -197,7 +203,49 @@ impl Actor {
         let folder = if folder { self.rewind_folder(&entry).await } else { Folder::Kept };
         self.hub.emit_bot(&self.cfg.id);
         let text = entry.data["text"].as_str().unwrap_or_default().to_owned();
-        Ok(Rewound { text, removed: removed.len(), folder })
+        Ok((Rewound { text, removed: removed.len(), folder }, removed))
+    }
+
+    /// `recallStopped`, ↑ in the empty box right after a Stop: the message the stopped turn started with comes back to
+    /// the box, with the queued ones the Stop dropped, by a rewind to it that leaves the folder as it is. Only while
+    /// the turn's "Stopped." notice is still the last thing in the bot's own chat and no turn runs.
+    pub(super) async fn recall_stopped(&mut self, ask: RecallAsk) -> Result<Recalled, RecallRefused> {
+        let mut p = json!({"via": "up_after_stop", "thread": false, "draftMerged": ask.draft_merged});
+        let answer = match self.stopped_message() {
+            Some(entry) => self.rewound(&entry, false).await.map_err(|error| {
+                tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't recall the stopped message");
+                "other"
+            }),
+            None => Err("not_stopped"),
+        };
+        let answer = answer.map(|(done, taken)| {
+            let own: Vec<&Value> = taken.iter().filter(|e| own_message(e)).map(|e| &e.data).collect();
+            p["outcome"] = "rewound".into();
+            p["removed"] = done.removed.into();
+            p["messages"] = own.len().into();
+            p["folder"] = json!(Folder::Kept);
+            p["stopped"] = false.into();
+            p["agent"] = self.cfg.backend.clone().into();
+            Recalled::merged(own.into_iter())
+        });
+        if let Err(reason) = answer {
+            p["outcome"] = "failed".into();
+            p["reason"] = reason.into();
+        }
+        analytics::capture(&self.hub, Event::ChatRewound, p.as_object().cloned().unwrap_or_default());
+        answer.map_err(|_| RecallRefused::Gone)
+    }
+
+    /// The message a Stop just interrupted: the first of the user's own in the stopped turn, while that turn's
+    /// "Stopped." notice is the last entry of the bot's own chat (anything after it, a new message or a task's
+    /// report, means the moment passed).
+    fn stopped_message(&self) -> Option<Entry> {
+        if self.turn.is_some() || self.rewinding.is_some() || self.cfg.is_thread() {
+            return None;
+        }
+        let last = self.hub.store.history(&self.cfg.id, i64::MAX, 1).ok()?.pop()?;
+        let stopped = last.kind == EntryKind::Notice.as_str() && last.data["stopReason"] == "cancelled";
+        stopped.then(|| self.hub.store.turn_start(&self.cfg.id, last.turn)).flatten()
     }
 
     async fn rewind_folder(&self, entry: &Entry) -> Folder {

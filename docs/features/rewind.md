@@ -72,6 +72,30 @@ bot's own folder. The confirm dialog says so in one line.
   has no message picking to point at one of the user's messages; a thread is rewound from the desktop or a phone.
 - Analytics: `chat_rewound` from the host with `outcome`, `folder`, `removed`, `stopped`, `thread`.
 
+## Up after a Stop
+
+Right after a Stop, ↑ in the empty message box of a bot's own chat brings back the message the Stop interrupted, as
+↑ brings back a queued message ([composer](../guides/composer.md)), so it can be changed and sent again.
+
+- When: no turn runs, the chat's newest entry (by `seq`) is that Stop's "Stopped." notice (`stopReason: cancelled`),
+  and no message is queued (a queued one comes back first, as before). Anything after the notice, a new message or a
+  task's report, ends it; a turn that ended on its own never qualifies, so a message answered in full never comes
+  back. No time limit.
+- What the host does (`recallStopped`, `Actor::recall_stopped`): it finds the user's own first message of the stopped
+  turn (`Store::turn_start`) and rewinds to it without the folder. The stopped message, the partial reply and tool
+  steps of that turn, the queued messages the Stop dropped (*Not sent — stopped*) and the notice leave the chat; the
+  session goes and the next message opens a new one with the recap, as any rewind. The answer is `recallQueued`'s
+  (`{text, attachments, replyTo?, pasted?}`): the words of every message taken back, oldest first and a blank line
+  apart, their files, the first one's quote and what was pasted. Otherwise `{refused: "gone"}`.
+- **What changed stays**: files the agent edited before the Stop are not put back (the folder is never touched); use
+  **Rewind with folder** for that.
+- Clients: desktop (`store.recallStopped`, `stopNotice` in `shared/recall.ts`) and the terminal chat
+  (`recalls_stopped` / `recall_stopped` in `tui/app/queue.rs`; otherwise ↑ in an empty box scrolls), both gated on a
+  2.62.1 host. Not in threads: a thread's Stop ends its task, so ↑ there only recalls queued messages. Not on the
+  iPhone or Android, which have no ↑ key.
+- Analytics: `chat_rewound` with `via: up_after_stop`, `messages` (the user's messages taken back), `draftMerged`, and
+  `reason: not_stopped` when nothing qualified.
+
 ## Double Esc
 
 In the desktop chat and thread view and in the terminal chat (not its thread view, where Esc closes the view),

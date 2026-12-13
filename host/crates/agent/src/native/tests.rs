@@ -190,6 +190,20 @@ fn claude_compaction_starts_and_ends_under_one_id() {
 
 /// `/compact` on a full conversation: the turn's `result` carries no reading from before the summary.
 #[test]
+fn a_failed_claude_compaction_keeps_the_size_it_left() {
+    let mut reader = claude::Reader::new();
+    let result = json!({"type": "result", "subtype": "success", "is_error": false,
+        "modelUsage": {"claude-opus-5-5": {"contextWindow": 1_000_000}}});
+    reader.read(json!({"type": "stream_event", "event": {"type": "message_start", "message": {"usage":
+        {"input_tokens": 3, "cache_read_input_tokens": 199_500, "cache_creation_input_tokens": 1_471}}}}));
+    reader.read(result.clone());
+    reader.read(json!({"type": "system", "subtype": "status", "status": "compacting"}));
+    reader.read(json!({"type": "system", "subtype": "status", "status": null, "compact_result": "failed"}));
+    let after = reader.read(result).events;
+    assert!(after.iter().any(|e| matches!(e, Event::Usage(u) if u.used == Some(200_974))), "{after:?}");
+}
+
+#[test]
 fn a_claude_compaction_turn_reports_no_use_from_before_it() {
     let mut reader = claude::Reader::new();
     let result = json!({"type": "result", "subtype": "success", "is_error": false,

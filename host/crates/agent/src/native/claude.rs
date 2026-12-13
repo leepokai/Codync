@@ -101,18 +101,23 @@ impl Reader {
             return vec![self.compaction(false)];
         }
         if line["compact_result"] == "failed" && self.compacting {
-            return self.compacted();
+            return self.compaction_ended();
         }
         Vec::new()
     }
 
     fn compacted(&mut self) -> Vec<Event> {
+        // The last model call measured the context before the summary: the next one measures it again.
+        self.context = None;
+        self.compaction_ended()
+    }
+
+    /// The compaction ended, done or failed; a failed one leaves the context as it was.
+    fn compaction_ended(&mut self) -> Vec<Event> {
         if !self.compacting {
             self.compactions += 1;
         }
         self.compacting = false;
-        // The last model call measured the context before the summary: the next one measures it again.
-        self.context = None;
         vec![self.compaction(true)]
     }
 

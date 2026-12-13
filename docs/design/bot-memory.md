@@ -492,7 +492,7 @@ to true "does not turn idle compaction on".
 the first report made after the compaction: a finished compaction drops the usage reported before it (until the next
 report the conversation counts as empty, so it doesn't roll over cold either), and Codync's Claude adapter reports no
 use for the `/compact` turn itself, whose last model call ran before the summary; the next turn's first call measures
-it.
+it. A compaction that failed keeps its reading: nothing was summarized.
 
 - Claude Code added a 3-attempt circuit breaker in 2.1.76 and thrash detection in 2.1.89, and still fixed
   "conversations being compacted over and over" in 2.1.301.

@@ -91,7 +91,7 @@ pub enum Decision {
 impl Conversation {
     /// The agent reported its context use.
     pub fn usage(&mut self, used: u64, size: u64) {
-        if self.compactions > 0 && self.after.is_none() && self.turns_since == 0 {
+        if self.compactions > 0 && self.after.is_none() {
             self.after = Some(used);
         }
         self.used = used;
@@ -324,6 +324,17 @@ mod tests {
         }
         c.used = 201_000;
         assert_eq!(at_turn_end(&c, E, NOW + HOUR_MS), Decision::Compact, "the last one left 30% of the trigger");
+    }
+
+    #[test]
+    fn a_compaction_whose_turn_ended_unmeasured_takes_the_next_report_as_its_size() {
+        let mut c = Conversation { used: 200_974, ..full() };
+        c.compacted(false, false, NOW);
+        c.turn_ended(NOW);
+        c.usage(150_000, 1_000_000);
+        assert_eq!(c.after, Some(150_000), "a user's /compact turn reports no use");
+        c.usage(160_000, 1_000_000);
+        assert_eq!(c.after, Some(150_000), "only the first report after it");
     }
 
     #[test]

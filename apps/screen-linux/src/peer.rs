@@ -3,8 +3,14 @@
 //! and run as our user (`SO_PEERCRED`); anything else is hung up on unread and reported to the real
 //! host once we reach it (`refused`). The host checks us the same way (`host/src/screen/peer.rs`).
 
+use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
+use std::time::{Duration, Instant};
 use tokio::net::UnixStream;
+
+/// How often a refusal for the same reason is logged: a host that keeps failing the check is
+/// retried every 2 s for as long as it runs.
+const LOG_EVERY: Duration = Duration::from_secs(600);
 
 /// Why the peer isn't our host, as `screen_peer_refused` reports it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -41,6 +47,25 @@ pub fn check_host(sock: &UnixStream, host: u32) -> Result<(), Refusal> {
     }
 }
 
+/// When each refusal reason was last logged: the first is logged, then at most once per [`LOG_EVERY`].
+#[derive(Default)]
+pub struct RefusalLog(HashMap<Refusal, Instant>);
+
+impl RefusalLog {
+    /// Whether a refusal for `reason` at `now` should be logged (and, if so, remembers it was).
+    pub fn should_log(&mut self, reason: Refusal, now: Instant) -> bool {
+        if self
+            .0
+            .get(&reason)
+            .is_some_and(|at| now.duration_since(*at) < LOG_EVERY)
+        {
+            return false;
+        }
+        self.0.insert(reason, now);
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -54,5 +79,16 @@ mod tests {
             check_host(&ours, std::os::unix::process::parent_id()),
             Err(Refusal::NotOurs)
         );
+    }
+
+    /// A host refused every 2 s is logged once per interval, each reason on its own.
+    #[test]
+    fn repeated_refusals_are_logged_once_per_interval() {
+        let mut log = RefusalLog::default();
+        let start = Instant::now();
+        assert!(log.should_log(Refusal::NotOurs, start));
+        assert!(!log.should_log(Refusal::NotOurs, start + Duration::from_secs(2)));
+        assert!(log.should_log(Refusal::Unidentified, start + Duration::from_secs(2)));
+        assert!(log.should_log(Refusal::NotOurs, start + LOG_EVERY));
     }
 }

@@ -39,6 +39,12 @@ final class HostLink {
     private(set) var isConnected = false
     /// Hosts refused since the last report, told to the next host that passes.
     private(set) var refused: [PeerRefusal: Int] = [:]
+    /// When each reason was last logged: a host that keeps failing the check (a Homebrew or
+    /// `cargo run` host) is retried every 2 s, and logged only once per `refusalLogEvery`.
+    private var refusalLogged: [PeerRefusal: ContinuousClock.Instant] = [:]
+    static let refusalLogEvery: Duration = .seconds(600)
+    /// Where refusals are logged (tests collect them).
+    var log: @MainActor (String) -> Void = { NSLog("%@", $0) }
     /// Runs on every (re)connect: the host forgets us when we drop.
     var onConnect: (@MainActor () -> Void)?
     var onDisconnect: (@MainActor () -> Void)?
@@ -68,7 +74,7 @@ final class HostLink {
         if let refusal = verify(fd) {
             close(fd)
             refused[refusal, default: 0] += 1
-            NSLog("Codync Screen: refused a process on screen.sock that isn't codync-host (\(refusal.rawValue))")
+            logRefusal(refusal)
             return retry()
         }
         let io = DispatchIO(type: .stream, fileDescriptor: fd, queue: .main) { _ in close(fd) }
@@ -131,6 +137,15 @@ final class HostLink {
         channel = nil
         c.close()
         retry()
+    }
+
+    /// Logs the first refusal for each reason, then at most once per `refusalLogEvery`.
+    private func logRefusal(_ reason: PeerRefusal) {
+        let now = ContinuousClock.now
+        if let last = refusalLogged[reason], now - last < Self.refusalLogEvery { return }
+        refusalLogged[reason] = now
+        let count = refused[reason] ?? 0
+        log("Codync Screen: refused a process on screen.sock that isn't codync-host (\(reason.rawValue), \(count) since the last report)")
     }
 
     private func reportRefusals() {

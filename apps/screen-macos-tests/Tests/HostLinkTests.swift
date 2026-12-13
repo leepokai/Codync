@@ -150,6 +150,20 @@ private func socketPath() -> String {
     #expect(cancelled == true)
 }
 
+/// A host that keeps failing the check is retried every 2 s but logged once, while every refusal is counted.
+@Test @MainActor func aRepeatedRefusalIsLoggedOnce() async throws {
+    let host = try Host()
+    defer { host.stop() }
+    let link = HostLink(path: host.path, verify: { _ in .wrongSignature })
+    defer { link.stop() }
+    var logged: [String] = []
+    link.log = { logged.append($0) }
+    for _ in 0..<5 { link.start() }
+    #expect(link.refused == [.wrongSignature: 5])
+    #expect(logged.count == 1)
+    #expect(logged.first?.contains("wrong_signature") == true)
+}
+
 /// A listener that isn't the host gets hung up on unread, and the real host hears about it.
 @Test @MainActor func aListenerThatFailsTheCheckIsRefusedAndReported() async throws {
     let host = try Host()

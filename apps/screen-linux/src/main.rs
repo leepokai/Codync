@@ -80,6 +80,7 @@ async fn main() -> Result<()> {
     // The host that started us: the only one we talk to (`peer.rs`).
     let host = std::os::unix::process::parent_id();
     let mut refused: HashMap<peer::Refusal, u64> = HashMap::new();
+    let mut logged = peer::RefusalLog::default();
     loop {
         if std::os::unix::process::parent_id() != host {
             tracing::info!("codync-host that started us is gone; quitting");
@@ -88,11 +89,15 @@ async fn main() -> Result<()> {
         match UnixStream::connect(data_dir().join("screen.sock")).await {
             Ok(sock) => {
                 if let Err(reason) = peer::check_host(&sock, host) {
-                    tracing::warn!(
-                        reason = reason.name(),
-                        "refused a process on screen.sock that isn't our codync-host"
-                    );
-                    *refused.entry(reason).or_default() += 1;
+                    let count = refused.entry(reason).or_default();
+                    *count += 1;
+                    if logged.should_log(reason, std::time::Instant::now()) {
+                        tracing::warn!(
+                            reason = reason.name(),
+                            count = *count,
+                            "refused a process on screen.sock that isn't our codync-host"
+                        );
+                    }
                     drop(sock);
                     tokio::time::sleep(Duration::from_secs(2)).await;
                     continue;

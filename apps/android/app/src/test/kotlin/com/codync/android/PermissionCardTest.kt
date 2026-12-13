@@ -45,4 +45,12 @@ class PermissionCardTest {
         assertEquals("«Allowed once»", permissionOutcomeLabel(answered("missing"), tr))
         assertEquals("«Answered»", permissionOutcomeLabel(answered("gone"), tr))
     }
+
+    @Test fun `a card asked again after a host restart points to its new card`() {
+        val expired = { again: Boolean ->
+            JsonObject(mapOf("status" to JsonPrimitive("expired"), "askedAgain" to JsonPrimitive(again)))
+        }
+        assertEquals("«Asked again below»", permissionOutcomeLabel(expired(true), tr))
+        assertEquals("«Expired — the agent moved on»", permissionOutcomeLabel(expired(false), tr))
+    }
 }

@@ -2,7 +2,7 @@ import type { AnalyticsEvent, SignInFailure, SignInProvider } from './analytics'
 import type { SharedFile } from './models'
 import type { SSHBridge } from './ssh'
 import type { ScreenAgentState } from './computer-access'
-import type { AlertKind, DesktopAlert } from './alerts'
+import type { AlertKind, DesktopAlert, DeviceLevel } from './alerts'
 import type { IslandRect, IslandScreen, IslandSummary } from './island'
 import type { VoiceKey, VoiceShortcut } from './voice-shortcut'
 import type { ErrorReport } from './error-report'
@@ -264,13 +264,13 @@ export interface CodyncBridge {
     setCalling(on: boolean): void
   }
   ssh: SSHBridge
-  /** System notifications for hosts' alerts (shared/alerts.ts): off until the user turns them on, since a phone gets the same ones. */
+  /** System notifications for hosts' alerts (shared/alerts.ts): off until the user picks a level, since a phone gets the same ones. */
   notifications: {
     /** False where the system shows none (a Linux desktop without a notification server). */
     supported: boolean
-    enabled(): Promise<boolean>
-    setEnabled(on: boolean): Promise<boolean>
-    /** Shown only while turned on; a click opens its bot. */
+    level(): Promise<DeviceLevel>
+    setLevel(level: DeviceLevel): Promise<DeviceLevel>
+    /** Shown only when the level sounds for it; a click opens its bot. */
     show(alert: DesktopAlert): void
   }
   /** The notch island (shared/island.ts): its setting, the chat window's summary, and the island window's side. */

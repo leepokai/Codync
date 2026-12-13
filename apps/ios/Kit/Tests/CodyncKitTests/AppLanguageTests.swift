@@ -197,6 +197,17 @@ extension AppLanguageTests {
         store.removeObject(forKey: AppLanguage.storageKey)
     }
 
+    /// The widget extension is another process: it sees the app's choice only through the App Group.
+    @Test func aChoiceAnotherProcessWroteIsReadWithoutARestart() {
+        let key = AppLanguage.storageKey
+        let before = AppLanguage.defaults.string(forKey: key)
+        defer { AppLanguage.defaults.set(before, forKey: key) }
+        AppLanguage.defaults.set(AppLanguage.ko.rawValue, forKey: key)
+        #expect(AppLanguage.preference() == .ko)
+        UserDefaults(suiteName: SharedStore.appGroup)?.set(AppLanguage.de.rawValue, forKey: key)
+        #expect(AppLanguage.preference() == .de)
+    }
+
     @Test func followUpNoticesTranslateAroundTheWaitAndKeepTheNote() {
         func hant(_ text: String) -> String { L10n.tr(text, preference: .zhHant, systemIsChinese: false) }
         #expect(hant("Follow-up in 1 minute: Settings") == "1 分鐘後跟進：Settings")

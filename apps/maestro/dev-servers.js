@@ -11,7 +11,21 @@ const api = (method, body) => {
 }
 
 if (typeof CLEANUP !== 'undefined') {
-  if (output.bot) api('deleteBot', { botId: output.bot.id })
+  if (output.bot) {
+    // What the host saw, in maestro.log: on CI a server has shown Running with no port (2026-12-12), and its state and
+    // logs say why.
+    const call = (name, args) => api('chatCall', { botId: output.bot.id, name, arguments: args })
+    try {
+      const { servers } = call('list_dev_servers', {})
+      console.log(`dev servers at the end: ${JSON.stringify(servers)}`)
+      for (const server of servers) {
+        console.log(`${server.name} logs: ${JSON.stringify(call('dev_server_logs', { id: server.id, lines: 40 }))}`)
+      }
+    } catch (e) {
+      console.log(`couldn't read the dev servers: ${e}`)
+    }
+    api('deleteBot', { botId: output.bot.id })
+  }
 } else {
   const name = `Dev server check ${Math.random().toString(36).slice(2, 6)}`
   const bot = api('createBot', {

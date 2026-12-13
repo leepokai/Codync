@@ -11,6 +11,8 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.work.*
 import com.codync.android.core.*
+import com.codync.android.design.systemScript
+import com.codync.android.design.translate
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.installations.FirebaseInstallations
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -88,7 +90,7 @@ object PushDelivery {
             feed.all().forEach { active.call("unregisterActivity", body("botId" to it.botId)) }
             feed.clear()
         }
-        if (!computer.notifications || !permitted) {
+        if (computer.notificationLevel == NotificationLevel.Off || !permitted) {
             active.call("unregisterDevice")
             if (!permitted || !PushPreferences.tasks(context) || feed.all().none { !it.finished }) return
         }
@@ -101,19 +103,22 @@ object PushDelivery {
             }.addOnFailureListener { error -> continuation.resumeWith(Result.failure(error)) }
         }
         val identity = withContext(Dispatchers.IO) { local.identity() }
-        if (computer.notifications) {
+        if (computer.notificationLevel != NotificationLevel.Off) {
             val ticket = PushRelay.ticket(BuildConfig.PUSH_RELAY_URL, token, local.referenceId, computer.id)
             currentCoroutineContext().ensureActive()
-            active.call("registerDevice", buildJsonObject {
-                put("ticket", ticket); put("relay", BuildConfig.PUSH_RELAY_URL); put("name", Build.MODEL.take(100))
-                put("pushKey", identity.pushKey); put("ctx", local.referenceId)
-            })
+            active.call("registerDevice", registration(ticket, BuildConfig.PUSH_RELAY_URL, Build.MODEL.take(100), identity.pushKey,
+                local.referenceId, computer.notificationLevel))
         }
         if (PushPreferences.tasks(context)) for (watch in feed.all().filter { !it.finished }) {
             val activity = PushRelay.ticket(BuildConfig.PUSH_RELAY_URL, token, local.referenceId, computer.id, watch.botId, watch.taskId)
             currentCoroutineContext().ensureActive()
             active.call("registerActivity", body("botId" to watch.botId, "ticket" to activity))
         }
+    }
+
+    /** `registerDevice`'s body. Off isn't one: that phone unregisters instead. */
+    fun registration(ticket: String, relay: String, name: String, pushKey: String, ctx: String, level: NotificationLevel) = buildJsonObject {
+        put("ticket", ticket); put("relay", relay); put("name", name); put("pushKey", pushKey); put("ctx", ctx); put("level", level.wire)
     }
 
     suspend fun background(context: Context) = gate.withLock {
@@ -198,7 +203,7 @@ class PushService : FirebaseMessagingService() {
                     NotificationDisplay.task(context, scope, computerId, watch)
                     return
                 }
-                if (!computer.notifications || PushDelivery.foreground) return
+                if (computer.notificationLevel == NotificationLevel.Off || PushDelivery.foreground) return
                 var alert = PushAlert(title = context.getString(R.string.app_name), body = "A bot has an update.")
                 try {
                     if (local.hasIdentity()) {
@@ -207,7 +212,7 @@ class PushService : FirebaseMessagingService() {
                     }
                 } catch (_: Exception) { /* Locked/unavailable key: show only a generic fallback. */ }
                 NotificationDisplay.alert(context, scope, computerId, botId, alert, data["category"], token(data["workflowId"]), token(data["runId"]),
-                    token(data["stepId"]), token(data["threadId"]))
+                    token(data["stepId"]), token(data["threadId"]), channel = NotificationDisplay.alertChannel(data))
             } catch (_: Exception) { /* A malformed push cannot crash the Firebase service. */ }
             }
         }
@@ -217,6 +222,10 @@ class PushService : FirebaseMessagingService() {
 internal object NotificationDisplay {
     const val ALERTS = "codync-alerts"
     const val TASKS = "codync-tasks"
+    /** Alerts the computer's or the bot's level holds the sound of: no sound, no heads-up. */
+    const val QUIET = "codync-quiet"
+    /** The channel a chat's alert goes on: the relay marks a silent push `silent: "1"`. */
+    fun alertChannel(data: Map<String, String>) = if (data["silent"] == "1") QUIET else ALERTS
     /** The tapped alert's kind (the host's `AlertKind`), for `notification_opened`. */
     const val ALERT_KIND = "codync:alertKind"
     const val WORKFLOW_ID = "codync:workflowId"
@@ -230,6 +239,12 @@ internal object NotificationDisplay {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(ALERTS, "Bot updates", NotificationManager.IMPORTANCE_HIGH))
         manager.createNotificationChannel(NotificationChannel(TASKS, "Delegated tasks", NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel(QUIET, translated(context, "Quiet updates"), NotificationManager.IMPORTANCE_LOW))
+    }
+    private fun translated(context: Context, text: String): String {
+        val tag = context.resources.configuration.locales[0].toLanguageTag()
+        val language = AppLanguageStore.get(context)
+        return translate(text, language.resolved(tag), systemScript(tag) != null, AppLanguageStore.phrases(context, language, tag))
     }
     private fun open(context: Context, scope: String, computer: String, bot: String, workflowId: String? = null, runId: String? = null,
         stepId: String? = null, threadId: String? = null): Intent {
@@ -257,11 +272,11 @@ internal object NotificationDisplay {
     }
     /** The alert's title, what happened and its text; with the chat's face, a conversation from the bot. */
     fun alert(context: Context, scope: String, computer: String, bot: String, alert: PushAlert, kind: String?, workflowId: String? = null, runId: String? = null,
-        stepId: String? = null, threadId: String? = null) {
+        stepId: String? = null, threadId: String? = null, channel: String = ALERTS) {
         channels(context)
         // A thread's alert has its own slot: its bot's chat, and the other threads under it, keep theirs.
         val tag = alertTag(scope, computer, threadId ?: bot)
-        val builder = builder(context, scope, computer, bot, ALERTS, kind.orEmpty(), workflowId, runId, stepId, threadId).setContentTitle(alert.title).setContentText(alert.body)
+        val builder = builder(context, scope, computer, bot, channel, kind.orEmpty(), workflowId, runId, stepId, threadId).setContentTitle(alert.title).setContentText(alert.body)
             .setSubText(alert.subtitle).setStyle(NotificationCompat.BigTextStyle().bigText(alert.body))
             .setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .addExtras(android.os.Bundle().apply { putString(ALERT_KIND, kind) })

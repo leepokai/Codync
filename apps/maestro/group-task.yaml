@@ -31,6 +31,10 @@ onFlowComplete:
     commands:
       - launchApp:
           appId: com.pokai.Codync.android.dev
+# The list comes from the host after the launch, later than a tap waits on a busy CI runner.
+- extendedWaitUntil:
+    visible: ${output.group}
+    timeout: 60000
 - tapOn: ${output.group}
 - extendedWaitUntil:
     visible: "Started: ${output.title}"

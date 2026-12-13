@@ -198,9 +198,9 @@ user saves username and password there (or in Credentials → Sign-ins), and the
 is resumed with the login's id. The `computer` tool `type_login {login, field}`
 types it into the focused field and returns only the outcome (or, with Linux's
 portal tools, a screenshot). Before typing, the focused field is read: the app, the
-page URL (macOS AX `AXWebArea`/`AXURL`, Linux AT-SPI `DocURL`, both through the screen
-helper's `focusedField`; Windows the UI Automation documents around the field, read by
-the host: [computer use](computer-use.md#tools)) and whether the field is a password
+page URL (macOS AX `AXWebArea`/`AXURL`, through the screen helper's `focusedField`;
+Linux AT-SPI `DocURL` and Windows the UI Automation documents around the field, both read
+by the host: [computer use](computer-use.md#tools)) and whether the field is a password
 field. Anything that can't be read refuses. The host refuses unless the page host is the site or a
 subdomain (or, without a page, the app name equals the site), and types a password
 only into a password field. Clients manage logins with `credentialLogins`,

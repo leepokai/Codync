@@ -191,6 +191,23 @@ pub fn alert_skipped(hub: &Hub, kind: crate::remote::push::AlertKind) {
     capture(hub, Event::AlertSkipped, p);
 }
 
+/// `alert_pushed`: a notification went to a phone, sounding or held silent by its level. Held until the relay
+/// accepts that phone's notification (`push::post_batch`).
+pub fn alert_pushed(
+    hub: &Hub,
+    kind: crate::remote::push::AlertKind,
+    source: crate::remote::push::AlertSource,
+    level: crate::store::NotificationLevel,
+    silent: bool,
+) -> Option<super::Pending> {
+    let mut p = Map::new();
+    p.insert("kind".into(), serde_json::json!(kind));
+    p.insert("source".into(), serde_json::json!(source));
+    p.insert("level".into(), serde_json::json!(level));
+    p.insert("silent".into(), silent.into());
+    super::prepare(hub, Event::AlertPushed, p)
+}
+
 /// `push_trimmed`: a sealed notification had to drop faces or trim its body to stay within the 4 KiB payload budget.
 pub fn push_trimmed(hub: &Hub, cut: crate::remote::push::Trim) {
     let mut p = Map::new();
@@ -239,6 +256,16 @@ pub fn login_typed(hub: &Hub, outcome: crate::screen::LoginOutcome) {
     let mut p = Map::new();
     p.insert("outcome".into(), serde_json::json!(outcome));
     capture(hub, Event::LoginTyped, p);
+}
+
+/// `computer_refused`: a bot's `computer` call refused before it ran, `reason` `bot_off` (its Use the computer is off)
+/// or `screen_off` (Remote screen is off where Codync Screen does the work), and the `backend` that would have run it
+/// (`driver`, `helper`). Linux X11 and Sway were refused with `screen_off` before 2.62.0.
+pub fn computer_refused(hub: &Hub, reason: &'static str, backend: &'static str) {
+    let mut p = Map::new();
+    p.insert("reason".into(), reason.into());
+    p.insert("backend".into(), backend.into());
+    capture(hub, Event::ComputerRefused, p);
 }
 
 #[cfg(test)]

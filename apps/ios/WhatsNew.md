@@ -8,9 +8,11 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.62.1
 ### zh-Hant
+- 修正：以 / 指令或技能開頭的訊息，文字換行後會整段縮排在標籤右邊；現在換行會回到泡泡左邊。
 - 修正：剛換掉機器人的 agent 時打開它的聊天，輸入框旁的模型選項有時會把舊的 agent 存回去。
 ### en-US
 - Fixed: opening a bot's chat right after its agent was changed could make the model chip save the old agent back.
+- Fixed: a message starting with a / command or skill indented every wrapped line beside its tag; lines now wrap back to the bubble's left edge.
 
 ## 2.62.0
 ### zh-Hant

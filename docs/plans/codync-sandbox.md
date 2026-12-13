@@ -78,7 +78,7 @@ that don't exist yet (directly or by moving a folder in) all leave nothing behin
 revealed ones can, a hidden folder made outside after the start stays unreadable (inside a revealed folder too), a locked file inside a hidden folder stays unreadable, and a revealed folder deep in a hidden one still resolves; secret-looking environment variables
 don't arrive; truncation (Linux 6.2+); a Unix socket outside the roots (macOS); a hidden socket (macOS, bubblewrap);
 existing locked files refused outright (bubblewrap); x32 sockets with the network off (bubblewrap, x86-64); a tree
-outliving the thread that spawned it (bubblewrap); network on and off; setup time. CI's Linux host job runs them
+killed with the thread that spawned it (bubblewrap's `--die-with-parent`, see below); network on and off; setup time. CI's Linux host job runs them
 under Landlock with the rest of the host's tests, then again under bubblewrap (installed, AppArmor's restriction
 lifted, `CODYNC_TEST_BUBBLEWRAP=1` so they fail instead of skipping).
 
@@ -99,7 +99,10 @@ it doesn't have to be on crates.io first. It follows the agent crate's publishin
 **How a sandboxed agent starts.** The host prefixes the agent's command line with its own helper:
 `codync-host sandbox-run <policy JSON> -- /bin/sh -c 'exec <agent command>'`. `sandbox-run` drops the filtered
 variables, applies the policy to itself (`codync_sandbox::exec`) and runs the program. It goes through the shim
-unchanged (`Spec.command`), the shim itself stays outside, and `codync-agent` needs no sandbox dependency. The host
+unchanged (`Spec.command`), the shim itself stays outside, and `codync-agent` needs no sandbox dependency. Whatever
+spawns `sandbox-run` does it from a thread that outlives the agent (an async runtime's worker, a process's main
+thread), never a `spawn_blocking` one: under bubblewrap, `--die-with-parent` kills the tree when that thread ends
+(`codync_sandbox::wrap`'s docs, `bubblewrap_kills_the_tree_when_the_thread_that_spawned_it_ends`). The host
 keeps the `Snapshot` of the locked paths and restores them after each turn and when the agent exits (Linux).
 
 **`SandboxProfile`** (host, `host/src/sandbox/`): `Off`, `PlanReadOnly` (plan threads and `/side`, whatever the bot's

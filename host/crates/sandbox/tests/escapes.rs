@@ -348,24 +348,25 @@ fn bubblewrap_refuses_x32_sockets_with_the_network_off() {
     }
     let f = Fixture::new("bwrap-x32");
     let policy = f.policy().network(Network::Off);
-    // socket(AF_INET, SOCK_STREAM, 0) through x32's number for socket (41).
-    let script = "perl -e 'my $fd = syscall(0x40000000 + 41, 2, 1, 0); print $fd >= 0 ? \"opened\" : \"refused\"'";
+    // socket(AF_INET, SOCK_STREAM, 0) through x32's number for socket (41). The filter answers EPERM before the
+    // kernel would answer ENOSYS (x32 off) or open it (x32 on).
+    let script = "perl -e 'syscall(0x40000000 + 41, 2, 1, 0); print $! + 0'";
     let (_, out, _) = run(&policy, &f.project, script);
-    assert_eq!(out.trim(), "refused", "{out}");
+    assert_eq!(out.trim(), libc::EPERM.to_string(), "{out}");
 }
 
-/// `--die-with-parent` ties the tree to `bwrap`, not to the thread that spawned `bwrap`: a tree spawned from a thread
-/// that ends (a runtime's idle blocking thread) keeps running.
+/// `--die-with-parent` follows the thread that spawned `bwrap`: a tree whose spawning thread ends while it runs is
+/// killed, which is why [`codync_sandbox::wrap`] asks for a thread that outlives the tree.
 #[cfg(target_os = "linux")]
 #[test]
-fn bubblewrap_keeps_the_tree_when_the_thread_that_spawned_it_ends() {
+fn bubblewrap_kills_the_tree_when_the_thread_that_spawned_it_ends() {
     if !bubblewrap() {
         return;
     }
     let f = Fixture::new("bwrap-thread");
     let policy = f.policy();
-    let marker = f.project.join("alive");
-    let script = format!("sleep 2; echo yes > {}", marker.display());
+    let (started, finished) = (f.project.join("started"), f.project.join("finished"));
+    let script = format!("echo > {}; sleep 2; echo > {}", started.display(), finished.display());
     let mut child = std::thread::scope(|scope| {
         scope
             .spawn(|| {
@@ -374,13 +375,20 @@ fn bubblewrap_keeps_the_tree_when_the_thread_that_spawned_it_ends() {
                 let mut command = Command::new(&wrapped.argv[0]);
                 command.args(&wrapped.argv[1..]);
                 wrapped.guard.configure(&mut command);
-                command.spawn().expect("spawn")
+                let child = command.spawn().expect("spawn");
+                // The thread ends only once the tree runs, so `bwrap` has armed its parent-death signal.
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while !started.exists() && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                assert!(started.exists(), "the tree never started");
+                child
             })
             .join()
             .expect("thread")
     });
     child.wait().expect("wait");
-    assert!(marker.exists(), "the tree died with the thread that spawned it");
+    assert!(!finished.exists(), "the tree outlived the thread that spawned it");
 }
 
 /// A hidden path that doesn't exist yet inside a writable folder fails the wrap under bubblewrap instead of

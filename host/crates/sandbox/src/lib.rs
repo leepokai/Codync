@@ -185,6 +185,11 @@ impl Guard {
 }
 
 /// Prepares `argv` to run under `policy`. Fails, never runs unsandboxed, when this computer can't enforce it.
+///
+/// Spawn it from a thread that outlives the tree (an async runtime's worker, a process's main thread), never one
+/// that may end first (`spawn_blocking`'s, which the runtime retires when idle): bubblewrap's `--die-with-parent`
+/// is Linux's parent-death signal, which follows the thread that spawned `bwrap`, so the whole tree is killed when
+/// that thread ends.
 pub fn wrap(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
     if argv.is_empty() {
         return Err(Error::EmptyCommand);
@@ -201,7 +206,7 @@ pub fn wrap(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
 }
 
 /// Applies `policy` to this process and replaces it with `argv` (for a helper the app puts in front of a command
-/// line). Returns only on failure.
+/// line). Returns only on failure. The thread that spawned this process must outlive it, as for [`wrap`].
 #[cfg(unix)]
 pub fn exec(policy: &Policy, argv: &[OsString]) -> Error {
     use std::os::unix::process::CommandExt;

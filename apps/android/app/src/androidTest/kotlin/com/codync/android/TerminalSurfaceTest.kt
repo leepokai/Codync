@@ -55,14 +55,8 @@ class TerminalSurfaceTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         compose.waitUntil(5_000) { renderer.view.hasWindowFocus() }
         instrumentation.waitForIdleSync()
-        // Native IME attach/restart is asynchronous after WebView focus: wait until the keyboard service serves this view.
-        compose.waitUntil(5_000) {
-            var active = false
-            compose.runOnUiThread {
-                active = renderer.view.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).isActive(renderer.view)
-            }
-            active
-        }
+        // sleep-ok: the keyboard service restarts its input connection after WebView focus and announces nothing; `isActive` and the insets turn true before it (CI, 2026-12-13: the IME tests then talked to the old connection).
+        android.os.SystemClock.sleep(500)
         val connection = AtomicReference<android.view.inputmethod.InputConnection>()
         compose.waitUntil(5_000) {
             compose.runOnUiThread {

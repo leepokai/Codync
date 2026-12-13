@@ -139,9 +139,10 @@ struct ThreadChatView: View {
         let live = task.status.isLive
         let entries = (fetched ?? []).mergingThreadEntries(task.thread.flatMap { model.threadEntries[$0] } ?? [])
         let transcript = entries.threadTranscript
-        ConversationList(rows: rows(transcript, steps: Entry.workingSteps(entries), of: task), following: $following)
+        let pinned = pinnedDecision(entries, task: task)
+        ConversationList(rows: rows(transcript, steps: Entry.workingSteps(entries), of: task, pinned: pinned), following: $following)
             .background(Palette.background)
-            .safeAreaInset(edge: .bottom, spacing: 0) { footer(task, queued: transcript.queue(working: live)) }
+            .safeAreaInset(edge: .bottom, spacing: 0) { footer(task, queued: transcript.queue(working: live), pinned: pinned) }
             .environment(\.workThread, task.workThread(of: botId))
             .safeAreaInset(edge: .top, spacing: 0) { planLinks(task) }
             .threadBar(pr: pull(of: task)) { header(task) } trailing: { barActions(task) }
@@ -206,6 +207,14 @@ struct ThreadChatView: View {
     /// rename names), else as the page was opened with.
     private var current: WorkTask {
         model.bots[botId]?.work.first { $0.id == task.id } ?? model.olderThreads.task(task.id, of: botId) ?? task
+    }
+
+    /// The thread's unanswered choice card pinned over its composer: its task's card in the bot's chat, or a plan
+    /// thread's own latest one. Pinning it takes it out of the scrolling rows while it waits.
+    private func pinnedDecision(_ entries: [Entry], task: WorkTask) -> Entry? {
+        let pending = { (entry: Entry) in entry.kind == "notice" && entry.data.decision == true && entry.data.decisionStatus == .pending }
+        if let shared = model.chat(botId).card(for: task), pending(shared) { return shared }
+        return entries.last(where: pending)
     }
 
     /// The bar's right side, in one capsule: Try again once it failed or was stopped, the ring of how much of its plan
@@ -299,9 +308,9 @@ struct ThreadChatView: View {
     }
 
     /// The thread's chat rows (`ChatItem.thread`) with the state above them and the working line under them.
-    private func rows(_ transcript: ThreadTranscript, steps: [Entry], of task: WorkTask) -> [ConversationRow] {
+    private func rows(_ transcript: ThreadTranscript, steps: [Entry], of task: WorkTask, pinned: Entry?) -> [ConversationRow] {
         let live = task.status.isLive
-        let items = ChatItem.thread(transcript, chat: model.chat(botId), threadId: task.thread, working: live)
+        let items = ChatItem.thread(transcript, chat: model.chat(botId), threadId: task.thread, working: live, pinned: pinned?.id)
         var rows: [ConversationRow] = []
         if error != nil || fetched == nil || items.isEmpty {
             rows.append(ConversationRow("state") { state.frame(maxWidth: .infinity).padding(.vertical, 14) })
@@ -388,11 +397,19 @@ struct ThreadChatView: View {
         }
     }
 
-    /// Over the composer, what its agent runs in the background; then the composer for a task that takes messages
-    /// (its Stop stops the thread, asking first); for a routine's run or another bot's request, why it doesn't, with
-    /// Stop while it runs.
-    @ViewBuilder private func footer(_ task: WorkTask, queued: [Entry]) -> some View {
+    /// Over the composer: the thread's unanswered choice card, then what its agent runs in the background; then the
+    /// composer for a task that takes messages (its Stop stops the thread, asking first); for a routine's run or
+    /// another bot's request, why it doesn't, with Stop while it runs.
+    @ViewBuilder private func footer(_ task: WorkTask, queued: [Entry], pinned: Entry?) -> some View {
         VStack(spacing: 6) {
+            if let pinned {
+                DecisionCard(entry: pinned, answering: model.answering[pinned.id]) { option in
+                    model.decide(pinned, option: option)
+                } reply: { text in
+                    if let thread = task.workThread(of: botId) { model.send(text, to: thread) } else { model.send(text, to: pinned.botId) }
+                }
+                .padding(.horizontal, 16)
+            }
             if let label = task.backgroundLabel {
                 BackgroundCapsule(label: label)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -562,10 +579,10 @@ extension ChatItem {
     /// A thread's rows in the chat's form (the desktop's `buildChat`, Android `threadChatItems`): what it was told
     /// first, then its own entries with what it (`threadId`) put in the bot's `chat` where it came. Its steps are no
     /// rows (they show in the working line), nor, while it is `working`, the user's messages that wait above the composer.
-    static func thread(_ transcript: ThreadTranscript, chat: [Entry], threadId: String?, working: Bool) -> [ChatItem] {
+    static func thread(_ transcript: ThreadTranscript, chat: [Entry], threadId: String?, working: Bool, pinned: String? = nil) -> [ChatItem] {
         let own = transcript.hidingQueue(working: working)
         let shown = threadId.map { own.sharing(chat, of: $0) } ?? own
-        return build((transcript.told.map { [$0] } ?? []) + shown)
+        return build(((transcript.told.map { [$0] } ?? []) + shown).filter { $0.id != pinned })
     }
 
     /// What the host told the thread, which the user didn't type.

@@ -89,6 +89,18 @@ internal fun AppStore.sendToThread(botId: String, taskId: String, draftKey: Stri
     deliverToThread(taskId, send)
 }
 
+/**
+ * The user's own words on a thread's choice card, written to the thread of [botId]'s task [taskId]: a message there
+ * answers the card, and no draft is involved. The computer takes a thread's message through its bot and task alone,
+ * never the thread's own id.
+ */
+internal fun AppStore.sendTextToThread(botId: String, taskId: String, text: String) {
+    if (text.isBlank()) return
+    val send = PendingSend(UUID.randomUUID().toString(), botId, text.trim(), System.currentTimeMillis())
+    lastSentNonce = send.nonce
+    deliverToThread(taskId, send)
+}
+
 /** Sends [send] to [taskId]'s thread, again too: the same nonce, so the computer never takes it twice. */
 internal fun AppStore.deliverToThread(taskId: String, send: PendingSend) {
     mutableState.update { it.holdingThreadSend(taskId, send.copy(status = SendStatus.Sending, error = null)) }

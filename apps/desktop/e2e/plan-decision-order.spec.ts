@@ -1,12 +1,15 @@
 import { test, expect } from '@playwright/test'
-import { api, attach, openPage, planUnavailable, workBot } from './sandbox.ts'
+import { api, attach, openPage, planUnavailable, useEnglish, workBot } from './sandbox.ts'
 
-// A plan thread's choice card is the newest thing in its transcript, as in a chat: the plan was saved and the agent's
-// words came before it, so it sits at the bottom, by the message box, not above them. The scripted agent
-// host/tests/fixtures/work_agent.py runs `PLAN:save` (saves a plan) and `PLAN:ask` (`request_decision`), then replies.
+// A plan thread's choice card waits pinned over the message box, out of the scrolling rows, so it is visible without
+// scrolling however much the agent wrote after asking. The scripted agent host/tests/fixtures/work_agent.py runs
+// `PLAN:save` (saves a plan) and `PLAN:ask` (`request_decision`), then replies.
 const topic = 'Order PLAN:save PLAN:ask'
 
-test('a plan thread with a question card waits under Needs you and shows the card below everything before it', async () => {
+// Its selectors read the app's English text (Needs you), whatever the sandbox machine's language.
+useEnglish()
+
+test('a plan thread with a question card waits under Needs you with the card pinned over the message box', async () => {
   const { browser, page } = await attach()
   const name = `Plan order e2e ${Date.now()}`
   try {
@@ -26,12 +29,16 @@ test('a plan thread with a question card waits under Needs you and shows the car
     await expect(page.locator('section[aria-label="Needs you"] .thread-row', { hasText: topic })).toBeVisible()
     await page.locator('aside.sidebar .thread-row', { hasText: topic }).click()
     const thread = page.locator('.thread-chat[data-work-thread]').filter({ visible: true }).first()
-    const card = thread.locator('.decision-card', { hasText: 'Which?' })
-    await expect(card).toBeVisible()
     await expect(thread.locator('.chat-plan-notice', { hasText: 'Plan saved' })).toBeVisible()
-    const rows = thread.locator('.chat-row')
-    await expect(rows.last().locator('.decision-card', { hasText: 'Which?' })).toBeVisible()
-    await expect(rows.nth(0).locator('.decision-card')).toHaveCount(0)
+    // Pinned over the message box, not a scrolling row.
+    const pinned = thread.locator('.thread-pinned-decision .decision-card', { hasText: 'Which?' })
+    await expect(pinned).toBeVisible()
+    await expect(thread.locator('.chat-row .decision-card')).toHaveCount(0)
+    const cardBox = await pinned.boundingBox()
+    const composerBox = await thread.locator('.composer').boundingBox()
+    expect(cardBox).not.toBeNull()
+    expect(composerBox).not.toBeNull()
+    expect(cardBox!.y + cardBox!.height).toBeLessThanOrEqual(composerBox!.y + 1)
   } finally {
     await browser.close()
   }

@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.codync.android.core.Bot
 import com.codync.android.core.ComposioApp
 import com.codync.android.core.MarketConnector
+import com.codync.android.core.DecisionStatus
 import com.codync.android.core.Entry
 import com.codync.android.core.LinkState
 import com.codync.android.core.PendingSend
@@ -162,7 +163,9 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     val thread = threadTranscript(all)
     // As in a chat: while the thread's turn runs, what the user wrote waits over the composer, not among the rows.
     val queued = thread.queue(live)
-    val items = threadChatItems(all, state.entries.filter { it.botId == bot.id }, threadId, state.threadSends[taskId].orEmpty(), live)
+    val chatEntries = state.entries.filter { it.botId == bot.id }
+    val pinned = pinnedDecision(all, chatEntries, task)
+    val items = threadChatItems(all, chatEntries, threadId, state.threadSends[taskId].orEmpty(), live, pinned?.id)
     val details by ThinkingDetails.enabled.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     var confirming by remember { mutableStateOf(false) }
@@ -213,6 +216,15 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             Modifier.onSizeChanged { headerHeight = it.height }.padding(top = top), showPlan = { planShown = PlanOpen(null) }, openThread = openThread)
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }
             .then(if (inDetails) Modifier else Modifier.imePadding().navigationBarsPadding())) {
+            pinned?.let { card ->
+                Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalInThread provides true) {
+                        DecisionCard(card, answering = "decision:" + card.id in state.busy, respond = { store.decide(card, it) },
+                            // Own words answer the card as a message in the thread, never to its own id (iOS `send(_:to:)`).
+                            reply = { if (threadId != null) store.sendTextToThread(bot.id, task.id, it) else store.sendText(card.botId, it) })
+                    }
+                }
+            }
             ThreadFooter(bot, task, state, store, talks, queued, online) { confirming = true }
         }
     }) {
@@ -331,12 +343,22 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
  * ([threadId]) put in the bot's [chat] where it came, and the user's [sends] on their way. Its steps are no rows (they
  * show in the working line), nor, while it is [live], the user's messages that wait above the composer.
  */
-internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: String?, sends: List<PendingSend>, live: Boolean): List<ChatItem> {
+internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: String?, sends: List<PendingSend>, live: Boolean,
+    pinnedId: String? = null): List<ChatItem> {
     val thread = threadTranscript(entries)
     val own = listOfNotNull(thread.told) + thread.hidingQueue(live)
-    val shown = if (threadId == null) own else sharing(own, chat.filterNot { it.isRemoved }, threadId)
+    val shown = (if (threadId == null) own else sharing(own, chat.filterNot { it.isRemoved }, threadId)).filterNot { it.id == pinnedId }
     // A send whose message arrived shows as that message, wherever it is (waiting above the composer too).
     return chatItems(shown.filter { it.isChat }, sends.filter { send -> entries.none { it.clientNonce == send.nonce } })
+}
+
+/** The thread's unanswered choice card pinned over its composer: a task's card in its bot's chat, or a plan thread's
+ *  own latest one. Pinning it takes it out of the scrolling rows while it waits. */
+internal fun pinnedDecision(entries: List<Entry>, chat: List<Entry>, task: WorkTask): Entry? {
+    task.card?.id?.let { id ->
+        chat.firstOrNull { it.id == id && it.isDecision && it.decisionStatus == DecisionStatus.Pending }?.let { return it }
+    }
+    return entries.lastOrNull { it.isDecision && it.decisionStatus == DecisionStatus.Pending }
 }
 
 /**

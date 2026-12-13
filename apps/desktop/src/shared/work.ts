@@ -892,6 +892,14 @@ export function threadEntries(entries: Entry[], chat: Entry[] = [], threadId = '
   return { told, rest: byTime(cardsLast(shown.filter((e) => e !== told)), shared) }
 }
 
+/** A thread's unanswered choice card pinned over its composer: its task's card in the bot's chat (`cardId`), or a
+ * plan thread's own latest one. The thread view takes it out of the scrolling rows while it waits. */
+export function pinnedThreadDecision(entries: Entry[], chat: Entry[], cardId?: string): Entry | undefined {
+  const pending = (e: Entry) => e.kind === 'notice' && e.data.decision === true && e.data.status === 'pending'
+  const shared = cardId ? chat.find((e) => e.id === cardId && pending(e)) : undefined
+  return shared ?? entries.findLast(pending)
+}
+
 /** A plan thread's own choice cards still waiting for the user go after the other entries of the turn that posted them:
  * the agent may go on after `request_decision` (its words, steps and saved plans come later), and the card the user
  * answers belongs at the bottom, by the message box. An answered card stays where it is, before what its answer made

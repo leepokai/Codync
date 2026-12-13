@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { draftOf, type Bot, type BotDraft } from '@shared/models'
 import { isTold } from '@shared/threads'
-import { agentOf, groupLine, startedByLine, isLive, phaseWords, readOnlyReason, workStatusWord, type WorkTask } from '@shared/work'
+import { agentOf, groupLine, startedByLine, isLive, phaseWords, pinnedThreadDecision, readOnlyReason, workStatusWord, type WorkTask } from '@shared/work'
 import { isPlan } from '@shared/plans'
 import { AgentIcon } from '../../components/AgentIcon'
 import { BotAvatar } from '../../components/Avatar'
@@ -27,6 +27,7 @@ import { ChatLog, useDockHeight } from './ChatLog'
 import { BackgroundCapsule } from './BackgroundCapsule'
 import { AgentBubble, ChatRow, TimeSeparator } from './ChatRows'
 import { Composer } from './Composer'
+import { DecisionCard } from './DecisionCard'
 import { PanelBarButtons } from './PanelBarButtons'
 import { useReading } from './reading'
 import { closeTerminal } from './TerminalTab'
@@ -85,8 +86,10 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   useEffect(() => store.watchThread(threadId), [store, threadId])
   const pr = useThreadPr(bot, task)
   const { entries, told, rest, fetched, failed, error, retry } = useThreadEntries(thread, task)
-  const chatOf = () => buildChat(told ? [told, ...rest] : rest)
-  const all = useMemo(chatOf, [told, rest])
+  const pinned = pinnedThreadDecision(entries, store.allEntries(bot.id), task.card?.id)
+  const shownRest = useMemo(() => rest.filter((entry) => entry.id !== pinned?.id), [rest, pinned?.id])
+  const chatOf = () => buildChat(told ? [told, ...shownRest] : shownRest)
+  const all = useMemo(chatOf, [told, shownRest])
   const steps = useMemo(() => workingSteps(entries), [entries])
   const live = isLive(task) && !store.isOffline
   // The bot as the working line reads it, with the thread's own activity and time.
@@ -252,6 +255,17 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
           <div className="scroll-edge bottom composer-fade" />
           {artifactId ? null : (
             <>
+              {pinned ? (
+                <div className="thread-pinned-decision">
+                  <DecisionCard
+                    entry={pinned}
+                    answering={store.answering.get(pinned.id) ?? null}
+                    respond={(option) => store.decide(pinned, option)}
+                    // Own words answer the card as a message in the thread, never to its own id.
+                    reply={(text) => (task.thread ? store.sendToThread(thread, threadId, text) : store.send(text, pinned.botId))}
+                  />
+                </div>
+              ) : null}
               <BackgroundCapsule task={task} />
               {task.talk ? (
                 <Composer

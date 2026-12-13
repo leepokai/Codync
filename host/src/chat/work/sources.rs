@@ -252,9 +252,10 @@ pub(super) fn watch(hub: &Arc<Hub>, bot: &str, thread: &str, task: &Task) {
 }
 
 /// Ends the routine run `task`, which `thread` took, as past its time limit. None when it ended in time: the thread
-/// may be on a task that followed the run by now, which the limit isn't for.
+/// may be on a task that followed the run by now, or on the run reopened by a message since (`restarted`), which the
+/// limit isn't for.
 fn time_out(tasks: &mut [Task], task: &str, thread: &str) -> Option<Task> {
-    let works = tasks.iter().any(|i| i.id == task && i.status == Status::Working);
+    let works = tasks.iter().any(|i| i.id == task && i.status == Status::Working && !i.restarted);
     works.then(|| end(tasks, thread, super::Outcome::timed_out())).flatten()
 }
 
@@ -382,9 +383,14 @@ mod tests {
         assert_eq!((ended.status, ended.failure), (Status::Failed, Some(Failure::TimedOut)));
 
         // The run finished early and its thread went on to a task that follows it.
-        let mut early = [task("a", "done", run), task("b", "working", json!({"kind": "bot"}))];
+        let mut early = [task("a", "done", run.clone()), task("b", "working", json!({"kind": "bot"}))];
         assert!(time_out(&mut early, "a", "t1").is_none());
         assert_eq!(early[1].status, Status::Working);
+
+        // It finished in time and a message reopened it: the first round's limit doesn't end the follow-up.
+        let mut reopened = [Task { restarted: true, ..task("a", "working", run) }];
+        assert!(time_out(&mut reopened, "a", "t1").is_none());
+        assert_eq!(reopened[0].status, Status::Working);
     }
 
     #[tokio::test]

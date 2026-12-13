@@ -67,4 +67,23 @@ for kept in ("web/public/screens/a.webp", "marketing/app-store-screenshots/publi
              "apps/android/app/src/main/res/drawable/a.webp", "apps/ios/Kit/Sources/CodyncUI/Resources/a.mp4"):
     assert media(kept) == [], kept
 assert media("docs/screenshots/old.png", "modified") == [] and media("docs/screenshots/old.png", "removed") == []
+
+# A UI change shows a screenshot, unless its item says N/A.
+assert any(text.startswith(mod.UI_ITEM) for text in mod.required()), "the template's UI item must start with UI_ITEM"
+view = [{"filename": "apps/ios/Kit/Sources/CodyncUI/ChatView.swift", "status": "modified"}]
+assert len(mod.screenshot_problems(ticked, view)) == 1 and "N/A: <why>" in mod.screenshot_problems(ticked, view)[0]
+for picture in ("![after](https://github.com/user-attachments/assets/0a1b)", '<img width="300" src="x">',
+                "https://github.com/user-attachments/assets/0a1b-2c3d", "https://example.com/after.MOV",
+                "https://private-user-images.githubusercontent.com/1/2.png?jwt=x"):
+    assert mod.screenshot_problems(ticked + "\n" + picture, view) == [], picture
+na = ticked.replace("- [x] UI change", "- [x] UI change N/A: refactor, nothing visible changes", 1)
+assert mod.screenshot_problems(na, view) == [], "N/A on the UI item passes"
+assert mod.screenshot_problems(ticked.replace("### Notes", "### Notes\n<!-- ![x](y.png) -->"), view), "a commented-out image doesn't count"
+for other in ("host/src/hub.rs", "docs/guides/a.md", "apps/desktop/src/renderer/client/host.ts",
+              "apps/desktop/src/renderer/lib/a.test.ts", "apps/ios/Kit/Tests/CodyncKitTests/a.swift",
+              "apps/android/app/src/test/kotlin/A.kt", "web/content/docs/a.mdx"):
+    assert mod.screenshot_problems(ticked, [{"filename": other, "status": "modified"}]) == [], other
+for ui in ("apps/android/design/src/main/kotlin/a/Controls.kt", "apps/desktop/src/renderer/views/Chat.tsx",
+           "host/src/tui/app/bot.rs", "web/app/components/phone.tsx", "apps/ios/Widgets/A.swift"):
+    assert mod.screenshot_problems(ticked, [{"filename": ui, "status": "modified"}]), ui
 print("ok")

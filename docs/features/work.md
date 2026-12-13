@@ -739,7 +739,7 @@ Two threads of one bot talk directly (`chat/work/peer.rs`), without the bot's ch
 something the other must follow, needs to agree on a conflict Codync told it about, or needs a fact the other has. A thread's `chat` server has its own two tools of
 these names (the chat's are unchanged):
 
-- `work_status {}` → `{working}`: the other threads that are working now and that it may reach (its
+- `work_status {}` → `{working, note}`: the other threads that are working now and that it may reach (its
   [level](#who-talks-to-whom) or below), one a line: `<taskId> · <title> · <branch>` (no branch outside a worktree). Ended work isn't listed and a thread has no `recall_task`: what earlier threads did
   is in the project's docs and the bot's memory, which keeps a thread's context small.
 - `tell_thread {thread, text, reply?}` → `{thread, note}`: sends a message to a **working** thread (a turn running,

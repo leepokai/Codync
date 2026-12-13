@@ -520,6 +520,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn of_two_levels_the_higher_hears_when_it_started_later_too() {
+        // An app at Ask started `a` first; `b`, the bot's, started later and is the one told.
+        let root = std::env::temp_dir().join(format!("codync-overlap-{}", uuid::Uuid::new_v4()));
+        let (hub, owner) = setup_with(&root, false, |task| {
+            if task["id"] == "a" {
+                task["source"] = json!({"kind": "user"});
+                task["startedBy"] = json!({"client": "c", "label": "App", "level": "ask"});
+            }
+        });
+        clash(&root, &root.join("a"));
+        look(&hub, &owner, &tasks::load(&hub.store, "b1"));
+        let told = notices(&hub, "thread-b");
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("OAuth") && told[0].contains("lower access level"), "{told:?}");
+        assert_eq!(notices(&hub, "thread-a"), Vec::<String>::new(), "the lower one isn't told");
+        std::fs::remove_dir_all(&root).expect("removed");
+    }
+
+    #[tokio::test]
     async fn a_thread_in_the_projects_own_folder_is_looked_at_too() {
         // Side by side, the first thread works in the folder itself: its uncommitted changes count.
         let root = std::env::temp_dir().join(format!("codync-overlap-{}", uuid::Uuid::new_v4()));

@@ -146,7 +146,8 @@ impl Requests {
         Some((request.lifetime.mark_started(), asked))
     }
 
-    pub(super) fn is_open(&self, id: &str) -> bool {
+    /// Whether request `id` still waits for its answer.
+    pub fn is_open(&self, id: &str) -> bool {
         self.0.locked().open.iter().any(|(r, _)| r.lifetime.request_id == id)
     }
 

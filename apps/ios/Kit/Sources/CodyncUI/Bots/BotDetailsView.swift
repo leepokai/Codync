@@ -173,12 +173,15 @@ struct BotDetailsView: View {
     /// Saves a moment after the last change, like the desktop inspector.
     private func autosave(_ draft: BotDraft?) {
         saving?.cancel()
-        guard let draft, let bot, draft != BotDraft(bot), draft.isValid else { return }
+        guard let draft, let bot, draft.isValid else { return }
+        // Only what was edited since the page took the bot goes out, on top of the bot as the host has it by then: a
+        // draft that missed an agent change must not save the old agent back.
+        let loaded = BotDraft(bot)
         saving = Task {
             try? await Task.sleep(for: .milliseconds(600))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, let live = self.bot, let edits = draft.edits(from: loaded, onto: BotDraft(live)) else { return }
             do {
-                _ = try await model.save(draft.normalized(saved: bot))
+                _ = try await model.save(edits.normalized(saved: live))
                 saveError = nil
             } catch {
                 if presence.shown { saveError = error.localizedDescription } else { model.lastError = error.localizedDescription }

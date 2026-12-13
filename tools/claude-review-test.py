@@ -29,7 +29,7 @@ def run(findings, refuse=(), existing=()):
             raise subprocess.CalledProcessError(1, "gh")
         sent.append((url.rsplit("/", 1)[1], body))
 
-    review.post(findings, "o/r", "7", head, api, "opus")
+    review.post(findings, "o/r", "7", head, api, "FFA, claude-mythos-5-2")
     return sent
 
 
@@ -37,7 +37,7 @@ finding = {"path": "a.rs", "line": 9, "body": "A restart loses the queue."}
 (kind, comment), (last, summary) = run([finding])
 assert kind == "comments" and comment["line"] == 9 and comment["commit_id"] == head
 assert comment["body"].startswith(review.THREAD)
-assert last == "reviews" and summary["event"] == "COMMENT" and f"sha={head}" in summary["body"] and "Claude (opus)" in summary["body"]
+assert last == "reviews" and summary["event"] == "COMMENT" and f"sha={head}" in summary["body"] and "Claude (FFA, claude-mythos-5-2)" in summary["body"]
 # A line the diff doesn't show goes on the file, a file it doesn't touch on the change's first file.
 assert run([finding], {("a.rs", True)})[0][1]["subject_type"] == "file"
 moved = run([finding], {("a.rs", True), ("a.rs", False)})[0][1]
@@ -70,8 +70,13 @@ assert re.search(pattern, review.REVIEWED.format(head)).group("sha") == head
 # The JSON handed to Claude parses: a schema it can't read fails every review.
 for key in ("REVIEW_SCHEMA", "REVIEW_SETTINGS"):
     json.loads(re.search(key + r": '(.+)'", workflow).group(1))
-# Both Claude runs read the one prompt and schema, and the second is only for a failed first.
-# The posted review names the model that ran, a variable's choice included.
-assert "--model ${{ env.REVIEW_MODEL }}" in workflow and "'opus' || env.REVIEW_MODEL }}" in workflow
-assert workflow.count("${{ env.REVIEW_SCHEMA }}") == 2 and "steps.main.outcome == 'failure'" in workflow
+# Account FFA runs only Mythos and account PERSONAL only Fable, in that order, each on the one prompt and schema; the second only
+# after the first failed or isn't set, a red job when neither reviewed, and the posted review names the one that did.
+ffa = workflow.index("secrets.CLAUDE_CODE_OAUTH_TOKEN_FFA }}")
+personal = workflow.index("secrets.CLAUDE_CODE_OAUTH_TOKEN_PERSONAL }}")
+assert ffa < workflow.index("--model claude-mythos-5-2") < personal < workflow.index("--model fable")
+assert "secrets.CLAUDE_CODE_OAUTH_TOKEN }}" not in workflow and "opus" not in workflow.lower()
+assert workflow.count("${{ env.REVIEW_SCHEMA }}") == 2 and "steps.ffa.outcome != 'success' && env.HAS_PERSONAL == 'true'" in workflow
+assert "steps.ffa.outcome != 'success' && steps.personal.outcome != 'success'" in workflow and "exit 1" in workflow
+assert "steps.ffa.outcome == 'success' && 'FFA, claude-mythos-5-2' || 'PERSONAL, fable'" in workflow
 print("ok")

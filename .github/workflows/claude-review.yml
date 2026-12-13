@@ -8,7 +8,8 @@ name: Claude review
 # - the PR's diff and files are data in the prompt; the action restores .claude/, CLAUDE.md and AGENTS.md from the base;
 # - its answer must match a schema, and a second job with no secret posts it (tools/claude-review.py);
 # - only branches of this repository: fork and bot PRs get no secrets, and are reviewed by Codex and Greptile alone.
-# CLAUDE_CODE_OAUTH_TOKEN draws on the subscription of whoever ran `claude setup-token` (docs/reference/secrets.md).
+# Two accounts' `claude setup-token` tokens, tried in order, each with the one model its plan runs
+# (docs/reference/secrets.md): CLAUDE_CODE_OAUTH_TOKEN_FFA with Mythos, then CLAUDE_CODE_OAUTH_TOKEN_PERSONAL with Fable.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -28,9 +29,9 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.type != 'Bot' && !github.event.pull_request.draft
     env:
-      # The one place the model is picked: set the repository variable to change it. Mythos needs the token's account to
-      # be in Anthropic's Cyber Verification Program; without it this run fails and Opus reviews.
-      REVIEW_MODEL: ${{ vars.CLAUDE_REVIEW_MODEL || 'claude-mythos-5-2' }}
+      # Whether each secret is set ('true'/'false', never the token): a missing one is skipped.
+      HAS_FFA: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_FFA != '' }}
+      HAS_PERSONAL: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_PERSONAL != '' }}
       REVIEW_PROMPT: |
         Review a code change to this repository. The change is in .claude-review/diff.patch (a diff, or the commits
         pushed since the last review); the checkout is the branch with the change applied. AGENTS.md holds the
@@ -60,8 +61,8 @@ jobs:
       pull-requests: read
     outputs:
       head: ${{ steps.diff.outputs.head }}
-      result: ${{ steps.main.outputs.structured_output || steps.opus.outputs.structured_output }}
-      model: ${{ steps.opus.outcome == 'success' && 'opus' || env.REVIEW_MODEL }}
+      result: ${{ steps.ffa.outputs.structured_output || steps.personal.outputs.structured_output }}
+      reviewer: ${{ steps.ffa.outcome == 'success' && 'FFA, claude-mythos-5-2' || 'PERSONAL, fable' }}
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -99,41 +100,53 @@ jobs:
             git diff "$BASE...$HEAD" > .claude-review/diff.patch
           fi
           echo "head=$HEAD" >> "$GITHUB_OUTPUT"
-      # --fallback-model only covers an overloaded or unavailable model, never a usage or rate
-      # limit, so a failed first run is followed by a second one on Opus, and the review says which one reviewed.
-      - name: Review
-        id: main
-        if: steps.diff.outputs.head
+      # One account after another, the next only when the one before failed or isn't set (--fallback-model only covers an
+      # overloaded or unavailable model, never a usage or rate limit). The review says which account and model reviewed.
+      - name: Review (account FFA, Mythos)
+        id: ffa
+        if: steps.diff.outputs.head && env.HAS_FFA == 'true'
         continue-on-error: true
-        # Its own limit, so a stalled first run leaves the job time for the Opus one.
+        # Its own limit, so a stalled run leaves the job time for the next account.
         timeout-minutes: 20
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_FFA }}
           github_token: ${{ github.token }}
           prompt: ${{ env.REVIEW_PROMPT }}
           settings: ${{ env.REVIEW_SETTINGS }}
           claude_args: >-
-            --model ${{ env.REVIEW_MODEL }}
+            --model claude-mythos-5-2
             --max-turns 40
             --tools "Read,Grep,Glob"
             --strict-mcp-config
             --json-schema '${{ env.REVIEW_SCHEMA }}'
-      - name: Review (Opus, because the first failed)
-        id: opus
-        if: steps.diff.outputs.head && steps.main.outcome == 'failure'
+      - name: Review (account PERSONAL, Fable)
+        id: personal
+        if: steps.diff.outputs.head && steps.ffa.outcome != 'success' && env.HAS_PERSONAL == 'true'
+        continue-on-error: true
+        timeout-minutes: 20
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_PERSONAL }}
           github_token: ${{ github.token }}
           prompt: ${{ env.REVIEW_PROMPT }}
           settings: ${{ env.REVIEW_SETTINGS }}
           claude_args: >-
-            --model opus
+            --model fable
             --max-turns 40
             --tools "Read,Grep,Glob"
             --strict-mcp-config
             --json-schema '${{ env.REVIEW_SCHEMA }}'
+      - name: Fail when no account reviewed
+        if: steps.diff.outputs.head && steps.ffa.outcome != 'success' && steps.personal.outcome != 'success'
+        env:
+          FFA: ${{ env.HAS_FFA == 'true' && steps.ffa.outcome || 'secret CLAUDE_CODE_OAUTH_TOKEN_FFA not set' }}
+          PERSONAL: ${{ env.HAS_PERSONAL == 'true' && steps.personal.outcome || 'secret CLAUDE_CODE_OAUTH_TOKEN_PERSONAL not set' }}
+        run: |
+          msg="No account reviewed: FFA (claude-mythos-5-2): $FFA; PERSONAL (fable): $PERSONAL. See docs/reference/secrets.md."
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::$msg"
+          exit 1
 
   # Turns the answer into review threads, which tools/pr-gate.py holds the merge on until each is answered. It runs the
   # branch's own copy of the script, as trusted as this file (both come from a branch of this repository), with no secret
@@ -158,5 +171,5 @@ jobs:
           NUMBER: ${{ github.event.pull_request.number }}
           HEAD: ${{ needs.review.outputs.head }}
           RESULT: ${{ needs.review.outputs.result }}
-          MODEL: ${{ needs.review.outputs.model }}
+          REVIEWER: ${{ needs.review.outputs.reviewer }}
         run: python3 -I tools/claude-review.py

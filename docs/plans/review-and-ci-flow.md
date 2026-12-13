@@ -10,6 +10,7 @@ Decided 2026-12-12. The cloud review is built and described in
 | [Older findings kept private](#security-scanning) | Built for the reviewers, as instructions |
 | [Cloudflare deploys from CI](#cloudflare-deploys-from-ci) | Built |
 | [Release follow-up in CI](#release-follow-up-in-ci) | Built |
+| [Retrospective of the review flow](review-retro-2026-12-27.md) | Due 2026-12-27 |
 
 ## Cloud review of a change
 

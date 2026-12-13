@@ -409,8 +409,6 @@ export class BotMirror extends Observable {
     return this.hello?.backends.find((b) => b.id === id)?.registry ?? id
   }
 
-  /** A held message stopped being held (fired, cancelled, edited into a send): its `hello.held` copy must go so
-   * the tray cannot put the old scheduled row back once `allEntries` hides the removed entry. */
   /** Remembers the rev at which `id` left the tray, keeping the higher one when both a local cancel and an
    * event have removed it. */
   private noteHeldGone(id: string, rev: number) {
@@ -418,6 +416,8 @@ export class BotMirror extends Observable {
     if (recorded === undefined || rev >= recorded) this.heldGone.set(id, rev)
   }
 
+  /** A held message stopped being held (fired, cancelled, edited into a send): its `hello.held` copy must go so
+   * the tray cannot put the old scheduled row back once `allEntries` hides the removed entry. */
   protected forgetHeld(id: string) {
     const held = this.hello?.held
     if (!this.hello || !held?.some((e) => e.id === id)) return

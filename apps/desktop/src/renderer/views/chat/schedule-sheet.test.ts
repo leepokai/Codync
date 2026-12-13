@@ -129,11 +129,9 @@ test('the sheet stays mounted across close so its exit transition can run', () =
   assert.equal(sheetStaysMounted(false, false), false, 'never opened')
 })
 
-test('escape refuses while busy, and a nested refusal dialog takes escape instead', () => {
-  assert.equal(sheetEscapeAction(true, false), 'refuse', 'the host still has the action')
-  assert.equal(sheetEscapeAction(false, true), 'close-refusal', 'the refusal dialog is the layer escape closes')
-  assert.equal(sheetEscapeAction(true, true), 'close-refusal', 'the refusal dialog stays in front of a busy sheet')
-  assert.equal(sheetEscapeAction(false, false), 'close-sheet', 'an idle sheet closes')
+test('escape refuses while busy, and closes an idle sheet', () => {
+  assert.equal(sheetEscapeAction(true), 'refuse', 'the host still has the action')
+  assert.equal(sheetEscapeAction(false), 'close-sheet', 'an idle sheet closes')
 })
 
 test('focus returns to the composer field after a landed schedule, and to the opener otherwise', () => {

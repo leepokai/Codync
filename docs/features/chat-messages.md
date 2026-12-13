@@ -146,8 +146,9 @@ says when it fires: it is handed to `chat/side` at the chat's live turn and mark
 never queues behind a turn or enters the bot's own session — and an edit that turns a schedule into or
 out of a `/side` question moves it to where its text now belongs. The fire-time turn is allocated at
 fire (`max_turn + 1`), so chat order matches
-delivery order; a restart keeps scheduled entries while expiring queued ones (`expire_pending` only
-fails `queued`), and a host that was down delivers on its next start. Pause: a paused bot is never
+delivery order; a restart keeps the scheduled entries and the user's queued messages alike (`expire_pending`
+closes only cards and delegation notices; `queued_at_start` hands the queue on again), and a host that was
+down delivers on its next start. Pause: a paused bot is never
 woken (the pause gate lands with its own change; the sweep will hold due messages while paused).
 
 On desktop, the tray above the composer lists live queued messages while the bot works, followed by

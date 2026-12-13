@@ -151,11 +151,9 @@ export function scheduleFinalFocus(
 }
 
 /**
- * Escape while a refusal dialog is up belongs to that dialog. Escape while the host still has
- * the action leaves the sheet open. Otherwise the sheet closes.
+ * Escape while the host still has the action leaves the sheet open. Otherwise the sheet closes.
  */
-export function sheetEscapeAction(busy: boolean, refusalOpen: boolean): 'close-refusal' | 'refuse' | 'close-sheet' {
-  if (refusalOpen) return 'close-refusal'
+export function sheetEscapeAction(busy: boolean): 'refuse' | 'close-sheet' {
   if (!sheetDismiss(busy)) return 'refuse'
   return 'close-sheet'
 }

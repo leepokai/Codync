@@ -72,8 +72,7 @@ export function ScheduleSheet({
     <Sheet
       open={open}
       onClose={() => {
-        // A refusal dialog is its own layer, so Escape reaches this sheet only when that dialog is not the one open.
-        if (sheetEscapeAction(busyRef.current, false) === 'close-sheet') onClose()
+        if (sheetEscapeAction(busyRef.current) === 'close-sheet') onClose()
       }}
       finalFocus={() => scheduleFinalFocus(acceptClose.current, returnFocus?.current ?? null, openerRef?.current ?? null)}
     >

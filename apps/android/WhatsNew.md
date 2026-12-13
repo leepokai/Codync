@@ -11,10 +11,18 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ### zh-Hant
 - Bot 分享的 PDF 和文字檔（含程式碼、Markdown）點一下就能在 App 裡預覽，不用先下載。
 - 記憶頁直接顯示完整的 MEMORY.md，點一下就能編輯；筆記改用資料夾整理。Bot 會在對話之間自己把記憶分好主題、合併重複的內容。需要更新到這一版才能繼續使用。
+- 每台電腦的推播通知可以選等級：關閉、全部、重要、只在要我處理時。沒在等的消息會靜靜送到通知中心。單一 Bot 也能在編輯頁指定自己的通知等級。
+- 機器人問你問題時，不再多推一則「Task complete」。
+- Linux 電腦用 X11 或 Sway 時，bot 不用開遠端畫面也能使用電腦（Ubuntu 22.04 也可以）。
+- 主機重新啟動時，agent 正在等你回答的權限或問題卡片會在下方重新詢問，舊卡片標示「已在下方重新詢問」，不再留下無法回答的卡片。
 
 ### en-US
 - Tap a PDF or text file a bot shared (code and Markdown too) to preview it in the app, without downloading it first.
 - Memory now shows the whole MEMORY.md, one tap to edit, with notes in folders. Between chats the bot sorts it by topic and merges repeats itself. This version is required.
+- Each computer's notifications now have a level: Off, All, Important or Only when needed. What you aren't waiting for arrives silently. Bots can have their own.
+- A bot's question no longer also sends "Task complete".
+- On Linux with X11 or Sway, bots can use the computer with remote screen off (Ubuntu 22.04 included).
+- When the host restarts while the agent waits on your answer, its permission or question card is asked again below, and the old card reads "Asked again below" instead of being left unanswerable.
 
 ## 2.61.2
 ### zh-Hant

@@ -943,6 +943,8 @@ pub fn dispatch_pushes(hub: &Hub, effects: &Effects) {
             &push.title,
             &push.body,
             push.kind,
+            // Its Notification node is something the user asked to hear; a review card or a failure sounds anyway.
+            crate::remote::push::AlertSource::Workflow,
             Some(&WorkflowLink {
                 workflow: push.workflow.clone(),
                 run: push.run.clone(),

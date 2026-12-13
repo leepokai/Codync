@@ -47,13 +47,11 @@ onFlowComplete:
     file: connector-detail.js
     env:
       INSTALLED: "0"
+# The page says "Connecting…" while the connector installs (on a CI runner it can take a minute), then Connected.
 - tapOn: "Connect"
 - extendedWaitUntil:
-    notVisible: "Not connected"
-    timeout: 90000
-- extendedWaitUntil:
     visible: "Connected"
-    timeout: 15000
+    timeout: 90000
 - runScript:
     file: connector-detail.js
     env:

@@ -318,8 +318,9 @@ pub enum Reported {
     BotUnhidden {
         source: UnhideSource,
     },
-    DesktopNotificationsSet {
-        on: bool,
+    /// A desktop app or terminal UI picked how much it notifies (`off`, `all`, `important`, `needed`).
+    NotificationLevelSet {
+        level: LevelPick,
     },
     /// The message box took a picked skill out whole: its chip, or Backspace at the end of a skill's `/<id>` word.
     /// Where it stood (`start` | `text`); never which skill.
@@ -351,6 +352,16 @@ pub enum AlertKind {
     Failed,
     #[serde(other)]
     Other,
+}
+
+/// What a computer's notifications were set to (`Reported::NotificationLevelSet`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LevelPick {
+    Off,
+    All,
+    Important,
+    Needed,
 }
 
 /// Where a hidden bot was shown again from (`Reported::BotUnhidden`).
@@ -1199,8 +1210,8 @@ mod tests {
                 Event::CommandBubbleUnresolved,
             ),
             (
-                json!({"event": "desktop_notifications_set", "app": "desktop", "on": true}),
-                Event::DesktopNotificationsSet,
+                json!({"event": "notification_level_set", "app": "desktop", "level": "important"}),
+                Event::NotificationLevelSet,
             ),
             (
                 json!({"event": "desktop_notification_opened", "app": "desktop", "kind": "needs_input"}),

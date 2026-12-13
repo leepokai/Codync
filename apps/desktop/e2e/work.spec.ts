@@ -1044,6 +1044,11 @@ test('Settings holds Instructions and Agent first, Threads at once is Unlimited 
     await threadsInput.fill('0')
     await threadsInput.press('Enter')
     await expect(threadsInput).toHaveValue('12')
+    // A click selects the number, so what's typed replaces it instead of landing beside it.
+    await threadsInput.click()
+    await page.keyboard.type('5')
+    await threadsInput.press('Enter')
+    await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(5)
     await limits.getByRole('tab', { name: 'Unlimited' }).click()
     await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(null)
     await openDetails(page, 'Details')

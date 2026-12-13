@@ -120,8 +120,8 @@ const bridge: CodyncBridge = {
   },
   notifications: {
     supported: false,
-    enabled: async () => false,
-    setEnabled: async () => false,
+    level: async () => 'off',
+    setLevel: async () => 'off',
     show() {},
   },
   island: {

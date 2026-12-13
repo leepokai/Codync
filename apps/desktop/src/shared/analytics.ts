@@ -2,6 +2,7 @@
 // only the catalog's events and properties (docs/reference/analytics-events.md): feature use,
 // never content.
 
+import type { DeviceLevel } from './alerts'
 import type { AlertAnalyticsKind } from './alerts'
 import type { AccessPage } from './computer-access'
 
@@ -164,7 +165,7 @@ export type AnalyticsEvent =
   | { event: 'hidden_section_toggled'; open: boolean }
   /** A hidden bot was shown again from its row's menu in the Hidden section. */
   | { event: 'bot_unhidden'; source: 'list' }
-  | { event: 'desktop_notifications_set'; on: boolean }
+  | { event: 'notification_level_set'; level: DeviceLevel }
   /** The message box took a picked skill's chip out: where it stood, never which skill. */
   | { event: 'skill_chip_removed'; place: 'start' | 'text' }
   /** A sent message starting with a `/command` found no bot to read its commands from, so its bubble drew them as text. */

@@ -345,8 +345,11 @@ fn follow_now(hub: &Hub, bot: &str, tasks: &[Task], thread: &str) {
     }
 }
 
-/// At host start, before threads resume: each takes from its bot what `bot_changed` keeps so from then on (a row
-/// saved before that, or one a failed save left behind).
+/// At host start, before threads resume (`pick_up` starts their actors from their rows): each thread takes from its bot what `bot_changed` keeps
+/// so from then on (a row saved before that, or one a failed save left behind), and each group chat its member's setup
+/// as `group::chats::sync` gives it (a change of the member's while the chat didn't run reaches it only at its next
+/// room turn). A thread found stale is reported (`approvals_sync_failed` `stale`); a group chat isn't, as that wait is
+/// by design.
 fn align_threads(hub: &Hub) {
     let _g = hub.emit_lock.locked();
     // Each bot and its box, read once for all its threads.
@@ -359,16 +362,22 @@ fn align_threads(hub: &Hub) {
         .filter_map(|row| {
             let was = row.config;
             let bot = bots.entry(was.owner().to_owned()).or_insert_with_key(|owner| {
-                let cfg = hub.store.bot(owner).ok().flatten()?.config;
+                let cfg = hub.store.bot(owner).ok().flatten().filter(|row| !row.deleted)?.config;
                 let tasks = tasks::load(&hub.store, owner);
                 Some((cfg, tasks))
             });
             let (cfg, tasks) = bot.as_ref()?;
+            if was.is_group_chat() {
+                let synced = as_side(cfg, cfg.clone(), was.id.clone(), was.created_at);
+                return (serde_json::to_value(&synced).ok() != serde_json::to_value(&was).ok()).then_some(synced);
+            }
             let mut aligned = was.clone();
             follow(cfg, tasks, &mut aligned);
             let stale = was.mode != aligned.mode;
             if stale {
-                analytics::approvals_sync_failed(hub, analytics::ApprovalsStage::Stale);
+                let asks_nothing = |c: &BotConfig| codync_agent::modes::asks_nothing(c.mode.as_deref());
+                let freer = asks_nothing(&was) && !asks_nothing(&aligned);
+                analytics::approvals_sync_failed(hub, analytics::ApprovalsStage::Stale { freer });
             }
             let rest = |c: &BotConfig| (c.computer, c.manage_team, c.compaction);
             (stale || rest(&was) != rest(&aligned)).then_some(aligned)
@@ -1071,6 +1080,30 @@ mod tests {
         hub.store.save_bot(&plan).expect("saved");
         align_threads(&hub);
         assert_eq!(approvals().as_deref(), Some("plan"));
+    }
+
+    /// A group chat follows its member as `group::chats::sync` gives it, not Thread settings: at host start it kept
+    /// being set to the threads' mode, which its next room turn set back (`approvals_sync_failed` `stale` each start).
+    #[test]
+    fn a_group_chat_keeps_its_members_mode_at_host_start_not_thread_settings() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        use crate::store::Fallback;
+        let hub = hub();
+        let member = BotConfig {
+            mode: Some("bypassPermissions".into()),
+            thread_agent: Some(Fallback { backend: "claude".into(), ..Fallback::default() }),
+            thread_mode: Some("plan".into()),
+            ..bot("b1", "Mika", "/tmp")
+        };
+        hub.store.save_bot(&member).expect("saved");
+        let id = crate::chat::group::chats::id("g1", "b1");
+        let chat = as_side(&member, member.clone(), id.clone(), 5);
+        hub.store.save_bot(&chat).expect("saved");
+
+        align_threads(&hub);
+        let row = hub.store.bot(&id).expect("read").expect("the group chat").config;
+        assert_eq!(row.mode.as_deref(), Some("bypassPermissions"));
+        assert_eq!(serde_json::to_value(&row).ok(), serde_json::to_value(&chat).ok(), "left as it was");
     }
 
     #[test]

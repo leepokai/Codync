@@ -119,8 +119,8 @@ const bridge: CodyncBridge = {
   ssh: sshBridge,
   notifications: {
     supported: ipcRenderer.sendSync('notifications:supported') as boolean,
-    enabled: () => ipcRenderer.invoke('notifications:enabled'),
-    setEnabled: (on) => ipcRenderer.invoke('notifications:setEnabled', on),
+    level: () => ipcRenderer.invoke('notifications:level'),
+    setLevel: (level) => ipcRenderer.invoke('notifications:setLevel', level),
     show: (alert) => ipcRenderer.send('notifications:show', alert),
   },
   island: {

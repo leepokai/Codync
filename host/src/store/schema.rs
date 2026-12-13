@@ -201,6 +201,18 @@ fn drop_room_threads(c: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// `push_tickets.level`: the notification level each phone registered (null: everything).
+fn ensure_ticket_level(c: &Connection) -> Result<()> {
+    let has: bool =
+        c.query_row("SELECT count(*) > 0 FROM pragma_table_info('push_tickets') WHERE name = 'level'", [], |r| {
+            r.get(0)
+        })?;
+    if !has {
+        c.execute_batch("ALTER TABLE push_tickets ADD COLUMN level TEXT;")?;
+    }
+    Ok(())
+}
+
 fn ensure_no_account(c: &Connection) -> Result<()> {
     let has: bool =
         c.query_row("SELECT count(*) > 0 FROM pragma_table_info('devices') WHERE name = 'no_account'", [], |r| {
@@ -413,6 +425,7 @@ impl Store {
         c.execute_batch(super::plans::TABLES)?;
         migrate(&c)?;
         drop_room_threads(&c)?;
+        ensure_ticket_level(&c)?;
         codync_mem::schema::migrate(&c)?;
         let secret_key = if path == Path::new(":memory:") {
             let mut key = vec![0; 32];

@@ -536,13 +536,21 @@ extension BotStore {
     }
 
     public func delete(_ bot: Bot) {
-        deletedHere.insert(bot.id)
-        removeComposerDrafts(for: bot.id)
-        bots[bot.id] = nil
-        entries[bot.id] = nil
-        // A refused delete leaves the bot on the computer: a later delete from another device isn't this one's.
         let id = bot.id
-        Task { await attempt(replay: true, undo: { _ = deletedHere.remove(id) }) { try await $0.deleteBot(id) } }
+        let kept = entries[id]
+        deletedHere.insert(id)
+        removeComposerDrafts(for: id)
+        bots[id] = nil
+        entries[id] = nil
+        // A refused delete leaves the bot on the computer: it comes back (unless a `bot` event already put it
+        // back), and a later delete from another device isn't this one's.
+        Task {
+            await attempt(replay: true, undo: {
+                deletedHere.remove(id)
+                if bots[id] == nil { Motion.animate { bots[id] = bot } }
+                if entries[id] == nil { entries[id] = kept }
+            }) { try await $0.deleteBot(id) }
+        }
     }
 
     /// Creates a group chat (or opens the one these bots already share) and selects it.

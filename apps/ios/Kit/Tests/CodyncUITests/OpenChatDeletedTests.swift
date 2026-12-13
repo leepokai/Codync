@@ -44,3 +44,32 @@ import Testing
     await remote.emit(#"{"type":"bot","rev":9,"bot":{"id":"b3","deleted":true,"rev":9}}"#)
     #expect(await until { elsewhere == [false] })
 }
+
+@MainActor @Test func aRefusedDeleteBringsTheBotBackAndLaterDeletesCountAsElsewhere() async throws {
+    let suite = "OpenChatDeleted.\(UUID().uuidString)"
+    defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let storage = SharedStore.Context(accountID: nil, suite: suite)
+    let key = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation
+    storage.computers = [Computer(id: RelayCrypto.computerId(signKey: key), name: "Mac", signKey: key.base64URL)]
+    let remote = FakeRemote(.ready(.direct))
+    let accounts = AccountStore(storage: storage, cloud: nil) { computer in
+        BotStore(computer: computer, storage: storage) { _ in remote }
+    }
+    defer { accounts.retire() }
+    let computer = try #require(accounts.computers.first)
+    let store = try #require(accounts.store(for: computer.id))
+    accounts.selection = BotReference(accountId: nil, computerId: computer.id, botId: "b1")
+    #expect(await until { await remote.subscribed })
+    await remote.emit(#"{"type":"hello","hostId":"h1","rev":2}"#)
+    await remote.emit(#"{"type":"bot","rev":3,"bot":{"id":"b1","name":"Ada","rev":3}}"#)
+    #expect(await until { store.bots["b1"] != nil })
+
+    await remote.refuse("deleteBot", "Not now")
+    store.delete(try #require(store.bots["b1"]))
+    #expect(await until { store.bots["b1"] != nil && store.lastError != nil })
+
+    var elsewhere: [Bool] = []
+    store.onBotDeleted = { _, other in elsewhere.append(other) }
+    await remote.emit(#"{"type":"bot","rev":4,"bot":{"id":"b1","deleted":true,"rev":4}}"#)
+    #expect(await until { elsewhere == [true] })
+}

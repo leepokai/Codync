@@ -70,7 +70,8 @@ internal class InstalledConnectorPageModel(private val connector: InstalledConne
         return removed
     }
 
-    private suspend fun reload() { store.refreshPlugins(); load() }
+    /** `loading` first: a second Check again tap while the plugin refresh is out is already held. */
+    private suspend fun reload() { loading = true; store.refreshPlugins(); load() }
 
     private suspend fun attempt(work: suspend () -> Unit) {
         actionError = null

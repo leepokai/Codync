@@ -10,7 +10,7 @@ taken=0
 last_size=-1
 still=0
 while [ "$taken" -lt 20 ]; do
-    sleep 5
+    sleep 5 # sleep-ok: the watchdog's sampling interval; it waits for no state.
     log=$(ls -t "$HOME"/.maestro/tests/*/maestro.log 2>/dev/null | head -1)
     [ -n "$log" ] || continue
     size=$(wc -c < "$log")

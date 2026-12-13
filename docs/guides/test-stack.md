@@ -107,6 +107,8 @@ A run's temporary files (Playwright's trace recordings of each test, about 10 GB
 
 ### Flaky specs
 
+No e2e waits on time. `tools/repo-lint.mjs` (`fixed-sleep`) rejects a `sleep`, `setTimeout`, `SystemClock.sleep` or `delay` in the e2e scripts, `apps/maestro` helpers, `apps/desktop/e2e` and Android instrumented tests, and ESLint rejects `waitForTimeout`: wait for the event instead (`expect.poll`, `frames(page, n)`, Maestro `extendedWaitUntil`, `until(check, {timeout})` from `tools/until.mjs`, `pollUntil` in the Android tests). A sleep that is a poll interval, or a duration the product needs, says why on a `sleep-ok: <reason>` comment. Maestro's `waitForAnimationToEnd` is allowed: it returns as soon as the screen is still.
+
 What made specs fail on CI and pass here, and what now stands in its way (counts from the 46 failed `desktop-e2e` runs of 2026-11-30 to 2026-12-02):
 
 - **The time budget, not the app.** CI's macOS runners take about twice as long as a developer's Mac: the login profile and voice server specs took 22 to 30 s there against the 30 s default. `playwright.config.ts` gives a spec 60 s and an assertion 10 s; every wait is on a condition, so the budget costs nothing on a pass.

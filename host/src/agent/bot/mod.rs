@@ -238,6 +238,8 @@ pub(crate) struct Conn {
     loaded: HashMap<String, Instant>,
     /// A finished thread turn's session it couldn't close is still open, with its MCP servers (`release_spent`).
     spent: bool,
+    /// An idle stop was held by detached work and `agent_idle_held` sent, once per process.
+    idle_held: bool,
     started: Instant,
     /// A `session/new` or `session/load` is waiting for its answer. Still set when a time limit cut it short:
     /// the agent may then open that session, tools and all, under an id the host never learns (`drop_unanswered`).

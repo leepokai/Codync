@@ -84,6 +84,8 @@ final class InstalledConnectorPageModel {
     }
 
     private func reload() async {
+        // Before the refresh's round trip: a second Check again tap in that window is already held.
+        loading = true
         await store.refreshPlugins()
         await load()
     }

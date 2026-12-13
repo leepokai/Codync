@@ -182,17 +182,31 @@ public struct FallbackRun: Hashable, Sendable {
     /// call a login, `own` naming the computer's own login by its login profile too (two logins of one agent).
     public func status(now: Date = .now, name: (AgentLogin, _ own: Bool) -> String) -> FallbackPhrase {
         let (to, own) = names(name)
-        let rest = headRest.flatMap { Date(milliseconds: $0.until) > now ? $0 : nil }
-        if headBack || (headRest != nil && rest == nil) {
-            return FallbackPhrase(key: "{own} has recovered; your next message goes back to it", values: ["own": own])
-        }
-        guard let rest else { return FallbackPhrase(key: "Using {to} while {own} can't answer", values: ["to": to, "own": own]) }
+        if isBack(now: now) { return FallbackPhrase(key: "{own} has recovered; your next message goes back to it", values: ["own": own]) }
+        guard let rest = headRest else { return FallbackPhrase(key: "Using {to} while {own} can't answer", values: ["to": to, "own": own]) }
         guard rest.reason == "usageLimit" else {
             let phrase = AgentRest(agent: head.backend, until: rest.until, reason: rest.reason).phrase
             return FallbackPhrase(key: "Using {to} while {own} \(phrase)", values: ["to": to, "own": own])
         }
         return FallbackPhrase(key: "Using {to}: {own} reached its usage limit, resets {time}",
                               values: ["to": to, "own": own, "time": RelativeTime.clock(Date(milliseconds: rest.until))])
+    }
+
+    /// The head can answer again: the host says so, or the rest it named is over.
+    public func isBack(now: Date = .now) -> Bool {
+        headBack || headRest.map { Date(milliseconds: $0.until) <= now } == true
+    }
+
+    /// The status row's short words (the whole sentence is `status`): the head's model where the step runs the head's
+    /// login on another, why it can't answer ("Usage limit", "Signed out"; keys), and when it resets or that it is back.
+    /// The login it stands in for shows as its icon, not its name.
+    public func shortStatus(now: Date = .now) -> (model: String?, reason: String, detail: FallbackPhrase?) {
+        let model = on == head ? BotFallback.chainModel(headModel) ?? L10n.tr("Default") : nil
+        if isBack(now: now) { return (model, "Recovered", FallbackPhrase(key: "Your next message goes back to it", values: [:])) }
+        guard let rest = headRest else { return (model, "Can't answer", nil) }
+        let reason = AgentRest(agent: head.backend, until: rest.until, reason: rest.reason).shortReason
+        guard rest.reason == "usageLimit" else { return (model, reason, nil) }
+        return (model, reason, FallbackPhrase(key: "Resets {time}", values: ["time": RelativeTime.clock(Date(milliseconds: rest.until))]))
     }
 
     /// What the lines call the step and the head: their logins (`name`; `own` names the computer's own login too when
@@ -249,6 +263,19 @@ public struct AgentRest: Codable, Hashable, Sendable {
         case "signedOut": "is signed out"
         case "notStarting": "couldn't start"
         default: "can't answer"
+        }
+    }
+
+    /// Why it rests, in a word or two: "Usage limit", "Signed out"… (the status row's).
+    var shortReason: String {
+        switch reason {
+        case "usageLimit": "Usage limit"
+        case "outOfCredits": "Out of credits"
+        case "rateLimited": "Rate limited"
+        case "overloaded": "Overloaded"
+        case "signedOut": "Signed out"
+        case "notStarting": "Couldn't start"
+        default: "Can't answer"
         }
     }
 }

@@ -745,9 +745,14 @@ these names (the chat's are unchanged):
 - `tell_thread {thread, text, reply?}` → `{thread, note}`: sends a message to a **working** thread (a turn running,
   background work, or waiting on a card, the chat or another thread). One that waits to start, or is done, failed or
   stopped, refuses, and nothing is sent, kept or woken. It lands in that thread as a host message marked
-  `data.fromThread = {taskId, title}` (every client labels it **From thread …**), reaching the agent as
+  `data.fromThread = {taskId, title, overlap?}` (every client labels it **From thread …**), reaching the agent as
   `<thread_message thread title>`: at its next step where the agent takes a message mid-turn, else once its turn ends,
   before it reports. It never stops a running turn.
+- Between the two threads of an [overlap notice](#overlap-notice) a conversation is one round at most, by prompt
+  alone (no host block): `overlap: "opened"` marks the told thread's message to the earlier one, which hears it may
+  answer at most once (agree, or say what it does and why) or not at all; `overlap: "answered"` marks the earlier
+  thread's message back, which hears it doesn't answer, and whatever is left the one that merges second resolves. A
+  `reply` ask is still answered.
 - With `reply` the call still returns at once; a thread whose turn then ends waits (`awaiting: thread`, **Waiting for
   another thread**) until the other one sends it any message, or that task ends or is set aside (it is told **Ended
   without answering**). One wait at a time (an open `ask_chat` question counts), and a thread that itself waits on
@@ -779,7 +784,10 @@ file is worth a word only when all of these hold:
   (`-diff`), or one it marks `-codync-notice` (a file every change appends to, such as release notes).
 
 The thread that started later is told, once per file, as a quiet host message in its thread
-(`<codync_note kind="overlap">`): which thread, which files, and that no answer is needed. It never stops a running
+(`<codync_note kind="overlap">`): which thread, which files, and that no answer is needed. Only when its change goes
+the opposite way to the other's, not merely through the same lines (one splits a function the other folds back), does
+it `tell_thread` once, with what it does and why; otherwise the one that merges second resolves the conflict
+([one round at most](#threads-talking-to-each-other)). It never stops a running
 turn. Always on; only threads with a worktree of their own are compared, and new files git doesn't track yet are not
 seen. Analytics: `thread_overlap_noticed`, `thread_overlap_failed` (once per thread and stage a host run), and
 `thread_messaged`'s `afterOverlap`.

@@ -322,7 +322,20 @@ fn detached_sessions(
         .collect();
     sessions.sort_unstable();
     sessions.dedup();
+    sessions.retain(|&sid| !watches_git(&descendants, sid, &session));
     Some(sessions)
+}
+
+/// Whether session `sid` holds git's file watcher and nothing else: Claude Code keeps `git fsmonitor--daemon run`,
+/// under a `sh` that ends it with Claude, in a session of its own for as long as it runs. That session is the agent's,
+/// not work it left running; counted, it kept every idle Claude bot and its sessions running.
+// ponytail: told by program name (the listing has no arguments), so a git command the shell tool leaves running in the
+// background doesn't hold the agent either; read the session leader's arguments if that matters.
+#[cfg(any(unix, test))]
+fn watches_git(tree: &[JobProcess], sid: i32, session: impl Fn(u32) -> Option<i32>) -> bool {
+    let held: Vec<&str> =
+        tree.iter().filter(|p| session(p.pid) == Some(sid)).map(|p| process::program_name(&p.name)).collect();
+    held.contains(&"git") && held.iter().all(|name| ["git", "sh", "bash", "zsh", "dash"].contains(name))
 }
 
 /// A shell or an interpreter (`python3.12` too, and `Python`, as macOS names a framework build's process): as an
@@ -392,6 +405,28 @@ mod tests {
         let mut busy = idle.clone();
         busy.extend([process(20, 13, "/bin/zsh"), process(21, 20, "node")]);
         assert!(detached_descendant(&busy, 10, HOST, session));
+    }
+
+    /// Claude Code (2.1.34x, seen on macOS) keeps `git fsmonitor--daemon run` under a `sh` leading a session of its
+    /// own, and runs each shell command the same way: the watcher doesn't hold the bot, a dev server still does.
+    #[test]
+    fn claudes_git_watcher_isnt_background_work() {
+        let host = "/Applications/Codync.app/Contents/Resources/codync-host";
+        let git = "/Applications/Xcode.app/Contents/Developer/usr/bin/git";
+        // 10 the adapter -> 11 `claude` -> 20 `sh` leading session 20 -> 21 git, 22 the `sh` that stops it.
+        let sessions: HashMap<u32, i32> = [(10, 10), (11, 11), (20, 20), (21, 20), (22, 20), (30, 30), (31, 30)].into();
+        let session = |pid| sessions.get(&pid).copied();
+        let idle = vec![
+            process(10, 1, host),
+            process(11, 10, "claude"),
+            process(20, 11, "/bin/sh"),
+            process(21, 20, git),
+            process(22, 20, "/bin/sh"),
+        ];
+        assert!(!detached_descendant(&idle, 10, HOST, session), "an idle Claude bot in a git repository");
+        let mut busy = idle.clone();
+        busy.extend([process(30, 11, "/bin/zsh"), process(31, 30, "node")]);
+        assert!(detached_descendant(&busy, 10, HOST, session), "a dev server from its shell tool");
     }
 
     /// #515: OpenCode 2.x (`opencode acp`) starts its engine, `opencode serve --stdio`, in a session of its own right

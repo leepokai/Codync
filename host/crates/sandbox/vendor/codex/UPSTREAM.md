@@ -28,3 +28,21 @@ tmpfs, a hidden path behind a writable symlink refused) and `network_off` is Cod
 filter. Rewritten for Codync's `Policy`, without Codex's synthetic mount targets for missing paths (the `Snapshot`
 covers those), WSLg, proxy routing or its bundled `bwrap`. On a newer Codex, compare those two files and run the
 escape tests in an Ubuntu 22.04 VM with bubblewrap installed.
+
+## Ported, not copied: the Windows MXC backend
+
+- Source: https://github.com/openai/codex, `codex-rs/mxc-sandbox/src/` (`policy.rs`, `windows.rs`, `native.rs`,
+  `availability.rs`, `README.md`)
+- Commit: `6837a0f91427b6e31a8b360befacdab0552bbc36` (2026-12-13); Codex pins MXC at `c66201839d63`, Codync uses
+  the published `mxc-sdk` 1.2.0
+- License: Apache-2.0, as above
+
+`src/windows.rs` follows Codex's request: a `ProcessContainer` with the `registryRead` capability, desktop UI
+isolation and Win32k left on (PowerShell needs it), the SDK's probe (`base_container_api_present`,
+`base_container_supports_deny_paths`), `spawn_with_extended_options` with inherited stdio, and the command line
+quoted by MXC's `cmdline_from_argv_for_context`. `src/mxc_rules.rs` maps Codync's `Policy` (read-only volume roots,
+locks as read-only or denied paths, hidden inside writable roots refused) and `src/restore_windows.rs` puts locked
+paths back; neither has a Codex counterpart. Left out: Codex's managed-network proxy, deny globs, writable volume
+roots, network shares and its environment transport (Codync's helper gets the policy on its command line). On a newer
+Codex, compare `policy.rs`'s `build_request` and run `tests/escapes_windows.rs` in the Windows VM
+(docs/guides/windows-testing.md).

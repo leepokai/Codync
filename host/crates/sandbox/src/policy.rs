@@ -92,10 +92,13 @@ impl Policy {
     }
 }
 
-/// The per-user temporary folders every process expects to write: `$TMPDIR`, `/tmp`, and on macOS the user's
-/// `/var/folders/…` parent (it holds the user's cache folder `C` next to `T`).
+/// The per-user temporary folders every process expects to write: `$TMPDIR` (`%TEMP%` on Windows), `/tmp`, and on
+/// macOS the user's `/var/folders/…` parent (it holds the user's cache folder `C` next to `T`).
 pub fn temp_folders() -> Vec<PathBuf> {
-    let mut folders = vec![std::env::temp_dir(), PathBuf::from("/tmp")];
+    let mut folders = vec![std::env::temp_dir()];
+    if cfg!(unix) {
+        folders.push(PathBuf::from("/tmp"));
+    }
     if cfg!(target_os = "macos")
         && let Ok(temp) = std::env::temp_dir().canonicalize()
         && temp.starts_with("/private/var/folders")
@@ -118,7 +121,7 @@ pub(crate) fn resolve(path: &Path) -> Result<PathBuf, crate::Error> {
     let mut missing = Vec::new();
     loop {
         if let Ok(real) = existing.canonicalize() {
-            let mut out = real;
+            let mut out = plain(real);
             out.extend(missing.iter().rev());
             return Ok(out);
         }
@@ -128,6 +131,25 @@ pub(crate) fn resolve(path: &Path) -> Result<PathBuf, crate::Error> {
             return Ok(path.to_path_buf());
         }
     }
+}
+
+/// Windows' `canonicalize` answers with a verbatim `\\?\` path; the rules use the plain spelling every program
+/// opens (`C:\…`, `\\server\share\…`).
+#[cfg(windows)]
+fn plain(path: PathBuf) -> PathBuf {
+    let Some(text) = path.to_str() else { return path };
+    if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{unc}"));
+    }
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
+#[cfg(not(windows))]
+fn plain(path: PathBuf) -> PathBuf {
+    path
 }
 
 fn dedup(mut paths: Vec<PathBuf>) -> Vec<PathBuf> {
@@ -142,9 +164,17 @@ mod tests {
 
     #[test]
     fn resolving_a_missing_path_keeps_its_tail_under_the_real_parent() {
-        let tmp = std::env::temp_dir().canonicalize().unwrap();
+        let tmp = plain(std::env::temp_dir().canonicalize().unwrap());
         let missing = std::env::temp_dir().join("codync-sandbox-missing-a/b/settings.json");
         assert_eq!(resolve(&missing).unwrap(), tmp.join("codync-sandbox-missing-a/b/settings.json"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn verbatim_paths_become_plain() {
+        assert_eq!(plain(PathBuf::from(r"\\?\C:\Users\me")), PathBuf::from(r"C:\Users\me"));
+        assert_eq!(plain(PathBuf::from(r"\\?\UNC\server\share\a")), PathBuf::from(r"\\server\share\a"));
+        assert_eq!(plain(PathBuf::from(r"\\?\Volume{x}\a")), PathBuf::from(r"\\?\Volume{x}\a"));
     }
 
     #[test]
@@ -155,7 +185,8 @@ mod tests {
     #[test]
     fn read_only_writes_only_temp_folders() {
         let policy = Policy::read_only();
-        assert!(policy.writable.contains(&PathBuf::from("/tmp")));
+        assert!(policy.writable.contains(&std::env::temp_dir()));
+        assert_eq!(policy.writable.contains(&PathBuf::from("/tmp")), cfg!(unix));
         assert!(policy.locked.is_empty() && policy.hidden.is_empty());
     }
 }

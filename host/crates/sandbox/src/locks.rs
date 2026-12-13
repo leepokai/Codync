@@ -1,5 +1,6 @@
-//! Locked paths a kernel can't keep read-only inside a writable root (Landlock only adds access), kept by
-//! copying them before the tree starts and putting them back afterwards.
+//! Locked paths a kernel can't keep read-only inside a writable root (Landlock only adds access; bubblewrap and
+//! Windows' MXC miss ones that don't exist yet or whose folder is renamed away), kept by copying them before the
+//! tree starts and putting them back afterwards.
 //!
 //! Nothing here follows a symlink: a locked path, or a folder above it, that the tree swapped for a link is
 //! removed, not written through ([`crate::restore`]), and a FIFO swapped in is removed, never read.
@@ -192,9 +193,14 @@ fn put_back(root: &Path, path: &Path, entry: &Entry) -> io::Result<()> {
     crate::restore::restore(root, path, entry)
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn put_back(root: &Path, path: &Path, entry: &Entry) -> io::Result<()> {
+    crate::restore_windows::restore(root, path, entry)
+}
+
+#[cfg(not(any(unix, windows)))]
 fn put_back(_: &Path, _: &Path, _: &Entry) -> io::Result<()> {
-    Err(io::Error::new(io::ErrorKind::Unsupported, "locked paths are restored on Unix only"))
+    Err(io::Error::new(io::ErrorKind::Unsupported, "locked paths are restored on Unix and Windows only"))
 }
 
 #[cfg(all(test, unix))]

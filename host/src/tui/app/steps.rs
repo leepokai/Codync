@@ -7,9 +7,9 @@ use super::super::l10n::{fill, tr};
 use super::{App, Bot, Entry};
 use serde_json::Value;
 
-/// The turn running now; a queued message already holds the next turn.
+/// The turn running now; a queued or scheduled message already holds the next turn.
 pub(in crate::tui) fn running_turn(entries: &[&Entry]) -> Option<i64> {
-    entries.iter().filter(|e| e.data["status"] != "queued").map(|e| e.turn).max()
+    entries.iter().filter(|e| !matches!(e.data["status"].as_str(), Some("queued" | "scheduled"))).map(|e| e.turn).max()
 }
 
 /// The running turn's thinking, narration, tool calls and plan, in order.
@@ -134,6 +134,7 @@ mod tests {
             entry("card", 2, Kind::Permission, json!({})),
             entry("pass", 2, Kind::Agent, json!({"text": "(pass)"})),
             entry("q", 3, Kind::User, json!({"status": "queued"})),
+            entry("s", 4, Kind::User, json!({"status": "scheduled", "notBefore": 4_000_000_000_000i64})),
         ];
         let ids: Vec<_> = working_steps(&entries.iter().collect::<Vec<_>>()).iter().map(|e| e.id.as_str()).collect();
         assert_eq!(ids, ["thinking", "says", "terminal", "plan"]);

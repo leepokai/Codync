@@ -174,8 +174,9 @@ Analytics: `message_scheduled` (`scheduleSend`; `kind`, `agent`, `reply`),
 or a due message cannot be handed on (`stage`, `error`; never the message). The delivery
 itself is the ordinary turn's `turn_finished`.
 
-Phones are unaffected by design: their code keys off exact statuses, so a scheduled entry renders
-as a plain bubble (no crash, no tray interference) and the affordance is desktop-only in v1.
+Phones carry no scheduling UI in v1: a scheduled entry renders as an ordinary bubble, and every client
+that unfolds "the turn running now" steps past it as it steps past a queued message, so a bot that is
+working keeps showing its steps while a schedule waits.
 
 ## While it works
 

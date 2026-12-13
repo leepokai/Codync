@@ -55,7 +55,8 @@ struct InstalledConnectorSheet: View {
                 Button(L10n.tr("Remove"), role: .destructive) { withAnimation(Motion.layout) { removing = true } }
                     .buttonStyle(.plain)
                     .foregroundStyle(Palette.danger)
-                    .disabled(busy)
+                    // A second tap on Check again would start the connector twice.
+                    .disabled(busy || (loading && action == .checkAgain))
             }
         }
         .animation(Motion.layout, value: details)

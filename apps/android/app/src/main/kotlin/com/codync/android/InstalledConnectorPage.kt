@@ -48,7 +48,7 @@ import kotlinx.coroutines.launch
         ModalHeader(installed.name)
         CardForm(Modifier.weight(1f)) {
             Hero(installed, page.description)
-            ConnectionCard(health, if (health is ConnectionHealth.NeedsReconnect) reconnect else null, model.busy, model.actionError) {
+            ConnectionCard(health, if (health is ConnectionHealth.NeedsReconnect) reconnect else null, model.busy || (model.loading && reconnect == Reconnect.CheckAgain), model.actionError) {
                 scope.launch { model.reconnect() }
             }
             CardSection("Setup") {

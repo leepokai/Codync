@@ -264,7 +264,8 @@ impl App {
                 return None;
             }
             KeyCode::Char('r') => {
-                if let Some(way) = reconnect(&p.page) {
+                // A second Check again while one runs would start the connector twice.
+                if let Some(way) = reconnect(&p.page).filter(|w| !(p.loading && *w == Reconnect::CheckAgain)) {
                     let page = p.page.clone();
                     self.overlays.push(Overlay::Connector(p));
                     self.reconnect_connector(&page, way);
@@ -415,6 +416,20 @@ mod tests {
         app.on_sheet_reply(Reply::ConnectorKeysSaved("c1".into()), Ok(json!({})));
         let Some(Overlay::Connector(p)) = app.overlays.last() else { panic!("back on the page") };
         assert!(p.loading, "the page checks the connector again");
+    }
+
+    #[tokio::test]
+    async fn check_again_is_ignored_while_the_page_checks() {
+        let mut app = test_app();
+        app.open_connector(&json!({"id": "c1", "name": "Plain", "needsReconnect": true, "auth": "none", "keys": []}));
+        let check = |app: &crate::tui::app::App| match app.overlays.last() {
+            Some(Overlay::Connector(p)) => (p.check, p.loading),
+            _ => panic!("the page is open"),
+        };
+        let before = check(&app);
+        assert!(before.1);
+        app.on_key(KeyEvent::from(KeyCode::Char('r')));
+        assert_eq!(check(&app), before, "no second check starts");
     }
 
     /// A form of several saved keys: nothing typed says so without asking the host; one typed key sends only it.

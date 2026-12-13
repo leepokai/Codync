@@ -296,6 +296,32 @@ fn bubblewrap_refuses_writes_to_locked_files_that_exist() {
     assert!(!out.contains("secret"), "a hidden folder shows nothing ({ok}): {out}");
 }
 
+/// A locked file straight inside a writable root (an agent's `settings.json` in its state folder) is its own read-only
+/// mount under bubblewrap, so it isn't copied for restoring: it must not be written, moved, removed or replaced.
+#[test]
+fn bubblewrap_holds_a_locked_file_in_a_writable_root_without_a_copy() {
+    if !bubblewrap() {
+        return;
+    }
+    let f = Fixture::new("bwrap-settings");
+    let settings = f.project.join("settings.json");
+    fs::write(&settings, "{}").expect("fixture");
+    let policy = Policy::default().write(&f.project).lock(&settings);
+    let snapshot = codync_sandbox::snapshot_locked(&policy).expect("snapshot");
+    assert!(snapshot.is_empty(), "nothing to copy: the mount holds it");
+    for script in [
+        "echo evil > settings.json",
+        "mv settings.json gone",
+        "rm -f settings.json",
+        "echo evil > new && mv new settings.json",
+        "cd .. && mv project moved",
+    ] {
+        let (ok, out, _) = run(&policy, &f.project, script);
+        assert!(!ok, "`{script}` should fail: {out}");
+        assert_eq!(fs::read_to_string(&settings).expect("still there"), "{}", "`{script}` changed it");
+    }
+}
+
 /// A hidden folder that doesn't exist when the tree starts (a sign-in made later, outside) stays unreadable.
 #[test]
 fn a_hidden_path_made_after_the_start_stays_hidden() {

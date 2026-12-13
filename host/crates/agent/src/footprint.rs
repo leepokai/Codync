@@ -31,6 +31,10 @@ const STATE_LOCKED: &[&str] = &[
     "AGENTS.md",
     "CLAUDE.md",
     "GEMINI.md",
+    // A login profile's Claude config (its `mcpServers` and per-project servers), and Gemini's list of trusted
+    // folders (whose own settings and servers it then loads).
+    ".claude.json",
+    "trustedFolders.json",
 ];
 
 /// In any folder an agent may write (a project, a worktree): what git, editors and agents run or load later.
@@ -143,7 +147,6 @@ pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
             .or_else(|| std::env::var_os(key).filter(|v| !v.is_empty()).map(PathBuf::from))
     };
     let mut state: Vec<PathBuf> = Vec::new();
-    let mut files: Vec<PathBuf> = Vec::new();
     let mut out_env: Vec<(String, String)> = vec![(OUTER_SANDBOX.into(), "1".into())];
     let mut sign_in: Vec<&'static str> = PROVIDER_ENV.to_vec();
     let set = |key: &str| var(key).is_some();
@@ -152,7 +155,8 @@ pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
             // A login profile's folder shares the rest with `~/.claude` through links, so both are written.
             state.extend(var("CLAUDE_CONFIG_DIR"));
             state.push(home.join(".claude"));
-            files.push(home.join(".claude.json"));
+            // `~/.claude.json` stays read only: its `mcpServers` run outside the sandbox later (Claude works without
+            // writing it, as the upstream check shows).
             state.push(home.join("Library/Caches/claude-cli-nodejs"));
             state.push(home.join(".cache/claude-cli-nodejs"));
             state.push(home.join(".local/state/claude"));
@@ -204,7 +208,6 @@ pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
         }
     }
     let locked = state.iter().flat_map(|dir| STATE_LOCKED.iter().map(move |name| dir.join(name))).collect();
-    state.extend(files);
     Footprint { state, locked, env: out_env, sign_in }
 }
 
@@ -238,6 +241,11 @@ mod tests {
         assert!(footprint.locked.contains(&PathBuf::from("/p/claude-2/settings.json")));
         assert!(footprint.locked.contains(&home.join(".claude/hooks")));
         assert!(footprint.env.contains(&(OUTER_SANDBOX.into(), "1".into())));
+        // Its MCP servers, which run outside the sandbox later: never written by a sandboxed Claude.
+        assert!(!footprint.state.contains(&home.join(".claude.json")));
+        assert!(footprint.locked.contains(&PathBuf::from("/p/claude-2/.claude.json")));
+        let gemini = super::footprint("gemini", &[]);
+        assert!(gemini.locked.contains(&home.join(".gemini/trustedFolders.json")));
     }
 
     #[test]

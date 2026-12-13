@@ -188,7 +188,7 @@ for (let round = 1; round <= MAX_ROUNDS; round++) {
   if (fixed.needs_maintainer.length) {
     return end({ outcome: 'ask', pr, gate, fixes, why: 'findings that need a decision: ' + fixed.needs_maintainer.join('; '), next: `Ask the user about these; once decided (fixed on the release branch, or left as it is), reply to and resolve each such thread, then ${rerun}.` })
   }
-  // The fixes are our own code change: reviewed and walked end to end before the next round commits and merges them.
+  // The fixes are our own code change: walked end to end before the next round commits and merges them.
   if (fixed.applied.length) {
     const report = await workflow('after-code-change', { ship: false, change: `Gate fixes on release PR #${pr}: ${fixed.applied.join('; ')}. ${UNTRUSTED}`, base: gate.head, dir: worktree })
     fixed.afterCodeChange = report
@@ -196,9 +196,7 @@ for (let round = 1; round <= MAX_ROUNDS; round++) {
       : report.blocked ? `is blocked: ${report.blocked}`
       : !report.e2e?.checks?.length ? 'ran no e2e check'
       : null
-    // A problem its reviewer left for the maintainer is a question; anything else is a failure.
-    const outcome = report?.review?.needsUser?.length ? 'ask' : 'stopped'
-    if (gap) return end({ outcome, pr, gate, fixes, why: `after-code-change on the gate fixes ${gap}`, next: `The fixes are in the release worktree, not pushed. Report the after-code-change result to the user; once settled, ${rerun}.` })
+    if (gap) return end({ outcome: 'stopped', pr, gate, fixes, why: `after-code-change on the gate fixes ${gap}`, next: `The fixes are in the release worktree, not pushed. Report the after-code-change result to the user; once settled, ${rerun}.` })
   }
   // Nothing fixed, rerun or resolved leaves the head and the gate as they are: a ready head whose findings were all
   // refuted merges, a failing one stops. A thread answered and resolved changes the gate without a push (pr-gate.py's

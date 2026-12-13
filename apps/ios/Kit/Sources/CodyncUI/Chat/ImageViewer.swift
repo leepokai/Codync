@@ -45,7 +45,9 @@ struct AttachmentViewer: View {
             ModalHeader { Text(verbatim: viewing.source.name) } trailing: {
                 IconButton(copied?.title ?? "Copy image", systemImage: copied?.symbol ?? "doc.on.doc", action: copyImage)
                 if case .shared(let file, let entryId, let botId) = viewing.source {
-                    ViewerDownloadButton(file: file, entryId: entryId, botId: botId)
+                    ViewerDownloadButton(file: file, entryId: entryId, botId: botId) { outcome in
+                        Analytics.shared.capture(.imagePreviewAction(.download, from: .viewer, outcome: outcome))
+                    }
                 }
             }
             if case .shared(let file, _, _) = viewing.source { ViewerDownloadStatus(file: file) }
@@ -109,19 +111,18 @@ private enum CopyResult {
 }
 
 /// A shared file's Download button, beside the viewer's close button: the same states as on its card.
-private struct ViewerDownloadButton: View {
+struct ViewerDownloadButton: View {
     let file: SharedFile
     let entryId: String
     let botId: String
+    var ended: (@MainActor (AnalyticsEvent.ImageOutcome) -> Void)?
     @Environment(BotStore.self) private var model
 
     var body: some View {
         let state = model.fileDownloads.states[file.id]
         IconButton(FileDownloadCard.action(state), systemImage: FileDownloadCard.symbol(state)) {
             Motion.animate {
-                model.fileDownloads.toggle(client: model.client, entryId: entryId, botId: botId, file: file) { outcome in
-                    Analytics.shared.capture(.imagePreviewAction(.download, from: .viewer, outcome: outcome))
-                }
+                model.fileDownloads.toggle(client: model.client, entryId: entryId, botId: botId, file: file, ended: ended)
             }
         }
     }
@@ -129,7 +130,7 @@ private struct ViewerDownloadButton: View {
 
 /// How a shared file's download is going, under the viewer's header (its card is hidden behind the sheet): shown
 /// only while it downloads or after it failed.
-private struct ViewerDownloadStatus: View {
+struct ViewerDownloadStatus: View {
     let file: SharedFile
     @Environment(BotStore.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

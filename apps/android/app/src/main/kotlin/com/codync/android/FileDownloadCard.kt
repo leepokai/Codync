@@ -57,6 +57,7 @@ import kotlinx.coroutines.launch
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     var viewing by remember { mutableStateOf(false) }
+    var previewing by remember { mutableStateOf(false) }
     val player = if (file.playsInChat) rememberSharedAudio(entry, file, store) else null
     val scope = rememberCoroutineScope()
     val translate = translator()
@@ -67,23 +68,27 @@ import kotlinx.coroutines.launch
     val save = { store.toggleFile(entry.id, entry.botId, file) }
     val share = { store.shareFile(entry.id, entry.botId, file) }
     val view = if (file.showsAsImage) ({ viewing = true }) else null
-    Column(Modifier.fillMaxWidth().contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }) {
-        menu.items((if (file.showsAsImage) imageCopyItems(store, file.imageSource(entry.id, store)) else listOf(textCopyItem(context, entry.text))) +
+    val preview = if (file.previewKind != null) ({ previewing = true }) else null
+    Column(Modifier.fillMaxWidth().contextActions(reactions = menu.reactions, onClick = { focus.clearFocus(); preview?.invoke() }) {
+        previewItems(preview) + menu.items((if (file.showsAsImage) imageCopyItems(store, file.imageSource(entry.id, store)) else listOf(textCopyItem(context, entry.text))) +
             shareItems(busy, share))
     }.clip(RoundedRectangle(16.dp)).background(Palette.bubbleAgent)
         .clearAndSetSemantics {
             contentDescription = "${file.name}, $caption"
             audioSeek(player)
             customActions = listOfNotNull(
+                preview?.let { open -> CustomAccessibilityAction(translate("Preview")) { open(); true } },
                 player?.let { audio -> CustomAccessibilityAction(translate(if (audio.phase == AudioPhase.Playing) "Pause" else "Play")) { play(); true } },
                 CustomAccessibilityAction(translate(if (busy) "Cancel download" else "Download")) { save(); true },
                 CustomAccessibilityAction(translate("Share")) { share(); true }.takeUnless { busy },
                 view?.let { open -> CustomAccessibilityAction(translate("View")) { open(); true } })
-            onClick(label = when {
-                view != null -> translate("View")
-                player != null -> translate(if (player.phase == AudioPhase.Playing) "Pause" else "Play")
-                else -> translate(if (busy) "Cancel download" else "Download")
-            }) { (view ?: player?.let { play } ?: save)(); true }
+            val (label, run) = when (cardAction(file)) {
+                CardAction.View -> "View" to { viewing = true }
+                CardAction.Play -> (if (player?.phase == AudioPhase.Playing) "Pause" else "Play") to play
+                CardAction.Preview -> "Preview" to { previewing = true }
+                CardAction.Download -> (if (busy) "Cancel download" else "Download") to { save(); Unit }
+            }
+            onClick(label = translate(label)) { run(); true }
         }.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (file.showsAsImage) SharedImage(file, entry.id, 720, state, store, Modifier.sizeIn(maxHeight = 280.dp)
             .clip(RoundedRectangle(10.dp)).plainButton { viewing = true })
@@ -91,7 +96,22 @@ import kotlinx.coroutines.launch
     }
 
     SharedImageSheet(file.takeIf { viewing }, entry, menu, state, store) { viewing = false }
+    FilePreviewSheet(PreviewTarget(entry.id, file).takeIf { previewing }, entry.botId, state, store) { previewing = false }
 }
+
+/** What a double tap on a shared file's card runs: a picture opens, a sound plays, a previewable file previews,
+ *  anything else downloads. */
+internal enum class CardAction { View, Play, Preview, Download }
+
+internal fun cardAction(file: SharedFile): CardAction = when {
+    file.showsAsImage -> CardAction.View
+    file.playsInChat -> CardAction.Play
+    file.previewKind != null -> CardAction.Preview
+    else -> CardAction.Download
+}
+
+/** Preview, first in a previewable file's menu. */
+internal fun previewItems(preview: (() -> Unit)?) = listOfNotNull(preview?.let { MenuItem("Preview", icon = "eye", action = it) })
 
 @Composable private fun FileRow(file: SharedFile, download: FileDownloadState?, audio: SharedAudio?, caption: String,
     save: () -> Unit, play: () -> Unit) {
@@ -155,17 +175,17 @@ internal fun clock(seconds: Double): String {
 
 /** A shared file's download button, on its card and in its viewer: saves it to Downloads (again after a failure or a save),
  *  or cancels the download under way. In the image viewer (`inViewer`) its end is reported. */
-@Composable internal fun DownloadButton(entry: Entry, file: SharedFile, state: AppState, store: AppStore, inViewer: Boolean = false) {
+@Composable internal fun DownloadButton(entryId: String, botId: String, file: SharedFile, state: AppState, store: AppStore, inViewer: Boolean = false) {
     val busy = state.fileDownloads[file.id] is FileDownloadState.Downloading
     IconButton(translator()(if (busy) "Cancel download" else "Download") + " " + file.name, if (busy) "xmark" else "arrow.down.to.line",
         tint = Palette.text) {
-        if (busy) store.cancelFile(file.id) else store.saveFile(entry.id, entry.botId, file, ended = if (inViewer) ::reportViewerDownload else null)
+        if (busy) store.cancelFile(file.id) else store.saveFile(entryId, botId, file, ended = if (inViewer) ::reportViewerDownload else null)
     }
 }
 
 /** A shared file's share button in its viewer: downloads it into the share sheet. */
-@Composable internal fun ShareButton(entry: Entry, file: SharedFile, store: AppStore) {
-    IconButton(translator()("Share") + " " + file.name, "square.and.arrow.up", tint = Palette.text) { store.shareFile(entry.id, entry.botId, file) }
+@Composable internal fun ShareButton(entryId: String, botId: String, file: SharedFile, store: AppStore) {
+    IconButton(translator()("Share") + " " + file.name, "square.and.arrow.up", tint = Palette.text) { store.shareFile(entryId, botId, file) }
 }
 
 /** Download, or Cancel download while it runs, in a shared file's menu. */

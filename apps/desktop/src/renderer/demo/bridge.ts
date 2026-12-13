@@ -151,6 +151,7 @@ const bridge: CodyncBridge = {
   },
   updates: { state: async () => updates, onChange: none, check() {}, install() {}, setAutoCheck() {}, setAutoDownload() {} },
   artifacts: { show: async () => {}, openInBrowser: () => notice(undefined) },
+  previews: { show: () => notice(''), hide: async () => {} },
   files: { begin: () => notice(null), write: async () => {}, finish: async () => {}, cancel: async () => {} },
   app: {
     attended: async () => true,

@@ -26,6 +26,7 @@ public struct ChatView: View {
     @State var details: DetailsRequest?
     /// A picture in the chat, full size.
     @State var viewingImage: ImageViewing?
+    @State var previewing: FilePreviewing?
     @State var calling = false
     @State var callSpeaking = false
     @State var interruptCall: (() -> Void)?
@@ -156,8 +157,9 @@ public struct ChatView: View {
                 if model.takeVoiceCallRequest(for: botId) { startShortcutCall() }
             }
             // The details sheet's Library and the picture viewer present their own downloads.
-            .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil)
+            .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil && previewing == nil)
             .imageViewer($viewingImage)
+            .filePreviewer($previewing)
             .rewindDialog($rewinding)
             .codyncSheet(isPresented: $showTrace) {
                 TraceView(botId: botId)
@@ -251,6 +253,7 @@ public struct ChatView: View {
         editingGroup = false
         details = nil
         viewingImage = nil
+        previewing = nil
         if model.fileDownloads.export?.botId == botId { model.fileDownloads.dismissExport() }
         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { calling = true }
     }

@@ -322,6 +322,11 @@ export interface CodyncBridge {
     show(id: string, html: Uint8Array): Promise<void>
     openInBrowser(id: string, html: Uint8Array): Promise<void>
   }
+  previews: {
+    /** Serves these PDF bytes from an origin of its own until `hide`; the address to frame. */
+    show(id: string, pdf: Uint8Array): Promise<string>
+    hide(id: string): Promise<void>
+  }
   files: {
     begin(file: SharedFile): Promise<string | null>
     write(id: string, offset: number, data: Uint8Array): Promise<void>

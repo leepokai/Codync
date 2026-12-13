@@ -35,13 +35,16 @@ tags:
 - tapOn: "Pair"
 - assertVisible: "If the computer asks, check it shows.*"
 # The computer answers only now: a person says yes after reading the code, and the phone's compare text is gone the
-# moment it does. The request reaches the host a moment after the phone shows it, so the script is asked again until it
-# is there.
-- retry:
-    maxRetries: 20
+# moment it does. The request reaches the host a moment after the phone shows it, so the script asks again, each pass
+# after the phone is read once more, until it is there (`retry` would stop after 3 tries: Maestro caps it).
+- repeat:
+    while:
+      true: ${!output.approved}
+    times: 30
     commands:
       - assertVisible: "If the computer asks, check it shows.*"
       - runScript: signed-out-approve.js
+- assertTrue: ${output.approved}
 # Up to the 90 seconds the computer has to answer.
 - extendedWaitUntil:
     visible: "Settings"

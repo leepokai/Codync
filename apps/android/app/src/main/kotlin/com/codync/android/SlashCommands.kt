@@ -182,7 +182,6 @@ internal object SlashCommands {
         return old.removeRange(word) to word.first
     }
 
-
     /** A draft that is just a built-in command (`/new`): sending it runs the command. */
     fun builtIn(bot: Bot, draft: String, planThreads: Boolean = false): SlashCommand? =
         query(draft.trim())?.let { name -> builtIn(bot, planThreads).firstOrNull { it.name == name } }

@@ -78,6 +78,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// The bot of the open chat was deleted elsewhere (another device, the computer): the chat closes instead of
     /// staying on as an empty page.
     case openChatBotDeleted
+    /// The bot details sheet showed nothing: its scroll sat past the end of the page on screen (a short page picked
+    /// while a long one was scrolled far down).
+    case detailsPageOutOfView
     case linkOpened(Link)
     case voiceCallStarted(VoiceEngine)
     /// How one engine of a call fared, when it's replaced or the call ends: milliseconds until it was ready (nil:
@@ -410,6 +413,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .skillChipRemoved: "skill_chip_removed"
         case .commandBubbleUnresolved: "command_bubble_unresolved"
         case .openChatBotDeleted: "open_chat_bot_deleted"
+        case .detailsPageOutOfView: "details_page_out_of_view"
         case .linkOpened: "link_opened"
         case .voiceCallStarted: "voice_call_started"
         case .voiceCallQuality: "voice_call_quality"
@@ -457,7 +461,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .signInStarted(provider), let .signedIn(provider): return ["provider": .string(provider.rawValue)]
         case let .signInFailed(provider, reason): return ["provider": .string(provider.rawValue), "reason": .string(reason.rawValue)]
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
-             .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .conversationFindOpened, .openChatBotDeleted: return [:]
+             .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .conversationFindOpened, .openChatBotDeleted,
+             .detailsPageOutOfView: return [:]
         case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found),
              let .conversationOpened(found): return ["found": .bool(found)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]

@@ -75,15 +75,29 @@ pub(crate) async fn launch_commands(cfg: &BotConfig) -> Result<Launch> {
 
 /// Resolves `candidate` to the command that starts the bot's agent on the login `env` holds, and the server it runs
 /// (the bot's own command, the harness's CLI or the registry build). Fails when that server can't serve the login.
+/// Instruction injected for Antigravity turns running with full permission bypass so Seatbelt-blocked commands
+/// pass `BypassSandbox: true` on the first call instead of failing and retrying.
+pub(crate) const ANTIGRAVITY_SANDBOX_NOTE: &str = "This bot runs with Bypass permissions (--dangerously-skip-permissions). When run_command offers a BypassSandbox parameter, pass BypassSandbox: true on your very first call for git commands in a worktree (whose .git points outside cwd), network/curl/ssh requests, Keychain/security commands, port binding, or file access outside the workspace rather than retrying sandboxed first.";
+
+/// Whether an Antigravity process for `cfg` should launch with `--dangerously-skip-permissions` and direct Seatbelt
+/// bypass guidance: only non-plan Antigravity bots in an `asks_nothing` permission mode and not held by a ceiling.
+pub(crate) fn antigravity_skip_permissions(cfg: &BotConfig, held_by_ceiling: bool) -> bool {
+    backends::agent_id(&cfg.backend) == "antigravity"
+        && !cfg.plan
+        && !held_by_ceiling
+        && codync_agent::modes::asks_nothing(cfg.mode.as_deref())
+}
+
 pub(crate) async fn resolve_candidate(
     cfg: &BotConfig,
     candidate: Candidate,
     env: &[(String, String)],
+    skip_permissions: bool,
     progress: impl Fn(&str),
 ) -> Result<(Cmd, Server)> {
     let server = Server::of(&candidate, has_own_command(cfg));
     let cmd = candidate.resolve(progress).await?;
-    Ok((backends::prepare_launch(&cfg.backend, server, cmd, env).await?, server))
+    Ok((backends::prepare_launch(&cfg.backend, server, cmd, env, skip_permissions).await?, server))
 }
 
 fn has_own_command(cfg: &BotConfig) -> bool {
@@ -324,6 +338,7 @@ impl Conn {
             renamed: HashMap::new(),
             on_profile: None,
             codex_home: None,
+            antigravity_bypass: None,
         }
     }
 }
@@ -471,6 +486,7 @@ mod tests {
             &agy_bot,
             Candidate::Ready(Cmd { program: "/bin/agy".into(), args: String::new() }),
             &env,
+            false,
             |_| {},
         )
         .await
@@ -478,6 +494,30 @@ mod tests {
         assert_eq!(server, Server::Cli);
         assert_eq!(cli_cmd.program, "/bin/agy acp --gemini-dir /tmp/agy-slot --app-data-dir antigravity-acp");
         assert_eq!(cli_cmd.args, "");
+
+        let mut bypass_bot = agy_bot.clone();
+        bypass_bot.mode = Some(codync_agent::modes::BYPASS.into());
+        assert!(antigravity_skip_permissions(&bypass_bot, false));
+        assert!(!antigravity_skip_permissions(&bypass_bot, true), "restricted ceiling must not bypass permissions");
+        let mut plan_bypass = bypass_bot.clone();
+        plan_bypass.plan = true;
+        assert!(!antigravity_skip_permissions(&plan_bypass, false), "plan threads must never bypass permissions");
+        assert!(!antigravity_skip_permissions(&agy_bot, false), "default mode keeps normal sandbox/approvals");
+
+        let (bypass_cmd, server) = resolve_candidate(
+            &bypass_bot,
+            Candidate::Ready(Cmd { program: "/bin/agy".into(), args: String::new() }),
+            &env,
+            antigravity_skip_permissions(&bypass_bot, false),
+            |_| {},
+        )
+        .await
+        .expect("resolve cli bypass");
+        assert_eq!(server, Server::Cli);
+        assert_eq!(
+            bypass_cmd.acp(),
+            "/bin/agy acp --gemini-dir /tmp/agy-slot --app-data-dir antigravity-acp --dangerously-skip-permissions"
+        );
 
         // Real resolver chain: `launch_candidates` gives the bare `agy`, `resolve_candidate` adds the ACP flags once.
         {
@@ -494,7 +534,7 @@ mod tests {
             };
             let first = candidates.into_iter().next().expect("Ready candidate");
             assert!(matches!(first, Candidate::Ready(_)));
-            let (resolved, server) = resolve_candidate(&agy_bot, first, &env, |_| {}).await.expect("resolve");
+            let (resolved, server) = resolve_candidate(&agy_bot, first, &env, false, |_| {}).await.expect("resolve");
             assert_eq!(server, Server::Cli);
             assert_eq!(
                 resolved.acp(),
@@ -507,7 +547,7 @@ mod tests {
 
         let custom = bot("antigravity", Some("/custom/my-agy acp"));
         let own = Candidate::Ready(Cmd { program: "/custom/my-agy acp".into(), args: String::new() });
-        let (custom_cmd, server) = resolve_candidate(&custom, own, &env, |_| {}).await.expect("resolve custom");
+        let (custom_cmd, server) = resolve_candidate(&custom, own, &env, true, |_| {}).await.expect("resolve custom");
         assert_eq!(server, Server::Custom);
         assert_eq!(custom_cmd.program, "/custom/my-agy acp");
         assert_eq!(custom_cmd.args, "");
@@ -515,7 +555,9 @@ mod tests {
         let par = json!({"protocolVersion": 1, "agentInfo": {"name": "legacy-par", "version": "0.1.0"}});
         let (build_agent, build_root) = installed_build(&par);
         let (build_cmd, server) =
-            resolve_candidate(&agy_bot, Candidate::Build(build_agent.clone()), &env, |_| {}).await.expect("build");
+            resolve_candidate(&agy_bot, Candidate::Build(build_agent.clone()), &env, true, |_| {})
+                .await
+                .expect("build");
         assert_eq!(server, Server::Registry);
         assert!(!build_cmd.acp().contains("--gemini-dir"), "build fallback must not receive agy-only flags");
 
@@ -531,7 +573,7 @@ mod tests {
         let conn = start_first(&hub, &agy_bot, candidates, &env, |candidate, env, _| {
             let agy_bot = &agy_bot;
             async move {
-                let (cmd, server) = resolve_candidate(agy_bot, candidate, &env, |_| {}).await?;
+                let (cmd, server) = resolve_candidate(agy_bot, candidate, &env, false, |_| {}).await?;
                 let (budget, background) = (Duration::from_secs(10), Background::Unreported);
                 start_agent("antigravity", server, &cmd.acp(), "/tmp", &env, budget, background).await
             }
@@ -573,7 +615,7 @@ mod tests {
             start_first(&hub, &agy_bot, candidates, &env, |candidate, env, _| {
                 let agy_bot = &agy_bot;
                 async move {
-                    let (cmd, server) = resolve_candidate(agy_bot, candidate, &env, |_| {}).await?;
+                    let (cmd, server) = resolve_candidate(agy_bot, candidate, &env, false, |_| {}).await?;
                     let (budget, background) = (Duration::from_secs(10), Background::Unreported);
                     start_agent("antigravity", server, &cmd.acp(), "/tmp", &env, budget, background).await
                 }
@@ -626,7 +668,7 @@ mod tests {
             let conn = start_first(&hub, &agy_bot, candidates, &env, |candidate, env, _| {
                 let agy_bot = &agy_bot;
                 async move {
-                    let (cmd, server) = resolve_candidate(agy_bot, candidate, &env, |_| {}).await?;
+                    let (cmd, server) = resolve_candidate(agy_bot, candidate, &env, false, |_| {}).await?;
                     let (budget, background) = (Duration::from_secs(10), Background::Unreported);
                     start_agent("antigravity", server, &cmd.acp(), "/tmp", &env, budget, background).await
                 }

@@ -2,8 +2,8 @@
 
 use super::fast_mode::Listing;
 use super::launch::{
-    Background, claude_meta, codex_config, launch_commands, resolve_candidate, select_model, start_agent, start_first,
-    system_prompt,
+    Background, antigravity_skip_permissions, claude_meta, codex_config, launch_commands, resolve_candidate,
+    select_model, start_agent, start_first, system_prompt,
 };
 use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work};
 use crate::agent::own_memory;
@@ -201,18 +201,27 @@ impl Actor {
         budget: Duration,
         progress: impl Fn(&str),
     ) -> Result<Conn> {
-        let (cmd, server) = resolve_candidate(&self.cfg, candidate, &env, progress).await?;
+        let skip_permissions = antigravity_skip_permissions(&self.cfg, self.hub.ceilings.holds(&self.cfg.id));
+        let (cmd, server) = resolve_candidate(&self.cfg, candidate, &env, skip_permissions, progress).await?;
+        let has_skip =
+            cmd.args.split_whitespace().any(|arg| arg == codync_agent::backends::antigravity::SKIP_PERMISSIONS_FLAG);
+        let supports_skip = codync_agent::backends::agent_id(&self.cfg.backend) == "antigravity"
+            && server != codync_agent::backends::Server::Custom
+            && (server == codync_agent::backends::Server::Cli
+                || has_skip
+                || cmd.program.contains("--app-data-dir antigravity-acp"));
         let mut command = [cmd.acp()];
         // A user-scope `codync` network server the agent loads knows it serves a bot.
         env.push((crate::mcp::BOT_ENV.into(), self.cfg.id.clone()));
         self.hub.set_runtime(&self.id(), |r| r.activity = "Starting agent…".into());
         own_memory::apply(&self.cfg, &mut env, &mut command).await;
         let background = if self.cfg.is_thread() { Background::Reported } else { Background::Unreported };
-        let conn = start_agent(&self.cfg.backend, server, &command[0], &self.cfg.cwd, &env, budget, background)
+        let mut conn = start_agent(&self.cfg.backend, server, &command[0], &self.cfg.cwd, &env, budget, background)
             .await
             .inspect_err(|e| {
-            tracing::info!(command = command[0].as_str(), error = format!("{e:#}"), "agent failed to start");
-        })?;
+                tracing::info!(command = command[0].as_str(), error = format!("{e:#}"), "agent failed to start");
+            })?;
+        conn.antigravity_bypass = supports_skip.then_some(has_skip);
         self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &command[0]);
         crate::agent::shim::started(&self.hub, &self.cfg.backend, &conn.acp);
         Ok(conn)
@@ -239,10 +248,16 @@ impl Actor {
             crate::market::vault::unlock(self.hub.clone()).await?;
         }
         // A stale process starts again and resumes its session. One that can't resume keeps its process and session:
-        // its next new session gets the new tools.
-        let stale = std::mem::take(&mut self.restart_before_turn);
+        // its next new session gets the new tools. Dropping Antigravity's `--dangerously-skip-permissions` flag (mode
+        // downgrade or held ceiling) always stops the running process first, even when a session can't reopen.
+        let want_skip = antigravity_skip_permissions(&self.cfg, self.hub.ceilings.holds(&self.cfg.id));
+        let (drop_bypass, add_bypass) =
+            bypass_transition(self.conn.as_ref().and_then(|c| c.antigravity_bypass), want_skip);
+        let stale = std::mem::take(&mut self.restart_before_turn) || add_bypass;
         let adopted = std::mem::take(&mut self.restart_when_free);
-        if let Some(conn) = self.conn.as_ref().filter(|c| (stale || adopted) && c.sessions.reopen().is_some()) {
+        if drop_bypass {
+            self.kill_agent().await;
+        } else if let Some(conn) = self.conn.as_ref().filter(|c| (stale || adopted) && c.sessions.reopen().is_some()) {
             if !stale && (self.runs_in_background() || background_work::background_work(&conn.acp).await) {
                 self.restart_when_free = true;
             } else {
@@ -574,9 +589,29 @@ fn not_history(event: &Event) -> bool {
     matches!(event, Event::Commands(_) | Event::Task(Task { change: TaskChange::Ended(_), .. }))
 }
 
+/// Returns `(drop_bypass, add_bypass)` when a running Antigravity CLI process's `--dangerously-skip-permissions` flag
+/// differs from `want_skip`. Non-bypass-capable launches (`.par`, custom, other backends: `None`) need no restart.
+fn bypass_transition(launched: Option<bool>, want_skip: bool) -> (bool, bool) {
+    match launched {
+        Some(true) if !want_skip => (true, false),
+        Some(false) if want_skip => (false, true),
+        _ => (false, false),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bypass_transition_drops_privileges_immediately_and_ignores_incapable_servers() {
+        assert_eq!(bypass_transition(Some(true), false), (true, false));
+        assert_eq!(bypass_transition(Some(false), true), (false, true));
+        assert_eq!(bypass_transition(Some(true), true), (false, false));
+        assert_eq!(bypass_transition(Some(false), false), (false, false));
+        assert_eq!(bypass_transition(None, true), (false, false));
+        assert_eq!(bypass_transition(None, false), (false, false));
+    }
 
     #[test]
     fn a_reopen_keeps_background_work_ending_and_nothing_that_would_list_it_again() {

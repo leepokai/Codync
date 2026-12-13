@@ -107,6 +107,9 @@ impl Actor {
         {
             prompt = format!("{news}\n\n{prompt}");
         }
+        if let Some(sandbox_note) = antigravity_sandbox_note(&self.hub, &self.cfg) {
+            prompt = format!("{prompt}\n\n{sandbox_note}");
+        }
         // Its box, so it can say what it is doing and place more work without asking. Where `EACH_TURN` goes: a
         // custom command gets the message as written.
         if own_chat
@@ -790,6 +793,11 @@ impl Actor {
 /// What a turn's prompt ends with, for a session whose frozen instructions are `system` and which was already
 /// `told` some paragraphs they lack: the paragraphs still owed (returned too, to record once delivered), then, in the
 /// bot's own chat with a harness Codync knows (`known`), [`work::EACH_TURN`] unless the whole box brief goes now.
+fn antigravity_sandbox_note(hub: &crate::hub::Hub, cfg: &BotConfig) -> Option<String> {
+    super::launch::antigravity_skip_permissions(cfg, hub.ceilings.holds(&cfg.id))
+        .then(|| note(NoteKind::SandboxBypass, super::launch::ANTIGRAVITY_SANDBOX_NOTE))
+}
+
 fn reminders(system: &str, told: &[Missing], own_chat: bool, known: bool) -> (Vec<Missing>, Vec<String>) {
     let owed: Vec<Missing> = Missing::of(system, own_chat).into_iter().filter(|m| !told.contains(m)).collect();
     let mut texts: Vec<String> = owed.iter().map(|m| m.text()).collect();
@@ -890,5 +898,30 @@ mod tests {
         context::invalidate(&hub.store, "b1").unwrap();
         let fresh = context::resolve(&hub.store, &bot, "s1").unwrap();
         assert!(fresh.told.is_empty() && fresh.system.contains(crate::routines::BRIEF));
+    }
+
+    #[test]
+    fn antigravity_sandbox_bypass_note_only_reaches_unrestricted_bypass_turns() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut cfg = crate::chat::calls::context::tests::bot("b1", "Agy", "/tmp");
+        cfg.backend = "antigravity".into();
+        assert_eq!(antigravity_sandbox_note(&hub, &cfg), None, "default mode keeps Seatbelt-first rules");
+
+        cfg.mode = Some(codync_agent::modes::BYPASS.into());
+        let bypass_note = antigravity_sandbox_note(&hub, &cfg).expect("bypass mode gets BypassSandbox instructions");
+        assert!(bypass_note.starts_with(&NoteKind::SandboxBypass.open()), "{bypass_note}");
+        assert!(bypass_note.contains("BypassSandbox: true") && bypass_note.contains("worktree"));
+
+        cfg.plan = true;
+        assert_eq!(antigravity_sandbox_note(&hub, &cfg), None, "plan threads never bypass sandbox");
+        cfg.plan = false;
+
+        hub.ceilings.set(&cfg.id, codync_network::Access::Ask);
+        assert_eq!(antigravity_sandbox_note(&hub, &cfg), None, "held network ceiling must not inject bypass note");
+        hub.ceilings.set(&cfg.id, codync_network::Access::Allow);
+        assert!(antigravity_sandbox_note(&hub, &cfg).is_some(), "unheld bypass turn resumes sandbox bypass guidance");
+
+        cfg.backend = "claude".into();
+        assert_eq!(antigravity_sandbox_note(&hub, &cfg), None, "other backends do not receive Antigravity note");
     }
 }

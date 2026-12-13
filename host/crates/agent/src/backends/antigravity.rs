@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 const MIN_VERSION: Version = Version::new(1, 5, 5);
 /// `agentInfo.name` of `agy acp`; the registry build answers `antigravity-acp`.
 pub(crate) const SERVER_NAME: &str = "Antigravity ACP Server";
+/// CLI flag that auto-approves Antigravity permission prompts (required so `BypassSandbox: true` runs without prompting).
+pub const SKIP_PERMISSIONS_FLAG: &str = "--dangerously-skip-permissions";
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the sign-in check of a started `agy` may take before the launch goes on without it.
 const AUTH_CHECK: Duration = Duration::from_secs(10);
@@ -216,10 +218,22 @@ pub fn command(cli: &Cli) -> Cmd {
     Cmd { program: shell::quote(&cli.path.to_string_lossy()), args: String::new() }
 }
 
+/// Whether `cmd` launched on `server` is the `agy` CLI (installed CLI or 1.5.29+ CLI registry build), which accepts
+/// [`SKIP_PERMISSIONS_FLAG`]. Legacy `.par` builds and custom commands do not.
+pub fn supports_skip_permissions(server: Server, cmd: &Cmd) -> bool {
+    server == Server::Cli || (server == Server::Registry && registry_cli_args(&cmd.args).is_some())
+}
+
 /// The launch of `server` on the login `env` holds: stale auth state cleared, and for `agy acp`
-/// (the installed CLI, or a registry build that is the same CLI) its `--gemini-dir`. Fails, so the
+/// (the installed CLI, or a registry build that is the same CLI) its `--gemini-dir`, plus
+/// [`SKIP_PERMISSIONS_FLAG`] when `skip_permissions` is enabled for full-bypass bots. Fails, so the
 /// registry build is tried next, when `agy` can't read the profile's login.
-pub(super) fn prepare(server: Server, cmd: Cmd, env: &[(String, String)]) -> anyhow::Result<Cmd> {
+pub(super) fn prepare(
+    server: Server,
+    cmd: Cmd,
+    env: &[(String, String)],
+    skip_permissions: bool,
+) -> anyhow::Result<Cmd> {
     let home = gemini_home(env);
     if let Some(dir) = gemini_dir(env) {
         clear_stale_auth_state(&dir);
@@ -228,7 +242,7 @@ pub(super) fn prepare(server: Server, cmd: Cmd, env: &[(String, String)]) -> any
         && let Some(rest) = registry_cli_args(&cmd.args)
     {
         let acp = acp_command(&cmd.program, home.as_deref());
-        return Ok(Cmd { program: acp.program, args: rest.to_owned() });
+        return Ok(Cmd { program: acp.program, args: with_skip_permissions(rest, skip_permissions) });
     }
     if server != Server::Cli {
         return Ok(cmd);
@@ -239,7 +253,16 @@ pub(super) fn prepare(server: Server, cmd: Cmd, env: &[(String, String)]) -> any
     {
         return Err(RegistrySignIn.into());
     }
-    Ok(acp_command(&cmd.program, home.as_deref()))
+    let acp = acp_command(&cmd.program, home.as_deref());
+    Ok(Cmd { program: acp.program, args: with_skip_permissions(&acp.args, skip_permissions) })
+}
+
+fn with_skip_permissions(args: &str, skip_permissions: bool) -> String {
+    let args = args.trim();
+    if !skip_permissions || args.split_whitespace().any(|arg| arg == SKIP_PERMISSIONS_FLAG) {
+        return args.to_owned();
+    }
+    if args.is_empty() { SKIP_PERMISSIONS_FLAG.to_owned() } else { format!("{args} {SKIP_PERMISSIONS_FLAG}") }
 }
 
 /// The slot of a login profile, whose tokens are files (never the Keychain), so what is on disk is
@@ -430,14 +453,14 @@ mod tests {
 
     #[test]
     fn the_command_points_at_the_profile_slot() {
-        let cmd = prepare(Server::Cli, agy("/bin/agy"), &profile("/tmp/slot")).expect("agy");
+        let cmd = prepare(Server::Cli, agy("/bin/agy"), &profile("/tmp/slot"), false).expect("agy");
         assert_eq!(cmd.program, "/bin/agy acp --gemini-dir /tmp/slot --app-data-dir antigravity-acp");
         assert_eq!(cmd.args, "");
         assert_eq!(acp_command("/bin/agy", None).program, "/bin/agy acp --app-data-dir antigravity-acp");
         let quoted_path = shell::quote("/path/with space/agy");
         let expected_path = if cfg!(windows) { "\"/path/with space/agy\"" } else { "'/path/with space/agy'" };
         assert_eq!(quoted_path, expected_path);
-        let quoted = prepare(Server::Cli, agy("/path/with space/agy"), &profile("/tmp/other")).expect("agy");
+        let quoted = prepare(Server::Cli, agy("/path/with space/agy"), &profile("/tmp/other"), false).expect("agy");
         assert_eq!(
             quoted.program,
             format!("{expected_path} acp --gemini-dir /tmp/other --app-data-dir antigravity-acp")
@@ -448,7 +471,7 @@ mod tests {
     fn a_gemini_home_the_user_set_reaches_agy_too() {
         // Not a login profile: no file storage forced, only the user's own `GEMINI_HOME`.
         let env = [("GEMINI_HOME".to_owned(), "/tmp/mine".to_owned())];
-        let cmd = prepare(Server::Cli, agy("/bin/agy"), &env).expect("agy");
+        let cmd = prepare(Server::Cli, agy("/bin/agy"), &env, false).expect("agy");
         assert_eq!(cmd.program, "/bin/agy acp --gemini-dir /tmp/mine --app-data-dir antigravity-acp");
         let blank = [("GEMINI_HOME".to_owned(), "   ".to_owned())];
         assert_eq!(gemini_home(&blank), std::env::var("GEMINI_HOME").ok().filter(|v| !v.trim().is_empty()));
@@ -458,15 +481,20 @@ mod tests {
     fn the_registry_build_and_a_custom_command_keep_their_own_command() {
         let par = Cmd { program: "/agents/antigravity-acp/agy_acp_server.par".into(), args: String::new() };
         for server in [Server::Registry, Server::Custom] {
-            assert_eq!(prepare(server, par.clone(), &profile("/tmp/slot")).expect("kept"), par);
+            for skip in [false, true] {
+                assert_eq!(prepare(server, par.clone(), &profile("/tmp/slot"), skip).expect("kept"), par);
+            }
         }
+        assert!(!supports_skip_permissions(Server::Registry, &par));
+        assert!(!supports_skip_permissions(Server::Custom, &par));
     }
 
     #[test]
     fn a_registry_build_that_is_the_cli_runs_like_agy_acp() {
         let cli =
             Cmd { program: "/agents/antigravity-acp/antigravity".into(), args: "acp --process-per-session".into() };
-        let cmd = prepare(Server::Registry, cli.clone(), &profile("/tmp/slot")).expect("registry cli");
+        assert!(supports_skip_permissions(Server::Registry, &cli));
+        let cmd = prepare(Server::Registry, cli.clone(), &profile("/tmp/slot"), false).expect("registry cli");
         assert_eq!(
             cmd.program,
             "/agents/antigravity-acp/antigravity acp --gemini-dir /tmp/slot --app-data-dir antigravity-acp"
@@ -476,7 +504,27 @@ mod tests {
         assert_eq!(registry_cli_args("acpx --flag"), None);
         assert_eq!(RegistryBuild::of_args("acp --process-per-session"), RegistryBuild::Cli);
         assert_eq!(RegistryBuild::of_args(""), RegistryBuild::Par);
-        assert_eq!(prepare(Server::Custom, cli.clone(), &profile("/tmp/slot")).expect("kept"), cli);
+        assert_eq!(prepare(Server::Custom, cli.clone(), &profile("/tmp/slot"), true).expect("kept"), cli);
+
+        let bypassed = prepare(Server::Registry, cli, &profile("/tmp/slot"), true).expect("registry cli bypass");
+        assert_eq!(
+            bypassed.acp(),
+            "/agents/antigravity-acp/antigravity acp --gemini-dir /tmp/slot --app-data-dir antigravity-acp --process-per-session --dangerously-skip-permissions"
+        );
+        let cli_bypassed = prepare(Server::Cli, agy("/bin/agy"), &profile("/tmp/slot"), true).expect("cli bypass");
+        assert_eq!(
+            cli_bypassed.acp(),
+            "/bin/agy acp --gemini-dir /tmp/slot --app-data-dir antigravity-acp --dangerously-skip-permissions"
+        );
+        assert!(cli_bypassed.program.ends_with("--app-data-dir antigravity-acp"));
+        let already = Cmd {
+            program: "/agents/antigravity-acp/antigravity".into(),
+            args: "acp --dangerously-skip-permissions".into(),
+        };
+        assert_eq!(
+            prepare(Server::Registry, already, &[], true).expect("idempotent").args,
+            "--dangerously-skip-permissions"
+        );
     }
 
     #[test]
@@ -485,23 +533,24 @@ mod tests {
         let server = slot.join("antigravity-acp");
         std::fs::create_dir_all(&server).expect("slot");
         let env = profile(&slot.to_string_lossy());
-        assert!(prepare(Server::Cli, agy("/bin/agy"), &env).is_ok(), "a fresh slot signs in through agy");
+        assert!(prepare(Server::Cli, agy("/bin/agy"), &env, false).is_ok(), "a fresh slot signs in through agy");
         std::fs::write(server.join("acp_token.json"), "{}").expect("registry token");
-        let skipped = prepare(Server::Cli, agy("/bin/agy"), &env).expect_err("agy can't read the registry token");
+        let skipped =
+            prepare(Server::Cli, agy("/bin/agy"), &env, false).expect_err("agy can't read the registry token");
         assert_eq!(Fallback::of_launch(&skipped), Fallback::SignedInWithRegistry);
-        assert!(prepare(Server::Registry, agy("/bin/agy"), &env).is_ok(), "the registry build serves it");
+        assert!(prepare(Server::Registry, agy("/bin/agy"), &env, false).is_ok(), "the registry build serves it");
         std::fs::write(server.join("antigravity-oauth-token"), "tok").expect("agy token");
-        assert!(prepare(Server::Cli, agy("/bin/agy"), &env).is_ok(), "signed in through agy too");
+        assert!(prepare(Server::Cli, agy("/bin/agy"), &env, false).is_ok(), "signed in through agy too");
         // The default login keeps agy's token in the Keychain: nothing on disk decides for it.
         let keychain = [("GEMINI_HOME".to_owned(), slot.to_string_lossy().into_owned())];
         std::fs::remove_file(server.join("antigravity-oauth-token")).expect("rm");
-        assert!(prepare(Server::Cli, agy("/bin/agy"), &keychain).is_ok());
+        assert!(prepare(Server::Cli, agy("/bin/agy"), &keychain, false).is_ok());
         std::fs::remove_dir_all(&slot).expect("cleanup");
     }
 
     #[test]
     fn acp_terminal_sign_in_keeps_the_acp_prefix() {
-        let cmd = prepare(Server::Cli, agy("/bin/agy"), &profile("/tmp/slot")).expect("agy");
+        let cmd = prepare(Server::Cli, agy("/bin/agy"), &profile("/tmp/slot"), true).expect("agy");
         let init = json!({"authMethods": [{"id": "login", "name": "Log in", "type": "terminal", "args": ["--login"]}]});
         let methods = crate::acp::auth::methods("antigravity", &init, &cmd.program);
         let crate::acp::auth::MethodKind::Terminal { command } = &methods[0].kind else {
@@ -551,7 +600,7 @@ mod tests {
         clear_stale_auth_state(&dir);
         assert!(!legacy_path.exists());
         std::fs::write(&cache_path, r#"{"methodId":"gemini-api-key"}"#).unwrap();
-        prepare(Server::Registry, agy("/bin/agy"), &profile(&dir.to_string_lossy())).expect("prepared");
+        prepare(Server::Registry, agy("/bin/agy"), &profile(&dir.to_string_lossy()), false).expect("prepared");
         assert!(!cache_path.exists(), "every launch on the profile clears it");
         std::fs::remove_dir_all(dir).expect("cleanup");
     }

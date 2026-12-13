@@ -75,13 +75,14 @@ pub async fn prepare_launch(
     server: Server,
     cmd: registry::Cmd,
     env: &[(String, String)],
+    skip_permissions: bool,
 ) -> anyhow::Result<registry::Cmd> {
     // `antigravity-acp` too: the registry build alone, which usage readings run on.
     if agent_id(id) != "antigravity" {
         return Ok(cmd);
     }
     let env = env.to_vec();
-    tokio::task::spawn_blocking(move || antigravity::prepare(server, cmd, &env)).await?
+    tokio::task::spawn_blocking(move || antigravity::prepare(server, cmd, &env, skip_permissions)).await?
 }
 
 /// Checks `acp`, `id` started on `server` in `env`, from its `initialize` answer `init`: an `agy` that isn't the

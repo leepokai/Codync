@@ -47,6 +47,8 @@ pub enum NoteKind {
     Network,
     /// A thread's changes would conflict with another thread's (`work::overlap`).
     Overlap,
+    /// Antigravity runs with permission bypass enabled, so `run_command` should skip Seatbelt when `BypassSandbox` is offered.
+    SandboxBypass,
 }
 
 impl NoteKind {
@@ -73,6 +75,7 @@ impl NoteKind {
             Self::BotReplies => "bot_replies",
             Self::Network => "network",
             Self::Overlap => "overlap",
+            Self::SandboxBypass => "sandbox_bypass",
         }
     }
 

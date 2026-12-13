@@ -74,7 +74,7 @@ async fn start_candidates(
             Some(e)
         };
         let prepared = match candidate.resolve(|_| {}).await {
-            Ok(cmd) => backends::prepare_launch(backend, server, cmd, env).await,
+            Ok(cmd) => backends::prepare_launch(backend, server, cmd, env, false).await,
             Err(e) => Err(e),
         };
         let cmd = match prepared {

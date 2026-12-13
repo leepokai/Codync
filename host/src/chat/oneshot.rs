@@ -78,7 +78,7 @@ async fn job(
     let candidates = crate::agent::bot::launch_commands(cfg).await?;
     let workspace = cwd.as_str();
     let mut conn = crate::agent::bot::start_first(hub, cfg, candidates, &env, |candidate, mut env, _| async move {
-        let (cmd, server) = crate::agent::bot::resolve_candidate(cfg, candidate, &env, |_| {}).await?;
+        let (cmd, server) = crate::agent::bot::resolve_candidate(cfg, candidate, &env, false, |_| {}).await?;
         let mut command = [cmd.acp()];
         crate::agent::own_memory::turn_off(&cfg.backend, workspace, &mut env, &mut command).await;
         crate::agent::bot::start_agent(

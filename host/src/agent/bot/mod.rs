@@ -261,6 +261,8 @@ pub(crate) struct Conn {
     on_profile: Option<crate::agent::login_profiles::Running>,
     /// The `CODEX_HOME` the process started with, when it isn't Codex's own default.
     codex_home: Option<String>,
+    /// For Antigravity CLI/1.5.29+ launches: whether `--dangerously-skip-permissions` was passed (`None` otherwise).
+    antigravity_bypass: Option<bool>,
 }
 
 impl Conn {

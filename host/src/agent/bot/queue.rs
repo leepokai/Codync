@@ -186,7 +186,11 @@ impl Actor {
                     || memory::on(&self.base) != memory::on(&old)
                     // The size the agent compacts at is read when it starts too (`compaction::agent_compact_at`; one
                     // under Claude Code's minimum, which it ignores, restarts it all the same).
-                    || super::compaction::agent_compact_at(&cfg) != super::compaction::agent_compact_at(&self.cfg);
+                    || super::compaction::agent_compact_at(&cfg) != super::compaction::agent_compact_at(&self.cfg)
+                    // Antigravity's `--dangerously-skip-permissions` is a CLI launch flag, so crossing between bypass
+                    // and restricted modes restarts the process before the next turn.
+                    || super::launch::antigravity_skip_permissions(&cfg, self.hub.ceilings.holds(&cfg.id))
+                        != super::launch::antigravity_skip_permissions(&self.cfg, self.hub.ceilings.holds(&self.cfg.id));
                 // Live sessions switch before their next turn (see `fast_mode`); the running turn's mode right away.
                 let fast_changed = cfg.fast_mode != self.cfg.fast_mode;
                 let mode_changed = cfg.mode != self.cfg.mode;

@@ -351,7 +351,7 @@ mod tests {
             "profile GEMINI_HOME should be present in launch_env"
         );
         let par = codync_agent::registry::Cmd { program: "/agents/agy_acp_server.par".into(), args: String::new() };
-        let launch = |cmd| backends::prepare_launch("antigravity", backends::Server::Registry, cmd, &env);
+        let launch = |cmd| backends::prepare_launch("antigravity", backends::Server::Registry, cmd, &env, false);
         launch(par.clone()).await.expect("prepared");
         assert!(!auth_state.exists(), "stale gemini-api-key auth state in profile slot must be cleared");
 

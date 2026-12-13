@@ -3477,6 +3477,27 @@ for (const [errorRev, behavior] of [
   })
 }
 
+test('an Island direct failure survives the next turn starting before publication', async (t) => {
+  const stream = storeWithStream(t)
+  const { store, connect, send } = stream
+  const { island, notice, publish } = await islandWithStores(t, store)
+  const alpha = { id: 'alpha', completionReplyId: null }
+  await connect(100, 1)
+  send({ type: 'bot', bot: { ...alpha, rev: 100, status: 'working', workingChat: 'alpha', startedAt: 100 } })
+  publish()
+
+  sendIslandError(stream, 'alpha', 'alpha', 'First turn failed', 101)
+  send({ type: 'bot', bot: { ...alpha, rev: 102, status: 'failed' } })
+  send({ type: 'bot', bot: { ...alpha, rev: 103, status: 'working', workingChat: 'alpha', startedAt: 103 } })
+  publish()
+
+  assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', entryId: 'First turn failed', text: 'First turn failed' })
+  assert.equal(island.summary.bots[0]?.chat, 'working')
+  island.dismissNotice()
+  publish()
+  assert.equal(notice(), null, 'the failure is handed off once')
+})
+
 test('an ahead-of-stream settings reply does not take the revision or text of an Island direct failure', async (t) => {
   const stream = storeWithStream(t, async (method) => method === 'setProjectSettings'
     ? { bot: { id: 'alpha', rev: 106, status: 'failed', position: 0, completionReplyId: null } } : hostHello)
@@ -3496,7 +3517,7 @@ test('an ahead-of-stream settings reply does not take the revision or text of an
   send({ type: 'bot', bot: { id: 'alpha', rev: 104, status: 'failed', position: 0, completionReplyId: null } })
   publish()
 
-  assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', text: 'Alpha direct error' })
+  assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', entryId: 'Alpha direct error', text: 'Alpha direct error' })
   assert.equal(island.summary.bots.find(({ ref }) => ref === 'stream/alpha')?.errorRev, 103)
   island.dismissNotice()
   assert.deepEqual(notice(), { kind: 'finished', ref: 'stream/beta', text: 'Beta reply' })
@@ -3529,7 +3550,7 @@ test('publishing Island settings snapshots neither ends the streamed turn early 
   await showSettings('idle', 105)
   send({ type: 'bot', bot: { ...alpha, rev: 102, status: 'failed' } })
   publish()
-  assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', text: 'Alpha direct error' })
+  assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', entryId: 'Alpha direct error', text: 'Alpha direct error' })
 })
 
 test('a settings-only active snapshot does not authorize a direct Island error', async (t) => {
@@ -3585,7 +3606,7 @@ for (const counted of [true, false]) {
 
     assert.deepEqual(notice(), { kind: 'finished', ref: 'stream/beta', text: 'Beta reply' })
     island.dismissNotice()
-    assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', text: 'Alpha direct error' })
+    assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', entryId: 'Alpha direct error', text: 'Alpha direct error' })
     assert.equal(island.summary.bots.find(({ ref }) => ref === 'stream/alpha')?.errorRev, 101)
     island.dismissNotice()
     assert.equal(notice(), null)
@@ -3661,7 +3682,7 @@ test('a later /side error in the same transcript turn cannot replace or reorder 
   publish()
   assert.deepEqual(notice(), { kind: 'finished', ref: 'stream/beta', text: 'Beta reply' })
   island.dismissNotice()
-  assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', text: directText })
+  assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', entryId: 'direct', text: directText })
   island.dismissNotice()
   assert.equal(notice(), null)
 })
@@ -3712,6 +3733,8 @@ test('a later direct turn does not inherit an earlier captured error when their 
   send({ type: 'bot', bot: { ...failed, rev: 104 } })
   publish()
   assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', text: null })
+  island.dismissNotice()
+  assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', entryId: 'Earlier direct failure', text: 'Earlier direct failure' })
   island.dismissNotice()
   assert.equal(notice(), null)
 })

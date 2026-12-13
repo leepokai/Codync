@@ -26,6 +26,8 @@ export class InstalledConnectorPage extends Observable {
   actionError: string | null = null
   /** Reconnect asks for new key values: the view shows the key editor. */
   replacingKey = false
+  /** A Reconnect has started here, so one waiting on the first check must not run again. */
+  reconnected = false
   #load = 0
 
   private readonly host: ConnectorPageHost
@@ -78,6 +80,7 @@ export class InstalledConnectorPage extends Observable {
 
   /** Signs in again (and waits for that sign-in to clear the refusal), asks for new keys, or checks again. */
   async reconnect() {
+    this.reconnected = true
     if (this.action === 'replaceKey') {
       this.replacingKey = true
       this.changed()

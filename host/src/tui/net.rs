@@ -17,7 +17,7 @@ use super::app::{After, Msg};
 use super::manage::Reply;
 
 /// Methods that start an agent or download something: they can take minutes.
-const SLOW: [&str; 9] = [
+const SLOW: [&str; 10] = [
     "agentMcp",
     "agentAuth",
     "agentAuthenticate",
@@ -28,6 +28,8 @@ const SLOW: [&str; 9] = [
     "importConnectors",
     // Starts the connector to list its tools: as long as a check (90 s).
     "connectorDetails",
+    // Saves the keys, then checks the connector before answering (up to 90 s).
+    "credentialUpdateConnector",
 ];
 
 pub const NOT_INSTALLED: &str = "The Codync host isn't set up on this computer yet.";

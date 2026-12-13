@@ -294,7 +294,7 @@ fn key_fields(title: String, note: String, id: String, names: &[String]) -> Fiel
             name: name.clone(),
             label: name.clone(),
             secret: true,
-            required: true,
+            required: false,
             multiline: false,
             placeholder: String::new(),
             ed: Editor::default(),
@@ -410,7 +410,7 @@ mod tests {
         let Some(Overlay::Fields(f)) = app.overlays.last() else { panic!("the key form is open") };
         assert!(matches!(&f.submit, Submit::ConnectorKeys(id) if id == "c1"));
         assert_eq!(f.inputs.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["Authorization"]);
-        assert!(f.inputs[0].secret && f.inputs[0].required);
+        assert!(f.inputs[0].secret && !f.inputs[0].required);
 
         app.on_sheet_reply(Reply::ConnectorKeysSaved("c1".into()), Ok(json!({})));
         let Some(Overlay::Connector(p)) = app.overlays.last() else { panic!("back on the page") };

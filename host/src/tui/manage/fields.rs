@@ -95,6 +95,11 @@ impl App {
                 );
             }
             Submit::ConnectorKeys(id) => {
+                if values.is_empty() {
+                    f.saving = false;
+                    f.error = Some("Type at least one key.".into());
+                    return;
+                }
                 let body = json!({"id": id, "fields": values});
                 self.sheet("credentialUpdateConnector", body, Reply::ConnectorKeysSaved(id.clone()));
             }

@@ -293,7 +293,7 @@ pub enum Event {
     ConnectorSignInEnded,
     /// What a remote connector's server answered changed (`market::health`): `state` `ok` | `rejected` | `failed`,
     /// `from` the state before (null: nothing recorded), `status` the HTTP status, `connector` catalog name or
-    /// `custom`. `from` `rejected` to `ok` is a Reconnect that worked.
+    /// `custom`. `from` `rejected` to `ok` is a server taking the same credential back (a Reconnect clears the record first).
     ConnectorHealthChanged,
     /// A task's turn couldn't go on until the user signs in to its agent, so it waits for them (`agent`, `source`).
     WorkNeedsSignIn,

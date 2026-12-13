@@ -156,8 +156,8 @@ an error the host writes from that status (never the server's text or a URL), th
 - **The bridge reports it.** `connectorTarget` also returns `health`, the recorded state. After a message, the
   `codync-host mcp remote` bridge works out what the server said: a 401 or 403 still answered after the stale-token
   retry is `rejected`, any other error status or an unreachable server `failed`, a success `ok`. Only when that differs
-  from what the host recorded does it call `connectorHealth {id, authRevision, state, status}` (loopback only; not
-  awaited, so the agent's reply isn't held up). Errors that say nothing about the server (the host unreachable, an
+  from what the host recorded does it call `connectorHealth {id, authRevision, state, status}` (loopback only; awaited
+  before the agent's reply is written, with a 10 s limit, and only when the state changed). Errors that say nothing about the server (the host unreachable, an
   edited connection) are not reported, and a report for an older revision is ignored.
 - **An ended sign-in records it too**: `oauth::end` records `rejected`.
 - **It clears** when the user signs in again (`connectorSignInFinish`, a device sign-in), saves new values
@@ -168,7 +168,7 @@ The `connectors` listing carries `health` (`{state, status, error, at}` or null)
 OAuth sign-in ended or the health is `rejected`. Every client shows **Reconnect** for it on the library row and the
 connector's page: an OAuth connector signs in again, a key connector opens the key editor (`credentialUpdateConnector`,
 over the E2E channel from a phone), and one with nothing to re-enter is checked again. `auth` keeps its old meaning.
-A change is reported as `connector_health_changed` (`from` `rejected` to `ok` is a Reconnect that worked).
+A change is reported as `connector_health_changed` (`from` `rejected` to `ok` is a server taking the same credential back; after a Reconnect the recorded state is cleared first, so its first success is not reported).
 
 ## Conversation requests
 

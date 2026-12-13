@@ -217,6 +217,8 @@ data class WorkTask(
     val fromPlan: FromPlan? = null,
     /** What keeps a plan thread read only; null for work, and before its thread started. */
     val hold: PlanHold? = null,
+    /** Why the OS sandbox doesn't hold a plan on this computer (the host's words, with a fix where there is one). */
+    val sandboxReason: String? = null,
     /** A plan's start card is open in its thread (its status then reads Needs you). */
     val startCard: Boolean = false,
     /** A plan whose turn ended with no work started from it yet: still open, never done (the host's `planOpen`). */
@@ -304,6 +306,7 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val kind = TaskKind.of((fields["kind"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
             val started = (fields["started"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { id -> id.isString }?.content }
             val hold = PlanHold.of((fields["hold"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+            val sandboxReason = (fields["sandboxReason"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
             val startCard = (fields["startCard"] as? JsonPrimitive)?.booleanOrNull == true
             val planOpen = (fields["planOpen"] as? JsonPrimitive)?.booleanOrNull == true
             // Its footer's settings, each read on its own: one this app can't read is none.
@@ -318,7 +321,7 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
                 ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, group = group, loginProfile = loginProfile, pr = pr,
                     origin = origin, dot = dot, context = context, plan = plan, fallback = fallback, pinned = pinned, phase = phase,
                     awaiting = awaiting, kind = kind, planDoc = PlanDoc.decode(fields["planDoc"]), started = started,
-                    fromPlan = FromPlan.decode(fields["fromPlan"]), hold = hold, startCard = startCard, planOpen = planOpen,
+                    fromPlan = FromPlan.decode(fields["fromPlan"]), hold = hold, sandboxReason = sandboxReason, startCard = startCard, planOpen = planOpen,
                     fastMode = fastMode, compaction = compaction, card = card)
         }
     }

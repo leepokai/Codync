@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { holdText, isPlan, PLAN_READ_ONLY, planLinks } from '@shared/plans'
+import { holdText, isPlan, PLAN_READ_ONLY, planLinks, unisolatedText } from '@shared/plans'
 import type { WorkTask } from '@shared/work'
 import { Reveal } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -17,6 +17,7 @@ export function PlanLines({ task, work, open }: { task: WorkTask; work: readonly
   const [explained, setExplained] = useState(false)
   const plan = isPlan(task)
   const links = planLinks(task, work, tr)
+  const unisolated = unisolatedText(task, tr)
   if (!plan && !links.length) return null
   return (
     <VStack gap={4} align="center" className="thread-plan-lines">
@@ -28,6 +29,7 @@ export function PlanLines({ task, work, open }: { task: WorkTask; work: readonly
           </button>
           <Reveal show={explained}>
             <Text as="div" size="caption" tone="secondary" className="thread-plan-hold">{tr(holdText(task.hold))}</Text>
+            {unisolated ? <Text as="div" size="caption" tone="secondary" className="thread-plan-hold">{unisolated}</Text> : null}
           </Reveal>
         </>
       ) : null}

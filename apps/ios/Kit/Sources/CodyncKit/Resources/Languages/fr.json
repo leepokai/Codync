@@ -2728,6 +2728,8 @@
   "The agent's read-only mode and Codync's check keep it from changing anything.": "Le mode lecture seule de l'agent et la vérification de Codync l'empêchent de modifier quoi que ce soit.",
   "Codync answers every request it makes: only reading and read-only commands go through.": "Codync répond à chacune de ses demandes : seules la lecture et les commandes en lecture seule passent.",
   "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes reaches your files.": "Cet agent ne peut pas être tenu en lecture seule : il travaille donc sur une copie jetable du dossier, et rien de ce qu'il change n'atteint vos fichiers.",
+  "The OS sandbox keeps it from changing your files, and the agent works in its usual mode.": "Le bac à sable du système l'empêche de modifier vos fichiers, et l'agent travaille dans son mode habituel.",
+  "Plan threads aren't isolated by the OS sandbox on this computer: {reason}": "Les fils de plan ne sont pas isolés par le bac à sable du système sur cet ordinateur : {reason}",
   "No plan saved yet": "Aucun plan enregistré pour l'instant",
   "From the chat": "Depuis la discussion",
   "Plan it in a read-only thread before any work starts": "Le planifier dans un thread en lecture seule avant tout travail",

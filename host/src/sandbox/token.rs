@@ -36,14 +36,11 @@ pub(crate) fn token_for(secret: &str, grant: &Grant) -> String {
 /// The grant `given` carries, when it is a token [`token_for`] made from `secret`.
 pub(crate) fn check(secret: &str, given: &str) -> Option<Grant> {
     let mut parts = given.splitn(4, '.');
-    let (Some(PREFIX), Some(kind), Some(bot), Some(mac)) = (parts.next(), parts.next(), parts.next(), parts.next())
+    let (Some(PREFIX), Some(KIND), Some(bot), Some(mac)) = (parts.next(), parts.next(), parts.next(), parts.next())
     else {
         return None;
     };
     if bot.is_empty() || secret.is_empty() {
-        return None;
-    }
-    if kind != KIND {
         return None;
     }
     let grant = Grant { bot: bot.to_owned() };

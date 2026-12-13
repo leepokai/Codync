@@ -414,9 +414,8 @@ fn main() -> Result<()> {
     }
     // `sandbox-run <policy> -- <program…>`, which the host puts in front of a sandboxed agent's command line: it
     // becomes the program, so it runs before any runtime threads exist.
-    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
-    if args.get(1).is_some_and(|arg| arg == sandbox::RUN_ARG) {
-        sandbox::run_args(&args[2..]);
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == sandbox::RUN_ARG) {
+        sandbox::run_args(&std::env::args_os().skip(2).collect::<Vec<_>>());
     }
     host_main()
 }

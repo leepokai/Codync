@@ -63,11 +63,12 @@ pub(crate) fn give_token(secret: &str, profile: Profile, cfg: &BotConfig, exe: &
         if server["command"].as_str() != Some(exe.as_ref()) {
             continue;
         }
+        let entry = serde_json::json!({"name": TOKEN_ENV, "value": token});
         if let Some(env) = server["env"].as_array_mut() {
             env.retain(|e| e["name"] != TOKEN_ENV);
-            env.push(serde_json::json!({"name": TOKEN_ENV, "value": token}));
+            env.push(entry);
         } else {
-            server["env"] = serde_json::json!([{"name": TOKEN_ENV, "value": token}]);
+            server["env"] = serde_json::json!([entry]);
         }
     }
 }

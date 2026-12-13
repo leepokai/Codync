@@ -18,7 +18,7 @@ pub(crate) fn run_args(args: &[OsString]) -> ! {
 }
 
 /// Never returns when the program starts; on any failure prints why and exits 126 (the shell's "can't run").
-pub(crate) fn run(policy: &str, argv: &[OsString]) -> ! {
+fn run(policy: &str, argv: &[OsString]) -> ! {
     let error = match serde_json::from_str::<codync_sandbox::Policy>(policy) {
         Ok(policy) => start(&policy, argv),
         Err(e) => format!("the sandbox policy isn't valid: {e}"),

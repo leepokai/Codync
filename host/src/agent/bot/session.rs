@@ -293,7 +293,7 @@ impl Actor {
             }
             // A plan thread the OS sandbox holds starts as the bot's agent does, in its own permission profile: only a
             // plan thread on a computer without the sandbox gets the agent's read-only layers.
-            if self.cfg.plan && sandbox == crate::sandbox::Profile::Off {
+            if held_by_config {
                 readonly::launch_env(&self.cfg.backend, &mut env);
             }
             if pi {
@@ -307,14 +307,12 @@ impl Actor {
                         .inspect_err(|e| analytics::sandbox_failed(&self.hub, e))?,
                 ),
             };
-            let locks = match &policy {
-                Some(policy) => Some(std::sync::Arc::new(
-                    codync_sandbox::snapshot_locked(policy)
-                        .map_err(anyhow::Error::from)
-                        .inspect_err(|e| analytics::sandbox_failed(&self.hub, e))?,
-                )),
-                None => None,
-            };
+            let locks = policy
+                .as_ref()
+                .map(|policy| codync_sandbox::snapshot_locked(policy).map(std::sync::Arc::new))
+                .transpose()
+                .map_err(anyhow::Error::from)
+                .inspect_err(|e| analytics::sandbox_failed(&self.hub, e))?;
             let mut conn = start_first(&self.hub, &self.cfg, candidates, &env, |candidate, env, fallback_left| {
                 // A local CLI too old for ACP just hangs; don't make the user wait long before the fallback.
                 let budget = Duration::from_secs(if fallback_left { 20 } else { 180 });

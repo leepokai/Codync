@@ -43,7 +43,7 @@ fn claude_options(cfg: &BotConfig) -> Value {
     // A plan thread in Codync's sandbox keeps the bot's own permission profile, with none of Claude Code's own
     // sandbox (Seatbelt can't run inside Seatbelt); without it, no writing tools and every command asked about
     // (`chat::work::plan`).
-    if crate::sandbox::Profile::of(cfg) == crate::sandbox::Profile::PlanReadOnly {
+    if crate::chat::work::plan::sandboxed(cfg) {
         codync_agent::footprint::claude_sandbox_off(&mut settings);
     } else if cfg.plan {
         codync_agent::readonly::claude_settings(&mut settings);

@@ -97,7 +97,8 @@ pub(super) fn note(notes: &mut Vec<String>, words: &str) {
 pub(super) fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut BotConfig) -> Result<()> {
     // A run whose result its routine couldn't save yet (`sources::deliver` failed; the next host start tries again)
     // stays ended: reopened, what followed would take that result's place and its routine would never see it end.
-    if task.source.is_routine() && task.report.is_some() {
+    // Once reopened (`sources::run_over`) its report goes to the bot's chat as the bot's own work's does.
+    if task.source.is_routine() && !super::sources::run_over(task) && task.report.is_some() {
         let why = format!("\"{}\"'s result isn't saved yet: write to it once Codync has restarted", task.title);
         return Err(Refused::error("unsaved", why));
     }
@@ -404,6 +405,10 @@ mod tests {
         assert!(!unsaved.restarted && unsaved.ended_at == Some(5), "left as it was");
         let mut saved = task(&json!({"title": "Digest", "endedAt": 5, "source": source}));
         reopen(&hub, &owner, &mut saved, &mut thread).expect("a run whose result was saved goes on");
+        // Reopened once, its next report waits on the bot's chat, not its routine: it goes on again meanwhile.
+        let mut reported =
+            task(&json!({"title": "Digest", "endedAt": 9, "restarted": true, "source": source, "report": report}));
+        reopen(&hub, &owner, &mut reported, &mut thread).expect("its routine has its result already");
     }
 
     #[test]

@@ -414,6 +414,13 @@ test("what the thread puts in the chat is answered in its open thread too, and a
     await expect(run.locator('.work-thread-read-only')).toHaveCount(0)
     await typeInThread(details, 'skip staging tonight')
     await expect(run.getByText('skip staging tonight')).toBeVisible()
+    // Its thread is told the user may write to it while it runs.
+    const prompts = () => readFileSync(join(sandbox().home, 'bots', botId!, 'workspace', 'prompts.jsonl'), 'utf8')
+    await expect.poll(() => prompts().includes('The user may also write to you here while you run')).toBe(true)
+    // And it is renamed as any thread is.
+    const runId = (await botState(page, botId)).work.find((t) => t.title === 'Digest')!.id
+    await api(page, 'renameWork', { botId, taskId: runId, title: 'Digest tonight' })
+    await expect.poll(async () => (await botState(page, botId!)).work.find((t) => t.id === runId)?.title).toBe('Digest tonight')
   } finally {
     await cleanUp(page, botId)
     await browser.close()

@@ -15,3 +15,16 @@ The files are copied unchanged. Codync's own rules (writable roots, locked and h
 
 To update: copy the three files from a newer Codex commit, update the commit above, run
 `cargo test -p codync-sandbox` on macOS (the escape tests run real `sandbox-exec`).
+
+## Ported, not copied: the Linux bubblewrap backend
+
+- Source: https://github.com/openai/codex, `codex-rs/linux-sandbox/src/bwrap.rs` and `src/seccomp.rs`
+- Commit: `48056df0e4609ead93c7224c0a0d15f8aa107ecb` (2026-12-13)
+- License: Apache-2.0, as above
+
+`src/bwrap.rs` follows Codex's `bwrap` arguments (namespaces, `--new-session`, `--die-with-parent`, `--cap-drop ALL`,
+`--ro-bind / /`, `--dev /dev`, writable roots bound, read-only subpaths bound again, hidden folders as a `000`/`111`
+tmpfs, a hidden path behind a writable symlink refused) and `network_off` is Codex's `NetworkSeccompMode::Restricted`
+filter. Rewritten for Codync's `Policy`, without Codex's synthetic mount targets for missing paths (the `Snapshot`
+covers those), WSLg, proxy routing or its bundled `bwrap`. On a newer Codex, compare those two files and run the
+escape tests in an Ubuntu 22.04 VM with bubblewrap installed.

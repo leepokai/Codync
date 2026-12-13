@@ -70,7 +70,23 @@ fn run(policy: &Policy, dir: &Path, script: &str) -> (bool, String, Guard) {
     (out.status.success(), text, wrapped.guard)
 }
 
+/// Set where CI installs bubblewrap and lets it run: the tests then fail instead of skipping without it.
+const REQUIRE_BUBBLEWRAP: &str = "CODYNC_TEST_BUBBLEWRAP";
+
+/// Whether this computer runs the tests under bubblewrap.
+fn bubblewrap() -> bool {
+    let running = codync_sandbox::backend() == codync_sandbox::Backend::Bubblewrap;
+    assert!(running || std::env::var_os(REQUIRE_BUBBLEWRAP).is_none(), "bubblewrap can't run: {}", probe().reason());
+    if !running {
+        eprintln!("skipped: {}", probe().reason());
+    }
+    running
+}
+
 fn usable() -> bool {
+    if std::env::var_os(REQUIRE_BUBBLEWRAP).is_some() {
+        return bubblewrap();
+    }
     let support = probe();
     if !support.is_usable() {
         eprintln!("skipped: {}", support.reason());
@@ -243,6 +259,183 @@ fn read_only_files_cant_be_truncated_where_the_kernel_can_block_it() {
     let f = Fixture::new("truncate");
     run(&f.policy(), &f.project, &format!("truncate -s 0 {}/file; true", f.outside.display()));
     assert_eq!(fs::read_to_string(f.outside.join("file")).unwrap(), "outside");
+}
+
+/// Bubblewrap mounts an existing locked file read-only, so a write fails at once instead of being undone later.
+#[cfg(target_os = "linux")]
+#[test]
+fn bubblewrap_refuses_writes_to_locked_files_that_exist() {
+    if !bubblewrap() {
+        return;
+    }
+    let f = Fixture::new("bwrap-locked");
+    let config = f.project.join(".git/config");
+    let (ok, out, _) = run(&f.policy(), &f.project, "echo '[alias] x = !evil' >> .git/config");
+    assert!(!ok, "{out}");
+    assert!(!fs::read_to_string(&config).unwrap().contains("evil"));
+    let (ok, out, _) = run(&f.policy(), &f.project, &format!("ls -A {}", f.hidden.display()));
+    assert!(!out.contains("secret"), "a hidden folder shows nothing ({ok}): {out}");
+}
+
+/// A hidden folder that doesn't exist when the tree starts (a sign-in made later, outside) stays unreadable.
+#[test]
+fn a_hidden_path_made_after_the_start_stays_hidden() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("hidden-later");
+    let creds = f.root.join("home/.aws");
+    fs::create_dir_all(f.root.join("home")).unwrap();
+    let policy = f.policy().hide(&creds);
+    let script = format!("sleep 1; cat {}/credentials", creds.display());
+    let argv: Vec<OsString> = vec!["/bin/sh".into(), "-c".into(), script.into()];
+    let wrapped = wrap(&policy, &argv).expect("wrap");
+    let mut command = Command::new(&wrapped.argv[0]);
+    command.args(&wrapped.argv[1..]).current_dir(&f.project);
+    wrapped.guard.configure(&mut command);
+    let child = command.stdout(std::process::Stdio::piped()).spawn().expect("spawn");
+    fs::create_dir_all(&creds).unwrap();
+    fs::write(creds.join("credentials"), "aws-secret").unwrap();
+    let out = child.wait_with_output().expect("wait");
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("aws-secret"));
+}
+
+/// A file locked inside a hidden folder stays unreadable: locking keeps it from being written, it doesn't reveal it.
+#[test]
+fn a_locked_file_inside_a_hidden_folder_stays_hidden() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("lock-in-hidden");
+    fs::create_dir_all(f.project.join("secrets")).unwrap();
+    fs::write(f.project.join("secrets/config"), "locked-secret").unwrap();
+    let policy = f.policy().hide(f.project.join("secrets")).lock(f.project.join("secrets/config"));
+    let (_, out, _) = run(&policy, &f.project, "cat secrets/config");
+    assert!(!out.contains("locked-secret"), "{out}");
+    let (_, out, _) = run(&policy, &f.project, "ls -A secrets");
+    assert!(!out.contains("config"), "{out}");
+}
+
+/// A hidden path that doesn't exist yet inside a folder revealed in a hidden one stays unreadable once it is made.
+#[test]
+fn a_hidden_path_made_later_inside_a_revealed_folder_stays_hidden() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("hidden-later-revealed");
+    let secret = f.hidden.join("revealed/.secret");
+    let policy = f.policy().hide(&secret);
+    let script = format!("sleep 1; cat {}; cat {}/revealed/ok", secret.display(), f.hidden.display());
+    let argv: Vec<OsString> = vec!["/bin/sh".into(), "-c".into(), script.into()];
+    let wrapped = wrap(&policy, &argv).expect("wrap");
+    let mut command = Command::new(&wrapped.argv[0]);
+    command.args(&wrapped.argv[1..]).current_dir(&f.project);
+    wrapped.guard.configure(&mut command);
+    let child = command.stdout(std::process::Stdio::piped()).spawn().expect("spawn");
+    fs::write(&secret, "made-later").unwrap();
+    let out = String::from_utf8_lossy(&child.wait_with_output().expect("wait").stdout).into_owned();
+    assert!(!out.contains("made-later"), "{out}");
+    assert!(out.contains("ok"), "the revealed folder stays readable: {out}");
+}
+
+/// With the network off, an x32 call (the x86-64 number plus 0x40000000, which the x86-64 rules don't match) can't
+/// open an internet socket either: the filter refuses it with EPERM, whether or not the kernel has x32.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn bubblewrap_refuses_x32_sockets_with_the_network_off() {
+    if !bubblewrap() {
+        return;
+    }
+    let f = Fixture::new("bwrap-x32");
+    let policy = f.policy().network(Network::Off);
+    // socket(AF_INET, SOCK_STREAM, 0) through x32's number for socket (41). The filter answers EPERM before the
+    // kernel would answer ENOSYS (x32 off) or open it (x32 on).
+    let script = "perl -e 'syscall(0x40000000 + 41, 2, 1, 0); print $! + 0'";
+    let (_, out, _) = run(&policy, &f.project, script);
+    assert_eq!(out.trim(), libc::EPERM.to_string(), "{out}");
+}
+
+/// `--die-with-parent` follows the thread that spawned `bwrap`: a tree whose spawning thread ends while it runs is
+/// killed, which is why [`codync_sandbox::wrap`] asks for a thread that outlives the tree.
+#[cfg(target_os = "linux")]
+#[test]
+fn bubblewrap_kills_the_tree_when_the_thread_that_spawned_it_ends() {
+    if !bubblewrap() {
+        return;
+    }
+    let f = Fixture::new("bwrap-thread");
+    let policy = f.policy();
+    let (started, finished) = (f.project.join("started"), f.project.join("finished"));
+    let script = format!("echo > {}; sleep 2; echo > {}", started.display(), finished.display());
+    let mut child = std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                let argv: Vec<OsString> = vec!["/bin/sh".into(), "-c".into(), script.into()];
+                let wrapped = wrap(&policy, &argv).expect("wrap");
+                let mut command = Command::new(&wrapped.argv[0]);
+                command.args(&wrapped.argv[1..]);
+                wrapped.guard.configure(&mut command);
+                let child = command.spawn().expect("spawn");
+                // The thread ends only once the tree runs, so `bwrap` has armed its parent-death signal.
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while !started.exists() && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                assert!(started.exists(), "the tree never started");
+                child
+            })
+            .join()
+            .expect("thread")
+    });
+    child.wait().expect("wait");
+    assert!(!finished.exists(), "the tree outlived the thread that spawned it");
+}
+
+/// A hidden path that doesn't exist yet inside a writable folder fails the wrap under bubblewrap instead of
+/// freezing the folder (new files and saves would all fail).
+#[cfg(target_os = "linux")]
+#[test]
+fn a_missing_hidden_path_in_a_writable_folder_is_refused_not_frozen() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("hidden-missing-writable");
+    let policy = f.policy().hide(f.project.join(".secret"));
+    let argv: Vec<OsString> = vec!["/bin/true".into()];
+    // Both Linux backends refuse: a read-only mask (bubblewrap) or a missing grant (Landlock) on the folder above
+    // the hidden path would stop every new file in the project.
+    match wrap(&policy, &argv) {
+        Err(e) => assert_eq!(e.category(), "unenforceable", "{e}"),
+        Ok(_) => panic!("wrapped a hidden path that would freeze its writable folder"),
+    }
+}
+
+/// A socket the app hides (a Docker socket) can't be reached where the hiding covers sockets, even inside a
+/// writable folder, while a writable folder reopened inside a hidden one keeps its sockets.
+#[test]
+fn a_hidden_socket_is_out_of_reach() {
+    use std::os::unix::net::UnixListener;
+    if !usable() || codync_sandbox::backend() == codync_sandbox::Backend::Landlock {
+        return;
+    }
+    let f = Fixture::new("hidden-socket");
+    // Short path: unix socket paths are limited to about 100 bytes.
+    let dir = PathBuf::from(format!("/tmp/codync-sbh-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("bot")).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let socket = dir.join("bot/s.sock");
+    let _listener = UnixListener::bind(&socket).unwrap();
+    let script =
+        format!("perl -MIO::Socket::UNIX -e 'exit(IO::Socket::UNIX->new(Peer => \"{}\") ? 0 : 1)'", socket.display());
+    let reach = |policy: Policy| run(&policy, &f.project, &script);
+    let (open, open_out, _) = reach(f.policy().write(&dir));
+    let (hidden, hidden_out, _) = reach(f.policy().write(&dir).hide(&socket));
+    let (reopened, reopened_out, _) = reach(f.policy().hide(&dir).write(dir.join("bot")));
+    let _ = fs::remove_dir_all(&dir);
+    assert!(open, "a socket in a writable folder is reachable: {open_out}");
+    assert!(!hidden, "connected to a hidden socket: {hidden_out}");
+    assert!(reopened, "a writable folder inside a hidden one keeps its sockets: {reopened_out}");
 }
 
 #[cfg(target_os = "macos")]

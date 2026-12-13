@@ -7,7 +7,8 @@ read-only inside those roots, even for paths that don't exist yet (git hooks, an
 | OS | Backend | Support |
 | --- | --- | --- |
 | macOS | Seatbelt (`sandbox-exec`), deny-default base rules from [Codex](vendor/codex/UPSTREAM.md) | Full |
-| Linux 5.13+ | Landlock | Partial: locked paths inside writable roots are restored after the work, not blocked; older kernels lack more (`probe()` says what) |
+| Linux with bubblewrap (`bwrap` in a system folder, unprivileged user namespaces allowed) | bubblewrap, ported from Codex, + its seccomp filter with the network off | Partial: locked paths that don't exist yet are restored after the work, not refused |
+| Other Linux 5.13+ | Landlock | Partial: locked paths inside writable roots are restored after the work, not blocked; older kernels lack more, and `probe()` says why bubblewrap isn't used (`sudo apt install bubblewrap`, or AppArmor) |
 | Windows | none yet | Unsupported |
 
 It knows nothing of agents or apps. Codync builds the policy (which folders a bot may write, each agent's state

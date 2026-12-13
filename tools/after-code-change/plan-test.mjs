@@ -234,6 +234,20 @@ w = await flow({ change: 'x', ship: false, check: ['a finding'] }, bigger, { sim
 check(w.r.blocked.includes('pick one') && w.r.next.includes('open the pull request') && w.r.next.includes('dup in chat/send.rs'), `a pull request that waits on a question gets them too: ${w.calls} ${w.r.next}`)
 w = await flow({ change: 'x' }, bigger, { simplify: null })
 check(w.calls.join() === 'plan,simplify' && w.r.unfinished.includes('simplify'), `a simplify step that never answered stops the run: ${w.calls}`)
+// `localReview` puts our own change through the local reviewer before its pull request.
+w = await flow({ change: 'x', localReview: true }, small)
+check(w.calls.join() === 'plan,e2e:1,commit,review,docs' && w.opts.review.model === 'fable', `localReview runs the local reviewer on our own change: ${w.calls}`)
+// A head the cloud Claude review skipped for lack of a usable token gets the local reviewer once, then is gated again.
+const skipped = { ...ready, claudeSkipped: true }
+w = await flow({ change: 'x', ship: true }, small, { 'gate:1': skipped, review: fixedOne })
+check(w.calls.join() === 'plan,e2e:1,gate:1,commit,review,e2e:2,gate:2,docs,merge' && w.r.pr.merged && w.r.review.fixed.length === 1, `a skipped Claude review is read locally, walked again and gated again: ${w.calls}`)
+check(/Claude did not review.*\/reviews|\/reviews.*Claude did not review/.test(w.opts['gate:1'].schema.properties.claudeSkipped.description) && w.opts['gate:1'].schema.required.includes('claudeSkipped'), 'the gate step is told how a skipped Claude review shows')
+w = await flow({ change: 'x', ship: true }, small, { 'gate:1': skipped, 'gate:2': skipped })
+check(w.calls.filter((c) => c === 'review').length === 1 && w.r.pr.merged, `the local reviewer runs once per run: ${w.calls}`)
+w = await flow({ change: 'x', ship: true }, small, { 'gate:1': skipped, review: { ...nothing, needsUser: [{ summary: 'stale rings', evidence: 'e', options: 'A or B' }] } })
+check(!w.r.pr.merged && w.r.blocked?.includes('stale rings'), `a decision the local reviewer leaves holds the merge: ${w.r.blocked}`)
+w = await flow({ change: 'docs', ship: true }, run(['docs/a.md']), { 'gate:1': skipped })
+check(!w.calls.includes('review') && w.r.pr.merged, `a diff of docs alone has no reviewer, skipped or not: ${w.calls}`)
 w = await flow({ change: 'main', tier: 'full' }, run(['apps/desktop/src/main/index.ts']))
 check(w.prompts.plan.includes('--tier full'), 'a forced tier reaches the plan script')
 check(w.prompts['e2e:1'].includes('Linux') && w.prompts['e2e:1'].includes('whole Playwright suite') && w.prompts['e2e:1'].includes('computer use'), 'full walks every platform, the whole suite and what CI can\'t')

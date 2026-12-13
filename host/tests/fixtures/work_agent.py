@@ -18,7 +18,7 @@ ends its turn; once `release-<name>` is there the workflow ends and the agent be
 (`AFTER:<seconds>` in the brief: it ends after that long; `GAP:<seconds>`: the agent's own turn begins that long
 after the workflow's end, as Claude's does once it has read the notice; `STOP`: the workflow is stopped instead, and no such turn
 follows; `LOST`: the same, the workflow lost (gone without an end); `JOIN`: the workflow ends as its
-turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command. `LOOP` makes the same tool call six
+turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`; with `TURNLIMIT` and no `JOIN`, the own turn fails out of usage). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command. `LOOP` makes the same tool call six
 times, `COMMAND` starts a shell command with a long title (`LONG_COMMAND`), which the task shows as what it does.
 `CONTEXT:<used>/<size>` reports that much of its context in use (`usage_update`), as Claude's adapter does.
 A thread's question (`ask_chat`) the chat answers with `answer_thread` (`Chat: <the question>`) and `(pass)`;
@@ -304,7 +304,7 @@ def work(text, session):
             state = "lost" if "LOST" in brief else "stopped" if "STOP" in brief else "completed"
             threading.Thread(target=run_workflow, daemon=True, args=(
                 session, workflow.group(1), title, state, int(after.group(1)) if after else None,
-                int(gap.group(1)) if gap else 0)).start()
+                int(gap.group(1)) if gap else 0, "TURNLIMIT" in brief)).start()
         notes.append("started the workflow, waiting for it to finish")
     serve = re.search(r"SERVE:(\d+)", brief)
     if serve and reports_tasks:
@@ -372,18 +372,21 @@ def listens(port):
         return False
 
 
-def run_workflow(session, name, title, state, after, gap):
+def run_workflow(session, name, title, state, after, gap, limited):
     """The workflow `WORKFLOW:<name>` started: it ends once `release-<name>` is there, or `after` seconds; the
     agent's own turn begins `gap` seconds after its end."""
     ends = time.monotonic() + after if after else None
     while not pathlib.Path("release-" + name).exists() and not (ends and time.monotonic() > ends):
         time.sleep(0.05)
-    ended = workflow_end(title, state)
+    ended = workflow_end(title, state, limited, LIMIT_ERROR if limited else None)
     send_updates(session, ended[:1])
     send_updates(session, ended[1:], gap)
 
 
-def workflow_end(title, state, fails=False):
+LIMIT_ERROR = {"code": -32603, "message": "You've hit your weekly limit", "data": {"errorKind": "rate_limit"}}
+
+
+def workflow_end(title, state, fails=False, error=None):
     """The workflow's end as `state`, and the agent's own turn that answers it and reports (only after `completed`;
     `fails`: it fails)."""
     updates = [{"sessionUpdate": "async_task_state_update", "asyncTaskId": "w1", "state": state}]
@@ -396,7 +399,7 @@ def workflow_end(title, state, fails=False):
             {"sessionUpdate": "agent_message_chunk",
              "content": {"type": "text", "text": f"Report {title}: the workflow passed"}},
             {"sessionUpdate": "async_task_state_update", "asyncTaskId": "turn-1",
-             "state": "failed" if fails else "completed"},
+             "state": "failed" if fails else "completed", **({"error": error} if error else {})},
         ]
     return updates
 

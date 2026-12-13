@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Posts the Claude review workflow's findings on its pull request (.github/workflows/claude-review.yml).
 
-Env: REPO, NUMBER, HEAD (the reviewed commit), REVIEWER (the account and model that reviewed), RESULT ({"findings": [{path, line, body}]}), GH_TOKEN.
-Each finding becomes a review thread (tools/pr-gate.py holds the merge until it is answered): on its line, else on its
-file, else on the change's first file. Then one review marks HEAD as reviewed, where the next run starts from.
+Env: REPO, NUMBER, HEAD (the reviewed commit), REVIEWER (the account and model that reviewed), RESULT
+({"findings": [{path, line, severity, trigger, body}]}), UNUSABLE (why no account could review, when none could), GH_TOKEN.
+The findings, P1 first and at most NITS nits, each become a review thread (tools/pr-gate.py holds the merge until it is answered): on its line, else on its file, else on
+the change's first file. Then one review marks HEAD as reviewed, where the next run starts from.
 """
 
 import json
@@ -16,6 +17,12 @@ THREAD = "<!-- claude-review -->"
 REVIEWED = "<!-- claude-review sha={} -->"
 # The pull request is public: an answer that carries something shaped like a credential is never posted.
 SECRET = re.compile(r"sk-ant-|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_")
+# Each severity's badge, in the form tools/pr-gate.py reads off a thread's first bytes: P1 must end `Fixed in <sha>` or
+# `False positive:`; a pre-existing bug (not this change's) and a nit need a reply and a resolved thread (P2, P3).
+BADGE = "**<sub><sub>![{0} Badge](https://img.shields.io/badge/{0}-{1}?style=flat)</sub></sub>**  "
+SEVERITY = {"P1": ("P1", "orange", ""), "pre_existing": ("P2", "yellow", "Pre-existing, not caused by this change. "),
+            "nit": ("P3", "lightgrey", "Nit. ")}
+NITS = 3
 
 
 def gh(*args, body=None):
@@ -25,22 +32,29 @@ def gh(*args, body=None):
 
 
 def parse(result):
-    """The findings, or SystemExit: a model that answered nothing readable reviewed nothing."""
+    """The findings to post, worst first, or SystemExit: a model that answered nothing readable reviewed nothing."""
     if not result.strip():
         raise SystemExit("Claude returned no answer")
     if SECRET.search(result):
         raise SystemExit("the answer holds something shaped like a credential: nothing posted")
-    return json.loads(result)["findings"]
+    kept = sorted(json.loads(result)["findings"], key=lambda f: list(SEVERITY).index(f["severity"]))
+    nits = [f for f in kept if f["severity"] == "nit"]
+    return [f for f in kept if f["severity"] != "nit"] + nits[:NITS]
+
+
+def text(finding):
+    """A thread's text: the badge first, where the gate reads the severity, then the marker and the finding."""
+    level, color, label = SEVERITY[finding["severity"]]
+    return f"{BADGE.format(level, color)}{THREAD}\n{label}{finding['body']}\n\nTrigger: {finding['trigger']}"
 
 
 def places(finding, first):
     """Where to try to put a finding's thread, the most precise first."""
-    body = f"{THREAD}\n{finding['body']}"
+    body = text(finding)
     return [
         {"path": finding["path"], "line": finding["line"], "side": "RIGHT", "body": body},
         {"path": finding["path"], "subject_type": "file", "body": body},
-        {"path": first, "subject_type": "file",
-         "body": f"{THREAD}\n`{finding['path']}:{finding['line']}`: {finding['body']}"},
+        {"path": first, "subject_type": "file", "body": f"{body}\n\n(On `{finding['path']}:{finding['line']}`.)"},
     ]
 
 
@@ -50,10 +64,10 @@ def posted(api, pull, head):
     bug that comes back in a later commit gets a thread of its own."""
     pages = api(f"{pull}/comments?per_page=100", "--paginate", "--slurp") or []
     return {(c["path"], c["body"]) for page in pages for c in page
-            if c["body"].startswith(THREAD) and c["original_commit_id"] == head}
+            if THREAD in c["body"] and c["original_commit_id"] == head}
 
 
-def post(findings, repo, number, head, api=gh, reviewer=""):
+def post(findings, repo, number, head, api=gh, reviewer="", found=None):
     pull = f"repos/{repo}/pulls/{number}"
     first = api(f"{pull}/files?per_page=1")[0]["filename"] if findings else None
     done = posted(api, pull, head) if findings else set()
@@ -72,10 +86,24 @@ def post(findings, repo, number, head, api=gh, reviewer=""):
             api(f"{pull}/comments", body={**last, "commit_id": head})
     api(f"{pull}/reviews", body={
         "commit_id": head, "event": "COMMENT",
-        "body": f"{REVIEWED.format(head)}\nClaude ({reviewer or 'unknown account'}) reviewed `{head[:8]}`: {len(findings)} finding(s).",
+        "body": f"{REVIEWED.format(head)}\nClaude ({reviewer or 'unknown account'}) reviewed `{head[:8]}`: "
+                f"{len(findings)} finding(s)" + (f", {found - len(findings)} nit(s) past the limit left out." if found and found > len(findings) else "."),
+    })
+
+
+def unreviewed(repo, number, head, why, api=gh):
+    """Says on the pull request that HEAD went unreviewed, without the reviewed mark, so the next run reviews it too."""
+    api(f"repos/{repo}/pulls/{number}/reviews", body={
+        "commit_id": head, "event": "COMMENT",
+        "body": f"Claude did not review `{head[:8]}`: no usable Claude token ({why}). The next push's review covers "
+                "these commits too.",
     })
 
 
 if __name__ == "__main__":
-    post(parse(os.environ.get("RESULT", "")), os.environ["REPO"], os.environ["NUMBER"], os.environ["HEAD"],
-         reviewer=os.environ.get("REVIEWER", ""))
+    if os.environ.get("UNUSABLE"):
+        raise SystemExit(unreviewed(os.environ["REPO"], os.environ["NUMBER"], os.environ["HEAD"], os.environ["UNUSABLE"]))
+    result = os.environ.get("RESULT", "")
+    findings = parse(result)
+    post(findings, os.environ["REPO"], os.environ["NUMBER"], os.environ["HEAD"], reviewer=os.environ.get("REVIEWER", ""),
+         found=len(json.loads(result)["findings"]))

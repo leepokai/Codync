@@ -603,12 +603,14 @@ export class BotStore extends BotSync {
 
   /** ↑ in the empty box of `bot`'s own chat right after a Stop (`recallStopped`): the message the Stop interrupted,
    *  with those it dropped from the queue, comes back to the box by a rewind that leaves the folder; false when the
-   *  chat wasn't just stopped (anything came after the Stop) or the host can't. */
+   *  chat wasn't just stopped (anything came after the Stop), the box holds words (a ↑ again after one that filled it
+   *  never takes an older stopped turn back) or the host can't. */
   recallStopped(bot: Bot | null | undefined, { draftKey, restoreReply }: { draftKey: string; restoreReply?: (quote: ReplyQuote) => void }): boolean {
     if (!bot || isGroup(bot) || isWorking(bot) || !canRecallStopped(this.hostVersion?.version)) return false
+    if (this.composerDrafts.get(draftKey).trim()) return false
     const stopped = stopNotice(this.allEntries(bot.id))
     if (!stopped) return false
-    const draftMerged = !!this.composerDrafts.get(draftKey).trim() || this.draftFiles.get(draftKey).length > 0
+    const draftMerged = this.draftFiles.get(draftKey).length > 0
     this.answer(stopped, 'recall', async (c) => {
       const res = await c.call<RecallAnswer>('recallStopped', { botId: bot.id, draftMerged })
       if (res.refused) {

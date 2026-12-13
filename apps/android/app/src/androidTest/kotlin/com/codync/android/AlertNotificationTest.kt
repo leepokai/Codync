@@ -7,7 +7,6 @@ import android.app.NotificationManager
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
-import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.test.platform.app.InstrumentationRegistry
@@ -35,8 +34,7 @@ class AlertNotificationTest {
         val tag = "$scope/$computer/$bot"
         posted += tag
         NotificationDisplay.alert(context, scope, computer, bot, PushAlert.decode(alert), "done")
-        val deadline = SystemClock.elapsedRealtime() + 3000
-        while (manager.activeNotifications.none { it.tag == tag } && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(10)
+        pollUntil(3000) { manager.activeNotifications.any { it.tag == tag } }
         return manager.activeNotifications.single { it.tag == tag }.notification
     }
 
@@ -91,8 +89,7 @@ class AlertNotificationTest {
         show("builder", """{"title":"Builder","subtitle":"Task complete","body":"Done."}""")
         assertEquals(mapOf("reviewer" to "done", "builder" to "done"), NotificationDisplay.alertKinds(context, scope, computer))
         NotificationDisplay.cancelAlert(context, scope, computer, "reviewer")
-        val deadline = SystemClock.elapsedRealtime() + 3000
-        while (manager.activeNotifications.any { it.tag == "$scope/$computer/reviewer" } && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(10)
+        pollUntil(3000) { manager.activeNotifications.none { it.tag == "$scope/$computer/reviewer" } }
         assertEquals(listOf("$scope/$computer/builder"), manager.activeNotifications.map { it.tag }.filter { it.orEmpty().startsWith("$scope/") })
     }
 
@@ -101,10 +98,10 @@ class AlertNotificationTest {
         if (InstrumentationRegistry.getArguments().getString("notificationSnapshots") != "true") return
         val automation = instrumentation.uiAutomation
         automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
-        SystemClock.sleep(3000)
+        pollUntil(3000) { automation.rootInActiveWindow?.packageName == "com.android.systemui" }
         val shot = requireNotNull(automation.takeScreenshot())
         File(context.cacheDir, "notification-$name.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
         if (Build.VERSION.SDK_INT >= 31) automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
-        SystemClock.sleep(500)
+        pollUntil(3000) { automation.rootInActiveWindow?.packageName != "com.android.systemui" }
     }
 }

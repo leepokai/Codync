@@ -69,6 +69,7 @@ const commandRuns = async () => (await processTable()).filter((p) => p.command.i
 /** Throws unless the long command ended with the stopped turn (it gets a few seconds more once the bot is idle). */
 async function commandGone(t) {
   let left = [];
+  // sleep-ok: the poll interval of a loop that ends when the command is gone or after 5 s.
   for (const end = Date.now() + 5000; Date.now() < end; await t.sleep(500)) if (!(left = await commandRuns()).length) return;
   throw new Error(`the stopped command still runs: ${left.map((p) => `${p.pid} ${p.command}`).join("; ")}`);
 }
@@ -86,7 +87,7 @@ const stopTool = {
       const entries = await t.history(bot.id);
       return entries.some((e) => e.kind === "tool") && !entries.some((e) => e.kind === "permission" && e.data.status === "pending");
     }, "the command running");
-    await t.sleep(1500);
+    await t.until(async () => (await commandRuns()).length, "the command's process");
     const detail = await t.stopTurn(bot.id, sent);
     approving.stop();
     await commandGone(t);
@@ -103,7 +104,7 @@ const stopStream = {
     const bot = await t.bot();
     const sent = t.send(bot.id, `${mark}: write a long answer`);
     await t.until(() => t.asked(mark), "the model asked");
-    await t.sleep(3000);
+    await t.streaming(bot.id);
     const detail = await t.stopTurn(bot.id, sent);
     return `${detail}; ${await t.nextTurn(bot.id)}`;
   },
@@ -117,7 +118,6 @@ const stopAsking = {
     const bot = await t.bot();
     const sent = t.send(bot.id, `${mark}: run the shell command that writes beta into notes.txt`);
     await t.until(async () => (await t.history(bot.id)).some((e) => e.kind === "permission" && e.data.status === "pending"), "the permission card");
-    await t.sleep(1000);
     const detail = await t.stopTurn(bot.id, sent);
     return `${detail}; ${await t.nextTurn(bot.id)}`;
   },
@@ -144,7 +144,6 @@ const stopSubagent = {
     const approving = t.answerCards(bot.id, "allow_once");
     const sent = t.send(bot.id, `${mark}: have a subagent write`);
     await t.until(async () => (await commandRuns()).length, "the subagent's command");
-    await t.sleep(3000);
     const detail = await t.stopTurn(bot.id, sent).finally(() => approving.stop());
     await commandGone(t);
     return `${detail}; ${await t.nextTurn(bot.id)}`;
@@ -172,7 +171,6 @@ const stopWaiting = {
     const approving = t.answerCards(bot.id, "allow_once");
     const sent = t.send(bot.id, `${mark}: run the command in the background and wait`);
     await t.until(async () => (await commandRuns()).length, "the command running");
-    await t.sleep(5000);
     // A background command may outlive the turn (Grok's do, up to 10 hours): only the Stop's time is checked. The
     // check ends it itself once the next turn answered (Grok reports its end in the turn after), so a later
     // `stop-tool` doesn't find it still running.
@@ -193,7 +191,6 @@ const stopThinking = {
     await t.send(bot.id, "CODYNC-WARM: hello").done;
     const sent = t.send(bot.id, `${mark}: think`);
     await t.until(() => t.asked(mark), "the model asked");
-    await t.sleep(2000);
     const detail = await t.stopTurn(bot.id, sent);
     return `${detail}; ${await t.nextTurn(bot.id)}`;
   },
@@ -228,7 +225,6 @@ const stopHook = {
     const sent = t.send(bot.id, `${mark}: write a long answer`);
     await t.inChat(bot.id, mark);
     await t.until(() => existsSync(path.join(t.home, CLAUDE_HOOK_RAN)), "the UserPromptSubmit hook to run", 100);
-    await t.sleep(500);
     const detail = await t.stopTurn(bot.id, sent);
     if (t.asked(mark)) throw new Error(`the stopped message still reached the model after its hook (${detail})`);
     return `${detail}; ${await t.nextTurn(bot.id)}`;
@@ -254,8 +250,9 @@ const stopQueued = {
     await t.api("steer", { botId: bot.id, entryId: entry.id });
     // In the running turn: the agent took it, so the Stop is what must cancel it (not the host's own queue).
     await t.entryStatus(bot.id, entry.id, "sent", "the agent to take the steered message");
-    await t.sleep(1000);
+    await t.streaming(bot.id);
     const detail = await t.stopTurn(bot.id, sent);
+    // sleep-ok: checks that nothing happens: the queued message would reach the model within this window if it ran.
     await t.sleep(5000);
     if (t.asked("CODYNC-QUEUED-NEXT")) throw new Error(`the steered message ran after the Stop (${detail})`);
     return `${detail}; ${await t.nextTurn(bot.id)}`;

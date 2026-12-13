@@ -1,11 +1,11 @@
 # Signed out, a phone pairs with a computer in no account and connects only over Wi-Fi or Tailscale
 # (docs/plans/optional-sign-in.md). Needs a sandbox host in no account (`npm run dev` without `--cloud`) that the phone
-# can reach, a signed-out phone (`xcrun simctl keychain <device> reset` on a simulator) and, while it runs,
-# `codync-host access approve <code>` with the code the phone shows. signed-out-pairing.js asks the host for the link.
+# can reach and a signed-out phone (`xcrun simctl keychain <device> reset` on a simulator). signed-out-pairing.js asks the
+# host for the link, and signed-out-approve.js answers the computer's question once the phone shows what to compare.
 # Pairing finishes setup, so it runs on its own, apart from `smoke`:
 #   maestro --device "<simulator udid>" test --include-tags signed-out-pairing \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
-# maestro-run: not in CI: tools/ci-e2e-pair.sh runs it, approving the phone as a person would.
+# maestro-run: not in CI: tools/ci-e2e-pair.sh runs it.
 appId: com.pokai.Codync.ios.dev
 tags:
   - signed-out-pairing
@@ -34,6 +34,14 @@ tags:
 - inputText: ${output.pairingUrl.substring(120)}
 - tapOn: "Pair"
 - assertVisible: "If the computer asks, check it shows.*"
+# The computer answers only now: a person says yes after reading the code, and the phone's compare text is gone the
+# moment it does. The request reaches the host a moment after the phone shows it, so the script is asked again until it
+# is there.
+- retry:
+    maxRetries: 20
+    commands:
+      - assertVisible: "If the computer asks, check it shows.*"
+      - runScript: signed-out-approve.js
 # Up to the 90 seconds the computer has to answer.
 - extendedWaitUntil:
     visible: "Settings"

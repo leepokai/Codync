@@ -5,7 +5,6 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.Bot
 import com.codync.android.core.NotificationLevel
@@ -20,8 +19,7 @@ class PushTest {
     private val context = instrumentation.targetContext
 
     private fun waitUntil(condition: () -> Boolean) {
-        val deadline = SystemClock.elapsedRealtime() + 3000
-        while (!condition() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(10)
+        pollUntil(3000, condition)
         assertTrue(condition())
     }
 

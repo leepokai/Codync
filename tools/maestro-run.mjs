@@ -240,10 +240,12 @@ function startSetup(script, box) {
   const exited = new Promise((done) => child.once('exit', done))
   const stop = async () => {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
+    // sleep-ok: the cap on waiting for the exit event, which resolves the race at once.
     await Promise.race([exited, new Promise((done) => setTimeout(done, 30_000))])
   }
   return new Promise((resolve, reject) => {
     let output = ''
+    // sleep-ok: the deadline for the ready line, cleared the moment it arrives.
     const timer = setTimeout(() => stop().then(() => reject(new Error(`${script} printed no ready or -e line in 3 minutes.`))), 180_000)
     child.stdout.on('data', (chunk) => {
       process.stdout.write(chunk)

@@ -59,6 +59,7 @@ class LiveVoiceTest {
             compose.onNodeWithContentDescription("Mute").performClick()
             compose.waitUntil { store.state.value.voice?.state?.muted == true }
             compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+            // sleep-ok: a negative check, that a backgrounded call survives a second without the app in view.
             runBlocking { delay(1_000); withTimeout(5_000) { store.installedConnectors() } }
             assertEquals(call.id, store.state.value.voice?.id)
             val notifications = context.getSystemService(NotificationManager::class.java)
@@ -73,6 +74,7 @@ class LiveVoiceTest {
                         assertEquals(1, calls.size)
                         assertTrue(calls.single().jsonObject.getValue("data").jsonObject.getValue("callSeconds").jsonPrimitive.long >= 1); break
                     }
+                    // sleep-ok: poll interval of a loop that checks the host history under withTimeout.
                     delay(100)
                 }
             } }

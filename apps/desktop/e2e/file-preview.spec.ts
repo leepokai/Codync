@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach } from './sandbox.ts'
+import { api, attach, frames } from './sandbox.ts'
 
 // Shared through the real host/MCP path, so the host stamps what can be previewed.
 test('a shared PDF or text file opens in the app, its content never run', async () => {
@@ -34,8 +34,6 @@ test('a shared PDF or text file opens in the app, its content never run', async 
     await page.keyboard.press('Enter')
     await expect(sheet.locator('.file-preview-pdf')).toHaveAttribute('src', /^codync-preview:/)
     await expect.poll(() => page.frames().some((f) => f.url().startsWith('chrome-extension://'))).toBe(true)
-    // eslint-disable-next-line no-restricted-syntax -- the PDF viewer paints in a frame of its own and says nothing when done
-    await page.waitForTimeout(1500)
     if (process.env.PREVIEW_SHOT) await page.screenshot({ path: process.env.PREVIEW_SHOT })
     // An artifact that arrives behind the open preview still loads in its own frame.
     await page.evaluate(() => {
@@ -48,8 +46,8 @@ test('a shared PDF or text file opens in the app, its content never run', async 
     // The whole page is one link: it opens nothing and leaves the app where it was.
     const app = page.url()
     await sheet.locator('.file-preview-pdf').click()
-    // eslint-disable-next-line no-restricted-syntax -- checks that nothing happens
-    await page.waitForTimeout(1500)
+    // A navigation or window the click opened starts within a few painted frames.
+    await frames(page, 10)
     expect(page.url()).toBe(app)
     await expect(sheet.locator('.file-preview-pdf')).toBeVisible()
     expect(page.context().pages().filter((p) => p.url().includes('/left'))).toHaveLength(0)

@@ -27,7 +27,7 @@ for _ in $(seq 1 60); do
         printf '{"port":%s,"worktree":"%s"}\n' "$port" "$root" > "$home/sandbox.json"
         exit 0
     fi
-    sleep 1
+    sleep 1 # sleep-ok: the poll interval of this loop, which exits the moment /health answers.
 done
 cat "$home/host.log"
 exit 1

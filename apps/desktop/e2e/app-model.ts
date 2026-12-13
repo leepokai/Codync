@@ -52,6 +52,7 @@ const changeRev = (event: { type: string; rev?: number; bot?: { rev: number }; e
 async function botChangeAfter(rev: number) {
   const { port } = sandbox()
   const stop = new AbortController()
+  // sleep-ok: the catch-up stream never ends, so its silence is the answer; no event marks "nothing more".
   const quiet = setTimeout(() => stop.abort(), 1500)
   let text = ''
   try {

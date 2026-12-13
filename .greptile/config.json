@@ -1,4 +1,11 @@
 {
-  "includeBranches": ["dev", "main"],
-  "autoReview": ["open", "push"]
+  "includeBranches": [
+    "dev",
+    "main"
+  ],
+  "autoReview": [
+    "open",
+    "push"
+  ],
+  "instructions": "This repository is public. Comment on a security problem only when the pull request adds it or makes it worse; never describe one that already exists in the base branch."
 }

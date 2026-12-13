@@ -13,6 +13,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 機器人問你問題時，不再多推一則「Task complete」。
 - Linux 電腦用 X11 或 Sway 時，bot 不用開遠端畫面也能使用電腦（Ubuntu 22.04 也可以）。
 - 主機重新啟動時，agent 正在等你回答的權限或問題卡片會在下方重新詢問，舊卡片標示「已在下方重新詢問」，不再留下無法回答的卡片。
+- Bot 分享的 PDF 與文字檔，點一下就能直接在 App 裡看，不用先下載。
 
 ### en-US
 - Memory now shows the whole MEMORY.md, one tap to edit, with notes in folders. Between chats the bot sorts it by topic and merges repeats itself. This version is required.
@@ -20,6 +21,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - A bot's question no longer also sends "Task complete".
 - On Linux with X11 or Sway, bots can use the computer with remote screen off (Ubuntu 22.04 included).
 - When the host restarts while the agent waits on your answer, its permission or question card is asked again below, and the old card reads "Asked again below" instead of being left unanswerable.
+- Tap a PDF or text file a bot shared to read it in the app, without downloading it first.
 
 ## 2.61.2
 ### zh-Hant

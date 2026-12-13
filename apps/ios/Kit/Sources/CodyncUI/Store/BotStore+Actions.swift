@@ -539,7 +539,7 @@ extension BotStore {
         let id = bot.id
         let kept = entries[id]
         deletedHere.insert(id)
-        removeComposerDrafts(for: id)
+        // Its composer drafts go with the computer's `botDeleted`, so a refused delete keeps them.
         bots[id] = nil
         entries[id] = nil
         // A refused delete leaves the bot on the computer: it comes back (unless a `bot` event already put it
@@ -549,7 +549,10 @@ extension BotStore {
                 // The mark is gone once the computer's `botDeleted` arrived: it took the delete, so nothing comes back.
                 guard deletedHere.remove(id) != nil else { return }
                 if bots[id] == nil { Motion.animate { bots[id] = bot } }
-                if entries[id] == nil { entries[id] = kept }
+                // Entries that arrived meanwhile go on top of what was kept.
+                let arrived = entries[id] ?? []
+                entries[id] = kept
+                for entry in arrived { upsert(entry) }
             }) { try await $0.deleteBot(id) }
         }
     }

@@ -284,7 +284,7 @@ const waitForGate = (result, round) => withLimit(LIMITS.gate, `gate:${round}`, a
 ${scope}
 ${shell(LIMITS.gate)}
 ${OPEN_PR}
-${theirs ? '' : 'A pull request of this branch that is already open is reused: commit anything left, `git push`, and change nothing in its body but the Evidence table, brought up to date with the report and this head\'s CI runs.'} A branch with nothing beyond ${base}: status nothing. A push refused as non-fast-forward: status head_moved (never force).
+${theirs ? '' : 'A pull request of this branch that is already open is reused: commit anything left, `git push`, and change nothing in its body but the Evidence table, brought up to date with the report and this head\'s CI runs, and the report\'s cleanupsOutsideTheDiff, added to Notes when it has them.'} A branch with nothing beyond ${base}: status nothing. A push refused as non-fast-forward: status head_moved (never force).
 The report for Notes: ${JSON.stringify({ e2e: result.e2e, blocked: result.blocked, ...(result.simplify?.noted.length ? { cleanupsOutsideTheDiff: result.simplify.noted } : {}) })}
 3) With <sha> = \`git rev-parse HEAD\`, run \`python3 ${TOOLS}/pr-gate.py <n> --wait 540 --approve-ci <sha>\`; rerun it while it exits 2 (not settled) or 3 (a GitHub call failed), about 45 minutes at most, then status timed_out. Exit 4: status head_moved. Once every check has finished, if Greptile still hasn't reviewed <sha> after 10 minutes, comment \`@greptileai review\` once. Exit 0: status ready. Exit 1: status not_ready. Either way list in findings each failing check (run id and job), each line of its \`title_problems\`, each thread in its \`unhandled\` (url and why), a Greptile score below its \`min_score\` (5 when \`sensitive\` names paths), and every finding in Greptile's latest summary: the check passing says nothing about open findings. Return pr, and head = <sha>.`,
   { label: `gate:${round}`, phase: 'Merge', schema: GATE, model: 'sonnet' }))
@@ -500,6 +500,8 @@ const e2eFixes = []
 let docs = { status: 'skipped', why: 'the change did not get that far' }
 let review = null
 let simplified = null
+// The cleanups /simplify left unmade, for whoever opens the pull request when this run doesn't.
+const notedForPr = () => simplified?.noted.length ? ` Write these cleanups outside the diff in the pull request's Notes: ${JSON.stringify(simplified.noted)}.` : ''
 
 // A step left behind at its limit is still running and may still write, so nothing ships after it. The plan step
 // only reads, and a plan that didn't answer ran the full tier.
@@ -527,7 +529,7 @@ const report = async () => {
     docs,
     unfinished: stuck(),
     blocked,
-    next: !blocked ? HANDOFF
+    next: !blocked ? `${HANDOFF}${notedForPr()}`
       : asks ? `Do not merge: ${blocked}. Commit, push and open the pull request into dev (steps 1 and 2 of docs/guides/clean-code.md#into-dev-through-a-pull-request) with this at the top of its Notes, then ask the user about each item, with its recommendation.`
         : `Do not open or merge a pull request: ${blocked}. Report it to the user; the worktree is kept.`,
   }
@@ -549,7 +551,7 @@ if (tier !== 'light' && !theirs) {
   simplified = await withLimit(LIMITS.simplify, 'simplify', agent(`Clean up a written code change before it is walked and reviewed: quality only, not bugs.
 ${scope}
 ${shell(LIMITS.simplify)}
-First, if any of the change is uncommitted, commit it as it is, under the change's own type (\`fix:\`, \`feat:\`, …), so your cleanups stay apart from it. Then run the built-in simplify skill (the Skill tool, skill \`simplify\`), with the review target \`git diff $(git merge-base ${base} HEAD)\` plus the new files \`git status --short\` lists. If no skill named simplify is available, or the one there isn't Claude Code's built-in (review changed code for reuse, simplification, efficiency and altitude, then apply the fixes), do that review yourself instead and say so in tests.
+First, if any of the change is uncommitted, commit it as it is, under the change's own type (\`fix:\`, \`feat:\`, …), so your cleanups stay apart from it (\`git status\`; never build output, screenshots or linked folders such as node_modules; the hooks run: fix what they report, never \`--no-verify\`). Then run the built-in simplify skill (the Skill tool, skill \`simplify\`), with the review target \`git diff $(git merge-base ${base} HEAD)\` plus the new files \`git status --short\` lists. If no skill named simplify is available, or the one there isn't Claude Code's built-in (review changed code for reuse, simplification, efficiency and altitude, then apply the fixes), do that review yourself instead and say so in tests.
 Rules over the skill's own: change only lines this diff adds or changes, behavior identical; a cleanup that would touch anything else goes in noted, unmade. Look for no bugs: reviewers do that next. Never edit docs/, web/content/, a WhatsNew.md or AGENTS.md.
 Then run the tests of every file you changed until they pass (a cleanup you can't get green in two tries is reverted), and commit your cleanups apart as \`refactor: …\` (a Conventional Commit in English; the hooks run: fix what they report, never \`--no-verify\`). Return head: the full \`git rev-parse HEAD\`.`,
     { label: 'simplify', phase: 'Simplify', schema: SIMPLIFIED, model: 'opus' }))

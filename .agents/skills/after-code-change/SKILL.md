@@ -23,7 +23,7 @@ Work only in the change's worktree, on this task's own files and hunks. Do not r
 
 Run `timeout 120 node tools/after-code-change/plan.mjs --base <base>` (plus `--tier <tier>` or `--at-least <tier>` when given) and follow the JSON it prints: the tier, `subagents` (the most the reviewer may start) and the e2e plan (`walk`, `platforms`, `wholeSuite`, `specs`, `maestro`). If the script fails, use the full tier. When `code` is false (docs alone, or no change), stop here and open the pull request: no E2E or docs step. When `walk` is false, report E2E as `not_run` with the plan's reason and launch no app.
 
-Every step has a time limit (each e2e walk with its fixes 30 / 60 / 120 minutes by tier, the local review 15 / 30 / 45, docs 15) and so does every shell command: a foreground command with a timeout, `timeout <seconds>` around anything longer. Stop processes only by port or PID (`node tools/stop-port.mjs <port>`, `--sandbox` for the worktree's `npm run dev`, or `kill <pid>`), never `pkill -f`.
+Every step has a time limit (simplify 20 minutes, each e2e walk with its fixes 30 / 60 / 120 minutes by tier, the local review 15 / 30 / 45, docs 15) and so does every shell command: a foreground command with a timeout, `timeout <seconds>` around anything longer. Stop processes only by port or PID (`node tools/stop-port.mjs <port>`, `--sandbox` for the worktree's `npm run dev`, or `kill <pid>`), never `pkill -f`.
 
 ## Evidence
 
@@ -31,7 +31,7 @@ Write the reproduction (a fix) or the acceptance criteria (a feature) before the
 
 ## 1. Simplify (standard and full tiers)
 
-Codex has no `/simplify`; do what Claude Code's built-in one does, by hand, before the walk: read the diff for reuse (an existing helper it copies), simplification, efficiency and code at the wrong level, and fix it. Change only lines the diff adds or changes, behavior identical; a cleanup that would touch anything else is written in the pull request's Notes, not made. Look for no bugs here (the reviews do that). Then run the tests of every file you changed, and commit as `refactor: …`. Skip it on the light tier and on someone else's pull request.
+Codex has no `/simplify`; first commit whatever of the change is uncommitted, as it is, under its own type (`fix:`, `feat:`, …; never build output, screenshots or linked folders such as node_modules), so the cleanups stay apart from it. Then do what Claude Code's built-in one does, by hand, before the walk: read the diff for reuse (an existing helper it copies), simplification, efficiency and code at the wrong level, and fix it. Change only lines the diff adds or changes, behavior identical; a cleanup that would touch anything else is written in the pull request's Notes, not made. Look for no bugs here (the reviews do that). Then run the tests of every file you changed, and commit the cleanups apart as `refactor: …`. Skip it on the light tier and on someone else's pull request.
 
 ## 2. E2E, as the writer
 

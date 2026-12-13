@@ -13,15 +13,6 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 修正：以 / 指令或技能開頭的訊息，文字換行後會整段縮排在標籤右邊；現在換行會回到泡泡左邊。
 - 修正：剛換掉機器人的 agent 時打開它的聊天，輸入框旁的模型選項有時會把舊的 agent 存回去。
 - 修正：在機器人詳細資料往下捲很遠後切換分頁，頁面有時一片空白。
-### en-US
-- Google Antigravity gets Turbo: Codync starts agy with its own --dangerously-skip-permissions, so it doesn't ask. Codync no longer approves Antigravity's requests for it: bots set to Bypass permissions move to Turbo where it can run, else to Antigravity's Default mode, and the chat says so.
-- Codex bots set to Ask me or Approve automatically now start in the mode Codex's own config gives them (such as Default or Read-only), not in an Auto review Codync picked; bots set to Auto or a Codex mode work as before. Codex's Default mode can now be picked. Questions Codex asks you now wait on a card for your answer instead of being skipped.
-- Fixed: opening a bot's chat right after its agent was changed could make the model chip save the old agent back.
-- Fixed: a message starting with a / command or skill indented every wrapped line beside its tag; lines now wrap back to the bubble's left edge.
-- Fixed: switching tabs in a bot's details after scrolling far down could leave the page blank.
-
-## 2.62.0
-### zh-Hant
 - 記憶頁直接顯示完整的 MEMORY.md，點一下就能編輯；筆記改用資料夾整理。Bot 會在對話之間自己把記憶分好主題、合併重複的內容。需要更新到這一版才能繼續使用。
 - 每台電腦的推播通知可以選等級：關閉、全部、重要、只在要我處理時。沒在等的消息會靜靜送到通知中心。單一 Bot 也能在編輯頁指定自己的通知等級。
 - 機器人問你問題時，不再多推一則「Task complete」。
@@ -42,8 +33,12 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 在電腦或其他裝置刪掉一個機器人時，iPhone 上開著的那個聊天會回到列表，不再停在空白頁。
 - 模型面板上方的備援提示縮成一行：被代替的登入用它的圖示表示，只寫原因與重置時間，旁邊直接「切回」，不再重複寫出 email。
 - 在「連接器與技能」點一下已安裝的連接器，就能看到它的來源、登入方式、工具和最近的錯誤；金鑰被拒或登入結束時會顯示「重新連線」，不再看起來正常。
-
 ### en-US
+- Google Antigravity gets Turbo: Codync starts agy with its own --dangerously-skip-permissions, so it doesn't ask. Codync no longer approves Antigravity's requests for it: bots set to Bypass permissions move to Turbo where it can run, else to Antigravity's Default mode, and the chat says so.
+- Codex bots set to Ask me or Approve automatically now start in the mode Codex's own config gives them (such as Default or Read-only), not in an Auto review Codync picked; bots set to Auto or a Codex mode work as before. Codex's Default mode can now be picked. Questions Codex asks you now wait on a card for your answer instead of being skipped.
+- Fixed: opening a bot's chat right after its agent was changed could make the model chip save the old agent back.
+- Fixed: a message starting with a / command or skill indented every wrapped line beside its tag; lines now wrap back to the bubble's left edge.
+- Fixed: switching tabs in a bot's details after scrolling far down could leave the page blank.
 - Memory now shows the whole MEMORY.md, one tap to edit, with notes in folders. Between chats the bot sorts it by topic and merges repeats itself. This version is required.
 - Each computer's notifications now have a level: Off, All, Important or Only when needed. What you aren't waiting for arrives silently. Bots can have their own.
 - A bot's question no longer also sends "Task complete".

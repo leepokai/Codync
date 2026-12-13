@@ -2,7 +2,7 @@
 """Posts the Claude review workflow's findings on its pull request (.github/workflows/claude-review.yml).
 
 Env: REPO, NUMBER, HEAD (the reviewed commit), REVIEWER (the account and model that reviewed), RESULT
-({"findings": [{path, line, severity, trigger, body}]}), GH_TOKEN.
+({"findings": [{path, line, severity, trigger, body}]}), UNUSABLE (why no account could review, when none could), GH_TOKEN.
 The findings, P1 first and at most NITS nits, each become a review thread (tools/pr-gate.py holds the merge until it is answered): on its line, else on its file, else on
 the change's first file. Then one review marks HEAD as reviewed, where the next run starts from.
 """
@@ -91,7 +91,18 @@ def post(findings, repo, number, head, api=gh, reviewer="", found=None):
     })
 
 
+def unreviewed(repo, number, head, why, api=gh):
+    """Says on the pull request that HEAD went unreviewed, without the reviewed mark, so the next run reviews it too."""
+    api(f"repos/{repo}/pulls/{number}/reviews", body={
+        "commit_id": head, "event": "COMMENT",
+        "body": f"Claude did not review `{head[:8]}`: no usable Claude token ({why}). The next push's review covers "
+                "these commits too.",
+    })
+
+
 if __name__ == "__main__":
+    if os.environ.get("UNUSABLE"):
+        raise SystemExit(unreviewed(os.environ["REPO"], os.environ["NUMBER"], os.environ["HEAD"], os.environ["UNUSABLE"]))
     result = os.environ.get("RESULT", "")
     findings = parse(result)
     post(findings, os.environ["REPO"], os.environ["NUMBER"], os.environ["HEAD"], reviewer=os.environ.get("REVIEWER", ""),

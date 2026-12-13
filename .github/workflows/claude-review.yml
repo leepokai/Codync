@@ -63,12 +63,14 @@ jobs:
       REVIEW_SETTINGS: '{"permissions":{"deny":["Read(//proc/**)","Read(//sys/**)","Read(~/.claude/**)","Read(//home/runner/work/_temp/**)"]}}'
       FIND_SCHEMA: '{"type":"object","additionalProperties":false,"required":["findings"],"properties":{"findings":{"type":"array","maxItems":20,"items":{"type":"object","additionalProperties":false,"required":["path","line","severity","trigger","body"],"properties":{"path":{"type":"string"},"line":{"type":"integer"},"severity":{"enum":["P1","nit","pre_existing"]},"trigger":{"type":"string"},"body":{"type":"string"}}}}}}'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
     permissions:
       contents: read
       pull-requests: read
     outputs:
       head: ${{ steps.diff.outputs.head }}
+      # Why no account was usable, when none was: the post job says so instead of posting a review.
+      unusable: ${{ steps.probe.outputs.why }}
       # Both by which account succeeded, so a failed run's partial answer is never posted under the other's name.
       result: ${{ steps.find_ffa.outcome == 'success' && steps.find_ffa.outputs.structured_output || steps.find_personal.outputs.structured_output }}
       reviewer: ${{ steps.find_ffa.outcome == 'success' && 'FFA, claude-mythos-5-2' || 'PERSONAL, fable' }}
@@ -121,13 +123,53 @@ jobs:
             git diff "$BASE...$HEAD" > .claude-review/diff.patch
           fi
           echo "head=$HEAD" >> "$GITHUB_OUTPUT"
+      # A usable account first, FFA then PERSONAL, by the smallest call (a token tells nothing of its usage left): none
+      # usable (unset, refused, out of usage) and nothing is reviewed, a green job, and the post job says so on the pull
+      # request, without the reviewed mark, so the next push reviews these commits too. Any other failure here is red.
+      - name: Find a usable account
+        id: probe
+        if: steps.diff.outputs.head
+        timeout-minutes: 5
+        env:
+          FFA_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_FFA }}
+          PERSONAL_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_PERSONAL }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm install --no-save --no-audit --no-fund --prefix probe @anthropic-ai/claude-code@2.1.346 > /dev/null
+          # name, token, model: 0 usable; 1 unusable (unset, refused, out of usage), with why; 2 any other failure.
+          usable() {
+            [ -n "$2" ] || { echo "$1: secret not set"; return 1; }
+            out=$(CLAUDE_CODE_OAUTH_TOKEN="$2" timeout 120 probe/node_modules/.bin/claude -p "Reply OK." --model "$3" \
+              --max-turns 1 --tools "" --strict-mcp-config --output-format json) || true
+            jq -e 'select(.type == "result")' <<< "$out" > /dev/null 2>&1 || { echo "$1: no answer from Claude"; return 2; }
+            [ "$(jq -r .is_error <<< "$out")" = false ] && return 0
+            why=$(jq -r '"\(.api_error_status // "") \(.api_error_type // "") \(.result // "" | .[:160])"' <<< "$out")
+            echo "$1: $why"
+            grep -qiE '^(401|402|403|429) |limit|credit|billing|quota' <<< "$why" || return 2
+            return 1
+          }
+          account=none why='' failed=''
+          for try in "ffa FFA FFA_TOKEN claude-mythos-5-2" "personal PERSONAL PERSONAL_TOKEN fable"; do
+            read -r id name token model <<< "$try"
+            this=$(usable "$name" "${!token}" "$model") && { account=$id; break; } || rc=$?
+            why="${why:+$why; }$this"
+            [ "$rc" = 1 ] || failed=1
+          done
+          # Only a refused token or an exhausted plan, on both, skips the review; any other failure is red.
+          if [ "$account" = none ] && [ -n "$failed" ]; then echo "::error::No account answered: $why"; exit 1; fi
+          if [ "$account" = none ]; then
+            echo "No usable Claude token, so no Claude review this time ($why)." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "why=$why" >> "$GITHUB_OUTPUT"
+          fi
+          echo "account=$account" >> "$GITHUB_OUTPUT"
       # One account after another, the next only when the one before failed or isn't set (--fallback-model only covers an
       # overloaded or unavailable model, never a usage or rate limit). The review says which account and model reviewed.
       # Each run has its own limit, so a stalled one leaves the job time for the next. Checking each finding is the
       # settling agent's, on its own computer, where it can run a test (docs/guides/after-code-change.md#the-reviewers).
       - name: Find (account FFA, Mythos)
         id: find_ffa
-        if: steps.diff.outputs.head && env.HAS_FFA == 'true'
+        if: steps.probe.outputs.account == 'ffa'
         continue-on-error: true
         timeout-minutes: 20
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
@@ -144,7 +186,7 @@ jobs:
             --json-schema '${{ env.FIND_SCHEMA }}'
       - name: Find (account PERSONAL, Fable)
         id: find_personal
-        if: steps.diff.outputs.head && steps.find_ffa.outcome != 'success' && env.HAS_PERSONAL == 'true'
+        if: contains(fromJSON('["ffa","personal"]'), steps.probe.outputs.account) && steps.find_ffa.outcome != 'success' && env.HAS_PERSONAL == 'true'
         continue-on-error: true
         timeout-minutes: 20
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
@@ -160,7 +202,7 @@ jobs:
             --strict-mcp-config
             --json-schema '${{ env.FIND_SCHEMA }}'
       - name: Fail when no account reviewed
-        if: steps.diff.outputs.head && steps.find_ffa.outcome != 'success' && steps.find_personal.outcome != 'success'
+        if: contains(fromJSON('["ffa","personal"]'), steps.probe.outputs.account) && steps.find_ffa.outcome != 'success' && steps.find_personal.outcome != 'success'
         env:
           FFA: ${{ env.HAS_FFA == 'true' && steps.find_ffa.outcome || 'secret CLAUDE_CODE_OAUTH_TOKEN_FFA not set' }}
           PERSONAL: ${{ env.HAS_PERSONAL == 'true' && steps.find_personal.outcome || 'secret CLAUDE_CODE_OAUTH_TOKEN_PERSONAL not set' }}
@@ -209,4 +251,5 @@ jobs:
           HEAD: ${{ needs.review.outputs.head }}
           RESULT: ${{ needs.review.outputs.result }}
           REVIEWER: ${{ needs.review.outputs.reviewer }}
+          UNUSABLE: ${{ needs.review.outputs.unusable }}
         run: python3 -I tools/claude-review.py

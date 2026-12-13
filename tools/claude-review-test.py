@@ -4,8 +4,10 @@ import importlib.util
 import json
 import pathlib
 import re
+import os
 import subprocess
 import sys
+import tempfile
 
 sys.dont_write_bytecode = True
 here = pathlib.Path(__file__).parent
@@ -57,6 +59,11 @@ assert posts([("a.rs", finding["body"], head)]) == ["comments", "reviews"]
 # The summary says how many nits were left out.
 assert "1 finding(s), 2 nit(s) past the limit left out." in run([finding], found=3)[-1][1]["body"]
 assert run([finding], found=1)[-1][1]["body"].endswith("1 finding(s).")
+# A run no account could make says so, without the mark: the next run's diff starts before this commit.
+said = []
+review.unreviewed("o/r", "7", head, "FFA: secret not set", lambda url, body=None: said.append((url, body)))
+assert said[0][0].endswith("/reviews") and "did not review" in said[0][1]["body"] and "FFA: secret not set" in said[0][1]["body"]
+assert not re.search(r"claude-review sha=", said[0][1]["body"])
 # No findings still marks the commit as reviewed.
 assert [k for k, _ in run([])] == ["reviews"]
 
@@ -85,8 +92,8 @@ assert set(find_schema["properties"]["findings"]["items"]["properties"]["severit
 # Account FFA runs only Mythos and account PERSONAL only Fable, in that order, each on the one prompt and schema; the
 # second only after the first failed or isn't set, a red job when neither reviewed, and the posted review names the one
 # that did.
-ffa = workflow.index("secrets.CLAUDE_CODE_OAUTH_TOKEN_FFA }}")
-personal = workflow.index("secrets.CLAUDE_CODE_OAUTH_TOKEN_PERSONAL }}")
+ffa = workflow.index("secrets.CLAUDE_CODE_OAUTH_TOKEN_FFA }}", workflow.index("id: find_ffa"))
+personal = workflow.index("secrets.CLAUDE_CODE_OAUTH_TOKEN_PERSONAL }}", workflow.index("id: find_personal"))
 assert ffa < workflow.index("--model claude-mythos-5-2") < personal < workflow.index("--model fable")
 assert "secrets.CLAUDE_CODE_OAUTH_TOKEN }}" not in workflow and "opus" not in workflow.lower()
 assert workflow.count("${{ env.FIND_SCHEMA }}") == 2 and "steps.find_ffa.outcome != 'success' && env.HAS_PERSONAL == 'true'" in workflow
@@ -95,7 +102,45 @@ assert "steps.find_ffa.outcome == 'success' && 'FFA, claude-mythos-5-2' || 'PERS
 # The tier comes from the base branch's plan, read before the checkout is changed.
 plan = workflow.index('git show "$BASE:tools/after-code-change/plan.mjs"')
 assert plan < workflow.index("find . -type l") < workflow.index("rm -rf .claude-review")
+# The account probe, run with a stand-in `claude`: the first usable account wins; a refused token or an exhausted plan on
+# both skips the review with a green job and says why; any other failure (an outage, no answer) on both is red.
+probe = workflow.split("      - name: Find a usable account\n", 1)[1].split("        run: |\n", 1)[1].split("\n      # ", 1)[0]
+probe = "\n".join(line[10:] for line in probe.splitlines()).replace(
+    "npm install --no-save --no-audit --no-fund --prefix probe @anthropic-ai/claude-code@", 'mkdir -p probe/node_modules/.bin && cp "$FAKE" probe/node_modules/.bin/claude # ')
+answers = {
+    "good": '{"type":"result","is_error":false}',
+    "limit": '{"type":"result","is_error":true,"api_error_status":429,"api_error_type":"rate_limit_error","result":"usage limit reached"}',
+    "bad": '{"type":"result","is_error":true,"api_error_status":401,"api_error_type":"authentication_error","result":"Invalid bearer token"}',
+    "down": '{"type":"result","is_error":true,"api_error_status":529,"api_error_type":"overloaded_error","result":"Overloaded"}',
+}
+with tempfile.TemporaryDirectory() as tmp:
+    fake = pathlib.Path(tmp, "fake")
+    fake.write_text("#!/bin/bash\ncase \"$CLAUDE_CODE_OAUTH_TOKEN\" in\n" + "".join(f" {k}) echo '{v}';;\n" for k, v in answers.items())
+                    + " *) echo crashed;;\nesac\n")
+    fake.chmod(0o755)
+
+    def probed(ffa, personal):
+        out, summary = pathlib.Path(tmp, "out"), pathlib.Path(tmp, "summary")
+        out.write_text("")
+        summary.write_text("")
+        code = subprocess.run(["bash", "-c", probe], capture_output=True, env={
+            **os.environ, "FAKE": str(fake), "RUNNER_TEMP": tmp, "GITHUB_OUTPUT": str(out),
+            "GITHUB_STEP_SUMMARY": str(summary), "FFA_TOKEN": ffa, "PERSONAL_TOKEN": personal}).returncode
+        return code, dict(line.split("=", 1) for line in out.read_text().splitlines()), summary.read_text()
+
+    assert probed("good", "bad")[:2] == (0, {"account": "ffa"})
+    assert probed("bad", "good")[:2] == (0, {"account": "personal"})
+    assert probed("down", "good")[:2] == (0, {"account": "personal"})
+    code, outputs, summary = probed("", "limit")
+    assert code == 0 and outputs["account"] == "none" and "FFA: secret not set; PERSONAL: 429" in outputs["why"]
+    assert "No usable Claude token, so no Claude review this time" in summary
+    assert probed("bad", "")[1]["account"] == "none"
+    assert probed("down", "bad")[0] == 1 and probed("crashed", "limit")[0] == 1
+# With none usable, no review runs, nothing fails, and the post job says the commits went unreviewed.
+for step in ("id: find_personal", "name: Fail when no account reviewed"):
+    assert "contains(fromJSON('[\"ffa\",\"personal\"]'), steps.probe.outputs.account)" in workflow.split(step, 1)[1][:400], step
+assert "if: steps.probe.outputs.account == 'ffa'" in workflow
 # The job outlasts every run stalling to its limit, so the step that says why nobody reviewed still runs.
-job, *runs = (int(m) for m in re.findall(r"timeout-minutes: (\d+)", workflow)[:3])
+job, *runs = (int(m) for m in re.findall(r"timeout-minutes: (\d+)", workflow)[:4])
 assert job > sum(runs), (job, runs)
 print("ok")

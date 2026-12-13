@@ -3,10 +3,11 @@
 //! The tree runs in new user, PID and IPC namespaces with a mount namespace built from the policy: the whole disk
 //! read-only (`--ro-bind / /`), writable roots bound read-write, locked paths inside them bound read-only again,
 //! hidden folders replaced by an empty tmpfs (hidden files by `/dev/null`), and paths revealed inside a hidden
-//! folder bound back. Mounts go shallow to deep, so a deeper rule wins, as on macOS. Locked paths that don't exist
+//! folder bound back. Mounts go shallow to deep, so a deeper rule wins, as on macOS; a lock only keeps a path from
+//! being written, so one inside a hidden folder stays hidden. Locked paths that don't exist
 //! yet can't be mounted over, so they stay with the [`crate::locks::Snapshot`] (as does renaming a folder away
 //! from a locked path inside it). A hidden path that doesn't exist yet can't be mounted over either: the nearest
-//! folder above it that exists is replaced by a tmpfs with its current entries bound back, then made read-only, so
+//! folder above it that exists (unless a hidden tmpfs covers it already) is replaced by a tmpfs with its current entries bound back, then made read-only, so
 //! nothing that appears there later (the hidden path, made by a process outside) is seen inside, as with Landlock.
 //!
 //! With the network off, Codex's seccomp filter (`seccomp.rs` in `codex-rs/linux-sandbox`) is installed before
@@ -67,13 +68,27 @@ pub(crate) fn support() -> Support {
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Rule {
-    // A path with several rules keeps the first of these: hiding wins.
+    // A path with several rules keeps the first of these: hiding wins, then locking.
     Hide,
     // The nearest existing folder above a hidden path that doesn't exist yet.
     Mask,
+    Lock,
     Write,
     Read,
-    Lock,
+}
+
+/// The hidden, writable or readable rule `path` falls under: the deepest one at or above it, hiding winning a tie
+/// (as Landlock's `state_of`).
+fn nearest(path: &Path, policy: &Policy) -> Option<Rule> {
+    let hidden = policy.hidden.iter().map(|p| (p, Rule::Hide));
+    let writable = policy.writable.iter().map(|p| (p, Rule::Write));
+    let readable = policy.readable.iter().map(|p| (p, Rule::Read));
+    hidden
+        .chain(writable)
+        .chain(readable)
+        .filter(|(p, _)| path.starts_with(p))
+        .min_by_key(|&(p, rule)| (std::cmp::Reverse(p.components().count()), rule))
+        .map(|(_, rule)| rule)
 }
 
 /// `bwrap` and its arguments for running `argv` under `policy` (resolved).
@@ -110,8 +125,10 @@ fn mounts(policy: &Policy) -> Result<Vec<OsString>, Error> {
         .chain(policy.writable.iter().map(|p| (p.as_path(), Rule::Write)))
         // Reading is the default: a readable path matters only inside a hidden one.
         .chain(policy.readable.iter().filter(|p| under(p, &policy.hidden)).map(|p| (p.as_path(), Rule::Read)))
-        // Locked paths outside the writable roots are read-only anyway.
-        .chain(policy.locked.iter().filter(|p| under(p, &policy.writable)).map(|p| (p.as_path(), Rule::Lock)))
+        // Locked paths outside the writable roots are read-only anyway, and inside a hidden one stay hidden.
+        .chain(
+            policy.locked.iter().filter(|p| nearest(p, policy) == Some(Rule::Write)).map(|p| (p.as_path(), Rule::Lock)),
+        )
         .collect();
     // By path within a depth, so a path's rules are neighbours and `dedup` leaves it one.
     rules.sort_by_key(|&(path, rule)| (path.components().count(), path, rule));
@@ -159,17 +176,21 @@ fn mounts(policy: &Policy) -> Result<Vec<OsString>, Error> {
     Ok(out)
 }
 
-/// The nearest existing folder above each hidden path that doesn't exist yet (and isn't inside a hidden folder,
-/// which covers it already).
+/// The nearest existing folder above each hidden path that doesn't exist yet, unless that folder is hidden itself
+/// (its tmpfs covers the path already). A folder revealed or made writable inside a hidden one is a live bind of
+/// the real folder, so it gets a mask too.
 fn masks(policy: &Policy) -> Result<Vec<PathBuf>, Error> {
     let mut out: Vec<PathBuf> = Vec::new();
     for hidden in &policy.hidden {
-        if std::fs::symlink_metadata(hidden).is_ok() || under(hidden, &policy.hidden) {
+        if std::fs::symlink_metadata(hidden).is_ok() {
             continue;
         }
         let Some(parent) = hidden.ancestors().skip(1).find(|a| std::fs::symlink_metadata(a).is_ok()) else {
             continue;
         };
+        if nearest(parent, policy) == Some(Rule::Hide) {
+            continue;
+        }
         // A read-only tmpfs over a writable folder would stop every new file there.
         let writable = policy.writable.iter().any(|root| parent.starts_with(root));
         if parent == Path::new("/") || writable || crosses_writable_symlink(parent, &policy.writable) {
@@ -372,6 +393,71 @@ mod tests {
         assert!(tmpfs < at(&format!("--symlink project {d}/home/link")));
         assert!(tmpfs < at(&format!("--bind {d}/home/project {d}/home/project")));
         assert!(plan.ends_with(&format!("--remount-ro {d}/home")), "{plan}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_locked_path_inside_a_hidden_folder_isnt_bound_back() {
+        let dir = std::env::temp_dir().join(format!("codync-bwrap-lock-hidden-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("project/secrets")).unwrap();
+        std::fs::create_dir_all(dir.join("project/kept")).unwrap();
+        std::fs::write(dir.join("project/secrets/config"), "").unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let policy = Policy::default()
+            .write(dir.join("project"))
+            .hide(dir.join("project/secrets"))
+            .lock(dir.join("project/secrets/config"))
+            .write(dir.join("project/kept"))
+            .lock(dir.join("project/kept"))
+            .resolved()
+            .unwrap();
+        let plan = joined(&mounts(&policy).unwrap());
+        let d = dir.display();
+        assert!(plan.contains(&format!("--perms 000 --tmpfs {d}/project/secrets")), "nothing reopened: {plan}");
+        assert!(!plan.contains(&format!("{d}/project/secrets/config")), "the locked file is bound back: {plan}");
+        assert!(plan.contains(&format!("--ro-bind {d}/project/kept {d}/project/kept")), "locking wins: {plan}");
+        assert!(!plan.contains(&format!("--bind {d}/project/kept")), "{plan}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_missing_hidden_path_inside_a_revealed_folder_is_masked() {
+        let dir = std::env::temp_dir().join(format!("codync-bwrap-reveal-missing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("data/public")).unwrap();
+        std::fs::write(dir.join("data/public/readme"), "").unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let policy = Policy::default()
+            .hide(dir.join("data"))
+            .reveal(dir.join("data/public"))
+            .hide(dir.join("data/public/.secret"))
+            .hide(dir.join("data/other/.secret"))
+            .resolved()
+            .unwrap();
+        let plan = joined(&mounts(&policy).unwrap());
+        let at = |s: &str| plan.find(s).unwrap_or_else(|| panic!("{s} in {plan}"));
+        let d = dir.display();
+        assert!(at(&format!("--perms 111 --tmpfs {d}/data ")) < at(&format!("--tmpfs {d}/data/public ")));
+        assert!(at(&format!("--tmpfs {d}/data/public ")) < at(&format!("--ro-bind {d}/data/public/readme")));
+        assert!(plan.ends_with(&format!("--remount-ro {d}/data/public")), "{plan}");
+        assert!(!plan.contains(&format!("--remount-ro {d}/data ")), "the hidden folder covers it: {plan}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_missing_hidden_path_inside_a_writable_folder_in_a_hidden_one_is_refused() {
+        let dir = std::env::temp_dir().join(format!("codync-bwrap-write-missing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("data/bots/one")).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let policy = Policy::default()
+            .hide(dir.join("data"))
+            .write(dir.join("data/bots/one"))
+            .hide(dir.join("data/bots/one/.secret"))
+            .resolved()
+            .unwrap();
+        assert!(matches!(mounts(&policy), Err(Error::Unenforceable(_))));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -285,6 +285,44 @@ fn a_hidden_path_made_after_the_start_stays_hidden() {
     assert!(!String::from_utf8_lossy(&out.stdout).contains("aws-secret"));
 }
 
+/// A file locked inside a hidden folder stays unreadable: locking keeps it from being written, it doesn't reveal it.
+#[test]
+fn a_locked_file_inside_a_hidden_folder_stays_hidden() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("lock-in-hidden");
+    fs::create_dir_all(f.project.join("secrets")).unwrap();
+    fs::write(f.project.join("secrets/config"), "locked-secret").unwrap();
+    let policy = f.policy().hide(f.project.join("secrets")).lock(f.project.join("secrets/config"));
+    let (_, out, _) = run(&policy, &f.project, "cat secrets/config");
+    assert!(!out.contains("locked-secret"), "{out}");
+    let (_, out, _) = run(&policy, &f.project, "ls -A secrets");
+    assert!(!out.contains("config"), "{out}");
+}
+
+/// A hidden path that doesn't exist yet inside a folder revealed in a hidden one stays unreadable once it is made.
+#[test]
+fn a_hidden_path_made_later_inside_a_revealed_folder_stays_hidden() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("hidden-later-revealed");
+    let secret = f.hidden.join("revealed/.secret");
+    let policy = f.policy().hide(&secret);
+    let script = format!("sleep 1; cat {}; cat {}/revealed/ok", secret.display(), f.hidden.display());
+    let argv: Vec<OsString> = vec!["/bin/sh".into(), "-c".into(), script.into()];
+    let wrapped = wrap(&policy, &argv).expect("wrap");
+    let mut command = Command::new(&wrapped.argv[0]);
+    command.args(&wrapped.argv[1..]).current_dir(&f.project);
+    wrapped.guard.configure(&mut command);
+    let child = command.stdout(std::process::Stdio::piped()).spawn().expect("spawn");
+    fs::write(&secret, "made-later").unwrap();
+    let out = String::from_utf8_lossy(&child.wait_with_output().expect("wait").stdout).into_owned();
+    assert!(!out.contains("made-later"), "{out}");
+    assert!(out.contains("ok"), "the revealed folder stays readable: {out}");
+}
+
 /// A hidden path that doesn't exist yet inside a writable folder fails the wrap under bubblewrap instead of
 /// freezing the folder (new files and saves would all fail).
 #[cfg(target_os = "linux")]

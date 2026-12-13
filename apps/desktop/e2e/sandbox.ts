@@ -487,9 +487,12 @@ export async function animationsDone(locator: Locator) {
   })
 }
 
-/** Emulates a `width` × `height` window (layout only, not the OS window's bounds), then waits `settleMs` for the app's
-    resize observers to re-render. Clear it with `Emulation.clearDeviceMetricsOverride` when the spec ends. */
-export async function setViewport(cdp: CDPSession, width: number, height: number, settleMs = 250) {
+/** Emulates a `width` × `height` window (layout only, not the OS window's bounds), then waits two painted frames for the
+    app's resize observers to re-render. Clear it with `Emulation.clearDeviceMetricsOverride` when the spec ends. */
+export async function setViewport(cdp: CDPSession, width: number, height: number) {
   await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
-  await new Promise((done) => setTimeout(done, settleMs))
+  await cdp.send('Runtime.evaluate', {
+    expression: 'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))',
+    awaitPromise: true,
+  })
 }

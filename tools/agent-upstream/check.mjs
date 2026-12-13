@@ -121,7 +121,7 @@ async function runAgent(backend, mode, scenarios, server) {
       const hello = await t.api("hello").catch(() => null);
       if (hello?.backends?.find((b) => b.id === backend)?.available) return;
       if (i > 90) throw new Error(`${backend} never became available`);
-      await sleep(2000);
+      await sleep(2000); // sleep-ok: the poll interval of the loop that waits for the agent to be available, 90 tries at most.
     }
   };
   try {

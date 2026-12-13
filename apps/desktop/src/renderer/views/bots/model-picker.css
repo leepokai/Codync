@@ -320,14 +320,44 @@
 .model-picker-footer-menu[aria-expanded='true'] {
   background: var(--field);
 }
-/* On a fallback or a thread's own pick, the panel's first row: why it runs there, and the ways back. */
+/* On a fallback or a thread's own pick, the panel's first row, one line: the login it stands in for, why, and the ways
+   back. The text gives way (its time first) down to a few words; buttons that still don't fit (three of a thread's)
+   wrap onto a second line rather than being cut off. */
 .model-picker-status {
   flex: none;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: calc(36px * var(--scale));
+  padding: 4px 6px 4px 12px;
   background: var(--group);
+}
+.model-picker-status-head {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center start;
+  width: 26px;
+  height: 22px;
+}
+.model-picker-status-head .model-picker-badge {
+  right: 0;
+  bottom: -1px;
+}
+.model-picker-status-head.resting > :first-child {
+  opacity: 0.45;
+}
+.model-picker-status-text {
+  flex: 1 1 96px;
+  min-width: 0;
+}
+.model-picker-status-action {
+  flex: none;
+  min-height: calc(24px * var(--scale));
+  padding: 0 10px;
+  font-size: var(--text-caption);
+  white-space: nowrap;
 }
 /* The chip's marks: ↪ on a fallback, and a small dot once the agent it stands in for is back. */
 .model-picker-mark {

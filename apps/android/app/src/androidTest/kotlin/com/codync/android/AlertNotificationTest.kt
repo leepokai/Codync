@@ -7,7 +7,6 @@ import android.app.NotificationManager
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
-import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.test.platform.app.InstrumentationRegistry
@@ -35,8 +34,7 @@ class AlertNotificationTest {
         val tag = "$scope/$computer/$bot"
         posted += tag
         NotificationDisplay.alert(context, scope, computer, bot, PushAlert.decode(alert), "done")
-        val deadline = SystemClock.elapsedRealtime() + 3000
-        while (manager.activeNotifications.none { it.tag == tag } && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(10)
+        pollUntil(3000) { manager.activeNotifications.any { it.tag == tag } }
         return manager.activeNotifications.single { it.tag == tag }.notification
     }
 
@@ -62,7 +60,7 @@ class AlertNotificationTest {
         assertEquals("Run cargo test --all?", message.text)
         assertNotNull(message.person?.icon)
         assertTrue(ShortcutManagerCompat.getDynamicShortcuts(context).any { it.id == "$scope/$computer/reviewer" })
-        snapshot("bot")
+        snapshot("bot", "Response needed")
     }
 
     @Test fun aGroupsAlertNamesTheGroupAndTheMemberSpeaking() {
@@ -74,7 +72,7 @@ class AlertNotificationTest {
         assertEquals("Crew", style.conversationTitle)
         assertEquals("Builder", style.messages.single().person?.name)
         assertEquals("Task complete", notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
-        snapshot("group")
+        snapshot("group", "Task complete")
     }
 
     @Test fun anAlertWithoutItsChatsFaceStaysPlain() {
@@ -83,7 +81,7 @@ class AlertNotificationTest {
         assertEquals("Docs", notification.extras.getCharSequence(Notification.EXTRA_TITLE))
         assertEquals("Task failed", notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
         assertNull(notification.shortcutId)
-        snapshot("plain")
+        snapshot("plain", "Task failed")
     }
 
     @Test fun aReadChatsAlertGoesAndTheOthersStay() {
@@ -91,20 +89,20 @@ class AlertNotificationTest {
         show("builder", """{"title":"Builder","subtitle":"Task complete","body":"Done."}""")
         assertEquals(mapOf("reviewer" to "done", "builder" to "done"), NotificationDisplay.alertKinds(context, scope, computer))
         NotificationDisplay.cancelAlert(context, scope, computer, "reviewer")
-        val deadline = SystemClock.elapsedRealtime() + 3000
-        while (manager.activeNotifications.any { it.tag == "$scope/$computer/reviewer" } && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(10)
+        pollUntil(3000) { manager.activeNotifications.none { it.tag == "$scope/$computer/reviewer" } }
         assertEquals(listOf("$scope/$computer/builder"), manager.activeNotifications.map { it.tag }.filter { it.orEmpty().startsWith("$scope/") })
     }
 
     /** `-e notificationSnapshots true`: the shade with the alert, saved in the app's cache. */
-    private fun snapshot(name: String) {
+    private fun snapshot(name: String, subtitle: String) {
         if (InstrumentationRegistry.getArguments().getString("notificationSnapshots") != "true") return
         val automation = instrumentation.uiAutomation
         automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
-        SystemClock.sleep(3000)
+        // The shade's window is active as it starts to open: also wait for the alert's own row to be drawn.
+        assertTrue("the shade never drew the alert row \"$subtitle\"", pollUntil(5000) { automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(subtitle)?.isNotEmpty() == true })
         val shot = requireNotNull(automation.takeScreenshot())
         File(context.cacheDir, "notification-$name.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
         if (Build.VERSION.SDK_INT >= 31) automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
-        SystemClock.sleep(500)
+        pollUntil(3000) { automation.rootInActiveWindow?.packageName != "com.android.systemui" }
     }
 }

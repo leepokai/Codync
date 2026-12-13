@@ -137,10 +137,11 @@ impl Actor {
         }
         let after = self.idle_stop().after;
         let release = plan(&conn.loaded, conn.started, conn.sessions.close, conn.spent, after, Instant::now());
-        if release == Release::Nothing
-            || (release == Release::Agent(Retired::Idle) && self.idle_compaction_ahead())
-            || background_work(&conn.acp).await
-        {
+        if release == Release::Nothing || (release == Release::Agent(Retired::Idle) && self.idle_compaction_ahead()) {
+            return;
+        }
+        if background_work(&conn.acp).await {
+            self.report_idle_held();
             return;
         }
         if release == Release::Agent(Retired::Idle) && self.task_works() && !self.held() {
@@ -154,6 +155,13 @@ impl Actor {
                 }
             }
             Release::Nothing => {}
+        }
+    }
+
+    fn report_idle_held(&mut self) {
+        let Some(conn) = self.conn.as_mut() else { return };
+        if !std::mem::replace(&mut conn.idle_held, true) {
+            crate::analytics::agent_idle_held(&self.hub, &self.cfg.backend);
         }
     }
 

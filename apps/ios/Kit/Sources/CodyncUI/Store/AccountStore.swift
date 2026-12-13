@@ -450,7 +450,7 @@ public final class AccountStore {
         }
         store.onComputerChanged = { [weak self] computer in self?.computerChanged(computer) }
         store.onRosterChanged = { [weak self] in self?.rosterChanged() }
-        store.onBotDeleted = { [weak self] botId in self?.botDeleted(botId, on: id) }
+        store.onBotDeleted = { [weak self] botId, elsewhere in self?.botDeleted(botId, on: id, elsewhere: elsewhere) }
         setHosting(store, id)
         stores[id] = store
         if isActive { store.setActive(true) }
@@ -493,10 +493,10 @@ public final class AccountStore {
     }
 
     /// The open chat's bot is gone: back to the list, as Android does, not an empty page with no name.
-    private func botDeleted(_ botId: String, on computerId: ComputerID) {
+    private func botDeleted(_ botId: String, on computerId: ComputerID, elsewhere: Bool) {
         guard !retired, let open = selection, open.computerId == computerId, open.botId == botId else { return }
         selection = nil
-        Analytics.shared.capture(.openChatBotDeleted)
+        if elsewhere { Analytics.shared.capture(.openChatBotDeleted) }
     }
 
     private func rosterChanged() {

@@ -94,13 +94,21 @@ final class ScreenHelper {
             return [String: Any]()
         case "focusedField":
             return try AXTree.focusedField(pid: (p["pid"] as? NSNumber).map { pid_t($0.int32Value) })
-        case "driver":
-            guard CGPreflightScreenCaptureAccess(), AXIsProcessTrusted() else {
-                throw HelperError("Set up Computer access in Codync → Settings on this computer first.")
-            }
-            return ["socket": try await driver.socket()]
+        case "driverTools":
+            try Self.requireComputerAccess()
+            return try await driver.tools()
+        case "driverCall":
+            try Self.requireComputerAccess()
+            guard let name = p["name"] as? String else { throw HelperError("name is required") }
+            return try await driver.call(name, arguments: p["arguments"] ?? [String: Any]())
         default:
             throw HelperError("unknown method \(method)")
+        }
+    }
+
+    private static func requireComputerAccess() throws {
+        guard CGPreflightScreenCaptureAccess(), AXIsProcessTrusted() else {
+            throw HelperError("Set up Computer access in Codync → Settings on this computer first.")
         }
     }
 

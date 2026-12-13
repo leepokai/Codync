@@ -46,6 +46,7 @@ class AgentSettingsScreenTest {
         compose.setContent { Hosted { Column {
             TextButton(onClick = { backend = "new" }) { Text("Switch agent") }
             Picker(online, backend, null, {}) { id ->
+                // sleep-ok: the fake backend answers slowly, which is the product timing under test.
                 if (id == "old") withContext(NonCancellable) { started.set(true); delay(600); returned.set(true) }
                 AgentModels(listOf(AgentModel(id, "$id advertised model")))
             }

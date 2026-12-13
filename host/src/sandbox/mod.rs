@@ -94,10 +94,14 @@ pub(crate) fn check_read(policy: Option<&Policy>, path: &Path) -> Result<()> {
 /// they work in. Unit tests never sandbox: their agents start through the test binary, which has no `sandbox-run`.
 const SWITCH: &str = "CODYNC_SANDBOX";
 
-/// What this computer's kernel can enforce (cached).
+/// What this computer's kernel can enforce (cached), as far as the host uses it: on Windows the crate has the MXC
+/// backend, but the host starts agents through `/bin/sh` and doesn't run them in it yet.
 pub(crate) fn support() -> Support {
     if cfg!(test) || std::env::var_os(SWITCH).is_some_and(|v| v == "off") {
         return Support::Unsupported(format!("turned off on this host ({SWITCH}=off)"));
+    }
+    if cfg!(windows) {
+        return Support::Unsupported("Codync doesn't run agents in the Windows sandbox yet".into());
     }
     codync_sandbox::probe()
 }

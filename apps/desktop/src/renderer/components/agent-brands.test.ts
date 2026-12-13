@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { agentPaint, agentSolid, isAgentPicture } from './agent-brands.ts'
+import { agentPaint, agentSolid, isAgentPicture, pictures } from './agent-brands.ts'
 
 test('a solid brand paints its color, on CSS and on a canvas', () => {
   assert.equal(agentPaint('claude-acp'), '#D97757')
@@ -23,7 +23,9 @@ test('a black mark or an unknown agent is ink', () => {
 
 test('the pictures are the logos with a fill of their own, as Android generates them', () => {
   const folder = new URL('../assets/agents/', import.meta.url)
-  for (const file of readdirSync(folder)) {
+  const files = readdirSync(folder)
+  for (const registry of pictures) assert.ok(files.includes(`${registry}.svg`), `${registry} is a picture with no logo`)
+  for (const file of files) {
     // The shapes `keeps_its_colors` reads: paths and square-cornered rects.
     const shapes = [...readFileSync(new URL(file, folder), 'utf8').matchAll(/<(?:path|rect)\b[^>]*>/g)].map(([shape]) => shape).filter((shape) => !/\br[xy]=/.test(shape))
     const fills = shapes.flatMap((shape) => [.../\bfill="(#[0-9A-Fa-f]{3,6})"/.exec(shape)?.slice(1) ?? []]).map((fill) => fill.toUpperCase())

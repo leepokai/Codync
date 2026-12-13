@@ -150,10 +150,10 @@ impl Actor {
         Ok(prompt)
     }
 
-    /// The turn beginning works on the bot's task (`work::source_of`): a thread's turn under its ceiling and, for a
+    /// The turn beginning works on the bot's task: a thread's turn under its ceiling and, for a
     /// routine run, by its time limit from now.
     pub(super) fn begin_task_source(&mut self) {
-        self.task_source = work::source_of(&self.hub.store, &self.cfg);
+        self.task_source = work::source_at_turn_start(&self.hub, &self.cfg);
         if self.cfg.is_thread() {
             *self.thread_turn.locked() = Some(Arc::new(()));
             // An app's thread is held to its ceiling. A group chat's ceiling is its room turn's (another computer's

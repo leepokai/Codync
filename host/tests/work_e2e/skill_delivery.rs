@@ -69,7 +69,11 @@ fn assert_skill_revocation_on_reopens(
             assert_eq!(event["activeSystem"], opening["system"], "the adapter still has the old system prompt");
         }
     }
-    assert!(text(&replies[0]).contains(update) && text(&replies[0]).contains("\nSkills: none.\n"));
+    assert!(
+        text(&replies[0]).contains(update) && text(&replies[0]).contains("\nSkills: none.\n"),
+        "expected a withdrawal in {update}, got {}",
+        replies[0]
+    );
     assert!(!text(&replies[1]).contains(update), "don't repeat an acknowledged revocation: {}", replies[1]);
 }
 

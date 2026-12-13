@@ -23,6 +23,12 @@ pub fn source_of(store: &Store, cfg: &BotConfig) -> Source {
     super::task_of(store, cfg).map(|task| task.source).unwrap_or_default()
 }
 
+pub(crate) fn source_at_turn_start(hub: &Hub, cfg: &BotConfig) -> Source {
+    // A message can reach its thread before the sender saves the reopened task under this lock.
+    let _box = cfg.is_thread().then(|| tasks::lock(hub));
+    source_of(&hub.store, cfg)
+}
+
 /// The ceiling thread `cfg`'s turns are held to: an outside app's works at the level it was given, kept on its task
 /// across restarts (`Allow` for anything else).
 pub fn access_of(hub: &Hub, cfg: &BotConfig) -> Access {

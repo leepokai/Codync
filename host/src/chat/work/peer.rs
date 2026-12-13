@@ -308,11 +308,13 @@ pub fn framed(data: &Value, asked: &crate::chat::prompt::Asked) -> Option<String
         // Asked outright, it answers whatever the conflict.
         _ if data["ask"] == true => format!(" It waits for your answer: send it, then go on with your task.{answer}"),
         Some(overlap::Exchange::Opened) => format!(
-            " It is about the conflict Codync found between your changes: answer it at most once (agree, or say what \
-             you are doing and why), or not at all; whatever is left, whoever merges second resolves.{answer}"
+            " Codync found a conflict between your changes and its, and told that thread. If this is about it, \
+             answer at most once (agree, or say what you are doing and why), or not at all; whatever is left, whoever \
+             merges second resolves.{answer}"
         ),
-        Some(overlap::Exchange::Answered) => " It answers what you told it about the conflict between you: don't \
-             answer it; whatever you still disagree on, whoever merges second resolves."
+        // The host knows the direction, not whether the told thread spoke first: the words don't claim it did.
+        Some(overlap::Exchange::Answered) => " If it answers what you told it about the conflict Codync found \
+             between you, don't answer it; whatever you still disagree on, whoever merges second resolves."
             .to_owned(),
         None => answer,
     };
@@ -450,6 +452,14 @@ mod tests {
         say(&hub, "thread-1", "b", false).expect("answered");
         let answered = heard("thread-2");
         assert!(answered.contains("don't answer it") && !answered.contains("Answer with"), "{answered}");
+        assert!(answered.contains("If it answers what you told it"), "it may not have spoken first: {answered}");
+
+        // Asked outright, it answers whatever the conflict.
+        say(&hub, "thread-1", "b", true).expect("asked");
+        let got = hub.store.history("thread-2", i64::MAX, 10).expect("its transcript");
+        let asked = &got.iter().find(|e| e.data["ask"] == true).expect("posted").data;
+        let asked = framed(asked, &crate::chat::prompt::Asked::said("hi")).expect("framed");
+        assert!(asked.contains("waits for your answer") && asked.contains("Answer with"), "{asked}");
 
         say(&hub, "thread-3", "a", false).expect("no conflict");
         let plain = hub.store.history("thread-1", i64::MAX, 10).expect("read");

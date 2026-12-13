@@ -86,7 +86,12 @@ pub async fn call(hub: &Arc<Hub>, thread: &str, name: &str, args: &Value) -> Res
 /// Whether `task`, in the box of bot `owner`, takes part: work, whoever started it, but not a plan thread (it only
 /// reads), a routine's run (its result has an owner elsewhere) or a thread without a bot (`owner.plain`).
 pub(super) fn takes_part(owner: &BotConfig, task: &Task) -> bool {
-    !owner.plain && task.kind == Kind::Work && !matches!(task.source, Source::Routine { .. })
+    !owner.plain && talks(task)
+}
+
+/// Whether `task`'s kind and source let its thread talk to the others: work, and not a routine's run.
+pub(super) fn talks(task: &Task) -> bool {
+    task.kind == Kind::Work && !matches!(task.source, Source::Routine { .. })
 }
 
 /// The access level `task`'s thread works at, as a cap: that of whoever started it, an outside app's as the user set

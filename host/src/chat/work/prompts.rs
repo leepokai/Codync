@@ -65,9 +65,7 @@ pub(super) fn task_prompt(task: &Task, first: bool) -> String {
             "This work was begun before in another thread and set aside. See what is already done before doing it again.",
         ));
     }
-    // A routine's run doesn't talk to the other threads (`peer::takes_part`).
-    let peers = task.kind == Kind::Work && !matches!(task.source, Source::Routine { .. });
-    let rules = if peers { format!("{TASK_RULES} {TELL_OTHERS}") } else { TASK_RULES.to_owned() };
+    let rules = if super::peer::talks(task) { format!("{TASK_RULES} {TELL_OTHERS}") } else { TASK_RULES.to_owned() };
     parts.push(note(NoteKind::TaskRules, &rules));
     parts.join("\n\n")
 }

@@ -305,25 +305,21 @@ fn said(other: &Task, files: &[String], one_way: bool) -> String {
         named = format!("{named} and {} more", files.len() - NAMED);
     }
     let (id, tell) = (&other.id, super::tools::TELL);
-    let noticed = format!(
-        "Codync noticed that you and the thread \"{title}\" ({id}) changed the same lines: merged now, these would \
-         conflict: {named}."
-    );
-    let then = if one_way {
-        format!(
-            "That thread works at a lower access level than yours: it isn't told of this and can't message you. If your \
-         change goes the opposite way to theirs, not only through the same lines (they split a function you are \
-         folding back, say), {tell} it once: what you are doing and why; it decides on its own. If it is only the \
-         same lines, carry on, and whoever merges second resolves it."
+    let (lower, decides, no_reply) = if one_way {
+        (
+            "That thread works at a lower access level than yours: it isn't told of this and can't message you. ",
+            "; it decides on its own",
+            "",
         )
     } else {
-        format!(
-            "If your change goes the opposite way to theirs, not only through the same lines (they split a function you \
-         are folding back, say), {tell} it once: what you are doing and why. If it is only the same lines, carry on, \
-         and whoever merges second resolves it. This needs no reply."
-        )
+        ("", "", " This needs no reply.")
     };
-    format!("{noticed} {then}")
+    format!(
+        "Codync noticed that you and the thread \"{title}\" ({id}) changed the same lines: merged now, these would \
+         conflict: {named}. {lower}If your change goes the opposite way to theirs, not only through the same lines \
+         (they split a function you are folding back, say), {tell} it once: what you are doing and why{decides}. If it \
+         is only the same lines, carry on, and whoever merges second resolves it.{no_reply}"
+    )
 }
 
 /// A message between the two threads of a conflict: `fromThread`'s `overlap`, and `thread_messaged`'s `afterOverlap`.

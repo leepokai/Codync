@@ -204,6 +204,27 @@ async fn a_bots_reply_still_alerts_while_a_threads_card_waits_in_its_chat() {
     assert_eq!(kinds, ["needsInput", "done"]);
 }
 
+/// A thread's login card waits in its bot's chat: the thread's turn still says the user is needed, at every level.
+#[tokio::test]
+async fn a_thread_that_asks_for_a_login_alerts_that_it_needs_the_user() {
+    let host = Host::start().await;
+    let made = json!({"name": "Ada", "backend": "custom", "command": common::fixture_command("team_agent.py", "")});
+    let bot = host.call("createBot", made).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    let (token, _) = app(&host, "Picker", "allow").await;
+    let mut events = host.events().await;
+    let ask = r#"CONNECTORS request_login {"site": "example.com", "reason": "To read the board"}"#;
+    let launch = json!({"message": ask, "botId": bot, "approval": "allow"});
+    host.call("agentCall", call(&token, "thread_launch", launch)).await;
+    let kind = loop {
+        let event = tokio::time::timeout(Duration::from_secs(20), events.recv()).await;
+        let event = event.expect("the thread's turn sends an alert").expect("events stay open");
+        if event["type"] == "alert" {
+            break event["alert"]["kind"].clone();
+        }
+    };
+    assert_eq!(kind, "needsInput");
+}
+
 #[tokio::test]
 async fn an_app_shown_without_its_own_row_shows_what_it_inherits_and_saving_it_back_never_widens_it() {
     let host = Host::start().await;

@@ -49,9 +49,9 @@ class PairingTest {
 
     @Test fun `pairing again keeps the color route and push switch picked on this phone`() {
         val paired = Pairing.parse(link(), "codync").computer
-        val picked = paired.copy(name = "Old name", color = "mint", route = ConnectionRoute.DirectOnly, notifications = false)
+        val picked = paired.copy(name = "Old name", color = "mint", route = ConnectionRoute.DirectOnly, notificationLevel = NotificationLevel.Off)
         val kept = paired.keepingDevicePicks(picked)
-        assertEquals(Triple("mint", ConnectionRoute.DirectOnly, false), Triple(kept.color, kept.route, kept.notifications))
+        assertEquals(Triple("mint", ConnectionRoute.DirectOnly, NotificationLevel.Off), Triple(kept.color, kept.route, kept.notificationLevel))
         assertEquals(params["name"], kept.name)
         assertEquals(paired, paired.keepingDevicePicks(null))
     }

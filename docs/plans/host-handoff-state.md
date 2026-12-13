@@ -1,7 +1,7 @@
 # Host handoff state: the database as the source of truth
 
 **Status: approved** (2026-12-12; the owner approved the design and every recommendation, see
-[decisions](#decisions)). Phases 0 and 1 are being built; later phases are not started. The owner asked for the host's in-memory working state to be recorded through one
+[decisions](#decisions)). Phases 0 and 1 are built; later phases are not started. The owner asked for the host's in-memory working state to be recorded through one
 database mechanism, so that whatever a new host needs from the old one goes through a single consistent design and
 fewer things are forgotten ("盡量把在 RAM 裡面的工作狀態都 DUMP 出來透過統一 DB 架構紀錄，未來 host 有新的需要交接的資料也可以透過一致化的架構減少錯誤").
 
@@ -38,7 +38,8 @@ fields to `Kept`. That is the pattern this plan replaces:
   next start `expire_pending` marks the card expired.
 - **The idle rule ties an agent to the old host when a card waits.** `idle_tie` returns `Tie::Card` for any pending
   card or question, so that agent stops with the host, even when the card is the agent's own `session/request_permission`.
-  The shim already re-sends that request to the next host (it does so mid-turn today, `agent_kept_e2e.rs`).
+  The shim already re-sends that request to the next host (it does so mid-turn today, `agent_kept_e2e.rs`). Phase 1
+  narrowed the rule to Codync's own approvals (`Answer::Codync`).
 
 ### What is lost on a restart today
 
@@ -48,8 +49,8 @@ proves them first):
 | Lost | Why | Seen |
 | --- | --- | --- |
 | A message the user queued behind a running turn is marked **failed**, even when the agent and its turn are kept | `Hub::start` → `expire_pending` fails every `user` entry `status: queued` before any actor starts; the queue itself (`Actor::queue`) is memory | `handoff_e2e`; fixed in phase 0 |
-| Every open card: the agent's permission requests, its questions, `request_decision` cards, plan-start cards, Codync's own approvals | `expire_pending` expires them all; mid-turn the shim re-asks the agent's requests and a **new** card appears, the old one shows expired | code + `agent_kept_e2e` |
-| An idle agent with a card waiting, and everything it ran in the background | `idle_tie` → `Tie::Card` | `turn_kept` `failed` `card`: 0 in the last 30 days, so rare |
+| Every open card: the agent's permission requests, its questions, `request_decision` cards, plan-start cards, Codync's own approvals | `expire_pending` expires them all; mid-turn the shim re-asks the agent's requests and a **new** card appears, the old one shows expired (since phase 1 it reads "Asked again below", `askedAgain`) | code + `agent_kept_e2e` |
+| An idle agent with a card waiting, and everything it ran in the background | `idle_tie` → `Tie::Card`; since phase 1 only Codync's own approvals (`Answer::Codync`) tie | `turn_kept` `failed` `card`: 0 in the last 30 days, so rare |
 | Codync's own approval in flight (dev server, team change, workflow confirm) | the `oneshot` and the HTTP call die with the process | code |
 | Any agent at all on a crash | no record is written; the shim stops the agent | design |
 | A kept turn the user had asked to stop, or was rewinding: the next host forgets the stop, and the rewind's reply is dropped | `leave_turn` has no tie for `stop_requested`, `cancel_deadline`, `rewinding` | `handoff_e2e`; fixed in phase 0 (a rewind stops the turn, so it is the same tie) |
@@ -265,7 +266,13 @@ Each phase is its own PR into `dev`, through after-code-change.
    `approvals_sync_failed` `stale`. Fix the docs that disagree with the code (agent-shim's idle list lacks `Cancel`,
    `Opening`, `spent`; its dev-server and MCP-in-flight lines; `chat-messages.md` on questions). The quick ties that
    close a real loss right away (a stop, rewind or ceiling ties the agent to the host) land here.
-1. **First small step: agent-sent cards handed over when idle.**
+1. **First small step: agent-sent cards handed over. Built.** Found while building it: an idle agent never holds a
+   card of its own (outside a turn its requests are answered at once, `answer_background`, and a turn's end expires
+   its cards), so the `Tie::Card` rows above only ever came from Codync's own approvals; the visible loss was mid-turn,
+   the old card reading expired beside the new one. Built: `idle_tie` counts only `Answer::Codync` cards; the leaving
+   host records the agent's waiting cards (`Kept::cards`), and the next host, once it has taken the agent over, marks
+   them `askedAgain` (status stays `expired`, so older apps still read them as expired: no `minApp` raise; new apps
+   say "Asked again below"); a crash or a failed take-over leaves them plainly expired (`agent_kept_e2e`). As planned:
    - `idle_tie` stops returning `Tie::Card` for `Answer::Agent` permissions and for agent questions. Codync's own
      approvals still tie until phase 2.
    - At start, the old card is marked **void** ("asked again below", a new status clients show like `expired`, no
@@ -318,6 +325,7 @@ Made by the owner on 2026-12-12 ("幫我實作都使用你的建議就好": ever
 3. **An external effect that can't be checked ends `failed`** with "interrupted by a host restart; check before
    retrying", and the user is asked to check. It is never run again on its own.
 4. **Phase 1's old card is marked void** beside the new card the re-sent request makes. It ships first, with no new
-   mechanism; keeping the same card waits for phase 2's table.
+   mechanism; keeping the same card waits for phase 2's table. Built as `askedAgain` on an `expired` card rather than
+   a new status, so older apps still read it as expired.
 5. **Fields are classified by a derive macro** (`#[derive(Handoff)]`): the build fails on an actor field without a
    class.

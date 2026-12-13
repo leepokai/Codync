@@ -16,7 +16,7 @@ use crate::agent::bot::Cmd;
 use crate::agent::fallback;
 use crate::analytics::{self, Event};
 use crate::hub::{BotStatus, Hub};
-use crate::remote::push::{self, AlertKind};
+use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, Entry, EntryKind, Store, now_ms};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -310,7 +310,16 @@ fn overdue_card(cards: &[Entry], now: i64) -> Option<(&str, String)> {
 /// one itself.
 fn remind(hub: &Hub, cfg: &BotConfig, id: &str, asks: &str) {
     hub.work.watch.locked().reminded.insert(id.to_owned());
-    push::notify(hub, cfg, None, &format!("{} needs you", cfg.name), asks, AlertKind::NeedsInput, None);
+    push::notify(
+        hub,
+        cfg,
+        None,
+        &format!("{} needs you", cfg.name),
+        asks,
+        AlertKind::NeedsInput,
+        AlertSource::Card,
+        None,
+    );
     analytics::capture(hub, Event::WatchdogFlagged, Action::Reminded.properties("card"));
 }
 

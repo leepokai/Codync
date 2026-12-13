@@ -43,6 +43,7 @@ import com.kyant.shapes.RoundedRectangle
     val items = state.artifacts.library(bot.id, state.library[bot.id].orEmpty())
     var naming by remember { mutableStateOf<Naming?>(null) }
     var image by remember { mutableStateOf<Attachment?>(null) }
+    var preview by remember { mutableStateOf<PreviewTarget?>(null) }
     Column(Modifier.fillMaxWidth()) {
         when {
             items.isNotEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -59,7 +60,7 @@ import com.kyant.shapes.RoundedRectangle
                                         store.shareArtifact(bot.id, artifact.id, artifact.title)
                                     }
                                 }
-                                is LibraryItem.FileItem -> FileRow(item, bot.id, state, store)
+                                is LibraryItem.FileItem -> FileRow(item, bot.id, state, store) { preview = PreviewTarget(item.entryId, item.file) }
                                 is LibraryItem.AttachmentItem -> AttachmentRow(item.file, bot.id, state, store) { image = item.file }
                             }
                         }
@@ -72,6 +73,7 @@ import com.kyant.shapes.RoundedRectangle
     }
     NameDialog(naming, "Artifact title", { naming = null })
     AttachmentImageSheet(image, bot.id, null, state, store) { image = null }
+    FilePreviewSheet(preview, bot.id, state, store) { preview = null }
 }
 
 /** One row of the Library: what it is on the left, its name and detail. */
@@ -93,14 +95,15 @@ import com.kyant.shapes.RoundedRectangle
     }
 }
 
-/** A file the bot shared: tapping saves it to Downloads, as its card in the chat does (again: cancels); holding offers
- *  Download and Share. */
-@Composable private fun FileRow(item: LibraryItem.FileItem, botId: String, state: AppState, store: AppStore) {
+/** A file the bot shared: tapping previews it, or saves one without a preview to Downloads (again: cancels); holding
+ *  offers Preview, Download and Share. */
+@Composable private fun FileRow(item: LibraryItem.FileItem, botId: String, state: AppState, store: AppStore, open: () -> Unit) {
     val download = state.fileDownloads[item.file.id]
     val save = { store.toggleFile(item.entryId, botId, item.file) }
     val busy = download is FileDownloadState.Downloading
-    LibraryRow(Modifier.contextActions(onClick = save) {
-        listOf(downloadItem(busy, save)) + shareItems(busy) { store.shareFile(item.entryId, botId, item.file) }
+    val preview = open.takeIf { item.file.previewKind != null }
+    LibraryRow(Modifier.contextActions(onClick = preview ?: save) {
+        previewItems(preview) + listOf(downloadItem(busy, save)) + shareItems(busy) { store.shareFile(item.entryId, botId, item.file) }
     },
         { Symbol(AttachmentIcon.symbol(item.file.name), size = 22.dp, tint = Palette.secondary) }) {
         NameAndDetail(item.file.name, detail(item.file, download, tr = translator()))

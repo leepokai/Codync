@@ -306,6 +306,9 @@ pub enum Event {
     /// A thread a bot started ended a turn, failed or replied, and alerted no one, as only the user's own threads do
     /// (`kind`: `done`, `failed`, `needsInput`).
     ThreadAlertSkipped,
+    /// A notification went to a phone (`kind`; `source`: what it was news of; `level`: the one that decided;
+    /// `silent`: that level held its sound).
+    AlertPushed,
     /// A turn's "Task complete" wasn't sent because a choice card that turn raised still waits and its "Response
     /// needed" already went (both arrived before 2.61.3; `kind`: `done`; `reason`: `cardWaits`).
     AlertSkipped,
@@ -455,6 +458,8 @@ pub enum Event {
     FileShared,
     /// A voice note played from its start, or failed to (`outcome`).
     VoiceNotePlayed,
+    /// A shared PDF or text file shown in the app, or why it couldn't be (`kind`, `outcome`).
+    FilePreviewOpened,
     /// A bot's `send_message` or `send_file` with `reply_to` (`tool`), quoted or sent without it (`outcome`).
     BotQuoted,
     CredentialSaved,
@@ -522,8 +527,8 @@ pub enum Event {
     /// The Bots list's Hidden section was folded or unfolded; a hidden bot was shown again from the list or the palette.
     HiddenSectionToggled,
     BotUnhidden,
-    /// The desktop app's system notifications were turned on or off (Settings → General → System).
-    DesktopNotificationsSet,
+    /// A desktop app or terminal UI picked how much it notifies (`level`).
+    NotificationLevelSet,
     /// A desktop system notification was clicked, opening its chat.
     DesktopNotificationOpened,
     /// Show routine runs (Settings → Chat) was switched on this device.
@@ -547,6 +552,9 @@ pub enum Event {
     /// A message the user queued behind a turn as the last host stopped went to its bot from the next host, or
     /// couldn't (`QueuedRestore`).
     QueuedMessageRestored,
+    /// A card the agent's request left waiting as the last host stopped, marked asked again once the next host took the
+    /// agent over (its shim sent the request again: a new card beside it).
+    CardAskedAgain,
     /// One of Codync's own actions a bot asked for (a dev server, a team change) went ahead by its mode or waited on a
     /// card (`OwnAction`, `Approved`).
     OwnActionApproval,
@@ -717,6 +725,7 @@ impl Event {
             Self::ConnectionRequestExpired => "connection_request_expired",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
+            Self::AlertPushed => "alert_pushed",
             Self::AlertSkipped => "alert_skipped",
             Self::ChannelHandshakeFailed => "channel_handshake_failed",
             Self::PushTrimmed => "push_trimmed",
@@ -789,6 +798,7 @@ impl Event {
             Self::VoiceNoteSent => "voice_note_sent",
             Self::FileShared => "file_shared",
             Self::VoiceNotePlayed => "voice_note_played",
+            Self::FilePreviewOpened => "file_preview_opened",
             Self::BotQuoted => "bot_quoted",
             Self::CredentialSaved => "credential_saved",
             Self::CredentialsReset => "credentials_reset",
@@ -825,7 +835,7 @@ impl Event {
             Self::BotDragRefused => "bot_drag_refused",
             Self::HiddenSectionToggled => "hidden_section_toggled",
             Self::BotUnhidden => "bot_unhidden",
-            Self::DesktopNotificationsSet => "desktop_notifications_set",
+            Self::NotificationLevelSet => "notification_level_set",
             Self::DesktopNotificationOpened => "desktop_notification_opened",
             Self::RoutineRunsShown => "routine_runs_shown",
             Self::CloudKeeperChecked => "cloud_keeper_checked",
@@ -838,6 +848,7 @@ impl Event {
             Self::NetworkFailed => "network_failed",
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
             Self::QueuedMessageRestored => "queued_message_restored",
+            Self::CardAskedAgain => "card_asked_again",
             Self::OwnActionApproval => "own_action_approval",
             Self::NetworkSession => "network_session",
             Self::AssistantClient => "assistant_client",

@@ -10,7 +10,7 @@ use crate::chat::decision::{self, Asker, Expiry, Via};
 use crate::chat::replies;
 use crate::chat::work::external::StartedBy;
 use crate::hub::BotStatus;
-use crate::remote::push::{self, AlertKind};
+use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{Entry, EntryKind, Lane};
 use anyhow::{Result, anyhow, ensure};
 use codync_agent::acp;
@@ -94,7 +94,16 @@ impl Actor {
         });
         // Tapping it opens where the card is: the thread the user started, else its bot's chat.
         let chat = self.alert_target(self.chat_of(&card));
-        push::notify(&self.hub, &chat, None, &chat.name, &acp::truncate(question, 120), AlertKind::NeedsInput, None);
+        push::notify(
+            &self.hub,
+            &chat,
+            None,
+            &chat.name,
+            &acp::truncate(question, 120),
+            AlertKind::NeedsInput,
+            AlertSource::Card,
+            None,
+        );
         analytics::capture(
             &self.hub,
             Event::DecisionAsked,

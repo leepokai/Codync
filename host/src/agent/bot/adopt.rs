@@ -3,6 +3,7 @@
 //! turn it can't take over is resumed as before (`resume_interrupted`), with the kept agent stopped first, so no
 //! session ever has two.
 
+use super::updates::Answer as CardAnswer;
 use super::{Actor, Conn, Done, HostTurn, Inflight, Seg};
 use crate::agent::shim::{self, Keeping, Kept, OpenSeg, Tie, Unkept};
 use crate::hub::BotStatus;
@@ -47,6 +48,7 @@ impl Actor {
         }
         let Attached { acp, inbox, .. } = attach(kept, None, &self.cfg.id).await?;
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
+        self.asked_again(&kept.cards);
         Ok(())
     }
 
@@ -71,6 +73,7 @@ impl Actor {
         let Attached { acp, inbox, answer } = attach(kept, Some(prompt), &self.cfg.id).await?;
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
         self.restore_turn(lane, kept, (prompt, turn), &marked);
+        self.asked_again(&kept.cards);
         await_answer(answer, done_tx);
         Ok(())
     }
@@ -218,7 +221,8 @@ impl Actor {
     /// What ties an agent no turn runs on to this process ([`Self::leave_idle`]), if anything.
     fn idle_tie(&self, conn: &Conn) -> Option<Tie> {
         idle_tie(&IdleWaits {
-            cards: !self.perms.is_empty() || !self.asked.is_empty(),
+            // The agent's own requests and questions don't: the shim asks the next host again.
+            cards: self.perms.values().any(|answer| matches!(answer, CardAnswer::Codync(_))),
             request: self.active_group.is_some() || self.active_workflow.is_some(),
             ceiling: self.hub.ceilings.holds(&self.cfg.id),
             compaction: self.compacting.is_some(),
@@ -279,6 +283,7 @@ impl Actor {
             mode_set: conn.mode_set.contains(&session),
             bot_mode: self.cfg.mode.clone(),
             fast_option: conn.fast_options.get(&session).cloned(),
+            cards: self.agents_cards(),
             session,
         };
         let idle = turn.is_none();
@@ -292,6 +297,28 @@ impl Actor {
         tracing::info!(bot = %self.cfg.id, idle, "left the agent running for the next host");
         self.report_kept(Keeping::Left { idle });
         Ok(())
+    }
+
+    /// The cards waiting on the agent's own requests: its permission requests and its questions.
+    fn agents_cards(&self) -> Vec<String> {
+        let perms = self.perms.iter().filter(|(_, answer)| matches!(answer, CardAnswer::Agent(_))).map(|(id, _)| id);
+        perms.chain(self.asked.keys()).cloned().collect()
+    }
+
+    /// The cards the last host left waiting on the agent's requests, which the shim sends again to this host (new
+    /// cards beside them): expired at start (`Store::expire_pending`), they now say they were asked again below.
+    fn asked_again(&self, cards: &[String]) {
+        for id in cards {
+            let Some(mut e) = self.hub.store.entry(id) else { continue };
+            e.data["askedAgain"] = true.into();
+            self.hub.set_entry(id, &e.data);
+            let kind = if e.kind == crate::store::EntryKind::Permission.as_str() {
+                crate::analytics::CardKind::Permission
+            } else {
+                crate::analytics::CardKind::Question
+            };
+            crate::analytics::card_asked_again(&self.hub, kind);
+        }
     }
 
     /// Whether this is a thread whose task still works.

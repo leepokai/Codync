@@ -220,6 +220,25 @@ fn hidden_paths_cant_be_read_but_revealed_ones_can() {
     assert!(ok && out == "ok", "{out}");
 }
 
+/// A program finds its own folder inside a hidden one (Node's `realpath` stats every folder above it), while what
+/// else those folders hold stays unlisted: DeepSeek's `dsh` failed to start in a bot folder under Codync's hidden
+/// data folder. (Listing them fails on macOS; bubblewrap shows only the empty folders on the way to the revealed one.)
+#[test]
+fn a_revealed_folder_deep_in_a_hidden_one_resolves_but_its_parents_stay_unlisted() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("hidden-deep");
+    let deep = f.hidden.join("bots/one/workspace");
+    fs::create_dir_all(&deep).unwrap();
+    fs::create_dir_all(f.hidden.join("bots/other")).unwrap();
+    let policy = f.policy().reveal(deep.clone());
+    let (ok, out, _) = run(&policy, &f.project, &format!("realpath {}", deep.display()));
+    assert!(ok && out.trim_end().ends_with("bots/one/workspace"), "{out}");
+    let (ok, out, _) = run(&policy, &f.project, &format!("ls {}", f.hidden.join("bots").display()));
+    assert!(!ok || !out.contains("other"), "{out}");
+}
+
 #[test]
 fn renaming_a_folder_above_a_hidden_path_doesnt_make_it_readable() {
     if !usable() {
@@ -389,6 +408,59 @@ fn bubblewrap_kills_the_tree_when_the_thread_that_spawned_it_ends() {
     });
     child.wait().expect("wait");
     assert!(!finished.exists(), "the tree outlived the thread that spawned it");
+}
+
+/// Where [`exec_helper`] runs its script, when this test binary is started as a helper.
+const HELPER_PROJECT: &str = "CODYNC_TEST_EXEC_PROJECT";
+const HELPER_SCRIPT: &str = "CODYNC_TEST_EXEC_SCRIPT";
+
+/// Not a check of its own: started by the test below as the helper an app puts in front of a sandboxed command line
+/// (Codync's `codync-host sandbox-run`), it runs its script with [`codync_sandbox::exec`]. Run as a test, it does
+/// nothing.
+#[test]
+fn exec_helper() {
+    let (Some(project), Some(script)) = (std::env::var_os(HELPER_PROJECT), std::env::var_os(HELPER_SCRIPT)) else {
+        return;
+    };
+    let policy = Policy::default().write(PathBuf::from(project));
+    let argv: Vec<OsString> = vec!["/bin/sh".into(), "-c".into(), script];
+    panic!("exec failed: {}", codync_sandbox::exec(&policy, &argv));
+}
+
+/// A tree started through [`codync_sandbox::exec`] lives until it ends, whichever thread of the app started the
+/// helper: under bubblewrap, a helper that exec'd into `bwrap` died with that thread (a runtime's blocking-pool
+/// thread, retired when idle), so the agent's whole tree was killed mid-turn.
+#[test]
+fn a_tree_started_through_exec_outlives_the_thread_that_started_it() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("exec-thread");
+    let (started, finished) = (f.project.join("started"), f.project.join("finished"));
+    let script = format!("echo > {}; sleep 2; echo > {}", started.display(), finished.display());
+    let mut child = std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                let mut command = Command::new(std::env::current_exe().expect("test binary"));
+                command
+                    .args(["--exact", "exec_helper", "--nocapture", "--test-threads=1"])
+                    .env(HELPER_PROJECT, &f.project)
+                    .env(HELPER_SCRIPT, &script);
+                let child = command.spawn().expect("spawn");
+                // The thread ends only once the tree runs, so a parent-death signal is armed by then.
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while !started.exists() && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                assert!(started.exists(), "the tree never started");
+                child
+            })
+            .join()
+            .expect("thread")
+    });
+    let status = child.wait().expect("wait");
+    assert!(status.success(), "the helper failed: {status}");
+    assert!(finished.exists(), "the tree died with the thread that started its helper");
 }
 
 /// A hidden path that doesn't exist yet inside a writable folder fails the wrap under bubblewrap instead of

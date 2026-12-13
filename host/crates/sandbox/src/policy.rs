@@ -77,6 +77,19 @@ impl Policy {
         self
     }
 
+    /// Whether the tree may read `path` (symlinks resolved), by the most specific of `readable`, `writable` and
+    /// `hidden` that holds it; for a trusted program outside acting on a path the tree named.
+    pub fn reads(&self, path: &Path) -> bool {
+        let Ok(path) = resolve(path) else { return false };
+        let Ok(policy) = self.resolved() else { return false };
+        let open = policy.readable.iter().chain(&policy.writable).map(|p| (p, true));
+        let rules = open.chain(policy.hidden.iter().map(|p| (p, false)));
+        rules
+            .filter(|(rule, _)| path.starts_with(rule))
+            .max_by_key(|(rule, _)| rule.components().count())
+            .is_none_or(|(_, readable)| readable)
+    }
+
     /// The policy with every path absolute and symlinks resolved, as the kernel sees them
     /// (`/tmp` is `/private/tmp` on macOS). A path that doesn't exist yet keeps its missing tail.
     pub(crate) fn resolved(&self) -> Result<Self, crate::Error> {
@@ -175,6 +188,16 @@ mod tests {
         assert_eq!(plain(PathBuf::from(r"\\?\C:\Users\me")), PathBuf::from(r"C:\Users\me"));
         assert_eq!(plain(PathBuf::from(r"\\?\UNC\server\share\a")), PathBuf::from(r"\\server\share\a"));
         assert_eq!(plain(PathBuf::from(r"\\?\Volume{x}\a")), PathBuf::from(r"\\?\Volume{x}\a"));
+    }
+
+    #[test]
+    fn the_most_specific_rule_says_what_reads() {
+        let policy = Policy::default().hide("/codync-x").reveal("/codync-x/node").write("/codync-x/bots/a");
+        assert!(!policy.reads(Path::new("/codync-x/token")));
+        assert!(policy.reads(Path::new("/codync-x/node/bin/node")));
+        assert!(policy.reads(Path::new("/codync-x/bots/a/notes.md")));
+        assert!(policy.reads(Path::new("/usr/bin/true")));
+        assert!(!policy.reads(Path::new("relative")));
     }
 
     #[test]

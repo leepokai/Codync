@@ -16,8 +16,18 @@ final class Driver {
     /// Calls waiting for their answer, which arrives as the JSON of MCP's `result` (Data crosses isolation; a dictionary can't).
     private var waiting: [Int: CheckedContinuation<Data, Error>] = [:]
     private var buffer = Data()
+    /// The driver's executable: Codync Screen's `Contents/Helpers/cua-driver` (tests point it at a stand-in).
+    private let executable: URL
     /// How long the driver gets to answer MCP's `initialize` before it's stopped and the next call retries.
-    private static let startupDeadline: Duration = .seconds(15)
+    private let startupDeadline: Duration
+
+    init(
+        executable: URL = Bundle.main.bundleURL.appending(path: "Contents/Helpers/cua-driver"),
+        startupDeadline: Duration = .seconds(15)
+    ) {
+        self.executable = executable
+        self.startupDeadline = startupDeadline
+    }
 
     /// The driver's MCP `tools/list` result.
     func tools() async throws -> Any {
@@ -42,13 +52,15 @@ final class Driver {
         let task = Task { try await launch() }
         started = task
         do { try await task.value } catch {
-            started = nil
+            // A stalled start was already cleared (`ended`), and a newer call may have started the
+            // driver again since: forgetting that one would leave a second driver running untracked.
+            if started == task { started = nil }
             throw error
         }
     }
 
     private func launch() async throws {
-        let exe = Bundle.main.bundleURL.appending(path: "Contents/Helpers/cua-driver")
+        let exe = executable
         guard FileManager.default.isExecutableFile(atPath: exe.path) else {
             throw HelperError("The computer-use driver is missing from Codync Screen. Reinstall Codync.")
         }
@@ -79,18 +91,28 @@ final class Driver {
         // A write after the driver quit fails instead of killing us with SIGPIPE.
         _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         input = stdin.fileHandleForWriting
+        let deadline = startupDeadline
         let watchdog = Task { [weak self] in
-            do { try await Task.sleep(for: Self.startupDeadline) } catch { return }
+            do { try await Task.sleep(for: deadline) } catch { return }
             self?.stalled(p)
         }
         defer { watchdog.cancel() }
         let info = Bundle.main.infoDictionary
-        _ = try await send("initialize", [
-            "protocolVersion": "2025-06-18",
-            "capabilities": [String: Any](),
-            "clientInfo": ["name": "codync-screen", "version": info?["CFBundleShortVersionString"] as? String ?? "0"],
-        ])
-        try write(["jsonrpc": "2.0", "method": "notifications/initialized"])
+        do {
+            _ = try await send("initialize", [
+                "protocolVersion": "2025-06-18",
+                "capabilities": [String: Any](),
+                "clientInfo": ["name": "codync-screen", "version": info?["CFBundleShortVersionString"] as? String ?? "0"],
+            ])
+            try write(["jsonrpc": "2.0", "method": "notifications/initialized"])
+        } catch {
+            // A driver that refused the handshake is still running: stop it before the next call starts another.
+            if process === p {
+                p.terminate()
+                ended(p, reason: error.localizedDescription)
+            }
+            throw error
+        }
     }
 
     private func send(_ method: String, _ params: [String: Any]) async throws -> [String: Any] {

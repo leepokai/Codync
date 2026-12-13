@@ -1,4 +1,4 @@
-//! What dreaming adds to notes: a line that cites the user's words (`append`), or a line moved out of a nearly full
+//! What dreaming adds to notes: a line that cites the user's words (`append`), or a line moved out of
 //! `MEMORY.md` (`moveOut`), which keeps one line summing the topic up and pointing to the note ([`pointer`]). It
 //! only appends; it never rewrites a note.
 
@@ -6,7 +6,7 @@ use rusqlite::Connection;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
-use super::{Edit, Layer, Message, Plan, Snapshot, cite};
+use super::{Edit, Layer, Message, Plan, Snapshot, cite, organize};
 use crate::files;
 use crate::store::{self, unmarked};
 use crate::{check, tokens};
@@ -30,7 +30,7 @@ pub struct Append {
     pub description: String,
 }
 
-/// A line moved out of a nearly full `MEMORY.md` into a note of the same layer.
+/// A line moved out of `MEMORY.md` into a note of the same layer.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct MoveOut {
     pub line: String,
@@ -52,7 +52,7 @@ fn pointer(summary: &str, note: &str) -> String {
 }
 
 /// The note a `MEMORY.md` line points to ([`pointer`]), when it is such a line.
-fn points_to(line: &str) -> Option<&str> {
+pub(super) fn points_to(line: &str) -> Option<&str> {
     let (_, note) = unmarked(line).trim_end().rsplit_once(" → ")?;
     (files::valid_name(note) && note != files::MAIN).then_some(note)
 }
@@ -89,12 +89,10 @@ pub(super) fn point(
                 if forgotten(&text)? {
                     continue;
                 }
-                lines.push(format!("- {text}"));
-                if passes(lines) {
+                if super::edits::add_line(lines, layer.shared, organize::topic_of(note), &text, passes) {
                     added.push(text);
                     break;
                 }
-                lines.pop();
             }
             continue;
         };
@@ -176,12 +174,12 @@ pub(super) fn audit(
         moved.shared &= snapshot.shared;
         describe(moved.shared, &moved.file, &mut moved.description);
         let verdict = (|| {
-            // Only the layer that is nearly full gets tidied: the other keeps its lines, the user's above all.
-            if !snapshot.layer_full(moved.shared) {
-                return Err("MEMORY.md isn't full");
+            let fact = snapshot.fact(moved.shared, &moved.line).ok_or("no such line in MEMORY.md")?;
+            // A line the user wrote (or put back from a note) stays, until there is no room: then it moves too, word
+            // for word, into a note of the same layer.
+            if fact.author.wants_quote() && !snapshot.layer_full(moved.shared) {
+                return Err("the user wrote it, and MEMORY.md isn't full");
             }
-            // Even a line the user wrote moves: word for word, into a note of the same layer.
-            snapshot.fact(moved.shared, &moved.line).ok_or("no such line in MEMORY.md")?;
             if points_to(&moved.line).is_some() {
                 return Err("it points to a note");
             }

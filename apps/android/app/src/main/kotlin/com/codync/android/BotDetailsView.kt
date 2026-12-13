@@ -4,14 +4,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -76,6 +76,8 @@ private sealed interface DetailsPage {
     val saved = BotDraft.from(bot)
     var draft by rememberBotDraft(saved, state)
     var template by remember { mutableStateOf<BotDraft?>(null) }
+    // The memory page's data and the tab picked on it, up here since its tabs are pinned with the sheet's.
+    val memory = remember(bot.id, store) { MemoryModel(bot.id, store) }
     val online = state.actualConnection is LinkState.Ready
     // What the last save said, on the page where it was made (iOS `saveError`); one that fails after the page closed
     // shows over the app instead.
@@ -99,31 +101,39 @@ private sealed interface DetailsPage {
             // An older thread of the bot's opens here too; a fallback a thread's failure offers is on the Settings page under it.
             is DetailsPage.Thread -> ThreadChat(state.withOlder(bot), page.taskId, state, store, inDetails = true, openDetails = { threads = emptyList(); tab = it.tab },
                 openArtifact = openArtifact, openThread = { threads = openPlanLink(bot, it, threads, it) }, back = back)
-            DetailsPage.Root -> Box(Modifier.fillMaxSize().background(Palette.background)) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Identity(bot, state)
-                    TabChoice(tab, tabs.map { it to it.title }, { tab = it }, Modifier.padding(top = 18.dp))
-                    CompositionLocalProvider(LocalCardStyle provides CardStyle.Outlined) {
-                        Box(Modifier.fillMaxWidth().padding(top = 20.dp)) {
-                            when (tab) {
-                                DetailsTab.Details -> {
-                                    WorkTimeline(bot, state, store, routineId, openCard, openSettings = { tab = DetailsTab.Settings },
-                                        openChat = { group -> dismiss(); store.openBot(group) }) { threads = listOf(it.id) }
-                                    LaunchedEffect(Unit) { routineId = null }
-                                }
-                                DetailsTab.Computer -> BotComputerTab(bot, state, store, draft.computer, online) { on -> draft = draft.copy(computer = on) }
-                                DetailsTab.Library -> LibraryView(bot, state, store, openArtifact)
-                                DetailsTab.Memory -> MemoryCard(bot.id, state, store)
-                                DetailsTab.Settings -> BotSettingsForm(state, store, draft, { draft = it }, inDetails = true, error = saveError)
-                            }
-                        }
-                    }
-                }
-                Row(Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DetailsPage.Root -> Column(Modifier.fillMaxSize().background(Palette.background)) {
+                // The corner buttons have a bar of their own, so the page scrolls under the pinned tabs, never under them.
+                Row(Modifier.fillMaxWidth().padding(top = 14.dp, end = 14.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                     // The bot as it's saved, as on the iPhone.
                     CornerButton("Create template", "square.and.arrow.up") { template = saved }
                     CornerButton("Close details", "xmark", dismiss)
+                }
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    item("identity") { Identity(bot, state) }
+                    stickyHeader("tabs") {
+                        Column(Modifier.fillMaxWidth().background(Palette.background).padding(horizontal = 20.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TabChoice(tab, tabs.map { it to it.title }, { tab = it })
+                            if (tab == DetailsTab.Memory) MemoryTabs(bot.id, memory, state)
+                        }
+                    }
+                    item("page") {
+                        CompositionLocalProvider(LocalCardStyle provides CardStyle.Outlined) {
+                            Box(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp)) {
+                                when (tab) {
+                                    DetailsTab.Details -> {
+                                        WorkTimeline(bot, state, store, routineId, openCard, openSettings = { tab = DetailsTab.Settings },
+                                            openChat = { group -> dismiss(); store.openBot(group) }) { threads = listOf(it.id) }
+                                        LaunchedEffect(Unit) { routineId = null }
+                                    }
+                                    DetailsTab.Computer -> BotComputerTab(bot, state, store, draft.computer, online) { on -> draft = draft.copy(computer = on) }
+                                    DetailsTab.Library -> LibraryView(bot, state, store, openArtifact)
+                                    DetailsTab.Memory -> MemoryCard(bot.id, memory, state, store)
+                                    DetailsTab.Settings -> BotSettingsForm(state, store, draft, { draft = it }, inDetails = true, error = saveError)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -133,7 +143,7 @@ private sealed interface DetailsPage {
 
 /** The bot's avatar and name, and what runs it. */
 @Composable private fun Identity(bot: Bot, state: AppState) {
-    Column(Modifier.fillMaxWidth().padding(top = 64.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(Modifier.padding(bottom = 10.dp)) {
             BotAvatar(bot, state.bots, 72.dp)
             if (bot.lead) Box(Modifier.align(Alignment.BottomEnd).size(28.dp), contentAlignment = Alignment.Center) {

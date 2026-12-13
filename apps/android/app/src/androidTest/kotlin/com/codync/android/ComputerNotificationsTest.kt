@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.codync.android.core.NotificationLevel
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -17,14 +18,14 @@ class ComputerNotificationsTest {
 
     @Test fun missingPermissionOpensPermissionWithoutChangingComputerPreference() {
         var opened = false
-        var saved = true
+        var saved = NotificationLevel.All
         compose.setContent { Hosted {
-            ComputerNotificationsControl(saved, false, { saved = it }, { opened = true })
+            ComputerNotificationsControl(saved, true, false, { saved = it }, { opened = true })
         } }
         compose.onAllNodes(isToggleable()).assertCountEquals(0)
         compose.onNodeWithText("Turn on notifications in Settings").performClick()
         assertTrue(opened)
-        assertTrue(saved)
+        assertEquals(NotificationLevel.All, saved)
     }
 
     @Test fun settingsRemembersPermissionDeniedFromAnotherEntryPoint() {
@@ -45,16 +46,37 @@ class ComputerNotificationsTest {
 
     @Test fun permissionChangesRestoreTheSavedPreferenceAndKeepTheSwitchEditable() {
         var allowed by mutableStateOf(false)
-        var saved by mutableStateOf(false)
+        var saved by mutableStateOf(NotificationLevel.Off)
         compose.setContent { Hosted {
-            ComputerNotificationsControl(saved, allowed, { saved = it }, {})
+            ComputerNotificationsControl(saved, false, allowed, { saved = it }, {})
         } }
         compose.runOnIdle { allowed = true }
         compose.onNode(isToggleable()).assertIsOff().performClick().assertIsOn()
         compose.runOnIdle { allowed = false }
         compose.onAllNodes(isToggleable()).assertCountEquals(0)
-        assertTrue(saved)
+        assertEquals(NotificationLevel.All, saved)
         compose.runOnIdle { allowed = true }
         compose.onNode(isToggleable()).assertIsOn()
+    }
+
+    @Test fun aPickedLevelKeepsItsMenuWhileTheComputerIsAway() {
+        compose.setContent { Hosted {
+            ComputerNotificationsControl(NotificationLevel.Needed, false, true, {}, {})
+        } }
+        compose.onAllNodes(isToggleable()).assertCountEquals(0)
+        compose.onNodeWithText(NotificationLevel.Needed.summary).assertIsDisplayed()
+    }
+
+    @Test fun aHostWithLevelsOffersTheFourAndSaysWhatThePickedOneDoes() {
+        var saved by mutableStateOf(NotificationLevel.All)
+        compose.setContent { Hosted {
+            ComputerNotificationsControl(saved, true, true, { saved = it }, {})
+        } }
+        compose.onAllNodes(isToggleable()).assertCountEquals(0)
+        compose.onNodeWithText("Every reply and report").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Push notifications").performClick()
+        compose.onNodeWithText("Only when needed").performClick()
+        compose.onNodeWithText(NotificationLevel.Needed.summary).assertIsDisplayed()
+        assertEquals(NotificationLevel.Needed, saved)
     }
 }

@@ -192,10 +192,13 @@ pub async fn start(hub: &Arc<Hub>, id: &str, callback: Callback, shows_code: boo
             .append_pair("code_challenge_method", "S256")
             .append_pair("state", &state)
             .append_pair("resource", &url);
-        let scopes: Vec<&str> =
-            resource["scopes_supported"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let scopes = scopes(&resource, &meta);
         if !scopes.is_empty() {
             q.append_pair("scope", &scopes.join(" "));
+        }
+        // OpenID Connect §11: a server may ignore `offline_access` unless the user is asked to consent.
+        if scopes.contains(&OFFLINE_ACCESS) {
+            q.append_pair("prompt", "consent");
         }
     }
     let mut pending = PENDING.locked();
@@ -217,6 +220,22 @@ pub async fn start(hub: &Arc<Hub>, id: &str, callback: Callback, shows_code: boo
         Callback::App => "app",
     };
     Ok(json!({"url": link.as_str(), "callback": callback}))
+}
+
+/// The scope that asks a server for a refresh token: one that issues them only for it (Ory Hydra, behind Composio)
+/// otherwise gives a sign-in that ends with its first access token.
+const OFFLINE_ACCESS: &str = "offline_access";
+
+/// The scopes a sign-in asks for: the resource's own (MCP authorization's scope selection), plus `offline_access` when
+/// the authorization server offers it (SEP-2207), so the sign-in can be renewed.
+fn scopes<'a>(resource: &'a Value, server: &Value) -> Vec<&'a str> {
+    let mut scopes: Vec<&str> =
+        resource["scopes_supported"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let offered = server["scopes_supported"].as_array().into_iter().flatten().any(|s| s == OFFLINE_ACCESS);
+    if offered && !scopes.contains(&OFFLINE_ACCESS) {
+        scopes.push(OFFLINE_ACCESS);
+    }
+    scopes
 }
 
 /// Trades the code from the sign-in page for tokens.
@@ -323,6 +342,49 @@ fn signed_out(c: &Connector) -> anyhow::Error {
     anyhow!("Sign in to {} in Extensions first.", c.name)
 }
 
+/// Why a connector's sign-in ended on its own (`connector_sign_in_ended`'s `reason`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ended {
+    /// Its token expired or was refused, and the server never gave a refresh token to renew it with.
+    NoRefreshToken,
+    /// The server refused the refresh token (`invalid_grant`…): it ended the sign-in.
+    Revoked,
+    /// The server no longer knows Codync's client.
+    Unregistered,
+    /// A Codync Cloud computer's keeper couldn't renew it.
+    Keeper,
+}
+
+/// A connector's sign-in just ended: its message is what the agent reads, the rest is for analytics.
+#[derive(Debug)]
+pub struct SignInEnded {
+    pub reason: Ended,
+    /// Its catalog name, `custom` for a connector added by URL: never the URL.
+    pub connector: String,
+    pub(crate) message: String,
+}
+
+impl std::fmt::Display for SignInEnded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for SignInEnded {}
+
+/// Signs `c` out (its registration too when `reason` is `Unregistered`), saying so, and the error that tells its agent.
+fn end(store: &Store, c: &Connector, reason: Ended) -> Result<anyhow::Error> {
+    if reason == Ended::Unregistered {
+        unregister(store, c)?;
+    } else {
+        sign_out(store, c)?;
+    }
+    tracing::warn!(connector = %c.id, ?reason, "connector sign-in ended");
+    let connector = c.registry_name.clone().unwrap_or_else(|| "custom".into());
+    Ok(SignInEnded { reason, connector, message: signed_out(c).to_string() }.into())
+}
+
 /// What the `remote` MCP proxy sends to connector `id`: its URL and headers, with a fresh token.
 /// `stale`: the server just said 401, so refresh even if the token looks valid. A cloud computer's keeper refreshes
 /// its own (`connector_keeper`).
@@ -336,8 +398,7 @@ pub async fn target(store: &Store, id: &str, stale: bool) -> Result<Value> {
             }
             // The keeper drops a sign-in it can't renew: the connector then shows as signed out, as anywhere else.
             if stale && market::connector_keeper::sign_in_ended(store, &c)? {
-                sign_out(store, &c)?;
-                return Err(signed_out(&c));
+                return Err(end(store, &c, Ended::Keeper)?);
             }
         }
         if let Some(target) = market::connector_keeper::target(store, &c, &url).await? {
@@ -381,14 +442,20 @@ async fn fresh(store: &Store, c: &Connector, url: &str, o: &OAuth, stale: bool) 
 
 /// Trades the refresh token for a new access token. A server that can't answer now leaves the sign-in as is.
 async fn renew(store: &Store, c: &Connector, url: &str, o: &OAuth, stale: bool) -> Result<OAuth> {
+    // The old token still works until it expires: asked each time, as a slow refresh can outlast it.
+    let still_valid = || !stale && o.expires_at.is_some_and(|t| t > now());
     let Some(refresh) = o.refresh_token.as_deref() else {
-        sign_out(store, c)?;
-        return Err(signed_out(c));
+        if still_valid() {
+            return Ok(o.clone());
+        }
+        return Err(end(store, c, Ended::NoRefreshToken)?);
     };
-    // The old token still works until it expires.
-    let retry = || match o.expires_at {
-        Some(t) if !stale && t > now() => Ok(o.clone()),
-        _ => Err(anyhow!("Couldn't renew the sign-in to {}. Try again in a moment.", c.name)),
+    let retry = || {
+        if still_valid() {
+            Ok(o.clone())
+        } else {
+            Err(anyhow!("Couldn't renew the sign-in to {}. Try again in a moment.", c.name))
+        }
     };
     let form = [("grant_type", "refresh_token"), ("refresh_token", refresh), ("resource", url)];
     let (status, v) = match token_post(o, &form).await {
@@ -407,14 +474,8 @@ async fn renew(store: &Store, c: &Connector, url: &str, o: &OAuth, stale: bool) 
             Ok(update(store, &c.id, Some(url), &c.auth_revision, |c| store_tokens(c, &v))?.oauth.unwrap_or_default())
         }
         Renewal::Retry => retry(),
-        Renewal::Revoked => {
-            sign_out(store, c)?;
-            Err(signed_out(c))
-        }
-        Renewal::Unregistered => {
-            unregister(store, c)?;
-            Err(signed_out(c))
-        }
+        Renewal::Revoked => Err(end(store, c, Ended::Revoked)?),
+        Renewal::Unregistered => Err(end(store, c, Ended::Unregistered)?),
     }
 }
 

@@ -17,14 +17,15 @@ public struct ScreenState: Codable, Equatable, Sendable {
     public var userControl = false
     /// The bot using the computer right now.
     public var agentBot: String?
-    /// Bots with computer use can act here (Windows: always; elsewhere Remote screen is on).
+    /// Bots with computer use can act here now (Windows and Linux X11/Sway: always; elsewhere once Codync Screen runs
+    /// with its grants).
     public var computerUse = false
     public var viewers = 0
 
     public init() {}
 
     public var available: Bool { enabled && connected && capture }
-    public var controlReady: Bool { platform == "windows" ? computerUse : available && input }
+    public var controlReady: Bool { computerUse }
     public var mainDisplay: ScreenDisplay? { displays.first(where: \.main) ?? displays.first }
 
     public init(from decoder: Decoder) throws {

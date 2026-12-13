@@ -58,7 +58,8 @@ onFlowComplete:
 - tapOn: "Rename…"
 - assertVisible: "Computer name"
 - assertVisible: "Leave it empty to use the hostname."
-- eraseText
+# The field holds the hostname, which on a CI runner (61 characters) is longer than eraseText's default 50.
+- eraseText: 255
 - inputText: "Phone Mac"
 - tapOn: "Save"
 - extendedWaitUntil:

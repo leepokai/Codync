@@ -18,7 +18,7 @@ struct PushSwitchUpgradeTests {
         let contexts = [context(nil), context("user_a")]
         defaults.set(false, forKey: "notificationsEnabled")
         SharedStore.Context.splitPushSwitch(from: defaults, into: contexts)
-        #expect(contexts.allSatisfy { $0.computers.allSatisfy { $0.notifications == false } })
+        #expect(contexts.allSatisfy { $0.computers.allSatisfy { $0.notificationLevel == .off } })
         #expect(defaults.object(forKey: "notificationsEnabled") == nil)
     }
 
@@ -28,7 +28,7 @@ struct PushSwitchUpgradeTests {
         defaults.set(true, forKey: "notificationsEnabled")
         SharedStore.Context.splitPushSwitch(from: defaults, into: contexts)
         SharedStore.Context.splitPushSwitch(from: defaults, into: contexts)
-        #expect(contexts[0].computers.first?.notifications == nil)
+        #expect(contexts[0].computers.first?.notificationLevel == nil)
         #expect(defaults.object(forKey: "notificationsEnabled") == nil)
     }
 
@@ -37,8 +37,28 @@ struct PushSwitchUpgradeTests {
         let contexts = [context(nil)]
         defaults.set(false, forKey: "notificationsEnabled")
         SharedStore.Context.splitPushSwitch(from: defaults, into: contexts)
-        contexts[0].computers = contexts[0].computers.map { var computer = $0; computer.notifications = nil; return computer }
+        contexts[0].computers = contexts[0].computers.map { var computer = $0; computer.notificationLevel = nil; return computer }
         SharedStore.Context.splitPushSwitch(from: defaults, into: contexts)
-        #expect(contexts[0].computers.first?.notifications == nil)
+        #expect(contexts[0].computers.first?.notificationLevel == nil)
+    }
+
+    /// What an app before levels saved: the switch beside each computer, in every account context.
+    @Test func aSavedSwitchBecomesALevelAndItsFieldIsRemoved() throws {
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func saved(_ id: String, _ field: String) -> String { #"{"id":"\#(id)","name":"Desk","signKey":"key","urls":[]\#(field)}"# }
+        let old = "[\(saved("off", #","notifications":false"#)),\(saved("on", #","notifications":true"#)),\(saved("unset", ""))]"
+        // An account no session lists yet is converted too.
+        let keys = ["computers", "account.\(SharedStore.Context.digest("user_b")).computers"]
+        for key in keys { defaults.set(Data(old.utf8), forKey: key) }
+        SharedStore.Context.convertPushSwitches(suite: suite)
+        SharedStore.Context.convertPushSwitches(suite: suite)
+        for account in [nil, "user_b"] {
+            let computers = SharedStore.Context(accountID: account, suite: suite).computers
+            #expect(computers.map(\.notificationLevel) == [.off, nil, nil])
+        }
+        for key in keys {
+            let data = try #require(defaults.data(forKey: key))
+            #expect(!String(decoding: data, as: UTF8.self).contains(#""notifications""#))
+        }
     }
 }

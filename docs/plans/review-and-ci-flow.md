@@ -1,15 +1,15 @@
 # Cloud review and CI automation
 
-Decided 2026-12-12. The cloud review is built and described in
-[after code change](../guides/after-code-change.md); the rows below say what else is still a plan.
+Decided 2026-12-12. A plan, not a description of the current process: until the new review flow
+merges, [after code change](../guides/after-code-change.md) is what runs.
 
 | Item | Status |
 |---|---|
-| [Cloud review of a change](#cloud-review-of-a-change) | Built |
+| [Cloud review of a change](#cloud-review-of-a-change) | In progress |
 | [Scanners on each pull request's diff](#security-scanning) | Built |
-| [Older findings kept private](#security-scanning) | Built for the reviewers, as instructions |
-| [Cloudflare deploys from CI](#cloudflare-deploys-from-ci) | In progress: [#929](https://github.com/leepokai/Codync/pull/929) open |
-| [Release follow-up in CI](#release-follow-up-in-ci) | In progress: [#931](https://github.com/leepokai/Codync/pull/931) open |
+| [Older findings kept private](#security-scanning) | Planned |
+| [Cloudflare deploys from CI](#cloudflare-deploys-from-ci) | Built |
+| [Release follow-up in CI](#release-follow-up-in-ci) | Built |
 
 ## Cloud review of a change
 
@@ -44,28 +44,28 @@ included usage.
 - **Built:** pull request CI scans what the pull request adds and reports only new findings
   ([tools](../guides/security-check.md#tools)). The results may be public: the code isn't merged
   or on anyone's computer yet, and it is fixed before it merges.
-- **Built, as instructions only:** a vulnerability found in code that has already shipped is not
-  posted in a public comment ([older holes stay private](../guides/security-check.md#older-holes-stay-private)).
+- **Planned:** a vulnerability found in code that has already shipped is not posted in a public
+  comment.
 
 ## Cloudflare deploys from CI
 
-In [#929](https://github.com/leepokai/Codync/pull/929), waiting for the maintainer to approve its
-deployment files. Until it merges, deploys follow
-[releasing Cloudflare Worker changes](../guides/environments-and-deployment.md#releasing-cloudflare-worker-changes).
+How it works: [deploying from CI](../guides/environments-and-deployment.md#deploying-from-ci).
 
 - A merge into `dev` or `main` deploys automatically, with no approval step.
 - A release is tagged only after `main`'s deploy succeeds.
 - The token is set on the deploy step only, and
   [Harden-Runner](https://github.com/step-security/harden-runner) guards that job (audit first,
   then block).
-- A change to a deployment file needs the maintainer's approval.
+- No approval of deployment files: agents on the maintainer's computer already have the rights to
+  deploy, so a manual gate would stop little
+  ([why](../guides/environments-and-deployment.md#deploying-from-ci)).
 - A Cloudflare token is limited to
   [accounts and zones](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/),
   not to one Worker, so the dev token can also change production's Workers. Accepted.
 
 ## Release follow-up in CI
 
-In [#931](https://github.com/leepokai/Codync/pull/931), stacked on #929: CI does what the release
+How it works: [after the merge](../guides/development.md#after-the-merge). CI does what the release
 agent polled for after a release pull request merges (back-merging `main` into `dev`, deleting the
 release branch, opening an issue for a failed release run), and the release workflow's mechanical
 steps move to cheaper models.

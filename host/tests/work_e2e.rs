@@ -2524,7 +2524,7 @@ async fn a_routines_run_takes_no_message_and_a_message_in_a_thread_answers_its_c
 }
 
 #[tokio::test]
-async fn stopping_a_task_drops_what_waited_in_its_thread_and_a_host_restart_fails_it() {
+async fn stopping_a_task_drops_what_waited_in_its_thread_and_a_host_restart_keeps_it() {
     let mut host = Host::start().await;
     let bot = bot_with(&host, 2).await;
     host.reply(&bot, "ADD One|HOLD:one").await;
@@ -2534,15 +2534,17 @@ async fn stopping_a_task_drops_what_waited_in_its_thread_and_a_host_restart_fail
     task(&host, &bot, "One", "stopped").await;
     thread_status(&host, &bot, &one, &waited["entry"]["id"], "cancelled").await;
 
-    // A restart: the cut-off turn is picked up, the message that waited is not (as in a chat), and the task's
-    // report holds none of it. The thread still takes a message afterwards.
+    // A restart: the cut-off turn is picked up and the message that waited goes to the thread after it, as it would
+    // have (it used to be marked failed). The thread still takes a message afterwards.
     host.reply(&bot, "ADD Long|HOLD:long").await;
     let long = task(&host, &bot, "Long", "working").await;
     let waited = tell(&host, &bot, &long, "after the restart?").await;
     host.restart(|_| {}).await;
-    thread_status(&host, &bot, &long, &waited["entry"]["id"], "failed").await;
+    // The task reports the turn that took it, with the user's words.
     let relayed = reply(&host, &bot, "Relayed:").await;
-    assert!(relayed.contains("Codync restarted") && !relayed.contains("after the restart?"), "{relayed}");
+    assert!(relayed.contains("Thread after the restart?"), "{relayed}");
+    let message = thread_entry(&host, &bot, &long, &waited["entry"]["id"]).await.expect("the message is there");
+    assert_ne!(message["data"]["status"], "failed", "{message}");
     let done = task(&host, &bot, "Long", "done").await;
     assert_eq!(tell(&host, &bot, &done, "still there?").await["reopened"], true);
     assert_eq!(result(&host, &bot, "Long", "Thread").await["result"], "Thread still there?: same session");

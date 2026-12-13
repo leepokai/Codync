@@ -63,7 +63,7 @@ onFlowComplete:
 - tapOn:
     rightOf: "About Claude Code's own memory"
     below: "This bot"
-    above: "What this bot learned about the work.*"
+    above: "MEMORY.md"
 - assertVisible: "Turn on Claude Code's own memory?"
 # A confirmation has no Cancel button (the system sheet's way, on Android too): a tap outside it closes it. On iOS it is
 # a popover above the switch that reaches down to mid-screen, so the tap goes below the card there; on Android it is a
@@ -89,7 +89,7 @@ onFlowComplete:
 - tapOn:
     rightOf: "About Claude Code's own memory"
     below: "This bot"
-    above: "What this bot learned about the work.*"
+    above: "MEMORY.md"
 - tapOn: "Turn on"
 - runScript:
     file: memory-settings.js

@@ -21,8 +21,8 @@ public struct Computer: Codable, Hashable, Sendable, Identifiable {
     public var color: String?
     /// How this device reaches the computer, picked per computer; nil = `.automatic`.
     public var route: ConnectionRoute?
-    /// Whether the computer sends push alerts to this device, picked per computer; nil = on.
-    public var notifications: Bool?
+    /// How much the computer notifies this device, picked per computer; nil = `.all`.
+    public var notificationLevel: NotificationLevel?
 
     public init(id: ComputerID, name: String, signKey: String, boxKey: String? = nil, urls: [String] = [],
                 cloud: URL? = nil, device: String? = nil, color: String? = nil) {
@@ -40,7 +40,7 @@ public struct Computer: Codable, Hashable, Sendable, Identifiable {
     public mutating func keepDevicePicks(from previous: Computer) {
         color = previous.color
         route = previous.route
-        notifications = previous.notifications
+        notificationLevel = previous.notificationLevel
     }
 
     /// The pinned X-Wing mailbox key (§3.3); nil = no mailbox yet. A key pinned before 2.58.1 is classical

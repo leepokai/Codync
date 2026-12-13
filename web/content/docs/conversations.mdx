@@ -108,7 +108,7 @@ In the terminal UI, press `y` to allow once, `a` to always allow, `n` to reject,
 
 While a card waits, the bot's row in the bot list reads **Needs approval** and its dot is amber, even after you've opened the chat, until you answer it. A folded section with a waiting bot shows an amber dot too. See [Dots](#dots).
 
-The agent waits for your answer. If the turn ends before you answer, for example because you stopped it, the card reads **Expired — the agent moved on**.
+The agent waits for your answer. If the turn ends before you answer, for example because you stopped it, the card reads **Expired — the agent moved on**. If Codync restarts on your computer while the agent waits, the agent asks again: a new card appears below, and the old one reads **Asked again below**.
 
 With **Approve automatically**, no cards appear: Codync allows each request for you. In **Bypass permissions** or **Full access** the agent asks nothing in the first place. A message from another computer that your network rules hold to **Auto** or **Ask** is the exception: what the bot does for it shows a card whatever this setting ([choose who reaches your bots](/docs/teamwork#choose-who-reaches-your-bots)). Your agent's own permission rules still apply under any setting. To change the setting, see [Bots](/docs/bots#permissions).
 
@@ -341,7 +341,7 @@ Fresh conversations come only from a bot whose [Summarize long chats](/docs/bots
 
 ## Notifications
 
-Your iPhone gets a notification when a bot:
+Your phone gets a notification when a bot:
 
 | Kind | When | Action |
 | --- | --- | --- |
@@ -361,11 +361,28 @@ Threads you started notify you like chats: when one needs you, finishes, fails o
 
 If system notification permission is off, **Push notifications** in **Manage computers** shows **Turn on notifications in Settings** instead of a switch. Tap it to allow notifications, or open iOS Settings if you previously denied permission. Returning to Codync refreshes the status in both Settings and Computer management. Your saved preference for that computer stays unchanged.
 
-To turn notifications off on the iPhone, tap the filter button at the top right of the Bots tab, choose **Manage computers**, and switch off **Push notifications** on the computer whose alerts you don't want; each computer has its own switch. Previews, sounds and Focus follow your iOS settings. The push relay and Apple see only a generic line ("Your task is complete. Open Codync to read the result.") plus routing IDs. The bot's name and the message text are encrypted to your iPhone's key and decrypted on the phone. See [Privacy](/docs/privacy).
+### How much makes a sound
+
+On the phone, tap the filter button at the top right of the Bots tab, choose **Manage computers**, and pick a level under **Push notifications**; each computer has its own.
+
+| Level | Makes a sound | Arrives silently |
+| --- | --- | --- |
+| **Off** | Nothing: the computer sends this phone none | |
+| **All** | Every reply and report | |
+| **Important** | Replies to you, work done for you, a workflow's notification, anything that needs you | Routines, follow-ups and what bots do on their own |
+| **Only when needed** | Questions, approvals, sign-ins and errors | Everything else |
+
+A silent notification still shows in the notification center; on Android it goes to the **Quiet updates** channel. A computer running an older Codync shows a switch instead.
+
+One bot can have its own level: open its profile and set **Notification level** under **Notifications**. It applies on every device; a device set to **Off** still gets nothing.
+
+Previews, sounds and Focus follow your iOS settings. The push relay and Apple see only a generic line ("Your task is complete. Open Codync to read the result.") plus routing IDs. The bot's name and the message text are encrypted to your iPhone's key and decrypted on the phone. See [Privacy](/docs/privacy).
 
 ### On the computer
 
-The desktop app can show the same notifications as system notifications on your Mac, Linux or Windows computer. They're off by default, since your phone already gets them and turning both on alerts you twice. Turn them on in Settings → General → System → **Notifications**. The computer shows one for each computer the app is connected to, even while your phone app is open, but not for a chat you have open in a focused window. Clicking it opens that chat, the thread on the **Threads** page when it is a thread's, or the workflow when the notification is from a workflow. A thread you have open in a focused window shows none either. The bot's **Notifications** switch and hiding a bot apply here too. On macOS, allow notifications for Codync in System Settings → Notifications if none appear.
+The desktop app can show the same notifications as system notifications on your Mac, Linux or Windows computer. They're off by default, since your phone already gets them and turning both on alerts you twice. Pick a level in Settings → General → System → **Notifications**; what would arrive silently on a phone isn't shown. The computer shows one for each computer the app is connected to, even while your phone app is open, but not for a chat you have open in a focused window. Clicking it opens that chat, the thread on the **Threads** page when it is a thread's, or the workflow when the notification is from a workflow. A thread you have open in a focused window shows none either. The bot's **Notifications** switch and hiding a bot apply here too. On macOS, allow notifications for Codync in System Settings → Notifications if none appear.
+
+In the terminal UI, pick the level in the command palette (**Notifications**); it starts at All.
 
 ### Notch island (desktop, experimental)
 

@@ -22,7 +22,7 @@ fn move_out(line: &str, file: &str, description: &str, summary: &str) -> MoveOut
 #[test]
 fn notes_cite_the_user_and_lines_move_out_only_when_full() {
     let conn = db();
-    seed(&conn, Author::Bot, "- Mei's teacher is Ms. Lin\n");
+    seed(&conn, Author::User, "- Mei's teacher is Ms. Lin\n");
     let messages = [user("u1", "Mei started piano lessons on Tuesdays")];
     let append = |file: &str, description: &str| Append {
         file: file.into(),
@@ -47,7 +47,10 @@ fn notes_cite_the_user_and_lines_move_out_only_when_full() {
     assert_eq!(kept.append.len(), 1);
     assert!(!kept.append[0].shared, "a bot without the shared layer keeps notes to itself");
     assert_eq!(rejected.iter().filter(|r| r.contains("lowercase")).count(), 2, "{rejected:?}");
-    assert!(rejected.iter().any(|r| r.contains("description")) && rejected.iter().any(|r| r.contains("isn't full")));
+    assert!(
+        rejected.iter().any(|r| r.contains("description")) && rejected.iter().any(|r| r.contains("isn't full")),
+        "{rejected:?}"
+    );
 
     let (edits, _) = edits(&conn, &snapshot, &kept, &messages).unwrap();
     assert_eq!(
@@ -373,6 +376,7 @@ fn a_note_about_the_user_goes_to_the_shared_memory_only() {
         add: vec![Add {
             text: "Allergic to peanuts".into(),
             shared,
+            topic: String::new(),
             quote: "I'm allergic to peanuts and shrimp".into(),
             message: "m1".into(),
         }],

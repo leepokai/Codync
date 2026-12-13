@@ -1,0 +1,121 @@
+name: Cloudflare deploy
+
+# Deploys the Cloudflare Workers a push put on dev (cloud/, to dev-api) or on main (cloud/, relay/, discord/, to
+# production), with the environment's own token. On main the tag comes only after this run succeeded (auto-tag.yml
+# starts when it ends): no host ships ahead of its cloud (#741). A failed run is rerun from its page once fixed.
+# Why it is built this way: docs/guides/environments-and-deployment.md#deploying-from-ci
+on:
+  push:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+# Deploys queue one after the other, never cancel: a deploy stopped halfway is the worst state to leave.
+concurrency:
+  group: cloudflare-deploy-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  # dev deploys to the dev environment, main to production.
+  TARGETS: ${{ github.ref_name == 'main' && 'cloud relay discord' || 'cloud' }}
+
+jobs:
+  # No token here: `npm ci` runs every dependency's install scripts, so it never shares a job with a Cloudflare key.
+  # Every push, even one that changed no Worker: the script compares with what the live Worker runs, so a push after a
+  # failed deploy retries it, and the dev host upload (host.yml) can trust the newest run.
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: ${{ fromJSON(github.ref_name == 'main' && '["cloud","relay","discord"]' || '["cloud"]') }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: npm ci
+        working-directory: ${{ matrix.target }}
+      # A tar, not the folder: an artifact keeps neither symlinks (node_modules/.bin) nor modes.
+      - run: tar -cf "$RUNNER_TEMP/modules.tar" -C "$TARGET" node_modules
+        env:
+          TARGET: ${{ matrix.target }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: modules-${{ matrix.target }}
+          path: ${{ runner.temp }}/modules.tar
+          retention-days: 30 # as long as a failed run can be rerun
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ github.ref_name == 'main' && 'main' || 'dev' }}
+    steps:
+      # First step, so everything after it is watched. audit until the first runs' Insights give the real list,
+      # then block (docs/guides/environments-and-deployment.md#deploying-from-ci).
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0 # the live Worker names the commit it runs: the deploy diffs from that one
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: modules-*
+          path: ${{ runner.temp }}/modules
+      - name: Check the token is set
+        id: config
+        env:
+          ENVIRONMENT: ${{ github.ref_name == 'main' && 'main' || 'dev' }}
+          HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          if [ "$HAS_TOKEN" = true ] && [ "$HAS_ACCOUNT" = true ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          elif [ "$ENVIRONMENT" = main ]; then
+            # Production never skips: a release without its cloud must not be tagged.
+            echo "::error::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID are not set in the main environment: nothing deployed, so no tag"
+            exit 1
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Dev deploy not configured: set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in the dev environment (docs/reference/secrets.md). Nothing deployed."
+            echo "### Dev deploy not configured" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # The only step with the token: it deploys the packages the build job installed, never installs any.
+      - name: Deploy
+        id: deploy
+        if: steps.config.outputs.configured == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ENVIRONMENT: ${{ github.ref_name == 'main' && 'main' || 'dev' }}
+        run: |
+          rc_all=0
+          for target in $TARGETS; do
+            tar -xf "$RUNNER_TEMP/modules/modules-$target/modules.tar" -C "$target"
+            rc=0
+            python3 tools/release-deploy.py "$target" --env "$ENVIRONMENT" --no-install > "$RUNNER_TEMP/$target.json" || rc=$?
+            cat "$RUNNER_TEMP/$target.json"
+            echo "- **$target**: $(jq -r '.status + ": " + .production' "$RUNNER_TEMP/$target.json" 2>/dev/null || echo "exit $rc, no result")" >> "$GITHUB_STEP_SUMMARY"
+            [ "$rc" -eq 4 ] && echo "broken=true" >> "$GITHUB_OUTPUT"
+            if [ "$rc" -ne 0 ]; then rc_all=$rc; break; fi # the next Worker would meet an older one
+          done
+          exit "$rc_all"
+      # Exit 4: the live Worker may be broken (a failed rollback, or it fails its checks): a person looks now.
+      - name: Tell Discord production may be broken
+        if: always() && steps.deploy.outputs.broken == 'true'
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_DEPLOY_ALERT_WEBHOOK }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -n "$WEBHOOK" ] || { echo "::warning::DISCORD_DEPLOY_ALERT_WEBHOOK is not set: nobody was told"; exit 0; }
+          jq -n --arg run "$RUN" '{content: "Cloudflare deploy: a live Worker may be broken. \($run)"}' |
+            curl -fsS -X POST -H "Content-Type: application/json" --data @- "$WEBHOOK"

@@ -7,7 +7,6 @@
 .memory-content strong { display: flex; align-items: center; gap: 6px; font-weight: 500; overflow-wrap: anywhere; }
 .memory-content span { white-space: pre-wrap; overflow-wrap: anywhere; }
 .memory-content small, .memory-muted { color: var(--secondary); }
-.memory-archived { color: var(--tertiary); }
 /* A long memory stops at a few lines, more the taller the details panel is (width just rewraps it); its tooltip shows the rest. */
 .memory-clamp { -webkit-line-clamp: 3; }
 @container details (max-height: 599px) { .memory-clamp { -webkit-line-clamp: 2; } }
@@ -15,10 +14,17 @@
 @container details (min-height: 1100px) { .memory-clamp { -webkit-line-clamp: 8; } }
 .memory-history { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; user-select: text; margin: 0; }
 .memory-error { color: var(--danger); white-space: pre-wrap; }
-.memory-notes-header { margin: 0; color: var(--secondary); font-size: var(--text-callout); font-weight: 600; }
+.memory-notes-header h3 { margin: 0; }
+.memory-folder-row { display: flex; align-items: center; gap: 6px; width: 100%; text-align: start; }
 .memory-attention { color: var(--attention); }
 .memory-file-sheet { display: flex; flex-direction: column; height: 100%; background: var(--background); }
-.memory-file-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font: var(--text-callout)/1.5 var(--mono); }
+.memory-file-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font: var(--text-callout)/1.6 var(--mono); }
+.memory-file-text.editable { cursor: text; }
+.memory-line { min-height: 1.6em; }
+.memory-line.heading { font-weight: 700; }
+.memory-link { display: inline; padding: 0; font: inherit; text-align: start; color: var(--secondary); text-decoration: underline; text-underline-offset: 3px; }
+.memory-editor { display: flex; flex-direction: column; gap: 8px; }
+.memory-editor > textarea { field-sizing: content; }
 .memory-info-icon { padding-top: 2px; }
 .switch.memory-harness-switch { flex: 1; justify-content: flex-end; }
 .memory-harness-shared { flex: 1; text-align: end; }

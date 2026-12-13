@@ -418,7 +418,7 @@ fn archive_result(run_id: &str, text: &str) {
 fn archive_result_to(dir: &std::path::Path, run_id: &str, text: &str) {
     let written = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(dir.join(format!("{run_id}.md")), text));
     if let Err(error) = written {
-        tracing::warn!(%error, run_id, "couldn't archive the routine run's result");
+        tracing::warn!(error = format!("{error:#}"), run_id, "couldn't archive the routine run's result");
     }
 }
 

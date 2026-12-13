@@ -666,9 +666,10 @@ impl Actor {
             self.relay.retrying = true;
             match self.start_turn(attempt.lane.clone(), &attempt.entries, &attempt.text, false, done_tx).await {
                 Ok(()) => {
-                    // No messages: what goes out is the host's note, never the user's words for memory.
+                    // No messages: what goes out is the host's note, never the user's words for memory. A room
+                    // turn's are the room's, as `start_turn` reads them.
                     if attempt.entries.is_empty() {
-                        self.turn_text = None;
+                        self.turn_text = self.room_words();
                     }
                     return true;
                 }

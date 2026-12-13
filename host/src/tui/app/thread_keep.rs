@@ -18,10 +18,12 @@ fn keep_label(days: Option<u32>) -> String {
     }
 }
 
-/// A palette row's words: a "Delete old threads" choice from the phrases the apps translate, any other row its own.
+/// A palette row's words: a "Delete old threads" or "Notifications" choice from the phrases the apps translate, any
+/// other row its own.
 pub fn palette_label(label: &str, action: Action) -> Cow<'_, str> {
     match action {
         Action::ThreadKeep(days) => Cow::Owned(format!("{}: {}", tr("Delete old threads"), keep_label(Some(days)))),
+        Action::NotifyLevel(level) => super::notify_level::palette_label(level),
         _ => tr(label),
     }
 }

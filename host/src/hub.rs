@@ -290,8 +290,9 @@ impl Hub {
     }
 
     pub fn start(self: &Arc<Self>) -> Result<()> {
-        // Close the old host's cards and non-recoverable sends before spawning any actors.
+        // Close stale cards and uncertain plan sends before the actors restore the remaining queued messages.
         let expired = self.store.expire_pending()?;
+        let left_queued = crate::chat::messages::left_queued(self);
         for _ in 0..expired.decisions {
             crate::chat::decision::Expiry::Restart.capture(self);
         }
@@ -313,6 +314,7 @@ impl Hub {
             }
         }
         crate::chat::work::restore(self);
+        crate::chat::messages::hand_on_queued(self, left_queued);
         crate::agent::fallback::resend::arm_all(self);
         crate::agent::fallback::watch_rests(self);
         crate::market::requests::watch_age(self);

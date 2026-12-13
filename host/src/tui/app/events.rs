@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
+use crate::analytics::reported::LevelPick;
 use crate::api::CATCH_UP_PER_BOT;
 
 use super::bot::CompletionReply;
@@ -86,6 +87,7 @@ impl App {
                 }
                 // The next connection may reach another host: nothing goes by this one's version.
                 self.host_version.clear();
+                self.notification_levels = false;
                 for lookup in self.completion_lookups.values_mut() {
                     lookup.cancel();
                 }
@@ -202,6 +204,9 @@ impl App {
             Some("hello") => {
                 self.replay_rev = v["rev"].as_i64().unwrap_or_default();
                 self.catch_up_left = v["catchUp"].as_u64();
+                if v["notificationLevels"] == true {
+                    self.notification_levels = true;
+                }
                 self.send_receipt_ready = true;
                 self.send_receipts.received_hello(self.send_receipt_connection);
                 let host = v["hostId"].as_str();
@@ -233,6 +238,8 @@ impl App {
             // Not a rev event. An open workflow page loads again; every other screen ignores it.
             Some("workflow") => self.on_workflow_event(v),
             Some("usage") => self.usage = v["usage"].clone(),
+            // Live only, as a desktop app gets it: what the host would push.
+            Some("alert") if self.notification_levels || v["alert"]["rings"].is_array() => self.on_alert(&v["alert"]),
             // Not a rev event: a model list the computer read again.
             Some("models") => {
                 if let Some(backend) = v["backend"].as_str() {
@@ -381,7 +388,12 @@ impl App {
         }
         *seen_rev = (*seen_rev).max(rev);
         *seen_reply = Some(reply.to_owned());
-        if !live || self.completions_before_live.contains(reply) || self.watching_chat(id) {
+        if self.notification_levels
+            || self.notification_level == LevelPick::Off
+            || !live
+            || self.completions_before_live.contains(reply)
+            || self.watching_chat(id)
+        {
             return;
         }
         let Some(held) = self.bots.get(id) else { return };
@@ -707,7 +719,7 @@ impl App {
         if let Some(old) = self.bots.insert(new.id.clone(), new.clone()) {
             self.threads_ended(&old.work, &new.work);
             self.keep_details_cursor(&new.id, BotWork::of(Some(&old)));
-            self.notify_bot_change(&old, &new, live);
+            self.notify_legacy_bot_change(&old, &new, live);
         }
         self.follow_threads(&new.id);
         if let Some(replies) = self.legacy_replies.get_mut(id) {
@@ -722,9 +734,13 @@ impl App {
         }
     }
 
-    fn notify_bot_change(&mut self, old: &Bot, new: &Bot, live: bool) {
+    fn notify_legacy_bot_change(&mut self, old: &Bot, new: &Bot, live: bool) {
         // A member's turn in a group is the group's: it alone says done / needs you.
-        if !new.notify || self.watching_chat(&new.id) {
+        if self.notification_levels
+            || self.notification_level == LevelPick::Off
+            || !new.notify
+            || self.watching_chat(&new.id)
+        {
             return;
         }
         let away = old.away().is_some() || new.away().is_some();
@@ -923,6 +939,7 @@ impl App {
                 self.threads_limit = v["maxThreadsLimit"].as_u64().and_then(|n| u8::try_from(n).ok()).unwrap_or(6);
                 self.rename_threads = v["renameThreads"] == true;
                 self.plan_threads = v["planThreads"] == true;
+                self.notification_levels = v["notificationLevels"] == true;
                 self.thread_options = v["threadOptions"] == true;
                 self.keeps_work = v["keepsWork"] == true;
                 self.screen = v["screen"].clone();
@@ -1240,6 +1257,39 @@ mod tests {
             send_receipts: app.send_receipts.clone(),
         });
         app.on_event(&json!({"type": "hello"}));
+    }
+
+    #[test]
+    fn an_alert_event_toasts_only_at_a_level_that_sounds_for_it() {
+        let mut app = test_app();
+        let alert = json!({"type": "alert", "alert": {"botId": "z", "kind": "done", "title": "Builder",
+            "body": "Done.", "rings": ["all", "important"]}});
+        app.notification_level = LevelPick::Needed;
+        app.on_event(&alert);
+        assert!(app.toasts.is_empty());
+        app.notification_level = LevelPick::All;
+        app.on_event(&alert);
+        assert_eq!(app.toasts.len(), 1);
+    }
+
+    #[test]
+    fn a_level_aware_stream_does_not_toast_from_bot_updates() {
+        let mut app = test_app();
+        app.notification_level = LevelPick::All;
+        app.on_event(&json!({"type": "hello", "catchUp": 0, "notificationLevels": true}));
+        app.on_msg(completion_event("Alpha", 10, "working", None));
+        app.on_msg(completion_event("Alpha", 11, "idle", Some("saved-reply")));
+        assert!(app.toasts.is_empty());
+        app.on_event(&json!({"type": "alert", "alert": {"botId": "Alpha", "kind": "done", "rings": ["all"]}}));
+        assert_eq!(app.toasts.len(), 1);
+        assert_eq!(app.toasts[0].text, "Alpha is done");
+
+        app.on_msg(completion_event("Alpha", 12, "working", None));
+        app.on_msg(completion_event("Alpha", 13, "failed", None));
+        assert_eq!(app.toasts.len(), 1);
+        app.on_event(&json!({"type": "alert", "alert": {"botId": "Alpha", "kind": "failed", "rings": ["all"]}}));
+        assert_eq!(app.toasts.len(), 2);
+        assert_eq!(app.toasts[1].text, "Alpha hit an error");
     }
 
     #[test]

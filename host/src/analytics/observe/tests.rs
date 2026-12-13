@@ -218,6 +218,24 @@ fn a_failed_connector_install_has_its_own_event_and_category() {
 }
 
 #[test]
+fn a_connector_sign_in_that_ends_names_why_and_nothing_else_is_reported() {
+    let (event, p) = observe(&Caller::Local, "connectorTarget", &json!({"id": "composio"})).expect("tracked");
+    // Asked before every message: a working sign-in reports nothing.
+    assert_eq!(answered(event, p.clone(), &json!({"url": "https://connect.composio.dev/mcp"})), None);
+    assert_eq!(failed(event, p.clone(), &anyhow::anyhow!("Couldn't renew the sign-in")), None);
+    let ended = crate::market::oauth::SignInEnded {
+        reason: crate::market::oauth::Ended::NoRefreshToken,
+        connector: "io.github.ComposioHQ/composio".into(),
+        message: "Sign in to Composio in Extensions first.".into(),
+    };
+    let (event, p) = failed(event, p, &ended.into()).expect("reported");
+    assert_eq!(event, Event::ConnectorSignInEnded);
+    let expected =
+        json!({"client": "local", "connector": "io.github.ComposioHQ/composio", "reason": "no_refresh_token"});
+    assert_eq!(Value::Object(p), expected);
+}
+
+#[test]
 fn connectors_skills_and_agents() {
     assert_eq!(
         props("removeConnector", &json!({"id": "github"})),

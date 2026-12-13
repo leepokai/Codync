@@ -51,6 +51,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// typing wasn't confirmed.
     case setupTerminalFailed(SetupTerminalFailure)
     case settingChanged(Setting, on: Bool)
+    /// How much a computer notifies on this device was picked.
+    case notificationLevelSet(NotificationLevel)
     /// How a list is laid out, a choice in its filter menu (the desktop's): grouped, sorted.
     case listLayoutChanged(ListName, option: ListOption, on: Bool)
     /// A folded Threads heading showed a coral mark (once per app session): whose thread gave it and whether its
@@ -391,6 +393,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .setupTerminalUsed: "setup_terminal_used"
         case .setupTerminalFailed: "setup_terminal_failed"
         case .settingChanged: "setting_changed"
+        case .notificationLevelSet: "notification_level_set"
         case .listLayoutChanged: "list_layout_changed"
         case .threadsHeadingMark: "threads_heading_mark"
         case .botDragRefused: "bot_drag_refused"
@@ -494,6 +497,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .setupTerminalUsed(action): return ["action": .string(action.rawValue)]
         case let .setupTerminalFailed(reason): return ["reason": .string(reason.rawValue)]
         case let .settingChanged(setting, on): return ["setting": .string(setting.rawValue), "on": .bool(on)]
+        case let .notificationLevelSet(level): return ["level": .string(level.rawValue)]
         case let .listLayoutChanged(list, option, on): return ["list": .string(list.rawValue), "option": .string(option.rawValue), "on": .bool(on)]
         case let .threadsHeadingMark(source, botStatus): return ["source": .string(source.rawValue), "bot_status": .bool(botStatus)]
         case let .botDragRefused(grouped): return ["grouped": .bool(grouped)]

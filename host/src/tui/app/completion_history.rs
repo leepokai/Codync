@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use super::bot::CompletionReply;
 use super::{App, Bot, Entry, Msg, Status};
+use crate::analytics::reported::LevelPick;
 use crate::tui::net::Client;
 
 const PAGE_SIZE: usize = 500;
@@ -108,6 +109,8 @@ impl Drop for CompletionLookup {
 impl App {
     pub(super) fn can_show_legacy_completion(&self, bot: &Bot) -> bool {
         self.online
+            && !self.notification_levels
+            && self.notification_level != LevelPick::Off
             && bot.notify
             && bot.status == Status::Idle
             && bot.works_here()

@@ -24,7 +24,7 @@ pub mod work;
 use crate::agent::bot::{Cmd, NoticeStyle};
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
-use crate::remote::push::{self, AlertKind};
+use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, BotKind, Entry, EntryKind, Lane, LimitKey, Store};
 use anyhow::{Result, anyhow, bail};
 use codync_network::Access;
@@ -320,7 +320,7 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
     if let Some((limit, at)) = capped {
         limited(hub, group_id, lane, limit, at);
     }
-    last_reply.map_or(Ok(()), |reply| reply.alert(hub, group_id, lane, turn.epoch))
+    last_reply.map_or(Ok(()), |reply| reply.alert(hub, group_id, lane, turn.epoch, AlertSource::Reply))
 }
 
 /// The room turn stopped at the group's limit with members still to answer: the room says so, and it's counted.
@@ -373,7 +373,7 @@ impl Reply {
     }
 
     /// The "done" push for the reply in the group.
-    fn alert(self, hub: &Hub, group_id: &str, lane: &Lane, epoch: u64) -> Result<()> {
+    fn alert(self, hub: &Hub, group_id: &str, lane: &Lane, epoch: u64, source: AlertSource) -> Result<()> {
         if let Some(id) = self.answer.completion_reply_id
             && hub.groups.record_completion(lane, epoch, id)
         {
@@ -381,7 +381,7 @@ impl Reply {
         }
         if let Some(group) = hub.store.bot(group_id)?.map(|r| r.config) {
             let title = format!("{} in {}", self.name, group.name);
-            push::notify(hub, &group, Some(&self.from), &title, &self.answer.text, AlertKind::Done, None);
+            push::notify(hub, &group, Some(&self.from), &title, &self.answer.text, AlertKind::Done, source, None);
         }
         Ok(())
     }

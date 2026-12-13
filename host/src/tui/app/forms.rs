@@ -74,6 +74,7 @@ impl App {
             project: 0,
             shared_name: Editor::default(),
             notify: b.notify,
+            notification_level: b.notification_level,
             computer: b.computer,
             manage_team: b.manage_team,
             offered_to_network: b.offered_to_network,
@@ -239,6 +240,7 @@ impl App {
                         | Field::Permissions(_)
                         | Field::Compaction(_)
                         | Field::Notify
+                        | Field::NotifyLevel
                         | Field::Computer
                         | Field::Team
                         | Field::Network
@@ -308,6 +310,7 @@ impl App {
                     Field::Permissions(scope) => self.cycle_mode(&mut f, scope, d),
                     Field::Compaction(scope) => f.cycle_compaction(scope, d),
                     Field::Notify => f.notify = !f.notify,
+                    Field::NotifyLevel => f.notification_level = super::notify_level::step(f.notification_level, d),
                     Field::Computer => f.computer = !f.computer,
                     Field::Team => f.manage_team = f.manage_team.map(|on| !on),
                     Field::Network => f.offered_to_network = f.offered_to_network.map(|on| !on),
@@ -425,6 +428,7 @@ impl Form {
             "fallbacks": self.fallbacks,
             "selfFallbacks": self.self_fallbacks,
             "notify": self.notify,
+            "notificationLevel": self.notification_level,
             "computer": self.computer,
             "manageTeam": self.manage_team.unwrap_or_default(),
             "offeredToNetwork": self.offered_to_network.unwrap_or(true),

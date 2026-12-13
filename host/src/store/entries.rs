@@ -733,16 +733,25 @@ impl Store {
         Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Closes cards and queued sends from the old host. Plan feedback not yet dispatched survives for recovery.
+    /// Ordinary messages the last host left queued, oldest first, excluding removed copies and typed plan feedback.
+    pub fn queued_at_start(&self) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE kind = 'user' AND json_extract(data, '$.status') = 'queued'
+               AND {NOT_REMOVED} AND NOT {PLAN_FEEDBACK}
+              ORDER BY seq"
+        ))?;
+        Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Closes stale cards and interrupted sends. Ordinary queued messages and unattempted plan feedback restore separately.
     pub fn expire_pending(&self) -> Result<Expired> {
         let ids: Vec<String> = {
             let c = self.db.locked();
             let mut st = c.prepare(&format!(
                 "SELECT id FROM entries WHERE {OPEN_CARD}
-                  OR (kind = 'user' AND (
-                     (NOT {PLAN_FEEDBACK} AND json_extract(data, '$.status') = 'queued')
-                     OR ({PLAN_FEEDBACK} AND {FEEDBACK_ATTEMPT}
-                         AND json_extract(data, '$.status') IN ('queued', 'sent'))))
+                  OR (kind = 'user' AND {PLAN_FEEDBACK} AND {FEEDBACK_ATTEMPT}
+                      AND json_extract(data, '$.status') IN ('queued', 'sent'))
                   OR (kind = 'notice' AND json_extract(data, '$.delegationId') IS NOT NULL
                       AND json_extract(data, '$.status') IN ('queued', 'sent'))"
             ))?;
@@ -768,13 +777,9 @@ impl Store {
                     e.data["style"] = "error".into();
                     "failed"
                 } else if e.kind == EntryKind::User.as_str() {
-                    let plan_feedback = e.is_plan_feedback();
-                    let already_sent =
-                        plan_feedback && e.data["planFeedbackSending"] == true && e.data["status"] == "sent";
-                    if plan_feedback {
-                        e.data["steering"] = false.into();
-                        e.data["planFeedbackSending"] = false.into();
-                    }
+                    let already_sent = e.data["planFeedbackSending"] == true && e.data["status"] == "sent";
+                    e.data["steering"] = false.into();
+                    e.data["planFeedbackSending"] = false.into();
                     if already_sent { "sent" } else { "failed" }
                 } else {
                     "expired"
@@ -832,6 +837,7 @@ mod tests {
         let pending = store.pending_plan_feedback().unwrap();
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].id, waiting);
+        assert!(store.queued_at_start().unwrap().is_empty(), "saved plan feedback only uses its own recovery path");
     }
 
     #[test]
@@ -942,15 +948,32 @@ mod tests {
     }
 
     #[test]
-    fn restart_expires_pending_cards_and_queued_sends() {
+    fn restart_expires_pending_cards_but_keeps_queued_messages_for_the_next_host() {
         let s = temp_store();
         s.insert_entry(&Lane::main("b1"), EntryKind::Permission, 1, &serde_json::json!({"status": "pending"})).unwrap();
-        let q =
+        let first =
             s.insert_entry(&Lane::main("b1"), EntryKind::User, 2, &serde_json::json!({"status": "queued"})).unwrap();
+        let second =
+            s.insert_entry(&Lane::main("b2"), EntryKind::User, 1, &serde_json::json!({"status": "queued"})).unwrap();
         s.insert_entry(&Lane::main("b1"), EntryKind::User, 1, &serde_json::json!({"status": "sent"})).unwrap();
-        assert_eq!(s.expire_pending().unwrap().closed, 2);
-        assert_eq!(s.entry(&q.id).unwrap().data["status"], "failed");
+        assert_eq!(s.expire_pending().unwrap().closed, 1);
+        assert_eq!(s.entry(&first.id).unwrap().data["status"], "queued");
+        let queued: Vec<String> = s.queued_at_start().unwrap().into_iter().map(|e| e.id).collect();
+        assert_eq!(queued, [first.id, second.id], "oldest first");
         assert_eq!(s.expire_pending().unwrap().closed, 0, "idempotent");
+    }
+
+    /// A queued message written again below a *New session* divider leaves a removed copy behind: only the copy the
+    /// chat shows goes to the bot at the next start, or the bot would get the message twice.
+    #[test]
+    fn a_removed_copy_of_a_queued_message_isnt_handed_on_at_start() {
+        let s = temp_store();
+        let lane = Lane::main("b1");
+        let gone = serde_json::json!({"status": "queued", "removed": true});
+        s.insert_entry(&lane, EntryKind::User, 2, &gone).unwrap();
+        let moved = s.insert_entry(&lane, EntryKind::User, 2, &serde_json::json!({"status": "queued"})).unwrap();
+        let queued: Vec<String> = s.queued_at_start().unwrap().into_iter().map(|e| e.id).collect();
+        assert_eq!(queued, [moved.id]);
     }
 
     #[test]

@@ -121,6 +121,9 @@ impl Hub {
             self.store.save_bot(&cfg)?;
             (row.config, cfg)
         };
+        if cfg.backend != before.backend {
+            tracing::info!(bot = %id, from = %before.backend, to = %cfg.backend, "a bot's agent changed");
+        }
         projects::changed(self, &before.projects, &cfg.projects);
         if cfg.name != before.name && !cfg.is_group() {
             crate::chat::team::conversation::renamed(self, &id);

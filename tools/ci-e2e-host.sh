@@ -18,7 +18,9 @@ printf -- '---\nname: ci-brought\ndescription: A skill the agents bring by defau
 # An agent's install (`npm install -g`) fails at once, with no global folder to write to, so agent-install.yaml sees it
 # fail and nothing is installed; npx (connectors) still fetches.
 npm_config_prefix=/nonexistent/codync-ci \
+# CODYNC_SCREEN_HELPER_UNVERIFIED: remote-screen.yaml connects the unsigned stand-in screen helper (host/src/screen/peer.rs).
 CODYNC_HOME="$home" CODYNC_VAULT=folder CODYNC_CLOUD=off CODYNC_PATH_FIRST="$root/host/tests/fixtures/bin" \
+    CODYNC_SCREEN_HELPER_UNVERIFIED=1 \
     CODYNC_NET_PROBE="127.0.0.1:$port" CODYNC_DEFAULT_LOGIN_USAGE=off \
     nohup "$root/host/target/debug/codync-host" serve --port "$port" > "$home/host.log" 2>&1 &
 for _ in $(seq 1 60); do

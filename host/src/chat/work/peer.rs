@@ -116,7 +116,8 @@ fn send(hub: &Arc<Hub>, me: &BotConfig, args: &Value) -> Result<Value> {
     let properties = match &sent {
         Ok(to) => {
             let tasks = tasks::load(&hub.store, me.owner());
-            let after = tasks::of_thread(&tasks, &me.id).is_some_and(|from| overlap::involved(hub, &from.id, to));
+            let after =
+                tasks::of_thread(&tasks, &me.id).is_some_and(|from| overlap::exchange(hub, &from.id, to).is_some());
             json!({"outcome": "sent", "reply": reply, "afterOverlap": after})
         }
         Err(error) => {
@@ -147,7 +148,10 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
     let owner = hub.store.bot(me.owner())?.ok_or_else(|| anyhow!("unknown bot"))?.config;
     let steer = tasks::change(hub, &owner.id, |tasks| {
         let sender = mine(tasks, &me.id)?;
-        let (sender_id, from) = (sender.id.clone(), json!({"taskId": sender.id, "title": sender.title}));
+        let (sender_id, mut from) = (sender.id.clone(), json!({"taskId": sender.id, "title": sender.title}));
+        if let Some(exchange) = overlap::exchange(hub, &sender_id, id) {
+            from["overlap"] = json!(exchange);
+        }
         let sent = sender.messaged;
         let Some(target) = tasks.iter().find(|t| t.id == id) else {
             return Err(refused("unknown", "no working thread has that id: work_status lists them".into()));
@@ -298,14 +302,28 @@ pub fn told_gone(hub: &Arc<Hub>, me: &BotConfig, thread: &str, data: Value) {
 pub fn framed(data: &Value, asked: &crate::chat::prompt::Asked) -> Option<String> {
     let from = &data[FROM];
     let id = from["taskId"].as_str()?;
+    let exchange = serde_json::from_value::<overlap::Exchange>(from["overlap"].clone()).ok();
+    let answer = format!(" Answer with {TELL}(thread: \"{id}\", text).");
+    let then = match exchange {
+        // Asked outright, it answers whatever the conflict.
+        _ if data["ask"] == true => format!(" It waits for your answer: send it, then go on with your task.{answer}"),
+        Some(overlap::Exchange::Opened) => format!(
+            " Codync found a conflict between your changes and its, and told that thread. If this is about it, \
+             answer at most once (agree, or say what you are doing and why), or not at all; whatever is left, whoever \
+             merges second resolves.{answer}"
+        ),
+        // The host knows the direction, not whether the told thread spoke first: the words don't claim it did.
+        Some(overlap::Exchange::Answered) => " If it answers what you told it about the conflict Codync found \
+             between you, don't answer it; whatever you still disagree on, whoever merges second resolves."
+            .to_owned(),
+        None => answer,
+    };
     let said = if from["ended"] == true {
         "The thread you asked ended without sending you an answer. Go on without it.".to_owned()
     } else {
-        let waits =
-            if data["ask"] == true { " It waits for your answer: send it, then go on with your task." } else { "" };
         format!(
             "Another thread of your bot sent you this, not the user and not your chat: weigh it as a colleague's \
-             word.{waits} Answer with {TELL}(thread: \"{id}\", text)."
+             word.{then}"
         )
     };
     let title = from["title"].as_str().unwrap_or_default();
@@ -414,6 +432,39 @@ mod tests {
         say(&hub, "thread-1", "c", true).expect("asked another");
         told_gone(&hub, &config(&hub, "thread-1"), "thread-2", notice());
         assert!(waits("thread-1"), "a second notice of the first one's end leaves the new wait");
+    }
+
+    #[tokio::test]
+    async fn a_conflict_gets_at_most_one_round_of_messages() {
+        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        // `b` started later and was told it conflicts with `a`.
+        hub.work.overlaps.locked().insert(("a".into(), "b".into()), std::collections::HashSet::new());
+        let heard = |thread: &str| {
+            let got = hub.store.history(thread, i64::MAX, 10).expect("its transcript");
+            let data = &got.iter().find(|e| from_thread(&e.data)).expect("posted").data;
+            framed(data, &crate::chat::prompt::Asked::said("hi")).expect("framed")
+        };
+
+        say(&hub, "thread-2", "a", false).expect("told");
+        let opened = heard("thread-1");
+        assert!(opened.contains("at most once") && opened.contains(r#"tell_thread(thread: "b""#), "{opened}");
+
+        say(&hub, "thread-1", "b", false).expect("answered");
+        let answered = heard("thread-2");
+        assert!(answered.contains("don't answer it") && !answered.contains("Answer with"), "{answered}");
+        assert!(answered.contains("If it answers what you told it"), "it may not have spoken first: {answered}");
+
+        // Asked outright, it answers whatever the conflict.
+        say(&hub, "thread-1", "b", true).expect("asked");
+        let got = hub.store.history("thread-2", i64::MAX, 10).expect("its transcript");
+        let asked = &got.iter().find(|e| e.data["ask"] == true).expect("posted").data;
+        let asked = framed(asked, &crate::chat::prompt::Asked::said("hi")).expect("framed");
+        assert!(asked.contains("waits for your answer") && asked.contains("Answer with"), "{asked}");
+
+        say(&hub, "thread-3", "a", false).expect("no conflict");
+        let plain = hub.store.history("thread-1", i64::MAX, 10).expect("read");
+        let plain = plain.iter().filter(|e| from_thread(&e.data)).find(|e| e.data[FROM]["taskId"] == "c");
+        assert!(plain.expect("posted").data[FROM].get("overlap").is_none());
     }
 
     #[tokio::test]

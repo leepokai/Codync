@@ -319,7 +319,8 @@ chat's own queue: nothing here is a second copy of it.
   out, and the run's own words come last, so a `(pass)` run stays silent); what the chat passed on before it started follows the
   routine's prompt (`prompts::run_prompt`). Once its result is posted, a message reopens it as any task, and what it
   comes to then is reported to the bot's chat as the bot's own work is (`sources::run_over`: asked for a report
-  when it says nothing, and never silent). The host says so in `hello.routineRunsTalk`; clients show `Read only: a
+  when it says nothing, and never silent). A run whose result its routine couldn't save yet (the next host start
+  tries again) stays ended until then (`"<title>"'s result isn't saved yet: write to it once Codync has restarted`). The host says so in `hello.routineRunsTalk`; clients show `Read only: a
   routine's run` only for a host without it (whose runs say `talk` false), never for a current host's run that has
   no thread yet. A task that hasn't started has no thread yet (`"<title>" hasn't started yet: there is nothing to
   write to`), and one whose thread is gone can't be picked up (`"<title>" ended too long ago to write to: add new

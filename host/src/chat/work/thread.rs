@@ -95,6 +95,12 @@ pub(super) fn note(notes: &mut Vec<String>, words: &str) {
 /// threads at once even past the ceiling (the user asked). Its worktree, if it was kept, is its folder again. A
 /// restart that cuts this turn off ends it: the work was done once, and isn't done again from its brief.
 pub(super) fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut BotConfig) -> Result<()> {
+    // A run whose result its routine couldn't save yet (`sources::deliver` failed; the next host start tries again)
+    // stays ended: reopened, what followed would take that result's place and its routine would never see it end.
+    if task.source.is_routine() && task.report.is_some() {
+        let why = format!("\"{}\"'s result isn't saved yet: write to it once Codync has restarted", task.title);
+        return Err(Refused::error("unsaved", why));
+    }
     task.said = task.result.take().or(task.said.take());
     task.status = Status::Working;
     task.restarted = true;
@@ -383,6 +389,21 @@ mod tests {
         assert_eq!(task.said.as_deref(), Some("All green."));
         assert!(task.started_at.is_some_and(|at| at > 1), "timed from now");
         assert_eq!(thread.cwd, "/tmp", "a folder that went is the bot's again");
+    }
+
+    #[test]
+    fn a_run_whose_result_its_routine_hasnt_saved_stays_ended() {
+        let hub = hub();
+        let owner = bot("b1", "Mika", "/tmp");
+        let mut thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        let report = json!({"task": "i1", "title": "Digest", "outcome": {"Ok": "Three new issues."}, "hops": 0});
+        let source = json!({"kind": "routine", "id": "r", "run": "u"});
+        let mut unsaved = task(&json!({"title": "Digest", "endedAt": 5, "source": source, "report": report}));
+        let refused = reopen(&hub, &owner, &mut unsaved, &mut thread).expect_err("its result isn't saved");
+        assert_eq!(refused.downcast_ref::<Refused>().map(|r| r.category), Some("unsaved"));
+        assert!(!unsaved.restarted && unsaved.ended_at == Some(5), "left as it was");
+        let mut saved = task(&json!({"title": "Digest", "endedAt": 5, "source": source}));
+        reopen(&hub, &owner, &mut saved, &mut thread).expect("a run whose result was saved goes on");
     }
 
     #[test]

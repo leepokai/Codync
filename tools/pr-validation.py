@@ -132,8 +132,11 @@ PICTURE = re.compile(
     r"|https?://\S+\.(png|jpe?g|gif|webp|mp4|mov)\b",
     re.I,
 )
-# What doesn't show in the rendered description: comments, fenced code blocks and inline code.
-UNSHOWN = re.compile(r"<!--.*?-->|^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1|`[^`\n]+`", re.S | re.M)
+# What doesn't show in the rendered description: comments, fenced code blocks and inline code. A backtick fence's
+# opening line holds no other backtick (```x``` is inline code), and its closing fence stands on a line of its own.
+UNSHOWN = re.compile(
+    r"<!--.*?-->|^ {0,3}(`{3,}(?=[^`\n]*$)|~{3,}).*?\n {0,3}\1[`~]*[ \t]*$|`[^`\n]+`", re.S | re.M
+)
 
 
 def ui_files(files):

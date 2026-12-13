@@ -643,6 +643,30 @@ pub fn task_title(store: &Store, bot: &str, task: &str) -> Option<String> {
     load(store, bot).into_iter().find(|t| t.id == task).map(|t| t.title)
 }
 
+/// Rewrites the approvals `bot`'s threads were started with (`Setup::approval`): `rewrite` gets each task's thread as its
+/// agent runs it and that approval's mode, and says whether it changed it. Whether any did; a box without one is left
+/// unwritten.
+pub fn rewrite_approvals(
+    hub: &Hub,
+    bot: &BotConfig,
+    mut rewrite: impl FnMut(&BotConfig, &mut Option<String>) -> bool,
+) -> Result<bool> {
+    if load(&hub.store, &bot.id).iter().all(|task| task.setup.approval.is_none()) {
+        return Ok(false);
+    }
+    let chain = crate::agent::fallback::threads(bot);
+    change(hub, &bot.id, |tasks| {
+        let mut changed = false;
+        for task in tasks.iter_mut() {
+            let on = task.setup.over(&chain);
+            if let Some(approval) = task.setup.approval.as_mut() {
+                changed |= rewrite(&on, &mut approval.mode);
+            }
+        }
+        Ok(changed)
+    })
+}
+
 pub(super) fn load(store: &Store, bot: &str) -> Vec<Task> {
     store.kv_get(&key(bot)).map(|json| decode(&json)).unwrap_or_default()
 }

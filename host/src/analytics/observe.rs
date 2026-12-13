@@ -106,6 +106,9 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             } else {
                 p.insert("agent".into(), b["backend"].clone());
                 p.insert("model".into(), b["model"].clone());
+                if codync_agent::turbo::is_mode(b["backend"].as_str().unwrap_or_default(), b["mode"].as_str()) {
+                    p.insert("turbo".into(), true.into());
+                }
             }
             Event::BotCreated
         }
@@ -380,6 +383,20 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     if !fields.iter().any(|f| f == "worktreeMode") {
                         fields.push("worktreeMode".into());
                         fields.sort();
+                    }
+                }
+                // Whether the pick turned Antigravity's Turbo on or off (its threads' mode too).
+                if let Ok(after) = crate::hub::patched(&row.config, b) {
+                    let turbo = |cfg: &BotConfig, mode: Option<&str>| codync_agent::turbo::is_mode(&cfg.backend, mode);
+                    let (was, is) =
+                        (turbo(&row.config, row.config.mode.as_deref()), turbo(&after, after.mode.as_deref()));
+                    if fields.iter().any(|f| f == "mode") && was != is {
+                        p.insert("turbo".into(), is.into());
+                    }
+                    let was = turbo(&row.config, row.config.thread_mode.as_deref());
+                    let is = turbo(&after, after.thread_mode.as_deref());
+                    if fields.iter().any(|f| f == "threadMode") && was != is {
+                        p.insert("threadTurbo".into(), is.into());
                     }
                 }
                 // Which kind of threshold the user picked, never its size.

@@ -18,8 +18,17 @@ impl App {
 
     /// `m`: the next mode the thread's agent lists (loaded first when it hasn't come).
     pub(in crate::tui) fn next_thread_mode(&mut self, bot: &str, task: &str, p: &Permissions) {
+        let scope_id = self
+            .bots
+            .get(bot)
+            .and_then(|b| b.work.iter().find(|t| t.id == task))
+            .and_then(|t| t.thread.as_deref())
+            .unwrap_or(bot)
+            .to_owned();
         self.want_models(&p.agent, p.login_profile.as_deref());
-        let (choices, selected) = self.choices_on(&p.agent, p.login_profile.as_deref(), p.mode.as_deref());
+        self.want_scoped_modes(&scope_id, &p.agent, p.login_profile.as_deref());
+        let (choices, selected) =
+            self.choices_for(Some(&scope_id), &p.agent, p.login_profile.as_deref(), p.mode.as_deref());
         let next = &choices[super::cycle(selected, 1, choices.len())];
         let Some(mode) = next.mode.clone() else {
             self.flash("Loading…");
@@ -119,5 +128,43 @@ mod tests {
         let (app, _requests) = page(true, &json!({"mode": "auto"})).await;
         let p = app.thread_options_of(&task).expect("changed here");
         assert!(!p.own, "following the bot's: no U");
+    }
+
+    #[tokio::test]
+    async fn a_thread_page_requests_and_cycles_bot_scoped_turbo_without_polluting_shared_modes() {
+        let (mut app, mut requests) = page(true, &json!({"mode": "auto"})).await;
+        let antigravity = json!({"modes": [{"id": "default", "name": "Default"}, {"id": "auto", "name": "Auto"}]});
+        app.modes.insert(("antigravity".into(), None), super::super::parse_modes(&antigravity));
+        let task = json!({"id": "t2", "title": "Agy", "status": "working", "thread": "th-agy",
+            "runsOn": "antigravity", "talk": true, "fastMode": false, "compaction": "off",
+            "permissions": {"mode": "auto"}});
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "b", "name": "B", "backend": "antigravity",
+            "work": [task]}})));
+        let sheet_task = app.bots["b"].work[0].clone();
+        app.overlays.clear();
+        app.open_thread("b", &sheet_task);
+
+        let mut scoped_req = None;
+        for _ in 0..4 {
+            let req = next_request(&mut requests).await;
+            if req.starts_with("POST /api/agentModels") && req.contains(r#""botId":"th-agy""#) {
+                scoped_req = Some(req);
+                break;
+            }
+        }
+        assert!(scoped_req.is_some(), "open_thread must request botId-scoped agentModels for the thread");
+
+        let scoped = json!({"modes": [{"id": "default", "name": "Default"}, {"id": "auto", "name": "Auto"}, {"id": "bypassPermissions", "name": "Turbo"}]});
+        app.on_sheet_reply(
+            crate::tui::manage::Reply::ScopedModes(("th-agy".into(), "antigravity".into(), None)),
+            Ok(scoped),
+        );
+        assert!(
+            !app.modes[&("antigravity".into(), None)].iter().any(|m| m.id == "bypassPermissions"),
+            "shared modes must stay clean"
+        );
+
+        app.on_key(KeyEvent::from(KeyCode::Char('m')));
+        assert_eq!(options_body(&mut requests).await, r#"{"botId":"b","taskId":"t2","mode":"bypassPermissions"}"#);
     }
 }

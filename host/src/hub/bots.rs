@@ -357,6 +357,34 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[tokio::test]
+    async fn only_a_form_save_putting_the_agent_back_is_reported() {
+        let dir = std::env::temp_dir().join(format!("codync-flip-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let store = crate::store::Store::open(&dir.join("t.db")).expect("store");
+        let (picked, form) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
+        for id in [&picked, &form] {
+            store.save_bot(&fixture(id, &dir)).expect("save bot");
+        }
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).expect("identity");
+        // Not started: the analytics queue stays here to be read.
+        let hub = Hub::new(store, "test".into(), identity, "test".into(), 0);
+        let set = |id: &str, agent: &str| json!({"id": id, "backend": agent});
+
+        // A chat's agent pick switched back and forth is the user's own choice.
+        hub.update_bot(&set(&picked, "custom")).expect("picked");
+        hub.update_bot(&set(&picked, "fixture")).expect("picked back");
+        // A form opened before the host's change writes the old agent back.
+        hub.update_bot(&set(&form, "custom")).expect("changed");
+        hub.save_bot_form(&set(&form, "fixture")).expect("stale form saved");
+
+        let sent = crate::analytics::tests::drained(&hub);
+        let reverted: Vec<_> = sent.iter().filter(|e| e["event"] == "bot_agent_reverted").collect();
+        assert_eq!(reverted.len(), 1, "only the form's revert counts");
+        assert_eq!(reverted[0]["properties"]["agent"], "fixture");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// The store can't mark a bot deleted (a busy DB, say).
     fn refuse_deletes(dir: &std::path::Path) {
         rusqlite::Connection::open(dir.join("t.db"))

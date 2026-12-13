@@ -20,7 +20,7 @@ import Testing
     await shared.load(store, backend: "antigravity", loginProfile: nil, animation: nil)
     #expect(await until { store.models(for: AgentLogin(backend: "antigravity")) != nil })
 
-    await fake.setAgentModels(#"{"models":[{"id":"scoped","name":"Scoped"}],"modes":[{"id":"turbo","name":"Turbo"}]}"#)
+    await fake.setAgentModels(#"{"models":[{"id":"scoped","name":"Scoped"}],"modes":[{"id":"bypassPermissions","name":"Turbo"}]}"#)
     let scoped = AgentModelCatalog()
     await scoped.load(store, backend: "antigravity", loginProfile: nil, botId: "b1", animation: nil)
 
@@ -29,20 +29,20 @@ import Testing
     #expect(request["botId"] as? String == "b1")
     #expect(scoped.catalog?.models.map(\.id) == ["gpt"], "the catalog reads the live shared model list")
     #expect(store.models(for: AgentLogin(backend: "antigravity"))?.models.map(\.id) == ["gpt"], "the scoped answer never enters the shared cache")
-    let choice = ModeChoice.choices(mode: "turbo", catalog: scoped.modeCatalog)
-    #expect((choice.selected.label, choice.selected.icon, choice.selected.listed) == ("Turbo", "bolt", true))
-    #expect(choice.all.map(\.id) == ["turbo"], "the scoped answer's modes are the permission menu's list")
-    let unlisted = ModeChoice.choices(mode: "turbo", catalog: shared.modeCatalog).selected
-    #expect((unlisted.label, unlisted.icon, unlisted.listed) == ("Turbo", "bolt", false), "without botId Turbo is not offered locally")
+    let choice = ModeChoice.choices(mode: "bypassPermissions", catalog: scoped.modeCatalog)
+    #expect((choice.selected.label, choice.selected.icon, choice.selected.listed) == ("Turbo", "exclamationmark.shield", true))
+    #expect(choice.all.map(\.id) == ["bypassPermissions"], "the scoped answer's modes are the permission menu's list")
+    let unlisted = ModeChoice.choices(mode: "bypassPermissions", catalog: shared.modeCatalog).selected
+    #expect((unlisted.label, unlisted.listed) == ("bypassPermissions", false), "without botId Turbo is not offered locally")
 
     // Live updates to the shared catalog show immediately through `scoped.catalog` while preserving scoped modes.
     let updated = try JSONDecoder().decode(AgentModels.self, from: Data(#"{"models":[{"id":"gemini","name":"Gemini"}],"modes":[{"id":"auto","name":"Auto"}]}"#.utf8))
     store.keepModels(updated, for: AgentLogin(backend: "antigravity"))
     #expect(scoped.catalog?.models.map(\.id) == ["gemini"])
-    #expect(ModeChoice.choices(mode: "turbo", catalog: scoped.modeCatalog).all.map(\.id) == ["turbo"])
+    #expect(ModeChoice.choices(mode: "bypassPermissions", catalog: scoped.modeCatalog).all.map(\.id) == ["bypassPermissions"])
 
     // Switching scope drops stale Turbo from `modeCatalog`.
     await fake.setAgentModels(#"{"models":[{"id":"gemini","name":"Gemini"}],"modes":[{"id":"auto","name":"Auto"}]}"#)
     await scoped.load(store, backend: "antigravity", loginProfile: nil, botId: nil, animation: nil)
-    #expect(ModeChoice.choices(mode: "turbo", catalog: scoped.modeCatalog).selected.listed == false)
+    #expect(ModeChoice.choices(mode: "bypassPermissions", catalog: scoped.modeCatalog).selected.listed == false)
 }

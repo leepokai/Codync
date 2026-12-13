@@ -471,21 +471,27 @@ async fn store_lookups_add_fields_choice_and_platform() {
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "mode": "plan"})).unwrap();
     assert_eq!(p["fields"], json!(["mode"]));
     assert!(p.get("turbo").is_none());
-    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "mode": "turbo"})).unwrap();
-    assert_eq!((&p["fields"], &p["turbo"]), (&json!(["mode"]), &json!(true)));
-    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "threadMode": "turbo"})).unwrap();
-    assert_eq!((&p["fields"], &p["threadTurbo"]), (&json!(["threadMode"]), &json!(true)));
+    // Only Antigravity's mode that never asks is Turbo, its official launch flag; another agent's is its own mode.
     let (_, p) =
-        observe_call(&hub, &Caller::Local, "createBot", &json!({"backend": "antigravity", "mode": "turbo"})).unwrap();
+        observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "mode": "bypassPermissions"})).unwrap();
+    assert!(p.get("turbo").is_none(), "Codex's mode isn't Turbo");
+    let agy =
+        serde_json::from_value(json!({"id": "b2", "name": "a", "backend": "antigravity", "cwd": "/tmp"})).unwrap();
+    hub.store.save_bot(&agy).unwrap();
+    let (_, p) =
+        observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b2", "mode": "bypassPermissions"})).unwrap();
+    assert_eq!((&p["fields"], &p["turbo"]), (&json!(["mode"]), &json!(true)));
+    let (_, p) =
+        observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b2", "threadMode": "bypassPermissions"}))
+            .unwrap();
+    assert_eq!((&p["fields"], &p["threadTurbo"]), (&json!(["threadMode"]), &json!(true)));
+    let create = json!({"backend": "antigravity", "mode": "bypassPermissions"});
+    let (_, p) = observe_call(&hub, &Caller::Local, "createBot", &create).unwrap();
     assert_eq!(p["turbo"], json!(true));
-    let (_, p) = observe_call(
-        &hub,
-        &Caller::Local,
-        "setThreadOptions",
-        &json!({"botId": "b1", "taskId": "t1", "mode": "turbo"}),
-    )
-    .unwrap();
-    assert_eq!((&p["mode"], &p["turbo"]), (&json!("turbo"), &json!(true)));
+    let (_, p) =
+        observe_call(&hub, &Caller::Local, "setThreadOptions", &json!({"botId": "b1", "taskId": "t1", "mode": "plan"}))
+            .unwrap();
+    assert_eq!(p["mode"], json!("plan"));
     assert!(p.get("compaction").is_none());
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "compaction": 120_000})).unwrap();
     assert_eq!((&p["fields"], &p["compaction"]), (&json!(["compaction"]), &json!("tokens")), "the kind, not the size");

@@ -4,8 +4,8 @@ import kotlinx.serialization.Serializable
 
 /**
  * One of the modes an agent works in (Claude's Manual / Plan / Auto, Codex's Read-only / Auto review…), as `agentModels`
- * lists them: its Auto mode first and listed as [AUTO]. An agent without modes of its own lists Codync's Ask me / Approve
- * automatically, plus Turbo for an eligible Antigravity bot.
+ * lists them: its Auto mode first and listed as [AUTO]. An agent without modes of its own lists Codync's two instead:
+ * [ASK] and [APPROVE_ALL].
  */
 @Serializable data class AgentMode(val id: String, val name: String, val description: String? = null) {
     companion object {
@@ -14,8 +14,6 @@ import kotlinx.serialization.Serializable
         /** Codync's own modes, for an agent without modes: ask about every request, or approve them all. */
         const val ASK = "ask"
         const val APPROVE_ALL = "approveAll"
-        /** Antigravity's Turbo: official `agy acp` runs with permissions skipped. */
-        const val TURBO = "turbo"
     }
 }
 
@@ -31,11 +29,10 @@ data class ModeChoice(val id: String, val label: String, val note: String? = nul
         return when {
             id == AgentMode.ASK -> "hand.raised"
             id == AgentMode.APPROVE_ALL -> "checkmark.shield"
-            id == AgentMode.TURBO -> "bolt"
             names("plan") -> "list.bullet.clipboard"
             names("read") -> "eye"
             names("edit") -> "pencil"
-            names("bypass", "full", "danger", "yolo") -> "exclamationmark.shield"
+            names("bypass", "full", "danger", "yolo", "turbo") -> "exclamationmark.shield"
             else -> "shield"
         }
     }
@@ -48,7 +45,6 @@ data class ModeChoice(val id: String, val label: String, val note: String? = nul
         private fun unlisted(id: String) = when (id) {
             AgentMode.ASK -> askMe
             AgentMode.APPROVE_ALL -> unlisted(id, "Approve automatically", codync = true)
-            AgentMode.TURBO -> unlisted(id, "Turbo", codync = true)
             else -> unlisted(id, id, codync = false)
         }
 
@@ -69,7 +65,7 @@ data class ModeChoice(val id: String, val label: String, val note: String? = nul
                 }
                 return listOf(current) to current
             }
-            val all = modes.map { ModeChoice(it.id, it.name, it.description, codync = it.id == AgentMode.ASK || it.id == AgentMode.APPROVE_ALL || it.id == AgentMode.TURBO) }
+            val all = modes.map { ModeChoice(it.id, it.name, it.description, codync = it.id == AgentMode.ASK || it.id == AgentMode.APPROVE_ALL) }
             val asks = mode == null || (mode == AgentMode.AUTO && all.none { it.id == AgentMode.AUTO })
             val found = all.firstOrNull { it.id == mode } ?: all.firstOrNull { asks && it.id == AgentMode.ASK }
             if (found != null) return all to found

@@ -154,17 +154,17 @@ mod tests {
         }
         assert!(scoped_req.is_some(), "open_thread must request botId-scoped agentModels for the thread");
 
-        let scoped = json!({"modes": [{"id": "default", "name": "Default"}, {"id": "auto", "name": "Auto"}, {"id": "turbo", "name": "Turbo"}]});
+        let scoped = json!({"modes": [{"id": "default", "name": "Default"}, {"id": "auto", "name": "Auto"}, {"id": "bypassPermissions", "name": "Turbo"}]});
         app.on_sheet_reply(
             crate::tui::manage::Reply::ScopedModes(("th-agy".into(), "antigravity".into(), None)),
             Ok(scoped),
         );
         assert!(
-            !app.modes[&("antigravity".into(), None)].iter().any(|m| m.id == "turbo"),
+            !app.modes[&("antigravity".into(), None)].iter().any(|m| m.id == "bypassPermissions"),
             "shared modes must stay clean"
         );
 
         app.on_key(KeyEvent::from(KeyCode::Char('m')));
-        assert_eq!(options_body(&mut requests).await, r#"{"botId":"b","taskId":"t2","mode":"turbo"}"#);
+        assert_eq!(options_body(&mut requests).await, r#"{"botId":"b","taskId":"t2","mode":"bypassPermissions"}"#);
     }
 }

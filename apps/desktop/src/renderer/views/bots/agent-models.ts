@@ -79,7 +79,7 @@ export function useAgentModels(backend: string, loginProfile?: string | null, bo
         if (botId) {
           setScoped({ key: scopeKey, catalog: res })
           // A bot-specific catalog (Turbo) must not leak into the shared per-agent cache.
-          if (shouldKeepSharedModels(res)) store.keepModels(backend, profile, res)
+          if (shouldKeepSharedModels(backend, res)) store.keepModels(backend, profile, res)
         } else {
           setScoped(null)
           store.keepModels(backend, profile, res)

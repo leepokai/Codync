@@ -1,13 +1,13 @@
 //! The bot form's Permissions, in its agent's section: the modes its agent lists (`codync_agent::modes`), Auto first,
-//! which alone say how the bot is approved. The host also offers Turbo on eligible Antigravity bots. For an agent with no
-//! modes of its own the host lists Codync's Ask me and Approve automatically ([`ASK`], [`APPROVE`]). A bot without a mode
-//! (or in Auto on an agent without one) shows as Ask me, one in Codync's own the list lacks as that one, and one in
-//! another mode the list lacks as that mode's id: never as more careful than it is. While the list loads, only the bot's own shows.
+//! which alone say how the bot is approved. The host also offers Antigravity's Turbo (its official launch flag, under
+//! the id of a mode that never asks) to the bots that can run it. For an agent with no modes of its own the host lists
+//! Codync's Ask me and Approve automatically ([`ASK`], [`APPROVE`]). A bot without a mode (or in Auto on an agent without
+//! one) shows as Ask me, one in Codync's own the list lacks as that one, and one in another mode the list lacks as that
+//! mode's id: never as more careful than it is. While the list loads, only the bot's own shows.
 
 use super::super::l10n::tr;
 use super::{App, Form, Scope, cycle};
 use codync_agent::modes::{APPROVE, ASK, AUTO, Mode};
-use codync_agent::turbo::TURBO;
 
 /// One Permissions choice: the mode it sets (`None`: a choice that keeps the bot's as it is).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,7 +21,7 @@ pub struct ModeChoice {
 
 impl ModeChoice {
     fn of(mode: &Mode) -> Self {
-        let codyncs = mode.id == ASK || mode.id == APPROVE || mode.id == TURBO;
+        let codyncs = mode.id == ASK || mode.id == APPROVE;
         let shown = |text: &str| if codyncs { tr(text).into_owned() } else { text.to_owned() };
         Self { mode: Some(mode.id.clone()), label: shown(&mode.name), note: mode.description.as_deref().map(shown) }
     }
@@ -30,7 +30,6 @@ impl ModeChoice {
     /// (Ask me); Codync's own shows by its name; any other is its id.
     fn unlisted(mode: Option<&str>, loading: bool) -> Self {
         let label = match mode {
-            Some(TURBO) => tr("Turbo").into_owned(),
             Some(AUTO) if loading => tr("Auto").into_owned(),
             None | Some(AUTO | ASK) => tr("Ask me").into_owned(),
             Some(APPROVE) => tr("Approve automatically").into_owned(),
@@ -118,6 +117,7 @@ impl App {
 mod tests {
     use super::super::{Overlay, test_app};
     use super::*;
+    use codync_agent::modes::BYPASS;
     use serde_json::{Value, json};
 
     fn form(app: &mut App, bot: &Value) -> Form {
@@ -157,12 +157,6 @@ mod tests {
         app.cycle_mode(&mut f, Scope::Chat, 1);
         assert_eq!(f.chat.mode.as_deref(), Some("auto"));
 
-        let mut f = form(&mut app, &json!({"id": "b", "backend": "codex", "mode": TURBO}));
-        assert_eq!(app.mode_choice(&f, Scope::Chat).label, "Turbo");
-        assert_eq!(labels(&app, &f), ["Auto review", "Read-only", "Full access", "Turbo"]);
-        app.cycle_mode(&mut f, Scope::Chat, 1);
-        assert_eq!(f.chat.mode.as_deref(), Some("auto"));
-
         // An agent without modes lists Codync's two; Auto there is Ask me. One whose list hasn't come shows its own.
         let own =
             json!({"modes": [{"id": "ask", "name": "Ask me"}, {"id": "approveAll", "name": "Approve automatically"}]});
@@ -186,18 +180,18 @@ mod tests {
             Ok(json!({"models": [{"id": "m1", "name": "M1"}], "modes": shared_agy["modes"], "fastMode": true})),
         );
         let scoped_agy = json!({"models": [{"id": "scoped", "name": "Scoped"}],
-            "modes": [{"id": "default", "name": "Default"}, {"id": "auto", "name": "Auto"}, {"id": TURBO, "name": "Turbo"}]});
+            "modes": [{"id": "default", "name": "Default"}, {"id": "auto", "name": "Auto"}, {"id": BYPASS, "name": "Turbo"}]});
         app.on_sheet_reply(
             crate::tui::manage::Reply::ScopedModes(("b".into(), "antigravity".into(), None)),
             Ok(scoped_agy),
         );
         assert!(app.has_fast_mode("antigravity", None));
         assert_eq!(app.models_for("antigravity", None).and_then(Option::as_ref).map(|m| m[0].id.as_str()), Some("m1"));
-        assert!(!app.modes[&("antigravity".into(), None)].iter().any(|m| m.id == TURBO));
+        assert!(!app.modes[&("antigravity".into(), None)].iter().any(|m| m.id == BYPASS));
 
         assert_eq!(labels(&app, &f_eligible), ["Default", "Auto", "Turbo"]);
         app.cycle_mode(&mut f_eligible, Scope::Chat, 1);
-        assert_eq!(f_eligible.chat.mode.as_deref(), Some(TURBO));
+        assert_eq!(f_eligible.chat.mode.as_deref(), Some(BYPASS));
 
         app.bots.insert(
             "other".into(),
@@ -230,7 +224,7 @@ mod tests {
         let shared_agy = json!({"models": [{"id": "m1", "name": "M1"}],
             "modes": [{"id": "default", "name": "Default"}, {"id": "auto", "name": "Auto"}]});
         let scoped_agy = json!({"models": [{"id": "m1", "name": "M1"}],
-            "modes": [{"id": "default", "name": "Default"}, {"id": "auto", "name": "Auto"}, {"id": TURBO, "name": "Turbo"}]});
+            "modes": [{"id": "default", "name": "Default"}, {"id": "auto", "name": "Auto"}, {"id": BYPASS, "name": "Turbo"}]});
         app.on_sheet_reply(Reply::Models(("antigravity".into(), None)), Ok(shared_agy));
         app.on_sheet_reply(Reply::ScopedModes(("b".into(), "antigravity".into(), None)), Ok(scoped_agy.clone()));
 
@@ -247,7 +241,7 @@ mod tests {
         let Some(Overlay::Form(mut form_box)) = app.overlays.pop() else { panic!("open form") };
         assert_eq!(labels(&app, &form_box), ["Default", "Auto", "Turbo"]);
         app.cycle_mode(&mut form_box, Scope::Chat, 1);
-        assert_eq!(form_box.chat.mode.as_deref(), Some(TURBO));
+        assert_eq!(form_box.chat.mode.as_deref(), Some(BYPASS));
         app.overlays.push(Overlay::Form(form_box));
 
         // Network changes clear stale cache AND re-request scoped modes for the open form.

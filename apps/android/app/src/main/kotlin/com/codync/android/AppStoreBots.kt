@@ -224,8 +224,10 @@ suspend fun AppStore.agentModels(backend: String, loginProfile: String?, refresh
     val request = body("backend" to backend, "loginProfile" to loginProfile, "botId" to botId)
         .let { if (refresh) JsonObject(it + ("refresh" to JsonPrimitive(true))) else it }
     val models = WireJson.decodeFromJsonElement<AgentModels>(hostQuery("agentModels", request, timeoutMillis = 300_000))
-    // A host before bot-scoped lists ignores `botId`; its answer is the shared list and belongs in the cache.
-    if (botId == null || models.modes?.any { it.id == AgentMode.TURBO } != true) keepModels(backend, loginProfile, models)
+    // A host before bot-scoped lists ignores `botId`; its answer is the shared list and belongs in the cache. Only
+    // Antigravity's has Turbo, under the id of a mode that never asks; another agent's bot-scoped list is its shared one.
+    val turbo = backend == "antigravity" && models.modes?.any { it.id == "bypassPermissions" } == true
+    if (botId == null || !turbo) keepModels(backend, loginProfile, models)
     return models
 }
 /** The `models` events: a list the computer read that differs from the one it kept. */

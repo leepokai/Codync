@@ -52,9 +52,6 @@ class ModeChoiceTest {
         val bypass = selected("bypassPermissions", codex)
         assertEquals("bypassPermissions" to false, bypass.label to bypass.listed)
         assertEquals("exclamationmark.shield", bypass.icon)
-        val turbo = selected(AgentMode.TURBO, codex)
-        assertEquals(Triple("Turbo", false, true), Triple(turbo.label, turbo.listed, turbo.codync))
-        assertEquals("bolt", turbo.icon)
         // Codync's own the list lacks: by its name, to translate.
         val own = selected("approveAll", codex)
         assertEquals(Triple("Approve automatically", false, true), Triple(own.label, own.listed, own.codync))
@@ -75,6 +72,9 @@ class ModeChoiceTest {
             ModeChoice.choices("auto", claude).first.map { it.icon })
         assertEquals(listOf("hand.raised", "checkmark.shield"), ModeChoice.choices(null, plain).first.map { it.icon })
         assertEquals("eye", selected("read-only", codex).icon)
+        // Antigravity's Turbo (its launch flag, offered under the id of a mode that never asks) warns the same way.
+        val agy = AgentModels(emptyList(), modes = listOf(AgentMode("auto", "Auto"), AgentMode("bypassPermissions", "Turbo")))
+        assertEquals("exclamationmark.shield", ModeChoice.choices("bypassPermissions", agy).second.icon)
     }
 
     @Test fun anotherAgentKeepsThePickedMode() {

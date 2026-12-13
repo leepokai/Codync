@@ -710,7 +710,7 @@ pub(crate) mod test_support {
         let mut cfg = crate::chat::calls::context::tests::bot(id, "Turbo", &cwd.to_string_lossy());
         cfg.backend = "antigravity".into();
         cfg.command = None;
-        cfg.mode = Some(codync_agent::turbo::TURBO.into());
+        cfg.mode = Some(codync_agent::modes::BYPASS.into());
         cfg.thread_of = thread_of.map(str::to_owned);
         cfg.plan = plan;
         cfg

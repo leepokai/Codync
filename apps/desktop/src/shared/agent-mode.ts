@@ -4,8 +4,6 @@ export const AUTO_MODE = 'auto'
  *  approve them all. */
 export const ASK_MODE = 'ask'
 export const APPROVE_ALL_MODE = 'approveAll'
-/** Antigravity's Turbo: official `agy acp` runs with permissions skipped. */
-export const TURBO_MODE = 'turbo'
 
 /** One of the modes an agent works in (Claude's Manual / Plan / Auto, Codex's Read-only / Auto review…). */
 export interface AgentMode {
@@ -30,12 +28,12 @@ export interface ModeChoice {
   listed: boolean
 }
 
-const CODYNC_MODES = new Set([ASK_MODE, APPROVE_ALL_MODE, TURBO_MODE])
+const CODYNC_MODES = new Set([ASK_MODE, APPROVE_ALL_MODE])
 const unlisted = (id: string, label: string, codync: boolean): ModeChoice => ({ id, label, note: null, codync, listed: false })
 const askMe = unlisted(ASK_MODE, 'Ask me', true)
 /** A mode the list lacks: Codync's own by its name, any other by its id. */
 const unlistedOf = (id: string): ModeChoice =>
-  id === ASK_MODE ? askMe : id === APPROVE_ALL_MODE ? unlisted(id, 'Approve automatically', true) : id === TURBO_MODE ? unlisted(id, 'Turbo', true) : unlisted(id, id, false)
+  id === ASK_MODE ? askMe : id === APPROVE_ALL_MODE ? unlisted(id, 'Approve automatically', true) : unlisted(id, id, false)
 
 /**
  * The permission choices for a bot's `mode` and the one it shows as: the agent's modes as its model list gives them (for
@@ -67,9 +65,8 @@ export function modeChoices(mode: string | null, catalog: ModeCatalog | null): {
 export const modeIcon = ({ id, label }: Pick<ModeChoice, 'id' | 'label'>) =>
   id === ASK_MODE ? 'hand.raised'
     : id === APPROVE_ALL_MODE ? 'checkmark.shield'
-      : id === TURBO_MODE ? 'bolt'
-        : /plan/i.test(label) ? 'list.bullet.clipboard'
+      : /plan/i.test(label) ? 'list.bullet.clipboard'
         : /read/i.test(label) ? 'eye'
           : /edit/i.test(label) ? 'pencil'
-            : /bypass|full|danger|yolo/i.test(label) ? 'exclamationmark.shield'
+            : /bypass|full|danger|yolo|turbo/i.test(label) ? 'exclamationmark.shield'
               : 'shield'

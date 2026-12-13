@@ -2,7 +2,6 @@
  * Pure request and catalog resolution helpers for `useAgentModels`, kept separate from React/store imports
  * so Node unit tests can exercise them directly. `profile` is already normalized: `null` is the default login.
  */
-import { TURBO_MODE } from '../../../shared/agent-mode.ts'
 import type { AgentModels } from '../../../shared/agent-models.ts'
 
 export interface ScopedAgentModels {
@@ -43,9 +42,14 @@ export function resolveAgentModelsCatalogs(
   }
 }
 
-/** Older hosts ignore `botId` and return the shared list (no Turbo): keep those in the shared cache too. */
-export function shouldKeepSharedModels(response: AgentModels): boolean {
-  return !response.modes?.some((m) => m.id === TURBO_MODE)
+/** Antigravity's Turbo, its official launch flag, which the host offers per bot under the id of a mode that never
+ *  asks. Antigravity's own list never has that id. */
+const TURBO_ID = 'bypassPermissions'
+
+/** Older hosts ignore `botId` and return the shared list (no Turbo): keep those in the shared cache too. Another agent's
+ *  bot-scoped list is its shared one. */
+export function shouldKeepSharedModels(backend: string, response: AgentModels): boolean {
+  return backend !== 'antigravity' || !response.modes?.some((m) => m.id === TURBO_ID)
 }
 
 /** `refresh` asks the computer to read the list from the agent again instead of answering with the one it kept.

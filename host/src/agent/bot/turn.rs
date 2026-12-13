@@ -759,9 +759,8 @@ impl Actor {
         let adapter = self.adapter_name();
         let turbo = if self.turn_turbo {
             TurboTurn::Active
-        } else if self.cfg.backend == "antigravity"
-            && !self.cfg.plan
-            && codync_agent::turbo::is_mode(self.cfg.mode.as_deref())
+        } else if !self.cfg.plan
+            && codync_agent::turbo::is_mode(&self.cfg.backend, self.cfg.mode.as_deref())
             && self.cfg.command.as_deref().is_none_or(|c| c.trim().is_empty())
         {
             TurboTurn::Requested

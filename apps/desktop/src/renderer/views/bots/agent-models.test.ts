@@ -36,7 +36,7 @@ test('a refresh asks the computer to read the agent again', () => {
 test('catalog stays on live shared models while modeCatalog uses matching bot-scoped modes', () => {
   const shared = { models: [{ id: 'gpt', name: 'GPT', options: [] }], modes: [{ id: 'auto', name: 'Auto' }], currentModelId: null, fastMode: false, defaultModelOptions: false }
   const live = { ...shared, models: [{ id: 'gemini', name: 'Gemini', options: [] }] }
-  const scopedList = { models: [{ id: 'stale', name: 'Stale', options: [] }], modes: [{ id: 'turbo', name: 'Turbo' }], currentModelId: null, fastMode: false, defaultModelOptions: false }
+  const scopedList = { models: [{ id: 'stale', name: 'Stale', options: [] }], modes: [{ id: 'bypassPermissions', name: 'Turbo' }], currentModelId: null, fastMode: false, defaultModelOptions: false }
   const key = agentModelsScopeKey('c1', 'antigravity', null, 'b1')
 
   // Offline or before scoped loads: shared catalog still powers both models and modes.
@@ -53,7 +53,7 @@ test('catalog stays on live shared models while modeCatalog uses matching bot-sc
 
 test('changing computer, backend, loginProfile, or botId immediately drops stale scoped modes', () => {
   const shared = { models: [{ id: 'gpt', name: 'GPT', options: [] }], modes: [{ id: 'auto', name: 'Auto' }], currentModelId: null, fastMode: false, defaultModelOptions: false }
-  const scopedList = { models: [{ id: 'scoped', name: 'Scoped', options: [] }], modes: [{ id: 'turbo', name: 'Turbo' }], currentModelId: null, fastMode: false, defaultModelOptions: false }
+  const scopedList = { models: [{ id: 'scoped', name: 'Scoped', options: [] }], modes: [{ id: 'bypassPermissions', name: 'Turbo' }], currentModelId: null, fastMode: false, defaultModelOptions: false }
   const scoped = { key: agentModelsScopeKey('c1', 'antigravity', 'pro-7', 'b1'), catalog: scopedList }
 
   for (const nextKey of [
@@ -70,7 +70,9 @@ test('changing computer, backend, loginProfile, or botId immediately drops stale
 
 test('shouldKeepSharedModels blocks host Turbo answers from entering the shared cache', () => {
   const withoutTurbo = { models: [], modes: [{ id: 'auto', name: 'Auto' }], currentModelId: null, fastMode: false, defaultModelOptions: false }
-  const withTurbo = { models: [], modes: [{ id: 'auto', name: 'Auto' }, { id: 'turbo', name: 'Turbo' }], currentModelId: null, fastMode: false, defaultModelOptions: false }
-  assert.equal(shouldKeepSharedModels(withoutTurbo), true)
-  assert.equal(shouldKeepSharedModels(withTurbo), false)
+  const withTurbo = { models: [], modes: [{ id: 'auto', name: 'Auto' }, { id: 'bypassPermissions', name: 'Turbo' }], currentModelId: null, fastMode: false, defaultModelOptions: false }
+  assert.equal(shouldKeepSharedModels('antigravity', withoutTurbo), true)
+  assert.equal(shouldKeepSharedModels('antigravity', withTurbo), false)
+  // Claude's own bypass mode is in its shared list: a bot-scoped answer for it is that list.
+  assert.equal(shouldKeepSharedModels('claude', withTurbo), true)
 })

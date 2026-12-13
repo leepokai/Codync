@@ -80,8 +80,10 @@ import SwiftUI
                 if botId != nil {
                     scopedScope = nextScope
                     scoped = response
-                    // An older host ignores `botId` and sends the shared list: keep that list usable here.
-                    if response.modes?.contains(where: { $0.id == AgentMode.turbo }) != true {
+                    // An older host ignores `botId` and sends the shared list: keep that list usable here. Only
+                    // Antigravity's has Turbo, under the id of a mode that never asks; another agent's is its shared one.
+                    let turbo = backend == "antigravity" && response.modes?.contains(where: { $0.id == "bypassPermissions" }) == true
+                    if !turbo {
                         store.keepModels(response, for: login)
                     }
                 } else {

@@ -69,8 +69,8 @@ class AgentSettingsScreenTest {
         compose.setContent { Hosted {
             AgentModelPicker(state, { _, _, _, botId ->
                 asked += botId
-                AgentModels(listOf(AgentModel("scoped", "Scoped model")), modes = listOf(AgentMode(AgentMode.TURBO, "Turbo")))
-            }, "agent", null, emptyMap(), false, null, { _, _ -> }, {}, mode = AgentMode.TURBO, setMode = {}, botId = "b1")
+                AgentModels(listOf(AgentModel("scoped", "Scoped model")), modes = listOf(AgentMode("bypassPermissions", "Turbo")))
+            }, "agent", null, emptyMap(), false, null, { _, _ -> }, {}, mode = "bypassPermissions", setMode = {}, botId = "b1")
         } }
         compose.waitUntil { showing("agent · Default · Turbo") }
         assertEquals(listOf("b1"), asked)

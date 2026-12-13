@@ -190,7 +190,7 @@ impl Actor {
                 // Live sessions switch before their next turn (see `fast_mode`); the running turn's mode right away.
                 let fast_changed = cfg.fast_mode != self.cfg.fast_mode;
                 let mode_changed = cfg.mode != self.cfg.mode;
-                let turbo_changed = super::modes::crosses_turbo(self.cfg.mode.as_deref(), cfg.mode.as_deref());
+                let turbo_changed = super::modes::crosses_turbo(&self.cfg, &cfg);
                 self.restart_before_turn |= turbo_changed;
                 let threshold_changed = cfg.compaction != self.cfg.compaction;
                 // Name, description and skill changes reach the agent as a profile update
@@ -752,7 +752,7 @@ mod turbo_tests {
     use crate::chat::calls::context::tests::hub;
     use crate::chat::group::{Asked, GroupTurn, TurnKind};
     use crate::chat::team::control::Level;
-    use codync_agent::turbo::TURBO;
+    use codync_agent::modes::BYPASS as TURBO;
     use codync_network::Access;
     use serde_json::{Value, json};
     use std::time::Duration;
@@ -1101,9 +1101,11 @@ mod turbo_tests {
         for mode in ["auto", "accept-edits", "default"] {
             let mut changed = fixture.actor.cfg.clone();
             changed.mode = Some(mode.to_owned());
-            fixture.actor.on_cmd(Cmd::Reconfigure(Box::new(changed)), &done_tx).await;
+            fixture.actor.on_cmd(Cmd::Reconfigure(Box::new(changed.clone())), &done_tx).await;
             assert_eq!(pid(&fixture), old, "switching among native modes {mode} must not restart the process");
-            assert!(!crate::agent::bot::modes::crosses_turbo(Some("default"), Some(mode)));
+            let mut before = changed.clone();
+            before.mode = Some("default".into());
+            assert!(!crate::agent::bot::modes::crosses_turbo(&before, &changed));
         }
     }
 

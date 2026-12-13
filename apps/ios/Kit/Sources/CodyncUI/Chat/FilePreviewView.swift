@@ -67,10 +67,12 @@ struct FilePreviewView: View {
         case .ready(.text(let text)):
             SourceText(text: text).ignoresSafeArea(edges: .bottom)
         case .unshowable:
-            notice("Can't preview this file here", detail: nil, action: "Download") {
+            // `toggle` cancels a download that is running, as the header's button does.
+            notice("Can't preview this file here", detail: nil,
+                   action: FileDownloadCard.action(model.fileDownloads.states[file.id])) {
                 Motion.animate {
-                    model.fileDownloads.save(client: model.client, entryId: previewing.entryId, botId: previewing.botId,
-                                             file: file)
+                    model.fileDownloads.toggle(client: model.client, entryId: previewing.entryId, botId: previewing.botId,
+                                               file: file)
                 }
             }
         case .failed(let message):

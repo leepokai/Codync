@@ -175,7 +175,9 @@ with Download when the content isn't what its name says (no `%PDF-` header, a lo
 text that isn't UTF-8). Closing it cancels the transfer and drops the copy.
 
 The content is untrusted. Text, HTML and SVG included, is shown as its source and never rendered or
-run. Links in a PDF open nothing.
+run. Links in a PDF open nothing. The desktop checks only the `%PDF-` header: a damaged or locked PDF
+shows the built-in viewer's own error or password prompt, which the app can't observe, and counts as
+opened.
 
 - iPhone: PDFKit's `PDFView`; the file is read into memory and never written to disk.
 - Android: `PdfRenderer` in an isolated process (`isolatedProcess`), since the parser reads an

@@ -21,6 +21,8 @@ final class FilePreview {
     }
 
     private(set) var state = State.loading(0)
+    /// One event per opening, on how it first ended: a Retry isn't another opening.
+    private var reported = false
 
     /// `read` hands over the whole checked file, reporting the bytes received so far; cancelled with the view's task.
     func load(_ kind: SharedFile.Preview,
@@ -31,12 +33,18 @@ final class FilePreview {
             try Task.checkCancellation()
             let content = Self.content(kind, data)
             state = content.map(State.ready) ?? .unshowable
-            Analytics.shared.capture(.filePreviewOpened(kind, content == nil ? .content : nil))
+            report(kind, content == nil ? .content : nil)
         } catch {
             guard !Task.isCancelled else { return }
             state = .failed(error.localizedDescription)
-            Analytics.shared.capture(.filePreviewOpened(kind, .load))
+            report(kind, .load)
         }
+    }
+
+    private func report(_ kind: SharedFile.Preview, _ error: AnalyticsEvent.PreviewFailure?) {
+        guard !reported else { return }
+        reported = true
+        Analytics.shared.capture(.filePreviewOpened(kind, error))
     }
 
     private func received(_ bytes: Int64) {

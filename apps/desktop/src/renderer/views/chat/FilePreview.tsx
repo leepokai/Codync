@@ -26,7 +26,8 @@ function PreviewPage({ entryId, file }: { entryId: string; file: SharedFile }) {
   const storeRef = useStoreRef()
   const [preview, setPreview] = useState<Preview>({ kind: 'loading', received: 0 })
   const [attempt, setAttempt] = useState(0)
-  const reported = useRef(-1)
+  // One event per opening, on how it first ended: a Retry isn't another opening.
+  const reported = useRef(false)
   const shown = useRef(false)
   const state = store.fileDownloads.states.get(file.id)
   const busy = state?.kind === 'downloading'
@@ -46,8 +47,8 @@ function PreviewPage({ entryId, file }: { entryId: string; file: SharedFile }) {
       if (!result || gone) return
       setPreview(result)
       shown.current = result.kind === 'pdf' || result.kind === 'text'
-      if (result.kind === 'loading' || reported.current === attempt || !file.preview) return
-      reported.current = attempt
+      if (result.kind === 'loading' || reported.current || !file.preview) return
+      reported.current = true
       analytics.track(result.kind === 'failed'
         ? { event: 'file_preview_opened', kind: file.preview, outcome: 'failed', error: result.error }
         : { event: 'file_preview_opened', kind: file.preview, outcome: 'opened' })

@@ -44,29 +44,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.FilePreview
-import com.codync.android.core.HostFiles
 import com.codync.android.core.LinkState
 import com.codync.android.core.SharedFile
-import com.codync.android.core.isPdf
-import com.codync.android.core.previewLines
 import com.codync.android.design.*
-import java.io.File
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.withContext
 
 /** A shared file to preview, with the message that shared it. */
 internal data class PreviewTarget(val entryId: String, val file: SharedFile)
-
-private sealed interface PreviewState {
-    data class Loading(val received: Long) : PreviewState
-    data class Failed(val message: String) : PreviewState
-    data object Unsupported : PreviewState
-    data class Pdf(val document: PdfDocument) : PreviewState
-    data class Lines(val lines: List<String>) : PreviewState
-}
 
 /** A shared PDF or text file in a sheet while [target] is set, with its Share and Download buttons by the close button. */
 @Composable internal fun FilePreviewSheet(target: PreviewTarget?, botId: String, state: AppState, store: AppStore, dismiss: () -> Unit) {
@@ -92,42 +75,10 @@ private sealed interface PreviewState {
     save: () -> Unit) {
     val context = LocalContext.current.applicationContext
     var attempt by remember(file.id) { mutableIntStateOf(0) }
-    var shown by remember(file.id) { mutableStateOf<PreviewState>(PreviewState.Loading(0)) }
-    // One event per opening, on how it first ended.
-    var reported by remember(file.id) { mutableStateOf(false) }
+    val loader = remember(file.id) { PreviewLoader(context, store, entryId, file, kind) }
     val online = state.actualConnection is LinkState.Ready
-    LaunchedEffect(file.id, attempt) {
-        shown = PreviewState.Loading(0)
-        fun report(error: PreviewError?) {
-            if (!reported) Analytics.capture(AnalyticsEvent.FilePreviewOpened(kind, error))
-            reported = true
-        }
-        var folder: File? = null
-        var document: PdfDocument? = null
-        try {
-            val target = withContext(Dispatchers.IO) { store.attachments.previewFolder() }.also { folder = it }
-            val saved = HostFiles(store.ready()).downloadShared(entryId, file, target) { shown = PreviewState.Loading(it) }
-            shown = when (kind) {
-                FilePreview.Pdf -> {
-                    document = if (withContext(Dispatchers.IO) { isPdf(saved.head()) }) PdfDocument.open(context, saved) else null
-                    document?.let(PreviewState::Pdf)
-                }
-                FilePreview.Text -> withContext(Dispatchers.IO) { previewLines(saved.readBytes()) }?.let(PreviewState::Lines)
-            } ?: PreviewState.Unsupported
-            report(PreviewError.Content.takeIf { shown == PreviewState.Unsupported })
-            awaitCancellation()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            android.util.Log.w("Codync", "Couldn't preview a file: ${error.javaClass.simpleName}")
-            shown = PreviewState.Failed(if (online) error.message.orEmpty() else "Connect to this computer to preview the file.")
-            report(PreviewError.Load)
-        } finally {
-            document?.close()
-            withContext(NonCancellable + Dispatchers.IO) { folder?.deleteRecursively() }
-        }
-    }
-    when (val current = shown) {
+    LaunchedEffect(file.id, attempt) { loader.load(online) }
+    when (val current = loader.shown) {
         is PreviewState.Loading -> PreviewNotice {
             Spinner(24.dp)
             Caption(tr("{received} of {size}").replace("{received}", formatBytes(current.received)).replace("{size}", formatBytes(file.size)))
@@ -143,15 +94,9 @@ private sealed interface PreviewState {
             val busy = state.fileDownloads[file.id] is FileDownloadState.Downloading
             SecondaryButton(if (busy) "Cancel download" else "Download", action = save)
         }
-        is PreviewState.Pdf -> PdfPages(current.document) { shown = PreviewState.Unsupported }
+        is PreviewState.Pdf -> PdfPages(current.document, loader::drawn, loader::broken)
         is PreviewState.Lines -> TextLines(current.lines)
     }
-}
-
-/** The first bytes, enough to tell what the file is. */
-private fun File.head(): ByteArray = inputStream().use { input ->
-    val head = ByteArray(5)
-    head.copyOf(maxOf(0, input.read(head)))
 }
 
 @Composable private fun PreviewNotice(content: @Composable () -> Unit) {
@@ -165,7 +110,7 @@ private fun File.head(): ByteArray = inputStream().use { input ->
     Text(text, style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
 
 /** The pages in a column, drawn as they come on screen; two fingers zoom to 4x, and a page that can't be drawn ends it. */
-@Composable private fun PdfPages(document: PdfDocument, broken: () -> Unit) {
+@Composable private fun PdfPages(document: PdfDocument, drawn: () -> Unit, broken: () -> Unit) {
     var zoom by remember(document) { mutableFloatStateOf(1f) }
     BoxWithConstraints(Modifier.fillMaxSize().background(Palette.field).pointerInput(document) {
         awaitEachGesture {
@@ -186,7 +131,7 @@ private fun File.head(): ByteArray = inputStream().use { input ->
         Box(Modifier.horizontalScroll(rememberScrollState())) {
             LazyColumn(Modifier.width(width * zoom).fillMaxHeight(), contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                itemsIndexed(document.pages) { index, size -> PdfPage(document, index, size, pixels, minRatio, broken) }
+                itemsIndexed(document.pages) { index, size -> PdfPage(document, index, size, pixels, minRatio, drawn, broken) }
             }
         }
     }
@@ -196,10 +141,11 @@ private fun File.head(): ByteArray = inputStream().use { input ->
  *  a height under 65535 beside a wide width), so a page claiming more is fitted inside it. */
 private const val MAX_PAGE_HEIGHT = 60_000f
 
-@Composable private fun PdfPage(document: PdfDocument, index: Int, size: Size, pixels: Int, minRatio: Float, broken: () -> Unit) {
+@Composable private fun PdfPage(document: PdfDocument, index: Int, size: Size, pixels: Int, minRatio: Float,
+    drawn: () -> Unit, broken: () -> Unit) {
     val page by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, document, index, pixels) {
         value = document.render(index, pixels)?.asImageBitmap()
-        if (value == null) broken()
+        if (value == null) broken() else drawn()
     }
     Box(Modifier.fillMaxWidth().aspectRatio((size.width.toFloat() / size.height).coerceAtLeast(minRatio)).background(Color.White)) {
         page?.let { Image(it, contentDescription = "${index + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }

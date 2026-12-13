@@ -111,8 +111,7 @@ class TerminalSurfaceTest {
             .firstOrNull { !it.isVirtual && it.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC &&
                 it.keyCharacterMap.get(KeyEvent.KEYCODE_A, 0) == 'a'.code }
         assertNotNull("The emulator needs an alphabetic hardware keyboard for this gate", keyboard)
-        for ((index, keyAndScan) in listOf(KeyEvent.KEYCODE_A to 30, KeyEvent.KEYCODE_B to 48, KeyEvent.KEYCODE_C to 46, KeyEvent.KEYCODE_ENTER to 28).withIndex()) {
-            val (key, scan) = keyAndScan
+        listOf(KeyEvent.KEYCODE_A to 30, KeyEvent.KEYCODE_B to 48, KeyEvent.KEYCODE_C to 46, KeyEvent.KEYCODE_ENTER to 28).forEachIndexed { index, (key, scan) ->
             val time = android.os.SystemClock.uptimeMillis()
             val down = KeyEvent(time, time, KeyEvent.ACTION_DOWN, key, 0, 0, requireNotNull(keyboard).id, scan, KeyEvent.FLAG_FROM_SYSTEM, android.view.InputDevice.SOURCE_KEYBOARD)
             instrumentation.sendKeySync(down); instrumentation.sendKeySync(KeyEvent.changeAction(down, KeyEvent.ACTION_UP))

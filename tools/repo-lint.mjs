@@ -169,6 +169,7 @@ const E2E_PATHS = ['tools/ci-e2e-*.sh', 'tools/ci-ios-hang-samples.sh', 'tools/m
   'tools/agent-upstream', 'apps/maestro/*.mjs', 'apps/maestro/*.js', 'apps/desktop/e2e', 'apps/android/app/src/androidTest',
   '.github/workflows/*e2e*.yml']
 const FIXED_SLEEP = String.raw`(^|[^A-Za-z0-9_.])(sleep [0-9$"(]|sleep\(|setTimeout\()|\.sleep\(|SystemClock\.sleep|Thread\.sleep|(^|[^A-Za-z0-9_.])delay\(|usleep|Task\.sleep`
+const FIXED_SLEEP_LINE = new RegExp(FIXED_SLEEP)
 /** A sleep line in the e2e code with no `sleep-ok:` reason on it or the line above. */
 const fixedSleep = (src) => {
   const findings = []
@@ -178,7 +179,7 @@ const fixedSleep = (src) => {
     const match = line.match(/^(.+?)([:-])(\d+)\2(.*)$/)
     if (!match) continue
     const [, , kind, , text] = match
-    if (kind === ':' && new RegExp(FIXED_SLEEP).test(text) && !text.includes('sleep-ok:') && !previous.includes('sleep-ok:')) findings.push(line)
+    if (kind === ':' && FIXED_SLEEP_LINE.test(text) && !text.includes('sleep-ok:') && !previous.includes('sleep-ok:')) findings.push(line)
     previous = text
   }
   return findings

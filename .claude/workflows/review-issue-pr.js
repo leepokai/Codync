@@ -360,14 +360,14 @@ const reviewItem = async (it, plan, sec, verdict, baseline) => {
   if (!verdict) return { outcome: 'unfinished', why: 'judging did not finish' }
   // Already fixed, superseded or obsolete: a closing comment, no worktree.
   if (verdict.status !== 'open') return { outcome: 'close', judge: verdict, drafts: draft(it, verdict.drafts.decide) }
-  // A real high finding from the security scan waits for the maintainer, whatever kind of change it is.
-  if (sec.held?.length && !approved.has(it.number)) {
-    return { outcome: 'ask', judge: verdict, why: `security scan: ${sec.held.map((f) => `${f.tool} ${f.where}: ${f.why}`).join('; ')}`, drafts: draft(it, verdict.drafts.decide) }
-  }
-  // What steers agents and reviewers is held by its paths, not by the judge's reading of the outside PR that edits it.
-  if (outside(it, sec) && plan.steersAgents && !approved.has(it.number)) {
-    return { outcome: 'ask', judge: verdict, why: `it changes what steers agents or reviewers (or its paths couldn't be listed): ${plan.reasons.join(' ')}`, drafts: draft(it, verdict.drafts.decide) }
-  }
+  // What the maintainer must see first, whatever kind of change it is: a real high finding from the security scan, and an
+  // outside PR's edit of what steers agents and reviewers (held by its paths, not by the judge's reading of it). One
+  // `ask` names them all, since one approval covers them all.
+  const holds = [
+    ...(sec.held?.length ? [`security scan: ${sec.held.map((f) => `${f.tool} ${f.where}: ${f.why}`).join('; ')}`] : []),
+    ...(outside(it, sec) && plan.steersAgents ? [`it changes what steers agents or reviewers (or its paths couldn't be listed): ${plan.reasons.join(' ')}`] : []),
+  ]
+  if (holds.length && !approved.has(it.number)) return { outcome: 'ask', judge: verdict, why: holds.join('; '), drafts: draft(it, verdict.drafts.decide) }
   const excessive = verdict.excessive_reasons
   const routine = verdict.kind === 'bug_fix' && !excessive.length && verdict.contribution === 'real'
   // A small feature the maintainer pre-approved for the batch: excessive only for being a feature, and not in the full tier.

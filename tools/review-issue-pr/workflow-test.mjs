@@ -86,6 +86,8 @@ for (const [what, change] of [['review settings', steering], ['no plan, so unkno
   x = await run('pr 1', { ...short, ...change })
   check(x.outcome === 'ask' && !x.ran('confirm:') && !x.ran('workflow:'), `${what}: waits for the maintainer: ${x.outcome} ${x.calls}`)
 }
+x = await run('pr 1', { ...short, ...steering, 'security:': { ...clean, scan: [{ tool: 'gitleaks', where: 'a.ts:3', level: 'high', real: true, why: 'an AWS key' }] } })
+check(x.outcome === 'ask' && x.results[0].why.includes('gitleaks a.ts:3') && x.results[0].why.includes('steers agents'), `one ask names both holds: ${x.results[0].why}`)
 x = await run({ items: 'pr 1', approved: [1] }, { ...short, ...steering })
 check(x.outcome === 'merged' && x.ran('workflow:') && !x.ran('shortcut:'), `approved review settings go on without the shortcut: ${x.calls}`)
 x = await run('pr 1', { ...short, ...steering, 'security:': { ...clean, facts: { ...facts, external: false } } })

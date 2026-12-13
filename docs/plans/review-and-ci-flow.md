@@ -31,8 +31,9 @@ outside code doesn't run on the maintainer's computer
 ([running outside code](../guides/security-check.md#running-outside-code)).
 
 **The Claude review** runs [Claude Code GitHub Actions](https://code.claude.com/docs/en/github-actions)
-with `CLAUDE_CODE_OAUTH_TOKEN`, so it uses the maintainer's Claude subscription (Team plan) instead
-of API billing. A public repository's workflow gets no secrets on a fork's pull request.
+with two accounts' subscription tokens tried in order (`CLAUDE_CODE_OAUTH_TOKEN_FFA` on Mythos, then
+`CLAUDE_CODE_OAUTH_TOKEN_PERSONAL` on Fable: [the tokens](../reference/secrets.md)), so it
+uses Claude subscriptions instead of API billing. A public repository's workflow gets no secrets on a fork's pull request.
 
 **Not used: the hosted [Code Review](https://code.claude.com/docs/en/code-review).** It is for Team
 and Enterprise plans, offers no model choice, and is billed as

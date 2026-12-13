@@ -55,5 +55,12 @@ class ThreadChatItemsTest {
         val own = entry("own", 35, "notice", data = buildJsonObject { put("decision", true); put("status", "pending") })
         val answered = entry("answered", 36, "notice", data = buildJsonObject { put("decision", true); put("status", "answered") })
         assertEquals("own", pinnedDecision(listOf(own, answered), emptyList(), task.copy(card = null))?.id)
+
+        // A rewound card is no card: neither the transcript's nor the chat's copy pins it.
+        val removed = entry("removed", 37, "notice", botId = "b", data = buildJsonObject {
+            put("decision", true); put("status", "pending"); put("removed", true)
+        })
+        assertEquals("own", pinnedDecision(listOf(own, removed), emptyList(), task.copy(card = null))?.id)
+        assertEquals(null, pinnedDecision(emptyList(), listOf(removed), WorkTask("task", status = WorkStatus.NeedsYou, thread = "thread-1", card = TaskCard("removed"))))
     }
 }

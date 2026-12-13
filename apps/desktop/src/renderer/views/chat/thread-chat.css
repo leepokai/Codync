@@ -42,9 +42,12 @@
 .thread-chat .work-thread-read-only {
   padding-top: 4px;
 }
-/* The unanswered choice card pinned over the thread's message box. */
+/* The unanswered choice card pinned over the thread's message box, in the same reading column. */
 .thread-pinned-decision {
   padding: 8px 16px 0;
+  max-width: var(--column);
+  margin: 0 auto;
+  width: 100%;
 }
 /* The thread's status, after its title in the window's bar. */
 .window-bar-status {

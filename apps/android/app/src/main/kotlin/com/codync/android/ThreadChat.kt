@@ -157,8 +157,8 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     // What it put in the bot's chat, and the card it waits on, maybe further back than the rows loaded.
     val needsYou = task.status == WorkStatus.NeedsYou
     // Again once the chat's own paging (or the app's loading) ends: [holdChat] doesn't start while it runs.
-    var held by remember(bot.id, needsYou) { mutableStateOf(false) }
-    LaunchedEffect(bot.id, needsYou, state.loading, historyKey(bot.id) in state.busy) { if (!held) held = store.holdChat(bot.id, task.takeIf { needsYou }) }
+    var held by remember(bot.id, needsYou, task.card?.id) { mutableStateOf(false) }
+    LaunchedEffect(bot.id, needsYou, task.card?.id, state.loading, historyKey(bot.id) in state.busy) { if (!held) held = store.holdChat(bot.id, task.takeIf { needsYou }) }
     val all = state.threadEntries[threadId].orEmpty()
     val thread = threadTranscript(all)
     // As in a chat: while the thread's turn runs, what the user wrote waits over the composer, not among the rows.
@@ -221,7 +221,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                     androidx.compose.runtime.CompositionLocalProvider(LocalInThread provides true) {
                         DecisionCard(card, answering = "decision:" + card.id in state.busy, respond = { store.decide(card, it) },
                             // Own words answer the card as a message in the thread, never to its own id (iOS `send(_:to:)`).
-                            reply = { if (threadId != null) store.sendTextToThread(bot.id, task.id, it) else store.sendText(card.botId, it) })
+                            reply = { store.sendTextToThread(bot.id, task.id, it) })
                     }
                 }
             }
@@ -355,10 +355,11 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
 /** The thread's unanswered choice card pinned over its composer: a task's card in its bot's chat, or a plan thread's
  *  own latest one. Pinning it takes it out of the scrolling rows while it waits. */
 internal fun pinnedDecision(entries: List<Entry>, chat: List<Entry>, task: WorkTask): Entry? {
+    val pending = { it: Entry -> it.isDecision && it.decisionStatus == DecisionStatus.Pending && !it.isRemoved }
     task.card?.id?.let { id ->
-        chat.firstOrNull { it.id == id && it.isDecision && it.decisionStatus == DecisionStatus.Pending }?.let { return it }
+        chat.firstOrNull { it.id == id && pending(it) }?.let { return it }
     }
-    return entries.lastOrNull { it.isDecision && it.decisionStatus == DecisionStatus.Pending }
+    return entries.lastOrNull(pending)
 }
 
 /**

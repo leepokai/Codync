@@ -100,7 +100,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   // The card it waits on is the bot's chat's, maybe further back than the pages loaded: read back to it.
   useEffect(() => {
     if (task.status === 'needsYou') void store.cardOf(bot.id, task.id).catch((e: unknown) => store.setError(e instanceof Error ? e.message : String(e)))
-  }, [store, bot.id, task.id, task.status])
+  }, [store, bot.id, task.id, task.status, task.card?.id])
   const threadDraftKey = `${bot.id}/thread/${task.id}`
   const view = useRef<HTMLDivElement>(null)
   const panel = useSidePanel(view, keepsPanel ? threadDraftKey : null)
@@ -261,8 +261,8 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
                     entry={pinned}
                     answering={store.answering.get(pinned.id) ?? null}
                     respond={(option) => store.decide(pinned, option)}
-                    // Own words answer the card as a message in the thread, never to its own id.
-                    reply={(text) => (task.thread ? store.sendToThread(thread, threadId, text) : store.send(text, pinned.botId))}
+                    // Own words answer the card as a message in the thread, never to its own id or the bot's chat.
+                    reply={(text) => store.sendToThread(thread, threadId, text)}
                   />
                 </div>
               ) : null}

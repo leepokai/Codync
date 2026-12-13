@@ -522,6 +522,10 @@ test("a thread pins the unanswered choice card it waits on over its composer", (
   assert.equal(pinnedThreadDecision([], [waiting], 'shared')?.id, 'shared')
   assert.equal(pinnedThreadDecision([own, answered], [], undefined)?.id, 'own')
   assert.equal(pinnedThreadDecision([answered], [], undefined), undefined)
+  // A rewound card is no card: neither the chat's copy nor the transcript's pins it.
+  const removed = entry('removed', { decision: true, status: 'pending', removed: true }, 40)
+  assert.equal(pinnedThreadDecision([own, removed], [], undefined)?.id, 'own')
+  assert.equal(pinnedThreadDecision([], [removed], 'removed'), undefined)
 })
 
 

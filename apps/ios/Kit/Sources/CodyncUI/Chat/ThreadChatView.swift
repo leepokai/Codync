@@ -163,7 +163,7 @@ struct ThreadChatView: View {
             .readsInstalledSkills()
             // The card it waits on is the bot's chat's, maybe further back than the pages loaded: read back to it. A
             // plan's start card is in its own transcript.
-            .task(id: task.status == .needsYou) { if task.status == .needsYou, !task.isPlan { _ = await model.card(for: task, in: botId) } }
+            .task(id: task.status == .needsYou && !task.isPlan ? task.card?.id : nil) { if task.status == .needsYou, !task.isPlan { _ = await model.card(for: task, in: botId) } }
             .stopWorkDialog(isPresented: $confirmingStop) { model.stopWork(botId, task: task.id) }
             .workQuestion($question)
             .codyncSheet(isPresented: $showingUsage) { ThreadUsageSheet(botId: botId, task: task) }
@@ -212,7 +212,7 @@ struct ThreadChatView: View {
     /// The thread's unanswered choice card pinned over its composer: its task's card in the bot's chat, or a plan
     /// thread's own latest one. Pinning it takes it out of the scrolling rows while it waits.
     private func pinnedDecision(_ entries: [Entry], task: WorkTask) -> Entry? {
-        let pending = { (entry: Entry) in entry.kind == "notice" && entry.data.decision == true && entry.data.decisionStatus == .pending }
+        let pending = { (entry: Entry) in entry.kind == "notice" && entry.data.decision == true && entry.data.decisionStatus == .pending && entry.data.removed != true }
         if let shared = model.chat(botId).card(for: task), pending(shared) { return shared }
         return entries.last(where: pending)
     }
@@ -406,7 +406,7 @@ struct ThreadChatView: View {
                 DecisionCard(entry: pinned, answering: model.answering[pinned.id]) { option in
                     model.decide(pinned, option: option)
                 } reply: { text in
-                    if let thread = task.workThread(of: botId) { model.send(text, to: thread) } else { model.send(text, to: pinned.botId) }
+                    if let thread = task.workThread(of: botId) { model.send(text, to: thread) }
                 }
                 .padding(.horizontal, 16)
             }

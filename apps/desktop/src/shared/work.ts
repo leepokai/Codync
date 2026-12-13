@@ -895,7 +895,7 @@ export function threadEntries(entries: Entry[], chat: Entry[] = [], threadId = '
 /** A thread's unanswered choice card pinned over its composer: its task's card in the bot's chat (`cardId`), or a
  * plan thread's own latest one. The thread view takes it out of the scrolling rows while it waits. */
 export function pinnedThreadDecision(entries: Entry[], chat: Entry[], cardId?: string): Entry | undefined {
-  const pending = (e: Entry) => e.kind === 'notice' && e.data.decision === true && e.data.status === 'pending'
+  const pending = (e: Entry) => e.kind === 'notice' && e.data.decision === true && e.data.status === 'pending' && !e.data.removed
   const shared = cardId ? chat.find((e) => e.id === cardId && pending(e)) : undefined
   return shared ?? entries.findLast(pending)
 }

@@ -346,7 +346,7 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
 `{time}` templates, and the terminal fills its phrase the way it fills the banner):
 
 - **Settings → Agent card** (the Settings page of the bot's details): while on a fallback, a first row worded as the
-  message box's status row, "Using Codex: Claude Code reached its usage limit, resets 3:00 PM" (only a usage limit gives
+  whole sentence the message box's status row reads on hover, "Using Codex: Claude Code reached its usage limit, resets 3:00 PM" (only a usage limit gives
   a reset time: another rest names its reason as the chat does, "Using Codex while Claude Code is signed out", none says
   "… can't answer", and once its own agent rests no more, "Claude Code has recovered; your next message goes back to
   it") with **Switch back** (a login on a login profile goes by it, "Claude Code (Work)", and when both are one agent so does the

@@ -3,7 +3,7 @@
 //! as requests.
 
 use super::Reader;
-use super::config::{self, Config, Preset};
+use super::config::{self, Config};
 use super::input;
 use super::question;
 use crate::acp::{AUTH_REQUIRED, Acp, Incoming, Request};
@@ -72,7 +72,8 @@ pub struct Session {
 /// Settings the client changed since the last turn.
 #[derive(Default)]
 struct Changes {
-    mode: Option<Preset>,
+    /// What puts the thread in the mode the client picked (`Config::switch`).
+    mode: Option<Value>,
     model: Option<String>,
     effort: Option<String>,
 }
@@ -80,7 +81,7 @@ struct Changes {
 impl Changes {
     /// Takes back `unsent` changes for the next turn, where the client hasn't made newer ones meanwhile.
     fn keep_newer(&mut self, unsent: Self) {
-        self.mode = self.mode.or(unsent.mode);
+        self.mode = self.mode.take().or(unsent.mode);
         self.model = self.model.take().or(unsent.model);
         self.effort = self.effort.take().or(unsent.effort);
     }
@@ -194,7 +195,7 @@ impl Session {
             self.acp.request("thread/compact/start", json!({"threadId": self.id})).await
         } else {
             let sent = std::mem::take(&mut *self.changed.lock().await);
-            let started = self.acp.request("turn/start", self.turn_params(prompt, &sent).await).await;
+            let started = self.acp.request("turn/start", self.turn_params(prompt, &sent)).await;
             if started.is_err() {
                 // Codex took none of it: the next turn sends it again, unless the client has changed it since.
                 self.changed.lock().await.keep_newer(sent);
@@ -229,12 +230,10 @@ impl Session {
     }
 
     /// `turn/start`'s params, with what the client `changed` since the last turn (Codex keeps it for later turns).
-    async fn turn_params(&self, prompt: &Value, changed: &Changes) -> Value {
+    fn turn_params(&self, prompt: &Value, changed: &Changes) -> Value {
         let mut params = json!({"threadId": self.id, "input": input::user_input(prompt)});
-        if let Some(preset) = changed.mode {
-            params["approvalPolicy"] = preset.approval.into();
-            params["approvalsReviewer"] = preset.reviewer.into();
-            params["sandboxPolicy"] = preset.sandbox_policy(&self.config.lock().await.opened_sandbox);
+        for (key, value) in changed.mode.as_ref().and_then(Value::as_object).into_iter().flatten() {
+            params[key] = value.clone();
         }
         if let Some(model) = &changed.model {
             params["model"] = model.as_str().into();
@@ -322,12 +321,9 @@ impl Session {
     }
 
     pub async fn set_mode(&self, mode: &str) -> Result<(), RpcError> {
-        if mode == config::CUSTOM && self.config.lock().await.mode.is_none() {
-            return Ok(());
-        }
-        let preset = Preset::by_id(mode).ok_or_else(|| RpcError::new(INVALID_PARAMS, format!("no mode {mode}")))?;
-        self.config.lock().await.mode = Some(preset);
-        self.changed.lock().await.mode = Some(preset);
+        let params = self.config.lock().await.switch(mode);
+        let params = params.ok_or_else(|| RpcError::new(INVALID_PARAMS, format!("no mode {mode}")))?;
+        self.changed.lock().await.mode = Some(params);
         self.client.update(&self.id, json!({"sessionUpdate": "current_mode_update", "currentModeId": mode})).await?;
         Ok(())
     }
@@ -615,7 +611,6 @@ fn turn_usage(before: &Value, after: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::native::codex::config::PRESETS;
 
     #[test]
     fn a_turns_usage_is_what_the_threads_totals_grew_by() {
@@ -654,10 +649,14 @@ mod tests {
 
     #[test]
     fn a_turn_codex_refused_keeps_its_changes_for_the_next_unless_newer_ones_came() {
-        let unsent = Changes { mode: Some(PRESETS[0]), model: Some("gpt-a".into()), effort: Some("low".into()) };
+        let unsent = Changes {
+            mode: Some(json!({"approvalPolicy": "never"})),
+            model: Some("gpt-a".into()),
+            effort: Some("low".into()),
+        };
         let mut since = Changes { model: Some("gpt-b".into()), ..Changes::default() };
         since.keep_newer(unsent);
-        assert_eq!(since.mode, Some(PRESETS[0]));
+        assert_eq!(since.mode, Some(json!({"approvalPolicy": "never"})));
         assert_eq!(since.model.as_deref(), Some("gpt-b"), "the newer choice wins");
         assert_eq!(since.effort.as_deref(), Some("low"));
     }

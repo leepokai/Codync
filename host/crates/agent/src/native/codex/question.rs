@@ -18,7 +18,8 @@ pub async fn answers<F: Future<Output = Value>>(params: &Value, mut ask: impl Fn
 }
 
 /// The form that asks `question` (one of the request's `questions`): its id and requested schema, a choice among its
-/// options. `None` for a secret one, whose answer a card would show in the chat, or one with no options to pick.
+/// options, each answered with its label. `None` for a secret one, whose answer a card would show in the chat, or one
+/// with no options to pick.
 fn form(question: &Value) -> Option<(&str, Value)> {
     if question["isSecret"] == true {
         return None;
@@ -28,8 +29,8 @@ fn form(question: &Value) -> Option<(&str, Value)> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|o| o["label"].as_str())
-        .map(|label| json!({"const": label, "title": label}))
+        .filter_map(|o| Some((o["label"].as_str()?, o["description"].as_str().unwrap_or_default())))
+        .map(|(label, about)| json!({"const": label, "title": title(label, about)}))
         .collect();
     if options.is_empty() {
         return None;
@@ -37,6 +38,16 @@ fn form(question: &Value) -> Option<(&str, Value)> {
     let field = json!({"type": "string", "title": question["header"], "oneOf": options});
     Some((id, json!({"type": "object", "properties": {id: field}, "required": [id]})))
 }
+
+/// What a card shows for an option: its label and Codex's description of it, so the user sees the trade-off; the label
+/// alone without one, or where both would pass the [`MAX_TITLE`] a card takes.
+fn title(label: &str, about: &str) -> String {
+    let both = format!("{label}: {about}");
+    if about.is_empty() || both.chars().count() > MAX_TITLE { label.to_owned() } else { both }
+}
+
+/// The longest option a choice card takes (the host's `decision::options`); a longer one would lose the whole card.
+const MAX_TITLE: usize = 200;
 
 /// The option the user picked for question `id`, from the form's `{action, content}`; `None` when they didn't answer.
 fn answer<'a>(reply: &'a Value, id: &str) -> Option<&'a str> {
@@ -61,7 +72,12 @@ mod tests {
         let (id, schema) = form(&question).expect("a form");
         assert_eq!(id, "db");
         assert_eq!(schema["required"], json!(["db"]));
-        assert_eq!(schema["properties"]["db"]["oneOf"][1], json!({"const": "SQLite", "title": "SQLite"}));
+        assert_eq!(schema["properties"]["db"]["oneOf"][1], json!({"const": "SQLite", "title": "SQLite: File"}));
+        let mut bare = question;
+        bare["options"][0]["description"] = "".into();
+        let (_, schema) = form(&bare).expect("a form");
+        assert_eq!(schema["properties"]["db"]["oneOf"][0], json!({"const": "Postgres", "title": "Postgres"}));
+        assert_eq!(title("SQLite", &"long ".repeat(50)), "SQLite", "too long for a card");
     }
 
     #[test]

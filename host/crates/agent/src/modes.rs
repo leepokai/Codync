@@ -24,6 +24,10 @@ pub const ASK: &str = "ask";
 /// with bypass and full access ([`asks_nothing`]). Not `approve`: that is Goose's mode that asks before every tool.
 pub const APPROVE: &str = "approveAll";
 
+/// Codex's mode (Codync's adapter) for a thread its own config opened in no preset: only that session lists it, and
+/// clients aren't offered it ([`Modes::catalog`]), since Ask me ([`ASK`]) already means the mode a session opened in.
+pub const CODEX_CUSTOM: &str = "custom";
+
 /// One mode, with the agent's own id and words.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mode {
@@ -216,6 +220,8 @@ impl Modes {
         // Another agent's mode under Codync's id for Auto (Goose's approves every tool call) can't be told apart from
         // it, so it isn't offered.
         modes.retain(|m| m.id != AUTO || auto == Some(AUTO));
+        // Not every session of the agent has it, so a bot set to it would find it missing on the next.
+        modes.retain(|m| m.id != CODEX_CUSTOM);
         modes.sort_by_key(|m| Some(m.id.as_str()) != auto);
         for mode in &mut modes {
             mode.id = self.catalog_id(mode);
@@ -439,6 +445,17 @@ mod tests {
         assert_eq!(kept("read-only").as_deref(), Some("plan"), "an equal rank is stored under its catalog id");
         // A ceiling still lowers bypass to what it allows.
         assert_eq!(agy.under(Some(BYPASS), Ceiling::Ask).map(|m| m.id.as_str()), Some("default"));
+    }
+
+    #[test]
+    fn codexs_custom_mode_is_never_offered_to_clients() {
+        let mut custom = codex();
+        custom["configOptions"][0]["currentValue"] = CODEX_CUSTOM.into();
+        let options = custom["configOptions"][0]["options"].as_array_mut().expect("options");
+        options.push(json!({"value": CODEX_CUSTOM, "name": "Custom"}));
+        let modes = Modes::from_session(&custom, "codex").expect("modes");
+        assert!(modes.catalog().as_array().expect("a list").iter().all(|m| m["id"] != CODEX_CUSTOM));
+        assert_eq!(switch(Some(&modes), Some(ASK)), Switch::Stay, "Ask me is the mode it opened in");
     }
 
     #[test]

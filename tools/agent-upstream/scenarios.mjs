@@ -375,8 +375,9 @@ const question = {
     const sent = t.send(bot.id, `${mark}: ask me which database to use`);
     let card;
     await t.until(async () => (card = (await t.history(bot.id)).find((e) => e.kind === "notice" && e.data.decision && e.data.status === "pending")), "the question's card");
-    if (JSON.stringify(card.data.choices) !== JSON.stringify(["Postgres", "SQLite"])) throw new Error(`the card offers ${JSON.stringify(card.data.choices)}`);
-    await t.api("respondDecision", { entryId: card.id, option: "SQLite" });
+    const choices = ["Postgres: A server", "SQLite: A file"];
+    if (JSON.stringify(card.data.choices) !== JSON.stringify(choices)) throw new Error(`the card offers ${JSON.stringify(card.data.choices)}`);
+    await t.api("respondDecision", { entryId: card.id, option: choices[1] });
     const answer = await sent.done;
     completed(answer, await t.history(bot.id));
     if (!/SQLite/u.test(answer.reply ?? "")) throw new Error(`the model didn't get the pick back: ${answer.reply}`);

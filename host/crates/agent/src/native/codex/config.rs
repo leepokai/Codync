@@ -8,9 +8,10 @@ pub const MODE: &str = "mode";
 pub const MODEL: &str = "model";
 pub const EFFORT: &str = "reasoning_effort";
 
-/// The mode a thread is in when Codex's config opened it in no preset (another approval policy, say): listed only then,
-/// so the session shows the mode it really runs in. It can't be picked back once left.
-pub const CUSTOM: &str = "custom";
+/// The mode a thread is in when Codex's config opened it in no preset (another approval policy, say): listed only on
+/// such a session, so it shows the mode it really runs in and can go back to it (Ask me, or after a ceiling's turn).
+/// Clients don't offer it ([`crate::modes::Modes::catalog`]): Ask me is that choice on every session.
+pub const CUSTOM: &str = crate::modes::CODEX_CUSTOM;
 
 /// One approval preset: how Codex asks, who reviews what it asks, and its sandbox.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,9 +90,16 @@ impl Preset {
 
     /// `turn/start`'s `sandboxPolicy` for it: the one the thread `opened` with where it is of the same type, so the
     /// writable folders and network access Codex's config gave it stay.
-    pub fn sandbox_policy(self, opened: &Value) -> Value {
+    fn sandbox_policy(self, opened: &Value) -> Value {
         if opened["type"] == self.policy_type() { opened.clone() } else { json!({"type": self.policy_type()}) }
     }
+}
+
+/// `turn/start`'s `approvalPolicy`, `approvalsReviewer` and `sandboxPolicy` that put a thread in a mode; those Codex
+/// didn't report are left out.
+fn mode_params(approval: &Value, reviewer: &Value, sandbox: &Value) -> Value {
+    let fields = [("approvalPolicy", approval), ("approvalsReviewer", reviewer), ("sandboxPolicy", sandbox)];
+    Value::Object(fields.into_iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.to_owned(), v.clone())).collect())
 }
 
 /// What a session runs with now.
@@ -101,10 +109,13 @@ pub struct Config {
     models: Vec<Value>,
     pub model: String,
     pub effort: Option<String>,
-    /// `None`: the thread is still in the [`CUSTOM`] mode it opened in.
+    /// `None`: the thread is in the [`CUSTOM`] mode it opened in.
     pub mode: Option<Preset>,
     /// The sandbox policy the thread opened with.
-    pub opened_sandbox: Value,
+    opened_sandbox: Value,
+    /// What puts the thread back in the [`CUSTOM`] mode it opened in ([`mode_params`]); `None` when it opened in a
+    /// preset.
+    custom: Option<Value>,
 }
 
 impl Config {
@@ -116,14 +127,30 @@ impl Config {
             effort: opened["reasoningEffort"].as_str().map(str::to_owned),
             mode: Preset::of(opened),
             opened_sandbox: opened["sandbox"].clone(),
+            custom: Preset::of(opened)
+                .is_none()
+                .then(|| mode_params(&opened["approvalPolicy"], &opened["approvalsReviewer"], &opened["sandbox"])),
         }
     }
 
-    /// The modes it lists: Codex's presets, and [`CUSTOM`] while the thread is still in it.
+    /// Puts the thread in mode `id`: what `turn/start` sends for it ([`mode_params`]), `None` for a mode it lacks.
+    pub fn switch(&mut self, id: &str) -> Option<Value> {
+        if id == CUSTOM {
+            let params = self.custom.clone()?;
+            self.mode = None;
+            return Some(params);
+        }
+        let preset = Preset::by_id(id)?;
+        self.mode = Some(preset);
+        let sandbox = preset.sandbox_policy(&self.opened_sandbox);
+        Some(mode_params(&Value::from(preset.approval), &Value::from(preset.reviewer), &sandbox))
+    }
+
+    /// The modes it lists: Codex's presets, and [`CUSTOM`] when the thread opened in it.
     fn modes(&self) -> Vec<Value> {
         let mut modes: Vec<Value> =
             PRESETS.iter().map(|p| json!({"id": p.id, "name": p.name, "description": p.description})).collect();
-        if self.mode.is_none() {
+        if self.custom.is_some() {
             modes.push(json!({"id": CUSTOM, "name": "Custom", "description": "As Codex's config.toml sets it"}));
         }
         modes
@@ -236,9 +263,35 @@ mod tests {
 
     #[test]
     fn switching_keeps_the_sandbox_codex_opened_with_where_it_is_the_same_kind() {
-        let opened = json!({"type": "workspaceWrite", "writableRoots": ["/extra"], "networkAccess": true});
-        assert_eq!(Preset::by_id("agent").unwrap().sandbox_policy(&opened), opened);
-        assert_eq!(Preset::by_id("read-only").unwrap().sandbox_policy(&opened), json!({"type": "readOnly"}));
+        let sandbox = json!({"type": "workspaceWrite", "writableRoots": ["/extra"], "networkAccess": true});
+        let mut config = Config::new(
+            &json!({"model": "m", "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": sandbox}),
+            models(),
+        );
+        assert_eq!(config.switch("agent").expect("a preset")["sandboxPolicy"], sandbox);
+        assert_eq!(config.switch("read-only").expect("a preset")["sandboxPolicy"], json!({"type": "readOnly"}));
+        assert_eq!(config.switch(CUSTOM), None, "it opened in a preset");
+    }
+
+    #[test]
+    fn a_thread_that_opened_in_custom_can_go_back_to_it_after_a_preset() {
+        let sandbox = json!({"type": "workspaceWrite", "writableRoots": ["/extra"]});
+        let opened =
+            json!({"model": "m", "approvalPolicy": "untrusted", "approvalsReviewer": "user", "sandbox": sandbox});
+        let mut config = Config::new(&opened, models());
+        let full = config.switch("agent-full-access").expect("a preset");
+        assert_eq!(full["approvalPolicy"], "never");
+        let fields = config.session_fields();
+        assert_eq!(fields["modes"]["currentModeId"], "agent-full-access");
+        let mut modes = crate::modes::Modes::from_session(&fields, "codex").expect("modes");
+        modes.opening = Some(CUSTOM.to_owned());
+        let back = crate::modes::switch(Some(&modes), Some(crate::modes::ASK));
+        assert!(matches!(back, crate::modes::Switch::To(m) if m.id == CUSTOM), "Ask me goes back to it: {back:?}");
+        assert_eq!(
+            config.switch(CUSTOM),
+            Some(json!({"approvalPolicy": "untrusted", "approvalsReviewer": "user", "sandboxPolicy": sandbox}))
+        );
+        assert_eq!(config.session_fields()["modes"]["currentModeId"], CUSTOM);
     }
 
     #[test]

@@ -59,9 +59,11 @@ may lack `--replay-user-messages` or protocol v2 requests.
 
 Config option ids are the ones the registry adapters used (`mode`, `model`, `effort`, `fast`; Codex `mode`, `model`,
 `reasoning_effort`; Codex's modes `read-only`, `workspace` "Default", `agent` "Auto review", `agent-full-access`, and `custom`
-while the thread is still in a mode Codex's config opened it in that none of them is), so saved bots keep their
-choices. Switching to a preset keeps the sandbox the thread opened with (its writable folders, network) where it is of
-the same kind. Why Fast mode is off travels after " — " in the option's description, where `config.rs` reads it.
+on a thread Codex's config opened in a mode none of them is), so saved bots keep their choices. Switching to a preset
+keeps the sandbox the thread opened with (its writable folders, network) where it is of the same kind; switching back
+to `custom` sends the approval policy, reviewer and sandbox the thread opened with again, so Ask me and the turn after
+a ceiling's return to it. Clients aren't offered `custom` (`Modes::catalog`): not every session has it, and Ask me
+already means it. A question's options are titled "label: description" on its card and answered with the label. Why Fast mode is off travels after " — " in the option's description, where `config.rs` reads it.
 
 ## Analytics
 

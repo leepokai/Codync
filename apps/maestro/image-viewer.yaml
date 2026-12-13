@@ -113,7 +113,14 @@ onFlowComplete:
       - extendedWaitUntil:
           visible: "(Save to Files|Save Image)"
           timeout: 20000
-      - tapOn: "Close"
+      # The share sheet's own close button, at its top trailing corner: a "Close" (or its id, `header.closeButton`) the
+      # sheet's process reports lands off the button on iOS 27, so the sheet stayed up (2026-12-12).
+      - waitForAnimationToEnd
+      - tapOn:
+          point: "90%,12%"
+      - extendedWaitUntil:
+          notVisible: "(Save to Files|Save Image)"
+          timeout: 10000
       - tapOn: "Close"
       - extendedWaitUntil:
           visible: ".*Downloaded"

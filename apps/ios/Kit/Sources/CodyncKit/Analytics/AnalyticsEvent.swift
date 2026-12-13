@@ -51,6 +51,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// typing wasn't confirmed.
     case setupTerminalFailed(SetupTerminalFailure)
     case settingChanged(Setting, on: Bool)
+    /// How much a computer notifies on this device was picked.
+    case notificationLevelSet(NotificationLevel)
     /// How a list is laid out, a choice in its filter menu (the desktop's): grouped, sorted.
     case listLayoutChanged(ListName, option: ListOption, on: Bool)
     /// A folded Threads heading showed a coral mark (once per app session): whose thread gave it and whether its
@@ -102,6 +104,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case devServerAction(DevServerUse)
     /// A voice note started from its beginning, or which step broke (`nil`: it played); never which note.
     case voiceNotePlayed(VoiceNoteFailure?)
+    /// A shared PDF or text file shown in the app, or why it couldn't be (`nil`: it opened); never which file.
+    case filePreviewOpened(SharedFile.Preview, PreviewFailure?)
     /// Find in a conversation opened.
     case conversationFindOpened
     /// A search in the find bar settled: whether it found anything, never the text.
@@ -210,6 +214,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum PasteFailure: String, Sendable { case unreadable, tooLarge = "too_large" }
     public enum DevServerUse: String, Sendable { case open, copy }
     public enum VoiceNoteFailure: String, Sendable { case load, playback }
+    /// `load`: the file didn't arrive whole; `content`: damaged, locked or not UTF-8.
+    public enum PreviewFailure: String, Sendable { case load, content }
     /// One share: how it ended, how many files went, whether it had text, and whether its bot came from Recent.
     /// Codable: the share extension can't send analytics, so it leaves this for the app (`Analytics.queueShare`).
     public struct ShareSent: Codable, Equatable, Sendable {
@@ -391,6 +397,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .setupTerminalUsed: "setup_terminal_used"
         case .setupTerminalFailed: "setup_terminal_failed"
         case .settingChanged: "setting_changed"
+        case .notificationLevelSet: "notification_level_set"
         case .listLayoutChanged: "list_layout_changed"
         case .threadsHeadingMark: "threads_heading_mark"
         case .botDragRefused: "bot_drag_refused"
@@ -414,6 +421,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .whatsNewShown: "whats_new_shown"
         case .devServerAction: "dev_server_action"
         case .voiceNotePlayed: "voice_note_played"
+        case .filePreviewOpened: "file_preview_opened"
         case .conversationFindOpened: "conversation_find_opened"
         case .conversationFindSearched: "conversation_find_searched"
         case .quoteOpened: "quote_opened"
@@ -494,6 +502,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .setupTerminalUsed(action): return ["action": .string(action.rawValue)]
         case let .setupTerminalFailed(reason): return ["reason": .string(reason.rawValue)]
         case let .settingChanged(setting, on): return ["setting": .string(setting.rawValue), "on": .bool(on)]
+        case let .notificationLevelSet(level): return ["level": .string(level.rawValue)]
         case let .listLayoutChanged(list, option, on): return ["list": .string(list.rawValue), "option": .string(option.rawValue), "on": .bool(on)]
         case let .threadsHeadingMark(source, botStatus): return ["source": .string(source.rawValue), "bot_status": .bool(botStatus)]
         case let .botDragRefused(grouped): return ["grouped": .bool(grouped)]
@@ -517,6 +526,11 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .voiceNotePlayed(failure):
             guard let failure else { return ["outcome": .string("played")] }
             return ["outcome": .string("failed"), "error": .string(failure.rawValue)]
+        case let .filePreviewOpened(kind, failure):
+            var p: [String: Analytics.Value] = ["kind": .string(kind.rawValue),
+                                                "outcome": .string(failure == nil ? "opened" : "failed")]
+            p["error"] = failure.map { .string($0.rawValue) }
+            return p
         case let .screenViewed(screen), let .remoteScreenPaused(screen): return ["screen": .string(screen.rawValue)]
         case let .draftFilesRestoreFailed(files): return ["files": .int(files)]
         case let .composerFilesPasted(from, files, failure):

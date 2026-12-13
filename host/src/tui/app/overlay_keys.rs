@@ -70,6 +70,7 @@ impl App {
             Action::AutoOrder => self.toggle_auto_order(),
             Action::AutoResend => self.toggle_auto_resend(),
             Action::ThreadKeep(days) => self.set_thread_keep(days),
+            Action::NotifyLevel(level) => self.pick_notification_level(level),
             Action::ComputerName => self.ask_computer_name(),
             Action::ResetCredentials => self.ask_reset_credentials(),
             Action::AboutAnalytics => self.overlays.push(Overlay::Analytics(AnalyticsSheet::default())),

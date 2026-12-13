@@ -8,6 +8,7 @@ import { Spinner } from '../../components/Controls'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { AttachmentImage, AttachmentViewer, attachmentSymbol, type ImageSource } from './Attachments'
+import { FilePreview } from './FilePreview'
 import { cardActions, cardDetail, cardKeyAction, clickRunsFirstAction, downloadAction, downloadDetail } from './file-card'
 import { ImageContextMenu } from './ImageContextMenu'
 import { imageCopyItems, type MessageMenu } from './use-image-actions'
@@ -88,8 +89,10 @@ function useFileStop(entry: Entry, file: SharedFile, message: MessageMenu, audio
   const menu = useContextMenu()
   const image: ImageSource = { file, entryId: entry.id }
   const view = () => setViewing(true)
+  const [previewing, setPreviewing] = useState(false)
+  const preview = file.preview ? () => setPreviewing(true) : undefined
   const download = () => store.fileDownloads.toggle(store.client, entry.id, file)
-  const actions = () => cardActions({ state, audio, toggle, view: showsAsImage(file) ? view : undefined, download })
+  const actions = () => cardActions({ state, audio, toggle, view: showsAsImage(file) ? view : undefined, preview, download })
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return
     const action = cardKeyAction(e, menu.open, seek ? audio : undefined)
@@ -120,6 +123,7 @@ function useFileStop(entry: Entry, file: SharedFile, message: MessageMenu, audio
     overlays: <>
       <AnchoredMenu open={menu.open} onClose={menu.close} point={menu.point} reactions={message.reactions}
         items={() => [...actions(), ...withDivider([...(showsAsImage(file) ? imageCopyItems(store, image) : []), ...message.items()])]} />
+      {file.preview ? <FilePreview entryId={entry.id} file={file} open={previewing} close={() => setPreviewing(false)} /> : null}
       <AttachmentViewer
         source={viewing ? image : null}
         close={() => setViewing(false)}

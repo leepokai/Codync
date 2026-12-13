@@ -415,7 +415,9 @@ impl Session {
         };
         if let Some(id) = own {
             let ended = if end.outcome == TurnOutcome::Failed { TaskEnd::Failed } else { TaskEnd::Completed };
-            self.task(id, TaskChange::Ended(ended)).await;
+            // Why it failed, as a prompt's answer says it: the host moves to another agent on it.
+            let error = answer(&end, result, false).err().map(|e| e.json());
+            self.report(Task { id, change: TaskChange::Ended(ended), error }).await;
         }
         if let Some(owed) = owed {
             if let Some(id) = owed.began {
@@ -453,7 +455,9 @@ impl Session {
             turn.own.take()
         };
         if let Some(id) = own {
-            self.task(id, TaskChange::Ended(TaskEnd::Failed)).await;
+            // Said, so a thread's own turn that ends with the process isn't read as one that failed without a reason.
+            let error = Some(json!({"code": -32603, "message": "Claude Code exited"}));
+            self.report(Task { id, change: TaskChange::Ended(TaskEnd::Failed), error }).await;
         }
         for id in reader.lose_running() {
             self.task(id, TaskChange::Ended(TaskEnd::Lost)).await;
@@ -461,10 +465,14 @@ impl Session {
     }
 
     async fn task(&self, id: String, change: TaskChange) {
+        self.report(Task { id, change, error: None }).await;
+    }
+
+    async fn report(&self, task: Task) {
         if !self.tasks {
             return;
         }
-        if let Some(update) = to_acp::update(&Event::Task(Task { id, change })) {
+        if let Some(update) = to_acp::update(&Event::Task(task)) {
             self.send(update).await;
         }
     }

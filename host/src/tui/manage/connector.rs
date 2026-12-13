@@ -422,7 +422,7 @@ mod tests {
     async fn check_again_is_ignored_while_the_page_checks() {
         let mut app = test_app();
         app.open_connector(&json!({"id": "c1", "name": "Plain", "needsReconnect": true, "auth": "none", "keys": []}));
-        let check = |app: &crate::tui::app::App| match app.overlays.last() {
+        let check = |app: &App| match app.overlays.last() {
             Some(Overlay::Connector(p)) => (p.check, p.loading),
             _ => panic!("the page is open"),
         };

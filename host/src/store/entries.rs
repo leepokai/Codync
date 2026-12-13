@@ -519,20 +519,6 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The user's own first message of `bot_id`'s turn `turn` still in the chat: the one that started it.
-    pub fn turn_start(&self, bot_id: &str, turn: i64) -> Option<Entry> {
-        let c = self.db.locked();
-        let row = c.query_row(
-            &format!(
-                "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND turn = ?2 AND kind = 'user' AND {NOT_REMOVED}
-                   AND json_extract(data, '$.from') IS NOT 'host' ORDER BY seq LIMIT 1"
-            ),
-            params![bot_id, turn],
-            row_entry,
-        );
-        logged("a turn's first message", row.optional()).flatten()
-    }
-
     /// The newest `kind` entry in `lane` after `after_seq`.
     pub fn last_of_kind(&self, lane: &Lane, kind: EntryKind, after_seq: i64) -> Option<Entry> {
         let c = self.db.locked();

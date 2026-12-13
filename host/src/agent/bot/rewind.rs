@@ -236,16 +236,19 @@ impl Actor {
         answer.map_err(|_| RecallRefused::Gone)
     }
 
-    /// The message a Stop just interrupted: the first of the user's own in the stopped turn, while that turn's
-    /// "Stopped." notice is the last entry of the bot's own chat (anything after it, a new message or a task's
-    /// report, means the moment passed).
+    /// The message a Stop just interrupted: the first of the user's own the stopped turn was given (all of a batch
+    /// come back, not only its last), while that turn's "Stopped." notice is the last entry of the bot's own chat
+    /// (anything after it, a new message or a task's report, means the moment passed). A turn the user's messages
+    /// didn't start (a compaction, a routine) has none: a Stop of it never takes an answered message back.
     fn stopped_message(&self) -> Option<Entry> {
         if self.turn.is_some() || self.rewinding.is_some() || self.cfg.is_thread() {
             return None;
         }
         let last = self.hub.store.history(&self.cfg.id, i64::MAX, 1).ok()?.pop()?;
         let stopped = last.kind == EntryKind::Notice.as_str() && last.data["stopReason"] == "cancelled";
-        stopped.then(|| self.hub.store.turn_start(&self.cfg.id, last.turn)).flatten()
+        // Messages already taken back left with their own notice: an older Stop's notice under them brings none.
+        let first = self.turn_entries.first().and_then(|id| self.hub.store.entry(id));
+        stopped.then(|| first.filter(|e| e.data["removed"] != true)).flatten()
     }
 
     async fn rewind_folder(&self, entry: &Entry) -> Folder {

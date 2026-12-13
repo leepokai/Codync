@@ -131,3 +131,57 @@ async fn up_after_a_stop_brings_the_stopped_message_back_and_only_then() {
     let refused = host.refused("recallStopped", json!({"botId": "nope"})).await;
     assert!(refused.contains("unknown bot"), "{refused}");
 }
+
+#[tokio::test]
+async fn up_after_a_stopped_batch_brings_every_message_of_it_back() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Batches", "rewind_agent.py", "").await;
+    host.reply(&bot, "one").await;
+    host.call("send", json!({"botId": bot, "text": "two SLOW", "clientNonce": "n-two"})).await;
+    common::eventually("the turn runs", Duration::from_secs(30), async || {
+        host.prompts(&bot).iter().any(|p| p.contains("SLOW"))
+    })
+    .await;
+    // Both wait for the slow turn, then go out together as one turn.
+    host.call("send", json!({"botId": bot, "text": "three", "clientNonce": "n-three"})).await;
+    host.call("send", json!({"botId": bot, "text": "four HOLD", "clientNonce": "n-four"})).await;
+    common::eventually("the batch runs", Duration::from_secs(30), async || {
+        host.prompts(&bot).iter().any(|p| p.contains("three") && p.contains("four HOLD"))
+    })
+    .await;
+    host.call("stop", json!({"botId": bot})).await;
+    common::eventually("the turn stopped", Duration::from_secs(30), async || just_stopped(&host, &bot).await).await;
+
+    let back = host.call("recallStopped", json!({"botId": bot, "draftMerged": false})).await;
+    assert_eq!(back["text"], "three\n\nfour HOLD", "every message of the stopped batch: {back}");
+    let left = texts(&chat(&host, &bot).await);
+    assert!(left.iter().any(|t| t.starts_with("two")), "{left:?}");
+    assert!(!left.iter().any(|t| t == "three" || t.contains("four")), "{left:?}");
+}
+
+#[tokio::test]
+async fn up_again_after_a_stopped_message_came_back_leaves_an_older_stop_alone() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Twice", "rewind_agent.py", "").await;
+    for (text, nonce) in [("one HOLD", "n-one"), ("two HOLD", "n-two")] {
+        host.call("send", json!({"botId": bot, "text": text, "clientNonce": nonce})).await;
+        common::eventually("the turn runs", Duration::from_secs(30), async || {
+            host.prompts(&bot).iter().any(|p| p.contains(text))
+        })
+        .await;
+        host.call("stop", json!({"botId": bot})).await;
+        common::eventually("the turn stopped", Duration::from_secs(30), async || just_stopped(&host, &bot).await).await;
+    }
+    let back = host.call("recallStopped", json!({"botId": bot})).await;
+    assert_eq!(back["text"], "two HOLD", "{back}");
+    assert!(just_stopped(&host, &bot).await, "the first Stop's notice is the last entry again");
+    let again = host.call("recallStopped", json!({"botId": bot})).await;
+    assert_eq!(again["refused"], "gone", "an older stopped turn stays: {again}");
+    assert!(texts(&chat(&host, &bot).await).iter().any(|t| t == "one HOLD"));
+}

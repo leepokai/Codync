@@ -105,17 +105,22 @@ assert plan < workflow.index("find . -type l") < workflow.index("rm -rf .claude-
 # The account probe, run with a stand-in `claude`: the first usable account wins; a refused token or an exhausted plan on
 # both skips the review with a green job and says why; any other failure (an outage, no answer) on both is red.
 probe = workflow.split("      - name: Find a usable account\n", 1)[1].split("        run: |\n", 1)[1].split("\n      # ", 1)[0]
-probe = "\n".join(line[10:] for line in probe.splitlines()).replace(
-    "npm install --no-save --no-audit --no-fund --prefix probe @anthropic-ai/claude-code@", 'mkdir -p probe/node_modules/.bin && cp "$FAKE" probe/node_modules/.bin/claude # ')
+probe = "\n".join(line[10:] for line in probe.splitlines())
+# The CLI is installed by a step of its own, out of reach of the tokens (its package runs an install script).
+install = workflow.split("      - name: Install Claude Code for the probe\n", 1)[1].split("      - name: ", 1)[0]
+assert "npm install" in install and "secrets." not in install and "npm install" not in probe
 answers = {
     "good": '{"type":"result","is_error":false}',
     "limit": '{"type":"result","is_error":true,"api_error_status":429,"api_error_type":"rate_limit_error","result":"usage limit reached"}',
-    "bad": '{"type":"result","is_error":true,"api_error_status":401,"api_error_type":"authentication_error","result":"Invalid bearer token"}',
+    # The real 2.1.346 CLI's answer to a refused token (trimmed of its usage fields).
+    "bad": '{"type":"result","subtype":"success","is_error":true,"api_error_status":401,"api_error_type":"authentication_error","api_error_origin":"first_party","result":"Failed to authenticate. API Error: 401 OAuth access token is invalid."}',
+    "big": '{"type":"result","is_error":true,"api_error_status":400,"api_error_type":"invalid_request_error","result":"prompt is too long: over the limit"}',
     "lines": '{"type":"result","is_error":true,"api_error_status":429,"api_error_type":"rate_limit_error","result":"usage limit reached\\nresets=3pm"}',
     "down": '{"type":"result","is_error":true,"api_error_status":529,"api_error_type":"overloaded_error","result":"Overloaded"}',
 }
 with tempfile.TemporaryDirectory() as tmp:
-    fake = pathlib.Path(tmp, "fake")
+    fake = pathlib.Path(tmp, "probe/node_modules/.bin/claude")
+    fake.parent.mkdir(parents=True)
     fake.write_text("#!/bin/bash\ncase \"$CLAUDE_CODE_OAUTH_TOKEN\" in\n" + "".join(f" {k}) echo '{v}';;\n" for k, v in answers.items())
                     + " *) echo crashed;;\nesac\n")
     fake.chmod(0o755)
@@ -125,7 +130,7 @@ with tempfile.TemporaryDirectory() as tmp:
         out.write_text("")
         summary.write_text("")
         code = subprocess.run(["bash", "-c", probe], capture_output=True, env={
-            **os.environ, "FAKE": str(fake), "RUNNER_TEMP": tmp, "GITHUB_OUTPUT": str(out),
+            **os.environ, "RUNNER_TEMP": tmp, "GITHUB_OUTPUT": str(out),
             "GITHUB_STEP_SUMMARY": str(summary), "FFA_TOKEN": ffa, "PERSONAL_TOKEN": personal}).returncode
         return code, dict(line.split("=", 1) for line in out.read_text().splitlines()), summary.read_text()
 
@@ -140,6 +145,8 @@ with tempfile.TemporaryDirectory() as tmp:
     code, outputs, _ = probed("", "lines")
     assert code == 0 and set(outputs) == {"why", "account"} and outputs["why"].endswith("usage limit reached resets=3pm"), outputs
     assert probed("down", "bad")[0] == 1 and probed("crashed", "limit")[0] == 1
+    # An error that only mentions a limit is no exhausted plan: red, not skipped.
+    assert probed("big", "big")[0] == 1
 # With none usable, no review runs, nothing fails, and the post job says the commits went unreviewed.
 for step in ("id: find_personal", "name: Fail when no account reviewed"):
     assert "contains(fromJSON('[\"ffa\",\"personal\"]'), steps.probe.outputs.account)" in workflow.split(step, 1)[1][:400], step

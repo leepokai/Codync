@@ -126,6 +126,11 @@ jobs:
       # A usable account first, FFA then PERSONAL, by the smallest call (a token tells nothing of its usage left): none
       # usable (unset, refused, out of usage) and nothing is reviewed, a green job, and the post job says so on the pull
       # request, without the reviewed mark, so the next push reviews these commits too. Any other failure here is red.
+      # Its own step, with no secret in reach of the package's install script.
+      - name: Install Claude Code for the probe
+        if: steps.diff.outputs.head
+        timeout-minutes: 5
+        run: npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/probe" @anthropic-ai/claude-code@2.1.346 > /dev/null
       - name: Find a usable account
         id: probe
         if: steps.diff.outputs.head
@@ -136,7 +141,6 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          npm install --no-save --no-audit --no-fund --prefix probe @anthropic-ai/claude-code@2.1.346 > /dev/null
           # name, token, model: 0 usable; 1 unusable (unset, refused, out of usage), with why; 2 any other failure.
           usable() {
             [ -n "$2" ] || { echo "$1: secret not set"; return 1; }
@@ -146,7 +150,7 @@ jobs:
             [ "$(jq -r .is_error <<< "$out")" = false ] && return 0
             why=$(jq -r '"\(.api_error_status // "") \(.api_error_type // "") \(.result // "" | .[:160])" | gsub("\\s+"; " ")' <<< "$out")
             echo "$1: $why"
-            grep -qiE '^(401|402|403|429) |limit|credit|billing|quota' <<< "$why" || return 2
+            grep -qiE '^(401|402|403|429) |usage limit|limit reached|credit balance|billing|quota' <<< "$why" || return 2
             return 1
           }
           account=none why='' failed=''

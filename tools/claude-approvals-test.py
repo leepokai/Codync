@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-check: every SENSITIVE path of tools/pr-gate.py is also under the sensitive rule of .claude/approvals.yml.
+"""Self-check: every tracked file that SENSITIVE (tools/pr-gate.py) matches is also under the sensitive rule of .claude/approvals.yml.
 
 python3 tools/claude-approvals-test.py
 
@@ -10,7 +10,9 @@ review passes, so a path added to one list and not the other fails here. Reads t
 
 import importlib.util
 import pathlib
+import fnmatch
 import re
+import subprocess
 import sys
 
 sys.dont_write_bytecode = True
@@ -42,13 +44,10 @@ def regex(glob):
 
 
 rules = [regex(g) for g in globs]
-missing = []
-for pattern in gate.SENSITIVE:
-    # A path the gate's fnmatch pattern matches: `*` becomes a word, a trailing `*` and `/*` a file in that folder.
-    sample = pattern.replace("/*", "/x.txt") if pattern.endswith("/*") else pattern
-    sample = sample.replace("*", "x")
-    if not any(r.match(sample) for r in rules):
-        missing.append(f"{pattern} (e.g. {sample})")
-assert not missing, "SENSITIVE paths missing from .claude/approvals.yml's sensitive rule:\n  " + "\n  ".join(missing)
+# Real tracked files, not samples: the gate's `*` crosses `/` (fnmatch), an approvals `*` does not, so a file in a
+# folder like host/src/market/oauth/ needs its own descendant pattern.
+files = subprocess.run(["git", "ls-files"], cwd=tools.parent, check=True, capture_output=True, text=True).stdout.split("\n")
+missing = [f for f in files if f and any(fnmatch.fnmatch(f, p) for p in gate.SENSITIVE) and not any(r.match(f) for r in rules)]
+assert not missing, "tracked SENSITIVE files outside .claude/approvals.yml's sensitive rule:\n  " + "\n  ".join(missing[:20])
 assert regex("**/*crypto*").match("host/src/crypto.rs") and not regex("cloud/**").match("docs/cloud/x")
 print("ok")

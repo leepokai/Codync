@@ -1,6 +1,6 @@
 ---
 name: after-code-change
-description: "Codync's flow for any code change of our own (simplify it below the light tier, walk it end to end, a pull request into dev reviewed by CI, Claude, Codex and Greptile, their real findings fixed, walk it again if code changed, docs, merge). Use from the moment a task changes code; not for docs-only changes, nor other people's issues and PRs (docs/guides/issue-pr-review.md)."
+description: "Codync's flow for any code change of our own (simplify it on the standard and full tiers, walk it end to end, a pull request into dev reviewed by CI, Claude, Codex and Greptile, their real findings fixed, walk it again if code changed, docs, merge). Use from the moment a task changes code; not for docs-only changes, nor other people's issues and PRs (docs/guides/issue-pr-review.md)."
 ---
 
 # After code change

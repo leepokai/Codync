@@ -28,8 +28,8 @@ pub enum Event {
     TurnKept,
     /// A live bot (not a thread) had no actor when a change reached it, so it got one then (`Hub::reconfigure`).
     BotActorMissing,
-    /// A bot's agent was put back on the one it left less than ten seconds before (`agent`: the one it is on again): a
-    /// client saved an old copy of the bot over the change (`hub::agent_flip`).
+    /// A client's bot form save put a bot's agent back on the one it left less than ten seconds before (`agent`: the
+    /// one it is on again): the client saved an old copy of the bot over the change (`hub::agent_flip`).
     BotAgentReverted,
     OnboardingCompleted,
     ComputerAccessFinished,

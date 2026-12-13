@@ -1,6 +1,8 @@
 //! A bot's agent put back where it came from a moment after it changed (`bot_agent_reverted`): a client saving a
-//! form it opened before the change writes the old agent over the new one. The user switching on purpose takes longer
-//! than the window, so a return inside it is this bug, which the iPhone's autosaves had (`BotDraft.edits`).
+//! form it opened before the change writes the old agent over the new one. Every agent change is noted, but only a
+//! client's form save (`Hub::save_bot_form`) that puts it back is reported: a chat's agent pick (`setChatModel`)
+//! switched back and forth is the user's own choice. Changing a form's agent back on purpose takes longer than the
+//! window, so a form's return inside it is this bug, which the iPhone's autosaves had (`BotDraft.edits`).
 
 use crate::LockExt as _;
 use std::collections::HashMap;

@@ -8,6 +8,13 @@ use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+/// Who changes a bot: a client saving its bot form, or the host itself (a chat's agent pick, a bot's own tools).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Form,
+    Host,
+}
+
 impl Hub {
     /// Makes `cfg` ready to save over `before` (none: a new bot). Called under `emit_lock`, with the save: its login
     /// profile can't be removed in between (`login_profiles::remove`).
@@ -90,6 +97,12 @@ impl Hub {
         self.update_bot_if(patch, |_| Ok(()))
     }
 
+    /// Applies `patch` from a client's bot form (`updateBot`): the one save that can carry an old copy of the bot, so
+    /// the one whose putting an agent straight back is reported (`agent_flip`).
+    pub fn save_bot_form(self: &Arc<Self>, patch: &Value) -> Result<Value> {
+        self.apply_bot_patch(patch, |_| Ok(()), Source::Form)
+    }
+
     /// Applies `patch` like [`Self::update_bot`], but runs `check` on the live row inside the same `emit_lock` as
     /// the write: a caller that waited on an approval card can refuse a stale edit without another read-then-write
     /// window.
@@ -98,9 +111,18 @@ impl Hub {
         patch: &Value,
         check: impl FnOnce(&crate::store::BotRow) -> Result<()>,
     ) -> Result<Value> {
+        self.apply_bot_patch(patch, check, Source::Host)
+    }
+
+    fn apply_bot_patch(
+        self: &Arc<Self>,
+        patch: &Value,
+        check: impl FnOnce(&crate::store::BotRow) -> Result<()>,
+        source: Source,
+    ) -> Result<Value> {
         let id = patch["id"].as_str().ok_or_else(|| anyhow!("id required"))?.to_owned();
         // Read, check, merge and save under one lock: a section rename in between would otherwise be written back.
-        let (before, cfg) = {
+        let (before, cfg, reverted) = {
             let _g = self.emit_lock.locked();
             let row = self.store.bot(&id)?.filter(|b| !b.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
             check(&row)?;
@@ -119,10 +141,13 @@ impl Hub {
             self.settle_config(&mut cfg, Some(&row.config))?;
             crate::agent::own_memory::settle(&mut cfg, &row.config, patch);
             self.store.save_bot(&cfg)?;
-            (row.config, cfg)
+            // Noted in save order, under the save's lock; every change is noted, a form's revert alone reported.
+            let flipped = cfg.backend != row.config.backend
+                && super::agent_flip::reverted(&id, &row.config.backend, &cfg.backend);
+            (row.config, cfg, flipped && source == Source::Form)
         };
         projects::changed(self, &before.projects, &cfg.projects);
-        if cfg.backend != before.backend && super::agent_flip::reverted(&id, &before.backend, &cfg.backend) {
+        if reverted {
             let properties = serde_json::Map::from_iter([("agent".to_owned(), cfg.backend.clone().into())]);
             crate::analytics::capture(self, crate::analytics::Event::BotAgentReverted, properties);
         }

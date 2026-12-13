@@ -45,6 +45,13 @@ assert gate.ci([running, failed]) == ("pending", ["test"])
 assert gate.ci([ok, failed]) == ("fail", ["test"])
 assert gate.ci([]) == ("pending", [])
 assert gate.ci([greptile_check]) == ("pending", [])
+# The Claude review is waited for, but its failure (no usable token, no answer) holds nothing; another workflow's job of
+# the same name, and its own post job (an answer whose findings weren't posted), still do.
+claude_review = {**failed, "workflowName": "Claude review", "name": "review"}
+assert gate.ci([ok, claude_review]) == ("pass", [])
+assert gate.ci([ok, {**claude_review, "status": "IN_PROGRESS", "conclusion": ""}]) == ("pending", [])
+assert gate.ci([ok, {**claude_review, "workflowName": "CI"}]) == ("fail", ["review"])
+assert gate.ci([ok, {**claude_review, "name": "post"}]) == ("fail", ["post"])
 
 # A release pull request needs the iPhone's macOS checks passed; one into dev never waits for them.
 kit = {"__typename": "CheckRun", "workflowName": "iOS Kit", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}

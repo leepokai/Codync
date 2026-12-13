@@ -10,8 +10,10 @@ base, a title into dev that isn't a Conventional Commit subject (tools/commit-ms
 is unhandled). Exit 2: not settled (checks or workflow runs not finished, fork runs awaiting approval or just approved,
 or a reviewer hasn't reported yet). Exit 3: a GitHub call failed; rerun. Exit 4: the head is not --approve-ci's SHA.
 It settles only once everything is in, so one round of fixes takes all of it: every check and workflow run on the head
-finished, also when one already failed (the Claude review is one of them), Greptile's review of the head and Codex's
-review. REVIEW_WAIT after the head's first run a silent reviewer is no longer waited for, but the head is never ready
+finished, also when one already failed, Greptile's review of the head and Codex's review. The Claude review's model
+run (ADVISORY) is waited for while it runs, but its failing or never running holds nothing: a missing or refused
+token, or a model that answered nothing, isn't the change's problem; the findings it did post still need handling.
+REVIEW_WAIT after the head's first run a silent reviewer is no longer waited for, but the head is never ready
 without Greptile's score. A conflict, a moved head or a bad title settles at once. `unhandled` is listed while it
 waits: findings can be checked, read only, before then.
 `min_score` is 4/5, and 5/5 for a pull request into dev that touches a SENSITIVE path (`sensitive` lists them).
@@ -84,6 +86,10 @@ SENSITIVE = (
     # The OS sandbox that holds agents (plan threads, sandboxed bots).
     "host/crates/sandbox/*", "host/src/sandbox/*", "host/src/sandbox.rs",
 )
+# (workflow, job) of the checks waited for but whose failure holds no merge: the Claude review's model run, whose
+# accounts may have no usable token (docs/guides/after-code-change.md#the-reviewers). Its `post` job isn't one: a
+# review that answered but whose findings weren't posted still fails.
+ADVISORY = {("Claude review", "review")}
 FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
 # (workflow, job) of the iPhone's macOS checks: kit.yml and ios-e2e.yml run only on pull requests into main
 # (docs/guides/test-stack.md#phones-in-ci). A sharded job's checks are named "<job> · <i> of <n>" (SHARD): it has
@@ -226,7 +232,7 @@ def ci(rollup):
                 failing.append(name)
         elif c.get("status") != "COMPLETED":
             pending = True
-        elif c.get("conclusion") in FAILED:
+        elif c.get("conclusion") in FAILED and (c.get("workflowName"), name) not in ADVISORY:
             failing.append(name)
     # A failure is reported once nothing is left pending, so one round of fixes takes all of them.
     return ("pending" if pending or not seen else "fail" if failing else "pass"), failing

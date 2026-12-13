@@ -64,9 +64,11 @@ import Testing
     await remote.emit(#"{"type":"bot","rev":3,"bot":{"id":"b1","name":"Ada","rev":3}}"#)
     #expect(await until { store.bots["b1"] != nil })
 
+    store.composerDrafts["b1"] = "Unsent"
     await remote.refuse("deleteBot", "Not now")
     store.delete(try #require(store.bots["b1"]))
     #expect(await until { store.bots["b1"] != nil && store.lastError != nil })
+    #expect(store.composerDrafts["b1"] == "Unsent")
 
     var elsewhere: [Bool] = []
     store.onBotDeleted = { _, other in elsewhere.append(other) }

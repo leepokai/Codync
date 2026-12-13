@@ -78,6 +78,17 @@ export class InstalledConnectorPage extends Observable {
     }
   }
 
+  /**
+   * Opens the page: its check, and the row's Reconnect when it opened from one. A sign-in starts at once; a key editor
+   * opened as the page mounts closes at once, so it waits for the first check and is skipped when the page's own
+   * Reconnect ran meanwhile; a check again is that first check, so it runs once.
+   */
+  async open(startReconnect: boolean) {
+    if (startReconnect && this.action === 'signIn') void this.reconnect()
+    await this.load()
+    if (startReconnect && this.action === 'replaceKey' && !this.reconnected) await this.reconnect()
+  }
+
   /** Signs in again (and waits for that sign-in to clear the refusal), asks for new keys, or checks again. */
   async reconnect() {
     this.reconnected = true

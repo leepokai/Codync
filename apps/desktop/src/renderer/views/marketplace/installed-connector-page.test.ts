@@ -51,3 +51,19 @@ test('a started sign-in finishes only once the refusal is cleared', () => {
   assert.equal(signInFinished(listed({ auth: 'signedOut' })), false)
   assert.equal(signInFinished(undefined), false)
 })
+
+test("opening from the row's Reconnect on a connector with no sign-in checks it once", async () => {
+  let checks = 0
+  const h = host({ listing: listed({ auth: 'none' }), details: async () => (checks++, page({ signIn: 'none', auth: 'none' })) })
+  const model = new InstalledConnectorPage(h, listed({ auth: 'none' }))
+  await model.open(true)
+  assert.equal(checks, 1)
+  assert.equal(model.replacingKey, false)
+})
+
+test("opening from the row's Reconnect on a key connector checks first, then asks for the keys", async () => {
+  const h = host({ listing: listed({ auth: 'none', keys: ['KEY'] }), details: async () => page({ signIn: 'key', keys: ['KEY'], auth: 'none' }) })
+  const model = new InstalledConnectorPage(h, listed({ auth: 'none', keys: ['KEY'] }))
+  await model.open(true)
+  assert.equal(model.replacingKey, true)
+})

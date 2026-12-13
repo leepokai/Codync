@@ -10,14 +10,12 @@ use std::io::{self, Write};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path};
 
-use crate::locks::Entry;
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
+};
 
-const FILE_READ_ATTRIBUTES: u32 = 0x80;
-const FILE_SHARE_READ_WRITE: u32 = 0x1 | 0x2;
-const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
-const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
-const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+use crate::locks::Entry;
 
 /// Replaces whatever is at `path` (absolute, resolved, inside `root`) with `entry`, recreating the folders between
 /// `root` and it; above `root` nothing is changed.
@@ -46,7 +44,7 @@ pub(crate) fn restore(root: &Path, path: &Path, entry: &Entry) -> io::Result<()>
 fn pin(dir: &Path) -> io::Result<File> {
     let file = OpenOptions::new()
         .access_mode(FILE_READ_ATTRIBUTES)
-        .share_mode(FILE_SHARE_READ_WRITE)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
         .open(dir)?;
     let attributes = file.metadata()?.file_attributes();

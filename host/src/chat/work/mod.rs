@@ -823,7 +823,7 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
 /// started, nowhere (they read it there). A report that can't be handed on stays on its task for the
 /// next host start.
 fn deliver(hub: &Hub, bot: &str, task: &Task) {
-    if task.source.is_bot() || sources::run_over(hub, task) {
+    if task.source.is_bot() || sources::run_over(task) {
         // With where its work is, as its worktree stands now.
         let Some(report) = task.report.clone().map(|report| Report { worktree: task.worktree.clone(), ..report })
         else {

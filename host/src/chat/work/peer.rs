@@ -487,6 +487,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_routines_run_works_at_the_bots_level_whatever_its_threads_mode() {
+        // Threads in the agent's default mode (none picked) work at Ask; the run, as the bot, at Allow.
+        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("no mode picked");
+        assert_eq!(
+            refusal(say(&hub, "thread-1", "r", false)),
+            "above",
+            "a thread at Ask can't have the run act for it"
+        );
+        say(&hub, "thread-r", "a", false).expect("the run tells down");
+    }
+
+    #[tokio::test]
     async fn a_thread_reaches_only_threads_at_its_level_or_below() {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
         // The app's thread, at Ask, sees and reaches no thread above it.
@@ -503,6 +516,10 @@ mod tests {
         let data = &got.iter().find(|e| from_thread(&e.data)).expect("posted").data;
         let heard = framed(data, &crate::chat::prompt::Asked::said("hi")).expect("framed");
         assert!(heard.contains("can't send it anything") && !heard.contains("Answer with"), "{heard}");
+
+        // A routine's run works as the bot does: a thread below it can't have it act for it, though it tells down.
+        assert_eq!(refusal(say(&hub, "thread-e", "r", false)), "above");
+        say(&hub, "thread-r", "e", false).expect("told down");
 
         // At one level both ways.
         say(&hub, "thread-u", "a", true).expect("same level");

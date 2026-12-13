@@ -773,7 +773,8 @@ threads without a bot, which don't talk to each other at all (`peer::takes_part`
 
 Each thread works at one access level, as a cap (`peer::level`), the same one an app's call sees it at
 (`external::level_of`, [MCP](mcp-access.md)): an app's thread at the level the user gave that app
-(`Task::started_by`), any other by its setup, Allow in a mode picked for it and Ask in the agent's default mode. A
+(`Task::started_by`), a routine's run at Allow (it runs as the bot, with its `routines` and `team` tools), any
+other by its setup, Allow in a mode picked for it and Ask in the agent's default mode. A
 thread reaches only threads at its own level or below: one above it isn't listed and refuses its message (`above`,
 without naming the thread), so an app's thread at Ask, or a thread at Ask it may write to, can't have a thread at
 Allow act for it. A message down can't ask for an answer (`one_way`): the thread below couldn't send one. These are

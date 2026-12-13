@@ -265,11 +265,11 @@ pub(super) fn resumed(hub: &Arc<Hub>, cfg: &BotConfig) {
     }
 }
 
-/// Whether `task` is a routine's run whose result its routine already has (its run is over), reopened since by a
-/// message to its thread: what it comes to now is reported to the bot's chat, as the bot's own work is.
-pub(super) fn run_over(hub: &Hub, task: &Task) -> bool {
-    let Source::Routine { run, .. } = &task.source else { return false };
-    hub.routines.run(run).is_none_or(|r| !r.status.active())
+/// Whether `task` is a routine's run that ended and was reopened since by a message to its thread (`thread::reopen`,
+/// the only thing that marks a run `restarted`: a run is never started again after a crash): its result went to its
+/// routine at its first end, and what it comes to now is reported to the bot's chat, as the bot's own work is.
+pub(super) fn run_over(task: &Task) -> bool {
+    task.source.is_routine() && task.restarted
 }
 
 /// Sends what `task` (ended, or stopped while it waited) came to where its source reads it. Whether it arrived:
@@ -425,9 +425,11 @@ mod tests {
                 "told": ["skip staging"]}}))
         .expect("a task");
 
-        assert!(!run_over(&hub, &task), "its result goes to its routine");
+        assert!(!run_over(&task), "its result goes to its routine");
         assert!(deliver(&hub, "b1", &task));
-        assert!(run_over(&hub, &task), "reopened now, it reports to the bot's chat");
+        assert!(!run_over(&task), "a run over in its routine but never reopened still isn't the chat's");
+        let reopened = Task { restarted: true, ..task };
+        assert!(run_over(&reopened), "reopened by a message, it reports to the bot's chat");
         let posted = hub.store.entry(&routines::reply_id("run")).expect("its result in the chat");
         let text = posted.data["text"].as_str().unwrap_or_default();
         assert!(text.starts_with("Three new issues.") && text.contains("> skip staging"), "{text}");

@@ -77,6 +77,8 @@ final class HostLink {
             logRefusal(refusal)
             return retry()
         }
+        // A refusal after this host is the start of a new streak: log it at once.
+        refusalLogged = [:]
         let io = DispatchIO(type: .stream, fileDescriptor: fd, queue: .main) { _ in close(fd) }
         io.setLimit(lowWater: 1)
         let c = Channel(io)

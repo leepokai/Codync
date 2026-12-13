@@ -164,6 +164,27 @@ private func socketPath() -> String {
     #expect(logged.first?.contains("wrong_signature") == true)
 }
 
+/// A refusal after a host that passed starts a new streak, logged at once.
+@Test @MainActor func aRefusalAfterAGoodHostIsLoggedAgain() async throws {
+    let host = try Host()
+    defer { host.stop() }
+    var passes = false
+    let link = HostLink(path: host.path, verify: { _ in passes ? nil : .wrongSignature })
+    defer { link.stop() }
+    var logged: [String] = []
+    link.log = { logged.append($0) }
+    link.start()
+    link.start()
+    #expect(logged.count == 1)
+    passes = true
+    link.start()
+    #expect(link.isConnected)
+    link.stop()
+    passes = false
+    link.start()
+    #expect(logged.count == 2)
+}
+
 /// A listener that isn't the host gets hung up on unread, and the real host hears about it.
 @Test @MainActor func aListenerThatFailsTheCheckIsRefusedAndReported() async throws {
     let host = try Host()

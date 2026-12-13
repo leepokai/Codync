@@ -103,6 +103,8 @@ async fn main() -> Result<()> {
                     continue;
                 }
                 tracing::info!("connected to codync-host");
+                // A refusal after this host is the start of a new streak: log it at once.
+                logged = peer::RefusalLog::default();
                 if let Err(error) = serve(sock, &backend, std::mem::take(&mut refused)).await {
                     tracing::warn!(error = format!("{error:#}"), "host link ended");
                 }

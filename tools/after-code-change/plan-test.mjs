@@ -15,6 +15,13 @@ const check = (ok, what) => {
   }
 }
 
+// A Rust test module in its own folder under src/ is a unit test too, as `tests.rs` is: the prove check keeps it.
+const unit = RULES.find((r) => r.area === 'unit-tests').test
+for (const path of ['host/crates/memory/src/dream/tests/organize.rs', 'host/src/remote/channel/tests/accounts.rs', 'host/src/chat/group/tests.rs']) {
+  check(unit.test(path), `${path} is a unit test`)
+}
+check(!unit.test('host/src/chat/group/mod.rs'), 'a module beside its tests is not a test')
+
 const specs = ['smoke.spec.ts', 'connector-detail.spec.ts', 'connector-sign-in.spec.ts', 'thread-pr.spec.ts', 'find.spec.ts']
 const flows = [
   { name: 'welcome.yaml', tags: ['smoke', 'onboarding'] },

@@ -121,7 +121,7 @@ Read 2026-12-12: [Claude Code GitHub Actions](https://code.claude.com/docs/en/gi
 
 ## Time limits
 
-Every step has one, in its prompt and in the script: the plan 3 minutes; `/simplify` 20; each e2e walk, its fixes included, 30 (light), 60 (standard) or 120 (full); the local review 15, 30 or 45 (its subagents 10 each); the docs 15; each wait for the gate 60 (a gate with nothing failing yet is waited on three times), each pass settling the reviews 40, the merge 20. A step 5 minutes past its limit is left behind (the review gets twice its limit, since an Opus run may follow a failed Fable one) and listed under `unfinished`: it may still be writing, so no pull request is opened or merged. A plan step that doesn't answer runs the full tier. Every shell command has a limit too: the Bash tool's timeout in the foreground, `timeout <seconds>` around anything longer.
+Every step has one, in its prompt and in the script: the plan 3 minutes; `/simplify` 20; each e2e walk, its fixes included, 30 (light), 60 (standard) or 120 (full); the local review 15, 30 or 45 (its subagents 10 each); the docs 20; each wait for the gate 60 (a gate with nothing failing yet is waited on three times), each pass settling the reviews 40, the merge 20. A step 5 minutes past its limit is left behind (the review gets twice its limit, since an Opus run may follow a failed Fable one) and listed under `unfinished`: it may still be writing, so no pull request is opened or merged. A plan step that doesn't answer runs the full tier. Every shell command has a limit too: the Bash tool's timeout in the foreground, `timeout <seconds>` around anything longer.
 
 ## Stopping processes
 

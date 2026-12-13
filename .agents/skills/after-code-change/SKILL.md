@@ -25,7 +25,7 @@ Work only in the change's worktree, on this task's own files and hunks. Do not r
 
 Run `timeout 120 node tools/after-code-change/plan.mjs --base <base>` (plus `--tier <tier>` or `--at-least <tier>` when given) and follow the JSON it prints: the tier, `subagents` (the most the reviewer may start) and the e2e plan (`walk`, `platforms`, `wholeSuite`, `specs`, `maestro`). If the script fails, use the full tier. When `code` is false (docs alone, or no change), stop here and open the pull request: no E2E or docs step. When `walk` is false, report E2E as `not_run` with the plan's reason and launch no app.
 
-Every step has a time limit (simplify 20 minutes, each e2e walk with its fixes 30 / 60 / 120 minutes by tier, the local review 15 / 30 / 45, docs 15) and so does every shell command: a foreground command with a timeout, `timeout <seconds>` around anything longer. Stop processes only by port or PID (`node tools/stop-port.mjs <port>`, `--sandbox` for the worktree's `npm run dev`, or `kill <pid>`), never `pkill -f`.
+Every step has a time limit (simplify 20 minutes, each e2e walk with its fixes 30 / 60 / 120 minutes by tier, the local review 15 / 30 / 45, docs 20) and so does every shell command: a foreground command with a timeout, `timeout <seconds>` around anything longer. Stop processes only by port or PID (`node tools/stop-port.mjs <port>`, `--sandbox` for the worktree's `npm run dev`, or `kill <pid>`), never `pkill -f`.
 
 ## Evidence
 

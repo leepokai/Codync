@@ -48,14 +48,18 @@ const ANTIGRAVITY_TOKEN_FILES: &[&str] = &[
     "antigravity-acp/acp_business_token.json",
 ];
 
+fn is_own_file(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file())
+}
+
 /// Whether `slot` holds a saved token written by the official `agy` CLI (`>= 1.5.5`).
 pub fn antigravity_cli_signed_in(slot: &Path) -> bool {
-    ANTIGRAVITY_CLI_TOKEN_FILES.iter().any(|login| slot.join(login).is_file())
+    ANTIGRAVITY_CLI_TOKEN_FILES.iter().any(|login| is_own_file(&slot.join(login)))
 }
 
 /// Whether `slot` holds a saved token written by the registry build.
 pub fn antigravity_registry_signed_in(slot: &Path) -> bool {
-    ANTIGRAVITY_REGISTRY_TOKEN_FILES.iter().any(|login| slot.join(login).is_file())
+    ANTIGRAVITY_REGISTRY_TOKEN_FILES.iter().any(|login| is_own_file(&slot.join(login)))
 }
 
 pub struct Agent {
@@ -311,6 +315,9 @@ mod tests {
         std::fs::remove_file(slot.join("antigravity-acp/antigravity-oauth-token")).unwrap();
         std::fs::write(slot.join("antigravity-acp/jetski-cli-oauth-token"), "tok").unwrap();
         assert!(antigravity_cli_signed_in(&slot), "agy jetski token");
+        std::fs::remove_file(slot.join("antigravity-acp/jetski-cli-oauth-token")).unwrap();
+        std::fs::write(slot.join("antigravity-acp/acp_business_token.json"), "{}").unwrap();
+        assert!(antigravity_registry_signed_in(&slot), "enterprise .par token");
         assert_eq!(agent("claude").unwrap().signed_in_on_disk(&slot), None, "its CLI is asked");
     }
 

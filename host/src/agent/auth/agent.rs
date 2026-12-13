@@ -55,6 +55,32 @@ pub(crate) async fn start_with(
     start_candidates(backend, candidates, trail, &env, grants, &dir).await
 }
 
+/// Starts `backend` with one explicit `cmd` (such as a cached legacy `.par` Antigravity server) on `login_profile`.
+pub(crate) async fn start_command_with(
+    store: &Store,
+    backend: &str,
+    login_profile: Option<&str>,
+    server: Server,
+    cmd: Cmd,
+    extra: &[(&str, &str)],
+) -> Result<Started> {
+    let (mut env, grants) = launch_env(store, backend, login_profile)?;
+    env.extend(extra.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())));
+    let dir = probe_dir();
+    tokio::fs::create_dir_all(&dir).await?;
+    let cmd = backends::prepare_launch(backend, server, cmd, &env).await?;
+    start_one_candidate(
+        backend,
+        (server, cmd),
+        LaunchTrail::new(backend, None),
+        &env,
+        grants,
+        &dir,
+        Duration::from_secs(30),
+    )
+    .await
+}
+
 async fn start_candidates(
     backend: &str,
     candidates: Vec<Candidate>,
@@ -69,10 +95,6 @@ async fn start_candidates(
         // A first `npx` run downloads the package: give the last candidate time.
         let budget = Duration::from_secs(if i + 1 < count { 20 } else { 180 });
         let server = Server::of(&candidate, false);
-        let failed = |e: anyhow::Error, trail: &mut LaunchTrail| {
-            trail.failed(server, &e);
-            Some(e)
-        };
         let prepared = match candidate.resolve(|_| {}).await {
             Ok(cmd) => backends::prepare_launch(backend, server, cmd, env).await,
             Err(e) => Err(e),
@@ -80,50 +102,73 @@ async fn start_candidates(
         let cmd = match prepared {
             Ok(cmd) => cmd,
             Err(e) => {
-                last = failed(e, &mut trail);
+                trail.failed(server, &e);
+                last = Some(e);
                 continue;
             }
         };
-        let turn = acp::first_session::turn(backend).await;
-        let (acp, mut rx) = match Acp::spawn(&cmd.acp(), &dir.to_string_lossy(), env) {
-            Ok(v) => v,
+        let step_grants = crate::keeper::client::Grants::default();
+        match start_one_candidate(backend, (server, cmd), trail, env, step_grants, dir, budget).await {
+            Ok(started) => {
+                std::mem::take(&mut grants).held_by(&started.acp);
+                return Ok(started);
+            }
             Err(e) => {
-                last = failed(e, &mut trail);
-                continue;
+                trail = LaunchTrail::new(backend, None);
+                trail.failed(server, &e);
+                last = Some(e);
             }
-        };
-        acp.until_session(turn);
-        let init = acp.request(
-            "initialize",
-            json!({
-                "protocolVersion": 1,
-                "clientCapabilities": {
-                    "fs": {"readTextFile": false, "writeTextFile": false},
-                    "terminal": false,
-                    // Ask for terminal sign-in methods (spec field and the older `_meta` flag),
-                    // and for plain models with options, as bot sessions do (`bot::start_agent`).
-                    "auth": {"terminal": true},
-                    "_meta": {"terminal-auth": true, "parameterizedModelPicker": true},
-                },
-                "clientInfo": {"name": "codync", "title": "Codync", "version": env!("CARGO_PKG_VERSION")},
-            }),
-        );
-        match tokio::time::timeout(budget, init).await {
-            Ok(Ok(init)) => {
-                if let Err(e) = backends::check_start(backend, server, &acp, &init, env).await {
-                    last = failed(e, &mut trail);
-                    acp.kill().await;
-                    continue;
-                }
-                std::mem::take(&mut grants).held_by(&acp);
-                return Ok(Started { acp, inbox: rx, init, cmd, report: trail.started(server) });
-            }
-            Ok(Err(e)) => last = failed(backends::explain_exit(backend, e, &mut rx).await, &mut trail),
-            Err(_) => last = failed(anyhow!("the agent didn't start within {}s", budget.as_secs()), &mut trail),
         }
-        acp.kill().await;
     }
     Err(last.unwrap_or_else(|| anyhow!("couldn't start the agent")))
+}
+
+async fn start_one_candidate(
+    backend: &str,
+    (server, cmd): (Server, Cmd),
+    trail: LaunchTrail,
+    env: &[(String, String)],
+    mut grants: crate::keeper::client::Grants,
+    dir: &std::path::Path,
+    budget: Duration,
+) -> Result<Started> {
+    let turn = acp::first_session::turn(backend).await;
+    let (acp, mut rx) = Acp::spawn(&cmd.acp(), &dir.to_string_lossy(), env)?;
+    acp.until_session(turn);
+    let init = acp.request(
+        "initialize",
+        json!({
+            "protocolVersion": 1,
+            "clientCapabilities": {
+                "fs": {"readTextFile": false, "writeTextFile": false},
+                "terminal": false,
+                // Ask for terminal sign-in methods (spec field and the older `_meta` flag),
+                // and for plain models with options, as bot sessions do (`bot::start_agent`).
+                "auth": {"terminal": true},
+                "_meta": {"terminal-auth": true, "parameterizedModelPicker": true},
+            },
+            "clientInfo": {"name": "codync", "title": "Codync", "version": env!("CARGO_PKG_VERSION")},
+        }),
+    );
+    match tokio::time::timeout(budget, init).await {
+        Ok(Ok(init)) => {
+            if let Err(e) = backends::check_start(backend, server, &acp, &init, env).await {
+                acp.kill().await;
+                return Err(e);
+            }
+            std::mem::take(&mut grants).held_by(&acp);
+            Ok(Started { acp, inbox: rx, init, cmd, report: trail.started(server) })
+        }
+        Ok(Err(e)) => {
+            let err = backends::explain_exit(backend, e, &mut rx).await;
+            acp.kill().await;
+            Err(err)
+        }
+        Err(_) => {
+            acp.kill().await;
+            Err(anyhow!("the agent didn't start within {}s", budget.as_secs()))
+        }
+    }
 }
 
 /// Lets the agent sign itself in (it usually opens a browser on this computer).

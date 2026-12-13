@@ -26,6 +26,26 @@ impl App for Hub {
         })
     }
 
+    fn start_command<'a>(
+        &'a self,
+        backend: &'a str,
+        command: &'a codync_agent::registry::Cmd,
+        extra: &'a [(&'a str, &'a str)],
+    ) -> BoxFuture<'a, anyhow::Result<Started>> {
+        Box::pin(async move {
+            let auth::Started { acp, inbox, init, .. } = auth::start_command_with(
+                &self.store,
+                backend,
+                None,
+                codync_agent::backends::Server::Registry,
+                command.clone(),
+                extra,
+            )
+            .await?;
+            Ok(Started { acp, inbox, init, dir: auth::probe_dir() })
+        })
+    }
+
     fn kept_session(&self, backend: &str) -> Option<String> {
         self.store.kv_get(&session_key(backend))
     }
@@ -88,6 +108,27 @@ impl App for ProfileApp<'_> {
         Box::pin(async move {
             let auth::Started { acp, inbox, init, .. } =
                 auth::start_with(&self.hub.store, backend, Some(profile), extra).await?;
+            Ok(Started { acp, inbox, init, dir: auth::probe_dir() })
+        })
+    }
+
+    fn start_command<'a>(
+        &'a self,
+        backend: &'a str,
+        command: &'a codync_agent::registry::Cmd,
+        extra: &'a [(&'a str, &'a str)],
+    ) -> BoxFuture<'a, anyhow::Result<Started>> {
+        let profile = self.profile;
+        Box::pin(async move {
+            let auth::Started { acp, inbox, init, .. } = auth::start_command_with(
+                &self.hub.store,
+                backend,
+                Some(profile),
+                codync_agent::backends::Server::Registry,
+                command.clone(),
+                extra,
+            )
+            .await?;
             Ok(Started { acp, inbox, init, dir: auth::probe_dir() })
         })
     }

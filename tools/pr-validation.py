@@ -124,7 +124,7 @@ UI_PATHS = re.compile(
     r"|apps/android/(app|design)/src/main/|apps/desktop/src/renderer/(?!client/)|host/src/tui/"
     r"|web/app/components/|web/public/(screens|demo)/)"
 )
-NOT_UI = re.compile(r"(\.test\.[jt]sx?$|/Tests?/|/tests?/)")
+NOT_UI = re.compile(r"(\.test\.[jt]sx?$|/Tests?/|/tests?/|(^|/|_)tests\.rs$)")
 UI_ITEM = "UI change"
 # A screenshot or recording in the body: markdown or HTML image/video, or a file GitHub stored for a paste or drag.
 PICTURE = re.compile(
@@ -132,6 +132,8 @@ PICTURE = re.compile(
     r"|https?://\S+\.(png|jpe?g|gif|webp|mp4|mov)\b",
     re.I,
 )
+# What doesn't show in the rendered description: comments, fenced code blocks and inline code.
+UNSHOWN = re.compile(r"<!--.*?-->|^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1|`[^`\n]+`", re.S | re.M)
 
 
 def ui_files(files):
@@ -141,10 +143,12 @@ def ui_files(files):
 def screenshot_problems(body, files):
     """A PR that changes a client's UI and ticks the UI item without "N/A" must show it: an image or video in its body."""
     touched = ui_files(files)
-    item = next((text for mark, text in checklist(body) or [] if text.startswith(UI_ITEM) and mark != " "), None)
+    # Emphasis around the label (`**UI change**`) still names the item.
+    item = next((text for mark, text in checklist(body) or []
+                 if re.sub(r"[*_`]", "", text).startswith(UI_ITEM) and mark != " "), None)
     if not touched or item is None or "n/a" in item.lower():
         return []
-    if PICTURE.search(re.sub(r"<!--.*?-->", "", body, flags=re.S)):
+    if PICTURE.search(UNSHOWN.sub("", body)):
         return []
     more = f" and {len(touched) - 1} more" if len(touched) > 1 else ""
     return [f"UI change without a screenshot ({touched[0]}{more}): "

@@ -80,7 +80,14 @@ for picture in ("![after](https://github.com/user-attachments/assets/0a1b)", '<i
 na = ticked.replace("- [x] UI change", "- [x] UI change N/A: refactor, nothing visible changes", 1)
 assert mod.screenshot_problems(na, view) == [], "N/A on the UI item passes"
 assert mod.screenshot_problems(ticked.replace("### Notes", "### Notes\n<!-- ![x](y.png) -->"), view), "a commented-out image doesn't count"
-for other in ("host/src/hub.rs", "docs/guides/a.md", "apps/desktop/src/renderer/client/host.ts",
+for code in ("`![x](https://example.com/a.png)`", "```\n![x](https://example.com/a.png)\n```",
+             "~~~md\n<img src=\"a.png\">\n~~~"):
+    assert mod.screenshot_problems(ticked + "\n" + code, view), f"an image in code doesn't count: {code}"
+assert mod.screenshot_problems(ticked + "\n```\ncode\n```\n![after](https://example.com/a.png)", view) == []
+bold = ticked.replace("- [x] UI change", "- [x] **UI change**", 1)
+assert bold != ticked and mod.screenshot_problems(bold, view), "an emphasised UI item is still checked"
+for other in ("host/src/hub.rs", "host/src/tui/app/tests.rs", "host/src/tui/l10n_tests.rs",
+              "docs/guides/a.md", "apps/desktop/src/renderer/client/host.ts",
               "apps/desktop/src/renderer/lib/a.test.ts", "apps/ios/Kit/Tests/CodyncKitTests/a.swift",
               "apps/android/app/src/test/kotlin/A.kt", "web/content/docs/a.mdx"):
     assert mod.screenshot_problems(ticked, [{"filename": other, "status": "modified"}]) == [], other

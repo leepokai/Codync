@@ -135,7 +135,8 @@ The policy:
 - hidden: Codync's data folder, with what the agent needs revealed (the host binary, Codync's Node and installed
   agents, the bot's own folder, the thread's worktree, shared memory); `~/.ssh` (but `known_hosts` and `config`),
   `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.config/gh`, `~/.netrc`,
-  `~/.git-credentials`, `~/.gnupg`, `~/.npmrc`, `~/.pypirc`, browser profiles, container daemons' sockets;
+  `~/.git-credentials`, `~/.gnupg`, `~/.npmrc`, `~/.pypirc`, browser profiles, container daemons' sockets; other
+  agents' sign-in files (`footprint::others_credentials`: a Claude Code plan thread can't read `~/.codex/auth.json`);
 - locked: the agent's own settings and hooks in its state folder; shell rc files;
 - env: secret-looking names dropped; kept: the variables Codync sets for the agent, the model providers' sign-in and
   endpoint variables (`footprint::PROVIDER_ENV`: `ANTHROPIC_*`, `OPENAI_*`, `GEMINI_API_KEY`…), and an agent's own
@@ -149,6 +150,14 @@ bot's agent does, in the bot's mode, without the read-only layers (Claude Code's
 config, OpenCode's config), and its permission requests reach the user as any thread's do; the gate doesn't answer
 them. Only the agent's own sandbox is turned off (Claude Code's `sandbox.enabled`, Codex's sandbox through
 `CODYNC_AGENT_OUTER_SANDBOX`): Seatbelt can't nest. A write the user allows still fails: the sandbox holds it.
+Which of the two holds a turn is read off the process, never the config (`Conn::sandboxed`): an agent started outside
+the sandbox (kept by its shim through an update) keeps the gate and is started again before the plan thread's next
+turn.
+
+**What it doesn't stop**: the sandbox holds files, not actions that leave the computer. With the network on and the
+user's own credentials reachable where the agent's tools reach them (the macOS keychain's git helper, an ssh agent's
+socket), a plan thread can `git push`, call `gh` or send a request when the user allows it on its card (or its bot
+runs in Bypass). Without the sandbox the gate refused those; with it they are the user's call, as in any thread.
 
 **The MCP token.** Codync's MCP servers run inside, so they can't read `~/.codync/token` (it is hidden). The host
 gives each sandboxed plan thread's servers a token of their own (`CODYNC_TOKEN`, an HMAC of the host's token, so it

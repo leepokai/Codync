@@ -263,11 +263,17 @@ pub(crate) struct Conn {
     on_profile: Option<crate::agent::login_profiles::Running>,
     /// The `CODEX_HOME` the process started with, when it isn't Codex's own default.
     codex_home: Option<String>,
-    /// The locked paths its sandbox can't block writes to (Linux), put back after each turn and when it ends.
+    /// The locked paths its sandbox can't block writes to (Linux), put back after each turn and when it ends. Some
+    /// exactly when the process started in the OS sandbox (empty where the kernel blocks them).
     locks: Option<Arc<codync_sandbox::Snapshot>>,
 }
 
 impl Conn {
+    /// Whether the process started in the OS sandbox: an agent a shim kept from before may not have.
+    pub(crate) fn sandboxed(&self) -> bool {
+        self.locks.is_some()
+    }
+
     pub(crate) fn adapter(&self) -> Adapter {
         self.sessions.adapter
     }

@@ -186,7 +186,7 @@ impl Actor {
     pub(super) async fn on_permission(&mut self, request: Request, permission: Permission) {
         // A plan thread's requests are the host's to answer, never a card (`chat::work::plan::gate`), where no OS
         // sandbox holds it; one the sandbox holds asks the user as any thread does.
-        if self.cfg.plan && !crate::chat::work::plan::sandboxed(&self.cfg) {
+        if self.cfg.plan && !self.plan_sandboxed() {
             self.hold_plan_mode().await;
             let verdict = gate::judge(&permission);
             self.answer_plan_request(request, &permission, verdict).await;

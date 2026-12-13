@@ -73,6 +73,32 @@ pub const HOME_LOCKED: &[&str] = &[
     ".config/systemd",
 ];
 
+/// Agents' own sign-in files under the home, and the agents that read each: an agent in a sandbox never reads
+/// another's (Gemini CLI and Antigravity share `~/.gemini`).
+const CREDENTIALS: &[(&str, &[&str])] = &[
+    (".claude/.credentials.json", &["claude"]),
+    (".codex/auth.json", &["codex"]),
+    (".gemini/oauth_creds.json", &["gemini", "antigravity"]),
+    (".gemini/google_accounts.json", &["gemini", "antigravity"]),
+    (".qwen/oauth_creds.json", &["qwen"]),
+    (".local/share/opencode/auth.json", &["opencode"]),
+    (".config/github-copilot", &["copilot"]),
+    (".config/cursor/auth.json", &["cursor"]),
+    (".grok/user-settings.json", &["grok"]),
+];
+
+/// The other agents' sign-in files, for agent `backend` writing `state` (its footprint's): to hide from it. One inside
+/// its own state is left alone (it writes there).
+pub fn others_credentials(backend: &str, state: &[PathBuf]) -> Vec<PathBuf> {
+    let Some(home) = dirs::home_dir() else { return Vec::new() };
+    CREDENTIALS
+        .iter()
+        .filter(|(_, agents)| !agents.contains(&backend))
+        .map(|(path, _)| home.join(path))
+        .filter(|path| !state.iter().any(|dir| path.starts_with(dir)))
+        .collect()
+}
+
 /// What agent `backend` writes and loads, on the launch environment `env` (a login profile's folder variables).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Footprint {
@@ -206,6 +232,17 @@ mod tests {
         assert!(footprint.locked.contains(&PathBuf::from("/p/claude-2/settings.json")));
         assert!(footprint.locked.contains(&home.join(".claude/hooks")));
         assert!(footprint.env.contains(&(OUTER_SANDBOX.into(), "1".into())));
+    }
+
+    #[test]
+    fn an_agent_keeps_its_own_sign_in_and_none_of_the_others() {
+        let home = dirs::home_dir().expect("home");
+        let claude = footprint("claude", &[]);
+        let hidden = others_credentials("claude", &claude.state);
+        assert!(hidden.contains(&home.join(".codex/auth.json")));
+        assert!(!hidden.contains(&home.join(".claude/.credentials.json")));
+        let agy = footprint("antigravity", &[]);
+        assert!(!others_credentials("antigravity", &agy.state).contains(&home.join(".gemini/oauth_creds.json")));
     }
 
     #[test]

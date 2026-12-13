@@ -67,12 +67,14 @@ pub(crate) fn build(cfg: &BotConfig, env: &[(String, String)]) -> Policy {
         .keeping(env.iter().map(|(k, _)| k.clone()))
         .keeping(agent.sign_in.iter().map(|name| (*name).to_owned()));
 
-    policy.writable.extend(agent.state);
+    policy.writable.extend(agent.state.iter().cloned());
     policy.locked.extend(agent.locked);
     policy.locked.extend(footprint::HOME_LOCKED.iter().map(|p| home.join(p)));
 
     policy.hidden.push(data.clone());
     policy.hidden.extend(CREDENTIALS.iter().map(|p| home.join(p)));
+    // Other agents' logins: a plan thread on one agent never reads another's.
+    policy.hidden.extend(footprint::others_credentials(&cfg.backend, &agent.state));
     policy.hidden.extend(DAEMON_SOCKETS.iter().map(PathBuf::from));
     policy.hidden.extend(HOME_DAEMON_SOCKETS.iter().map(|p| home.join(p)));
     if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(PathBuf::from) {
@@ -128,6 +130,8 @@ mod tests {
         assert!(policy.locked.contains(&home.join(".claude/settings.json")));
         assert!(policy.hidden.contains(&crate::service::data_dir()));
         assert!(policy.hidden.contains(&home.join(".ssh")));
+        assert!(policy.hidden.contains(&home.join(".codex/auth.json")), "another agent's login");
+        assert!(!policy.hidden.contains(&home.join(".claude/.credentials.json")), "its own");
         assert!(policy.hidden.contains(&PathBuf::from("/var/run/docker.sock")), "a container daemon is root");
         assert!(!policy.env.drops("ANTHROPIC_API_KEY".as_ref()), "its own sign-in stays");
         assert!(policy.env.drops("GITHUB_TOKEN".as_ref()));

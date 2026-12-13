@@ -9,7 +9,7 @@ import { holdText, type PlanHold } from '../src/shared/plans.ts'
 // (a saved row opens its own),
 // says it is read only, and its start card starts a working thread linked both ways. The scripted agent
 // host/tests/fixtures/work_agent.py runs a plan thread's `PLAN:<step>` words: `save` saves "# Fix the login",
-// `propose` posts the start card; the topic saves and proposes twice, so there are two versions and two cards. It is no agent Codync checked, so it plans in its folder in the OS sandbox (`hold: gate`) where the computer has one, else on a throwaway copy (`hold: copy`).
+// `propose` posts the start card; the topic saves and proposes twice, so there are two versions and two cards. It is no agent Codync checked, so it plans in its folder in the OS sandbox (`hold: sandbox`) where the computer has one, else on a throwaway copy (`hold: copy`).
 
 interface Row { id: string; title: string; kind?: string; hold?: PlanHold; status: string; planOpen?: boolean; planDoc?: { version: number }; started?: string[]; fromPlan?: { task: string } }
 const topic = 'Login PLAN:save PLAN:propose PLAN:save PLAN:propose'

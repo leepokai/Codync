@@ -254,10 +254,17 @@ impl Actor {
                 self.kill_agent().await;
             }
         }
+        // A plan thread's agent runs in the OS sandbox exactly when this computer has one: one that started otherwise
+        // (kept by its shim through an update, or before the sandbox could run) starts again.
+        let sandbox = crate::sandbox::Profile::of(&self.cfg);
+        if self.cfg.plan
+            && self.conn.as_ref().is_some_and(|c| c.sandboxed() != (sandbox == crate::sandbox::Profile::PlanReadOnly))
+        {
+            self.kill_agent().await;
+        }
         let mut servers = self.mcp_servers()?;
         self.add_project_servers(&mut servers).await;
         // Codync's servers run inside the agent's sandbox, where the data folder's token is hidden.
-        let sandbox = crate::sandbox::Profile::of(&self.cfg);
         if let Ok(exe) = std::env::current_exe() {
             crate::sandbox::give_token(&self.hub.token, sandbox, &self.cfg, &exe, &mut servers);
         }

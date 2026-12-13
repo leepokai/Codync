@@ -26,7 +26,7 @@ const plan = (e2e) => ({ tier: 'standard', reasons: ['r'], code: true, subagents
 const walked = { checks: [{ platform: 'linux', flow: 'chat', result: 'pass', detail: 'ok', evidence: 'run: ok' }], fixes: [], head }
 const review = { fixed: [], needsUser: [], noted: [], unchecked: [], subagents: 0, tests: 'ok' }
 const answers = (e2e) => ({ plan: plan(e2e), 'e2e:': walked, commit: { head }, simplify: { applied: [], noted: [], tests: 'ok', head }, review, docs: { status: 'none', files: [], why: 'x' } })
-const outside = { change: 'a fix', untrusted: true, ship: false, dir: '/w', pr: { number: 7, headRef: 'fix/x', head } }
+const outside = { change: 'a fix', untrusted: true, ship: false, dir: '/w', externalPr: { number: 7, headRef: 'fix/x', head } }
 
 // An outside PR's walk that needs this Mac (an iPhone flow) stops for the maintainer before any review.
 let x = await run(outside, answers({ maestro: ['chat'] }))
@@ -48,7 +48,7 @@ check(!x.result.macApproval && x.ran('review') && x.prompts.review.includes('OUT
 
 // The branch's copy of a repo tool is the contributor's code: every step names the main checkout's (the gate's too).
 const local = /`(python3|node) tools\//
-x = await run({ ...outside, ship: true, pr: { number: 7, headRef: 'fix/x', head } }, answers({ maestro: [] }))
+x = await run({ ...outside, ship: true, externalPr: { number: 7, headRef: 'fix/x', head } }, answers({ maestro: [] }))
 check(x.ran('gate'), `the outside change reaches its gate: ${Object.keys(x.prompts)}`)
 for (const [label, prompt] of Object.entries(x.prompts)) check(!local.test(prompt), `${label} runs no tool from the branch's own tools/ on this Mac: ${prompt.match(local)?.[0]}`)
 check(x.prompts['gate:1'].includes('python3 <main checkout>/tools/pr-gate.py <n>'), 'the gate runs the main checkout\'s pr-gate.py')

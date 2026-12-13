@@ -414,7 +414,7 @@ const reviewItem = async (it, plan, sec, verdict, baseline) => {
     ...(untrusted(it, sec) ? { untrusted: true } : {}),
     // Its walk is what checks the fix against the reproduction, so it runs even where no app test covers the diff.
     change: `${change} ${knownOnDev(baseline)} ${UNTRUSTED}`, check, walk: true, base: 'origin/dev', dir: repro.worktree,
-    ...(pr ? { pr: { number: it.number, headRef: sec.facts.head_ref, head: sec.facts.head_sha } } : {}),
+    ...(pr ? { externalPr: { number: it.number, headRef: sec.facts.head_ref, head: sec.facts.head_sha } } : {}),
     ...(atLeast ? { atLeast } : {}),
   })
   // Its gate-fix replies to reviewer findings are drafts too: posted only once the maintainer has read them.

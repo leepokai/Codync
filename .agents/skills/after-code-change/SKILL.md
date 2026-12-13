@@ -15,6 +15,7 @@ Accept ordinary language or an object with:
 
 - `change`: what changed, what it is for and which flows to walk; default to this task's committed and uncommitted work.
 - `base`: comparison ref, default `origin/dev`.
+- `externalPr`: `{number, headRef, head}` (`head`: the security-checked sha) for an outside contributor's pull request, which the [issue and PR review](../../../docs/guides/issue-pr-review.md) sets; the *On someone else's pull request* parts below then apply.
 - `tier`: `light`, `standard` or `full` forces the tier; `atLeast` raises a lower one. By default the plan script picks it.
 
 Work only in the change's worktree, on this task's own files and hunks. Do not reset or stash work to obtain a clean diff.

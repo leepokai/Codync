@@ -270,8 +270,9 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   in to is never the end of the road while the head comes back by itself. A routine run's 1/5/15-minute
   retries still follow. A bot without fallbacks whose agent ran out of usage, was rate limited or overloaded gets
   `addFallback` on the notice. A turn that starts with every agent resting starts on the one that recovers first, not
-  the bot's own. The agents a turn failed on are kept (`kv` `fallback.tried.<bot>`) only while it runs, so the same
-  messages sent again after a host restart cut the turn off don't try them again; any end of the turn lets them go, so a
+  the bot's own. The agents a turn failed on are kept with the running turn (`kv` `fallback.tried.<bot>`, see
+  *Across a host restart* above) only while it runs, so the same messages sent again after a host restart cut the turn
+  off don't try them again; any end of the turn lets them go, so a
   resend or a sign-in that sends them again starts from the top of the chain.
 - **Going back.** Each turn starts from the top of the conversation's chain on the first step that isn't resting, so it
   goes back to its head on its first turn after the reset (its usage read again first), never mid-turn and never while

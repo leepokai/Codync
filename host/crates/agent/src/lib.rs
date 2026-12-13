@@ -14,6 +14,7 @@ pub mod codex_app;
 pub mod compaction;
 pub mod config;
 pub mod events;
+pub mod footprint;
 pub mod mcp_names;
 pub mod models_chain;
 pub mod modes;

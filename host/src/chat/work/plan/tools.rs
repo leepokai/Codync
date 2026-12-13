@@ -106,7 +106,9 @@ fn save(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result<Value> {
         2_000..10_000 => "medium",
         _ => "large",
     };
-    let properties = json!({"version": plan.version, "size": size});
+    // Which agent saved it, and whether the OS sandbox held it: Antigravity's plan threads never saved before 2.62.1.
+    let agent = codync_agent::backends::agent_id(&cfg.backend);
+    let properties = json!({"version": plan.version, "size": size, "agent": agent, "sandbox": super::sandboxed(cfg)});
     analytics::capture(hub, Event::PlanSaved, properties.as_object().cloned().unwrap_or_default());
     hub.emit_bot(&bot);
     Ok(json!({"version": plan.version}))

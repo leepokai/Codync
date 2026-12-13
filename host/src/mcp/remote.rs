@@ -11,7 +11,7 @@ use tokio::sync::mpsc;
 /// connector with the headers and fresh sign-in token the host gives it. Speaks streamable
 /// HTTP, and falls back to the older HTTP+SSE transport when the server doesn't.
 pub async fn serve_remote(connector: String, port: u16) -> Result<()> {
-    let token = std::fs::read_to_string(crate::service::data_dir().join("token")).unwrap_or_default();
+    let token = super::local_token();
     let remote = Remote { port, token: token.trim().to_owned(), connector, endpoint: std::sync::Mutex::new(None) };
     // Both transports answer through one writer: the SSE one answers from its own stream.
     let (tx, mut rx) = mpsc::unbounded_channel::<Value>();

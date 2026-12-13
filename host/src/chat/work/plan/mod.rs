@@ -129,7 +129,7 @@ pub fn open(hub: &Arc<Hub>, bot: &str, opening: Opening) -> Result<String> {
         Ok(run.backend)
     })();
     let agent = checked.map_err(|error| refuse(hub, Refused::Invalid, &format!("{error:#}")))?;
-    let hold = readonly::hold(&agent);
+    let hold = hold_of(&agent);
     let title: String = opening
         .title
         .lines()
@@ -256,13 +256,26 @@ pub(super) fn prepare_thread(thread: &mut BotConfig, task: &Task) {
     }
     thread.plan = true;
     let on_copy = copy::is_copy(&thread.cwd);
-    thread.fallbacks.retain(|f| on_copy || readonly::hold(&f.backend).in_place());
+    thread.fallbacks.retain(|f| on_copy || hold_of(&f.backend).in_place());
+}
+
+/// What holds agent `backend` read only in a plan thread on this computer: the OS sandbox where it works (every agent
+/// in the user's folder, in its usual mode and permission requests), else the agent's own layer with the gate
+/// (`codync_agent::readonly`).
+pub fn hold_of(backend: &str) -> Hold {
+    if crate::sandbox::usable() { Hold::Sandbox } else { readonly::hold(backend) }
+}
+
+/// Whether plan thread `cfg` runs in the OS sandbox, which alone holds it: its agent keeps its own mode and its
+/// requests reach the user as any thread's do, never answered by the gate.
+pub fn sandboxed(cfg: &BotConfig) -> bool {
+    crate::sandbox::Profile::of(cfg) == crate::sandbox::Profile::PlanReadOnly
 }
 
 /// Whether plan thread `cfg` may run a turn on its agent now: one that only a copy holds never runs in the user's
 /// folder (a fallback, or an agent switched to since it opened).
 pub fn holdable(cfg: &BotConfig) -> bool {
-    !cfg.plan || copy::is_copy(&cfg.cwd) || readonly::hold(&cfg.backend).in_place()
+    !cfg.plan || copy::is_copy(&cfg.cwd) || hold_of(&cfg.backend).in_place()
 }
 
 /// What plan thread `cfg` is told in its instructions, beside a thread's own: how it plans, a copy's folder, and the
@@ -302,7 +315,11 @@ pub(super) fn row_fields(store: &Store, task: &Task, status: Status) -> Map<Stri
         if task.copy_of.is_none()
             && let Some(row_cfg) = store.bot(thread).ok().flatten()
         {
-            row.insert("hold".into(), json!(readonly::hold(&row_cfg.config.backend)));
+            row.insert("hold".into(), json!(hold_of(&row_cfg.config.backend)));
+        }
+        // Why the OS sandbox doesn't hold it here, so every client can say so (and how to fix it, on Linux).
+        if let codync_sandbox::Support::Unsupported(reason) = crate::sandbox::support() {
+            row.insert("sandboxReason".into(), reason.into());
         }
         if let Ok(Some(plan)) = store.plan(thread, None) {
             row.insert(

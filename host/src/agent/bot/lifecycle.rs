@@ -280,6 +280,16 @@ impl Actor {
         let Some(conn) = self.conn.take() else { return };
         conn.acp.kill().await;
         self.background_lost();
+        if let Some(locks) = conn.locks {
+            restore_locked(&self.hub, &self.cfg.id, locks).await;
+        }
+    }
+
+    /// Puts back the locked paths the agent's sandbox couldn't block (Linux) after a turn.
+    pub(super) async fn restore_locked(&self) {
+        if let Some(locks) = self.conn.as_ref().and_then(|c| c.locks.clone()) {
+            restore_locked(&self.hub, &self.cfg.id, locks).await;
+        }
     }
 
     /// Closes a session the agent can reopen when it's next needed, like one a turn failed in (see
@@ -313,6 +323,18 @@ impl Actor {
                 conn.loaded.insert(sid.to_owned(), Instant::now());
             }
         }
+    }
+}
+
+/// Restores `locks` and reports what the agent of bot `bot` had changed (count only).
+async fn restore_locked(hub: &crate::hub::Hub, bot: &str, locks: std::sync::Arc<codync_sandbox::Snapshot>) {
+    if locks.is_empty() {
+        return;
+    }
+    let changed = tokio::task::spawn_blocking(move || locks.restore()).await.unwrap_or_default();
+    if !changed.is_empty() {
+        tracing::warn!(bot, count = changed.len(), "a sandboxed agent changed locked files; they were put back");
+        crate::analytics::sandbox_lock_restored(hub, changed.len());
     }
 }
 

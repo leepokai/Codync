@@ -103,7 +103,8 @@ impl Actor {
     /// stand-in, with a notice: the bot never works more freely than the mode the user picked. Without a stand-in, or
     /// refused, the turn fails; on a fallback step as a `ModeMissing` failure, so the turn moves on to the next agent.
     pub(super) async fn sync_mode(&mut self, sid: &str) -> Result<()> {
-        if self.cfg.plan {
+        // The OS sandbox holds a plan thread there: it works in the bot's mode, as any thread does.
+        if self.cfg.plan && !crate::chat::work::plan::sandboxed(&self.cfg) {
             self.plan_mode_left = false;
             return self.sync_plan_mode(sid).await;
         }

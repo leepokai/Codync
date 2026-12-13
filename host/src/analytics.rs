@@ -22,6 +22,7 @@ mod link_failure;
 mod observe;
 mod refused;
 pub mod reported;
+mod sandbox;
 mod session;
 mod side;
 mod turns;
@@ -43,6 +44,7 @@ pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
 pub use refused::{Refused, category};
 pub use reported::track;
+pub use sandbox::{sandbox_failed, sandbox_lock_restored, sandbox_started};
 pub use side::{SideEnd, side_answered, side_asked};
 pub use turns::{
     Carried, CompactBy, CompactionFailure, ConversationStart, IdleStop, IdleTimer, Missed, NetworkWait, Recall, Resend,

@@ -60,6 +60,7 @@ logged to `modes.jsonl` (with whether a turn was running), and in `bypassPermiss
 nothing (its report says `bypassed`), as Claude Code doesn't.
 """
 
+import hashlib
 import json
 import os
 import pathlib
@@ -68,6 +69,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -127,7 +129,14 @@ def send(value):
 
 
 def log(name, value):
-    with open(name, "a", encoding="utf-8") as f:
+    # A plan thread in the OS sandbox can't write its folder: the log goes to a temp folder of its own then.
+    try:
+        f = open(name, "a", encoding="utf-8")
+    except OSError:
+        folder = pathlib.Path(tempfile.gettempdir(), "codync-work-agent", hashlib.sha256(os.getcwd().encode()).hexdigest()[:16])
+        folder.mkdir(parents=True, exist_ok=True)
+        f = open(folder / name, "a", encoding="utf-8")
+    with f:
         f.write(json.dumps(value) + "\n")
 
 

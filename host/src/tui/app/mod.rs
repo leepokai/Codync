@@ -70,7 +70,7 @@ pub use ui::{
 pub use whats_new::WhatsNew;
 pub use work::{
     Background, BotWork, Folder, GroupChat, MAX_THREADS, Origin, Permissions, PlanDoc, Sections, Source, Threads,
-    WorkStatus, WorkTask, can_cut_in, counts, is_shared, threads_at_once, word,
+    UNISOLATED, WorkStatus, WorkTask, can_cut_in, counts, is_shared, threads_at_once, word,
 };
 
 use crate::tui::l10n::tr;

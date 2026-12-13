@@ -537,7 +537,7 @@ fn thread_params(start: Start<'_>, params: &Value, history: bool) -> Value {
         let preset = config::PRESETS[1];
         out["approvalPolicy"] = preset.approval.into();
         out["approvalsReviewer"] = preset.reviewer.into();
-        out["sandbox"] = preset.sandbox.into();
+        out["sandbox"] = if crate::footprint::outer_sandbox() { "danger-full-access" } else { preset.sandbox }.into();
     }
     match start {
         Start::New => {}

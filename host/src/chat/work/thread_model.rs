@@ -107,7 +107,7 @@ fn set_on(hub: &Hub, bot: &str, id: &str, pick: &Pick, agents: &[Value]) -> Resu
         // A plan thread in the user's own folder takes only an agent that can be held read only there.
         let plan_in_place = task.kind == tasks::Kind::Plan && task.copy_of.is_none();
         let backend = setup.over(&chain).backend;
-        if plan_in_place && !codync_agent::readonly::hold(&backend).in_place() {
+        if plan_in_place && !crate::chat::work::plan::hold_of(&backend).in_place() {
             anyhow::bail!(
                 "{} can't be held read only in this folder: pick another agent for this plan thread",
                 crate::agent::fallback::name(&backend)

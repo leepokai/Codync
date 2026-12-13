@@ -62,8 +62,11 @@ impl Preset {
         }
     }
 
-    /// `turn/start`'s `sandboxPolicy` for it.
+    /// `turn/start`'s `sandboxPolicy` for it: none of Codex's own inside the app's sandbox (Seatbelt can't nest).
     pub fn sandbox_policy(self) -> Value {
+        if crate::footprint::outer_sandbox() {
+            return json!({"type": "dangerFullAccess"});
+        }
         match self.sandbox {
             "read-only" => json!({"type": "readOnly"}),
             "danger-full-access" => json!({"type": "dangerFullAccess"}),

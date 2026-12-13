@@ -34,7 +34,8 @@ export function InstalledConnectorSheet({ connector, onRemove, startReconnect = 
     // The row's Reconnect: a sign-in starts at once; a key editor opened as this page mounts closes at once, so it
     // waits for the first check, and is skipped when the page's own Reconnect has run by then.
     if (startReconnect && page.action !== 'replaceKey') void page.reconnect()
-    const first = page.load()
+    // A check-again Reconnect loads the page itself: a second load would start the connector twice.
+    const first = startReconnect && page.action === 'checkAgain' ? Promise.resolve() : page.load()
     if (startReconnect && page.action === 'replaceKey') void first.then(() => (page.reconnected ? undefined : page.reconnect()))
     // Once, as it opens.
   }, [])

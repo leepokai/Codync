@@ -1,3 +1,4 @@
+import type { NotificationLevel } from './alerts'
 import type { ArtifactCard } from './artifacts'
 import type { CallLine } from './calls'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
@@ -76,6 +77,8 @@ export interface Bot {
   /** The computer's box for threads without a bot: an agent on its own. Never a bot to the user. */
   plain: boolean
   notify?: boolean | null
+  /** This bot's level on every device; unset follows each device's own. */
+  notificationLevel?: NotificationLevel | null
   connectors: string[]
   skills: string[]
   /** The `/` commands of the agent it runs on now, as the agent lists them; none for a group. */
@@ -223,6 +226,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     hidden: raw.hidden ?? false,
     plain: raw.plain === true,
     notify: raw.notify ?? null,
+    notificationLevel: raw.notificationLevel ?? null,
     connectors: raw.connectors ?? [],
     skills: raw.skills ?? [],
     computer: raw.computer ?? false,
@@ -647,6 +651,8 @@ export interface EntryData {
   ownWords?: boolean
   /** decision: the bot's chat answered a thread's card for the user, on their word in their message `message`. */
   forUser?: { message?: string }
+  /** permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again to the next one: its new card is below. */
+  askedAgain?: boolean
   command?: string
   detail?: string
   cwd?: string
@@ -975,6 +981,8 @@ export interface Hello {
   threadFolders?: boolean
   /** A bot's `maxThreads` may be null: no limit on its threads at once. */
   unlimitedThreads?: boolean
+  /** The most a bot's `maxThreads` may be; a host without it takes up to 6. */
+  maxThreadsLimit?: number
   /** Work rows name their thread's `model` (and `loginProfile`), which `setThreadModel` switches. */
   threadModel?: boolean
   /** `setThreadModel` also switches the thread's agent and login (`backend`, `loginProfile`). */
@@ -990,6 +998,8 @@ export interface Hello {
   threadFollow?: boolean
   /** Plan threads: `/plan`, `readPlan`, and plan rows on `work` (`plans.ts`). */
   planThreads?: boolean
+  /** `registerDevice` takes a `level` and a bot takes `notificationLevel`. */
+  notificationLevels?: boolean
   /** A thread's permissions, Fast mode and compaction change in its model panel (`setThreadOptions`; work rows carry
    *  `fastMode` and `compaction`), and Thread settings have their own (`threadMode`, `threadFastMode`,
    *  `threadCompaction`). */
@@ -1146,6 +1156,7 @@ export interface BotDraft {
   section?: string | null
   hidden?: boolean
   notify?: boolean | null
+  notificationLevel?: NotificationLevel | null
   connectors?: string[]
   skills?: string[]
   computer?: boolean
@@ -1163,7 +1174,7 @@ export interface BotDraft {
   dreamBatch?: number
   /** Left out where the bot has none: the host keeps what it has. */
   compaction?: CompactionThreshold
-  /** The most threads at once, 1 to 6 or null for no limit; left out for a host before the box. */
+  /** The most threads at once, 1 to 99 or null for no limit; left out for a host before the box. */
   maxThreads?: number | null
   /** Left out for a host before worktrees, and for one with `worktreeMode`. */
   threadWorktrees?: boolean
@@ -1207,6 +1218,7 @@ export function draftOf(bot: Bot): BotDraft {
     pinned: bot.pinned,
     hidden: bot.hidden,
     notify: bot.notify ?? null,
+    notificationLevel: bot.notificationLevel ?? null,
     connectors: bot.connectors,
     skills: bot.skills,
     computer: bot.computer,

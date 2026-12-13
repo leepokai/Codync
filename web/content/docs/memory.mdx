@@ -53,32 +53,27 @@ Memory is on the bot's **Memory** tab, where you can also change it.
 
 The tab has these sections:
 
-- **About you** and **This bot**: each fact with who wrote it ("You wrote it", "Scout remembered it", "Dreaming") and when, then the layer's **Notes** with their description, size and date. Open a note to read it.
+- **About you** and **This bot**: that layer's whole **MEMORY.md**, with how much of its limit is in use, then its **Notes** as folders. Tap a folder to open it and a note to read it. A line ending in `→ path` opens that note.
 - **Dreams**: what dreaming did, run by run.
 - **Claude Code**: Claude Code's own notes, read-only, when you keep its own memory on (see below).
 
 ## Editing memory in the app
 
-Every line of MEMORY.md ends in a **⋯** button:
+Tap the text of MEMORY.md (or the pencil above it) and edit it like any document, then save. A line you delete is forgotten: like a fact you ask a bot to forget, no bot outside your own chat, no routine and no dreaming writes it back. In the desktop app you edit it in place.
 
-- **Edit** changes the line.
-- **Forget** takes it out, after you confirm. Like a fact you ask a bot to forget, no bot outside your own chat, no routine and no dreaming writes it back.
-- **Source message** shows the message the bot learned it from, while the chat still has it.
-- **Move to a note** moves the line word for word to the end of a note (a new one if you type a new name).
+A note opens as the whole file; tap it to edit. **+** next to **Notes** makes a new one. Press and hold a note (right-click on a computer) to **Rename** or **Delete** it, or see its **History**, where you can bring back an earlier version.
 
-The **⋯** next to **About you** or **This bot** adds a line or a note, or opens the whole MEMORY.md to edit at once. Each note has its own **⋯**: **Edit** (its description and text, with its size against 2,000 tokens), **Rename**, **Delete** and **History**, where you can bring back an earlier version.
-
-In the terminal UI, select a line or note in the Memory sheet; the keys for each action are listed at the bottom of the sheet.
+In the terminal UI, press `e` to edit what the Memory sheet shows; the keys for each action are listed at the bottom of the sheet.
 
 What you add is checked like a bot's change: hidden characters, links that carry instructions, planted instructions, passwords, keys and ID or card numbers are refused, with the reason. Going over a limit only warns: the change is saved, and dreaming moves detail out of a full MEMORY.md later.
 
-A line you edit in the app counts as yours ("You wrote it"), but unlike one you edit on the computer, dreaming may change it later, only when something you say after your edit calls for it.
+A line you write in the app counts as yours, but unlike one you edit on the computer, dreaming may change it later, only when something you say after your edit calls for it.
 
 If the bot or dreaming changed the file while you were editing, the app shows the file as it is now and keeps what you typed, so you can save yours over it or take theirs.
 
 ### Import from Claude Code
 
-If you used Claude Code in the bot's folder or one of its projects, the **⋯** next to **This bot** offers **Import from Claude Code**. It lists the notes Claude Code keeps for those folders (`~/.claude/projects/…/memory/`), grouped by type: Feedback, Project, Reference and About you. Pick the ones to bring in and tap **Import**:
+If you used Claude Code in the bot's folder or one of its projects, the **This bot** section has an **Import from Claude Code** button above MEMORY.md. It lists the notes Claude Code keeps for those folders (`~/.claude/projects/…/memory/`), grouped by type: Feedback, Project, Reference and About you. Pick the ones to bring in and tap **Import**:
 
 - Each becomes a note in the bot's memory, in the project's folder: feedback in `<project>/feedback/`, references in `<project>/reference/`, the rest in `<project>/`. What is about you goes to **About you**; a bot that doesn't use About you skips it.
 - Every note passes the same checks; one that holds a key or a planted instruction is skipped, and the app says why.
@@ -87,13 +82,14 @@ If you used Claude Code in the bot's folder or one of its projects, the **⋯** 
 
 ## Dreaming
 
-Between chats, the bot tidies its memory from your own words. This is called dreaming.
+Between chats, the bot updates its memory from your own words and keeps it in order, so you don't have to. This is called dreaming.
 
-- **When:** after 20 quiet minutes or 15 of your messages (each thing you say on a call counts as one), sooner after a new session and before Codync compacts a conversation, and once a day to update lines whose date has passed (putting them in the past tense).
+- **When:** after 20 quiet minutes or 15 of your messages (each thing you say on a call counts as one), sooner after a new session and before Codync compacts a conversation, after MEMORY.md changes, and once a day to update lines whose date has passed (putting them in the past tense).
 - **What:** it reads what you said since its last run, then adds lines to MEMORY.md, takes out lines that went out of date, and adds lines to notes. It's the backstop for what the bot didn't save itself.
 - **Only your words:** every change has to quote something you typed yourself, or said on a call (from the call's transcript). Pasted text, code blocks, quoted or forwarded messages, the voice's wording of what it passed on, the bot's replies and other bots don't count. What you write in a group chat counts as your words to each bot in it, but dreaming there only adds to memory, and teammates' replies don't count. Bot requests never feed it.
-- **Small steps:** at most 10 changes a run, never taking out more than a quarter of the lines. It never removes or rewrites a line you wrote, never brings back something you had a bot forget, and never rewrites a note.
-- **Tidying:** when a MEMORY.md is nearly full, dreaming moves detail word for word into notes by topic, your lines too, and leaves one line per topic that points to its note, such as "Allergic to peanuts → health/allergies.md". That way memory doesn't fill up.
+- **Keeping it in order:** in a bot's own MEMORY.md, every line sits under a heading for its topic (`## my-app`; what holds across topics goes under `## General`, or `## 通用` and the like in your language). Lines that say the same thing become one, and detail that only matters when its topic comes up moves word for word into that topic's note, leaving one line that points to it, such as "Allergic to peanuts → health/allergies.md".
+- **Small steps:** at most 10 changes a run, never taking out more than a quarter of the lines. It never removes, rewords or merges a line you wrote (it may put one under a heading, once; move it elsewhere and it stays there), never brings back something you had a bot forget, and never rewrites a note.
+- **Nearly full:** when a MEMORY.md is nearly full, your lines move into notes too, word for word. That way memory doesn't fill up.
 
 Dreaming runs in a session of its own, away from the chat, by default on the bot's own agent and its cheapest model (with Claude Code, on Haiku with no tools; behind a gateway, on the bot's model), so it counts toward that agent's usage. To keep it from spending the last of your plan, turn on **Hold background work near usage limit** in the bot's [Limits](/docs/bots#limits): it then waits while usage is past the percent you set (75% unless you change it).
 
@@ -106,7 +102,7 @@ At the top of the **Dreams** tab you can change how dreaming runs:
 
 In the terminal UI, press `g` (agent), `d` (model), `e` (under Per agent, the model for the bot's agent), `i` and `b` in the Dreams section.
 
-The **Dreams** tab shows each run: added lines in green, taken-out lines in red, and the notes it added to.
+The **Dreams** tab shows each run: added lines in green, taken-out lines in red, and the notes it added to. A line it put under a heading shows as `[heading] line`.
 
 If dreaming fails (for example, the agent can't sign in), the **Dreams** tab says **Dreaming failed**, with when, how many times in a row, and the agent's error. Dreaming keeps trying, waiting longer each time (up to a few hours), and nothing new is remembered until a run goes through; then the notice goes away. When the agent isn't signed in or isn't installed, it doesn't keep retrying: it tries again after the bot next finishes a reply. If your Claude Code reaches Anthropic through a gateway set in the `env` of its `settings.json`, dreaming uses that too.
 

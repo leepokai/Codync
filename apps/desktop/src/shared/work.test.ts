@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
-import { contextLine, contextPercent, normalizeGroupChats, planLine, groupChatLine, threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads, withLastChoice } from './work.ts'
+import { contextLine, contextPercent, normalizeGroupChats, planLine, groupChatLine, wireMaxThreads, withLastChoice } from './work.ts'
 import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, cardAsk, readOnlyReason, rosterLine, showsThreads, summaryLine, cardsLast, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
 
 const same = (text: string) => text
@@ -53,10 +53,10 @@ test("a thread's background work reads as the host sends it, and its capsule say
   assert.deepEqual(backgroundLabel(task('a', 'working', { background: read!.background })), { text: 'code-change, npm test', since: 7 })
 })
 
-test('the most threads at once is a whole number from 1 to 6', () => {
+test('the most threads at once is a whole number from 1 to 99', () => {
   assert.equal(normalizeBot({ id: 'b', maxThreads: 3 }).maxThreads, 3)
   assert.equal(normalizeBot({ id: 'b', maxThreads: 0 }).maxThreads, 1)
-  assert.equal(normalizeBot({ id: 'b', maxThreads: 9 }).maxThreads, 6)
+  assert.equal(normalizeBot({ id: 'b', maxThreads: 120 }).maxThreads, 99)
   assert.equal(normalizeBot({ id: 'b', maxThreads: '3' as unknown as number }).maxThreads, null)
   assert.equal(draftOf(normalizeBot({ id: 'b', maxThreads: 4 })).maxThreads, 4, 'the settings form edits it')
 })
@@ -65,7 +65,6 @@ test('a bot with no ceiling reads null as unlimited, never as a host without the
   const unlimited = normalizeBot({ id: 'b', maxThreads: null })
   assert.equal(unlimited.maxThreads, 'unlimited')
   assert.equal(JSON.parse(JSON.stringify(draftOf(unlimited))).maxThreads, null, 'sent back as null, not dropped')
-  assert.deepEqual([threadsStep(null), threadsStep(6), threadsOfStep(UNLIMITED_STEP), threadsOfStep(6)], [UNLIMITED_STEP, 6, null, 6], 'Unlimited is the step past six')
   const busy = [task('a'), task('b'), task('c'), task('d'), task('q', 'waiting')]
   assert.deepEqual([workSections(busy, 'unlimited').atOnce, workSections(busy, 'unlimited').free], [null, 0], '4 / ∞, no Free rows')
   assert.equal(canCutIn(busy, 'unlimited'), false, 'never full')

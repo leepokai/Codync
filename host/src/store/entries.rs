@@ -578,15 +578,27 @@ impl Store {
         Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Permission and choice cards left `pending` (and sends left `queued`) by a crash or restart
-    /// can never be honored; returns how many were closed out. Requests between bots are left to
-    /// `chat::team::restart`, which sends them again or tells their senders.
+    /// The user's messages left `queued` behind a turn by the last host, oldest first: the next host hands them to
+    /// their bots again (`chat::messages::hand_on_queued`), since the queue itself lived in the last one's memory. Not
+    /// a removed copy: one written again below a *New session* divider is in the chat as its newer entry.
+    pub fn queued_at_start(&self) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE kind = 'user' AND json_extract(data, '$.status') = 'queued'
+               AND {NOT_REMOVED}
+              ORDER BY seq"
+        ))?;
+        Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Permission and choice cards left `pending` by a crash or restart can never be honored; returns how many were
+    /// closed out. The user's queued messages stay queued ([`Self::queued_at_start`]); requests between bots are left
+    /// to `chat::team::restart`, which sends them again or tells their senders.
     pub fn expire_pending(&self) -> Result<Expired> {
         let ids: Vec<String> = {
             let c = self.db.locked();
             let mut st = c.prepare(&format!(
                 "SELECT id FROM entries WHERE {OPEN_CARD}
-                  OR (kind = 'user' AND json_extract(data, '$.status') = 'queued')
                   OR (kind = 'notice' AND json_extract(data, '$.delegationId') IS NOT NULL
                       AND json_extract(data, '$.status') IN ('queued', 'sent'))"
             ))?;
@@ -610,8 +622,6 @@ impl Store {
                     let heading = e.data["heading"].as_str().unwrap_or("Bot request");
                     e.data["text"] = format!("{heading}\n{INTERRUPTED}").into();
                     e.data["style"] = "error".into();
-                    "failed"
-                } else if e.kind == EntryKind::User.as_str() {
                     "failed"
                 } else {
                     "expired"
@@ -743,15 +753,32 @@ mod tests {
     }
 
     #[test]
-    fn restart_expires_pending_cards_and_queued_sends() {
+    fn restart_expires_pending_cards_but_keeps_queued_messages_for_the_next_host() {
         let s = temp_store();
         s.insert_entry(&Lane::main("b1"), EntryKind::Permission, 1, &serde_json::json!({"status": "pending"})).unwrap();
-        let q =
+        let first =
             s.insert_entry(&Lane::main("b1"), EntryKind::User, 2, &serde_json::json!({"status": "queued"})).unwrap();
+        let second =
+            s.insert_entry(&Lane::main("b2"), EntryKind::User, 1, &serde_json::json!({"status": "queued"})).unwrap();
         s.insert_entry(&Lane::main("b1"), EntryKind::User, 1, &serde_json::json!({"status": "sent"})).unwrap();
-        assert_eq!(s.expire_pending().unwrap().closed, 2);
-        assert_eq!(s.entry(&q.id).unwrap().data["status"], "failed");
+        assert_eq!(s.expire_pending().unwrap().closed, 1);
+        assert_eq!(s.entry(&first.id).unwrap().data["status"], "queued");
+        let queued: Vec<String> = s.queued_at_start().unwrap().into_iter().map(|e| e.id).collect();
+        assert_eq!(queued, [first.id, second.id], "oldest first");
         assert_eq!(s.expire_pending().unwrap().closed, 0, "idempotent");
+    }
+
+    /// A queued message written again below a *New session* divider leaves a removed copy behind: only the copy the
+    /// chat shows goes to the bot at the next start, or the bot would get the message twice.
+    #[test]
+    fn a_removed_copy_of_a_queued_message_isnt_handed_on_at_start() {
+        let s = temp_store();
+        let lane = Lane::main("b1");
+        let gone = serde_json::json!({"status": "queued", "removed": true});
+        s.insert_entry(&lane, EntryKind::User, 2, &gone).unwrap();
+        let moved = s.insert_entry(&lane, EntryKind::User, 2, &serde_json::json!({"status": "queued"})).unwrap();
+        let queued: Vec<String> = s.queued_at_start().unwrap().into_iter().map(|e| e.id).collect();
+        assert_eq!(queued, [moved.id]);
     }
 
     #[test]

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import com.codync.android.core.CloudError
 import com.codync.android.core.HostError
+import com.codync.android.core.NotificationLevel
 import com.codync.android.core.PairingProblem
 import com.codync.android.core.ThreadOrigin
 import com.codync.android.core.VersionMismatch
@@ -129,6 +130,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     }
     data class NotificationOpened(val kind: NotificationKind) : AnalyticsEvent("notification_opened") {
         override val properties get() = mapOf("kind" to kind.json)
+    }
+    /** How much a computer notifies this phone was picked in its card's menu (iOS `notificationLevelSet`). */
+    data class NotificationLevelSet(val level: NotificationLevel) : AnalyticsEvent("notification_level_set") {
+        override val properties get() = mapOf("level" to JsonPrimitive(level.wire))
     }
     data class SettingChanged(val setting: PhoneSetting, val on: Boolean) : AnalyticsEvent("setting_changed") {
         override val properties get() = mapOf("setting" to setting.json, "on" to JsonPrimitive(on))

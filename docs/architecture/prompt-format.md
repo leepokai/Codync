@@ -117,8 +117,8 @@ A session's instructions are these in order: `agent_profile` (when the session i
 `codync-mem`, `codync-network` and `codync-agent` are published on their own and can't depend on the host, so each
 frames its own text in one place:
 
-- `codync-mem`: compaction's `<handoff>`, with `##` sections; anything inside that could pass for that tag is
-  escaped. The opening and its notes index are plain Markdown; the host puts them in `bot_memory`.
+- `codync-mem`: compaction's `<handoff>`, with `##` sections, and a dreaming run's material (`<memory_md>`,
+  `<memory_notes>`, `<conversations>`); anything inside that could pass for those tags is escaped. The opening and its notes index are plain Markdown; the host puts them in `bot_memory`.
 - `codync-network` (`reach::as_text`): what it knocks into a Claude Code or Codex session, a `<codync_network>`
   holding one `<codync_network_message nonce from to id>` per message, guarded like a `letter`.
 - `codync-agent`'s native adapters write `<context ref="…">` for an attached resource (not a host tag).
@@ -133,7 +133,7 @@ frames its own text in one place:
 
 ## Migration
 
-Moving every prompt over is three changes and one leftover:
+Moving every prompt over took four changes, all built:
 
 1. **Built**: `host/src/prompt/` (`Tag`, `Element` with `ours`/`data`/`child`/`guard`, `Nonce`, `note`), its tests,
    the lint, and the sites that were already XML (`handoff`, `ledger`, `catch_up`, `memory_update`,
@@ -149,8 +149,9 @@ Moving every prompt over is three changes and one leftover:
 3. **Built**: the system prompt's `Label:` paragraphs (now Markdown sections in the tags above), `<bot-profile>`
    (now `bot_profile`), the voice call's background, the one-shot jobs' material, and the crates (`codync-network`'s
    messages, `codync-mem`'s handoff). A session opened before keeps the instructions it has; nothing is told again.
-4. Next: a dreaming run's prompt (`codync-mem`'s `dream::prompt`): its material (`MEMORY.md now:`, `Notes now:`,
-   the conversations) in tags of its own and escaped, its `Rules:` and output format under headings.
+4. **Built**: a dreaming run's prompt (`codync-mem`'s `dream::prompt`): its material (`<memory_md>`,
+   `<memory_notes>`, `<conversations>`) in tags of its own, those names escaped inside them, its rules and output
+   format under headings.
 
 No client parses any of this text (they tell host messages apart by `from == "host"`), so the format change needs no
 `minApp`. A thread's brief is stored as text and shown as sent in its *What it was told* section, tags included: that

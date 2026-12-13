@@ -60,7 +60,7 @@ Secrets for running the project locally live in git-ignored env files at the mai
 
 - Dev tooling reads `.env.development` only and never loads `.env.production`; a variable already in the environment wins over the file.
 - A development key is checked before use (`CODYNC_CLERK_SECRET_KEY` must be `sk_test_...`), so a production key put there by mistake is refused.
-- Deployed secrets are set with `wrangler secret put` / `gh secret set`; only keys that can't be reissued keep a copy in these files. Every variable and every other key the project uses: [secrets](../reference/secrets.md).
+- Deployed secrets are set with `wrangler secret put` / `gh secret set`; the Cloudflare deploy tokens live only in the GitHub environments `dev` and `main` ([secrets](../reference/secrets.md#github-environments-dev-and-main)), never in these files; only keys that can't be reissued keep a copy in these files. Every variable and every other key the project uses: [secrets](../reference/secrets.md).
 
 ## Resource ownership
 

@@ -247,6 +247,9 @@ pub(crate) struct Conn {
     /// Each live session's modes, as the agent last listed them, and the sessions already switched to the bot's.
     modes: HashMap<String, codync_agent::modes::Modes>,
     mode_set: HashSet<String>,
+    /// A session taken over from a host that didn't pass on its modes (`Kept::modes`): the agent lists them only as a
+    /// session opens, so the bot's mode is asked for as it is (`Actor::sync_mode`).
+    modes_unread: Option<String>,
     /// The agent reports compactions (`compaction_update`); until it does, a fall in usage stands in for them.
     reports_compaction: bool,
     /// Each session's context use and window size at its last `usage_update` that reported use (a stream's

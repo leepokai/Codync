@@ -252,6 +252,8 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         "removeConnector" => Event::ConnectorRemoved,
         "updateConnector" => Event::ConnectorUpdated,
         "connectorSignIn" => Event::ConnectorSigninStarted,
+        // Asked before every message a remote connector's bridge sends: an event only when the sign-in ended (`failed`).
+        "connectorTarget" => Event::ConnectorSignInEnded,
         "installSkill" => {
             p.insert("custom".into(), (!b["source"].is_string()).into());
             Event::SkillInstalled
@@ -532,6 +534,7 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
                 p.insert(key.into(), answer[key].clone());
             }
         }
+        Event::ConnectorSignInEnded => return None,
         // A follow-up that began or was cancelled before the user's ✕ arrived: nothing was dropped.
         Event::FollowUpCancelled if answer["gone"] == true => return None,
         // A login profile's check that still finds it signed out is no sign-in.
@@ -561,6 +564,12 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
             Some((Event::NetworkFailed, p))
         }
         Event::CredentialsReset | Event::ComputerRenamed | Event::BotsExported => Some(refused(event, p, "other")),
+        Event::ConnectorSignInEnded => {
+            let ended = error.downcast_ref::<crate::market::oauth::SignInEnded>()?;
+            p.insert("connector".into(), ended.connector.clone().into());
+            p.insert("reason".into(), serde_json::json!(ended.reason));
+            Some((event, p))
+        }
         // Its own event, so `connector_installed` keeps counting only installs.
         Event::ConnectorInstalled if p.get("connector").and_then(Value::as_str) != Some("composio") => {
             let category = error.downcast_ref::<crate::market::InstallRefused>().map_or("other", |e| e.category);

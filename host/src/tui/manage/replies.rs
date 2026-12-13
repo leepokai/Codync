@@ -28,6 +28,16 @@ impl App {
                         m.error = None;
                     }
                 }
+                self.fetch_main_memory(&bot);
+            }
+            Reply::MemoryMain(bot) => {
+                for o in &mut self.overlays {
+                    if let Overlay::Memory(m) = o
+                        && m.bot == bot
+                    {
+                        m.main[usize::from(v["shared"] == true)] = Some(v.clone());
+                    }
+                }
             }
             Reply::MemorySaved(bot) => {
                 for o in &mut self.overlays {
@@ -427,7 +437,11 @@ impl App {
             | Reply::MemoryImported(_) => {
                 self.memory_edit_failed(e);
             }
-            Reply::Memory(_) | Reply::MemorySaved(_) | Reply::MemoryFile(_) | Reply::Routines(_) => {
+            Reply::Memory(_)
+            | Reply::MemoryMain(_)
+            | Reply::MemorySaved(_)
+            | Reply::MemoryFile(_)
+            | Reply::Routines(_) => {
                 for o in &mut self.overlays {
                     match o {
                         Overlay::Memory(m) => {

@@ -41,15 +41,12 @@ class MemoryEditsTest {
         assertEquals(MemoryConflict("a.md"), conflict.conflict)
     }
 
-    @Test fun `a note's detail and a fact's source decode`() {
+    @Test fun `a file's detail decodes`() {
         val detail = WireJson.decodeFromJsonElement<MemoryFileDetail>(WireJson.parseToJsonElement("""{"description": "d", "body": "b",
             "file": "a.md", "shared": false, "content": "---", "hash": "h", "path": "/p", "versions": [{"id": 3, "bot": "b", "name": "a.md",
             "content": "x", "author": "bot", "authorBot": "b", "cause": "edit", "at": 9, "rev": 2}]}"""))
         assertEquals("h", detail.hash)
         assertEquals(3L, detail.versions.single().id)
-        val entry = WireJson.decodeFromJsonElement<MemoryEntry>(WireJson.parseToJsonElement(
-            """{"id": 1, "text": "t", "source": {"text": "I live in Taipei", "at": 5, "botId": "b", "entryId": "e"}}"""))
-        assertEquals("I live in Taipei", entry.source?.text)
     }
 
     @Test fun `import notes group by type and start checked unless imported or about a person the bot forgets`() {

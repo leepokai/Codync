@@ -1,26 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, CardForm, CardSection, ChoiceList, IconButton, Spinner } from '../../components/Controls'
+import { Button, CardForm, CardSection, IconButton, Spinner } from '../../components/Controls'
 import { AnchoredMenu, type MenuItem } from '../../components/Menu'
 import { ModalHeader, SheetPage } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
-import { type MemoryEditResult, type MemoryEntry, type MemoryFile, type MemoryFileDetail, type MemoryStore, versionLabel } from '../../store/memory-store'
+import { type MemoryEditResult, type MemoryFileDetail, type MemoryStore, versionLabel } from '../../store/memory-store'
 import { relativeTime } from '../chat/chat-items'
 import { ErrorText, Field, useBusyAction } from '../marketplace/pieces'
 import { NOTE_CAP, noteTokens } from './memory-edits'
 
-/** `MEMORY.md`, the layer's facts as one file. */
-export const MAIN = 'MEMORY.md'
-
-/** What the memory screen's sheet is editing. `file`: a note (`name` null: a new one) or `MEMORY.md` whole. */
+/** What the memory screen's form sheet is doing. */
 export type Editing =
-  | { kind: 'line'; shared: boolean; old: string | null }
-  | { kind: 'move'; shared: boolean; old: string }
-  | { kind: 'file'; shared: boolean; name: string | null }
+  | { kind: 'new'; shared: boolean }
   | { kind: 'history'; shared: boolean; name: string }
-  | { kind: 'source'; entry: MemoryEntry }
   | { kind: 'import' }
 
 type Done = (result: MemoryEditResult) => void
@@ -35,118 +29,58 @@ export function MoreButton({ items }: { items: () => MenuItem[] }) {
   </>
 }
 
-/** A sheet's Save: a spinner while it saves. */
-function SaveButton({ busy, disabled, onClick }: { busy: boolean; disabled: boolean; onClick: () => void }) {
+/** Save: a spinner while it saves. */
+export function SaveButton({ busy, disabled, onClick }: { busy: boolean; disabled: boolean; onClick: () => void }) {
   return busy ? <Spinner /> : <IconButton title="Save" icon="checkmark" disabled={disabled} onClick={onClick} />
 }
 
-/** Adds a line to `MEMORY.md` (`old` null) or changes one. */
-export function LineEditor({ memory, shared, old, onDone }: { memory: MemoryStore; shared: boolean; old: string | null; onDone: Done }) {
+/** A memory file that changed while the user was editing it: how it is now, to take or to write over. */
+export function ConflictBox({ content, busy, theirs, mine }: { content: string | null; busy: boolean; theirs: () => void; mine: () => void }) {
   const tr = useTr()
-  const [text, setText] = useState(old ?? '')
-  const { busy, error, run } = useBusyAction()
-  const save = async () => {
-    const result = await run('save', () => memory.edit('editMemoryLine', shared, old === null ? { new: text } : { old, new: text }))
-    if (result) onDone(result)
-  }
-  return <SheetPage>
-    <ModalHeader icon="brain" title={tr(old === null ? 'Add a line' : 'Edit line')}
-      trailing={<SaveButton busy={busy !== null} disabled={!text.trim() || text === old} onClick={() => void save()} />} />
-    <CardForm>
-      <CardSection><Field value={text} onChange={setText} placeholder="One short fact" /></CardSection>
-      {error ? <CardSection><ErrorText text={error} /></CardSection> : null}
-    </CardForm>
-  </SheetPage>
+  return <VStack gap={8}>
+    <Text weight="semibold">{tr('Changed meanwhile')}</Text>
+    <pre className="memory-file-text">{content ?? tr('Deleted.')}</pre>
+    <HStack gap={8} justify="flex-end">
+      <Button kind="secondary" onClick={theirs}>Use theirs</Button>
+      {busy ? <Spinner /> : <Button onClick={mine}>Save mine</Button>}
+    </HStack>
+  </VStack>
 }
 
-/** Moves a line word for word to the end of a note, an existing one or a new one. */
-export function MoveEditor({ memory, shared, old, notes, onDone }: { memory: MemoryStore; shared: boolean; old: string; notes: MemoryFile[]; onDone: Done }) {
+/** A new note: its name, description, body and size. When one of that name exists, it shows, to keep or write over. */
+export function NewNoteEditor({ memory, shared, onDone, onClose }: { memory: MemoryStore; shared: boolean; onDone: Done; onClose: () => void }) {
   const tr = useTr()
-  const [to, setTo] = useState('')
-  const { busy, error, run } = useBusyAction()
-  const save = async () => {
-    const result = await run('move', () => memory.edit('editMemoryLine', shared, { old, to: to.trim() }))
-    if (result) onDone(result)
-  }
-  return <SheetPage>
-    <ModalHeader icon="arrow.right.doc.on.clipboard" title={tr('Move to a note')} subtitle={old}
-      trailing={<SaveButton busy={busy !== null} disabled={!to.trim()} onClick={() => void save()} />} />
-    <CardForm>
-      <CardSection>
-        <Field value={to} onChange={setTo} label="Note" placeholder="topic/name.md" mono />
-      </CardSection>
-      {notes.length ? <CardSection title="Notes">
-        <ChoiceList selection={to} options={notes.map((n) => ({ id: n.name, label: n.name, detail: n.description }))} onChange={setTo} />
-      </CardSection> : null}
-      {error ? <CardSection><ErrorText text={error} /></CardSection> : null}
-    </CardForm>
-  </SheetPage>
-}
-
-interface Draft { name: string; description: string; body: string; content: string }
-
-/** A note's editor (name for a new one, description, body and its size), or `MEMORY.md` whole. A save is made over
- * what it loaded; when the file changed meanwhile the draft stays, beside the file as it is now. */
-export function FileEditor({ memory, shared, name, onDone }: { memory: MemoryStore; shared: boolean; name: string | null; onDone: Done }) {
-  const tr = useTr()
-  const main = name === MAIN
-  const [loaded, setLoaded] = useState<MemoryFileDetail | null>(null)
-  const [draft, setDraft] = useState<Draft>({ name: '', description: '', body: '', content: '' })
+  const [draft, setDraft] = useState({ name: '', description: '', body: '' })
   const [conflict, setConflict] = useState<{ content: string | null; hash: string | null } | null>(null)
   const { busy, error, run } = useBusyAction()
-  const [reload, setReload] = useState(0)
-  useEffect(() => {
-    if (!name) return
-    void memory.file(name, shared).then((detail) => {
-      if (!detail) return
-      setLoaded(detail)
-      setDraft({ name, description: detail.description ?? '', body: detail.body ?? '', content: detail.content ?? '' })
-      setConflict(null)
-    })
-  }, [memory, name, shared, reload])
-
-  const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch })
+  const set = (patch: Partial<typeof draft>) => setDraft({ ...draft, ...patch })
   const save = async (base: string | null) => {
-    const file = name ?? draft.name.trim()
-    const change = main ? { file, base, content: draft.content } : { file, base, description: draft.description, body: draft.body }
+    const change = { file: draft.name.trim(), base, description: draft.description, body: draft.body }
     const result = await run('save', () => memory.edit('saveMemoryFile', shared, change))
     if (!result) return
     if (result.conflict) setConflict(result.conflict)
     else onDone(result)
   }
   const tokens = noteTokens(draft.description, draft.body)
-  const ready = !name || loaded !== null
-  const incomplete = !main && (!draft.description.trim() || (!name && !draft.name.trim()))
+  const incomplete = !draft.name.trim() || !draft.description.trim()
 
   return <SheetPage>
-    <ModalHeader icon={main ? 'brain' : 'doc.text'} title={main ? tr('Edit MEMORY.md') : name ?? tr('New note')}
-      trailing={conflict ? null : <SaveButton busy={busy !== null} disabled={!ready || incomplete} onClick={() => void save(name ? loaded?.hash ?? null : null)} />} />
+    <ModalHeader icon="doc.text" title={tr('New note')}
+      trailing={conflict ? null : <SaveButton busy={busy !== null} disabled={incomplete} onClick={() => void save(null)} />} />
     <CardForm>
-      {conflict ? <CardSection title="Changed meanwhile">
-        <pre className="memory-file-text">{conflict.content ?? tr('Deleted.')}</pre>
-        <HStack gap={8} justify="flex-end">
-          <Button kind="secondary" onClick={() => setReload(reload + 1)}>Use theirs</Button>
-          {busy ? <Spinner /> : <Button onClick={() => void save(conflict.hash)}>Save mine</Button>}
-        </HStack>
-      </CardSection> : null}
+      {conflict ? <CardSection><ConflictBox content={conflict.content} busy={busy !== null} theirs={onClose} mine={() => void save(conflict.hash)} /></CardSection> : null}
       {error ? <CardSection><ErrorText text={error} /></CardSection> : null}
-      {!ready ? <CardSection><p className="memory-muted">{tr('Loading…')}</p></CardSection>
-        : main ? <CardSection footer={loaded?.path}>
-          <Field value={draft.content} onChange={(content) => set({ content })} label="MEMORY.md" lines={[12, 30]} mono />
-        </CardSection>
-        : <>
-          {!name ? <CardSection>
-            <Field value={draft.name} onChange={(next) => set({ name: next })} label="Name" placeholder="topic/name.md" mono />
-          </CardSection> : null}
-          <CardSection>
-            <Field value={draft.description} onChange={(description) => set({ description })} label="Description" placeholder="When the bot should read it" />
-          </CardSection>
-          <CardSection footer={<Text size="caption" tone={tokens > NOTE_CAP ? 'attention' : 'secondary'} tabular>
-            {tr('{count} / 2,000 tokens').replaceAll('{count}', () => tokens.toLocaleString())}
-          </Text>}>
-            <Field value={draft.body} onChange={(body) => set({ body })} label="Body" lines={[10, 28]} mono />
-          </CardSection>
-        </>}
+      <CardSection>
+        <Field value={draft.name} onChange={(name) => set({ name })} label="Name" placeholder="topic/name.md" mono />
+      </CardSection>
+      <CardSection>
+        <Field value={draft.description} onChange={(description) => set({ description })} label="Description" placeholder="When the bot should read it" />
+      </CardSection>
+      <CardSection footer={<Text size="caption" tone={tokens > NOTE_CAP ? 'attention' : 'secondary'} tabular>
+        {tr('{count} / 2,000 tokens').replaceAll('{count}', () => tokens.toLocaleString())}
+      </Text>}>
+        <Field value={draft.body} onChange={(body) => set({ body })} label="Body" lines={[10, 28]} mono />
+      </CardSection>
     </CardForm>
   </SheetPage>
 }
@@ -178,17 +112,6 @@ export function NoteHistory({ memory, shared, name, onDone }: { memory: MemorySt
               : null}
         </HStack>)}
       </CardSection> : <CardSection><p className="memory-muted">{tr('Loading…')}</p></CardSection>}
-    </CardForm>
-  </SheetPage>
-}
-
-/** The message a line was learned from. */
-export function SourceMessage({ source }: { source: NonNullable<MemoryEntry['source']> }) {
-  const tr = useTr()
-  return <SheetPage>
-    <ModalHeader icon="text.bubble" title={tr('Source message')} subtitle={relativeTime.separator(source.at, tr)} />
-    <CardForm>
-      <CardSection><pre className="memory-history">{source.text}</pre></CardSection>
     </CardForm>
   </SheetPage>
 }

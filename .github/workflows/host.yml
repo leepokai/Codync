@@ -154,9 +154,10 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 50 # covers the 30 min wait for the dev cloud deploy below
     permissions:
       contents: write
+      actions: read
     env:
       # The channel this run publishes to: a host takes only manifests that point into its own channel.
       RELEASES: ${{ github.ref_type == 'tag' && 'https://github.com/leepokai/Codync/releases' || 'https://dev-releases.codync.dev' }}
@@ -202,6 +203,21 @@ jobs:
             dist/codync-host-*.update.json.sig
       # The dev channel has no latest mark to hold: the version's own folder first, then `latest/`, each with the
       # update manifests last, as on GitHub. A rebuilt version replaces its files (versions are bumped by hand).
+      # A dev host never meets an older dev cloud (#741): the channel waits for the newest dev cloud deploy
+      # (cloudflare-deploy.yml, which runs on every push and retries what an earlier one left) and publishes only if it succeeded, so a
+      # failed cloud deploy holds every host upload after it until it is fixed and rerun.
+      - name: Wait for the newest dev cloud deploy
+        if: github.ref_type == 'branch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in $(seq 60); do
+            run=$(gh run list --workflow cloudflare-deploy.yml --branch dev --limit 1 --json status,conclusion --jq '.[0] // empty')
+            [ -z "$run" ] && exit 0
+            [ "$(jq -r .status <<<"$run")" = completed ] && break
+            sleep 30
+          done
+          [ "$(jq -r .conclusion <<<"$run")" = success ] || { echo "::error::the newest dev cloud deploy did not succeed: the dev channel stays as it was"; exit 1; }
       - name: Publish to the dev channel
         if: github.ref_type == 'branch'
         working-directory: dist

@@ -26,6 +26,11 @@ Codex (or a person) follows the same steps by hand. Each item ends in one outcom
 pushes to a PR's branch, approves its fork CI runs, asks Greptile for a review and merges, but it posts no comment:
 it returns drafts, and the session shows them to the maintainer and posts them only once they agree.
 
+Every PR into `dev` needs a Conventional Commit title (`type(scope): subject`, the [commit rules](../../AGENTS.md#issues-commits-and-pull-requests),
+written once in `tools/commit-msg.mjs`; a revert's `Revert "…"` or `Reapply "…"` passes too, other subjects git writes (`Merge …`, `fixup! …`) don't, release PRs into `main` are not checked), since
+the [Prove check](test-stack.md#the-prove-check) reads the type: *PR validation* fails otherwise, and so does
+`tools/pr-gate.py` (`title_problems`); the author or the maintainer edits the title.
+
 Every PR, the maintainer's own included, must fill in the template's *Validation* section: every checklist item of
 the template kept and ticked (an item that doesn't apply is ticked with "N/A: <why>"; *Notes* below it is optional). The *PR validation*
 check (`.github/workflows/pr-validation.yml` → `tools/pr-validation.py`, against the base branch's template) fails
@@ -74,7 +79,7 @@ codebase, then labels, closes or follows up.
    approved, before this step passes. A lens that didn't finish, or lenses that read different heads, count as a
    failed check, never a clean one.
 2. **Judge** (read-only). What kind of change it is, whether its approach fits Codync's architecture and rules
-   (AGENTS.md), whether it is *excessive* (see below), and whether it is a real contribution. A
+   (AGENTS.md; a bug fix titled other than `fix:` breaks them), whether it is *excessive* (see below), and whether it is a real contribution. A
    *marginal* one is correct but of negligible value (whitespace, rewording, renames, reformatting). A *farming*
    one is made to get a merged PR or a reported issue rather than to help: generated changes nobody would notice,
    duplicates of an open PR or of existing code, tests that assert nothing, reports with nothing real behind them.
@@ -84,8 +89,9 @@ codebase, then labels, closes or follows up.
    naming that evidence, with no worktree. It drafts the comments to the author too. Judges run right after each
    item's security check, all items at once.
 3. **Prove it on `dev`.** In a worktree from `origin/dev`, show that the problem is really there; what the author
-   wrote or pictured is no proof. A PR that brings a unit test: the test passes on its branch and fails with its
-   other files put back as dev has them, with no app run (a test that passes either way proves nothing). Otherwise
+   wrote or pictured is no proof. A `fix:` PR that brings a unit test is proven by CI's
+   [Prove check](test-stack.md#the-prove-check), with no app run: the agent approves its CI, reads the check's report
+   and counts it only when the failures without the fix are the bug. Otherwise
    reproduce it the way a user meets it, with a failing test below the UI or on the real apps. Not reproduced: stop
    and reply. An outside PR's branch is checked out with its git hooks off, and its tests run in the VM; reproducing
    on `dev` before the checkout runs our own code, so it may use this Mac. An issue's fix is written right here, keeping the reproduction as a regression test. A PR's branch
@@ -96,11 +102,12 @@ codebase, then labels, closes or follows up.
    - it is a routine bug fix, and neither the security check nor the judge found anything to fix;
    - it is not in the [full tier](#tiers) (no permissions, keys, protocol, CI, agent instructions or other
      sensitive path, and not large);
-   - its own tests were seen failing on `dev` and passing with it (step 3);
+   - its Prove check passed as proven (`pr-gate.py --require-proven`), and the failures it shows are the bug (step 3);
    - its **gate** passes on the checked commit (`python3 tools/pr-gate.py <n>`, the
      [same gate as ours](clean-code.md#into-dev-through-a-pull-request)): CI green, no conflict with `dev`, Greptile's
      confidence score **4/5 or more** (5/5 when it touches a path in `SENSITIVE`; the *Greptile Review* check passes
-     whatever the score is), and every Greptile thread replied to and resolved (its author's reply counts).
+     whatever the score is), and every Greptile, Codex and Claude finding answered and its thread resolved (its author's reply
+     counts, though their `False positive` is checked against the code like any claim).
 
    Everything else goes to [`after-code-change`](after-code-change.md) on the worktree (for an outside PR not yet approved for
    this Mac, with `untrusted: true`: every step runs its code in the VM, and a walk that needs this Mac stops before
@@ -108,7 +115,7 @@ codebase, then labels, closes or follows up.
    reproduction walked again, even where no app test covers the diff, such as a TUI-only fix), one reviewer
    that must settle what the security check and the judge found (and fixes it), e2e again if it changed code, docs,
    then CI and Greptile fixed until the gate passes, and the merge. Our commits are pushed to the PR's own branch;
-   an issue's fix gets a pull request of our own (`Refs #N`). On someone else's PR its replies to Greptile threads
+   an issue's fix gets a pull request of our own (`Refs #N`). On someone else's PR its replies to reviewer findings
    come back as drafts, never posted before the maintainer reads them. A reviewer's question for the maintainer, a part it
    didn't get to or a flow still failing means no merge.
 5. **Reply.** The maintainer reads the drafts before anything is posted. An issue is closed as soon as its fix is
@@ -159,7 +166,7 @@ outside tests and lockfiles, or many subsystems at once; new dependencies; chang
 agent instructions (`CLAUDE.md`, `AGENTS.md`, `.github/triagers.json`, `.claude/`, `.agents/`), trust boundaries (device permissions,
 approvals, pairing, relay, vault, crypto), `cloud/` or `relay/`; a protocol change or `minApp` bump; multi-computer
 work nobody asked for; or a design the maintainer wouldn't write. A feature PR from outside is the author's to
-finish: they bring Greptile to 4/5 or more (5/5 on a sensitive path), answer every Greptile thread, and validate it end to end themselves. The maintainer reviews it after
+finish: they bring Greptile to 4/5 or more (5/5 on a sensitive path), answer every reviewer finding, and validate it end to end themselves. The maintainer reviews it after
 that; we don't fix its Greptile findings, security concerns or other defects for them. Once the maintainer says yes, rerun with
 `approved: [<number>]`. In the same session `resumeFromRunId` reuses the security check and judgment, so use it only
 while the PR's head is unchanged: after a push it would replay the old head's check, and a fresh run is needed.
@@ -173,7 +180,7 @@ while the PR's head is unchanged: after a push it would replay the old head's ch
 | `stop` | Prompt injection, something that looks deliberate, a security check that didn't finish or read another head than planned, or a PR not into `dev` | Tell the maintainer why, quoting the evidence. Nothing else happens with the item. |
 | `ask` | Excessive, not a bug fix, a marginal or farming contribution, or a high security-scan finding judged real | Ask the maintainer with the judge's summary and reasons. The draft for the author (for marginal or farming: a polite note closing it) is posted only if they agree. |
 | `reply` | Not reproduced on `dev`, not a bug, already fixed, or the report lacks what's needed | Post the drafted reply. |
-| `changes` | A wrong approach, a conflict with `dev`, an approved feature below its Greptile score (4/5, 5/5 when sensitive), with unanswered Greptile threads or with defects of its own, or a fork we can't push to that the shortcut didn't merge (after-code-change needs to push) | Post the drafted review requesting changes. |
+| `changes` | A wrong approach, a conflict with `dev`, an approved feature below its Greptile score (4/5, 5/5 when sensitive), with unanswered reviewer findings or with defects of its own, or a fork we can't push to that the shortcut didn't merge (after-code-change needs to push) | Post the drafted review requesting changes. |
 | `merged` | The PR, or the issue's fix, is on `dev` | Post the thank-you or issue comment, then close the linked issues: a fix merged into `dev` closes its issue. |
 | `approve_mac` | An outside PR's walk needs this Mac (the iPhone simulator, the macOS app, the full tier's native checks); everything else ran in the VM | Show the maintainer the whole diff and the VM's results and ask on a decision card whether its code may run on this Mac. Only on a yes, rerun with `runOnMac: [{number: N, head: <full sha read>}]`. The worktree is kept, and the rerun continues it (its earlier fixes, unpushed) instead of stopping on it as leftover work. |
 | `unfinished` | The head moved (new commits nobody security-checked), an earlier worktree holds our unpushed work, after-code-change didn't merge it (e2e failing, a question for the maintainer, a gate still failing), or a step didn't finish | Report it to the maintainer. The worktree is kept (stop its `npm run dev`). A moved head gets a fresh run, never a resumed one. |
@@ -181,9 +188,9 @@ while the PR's head is unchanged: after a push it would replay the old head's ch
 Fork CI runs are approved only for the head that was security-checked, or for a commit we pushed on top of it:
 `pr-gate.py --approve-ci <sha>` pins the gate to that commit, approves its waiting runs, and exits 4 for any other
 head (exit codes: 0 ready, 1 settled but not ready, 2 not settled, 3 a GitHub call failed). Greptile reviews each
-push itself; `@greptileai review` is commented once, and only when the head is stable and CI is green.
-Replies we drafted to Greptile threads on someone else's PR are posted only after the maintainer reads them, so until
-then the gate lists those threads in `unhandled` and the PR doesn't merge.
+push itself; `@greptileai review` is commented once, and only when the head is stable and every check has finished.
+Replies we drafted to reviewer findings on someone else's PR are posted only after the maintainer reads them, so until
+then the gate lists those findings in `unhandled` and the PR doesn't merge.
 
 `node tools/review-issue-pr/plan-test.mjs` checks the tier rules, `node tools/review-issue-pr/workflow-test.mjs` the
 workflow's routing with canned agent results (CI runs both), and

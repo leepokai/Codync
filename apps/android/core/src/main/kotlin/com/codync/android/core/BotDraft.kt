@@ -25,6 +25,8 @@ data class BotDraft(
     val pinned: Boolean = false,
     val hidden: Boolean = false,
     val notify: Boolean? = null,
+    /** [Bot.notificationLevel]; null, sent as null, follows each device. */
+    val notificationLevel: String? = null,
     val connectors: List<String>? = null,
     /** Unset on a new bot, like [connectors]: the host turns on every installed one. */
     val skills: List<String>? = null,
@@ -42,7 +44,7 @@ data class BotDraft(
     val compaction: Compaction? = null,
     /** The login profile it runs on; null, sent as null, is the login the computer already has. */
     val loginProfile: String? = null,
-    /** The most threads it runs at once ([Bot.maxThreads], [UNLIMITED_THREADS] sent as null); null where the host has none,
+    /** The most threads it runs at once ([Bot.maxThreads]: a new bot gets the host's default, no ceiling; [UNLIMITED_THREADS] sent as null); null where the host has none,
      *  so it isn't sent. */
     val maxThreads: Int? = null,
     /** A worktree per thread ([Bot.threadWorktrees]); null where the host has none, so it isn't sent. */
@@ -135,7 +137,7 @@ data class BotDraft(
         // switch or fallback list must stay out (the host's booleans and lists don't take null). Thread settings' agent goes
         // as null (off) only to a host that has it.
         val fields = WireJson.encodeToJsonElement(normalized).jsonObject.filterNot { (key, value) ->
-            value == JsonNull && key in UNSET || key == "threadAgent" && threadFallbacks == null ||
+            value == JsonNull && key in UNSET || key == "notificationLevel" && value == JsonNull && saved == null || key == "threadAgent" && threadFallbacks == null ||
                 // A host with projects keeps the bot in its own folder: a project goes in [projects], never [cwd].
                 key == "cwd" && projects != null }
         // No ceiling goes as null, in place of the number the draft holds for it.
@@ -170,7 +172,7 @@ data class BotDraft(
 
         fun from(bot: Bot): BotDraft = BotDraft(bot.id, bot.name, bot.description, bot.avatarColor, bot.avatarShape,
             bot.backend, bot.command, if (bot.managedWorkspace) "" else bot.cwd, bot.model,
-            bot.modelOptions, bot.fastMode, bot.pinned, bot.hidden, bot.notify, bot.connectors, bot.skills, bot.computer, bot.manageTeam ?: false, bot.fallbacks, bot.selfFallbacks,
+            bot.modelOptions, bot.fastMode, bot.pinned, bot.hidden, bot.notify, bot.notificationLevel, bot.connectors, bot.skills, bot.computer, bot.manageTeam ?: false, bot.fallbacks, bot.selfFallbacks,
             bot.offeredToNetwork, bot.reachableByAssistants, bot.mode, bot.compaction, bot.loginProfile, bot.maxThreads, bot.threadWorktrees,
             slowNearLimit = bot.slowNearLimit, slowNearLimitPercent = bot.slowNearLimitPercent,
             pauseNearLimit = bot.pauseNearLimit, pauseNearLimitPercent = bot.pauseNearLimitPercent, limits = bot.limits,

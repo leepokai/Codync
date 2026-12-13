@@ -417,6 +417,31 @@ mod tests {
         assert!(p.loading, "the page checks the connector again");
     }
 
+    /// A form of several saved keys: nothing typed says so without asking the host; one typed key sends only it.
+    #[tokio::test]
+    async fn the_key_form_sends_only_what_was_typed_and_needs_at_least_one() {
+        use super::super::super::app::{App, next_request, recording_host};
+        let (base, mut requests) = recording_host().await;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(crate::tui::net::Client::new(&base, Some("token")), tx, String::new());
+        let names = ["Authorization".to_owned(), "Org".to_owned()];
+        app.overlays.push(Overlay::Fields(Box::new(key_fields("Linear".into(), String::new(), "c1".into(), &names))));
+
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        let Some(Overlay::Fields(f)) = app.overlays.last() else { panic!("the form stays open") };
+        assert_eq!(f.error.as_deref(), Some("Type at least one key."));
+        assert!(!f.saving);
+        let quiet = tokio::time::timeout(std::time::Duration::from_millis(300), requests.recv()).await;
+        assert!(quiet.is_err(), "nothing typed asks nothing of the host");
+
+        let Some(Overlay::Fields(f)) = app.overlays.last_mut() else { panic!("the form stays open") };
+        f.inputs[1].ed = Editor::with("org-7");
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        let request = next_request(&mut requests).await;
+        assert!(request.contains("credentialUpdateConnector"), "{request}");
+        assert!(request.contains("org-7") && !request.contains("Authorization"), "{request}");
+    }
+
     /// ↵ on an installed connector: its page on a host that has one, its sign-in on an older host (which has no
     /// `connectorDetails` and lists a signed-out connector without `needsReconnect`).
     #[tokio::test]

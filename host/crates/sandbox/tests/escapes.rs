@@ -339,7 +339,7 @@ fn a_hidden_path_made_later_inside_a_revealed_folder_stays_hidden() {
 }
 
 /// With the network off, an x32 call (the x86-64 number plus 0x40000000, which the x86-64 rules don't match) can't
-/// open an internet socket either: refused, or unknown where the kernel has no x32.
+/// open an internet socket either: the filter refuses it with EPERM, whether or not the kernel has x32.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn bubblewrap_refuses_x32_sockets_with_the_network_off() {

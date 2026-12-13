@@ -144,7 +144,7 @@ jobs:
               --max-turns 1 --tools "" --strict-mcp-config --output-format json) || true
             jq -e 'select(.type == "result")' <<< "$out" > /dev/null 2>&1 || { echo "$1: no answer from Claude"; return 2; }
             [ "$(jq -r .is_error <<< "$out")" = false ] && return 0
-            why=$(jq -r '"\(.api_error_status // "") \(.api_error_type // "") \(.result // "" | .[:160])"' <<< "$out")
+            why=$(jq -r '"\(.api_error_status // "") \(.api_error_type // "") \(.result // "" | .[:160])" | gsub("\\s+"; " ")' <<< "$out")
             echo "$1: $why"
             grep -qiE '^(401|402|403|429) |limit|credit|billing|quota' <<< "$why" || return 2
             return 1

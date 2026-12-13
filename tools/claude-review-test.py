@@ -111,6 +111,7 @@ answers = {
     "good": '{"type":"result","is_error":false}',
     "limit": '{"type":"result","is_error":true,"api_error_status":429,"api_error_type":"rate_limit_error","result":"usage limit reached"}',
     "bad": '{"type":"result","is_error":true,"api_error_status":401,"api_error_type":"authentication_error","result":"Invalid bearer token"}',
+    "lines": '{"type":"result","is_error":true,"api_error_status":429,"api_error_type":"rate_limit_error","result":"usage limit reached\\nresets=3pm"}',
     "down": '{"type":"result","is_error":true,"api_error_status":529,"api_error_type":"overloaded_error","result":"Overloaded"}',
 }
 with tempfile.TemporaryDirectory() as tmp:
@@ -135,11 +136,15 @@ with tempfile.TemporaryDirectory() as tmp:
     assert code == 0 and outputs["account"] == "none" and "FFA: secret not set; PERSONAL: 429" in outputs["why"]
     assert "No usable Claude token, so no Claude review this time" in summary
     assert probed("bad", "")[1]["account"] == "none"
+    # An error text of several lines stays one output line: the step's output file takes one `name=value` per line.
+    code, outputs, _ = probed("", "lines")
+    assert code == 0 and set(outputs) == {"why", "account"} and outputs["why"].endswith("usage limit reached resets=3pm"), outputs
     assert probed("down", "bad")[0] == 1 and probed("crashed", "limit")[0] == 1
 # With none usable, no review runs, nothing fails, and the post job says the commits went unreviewed.
 for step in ("id: find_personal", "name: Fail when no account reviewed"):
     assert "contains(fromJSON('[\"ffa\",\"personal\"]'), steps.probe.outputs.account)" in workflow.split(step, 1)[1][:400], step
 assert "if: steps.probe.outputs.account == 'ffa'" in workflow
+assert "unusable: ${{ steps.probe.outputs.why }}" in workflow and "UNUSABLE: ${{ needs.review.outputs.unusable }}" in workflow
 # The job outlasts every run stalling to its limit, so the step that says why nobody reviewed still runs.
 job, *runs = (int(m) for m in re.findall(r"timeout-minutes: (\d+)", workflow)[:4])
 assert job > sum(runs), (job, runs)

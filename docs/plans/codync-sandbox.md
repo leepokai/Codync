@@ -53,8 +53,9 @@ codync-sandbox Policy → kernel rules at spawn (Seatbelt / bubblewrap / Landloc
 `Support::{Full, Partial(gaps), Unsupported(reason)}`, `backend()`, `Snapshot` (locked paths kept by copy).
 
 Linux picks **bubblewrap first**: when `bwrap` is installed in a system folder (`/usr/bin`, `/bin`, `/usr/local/bin`,
-`/usr/sbin`; never one a user or agent could write to on `PATH`) and can create unprivileged user namespaces (Ubuntu
-22.04 can; 24.04's default AppArmor restriction refuses them), else **Landlock**. Codex prefers the system `bwrap`
+`/usr/sbin`; never one a user or agent could write to on `PATH`) and runs a probe with the namespaces and every option a real command line uses (Ubuntu
+22.04 can; 24.04's default AppArmor restriction refuses the namespaces; a `bwrap` older than 0.5.0 lacks `--perms`),
+else **Landlock**. Codex prefers the system `bwrap`
 too, but falls back to a bubblewrap it ships (`codex-resources/bwrap`); Codync ships none, so `probe()` names
 `sudo apt install bubblewrap` when it's missing, and says when AppArmor refuses it.
 
@@ -65,7 +66,7 @@ too, but falls back to a bubblewrap it ships (`codex-resources/bwrap`); Codync s
 | Locked paths | `deny file-write*` on the path, and `deny file-write-unlink file-write-create` on each folder between it and its writable root (no renaming `.git` away, no moving a ready-made folder in) | An existing one whose nearest rule is a writable one is bound read-only (a write fails at once; one inside a hidden folder stays hidden); one that doesn't exist yet, or a folder renamed away from it, is **put back after each turn** (`Snapshot`) | Can't be denied inside a writable root: copied before the tree starts and **put back after each turn** (`Snapshot::restore`, never following a symlink) |
 | Hidden paths | `deny file-read* file-write*`, and no connecting to a hidden socket | A folder becomes an empty tmpfs (mode `000`, or `111` when something inside is revealed), a file `/dev/null`; for one that doesn't exist yet, the nearest folder above it, unless hidden itself (revealed or writable inside a hidden one counts as not), becomes a tmpfs with its entries bound back, then read-only (nothing made there later is seen, as with Landlock); a hidden path behind a symlink in a writable folder, or one that doesn't exist yet inside a writable folder (a read-only tmpfs there would stop every save), fails the wrap (as Codex) | Not granted; their siblings are granted one by one (a new entry made later beside a hidden path isn't readable; `ls` of a folder holding a hidden path fails) |
 | Unix sockets | Only inside writable roots, ordered with the path rules (a writable folder inside a hidden one keeps its sockets; a Docker socket elsewhere is a process outside) | Hidden sockets can't be reached (the host hides the container daemons' sockets) | Not limited (Landlock scopes only abstract sockets) |
-| Network off | No network rules | Codex's seccomp filter (no socket but a Unix one, none of the calls that use one; no `ptrace`, `process_vm_*`, `request_key`, `io_uring`), installed before `bwrap` runs, where Codex installs it in a second stage inside | TCP only, Linux 6.7+; older kernels refuse `Network::Off` |
+| Network off | No network rules | Codex's seccomp filter (no socket but a Unix one, none of the calls that use one; no `ptrace`, `process_vm_*`, `request_key`, `io_uring`), installed before `bwrap` runs, where Codex installs it in a second stage inside; on x86-64 every x32 call is refused first (no network namespace stands behind the filter) | TCP only, Linux 6.7+; older kernels refuse `Network::Off` |
 | Also | `F_MAKECOMPRESSED`/`F_TRANSFEREXTENTS` fcntls and `TIOCSTI` denied | no `TIOCSTI` (a new session), no capabilities | `no_new_privs` |
 | Gaps (`Partial`) | none | locked paths that don't exist yet are put back, not refused | always: locks restored, not blocked; < 5.19 moving files between folders fails; < 6.2 read-only files can be truncated; < 6.7 no network off; and why bubblewrap isn't used |
 | Unsupported | `sandbox-exec` missing, or the host itself is in a sandbox | (Landlock is tried next) | no Landlock (< 5.13, or turned off), and bubblewrap can't run either |
@@ -76,7 +77,10 @@ replaced, through a hard link), renaming `.git` away and bringing in a new hooks
 that don't exist yet (directly or by moving a folder in) all leave nothing behind; hidden files can't be read but
 revealed ones can, a hidden folder made outside after the start stays unreadable (inside a revealed folder too), a locked file inside a hidden folder stays unreadable, and a revealed folder deep in a hidden one still resolves; secret-looking environment variables
 don't arrive; truncation (Linux 6.2+); a Unix socket outside the roots (macOS); a hidden socket (macOS, bubblewrap);
-existing locked files refused outright (bubblewrap); network on and off; setup time.
+existing locked files refused outright (bubblewrap); x32 sockets with the network off (bubblewrap, x86-64); a tree
+outliving the thread that spawned it (bubblewrap); network on and off; setup time. CI's Linux host job runs them
+under Landlock with the rest of the host's tests, then again under bubblewrap (installed, AppArmor's restriction
+lifted, `CODYNC_TEST_BUBBLEWRAP=1` so they fail instead of skipping).
 
 Measured setup (`setup_takes_milliseconds`, 20 runs, median):
 

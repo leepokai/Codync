@@ -70,7 +70,23 @@ fn run(policy: &Policy, dir: &Path, script: &str) -> (bool, String, Guard) {
     (out.status.success(), text, wrapped.guard)
 }
 
+/// Set where CI installs bubblewrap and lets it run: the tests then fail instead of skipping without it.
+const REQUIRE_BUBBLEWRAP: &str = "CODYNC_TEST_BUBBLEWRAP";
+
+/// Whether this computer runs the tests under bubblewrap.
+fn bubblewrap() -> bool {
+    let running = codync_sandbox::backend() == codync_sandbox::Backend::Bubblewrap;
+    assert!(running || std::env::var_os(REQUIRE_BUBBLEWRAP).is_none(), "bubblewrap can't run: {}", probe().reason());
+    if !running {
+        eprintln!("skipped: {}", probe().reason());
+    }
+    running
+}
+
 fn usable() -> bool {
+    if std::env::var_os(REQUIRE_BUBBLEWRAP).is_some() {
+        return bubblewrap();
+    }
     let support = probe();
     if !support.is_usable() {
         eprintln!("skipped: {}", support.reason());
@@ -249,8 +265,7 @@ fn read_only_files_cant_be_truncated_where_the_kernel_can_block_it() {
 #[cfg(target_os = "linux")]
 #[test]
 fn bubblewrap_refuses_writes_to_locked_files_that_exist() {
-    if codync_sandbox::backend() != codync_sandbox::Backend::Bubblewrap {
-        eprintln!("skipped: {}", probe().reason());
+    if !bubblewrap() {
         return;
     }
     let f = Fixture::new("bwrap-locked");
@@ -321,6 +336,51 @@ fn a_hidden_path_made_later_inside_a_revealed_folder_stays_hidden() {
     let out = String::from_utf8_lossy(&child.wait_with_output().expect("wait").stdout).into_owned();
     assert!(!out.contains("made-later"), "{out}");
     assert!(out.contains("ok"), "the revealed folder stays readable: {out}");
+}
+
+/// With the network off, an x32 call (the x86-64 number plus 0x40000000, which the x86-64 rules don't match) can't
+/// open an internet socket either: refused, or unknown where the kernel has no x32.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn bubblewrap_refuses_x32_sockets_with_the_network_off() {
+    if !bubblewrap() {
+        return;
+    }
+    let f = Fixture::new("bwrap-x32");
+    let policy = f.policy().network(Network::Off);
+    // socket(AF_INET, SOCK_STREAM, 0) through x32's number for socket (41).
+    let script = "perl -e 'my $fd = syscall(0x40000000 + 41, 2, 1, 0); print $fd >= 0 ? \"opened\" : \"refused\"'";
+    let (_, out, _) = run(&policy, &f.project, script);
+    assert_eq!(out.trim(), "refused", "{out}");
+}
+
+/// `--die-with-parent` ties the tree to `bwrap`, not to the thread that spawned `bwrap`: a tree spawned from a thread
+/// that ends (a runtime's idle blocking thread) keeps running.
+#[cfg(target_os = "linux")]
+#[test]
+fn bubblewrap_keeps_the_tree_when_the_thread_that_spawned_it_ends() {
+    if !bubblewrap() {
+        return;
+    }
+    let f = Fixture::new("bwrap-thread");
+    let policy = f.policy();
+    let marker = f.project.join("alive");
+    let script = format!("sleep 2; echo yes > {}", marker.display());
+    let mut child = std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                let argv: Vec<OsString> = vec!["/bin/sh".into(), "-c".into(), script.into()];
+                let wrapped = wrap(&policy, &argv).expect("wrap");
+                let mut command = Command::new(&wrapped.argv[0]);
+                command.args(&wrapped.argv[1..]);
+                wrapped.guard.configure(&mut command);
+                command.spawn().expect("spawn")
+            })
+            .join()
+            .expect("thread")
+    });
+    child.wait().expect("wait");
+    assert!(marker.exists(), "the tree died with the thread that spawned it");
 }
 
 /// A hidden path that doesn't exist yet inside a writable folder fails the wrap under bubblewrap instead of

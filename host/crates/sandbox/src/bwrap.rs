@@ -28,6 +28,42 @@ const SYSTEM_BINS: &[&str] = &["/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/b
 /// The command that installs it, named when it is missing.
 pub(crate) const INSTALL: &str = "sudo apt install bubblewrap";
 
+/// What the probe runs: the namespaces and every option a real command line can use, so a `bwrap` too old for one
+/// of them (`--perms` came in 0.5.0) counts as one that can't run.
+const PROBE: &[&str] = &[
+    "--new-session",
+    "--die-with-parent",
+    "--unshare-user",
+    "--unshare-pid",
+    "--unshare-ipc",
+    "--ro-bind",
+    "/",
+    "/",
+    "--dev",
+    "/dev",
+    "--bind-try",
+    "/dev/shm",
+    "/dev/shm",
+    "--proc",
+    "/proc",
+    "--perms",
+    "000",
+    "--tmpfs",
+    "/tmp",
+    "--bind",
+    "/dev/null",
+    "/tmp/w",
+    "--symlink",
+    "w",
+    "/tmp/l",
+    "--remount-ro",
+    "/tmp",
+    "--cap-drop",
+    "ALL",
+    "--",
+    "/bin/true",
+];
+
 /// Whether `bwrap` can run here, and where it is; why not, otherwise.
 pub(crate) fn status() -> &'static Result<PathBuf, String> {
     static STATUS: OnceLock<Result<PathBuf, String>> = OnceLock::new();
@@ -37,20 +73,15 @@ pub(crate) fn status() -> &'static Result<PathBuf, String> {
         };
         // The namespaces every sandbox uses: refused where unprivileged user namespaces are (Ubuntu 24.04's
         // AppArmor restriction, `kernel.unprivileged_userns_clone=0`, some containers).
-        let probe = Command::new(&bin)
-            .args(["--unshare-user", "--unshare-pid", "--unshare-ipc", "--ro-bind", "/", "/", "--proc", "/proc"])
-            .args(["--dev", "/dev", "--", "/bin/true"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .output();
+        let probe =
+            Command::new(&bin).args(PROBE).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).output();
         match probe {
             Ok(out) if out.status.success() => Ok(bin),
             Ok(out) => {
                 let said = String::from_utf8_lossy(&out.stderr).trim().to_owned();
                 Err(format!(
-                    "bubblewrap can't create the namespaces it needs here ({said}); on Ubuntu 24.04 and later, \
-                     AppArmor restricts unprivileged user namespaces"
+                    "bubblewrap can't create the namespaces it needs here, or is too old ({said}); on Ubuntu 24.04 \
+                     and later, AppArmor restricts unprivileged user namespaces"
                 ))
             }
             Err(e) => Err(format!("bubblewrap didn't start: {e}")),
@@ -252,7 +283,9 @@ pub(crate) fn filter(policy: &Policy) -> Result<Option<seccompiler::BpfProgram>,
 }
 
 /// Codex's `NetworkSeccompMode::Restricted`: no socket but a Unix one, none of the calls that use one, and no
-/// `ptrace`, `process_vm_*`, `request_key` or `io_uring`.
+/// `ptrace`, `process_vm_*`, `request_key` or `io_uring`. On x86-64 no x32 call either: their numbers carry
+/// `X32_BIT` under the same arch, so the rules (exact x86-64 numbers) would miss them, and no network namespace
+/// stands behind the filter.
 fn network_off() -> Result<seccompiler::BpfProgram, seccompiler::Error> {
     use seccompiler::{SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter, SeccompRule};
     use std::collections::BTreeMap;
@@ -298,7 +331,29 @@ fn network_off() -> Result<seccompiler::BpfProgram, seccompiler::Error> {
         )));
     };
     let filter = SeccompFilter::new(rules, SeccompAction::Allow, SeccompAction::Errno(libc::EPERM as u32), arch)?;
-    filter.try_into().map_err(seccompiler::Error::Backend)
+    let program: seccompiler::BpfProgram = filter.try_into().map_err(seccompiler::Error::Backend)?;
+    if cfg!(target_arch = "x86_64") {
+        return Ok(no_x32().into_iter().chain(program).collect());
+    }
+    Ok(program)
+}
+
+/// The x32 ABI's syscall numbers are the x86-64 ones plus this bit.
+const X32_BIT: u32 = 0x4000_0000;
+
+/// Refuses every x32 call, then falls through to the program after it (which loads the arch again).
+fn no_x32() -> [seccompiler::sock_filter; 3] {
+    use seccompiler::sock_filter;
+    // BPF_LD | BPF_W | BPF_ABS, BPF_JMP | BPF_JGE | BPF_K and BPF_RET | BPF_K (linux/filter.h).
+    const LOAD_WORD: u16 = 0x20;
+    const JUMP_IF_AT_LEAST: u16 = 0x35;
+    const RETURN: u16 = 0x06;
+    [
+        // The syscall number is `seccomp_data`'s first field.
+        sock_filter { code: LOAD_WORD, jt: 0, jf: 0, k: 0 },
+        sock_filter { code: JUMP_IF_AT_LEAST, jt: 0, jf: 1, k: X32_BIT },
+        sock_filter { code: RETURN, jt: 0, jf: 0, k: libc::SECCOMP_RET_ERRNO | libc::EPERM as u32 },
+    ]
 }
 
 /// Installs `filter` in the child, after `fork` and before `exec` (`prctl` and `seccomp` only).
@@ -484,5 +539,40 @@ mod tests {
     #[test]
     fn the_network_off_filter_builds() {
         assert!(network_off().is_ok());
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn the_network_off_filter_refuses_x32_calls_first() {
+        let program = network_off().unwrap();
+        assert_eq!(program[..3], no_x32(), "x32 numbers would slip past the x86-64 rules");
+    }
+
+    #[test]
+    fn the_probe_tries_every_option_a_command_line_uses() {
+        let dir = std::env::temp_dir().join(format!("codync-bwrap-options-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for sub in ["project/.git", "home/project", "data/public"] {
+            std::fs::create_dir_all(dir.join(sub)).unwrap();
+        }
+        std::fs::write(dir.join("project/.git/config"), "").unwrap();
+        std::fs::write(dir.join("project/.env"), "").unwrap();
+        std::os::unix::fs::symlink("project", dir.join("home/link")).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let policy = Policy::default()
+            .write(dir.join("project"))
+            .write(dir.join("home/project"))
+            .lock(dir.join("project/.git/config"))
+            .hide(dir.join("project/.env"))
+            .hide(dir.join("data"))
+            .reveal(dir.join("data/public"))
+            .hide(dir.join("home/.aws"))
+            .resolved()
+            .unwrap();
+        let line = argv(Path::new("/usr/bin/bwrap"), &policy, &["/bin/true".into()]).unwrap();
+        for option in line.iter().filter_map(|a| a.to_str()).filter(|a| a.starts_with("--")) {
+            assert!(PROBE.contains(&option), "the probe doesn't try {option}, so an old bwrap would pass it");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

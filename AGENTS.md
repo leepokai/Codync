@@ -103,6 +103,6 @@ After every change, test it end to end on the real apps, not just builds and uni
 
 ## Code Review Rules
 
-- Severity, evidence and what not to report: [REVIEW.md](REVIEW.md). Post P0/P1 only.
+- Severity, evidence and what not to report: [REVIEW.md](REVIEW.md).
 - A user-visible change reaches iOS, Android, desktop and the TUI. Safe path: the same diff, or the PR description names the one-platform capability and why.
 - A renamed or removed wire field breaks older apps. Safe path: add fields only, or raise `minApp`/`minHost`.

@@ -417,11 +417,17 @@ test("what the thread puts in the chat is answered in its open thread too, and a
     // Its thread is told the user may write to it while it runs.
     const prompts = () => readFileSync(join(sandbox().home, 'bots', botId!, 'workspace', 'prompts.jsonl'), 'utf8')
     await expect.poll(() => prompts().includes('The user may also write to you here while you run')).toBe(true)
-    // And it is renamed as any thread is.
+    // And it is renamed from its row's menu as any thread is.
     const runId = (await botState(page, botId)).work.find((t) => t.title === 'Digest')!.id
-    await api(page, 'renameWork', { botId, taskId: runId, title: 'Digest tonight' })
+    await openPage(page, 'Threads')
+    await page.locator('aside.sidebar [data-thread-row="Digest"]').first().click({ button: 'right' })
+    await page.locator('.anchored-panel[data-open]').getByRole('menuitem', { name: 'Rename', exact: true }).click()
+    const rename = page.getByRole('alertdialog', { name: 'Rename thread' })
+    await rename.getByRole('textbox', { name: 'Thread name' }).fill('Digest tonight')
+    await rename.getByRole('button', { name: 'Save', exact: true }).click()
     await expect.poll(async () => (await botState(page, botId!)).work.find((t) => t.id === runId)?.title).toBe('Digest tonight')
   } finally {
+    await openPage(page, 'Bots').catch(() => {})
     await cleanUp(page, botId)
     await browser.close()
   }

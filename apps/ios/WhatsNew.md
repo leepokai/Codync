@@ -32,6 +32,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 確認對話框（刪除、停止、登出、重新開始等）與錯誤提示改用 iPhone 系統的對話框；點對話框外面即可取消。
 - Thread 頁面上，工作的分支或資料夾改到右上角「⋯」選單（取代「複製資料夾路徑」），點一下就複製路徑；輸入框那一列不再被擠掉。
 - 在電腦或其他裝置刪掉一個機器人時，iPhone 上開著的那個聊天會回到列表，不再停在空白頁。
+- 模型面板上方的備援提示縮成一行：被代替的登入用它的圖示表示，只寫原因與重置時間，旁邊直接「切回」，不再重複寫出 email。
 
 ### en-US
 - Memory now shows the whole MEMORY.md, one tap to edit, with notes in folders. Between chats the bot sorts it by topic and merges repeats itself. This version is required.
@@ -52,6 +53,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Confirmations (delete, stop, sign out, start over and the like) and error notices now use the iPhone's system dialogs; tap outside one to cancel.
 - On a thread's page, the branch or folder it works in moved to the ⋯ menu at the top right (in place of Copy folder path); tap it to copy the path. The message box's row no longer gets cut off.
 - When a bot is deleted on your computer or another device, its chat open on the iPhone now goes back to the list instead of staying blank.
+- The fallback note at the top of the model panel is now one line: the login it stands in for shows as its icon, with the reason, its reset time and Switch back, without repeating the email.
 
 ## 2.60.0
 ### zh-Hant

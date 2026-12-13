@@ -26,6 +26,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - thread 的分支或資料夾移到右上角「⋯」選單，點一下複製路徑。
 - 返回清單時保留搜尋；鍵盤的搜尋鍵會收起鍵盤；選好模型後按一次返回就關閉面板。
 - TalkBack 會分開朗讀面板、對話框與顏色選單裡的每個項目；送出的訊息會平順地滑上去。
+- 模型面板上方的備援提示縮成一行：被代替的登入用它的圖示表示，只寫原因與重置時間，旁邊直接「切回」，不再重複寫出 email。
 
 ### en-US
 - Tap a PDF or text file a bot shared (code and Markdown too) to preview it in the app, without downloading it first.
@@ -45,6 +46,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - A thread's folder is in the ⋯ menu.
 - Lists keep their search on Back.
 - TalkBack reads sheets and dialogs item by item.
+- The fallback note at the top of the model panel is now one line: the login it stands in for shows as its icon, with the reason, its reset time and Switch back, without repeating the email.
 
 ## 2.60.0
 ### zh-Hant

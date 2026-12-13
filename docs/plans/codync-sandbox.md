@@ -157,6 +157,18 @@ event and a Bug fixes insight.
 **Tests**: unit tests for the policy builder; a host e2e with the fake agent writing in a plan thread; an
 `agent-upstream` `plan` scenario where a real agent tries to write (refused) and still calls `save_plan`.
 
+**Windows, still to do** (what part 4 measured; [the table](#4-windows-built)):
+
+- **The host runs in the signed-in user's session**, never as a service or over SSH (session 0): there PowerShell,
+  and x64 programs on ARM64 Windows, can't start in the container (`STATUS_DLL_INIT_FAILED`). The host already starts
+  from the user's sign-in Run entry; `sandbox-run` must be spawned from it, and `probe()` names the gap when it isn't.
+- **Missing settings read "access denied", not "not found"** (to verify): a locked path that doesn't exist yet is a
+  denied path, so an agent reading its missing project settings (`.claude\settings.json`, `.vscode\…`) gets "access
+  denied". Check each agent still starts, and if one fails, lock those paths through the `Snapshot` instead of a deny.
+- **No links inside the sandbox**: hard links, symlinks and junctions can't be made, even in writable folders, so
+  tools that link (pnpm, `npm link`, a package manager's junctioned `node_modules`) fail under a sandboxed bot. The
+  Sandbox section says so on Windows, from the probe's gaps.
+
 ### 3. Bot Sandbox switch (next)
 
 `BotConfig.sandbox` (`{enabled, writable}`; default off); `hello` carries the probe (`sandbox: {support, reason}`).

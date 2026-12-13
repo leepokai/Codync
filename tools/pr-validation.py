@@ -151,7 +151,7 @@ def screenshot_problems(body, files):
                  if re.sub(r"[*_`]", "", text).startswith(UI_ITEM) and mark != " "), None)
     if not touched or item is None or "n/a" in item.lower():
         return []
-    if PICTURE.search(UNSHOWN.sub("", body)):
+    if PICTURE.search(UNSHOWN.sub("", body.replace("\r\n", "\n"))):
         return []
     more = f" and {len(touched) - 1} more" if len(touched) > 1 else ""
     return [f"UI change without a screenshot ({touched[0]}{more}): "

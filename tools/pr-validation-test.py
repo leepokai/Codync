@@ -85,6 +85,8 @@ for code in ("`![x](https://example.com/a.png)`", "```\n![x](https://example.com
     assert mod.screenshot_problems(ticked + "\n" + code, view), f"an image in code doesn't count: {code}"
 inline_fence = "```npm test``` runs first.\n\n![after](https://github.com/user-attachments/assets/0a1b)\n\n```\nlog\n```"
 assert mod.screenshot_problems(ticked + "\n" + inline_fence, view) == [], "a triple-backtick inline span opens no fence"
+fenced_crlf = (ticked + "\n```\n![x](https://example.com/a.png)\n```\nafter").replace("\n", "\r\n")
+assert mod.screenshot_problems(fenced_crlf, view), "an image in a fenced block of a CRLF body doesn't count"
 assert mod.screenshot_problems(ticked + "\n```\ncode\n```\n![after](https://example.com/a.png)", view) == []
 bold = ticked.replace("- [x] UI change", "- [x] **UI change**", 1)
 assert bold != ticked and mod.screenshot_problems(bold, view), "an emphasised UI item is still checked"

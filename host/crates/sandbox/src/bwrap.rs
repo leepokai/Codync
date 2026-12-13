@@ -78,11 +78,12 @@ enum Rule {
 }
 
 /// The hidden, writable or readable rule `path` falls under: the deepest one at or above it, hiding winning a tie
-/// (as Landlock's `state_of`).
+/// (as Landlock's `state_of`). Only the readable paths that get a mount count: one outside every hidden folder
+/// changes nothing, so a writable root above it still decides.
 fn nearest(path: &Path, policy: &Policy) -> Option<Rule> {
     let hidden = policy.hidden.iter().map(|p| (p, Rule::Hide));
     let writable = policy.writable.iter().map(|p| (p, Rule::Write));
-    let readable = policy.readable.iter().map(|p| (p, Rule::Read));
+    let readable = policy.readable.iter().filter(|p| under(p, &policy.hidden)).map(|p| (p, Rule::Read));
     hidden
         .chain(writable)
         .chain(readable)
@@ -418,6 +419,25 @@ mod tests {
         assert!(!plan.contains(&format!("{d}/project/secrets/config")), "the locked file is bound back: {plan}");
         assert!(plan.contains(&format!("--ro-bind {d}/project/kept {d}/project/kept")), "locking wins: {plan}");
         assert!(!plan.contains(&format!("--bind {d}/project/kept")), "{plan}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_locked_path_under_a_readable_one_that_reopens_nothing_is_still_bound_read_only() {
+        let dir = std::env::temp_dir().join(format!("codync-bwrap-lock-readable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("project/docs")).unwrap();
+        std::fs::write(dir.join("project/docs/config"), "").unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let policy = Policy::default()
+            .write(dir.join("project"))
+            .reveal(dir.join("project/docs"))
+            .lock(dir.join("project/docs/config"))
+            .resolved()
+            .unwrap();
+        let plan = joined(&mounts(&policy).unwrap());
+        let d = dir.display();
+        assert!(plan.contains(&format!("--ro-bind {d}/project/docs/config {d}/project/docs/config")), "{plan}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

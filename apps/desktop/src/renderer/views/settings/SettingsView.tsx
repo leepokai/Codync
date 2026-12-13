@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from 'react'
 import type { Screen } from '@shared/analytics'
 import { APPEARANCES, type Appearance } from '@shared/appearance'
+import { DEVICE_LEVELS, type DeviceLevel } from '@shared/alerts'
 import { islandLabel } from '@shared/island'
 import { VOICE_SHORTCUTS, VOICE_TAPS, type VoiceShortcut } from '@shared/voice-shortcut'
 import { CharacterAvatar } from '../../components/Avatar'
@@ -140,8 +141,8 @@ function GeneralSettings() {
   useEffect(() => void window.codync.app.showInDock().then(setShowInDock), [])
   const [launchAtLogin, setLaunchAtLogin] = useState(false)
   useEffect(() => void window.codync.app.launchAtLogin().then(setLaunchAtLogin), [])
-  const [notifications, setNotifications] = useState(false)
-  useEffect(() => void window.codync.notifications.enabled().then(setNotifications), [])
+  const [level, setLevel] = useState<DeviceLevel>('off')
+  useEffect(() => void window.codync.notifications.level().then(setLevel), [])
   const [island, setIsland] = useState(false)
   useEffect(() => void window.codync.island.enabled().then(setIsland), [])
   const [voiceShortcut, setVoiceShortcut] = useState<VoiceShortcut>('off')
@@ -251,15 +252,16 @@ function GeneralSettings() {
       <CardSection title="System">
         {window.codync.platform === 'darwin' ? <Switch on={showInDock} onChange={(on) => void window.codync.app.setShowInDock(on).then(setShowInDock)}>Show in Dock</Switch> : null}
         {window.codync.notifications.supported ? (
-          <SwitchRow
-            title="Notifications"
-            detail="Alerts you when a bot is done, needs you or hits an error, unless its chat is open. A phone with Codync gets the same alerts, so this starts off."
-            on={notifications}
-            onChange={(on) => {
-              analytics.track({ event: 'desktop_notifications_set', on })
-              void window.codync.notifications.setEnabled(on).then(setNotifications)
-            }}
-          />
+          <ValueRow label="Notifications" detail="A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.">
+            <ChoicePicker
+              selection={level}
+              options={DEVICE_LEVELS}
+              onChange={(next) => {
+                analytics.track({ event: 'notification_level_set', level: next })
+                void window.codync.notifications.setLevel(next).then(setLevel)
+              }}
+            />
+          </ValueRow>
         ) : null}
         {window.codync.island.supported ? (
           <Switch on={island} onChange={(on) => void window.codync.island.setEnabled(on).then(setIsland)}>

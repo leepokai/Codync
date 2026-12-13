@@ -147,6 +147,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hello["botPause"] = true.into();
             // `setThreadModel` also takes the thread's agent and login (`backend`, `loginProfile`). Set apart: the
             // object above is as long as `json!` takes.
+            // `registerDevice` takes `level`, `alert` events name the levels that sound, and a bot may set
+            // `notificationLevel`.
+            hello["notificationLevels"] = true.into();
             hello["threadAgent"] = true.into();
             // `exportBots` writes this computer's bots to a file Import bots… reads.
             hello["botExport"] = true.into();

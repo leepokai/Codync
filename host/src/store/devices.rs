@@ -1,5 +1,6 @@
 //! Authorized devices and their push and Live Activity tickets.
 
+use super::model::NotificationLevel;
 use super::{Store, logged, now_ms};
 use crate::LockExt;
 use anyhow::Result;
@@ -59,6 +60,8 @@ pub struct PushTicket {
     pub ticket: String,
     pub push_key: Option<String>,
     pub ctx: Option<String>,
+    /// The level the phone registered; `None`: everything.
+    pub level: Option<NotificationLevel>,
 }
 
 const DEVICE_COLS: &str =
@@ -206,15 +209,20 @@ impl Store {
         push_key: Option<&str>,
         ctx: Option<&str>,
         name: &str,
+        level: Option<NotificationLevel>,
     ) -> Result<()> {
+        // Stored as the wire spells it.
+        let level = level.map(serde_json::to_value).transpose()?;
+        let level = level.as_ref().and_then(|l| l.as_str());
         let mut c = self.db.locked();
         let tx = c.transaction()?;
         // Relay tickets use a random nonce; registering again must replace this device's old ticket.
         tx.execute("DELETE FROM push_tickets WHERE device_key = ?1", [device_key])?;
         tx.execute(
-            "INSERT INTO push_tickets(ticket, device_key, push_key, ctx, name, created_at) VALUES(?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT(ticket) DO UPDATE SET device_key = ?2, push_key = ?3, ctx = ?4, name = ?5",
-            params![ticket, device_key, push_key, ctx, name, now_ms()],
+            "INSERT INTO push_tickets(ticket, device_key, push_key, ctx, name, created_at, level)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(ticket) DO UPDATE SET device_key = ?2, push_key = ?3, ctx = ?4, name = ?5, level = ?7",
+            params![ticket, device_key, push_key, ctx, name, now_ms(), level],
         )?;
         tx.commit()?;
         Ok(())
@@ -250,8 +258,12 @@ impl Store {
 
     pub fn push_tickets(&self) -> Vec<PushTicket> {
         let c = self.db.locked();
-        let rows = c.prepare("SELECT ticket, push_key, ctx FROM push_tickets WHERE rowid IN (SELECT MAX(rowid) FROM push_tickets GROUP BY device_key) ORDER BY rowid").and_then(|mut st| {
-            st.query_map([], |r| Ok(PushTicket { ticket: r.get(0)?, push_key: r.get(1)?, ctx: r.get(2)? }))?
+        let rows = c.prepare("SELECT ticket, push_key, ctx, level FROM push_tickets WHERE rowid IN (SELECT MAX(rowid) FROM push_tickets GROUP BY device_key) ORDER BY rowid").and_then(|mut st| {
+            st.query_map([], |r| {
+                let level: Option<String> = r.get(3)?;
+                let level = level.and_then(|l| serde_json::from_value(l.into()).ok());
+                Ok(PushTicket { ticket: r.get(0)?, push_key: r.get(1)?, ctx: r.get(2)?, level })
+            })?
                 .collect::<rusqlite::Result<Vec<_>>>()
         });
         logged("push tickets", rows).unwrap_or_default()
@@ -318,8 +330,8 @@ mod tests {
         };
         s.put_device(&d).unwrap();
         s.put_device(&Device { key: "dk2".into(), ..d.clone() }).unwrap();
-        s.add_push_ticket("t1", "dk1", Some("pk"), Some("local"), "Phone").unwrap();
-        s.add_push_ticket("t2", "dk2", None, None, "Phone").unwrap();
+        s.add_push_ticket("t1", "dk1", Some("pk"), Some("local"), "Phone", None).unwrap();
+        s.add_push_ticket("t2", "dk2", None, None, "Phone", None).unwrap();
         s.add_activity_ticket("a1", "b1", "dk1").unwrap();
         s.add_activity_ticket("a2", "b1", "dk2").unwrap();
         let got = s.device("dk1").unwrap();
@@ -365,9 +377,9 @@ mod tests {
     #[test]
     fn registration_replaces_old_keys_and_activity_tokens_for_one_device_only() {
         let s = temp_store();
-        s.add_push_ticket("old", "phone", None, Some("local"), "Phone").unwrap();
-        s.add_push_ticket("other", "other-phone", Some("other-key"), Some("local"), "Other").unwrap();
-        s.add_push_ticket("new", "phone", Some("new-key"), Some("local"), "Phone").unwrap();
+        s.add_push_ticket("old", "phone", None, Some("local"), "Phone", None).unwrap();
+        s.add_push_ticket("other", "other-phone", Some("other-key"), Some("local"), "Other", None).unwrap();
+        s.add_push_ticket("new", "phone", Some("new-key"), Some("local"), "Phone", None).unwrap();
         let tickets = s.push_tickets();
         assert_eq!(tickets.len(), 2);
         assert!(!tickets.iter().any(|t| t.ticket == "old"));

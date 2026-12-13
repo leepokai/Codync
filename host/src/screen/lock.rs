@@ -387,6 +387,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn turning_remote_screen_off_ends_the_takeover_but_keeps_a_running_bots_hold() {
+        let s = screen();
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        assert_eq!(s.claim(Holder { calls: 1, ..me("a") }, false, |_| true).unwrap(), Claim::Fresh);
+        s.takeover("phone", true);
+        s.set_enabled(&store, false).await.unwrap();
+        assert_eq!(s.state()["userControl"], false, "the takeover ends with the viewers");
+        assert_eq!(s.claim(me("b"), false, |_| true).unwrap(), Claim::Busy("Bot a".into()), "its call still holds it");
+        assert_eq!(s.state()["agentBot"], "bot");
+    }
+
+    #[tokio::test]
     async fn a_turn_that_ends_through_the_hub_gives_the_computer_back() {
         let dir = std::env::temp_dir().join(format!("codync-lock-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();

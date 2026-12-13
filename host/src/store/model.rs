@@ -5,6 +5,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+/// How much a device, or a bot on every device, sounds for. Off isn't one: that device unregisters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NotificationLevel {
+    All,
+    /// What the user waits for and what needs them; the rest arrives silently.
+    Important,
+    /// Only what needs the user (questions, approvals, sign-ins, failures); the rest arrives silently.
+    Needed,
+}
+
 /// Transcript entry kinds (the `kind` column / wire field).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryKind {
@@ -183,6 +194,9 @@ pub struct BotConfig {
     pub section: Option<String>,
     #[serde(default)]
     pub notify: Option<bool>,
+    /// This bot's level on every device that notifies; unset follows each device's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notification_level: Option<NotificationLevel>,
     /// Connector ids (MCP servers) handed to the agent; see `market`.
     #[serde(default)]
     pub connectors: Vec<String>,

@@ -20,6 +20,7 @@ mod login_profiles;
 mod model;
 mod navigate;
 mod new_bot;
+mod notify_level;
 mod on_fallback;
 mod overlay_keys;
 mod pair;
@@ -50,6 +51,7 @@ pub use find::{Find, match_ranges};
 pub use kofi::KofiSheet;
 pub(in crate::tui) use kofi::URL as KOFI_URL;
 pub use model::{After, Entry, Kind, Mark, Msg, Status};
+pub(super) use notify_level::bot_level_name;
 pub use permissions::parse_modes;
 pub use project_files::{ProjectFilesSheet, Row as ProjectFilesRow};
 pub use project_groups::{Group, agent_summary};
@@ -236,6 +238,10 @@ pub struct App {
     /// How many days after it last ended a thread is deleted, 0 never (`None`: before `hello`, or an older host, which
     /// lists no older threads either).
     pub thread_keep_days: Option<u32>,
+    /// How much this terminal toasts (`notify_level`).
+    pub notification_level: crate::analytics::reported::LevelPick,
+    /// The host filters by level and takes a bot's own.
+    pub notification_levels: bool,
     /// `hello.workflows`: this host serves the workflow list.
     pub workflows: bool,
     /// Whether `resetCredentials` can be used here (`hello`): not on a Codync Cloud computer or an older host.
@@ -348,6 +354,8 @@ impl App {
             auto_order: None,
             auto_resend: None,
             thread_keep_days: None,
+            notification_level: notify_level::saved(),
+            notification_levels: false,
             workflows: false,
             credentials_reset: false,
             routine_folder: false,

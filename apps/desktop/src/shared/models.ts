@@ -1,3 +1,4 @@
+import type { NotificationLevel } from './alerts'
 import type { ArtifactCard } from './artifacts'
 import type { CallLine } from './calls'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
@@ -78,6 +79,8 @@ export interface Bot {
   /** Paused by the user (or a managing bot): it answers nothing and spends nothing until it is resumed; missing from an older host reads as not paused. */
   paused: boolean
   notify?: boolean | null
+  /** This bot's level on every device; unset follows each device's own. */
+  notificationLevel?: NotificationLevel | null
   connectors: string[]
   skills: string[]
   /** The `/` commands of the agent it runs on now, as the agent lists them; none for a group. */
@@ -227,6 +230,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     // Only a boolean true. A missing flag, or anything else an older host sent, is not paused.
     paused: raw.paused === true,
     notify: raw.notify ?? null,
+    notificationLevel: raw.notificationLevel ?? null,
     connectors: raw.connectors ?? [],
     skills: raw.skills ?? [],
     computer: raw.computer ?? false,
@@ -651,6 +655,8 @@ export interface EntryData {
   ownWords?: boolean
   /** decision: the bot's chat answered a thread's card for the user, on their word in their message `message`. */
   forUser?: { message?: string }
+  /** permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again to the next one: its new card is below. */
+  askedAgain?: boolean
   command?: string
   detail?: string
   cwd?: string
@@ -998,6 +1004,8 @@ export interface Hello {
   threadFollow?: boolean
   /** Plan threads: `/plan`, `readPlan`, and plan rows on `work` (`plans.ts`). */
   planThreads?: boolean
+  /** `registerDevice` takes a `level` and a bot takes `notificationLevel`. */
+  notificationLevels?: boolean
   /** A thread's permissions, Fast mode and compaction change in its model panel (`setThreadOptions`; work rows carry
    *  `fastMode` and `compaction`), and Thread settings have their own (`threadMode`, `threadFastMode`,
    *  `threadCompaction`). */
@@ -1157,6 +1165,7 @@ export interface BotDraft {
    * `setPaused` sends it: a profile draft omits it, so a stale snapshot cannot resume a bot paused elsewhere. */
   paused?: boolean
   notify?: boolean | null
+  notificationLevel?: NotificationLevel | null
   connectors?: string[]
   skills?: string[]
   computer?: boolean
@@ -1218,6 +1227,7 @@ export function draftOf(bot: Bot): BotDraft {
     pinned: bot.pinned,
     hidden: bot.hidden,
     notify: bot.notify ?? null,
+    notificationLevel: bot.notificationLevel ?? null,
     connectors: bot.connectors,
     skills: bot.skills,
     computer: bot.computer,

@@ -1,5 +1,6 @@
 //! The screen's state: panes, overlays and their forms, and where clicks land.
 
+use crate::analytics::reported::LevelPick;
 use crate::store::LimitKey;
 use ratatui::layout::Rect;
 use std::collections::BTreeMap;
@@ -67,6 +68,8 @@ pub enum Action {
     AutoResend,
     /// "Delete old threads" set to these days (0: keep forever).
     ThreadKeep(u32),
+    /// "Notifications" set to this level on this terminal.
+    NotifyLevel(LevelPick),
     ComputerName,
     ResetCredentials,
     Language,
@@ -77,7 +80,7 @@ pub enum Action {
     Appearance(super::super::appearance::Appearance),
 }
 
-pub const ACTIONS: [(&str, &str, Action); 30] = [
+pub const ACTIONS: [(&str, &str, Action); 34] = [
     ("New bot…", "n", Action::NewBot),
     ("New group chat…", "m", Action::NewGroup),
     ("Extensions: agents, connectors, skills…", "A", Action::Market),
@@ -93,6 +96,10 @@ pub const ACTIONS: [(&str, &str, Action); 30] = [
     ("Delete old threads: After 7 days", "", Action::ThreadKeep(7)),
     ("Delete old threads: After 30 days", "", Action::ThreadKeep(30)),
     ("Delete old threads: After 90 days", "", Action::ThreadKeep(90)),
+    ("Notifications: Off", "", Action::NotifyLevel(LevelPick::Off)),
+    ("Notifications: All", "", Action::NotifyLevel(LevelPick::All)),
+    ("Notifications: Important", "", Action::NotifyLevel(LevelPick::Important)),
+    ("Notifications: Only when needed", "", Action::NotifyLevel(LevelPick::Needed)),
     ("Computer name", "", Action::ComputerName),
     ("Pair phone…", "P", Action::Pair),
     ("Network: your other computers…", "N", Action::Network),
@@ -286,6 +293,7 @@ pub enum Field {
     /// Paused: it answers nothing and spends nothing until it is resumed.
     Paused,
     Notify,
+    NotifyLevel,
     Computer,
     Team,
     Network,
@@ -349,6 +357,7 @@ pub const FIELDS: [Field; 46] = [
     // Execution brake, not a usage limit: it answers nothing and spends nothing until it is resumed.
     Field::Paused,
     Field::Notify,
+    Field::NotifyLevel,
     Field::Computer,
     Field::Team,
     Field::Network,
@@ -425,6 +434,7 @@ pub struct Form {
     /// Paused: it answers nothing and spends nothing until it is resumed.
     pub paused: bool,
     pub notify: bool,
+    pub notification_level: Option<crate::store::NotificationLevel>,
     pub computer: bool,
     /// `None`: the host has no Manage the team.
     pub manage_team: Option<bool>,

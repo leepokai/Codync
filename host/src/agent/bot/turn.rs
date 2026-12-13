@@ -10,7 +10,7 @@ use crate::chat::memory;
 use crate::chat::work::{self, Failure, Outcome, Source};
 use crate::hub::BotStatus;
 use crate::prompt::{Element, NoteKind, Tag, note};
-use crate::remote::push::{self, AlertKind};
+use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::{self, Incoming, StopReason};
@@ -666,40 +666,63 @@ impl Actor {
         // A turn the host started that found nothing worth saying (a follow-up's `(pass)`): the same.
         let passed = final_text.is_none() && host_turn.is_some();
         // Its card already said the user is needed, so the turn that asked doesn't also say it is done.
-        let asks = goes_on == Some(Held::Choice) || self.card_waits(started_at);
         if !self.stop_requested
             && !grouped
             && host_turn.is_none_or(HostTurn::alerts)
             && let Some(kind) = turn_alert(failed, &stop_reason, more || held_back || passed)
         {
-            if asks && kind == AlertKind::Done {
-                analytics::alert_skipped(&self.hub, kind);
-                return waits;
-            }
             let body = final_text.unwrap_or_else(|| match (kind, reacted) {
                 (AlertKind::Done, Reacted::With(emoji)) => format!("Reacted {emoji} to your message"),
                 (AlertKind::Done, _) => "Finished.".into(),
                 _ => "The agent didn't finish.".into(),
             });
-            push::notify(&self.hub, &self.cfg, None, &self.cfg.name, &body, kind, None);
+            let waiting = (kind == AlertKind::Done)
+                .then(|| match goes_on {
+                    Some(Held::Choice) => Some(WaitingCard::Alerted),
+                    _ => self.card_waits(started_at),
+                })
+                .flatten();
+            let (kind, source, body) = match waiting {
+                Some(WaitingCard::Alerted) => {
+                    analytics::alert_skipped(&self.hub, kind);
+                    return waits;
+                }
+                // A login, app or key request sends no alert of its own: this one says the user is needed.
+                Some(WaitingCard::Silent(asks)) => (AlertKind::NeedsInput, AlertSource::Card, asks),
+                None => (kind, alert_source(host_turn), body),
+            };
+            push::notify(&self.hub, &self.cfg, None, &self.cfg.name, &body, kind, source, None);
         }
         waits
     }
 }
 
 impl Actor {
-    /// Whether a choice card raised since `started_at` (ms) in this conversation still waits on the user. By time, not
-    /// by turn number: a plan card can carry a queued message's. A thread's card in its bot's chat isn't the turn's own.
-    fn card_waits(&self, started_at: Option<i64>) -> bool {
-        let Some(started_at) = started_at else { return false };
-        let own = |c: &Entry| c.created_at >= started_at && c.data["decision"] == true && c.data["thread"].is_null();
-        match self.hub.store.waiting_cards(&self.cfg.id) {
-            Ok(cards) => cards.iter().any(own),
-            Err(error) => {
+    /// The card raised in the turn begun at `started_at` (ms) that still waits on the user, if any. A request card
+    /// waits in the turn's own chat; a thread's choice waits in its bot's chat (`add_for_user`), where the bot's own
+    /// turn must not take it for its own.
+    fn card_waits(&self, started_at: Option<i64>) -> Option<WaitingCard> {
+        let started_at = started_at?;
+        let mark = work::mark(&self.hub.store, &self.cfg);
+        let chats = std::iter::once((self.cfg.id.as_str(), None))
+            .chain(mark.as_ref().map(|mark| (mark.bot.as_str(), Some(mark.thread()))));
+        let mut silent = None;
+        for (chat, thread) in chats {
+            let cards = self.hub.store.waiting_cards(chat).unwrap_or_else(|error| {
                 tracing::warn!(error = format!("{error:#}"), "couldn't read the chat's waiting cards");
-                false
+                Vec::new()
+            });
+            let own = |c: &Entry| c.created_at >= started_at && c.data["thread"]["id"].as_str() == thread;
+            for card in cards.into_iter().filter(own) {
+                if card.data["decision"] == true {
+                    return Some(WaitingCard::Alerted);
+                }
+                if !card.data["connectionRequest"].is_null() {
+                    silent = Some(card.data["text"].as_str().unwrap_or_default().to_owned());
+                }
             }
         }
+        silent.map(WaitingCard::Silent)
     }
 
     /// Says why the running turn ended early; `stopReason` tells scripts (`codync-host send`) without the words.
@@ -851,6 +874,25 @@ fn reminders(system: &str, told: &[Missing], own_chat: bool, known: bool) -> (Ve
         texts.push(note(NoteKind::EachTurn, work::EACH_TURN));
     }
     (owed, texts)
+}
+
+/// A card a turn left waiting on the user.
+enum WaitingCard {
+    /// A choice card: its own alert already went out.
+    Alerted,
+    /// A request card, which sends none: what it asks.
+    Silent(String),
+}
+
+/// What a turn's end is news of, by who started it: a message of the user's (or work it led to), else the host.
+const fn alert_source(host_turn: Option<HostTurn>) -> AlertSource {
+    match host_turn {
+        None | Some(HostTurn::Opening) => AlertSource::Reply,
+        Some(HostTurn::TaskReport) => AlertSource::Report,
+        Some(HostTurn::FollowUp) => AlertSource::FollowUp,
+        Some(HostTurn::Watchdog) => AlertSource::Watchdog,
+        Some(HostTurn::TaskAnswer) => AlertSource::Continuation,
+    }
 }
 
 /// A finished turn alerts once the user's work is done: not when it's `quiet` (their next message

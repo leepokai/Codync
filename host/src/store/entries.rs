@@ -177,17 +177,16 @@ impl Store {
 
     /// A rewind (`agent::bot::rewind`): takes back every entry of `bot_id`'s chat from `from_seq` on, in one
     /// transaction, each stamped with the next rev and marked `removed` (what every client already hides, and no
-    /// bot, model or list reads) and `rewound`. The entries as updated, oldest first. "After" is the chat's order,
-    /// (`turn`, `seq`): a message queued while the turn before ran is stored before that turn's later steps and reply,
-    /// which stay, and one Send now moved to an earlier turn goes with that turn. The host's own messages of turn 0
-    /// (a sign-in's go-on, `market::requests`) and their replies go by `seq`.
+    /// bot, model or list reads) and `rewound`. The entries as updated, oldest first. Of those, entries of a turn before
+    /// `from_turn` stay: a message queued while the turn before ran is stored before that turn's later steps and
+    /// reply. The host's own messages of turn 0 (a sign-in's go-on, `market::requests`) and their replies go.
     pub fn rewind_entries(&self, bot_id: &str, from_seq: i64, from_turn: i64) -> Result<Vec<Entry>> {
         let mut c = self.db.locked();
         let tx = c.transaction()?;
         let ids: Vec<String> = {
             let mut st = tx.prepare(&format!(
                 "SELECT id FROM entries WHERE bot_id = ?1 AND {NOT_REMOVED}
-                   AND (turn > ?3 OR (turn IN (?3, 0) AND seq >= ?2)) ORDER BY seq"
+                   AND seq >= ?2 AND (turn >= ?3 OR turn = 0) ORDER BY seq"
             ))?;
             st.query_map(params![bot_id, from_seq, from_turn], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
         };
@@ -652,25 +651,33 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn a_rewind_takes_back_what_the_chat_shows_after_the_message() {
+    fn a_rewind_takes_back_what_came_after_the_message_but_the_turn_before() {
         let s = temp_store();
         let main = Lane::main("b");
         let add = |kind, turn, text: &str| s.insert_entry(&main, kind, turn, &json!({"text": text})).unwrap().id;
+        let texts = |v: Vec<Entry>| -> Vec<String> {
+            v.into_iter().map(|e| e.data["text"].as_str().unwrap().to_owned()).collect()
+        };
         add(EntryKind::User, 1, "one");
-        // Queued while turn 1 ran (so stored before its reply), then moved behind the message Send now took first.
-        add(EntryKind::User, 3, "queued");
+        // Queued while turn 1 ran, so stored before that turn's reply, which stays.
+        let queued = s.entry(&add(EntryKind::User, 2, "queued")).unwrap();
         add(EntryKind::Agent, 1, "one's answer");
-        let point = s.entry(&add(EntryKind::User, 2, "sent now")).unwrap();
-        add(EntryKind::Agent, 3, "batch answer");
+        add(EntryKind::Agent, 2, "queued's answer");
         add(EntryKind::User, 0, "go on after the sign-in");
         add(EntryKind::Agent, 0, "went on");
-        let gone: Vec<String> = s
-            .rewind_entries("b", point.seq, point.turn)
-            .unwrap()
-            .into_iter()
-            .map(|e| e.data["text"].as_str().unwrap().to_owned())
-            .collect();
-        assert_eq!(gone, ["queued", "sent now", "batch answer", "go on after the sign-in", "went on"]);
+        let gone = texts(s.rewind_entries("b", queued.seq, queued.turn).unwrap());
+        assert_eq!(gone, ["queued", "queued's answer", "go on after the sign-in", "went on"]);
+
+        // A choice pressed late on an older turn's card: what came before it stays, whatever its turn.
+        add(EntryKind::User, 3, "three");
+        let choice = s.entry(&add(EntryKind::User, 1, "picked A")).unwrap();
+        add(EntryKind::Agent, 3, "three's answer");
+        assert_eq!(texts(s.rewind_entries("b", choice.seq, choice.turn).unwrap()), ["picked A", "three's answer"]);
+        // A turn-0 point takes back everything after it.
+        add(EntryKind::User, 4, "four");
+        let zero = s.entry(&add(EntryKind::User, 0, "answer on a go-on")).unwrap();
+        add(EntryKind::Agent, 4, "four's answer");
+        assert_eq!(texts(s.rewind_entries("b", zero.seq, zero.turn).unwrap()), ["answer on a go-on", "four's answer"]);
     }
 
     #[test]

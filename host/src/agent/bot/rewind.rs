@@ -151,7 +151,7 @@ impl Actor {
             return;
         }
         let Some(pending) = self.rewinding.take() else { return };
-        let result = self.rewound(&pending.entry, pending.folder).await.map(|(done, _)| done);
+        let result = self.rewound(&pending.entry, pending.entry.turn, pending.folder).await.map(|(done, _)| done);
         match &result {
             Ok(done) => {
                 let p = json!({
@@ -178,11 +178,12 @@ impl Actor {
     }
 
     /// Takes the chat back to `entry`, lets the session go and owes the next message a recap; with `folder`, brings
-    /// the bot's folder back too. The message's text, for the user's message box, and the entries taken back.
-    async fn rewound(&mut self, entry: &Entry, folder: bool) -> Result<(Rewound, Vec<Entry>)> {
+    /// the bot's folder back too; earlier turns' entries stored after it stay (`from_turn`, `Store::rewind_entries`).
+    /// The message's text, for the user's message box, and the entries taken back.
+    async fn rewound(&mut self, entry: &Entry, from_turn: i64, folder: bool) -> Result<(Rewound, Vec<Entry>)> {
         // The message may have gone meanwhile (a Stop's cancelled message is still there; an unqueue isn't).
         let entry = self.rewind_point(&entry.id)?;
-        let removed = self.hub.rewind_entries(&self.cfg.id, entry.seq, entry.turn)?;
+        let removed = self.hub.rewind_entries(&self.cfg.id, entry.seq, from_turn)?;
         let gone: HashSet<&str> = removed.iter().map(|e| e.id.as_str()).collect();
         // Messages that waited after it never go out.
         self.queue.retain(|q| !matches!(q, Queued::User { entry_id, .. } if gone.contains(entry_id.as_str())));
@@ -212,7 +213,7 @@ impl Actor {
     pub(super) async fn recall_stopped(&mut self, ask: RecallAsk) -> Result<Recalled, RecallRefused> {
         let mut p = json!({"via": "up_after_stop", "thread": false, "draftMerged": ask.draft_merged});
         let answer = match self.stopped_message() {
-            Some(entry) => self.rewound(&entry, false).await.map_err(|error| {
+            Some((entry, from_turn)) => self.rewound(&entry, from_turn, false).await.map_err(|error| {
                 tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't recall the stopped message");
                 "other"
             }),
@@ -236,19 +237,29 @@ impl Actor {
         answer.map_err(|_| RecallRefused::Gone)
     }
 
-    /// The message a Stop just interrupted: the first of the user's own the stopped turn was given (all of a batch
-    /// come back, not only its last), while that turn's "Stopped." notice is the last entry of the bot's own chat
+    /// The message a Stop just interrupted, with the turn the rewind goes back to: the earliest stored of the user's
+    /// own the stopped turn was given and the lowest turn among them (all of a batch come back, not only its last,
+    /// also one Send now moved ahead), while that turn's "Stopped." notice is the last entry of the bot's own chat
     /// (anything after it, a new message or a task's report, means the moment passed). A turn the user's messages
     /// didn't start (a compaction, a routine) has none: a Stop of it never takes an answered message back.
-    fn stopped_message(&self) -> Option<Entry> {
+    fn stopped_message(&self) -> Option<(Entry, i64)> {
         if self.turn.is_some() || self.rewinding.is_some() || self.cfg.is_thread() {
             return None;
         }
         let last = self.hub.store.history(&self.cfg.id, i64::MAX, 1).ok()?.pop()?;
         let stopped = last.kind == EntryKind::Notice.as_str() && last.data["stopReason"] == "cancelled";
+        if !stopped {
+            return None;
+        }
         // Messages already taken back left with their own notice: an older Stop's notice under them brings none.
-        let first = self.turn_entries.first().and_then(|id| self.hub.store.entry(id));
-        stopped.then(|| first.filter(|e| e.data["removed"] != true)).flatten()
+        let given: Vec<Entry> = self
+            .turn_entries
+            .iter()
+            .filter_map(|id| self.hub.store.entry(id))
+            .filter(|e| e.data["removed"] != true)
+            .collect();
+        let from_turn = given.iter().map(|e| e.turn).min()?;
+        given.into_iter().min_by_key(|e| e.seq).map(|e| (e, from_turn))
     }
 
     async fn rewind_folder(&self, entry: &Entry) -> Folder {

@@ -19,10 +19,9 @@ stops a running turn, is described at the end.
 1. `Cmd::Rewind` checks the message. A running turn is stopped (`cancel_turn`); the rewind waits in `rewinding` and
    runs from `next_in_queue` once the turn has ended, so nothing the ending turn writes is left behind. A second
    rewind before that replaces the first (which fails with `superseded`).
-2. `Store::rewind_entries` marks every entry the chat shows after that message (its order, `turn` then `seq`: a
-   message queued while the turn before ran is stored before that turn's later steps and reply, which stay; one Send
-   now moved to an earlier turn goes with it; the host's turn-0 messages after a sign-in go by `seq`)
-   `removed: true, rewound: true` in one
+2. `Store::rewind_entries` marks every entry of the chat from that `seq` on, except those of an earlier `turn` (a
+   message queued while the turn before ran is stored before that turn's later steps and reply, which stay; the host's
+   turn-0 messages after a sign-in go), `removed: true, rewound: true` in one
    transaction, each with a new `rev`, and `Hub::rewind_entries` emits them under the emit lock. Clients already hide
    `removed` entries (the `unqueue` tombstone), so sync needs no new event and older apps hide them too; every host
    read of the chat (`history`, recaps, dreaming, search, Library) skips them.
@@ -84,8 +83,9 @@ Right after a Stop, ↑ in the empty message box of a bot's own chat brings back
   and no message is queued (a queued one comes back first, as before). Anything after the notice, a new message or a
   task's report, ends it; a turn that ended on its own never qualifies, so a message answered in full never comes
   back. No time limit.
-- What the host does (`recallStopped`, `Actor::recall_stopped`): it finds the first of the messages the stopped turn
-  was given (the actor's `turn_entries`, so a batch comes back whole) and rewinds to it without the folder. A turn the
+- What the host does (`recallStopped`, `Actor::recall_stopped`): it finds the messages the stopped turn was given (the
+  actor's `turn_entries`, so a batch comes back whole, also one Send now moved ahead) and rewinds from the earliest
+  stored of them, down to their lowest turn, without the folder. A turn the
   user's messages didn't start (a compaction, a routine) has none, and neither has an older Stop's notice once the
   messages after it were taken back. The stopped message, the partial reply and tool
   steps of that turn, the queued messages the Stop dropped (*Not sent — stopped*) and the notice leave the chat; the

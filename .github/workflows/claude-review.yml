@@ -63,7 +63,7 @@ jobs:
       REVIEW_SETTINGS: '{"permissions":{"deny":["Read(//proc/**)","Read(//sys/**)","Read(~/.claude/**)","Read(//home/runner/work/_temp/**)"]}}'
       FIND_SCHEMA: '{"type":"object","additionalProperties":false,"required":["findings"],"properties":{"findings":{"type":"array","maxItems":20,"items":{"type":"object","additionalProperties":false,"required":["path","line","severity","trigger","body"],"properties":{"path":{"type":"string"},"line":{"type":"integer"},"severity":{"enum":["P1","nit","pre_existing"]},"trigger":{"type":"string"},"body":{"type":"string"}}}}}}'
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     permissions:
       contents: read
       pull-requests: read

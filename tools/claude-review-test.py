@@ -153,6 +153,6 @@ for step in ("id: find_personal", "name: Fail when no account reviewed"):
 assert "if: steps.probe.outputs.account == 'ffa'" in workflow
 assert "unusable: ${{ steps.probe.outputs.why }}" in workflow and "UNUSABLE: ${{ needs.review.outputs.unusable }}" in workflow
 # The job outlasts every run stalling to its limit, so the step that says why nobody reviewed still runs.
-job, *runs = (int(m) for m in re.findall(r"timeout-minutes: (\d+)", workflow)[:4])
+job, *runs = (int(m) for m in re.findall(r"timeout-minutes: (\d+)", workflow)[:5])
 assert job > sum(runs), (job, runs)
 print("ok")

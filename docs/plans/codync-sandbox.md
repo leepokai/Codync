@@ -137,7 +137,9 @@ The policy:
   `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.config/gh`, `~/.netrc`,
   `~/.git-credentials`, `~/.gnupg`, `~/.npmrc`, `~/.pypirc`, browser profiles, container daemons' sockets; other
   agents' sign-in files (`footprint::others_credentials`: a Claude Code plan thread can't read `~/.codex/auth.json`);
-- locked: the agent's own settings and hooks in its state folder; shell rc files;
+- locked: the agent's own settings and hooks in its state folder (Claude Code's `.claude.json` and Gemini's
+  `trustedFolders.json` too: the MCP servers and trusted folders in them take effect outside the sandbox later; Claude
+  works without writing `~/.claude.json`, which stays read only); shell rc files;
 - env: secret-looking names dropped; kept: the variables Codync sets for the agent, the model providers' sign-in and
   endpoint variables (`footprint::PROVIDER_ENV`: `ANTHROPIC_*`, `OPENAI_*`, `GEMINI_API_KEY`…), and an agent's own
   (Copilot's GitHub token; `AWS_*` for Claude Code on Bedrock). Without them an agent signed in by its environment
@@ -171,7 +173,13 @@ agent can't call `updateBot` or act as another bot.
 `.git/no-hooks` was inside a folder the agent writes); `send_file` and `publish_artifact` from a sandboxed plan
 thread refuse hidden paths.
 
-**Where it can't run** (Windows, until the host's Windows wiring; Linux with neither bubblewrap nor Landlock;
+**Landlock** (Linux where bubblewrap can't run, such as stock Ubuntu 24.04, whose AppArmor refuses it) holds plans
+from ABI 3 (Linux 6.2), the first that stops a read-only file being truncated. It can't refuse writes to the agent's
+settings inside its own writable state folder, so the host puts them back: at the start of each turn it takes the
+locked paths as they are then (`Snapshot::retake`, so the user's own edits between turns stay), and after the turn
+puts back only those that changed. Older kernels without bubblewrap keep the gate.
+
+**Where it can't run** (Windows, until the host's Windows wiring; Linux with neither bubblewrap nor Landlock ABI 3;
 `CODYNC_SANDBOX=off`): the plan thread keeps the holds it had (`codync_agent::readonly`, the gate, a throwaway copy),
 unchanged, and every client says so under the thread's read-only line with the host's reason (`sandboxReason` on the
 plan's row: "bubblewrap isn't installed (`sudo apt install bubblewrap`)", …). With the sandbox the row's `hold` is

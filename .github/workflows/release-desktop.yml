@@ -158,11 +158,14 @@ jobs:
           # The host and Codync Screen talk on screen.sock only to a peer meeting these requirements
           # (apps/screen-macos/PeerIdentity.swift, host/src/screen/peer.rs): a signing that drifts
           # from them ships a Mac app whose remote screen and computer use never connect.
+          # Codync Screen refuses every host when its CodyncTeamID wasn't filled in at build time.
+          screen=dist/mac-universal/Codync.app/Contents/Library/LoginItems/CodyncScreen.app
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CodyncTeamID' "$screen/Contents/Info.plist")" = 7FUM8A8H72 ] ||
+            { echo "Codync Screen's CodyncTeamID isn't 7FUM8A8H72"; exit 1; }
           team='certificate leaf[subject.OU] = "7FUM8A8H72"'
           codesign --verify -R="anchor apple generic and $team and identifier \"codync-host\"" \
             dist/mac-universal/Codync.app/Contents/Resources/codync-host
-          codesign --verify -R="anchor apple generic and $team and identifier \"com.pokai.Codync.screen\"" \
-            dist/mac-universal/Codync.app/Contents/Library/LoginItems/CodyncScreen.app
+          codesign --verify -R="anchor apple generic and $team and identifier \"com.pokai.Codync.screen\"" "$screen"
 
       - uses: actions/upload-artifact@v4
         if: "!startsWith(github.ref, 'refs/tags/')"

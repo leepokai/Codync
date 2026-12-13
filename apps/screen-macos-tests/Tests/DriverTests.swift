@@ -10,6 +10,8 @@ private enum Mode: String {
     case refuses
     /// Never answers `initialize`.
     case silent
+    /// Answers `initialize` with a JSON-RPC error, and keeps running.
+    case refusesHandshake
     /// Quits on its first `tools/call` (a marker file remembers it did), answers after that.
     case quitsOnce
 }
@@ -36,6 +38,10 @@ private struct StandIn {
           case "$line" in
             *'"method":"initialize"'*)
               [ "$MODE" = silent ] && continue
+              if [ "$MODE" = refusesHandshake ]; then
+                printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32603,"message":"no display"}}\\n' "$id"
+                continue
+              fi
               answer "$id" '{"protocolVersion":"2025-06-18"}' ;;
             *'list"'*) answer "$id" '{"tools":[{"name":"click"}]}' ;;
             *'call"'*)
@@ -51,6 +57,14 @@ private struct StandIn {
         """
         try script.write(to: executable, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        // macOS checks a new executable on its first run, which can outlast a short startup deadline
+        // on a loaded machine: pay that once here, with stdin closed so the script ends at once.
+        let warmUp = Process()
+        warmUp.executableURL = executable
+        warmUp.standardInput = FileHandle.nullDevice
+        try warmUp.run()
+        warmUp.waitUntilExit()
+        try FileManager.default.removeItem(at: pidsFile)
     }
 
     /// The pids of every stand-in started so far.
@@ -111,8 +125,7 @@ private func text(_ result: Any) -> String? {
 @Test @MainActor func aDriverThatNeverStartsIsStoppedAndRetried() async throws {
     let standIn = try StandIn(.silent)
     defer { standIn.remove() }
-    // Long enough for a freshly written script to start under load (macOS checks a new executable first).
-    let driver = Driver(executable: standIn.executable, startupDeadline: .seconds(1))
+    let driver = Driver(executable: standIn.executable, startupDeadline: .milliseconds(300))
     for _ in 0..<2 {
         do {
             _ = try await driver.tools()
@@ -123,6 +136,23 @@ private func text(_ result: Any) -> String? {
     }
     #expect(standIn.pids.count == 2, "one fresh driver per call")
     try await eventually("stalled drivers stopped") { standIn.alive.isEmpty }
+}
+
+/// A driver that refuses MCP's handshake is stopped, and the next call starts a fresh one.
+@Test @MainActor func aDriverThatRefusesTheHandshakeIsStoppedAndRetried() async throws {
+    let standIn = try StandIn(.refusesHandshake)
+    defer { standIn.remove() }
+    let driver = Driver(executable: standIn.executable)
+    for _ in 0..<2 {
+        do {
+            _ = try await driver.tools()
+            Issue.record("a driver that refused the handshake can't be used")
+        } catch {
+            #expect(error.localizedDescription == "no display")
+        }
+    }
+    #expect(standIn.pids.count == 2, "one fresh driver per call")
+    try await eventually("refused drivers stopped") { standIn.alive.isEmpty }
 }
 
 /// Calls that arrive while a stalled start is being failed never leave two drivers running.

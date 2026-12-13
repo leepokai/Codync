@@ -79,4 +79,7 @@ assert "secrets.CLAUDE_CODE_OAUTH_TOKEN }}" not in workflow and "opus" not in wo
 assert workflow.count("${{ env.REVIEW_SCHEMA }}") == 2 and "steps.ffa.outcome != 'success' && env.HAS_PERSONAL == 'true'" in workflow
 assert "steps.ffa.outcome != 'success' && steps.personal.outcome != 'success'" in workflow and "exit 1" in workflow
 assert "steps.ffa.outcome == 'success' && 'FFA, claude-mythos-5-2' || 'PERSONAL, fable'" in workflow
+# The job outlasts both accounts' runs stalling to their limits, so the step that says why nobody reviewed still runs.
+job, *runs = (int(m) for m in re.findall(r"timeout-minutes: (\d+)", workflow)[:3])
+assert job > sum(runs), (job, runs)
 print("ok")

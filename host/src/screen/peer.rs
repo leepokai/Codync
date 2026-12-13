@@ -112,6 +112,21 @@ mod tests {
         }
     }
 
+    /// The release job checks the signed Mac app against the requirements each side enforces.
+    #[test]
+    fn the_release_job_checks_both_requirements() {
+        let release = include_str!("../../../.github/workflows/release-desktop.yml");
+        let main = screen_requirement(crate::environment::Environment::Main);
+        let screen = main.rsplit('"').nth(1).unwrap();
+        for needed in [
+            format!(r#"subject.OU] = "{TEAM_ID}""#),
+            format!(r#"identifier \"{screen}\""#),
+            r#"identifier \"codync-host\""#.to_owned(),
+        ] {
+            assert!(release.contains(&needed), "release-desktop.yml must verify {needed}");
+        }
+    }
+
     #[test]
     fn refusals_read_back_from_a_helper() {
         for r in [Refusal::Unidentified, Refusal::WrongSignature, Refusal::NotOurs] {

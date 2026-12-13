@@ -49,8 +49,9 @@ onFlowComplete:
     file: fallback-edit.js
     env:
       STEP: saved
-# Closed again, so the only open row's model button is the new step's.
-- tapOn: "Codex.* · Default.*"
+# Closed again, so the only open row's model button is the new step's. Not the row's ⋯ button, whose label also
+# names the agent and its login profile ("… · Default login profile fallback actions").
+- tapOn: "(?!.*fallback actions)Codex.* · Default.*"
 - tapOn: "Add fallback"
 # The new step opens on its agent and model without a tap.
 - extendedWaitUntil:

@@ -47,8 +47,11 @@ struct BotDetailsView: View {
     @State private var memorySection: MemoryCard.Section = .bot
     /// The task whose thread chat is pushed over the pages.
     @State private var thread: WorkTask?
-    /// Whether the bot's avatar and name are on screen: off, the tabs are pinned and the page has scrolled under them.
-    @State private var identityShown = true
+    /// Where the pages' one scroll is, and the height of the avatar and name above the tabs: scrolled past it, the tabs
+    /// are pinned and the page has scrolled under them.
+    @State private var scroll = ScrollPosition(edge: .top)
+    @State private var identityHeight: CGFloat = 0
+    @State private var underTabs = false
 
     init(botId: String, request: DetailsRequest, openCard: ((WorkTask) -> Void)? = nil, openArtifact: @escaping (ArtifactTarget) -> Void) {
         self.botId = botId
@@ -59,7 +62,6 @@ struct BotDetailsView: View {
     }
 
     private var bot: Bot? { model.bots[botId] }
-    private static let tabsID = "details-tabs"
 
     var body: some View {
         // In the stack `.codyncSheet` gives it.
@@ -79,27 +81,29 @@ struct BotDetailsView: View {
     }
 
     private var pages: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
-                    if let bot {
-                        identity(bot).onScrollVisibilityChange(threshold: 0.01) { identityShown = $0 }
-                    }
-                    Section {
-                        page.padding(.top, 12)
-                            .environment(\.cardStyle, .outlined)
-                            .environment(\.noteLines, 2)
-                    } header: {
-                        tabs.id(Self.tabsID)
-                    }
+        ScrollView {
+            LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
+                if let bot {
+                    identity(bot).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { identityHeight = $0 }
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 24)
+                Section {
+                    page.padding(.top, 12)
+                        .environment(\.cardStyle, .outlined)
+                        .environment(\.noteLines, 2)
+                } header: {
+                    tabs
+                }
             }
-            // The pages share one scroll: a page picked while the last one was scrolled far down starts at its own top,
-            // under the pinned tabs, not at the old offset past its end (a blank sheet until scrolled).
-            .onChange(of: tab) { if !identityShown { proxy.scrollTo(Self.tabsID, anchor: .top) } }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
         }
+        .scrollPosition($scroll)
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > identityHeight } action: {
+            underTabs = $1
+        }
+        // The pages share one scroll: a page picked while the last one was scrolled far down starts at its own top,
+        // under the pinned tabs, not at the old offset past its end (a blank sheet until scrolled).
+        .onChange(of: tab) { if underTabs { scroll.scrollTo(y: identityHeight) } }
         .scrollDismissesKeyboard(.interactively)
         .background(Palette.background)
         .tracked(.screenViewed(.botDetails))

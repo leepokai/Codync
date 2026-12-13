@@ -170,11 +170,11 @@ for path in (".github/workflows/host.yml", "host/crates/agent/.github/workflows/
              "apps/ios/Kit/Sources/CodyncKit/Client/RelayCrypto.swift", "host/src/agent/auth/proxied.rs",
              "host/crates/agent/src/acp/auth.rs", "host/src/market/oauth/device.rs", "host/src/market/vault.rs",
              "tools/pr-gate.py", "tools/untrusted-vm.py", "tools/pr-security-scan.py", "docs/guides/security-check.md",
-             ".env.production.example", "apps/ios/NotificationService/NotificationService.swift", ".greptile/config.json",
+             ".env.production.example", "apps/ios/NotificationService/NotificationService.swift", ".greptile/config.json", "REVIEW.md",
              "apps/android/core/src/main/kotlin/com/codync/android/core/EncryptedChannel.kt"):
     assert gate.sensitive([path]) == [path], path
 assert gate.sensitive(["host/src/hub.rs", "apps/desktop/src/renderer/views/Chat.tsx", "docs/guides/development.md",
-                       "AGENTS.md", ".github/pull_request_template.md"]) == []
+                       "AGENTS.md", ".github/pull_request_template.md", "host/REVIEW.md"]) == []
 assert gate.min_score("dev", ["cloud/x"]) == 5
 assert gate.min_score("dev", []) == 4
 assert gate.min_score("main", ["cloud/x"]) == 4

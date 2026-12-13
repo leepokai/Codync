@@ -143,7 +143,7 @@ mod tests {
     use crate::chat::calls::context::tests::hub;
     use codync_agent::modes::BYPASS;
 
-    fn bot(id: &str, extra: serde_json::Value) -> BotConfig {
+    fn bot(id: &str, extra: &serde_json::Value) -> BotConfig {
         let mut v = json!({"id": id, "name": id, "backend": "antigravity", "cwd": "/tmp"});
         v.as_object_mut().expect("object").extend(extra.as_object().cloned().unwrap_or_default());
         serde_json::from_value(v).expect("a bot")
@@ -161,12 +161,12 @@ mod tests {
     fn bypass_bots_become_turbo_where_the_official_cli_serves_them_else_default_with_a_notice() {
         let hub = hub();
         for cfg in [
-            bot("served", json!({"mode": BYPASS})),
-            bot("unserved", json!({"mode": BYPASS, "loginProfile": "registry-only"})),
-            bot("own-command", json!({"mode": BYPASS, "command": "agy acp"})),
-            bot("threads", json!({"mode": "auto", "threadMode": BYPASS, "loginProfile": "registry-only"})),
-            bot("claude", json!({"backend": "claude", "mode": BYPASS})),
-            bot("auto", json!({"mode": "auto"})),
+            bot("served", &json!({"mode": BYPASS})),
+            bot("unserved", &json!({"mode": BYPASS, "loginProfile": "registry-only"})),
+            bot("own-command", &json!({"mode": BYPASS, "command": "agy acp"})),
+            bot("threads", &json!({"mode": "auto", "threadMode": BYPASS, "loginProfile": "registry-only"})),
+            bot("claude", &json!({"backend": "claude", "mode": BYPASS})),
+            bot("auto", &json!({"mode": "auto"})),
         ] {
             hub.store.save_bot(&cfg).expect("saved");
         }
@@ -176,7 +176,7 @@ mod tests {
 
         let mode = |id: &str| hub.store.bot(id).unwrap().unwrap().config;
         assert_eq!(mode("served").mode.as_deref(), Some(BYPASS), "Turbo, under the same id");
-        assert!(notices(&hub, "served").is_empty());
+        assert_eq!(notices(&hub, "served"), Vec::<String>::new());
         assert_eq!(mode("unserved").mode.as_deref(), Some(DEFAULT));
         assert_eq!(notices(&hub, "unserved"), [Blocked::Cli.notice()]);
         assert_eq!(mode("own-command").mode.as_deref(), Some(DEFAULT));
@@ -185,7 +185,7 @@ mod tests {
         assert_eq!((threads.mode.as_deref(), threads.thread_mode.as_deref()), (Some("auto"), Some(DEFAULT)));
         assert_eq!(notices(&hub, "threads"), [Blocked::Cli.notice()]);
         assert_eq!(mode("claude").mode.as_deref(), Some(BYPASS), "Claude's own bypass mode is never touched");
-        assert!(notices(&hub, "claude").is_empty());
+        assert_eq!(notices(&hub, "claude"), Vec::<String>::new());
         assert_eq!(mode("auto").mode.as_deref(), Some("auto"));
     }
 
@@ -193,7 +193,7 @@ mod tests {
     async fn it_runs_once() {
         let hub = hub();
         hub.store.kv_set(DONE, "1").expect("set");
-        hub.store.save_bot(&bot("unserved", json!({"mode": BYPASS, "command": "agy acp"}))).expect("saved");
+        hub.store.save_bot(&bot("unserved", &json!({"mode": BYPASS, "command": "agy acp"}))).expect("saved");
         run(&hub).await;
         assert_eq!(hub.store.bot("unserved").unwrap().unwrap().config.mode.as_deref(), Some(BYPASS));
     }

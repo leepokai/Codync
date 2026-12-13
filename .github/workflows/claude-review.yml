@@ -61,9 +61,10 @@ jobs:
       pull-requests: read
     outputs:
       head: ${{ steps.diff.outputs.head }}
-      # Both by which account succeeded, so a failed run's partial answer is never posted under the other's name.
-      result: ${{ steps.ffa.outcome == 'success' && steps.ffa.outputs.structured_output || steps.personal.outputs.structured_output }}
-      reviewer: ${{ steps.ffa.outcome == 'success' && 'FFA, claude-mythos-5-2' || 'PERSONAL, fable' }}
+      # Both by which account answered (succeeded with a non-empty answer), so a failed run's partial answer is never
+      # posted, nor one account's answer under the other's name; no answer leaves result empty and post skipped.
+      result: ${{ (steps.ffa.outcome == 'success' && steps.ffa.outputs.structured_output) || (steps.personal.outcome == 'success' && steps.personal.outputs.structured_output) || '' }}
+      reviewer: ${{ (steps.ffa.outcome == 'success' && steps.ffa.outputs.structured_output) && 'FFA, claude-mythos-5-2' || 'PERSONAL, fable' }}
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -123,7 +124,7 @@ jobs:
             --json-schema '${{ env.REVIEW_SCHEMA }}'
       - name: Review (account PERSONAL, Fable)
         id: personal
-        if: steps.diff.outputs.head && steps.ffa.outcome != 'success' && env.HAS_PERSONAL == 'true'
+        if: steps.diff.outputs.head && !(steps.ffa.outcome == 'success' && steps.ffa.outputs.structured_output) && env.HAS_PERSONAL == 'true'
         continue-on-error: true
         timeout-minutes: 20
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
@@ -141,10 +142,11 @@ jobs:
       # No usable account (a secret unset, a token refused or out of usage, a model that answered nothing) is not the
       # change's problem: the job stays green with a warning, and tools/pr-gate.py holds no merge on this workflow.
       - name: Say why no account reviewed
-        if: steps.diff.outputs.head && steps.ffa.outcome != 'success' && steps.personal.outcome != 'success'
+        if: steps.diff.outputs.head && !(steps.ffa.outcome == 'success' && steps.ffa.outputs.structured_output) && !(steps.personal.outcome == 'success' && steps.personal.outputs.structured_output)
         env:
-          FFA: ${{ env.HAS_FFA == 'true' && steps.ffa.outcome || 'secret CLAUDE_CODE_OAUTH_TOKEN_FFA not set' }}
-          PERSONAL: ${{ env.HAS_PERSONAL == 'true' && steps.personal.outcome || 'secret CLAUDE_CODE_OAUTH_TOKEN_PERSONAL not set' }}
+          # A step that succeeded without an answer is told apart from one that failed.
+          FFA: ${{ env.HAS_FFA != 'true' && 'secret CLAUDE_CODE_OAUTH_TOKEN_FFA not set' || steps.ffa.outcome == 'success' && 'succeeded with no answer' || steps.ffa.outcome }}
+          PERSONAL: ${{ env.HAS_PERSONAL != 'true' && 'secret CLAUDE_CODE_OAUTH_TOKEN_PERSONAL not set' || steps.personal.outcome == 'success' && 'succeeded with no answer' || steps.personal.outcome }}
         run: |
           msg="No Claude review: no account answered. FFA (claude-mythos-5-2): $FFA; PERSONAL (fable): $PERSONAL. Renew the token (docs/reference/secrets.md); the merge isn't held."
           echo "$msg" >> "$GITHUB_STEP_SUMMARY"

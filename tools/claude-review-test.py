@@ -80,9 +80,14 @@ said = workflow[workflow.index("name: Say why no account reviewed"):workflow.ind
 assert "::warning::" in said and "exit 1" not in said and "::error::" not in said
 assert "if: needs.review.outputs.head && needs.review.outputs.result" in workflow
 assert "secrets.CLAUDE_CODE_OAUTH_TOKEN }}" not in workflow and "opus" not in workflow.lower()
-assert workflow.count("${{ env.REVIEW_SCHEMA }}") == 2 and "steps.ffa.outcome != 'success' && env.HAS_PERSONAL == 'true'" in workflow
-assert "steps.ffa.outcome != 'success' && steps.personal.outcome != 'success'" in said
-assert "steps.ffa.outcome == 'success' && 'FFA, claude-mythos-5-2' || 'PERSONAL, fable'" in workflow
+# An account "answered" only when its step succeeded with a non-empty answer: one that succeeded with none falls through
+# to the next account and, with no other answer, to the warning, instead of silently posting nothing.
+ffa_answered = "(steps.ffa.outcome == 'success' && steps.ffa.outputs.structured_output)"
+personal_answered = "(steps.personal.outcome == 'success' && steps.personal.outputs.structured_output)"
+assert workflow.count("${{ env.REVIEW_SCHEMA }}") == 2 and f"!{ffa_answered} && env.HAS_PERSONAL == 'true'" in workflow
+assert f"if: steps.diff.outputs.head && !{ffa_answered} && !{personal_answered}" in said and "succeeded with no answer" in said
+assert f"result: ${{{{ {ffa_answered} || {personal_answered} || '' }}}}" in workflow
+assert f"reviewer: ${{{{ {ffa_answered} && 'FFA, claude-mythos-5-2' || 'PERSONAL, fable' }}}}" in workflow
 # The job outlasts both accounts' runs stalling to their limits, so the step that says why nobody reviewed still runs.
 job, *runs = (int(m) for m in re.findall(r"timeout-minutes: (\d+)", workflow)[:3])
 assert job > sum(runs), (job, runs)

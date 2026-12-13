@@ -214,7 +214,9 @@ fn mounts(policy: &Policy) -> Result<Vec<OsString>, Error> {
 fn masks(policy: &Policy) -> Result<Vec<PathBuf>, Error> {
     let mut out: Vec<PathBuf> = Vec::new();
     for hidden in &policy.hidden {
-        if std::fs::symlink_metadata(hidden).is_ok() {
+        // Only a path that doesn't exist needs its folder covered: one this user can't even look at (a root-only
+        // `/run/podman`) is out of the tree's reach as it is, and its folder can't be listed to cover it.
+        if !std::fs::symlink_metadata(hidden).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
             continue;
         }
         let Some(parent) = hidden.ancestors().skip(1).find(|a| std::fs::symlink_metadata(a).is_ok()) else {

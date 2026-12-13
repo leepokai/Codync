@@ -346,6 +346,24 @@ fn bubblewrap_puts_back_settings_whose_folder_could_be_renamed_away() {
     assert_eq!(fs::read_to_string(&config).expect("put back"), "model = \"x\"", "{out}");
 }
 
+/// A hidden path inside a folder this user can't open (a root-only `/run/podman` on a computer with Podman) is out of
+/// reach already: the tree still starts.
+#[test]
+fn a_hidden_path_in_a_folder_the_user_cant_open_doesnt_stop_the_start() {
+    use std::os::unix::fs::PermissionsExt;
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("closed-folder");
+    let closed = f.root.join("run-podman");
+    fs::create_dir(&closed).expect("fixture");
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).expect("fixture");
+    let policy = f.policy().hide(closed.join("podman.sock"));
+    let (ok, out, _) = run(&policy, &f.project, "true");
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).expect("cleanup");
+    assert!(ok, "{out}");
+}
+
 /// A hidden folder that doesn't exist when the tree starts (a sign-in made later, outside) stays unreadable.
 #[test]
 fn a_hidden_path_made_after_the_start_stays_hidden() {

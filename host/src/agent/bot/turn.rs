@@ -215,7 +215,7 @@ impl Actor {
         let rebuilt = self.room_prompt_for_new_session();
         let text = rebuilt.as_deref().unwrap_or(text);
         self.note_detached().await;
-        let written = self.written_to_thread(entry_ids);
+        let (written, users) = self.written_to_thread(entry_ids);
         // A question of its bot's among them: the thread's next message answers it.
         work::reply::heard(&self.hub, &self.cfg, entry_ids);
         let session = self.turn_session.clone();
@@ -275,7 +275,7 @@ impl Actor {
         } else {
             History::Untold
         };
-        let picked_up = self.hear_thread(&written, history);
+        let picked_up = self.hear_thread(&written, &users, history);
         let fresh_thread =
             written.is_empty() && self.session_fresh && self.cfg.is_thread() && history == History::Untold;
         // What its chat passed on reopened its task (`tell_thread`), in a session that isn't the one that did it.
@@ -332,16 +332,17 @@ impl Actor {
         Ok(())
     }
 
-    /// The user's own messages among `entry_ids`, when this is a thread: what they wrote to its thread. Not what
-    /// the host wrote there (a task, as the thread is told it), nor an outside app's (`external::app`): a report
-    /// quotes these as the user's words.
-    fn written_to_thread(&self, entry_ids: &[String]) -> Vec<String> {
+    /// What was written to this thread among `entry_ids`, when it is a thread: the user's or an outside app's (not
+    /// what the host wrote there, a task as the thread is told it), then the user's own of those (`work::users_words`),
+    /// which alone its task's report quotes.
+    fn written_to_thread(&self, entry_ids: &[String]) -> (Vec<String>, Vec<String>) {
         if !self.cfg.is_thread() {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
-        let users = |e: &Entry| e.data["from"] != "host" && work::external::app(&e.data).is_none();
-        let entries = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).filter(users);
-        entries.map(|e| work::written(&e.data)).collect()
+        let entries: Vec<Entry> = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).collect();
+        let written = entries.iter().filter(|e| e.data["from"] != "host").map(|e| work::written(&e.data)).collect();
+        let users = entries.iter().filter(|e| work::users_words(&e.data)).map(|e| work::written(&e.data)).collect();
+        (written, users)
     }
 
     /// How many of its task's kept words `entry_ids` are, of what the bot's chat passed on (`tell_thread`, not a
@@ -355,15 +356,15 @@ impl Actor {
     /// report (once per turn, not again on a fallback retry). What goes before the message: the work itself, when the
     /// session that did it couldn't be picked up and this one is new — unless `carry_in` already carried the thread's
     /// history (`history`) or a rewind recap is owed.
-    fn hear_thread(&mut self, written: &[String], history: History) -> Option<String> {
+    fn hear_thread(&mut self, written: &[String], users: &[String], history: History) -> Option<String> {
         if written.is_empty() {
             return None;
         }
         let fresh = self.session_fresh && !self.rewind_owed() && history == History::Untold;
         let picked_up =
             fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::User { written })).flatten();
-        if !self.relay.retrying_turn() {
-            work::heard(&self.hub, &self.cfg, written);
+        if !self.relay.retrying_turn() && !users.is_empty() {
+            work::heard(&self.hub, &self.cfg, users);
         }
         picked_up
     }

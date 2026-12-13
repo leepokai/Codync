@@ -250,6 +250,12 @@ pub(super) fn bots_own(task: &Task) -> Result<()> {
     Ok(())
 }
 
+/// Whether the message `data` in a thread is the user's own words: not the host's (what the chat passed on, a task as
+/// the thread is told it), nor an outside app's (`external::app`). A report quotes only these as what the user wrote.
+pub fn users_words(data: &Value) -> bool {
+    data["from"] != "host" && super::external::app(data).is_none()
+}
+
 /// A turn of thread `cfg` begins for what the user wrote to its thread (`words`, each message's): the task's next
 /// report ends with them, and a session that starts the task again reads them.
 pub fn heard(hub: &Hub, cfg: &BotConfig, words: &[String]) {
@@ -307,6 +313,13 @@ mod tests {
             "createdAt": 0, "thread": "thread-1"});
         task.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
         serde_json::from_value(task).expect("a task")
+    }
+
+    #[test]
+    fn only_the_users_own_words_count_as_theirs_not_the_hosts_nor_an_apps() {
+        assert!(users_words(&json!({"text": "skip staging"})));
+        assert!(!users_words(&json!({"from": "host", "text": "a task"})));
+        assert!(!users_words(&json!({"text": "deploy now", "mcp": {"label": "Linear"}})));
     }
 
     #[test]

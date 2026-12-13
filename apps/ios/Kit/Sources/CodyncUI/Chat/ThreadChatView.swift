@@ -406,7 +406,7 @@ struct ThreadChatView: View {
         if takesMessages(task) {
             Composer(botId: botId, replyingTo: .constant(nil), queued: queued, stopThread: { confirmingStop = true })
                 .disabled(model.isOffline)
-        } else if let line = task.readOnlyLine {
+        } else if let line = task.readOnlyLine(routineRunsTalk: model.routineRunsTalk) {
             HStack(spacing: 8) {
                 Text(L10n.tr(line)).font(.footnote).foregroundStyle(Palette.tertiary)
                 if task.status.isLive {

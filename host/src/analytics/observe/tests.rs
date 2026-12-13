@@ -236,6 +236,27 @@ fn a_connector_sign_in_that_ends_names_why_and_nothing_else_is_reported() {
 }
 
 #[test]
+fn a_connector_health_change_is_reported_only_when_it_is_one() {
+    let (event, p) = observe(&Caller::Local, "connectorHealth", &json!({"id": "x", "state": "ok"})).expect("tracked");
+    assert_eq!(answered(event, p.clone(), &json!({"changed": false, "state": "ok"})), None);
+    let answer = json!({"changed": true, "from": null, "state": "rejected", "status": 401, "connector": "custom"});
+    let p = answered(event, p, &answer).expect("reported");
+    let expected = json!({"client": "local", "state": "rejected", "from": null, "status": 401, "connector": "custom"});
+    assert_eq!((event, Value::Object(p)), (Event::ConnectorHealthChanged, expected));
+}
+
+#[test]
+fn a_connector_page_reports_fixed_names_only() {
+    let (event, p) = observe(&Caller::Local, "connectorDetails", &json!({"id": "posthog"})).expect("tracked");
+    let answer = json!({"source": "remote", "signIn": "key", "needsReconnect": true, "error": "x",
+                        "url": "https://mcp.example.com/mcp", "tools": [{"name": "secret_tool"}]});
+    let p = answered(event, p, &answer).expect("reported");
+    let expected =
+        json!({"client": "local", "source": "remote", "signIn": "key", "needsReconnect": true, "tools": false});
+    assert_eq!((event, Value::Object(p)), (Event::ConnectorDetailsOpened, expected));
+}
+
+#[test]
 fn connectors_skills_and_agents() {
     assert_eq!(
         props("removeConnector", &json!({"id": "github"})),

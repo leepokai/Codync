@@ -7,6 +7,7 @@ mod avatar;
 mod buffer;
 mod chat;
 pub(super) mod computer_access;
+mod connector;
 mod dev_servers;
 mod fallbacks;
 mod forms;

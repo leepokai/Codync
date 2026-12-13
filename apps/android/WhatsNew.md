@@ -15,6 +15,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 機器人問你問題時，不再多推一則「Task complete」。
 - Linux 電腦用 X11 或 Sway 時，bot 不用開遠端畫面也能使用電腦（Ubuntu 22.04 也可以）。
 - 主機重新啟動時，agent 正在等你回答的權限或問題卡片會在下方重新詢問，舊卡片標示「已在下方重新詢問」，不再留下無法回答的卡片。
+- 模型面板上方的備援提示縮成一行：被代替的登入用它的圖示表示，只寫原因與重置時間，旁邊直接「切回」，不再重複寫出 email。
 
 ### en-US
 - Tap a PDF or text file a bot shared (code and Markdown too) to preview it in the app, without downloading it first.
@@ -23,6 +24,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - A bot's question no longer also sends "Task complete".
 - On Linux with X11 or Sway, bots can use the computer with remote screen off (Ubuntu 22.04 included).
 - When the host restarts while the agent waits on your answer, its permission or question card is asked again below, and the old card reads "Asked again below" instead of being left unanswerable.
+- The fallback note at the top of the model panel is now one line: the login it stands in for shows as its icon, with the reason, its reset time and Switch back, without repeating the email.
 
 ## 2.61.2
 ### zh-Hant

@@ -213,10 +213,11 @@ check(run(['.claude/workflows/after-code-change.js', 'docs/a.md']).code, 'a work
 check(run(['docs/a.md', 'host/src/chat/manage.rs']).code, 'docs with code is code')
 check(run([{ path: 'host/src/chat/manage.rs', lines: 80 }]).e2e.unmapped.length === 1 && (await flow({ change: 'x' }, bigger)).prompts['e2e:1'].includes('host/src/chat/manage.rs. Walk the flows'), 'a file no test names is walked by hand')
 // /simplify runs before the walk on standard and full, never on light; what it won't touch reaches the pull request.
-check(!w.calls.includes('simplify'), `a light change skips /simplify: ${w.calls}`)
+w = await flow({ change: 'x' }, small)
+check(small.tier === 'light' && !w.calls.includes('simplify'), `a light change skips /simplify: ${w.calls}`)
 w = await flow({ change: 'x', ship: true }, bigger, { simplify: { applied: ['one helper'], noted: ['dup in chat/send.rs'], tests: 'ok', head } })
 check(w.calls.slice(0, 3).join() === 'plan,simplify,e2e:1', `a standard change is simplified before its walk: ${w.calls}`)
-check(w.prompts.simplify.includes('skill `simplify`') && w.prompts.simplify.includes('goes in noted') && w.prompts.simplify.includes('refactor: '), 'the simplify step keeps to the diff and commits a refactor')
+check(w.prompts.simplify.includes('skill `simplify`') && w.prompts.simplify.includes('goes in noted') && w.prompts.simplify.includes('under the change\'s own type') && w.prompts.simplify.includes('refactor: '), 'the simplify step keeps to the diff and commits a refactor')
 check(w.prompts['gate:1'].includes('dup in chat/send.rs') && w.r.simplify.applied.length === 1, 'cleanups outside the diff reach the pull request')
 w = await flow({ change: 'x' }, bigger, { simplify: null })
 check(w.calls.join() === 'plan,simplify' && w.r.unfinished.includes('simplify'), `a simplify step that never answered stops the run: ${w.calls}`)

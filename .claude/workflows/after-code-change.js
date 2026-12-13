@@ -549,9 +549,9 @@ if (tier !== 'light' && !theirs) {
   simplified = await withLimit(LIMITS.simplify, 'simplify', agent(`Clean up a written code change before it is walked and reviewed: quality only, not bugs.
 ${scope}
 ${shell(LIMITS.simplify)}
-Run the built-in simplify skill (the Skill tool, skill \`simplify\`), with the review target \`git diff $(git merge-base ${base} HEAD)\` plus the new files \`git status --short\` lists. If no skill named simplify is available, or the one there isn't Claude Code's built-in (review changed code for reuse, simplification, efficiency and altitude, then apply the fixes), do that review yourself instead and say so in tests.
+First, if any of the change is uncommitted, commit it as it is, under the change's own type (\`fix:\`, \`feat:\`, …), so your cleanups stay apart from it. Then run the built-in simplify skill (the Skill tool, skill \`simplify\`), with the review target \`git diff $(git merge-base ${base} HEAD)\` plus the new files \`git status --short\` lists. If no skill named simplify is available, or the one there isn't Claude Code's built-in (review changed code for reuse, simplification, efficiency and altitude, then apply the fixes), do that review yourself instead and say so in tests.
 Rules over the skill's own: change only lines this diff adds or changes, behavior identical; a cleanup that would touch anything else goes in noted, unmade. Look for no bugs: reviewers do that next. Never edit docs/, web/content/, a WhatsNew.md or AGENTS.md.
-Then run the tests of every file you changed until they pass (a cleanup you can't get green in two tries is reverted), and ${COMMIT.replace('commit whatever', 'commit, as `refactor: …`, whatever')}`,
+Then run the tests of every file you changed until they pass (a cleanup you can't get green in two tries is reverted), and commit your cleanups apart as \`refactor: …\` (a Conventional Commit in English; the hooks run: fix what they report, never \`--no-verify\`). Return head: the full \`git rev-parse HEAD\`.`,
     { label: 'simplify', phase: 'Simplify', schema: SIMPLIFIED, model: 'opus' }))
   if (stuck().length) return report()
   log(`Simplify: ${simplified.applied.length} cleanups, ${simplified.noted.length} noted for the pull request`)

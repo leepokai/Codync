@@ -122,6 +122,10 @@ impl Hub {
             (row.config, cfg)
         };
         projects::changed(self, &before.projects, &cfg.projects);
+        if cfg.backend != before.backend && super::agent_flip::reverted(&id, &before.backend, &cfg.backend) {
+            let properties = serde_json::Map::from_iter([("agent".to_owned(), cfg.backend.clone().into())]);
+            crate::analytics::capture(self, crate::analytics::Event::BotAgentReverted, properties);
+        }
         if cfg.name != before.name && !cfg.is_group() {
             crate::chat::team::conversation::renamed(self, &id);
         }

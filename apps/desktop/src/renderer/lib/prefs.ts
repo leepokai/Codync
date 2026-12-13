@@ -127,6 +127,8 @@ export const prefs = {
   /** Agents folded in a bot's Project agent settings, by agent id (every bot's): on this device only. */
   foldedProjectAgents: pref<string[]>('foldedProjectAgents', []),
   usageIconStyle: pref<'character' | 'original'>('usageIconStyle', 'character'),
+  /** The persistent usage dock beside the Bots conversation is folded away: on this device only. */
+  usageDockCollapsed: pref('usageDockCollapsed', false),
   /** The roster marks each bot with its agent's logo while the bots run more than one agent. */
   agentLogos: pref('showAgentLogos', true),
   /** Each bot's agent picture alone, or the chosen icon large with the agent's logo in the corner. */

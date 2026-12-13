@@ -240,6 +240,12 @@ impl Actor {
         if conn.sessions.reopen().is_none() {
             return;
         }
+        // Settings the sandbox only puts back after a turn are taken as they are when the process starts: one that
+        // lived on between turns could leave a change there the next baseline would keep.
+        if conn.locks.as_ref().is_some_and(|l| !l.is_empty()) {
+            self.retire(Retired::SandboxTurnEnded).await;
+            return;
+        }
         let alone = conn.loaded.keys().all(|s| s == sid) && self.queue.is_empty();
         if alone && !background_work(&conn.acp).await {
             self.retire(Retired::RoutineFinished).await;
@@ -296,20 +302,6 @@ impl Actor {
         if let Some(locks) = self.conn.as_ref().and_then(|c| c.locks.clone()) {
             restore_locked(&self.hub, &self.cfg.id, locks).await;
         }
-    }
-
-    /// Makes the locked paths as they are now the baseline a turn's changes are put back to, so the user's own edits
-    /// since the last turn stay (Linux; nothing where the kernel blocks the writes). A baseline that can't be taken
-    /// fails the turn rather than leaving it unchecked.
-    pub(super) async fn rebase_locked(&mut self) -> anyhow::Result<()> {
-        let Some(locks) = self.conn.as_ref().and_then(|c| c.locks.clone()).filter(|l| !l.is_empty()) else {
-            return Ok(());
-        };
-        let fresh = tokio::task::spawn_blocking(move || locks.retake()).await??;
-        if let Some(conn) = self.conn.as_mut() {
-            conn.locks = Some(std::sync::Arc::new(fresh));
-        }
-        Ok(())
     }
 
     /// Closes a session the agent can reopen when it's next needed, like one a turn failed in (see

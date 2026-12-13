@@ -345,6 +345,9 @@ pub enum Retired {
     /// The agent dropped Codync's MCP servers from a live session (OpenCode 2.x after an idle while, #508), so it
     /// started again and reopened the session with them.
     ServersLost,
+    /// A sandboxed plan thread's turn ended where its settings can only be put back afterwards (Landlock): the next turn
+    /// starts a new process, whose sandbox takes them as they are then.
+    SandboxTurnEnded,
 }
 
 /// What set how long an unused agent waits before it stops (`agent_retired`'s `timer`).

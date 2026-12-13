@@ -175,9 +175,11 @@ thread refuse hidden paths.
 
 **Landlock** (Linux where bubblewrap can't run, such as stock Ubuntu 24.04, whose AppArmor refuses it) holds plans
 from ABI 3 (Linux 6.2), the first that stops a read-only file being truncated. It can't refuse writes to the agent's
-settings inside its own writable state folder, so the host puts them back: at the start of each turn it takes the
-locked paths as they are then (`Snapshot::retake`, so the user's own edits between turns stay), and after the turn
-puts back only those that changed. Older kernels without bubblewrap keep the gate.
+settings inside its own writable state folder, so the host puts them back: the agent's process takes them as they
+are when it starts, the host puts back only those that changed after each turn, and then stops the process
+(`release_spent`, `Retired::SandboxTurnEnded`), so the next turn's new process takes them as they are then: the
+user's own edits between turns stay, and nothing the agent left running can change them between turns. An agent that
+can't reopen its session keeps running and keeps the first baseline. Older kernels without bubblewrap keep the gate.
 
 **Where it can't run** (Windows, until the host's Windows wiring; Linux with neither bubblewrap nor Landlock ABI 3;
 `CODYNC_SANDBOX=off`): the plan thread keeps the holds it had (`codync_agent::readonly`, the gate, a throwaway copy),

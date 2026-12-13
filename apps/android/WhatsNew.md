@@ -7,6 +7,12 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.62.1
+### zh-Hant
+- Permissions 設成「問我」或「自動核准」的 Codex bot，現在照 Codex 自己的設定開始（例如 Default 或 Read-only），不再被 Codync 設成 Auto review；選了 Codex 模式或 Auto 的照舊。新增 Codex 的 Default 模式可選。Codex 問你的選擇題現在會出現成卡片等你回答，不再被自動略過。
+### en-US
+- Codex bots set to Ask me or Approve automatically now start in the mode Codex's own config gives them (such as Default or Read-only), not in an Auto review Codync picked; bots set to Auto or a Codex mode work as before. Codex's Default mode can now be picked. Questions Codex asks you now wait on a card for your answer instead of being skipped.
+
 ## 2.62.0
 ### zh-Hant
 - Bot 分享的 PDF 和文字檔（含程式碼、Markdown）點一下就能在 App 裡預覽，不用先下載。

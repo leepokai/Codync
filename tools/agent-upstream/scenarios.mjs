@@ -359,6 +359,31 @@ const mode = {
   },
 };
 
+/** Codex's own question (`request_user_input`) waits on a choice card; the option the user presses is what the model
+ * gets back, never an answer Codync made up. */
+const question = {
+  name: "question",
+  agents: ["codex"],
+  model: (request, { after }) => {
+    const result = toolResult(after);
+    if (result) return { content: `answered: ${textOf(result.content).trim().slice(0, 200)}` };
+    return toolCall(request, /^request_user_input$/u, { questions: [{ id: "db", header: "Database", question: "Which database?",
+      options: [{ label: "Postgres", description: "A server" }, { label: "SQLite", description: "A file" }] }] });
+  },
+  async run(t, mark) {
+    const bot = await t.bot();
+    const sent = t.send(bot.id, `${mark}: ask me which database to use`);
+    let card;
+    await t.until(async () => (card = (await t.history(bot.id)).find((e) => e.kind === "notice" && e.data.decision && e.data.status === "pending")), "the question's card");
+    if (JSON.stringify(card.data.choices) !== JSON.stringify(["Postgres", "SQLite"])) throw new Error(`the card offers ${JSON.stringify(card.data.choices)}`);
+    await t.api("respondDecision", { entryId: card.id, option: "SQLite" });
+    const answer = await sent.done;
+    completed(answer, await t.history(bot.id));
+    if (!/SQLite/u.test(answer.reply ?? "")) throw new Error(`the model didn't get the pick back: ${answer.reply}`);
+    return "the card's pick reached Codex";
+  },
+};
+
 /** `/compact`: Claude Code summarizes the conversation (`compact_boundary`), the chat says so, and the session goes
  * on in the same process, its system prompt unchanged (a row of claude-code.md). */
 const compaction = {
@@ -431,5 +456,5 @@ const limit = {
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, model, mode, compaction, background, commands, resume, limit]
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, model, mode, question, compaction, background, commands, resume, limit]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

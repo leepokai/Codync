@@ -128,6 +128,9 @@ pub enum Event {
     MemoryImported,
     /// A bot's new Codex session was put in Codex's own Codync section, or wasn't (`agent::bot::codex_section`).
     CodexSessionFiled,
+    /// A bot's Codex session opened, in the mode Codex's own config gave it (`agent::bot::modes`): a Codync-picked
+    /// preset there would be the bug where every Codex session opened in Auto review.
+    CodexSessionOpened,
     QueuedMessageRemoved,
     /// Edit on a queued message (`recallQueued`): back to the message box, or too late.
     QueuedMessageRecalled,
@@ -653,6 +656,7 @@ impl Event {
             Self::MemoryEdited => "memory_edited",
             Self::MemoryImported => "memory_imported",
             Self::CodexSessionFiled => "codex_session_filed",
+            Self::CodexSessionOpened => "codex_session_opened",
             Self::QueuedMessageRemoved => "queued_message_removed",
             Self::QueuedMessageRecalled => "queued_message_recalled",
             Self::TurnStopped => "turn_stopped",

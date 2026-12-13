@@ -10,6 +10,7 @@
 pub mod agent;
 mod config;
 mod input;
+mod question;
 mod session;
 
 use super::{Record, status_update, text};

@@ -5,6 +5,7 @@
 use super::Reader;
 use super::config::{self, Config, Preset};
 use super::input;
+use super::question;
 use crate::acp::{AUTH_REQUIRED, Acp, Incoming, Request};
 use crate::events::{Event, ToolCall, ToolContent, TurnEnd, TurnOutcome};
 use crate::native::serve::{Client, INTERNAL_ERROR, INVALID_PARAMS, RpcError};
@@ -193,7 +194,7 @@ impl Session {
             self.acp.request("thread/compact/start", json!({"threadId": self.id})).await
         } else {
             let sent = std::mem::take(&mut *self.changed.lock().await);
-            let started = self.acp.request("turn/start", self.turn_params(prompt, &sent)).await;
+            let started = self.acp.request("turn/start", self.turn_params(prompt, &sent).await).await;
             if started.is_err() {
                 // Codex took none of it: the next turn sends it again, unless the client has changed it since.
                 self.changed.lock().await.keep_newer(sent);
@@ -228,12 +229,12 @@ impl Session {
     }
 
     /// `turn/start`'s params, with what the client `changed` since the last turn (Codex keeps it for later turns).
-    fn turn_params(&self, prompt: &Value, changed: &Changes) -> Value {
+    async fn turn_params(&self, prompt: &Value, changed: &Changes) -> Value {
         let mut params = json!({"threadId": self.id, "input": input::user_input(prompt)});
         if let Some(preset) = changed.mode {
             params["approvalPolicy"] = preset.approval.into();
             params["approvalsReviewer"] = preset.reviewer.into();
-            params["sandboxPolicy"] = preset.sandbox_policy();
+            params["sandboxPolicy"] = preset.sandbox_policy(&self.config.lock().await.opened_sandbox);
         }
         if let Some(model) = &changed.model {
             params["model"] = model.as_str().into();
@@ -321,8 +322,11 @@ impl Session {
     }
 
     pub async fn set_mode(&self, mode: &str) -> Result<(), RpcError> {
+        if mode == config::CUSTOM && self.config.lock().await.mode.is_none() {
+            return Ok(());
+        }
         let preset = Preset::by_id(mode).ok_or_else(|| RpcError::new(INVALID_PARAMS, format!("no mode {mode}")))?;
-        self.config.lock().await.mode = preset;
+        self.config.lock().await.mode = Some(preset);
         self.changed.lock().await.mode = Some(preset);
         self.client.update(&self.id, json!({"sessionUpdate": "current_mode_update", "currentModeId": mode})).await?;
         Ok(())
@@ -468,7 +472,7 @@ impl Session {
                 }
             }
             "mcpServer/elicitation/request" => self.elicitation(&params).await,
-            "item/tool/requestUserInput" => json!({"answers": {}}),
+            "item/tool/requestUserInput" => self.user_input(&params).await,
             _ => return,
         };
         if let Err(e) = request.respond(answer).await {
@@ -506,12 +510,24 @@ impl Session {
         if params["mode"] != "form" || !params["requestedSchema"].is_object() {
             return json!({"action": "decline"});
         }
-        let ask = json!({"sessionId": self.id, "mode": "form", "message": params["message"],
-            "requestedSchema": params["requestedSchema"]});
+        self.form(&params["message"], &params["requestedSchema"]).await
+    }
+
+    /// Asks the client to fill a form (`elicitation/create`): its `{action, content}`, `cancel` when it can't.
+    async fn form(&self, message: &Value, schema: &Value) -> Value {
+        let ask = json!({"sessionId": self.id, "mode": "form", "message": message, "requestedSchema": schema});
         match self.client.request("elicitation/create", ask).await {
             Ok(answer) => json!({"action": answer["action"], "content": answer["content"]}),
-            Err(_) => json!({"action": "cancel"}),
+            Err(e) => {
+                tracing::debug!(target: "agent", error = format!("{e:#}"), "asking the client to fill a form");
+                json!({"action": "cancel"})
+            }
         }
+    }
+
+    /// Codex's own questions (`request_user_input`), each put to the user as a form (`question::answers`).
+    async fn user_input(&self, params: &Value) -> Value {
+        question::answers(params, |message, schema| async move { self.form(&message, &schema).await }).await
     }
 }
 
@@ -525,20 +541,15 @@ fn decision(picked: Option<&str>) -> &'static str {
     }
 }
 
-/// `thread/start`, `thread/resume` or `thread/fork`'s params: the folder, Codync's MCP servers and `CODEX_CONFIG` as
-/// config, and the preset (Auto review unless the config sets a sandbox, as a plan thread's does).
+/// `thread/start`, `thread/resume` or `thread/fork`'s params: the folder, and Codync's MCP servers and `CODEX_CONFIG`
+/// (a plan thread's read-only sandbox) as config. No approval preset: the thread opens in the one Codex's own config
+/// gives it, and the client switches it to the mode it wants (`session/set_mode`).
 fn thread_params(start: Start<'_>, params: &Value, history: bool) -> Value {
     let mut config = codex_config();
     for (name, server) in input::mcp_servers(&params["mcpServers"]) {
         config.insert(format!("mcp_servers.{name}"), server);
     }
     let mut out = json!({"cwd": params["cwd"], "config": config});
-    if !config.contains_key("sandbox_mode") {
-        let preset = config::PRESETS[1];
-        out["approvalPolicy"] = preset.approval.into();
-        out["approvalsReviewer"] = preset.reviewer.into();
-        out["sandbox"] = preset.sandbox.into();
-    }
     match start {
         Start::New => {}
         Start::Resume(id) => {
@@ -621,14 +632,15 @@ mod tests {
     }
 
     #[test]
-    fn a_thread_gets_codyncs_servers_and_auto_review_unless_its_config_sets_a_sandbox() {
+    fn a_thread_gets_codyncs_servers_and_opens_in_codexs_own_preset() {
         let params = json!({"cwd": "/w", "mcpServers": [{"name": "chat", "command": "/bin/codync", "args": ["mcp"], "env": []}]});
-        let new = thread_params(Start::New, &params, false);
-        assert_eq!(new["config"]["mcp_servers.chat"]["command"], "/bin/codync");
-        assert_eq!(
-            (new["sandbox"].as_str(), new["approvalsReviewer"].as_str()),
-            (Some("workspace-write"), Some("auto_review"))
-        );
+        for start in [Start::New, Start::Resume("t1"), Start::Fork("t1")] {
+            let opened = thread_params(start, &params, true);
+            assert_eq!(opened["config"]["mcp_servers.chat"]["command"], "/bin/codync");
+            for picked_by_codync in ["approvalPolicy", "approvalsReviewer", "sandbox"] {
+                assert!(opened.get(picked_by_codync).is_none(), "{start:?} sets {picked_by_codync}");
+            }
+        }
         let resumed = thread_params(Start::Resume("t1"), &params, true);
         assert_eq!((resumed["threadId"].as_str(), resumed["excludeTurns"].as_bool()), (Some("t1"), Some(false)));
     }

@@ -36,6 +36,11 @@ impl Actor {
             if let Some(known) = conn.modes.get(sid) {
                 modes.opening.clone_from(&known.opening);
                 modes.lowered_from.clone_from(&known.lowered_from);
+            } else if self.cfg.backend == "codex" {
+                // Codex's own ids (Codync's adapter): `read-only`, `workspace`, `agent`, `agent-full-access`, `custom`.
+                let properties = json!({"mode": modes.opening, "plan": self.cfg.plan});
+                let properties = properties.as_object().cloned().unwrap_or_default();
+                crate::analytics::capture(&self.hub, crate::analytics::Event::CodexSessionOpened, properties);
             }
             conn.modes.insert(sid.to_owned(), modes);
         }

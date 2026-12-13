@@ -41,3 +41,15 @@ Checked 2026-12-05 (`hold: mode`): no logged-in Codex on the test computer, so n
 `-c sandbox_mode="read-only"` blocked writes at the OS level; a plan thread starts with that config and the `read-only`
 mode. An approval it asks to run a command outside the sandbox goes through the host's gate (only read-only commands
 pass).
+
+## Opening mode and questions
+
+Checked 2026-12-13 on codex-cli 0.177.4 (`app-server`, a fresh `CODEX_HOME`): `thread/start` without
+`approvalPolicy`, `approvalsReviewer` or `sandbox` answers with the mode Codex's own config gives the thread:
+`on-request`, reviewer `user`, `readOnly` in a folder the config doesn't trust and `workspaceWrite` in one it does
+(Codex's Default); with `approvalsReviewer: "auto_review"` it is Auto review. The adapter sends none of the three, so a
+session opens in Codex's own mode and the host switches it to the bot's (`session/set_config_option`, sent with the
+next `turn/start`). `item/tool/requestUserInput` (where Codex offers the tool; outside Plan mode only with
+the `default_mode_request_user_input` feature) has 1 to 3 questions, each with options; the tool tells the model to go on with its best judgment when the
+answers come back empty, which is what Codex gets for the questions the user left unanswered.
+The upstream check's `question` scenario (codex only) asks one through a real Codex and checks the option pressed on the card reaches the model.

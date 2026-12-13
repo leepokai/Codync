@@ -32,7 +32,7 @@ The host's side: `codync-host agent-native` (`host/src/main.rs`) runs `codync_ag
 | ACP | Claude Code | Codex |
 |---|---|---|
 | `initialize` | `agentInfo.name` `codync-claude`, `_meta.claudeCode` (so the host's `Adapter::Claude`), `_meta.steering`, fork, `_meta.jetbrains.air` `asyncTasks` only when the client's `initialize` asked for it; `_auth/status_update` from `claude auth status --json` | `codync-codex` (`Adapter::Codex`), `_meta.steering`, fork and delete; `_auth/status_update` from `codex login status` |
-| `session/new` | a process with `--session-id <uuid>` | `thread/start` (`CODEX_CONFIG` and the MCP servers as `config`, Auto review unless the config sets a sandbox) |
+| `session/new` | a process with `--session-id <uuid>` | `thread/start` (`CODEX_CONFIG` and the MCP servers as `config`; no approval preset: the thread opens in the one Codex's own config gives it, read back from the answer's `approvalPolicy`, `approvalsReviewer` and `sandbox`, `custom` when none matches) |
 | `session/load` | the process again with `--resume`, then the transcript (`~/.claude/projects/…/<id>.jsonl`) replayed as updates | `thread/resume` with its turns, replayed as updates |
 | `session/resume`, `session/close` | the process again with `--resume`, no replay; close ends the process | the same over `thread/resume`; close ends the process |
 | `session/fork`, `session/delete` | a process with `--resume <source> --fork-session --session-id <uuid>`; — | `thread/fork`; `thread/archive` |
@@ -41,7 +41,7 @@ The host's side: `codync-host agent-native` (`host/src/main.rs`) runs `codync_ag
 | `session/cancel` | control request `interrupt` with `cancel_queued` (steering queued behind the running message is cancelled with it), written after the prompt's message; when its answer lists the prompt's message under `cancelled` (Claude Code still had it queued, so no turn and no `result` will come), the prompt answers `cancelled` at once; one that arrives up to a second before its prompt (each request runs on its own task) answers that prompt `cancelled` | `turn/interrupt`, sent once Codex says the turn started (`turn/started`: before it Codex answers "no active turn", though `turn/start` already gave the id); the same crossing rule. Once the stopped turn ends, the commands it started and left running are ended, not those of earlier turns ([codex.md](../upstream-agents/codex.md)) |
 | `session/set_mode`, `set_model`, `set_config_option` | control requests `set_permission_mode`, `set_model`, `apply_flag_settings` (`effortLevel`, `fastMode`) | kept and sent with the next `turn/start` (`approvalPolicy`, `approvalsReviewer`, `sandboxPolicy`, `model`, `effort`) |
 | `session/request_permission` (to the host) | from `can_use_tool`; leaving plan mode is kind `switch_mode`, "Approve Plan" | from `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, `item/permissions/requestApproval` |
-| `elicitation/create` (to the host) | from an MCP server's `elicitation` | from `mcpServer/elicitation/request` (form mode; any other is declined) |
+| `elicitation/create` (to the host) | from an MCP server's `elicitation` | from `mcpServer/elicitation/request` (form mode; any other is declined), and each question of `item/tool/requestUserInput` as a one-field choice among its options, asked in turn (a secret one, or one left unanswered, ends the asking: Codex gets the answers it has and goes on without the rest) |
 
 After the answer to `session/new`, `load`, `resume` or `fork` has gone out, the session's `/` commands follow
 (`Agent::answered`), so the client files them under a session it knows. A `load` or `resume` of a session the CLI
@@ -58,8 +58,10 @@ sends that text as the agent's. Codex's command output streams as
 may lack `--replay-user-messages` or protocol v2 requests.
 
 Config option ids are the ones the registry adapters used (`mode`, `model`, `effort`, `fast`; Codex `mode`, `model`,
-`reasoning_effort`; Codex's modes `read-only`, `agent` "Auto review", `agent-full-access`), so saved bots keep their
-choices. Why Fast mode is off travels after " — " in the option's description, where `config.rs` reads it.
+`reasoning_effort`; Codex's modes `read-only`, `workspace` "Default", `agent` "Auto review", `agent-full-access`, and `custom`
+while the thread is still in a mode Codex's config opened it in that none of them is), so saved bots keep their
+choices. Switching to a preset keeps the sandbox the thread opened with (its writable folders, network) where it is of
+the same kind. Why Fast mode is off travels after " — " in the option's description, where `config.rs` reads it.
 
 ## Analytics
 

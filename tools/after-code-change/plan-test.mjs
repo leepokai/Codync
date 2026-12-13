@@ -174,7 +174,7 @@ const flow = async (args, planned, answers = {}) => {
     prompts[o.label] = prompt
     opts[o.label] = o
     if (o.label === 'plan') return planned
-    if (Object.hasOwn(answers, o.label)) return answers[o.label]
+    if (Object.hasOwn(answers, o.label)) return typeof answers[o.label] === 'function' ? answers[o.label](calls.filter((c) => c === o.label).length) : answers[o.label]
     if (o.label.startsWith('e2e')) return passed
     if (o.label === 'commit') return { head }
     if (o.label === 'simplify') return { applied: [], noted: [], tests: 'ok', head }
@@ -284,6 +284,9 @@ check(w.prompts.docs.includes('docs/features/') && w.prompts.docs.includes('neve
 const otherFlow = { ...passed, checks: [{ platform: 'iOS', flow: 'other flow', result: 'pass', detail: 'ok', evidence: 'ran' }] }
 w = await go({ 'gate:1': red, 'e2e:2': otherFlow })
 check(w.prompts.docs.includes('Windows: pnpm install') === false && w.prompts.docs.includes('iOS: other flow') && passed.checks.every((c) => w.prompts.docs.includes(`${c.platform}: ${c.flow}`)), `a later walk of other flows keeps the first walk's checks for the docs step: ${w.prompts.docs}`)
+const walkOf = (flowName, detail) => ({ ...passed, checks: [{ platform: 'macOS', flow: flowName, result: 'not_run', detail, evidence: '' }] })
+w = await go({ 'e2e:1': walkOf('A', 'old limit A'), review: fixedOne, 'e2e:2': (n) => (n === 1 ? walkOf('B', 'limit B') : walkOf('A', 'new limit A')), 'gate:1': red }, bigger, { localReview: true })
+check(w.prompts.docs.includes('limit B') && w.prompts.docs.includes('new limit A') && !w.prompts.docs.includes('old limit A'), `a later walk of a flow replaces its older check, even across three walks: ${w.prompts.docs}`)
 w = await flow({ change: 'x', localReview: true }, small, { review: { ...nothing, noted: ['only on Linux'] } })
 check(w.prompts.docs.includes('only on Linux'), `the docs step gets the local reviewer's notes: ${w.prompts.docs}`)
 w = await go({ 'gate:1': red }, run(['tools/native-host.mjs']))

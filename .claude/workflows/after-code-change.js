@@ -526,7 +526,7 @@ let checks = []
 // Checks of an earlier walk that a later walk (of the flows a fix touched) didn't cover again: their limits still stand.
 let earlierChecks = []
 const walked = (next) => {
-  earlierChecks = [...earlierChecks, ...checks.filter((o) => !next.some((n) => n.platform === o.platform && n.flow === o.flow))]
+  earlierChecks = [...earlierChecks, ...checks].filter((o) => !next.some((n) => n.platform === o.platform && n.flow === o.flow))
   checks = next
 }
 const e2eFixes = []

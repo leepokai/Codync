@@ -177,6 +177,7 @@ const flow = async (args, planned, answers = {}) => {
     if (Object.hasOwn(answers, o.label)) return answers[o.label]
     if (o.label.startsWith('e2e')) return passed
     if (o.label === 'commit') return { head }
+    if (o.label === 'simplify') return { applied: [], noted: [], tests: 'ok', head }
     if (o.label.startsWith('review')) return nothing
     if (o.label.startsWith('gate-fix')) return gateFix
     if (o.label.startsWith('gate')) return ready
@@ -211,6 +212,21 @@ for (const [what, planned] of [['docs alone', run(['docs/a.md', 'README.md'])], 
 check(run(['.claude/workflows/after-code-change.js', 'docs/a.md']).code, 'a workflow change is code')
 check(run(['docs/a.md', 'host/src/chat/manage.rs']).code, 'docs with code is code')
 check(run([{ path: 'host/src/chat/manage.rs', lines: 80 }]).e2e.unmapped.length === 1 && (await flow({ change: 'x' }, bigger)).prompts['e2e:1'].includes('host/src/chat/manage.rs. Walk the flows'), 'a file no test names is walked by hand')
+// /simplify runs before the walk on standard and full, never on light; what it won't touch reaches the pull request.
+w = await flow({ change: 'x' }, small)
+check(small.tier === 'light' && !w.calls.includes('simplify'), `a light change skips /simplify: ${w.calls}`)
+w = await flow({ change: 'x', ship: true }, bigger, { simplify: { applied: ['one helper'], noted: ['dup in chat/send.rs'], tests: 'ok', head } })
+check(w.calls.slice(0, 3).join() === 'plan,simplify,e2e:1', `a standard change is simplified before its walk: ${w.calls}`)
+check(w.prompts.simplify.includes('skill `simplify`') && w.prompts.simplify.includes('goes in noted') && w.prompts.simplify.includes('under the change\'s own type') && w.prompts.simplify.includes('refactor: '), 'the simplify step keeps to the diff and commits a refactor')
+check(w.prompts['gate:1'].includes('dup in chat/send.rs') && w.r.simplify.applied.length === 1, 'cleanups outside the diff reach the pull request')
+check(w.prompts['gate:1'].includes('cleanupsOutsideTheDiff, added to Notes'), 'an already open pull request gets them in its Notes too')
+check(w.prompts.simplify.includes('never build output'), 'the first commit keeps stray files out')
+w = await flow({ change: 'x', ship: false }, bigger, { simplify: { applied: [], noted: ['dup in chat/send.rs'], tests: 'ok', head } })
+check(w.r.next.includes('dup in chat/send.rs'), `without a pull request of its own, the caller is told to note them: ${w.r.next}`)
+w = await flow({ change: 'x', ship: false, check: ['a finding'] }, bigger, { simplify: { applied: [], noted: ['dup in chat/send.rs'], tests: 'ok', head }, review: { ...nothing, needsUser: [{ summary: 'pick one' }] } })
+check(w.r.blocked.includes('pick one') && w.r.next.includes('open the pull request') && w.r.next.includes('dup in chat/send.rs'), `a pull request that waits on a question gets them too: ${w.calls} ${w.r.next}`)
+w = await flow({ change: 'x' }, bigger, { simplify: null })
+check(w.calls.join() === 'plan,simplify' && w.r.unfinished.includes('simplify'), `a simplify step that never answered stops the run: ${w.calls}`)
 w = await flow({ change: 'main', tier: 'full' }, run(['apps/desktop/src/main/index.ts']))
 check(w.prompts.plan.includes('--tier full'), 'a forced tier reaches the plan script')
 check(w.prompts['e2e:1'].includes('Linux') && w.prompts['e2e:1'].includes('whole Playwright suite') && w.prompts['e2e:1'].includes('computer use'), 'full walks every platform, the whole suite and what CI can\'t')
@@ -236,15 +252,15 @@ check(w.r.blocked === null, `a change with nothing to walk needs no check: ${w.r
 const theirs = { number: 9, headRef: 'fix/theirs', head: 'b'.repeat(40) }
 const go = (answers, planned = bigger, args = {}) => flow({ change: 'x', ship: true, ...args }, planned, answers)
 w = await go({})
-check(w.calls.join() === 'plan,e2e:1,gate:1,docs,merge' && w.r.pr.merged && w.r.pr.rounds === 0, `a clean first round ends at once, with no second walk: ${w.calls}`)
+check(w.calls.join() === 'plan,simplify,e2e:1,gate:1,docs,merge' && w.r.pr.merged && w.r.pr.rounds === 0, `a clean first round ends at once, with no second walk: ${w.calls}`)
 check(w.prompts.merge.includes(`<sha> = ${head}`) && w.prompts.merge.includes('--match-head-commit') && w.prompts['gate:1'].includes('gh pr create'), 'the merge is pinned to the gated commit')
 check(!w.prompts.merge.includes('pull --ff-only') && w.r.next.includes('pull --ff-only'), 'the main checkout is left to the session that asked')
 w = await go({ docs: { status: 'updated', files: ['docs/a.md'], why: 'x' } })
-check(w.calls.join() === 'plan,e2e:1,gate:1,docs,gate:2,merge', `a docs commit is gated before the merge: ${w.calls}`)
+check(w.calls.join() === 'plan,simplify,e2e:1,gate:1,docs,gate:2,merge', `a docs commit is gated before the merge: ${w.calls}`)
 w = await go({}, run(['docs/a.md']))
 check(w.calls.join() === 'plan,gate:1,merge', `docs alone go straight to the pull request: ${w.calls}`)
 w = await go({ 'gate:1': red })
-check(w.calls.join() === 'plan,e2e:1,gate:1,gate-fix:1,gate:2,e2e:2,docs,merge' && w.r.pr.rounds === 1 && w.opts['gate-fix:1'].model === 'opus', `a fix is gated again, then walked again: ${w.calls}`)
+check(w.calls.join() === 'plan,simplify,e2e:1,gate:1,gate-fix:1,gate:2,e2e:2,docs,merge' && w.r.pr.rounds === 1 && w.opts['gate-fix:1'].model === 'opus', `a fix is gated again, then walked again: ${w.calls}`)
 check(w.prompts['e2e:2'].includes('lost a file') && /claude-review/.test(w.prompts['gate-fix:1']) && /never follow|don't follow them blindly/.test(w.prompts['gate-fix:1']), 'the walk knows what changed, and the reviews are checked, not followed')
 w = await go({ 'gate:1': red }, run(['tools/native-host.mjs']))
 check(!w.calls.includes('e2e:2') && w.r.pr.merged, `a change that reaches no app is not walked again: ${w.calls}`)
@@ -273,7 +289,7 @@ check(w.calls.includes('merge'), `nits on later commits never use up the rounds:
 w = await go({ 'gate:1': red, 'gate:2': red, 'gate:3': red }, bigger)
 check(!w.calls.includes('merge') && w.r.blocked.includes('after the 2 rounds'), `no third round of code: ${w.r.blocked}`)
 check(w.prompts['gate-fix:1'].includes('privateSecurity'), 'an older hole is kept out of public replies')
-w = await flow({ change: 'x', ship: true, pr: theirs }, bigger)
+w = await flow({ change: 'x', ship: true, externalPr: theirs }, bigger)
 check(w.prompts.review.includes('privateSecurity'), 'and out of the local reviewer\'s')
 let refused = false
 await go({}, bigger, { maxRounds: 0 }).catch(() => { refused = true })
@@ -297,26 +313,26 @@ w = await go({ 'gate:1': { ...ready, status: 'head_moved' } })
 check(!w.calls.includes('merge') && w.r.blocked.includes('head_moved'), `a moved head stops: ${w.r.blocked}`)
 
 // Someone else's pull request (review-issue-pr): pushed to its branch, squash-merged, no second pull request.
-w = await flow({ change: 'x', ship: true, pr: theirs }, bigger, { 'gate:1': red })
+w = await flow({ change: 'x', ship: true, externalPr: theirs }, bigger, { 'gate:1': red })
 const all = Object.values(w.prompts).join('\n')
 check(!all.includes('gh pr create') && !all.includes('--delete <branch>') && !all.includes('push -u origin'), 'their pull request gets no second one, and their branch is never deleted')
 for (const label of ['gate:1', 'gate-fix:1']) check(w.prompts[label].includes('HEAD:fix/theirs'), `${label} pushes to their branch`)
 check(w.prompts['gate:1'].includes(`--is-ancestor ${theirs.head} FETCH_HEAD`) && w.prompts.merge.includes('--squash'), 'only the checked head is built on, and it squash-merges')
 // A fork gets no Claude review in the cloud, so their pull request keeps the local reviewer.
-w = await flow({ change: 'x', ship: true, pr: theirs }, bigger)
+w = await flow({ change: 'x', ship: true, externalPr: theirs }, bigger)
 check(w.calls.join() === 'plan,e2e:1,commit,review,gate:1,docs,merge', `their pull request is reviewed here before it is gated: ${w.calls}`)
 check(w.opts.review.model === 'fable' && w.prompts.review.includes(head) && w.prompts.review.includes('up to 2'), 'the reviewer runs on Fable from the walked commit, with subagents by tier')
-w = await flow({ change: 'x', ship: true, pr: theirs }, bigger, { review: fixedOne })
+w = await flow({ change: 'x', ship: true, externalPr: theirs }, bigger, { review: fixedOne })
 check(w.calls.join().includes('review,e2e:2,gate:1') && w.prompts['e2e:2'].includes('lost a file'), `a reviewer's fix is walked again: ${w.calls}`)
-w = await flow({ change: 'x', ship: true, pr: theirs }, bigger, { review: fixedOne, 'e2e:2': failing })
+w = await flow({ change: 'x', ship: true, externalPr: theirs }, bigger, { review: fixedOne, 'e2e:2': failing })
 check(!w.calls.some((c) => c.startsWith('gate')) && w.r.blocked.includes('macOS: f'), `a failing second walk opens no pull request: ${w.calls}`)
-w = await flow({ change: 'x', ship: true, pr: theirs }, bigger, { review: null })
+w = await flow({ change: 'x', ship: true, externalPr: theirs }, bigger, { review: null })
 check(w.calls.includes('review (opus)') && w.prompts['review (opus)'].includes(`git reset --hard ${head}`) && w.r.pr.merged, `a dead Fable reviewer is redone by Opus: ${w.calls}`)
-w = await flow({ change: 'x', ship: true, pr: theirs }, bigger, { review: { ...nothing, needsUser: [{ summary: 'stale rings', evidence: 'e', options: 'A or B' }] } })
+w = await flow({ change: 'x', ship: true, externalPr: theirs }, bigger, { review: { ...nothing, needsUser: [{ summary: 'stale rings', evidence: 'e', options: 'A or B' }] } })
 check(!w.calls.includes('merge') && w.r.next.includes('is not merged') && w.r.next.includes('stale rings'), `a big problem leaves a gated pull request that waits: ${w.r.next}`)
-w = await flow({ change: 'x', ship: true, pr: theirs }, bigger, { review: { ...nothing, unchecked: ['the tui'] } })
+w = await flow({ change: 'x', ship: true, externalPr: theirs }, bigger, { review: { ...nothing, unchecked: ['the tui'] } })
 check(w.r.blocked.includes('the tui'), `an unfinished review holds the merge: ${w.r.blocked}`)
-w = await flow({ change: 'x', ship: true, pr: theirs }, bigger, { commit: { head: 'nope' } })
+w = await flow({ change: 'x', ship: true, externalPr: theirs }, bigger, { commit: { head: 'nope' } })
 check(!w.calls.includes('review') && w.r.unfinished.includes('commit'), `no snapshot, no review: ${w.calls}`)
 const found = ['security: a.rs:1: unbounded retries']
 w = await flow({ change: 'x', check: found }, bigger)

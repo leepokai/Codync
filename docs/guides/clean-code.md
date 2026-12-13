@@ -66,7 +66,7 @@ Loading indicators are not linted in the terminal UI (its one braille spinner is
 
 ## Every code change
 
-A code change of our own follows [after-code-change](after-code-change.md) from the start: make it work end to end, then the pull request below, where CI, Claude, Codex and Greptile review it, and docs. A change to docs alone goes straight to the pull request. Every stage and every command in it has a time limit, and processes are stopped by port or PID only (`tools/stop-port.mjs`, never `pkill -f`).
+A code change of our own follows [after-code-change](after-code-change.md) from the start: on the standard and full tiers Claude Code's `/simplify` first cleans up the lines the diff changes (a separate `refactor` commit), then make it work end to end, then the pull request below, where CI, Claude, Codex and Greptile review it, and docs. A change to docs alone goes straight to the pull request. Every stage and every command in it has a time limit, and processes are stopped by port or PID only (`tools/stop-port.mjs`, never `pkill -f`).
 
 ### Into `dev` through a pull request
 

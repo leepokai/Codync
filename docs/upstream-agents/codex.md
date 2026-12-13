@@ -53,3 +53,5 @@ next `turn/start`). `item/tool/requestUserInput` (where Codex offers the tool; o
 the `default_mode_request_user_input` feature) has 1 to 3 questions, each with options; the tool tells the model to go on with its best judgment when the
 answers come back empty, which is what Codex gets for the questions the user left unanswered.
 The upstream check's `question` scenario (codex only) asks one through a real Codex and checks the option pressed on the card reaches the model.
+Its `opening-mode` scenario checks from what Codex tells the model that a bot on Ask me works in Read-only in an
+untrusted folder and in Codex's Default in a trusted one, and a bot on Auto in Auto review.

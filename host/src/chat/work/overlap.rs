@@ -226,18 +226,26 @@ fn tell(hub: &Arc<Hub>, bot: &BotConfig, other: &Task, told: &Task, files: BTree
     if new.is_empty() {
         return;
     }
-    let one_way = peer::level(bot, told) > peer::level(bot, other);
-    let said = said(other, &new, one_way);
-    let data = json!({
-        "text": said, "from": "host", FIELD: true,
-        // The title and the file names are outside words.
-        TOLD: NoteKind::Overlap.element().data(&said).to_string(),
-    });
-    // Under the box's lock, so the task can't end in between.
+    let mut one_way = false;
+    // Under the box's lock, so the task can't end in between, with the levels as they are now: the git checks took
+    // time, and a thread whose level was lowered meanwhile mustn't be shown a higher thread's title and files.
     let posted = tasks::change(hub, &bot.id, |tasks| {
         let Some(task) = tasks.iter().find(|t| t.id == told.id && t.status == Status::Working) else {
             return Ok(None);
         };
+        let Some(peer_task) = tasks.iter().find(|t| t.id == other.id) else { return Ok(None) };
+        let cfg = hub.store.bot(&bot.id)?.map_or_else(|| bot.clone(), |row| row.config);
+        let (level, peer_level) = (peer::level(&cfg, task), peer::level(&cfg, peer_task));
+        if level < peer_level {
+            return Ok(None);
+        }
+        one_way = level > peer_level;
+        let said = said(peer_task, &new, one_way);
+        let data = json!({
+            "text": said, "from": "host", FIELD: true,
+            // The title and the file names are outside words.
+            TOLD: NoteKind::Overlap.element().data(&said).to_string(),
+        });
         let thread = thread_of(&hub.store, task)?;
         let (entry, queued) = post_to(hub, &thread, data)?;
         Ok(Some((thread.id, queued.then_some(entry.id))))
@@ -532,6 +540,24 @@ mod tests {
         assert_eq!(told.len(), 1, "{told:?}");
         assert!(told[0].contains("OAuth") && told[0].contains("lower access level"), "{told:?}");
         assert_eq!(notices(&hub, "thread-a"), Vec::<String>::new(), "the lower one isn't told");
+        std::fs::remove_dir_all(&root).expect("removed");
+    }
+
+    #[tokio::test]
+    async fn a_thread_whose_level_was_lowered_during_the_look_isnt_told() {
+        // Both at Allow when looked at; `b`, the one to tell, is lowered to Ask before the notice goes out.
+        let root = std::env::temp_dir().join(format!("codync-overlap-{}", uuid::Uuid::new_v4()));
+        let (hub, owner) = setup(&root);
+        let looked = tasks::load(&hub.store, "b1");
+        tasks::change(&hub, "b1", |tasks| {
+            let b = tasks.iter_mut().find(|t| t.id == "b").expect("b");
+            b.started_by = serde_json::from_value(json!({"client": "c", "label": "App", "level": "ask"}))?;
+            Ok(())
+        })
+        .expect("lowered");
+        let files = BTreeSet::from(["code.txt".to_owned()]);
+        tell(&hub, &owner, &looked[0], &looked[1], files);
+        assert_eq!(notices(&hub, "thread-b"), Vec::<String>::new(), "no title or files for a lower thread");
         std::fs::remove_dir_all(&root).expect("removed");
     }
 

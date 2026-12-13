@@ -13,16 +13,6 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 機器人問你問題時，不再多推一則「Task complete」。
 - Linux 電腦用 X11 或 Sway 時，bot 不用開遠端畫面也能使用電腦（Ubuntu 22.04 也可以）。
 - 主機重新啟動時，agent 正在等你回答的權限或問題卡片會在下方重新詢問，舊卡片標示「已在下方重新詢問」，不再留下無法回答的卡片。
-
-### en-US
-- Memory now shows the whole MEMORY.md, one tap to edit, with notes in folders. Between chats the bot sorts it by topic and merges repeats itself. This version is required.
-- Each computer's notifications now have a level: Off, All, Important or Only when needed. What you aren't waiting for arrives silently. Bots can have their own.
-- A bot's question no longer also sends "Task complete".
-- On Linux with X11 or Sway, bots can use the computer with remote screen off (Ubuntu 22.04 included).
-- When the host restarts while the agent waits on your answer, its permission or question card is asked again below, and the old card reads "Asked again below" instead of being left unanswerable.
-
-## 2.61.2
-### zh-Hant
 - 機器人問你的問題、要你登入或輸入密碼時，現在都會亮黃點、算進 App 圖示的數字，回答後才消失；密碼和連接器的要求 24 小時沒回會過期。修正電腦重啟後 plan 一直顯示「需要你」。
 - 輸入框和訊息裡的指令標籤前面加上來源圖示（例如 Claude Code 的標誌），樣子和電腦版一致。
 - 送出訊息時，泡泡往上移的動畫放慢一點、更順，不再像跳一下。
@@ -37,6 +27,11 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 在電腦或其他裝置刪掉一個機器人時，iPhone 上開著的那個聊天會回到列表，不再停在空白頁。
 
 ### en-US
+- Memory now shows the whole MEMORY.md, one tap to edit, with notes in folders. Between chats the bot sorts it by topic and merges repeats itself. This version is required.
+- Each computer's notifications now have a level: Off, All, Important or Only when needed. What you aren't waiting for arrives silently. Bots can have their own.
+- A bot's question no longer also sends "Task complete".
+- On Linux with X11 or Sway, bots can use the computer with remote screen off (Ubuntu 22.04 included).
+- When the host restarts while the agent waits on your answer, its permission or question card is asked again below, and the old card reads "Asked again below" instead of being left unanswerable.
 - Questions, sign-ins and password requests from your bots now show the amber dot and count on the app icon until you answer them; password and connector requests expire after 24 hours. Fixed a plan staying on Needs you after your computer restarted.
 - Commands in the message box and in your messages now show their source's icon, such as the Claude Code logo, as on the computer.
 - A message you send now glides up a little more slowly instead of seeming to jump.

@@ -158,7 +158,7 @@ public final class BotStore {
     /// A bot appeared, changed or went away, or this stream's catch-up finished (`rosterIsCurrent`).
     var onRosterChanged: (@MainActor () -> Void)?
     /// A bot went away (deleted here or elsewhere): a chat open on it closes.
-    var onBotDeleted: (@MainActor (String) -> Void)?
+    var onBotDeleted: (@MainActor (_ botId: String, _ elsewhere: Bool) -> Void)?
     /// The computer's addresses or keys changed (merged from its `hello`); persist it.
     var onComputerChanged: (@MainActor (Computer) -> Void)?
 

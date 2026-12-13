@@ -486,6 +486,11 @@ impl Actor {
                     if kind == TurnKind::Request
                         && turn.asked.request.as_deref().is_some_and(|id| !self.hub.team.is_open(id))
                     {
+                        crate::analytics::capture(
+                            &self.hub,
+                            crate::analytics::Event::BotRequestStoppedStarting,
+                            serde_json::Map::new(),
+                        );
                         continue;
                     }
                     if let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, self.cfg.owner()) {

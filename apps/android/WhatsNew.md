@@ -14,16 +14,6 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 機器人問你問題時，不再多推一則「Task complete」。
 - Linux 電腦用 X11 或 Sway 時，bot 不用開遠端畫面也能使用電腦（Ubuntu 22.04 也可以）。
 - 主機重新啟動時，agent 正在等你回答的權限或問題卡片會在下方重新詢問，舊卡片標示「已在下方重新詢問」，不再留下無法回答的卡片。
-
-### en-US
-- Memory now shows the whole MEMORY.md, one tap to edit, with notes in folders. Between chats the bot sorts it by topic and merges repeats itself. This version is required.
-- Each computer's notifications now have a level: Off, All, Important or Only when needed. What you aren't waiting for arrives silently. Bots can have their own.
-- A bot's question no longer also sends "Task complete".
-- On Linux with X11 or Sway, bots can use the computer with remote screen off (Ubuntu 22.04 included).
-- When the host restarts while the agent waits on your answer, its permission or question card is asked again below, and the old card reads "Asked again below" instead of being left unanswerable.
-
-## 2.61.2
-### zh-Hant
 - 機器人的問題、登入和密碼要求會亮黃點直到回答；密碼和連接器要求 24 小時後過期；修正重啟後 plan 卡在「需要你」。
 - 指令標籤前面加上來源圖示，和電腦版一致。
 - 機器人之間的訊息現在是可以打開、加入的對話；需要更新到這一版。
@@ -37,6 +27,11 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 「同時幾個 thread」現在預設無上限，也可以改成指定數量（1–99），直接輸入數字；設定移到 Limits 第一列。
 
 ### en-US
+- Memory now shows the whole MEMORY.md, one tap to edit, with notes in folders. Between chats the bot sorts it by topic and merges repeats itself. This version is required.
+- Each computer's notifications now have a level: Off, All, Important or Only when needed. What you aren't waiting for arrives silently. Bots can have their own.
+- A bot's question no longer also sends "Task complete".
+- On Linux with X11 or Sway, bots can use the computer with remote screen off (Ubuntu 22.04 included).
+- When the host restarts while the agent waits on your answer, its permission or question card is asked again below, and the old card reads "Asked again below" instead of being left unanswerable.
 - Questions keep the amber dot until answered.
 - Commands show their source's icon.
 - Bot-to-bot messages are a conversation; update required.

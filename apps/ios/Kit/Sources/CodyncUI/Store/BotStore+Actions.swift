@@ -540,7 +540,9 @@ extension BotStore {
         removeComposerDrafts(for: bot.id)
         bots[bot.id] = nil
         entries[bot.id] = nil
-        perform(replay: true) { try await $0.deleteBot(bot.id) }
+        // A refused delete leaves the bot on the computer: a later delete from another device isn't this one's.
+        let id = bot.id
+        Task { await attempt(replay: true, undo: { _ = deletedHere.remove(id) }) { try await $0.deleteBot(id) } }
     }
 
     /// Creates a group chat (or opens the one these bots already share) and selects it.

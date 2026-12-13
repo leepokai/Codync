@@ -150,8 +150,8 @@ public final class AccountStore {
     }
 
     /// Saved with the computer on this device.
-    public func setNotifications(_ id: ComputerID, _ on: Bool) {
-        updateSaved(id) { $0.notifications = on ? nil : false }
+    public func setNotificationLevel(_ id: ComputerID, _ level: NotificationLevel) {
+        updateSaved(id) { $0.notificationLevel = level == .all ? nil : level }
     }
 
     private func updateSaved(_ id: ComputerID, _ change: (inout Computer) -> Void) {

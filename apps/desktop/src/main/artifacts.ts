@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, ipcMain, protocol, shell, webFrameMain, type WebContents, type WebFrameMain } from 'electron'
+import { isPreviewURL, previewing, PREVIEW_SCHEME } from './previews'
 import { ARTIFACT_SCHEME, followsUser, isArtifactURL, isArtifactViewer } from '../shared/artifacts'
 
 /**
@@ -11,9 +12,9 @@ import { ARTIFACT_SCHEME, followsUser, isArtifactURL, isArtifactViewer } from '.
 const KEPT = 50
 const shown = new Map<string, Uint8Array>()
 
-/** Before the app is ready. */
-export function registerArtifactScheme() {
-  protocol.registerSchemesAsPrivileged([{ scheme: ARTIFACT_SCHEME, privileges: { standard: true, secure: true } }])
+/** Before the app is ready, once: Electron takes the privileged schemes in one call. */
+export function registerContentSchemes() {
+  protocol.registerSchemesAsPrivileged([ARTIFACT_SCHEME, PREVIEW_SCHEME].map((scheme) => ({ scheme, privileges: { standard: true, secure: true } })))
 }
 
 export function registerArtifacts() {
@@ -65,12 +66,23 @@ export function keepArtifactsInFrame(contents: WebContents) {
     if (isViewer(webFrameMain.fromId(processId, routingId))) loaded = Date.now()
   })
   const follow = (url: string) => {
+    // A link in a previewed PDF opens nothing: the preview covers every artifact while it shows.
+    if (previewing()) return
     if (!followsUser(input, loaded, Date.now())) return
     input = 0
     openWebLink(url)
   }
   contents.on('will-frame-navigate', (event) => {
     const { frame } = event
+    // While a file is previewed neither it nor the app's page navigates away (a PDF link asks to): only the preview
+    // itself and Chromium's PDF viewer load there. Other frames (an artifact that arrives meanwhile) go on as ever.
+    if (previewing() && (!frame?.parent || inPreview(frame))) {
+      if (!isPreviewURL(event.url) && !event.url.startsWith('chrome-extension:')) {
+        console.warn('preview: blocked a navigation')
+        event.preventDefault()
+      }
+      return
+    }
     if (!isArtifactURL(frame?.url)) return
     if (isArtifactURL(event.url)) {
       // A card can't make itself a viewer.
@@ -86,6 +98,8 @@ export function keepArtifactsInFrame(contents: WebContents) {
     return { action: 'deny' }
   })
 }
+
+const inPreview = (frame: WebFrameMain | null): boolean => !!frame && (isPreviewURL(frame.url) || inPreview(frame.parent))
 
 /** The viewer: an artifact frame in the chat window's own page (one inside an artifact never is), not a card's. */
 const isViewer = (frame: WebFrameMain | null | undefined) => frame?.parent?.parent === null && isArtifactViewer(frame.url)

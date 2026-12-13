@@ -1,12 +1,13 @@
 //! Bots operating the computer: the `computer` MCP tools and signing in; who is in control is the computer lock
 //! (`lock.rs`).
 //! Tools run on the computer-use driver (`cua.rs`); on Linux desktops it doesn't support, on
-//! Codync Screen's portal input (`helper_tools.rs`).
+//! Codync Screen's portal input (`helper_tools.rs`). Only those, and macOS, need Remote screen on.
 
 #[cfg(target_os = "linux")]
 use super::helper_tools;
 use super::login::{self, TYPE_LOGIN};
 use super::{Screen, cua};
+use crate::LockExt;
 use crate::hub::Hub;
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -20,6 +21,17 @@ pub(super) enum Backend {
     Helper,
 }
 
+impl Backend {
+    /// As `computer_refused` reports it.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Driver => "driver",
+            #[cfg(target_os = "linux")]
+            Self::Helper => "helper",
+        }
+    }
+}
+
 #[cfg(not(target_os = "linux"))]
 fn backend() -> Backend {
     Backend::Driver
@@ -30,11 +42,29 @@ fn backend() -> Backend {
     if cua::linux_session() && cua::executable().is_some() { Backend::Driver } else { Backend::Helper }
 }
 
+/// Whether computer use here runs through Codync Screen, which runs while Remote screen is on: on
+/// macOS it starts the driver under its own grants, on Linux desktops the driver doesn't support its
+/// portal input does the work. Windows, and Linux X11 and Sway, run the driver from the host.
+fn through_screen() -> bool {
+    match backend() {
+        Backend::Driver => cfg!(target_os = "macos"),
+        #[cfg(target_os = "linux")]
+        Backend::Helper => true,
+    }
+}
+
 impl Screen {
-    /// Whether bots may use the computer here: Windows needs nothing else; macOS and Linux run
-    /// their part through Codync Screen, which runs while Remote screen is on.
+    /// Whether bots can act on this computer now (`computerUse` in the screen state): where Codync
+    /// Screen takes part, once it runs with Remote screen on and has both grants.
     pub(super) fn computer_use(&self) -> bool {
-        cfg!(windows) || self.enabled()
+        if !through_screen() {
+            return true;
+        }
+        let granted = {
+            let status = self.status.locked();
+            status.capture && status.input
+        };
+        granted && self.enabled() && self.link.locked().is_some()
     }
 }
 
@@ -82,9 +112,11 @@ fn allowed(hub: &Hub, bot: &str) -> Result<crate::store::BotConfig> {
     let bot_on = !row.config.is_thread()
         || hub.store.bot(row.config.owner())?.is_some_and(|owner| !owner.deleted && owner.config.computer);
     if !(row.config.computer && bot_on) {
+        crate::analytics::computer_refused(hub, "bot_off", backend().name());
         bail!("Computer use is turned off for this bot.");
     }
-    if !hub.screen.computer_use() {
+    if through_screen() && !hub.screen.enabled() {
+        crate::analytics::computer_refused(hub, "screen_off", backend().name());
         bail!("Remote screen is turned off on this computer. Turn it on in Codync's menu there.");
     }
     Ok(row.config)
@@ -169,6 +201,22 @@ mod tests {
         .unwrap();
         hub.store.save_bot(&mika).unwrap();
         (hub, dir)
+    }
+
+    #[tokio::test]
+    async fn remote_screen_off_refuses_a_bot_only_where_codync_screen_does_the_work() {
+        let (hub, dir) = hub_with_mika(false);
+        hub.screen.set_enabled(&hub.store, false).await.unwrap();
+        assert_eq!(hub.screen.state()["computerUse"], !through_screen());
+        // Where the host runs the driver itself the call would go on to start it, so only the refusal is called.
+        if through_screen() {
+            let refused = computer(&hub, "mika", "list_windows", json!({})).await.expect_err("refused").to_string();
+            assert!(refused.starts_with("Remote screen is turned off on this computer."), "{refused}");
+            assert!(hub.screen.state()["agentBot"].is_null(), "it never took the computer");
+            hub.screen.set_enabled(&hub.store, true).await.unwrap();
+            assert_eq!(hub.screen.state()["computerUse"], false, "on, but Codync Screen isn't running");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[tokio::test]

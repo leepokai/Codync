@@ -5,8 +5,9 @@ import { fill } from '../../shared/fill.ts'
 /** The screen can be watched: on, its helper running, and allowed to record. */
 export const screenAvailable = (s: ScreenState | null) => !!s && s.enabled && s.connected && s.capture
 
-/** Bots can use the computer: Windows says so itself; elsewhere the screen is available and control is allowed. */
-export const controlReady = (s: ScreenState) => s.platform === 'windows' ? s.computerUse : screenAvailable(s) && s.input
+/** Bots can use the computer: the host says so (Windows and Linux X11/Sway without Remote screen; elsewhere once Codync
+ * Screen runs with its grants). */
+export const controlReady = (s: ScreenState) => s.computerUse
 
 export const mainDisplay = (s: ScreenState): ScreenDisplay | undefined => s.displays.find((d) => d.main) ?? s.displays[0]
 

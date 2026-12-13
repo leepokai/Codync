@@ -670,7 +670,6 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "memory"
         | "memoryFile"
-        | "editMemoryLine"
         | "saveMemoryFile"
         | "renameMemoryFile"
         | "deleteMemoryFile"

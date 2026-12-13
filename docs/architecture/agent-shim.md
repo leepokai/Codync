@@ -45,8 +45,14 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
   lines. An `ack` lower than one already given changes nothing. `Attach { ack }` replays what came after `ack`;
   before it, `Hello` gives the agent's pid, the next JSON-RPC id the host may use, and the
   host's requests whose answer it hasn't read.
-- The agent's requests that no host answered (a permission card) are sent again to every host that attaches, until
-  one answers. The shim puts back what the agent said of a tool call before into each tool call update and
+- The agent's requests that no host answered (a permission card, a question) are sent again to every host that
+  attaches, until one answers. The leaving host records the cards they wait on (`Kept::cards`); the next host expires
+  them at start (`expire_pending`) and, once it has taken the agent over, marks them `askedAgain` ("Asked again
+  below", no buttons) beside the new cards the re-sent requests make, reported as `card_asked_again`. A host that
+  can't take the agent over leaves them plainly expired. Nothing of the agent's own ties an idle agent to its host:
+  outside a turn its requests are answered at once (`answer_background`) and a turn's end expires its cards, so only
+  Codync's own approval cards (`Answer::Codync`) tie it, until they become stored actions
+  ([host handoff state](../plans/host-handoff-state.md)). The shim puts back what the agent said of a tool call before into each tool call update and
   permission request it holds (`acp::calls`), so a host that never read the call's start still shows its kind and
   diff.
 - **Only `Detach { ack }` leaves the agent running.** A connection that ends any other way (the host crashed, or
@@ -67,7 +73,8 @@ with the host (`unshimmed`).
 
 - **As the host stops** (`leave_running`): a turn the next host would resume anyway (`resumes()`, marked in flight)
   is left running when nothing tying it to this process would be lost: no routine run, compaction, joined steer or
-  turn of the agent's own, no switch waiting for the turn to end (`restart_after_turn`: another agent, model or
+  turn of the agent's own, no stop the user (or a rewind) asked for that the agent hasn't answered yet (`cancel`: the
+  next host wouldn't know of it and would let the turn go on, so the agent stops with this host), no prompt still to go out (`opening`), no switch waiting for the turn to end (`restart_after_turn`: another agent, model or
   folder, or a stale process that can't reopen its session), and no keeper grants. The actor flushes what it streamed, detaches (`ack`: the line before
   the first message still unread in its inbox) and saves a record (`agent.kept.<bot>` in kv) with the socket, the
   turn's `session/prompt` id and its number in the chat (messages queued meanwhile hold the ones after it), the
@@ -76,8 +83,10 @@ with the host (`unshimmed`).
   messages, the text it was streaming, which the next chunk goes on). A turn whose prompt was answered already isn't
   left: it ends here. The record is written after the detach; a failed save stops the agent.
 - **An idle agent** (no turn runs) is left the same way, in the bot's own session, when nothing waits on this process:
-  no card or question, request, group or routine turn, compaction, steer, turn of the agent's own, and no restart it
-  is due for (`restart_before_turn` / `restart_after_turn`). Its record has no prompt or turn. A thread's idle agent is
+  no approval card of Codync's own (`Answer::Codync`; the agent's own cards are asked again, above), request, group or routine turn, network rule's ceiling over the work it goes on with
+  (`ceiling`: the ceiling lives in memory, so the next host would answer its requests under the bot's own mode),
+  compaction, steer, turn of the agent's own, unanswered stop (`cancel`), session still opening (`opening`), and no
+  restart it is due for (`restart_before_turn` / `restart_after_turn`, or a spent session). Its record has no prompt or turn. A thread's idle agent is
   left whenever its task still works (`work::works_on`), else `no_task`: whatever it still runs in the background
   (reported in `runtime.background`, a command beside a server it left listening too, or detached), or nothing, its
   report still to come. The restart is the host's, not the work's end, so what decides whether a turn's end ends the
@@ -86,6 +95,14 @@ with the host (`unshimmed`).
   as cut off. The next host starts that thread's actor for it (`work::pick_up`), and no other idle thread.
 - The record carries what the agent reported running in the background (`runtime.background`), so the next host shows
   it and a thread's task still waits on it.
+- It also carries the session's modes as the agent listed them, whether the bot's mode was set on it, and its Fast
+  mode option (`Kept::modes`, `mode_set`, `fast_option`): the agent lists them only as a session opens, and a taken-over
+  session isn't opened again. `bot_mode` names the bot's mode `mode_set` was true of: the next host counts it as set
+  only while the bot still works in that mode, so a mode change that didn't reach the actor is set before its next turn. Without them, a bot whose mode isn't one that carries over (Bypass permissions) found
+  no modes for the session and its next turn didn't start ("Claude Code doesn't have bypassPermissions"; 2026-12-12, a
+  release thread kept with work in the background through two host restarts). A record from a host that didn't keep
+  them leaves the session's modes unread (`Conn::modes_unread`): the bot's mode is asked for as it is, reported as
+  `approvals_sync_failed` stage `unread`.
 - **As the next host starts** (`Adoptions::restore`, before any actor): records are read, and every shim none of them
   names is stopped, waited for before any actor starts. A record stays in kv until its actor takes it, so a kept turn counts as resumable however long
   it has run (`inflight::resumable`; cut-off turns older than an hour are otherwise dropped), for the bot and for its
@@ -93,6 +110,12 @@ with the host (`unshimmed`).
   `session/prompt` answer, and the turn goes on with what the agent says next (a thread's task finishes and reports
   once, as if nothing happened). An idle record is taken the same way (`take_idle`), with no turn: what the agent
   said meanwhile (a background command's end, a request) is replayed to this host.
+- A turn the user stopped as the host stops loses its in-flight mark, shim or not, so no host resumes what the user
+  stopped (`leave_running`).
+- Messages the user queued behind a turn stay `queued` across the restart: once the actors run, the next host hands
+  each to its bot again, oldest first, behind whatever the bot takes over or resumes (`messages::hand_on_queued`,
+  reported as `queued_message_restored`). Only one with nothing to run in (its bot gone, a thread whose task ended) is
+  marked failed.
 - A taken-over agent's next turn starts a fresh process, set up and loaded by this host (`restart_when_free`), unless
   the agent still runs work in the background then, which a restart would end: that turn goes on in the same agent,
   and the one after checks again.
@@ -115,11 +138,13 @@ bot's agent goes on until a host is back, or for `UNATTENDED` after it.
 
 `cargo test -p codync-agent shim` (the shim and its protocol) and `host/tests/agent_kept_e2e.rs` (a real host
 restarted mid-turn, two hours in, the reply it was streaming going on in the same message, a permission asked again
-through two restarts, a crash that resumes as before, a record for another agent or one that can't be read stopping
+through two restarts, the old card of a permission or a question the agent waits on marked asked again after a
+clean restart and left expired after a crash, a crash that resumes as before, a record for another agent or one that can't be read stopping
 the kept agent before the turn resumes, a message queued meanwhile leaving the taken-over turn its number, a
 switch waiting for the turn to end stopping the agent with the host, an idle agent and the command it runs detached
 outliving a restart and its next turn going on in it, what it asks while no host runs reaching the next one, an idle
-agent with nothing in the background starting again before its next turn), `agent::shim`'s unit tests (the executable's copy, the sockets' folder),
+agent with nothing in the background starting again before its next turn, a Bypass permissions bot's kept session
+taking its next turn in that mode, from a record with its modes or without), `agent::shim`'s unit tests (the executable's copy, the sockets' folder),
 `mcp`'s `host_call` tests, plus
 `work_e2e`'s `a_task_its_agent_keeps_working_on_across_a_host_restart_reports_once`,
 `a_thread_waiting_on_a_long_workflow_outlives_its_idle_stop_and_a_host_restart` and

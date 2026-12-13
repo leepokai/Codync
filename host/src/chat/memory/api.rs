@@ -1,10 +1,10 @@
-//! The apps' memory methods: the two layers' `MEMORY.md` as facts, the notes, the dream log and Claude Code's own
-//! notes; the user's own edits (`edit_api`) and bringing in Claude Code's memory (`claude_import`).
+//! The apps' memory methods: how full the two layers' `MEMORY.md` are, the notes, the dream log and Claude Code's
+//! own notes (the apps read each file with `memoryFile`); the user's own edits (`edit_api`) and bringing in Claude Code's memory (`claude_import`).
 
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use anyhow::{Result, anyhow, bail};
-use codync_mem::files::{self as mf, Author, Fact, MAIN};
+use codync_mem::files::{self as mf, MAIN};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -24,7 +24,7 @@ fn dispatch(hub: &Hub, method: &str, b: &Value) -> Result<Value> {
     match method {
         "memory" => view(hub, &bot(hub, str_arg(b, "botId")?)?),
         "memoryFile" => super::file_api::detail(hub, &bot(hub, str_arg(b, "botId")?)?, b),
-        "editMemoryLine" | "saveMemoryFile" | "renameMemoryFile" | "deleteMemoryFile" | "restoreMemoryFile" => {
+        "saveMemoryFile" | "renameMemoryFile" | "deleteMemoryFile" | "restoreMemoryFile" => {
             let cfg = bot(hub, str_arg(b, "botId")?)?;
             super::files::scan(hub, &cfg);
             super::edit_api::call(hub, &cfg, method, b)
@@ -39,17 +39,8 @@ fn view(hub: &Hub, cfg: &BotConfig) -> Result<Value> {
     super::files::scan(hub, cfg);
     let bot = cfg.id.as_str();
     let layer = |layer: Option<&str>| -> Result<Value> {
-        let (facts, content) = hub
-            .store
-            .memory_read(|c| Ok((mf::facts_of(c, layer)?, mf::current(c, layer, MAIN)?.unwrap_or_default())))?;
-        // The same fact twice is one memory to the apps, which key memories by id.
-        let mut seen = std::collections::HashSet::new();
-        let entries: Vec<Value> = facts
-            .iter()
-            .filter(|fact| seen.insert(mf::fact_id(&fact.text)))
-            .map(|fact| entry(hub, layer, fact))
-            .collect();
-        Ok(json!({"entries": entries, "used": codync_mem::tokens::estimate(&content), "cap": mf::cap(layer)}))
+        let content = hub.store.memory_read(|c| mf::current(c, layer, MAIN))?.unwrap_or_default();
+        Ok(json!({"used": codync_mem::tokens::estimate(&content), "cap": mf::cap(layer)}))
     };
     Ok(json!({
         "shared": super::shared(cfg),
@@ -61,33 +52,6 @@ fn view(hub: &Hub, cfg: &BotConfig) -> Result<Value> {
         "projectMemory": project_memory(cfg),
         "memoryRev": hub.store.memory_rev(),
     }))
-}
-
-/// A fact as the apps show a memory: who wrote it and where it was learned (`source`: that message's text and time,
-/// while the chat still has it). One the user changed in the file themselves, or in an app, is theirs.
-fn entry(hub: &Hub, layer: Option<&str>, fact: &Fact) -> Value {
-    let source = fact.message.as_deref().and_then(|id| hub.store.entry(id)).map(|e| {
-        json!({"text": crate::store::message_text(&e.data), "at": e.created_at, "botId": e.bot_id, "entryId": e.id})
-    });
-    let author = match fact.author {
-        Author::User | Author::Computer | Author::App => "user",
-        Author::Bot => "bot",
-        Author::Dream => "dream",
-        Author::Imported => "imported",
-    };
-    json!({
-        "id": mf::fact_id(&fact.text),
-        "bot": layer,
-        "state": "active",
-        "text": fact.text,
-        "author": author,
-        "authorBot": fact.author_bot,
-        "pinned": false,
-        "evidence": fact.message.iter().collect::<Vec<_>>(),
-        "source": source,
-        "createdAt": fact.at,
-        "updatedAt": fact.at,
-    })
 }
 
 /// Claude Code's own memory of the bot's folder (`~/.claude/projects/<folder>/memory/MEMORY.md`), where the user

@@ -258,7 +258,8 @@ jobs:
         env:
           TITLE: Android emulator · ${{ matrix.shard }} of ${{ strategy.job-total }}
           JOB_STATUS: ${{ job.status }}
-        run: node tools/ci-e2e-summary.mjs --title "$TITLE" --job-status "$JOB_STATUS" --maestro "$RUNNER_TEMP/maestro-results.jsonl" >> "$GITHUB_STEP_SUMMARY"
+          ARTIFACT: android-e2e-shard-${{ matrix.shard }}
+        run: node tools/ci-e2e-summary.mjs --title "$TITLE" --job-status "$JOB_STATUS" --maestro "$RUNNER_TEMP/maestro-results.jsonl" --artifact "$ARTIFACT" >> "$GITHUB_STEP_SUMMARY"
       # Not in the script above: a cancelled or failed job never finishes it, and its account would stay in Clerk.
       - name: Delete the test account
         if: always() && matrix.shard == 1

@@ -16,13 +16,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import com.codync.android.core.DEFAULT_MAX_THREADS
 import com.codync.android.core.UNLIMITED_THREADS
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
@@ -96,14 +99,30 @@ private fun CardRows.threadsRow(state: AppState, draft: BotDraft, change: (BotDr
     }
 }
 
-/** The number field of Specific number: [count] is what it holds now; [set] gets a whole number within 1 to [limit]. */
+/**
+ * The number field of Specific number: [count] is what it holds now; [set] gets a whole number within 1 to [limit]. The tap
+ * that focuses it selects the whole number, so what's typed replaces it: the caret landed before the old digit, turning a
+ * typed 12 into 123 on an old 3.
+ */
 @Composable private fun ThreadsNumber(count: Int, limit: Int, set: (Int) -> Unit) {
-    var text by remember(count) { mutableStateOf(count.toString()) }
-    val typed = { text.toIntOrNull()?.takeIf { it in 1..limit } }
-    val apply = { if (typed() == null) text = count.toString() }
+    val shown = { n: Int -> TextFieldValue(n.toString(), TextRange(n.toString().length)) }
+    var value by remember { mutableStateOf(shown(count)) }
+    var selectOnTap by remember { mutableStateOf(false) }
+    val typed = { value.text.toIntOrNull()?.takeIf { it in 1..limit } }
+    val apply = { if (typed() == null) value = shown(count) }
+    // A number set elsewhere shows; one being typed keeps its caret.
+    LaunchedEffect(count) { if (typed() != count) value = shown(count) }
     // Save doesn't end the typing, so a number that fits counts as it is typed.
-    PlainTextField(text, { text = it.filter(Char::isDigit); typed()?.let(set) },
-        Modifier.semantics { testTagsAsResourceId = true }.testTag("threads-at-once").width(64.dp).pill(Palette.background).onFocusChanged { if (!it.isFocused) apply() },
+    PlainTextField(value, { changed ->
+        val digits = changed.text.filter(Char::isDigit)
+        // Until something is typed, the caret a tap places becomes the whole number selected.
+        val retyped = digits != value.text
+        value = if (selectOnTap && !retyped) changed.copy(digits, TextRange(0, digits.length)) else changed.copy(digits)
+        if (retyped) selectOnTap = false
+        typed()?.let(set)
+    },
+        Modifier.semantics { testTagsAsResourceId = true }.testTag("threads-at-once").width(64.dp).pill(Palette.background)
+            .onFocusChanged { selectOnTap = it.isFocused; if (!it.isFocused) apply() },
         "$count", singleLine = true, style = Type.body.copy(textAlign = TextAlign.Center),
         keyboard = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
         actions = KeyboardActions(onDone = { apply() }))

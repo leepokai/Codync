@@ -84,7 +84,7 @@ final class Driver {
             let data = handle.availableData
             // The driver closed its output: a handler left in place is called again without end.
             guard !data.isEmpty else { return handle.readabilityHandler = nil }
-            Task { @MainActor in self?.received(data) }
+            Task { @MainActor in self?.received(data, from: p) }
         }
         try p.run()
         process = p
@@ -94,6 +94,8 @@ final class Driver {
         let deadline = startupDeadline
         let watchdog = Task { [weak self] in
             do { try await Task.sleep(for: deadline) } catch { return }
+            // The handshake may have finished while this was waking up.
+            guard !Task.isCancelled else { return }
             self?.stalled(p)
         }
         defer { watchdog.cancel() }
@@ -136,8 +138,9 @@ final class Driver {
         try input.write(contentsOf: line)
     }
 
-    private func received(_ data: Data) {
-        guard !data.isEmpty else { return }
+    private func received(_ data: Data, from driver: Process) {
+        // Output a stopped driver flushed late would otherwise land in its successor's buffer.
+        guard !data.isEmpty, process === driver else { return }
         buffer.append(data)
         while let nl = buffer.firstIndex(of: 0x0A) {
             let line = buffer[buffer.startIndex..<nl]

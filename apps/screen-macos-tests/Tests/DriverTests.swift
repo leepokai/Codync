@@ -115,6 +115,7 @@ private func text(_ result: Any) -> String? {
     let driver = Driver(executable: standIn.executable)
     do {
         _ = try await driver.call("click", arguments: [:])
+        Issue.record("a refused call can't succeed")
     } catch {
         #expect(error.localizedDescription == "no such window")
     }

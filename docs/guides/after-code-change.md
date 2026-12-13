@@ -40,7 +40,7 @@ The simplify, e2e, docs and review-settling agents run on Opus. The simplify age
 | CI | Every push | Failing checks |
 | Claude (`.github/workflows/claude-review.yml`) | The pull request opened: the whole diff. Every push after: only the commits since the one it last reviewed; nothing when those touch docs alone, or while the whole pull request is in the light [tier](#tiers) | Threads by `github-actions`, each with a severity badge, and a review naming the commit |
 | Codex (`chatgpt-codex-connector`) | Once, when the pull request opens (and on `@codex review`) | Threads, and a summary comment |
-| Greptile (`.greptile/config.json`) | Opened and every push | Threads, a confidence score and a summary |
+| Greptile (`.greptile/config.json`, rules from `REVIEW.md` through `.greptile/files.json`) | Opened and every push | Threads, a confidence score and a summary |
 
 The gate (`tools/pr-gate.py`) waits for all of them: the Claude review is a check like any other, Codex's summary says whether its review finished, Greptile's score names its commit. A red gate settles only once every run and reviewer is in, so one round takes everything. Each thread of the three needs a reply and to be resolved.
 

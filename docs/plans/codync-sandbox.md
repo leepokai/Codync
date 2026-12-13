@@ -39,8 +39,8 @@ Sources of truth this builds on: [plan threads](plan-threads.md) (read-only enfo
 8. **Windows**: Microsoft's MXC `ProcessContainer` (`mxc-sdk`), modeled on Codex's `codex-rs/mxc-sandbox`, on
    Windows 11 24H2/25H2 with the August 2026 update or later (26H1 and 26H2 builds listed in MXC's
    `os-version-support.md`); older Windows stays `Unsupported` (the SDK's probe decides, not the build number).
-   MXC's Required telemetry to Microsoft is off by default, pending the owner's decision (`.cargo/config.toml`,
-   see [part 4](#4-windows-built)).
+   MXC's Required telemetry to Microsoft: decided off (the owner, 2026-12-13): `MXC_TELEMETRY_COMPONENT_PATH` is
+   empty in `.cargo/config.toml`, so no build sends it (see [part 4](#4-windows-built)).
 
 ## Layers
 
@@ -226,5 +226,5 @@ How to run them there: cross-build on the Mac (`cargo test -p codync-sandbox --t
 process exit) from Windows *release* builds that embed its signed telemetry component, which its build script does
 when `MXC_TELEMETRY_COMPONENT_PATH` is unset; no Codync setting can turn them off at run time. Debug builds (tests)
 never route. The repository's `.cargo/config.toml` sets `MXC_TELEMETRY_COMPONENT_PATH` to an empty value, so no build
-of it (CI, the desktop app's host, a worktree) routes them: the default until the owner decides (open). Not yet
-checked in a Windows release build: none links the crate before part 2.
+of it (CI, the desktop app's host, a worktree) sends them: decided off by the owner (2026-12-13). Not yet checked in
+a Windows release build: none links the crate before part 2.

@@ -113,7 +113,7 @@ impl Actor {
             context::profile_update(&self.hub.store, &snapshot, &self.cfg, resend_system_update)
         } else {
             context::task_skills_update(&self.hub.store, &snapshot, &self.cfg, resend_skills).map(|update| {
-                if resend_claude_task_skills && update.resend_only && update.identity.skills_brief.is_empty() {
+                if resend_claude_task_skills && update.repeated_withdrawal {
                     analytics::capture(
                         &self.hub,
                         analytics::Event::ClaudeTaskSkillResendNeeded,

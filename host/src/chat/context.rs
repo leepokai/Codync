@@ -96,6 +96,9 @@ pub struct Snapshot {
     /// The epoch of the delivered opening or update.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     announced_epoch: Option<u32>,
+    /// Distinguishes a repeated withdrawal from an empty resend in a session that never heard skills.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    had_announced_skills: bool,
     /// The prompt update still awaiting a receipt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pending_announcement: Option<PendingAnnouncement>,
@@ -259,6 +262,7 @@ pub fn resolve(store: &Store, cfg: &BotConfig, session: &str, opening_in_prompt:
                 system_identity: identity.clone(),
                 announced: identity,
                 announced_epoch: None,
+                had_announced_skills: false,
                 pending_announcement: None,
                 confirmed_opening_skills: None,
                 pending_reopen_skills: None,
@@ -312,6 +316,7 @@ pub fn adopt(
 ) -> Result<Snapshot> {
     let bot_id = cfg.owner();
     let confirmed_opening_skills = Some(identity.skills_brief.clone());
+    let had_announced_skills = !identity.skills_brief.is_empty();
     let s = Snapshot {
         session: session.to_owned(),
         epoch: epoch(store, bot_id, session),
@@ -319,6 +324,7 @@ pub fn adopt(
         system_identity: identity.clone(),
         announced: identity,
         announced_epoch: None,
+        had_announced_skills,
         pending_announcement: None,
         confirmed_opening_skills,
         pending_reopen_skills: None,
@@ -784,7 +790,7 @@ pub fn profile_update(
 pub struct TaskSkillsUpdate {
     pub text: String,
     pub identity: Identity,
-    pub resend_only: bool,
+    pub repeated_withdrawal: bool,
 }
 
 /// Replaces the skill list a handed-out task last heard.
@@ -802,12 +808,13 @@ pub fn task_skills_update(
     if resend_only && !resend {
         return None;
     }
+    let repeated_withdrawal = resend_only && skills_brief.is_empty() && snapshot.had_announced_skills;
     let identity = Identity { skills_brief, ..snapshot.announced.clone() };
     let text = Element::new(Tag::SkillsUpdate)
         .ours("Use this list in place of all earlier skill lists for this task.")
         .data(identity.skills_or_none())
         .to_string();
-    Some(TaskSkillsUpdate { text, identity, resend_only })
+    Some(TaskSkillsUpdate { text, identity, repeated_withdrawal })
 }
 
 #[derive(Clone, Copy)]
@@ -933,13 +940,15 @@ fn mark_announced(store: &Store, bot_id: &str, sent: &Snapshot, identity: Identi
 
 fn record_announced(current: &mut Snapshot, sent: &Snapshot, identity: Identity) -> bool {
     let changed = current.announced != identity;
+    let had_skills = current.had_announced_skills;
+    current.had_announced_skills |= !current.announced.skills_brief.is_empty() || !identity.skills_brief.is_empty();
     current.announced = identity;
     let previous = current.announced_epoch.replace(sent.epoch);
     if sent.pending_reopen_skills.is_some() && current.pending_reopen_skills == sent.pending_reopen_skills {
         current.confirmed_opening_skills = current.pending_reopen_skills.take();
         return true;
     }
-    changed || previous != Some(sent.epoch)
+    changed || current.had_announced_skills != had_skills || previous != Some(sent.epoch)
 }
 
 /// The agent took the session up with `sent.system` as its system prompt. The first time, that prompt names the
@@ -1412,6 +1421,29 @@ mod tests {
         assert!(text.starts_with(&tag.open()) && text.ends_with(&tag.close()), "{text}");
         assert!(text.contains("- Release: Ship a release") && text.matches(&tag.close()).count() == 1, "{text}");
         assert!(!text.contains(&Tag::CodyncNote.open()), "{text}");
+    }
+
+    #[test]
+    fn only_a_task_that_heard_skills_counts_its_empty_resend_as_a_withdrawal() {
+        let store = store();
+        let bot = cfg("Fixer", "");
+        let empty = Identity::of(&store, &bot);
+        let first = adopt(&store, &bot, "task", "Opening without skills".into(), empty.clone(), String::new())
+            .expect("save opening");
+        let never_enabled = task_skills_update(&store, &first, &bot, true).expect("repeat the empty list");
+        assert!(!never_enabled.repeated_withdrawal);
+
+        let with_skills = Identity { skills_brief: "Release steps".into(), ..empty.clone() };
+        mark_announced(&store, &bot.id, &first, with_skills).expect("the agent heard skills");
+        let enabled = resolve(&store, &bot, "task", false).expect("read enabled skills");
+        let clearing = task_skills_update(&store, &enabled, &bot, false).expect("withdraw the skills");
+        assert!(!clearing.repeated_withdrawal);
+        mark_announced(&store, &bot.id, &enabled, empty).expect("the agent heard the withdrawal");
+        bump_epoch(&store, &bot.id, "task", "compaction").expect("compact");
+        let compacted = resolve(&store, &bot, "task", false).expect("read compacted snapshot");
+        let withdrawn = task_skills_update(&store, &compacted, &bot, true).expect("repeat the withdrawal");
+        assert!(withdrawn.repeated_withdrawal);
+        assert_eq!(withdrawn.text, never_enabled.text);
     }
 
     #[test]

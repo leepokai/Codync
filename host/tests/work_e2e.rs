@@ -3721,6 +3721,49 @@ async fn plan_feedback_waiting_at_restart_reaches_the_plan_agent_once() {
     assert!(after["started"].as_array().is_none_or(Vec::is_empty));
 }
 
+#[tokio::test]
+async fn restart_delivers_queued_plan_messages_in_entry_order() {
+    let mut host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    let title = "Login PLAN:save PLAN:gate PLAN:propose PLAN:wait GATE:before PAUSE:after";
+    host.call("send", json!({"botId": bot, "text": format!("/plan {title}")})).await;
+    let plan = task(&host, &bot, title, "working").await;
+    let copy = host.home.join("plan-copies").join(id(&plan));
+    wait("the plan agent to start before proposing", async || {
+        (!logged(&copy, "prompts.jsonl").is_empty()).then_some(())
+    })
+    .await;
+    let send = |text, nonce| {
+        json!({"botId": bot, "taskId": plan["id"], "expectedThreadId": plan["thread"], "text": text,
+            "clientNonce": nonce})
+    };
+    let first = host.call("send", send("Allow guest login", "ordinary")).await;
+    assert_eq!(first["queued"], true);
+    assert!(first["entry"]["data"]["planFeedback"].is_null());
+
+    std::fs::write(copy.join("release-before"), "").unwrap();
+    wait_for_row(&host, &bot, title, |row| row["startCard"] == true).await;
+    let second = host.call("send", send("Keep guest login disabled instead", "feedback")).await;
+    assert_eq!(second["queued"], true);
+    assert_eq!(second["entry"]["data"]["planFeedback"]["taskId"], plan["id"]);
+
+    host.crash();
+    host.restart(|_| {}).await;
+    let finished = result(&host, &bot, title, "Thread ").await;
+    assert_eq!(finished["thread"], plan["thread"]);
+    let wanted = [id(&first["entry"]), id(&second["entry"])];
+    let entries = transcript(&host, &bot, &plan).await;
+    assert!(wanted.iter().all(|id| entries.iter().any(|e| e["id"] == *id && e["data"]["status"] == "sent")));
+    let prompts = logged(&copy, "prompts.jsonl");
+    let received: Vec<_> = prompts
+        .iter()
+        .flat_map(|prompt| prompt["text"].as_str().unwrap().split("<user_message id=\"").skip(1))
+        .filter_map(|user| user.split_once('"').map(|(id, _)| id))
+        .filter(|id| wanted.contains(id))
+        .collect();
+    assert_eq!(received, wanted);
+}
+
 #[cfg(unix)]
 async fn plan_feedback_after_failed_write(fallback_starts: bool) {
     let host = Host::start().await;

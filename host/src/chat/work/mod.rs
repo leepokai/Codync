@@ -66,6 +66,7 @@ pub use tasks::{
 };
 pub use tasks::{task_title, thread_of_task, thread_works};
 pub use tell::{Passed, tell_choice};
+pub(super) use thread::restore_plan_feedback;
 pub use thread::{
     Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, upload_root, wake, went_on,
     written,
@@ -916,8 +917,8 @@ pub fn reported(hub: &Hub, bot: &str, delivered: &[String]) {
     }
 }
 
-/// At host start: old tasks go, and the others pick up where the last process left them.
-pub fn restore(hub: &Arc<Hub>) {
+/// At host start: tasks pick up where the last process left them, then their actors can take saved messages.
+pub fn restore(hub: &Arc<Hub>, queued: Vec<Entry>) {
     watch::start(hub);
     archive::move_old_past(hub);
     let lives = |bot: &str| hub.store.bot(bot).ok().flatten().is_some_and(|r| !r.deleted);
@@ -942,9 +943,7 @@ pub fn restore(hub: &Arc<Hub>) {
             host_error!(hub, "couldn't pick up a bot's work", bot, error = format!("{error:#}"));
         }
     }
-    if let Err(error) = thread::restore_plan_feedback(hub) {
-        host_error!(hub, "couldn't recover plan feedback", error = format!("{error:#}"));
-    }
+    crate::chat::messages::hand_on_queued(hub, queued);
     sources::settle_runs(hub);
     worktree::tidy(hub);
     archive::prune(hub);

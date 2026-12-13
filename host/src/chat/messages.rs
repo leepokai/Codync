@@ -2,6 +2,7 @@
 
 use crate::agent::bot::Cmd;
 use crate::analytics;
+use crate::analytics::errors::host_error;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, Lane};
 use anyhow::{Context, Result};
@@ -97,17 +98,27 @@ pub(super) fn hand_on_when(
 /// turn. Read this early so a message this host posts and queues itself as it starts (a waiting task's opening
 /// message) isn't handed on a second time by [`hand_on_queued`].
 pub fn left_queued(hub: &Hub) -> Vec<Entry> {
-    hub.store.queued_at_start().unwrap_or_else(|error| {
+    let mut queued = hub.store.queued_at_start().unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't read the queued messages");
         Vec::new()
-    })
+    });
+    match hub.store.pending_plan_feedback() {
+        Ok(feedback) => queued.extend(feedback),
+        Err(error) => host_error!(hub, "couldn't recover plan feedback", error = format!("{error:#}")),
+    }
+    queued.sort_unstable_by_key(|e| e.seq);
+    queued
 }
 
 /// At host start, once the bots' actors run: the messages [`left_queued`] read go to their bots again, oldest first,
-/// each behind whatever its bot takes over or resumes. One with no chat to run in (its bot gone, a thread whose task
-/// ended) is marked failed, as every queued message was before.
+/// each behind whatever its bot takes over or resumes. Saved plan feedback uses its own handoff; an ordinary message
+/// with no chat to run in (its bot gone, a thread whose task ended) is marked failed.
 pub fn hand_on_queued(hub: &Arc<Hub>, queued: Vec<Entry>) {
     for e in queued {
+        if e.is_plan_feedback() {
+            crate::chat::work::restore_plan_feedback(hub, &e);
+            continue;
+        }
         let outcome = hand_on_again(hub, &e);
         if !matches!(outcome, analytics::QueuedRestore::Sent) {
             let mut data = e.data.clone();
@@ -118,7 +129,7 @@ pub fn hand_on_queued(hub: &Arc<Hub>, queued: Vec<Entry>) {
     }
 }
 
-/// [`hand_on_queued`] for one message.
+/// [`hand_on_queued`] for one ordinary message.
 fn hand_on_again(hub: &Hub, e: &Entry) -> analytics::QueuedRestore {
     let Some(cfg) = hub.store.bot(&e.bot_id).ok().flatten().filter(|row| !row.deleted).map(|row| row.config) else {
         return analytics::QueuedRestore::NoBot;

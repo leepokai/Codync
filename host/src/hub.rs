@@ -313,8 +313,7 @@ impl Hub {
                 self.spawn_bot(row.config);
             }
         }
-        crate::chat::work::restore(self);
-        crate::chat::messages::hand_on_queued(self, left_queued);
+        crate::chat::work::restore(self, left_queued);
         crate::agent::fallback::resend::arm_all(self);
         crate::agent::fallback::watch_rests(self);
         crate::market::requests::watch_age(self);

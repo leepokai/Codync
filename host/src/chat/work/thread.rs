@@ -333,15 +333,12 @@ fn finish_reopen(hub: &Hub, owner: &BotConfig, tasks: &mut [Task], id: &str, reo
     Ok(true)
 }
 
-pub(super) fn restore_plan_feedback(hub: &Arc<Hub>) -> Result<()> {
-    for entry in hub.store.pending_plan_feedback()? {
-        let Some((bot, task)) = entry.pending_plan_feedback() else { continue };
-        let saved = Author::SavedFeedback { entry: &entry.id, thread: &entry.bot_id };
-        if let Err(error) = send(hub, bot, task, "", "", saved, |_, _| Ok(())) {
-            tracing::warn!(bot, task, entry = %entry.id, error = format!("{error:#}"), "couldn't recover plan feedback");
-        }
+pub(in crate::chat) fn restore_plan_feedback(hub: &Arc<Hub>, entry: &Entry) {
+    let Some((bot, task)) = entry.pending_plan_feedback() else { return };
+    let saved = Author::SavedFeedback { entry: &entry.id, thread: &entry.bot_id };
+    if let Err(error) = send(hub, bot, task, "", "", saved, |_, _| Ok(())) {
+        tracing::warn!(bot, task, entry = %entry.id, error = format!("{error:#}"), "couldn't recover plan feedback");
     }
-    Ok(())
 }
 
 /// Posts `data` to `thread`'s chat as a message, its actor started again if it ended. Answers the entry, and whether

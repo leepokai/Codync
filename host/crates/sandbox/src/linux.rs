@@ -96,6 +96,17 @@ pub(crate) fn ruleset(policy: &Policy) -> Result<OwnedFd, Error> {
     if abi < 1 {
         return Err(Error::Unsupported(support(abi).reason()));
     }
+    // Same as under bubblewrap: a hidden path that doesn't exist yet inside a writable folder is refused, since the
+    // folder above it would get no grant of its own and every new file there would fail.
+    let missing = |h: &&PathBuf| fs::symlink_metadata(h).is_err();
+    if let Some(hidden) =
+        policy.hidden.iter().filter(missing).find(|h| policy.writable.iter().any(|w| h.starts_with(w)))
+    {
+        return Err(Error::Unenforceable(format!(
+            "{} doesn't exist and sits inside a writable folder, which Landlock can't keep from freezing",
+            hidden.display()
+        )));
+    }
     let landlock = |e: landlock::RulesetError| Error::Landlock(e.to_string());
     let mut ruleset = Ruleset::default().set_compatibility(CompatLevel::BestEffort);
     ruleset = ruleset.handle_access(AccessFs::from_all(TARGET)).map_err(landlock)?;

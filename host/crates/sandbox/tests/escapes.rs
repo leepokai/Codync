@@ -296,13 +296,11 @@ fn a_missing_hidden_path_in_a_writable_folder_is_refused_not_frozen() {
     let f = Fixture::new("hidden-missing-writable");
     let policy = f.policy().hide(f.project.join(".secret"));
     let argv: Vec<OsString> = vec!["/bin/true".into()];
-    if let Ok(wrapped) = wrap(&policy, &argv) {
-        // Landlock took it: the folder must stay writable.
-        let mut command = Command::new(&wrapped.argv[0]);
-        command.args(&wrapped.argv[1..]).current_dir(&f.project);
-        wrapped.guard.configure(&mut command);
-        let _ = command.status();
-        assert!(fs::write(f.project.join("new.txt"), "x").is_ok());
+    // Both Linux backends refuse: a read-only mask (bubblewrap) or a missing grant (Landlock) on the folder above
+    // the hidden path would stop every new file in the project.
+    match wrap(&policy, &argv) {
+        Err(e) => assert_eq!(e.category(), "unenforceable", "{e}"),
+        Ok(_) => panic!("wrapped a hidden path that would freeze its writable folder"),
     }
 }
 

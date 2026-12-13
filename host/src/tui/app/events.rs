@@ -238,8 +238,13 @@ impl App {
             // Not a rev event. An open workflow page loads again; every other screen ignores it.
             Some("workflow") => self.on_workflow_event(v),
             Some("usage") => self.usage = v["usage"].clone(),
-            // Live only, as a desktop app gets it: what the host would push.
-            Some("alert") if self.notification_levels || v["alert"]["rings"].is_array() => self.on_alert(&v["alert"]),
+            Some("alert") => {
+                let alert = &v["alert"];
+                // Legacy bot updates cover chat alerts, but not a workflow's own notification.
+                if self.notification_levels || alert["rings"].is_array() || alert["workflowId"].is_string() {
+                    self.on_alert(alert);
+                }
+            }
             // Not a rev event: a model list the computer read again.
             Some("models") => {
                 if let Some(backend) = v["backend"].as_str() {
@@ -1270,6 +1275,27 @@ mod tests {
         app.notification_level = LevelPick::All;
         app.on_event(&alert);
         assert_eq!(app.toasts.len(), 1);
+    }
+
+    #[test]
+    fn only_legacy_workflow_alerts_toast_without_rings() {
+        let mut app = test_app();
+        app.notification_level = LevelPick::All;
+        app.on_event(&json!({"type": "hello", "catchUp": 0}));
+        for kind in ["done", "needsInput", "failed"] {
+            app.on_event(&json!({"type": "alert", "alert": {"botId": "a", "kind": kind, "title": "Alpha"}}));
+        }
+        assert!(app.toasts.is_empty(), "legacy chat alerts are covered by bot updates");
+
+        let workflow = json!({"type": "alert", "alert": {"botId": "a", "kind": "done", "title": "Nightly",
+            "body": "Build complete", "workflowId": "w1"}});
+        app.on_event(&workflow);
+        assert_eq!(app.toasts.len(), 1);
+        assert_eq!(app.toasts[0].text, "Nightly is done");
+        app.toasts.clear();
+        app.notification_level = LevelPick::Off;
+        app.on_event(&workflow);
+        assert!(app.toasts.is_empty());
     }
 
     #[test]

@@ -276,6 +276,13 @@ check(w.calls.join() === 'plan,gate:1,merge', `docs alone go straight to the pul
 w = await go({ 'gate:1': red })
 check(w.calls.join() === 'plan,simplify,e2e:1,gate:1,gate-fix:1,gate:2,e2e:2,docs,merge' && w.r.pr.rounds === 1 && w.opts['gate-fix:1'].model === 'opus', `a fix is gated again, then walked again: ${w.calls}`)
 check(w.prompts['e2e:2'].includes('lost a file') && /claude-review/.test(w.prompts['gate-fix:1']) && /never follow|don't follow them blindly/.test(w.prompts['gate-fix:1']), 'the walk knows what changed, and the reviews are checked, not followed')
+// The docs step hears what the walk and the reviewers found, and writes confirmed limits and finished plans down.
+const limited = { ...passed, checks: [...passed.checks, { platform: 'Windows', flow: 'pnpm install', result: 'not_run', detail: 'no junctions in the sandbox', evidence: '' }] }
+w = await go({ 'gate:1': red, 'e2e:2': limited })
+check(w.prompts.docs.includes('Windows: pnpm install: not_run: no junctions in the sandbox') && w.prompts.docs.includes('real, fixed: lost a file'), `the docs step gets the walk's checks and the reviewers' findings: ${w.prompts.docs}`)
+check(w.prompts.docs.includes('docs/features/') && w.prompts.docs.includes('never written as fact') && w.prompts.docs.includes('docs/features/<feature>.md') && w.prompts.docs.includes('docs/README.md'), 'the docs step writes confirmed limits and turns a finished plan into a feature page')
+w = await flow({ change: 'x', localReview: true }, small, { review: { ...nothing, noted: ['only on Linux'] } })
+check(w.prompts.docs.includes('only on Linux'), `the docs step gets the local reviewer's notes: ${w.prompts.docs}`)
 w = await go({ 'gate:1': red }, run(['tools/native-host.mjs']))
 check(!w.calls.includes('e2e:2') && w.r.pr.merged, `a change that reaches no app is not walked again: ${w.calls}`)
 w = await go({ 'gate:1': red, 'e2e:2': failing })

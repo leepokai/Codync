@@ -312,7 +312,7 @@ pub enum Scope {
     Threads,
 }
 
-pub const FIELDS: [Field; 46] = [
+pub const FIELDS: [Field; 47] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,

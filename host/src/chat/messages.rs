@@ -117,7 +117,18 @@ fn hand_on_again(hub: &Hub, e: &Entry) -> analytics::QueuedRestore {
         return analytics::QueuedRestore::TaskEnded;
     }
     let prompt = crate::chat::prompt::of_entry(hub, &cfg, e);
-    let sent = hub.send_cmd(&cfg.id, Cmd::Send { lane: Lane::main(&cfg.id), entry_id: e.id.clone(), text: prompt });
+    // The owner's generation, read once, as `hand_on` does. A thread has no pause generation of its own.
+    let arrived = hub.pause.generation(cfg.owner());
+    let sent = hub.send_cmd(
+        &cfg.id,
+        Cmd::Send {
+            lane: Lane::main(&cfg.id),
+            entry_id: e.id.clone(),
+            text: prompt,
+            arrived_epoch: arrived.epoch,
+            arrived_blocked: arrived.blocked,
+        },
+    );
     match sent {
         Ok(()) => analytics::QueuedRestore::Sent,
         Err(error) => {

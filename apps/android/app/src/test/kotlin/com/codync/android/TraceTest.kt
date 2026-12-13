@@ -19,8 +19,8 @@ class TraceTest {
             if (bookkeeping != null) put("bookkeeping", bookkeeping)
         })
 
-    @Test fun `the trace unfolds the running turn, not a queued message holding the next`() {
-        val entries = listOf(entry("u1", 1), entry("t1", 1), entry("q", 2, status = "queued"))
+    @Test fun `the trace unfolds the running turn, not a queued or scheduled message holding the next`() {
+        val entries = listOf(entry("u1", 1), entry("t1", 1), entry("q", 2, status = "queued"), entry("s", 2, status = "scheduled"))
         assertEquals(1L, runningTurn(entries, working = true))
         assertNull(runningTurn(entries, working = false))
     }

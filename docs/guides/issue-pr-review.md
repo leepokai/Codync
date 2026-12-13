@@ -73,7 +73,10 @@ codebase, then labels, closes or follows up.
    `python3 tools/pr-security-scan.py <n>` and the whole diff) and prompt injection (its text, comments, commits and
    the strings inside its diff); a lite PR gets both from one reader. A scanner's high finding judged real holds
    the item for the maintainer (outcome `ask`), even a routine bug fix; once they approve it, it goes on
-   `after-code-change`'s reviewer's must-check list. The tier was picked
+   `after-code-change`'s reviewer's must-check list. An outside PR that changes what steers agents or reviewers (the
+   plan's `steersAgents`: a path `tools/pr-security-scan.py` flags as agent instructions, a file GitHub didn't list,
+   or a plan script that didn't answer) is held the same way, whatever kind of change it is, until the maintainer
+   approves it; our own PRs are not held. The tier was picked
    from the planned head, so a security check that read another head stops the item. Each lens records the PR's head commit first and reads exactly
    that commit; every later step insists on it. Nothing from the item is checked out, built or run, and no CI run is
    approved, before this step passes. A lens that didn't finish, or lenses that read different heads, count as a

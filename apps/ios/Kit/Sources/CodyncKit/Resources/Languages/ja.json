@@ -1731,7 +1731,6 @@
   "Clear the time": "時刻を削除",
   "Fires {time}": "{time} に送信",
   "Pick a time": "時刻を選んでください",
-  "Pick a time in the future": "未来の時刻を選んでください",
   "Pick a time at least 30 seconds out": "30秒以上先の時刻を選んでください",
   "Schedule for": "送信時刻",
   "Schedule send…": "送信を予約…",

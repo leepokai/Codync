@@ -739,28 +739,39 @@ Two threads of one bot talk directly (`chat/work/peer.rs`), without the bot's ch
 something the other must follow, needs to agree on a conflict Codync told it about, or needs a fact the other has. A thread's `chat` server has its own two tools of
 these names (the chat's are unchanged):
 
-- `work_status {}` → `{working}`: the other threads that are working now, one a line: `<taskId> · <title> · <branch>`
-  (no branch outside a worktree). Ended work isn't listed and a thread has no `recall_task`: what earlier threads did
+- `work_status {}` → `{working}`: the other threads that are working now and that it may reach (its
+  [level](#who-talks-to-whom) or below), one a line: `<taskId> · <title> · <branch>` (no branch outside a worktree). Ended work isn't listed and a thread has no `recall_task`: what earlier threads did
   is in the project's docs and the bot's memory, which keeps a thread's context small.
 - `tell_thread {thread, text, reply?}` → `{thread, note}`: sends a message to a **working** thread (a turn running,
   background work, or waiting on a card, the chat or another thread). One that waits to start, or is done, failed or
   stopped, refuses, and nothing is sent, kept or woken. It lands in that thread as a host message marked
-  `data.fromThread = {taskId, title, overlap?}` (every client labels it **From thread …**), reaching the agent as
+  `data.fromThread = {taskId, title, overlap?, oneWay?}` (every client labels it **From thread …**), reaching the agent as
   `<thread_message thread title>`: at its next step where the agent takes a message mid-turn, else once its turn ends,
   before it reports. It never stops a running turn.
 - Between the two threads of an [overlap notice](#overlap-notice) a conversation is one round at most, by prompt
   alone (no host block): `overlap: "opened"` marks the told thread's message to the earlier one, which hears it may
   answer at most once (agree, or say what it does and why) or not at all; `overlap: "answered"` marks the earlier
   thread's message back, which hears it doesn't answer, and whatever is left the one that merges second resolves. A
-  `reply` ask is still answered.
+  `reply` ask is still answered. `oneWay: true` marks a message to a thread at a lower level, which hears it can't
+  send anything back and decides on its own.
 - With `reply` the call still returns at once; a thread whose turn then ends waits (`awaiting: thread`, **Waiting for
   another thread**) until the other one sends it any message, or that task ends or is set aside (it is told **Ended
   without answering**). One wait at a time (an open `ask_chat` question counts), and a thread that itself waits on
   another can't be asked, so two never wait on each other; asking back the thread that waits on you answers it first.
   The wait is gone with the host process, as an `ask_chat` question is.
 
-Only the tasks the bot's chat handed out take part: not a thread the user started, a plan thread or a routine's run,
-and never another bot's threads (a thread reaches another bot through its chat, `ask_chat`).
+### Who talks to whom
+
+Every working thread of one bot takes part, whoever started it: the bot's chat (`add_task`), the user, or an outside
+app over [MCP](mcp-access.md) that picked this bot. Not a plan thread (it only reads), a routine's run (its result has
+an owner elsewhere), another bot's threads (a thread reaches another bot through its chat, `ask_chat`), and never
+threads without a bot, which don't talk to each other at all (`peer::takes_part`; refused as `excluded`).
+
+Each thread works at the access level of whoever started it, as a cap (`peer::level`): an app's thread at the level
+the user gave that app (`Task::started_by`), any other at Allow. A thread reaches only threads at its own level or
+below: one above it isn't listed and refuses its message (`above`, without naming the thread), so an app's thread at
+Ask can't have a thread at Allow act for it. A message down can't ask for an answer (`one_way`): the thread below
+couldn't send one. These are host checks, a boundary, not a brake: unlike the limit below they can't be turned off.
 **Limit messages between threads** (`limits.threadMessages`, off by default, 20 a task) refuses a task's messages
 past that many. Analytics: `thread_messaged`, `thread_wait_ended`.
 
@@ -783,13 +794,19 @@ file is worth a word only when all of these hold:
 - it isn't one that conflicts all the time: a lockfile, a file `.gitattributes` marks `linguist-generated` or binary
   (`-diff`), or one it marks `-codync-notice` (a file every change appends to, such as release notes).
 
-The thread that started later is told, once per file, as a quiet host message in its thread
+Every working thread of the bot is compared, as [above](#who-talks-to-whom): the bot's, the user's and an app's. A
+thread working in the project's own folder, as the first one does side by side, counts too: its uncommitted changes
+are its own (all of them, the user's own included, and not its commits there, which look like the project's).
+
+Of two threads at one access level the one that started later is told; of two at different levels the higher one,
+whoever started first, and the lower one isn't told (the notice names the other thread and its files). The higher may
+`tell_thread` down once and the lower can't answer: it decides on its own. Told once per file, as a quiet host message in its thread
 (`<codync_note kind="overlap">`): which thread, which files, and that no answer is needed. Only when its change goes
 the opposite way to the other's, not merely through the same lines (one splits a function the other folds back), does
 it `tell_thread` once, with what it does and why; otherwise the one that merges second resolves the conflict
 ([one round at most](#threads-talking-to-each-other)). It never stops a running
-turn. Always on; only threads with a worktree of their own are compared, and new files git doesn't track yet are not
-seen. Analytics: `thread_overlap_noticed`, `thread_overlap_failed` (once per thread and stage a host run), and
+turn. Always on. New files git doesn't track yet are not seen: adding them to the snapshot would hash every untracked
+file on each beat. Analytics: `thread_overlap_noticed` (`crossLevel`), `thread_overlap_failed` (once per thread and stage a host run), and
 `thread_messaged`'s `afterOverlap`.
 
 ## Asking and sharing from a thread

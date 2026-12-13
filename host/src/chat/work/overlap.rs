@@ -3,12 +3,14 @@
 //! thread's worktree is snapshotted (uncommitted changes to tracked files included) and the two are merged in memory
 //! (`git merge-tree`, nothing on disk changes). A file counts when it conflicts, both threads changed it themselves
 //! (not what they merged in from the project's own branch) and it isn't one that conflicts all the time (generated,
-//! a lockfile, or one `.gitattributes` leaves out). The thread that started later is told, once per file, and owes no
-//! answer.
+//! a lockfile, or one `.gitattributes` leaves out). Every working thread of the bot counts, whoever started it
+//! ([`peer::takes_part`]), a thread working in the project's own folder too (its uncommitted changes). Of two threads
+//! at one access level the one that started later is told; of two at different levels the higher one, which alone may
+//! message the other ([`peer::level`]). Told once per file, it owes no answer.
 
 use super::tasks::{self, Status, Task};
 use super::thread::{post_to, thread_of};
-use super::worktree::{Left, Worktree};
+use super::worktree::Left;
 use super::{peer, plan};
 use crate::LockExt;
 use crate::agent::bot::Cmd;
@@ -33,14 +35,15 @@ const NAMED: usize = 8;
 const LOCKFILES: [&str; 6] =
     ["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "bun.lockb", "Package.resolved", "go.sum"];
 
-/// (earlier task, later task) → the files the later one was told about.
+/// (other task, told task) → the files the told one was told about.
 // ponytail: gone with the host process, so a restart tells each pair once more; keep it on the task if that annoys.
 pub(super) type Told = HashMap<(String, String), HashSet<String>>;
 
 /// A thread's work as it is now.
 struct Side<'a> {
     task: &'a Task,
-    tree: &'a Worktree,
+    /// The top folder of the checkout it works in: its worktree, or the project's own folder.
+    top: String,
     /// The repository both sides must share.
     repo: String,
     /// A commit of its files as they are now.
@@ -71,21 +74,21 @@ pub(super) fn start(hub: &Arc<Hub>) {
     });
 }
 
-/// Looks at `bot`'s working threads two by two, and tells the later of each pair about files that now conflict.
+/// Looks at `bot`'s working threads two by two, and tells one of each pair ([`told`]) about files that now conflict.
 pub(super) fn look(hub: &Arc<Hub>, bot: &BotConfig, tasks: &[Task]) {
-    let mut working: Vec<(&Task, &Worktree)> = tasks
+    let mut working: Vec<(&Task, String, Option<&str>)> = tasks
         .iter()
-        .filter(|t| t.status == Status::Working && peer::handed_out(t) && t.thread.is_some())
-        .filter_map(|t| t.worktree.as_ref().filter(|w| w.left == Left::InUse).map(|w| (t, w)))
+        .filter(|t| t.status == Status::Working && peer::takes_part(bot, t))
+        .filter_map(|t| place(hub, t).map(|(top, base)| (t, top, base)))
         .collect();
     if working.len() < 2 {
         return;
     }
-    working.sort_by_key(|(t, _)| t.started_at);
+    working.sort_by_key(|(t, ..)| t.started_at);
     let sides: Vec<Side> = working
         .into_iter()
-        .filter_map(|(task, tree)| {
-            side(task, tree)
+        .filter_map(|(task, top, base)| {
+            side(task, top, base)
                 .inspect_err(|error| {
                     tracing::warn!(task = task.id, error = format!("{error:#}"), "couldn't read a thread's changes");
                     failed(hub, &task.id, Stage::Read);
@@ -94,9 +97,12 @@ pub(super) fn look(hub: &Arc<Hub>, bot: &BotConfig, tasks: &[Task]) {
         })
         .collect();
     for (i, later) in sides.iter().enumerate() {
-        for earlier in sides[..i].iter().filter(|e| e.repo == later.repo && e.tree.path != later.tree.path) {
+        for earlier in sides[..i].iter().filter(|e| e.repo == later.repo && e.top != later.top) {
             match conflicts(earlier, later) {
-                Ok(files) if !files.is_empty() => tell(hub, &bot.id, earlier.task, later.task, files),
+                Ok(files) if !files.is_empty() => {
+                    let (other, told) = told(earlier.task, later.task);
+                    tell(hub, &bot.id, other, told, files);
+                }
                 Ok(_) => {}
                 Err(error) => {
                     tracing::warn!(task = later.task.id, error = format!("{error:#}"), "couldn't try a merge");
@@ -107,8 +113,29 @@ pub(super) fn look(hub: &Arc<Hub>, bot: &BotConfig, tasks: &[Task]) {
     }
 }
 
-fn side<'a>(task: &'a Task, tree: &'a Worktree) -> Result<Side<'a>> {
-    let top = tree.path.as_str();
+/// Of two threads whose changes conflict, `earlier` having started first: (the other, the one told). At one access
+/// level the later is told; else the higher, the only one of the two that may message the other, and the lower
+/// isn't shown the higher's title or files.
+fn told<'a>(earlier: &'a Task, later: &'a Task) -> (&'a Task, &'a Task) {
+    if peer::level(earlier) > peer::level(later) { (later, earlier) } else { (earlier, later) }
+}
+
+/// Where `task`'s thread works: its worktree's top folder and the commit it started from, or the top folder of the
+/// project checkout it works in without one. None outside a git repository.
+fn place<'a>(hub: &Hub, task: &'a Task) -> Option<(String, Option<&'a str>)> {
+    if let Some(tree) = task.worktree.as_ref().filter(|w| w.left == Left::InUse) {
+        return Some((tree.path.clone(), Some(tree.base())));
+    }
+    let cwd = hub.store.bot(task.thread.as_deref()?).ok().flatten()?.config.cwd;
+    // Not one of Codync's own worktrees held by another task.
+    let top = super::worktree::top(&cwd).filter(|top| !super::worktree::is_worktree(&top.to_string_lossy()))?;
+    Some((top.to_string_lossy().into_owned(), None))
+}
+
+/// `task`'s work in `checkout`; `base`: the commit its worktree started from, none in the project's own folder, where
+/// only its uncommitted changes are its own.
+fn side<'a>(task: &'a Task, checkout: String, base: Option<&str>) -> Result<Side<'a>> {
+    let top = checkout.as_str();
     let repo = git(top, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
     // The project's own branch, as the repository's checkout has it and as its remote does: what a thread merged in
     // from there isn't its own work. Read from the worktree's own repository, which may not be the bot's folder.
@@ -120,13 +147,19 @@ fn side<'a>(task: &'a Task, tree: &'a Worktree) -> Result<Side<'a>> {
     let head = git(top, &["rev-parse", "HEAD"])?;
     let stashed = plan::stash_commit(Path::new(top), Path::new(&index))?;
     let now = if stashed.is_empty() { head.clone() } else { stashed };
-    let mut log = vec!["log", "--no-merges", "--no-renames", "--name-only", "--pretty=format:", "-z"];
-    log.extend([head.as_str(), "--not", tree.base()]);
-    log.extend(project.iter().map(String::as_str));
-    let committed = git(top, &log)?;
+    let committed = match base {
+        Some(base) => {
+            let mut log = vec!["log", "--no-merges", "--no-renames", "--name-only", "--pretty=format:", "-z"];
+            log.extend([head.as_str(), "--not", base]);
+            log.extend(project.iter().map(String::as_str));
+            git(top, &log)?
+        }
+        // ponytail: in the project's folder its commits look like the project's own; record HEAD at start if missed.
+        None => String::new(),
+    };
     let uncommitted = git(top, &["diff", "--no-renames", "--name-only", "-z", &head, &now])?;
     let own = names(&committed).chain(names(&uncommitted)).collect();
-    Ok(Side { task, tree, repo, now, own })
+    Ok(Side { task, top: checkout, repo, now, own })
 }
 
 /// The files of a `-z` list.
@@ -139,7 +172,7 @@ fn conflicts(a: &Side, b: &Side) -> Result<BTreeSet<String>> {
     if a.own.is_disjoint(&b.own) {
         return Ok(BTreeSet::new());
     }
-    let mut merge = crate::git::blocking_command(Path::new(&b.tree.path));
+    let mut merge = crate::git::blocking_command(Path::new(&b.top));
     merge.args(["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", &a.now, &b.now]);
     let out = merge.output().context("running git merge-tree")?;
     // 0: merges cleanly; 1: conflicts, listed after the tree's id.
@@ -154,7 +187,7 @@ fn conflicts(a: &Side, b: &Side) -> Result<BTreeSet<String>> {
     if both.is_empty() {
         return Ok(BTreeSet::new());
     }
-    let left_out = left_out(&b.tree.path, &both)?;
+    let left_out = left_out(&b.top, &both)?;
     Ok(both.into_iter().filter(|f| !left_out.contains(f)).collect())
 }
 
@@ -183,9 +216,9 @@ fn left_out(top: &str, files: &[String]) -> Result<HashSet<String>> {
         .collect())
 }
 
-/// Tells `later`'s thread that `files` conflict with `earlier`'s, those it wasn't told about yet.
-fn tell(hub: &Arc<Hub>, bot: &str, earlier: &Task, later: &Task, files: BTreeSet<String>) {
-    let pair = (earlier.id.clone(), later.id.clone());
+/// Tells `told`'s thread that `files` conflict with `other`'s, those it wasn't told about yet.
+fn tell(hub: &Arc<Hub>, bot: &str, other: &Task, told: &Task, files: BTreeSet<String>) {
+    let pair = (other.id.clone(), told.id.clone());
     let new: Vec<String> = {
         let told = hub.work.overlaps.locked();
         files.into_iter().filter(|f| !told.get(&pair).is_some_and(|t| t.contains(f))).collect()
@@ -193,7 +226,8 @@ fn tell(hub: &Arc<Hub>, bot: &str, earlier: &Task, later: &Task, files: BTreeSet
     if new.is_empty() {
         return;
     }
-    let said = said(earlier, &new);
+    let one_way = peer::level(told) > peer::level(other);
+    let said = said(other, &new, one_way);
     let data = json!({
         "text": said, "from": "host", FIELD: true,
         // The title and the file names are outside words.
@@ -201,7 +235,7 @@ fn tell(hub: &Arc<Hub>, bot: &str, earlier: &Task, later: &Task, files: BTreeSet
     });
     // Under the box's lock, so the task can't end in between.
     let posted = tasks::change(hub, bot, |tasks| {
-        let Some(task) = tasks.iter().find(|t| t.id == later.id && t.status == Status::Working) else {
+        let Some(task) = tasks.iter().find(|t| t.id == told.id && t.status == Status::Working) else {
             return Ok(None);
         };
         let thread = thread_of(&hub.store, task)?;
@@ -219,13 +253,14 @@ fn tell(hub: &Arc<Hub>, bot: &str, earlier: &Task, later: &Task, files: BTreeSet
         Ok(true) => {
             let mut properties = Map::new();
             properties.insert("files".into(), Value::from(new.len()));
+            properties.insert("crossLevel".into(), Value::from(one_way));
             analytics::capture(hub, Event::ThreadOverlapNoticed, properties);
             hub.work.overlaps.locked().entry(pair).or_default().extend(new);
         }
         Ok(false) => {}
         Err(error) => {
-            tracing::warn!(task = later.id, error = format!("{error:#}"), "couldn't tell a thread of a conflict");
-            failed(hub, &later.id, Stage::Tell);
+            tracing::warn!(task = told.id, error = format!("{error:#}"), "couldn't tell a thread of a conflict");
+            failed(hub, &told.id, Stage::Tell);
         }
     }
 }
@@ -261,31 +296,45 @@ fn failed(hub: &Hub, task: &str, stage: Stage) {
     analytics::capture(hub, Event::ThreadOverlapFailed, properties);
 }
 
-fn said(earlier: &Task, files: &[String]) -> String {
+/// The notice: `other` conflicts in `files`; `one_way` when `other` works at a lower access level and can't answer.
+fn said(other: &Task, files: &[String], one_way: bool) -> String {
     // One line, whatever the title holds.
-    let title = earlier.title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let title = other.title.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut named = files.iter().take(NAMED).cloned().collect::<Vec<_>>().join(", ");
     if files.len() > NAMED {
         named = format!("{named} and {} more", files.len() - NAMED);
     }
-    format!(
-        "Codync noticed that you and the thread \"{title}\" ({}) changed the same lines: merged now, these would \
-         conflict: {named}. If your change goes the opposite way to theirs, not only through the same lines (they \
-         split a function you are folding back, say), {} it once: what you are doing and why. If it is only the \
-         same lines, carry on, and whoever merges second resolves it. This needs no reply.",
-        earlier.id,
-        super::tools::TELL
-    )
+    let (id, tell) = (&other.id, super::tools::TELL);
+    let noticed = format!(
+        "Codync noticed that you and the thread \"{title}\" ({id}) changed the same lines: merged now, these would \
+         conflict: {named}."
+    );
+    let then = if one_way {
+        format!(
+            "That thread works at a lower access level than yours: it isn't told of this and can't message you. If your \
+         change goes the opposite way to theirs, not only through the same lines (they split a function you are \
+         folding back, say), {tell} it once: what you are doing and why; it decides on its own. If it is only the \
+         same lines, carry on, and whoever merges second resolves it."
+        )
+    } else {
+        format!(
+            "If your change goes the opposite way to theirs, not only through the same lines (they split a function you \
+         are folding back, say), {tell} it once: what you are doing and why. If it is only the same lines, carry on, \
+         and whoever merges second resolves it. This needs no reply."
+        )
+    };
+    format!("{noticed} {then}")
 }
 
 /// A message between the two threads of a conflict: `fromThread`'s `overlap`, and `thread_messaged`'s `afterOverlap`.
-/// At most one round: the later thread speaks, the earlier one may answer once, and that answer gets none.
+/// At most one round: the told thread speaks, the other may answer once (only at the same level: a lower one can't
+/// reach it), and that answer gets none.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(super) enum Exchange {
     /// From the thread that was told to the one it conflicts with, which may answer once.
     Opened,
-    /// From the earlier thread to the one that was told, which doesn't answer it.
+    /// From the other thread to the one that was told, which doesn't answer it.
     Answered,
 }
 
@@ -329,6 +378,12 @@ mod tests {
     /// A repository with two worktrees, and a box whose two tasks work in them, of a bot whose own folder is another
     /// repository.
     fn setup(root: &Path) -> (Arc<Hub>, BotConfig) {
+        setup_with(root, false, |_| {})
+    }
+
+    /// As [`setup`]; `folder`: task `a` works in the repository's own folder instead of a worktree; `edit` changes
+    /// each task's row.
+    fn setup_with(root: &Path, folder: bool, edit: impl Fn(&mut Value)) -> (Arc<Hub>, BotConfig) {
         let own = root.join("own");
         std::fs::create_dir_all(&own).expect("folder");
         run(&own, &["init", "-q", "-b", "main"]);
@@ -351,14 +406,22 @@ mod tests {
         let tasks: Vec<Value> = [("a", "OAuth", 1), ("b", "Capsule", 2)]
             .into_iter()
             .map(|(id, title, started)| {
-                let path = root.join(id);
-                run(&main, &["worktree", "add", "-q", "-b", id, &path.to_string_lossy()]);
-                let thread = BotConfig { thread_of: Some("b1".into()), ..bot(&format!("thread-{id}"), "Mika", "/tmp") };
+                let thread_id = format!("thread-{id}");
+                let mut task = json!({"id": id, "title": title, "brief": "x", "status": "working", "order": 1,
+                    "createdAt": 0, "startedAt": started, "thread": thread_id});
+                let cwd = if folder && id == "a" {
+                    main.to_string_lossy().into_owned()
+                } else {
+                    let path = root.join(id);
+                    run(&main, &["worktree", "add", "-q", "-b", id, &path.to_string_lossy()]);
+                    let path = path.to_string_lossy().into_owned();
+                    task["worktree"] = json!({"branch": id, "path": path, "cwd": path, "base": base});
+                    "/tmp".to_owned()
+                };
+                let thread = BotConfig { thread_of: Some("b1".into()), ..bot(&thread_id, "Mika", &cwd) };
                 hub.store.save_bot(&thread).expect("saved");
-                let path = path.to_string_lossy();
-                json!({"id": id, "title": title, "brief": "x", "status": "working", "order": 1, "createdAt": 0,
-                    "startedAt": started, "thread": thread.id,
-                    "worktree": {"branch": id, "path": path, "cwd": path, "base": base}})
+                edit(&mut task);
+                task
             })
             .collect();
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &Value::from(tasks).to_string()).expect("saved");
@@ -409,6 +472,63 @@ mod tests {
         let notice = history.iter().find(|e| e.data[FIELD] == true).expect("posted");
         assert!(crate::chat::work::never_interrupts(&notice.data));
         assert_eq!(hub.store.queued_messages("thread-b").expect("read").len(), 1);
+        std::fs::remove_dir_all(&root).expect("removed");
+    }
+
+    /// Both sides change `code.txt` differently, uncommitted.
+    fn clash(root: &Path, a: &Path) {
+        write(a, "code.txt", "from a\n");
+        write(&root.join("b"), "code.txt", "from b\n");
+    }
+
+    #[tokio::test]
+    async fn threads_the_user_or_an_app_started_are_looked_at_too() {
+        // The user started `a`, an app at Allow started `b`: one level, so the later one hears.
+        let root = std::env::temp_dir().join(format!("codync-overlap-{}", uuid::Uuid::new_v4()));
+        let (hub, owner) = setup_with(&root, false, |task| {
+            task["source"] = json!({"kind": "user"});
+            if task["id"] == "b" {
+                task["startedBy"] = json!({"client": "c", "label": "App", "level": "allow"});
+            }
+        });
+        clash(&root, &root.join("a"));
+        look(&hub, &owner, &tasks::load(&hub.store, "b1"));
+        assert_eq!(notices(&hub, "thread-b").len(), 1);
+        assert_eq!(notices(&hub, "thread-a"), Vec::<String>::new(), "the earlier one isn't told");
+        std::fs::remove_dir_all(&root).expect("removed");
+    }
+
+    #[tokio::test]
+    async fn of_two_levels_only_the_higher_hears_whoever_started_first() {
+        // An app at Ask started `b` later: `a`, at Allow, hears; `b` isn't shown `a`'s title or files.
+        let root = std::env::temp_dir().join(format!("codync-overlap-{}", uuid::Uuid::new_v4()));
+        let (hub, owner) = setup_with(&root, false, |task| {
+            if task["id"] == "b" {
+                task["source"] = json!({"kind": "user"});
+                task["startedBy"] = json!({"client": "c", "label": "App", "level": "ask"});
+            }
+        });
+        clash(&root, &root.join("a"));
+        look(&hub, &owner, &tasks::load(&hub.store, "b1"));
+        let told = notices(&hub, "thread-a");
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("Capsule") && told[0].contains("lower access level"), "{told:?}");
+        assert!(!told[0].contains("This needs no reply"), "{told:?}");
+        assert!(notices(&hub, "thread-b").is_empty(), "the lower one isn't told");
+        assert_eq!(exchange(&hub, "a", "b"), Some(Exchange::Opened));
+        std::fs::remove_dir_all(&root).expect("removed");
+    }
+
+    #[tokio::test]
+    async fn a_thread_in_the_projects_own_folder_is_looked_at_too() {
+        // Side by side, the first thread works in the folder itself: its uncommitted changes count.
+        let root = std::env::temp_dir().join(format!("codync-overlap-{}", uuid::Uuid::new_v4()));
+        let (hub, owner) = setup_with(&root, true, |_| {});
+        clash(&root, &root.join("main"));
+        look(&hub, &owner, &tasks::load(&hub.store, "b1"));
+        let told = notices(&hub, "thread-b");
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("OAuth") && told[0].contains("code.txt"), "{told:?}");
         std::fs::remove_dir_all(&root).expect("removed");
     }
 }

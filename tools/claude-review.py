@@ -45,18 +45,21 @@ def places(finding, first):
 
 
 def posted(api, pull, head):
-    """The text of this workflow's threads already on HEAD: re-running a post job that failed partway must not post
-    them again. Only HEAD's count, so a bug that comes back in a later commit gets a thread of its own."""
+    """The (path, body) of this workflow's threads first posted on HEAD: re-running a post job that failed partway must
+    not post them again. `original_commit_id` stays where the thread began (`commit_id` moves with later pushes), so a
+    bug that comes back in a later commit gets a thread of its own."""
     pages = api(f"{pull}/comments?per_page=100", "--paginate", "--slurp") or []
-    return [c["body"] for page in pages for c in page if c["body"].startswith(THREAD) and c["commit_id"] == head]
+    return {(c["path"], c["body"]) for page in pages for c in page
+            if c["body"].startswith(THREAD) and c["original_commit_id"] == head}
 
 
 def post(findings, repo, number, head, api=gh, model=""):
     pull = f"repos/{repo}/pulls/{number}"
     first = api(f"{pull}/files?per_page=1")[0]["filename"] if findings else None
-    done = posted(api, pull, head) if findings else []
+    done = posted(api, pull, head) if findings else set()
     for finding in findings:
-        if any(finding["body"] in text for text in done):  # also a thread that fell back to the first file
+        # Its thread is where the first place that GitHub accepted put it: on the line, the file, or the first file.
+        if any((place["path"], place["body"]) in done for place in places(finding, first)):
             continue
         *tries, last = places(finding, first)
         for place in tries:

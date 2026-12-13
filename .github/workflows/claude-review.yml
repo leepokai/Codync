@@ -147,8 +147,13 @@ jobs:
           # A step that succeeded without an answer is told apart from one that failed.
           FFA: ${{ env.HAS_FFA != 'true' && 'secret CLAUDE_CODE_OAUTH_TOKEN_FFA not set' || steps.ffa.outcome == 'success' && 'succeeded with no answer' || steps.ffa.outcome }}
           PERSONAL: ${{ env.HAS_PERSONAL != 'true' && 'secret CLAUDE_CODE_OAUTH_TOKEN_PERSONAL not set' || steps.personal.outcome == 'success' && 'succeeded with no answer' || steps.personal.outcome }}
+        # Token advice only for a step that failed or a secret that's unset: one that succeeded with no answer had a working
+        # token, and its log shows what the model returned.
         run: |
-          msg="No Claude review: no account answered. FFA (claude-mythos-5-2): $FFA; PERSONAL (fable): $PERSONAL. Renew the token (docs/reference/secrets.md); the merge isn't held."
+          msg="No Claude review: no account answered. FFA (claude-mythos-5-2): $FFA; PERSONAL (fable): $PERSONAL."
+          case "$FFA|$PERSONAL" in *"not set"*|*failure*|*cancelled*) msg="$msg Renew or set the token (docs/reference/secrets.md).";; esac
+          case "$FFA|$PERSONAL" in *"no answer"*) msg="$msg Read this run's log for what the model returned.";; esac
+          msg="$msg The merge isn't held."
           echo "$msg" >> "$GITHUB_STEP_SUMMARY"
           echo "::warning::$msg"
 

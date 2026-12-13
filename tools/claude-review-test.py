@@ -2,10 +2,12 @@
 
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 
 sys.dont_write_bytecode = True
 here = pathlib.Path(__file__).parent
@@ -88,6 +90,20 @@ assert workflow.count("${{ env.REVIEW_SCHEMA }}") == 2 and f"!{ffa_answered} && 
 assert f"if: steps.diff.outputs.head && !{ffa_answered} && !{personal_answered}" in said and "succeeded with no answer" in said
 assert f"result: ${{{{ {ffa_answered} || {personal_answered} || '' }}}}" in workflow
 assert f"reviewer: ${{{{ {ffa_answered} && 'FFA, claude-mythos-5-2' || 'PERSONAL, fable' }}}}" in workflow
+# The warning sends the maintainer to the token only when a step failed or a secret is unset, and to the run's log
+# when a step succeeded with no answer (its token worked).
+script = said[said.index("run: |") + len("run: |"):]
+script = "\n".join(line.strip() for line in script.splitlines())
+for ffa_said, personal_said, renew, log in [
+    ("succeeded with no answer", "succeeded with no answer", False, True),
+    ("failure", "secret CLAUDE_CODE_OAUTH_TOKEN_PERSONAL not set", True, False),
+    ("succeeded with no answer", "cancelled", True, True),
+]:
+    with tempfile.NamedTemporaryFile("r") as summary:
+        out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True, env={
+            "FFA": ffa_said, "PERSONAL": personal_said, "GITHUB_STEP_SUMMARY": summary.name, "PATH": os.environ["PATH"]}).stdout
+        assert out.startswith("::warning::No Claude review") and summary.read().strip() == out[len("::warning::"):].strip(), out
+    assert ("Renew" in out) == renew and ("run's log" in out) == log and "merge isn't held" in out, out
 # The job outlasts both accounts' runs stalling to their limits, so the step that says why nobody reviewed still runs.
 job, *runs = (int(m) for m in re.findall(r"timeout-minutes: (\d+)", workflow)[:3])
 assert job > sum(runs), (job, runs)

@@ -365,11 +365,13 @@ async fn claude_profile_reasserts_a_withdrawal(in_thread: bool) {
     let [dropped] = host.log(&bot, "compacted_skills.jsonl").try_into().unwrap();
     assert_eq!(&dropped["session"], session);
     assert!(dropped["dropped"].as_str().unwrap().ends_with("\nSkills: none."), "{dropped}");
-    let sessions = host.log(&bot, "claude_sessions.jsonl");
-    assert_eq!(&sessions[0]["session"], session);
-    let system = &sessions[0]["system"];
+    let sessions: Vec<_> =
+        host.log(&bot, "claude_sessions.jsonl").into_iter().filter(|event| &event["session"] == session).collect();
+    let (opening, reopens) = sessions.split_first().expect("the session has a Claude system prompt");
+    assert_eq!(opening["pid"], first["pid"], "the opening belongs to the session under test");
+    let system = &opening["system"];
     assert!(!system.as_str().unwrap().contains("<bot_skills>"));
-    assert!(sessions.iter().all(|event| &event["session"] == session && &event["system"] == system));
+    assert!(reopens.iter().all(|event| &event["system"] == system), "don't rewrite the opening: {sessions:?}");
     assert_eq!(withdrawals, [1, 0, 1, 0], "reassert the withdrawn list once after compaction");
 }
 

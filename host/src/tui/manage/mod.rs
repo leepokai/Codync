@@ -6,6 +6,7 @@ mod agent;
 mod all_work;
 mod analytics;
 mod computer;
+mod connector;
 mod dev_servers;
 mod fields;
 mod gear;
@@ -39,6 +40,8 @@ mod workflows;
 
 pub use all_work::{AllWork, AllWorkRow};
 pub use analytics::AnalyticsSheet;
+pub use connector::{Connection, ConnectorPage};
+pub(in crate::tui) use connector::{connection, last_error, reconnect, setup_rows, tools_title};
 pub use dev_servers::{DevServer, DevServerSummary, DevServersSheet, LogsView, summary as dev_server_summary};
 pub use fields::{handoff_fields, name_fields};
 pub use gear::{Gear, GearRow};
@@ -127,6 +130,10 @@ pub enum Reply {
     Skills,
     /// A skill's instructions, for the details sheet with that id.
     SkillDetails(String),
+    /// An installed connector's page (`connectorDetails`), by the connector's id and the page's check number.
+    ConnectorDetails(String, u64),
+    /// `credentialUpdateConnector` from a connector's key form (its id): saved like `FieldsSaved`, then its page checks again.
+    ConnectorKeysSaved(String),
     Auth(String),
     /// A setup terminal opened: the login profile it signs in, or whether it installs (and runs on without the screen).
     Setup {
@@ -308,6 +315,8 @@ pub enum Submit {
     AgentEnv(String),
     Connection(Box<super::connections::Connection>),
     Connector(Value),
+    /// New values for an installed connector's saved keys (its id), for Reconnect.
+    ConnectorKeys(String),
     Import,
     /// A handoff card's text (the card's entry id).
     Handoff(String),

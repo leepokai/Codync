@@ -73,6 +73,11 @@ impl App {
                     }
                 }
             }
+            Reply::ConnectorDetails(id, check) => self.connector_loaded(&id, check, Ok(&v)),
+            Reply::ConnectorKeysSaved(id) => {
+                self.fields_saved(v, "Saved");
+                self.connector_keys_saved(&id);
+            }
             Reply::CallEntries(call) => {
                 self.call_entries.insert(call, entries_of(&v));
             }
@@ -334,6 +339,12 @@ impl App {
             }
             Reply::ConnectorInstalled => {
                 self.connect_finished(ConnectOutcome::Failed, Some(ConnectFailure::Install));
+                self.sheet_error(&Reply::FieldsSaved, e);
+            }
+            Reply::ConnectorDetails(id, check) => self.connector_loaded(id, *check, Err(&e)),
+            // The keys are saved even when the check after them fails: the form says why, the page checks again.
+            Reply::ConnectorKeysSaved(id) => {
+                self.connector_keys_saved(id);
                 self.sheet_error(&Reply::FieldsSaved, e);
             }
             Reply::FieldsSaved | Reply::SectionRenamed { .. } | Reply::ThreadRenamed { .. } => {

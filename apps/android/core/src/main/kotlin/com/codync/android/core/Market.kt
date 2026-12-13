@@ -7,9 +7,31 @@ import kotlinx.serialization.SerialName
     val registryName: String? = null, val kind: String, val command: String? = null, val url: String? = null,
     val keys: List<String> = emptyList(), val logo: String? = null, val auth: String? = null,
     /** Set up with a saved token where it could sign in instead (GitHub); older hosts leave it out. */
-    val canSignIn: Boolean = false) {
+    val canSignIn: Boolean = false,
+    /** The sign-in ended or the server refused the saved key: Reconnect (older hosts leave it out). */
+    val needsReconnect: Boolean = false, val health: ConnectorHealth? = null) {
     val needsSignIn: Boolean get() = auth == "signedOut"
+    /** How it signs in, as `connectorDetails` names it: `oauth`, `key` (saved keys) or `none`. */
+    val signIn: String get() = when {
+        auth == "signedIn" || auth == "signedOut" -> "oauth"
+        keys.isNotEmpty() -> "key"
+        else -> "none"
+    }
 }
+/** The last thing the host saw when it used the connector: [state] `ok`, `rejected` (the key was refused) or `failed`;
+ *  [at] in unix seconds. */
+@Serializable data class ConnectorHealth(val state: String, val status: Int? = null, val error: String? = null, val at: Long = 0) {
+    val failed: Boolean get() = state == "failed"
+}
+@Serializable data class ConnectorTool(val name: String, val description: String = "")
+/**
+ * An installed connector's page (`connectorDetails`): [source] `registry`, `remote`, `local` or `composio`; [signIn]
+ * `oauth`, `key` or `none`; [toolCount] null when its start failed, [error] that start's message.
+ */
+@Serializable data class ConnectorDetails(val id: String, val name: String, val description: String? = null, val source: String = "remote",
+    val registryName: String? = null, val url: String? = null, val command: String? = null, val signIn: String = "none",
+    val keys: List<String> = emptyList(), val auth: String = "none", val canSignIn: Boolean? = null, val needsReconnect: Boolean = false,
+    val health: ConnectorHealth? = null, val tools: List<ConnectorTool> = emptyList(), val toolCount: Int? = null, val error: String? = null)
 @Serializable data class InstalledSkill(val id: String, val name: String, val description: String = "", val source: String, val path: String)
 data class PluginListing(val connectors: List<InstalledConnector>, val skills: List<InstalledSkill>) {
     /** Whether the catalog connector [registryName] is installed: rows read Added from what's installed now, not

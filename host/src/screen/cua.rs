@@ -52,12 +52,29 @@ pub(super) async fn tools(screen: &Screen) -> Vec<Value> {
 
 /// Runs one driver tool for `bot`: `{content, isError?}` for the agent.
 pub(super) async fn call(screen: &Screen, bot: &str, name: &str, args: Value) -> Result<Value> {
-    let mut result = screen.driver.call(screen, bot, name, args).await?;
+    let mut result = screen.driver.call(screen, bot, name, in_session(bot, args)).await?;
     let mut out = json!({"content": agent_content(&mut result)});
     if result["isError"] == true {
         out["isError"] = true.into();
     }
     Ok(out)
+}
+
+/// The driver session a bot's calls run in: its own window snapshots and zoom, which no other bot's
+/// calls can replace.
+fn session(bot: &str) -> String {
+    format!("codync-{bot}")
+}
+
+/// The call's arguments in the bot's own session, whatever session the agent named: every driver tool
+/// takes `session`, and without it calls share their connection's state (on macOS, every bot's, as
+/// they all go through Codync Screen's one connection).
+fn in_session(bot: &str, mut args: Value) -> Value {
+    if !args.is_object() {
+        args = json!({});
+    }
+    args["session"] = session(bot).into();
+    args
 }
 
 /// The tool result as the agent reads it. Most tools put their data in `structuredContent` and
@@ -151,6 +168,7 @@ impl Driver {
 
     #[cfg(target_os = "macos")]
     async fn call(&self, screen: &Screen, _bot: &str, name: &str, args: Value) -> Result<Value> {
+        // The session is in `args` (`in_session`).
         let params = json!({"name": name, "arguments": args});
         screen.link()?.request_within("driverCall", params, CALL_TIMEOUT).await
     }
@@ -164,7 +182,8 @@ impl Driver {
 
     #[cfg(not(target_os = "macos"))]
     async fn call(&self, _screen: &Screen, bot: &str, name: &str, args: Value) -> Result<Value> {
-        let body = json!({"method": "call", "name": name, "args": args, "session_id": format!("codync-{bot}"), "client_kind": "cli"});
+        let body =
+            json!({"method": "call", "name": name, "args": args, "session_id": session(bot), "client_kind": "cli"});
         request(&self.endpoint().await?, body).await
     }
 
@@ -292,6 +311,13 @@ fn endpoint_name() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn calls_run_in_their_bots_own_session() {
+        let args = in_session("mika", json!({"window_id": 4, "session": "codync-other"}));
+        assert_eq!(args, json!({"window_id": 4, "session": "codync-mika"}));
+        assert_eq!(in_session("mika", Value::Null), json!({"session": "codync-mika"}));
+    }
 
     #[test]
     fn stored_tools_say_which_only_look() {

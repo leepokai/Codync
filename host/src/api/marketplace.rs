@@ -98,7 +98,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 .map_err(|_| anyhow!("`state` is `ok`, `rejected` or `failed`"))?;
             let status = b["status"].as_u64().and_then(|s| u16::try_from(s).ok());
             let id = str_arg(&b, "id")?;
-            let change = market::health::record(&hub.store, id, str_arg(&b, "authRevision")?, state, status)?;
+            let change = market::health::record_in(
+                &hub.store,
+                id,
+                str_arg(&b, "authRevision")?,
+                b["epoch"].as_u64(),
+                state,
+                status,
+            )?;
             // Analytics names a catalog connector, `custom` for one added by hand: never its URL.
             let connector = market::connectors(&hub.store)?
                 .into_iter()

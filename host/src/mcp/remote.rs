@@ -87,6 +87,8 @@ struct Remote {
 struct Heard {
     state: Option<State>,
     revision: String,
+    /// How many times the host cleared this connector's outcome when the target was read.
+    epoch: Option<u64>,
 }
 
 /// What the server did with a message, in words the agent reads; `connectorHealth` reads only its kind and status.
@@ -209,15 +211,16 @@ impl Remote {
     /// only a change waits, which is rare.
     async fn report(&self, result: &Result<Vec<Value>>) {
         let Some((state, status)) = outcome(result) else { return };
-        let revision = {
+        let (revision, epoch) = {
             let mut heard = self.heard.locked();
             if heard.state.unwrap_or(State::Ok) == state {
                 return;
             }
             heard.state = Some(state);
-            heard.revision.clone()
+            (heard.revision.clone(), heard.epoch)
         };
-        let body = json!({"id": self.connector, "authRevision": revision, "state": state, "status": status});
+        let body =
+            json!({"id": self.connector, "authRevision": revision, "epoch": epoch, "state": state, "status": status});
         let sent = crate::http()
             .post(format!("http://127.0.0.1:{}/api/connectorHealth", self.port))
             .bearer_auth(&self.token)
@@ -268,6 +271,7 @@ impl Remote {
         *self.heard.locked() = Heard {
             state: serde_json::from_value(target["health"].clone()).ok(),
             revision: target["authRevision"].as_str().unwrap_or_default().to_owned(),
+            epoch: target["healthEpoch"].as_u64(),
         };
         let base = target["base"].as_str().map(str::to_owned);
         Ok(Target { url: target["url"].as_str().unwrap_or_default().to_owned(), headers, base, moved })

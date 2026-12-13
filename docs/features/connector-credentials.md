@@ -157,7 +157,7 @@ an error the host writes from that status (never the server's text or a URL), th
   `codync-host mcp remote` bridge works out what the server said: a 401 or 403 still answered after the stale-token
   retry is `rejected`, any other error status or an unreachable server `failed`, a success `ok`. Only when that differs
   from what the host recorded does it call `connectorHealth {id, authRevision, state, status}` (loopback only; awaited
-  before the agent's reply is written, with a 10 s limit, and only when the state changed). Errors that say nothing about the server (the host unreachable, an
+  before the agent's reply is written, with a 10 s limit, and only when the state changed). A report carries the health epoch (how many times the host cleared the connector's outcome) that `connectorTarget` returned when its request started, so a request begun before a sign-in or new key can't mark the new one refused when it ends later; the host ignores a report whose epoch moved. Errors that say nothing about the server (the host unreachable, an
   edited connection) are not reported, and a report for an older revision is ignored.
 - **An ended sign-in records it too**: `oauth::end` records `rejected`.
 - **It clears** when the user signs in again (`connectorSignInFinish`, a device sign-in), saves new values

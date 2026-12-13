@@ -14,6 +14,8 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 const SLOT: &str = "connector_health";
+/// Per connector, how many times its outcome was cleared (a sign-in, new keys): see [`epoch`].
+const EPOCH_SLOT: &str = "connector_health_epoch";
 
 /// What a connection came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,14 +81,40 @@ fn words(state: State, status: Option<u16>) -> Option<String> {
     }
 }
 
-/// Records `state` for connector `id` at `revision` (its connection then). Nothing when the connector moved on since,
-/// or the state is what's recorded (an `ok` with nothing recorded too).
+fn epochs(store: &Store) -> BTreeMap<String, u64> {
+    store.kv_get_json(EPOCH_SLOT).unwrap_or_default()
+}
+
+/// How many times connector `id`'s outcome was cleared. A report carries the one its request started under, so a
+/// request begun before a sign-in (with the old token) can't mark the new sign-in refused when it ends after it.
+pub fn epoch(store: &Store, id: &str) -> u64 {
+    epochs(store).get(id).copied().unwrap_or(0)
+}
+
+/// [`record_in`] for a caller that has no request in flight (the host's own).
 pub fn record(store: &Store, id: &str, revision: &str, state: State, status: Option<u16>) -> Result<Option<Change>> {
+    record_in(store, id, revision, None, state, status)
+}
+
+/// Records `state` for connector `id` at `revision` (its connection then). Nothing when the connector moved on since,
+/// the outcome was cleared since `epoch` (a request from before a sign-in), or the state is what's recorded (an `ok`
+/// with nothing recorded too).
+pub fn record_in(
+    store: &Store,
+    id: &str,
+    revision: &str,
+    epoch_then: Option<u64>,
+    state: State,
+    status: Option<u16>,
+) -> Result<Option<Change>> {
     let current = super::connectors(store)?.into_iter().find(|c| c.id == id && c.auth_revision == revision);
     if current.is_none() {
         return Ok(None);
     }
     let _guard = LOCK.locked();
+    if epoch_then.is_some_and(|then| then != epoch(store, id)) {
+        return Ok(None);
+    }
     let mut saved = all(store);
     let from = saved.get(id).filter(|h| h.revision == revision).map(|h| h.state);
     if from == Some(state) || (from.is_none() && state == State::Ok) {
@@ -102,6 +130,11 @@ pub fn record(store: &Store, id: &str, revision: &str, state: State, status: Opt
 /// Forgets connector `id`'s outcome: it signed in again, got a new key, was installed again or removed.
 pub fn clear(store: &Store, id: &str) {
     let _guard = LOCK.locked();
+    let mut counted = epochs(store);
+    *counted.entry(id.to_owned()).or_insert(0) += 1;
+    if let Err(e) = store.kv_set_json(EPOCH_SLOT, &counted) {
+        tracing::warn!(connector = id, error = format!("{e:#}"), "couldn't count a connector's health clear");
+    }
     let mut saved = all(store);
     if saved.remove(id).is_some()
         && let Err(e) = store.kv_set_json(SLOT, &saved)
@@ -160,6 +193,19 @@ mod tests {
         clear(&store, "posthog");
         assert_eq!(listed()["needsReconnect"], false, "a new key clears it");
         assert!(listed()["health"].is_null());
+    }
+
+    #[test]
+    fn a_report_from_a_request_begun_before_a_sign_in_is_ignored() {
+        let c = keyed();
+        let store = store_with(&c);
+        let before = epoch(&store, "posthog");
+        clear(&store, "posthog");
+        let late = record_in(&store, "posthog", "r1", Some(before), State::Rejected, Some(403)).expect("record");
+        assert_eq!(late, None, "the old token's refusal says nothing of the new sign-in");
+        assert!(of(&store, &c).is_none());
+        let now = epoch(&store, "posthog");
+        assert!(record_in(&store, "posthog", "r1", Some(now), State::Rejected, Some(403)).expect("record").is_some());
     }
 
     #[test]

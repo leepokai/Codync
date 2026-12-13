@@ -21,7 +21,7 @@ async fn a_refused_key_is_reported_once_and_a_working_one_clears_it() {
             "/api/connectorTarget",
             routing::post(move || {
                 let health = recorded.locked().last().map_or(Value::Null, |r| r["state"].clone());
-                let target = json!({"url": url, "connectorUrl": url, "authRevision": "r1", "health": health,
+                let target = json!({"url": url, "connectorUrl": url, "authRevision": "r1", "healthEpoch": 4, "health": health,
                                     "headers": {"Authorization": "Bearer test-private-key"}});
                 async move { Json(target) }
             }),
@@ -57,7 +57,11 @@ async fn a_refused_key_is_reported_once_and_a_working_one_clears_it() {
         remote.report(&sent).await;
     }
     let told = reports.locked().clone();
-    assert_eq!(told, [json!({"id": "remote", "authRevision": "r1", "state": "rejected", "status": 401})], "once");
+    assert_eq!(
+        told,
+        [json!({"id": "remote", "authRevision": "r1", "epoch": 4, "state": "rejected", "status": 401})],
+        "once"
+    );
     assert!(!told[0].to_string().contains("test-private"), "no key or query reaches the report");
 
     *accepts.locked() = true;

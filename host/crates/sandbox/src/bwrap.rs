@@ -264,10 +264,14 @@ fn mask(policy: &Policy, path: &Path, meta: &std::fs::Metadata) -> Result<Vec<Os
 }
 
 /// Whether locked `path` (resolved) gets its own read-only mount that no rename inside the tree can move: it exists,
-/// isn't a symlink, and sits straight inside a writable root.
+/// isn't a symlink, and sits straight inside a writable root that is itself a mount no rename can move (not inside
+/// another writable root, or straight inside one: a plain folder between them would move both mounts with it).
 pub(crate) fn mounts_read_only(path: &Path, policy: &Policy) -> bool {
+    let fixed = |root: &Path| {
+        policy.writable.iter().all(|outer| !root.starts_with(outer) || outer == root || root.parent() == Some(outer))
+    };
     nearest(path, policy) == Some(Rule::Write)
-        && path.parent().is_some_and(|parent| policy.writable.iter().any(|w| w == parent))
+        && path.parent().is_some_and(|parent| policy.writable.iter().any(|w| w == parent) && fixed(parent))
         && std::fs::symlink_metadata(path).is_ok_and(|m| !m.file_type().is_symlink())
         && !crosses_writable_symlink(path, &policy.writable)
 }

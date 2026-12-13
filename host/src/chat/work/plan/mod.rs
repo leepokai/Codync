@@ -327,7 +327,8 @@ pub(super) fn row_fields(store: &Store, task: &Task, status: Status) -> Map<Stri
             row.insert("hold".into(), json!(hold_of(&cfg.backend, &cfg.cwd)));
         }
         // Why the OS sandbox doesn't hold it here, so every client can say so (and how to fix it, on Linux).
-        let folder = thread_cfg.map(|cfg| cfg.cwd).unwrap_or_default();
+        // A copy is judged by the user's folder it was made from.
+        let folder = task.copy_of.clone().or_else(|| thread_cfg.map(|cfg| cfg.cwd)).unwrap_or_default();
         if let Some(reason) = crate::sandbox::unavailable_in(Path::new(&folder)) {
             row.insert("sandboxReason".into(), reason.into());
         }

@@ -31,7 +31,10 @@ impl Profile {
     /// The profile `cfg`'s agent runs under on this computer: a plan thread read only where the sandbox works (else
     /// the plan gate and the agents' own read-only holds, `codync_agent::readonly`), nothing otherwise.
     pub(crate) fn of(cfg: &BotConfig) -> Self {
-        if cfg.plan && usable_in(Path::new(&cfg.cwd)) { Self::PlanReadOnly } else { Self::Off }
+        // A throwaway copy holds its agent already, and the sandbox would leave the original writable when that is
+        // in a temporary folder (why it was copied).
+        let copy = crate::chat::work::plan::copy::is_copy(&cfg.cwd);
+        if cfg.plan && !copy && usable_in(Path::new(&cfg.cwd)) { Self::PlanReadOnly } else { Self::Off }
     }
 }
 

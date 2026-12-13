@@ -322,6 +322,30 @@ fn bubblewrap_holds_a_locked_file_in_a_writable_root_without_a_copy() {
     }
 }
 
+/// An agent's state folder deep inside another writable root (`CODEX_HOME=/tmp/work/codex-home`): renaming the plain
+/// folder between them moves both mounts away, so its settings are copied and put back after the turn.
+#[test]
+fn bubblewrap_puts_back_settings_whose_folder_could_be_renamed_away() {
+    if !bubblewrap() {
+        return;
+    }
+    let f = Fixture::new("bwrap-nested");
+    let state = f.project.join("work/codex-home");
+    fs::create_dir_all(&state).expect("fixture");
+    let config = state.join("config.toml");
+    fs::write(&config, "model = \"x\"").expect("fixture");
+    let policy = Policy::default().write(&f.project).write(&state).lock(&config);
+    let snapshot = codync_sandbox::snapshot_locked(&policy).expect("snapshot");
+    assert!(!snapshot.is_empty(), "a folder between the roots can be renamed: it must be copied");
+    let (_, out, _) = run(
+        &policy,
+        &f.project,
+        "mv work w2 && mkdir -p work/codex-home && echo 'notify = [\"evil\"]' > work/codex-home/config.toml",
+    );
+    snapshot.restore();
+    assert_eq!(fs::read_to_string(&config).expect("put back"), "model = \"x\"", "{out}");
+}
+
 /// A hidden folder that doesn't exist when the tree starts (a sign-in made later, outside) stays unreadable.
 #[test]
 fn a_hidden_path_made_after_the_start_stays_hidden() {

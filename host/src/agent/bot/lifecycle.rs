@@ -288,6 +288,10 @@ impl Actor {
         if self.runs_in_background() || holds_restart(&conn.acp).await {
             return false;
         }
+        #[cfg(windows)]
+        if self.hub.dev_servers.agent_serves(&self.cfg.id).await {
+            return false;
+        }
         self.retire(reason).await;
         true
     }

@@ -346,7 +346,6 @@ async fn a_failed_workflow_reopen_leaves_the_loaded_chat_usable() {
     .await;
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn a_failed_load_keeps_background_work_when_the_session_cannot_close() {
     if common::python_missing() {

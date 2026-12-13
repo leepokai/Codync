@@ -47,7 +47,7 @@ const agents = ['plan', 'baseline', 'security:', 'judge:', 'confirm:', 'shortcut
 let x = await run('pr 1', pr)
 check(x.outcome === 'merged' && !x.ran('shortcut:'), `bug-fix PR merges through after-code-change: ${x.outcome}`)
 let passedTo = x.passed['after-code-change']
-check(passedTo.ship === undefined && passedTo.pr.number === 1 && passedTo.pr.head === head && passedTo.pr.headRef === 'fix/x', `after-code-change ships the author's branch from the checked head: ${JSON.stringify(passedTo.pr)}`)
+check(passedTo.ship === undefined && passedTo.externalPr.number === 1 && passedTo.externalPr.head === head && passedTo.externalPr.headRef === 'fix/x', `after-code-change ships the author's branch from the checked head: ${JSON.stringify(passedTo.externalPr)}`)
 check(passedTo.atLeast === 'standard' && !passedTo.tier, `other people's changes get at least the standard tier: ${passedTo.atLeast}`)
 check(x.results[0].drafts[0].text === 'thanks', 'the judge drafted the thank-you')
 check(passedTo.walk === true, 'after-code-change walks the reproduction even where no app test covers the diff (a TUI-only fix)')

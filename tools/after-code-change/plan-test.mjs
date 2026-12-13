@@ -279,8 +279,8 @@ check(w.prompts['e2e:2'].includes('lost a file') && /claude-review/.test(w.promp
 // The docs step hears what the walk and the reviewers found, and writes confirmed limits and finished plans down.
 const limited = { ...passed, checks: [...passed.checks, { platform: 'Windows', flow: 'pnpm install', result: 'not_run', detail: 'no junctions in the sandbox', evidence: '' }] }
 w = await go({ 'gate:1': red, 'e2e:2': limited })
-check(w.prompts.docs.includes('Windows: pnpm install: not_run: no junctions in the sandbox') && w.prompts.docs.includes('real, fixed: lost a file'), `the docs step gets the walk's checks and the reviewers' findings: ${w.prompts.docs}`)
-check(w.prompts.docs.includes('docs/features/') && w.prompts.docs.includes('never written as fact') && w.prompts.docs.includes('docs/features/<feature>.md') && w.prompts.docs.includes('docs/README.md'), 'the docs step writes confirmed limits and turns a finished plan into a feature page')
+check(w.prompts.docs.includes('Windows: pnpm install: not_run: no junctions in the sandbox') && w.prompts.docs.includes('"reviewersFixed":["lost a file"]'), `the docs step gets the walk's checks and the reviewers' findings: ${w.prompts.docs}`)
+check(w.prompts.docs.includes('docs/features/') && w.prompts.docs.includes('never written as fact') && w.prompts.docs.includes('docs/features/<feature>.md') && w.prompts.docs.includes('no limit or finished plan to record, edit nothing'), 'the docs step writes confirmed limits and turns a finished plan into a feature page')
 w = await flow({ change: 'x', localReview: true }, small, { review: { ...nothing, noted: ['only on Linux'] } })
 check(w.prompts.docs.includes('only on Linux'), `the docs step gets the local reviewer's notes: ${w.prompts.docs}`)
 w = await go({ 'gate:1': red }, run(['tools/native-host.mjs']))

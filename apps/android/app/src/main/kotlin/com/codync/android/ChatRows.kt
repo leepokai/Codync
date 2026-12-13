@@ -264,7 +264,7 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
         if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, menu, state, store)
         val quote = entry.replyTo
         val owner = state.bots.firstOrNull { it.id == entry.botId }
-        val (leading, marks) = sentCommands(entry, owner, state, inThread = false)
+        val marks = sentCommands(entry, owner, state, inThread = false)
         // A command with no bot to read it from shows as text: counted once per message, so a later version shows whether it still happens.
         LaunchedEffect(entry.id) {
             if (entry.text.startsWith("/") && owner == null && unresolvedReported.add(entry.id)) Analytics.capture(AnalyticsEvent.CommandBubbleUnresolved)
@@ -272,22 +272,17 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
         if (entry.text.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleUser)
             .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { SelectionContainer { UserText(entry.text, quote) } }) {
                 menu.textItems(textCopyItem(context, entry.text))
-            }) { UserText(entry.text, quote, openQuote, leading, marks) { agentRegistry(state, it) } }
+            }) { UserText(entry.text, quote, openQuote, marks) { agentRegistry(state, it) } }
         SendStatusLine(entry.status)
     }
 }
 
-/** [marks]: the commands [text] names where they act ([SlashCommands.marks]); a leading one is [leading]. */
-@Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null, leading: LeadingCommand? = null,
+/** [marks]: the commands [text] names where they act ([SlashCommands.marks]), drawn inline in its words. */
+@Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null,
     marks: List<CommandMark> = emptyList(), agentRegistry: (String) -> String = { it }) {
     Column(Modifier.background(Palette.bubbleUser).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (quote != null) QuoteLine(quote.text, open = openQuote?.let { open -> { open(quote.id) } })
-        if (leading != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            CommandCapsule(leading.command, agentRegistry, Modifier.alignByBaseline())
-            val lead = text.length - leading.rest.length
-            val later = marks.drop(1).map { it.copy(range = (it.range.first - lead)..(it.range.last - lead)) }
-            if (leading.rest.isNotEmpty()) CapsuleWords(leading.rest, later, agentRegistry, Modifier.alignByBaseline())
-        } else if (text.isNotEmpty()) CapsuleWords(text, marks, agentRegistry)
+        if (text.isNotEmpty()) CapsuleWords(text, marks, agentRegistry)
     }
 }
 
@@ -324,9 +319,9 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
  * composer showed it; a skill later on is set off in the text. [bot]'s commands count ([inThread]: as its threads offer them; a
  * thread's entry carries the thread's id, not its bot's).
  */
-internal fun sentCommands(entry: Entry, bot: Bot?, state: AppState, inThread: Boolean): Pair<LeadingCommand?, List<CommandMark>> {
+internal fun sentCommands(entry: Entry, bot: Bot?, state: AppState, inThread: Boolean): List<CommandMark> {
     val commands = if ('/' in entry.text && bot != null) SlashCommands.all(bot, state, inThread) else emptyList()
-    return SlashCommands.leading(entry.text, commands) to SlashCommands.marks(entry.text, commands, later = entry.userWrote)
+    return SlashCommands.marks(entry.text, commands, later = entry.userWrote)
 }
 
 /** The messages [AnalyticsEvent.CommandBubbleUnresolved] was sent for this run: a row comes back as it scrolls into view. */
@@ -348,9 +343,9 @@ private val unresolvedReported = mutableSetOf<String>()
         if (user) {
             val attachments = entry.attachments
             if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, MessageMenu.copyOnly, state, store)
-            val (leading, marks) = sentCommands(entry, bot, state, inThread = true)
+            val marks = sentCommands(entry, bot, state, inThread = true)
             if (entry.text.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(18.dp)).contextActions(items = menu)) {
-                UserText(entry.text, leading = leading, marks = marks) { agentRegistry(state, it) }
+                UserText(entry.text, marks = marks) { agentRegistry(state, it) }
             }
             SendStatusLine(entry.status)
         } else Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)

@@ -33,6 +33,7 @@ mod setup;
 pub mod shell;
 pub mod shim;
 pub mod skill_files;
+pub mod turbo;
 #[cfg(feature = "usage")]
 pub mod usage;
 

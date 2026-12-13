@@ -6,12 +6,14 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.62.1
+## 2.63.0
 ### zh-Hant
+- Google Antigravity 新增 Turbo 權限：用 agy 官方的 --dangerously-skip-permissions 啟動，不再詢問。Codync 不再代 Antigravity 按「允許」：原本設成 Bypass permissions 的 bot 能用 Turbo 就改用 Turbo，不能用的改回 Antigravity 的預設模式，聊天裡會說明。
 - 修正：以 / 指令或技能開頭的訊息，文字換行後會整段縮排在標籤右邊；現在換行會回到泡泡左邊。
 - 修正：剛換掉機器人的 agent 時打開它的聊天，輸入框旁的模型選項有時會把舊的 agent 存回去。
 - 修正：在機器人詳細資料往下捲很遠後切換分頁，頁面有時一片空白。
 ### en-US
+- Google Antigravity gets Turbo: Codync starts agy with its own --dangerously-skip-permissions, so it doesn't ask. Codync no longer approves Antigravity's requests for it: bots set to Bypass permissions move to Turbo where it can run, else to Antigravity's Default mode, and the chat says so.
 - Fixed: opening a bot's chat right after its agent was changed could make the model chip save the old agent back.
 - Fixed: a message starting with a / command or skill indented every wrapped line beside its tag; lines now wrap back to the bubble's left edge.
 - Fixed: switching tabs in a bot's details after scrolling far down could leave the page blank.
@@ -37,6 +39,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Thread 頁面上，工作的分支或資料夾改到右上角「⋯」選單（取代「複製資料夾路徑」），點一下就複製路徑；輸入框那一列不再被擠掉。
 - 在電腦或其他裝置刪掉一個機器人時，iPhone 上開著的那個聊天會回到列表，不再停在空白頁。
 - 模型面板上方的備援提示縮成一行：被代替的登入用它的圖示表示，只寫原因與重置時間，旁邊直接「切回」，不再重複寫出 email。
+- 在「連接器與技能」點一下已安裝的連接器，就能看到它的來源、登入方式、工具和最近的錯誤；金鑰被拒或登入結束時會顯示「重新連線」，不再看起來正常。
 
 ### en-US
 - Memory now shows the whole MEMORY.md, one tap to edit, with notes in folders. Between chats the bot sorts it by topic and merges repeats itself. This version is required.
@@ -58,6 +61,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - On a thread's page, the branch or folder it works in moved to the ⋯ menu at the top right (in place of Copy folder path); tap it to copy the path. The message box's row no longer gets cut off.
 - When a bot is deleted on your computer or another device, its chat open on the iPhone now goes back to the list instead of staying blank.
 - The fallback note at the top of the model panel is now one line: the login it stands in for shows as its icon, with the reason, its reset time and Switch back, without repeating the email.
+- Tap an installed connector in Connectors & skills to see where it came from, how it signs in, its tools and its last error. A connector whose key was refused or whose sign-in ended now shows Reconnect instead of looking fine.
 
 ## 2.60.0
 ### zh-Hant

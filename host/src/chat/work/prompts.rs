@@ -45,7 +45,7 @@ set any. Don't end your turn while something you started in the background still
 result. Your last message is the report the chat gets, so end with what you did and found, and which of those \
 required steps ran and which couldn't. What you need that you can't do from here, say in your report.";
 
-/// Said with the rules of a task the bot's chat handed out, whose thread can reach the others (`peer`).
+/// Said with the rules of a task whose thread can reach the others (`peer`).
 const TELL_OTHERS: &str = "If you change something others must follow (a function signature, a data format, a name, a \
 repo-wide convention), tell each working thread it concerns once with tell_thread (work_status lists them): what \
 changed, from what to what, and what they have to do. Nothing else needs telling them.";
@@ -65,8 +65,7 @@ pub(super) fn task_prompt(task: &Task, first: bool) -> String {
             "This work was begun before in another thread and set aside. See what is already done before doing it again.",
         ));
     }
-    let rules =
-        if super::peer::handed_out(task) { format!("{TASK_RULES} {TELL_OTHERS}") } else { TASK_RULES.to_owned() };
+    let rules = if super::peer::talks(task) { format!("{TASK_RULES} {TELL_OTHERS}") } else { TASK_RULES.to_owned() };
     parts.push(note(NoteKind::TaskRules, &rules));
     parts.join("\n\n")
 }
@@ -509,10 +508,10 @@ mod tests {
         assert!(prompt.contains("Don't end your turn while something you started in the background still runs"));
         assert!(prompt.contains("the steps the user's own instructions require for it where they set"), "{prompt}");
         assert!(prompt.contains("which of those required steps ran and which couldn't"), "{prompt}");
-        // Only a task the bot's chat handed out can reach the other threads.
+        // A routine's run can't reach the other threads.
         assert!(prompt.contains("tell each working thread it concerns once with tell_thread"), "{prompt}");
-        let users = Task { source: Source::User, ..task.clone() };
-        assert!(!task_prompt(&users, true).contains("tell_thread"));
+        let run = Task { source: Source::Routine { id: "r".into(), run: "u".into() }, ..task.clone() };
+        assert!(!task_prompt(&run, true).contains("tell_thread"));
         task.cut_in = true;
         assert!(task_prompt(&task, true).contains("set aside"));
         let next = task_prompt(&task, false);

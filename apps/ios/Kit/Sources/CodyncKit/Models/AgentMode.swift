@@ -72,7 +72,7 @@ public struct ModeChoice: Identifiable, Hashable, Sendable {
             names("plan") ? "list.bullet.clipboard"
                 : names("read") ? "eye"
                 : names("edit") ? "pencil"
-                : names("bypass", "full", "danger", "yolo") ? "exclamationmark.shield"
+                : names("bypass", "full", "danger", "yolo", "turbo") ? "exclamationmark.shield"
                 : "shield"
         }
     }

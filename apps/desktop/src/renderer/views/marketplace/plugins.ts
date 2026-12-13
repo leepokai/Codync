@@ -1,7 +1,8 @@
 import { Observable, useModel } from '../../lib/observable'
 import type { BotStore } from '../../store/bot-store'
-import { installedSkillId, market, sleep, type InstalledConnector, type InstalledSkill, type MarketConnector, type MarketSkill } from './market-models'
+import { installedSkillId, market, signInFinished, sleep, type InstalledConnector, type InstalledSkill, type MarketConnector, type MarketSkill } from './market-models'
 import { signInCode } from './sign-in-code'
+import { InstalledConnectorPage } from './installed-connector-page'
 
 /** What's installed on one computer, for the Marketplace and bot settings (kit BotStore's plugin state). */
 export class Plugins extends Observable {
@@ -69,14 +70,25 @@ export class Plugins extends Observable {
 
   /**
    * Waits while the user signs in in the computer's browser (the host catches the return).
-   * A connector with a saved token reads `none` until then, so only `signedIn` ends the wait.
+   * A connector with a saved token reads `none` until then, so only `signedIn` ends the wait, and one still signed in
+   * but refused waits for the new sign-in to clear that.
    */
   async waitForSignIn(id: string) {
     for (let i = 0; i < 150; i++) {
       await sleep(2000)
       await this.refresh()
-      if (this.installedConnectors.find((c) => c.id === id)?.auth === 'signedIn') return
+      if (signInFinished(this.installedConnectors.find((c) => c.id === id))) return
     }
+  }
+
+  /** The page of installed connector `c`, on this computer's listing and host. */
+  connectorPage(c: InstalledConnector) {
+    return new InstalledConnectorPage({
+      installed: (id) => this.installedConnectors.find((x) => x.id === id),
+      refresh: () => this.refresh(),
+      details: async (id) => market.connectorDetails(await this.store.ready(), id),
+      signIn: (id) => this.signIn(id),
+    }, c)
   }
 
   async removeConnector(id: string) {

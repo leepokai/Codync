@@ -226,7 +226,7 @@ impl Actor {
             p["folder"] = json!(Folder::Kept);
             p["stopped"] = false.into();
             p["agent"] = self.cfg.backend.clone().into();
-            Recalled::merged(own.into_iter())
+            Recalled::merged(own)
         });
         if let Err(reason) = answer {
             p["outcome"] = "failed".into();

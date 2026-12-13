@@ -68,6 +68,7 @@ class LiveRosterTest {
                             val head = requireNotNull(synced.hello).getValue("rev").jsonPrimitive.long
                             val local = LocalStore(instrumentation.targetContext, user ?: "local")
                             MirrorDatabase(instrumentation.targetContext, local.directory, synced.computer.id).use { mirror ->
+                                // sleep-ok: poll interval of a loop that checks the mirror revision.
                                 while (withContext(Dispatchers.IO) { mirror.revision() } < head) delay(100)
                                 println("Account mirror committed catch-up through the host head")
                             }

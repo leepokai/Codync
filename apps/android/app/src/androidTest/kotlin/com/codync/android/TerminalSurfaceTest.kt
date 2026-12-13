@@ -55,7 +55,8 @@ class TerminalSurfaceTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         compose.waitUntil(5_000) { renderer.view.hasWindowFocus() }
         instrumentation.waitForIdleSync()
-        android.os.SystemClock.sleep(500) // Native IME attach/restart is asynchronous after WebView focus.
+        // sleep-ok: the keyboard service restarts its input connection after WebView focus and announces nothing; `isActive` and the insets turn true before it (CI, 2026-12-13: the IME tests then talked to the old connection).
+        android.os.SystemClock.sleep(500)
         val connection = AtomicReference<android.view.inputmethod.InputConnection>()
         compose.waitUntil(5_000) {
             compose.runOnUiThread {
@@ -96,19 +97,22 @@ class TerminalSurfaceTest {
                 .hideSoftInputFromWindow(renderer.view.windowToken, 0)
         }
         instrumentation.waitForIdleSync()
-        android.os.SystemClock.sleep(500) // Wait for the IME hide animation before injecting physical keys.
+        // The IME hide animation ends when the window's insets no longer include the keyboard.
+        compose.waitUntil(5_000) {
+            androidx.core.view.ViewCompat.getRootWindowInsets(renderer.view)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) != true
+        }
         val keyboard = android.view.InputDevice.getDeviceIds().toList().mapNotNull(android.view.InputDevice::getDevice)
             .firstOrNull { !it.isVirtual && it.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC &&
                 it.keyCharacterMap.get(KeyEvent.KEYCODE_A, 0) == 'a'.code }
         assertNotNull("The emulator needs an alphabetic hardware keyboard for this gate", keyboard)
-        for ((key, scan) in listOf(KeyEvent.KEYCODE_A to 30, KeyEvent.KEYCODE_B to 48, KeyEvent.KEYCODE_C to 46, KeyEvent.KEYCODE_ENTER to 28)) {
+        listOf(KeyEvent.KEYCODE_A to 30, KeyEvent.KEYCODE_B to 48, KeyEvent.KEYCODE_C to 46, KeyEvent.KEYCODE_ENTER to 28).forEachIndexed { index, (key, scan) ->
             val time = android.os.SystemClock.uptimeMillis()
             val down = KeyEvent(time, time, KeyEvent.ACTION_DOWN, key, 0, 0, requireNotNull(keyboard).id, scan, KeyEvent.FLAG_FROM_SYSTEM, android.view.InputDevice.SOURCE_KEYBOARD)
             instrumentation.sendKeySync(down); instrumentation.sendKeySync(KeyEvent.changeAction(down, KeyEvent.ACTION_UP))
             instrumentation.waitForIdleSync()
-            android.os.SystemClock.sleep(100)
+            pollUntil(5_000) { inputs.sumOf { it.size } > index } // Each key sends at least one byte.
         }
-        repeat(100) { if (inputs.sumOf { it.size } < 4) android.os.SystemClock.sleep(50) }
+        pollUntil(5_000) { inputs.sumOf { it.size } >= 4 }
         if (inputs.sumOf { it.size } < 4) fail("Fixture keyboard events: " + script(renderer, "[window.fixtureKeys, document.activeElement.tagName,document.hasFocus(),document.visibilityState]") + "; received: " + inputs.flatMap { it.toList() }.toByteArray().toString(Charsets.UTF_8) + "; native focus: " + renderer.view.hasFocus() + "; window focus: " + renderer.view.hasWindowFocus())
         assertEquals("Fixture keyboard events: " + script(renderer, "window.fixtureKeys"), "abc\r", inputs.flatMap { it.toList() }.toByteArray().toString(Charsets.UTF_8))
         compose.waitUntil(5_000) { sizes.isNotEmpty() }
@@ -134,7 +138,7 @@ class TerminalSurfaceTest {
         }
         val delivered = runBlocking { withTimeout(5_000) { committed.await() } }
         assertTrue(delivered)
-        repeat(100) { if (inputs.sumOf { it.size } < "café 🐈".toByteArray().size) android.os.SystemClock.sleep(50) }
+        pollUntil(5_000) { inputs.sumOf { it.size } >= "café 🐈".toByteArray().size }
         if (inputs.sumOf { it.size } < "café 🐈".toByteArray().size) fail("Fixture IME state: " + script(renderer,
             "[document.activeElement.value,document.hasFocus(),document.visibilityState]") + "; connection: " + active.javaClass.name + "; received: " + inputs.sumOf { it.size })
         assertEquals("café 🐈", inputs.flatMap { it.toList() }.toByteArray().toString(Charsets.UTF_8))
@@ -148,6 +152,7 @@ class TerminalSurfaceTest {
         val active = editor(renderer)
         script(renderer, "window.fixtureKeys = []; for (const type of ['keydown', 'keyup', 'input', 'compositionend']) document.addEventListener(type, e => window.fixtureKeys.push([type,e.key,e.keyCode,e.inputType,e.data,e.target.value]), true)")
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        var expectedBytes = 0
         for (text in listOf("café 🐈", "next")) {
             val committed = CompletableDeferred<Boolean>()
             compose.runOnUiThread {
@@ -159,8 +164,10 @@ class TerminalSurfaceTest {
             script(renderer, "true")
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
             instrumentation.waitForIdleSync()
-            android.os.SystemClock.sleep(200)
+            expectedBytes += text.toByteArray().size + 1 // The text, then Enter's carriage return.
+            pollUntil(5_000) { inputs.sumOf { it.size } >= expectedBytes }
         }
+        // sleep-ok: a negative check, that no duplicate character or backspace follows the last Enter.
         android.os.SystemClock.sleep(1_000)
         assertEquals("Fixture input events: " + script(renderer, "window.fixtureKeys"), "café 🐈\rnext\r", inputs.flatMap { it.toList() }.toByteArray().toString(Charsets.UTF_8))
     }
@@ -199,7 +206,7 @@ class TerminalSurfaceTest {
             }
         } }
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_DEL)
-        android.os.SystemClock.sleep(1_000)
+        pollUntil(5_000) { inputs.sumOf { it.size } >= "café 🐈".toByteArray().size + 1 } // The text, then the delete (0x7f).
         assertEquals("Fixture input events: " + script(renderer, "window.fixtureKeys"), "café 🐈\u007f", inputs.flatMap { it.toList() }.toByteArray().toString(Charsets.UTF_8))
     }
 

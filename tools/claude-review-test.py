@@ -16,13 +16,11 @@ spec.loader.exec_module(review)
 head = "a" * 40
 
 
-def run(findings, refuse=(), existing=()):
+def run(findings, refuse=()):
     """Posts against a fake API that refuses the comments whose (path, has a line) is listed."""
     sent = []
 
-    def api(url, *flags, body=None):
-        if body is None and "/comments" in url:
-            return [[{"path": path, "body": text} for path, text in existing]]
+    def api(url, body=None):
         if body is None:
             return [{"filename": "first.rs"}]
         if (body.get("path"), "line" in body) in refuse:
@@ -42,10 +40,6 @@ assert last == "reviews" and summary["event"] == "COMMENT" and f"sha={head}" in 
 assert run([finding], {("a.rs", True)})[0][1]["subject_type"] == "file"
 moved = run([finding], {("a.rs", True), ("a.rs", False)})[0][1]
 assert moved["path"] == "first.rs" and "a.rs:9" in moved["body"]
-# A finding a parallel run already posted is not posted again, one of someone else's comments doesn't count.
-text = f"{review.THREAD}\n{finding['body']}"
-assert [k for k, _ in run([finding], existing=[("a.rs", text)])] == ["reviews"]
-assert [k for k, _ in run([finding], existing=[("a.rs", finding["body"])])] == ["comments", "reviews"]
 # No findings still marks the commit as reviewed.
 assert [k for k, _ in run([])] == ["reviews"]
 

@@ -16,15 +16,17 @@ on:
 
 permissions: {}
 
+# One run per pull request at a time, none cancelled: a newer push waits for the run before it (GitHub keeps only the
+# newest waiting), so it reads the last reviewed commit only after that run has posted, and no commit is reviewed twice.
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
 jobs:
   review:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.type != 'Bot' && !github.event.pull_request.draft
-    # A newer push replaces the model run; a post already under way finishes, or its threads would be posted twice.
-    concurrency:
-      group: claude-review-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
     env:
       # The one place the model is picked: set the repository variable to change it. Mythos needs the token's account to
       # be in Anthropic's Cyber Verification Program; without it this run fails and Opus reviews.

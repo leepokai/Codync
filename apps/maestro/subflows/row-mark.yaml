@@ -1,0 +1,24 @@
+# Waits for a list row tagged ${ID} whose title matches ${TITLE}, for a tag the row's children don't carry (thread-row,
+# heading, mark-failed-seen; a dot's own tag: row-dot.yaml). iPhone reads the row as one element, the tag and the title
+# on it; Compose keeps the title inside the row's node.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "${ID}"
+            text: ".*${TITLE}.*"
+          timeout: 20000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "${ID}"
+            containsDescendants:
+              - text: ".*${TITLE}.*"
+          timeout: 20000

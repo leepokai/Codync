@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { clockTime } from './clock-time.ts'
-import { addChoices, chatFallback, chatRun, familyName, fallbackPhrase, freeLogins, mixesAgents, modelFallbackPhrase, moveFallback, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, sameStep, seatRest, stepBannerPhrase, stepLogins, stepOn, withThreadSettings, withBackend, withThreadBackend } from './fallbacks.ts'
+import { addChoices, chatFallback, chatRun, familyName, fallbackPhrase, freeLogins, mixesAgents, modelFallbackPhrase, moveFallback, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, sameStep, seatRest, stepBannerPhrase, stepLogins, stepOn, threadsOptions, withThreadSettings, withBackend, withThreadBackend } from './fallbacks.ts'
 import { fill } from './fill.ts'
 import { draftOf, normalizeBot, type Backend, type Bot } from './models.ts'
 
@@ -140,6 +140,24 @@ test('Thread settings starts the threads on the bot\'s own agent and chain, and 
   assert.deepEqual([withThreadSettings(moved, false, []).threadAgent, withThreadSettings(moved, false, []).threadFallbacks], [null, []])
   const installed = { id: 'gemini', name: 'Gemini', available: true } as Backend
   assert.equal(withThreadSettings({ ...draft, backend: 'custom' }, true, [installed]).threadAgent?.backend, 'gemini', 'the picker has no custom command')
+})
+
+test("Thread settings start in the chat's mode, Fast mode (on its agent only) and compaction, and the threads' own win", () => {
+  const draft = draftOf(normalizeBot({ id: 'b', backend: 'claude', mode: 'plan', fastMode: true, compaction: 'early', threadAgent: null, threadFallbacks: [] }))
+  const on = withThreadSettings(draft, true, [])
+  assert.deepEqual([on.threadMode, on.threadFastMode, on.threadCompaction], ['plan', true, 'early'])
+  const installed = { id: 'gemini', name: 'Gemini', available: true } as Backend
+  assert.equal(withThreadSettings({ ...draft, backend: 'custom' }, true, [installed]).threadFastMode, false, "another agent: not the chat's Fast mode")
+  const off = withThreadSettings(on, false, [])
+  assert.deepEqual([off.threadMode, off.threadFastMode, off.threadCompaction], [undefined, undefined, undefined], 'the host clears them')
+  assert.deepEqual(threadsOptions({ ...on, threadMode: 'default', threadFastMode: false, threadCompaction: 'off' }), { mode: 'default', fastMode: false, compaction: 'off' })
+  // None of their own: the chat's, its Fast mode only on its agent.
+  const following = { ...on, threadMode: null, threadFastMode: null, threadCompaction: null }
+  assert.deepEqual(threadsOptions(following), { mode: 'plan', fastMode: true, compaction: 'early' })
+  assert.equal(threadsOptions(withThreadBackend(following, { backend: 'codex' })).fastMode, false)
+  const saved = normalizeBot({ id: 'b', threadAgent: on.threadAgent, threadFallbacks: [], threadMode: 'plan', threadFastMode: false, threadCompaction: 9000 })
+  assert.deepEqual([draftOf(saved).threadMode, draftOf(saved).threadFastMode, draftOf(saved).threadCompaction], ['plan', false, 9000])
+  assert.equal('threadMode' in draftOf(normalizeBot({ id: 'b' })), false, 'left out where the bot has none')
 })
 
 test('an older host has no fallbacks to show or send', () => {

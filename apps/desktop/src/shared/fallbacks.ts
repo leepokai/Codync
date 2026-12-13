@@ -1,5 +1,5 @@
 import { clockTime } from './clock-time.ts'
-import { isGroup, type Backend, type Bot, type BotDraft, type Fallback, type FallbackReason, type ModelFallback, type ModelPick, type Resend, type Resting } from './models.ts'
+import { isGroup, type Backend, type Bot, type BotDraft, type CompactionThreshold, type Fallback, type FallbackReason, type ModelFallback, type ModelPick, type Resend, type Resting } from './models.ts'
 
 /** The host refuses more. */
 export const MAX_FALLBACKS = 3
@@ -192,16 +192,34 @@ export function moveFallback(list: Fallback[], index: number, by: number): Fallb
   return next
 }
 
-/** Thread settings on: its threads start on the bot's own agent, model and fallbacks, for the user to change (on a custom
- * command, which the threads' picker doesn't offer, on the first agent that is installed); off: none. */
+/** Thread settings on: its threads start on the bot's own agent, model and fallbacks, and in its mode, Fast mode (on its
+ * own agent only) and compaction, for the user to change (on a custom command, which the threads' picker doesn't offer,
+ * on the first agent that is installed); off: none (the host clears the threads' mode, Fast mode and compaction). */
 export function withThreadSettings(d: BotDraft, on: boolean, backends: Backend[]): BotDraft {
-  if (!on) return { ...d, threadAgent: null, threadFallbacks: [] }
+  if (!on) return { ...d, threadAgent: null, threadFallbacks: [], threadMode: undefined, threadFastMode: undefined, threadCompaction: undefined }
+  const options = (threadAgent: Fallback) => ({
+    threadMode: d.mode ?? null,
+    threadFastMode: (d.fastMode ?? false) && threadAgent.backend === d.backend,
+    threadCompaction: d.compaction ?? null,
+  })
   if (d.backend !== 'custom') {
     const own = { backend: d.backend, loginProfile: d.loginProfile ?? null, model: d.model ?? null, modelOptions: d.modelOptions ?? {} }
-    return { ...d, threadAgent: own, threadFallbacks: d.fallbacks ?? [] }
+    return { ...d, threadAgent: own, threadFallbacks: d.fallbacks ?? [], ...options(own) }
   }
   const first = backends.find((b) => b.available) ?? backends[0]
-  return first ? { ...d, threadAgent: stepOn(first, []), threadFallbacks: [] } : d
+  if (!first) return d
+  const threadAgent = stepOn(first, [])
+  return { ...d, threadAgent, threadFallbacks: [], ...options(threadAgent) }
+}
+
+/** How the bot's threads run with Thread settings on: their own mode, Fast mode and compaction, else the chat's (Fast
+ *  mode only where they run on the chat's agent). */
+export function threadsOptions(d: BotDraft): { mode: string | null; fastMode: boolean; compaction: CompactionThreshold | null } {
+  return {
+    mode: d.threadMode ?? d.mode ?? null,
+    fastMode: d.threadFastMode ?? ((d.fastMode ?? false) && d.threadAgent?.backend === d.backend),
+    compaction: d.threadCompaction ?? d.compaction ?? null,
+  }
 }
 
 /** Its threads on `login`, as `withBackend` puts the bot on one: a threads' fallback on that login goes (`behind`). */

@@ -21,7 +21,7 @@ import com.codync.android.core.Bot
 import com.codync.android.core.HeadRest
 import com.codync.android.core.Login
 import com.codync.android.core.Resting
-import com.codync.android.core.ThreadFallback
+import com.codync.android.core.WorkTask
 import com.codync.android.core.fallbackNames
 import com.codync.android.core.fallbackStatusPhrase
 import com.codync.android.core.headRest
@@ -82,24 +82,30 @@ internal class StatusAction(val title: String, val run: () -> Unit)
 
 /**
  * A thread's status row (iOS `ThreadModelChip`'s): on a fallback which one and why, and Switch back to the login it fell
- * back from; on a pick of its own ([WorkTask.pinned], where the computer can drop it), Follow the bot.
+ * back from; on a pick of its own ([WorkTask.pinned], where the computer can drop it), that it's picked for the thread and
+ * Follow the bot; on permissions, Fast mode or summarizing of its own (its permissions' `own`, where the computer can drop
+ * them), that they're picked for it and Use the bot's settings.
  */
-@Composable internal fun ThreadFallbackStatus(botId: String, taskId: String, fallback: ThreadFallback?, pinned: Boolean, state: AppState, store: AppStore,
-    close: () -> Unit) {
-    val follows = pinned && state.followsBot
-    if (fallback == null && !follows) return
+@Composable internal fun ThreadFallbackStatus(botId: String, task: WorkTask, state: AppState, store: AppStore, close: () -> Unit) {
+    val taskId = task.id
+    val fallback = task.fallback
+    val follows = task.pinned && state.followsBot
+    val ownSettings = task.permissions?.own == true && state.threadOptions
+    if (fallback == null && !follows && !ownSettings) return
     val names = fallback?.let { fallbackNames(it.login, it.model, it.head.login, it.head.model, tr("Default"), loginNamer(state)) }
     val text = fallback?.let {
         val phrase = fallbackStatusPhrase(names!!.first, names.second, it.rest, it.headBack, RelativeTime::clock)
         fill(tr(phrase.key), phrase.values)
-    }
+    } ?: tr(if (follows) "Picked for this thread" else "Settings picked for this thread")
     val actions = listOfNotNull(
         fallback?.let { StatusAction(fill(tr("Switch back to {agent}"), "agent" to names!!.second)) {
             close(); store.switchBack(botId, taskId)
         } },
         StatusAction(tr("Follow the bot")) { close(); store.followBot(botId, taskId) }.takeIf { follows },
+        StatusAction(tr("Use the bot's settings")) { close(); store.useBotSettings(botId, taskId) }.takeIf { ownSettings },
     )
-    ModelStatusRow(text, actions, busy = switchBackKey(botId, taskId) in state.busy || threadModelKey(botId, taskId) in state.busy)
+    ModelStatusRow(text, actions, busy = switchBackKey(botId, taskId) in state.busy || threadModelKey(botId, taskId) in state.busy ||
+        threadOptionKey(botId, taskId, "follow") in state.busy)
 }
 
 /** What the agent row of a model menu says beside a login of [bot]'s chain that rests: "Resets 3:00 PM", "Fable · Resets 3:00 PM". */

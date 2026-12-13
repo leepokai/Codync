@@ -77,7 +77,7 @@ import kotlinx.coroutines.launch
             else -> RoutineNote("Loading webhook…")
         }
     }
-    CodyncDialog("Replace the key?", confirm, { confirm = false }, "Senders using the current key stop working until they get the new one.") {
+    ConfirmationDialog("Replace the key?", confirm, { confirm = false }, "Senders using the current key stop working until they get the new one.") {
         listOf(DialogAction("Replace key", destructive = true) { scope.launch { load(true) } })
     }
 }

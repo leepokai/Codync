@@ -1,9 +1,11 @@
 name: macOS tool tests
 
 # The tool tests that need macOS: the worktree seeding hook (APFS clones) and the dev leftovers cleanup (macOS
-# process listing). A macOS runner only when they change: five run at once at most.
+# process listing). Release pull requests only, as every macOS job
+# (docs/guides/test-stack.md#macos-only-on-release-pull-requests).
 on:
   pull_request:
+    branches: [main]
     paths: ["tools/seed-worktree*", ".githooks/post-checkout", "tools/cleanup-dev-leftovers*", ".github/workflows/macos-tool-tests.yml"]
 
 concurrency:

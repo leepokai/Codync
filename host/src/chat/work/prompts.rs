@@ -15,7 +15,9 @@ what done looks like, with the steps the user's own instructions require for it)
 message by itself, and you tell the user what it found; Codync's watchdog wakes you if a task loops, keeps failing or \
 stalls between tool calls. So don't set a follow-up to wait for a task or check on it, unless the user asked you to \
 check back at a time. Add one task per piece of work: tasks wait their turn in your event box, and how many threads \
-run at once is the user's setting. For more of the same work, add a task with after: the id of the one it continues. \
+run at once is the user's setting. For more of the same work, add a task with after: the id of the one it continues. When two tasks will \
+change the same code, queue the later one with after too; if they must run side by side, say in each brief what the \
+other one is doing. \
 steer_task moves a task first, starts it now, replaces its brief or stops it. You talk to a thread by its task's \
 id: tell_thread passes words on to it without starting its task over (what the user adds about work under way, a fact \
 it needs); a thread whose task is done or failed goes on from them in the same session, so when one ended waiting on \
@@ -43,6 +45,11 @@ set any. Don't end your turn while something you started in the background still
 result. Your last message is the report the chat gets, so end with what you did and found, and which of those \
 required steps ran and which couldn't. What you need that you can't do from here, say in your report.";
 
+/// Said with the rules of a task the bot's chat handed out, whose thread can reach the others (`peer`).
+const TELL_OTHERS: &str = "If you change something others must follow (a function signature, a data format, a name, a \
+repo-wide convention), tell each working thread it concerns once with tell_thread (work_status lists them): what \
+changed, from what to what, and what they have to do. Nothing else needs telling them.";
+
 /// What a thread is told to work on `task`: a `<task_brief>` with the work and what was said about it, then how its
 /// last message is its report. `first`: the thread is new; otherwise it goes on in the session it has.
 pub(super) fn task_prompt(task: &Task, first: bool) -> String {
@@ -58,7 +65,9 @@ pub(super) fn task_prompt(task: &Task, first: bool) -> String {
             "This work was begun before in another thread and set aside. See what is already done before doing it again.",
         ));
     }
-    parts.push(note(NoteKind::TaskRules, TASK_RULES));
+    let rules =
+        if super::peer::handed_out(task) { format!("{TASK_RULES} {TELL_OTHERS}") } else { TASK_RULES.to_owned() };
+    parts.push(note(NoteKind::TaskRules, &rules));
     parts.join("\n\n")
 }
 
@@ -500,6 +509,10 @@ mod tests {
         assert!(prompt.contains("Don't end your turn while something you started in the background still runs"));
         assert!(prompt.contains("the steps the user's own instructions require for it where they set"), "{prompt}");
         assert!(prompt.contains("which of those required steps ran and which couldn't"), "{prompt}");
+        // Only a task the bot's chat handed out can reach the other threads.
+        assert!(prompt.contains("tell each working thread it concerns once with tell_thread"), "{prompt}");
+        let users = Task { source: Source::User, ..task.clone() };
+        assert!(!task_prompt(&users, true).contains("tell_thread"));
         task.cut_in = true;
         assert!(task_prompt(&task, true).contains("set aside"));
         let next = task_prompt(&task, false);

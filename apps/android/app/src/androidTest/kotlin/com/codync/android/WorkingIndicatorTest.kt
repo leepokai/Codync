@@ -21,6 +21,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -160,5 +161,33 @@ class WorkingIndicatorTest {
         compose.waitForIdle()
         compose.runOnIdle { assertFalse(list.canScrollForward) }
         compose.onNodeWithText("Message 299").assertIsDisplayed()
+    }
+
+    /** A new last row, laid out under the message box, is glided to: the rows are seen moving up instead of jumping there. */
+    @Test fun aNewLastRowIsGlidedTo() {
+        compose.mainClock.autoAdvance = false
+        val count = mutableStateOf(30)
+        lateinit var list: LazyListState
+        compose.setContent {
+            Hosted {
+                list = rememberLazyListState()
+                rememberFollowing(list, "message 0", "message ${count.value - 1}", 1, working = false, bottom = 100.dp, mine = true)
+                LazyColumn(Modifier.size(320.dp), state = list, contentPadding = PaddingValues(bottom = 100.dp)) {
+                    items((0 until count.value).toList(), key = { it }) { Box(Modifier.height(48.dp)) { Text("Message $it") } }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertFalse(list.canScrollForward)
+            count.value = 31
+        }
+        // Partway through the 0.4 s glide the list is still on its way down.
+        compose.mainClock.advanceTimeBy(100)
+        compose.runOnIdle { assertTrue(list.canScrollForward) }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.runOnIdle { assertFalse(list.canScrollForward) }
     }
 }

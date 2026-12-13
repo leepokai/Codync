@@ -44,6 +44,11 @@ fn claude_options(cfg: &BotConfig) -> Value {
     if cfg.plan {
         codync_agent::readonly::claude_settings(&mut settings);
     }
+    // Threads talk through Codync's `tell_thread`, which the user sees and which reaches any agent, never behind its
+    // back through Claude Code's own session messaging. A thread the user started without a bot has no `tell_thread`.
+    if cfg.is_thread() && !cfg.plain {
+        acp::claude::refuse_peer_sessions(&mut settings);
+    }
     json!({"settings": settings, "extraArgs": {"thinking-display": "summarized"}})
 }
 
@@ -313,6 +318,7 @@ impl Conn {
             fast_options: HashMap::new(),
             modes: HashMap::new(),
             mode_set: HashSet::new(),
+            modes_unread: None,
             reports_compaction: false,
             usage: HashMap::new(),
             renamed: HashMap::new(),
@@ -715,6 +721,23 @@ mod tests {
         assert_eq!(codex_config(&bot(json!("off")))["compact_prompt"], codync_mem::compaction::KEEP);
         for agents_own in [json!("off"), json!("early"), json!("nearLimit")] {
             assert_eq!(limit(agents_own.clone()), Value::Null, "{agents_own}: the user's Codex setting");
+        }
+    }
+
+    #[test]
+    fn only_a_bots_thread_refuses_claude_codes_own_session_messaging() {
+        let settings = |more: Value| {
+            let mut cfg = json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/work/app"});
+            cfg.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
+            claude_options(&serde_json::from_value(cfg).unwrap())["settings"].clone()
+        };
+        let thread = settings(json!({"threadOf": "b"}));
+        assert_eq!(thread["crossSessionInbound"], "refuse");
+        assert_eq!(thread["permissions"]["deny"], json!(["ListAgents"]));
+        for kept in [json!({}), json!({"threadOf": "b", "plain": true})] {
+            let kept = settings(kept);
+            assert!(kept.get("crossSessionInbound").is_none(), "{kept}");
+            assert!(kept["permissions"].get("deny").is_none(), "{kept}");
         }
     }
 

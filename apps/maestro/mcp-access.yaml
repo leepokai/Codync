@@ -5,6 +5,7 @@
 #   maestro --device <simulator udid or adb serial> test --include-tags mcp-access \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
 # Each run names its own app, so the two phones can run it one after the other on the one host.
+# maestro-run: alone. The list of apps with access is the host's, not the phone's, and the other phone's run adds to it.
 appId: com.pokai.Codync.ios.dev
 tags:
   - mcp-access

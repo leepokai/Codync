@@ -70,6 +70,8 @@ A run posts in the bot's chat: a line with the routine's name, such as "Routine 
 
 Runs of one routine with nothing between them share one line with a count, such as "Routine · Morning summary (13)". A reply, your message, another routine, a failed run or a pause of over 65 minutes starts a new line, so an hourly routine's runs stay on one.
 
+To keep these lines out of your chats, turn off **Show routine runs** in Settings, under **Chat** (on the terminal UI: `Ctrl-K`, **Show routine runs**). It's on by default and only changes the device you set it on. With it off, a run's line and an automatic "Trying again" line no longer show, but the run's reply still does, and so does a failed run that needs you (with its retry button), "Created routine" and "Updated routine". Runs still happen, alert you and keep their threads; the routine's run history is in its details.
+
 - A successful run sends you a notification with its reply.
 - If there's nothing to report and the instruction allows silence, the run finishes without a message: a reply that is `(pass)`, or whose last line ends with `(pass)` right after a finished sentence ("Nothing new. (pass)"), is not posted. Anything the bot wrote before it stays in the run's steps.
 - A run that fails leaves a "Routine could not finish" line and notifies you.

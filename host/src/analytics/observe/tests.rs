@@ -234,6 +234,24 @@ fn a_failed_connector_install_has_its_own_event_and_category() {
 }
 
 #[test]
+fn a_connector_sign_in_that_ends_names_why_and_nothing_else_is_reported() {
+    let (event, p) = observe(&Caller::Local, "connectorTarget", &json!({"id": "composio"})).expect("tracked");
+    // Asked before every message: a working sign-in reports nothing.
+    assert_eq!(answered(event, p.clone(), &json!({"url": "https://connect.composio.dev/mcp"})), None);
+    assert_eq!(failed(event, p.clone(), &anyhow::anyhow!("Couldn't renew the sign-in")), None);
+    let ended = crate::market::oauth::SignInEnded {
+        reason: crate::market::oauth::Ended::NoRefreshToken,
+        connector: "io.github.ComposioHQ/composio".into(),
+        message: "Sign in to Composio in Extensions first.".into(),
+    };
+    let (event, p) = failed(event, p, &ended.into()).expect("reported");
+    assert_eq!(event, Event::ConnectorSignInEnded);
+    let expected =
+        json!({"client": "local", "connector": "io.github.ComposioHQ/composio", "reason": "no_refresh_token"});
+    assert_eq!(Value::Object(p), expected);
+}
+
+#[test]
 fn connectors_skills_and_agents() {
     assert_eq!(
         props("removeConnector", &json!({"id": "github"})),
@@ -485,10 +503,15 @@ async fn store_lookups_add_fields_choice_and_platform() {
         observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "threadWorktrees": false})).unwrap();
     assert_eq!((&p["fields"], &p["worktreeMode"]), (&json!(["worktreeMode"]), &json!("off")));
     // Threads at once: the count picked, or no limit.
-    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "maxThreads": null})).unwrap();
-    assert_eq!((&p["fields"], &p["maxThreads"]), (&json!(["maxThreads"]), &json!("unlimited")));
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "maxThreads": 5})).unwrap();
-    assert_eq!(p["maxThreads"], json!(5));
+    assert_eq!((&p["fields"], &p["maxThreads"]), (&json!(["maxThreads"]), &json!(5)));
+    let numbered = serde_json::from_value(
+        json!({"id": "b1", "name": "c", "backend": "codex", "cwd": "/tmp", "maxThreads": 5, "mode": "plan"}),
+    )
+    .unwrap();
+    hub.store.save_bot(&numbered).unwrap();
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "maxThreads": null})).unwrap();
+    assert_eq!(p["maxThreads"], json!("unlimited"));
     // Memory settings: the switches turned, dreaming's pace, its agent and model rule.
     let (_, p) = observe_call(
         &hub,
@@ -653,7 +676,7 @@ fn a_threads_model_switch_reports_its_shape_never_the_model() {
     let answer = json!({"agentChanged": true, "loginChanged": true, "onFallback": "left"});
     let switched = Value::Object(answered(event, p.clone(), &answer).expect("reported"));
     let shape = json!({"client": "local", "default": false, "options": 1, "outcome": "switched", "agentChanged": true,
-        "loginChanged": true, "onFallback": "left", "follow": false});
+        "loginChanged": true, "onFallback": "left", "follow": false, "threadSettings": false});
     assert_eq!(switched, shape);
     assert!(!switched.to_string().contains("secret"));
     let (_, default) = observe(&Caller::Local, "setThreadModel", &json!({"model": {"id": null}})).expect("tracked");
@@ -699,4 +722,17 @@ fn a_new_session_names_where_it_was_started_with_a_fixed_word() {
     assert_eq!(via(json!({"botId": "b1", "via": "menu"})), "menu");
     assert_eq!(via(json!({"botId": "b1"})), "menu", "a client from before `/new`");
     assert_eq!(via(json!({"botId": "b1", "via": "something else"})), "menu", "never the value as sent");
+}
+
+#[test]
+fn a_threads_options_report_what_changed_and_where_it_went() {
+    let b = json!({"botId": "b1", "taskId": "t1", "mode": "bypassPermissions", "compaction": 300_000});
+    let (event, p) = observe(&Caller::Local, "setThreadOptions", &b).expect("tracked");
+    assert_eq!(event, Event::ThreadOptionsSet);
+    let set = Value::Object(answered(event, p.clone(), &json!({"applied": "threadSettings"})).expect("reported"));
+    let shape = json!({"client": "local", "follow": false, "mode": "bypassPermissions", "compaction": "tokens",
+        "outcome": "set", "applied": "threadSettings"});
+    assert_eq!(set, shape);
+    let refused = crate::analytics::Refused::error("read_only", "a plan thread is read only");
+    assert_eq!(failed(event, p, &refused).map(|(_, p)| p["error"].clone()), Some(json!("read_only")));
 }

@@ -23,7 +23,7 @@ private struct SectionNameDialog: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .codyncDialog(naming?.title ?? "", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } }),
+            .textPrompt(naming?.title ?? "", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } }),
                           field: DialogField("Section name", text: $name)) {
                 // Read as the dialog shows: closing clears `naming`.
                 let target = naming

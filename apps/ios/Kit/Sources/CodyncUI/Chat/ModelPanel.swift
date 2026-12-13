@@ -17,7 +17,8 @@ struct ModelPanel: View {
     @Binding var options: [String: String]
     /// Fast mode, when this place can change it: shown where the agent offers it or it is on.
     var fast: Binding<Bool>?
-    /// The saved bot, for whether its sessions offer Fast mode; nil for a thread without one.
+    /// The saved bot, for whether its sessions offer Fast mode and the sizes its chat is summarized at; nil for a
+    /// thread without one.
     var bot: Bot?
     /// The mode the bot works in (its permissions, `ModeMenu`), where this place can change it.
     var mode: Binding<String?>?

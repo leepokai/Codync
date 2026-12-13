@@ -7,7 +7,7 @@ stops a running turn, is described at the end.
 ## Scope
 
 - A bot's own chat, and the thread of a task the user may write to (their own threads and the bot's tasks: `talk`).
-- Not a group chat, a bot's chats in groups, or a read-only thread (a routine's run, another bot's request): the API
+- Not a group chat, a bot's chats in groups, or a read-only thread (a routine's run): the API
   refuses them (`api/bots.rs`, `rewind` / `rewindPoint`, a thread named by `botId` + `taskId` as for `steer`).
   A thread whose task ended has no actor running: it is started for the rewind and stopped again after
   (`work::wake` / `work::rest`), unless a message reopened the task meanwhile.
@@ -64,7 +64,7 @@ bot's own folder. The confirm dialog says so in one line.
 
 - Desktop: **Rewind to here** (`clock.arrow.circlepath`) beside Reply in a user message's hover actions and in its
   right-click menu; in a thread, beside the message on hover and in its menu. `RewindDialog.tsx` asks, with **Rewind**
-  and, when offered, **Rewind with folder**. Gated on the host version (`shared/rewind.ts`, 2.57.2).
+  and, when offered, **Rewind with folder**. Shown once the host answered with a version this app works with (`store.hostSupported`); its `minHost` (2.58.1) is past 2.57.2, the first host with `rewind`.
 - iPhone / Android: **Rewind to here** in the message's long-press menu (`.contextActions` / `contextActions`), the same
   dialog (`RewindDialog.swift`, `Rewind.kt`). The composer shows a draft put back from elsewhere.
 - Terminal: pick a message (`v`) in a bot's own chat, then `z`; Enter rewinds the chat, `f` the folder too

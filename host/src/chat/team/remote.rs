@@ -5,11 +5,10 @@
 //! this computer waits here too, for that session's answer.
 
 use super::{
-    Back, BotReply, Exchange, MAX_MESSAGE_BYTES, MessageLifetime, NOTICE_REPLY_BYTES, REQUEST_QUOTE_BYTES,
-    RequestStatus, STOPPED, check_request, finish_entry, request_prompt, visible_bot,
+    Back, BotReply, End, MAX_MESSAGE_BYTES, MessageLifetime, REQUEST_QUOTE_BYTES, RequestStatus, STOPPED, Side,
+    request_prompt, visible_bot,
 };
 use crate::LockExt;
-use crate::agent::bot::Cmd;
 use crate::analytics::NetworkStage;
 use crate::hub::Hub;
 use crate::network::Target;
@@ -64,8 +63,9 @@ const SESSION_WAIT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
 /// Where an answer goes.
 enum ReplyTo {
-    /// One of this computer's bots, with its exchange notice.
-    Bot { id: String, entry: String },
+    /// One of this computer's bots, with the request's message in the conversation, and the conversation it asked
+    /// from (none: its own chat).
+    Bot { id: String, entry: String, origin: Option<String> },
     /// The asker's replies, by the letter's id: the cloud assistant's, or an agent's on this
     /// computer that isn't a bot (`assistant::Asker`).
     Replies,
@@ -217,6 +217,8 @@ pub async fn listen(hub: Arc<Hub>, network: String, mut inbox: mpsc::Receiver<Me
 fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> Result<()> {
     if let Some((id, waiter)) = m.reply_to.as_deref().and_then(|id| Some((id, hub.waiting.take_for(id, None)?))) {
         let status = m.meta.as_ref().and_then(|meta| serde_json::from_value(meta["codync"].clone()).ok());
+        let from = hub.network.address_text(&Target { network: network.to_owned(), address: m.from.clone() });
+        hold_answer(hub, &waiter, &from, m.access)?;
         replied(hub, id, waiter, &m.body, status, m.hops, m.access);
         return Ok(());
     }
@@ -313,7 +315,7 @@ pub(super) async fn message(
     to: &Target,
     message: &str,
 ) -> Result<Value> {
-    check_request(hub, turn, message)?;
+    super::check_message(message)?;
     let node = hub.network.slot(Some(&to.network))?.node;
     let from = hub.network.handle_of(&source.id).ok_or_else(|| anyhow!("this bot isn't on the network"))?;
     // Chains on this computer have no hop limit, but between computers the network keeps one: refused here, before
@@ -324,30 +326,35 @@ pub(super) async fn message(
             codync_network::guard::MAX_HOPS
         );
     }
+    let origin = super::conversation::at(hub, turn).map(|c| c.id);
     let hops = super::reserve(hub, source, turn, None)?;
     // ponytail: the slot covers sending only; the other computer bounds the work it takes on.
     let letter = Letter::new(from, to.address.clone(), message).hops(hops);
-    let result = send(hub, &node, source, to, letter).await;
+    let result = send(hub, &node, source, to, letter, origin).await;
     hub.team.release_message(&source.id);
     result
 }
 
-async fn send(hub: &Arc<Hub>, node: &Node, source: &BotConfig, to: &Target, letter: Letter) -> Result<Value> {
+async fn send(
+    hub: &Arc<Hub>,
+    node: &Node,
+    source: &BotConfig,
+    to: &Target,
+    letter: Letter,
+    origin: Option<String>,
+) -> Result<Value> {
     let (id, address, computer) = (letter.id.clone(), hub.network.address_text(to), letter.to.computer.clone());
     let peer = peer_name(hub, &to.network, &letter.to);
     expire(hub);
-    let (entry, heading) = open_request(hub, source, &id, &address, &peer, &letter.body, None)?;
+    let asked = Asked { source, id: &id, address: &address, peer: &peer, body: &letter.body, origin };
+    let entry = open_request(hub, asked, None, letter.hops)?;
     hub.waiting.wait_until(&id, wait_until(hub, to));
     let said = match node.send(letter).await {
         Ok(Sent::Delivered) => {
-            waiting(hub, &entry, &format!("{heading}\nRunning on {computer}…"), RequestStatus::Sent);
+            super::conversation::started(hub, &entry);
             format!("Queued on {computer}.")
         }
-        Ok(Sent::Queued) => {
-            let away = format!("{computer} is away; it gets this when it's back (within a day).");
-            waiting(hub, &entry, &format!("{heading}\n{away}"), RequestStatus::Queued);
-            away
-        }
+        Ok(Sent::Queued) => format!("{computer} is away; it gets this when it's back (within a day)."),
         Err(error) => {
             crate::analytics::network_failed(hub, NetworkStage::Send);
             return Err(fail_request(hub, &id, &entry, error));
@@ -355,40 +362,83 @@ async fn send(hub: &Arc<Hub>, node: &Node, source: &BotConfig, to: &Target, lett
     };
     Ok(json!({
         "requestId": id, "botId": address, "name": peer, "status": RequestStatus::Queued,
-        "note": format!("{said} The reply comes back to you as a new turn in your chat: don't wait or poll for it."),
+        "note": format!("{said} The reply comes back to you as a new turn where you asked: don't wait or poll for it."),
     }))
 }
 
-/// Opens `source`'s request `id` to `peer` (at `address`): its exchange notice, and the waiter its
-/// answer ends. Returns the notice and its heading.
-fn open_request(
-    hub: &Hub,
-    source: &BotConfig,
-    id: &str,
-    address: &str,
-    peer: &str,
-    body: &str,
-    session: Option<(&Session, u8, String)>,
-) -> Result<(String, String)> {
-    let heading = format!("Messaged {peer}: {body}");
-    let exchange =
-        Exchange { request: id, source: &source.id, target: address, text: body, peer_name: Some(peer), hops: None };
-    let entry = exchange.notice(hub, &source.id, &heading, false)?;
-    let to = ReplyTo::Bot { id: source.id.clone(), entry: entry.clone() };
-    let (session, hops) =
-        session.map_or((None, 0), |(to, hops, signed)| (Some((to.key.clone(), signed, to.kind)), hops));
-    // A session may never answer: its request stops waiting after a while.
-    let until = session.is_some().then(|| crate::store::now_ms() + SESSION_WAIT_MS);
-    let waiter = Waiter { to, quote: truncate(body, REQUEST_QUOTE_BYTES), peer: peer.to_owned(), session, hops, until };
-    hub.waiting.insert(id.to_owned(), waiter);
-    Ok((entry, heading))
+/// A request one of this computer's bots sends to an agent that isn't one of them.
+struct Asked<'a> {
+    source: &'a BotConfig,
+    id: &'a str,
+    address: &'a str,
+    /// How the recipient is shown.
+    peer: &'a str,
+    body: &'a str,
+    /// The conversation it asked from.
+    origin: Option<String>,
 }
 
-/// Request `id` couldn't go: it waits no more and its notice ends failed.
+/// Opens `asked`: its message in the bot's conversation with that agent, and the waiter its answer ends. `session`:
+/// the session here it goes to, and the address the letter is signed with. Returns the message's entry id.
+fn open_request(hub: &Hub, asked: Asked<'_>, session: Option<(&Session, String)>, hops: u8) -> Result<String> {
+    let Asked { source, id, address, peer, body, origin } = asked;
+    let other = Side::Peer { id: address, name: peer };
+    let conversation = super::conversation::between(hub, source, other)?;
+    let new = super::conversation::New {
+        id,
+        from: Side::Bot(source),
+        to: other,
+        text: body,
+        hops,
+        origin: origin.as_deref(),
+    };
+    let entry = super::conversation::open(hub, &conversation.id, &new)?;
+    let to = ReplyTo::Bot { id: source.id.clone(), entry: entry.clone(), origin };
+    // A session may never answer: its request stops waiting after a while.
+    let until = session.is_some().then(|| crate::store::now_ms() + SESSION_WAIT_MS);
+    let hops = if session.is_some() { hops } else { 0 };
+    let session = session.map(|(to, signed)| (to.key.clone(), signed, to.kind));
+    let waiter = Waiter { to, quote: truncate(body, REQUEST_QUOTE_BYTES), peer: peer.to_owned(), session, hops, until };
+    hub.waiting.insert(id.to_owned(), waiter);
+    Ok(entry)
+}
+
+/// Request `id` couldn't go: it waits no more and ends failed.
 fn fail_request(hub: &Hub, id: &str, entry: &str, error: anyhow::Error) -> anyhow::Error {
     hub.waiting.take(id);
-    finish_entry(hub, entry, RequestStatus::Failed, &format!("{error:#}"), None, None);
+    super::conversation::finish(hub, entry, &End::Failed(&format!("{error:#}")), false);
     error
+}
+
+/// Cancels the requests in `conversation` that wait on another computer or a session here: their askers hear so,
+/// and an answer that comes later finds nothing to end.
+pub(super) fn cancel_in(hub: &Hub, conversation: &str) {
+    let gone: Vec<(String, Waiter)> = {
+        let mut all = hub.waiting.all.locked();
+        let ids: Vec<String> = all
+            .iter()
+            .filter(|(_, w)| {
+                matches!(&w.to, ReplyTo::Bot { entry, .. }
+                    if hub.store.entry(entry).is_some_and(|e| e.bot_id == conversation))
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        ids.into_iter().filter_map(|id| all.remove(&id).map(|w| (id, w))).collect()
+    };
+    for (id, waiter) in gone {
+        if let Some((key, ..)) = &waiter.session {
+            hub.waiting.mark_ended(key, &id, None);
+        }
+        let hops = waiter.hops;
+        replied(hub, &id, waiter, "", Some(RequestStatus::Cancelled), hops, codync_network::Access::Allow);
+    }
+}
+
+/// Whether a request `bot` sent from `conversation` to an agent that isn't a bot here is still waiting.
+pub(super) fn sent_from(hub: &Hub, bot: &str, conversation: &str) -> bool {
+    hub.waiting.all.locked().values().any(
+        |w| matches!(&w.to, ReplyTo::Bot { id, origin, .. } if id == bot && origin.as_deref() == Some(conversation)),
+    )
 }
 
 /// One of this computer's bots asks a coding agent's session here: the letter waits in its mailbox,
@@ -400,7 +450,8 @@ pub(super) fn to_local_session(
     to: &Session,
     message: &str,
 ) -> Result<Value> {
-    check_request(hub, turn, message)?;
+    super::check_message(message)?;
+    let origin = super::conversation::at(hub, turn).map(|c| c.id);
     // Checked like any request (turn, usage brake); the slot goes back at once, since a session may never answer.
     let hops = super::reserve(hub, source, turn, None)?;
     hub.team.release_message(&source.id);
@@ -409,20 +460,20 @@ pub(super) fn to_local_session(
     // the session's answer then reaches the bot as a new request.
     // Signed with the bot's id, which no rename or restart changes, so an answer always finds it.
     let from = source.id.clone();
-    let session = Some((to, hops, from.clone()));
+    let session = Some((to, from.clone()));
     // Either failure is the store refusing a write: one category, `ask_failed`.
     let failed = || crate::analytics::network_session(hub, crate::analytics::SessionAction::AskFailed, to.kind);
-    let (entry, heading) =
-        open_request(hub, source, &id, &to.address, &to.address, message, session).inspect_err(|_| failed())?;
+    let asked = Asked { source, id: &id, address: &to.address, peer: &to.address, body: message, origin };
+    let entry = open_request(hub, asked, session, hops).inspect_err(|_| failed())?;
     if let Err(error) = super::mailbox::post(hub, to, Mail::new(Some(&id), &from, message, None)) {
         failed();
         return Err(fail_request(hub, &id, &entry, error));
     }
     crate::analytics::network_session(hub, crate::analytics::SessionAction::Asked, to.kind);
-    waiting(hub, &entry, &format!("{heading}\nIn its inbox: it reads its mail itself."), RequestStatus::Sent);
+    super::conversation::started(hub, &entry);
     Ok(json!({
         "requestId": id, "botId": to.address, "status": RequestStatus::Queued,
-        "note": "Left in that coding agent's inbox: it reads its mail itself, so an answer may take a while or not come. If it answers, the reply comes back to you as a new turn in your chat: don't wait or poll for it.",
+        "note": "Left in that coding agent's inbox: it reads its mail itself, so an answer may take a while or not come. If it answers, the reply comes back to you as a new turn where you asked: don't wait or poll for it.",
     }))
 }
 
@@ -556,22 +607,21 @@ pub(super) fn awaits_in_replies(hub: &Hub, id: &str, peer: &str, message: &str, 
     );
 }
 
-/// Says where a request waits, unless its reply already came (a quick one can beat this).
-fn waiting(hub: &Hub, id: &str, text: &str, status: RequestStatus) {
-    // Checked and changed together: a reply as quick as this must not be overwritten with the old copy.
-    let _ = hub.edit_entry(id, |e| {
-        if e.data["status"] != json!(RequestStatus::Queued) {
-            return Ok(false);
-        }
-        e.data["text"] = text.into();
-        e.data["status"] = json!(status);
-        Ok(true)
-    });
-}
-
 /// Which cloud assistant a letter signed `cloud-assistant` is from (`meta.cloud.client`); none from an older computer.
 fn cloud_client(m: &Message) -> Option<&str> {
     m.meta.as_ref().and_then(|meta| meta["cloud"]["client"].as_str())
+}
+
+/// `from`'s answer goes into the conversation the request is in, and its reply turn into the one the bot asked from
+/// (another, when it asked a third bot from there): turns in both are held as it came in.
+fn hold_answer(hub: &Hub, waiter: &Waiter, from: &str, access: codync_network::Access) -> Result<()> {
+    let ReplyTo::Bot { entry, origin, .. } = &waiter.to else { return Ok(()) };
+    let asked_in = hub.store.entry(entry).map(|e| e.bot_id);
+    let origin = origin.clone().filter(|id| super::conversation::get(&hub.store, id).is_some());
+    for conversation in asked_in.into_iter().chain(origin) {
+        super::conversation::hold(&hub.store, &conversation, from, access)?;
+    }
+    Ok(())
 }
 
 /// A bot on another computer (or any agent there) asks one of this computer's bots, at `access`.
@@ -584,19 +634,23 @@ fn requested(
     back: Return,
 ) -> Result<()> {
     let peer = peer_name(hub, network, &m.from);
-    let from = m.from.to_string();
+    let from = hub.network.address_text(&Target { network: network.to_owned(), address: m.from.clone() });
     let mut lifetime = MessageLifetime::new(hub, &m.id, &m.body, Back::Remote(back), &target.name, m.hops);
-    let exchange = Exchange {
-        request: &m.id,
-        source: &from,
-        target: &target.id,
+    let other = Side::Peer { id: &from, name: &peer };
+    let conversation = super::conversation::between(hub, target, other)?;
+    super::conversation::hold(&hub.store, &conversation.id, &from, access)?;
+    let new = super::conversation::New {
+        id: &m.id,
+        from: other,
+        to: Side::Bot(target),
         text: &m.body,
-        peer_name: Some(&peer),
-        hops: None,
+        hops: m.hops,
+        origin: None,
     };
-    lifetime.entries.push(exchange.notice(hub, &target.id, &format!("Message from {peer}: {}", m.body), true)?);
+    lifetime.entry = Some(super::conversation::open(hub, &conversation.id, &new)?);
     let who = format!("{peer}, an agent on another of the user's computers,");
-    lifetime.deliver(&target.id, access, request_prompt(&who, &peer, access, &m.body))
+    let prompt = request_prompt(&who, &peer, &from, &m.id, access, &m.body);
+    lifetime.deliver(&target.id, &conversation.id, access, prompt)
 }
 
 /// A letter that starts no turn: the bot's chat shows it.
@@ -641,8 +695,8 @@ fn send_back(hub: &Arc<Hub>, to: &Return, mut body: String, status: RequestStatu
     });
 }
 
-/// The outcome of a request this computer's bot sent: its notice ends and the sender gets a reply turn, also when
-/// the other side's user stopped the work.
+/// The outcome of a request this computer's bot sent: it ends and the sender gets a reply turn where it asked, also
+/// when the other side's user stopped the work.
 fn replied(
     hub: &Hub,
     id: &str,
@@ -653,7 +707,7 @@ fn replied(
     access: codync_network::Access,
 ) {
     let peer = &waiter.peer;
-    let ReplyTo::Bot { id: sender, entry } = waiter.to else {
+    let ReplyTo::Bot { id: sender, entry, origin } = waiter.to else {
         match status {
             Some(RequestStatus::Cancelled) => super::assistant::cancelled(hub, id),
             Some(RequestStatus::Failed) => super::assistant::answered(hub, id, Err(body.to_owned())),
@@ -664,19 +718,18 @@ fn replied(
     let outcome = match status {
         Some(RequestStatus::Cancelled) => {
             let detail = format!("{peer} was stopped before finishing. Partial work may have happened.");
-            finish_entry(hub, &entry, RequestStatus::Cancelled, &detail, None, None);
+            super::conversation::finish(hub, &entry, &End::Cancelled(&detail), false);
             Err(detail)
         }
         Some(RequestStatus::Failed) => {
-            finish_entry(hub, &entry, RequestStatus::Failed, body, None, None);
+            super::conversation::finish(hub, &entry, &End::Failed(body), false);
             Err(body.to_owned())
         }
         // A reply, also from an agent that isn't a Codync bot (it sends no `meta`).
         _ => {
-            let reply = truncate(body, NOTICE_REPLY_BYTES);
-            let detail = format!("Reply from {peer}:\n{reply}");
-            finish_entry(hub, &entry, RequestStatus::Completed, &detail, Some(&reply), None);
-            Ok(truncate(body, MAX_MESSAGE_BYTES))
+            let text = truncate(body, MAX_MESSAGE_BYTES);
+            super::conversation::finish(hub, &entry, &End::Replied { text: &text, shown: false }, false);
+            Ok(text)
         }
     };
     let reply = BotReply {
@@ -688,12 +741,48 @@ fn replied(
         access,
         entry: None,
     };
-    let _ = hub.send_cmd(&sender, Cmd::BotReply(reply));
+    super::send_reply(hub, &sender, origin.as_deref(), reply);
 }
 
 #[cfg(test)]
 mod waiting_tests {
     use super::*;
+    use crate::chat::calls::context::tests::{bot, hub};
+
+    #[tokio::test]
+    async fn an_answer_holds_the_conversation_it_goes_back_to_as_well() {
+        let hub = hub();
+        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
+        for cfg in [&a, &b] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let side = Side::Bot(&b);
+        let from_here = super::super::conversation::between(&hub, &a, side).expect("made").id;
+        let origin = Some(from_here.clone());
+        let asked = Asked { source: &a, id: "r1", address: "rev@laptop", peer: "Rev", body: "look", origin };
+        let entry = open_request(&hub, asked, None, 0).expect("asked");
+        let waiter = hub.waiting.take("r1").expect("waiting");
+        hold_answer(&hub, &waiter, "rev@laptop", codync_network::Access::Ask).expect("held");
+        let asked_in = hub.store.entry(&entry).expect("there").bot_id;
+        for conversation in [asked_in, from_here] {
+            let held = super::super::conversation::ceiling(&hub.store, &conversation);
+            assert_eq!(held, codync_network::Access::Ask);
+        }
+    }
+
+    #[tokio::test]
+    async fn stop_in_a_conversation_ends_the_request_that_left_this_computer() {
+        let hub = hub();
+        let source = bot("a", "Ada", "/tmp");
+        hub.store.save_bot(&source).expect("saved");
+        let asked = Asked { source: &source, id: "r1", address: "rev@laptop", peer: "Rev", body: "look", origin: None };
+        let entry = open_request(&hub, asked, None, 0).expect("asked");
+        let conversation = hub.store.entry(&entry).expect("there").bot_id;
+        super::super::conversation::cancel(&hub, &conversation);
+        assert!(hub.waiting.take("r1").is_none(), "a late answer finds nothing to end");
+        let request = hub.store.entry(&entry).expect("there").data;
+        assert_eq!(request["request"]["status"], "cancelled");
+    }
 
     #[test]
     fn only_a_wait_that_is_over_is_taken() {
@@ -731,7 +820,7 @@ mod waiting_tests {
         assert_eq!(ended("codex:u", "done"), None);
         // The bot that asked is gone: the answer isn't taken as delivered, now or on a retry.
         let to_bot = Waiter {
-            to: ReplyTo::Bot { id: "b".into(), entry: "e".into() },
+            to: ReplyTo::Bot { id: "b".into(), entry: "e".into(), origin: None },
             quote: String::new(),
             peer: "x".into(),
             session: Some(("codex:t".into(), "b".into(), AgentKind::Codex)),

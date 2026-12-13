@@ -231,5 +231,5 @@ its fallbacks, on `agentStep`, on each `resting` entry and on a sign-in card. Al
 - **Swapping the computer's one login.** Only one account at a time, and it races the agents already running.
 - **A long-lived token in the environment.** Codync would have to keep the token, and the agent can do less with it.
 - **A proxy or account pool.** It calls the provider with the agent's credentials, which the
-  [usage rule](../../CLAUDE.md#architecture) forbids and providers' terms name.
+  [usage rule](../../AGENTS.md#architecture-rules) forbids and providers' terms name.
 - **Each account as its own agent id.** Many places compare agent ids as strings and would break in silence.

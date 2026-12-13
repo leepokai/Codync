@@ -23,6 +23,7 @@ import { parseArgs } from 'node:util'
 import { deleteTestAccount, deleteUser, listUsers, mintTicket } from './dev-account.mjs'
 import { pruneOrphanAccounts, pruneSandboxes, worktreeGone } from './prune.mjs'
 import { changesCloud, sandboxCloud } from './local-cloud.mjs'
+import { avdExists, avdName, deleteAvd, serialOf } from '../../../tools/android-emulator.mjs'
 import { SANDBOX_PREFIX, sandboxCloudMode, sandboxName, sandboxPorts, sandboxSimulator } from '../src/shared/dev-sandbox.ts'
 
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -114,14 +115,14 @@ function sandboxSimulators(name) {
   return Object.values(JSON.parse(simctl('list', 'devices', '--json')).devices).flat().filter((d) => d.name === sandboxSimulator(name))
 }
 
-/** Deletes the sandbox's iPhone simulators; true when there were any. Async, so a failure reaches the prune step's `.catch`. */
+/** Deletes the sandbox's iPhone simulators and Android emulator; true when there were any. Async, so a failure reaches the prune step's `.catch`. */
 async function deleteSimulators(name) {
   const mine = sandboxSimulators(name)
   for (const { udid, state } of mine) {
     if (state !== 'Shutdown') simctl('shutdown', udid)
     simctl('delete', udid)
   }
-  return mine.length > 0
+  return (await deleteAvd(avdName(name))) || mine.length > 0
 }
 
 /** The sandbox's simulator once it exists (its udid is what `phone-account --ios` takes), else the command that creates it, to run once: simctl allows two of a name. */
@@ -133,6 +134,14 @@ function simulatorHint(name) {
     console.error(`Simulator lookup skipped: ${e.message}`)
   }
   return `xcrun simctl create "${sandboxSimulator(name)}" "iPhone 17"`
+}
+
+/** The sandbox's Android emulator once it runs (its serial is what `phone-account --android` takes), else the command that boots it, making it first. */
+function emulatorHint(name) {
+  const avd = avdName(name)
+  const serial = serialOf(avd)
+  if (serial) return `"${avd}" ${serial}`
+  return `node tools/android-emulator.mjs start ${name}${avdExists(avd) ? '' : '  (makes "' + avd + '" first)'}`
 }
 
 /** --list shows every sandbox and the Clerk test accounts no sandbox here owns; --prune stops what removed worktrees left running, deletes the sandboxes whose worktree is gone, then those accounts, and exits 1 when anything stayed. */
@@ -235,6 +244,7 @@ async function sandbox() {
   console.log(`\nCodync Dev (${name}): a sandbox on port ${port}, data in ${home}${cloud.note}`)
   console.log(`  pair a phone or simulator  ${command} pair --port ${port}`)
   if (process.platform === 'darwin') console.log(`  its iPhone simulator       ${simulatorHint(name)}`)
+  console.log(`  its Android emulator       ${emulatorHint(name)}`)
   console.log(`  terminal UI                ${command} tui --port ${port}`)
   if (cdp) console.log(`  DevTools protocol          127.0.0.1:${cdp}`)
   for (const hint of cloud.hints) console.log(hint)

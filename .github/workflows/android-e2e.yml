@@ -1,0 +1,282 @@
+name: Android e2e
+
+# The Android app's end-to-end tests on GitHub's machines (docs/guides/test-stack.md#phones-in-ci): the instrumented
+# suite and every Maestro flow CI can run (apps/maestro), on emulators each with a host of its own, for every pull
+# request and push to dev that touches the phones, their flows or the host, and every night. CI is where Android is
+# checked for a change developed on a Mac (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os); the iPhone's
+# side is ios-e2e.yml. A schedule only runs once this file is on `main`.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/android-e2e.yml"
+      - ".github/gradle/**"
+      - "apps/android/**"
+      - "apps/ios/**"
+      - "apps/maestro/**"
+      - "apps/shared/**"
+      - "host/**"
+      - "tools/maestro-run.mjs"
+      - "tools/ci-e2e-summary.mjs"
+      - "tools/ci-e2e-*.sh"
+      - "tools/ci-android-instrumented*"
+  push:
+    branches: [dev]
+    paths:
+      - ".github/workflows/android-e2e.yml"
+      - ".github/gradle/**"
+      - "apps/android/**"
+      - "apps/ios/**"
+      - "apps/maestro/**"
+      - "apps/shared/**"
+      - "host/**"
+      - "tools/maestro-run.mjs"
+      - "tools/ci-e2e-summary.mjs"
+      - "tools/ci-e2e-*.sh"
+      - "tools/ci-android-instrumented*"
+  schedule:
+    - cron: "0 21 * * *" # 05:00 in Taiwan, after the desktop suite has had its macOS runners
+  workflow_dispatch:
+
+# A newer push to the same pull request supersedes the run in progress; runs on dev each finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  # The version the flows are written against, and its release archive's checksum.
+  MAESTRO_VERSION: 2.1.0
+  MAESTRO_SHA256: 973c34d5dfeb5e746cebf128df8a8003ff471b6146b23cbbac41c9aa36df1066
+
+jobs:
+  # The app and its instrumented tests are built once for every emulator job: a plugin repository that doesn't answer
+  # failed one shard in three when each built its own, and the build's daemons took memory the emulator needed.
+  android-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+      - id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      # Maven Central rate-limits GitHub's runners in AWS regions: its Google mirror goes first (the script says why).
+      - name: Use Google's Maven Central mirror
+        run: install -D "$GITHUB_WORKSPACE/.github/gradle/maven-central-mirror.init.gradle" ~/.gradle/init.d/maven-central-mirror.init.gradle
+      - name: Build the app and its instrumented tests
+        working-directory: apps/android
+        # Three tries, a minute apart: a plugin repository that doesn't answer fails the whole build.
+        # A retry refreshes dependencies: Gradle caches the failed lookup, so a plain retry failed again in 3 s.
+        run: |
+          tasks=(--stacktrace :app:assembleDebug :app:assembleDebugAndroidTest)
+          ./gradlew "${tasks[@]}" || { sleep 60; ./gradlew --refresh-dependencies "${tasks[@]}"; } || { sleep 120; ./gradlew --refresh-dependencies "${tasks[@]}"; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-e2e-apks
+          path: |
+            apps/android/app/build/outputs/apk/debug/app-debug.apk
+            apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+          # "Re-run failed jobs" reruns an emulator job on it within a week.
+          retention-days: 7
+
+  # The host the Maestro shards pair with, built once (debug, as a sandbox runs it) on the dependency cache
+  # rust-cache.yml saves on dev for the host tests; this job only reads it.
+  host:
+    needs: android-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ needs.android-build.outputs.sha }}
+      - name: Install Rust (host/rust-toolchain.toml)
+        working-directory: host
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: host
+          shared-key: host-test
+          save-if: false
+      - name: Build the host
+        working-directory: host
+        run: cargo build --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-e2e-host
+          path: host/target/debug/codync-host
+          if-no-files-found: error
+          retention-days: 7
+
+  # apps/android/app/src/androidTest on an emulator: the Live* suites skip themselves (they need a fixture host).
+  android-instrumented:
+    needs: android-build
+    # Linux has KVM for the emulator; GitHub's arm64 macOS runners have no nested virtualization.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ needs.android-build.outputs.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-e2e-apks
+          path: ${{ runner.temp }}/apks
+      - name: Let the runner use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Instrumented tests on an emulator
+        env:
+          APKS: ${{ runner.temp }}/apks
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          cores: 4
+          ram-size: 3072M
+          # TerminalSurfaceTest types on a hardware keyboard.
+          enable-hw-keyboard: true
+          emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim -no-snapshot-save -camera-back none -camera-front none
+          script: |
+            adb shell settings put global hide_error_dialogs 1
+            adb logcat > "$RUNNER_TEMP/logcat.txt" 2>&1 &
+            tools/ci-android-instrumented.sh "$APKS/debug/app-debug.apk" "$APKS/androidTest/debug/app-debug-androidTest.apk" "$RUNNER_TEMP/instrumented.txt"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: android-e2e-instrumented
+          path: |
+            ${{ runner.temp }}/logcat.txt
+            ${{ runner.temp }}/instrumented.txt
+          retention-days: 14
+
+  android:
+    # "Android emulator · 3 of 6" on the checks page.
+    name: Android emulator · ${{ matrix.shard }} of ${{ strategy.job-total }}
+    needs: [android-build, host]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    # tasks.yaml alone takes 8 to 12 minutes on this emulator, and a failed flow runs twice.
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        # Six, so each stays short: the long ones lost their runner more often.
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ needs.android-build.outputs.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-e2e-apks
+          path: ${{ runner.temp }}/apks
+      # Where tools/ci-e2e-host.sh and ci-e2e-pair.sh run it from; it then skips its own build.
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-e2e-host
+          path: host/target/debug
+      # What the stand-in screen helper needs (remote-screen.yaml): ffmpeg, and werift from apps/desktop's packages
+      # (no install scripts: Electron's download isn't needed).
+      - name: Install the stand-ins' tools
+        run: |
+          sudo apt-get install -y -qq ffmpeg > /dev/null
+          npm ci --prefix apps/desktop --ignore-scripts --no-audit --no-fund
+      - name: Start a host
+        env:
+          # The host looks up a thread's pull request with gh (thread-pr.yaml); read-only, for this job only.
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          chmod +x host/target/debug/codync-host
+          tools/ci-e2e-host.sh
+      - name: Install Maestro
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
+          echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      - name: Let the runner use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Flows on an emulator
+        env:
+          FLOWS: --all --shard ${{ matrix.shard }}/${{ strategy.job-total }} --results ${{ runner.temp }}/maestro-results.jsonl
+          APK: ${{ runner.temp }}/apks/debug/app-debug.apk
+          # Empty on a fork's pull request, which skips the flow that needs an account.
+          CODYNC_CLERK_SECRET_KEY: ${{ matrix.shard == 1 && secrets.CODYNC_CLERK_SECRET_KEY || '' }}
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          # All the runner's cores, and no virtual camera: drawing its scene on the scan page took so much CPU
+          # that one swipe lasted 22 s, past Maestro's 20 s wait. swangle, not swiftshader: on swiftshader the
+          # emulator died within a minute of showing the paired app.
+          cores: 4
+          # More than the default, with which Android was already killing services during the first flow.
+          ram-size: 3072M
+          emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim -no-snapshot-save -camera-back none -camera-front none
+          # The first line: a slow runner brings up "Process system isn't responding" over the app.
+          script: |
+            adb shell settings put global hide_error_dialogs 1
+            adb install "$APK"
+            adb logcat > "$RUNNER_TEMP/logcat.txt" 2>&1 &
+            tools/ci-e2e-flows.sh $FLOWS
+            if [ -n "$CODYNC_CLERK_SECRET_KEY" ]; then tools/ci-e2e-account.sh --results "$RUNNER_TEMP/maestro-results.jsonl"; fi
+      # The failed flows on the checks page, without opening the log; also when the emulator died or the job timed out.
+      - name: Summary
+        if: always()
+        env:
+          TITLE: Android emulator · ${{ matrix.shard }} of ${{ strategy.job-total }}
+          JOB_STATUS: ${{ job.status }}
+          ARTIFACT: android-e2e-shard-${{ matrix.shard }}
+        run: node tools/ci-e2e-summary.mjs --title "$TITLE" --job-status "$JOB_STATUS" --maestro "$RUNNER_TEMP/maestro-results.jsonl" --artifact "$ARTIFACT" >> "$GITHUB_STEP_SUMMARY"
+      # Not in the script above: a cancelled or failed job never finishes it, and its account would stay in Clerk.
+      - name: Delete the test account
+        if: always() && matrix.shard == 1
+        env:
+          CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
+        run: |
+          if [ -n "$CODYNC_CLERK_SECRET_KEY" ]; then node apps/desktop/tools/ci-account-cleanup.mjs "ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-android"; fi
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: android-e2e-shard-${{ matrix.shard }}
+          # Maestro's report per flow (its commands, the screen when one failed), the screenshots the flows took,
+          # the emulator's log and the host's.
+          path: |
+            ${{ runner.temp }}/logcat.txt
+            ~/.maestro/tests
+            *.png
+            ~/.codync-dev-*/host.log
+          include-hidden-files: true
+          retention-days: 14

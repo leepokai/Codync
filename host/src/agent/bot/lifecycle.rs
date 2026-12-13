@@ -298,7 +298,6 @@ impl Actor {
                 conn.mode_set.remove(sid);
                 conn.usage.remove(sid);
                 conn.renamed.remove(sid);
-                self.applied_system.remove(sid);
             }
             Err(error) => {
                 tracing::warn!(bot = %self.cfg.id, session = sid, error = format!("{error:#}"), "couldn't close a session");

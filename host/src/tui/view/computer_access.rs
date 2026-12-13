@@ -11,6 +11,10 @@ pub(super) fn status(screen: &Value, online: bool) -> &'static str {
     if screen["platform"] == "windows" {
         return "Control ready; remote viewing unavailable";
     }
+    // Linux X11 and Sway: bots act without Codync Screen, which only the picture needs.
+    if screen["computerUse"] == true && !viewing(screen) {
+        return "Control ready; remote viewing off";
+    }
     if screen["enabled"] != true {
         return "Computer access is off";
     }
@@ -29,12 +33,13 @@ pub(super) fn status(screen: &Value, online: bool) -> &'static str {
     "Computer access ready"
 }
 
-/// Bots can use the computer: Windows says so itself; elsewhere Codync Screen runs with both grants (the apps'
-/// `controlReady`).
+/// Bots can use the computer: the host says so (the apps' `controlReady`).
 pub(in crate::tui) fn ready(screen: &Value) -> bool {
-    if screen["platform"] == "windows" {
-        return screen["computerUse"] == true;
-    }
+    screen["computerUse"] == true
+}
+
+/// The screen can be watched and taken over: Codync Screen runs with both grants.
+fn viewing(screen: &Value) -> bool {
     ["enabled", "connected", "capture", "input"].iter().all(|k| screen[*k] == true)
 }
 
@@ -57,13 +62,12 @@ mod tests {
     }
 
     #[test]
-    fn bots_can_use_the_computer_once_every_grant_is_in() {
-        let mut state = json!({"enabled":true,"connected":true,"capture":true,"input":false});
+    fn bots_can_use_the_computer_when_the_host_says_so() {
+        let state = json!({"enabled":true,"connected":true,"capture":true,"input":true,"computerUse":false});
         assert!(!ready(&state));
-        state["input"] = true.into();
-        assert!(ready(&state));
-        let windows = json!({"platform":"windows","enabled":false,"computerUse":true});
-        assert!(ready(&windows));
-        assert!(!ready(&json!({"platform":"windows","computerUse":false})));
+        assert!(ready(&json!({"platform":"windows","enabled":false,"computerUse":true})));
+        let x11 = json!({"platform":"linux","enabled":false,"computerUse":true});
+        assert!(ready(&x11));
+        assert_eq!(status(&x11, true), "Control ready; remote viewing off");
     }
 }

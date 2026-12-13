@@ -45,7 +45,11 @@ const cleanUp = async () => {
   }
 }
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => cleanUp().then(() => process.exit(0)))
+// A setup that fails leaves nothing behind either.
+process.on('uncaughtException', (error) => { console.error(error); cleanUp().then(() => process.exit(1)) })
 
+// A reading left by an earlier run that never cleaned up (it lasts an hour) would pause the chain at once.
+await claudeUsage(0)
 // The flow opens "Chain ios" / "Chain android" by the phone's platform.
 const ids = {}
 for (const platform of ['ios', 'android']) {
@@ -60,8 +64,12 @@ for (const platform of ['ios', 'android']) {
   const deadline = Date.now() + 60_000
   const history = async () => (await api('history', { botId: first.id, limit: 200 })).entries
   // No hop limit: the first chain runs past 8 handoffs each way before the usage reading pauses it.
-  while (platform === 'ios' && (await history()).filter((e) => e.data.delegationId).length <= 10) {
-    if (Date.now() > deadline) throw new Error('the chain stopped before 10 handoffs')
+  while (platform === 'ios' && (await history()).filter((e) => e.data.conversation).length <= 10) {
+    if (Date.now() > deadline) {
+      const entries = await history()
+      console.error(entries.slice(-6).map((e) => JSON.stringify({ kind: e.kind, ...e.data }).slice(0, 300)).join('\n'))
+      throw new Error(`the chain stopped after ${entries.filter((e) => e.data.conversation).length} of 10 handoffs`)
+    }
     await new Promise((r) => setTimeout(r, 500))
   }
   await claudeUsage(95)

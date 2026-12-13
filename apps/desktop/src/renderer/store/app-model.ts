@@ -192,6 +192,11 @@ export class AppModel extends Observable {
     return this.botsOnEveryComputer((store) => store.roster)
   }
 
+  /** Every computer's conversations between bots. */
+  get conversations(): RosterItem[] {
+    return this.botsOnEveryComputer((store) => store.conversations)
+  }
+
   /** Every computer's box of threads without a bot, where one started. */
   get plainBoxes(): RosterItem[] {
     return this.botsOnEveryComputer((store) => (store.plainBox ? [store.plainBox] : []))
@@ -273,11 +278,11 @@ export class AppModel extends Observable {
   }
 
   get needsAttention() {
-    return this.roster.some((i) => i.bot.status === 'needsYou') || this.approvals.length > 0
+    return [...this.roster, ...this.conversations].some((i) => i.bot.status === 'needsYou') || this.approvals.length > 0
   }
 
   get working() {
-    return this.roster.filter((i) => i.bot.status === 'working' || i.bot.status === 'needsYou').length
+    return [...this.roster, ...this.conversations].filter((i) => i.bot.status === 'working' || i.bot.status === 'needsYou').length
   }
 
   get errorMessage(): string | null {

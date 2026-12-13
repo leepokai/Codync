@@ -66,14 +66,15 @@ test('a bot messages a coding agent session here by its address and gets its ans
     expect(inbox.letters).toContain(`id="${request}"`)
     expect(inbox.letters).toContain('is the API done?')
 
-    // The session answers it: the bot's chat shows the answer, as a reply turn and on the request's notice.
+    // The session answers it: the bot's chat shows the answer as a reply turn, and the request's row reads done.
     const answered = await call<{ status: string }>('message_bot', { botId, message: 'yes, merged', replyTo: request })
     expect(answered.status).toBe('delivered')
     await page.locator('.roster-row', { hasText: name }).click()
     await expect(page.locator('.message.agent', { hasText: 'Relayed:' }).filter({ hasText: 'yes, merged' })).toBeVisible({ timeout: 20_000 })
-    const notice = (await history()).find((e) => e.data.delegationId === request)
-    expect(notice?.data.status).toBe('completed')
-    expect(JSON.stringify(notice?.data)).toContain('yes, merged')
+    const link = (await history()).find((e) => e.data.conversation)?.data.conversation as { id: string; status: string } | undefined
+    expect(link?.status).toBe('completed')
+    const conversation = (await api<{ entries: Entry[] }>(page, 'history', { botId: link!.id, limit: 50 })).entries
+    expect(JSON.stringify(conversation)).toContain('yes, merged')
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

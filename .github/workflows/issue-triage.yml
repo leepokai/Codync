@@ -1,16 +1,22 @@
 name: issue-triage
 
 # A new issue or pull request gets one type label and one priority label from Codex (openai/codex-action). The model
-# reads the title, body and (for a pull request) the changed file names as plain text, read-only and without sudo, in a
-# job whose token can't write: whatever they say can at worst pick the wrong labels, since the second job applies only
-# labels from its own list, and never comments or closes.
+# reads the title, body and (for a pull request) the changed file names as plain text, in a job whose token can't
+# write. Defenses against text that tries to steer the model (prompt injection):
+# - the text is cleaned first: hidden HTML comments, control, bidi and other invisible characters are removed, and
+#   it is cut to 16000 characters;
+# - Codex runs without sudo (drop-sudo), with a read-only sandbox, no network, and its shell and web search turned off,
+#   so it can only answer; the OpenAI key stays in the action's proxy process, never in Codex's environment;
+# - its answer must match a schema of two fixed lists, and the second job applies a label only if it's on its own
+#   allowlist, passed through env (never ${{ }} in a script), and never comments or closes.
+# Codex 0.175 has no max-output-tokens setting: the schema, the input cap and the time limits bound a run instead.
 # Anyone can open an issue, so anyone can spend a little of the OpenAI key (allow-users: '*'): bots are skipped, one run
 # per opened item, a cheap model, capped input and a time limit. The hard cap is the OpenAI project's budget.
 # Issue and pull_request_target events run this file from the default branch and never check out the PR's code.
 on:
   issues:
     types: [opened]
-  pull_request_target:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] -- runs main's file, never checks out or runs the PR's code
     types: [opened]
   workflow_dispatch:
     inputs:
@@ -69,11 +75,28 @@ jobs:
           if jq -e .pull_request issue.json > /dev/null; then
             gh api "repos/$REPO/pulls/$NUMBER/files" --paginate --jq '.[].filename' > files.txt
           fi
+          # clean: drop hidden HTML comments, then control (but newline and tab), format (bidi, zero-width, Unicode
+          # tag), private-use and variation-selector characters that hide text from a human reader.
+          # tools/issue-triage-clean-test.mjs runs these jq programs from this file: keep their shape.
+          clean='def clean: gsub("<!--[\\s\\S]*?(-->|\\z)"; "")
+            | gsub("[\\p{Cf}\\p{Co}\\p{Cs}\\x{FE00}-\\x{FE0F}\\x{E0100}-\\x{E01EF}]|[^\\P{Cc}\\n\\t]"; "");'
           {
             printf '%s\n--- ISSUE ---\n' "$PROMPT"
-            jq -r 'if .pull_request then "Pull request" else "Issue" end + "\nTitle: \(.title)\n\n\((.body // "")[:16000])"' issue.json
-            if [ -s files.txt ]; then printf '\nChanged files:\n'; head -n 200 files.txt; fi
+            jq -r "$clean"'if .pull_request then "Pull request" else "Issue" end
+              + "\nTitle: \(.title | clean | .[:300])\n\n\((.body // "") | clean | .[:16000])"' issue.json
+            if [ -s files.txt ]; then
+              printf '\nChanged files:\n'
+              head -n 200 files.txt | jq -Rr "$clean"'clean | .[:300]'
+            fi
           } > "$RUNNER_TEMP/prompt.txt"
+
+      # No tools: no shell commands and no web search, so the model can only answer the schema. codex-args may not
+      # touch `features` under drop-sudo, but the action keeps a config.toml already in Codex's home and adds its proxy.
+      - name: Turn off Codex's tools
+        run: |
+          mkdir -p ~/.codex
+          printf '%s\n' 'web_search = "disabled"' '[features]' 'shell_tool = false' 'unified_exec = false' \
+            > ~/.codex/config.toml
 
       # Last step of the job, as the action's security guide asks. No checkout: the PR's code is never on this runner.
       - name: Classify

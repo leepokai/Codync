@@ -62,11 +62,16 @@ onFlowComplete:
     timeout: 10000
 - doubleTapOn:
     point: "50%,55%"
-# "Copied" shows for 1.5 s: don't wait for the screen to settle first.
 - tapOn:
     text: "Copy image"
     waitToSettleTimeoutMs: 300
-- assertVisible: "Copied"
+# "Copied" shows for 1.5 s (so the tap doesn't wait for the screen to settle), less than a tap takes on the CI
+# emulator: Android checks it in ImageViewerTest (on a controlled clock), and composer-paste-image pastes the copy.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible: "Copied"
 - longPressOn:
     point: "50%,55%"
 - assertVisible: "Copy image"
@@ -108,7 +113,14 @@ onFlowComplete:
       - extendedWaitUntil:
           visible: "(Save to Files|Save Image)"
           timeout: 20000
-      - tapOn: "Close"
+      # The share sheet's own close button, at its top trailing corner: a "Close" (or its id, `header.closeButton`) the
+      # sheet's process reports lands off the button on iOS 27, so the sheet stayed up (2026-12-12).
+      - waitForAnimationToEnd
+      - tapOn:
+          point: "90%,12%"
+      - extendedWaitUntil:
+          notVisible: "(Save to Files|Save Image)"
+          timeout: 10000
       - tapOn: "Close"
       - extendedWaitUntil:
           visible: ".*Downloaded"

@@ -41,16 +41,18 @@ fn refuse_in_thread(hub: &Hub, bot: &str, what: &str) -> Result<()> {
 }
 
 /// The bot a call to the servers that are the bot's own (`routines`, `team`) acts as. The bot's chat in a group is
-/// the bot there, as its own chat is, but for `message_bot`: the room is a conversation in the open, where bots talk by
-/// @-mention. A thread on a routine run or on another bot's request is its bot there, as that turn was when it ran in
-/// the chat (a run saves its progress and sets follow-ups; an asked bot runs its own routine); a thread on the bot's own
-/// work is refused.
+/// the bot there, as its own chat is, but for `message_bot` in a group the user made: the room is in the open, where
+/// bots talk by @-mention (two bots' conversation is where `message_bot` goes). A thread on a routine run is its bot
+/// there, as that turn was when it ran in the chat (a run saves its progress and sets follow-ups); a thread on the bot's
+/// own work is refused.
 pub fn acting_as(hub: &Hub, bot: &str, what: &str) -> Result<String> {
     let Some(cfg) = hub.store.bot(bot)?.map(|row| row.config).filter(BotConfig::is_thread) else {
         return Ok(bot.to_owned());
     };
     if cfg.is_group_chat() {
-        if what == MESSAGE_BOT {
+        let conversation = crate::chat::group::chats::group_id(&cfg.id)
+            .and_then(|group| crate::chat::team::conversation::get(&hub.store, group));
+        if what == MESSAGE_BOT && conversation.is_none() {
             analytics::capture(hub, Event::GroupMessageBotRefused, serde_json::Map::new());
             bail!(
                 "message_bot isn't available in a group chat: the room talks in the open. @-mention the bot in your \
@@ -342,9 +344,9 @@ fn target(hub: &Hub, chat: &str) -> Result<Target, Refusal> {
         let words = users_words(hub, chat);
         return Ok(Target { owner, chat: tasks::TaskChat::Group(group), words, hops });
     }
-    // Another bot's request, a routine run (a thread's): their reply goes elsewhere, and so would the report's.
+    // A routine run (a thread's): its reply goes elsewhere, and so would the report's.
     let own_chat = hub.runtime(chat).lane.is_some_and(|lane| lane.chat == chat);
-    if !own_chat || hub.team.answering(chat) {
+    if !own_chat {
         let why = anyhow!("add_task works only in your own chat with the user: its report comes back there");
         return Err((Admission::Elsewhere, why));
     }
@@ -850,7 +852,7 @@ mod tests {
         assert_eq!(continues, 1, "one notice a turn, however often the bot tries");
         // A reply turn's chain (counted by team) brakes work it adds too.
         hub.work.answering("bot", 0);
-        hub.team.start_turn("bot", crate::chat::team::Turn::Chat(1));
+        hub.team.start_turn("bot", 1);
         let (outcome, _) = admit(&hub, "bot", &json!({"title": "Dig", "brief": "Look"})).expect_err("a reply's chain");
         assert_eq!(outcome, Admission::Usage);
         let _ = std::fs::remove_dir_all(dir);

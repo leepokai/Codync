@@ -2,7 +2,7 @@ import { AUTO_MODE } from '@shared/agent-mode'
 import { defaultLimits } from '@shared/limits'
 import type { CallError } from '@shared/ipc'
 import { isChat, isReplyable, normalizeBot, quoteOf, type Bot, type BotDraft, type Entry, type GroupDraft } from '@shared/models'
-import { DEFAULT_THREADS, normalizeWork, wireMaxThreads } from '@shared/work'
+import { MAX_THREADS, normalizeWork, wireMaxThreads } from '@shared/work'
 import * as story from './story'
 import * as catalog from './catalog'
 import { DemoMcpClients } from './mcp-clients'
@@ -45,7 +45,7 @@ export class FakeHost {
     this.network = new DemoNetwork(computer, (network) => this.emit({ type: 'network', network }))
     for (const b of computer.bots) {
       // Each bot lives in its own folder and works on the demo's project (a git repository), as a host with projects has it.
-      const place = b.kind === 'group' ? { cwd: '', limits: defaultLimits() } : { limits: defaultLimits(), ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: DEFAULT_THREADS, slowNearLimit: false, slowNearLimitPercent: 75, pauseNearLimit: false, pauseNearLimitPercent: 90 }
+      const place = b.kind === 'group' ? { cwd: '', limits: defaultLimits() } : { limits: defaultLimits(), ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: null, slowNearLimit: false, slowNearLimitPercent: 75, pauseNearLimit: false, pauseNearLimitPercent: 90 }
       this.bots.set(b.id, normalizeBot({ ...b, ...place, createdAt: now - 86_400_000, mode: b.mode ?? AUTO_MODE }))
     }
     for (const s of computer.entries) this.add({ botId: s.botId, kind: s.kind, data: s.data }, s.id, now - s.at * 60_000, false)
@@ -133,9 +133,11 @@ export class FakeHost {
       : chat
   }
 
-  /** The permission cards in a chat still waiting on the user: its badge counts them until they're answered. */
+  /** The cards in a chat still waiting on the user (the host's `WAITING_CARD`): its badge counts them until they're
+   *  answered. */
   private waitingCards(chat: string) {
-    return this.entries.filter((e) => e.kind === 'permission' && e.botId === chat && e.data.status === 'pending').length
+    const waits = (e: Entry) => ((e.kind === 'permission' || !!e.data.decision) && e.data.status === 'pending') || e.data.connectionRequest?.status === 'pending'
+    return this.entries.filter((e) => e.botId === chat && waits(e)).length
   }
 
   // MARK: entries
@@ -222,7 +224,7 @@ export class FakeHost {
       case 'hello':
         return {
           hostId: this.hostId, computerId: this.computer.id, signKey: '', boxKey: '', cloud: null, name: this.computer.name,
-          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, botExport: true, planThreads: true, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus, autoResend: this.autoResend,
+          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, maxThreadsLimit: MAX_THREADS, botExport: true, planThreads: true, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus, autoResend: this.autoResend,
           urls: [], backends: [
             { id: 'claude', name: 'Claude Code', available: true, installed: true, signedIn: true, agentMcp: true, command: 'claude', installHint: '' },
             { id: 'codex', name: 'Codex', available: true, installed: true, signedIn: true, agentMcp: true, command: 'codex', installHint: '' },
@@ -349,15 +351,17 @@ export class FakeHost {
         return { path: '/Users/demo/code', parent: '/Users/demo', isGit: false, dirs: [{ name: 'pace', path: story.cwd, isGit: true }] }
       case 'memory':
         return {
-          shared: true, yours: { entries: [], used: 0, cap: 400 }, bot: { entries: [], used: 0, cap: 1200 },
+          shared: true, yours: { used: 0, cap: 400 }, bot: { used: 96, cap: 1200 },
+          files: { yours: { files: [], folder: '' }, bot: { files: demoNotes(), folder: '' } },
           dreams: [], projectMemory: null, memoryRev: 0,
         }
-      // The demo bots remember nothing yet: no notes, nothing from Claude Code, and editing is the installed app's.
-      case 'memoryFile':
-        return { file: str('file'), shared: b.shared === true, content: null, hash: null, description: null, body: null, path: '', versions: [] }
+      // Nothing is shared yet, nothing comes from Claude Code, and editing is the installed app's.
+      case 'memoryFile': {
+        const content = b.shared === true ? null : DEMO_MEMORY[str('file')] ?? null
+        return { file: str('file'), shared: b.shared === true, content, hash: content === null ? null : 'demo', description: null, body: null, path: '', versions: [] }
+      }
       case 'memoryImportSources':
         return { sources: [] }
-      case 'editMemoryLine':
       case 'saveMemoryFile':
       case 'renameMemoryFile':
       case 'deleteMemoryFile':
@@ -470,7 +474,7 @@ export class FakeHost {
     // A draft without the field keeps the stored one; a new bot starts at the host's default.
     const maxThreads = 'members' in draft ? undefined
       : draft.maxThreads !== undefined ? draft.maxThreads
-      : existing ? wireMaxThreads(existing.maxThreads) : DEFAULT_THREADS
+      : existing ? wireMaxThreads(existing.maxThreads) : null
     const brakes = 'members' in draft ? {} : {
       slowNearLimit: draft.slowNearLimit ?? existing?.slowNearLimit ?? false,
       slowNearLimitPercent: draft.slowNearLimitPercent ?? existing?.slowNearLimitPercent ?? 75,
@@ -489,6 +493,35 @@ export class FakeHost {
 }
 
 /** Bot `id`'s own folder, where it lives. */
+/** What a demo bot remembers about the work: its `MEMORY.md` and the notes it points at. */
+const DEMO_MEMORY: Record<string, string> = {
+  'MEMORY.md': `## codync
+- Open a pull request into dev; never merge locally → codync/feedback/merge-via-pr.md
+- UI changes land in every client together
+
+## General
+- Keep designs minimal, and show a concrete example when explaining one
+`,
+  'codync/feedback/merge-via-pr.md': `---
+description: How changes reach dev; read before merging
+---
+
+- Open a pull request into dev and let CI run. Why: a local merge skips the checks.
+`,
+  'projects/release.md': `---
+description: Release steps and where the checklist lives
+---
+
+- A version bump on main is the only release trigger.
+`,
+}
+
+function demoNotes() {
+  return Object.entries(DEMO_MEMORY).filter(([name]) => name !== 'MEMORY.md').map(([name, content]) => ({
+    bot: null, name, hash: 'demo', description: /^description: (.*)$/m.exec(content)?.[1] ?? null, tokens: Math.ceil(content.length / 4), deleted: false, updatedAt: Date.now(),
+  }))
+}
+
 function home(id: string) {
   return { cwd: `/Users/demo/.codync/bots/${id}/workspace`, managedWorkspace: true }
 }

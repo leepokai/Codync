@@ -1,5 +1,6 @@
 """Self-check for pr-gate.py: python3 tools/pr-gate-test.py"""
 
+import datetime
 import importlib.util
 import pathlib
 import sys
@@ -40,12 +41,130 @@ greptile_check = {"__typename": "CheckRun", "name": "Greptile Review", "status":
 vercel = {"__typename": "StatusContext", "context": "Vercel", "state": "SUCCESS"}
 assert gate.ci([ok, skipped, vercel, greptile_check]) == ("pass", [])
 assert gate.ci([ok, running]) == ("pending", [])
-assert gate.ci([running, failed]) == ("fail", ["test"])
+assert gate.ci([running, failed]) == ("pending", ["test"])
+assert gate.ci([ok, failed]) == ("fail", ["test"])
 assert gate.ci([]) == ("pending", [])
 assert gate.ci([greptile_check]) == ("pending", [])
 
-base = {"head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "awaiting_approval": [],
-        "approved": [], "greptile": {"score": 4, "commit": head, "current": True}}
+# A release pull request needs the iPhone's macOS checks passed; one into dev never waits for them.
+kit = {"__typename": "CheckRun", "workflowName": "iOS Kit", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}
+shards = [{**kit, "workflowName": "iOS e2e", "name": f"iPhone simulator · {i} of 3"} for i in (1, 2, 3)]
+reconnect = {**kit, "workflowName": "iOS e2e", "name": "iphone-reconnect"}
+assert gate.missing([ok], "dev") == []
+assert gate.missing([ok, kit, *shards], "main") == ["iOS e2e / iphone-reconnect"]
+assert gate.missing([kit, *shards, {**reconnect, "conclusion": "SKIPPED"}], "main") == ["iOS e2e / iphone-reconnect"]
+assert gate.missing([kit, *shards, reconnect], "main") == []
+# Every shard the names count must pass; none started yet is the job missing.
+running = {**shards[1], "status": "IN_PROGRESS", "conclusion": None}
+assert gate.missing([kit, shards[0], running, shards[2], reconnect], "main") == ["iOS e2e / iPhone simulator · 2 of 3"]
+assert gate.missing([kit, shards[0], reconnect], "main") == ["iOS e2e / iPhone simulator · 2 of 3",
+                                                             "iOS e2e / iPhone simulator · 3 of 3"]
+assert gate.missing([kit, reconnect], "main") == ["iOS e2e / iPhone simulator"]
+# The same name in another workflow doesn't count.
+assert gate.missing([kit, *[{**s, "workflowName": "Other"} for s in shards], reconnect], "main") == [
+    "iOS e2e / iPhone simulator"]
+
+# A fix into dev needs its Prove check; only its `proven` job, on a PR that leaves the check alone, counts as proof.
+prove = {**kit, "workflowName": "Prove", "name": "prove"}
+proof = {**kit, "workflowName": "Prove", "name": "proven"}
+assert gate.missing([], "dev", "fix(host): x") == ["Prove / prove"]
+assert gate.missing([{**prove, "conclusion": "SKIPPED"}], "dev", "fix: x") == ["Prove / prove"]
+assert gate.missing([prove], "dev", "Fix(ios)!: x") == []
+assert gate.missing([], "dev", "feat(host): fix x") == []
+assert gate.proven([prove, proof], ["host/src/a.rs"])
+assert not gate.proven([prove, {**proof, "conclusion": "SKIPPED"}], [])
+for path in (".github/workflows/x.yml", "tools/pr-prove.mjs", "tools/temp-home.mjs", "tools/after-code-change/plan.mjs"):
+    assert not gate.proven([proof], [path]), path
+
+
+
+GREPTILE_P1 = '<a href="#"><img alt="P1" src="https://greptile-static-assets.s3.amazonaws.com/badges/p1.svg?v=9" align="top"></a> **x**'
+GREPTILE_P2 = GREPTILE_P1.replace("P1", "P2").replace("p1", "p2")
+CODEX_P1 = "**<sub><sub>![P1 Badge](https://img.shields.io/badge/P1-orange?style=flat)</sub></sub>  x**"
+ME = "leepokai"
+
+
+def thread(body, *replies, by="greptile-apps", resolved=True):
+    nodes = [(by, body), *replies]
+    return {"isResolved": resolved, "path": "a.py", "line": 3, "comments": {"nodes": [
+        {"author": {"login": a} if a else None, "body": b, "url": f"https://x/pull/1#discussion_r{i}"}
+        for i, (a, b) in enumerate(nodes)]}}
+
+
+def why(*threads):
+    return [f["why"] for f in gate.unhandled(list(threads), [])]
+
+
+# Every reviewer's thread needs someone else's reply and the resolve; a reviewer resolving it itself is no reply.
+assert why(thread(GREPTILE_P2, (ME, "naming stays, see a.py:3"))) == []
+assert why(thread(GREPTILE_P2)) == ["no reply"]
+assert why(thread(GREPTILE_P2, ("greptile-apps", "withdrawn"), (None, "gone"), ("github-actions", "me too"))) == ["no reply"]
+assert why(thread(GREPTILE_P2, (ME, "no: a.py:3"), resolved=False)) == ["unresolved"]
+assert why(thread("x", by="chatgpt-codex-connector"), thread("x", by="github-actions")) == ["no reply"] * 2
+assert why(thread("x", by=ME)) == []
+# A P0, P1 or unrated finding ends fixed or shown wrong.
+for body, by in ((GREPTILE_P1, "greptile-apps"), (CODEX_P1, "chatgpt-codex-connector"), ("x", "github-actions")):
+    assert why(thread(body, (ME, "won't fix, rare"), by=by))[0].startswith("no reply starting"), by
+    assert why(thread(body, (ME, "Fixed in 1a2b3c4: guard"), by=by)) == []
+    assert why(thread(body, (ME, "False positive: a.py:3 checks it"), by=by)) == []
+assert why(thread(GREPTILE_P1, (ME, "Fixed in the next push")))[0].startswith("no reply starting")
+found = gate.unhandled([thread(GREPTILE_P2), thread(CODEX_P1, by="chatgpt-codex-connector")], [])
+assert [f["severity"] for f in found] == ["P1", "P2"]
+assert found[0]["next"].endswith("then resolve the thread")
+
+
+def comment(body, login="greptile-apps[bot]"):
+    return {"user": {"login": login}, "body": body, "html_url": "https://x/pull/1#issuecomment-1"}
+
+
+# Greptile's findings outside the diff have no thread: each is answered by a comment holding its link.
+link = "https://github.com/leepokai/codync/blob/" + head + "/a.rs#L9"
+outside = comment(f'{gate.OUTSIDE}\n<h3>Comments Outside Diff</h3>\n\n- <img alt="P1" src="b.svg">&nbsp;**x** `a.rs:9` <a href="{link}">go</a>\n')
+assert [(f["severity"], f["path"], f["line"], f["url"]) for f in gate.unhandled([], [outside])] == [("P1", "a.rs", 9, link)]
+assert gate.unhandled([], [outside, comment(f"False positive: {link} is guarded", "github-actions[bot]")]) != []
+assert gate.unhandled([], [outside, comment(f"later: {link}", ME)]) != []
+assert gate.unhandled([], [outside, comment(f"False positive: {link} is guarded at a.rs:3", ME)]) == []
+assert gate.unhandled([], [outside, comment(f"False positive: {link}0 is guarded", ME)]) != []
+# Only what the comment lists now counts, one it can't read holds the merge, and others can't write it.
+assert gate.unhandled([], [comment(f"{gate.OUTSIDE}\nNo findings outside the diff remain.")]) == []
+assert gate.unhandled([], [comment(f"{gate.OUTSIDE}\nsomething new")])[0]["url"].endswith("issuecomment-1")
+assert gate.unhandled([], [comment(outside["body"], "someone")]) == []
+
+
+def codex(status, login="chatgpt-codex-connector[bot]"):
+    return comment('<!-- codex-review-state:v1 {"code_review":{"status":"%s"}} -->' % status, login)
+
+
+# Codex has reported once its own summary says its review ended; silence and others' comments are not a report.
+assert gate.codex_pending([codex("running")])
+assert gate.codex_pending([])
+assert gate.codex_pending([codex("completed", "someone")])
+assert not gate.codex_pending([codex("running"), codex("completed")])
+assert not gate.codex_pending([codex("failed")])
+
+now = datetime.datetime(2026, 1, 1, 12, tzinfo=datetime.timezone.utc)
+assert gate.waited_out([{"created_at": "2026-01-01T11:59:00Z"}, {"created_at": "2026-01-01T11:00:00Z"}], now)
+assert not gate.waited_out([{"created_at": "2026-01-01T11:45:00Z"}], now)
+assert not gate.waited_out([], now)
+
+# Sensitive paths need 5/5 into dev; a release into main keeps 4/5.
+for path in (".github/workflows/host.yml", "host/crates/agent/.github/workflows/ci.yml", "cloud/src/index.ts",
+             "relay/src/fcm.ts", "host/src/remote/crypto.rs", "apps/desktop/src/main/channel/crypto.ts",
+             "apps/ios/Kit/Sources/CodyncKit/Client/RelayCrypto.swift", "host/src/agent/auth/proxied.rs",
+             "host/crates/agent/src/acp/auth.rs", "host/src/market/oauth/device.rs", "host/src/market/vault.rs",
+             "tools/pr-gate.py", "tools/untrusted-vm.py", "tools/pr-security-scan.py", "docs/guides/security-check.md",
+             ".env.production.example", "apps/ios/NotificationService/NotificationService.swift", ".greptile/config.json",
+             "apps/android/core/src/main/kotlin/com/codync/android/core/EncryptedChannel.kt"):
+    assert gate.sensitive([path]) == [path], path
+assert gate.sensitive(["host/src/hub.rs", "apps/desktop/src/renderer/views/Chat.tsx", "docs/guides/development.md",
+                       "AGENTS.md", ".github/pull_request_template.md"]) == []
+assert gate.min_score("dev", ["cloud/x"]) == 5
+assert gate.min_score("dev", []) == 4
+assert gate.min_score("main", ["cloud/x"]) == 4
+
+base = {"head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "awaiting_approval": [], "missing": [],
+        "approved": [], "proven": False, "require_proven": False, "greptile": {"score": 4, "commit": head, "current": True}, "min_score": 4, "unhandled": [],
+        "codex_pending": False, "waited_out": False, "title_problems": []}
 
 
 def decided(**change):
@@ -55,8 +174,24 @@ def decided(**change):
 
 
 assert decided() == (True, True, 0)
+assert decided(missing=["iOS e2e / iPhone simulator · 1 of 3"]) == (False, False, 2)
 assert decided(greptile={"score": 3, "commit": head, "current": True}) == (False, True, 1)
+assert decided(min_score=5) == (False, True, 1)
+assert decided(min_score=5, greptile={"score": 5, "commit": head, "current": True}) == (True, True, 0)
+# An unhandled finding holds a passing score, into dev and into main; a running Codex review settles nothing.
+assert decided(unhandled=[{"why": "unresolved"}]) == (False, True, 1)
 assert decided(greptile={"score": 5, "commit": old, "current": False}) == (False, False, 2)
+assert decided(codex_pending=True) == (False, False, 2)
+# A silent reviewer is waited for only so long, and the head is never ready without Greptile's score.
+assert decided(codex_pending=True, waited_out=True) == (True, True, 0)
+missing_review = {"score": None, "commit": None, "current": False}
+assert decided(greptile=missing_review, waited_out=True) == (False, False, 2)
+# A red check settles only once every run and reviewer is in; a conflict or a moved head, at once.
+assert decided(ci="fail", running=[3]) == (False, False, 2)
+assert decided(ci="fail", codex_pending=True) == (False, False, 2)
+assert decided(ci="fail", greptile=missing_review) == (False, False, 2)
+assert decided(ci="fail", greptile=missing_review, waited_out=True) == (False, True, 1)
+assert decided(mergeable="CONFLICTING", ci="pending", codex_pending=True) == (False, True, 1)
 # A call that just approved fork runs is never ready: those runs haven't started.
 assert decided(approved=[1, 2]) == (False, False, 2)
 assert decided(running=[3]) == (False, False, 2)
@@ -65,5 +200,12 @@ assert decided(mergeable="UNKNOWN") == (False, False, 2)
 assert decided(mergeable="CONFLICTING") == (False, True, 1)
 assert decided(ci="fail") == (False, True, 1)
 assert decided(head_moved=True) == (False, True, 4)
+# The shortcut asks for the proof: without it the gate is settled, not ready.
+assert decided(require_proven=True) == (False, True, 1)
+assert decided(require_proven=True, proven=True) == (True, True, 0)
+# A title the Prove check can't read holds the merge at once; a release into main is titled its own way.
+assert gate.title_problems("fix(host): keep the queue", "dev") == [] == gate.title_problems("release: 2.61.2", "main")
+assert gate.title_problems("bugfix: keep the queue", "dev")
+assert decided(title_problems=["x"]) == (False, True, 1)
 assert gate.exit_code({"pr": 1, "error": "HTTP 502"}) == 3
 print("ok")

@@ -1,5 +1,8 @@
 # Bots, projects and threads
 
+> Superseded in part (2.61.0): another bot's `message_bot` request is no longer a task or an exchange notice; it is
+> answered in [the two bots' conversation](../features/bot-collaboration.md#how-a-message-runs).
+
 Status (2026-11-30): every part below is built on `dev`; only [Open](#open) is left for the owner. Since then, threads also get computer use and Manage the team when their bot has them (under the computer lock and the team lock), a thread waiting on the user keeps its seat (2.55.0), group turns run in a member's chat in the group, and **Threads at once** can be Unlimited; how it all fits now: [bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work). One plan for where a bot lives, where its work happens and what a thread is given. It replaces
 the separate "bot home and projects" and "thread profile" plans. Answers part of stage A in
 [personal agent: daily and project work](personal-agent-experience.md). What is built, decided or only proposed:

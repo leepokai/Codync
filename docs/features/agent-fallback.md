@@ -359,7 +359,8 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   the step's place, `agentStep.step`, so two models of one login aren't both in use), and a ⋯ menu (Move
   up, Move down, Remove); "No fallbacks yet."; a caption; and the "Let the bot change its fallbacks" switch. Then, from
   a host that has it, the **Thread settings** switch; while it's on, **Threads' agent** (the threads' agent, model and
-  login, picked in place like the bot's own, with its rest line) and **Threads' fallbacks** (rows as above, with no
+  login, picked in place like the bot's own, with its rest line, and the chat agent card's footer: the threads' own
+  Permissions, Standard / Fast and Summarize long chats, [Thread settings](work.md#thread-settings)) and **Threads' fallbacks** (rows as above, with no
   **In use** chip, its caption naming the threads' agent). No sheet opens: every change goes into the form, which saves
   like the rest of it. The bot's own Agent row says when it resets.
 - **Chat**: one line where another agent took over ("Claude Code reached its usage limit (resets in 2 h). Codex carried
@@ -389,7 +390,7 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
 - **Terminal**: the bot form's Fallbacks field (←→ pick, space adds the next step (the bot's own agent on a login the
   chain doesn't have, then another agent on one, else the bot's own login again) or cycles a fallback's model,
   `a` changes its agent, `c` changes its login (the bot's own included: another model on it), `[`/`]` move, `x` removes) and "Bot edits" (whether the bot may change them),
-  then Thread settings (←→ or space turns it on or off), Threads' agent (←→ its agent, space its model, `c` its login profile) and
+  then Thread settings (←→ or space turns it on or off), Threads' agent (←→ its agent, space its model, `c` its login profile), Threads' Fast mode, Threads' summarize and Threads' permissions (the chat's fields' keys, from a host with `hello.threadOptions`) and
   Threads' fallbacks (the Fallbacks field's keys); while the bot is on a fallback the Settings page says which agent is in use, in the Agent card's words ("Using Codex: Claude Code reached its usage limit, resets 15:00", "Using Codex while Claude Code is signed out", "Claude Code has recovered; your next message goes back to it"),
   and `b` on its Agent field switches back; the chat and thread page headers say the same after ↪ ("↪ Using Codex: Claude
   Code reached its usage limit, resets 15:00", the recovered line as it is), a thread on a fallback has ↪ after its title

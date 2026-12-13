@@ -614,12 +614,9 @@ pub(in crate::tui) mod tests {
         assert_eq!(acts(&DetailRow::Recent(&done), true), [Open, Drop]);
         assert_eq!(acts(&DetailRow::Recent(&failed), true), [Drop, Retry], "no thread took it: nothing to open");
         assert_eq!(acts(&DetailRow::Recent(&stopped), true), [Open, Drop, Retry]);
-        // Another bot's request isn't tried again (that bot has its answer); a routine's run is.
-        let asked = WorkTask { source: Some(Source::Request(None)), ..failed.clone() };
+        // A routine's run is tried again too.
         let run = WorkTask { source: Some(Source::Routine), ..failed.clone() };
-        assert_eq!(acts(&DetailRow::Recent(&asked), true), [Drop], "A isn't offered on a request");
         assert_eq!(acts(&DetailRow::Recent(&run), true), [Drop, Retry]);
-        assert_eq!(WorkAct::keys(&DetailRow::Recent(&asked), Offers { cut_in: true, usage_guard: true }), ["D Drop"]);
         // Only work the bot added gives way to a task that cuts in.
         let live = [
             WorkTask { id: "w".into(), ..working.clone() },
@@ -770,7 +767,7 @@ pub(in crate::tui) mod tests {
     async fn work_that_needs_you_without_a_thread_opens_at_its_own_card_and_its_keys_answer_it() {
         let mut app = test_app();
         bot_with(&mut app, &BOX);
-        let work = json!([{"id": "n", "title": "Fix login", "status": "needsYou", "thread": null},
+        let work = json!([{"id": "n", "title": "Fix login", "status": "needsYou", "thread": null, "card": {"id": "its"}},
             {"id": "w1", "title": "Fix login", "status": "working", "thread": "thread-w1"}]);
         app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "work": work}})));
         let allow = json!([{"optionId": "ok", "name": "Allow", "kind": "allow_once"}]);

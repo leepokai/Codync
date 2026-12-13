@@ -136,6 +136,12 @@ impl Actor {
                 let kept = modes.and_then(|m| m.kept_id(wanted.as_deref().unwrap_or_default(), mode));
                 (mode.clone(), Some((notice, kept)))
             }
+            // Held without its modes (`Conn::modes_unread`): asked for as it is; refused, the turn doesn't start.
+            Switch::Missing if modes.is_none() && conn.modes_unread.as_deref() == Some(sid) => {
+                crate::analytics::approvals_sync_failed(&self.hub, crate::analytics::ApprovalsStage::Unread);
+                let id = wanted.clone().unwrap_or_default();
+                (Mode { name: id.clone(), id, description: None }, None)
+            }
             Switch::Missing => {
                 let message = format!(
                     "{} doesn't have {}, the mode this bot works in, so this turn didn't start. Pick another under \

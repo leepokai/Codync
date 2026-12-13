@@ -147,8 +147,8 @@ fn records_versions_and_indexes_live_notes() {
     assert_eq!(versions(&conn, Some("a"), "trips.md", 10).unwrap().len(), 2);
 
     let text = index(&conn, "a", true).unwrap().render(|bot| bot.map_or("/s".into(), |b| format!("/b/{b}")), None);
-    assert!(text.contains("Shared with the user's other bots, in /s:\n- home.md: (no description)"), "{text}");
-    assert!(text.contains("This bot's own, in /b/a:\n- people.md: The user's family and friends ("), "{text}");
+    assert!(text.contains("## Shared with the user's other bots, in /s\n\n- home.md: (no description)"), "{text}");
+    assert!(text.contains("## This bot's own, in /b/a\n\n- people.md: The user's family and friends ("), "{text}");
     assert!(
         !text.contains("trips.md") && !text.contains("- MEMORY.md"),
         "deleted notes and MEMORY.md aren't listed: {text}"
@@ -264,7 +264,7 @@ fn past_its_budget_the_index_lists_folders_and_the_notes_changed_last() {
     assert!(text.contains("Changed last:\n- projects/topic-79.md: "), "the newest first: {text}");
     assert!(!text.contains("topic-0.md"), "the oldest waits for read_memory: {text}");
     assert!(text.contains(" more: read_memory without a file lists them all"), "{text}");
-    let listed = text.split("This bot's own, in /b/a:\n").nth(1).unwrap();
+    let listed = text.split("## This bot's own, in /b/a\n\n").nth(1).unwrap();
     assert!(tokens::estimate(listed) <= INDEX_BUDGET + 30, "{listed}");
 
     let few = listing(&layer(&conn, Some("a")).unwrap()[..3], INDEX_BUDGET, None);

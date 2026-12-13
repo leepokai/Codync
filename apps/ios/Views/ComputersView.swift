@@ -64,26 +64,29 @@ struct ComputersView: View {
         .codyncSheet(item: $access) { target in
             AccessRequestView(computer: target.computer, pending: accounts.pendingAccess[target.id])
         }
-        .codyncDialog(L10n.tr("Remove {name}?").replacingOccurrences(of: "{name}", with: confirmForget?.name ?? "computer"),
+        .confirmation(L10n.tr("Remove {name}?").replacingOccurrences(of: "{name}", with: confirmForget?.name ?? "computer"),
                       isPresented: Binding(get: { confirmForget != nil }, set: { if !$0 { confirmForget = nil } }),
                       message: "Its bots and conversations stay on that computer. You can pair again any time.") {
-            [DialogAction("Remove", destructive: true) {
-                if let c = confirmForget { Task { await app.removeComputer(c.id) } }
+            // Taken now: the system dialog clears `confirmForget` before it runs the action.
+            let target = confirmForget
+            return [DialogAction("Remove", destructive: true) {
+                if let c = target { Task { await app.removeComputer(c.id) } }
             }]
         }
-        .codyncDialog("Revoke this iPhone's access to \(confirmRevoke?.name ?? "the computer")?",
+        .confirmation("Revoke this iPhone's access to \(confirmRevoke?.name ?? "the computer")?",
                       isPresented: Binding(get: { confirmRevoke != nil }, set: { if !$0 { confirmRevoke = nil } }),
                       message: "You can ask for access again; the computer will show a new code to confirm.") {
-            [DialogAction("Revoke", destructive: true) {
-                if let c = confirmRevoke { Task { await app.revokeAccess(c.computerId) } }
+            // Taken now: the system dialog clears `confirmRevoke` before it runs the action.
+            let target = confirmRevoke
+            return [DialogAction("Revoke", destructive: true) {
+                if let c = target { Task { await app.revokeAccess(c.computerId) } }
             }]
         }
         // What failed here (removing, revoking, refreshing) shows over this sheet, not under it at the root,
-        // where the same error clears with this one. In place: a failure right after a confirmation comes
-        // while that dialog's cover is still fading out, and a second cover can't present over it.
-        .codyncDialog("Something went wrong", isPresented: Binding(
+        // where the same error clears with this one.
+        .notice("Something went wrong", isPresented: Binding(
             get: { accounts.lastError != nil }, set: { if !$0 { accounts.lastError = nil } }
-        ), message: accounts.lastError, cancel: "OK", inPlace: true) { [] }
+        ), message: accounts.lastError)
     }
 
     private struct AccessTarget: Identifiable {
@@ -222,7 +225,7 @@ private struct ComputerRows: View {
             }
             return items
         }
-        .codyncDialog("Computer name", isPresented: $renaming, message: "Leave it empty to use the hostname.",
+        .textPrompt("Computer name", isPresented: $renaming, message: "Leave it empty to use the hostname.",
                       field: DialogField("Name", text: $newName)) {
             [DialogAction("Save") { store.setComputerName(newName.trimmingCharacters(in: .whitespacesAndNewlines)) }]
         }
@@ -379,8 +382,33 @@ private struct ComputerNotificationsRow: View {
 
     var body: some View {
         Group {
-            if allowed == true {
-                Toggle(isOn: Binding(get: { store.computer.notifications ?? true }, set: { app.setNotifications(store.computer.id, $0) })) {
+            let level = store.computer.notificationLevel ?? .all
+            // A level the switch can't say keeps its menu while the computer is away and hasn't said it has levels.
+            if allowed == true, store.hello?.notificationLevels == true || !level.fitsSwitch {
+                VStack(alignment: .leading, spacing: 4) {
+                    let picker = ChoicePicker(selection: Binding(get: { level }, set: { app.setNotificationLevel(store.computer.id, $0) }),
+                                              options: NotificationLevel.allCases.map { ($0, $0.label) }, detail: \.detail)
+                        .accessibilityIdentifier("computer.notificationLevel")
+                    // A long level name doesn't fit beside the title: the menu moves under it rather than breaking the word.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            RowLabel("Push notifications", systemImage: "bell").fixedSize()
+                            Spacer(minLength: 0)
+                            picker.fixedSize()
+                        }
+                        VStack(alignment: .trailing, spacing: 8) {
+                            RowLabel("Push notifications", systemImage: "bell").frame(maxWidth: .infinity, alignment: .leading)
+                            picker
+                        }
+                    }
+                    Text(L10n.tr(level.summary))
+                        .font(.footnote)
+                        .foregroundStyle(Palette.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else if allowed == true {
+                Toggle(isOn: Binding(get: { store.computer.notificationLevel != .off },
+                                     set: { app.setNotificationLevel(store.computer.id, $0 ? .all : .off) })) {
                     RowLabel("Push notifications", systemImage: "bell")
                 }
                 .toggleStyle(.codync)

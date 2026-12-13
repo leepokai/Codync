@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { api, attach, openDetails, openPage, sandbox, setPref, workBot } from './sandbox.ts'
+import { api, attach, keepPrefs, openDetails, openPage, sandbox, setPref, workBot } from './sandbox.ts'
 
 // Stage 7 of docs/plans/bots-projects-threads.md: a git project's Shared folders, a new thread's place, and a thread
 // without a bot in a folder of its own.
@@ -114,6 +114,8 @@ test('a thread started in a New worktree has the shared folders linked and the .
 test('a thread without a bot starts in a folder of its own', async () => {
   test.setTimeout(60_000)
   const { browser, page } = await attach()
+  // It picks a grouping in the list's menu, which the sandbox keeps after the run.
+  const restorePrefs = await keepPrefs(page, ['threadsGroup'])
   const threads = join(sandbox().home, 'threads')
   const before = new Set(existsSync(threads) ? readdirSync(threads) : [])
   const text = `Say hello ${Date.now()}`
@@ -144,6 +146,7 @@ test('a thread without a bot starts in a folder of its own', async () => {
     await expect(groups.getByText(text)).toBeVisible()
     await expect(page.locator('.thread-group').filter({ hasText: /[0-9a-f]{8}-[0-9a-f]{4}-/ })).toHaveCount(0)
   } finally {
+    await restorePrefs()
     // ponytail: the ended thread stays in the sandbox's Recent (and its folder until the task leaves the box): no API
     // names the hidden box of threads without a bot to drop it; add one if another spec needs a clean list.
     await openPage(page, 'Bots').catch(() => {})

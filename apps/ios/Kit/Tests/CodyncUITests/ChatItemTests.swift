@@ -212,3 +212,40 @@ import Testing
     // An hourly routine's runs start a moment over an hour apart.
     #expect(lines([run("a", "A"), run("a", "A", after: 3_600_500)]) == ["—", "Routine · A (2)"])
 }
+
+/// Show routine runs off hides a run's line and its automatic retry; a failure that waits on the user, "Created
+/// routine" and a workflow's lines (a `runId`, no routine) stay.
+@Test func hidingRoutineRunsKeepsWhatTheUserNeeds() {
+    func notice(_ seq: Int64, _ text: String, routine: String? = "a", runId: String? = nil, retry: Bool? = nil,
+                style: String? = nil) -> Entry {
+        var data = EntryData(text: text)
+        data.routineId = routine
+        data.runId = runId
+        data.retry = retry
+        data.style = style
+        return Entry(id: "e\(seq)", seq: seq, botId: "b", rev: seq, kind: "notice", turn: 1, data: data,
+                     createdAt: seq * 1000, updatedAt: 0)
+    }
+    let entries = [
+        notice(1, "Created routine: A"),
+        notice(2, "Routine · A", runId: "r", style: "info"),
+        notice(3, "Routine could not finish: limit. Trying again in 5 minutes.", runId: "r", retry: false, style: "info"),
+        notice(4, "Routine could not finish: timed out", runId: "r", retry: true, style: "error"),
+        notice(5, "Workflow · Release", routine: nil, runId: "wr"),
+    ]
+    #expect(entries.showingRoutineRuns(false).map(\.data.text)
+        == ["Created routine: A", "Routine could not finish: timed out", "Workflow · Release"])
+    #expect(entries.showingRoutineRuns(true) == entries)
+}
+
+@Test func requestsInARowInOneConversationBetweenBotsAreOneLine() {
+    func asked(_ seq: Int64, _ conversation: String) -> Entry {
+        var data = EntryData(text: "Review it")
+        data.conversation = ConversationLink(id: conversation, name: "Dex", status: "completed")
+        return Entry(id: "e\(seq)", seq: seq, botId: "b", rev: seq, kind: "notice", turn: 1, data: data, createdAt: seq, updatedAt: 0)
+    }
+    let runs = ChatItem.build([asked(1, "dex"), asked(2, "dex"), asked(3, "owen"), asked(4, "dex")]).compactMap { item -> [String]? in
+        if case .conversation(let run) = item.kind { run.map(\.id) } else { nil }
+    }
+    #expect(runs == [["e1", "e2"], ["e3"], ["e4"]])
+}

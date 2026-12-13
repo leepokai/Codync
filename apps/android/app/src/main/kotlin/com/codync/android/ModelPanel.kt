@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -28,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -36,7 +38,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentModels
 import com.codync.android.core.Bot
-import com.codync.android.core.Compaction
 import com.codync.android.core.Login
 import com.codync.android.core.LoginSeat
 import com.codync.android.core.ModelOption
@@ -57,9 +58,10 @@ private const val NEWEST = 6
  * ones first and the rest under "More models", each with what it's for and a check on the one in use; a typed ID the
  * agent doesn't list is offered as a model ID, and a pull reads the list from the agent again. Under them one card holds
  * the model's effort (a slider) and its other settings and Fast mode (where [setFast] is given and the agent has it), the
- * bottom when the chat is summarized ([compaction], where [setCompaction] is given: [CompactionPicker]) and the
+ * bottom when the chat is summarized ([compaction], where given: [CompactionPicker]) and the
  * permission control (the [mode], where [setMode] is given: [ModeMenu]; Read only, no choice, for a plan thread: [readOnly]), then [notes];
- * with [locked] (the bot's own settings while a fallback runs) Fast mode, the summarizing and the mode show as they are. Picking a
+ * with [locked] (the bot's own settings while a fallback runs) Fast mode, the summarizing and
+ * the mode show as they are. Picking a
  * model keeps the panel open, so its settings can follow; another model starts without settings. [bot] is nil for a
  * thread without one. [status] is its first row on a fallback or a thread's own pick ([ModelStatusRow]); [seatNote] says
  * when a resting login of the agent row resets.
@@ -67,8 +69,8 @@ private const val NEWEST = 6
 @Composable internal fun ModelPanel(state: AppState, store: AppStore, backend: String, loginProfile: String?, model: String?,
     options: Map<String, String>, choose: (String?, Map<String, String>) -> Unit, fast: Boolean?, setFast: ((Boolean) -> Unit)?,
     bot: Bot?, seats: List<LoginSeat>, pickSeat: (Login) -> Unit, notes: List<Pair<String, Color>> = emptyList(),
-    mode: String? = null, setMode: ((String) -> Unit)? = null, compaction: Compaction? = null,
-    setCompaction: ((Compaction) -> Unit)? = null, status: (@Composable () -> Unit)? = null,
+    mode: String? = null, setMode: ((String) -> Unit)? = null, compaction: CompactionControl? = null,
+    status: (@Composable () -> Unit)? = null,
     seatNote: (Login) -> String? = { null }, readOnly: Boolean = false, locked: String? = null, modifier: Modifier = Modifier) {
     val models = rememberModelCatalog(state, store::agentModels, backend, loginProfile)
     val catalog = models.catalog
@@ -91,10 +93,12 @@ private const val NEWEST = 6
         ?: if (custom != null || (listed && found.isNotEmpty())) null
         else if (listed) "No results" else "This agent doesn't advertise a model list. Leave Default or enter a model ID."
     // While locked, the bot's own agent's list: Fast mode and the mode are that agent's, not the fallback's.
-    val ownModes = if (locked == null) null else bot?.let { state.modelLists[modelListKey(it.backend, it.loginProfile)] }
+    val ownModes = if (locked == null || bot == null) null else state.modelLists[modelListKey(bot.backend, bot.loginProfile)]
     val showsFast = setFast != null && if (locked != null && bot != null) ownModes.showsFast(bot.backend, fast == true, bot)
         else catalog.showsFast(backend, fast == true, bot)
-    fun pick(id: String) { if (id != value) choose(id.ifEmpty { null }, emptyMap()) }
+    // A pick ends the search's typing: the keyboard goes, so Back then closes the panel instead of only the keyboard.
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun pick(id: String) { keyboard?.hide(); if (id != value) choose(id.ifEmpty { null }, emptyMap()) }
     // The one in use is never folded away.
     LaunchedEffect(catalog == null) { if (found.drop(NEWEST).any { it.first == value }) showsOlder = true }
 
@@ -135,7 +139,7 @@ private const val NEWEST = 6
         }
         // While searching, the list gets the room the keyboard leaves.
         if (!searching) SettingsCard(catalog, model, options, { choose(model, it) }, mode, setMode, if (showsFast) setFast else null,
-            fast == true, bot?.fastModeRefusal, compaction?.let { c -> setCompaction?.let { CompactionControl(c, bot, it) } }, readOnly,
+            fast == true, bot?.fastModeRefusal, compaction, readOnly,
             locked, ownModes)
         if (!searching && notes.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -152,7 +156,9 @@ private const val NEWEST = 6
     val addsLogin = agentBackends(state).firstOrNull { it.id == backend && it.loginProfiles != null }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DropdownMenu({
+        // The chip takes what the row has left and ellipsizes, so a long name ("Claude Code (not installed) · …") never
+        // squeezes Search out of the row.
+        Box(Modifier.weight(1f)) { DropdownMenu({
             seats.map { seat ->
                 MenuItem(seat.name, selected = seat.login == current, verbatim = true, detail = seatNote(seat.login)) { if (seat.login != current) pickSeat(seat.login) }
             } +
@@ -163,8 +169,7 @@ private const val NEWEST = 6
                 Text(seats.firstOrNull { it.login == current }?.name ?: backend, style = Type.subheadline, color = Palette.secondary, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
             }
-        }
-        Spacer(Modifier.weight(1f))
+        } }
         if (loadingFirst) Spinner(14.dp, Modifier.semantics { contentDescription = "Loading available models" })
         IconButton(if (searching) "Close search" else "Search models", if (searching) "xmark" else "magnifyingglass", action = toggleSearch)
     }

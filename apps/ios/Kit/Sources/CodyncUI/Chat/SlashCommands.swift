@@ -92,12 +92,11 @@ enum SlashCommands {
 
     /// Built-in commands, then the skills the bot has on (a group's: any member's), whose name or
     /// title holds `query`, then a bot's agent's own commands whose name holds it. `members` are a group's bots;
-    /// `hostVersion` is the computer's host's; `plans`, whether it opens plan threads (`hello.planThreads`).
-    /// Mid-text (`place`), only the skills (the agent's own among them), and none on a host that reads a skill only at a
-    /// message's start. `inThread`: a task's thread, where Codync's own commands (`/side`, `/new`, `/plan`, the bot's own
+    /// `plans`: whether the computer opens plan threads (`hello.planThreads`).
+    /// Mid-text (`place`), only the skills (the agent's own among them). `inThread`: a task's thread, where Codync's own commands (`/side`, `/new`, `/plan`, the bot's own
     /// chat's) don't run, so only the skills and the agent's commands are there (the desktop's `chatCommands`).
     static func list(for bot: Bot?, members: [Bot] = [], query: String, place: SlashTrigger.Place = .wholeDraft,
-                     skills: [InstalledSkill], hostVersion: String? = nil, plans: Bool = false, inThread: Bool = false) -> [SlashCommand] {
+                     skills: [InstalledSkill], plans: Bool = false, inThread: Bool = false) -> [SlashCommand] {
         guard let bot else { return [] }
         let owners = bot.isGroup ? members : [bot]
         let own = skills.filter { skill in owners.contains { $0.skills.contains(skill.id) } }.map {
@@ -113,9 +112,9 @@ enum SlashCommands {
                          logo: $0.source.symbol == nil ? bot.runningAgent : nil)
         }).filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
         if place == .midText {
-            return readsMidText(hostVersion) ? own.filter(matches) + agent.filter(\.isSkill) : []
+            return own.filter(matches) + agent.filter(\.isSkill)
         }
-        return ((inThread ? [] : builtIn(bot, hostVersion: hostVersion, plans: plans)) + own).filter(matches) + agent
+        return ((inThread ? [] : builtIn(bot, plans: plans)) + own).filter(matches) + agent
     }
 
     /// The list in runs by where each command comes from: Codync (`agent` nil), or the agent that lists it.
@@ -131,9 +130,9 @@ enum SlashCommands {
     }
 
     /// A draft that is just a built-in command (`/new`): sending it runs the command.
-    static func builtIn(for bot: Bot?, draft: String, hostVersion: String? = nil, plans: Bool = false) -> SlashCommand? {
+    static func builtIn(for bot: Bot?, draft: String, plans: Bool = false) -> SlashCommand? {
         guard let bot, let name = query(draft.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
-        return builtIn(bot, hostVersion: hostVersion, plans: plans).first { $0.name == name }
+        return builtIn(bot, plans: plans).first { $0.name == name }
     }
 
     /// `/<name> rest` (or just `/<name>`) for one of `commands`: drawn as one capsule leading a sent bubble, while the
@@ -189,7 +188,7 @@ enum SlashCommands {
     @MainActor static func all(for botId: String, in model: BotStore, inThread: Bool = false) -> [SlashCommand] {
         let bot = model.bots[botId]
         return list(for: bot, members: bot.map(model.members(of:)) ?? [], query: "", skills: model.installedSkills,
-                    hostVersion: model.hostVersion?.version, plans: model.startsPlans, inThread: inThread)
+                    plans: model.startsPlans, inThread: inThread)
     }
 
     /// The bot whose commands a sent message's capsules stand for: a thread's entry carries the thread's id, so in a
@@ -201,39 +200,18 @@ enum SlashCommands {
         all(for: botId(of: entry, in: thread), in: model, inThread: thread != nil)
     }
 
-    /// The first host that answers `/side` off to the side; an older one would run it as a turn of the bot's.
-    static let sideHost = "2.55.0"
-
-    /// The first host that reads a `/<skill id>` later in a message too; an older one reads only one starting it.
-    static let midTextSkillHost = "2.57.1"
-
-    /// The first host that draws `/new`'s *New session* divider; with an older one only the bot menu's confirmed New
-    /// session shows, since nothing in the chat would show `/new` ran.
-    static let newSessionHost = "2.57.3"
-
-    /// Whether the computer's host reads a skill later in a message (one whose version isn't known yet counts as new).
-    static func readsMidText(_ hostVersion: String?) -> Bool {
-        !(hostVersion.map { AppVersion.isBelow($0, midTextSkillHost) } ?? false)
-    }
-
     /// In a bot's own chat, a side question, a new session and, on a computer that has them (`plans`), a plan thread; a
     /// group has none. Fast mode isn't one: the model panel and the bot's settings set it.
-    private static func builtIn(_ bot: Bot, hostVersion: String?, plans: Bool) -> [SlashCommand] {
+    private static func builtIn(_ bot: Bot, plans: Bool) -> [SlashCommand] {
         if bot.isGroup { return [] }
         // A host command: one read-only question from the chat so far; a group has no single chat to ask about.
-        let side = hostVersion.map({ !AppVersion.isBelow($0, sideHost) }) ?? true
-            ? [SlashCommand(name: "side", icon: "questionmark.circle", title: "Side question",
-                            detail: "Ask one question about the chat so far, without tools or a new turn",
-                            action: .side)]
-            : []
+        let side = SlashCommand(name: "side", icon: "questionmark.circle", title: "Side question",
+                                detail: "Ask one question about the chat so far, without tools or a new turn", action: .side)
         // The bot menu's New session, typed: no confirm, typing it is the ask.
-        let newSession = hostVersion.map({ !AppVersion.isBelow($0, newSessionHost) }) ?? true
-            ? [SlashCommand(name: "new", icon: "arrow.counterclockwise", title: "New session",
-                            detail: "Start over with a fresh context; the messages above stay in the chat",
-                            action: .newSession)]
-            : []
+        let newSession = SlashCommand(name: "new", icon: "arrow.counterclockwise", title: "New session",
+                                      detail: "Start over with a fresh context; the messages above stay in the chat", action: .newSession)
         // A host command too: a thread that plans with the user, read only, before any work starts.
-        return side + newSession + (plans ? [plan] : [])
+        return [side, newSession] + (plans ? [plan] : [])
     }
 
     /// `/plan <topic>`: a plan thread on the topic, opened with the chat's last messages.

@@ -140,6 +140,17 @@ time separator, so an hourly routine's runs stay together). A run's notice is to
 `routineId` by its fields: it has a `runId`, no `retry` key and isn't `error` style (hosts before 2.21 wrote failures without `retry`). `routine_notice_opened` reports each tap with the line's
 `count`.
 
+**Show routine runs** (Settings › Chat; each device's own choice like Show thinking details, on by default; terminal:
+`^k`, kept in `tui-routine-runs`) off leaves routines' run lines out of the chats: the notices with a `routineId` and a
+`runId` that aren't `error` style (`isRoutineStatus` on each client), i.e. "Routine · <name>" and the automatic "Trying
+again" failure lines. A workflow's lines (a `runId`, no `routineId`), a run's reply, an `error` failure (with or without its retry button: it alerts and may wait on the user),
+"Created/Updated routine" and everything in Threads and the needs-you rows still show; the host still writes every
+notice, so turning it back on brings them back. A loaded page that is all hidden lines leaves the chat short, so a
+chat that doesn't fill the view keeps paging earlier messages on its own until it does or the history ends: the
+desktop's `ChatLog` while it can't scroll (stopping at a page that brought nothing until the reader asks), the iPhone
+while the earlier row stays in sight, Android's earlier row counting only the rows the chat shows, and the terminal
+while the chat sits at its top. `routine_runs_shown` (`on`) reports each switch.
+
 Every bot's runs are tasks: one with computer use or Manage the team on too, whose threads have both (under the
 computer and team locks). A successful run alerts with its
 reply through normal encrypted push delivery; a failed or interrupted one leaves a

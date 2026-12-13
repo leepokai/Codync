@@ -7,14 +7,54 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.61.0
+## 2.62.0
 ### zh-Hant
-- 同一個機器人的 thread 可以直接互傳訊息，訊息標示來自哪個 thread；Limits 可限制則數。
-- 同一個例行任務連續執行時，聊天裡只顯示一行並標上次數。
+- Bot 分享的 PDF 和文字檔（含程式碼、Markdown）點一下就能在 App 裡預覽，不用先下載。
+- 記憶頁直接顯示完整的 MEMORY.md，點一下就能編輯；筆記改用資料夾整理。Bot 會在對話之間自己把記憶分好主題、合併重複的內容。需要更新到這一版才能繼續使用。
+- 每台電腦的推播通知可以選等級：關閉、全部、重要、只在要我處理時。沒在等的消息會靜靜送到通知中心。單一 Bot 也能在編輯頁指定自己的通知等級。
+- 機器人問你問題時，不再多推一則「Task complete」。
+- Linux 電腦用 X11 或 Sway 時，bot 不用開遠端畫面也能使用電腦（Ubuntu 22.04 也可以）。
+- 主機重新啟動時，agent 正在等你回答的權限或問題卡片會在下方重新詢問，舊卡片標示「已在下方重新詢問」，不再留下無法回答的卡片。
 
 ### en-US
-- A bot's threads can now message each other directly.
-- A routine that runs again and again now takes one line in the chat, with a count.
+- Tap a PDF or text file a bot shared (code and Markdown too) to preview it in the app, without downloading it first.
+- Memory now shows the whole MEMORY.md, one tap to edit, with notes in folders. Between chats the bot sorts it by topic and merges repeats itself. This version is required.
+- Each computer's notifications now have a level: Off, All, Important or Only when needed. What you aren't waiting for arrives silently. Bots can have their own.
+- A bot's question no longer also sends "Task complete".
+- On Linux with X11 or Sway, bots can use the computer with remote screen off (Ubuntu 22.04 included).
+- When the host restarts while the agent waits on your answer, its permission or question card is asked again below, and the old card reads "Asked again below" instead of being left unanswerable.
+
+## 2.61.2
+### zh-Hant
+- 「同時幾個 thread」現在預設無上限，也可以改成指定數量（1–99），直接輸入數字；設定移到 Limits 第一列。
+
+### en-US
+- Threads at once is now unlimited by default, or any number from 1 to 99 typed in directly; the setting moved to the top of Limits.
+
+## 2.61.1
+### zh-Hant
+- 機器人的問題、登入和密碼要求會亮黃點直到回答；密碼和連接器要求 24 小時後過期；修正重啟後 plan 卡在「需要你」。
+- 指令標籤前面加上來源圖示，和電腦版一致。
+- 機器人之間的訊息現在是可以打開、加入的對話；需要更新到這一版。
+- 同一個機器人的 thread 可以互傳訊息。
+- 例行任務連續執行只顯示一行並標上次數，也可在設定隱藏。
+- 模型面板可直接改 thread 的權限、Fast 模式與摘要時機。
+- 確認對話框與錯誤提示改成和 iPhone 一樣，點外面或按返回即可取消。
+- thread 的分支或資料夾移到右上角「⋯」選單，點一下複製路徑。
+- 返回清單時保留搜尋；鍵盤的搜尋鍵會收起鍵盤；選好模型後按一次返回就關閉面板。
+- TalkBack 會分開朗讀面板、對話框與顏色選單裡的每個項目；送出的訊息會平順地滑上去。
+
+### en-US
+- Questions keep the amber dot until answered.
+- Commands show their source's icon.
+- Bot-to-bot messages are a conversation; update required.
+- A bot's threads can message each other.
+- Repeated routine runs take one line.
+- A thread's model panel sets its permissions and Fast mode.
+- Confirmations look like the iPhone's.
+- A thread's folder is in the ⋯ menu.
+- Lists keep their search on Back.
+- TalkBack reads sheets and dialogs item by item.
 
 ## 2.60.0
 ### zh-Hant

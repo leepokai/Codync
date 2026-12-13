@@ -277,7 +277,7 @@ const mcp = {
   },
   async run(t, mark) {
     const bot = await t.bot();
-    await t.api("editMemoryLine", { botId: bot.id, new: MEMORY_WORD });
+    await t.api("saveMemoryFile", { botId: bot.id, file: "MEMORY.md", base: null, content: `- ${MEMORY_WORD}\n` });
     // The servers are up once a turn has run (an agent may connect them after its first request).
     completed(await t.send(bot.id, "CODYNC-WARM: hello").done);
     const approving = t.answerCards(bot.id, "allow_once");
@@ -359,7 +359,7 @@ const mode = {
 };
 
 /** `/compact`: Claude Code summarizes the conversation (`compact_boundary`), the chat says so, and the session goes
- * on, loaded again with the new system prompt (a row of claude-code.md). */
+ * on in the same process, its system prompt unchanged (a row of claude-code.md). */
 const compaction = {
   name: "compaction",
   agents: ["claude"],

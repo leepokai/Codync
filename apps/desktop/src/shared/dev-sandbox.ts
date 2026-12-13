@@ -39,11 +39,21 @@ const CI_ACCOUNT = /^sandbox-ci-/i
 /** Longer than any CI job: after this, a CI account is one its run failed to delete. */
 const CI_ACCOUNT_LIFETIME = 2 * 60 * 60 * 1000
 
+type ClerkUser = { id: string; emails: string[]; createdAt?: number }
+
+const isTestAccount = ({ emails }: ClerkUser) => emails.length > 0 && emails.every((e) => TEST_ACCOUNT.test(e))
+const isCiAccount = ({ emails }: ClerkUser) => emails.some((e) => CI_ACCOUNT.test(e))
+const isOld = ({ createdAt = 0 }: ClerkUser, now: number) => now - createdAt >= CI_ACCOUNT_LIFETIME
+
 /** The Clerk users `--prune` deletes: sandbox test accounts (every email a `sandbox-*+clerk_test` one) that no sandbox folder on this computer owns, a CI run's only once it is surely over. Any other user never matches. */
-export function orphanTestAccounts<T extends { id: string; emails: string[]; createdAt?: number }>(users: T[], sandboxNames: string[], now = Date.now()) {
+export function orphanTestAccounts<T extends ClerkUser>(users: T[], sandboxNames: string[], now = Date.now()) {
   const owned = new Set(sandboxNames.map((name) => testAccountEmail(name).toLowerCase()))
-  const running = ({ emails, createdAt = 0 }: T) => emails.some((e) => CI_ACCOUNT.test(e)) && now - createdAt < CI_ACCOUNT_LIFETIME
-  return users.filter((user) => user.emails.length > 0 && user.emails.every((e) => TEST_ACCOUNT.test(e)) && !user.emails.some((e) => owned.has(e.toLowerCase())) && !running(user))
+  return users.filter((user) => isTestAccount(user) && !user.emails.some((e) => owned.has(e.toLowerCase())) && (!isCiAccount(user) || isOld(user, now)))
+}
+
+/** The CI test accounts a run left behind (cancelled or killed before its cleanup step): `sandbox-ci-*` ones older than any CI job. What each CI cleanup sweeps, so they never pile up to Clerk's user limit. */
+export function staleCiAccounts<T extends ClerkUser>(users: T[], now = Date.now()) {
+  return users.filter((user) => isTestAccount(user) && user.emails.every((e) => CI_ACCOUNT.test(e)) && isOld(user, now))
 }
 
 /** `Codync Dev (feat-x)` for `~/.codync-dev-feat-x`; any other host data folder shows by its name. */

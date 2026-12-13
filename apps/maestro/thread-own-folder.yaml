@@ -1,5 +1,6 @@
 # A thread without a bot works in a folder Codync makes for it: the phones name that folder "Own folder", never its id,
-# in the Threads list (one Own folder group for all such threads) and in the thread's header. The phone must already
+# in the Threads list (one Own folder group for all such threads) and in the thread's ⋯ menu, where it works over Copy
+# path, which copies the full path (not in the composer's row: a phone's has no room for it). The phone must already
 # be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes); the flow
 # starts its own thread there:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-own-folder \
@@ -60,7 +61,22 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Message this thread"
     timeout: 30000
-# Where it works, beside the agent: the folder's name, not its path (the agent's own reply may still quote the path).
-- assertVisible: "Own folder"
+# Where it works is no longer in the composer's row, beside the agent: it's in the ⋯ menu, in Copy folder path's place,
+# the folder's name over Copy path, not its path (the agent's own reply may still quote the path).
+- assertNotVisible: "Own folder"
 - takeScreenshot: thread-own-folder-thread
+- tapOn:
+    id: "thread-more"
+# By Copy path, which only the menu has: the thread's own title starts with "Own folder" too, behind the menu.
+- extendedWaitUntil:
+    visible: ".*Copy path.*"
+    timeout: 5000
+- assertVisible: ".*Own folder.*"
+- assertNotVisible: "Copy folder path"
+- takeScreenshot: thread-own-folder-menu
+# A tap copies the path and closes the menu.
+- tapOn: ".*Copy path.*"
+- extendedWaitUntil:
+    notVisible: ".*Copy path.*"
+    timeout: 5000
 - runFlow: subflows/thread-back.yaml

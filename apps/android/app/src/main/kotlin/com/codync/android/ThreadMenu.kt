@@ -4,6 +4,8 @@ import com.codync.android.core.Bot
 import com.codync.android.core.WorkAction
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
+import com.codync.android.core.WhereKind
+import com.codync.android.core.whereLine
 import com.codync.android.core.wherePath
 import com.codync.android.core.workActions
 import com.codync.android.design.MenuItem
@@ -23,6 +25,8 @@ internal class ThreadMenuActions(
     /** Back to the login its thread fell back from, while it runs on a fallback: its title names that login, in English
      *  ("Switch back to Claude Code"), which the menu translates. */
     val switchBack: StatusAction? = null,
+    /** The computer's home folder, which the where item shows as `~`. */
+    val home: String,
     val copy: (String) -> Unit,
 )
 
@@ -46,9 +50,18 @@ internal fun threadMenuItems(task: WorkTask, bot: Bot, on: ThreadMenuActions): L
         MenuItem(action.title, icon = action.symbol, destructive = action.destructive, divider = index == 0 && go.isNotEmpty(), enabled = on.enabled) { on.run(action) }
     }
     val copies = listOfNotNull(MenuItem("Copy title", icon = "doc.on.doc", divider = true) { on.copy(task.title) },
-        task.wherePath?.let { MenuItem("Copy folder path", icon = "folder") { on.copy(it) } })
+        whereItem(task, on))
     // Drop takes it out of the box for good: last, apart, in red.
     val drop = listOfNotNull(MenuItem("Drop", icon = "xmark", destructive = true, divider = true, enabled = on.enabled) { on.run(WorkAction.Drop) }
         .takeIf { WorkAction.Drop in actions })
     return go + inBox + copies + drop
+}
+
+/** Where its thread works (its worktree's branch, else its folder) over Copy path; a tap copies the full path. */
+private fun whereItem(task: WorkTask, on: ThreadMenuActions): MenuItem? {
+    // An empty folder names no place: nothing to show or copy.
+    val path = task.wherePath ?: return null
+    val place = whereLine(task, on.home) ?: return null
+    // "Own folder" is a phrase to translate; a branch or a folder is shown as it is.
+    return MenuItem(place.text, icon = place.kind.symbol, verbatim = place.kind != WhereKind.Own, detail = "Copy path") { on.copy(path) }
 }

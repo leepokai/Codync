@@ -25,10 +25,6 @@ class SlashCommandsTest {
         assertEquals("no Fast mode: the model panel sets it", listOf("side", "new", "review"), SlashCommands.list(bot, "", skills).map { it.name })
         assertFalse("a bare /side fills in the question", SlashCommands.builtIn(bot, "/side")!!.newSession)
         assertNull("/fast reaches the agent as typed", SlashCommands.builtIn(bot, "/fast"))
-        assertNull("an older host would run it as a turn", SlashCommands.builtIn(bot, "/side", hostVersion = "2.54.0"))
-        assertTrue(SlashCommands.list(bot, "side", skills, hostVersion = "2.54.0").none { it.name == "side" })
-        assertNull("an older host draws no divider", SlashCommands.builtIn(bot, "/new", hostVersion = "2.57.2"))
-        assertTrue(SlashCommands.builtIn(bot, "/new", hostVersion = "2.57.3")?.newSession == true)
         assertTrue("a bare /new starts a new session, with no confirm", SlashCommands.builtIn(bot, " /new ")!!.newSession)
         assertNull("a group has no session of its own", SlashCommands.builtIn(Bot("g", "Team", kind = "group"), "/new"))
         assertTrue(SlashCommands.list(Bot("g", "Team", kind = "group"), "", skills).isEmpty())
@@ -100,9 +96,6 @@ class SlashCommandsTest {
         assertEquals("by title too", listOf("code-review"), SlashCommands.list(claude, "Review", skills, place = SlashPlace.MidText).map { it.name })
         val group = Bot("g", "Team", kind = "group", members = listOf("b"))
         assertEquals(listOf("pdf", "code-review"), SlashCommands.list(group, "", skills, listOf(claude), place = SlashPlace.MidText).map { it.name })
-        assertEquals(2, SlashCommands.list(claude, "", skills, hostVersion = "2.57.1", place = SlashPlace.MidText).size)
-        assertTrue("an older host reads a skill only at the start",
-            SlashCommands.list(claude, "", skills, hostVersion = "2.56.2", place = SlashPlace.MidText).isEmpty())
     }
 
     @Test fun `a bot's agent commands follow its skills, matched by name, and fill in`() {
@@ -202,7 +195,6 @@ class SlashCommandsTest {
         assertEquals(listOf("pdf", "tidy"), mid.map { it.name })
         assertEquals(listOf(null, "claude"), SlashCommands.groups(mid).map { it.first })
         assertEquals(listOf("tidy"), SlashCommands.list(bot, "ti", skills, place = SlashPlace.MidText).map { it.name })
-        assertTrue("an older host", SlashCommands.list(bot, "", skills, hostVersion = "2.56.2", place = SlashPlace.MidText).isEmpty())
         val all = SlashCommands.list(bot, "", skills)
         assertEquals(listOf("side", "new", "pdf", "tidy", "compact"), all.map { it.name })
         assertEquals("the agent's skill is a capsule anywhere", listOf(4 until 9), SlashCommands.capsuleWords("fix /tidy now", all, later = true))

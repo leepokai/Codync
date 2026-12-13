@@ -61,7 +61,7 @@ public struct CloudComputerSection: View {
             }
             .codyncSheet(isPresented: $showsNew) { NewCloudComputerSheet(store: store) }
             .codyncSheet(item: $keyFor) { CloudKeySheet(store: store, provider: $0.hosting.provider) }
-            .codyncDialog(confirm?.title ?? "", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
+            .confirmation(confirm?.title ?? "", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
                           message: confirm?.message) {
                 guard let target = confirm else { return [] }
                 return [DialogAction(target.action, destructive: true) {
@@ -73,7 +73,7 @@ public struct CloudComputerSection: View {
                     }
                 }]
             }
-            .codyncDialog("Rename cloud computer", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
+            .textPrompt("Rename cloud computer", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
                           field: DialogField("Name", text: $newName)) {
                 // Read as the dialog shows: closing clears `renaming`.
                 let target = renaming

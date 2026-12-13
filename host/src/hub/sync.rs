@@ -176,6 +176,20 @@ mod tests {
 
         hub.set_entry(&first.id, &json!({"status": "answered"})).unwrap();
         assert_eq!(badges(), [(json!(1), json!(1))], "answering one card sends the bot");
+
+        // A choice, a sign-in and a password request wait on the user too.
+        let notice = |data| hub.add_entry(&Lane::main("b"), EntryKind::Notice, 1, &data).unwrap();
+        notice(json!({"decision": true, "status": "pending"}));
+        notice(json!({"connectionRequest": {"kind": "agent", "status": "pending"}}));
+        let password = notice(json!({"connectionRequest": {"kind": "login", "status": "pending"}}));
+        assert_eq!(badges().last(), Some(&(json!(4), json!(4))));
+        assert_eq!(hub.bot_value("b").unwrap()["dot"], "needsYou");
+        assert_eq!(hub.store.totals().waiting, 4, "the icon counts them");
+        assert!(hub.store.waiting_cards("b").unwrap().iter().all(crate::store::Entry::waits_on_user));
+        // A restart keeps the requests: only approvals and choices expire.
+        hub.store.expire_pending().unwrap();
+        assert_eq!(hub.store.badge("b", 0).waiting, 2);
+        assert!(hub.store.entry(&password.id).unwrap().waits_on_user());
         std::fs::remove_dir_all(&dir).ok();
     }
 }

@@ -41,7 +41,8 @@ the user's alone) answer `reply: <their last line>`, after holding on any `PAUSE
 does. It takes any model (`session/set_model`, logged to `models.jsonl`).
 
 Arguments: `as=<name>`: a task's report says `on <name>` (which agent did it). `no-load`: the agent doesn't advertise `session/load`, so a
-session can't be picked up again. It always advertises `session/fork`, which no thread may take. `steer`: it takes a message into its running turn (`_session/steering`), and the turn's reply
+session can't be picked up again. `claude`: it says it is Claude's adapter, so it takes the instructions as a system prompt;
+each `session/load` is logged to `loads.jsonl`, and `COMPACT` in a thread's message summarizes its context. It always advertises `session/fork`, which no thread may take. `steer`: it takes a message into its running turn (`_session/steering`), and the turn's reply
 ends with `joined <the message>`; the bot's question (`tell_thread`'s `reply`) it answers at once with `Answer: <the question>` (`SLOW` in it: after 3 seconds), and
 the answer's turn in the chat replies `Answered: <the answer>`. A `no-start` file in its folder: it doesn't start.
 A `signedout` file: every prompt fails asking to sign in (ACP's -32000). `thread-signedout` / `thread-limit`: a thread's
@@ -84,6 +85,7 @@ CAN_STEER = "steer" in sys.argv
 HAS_TASKS = "tasks" in sys.argv
 AGENT = next((arg.removeprefix("as=") for arg in sys.argv if arg.startswith("as=")), None)
 HAS_MODES = "modes" in sys.argv
+IS_CLAUDE = "claude" in sys.argv
 MODES = {"currentModeId": "auto", "availableModes": [
     {"id": "default", "name": "Default"}, {"id": "auto", "name": "Auto"},
     {"id": "bypassPermissions", "name": "Bypass Permissions"},
@@ -405,7 +407,7 @@ def send_updates(session, updates, after=0):
         send({"method": "session/update", "params": {"sessionId": session, "update": update}})
 
 
-def thread(text):
+def thread(text, session):
     """A thread's turn on what the user wrote to its thread."""
     # An outside app's message (MCP) opens with a line naming the app, before its words.
     # A choice on its card quotes the card's question first.
@@ -416,6 +418,9 @@ def thread(text):
         notes.append(said(chat_tool("add_task", {"title": "Inner", "brief": "x"}), "Nested: ")[:60])
     if any("ASK" in word for word in words):
         notes.append(ask())
+    if any("COMPACT" in word for word in words):
+        send({"method": "session/update", "params": {"sessionId": session, "update": {
+            "sessionUpdate": "compaction_update", "compactionId": "c1", "status": "completed"}}})
     hold(" ".join(words))
     return f"Thread {' + '.join(words)}: " + "; ".join(notes)
 
@@ -530,7 +535,7 @@ def answer(text, session):
     if has(text, "passed_on") and not (has(text, "task_brief", turn="first") or has(text, "task_brief", turn="next")):
         return "Heard " + words_of(text)[-1]
     if note(text, "in_thread") is not None:
-        return thread(text)
+        return thread(text, session)
     if has(text, "task_brief"):
         return work(text, session)
     if has(text, "routine"):
@@ -637,6 +642,8 @@ for line in sys.stdin:
             "loadSession": CAN_LOAD, "sessionCapabilities": {"close": {}, "fork": {}}}, "_meta": {}}
         if CAN_STEER:
             initialized["_meta"]["steering"] = {"supported": True}
+        if IS_CLAUDE:
+            initialized["agentCapabilities"]["_meta"] = {"claudeCode": {}}
         if reports_tasks:
             initialized["_meta"]["jetbrains"] = {"air": {"version": 1, "capabilities": ["asyncTasks"]}}
         send({"id": message["id"], "result": initialized})
@@ -649,6 +656,8 @@ for line in sys.stdin:
         if method != "session/load":
             log("servers.jsonl", {"session": session, "servers": [s["name"] for s in servers]})
         opened = {} if method == "session/load" else {"sessionId": session}
+        if method == "session/load":
+            log("loads.jsonl", {"session": session})
         if HAS_MODES:
             modes.setdefault(session, MODES["currentModeId"])
             opened["modes"] = {**MODES, "currentModeId": modes[session]}

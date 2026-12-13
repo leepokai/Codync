@@ -63,7 +63,13 @@ onFlowComplete:
 - tapOn:
     text: "Copy image"
     waitToSettleTimeoutMs: 300
-- assertVisible: "Copied"
+# "Copied" shows for 1.5 s, less than a tap takes on the CI emulator: Android checks it in ImageViewerTest (on a
+# controlled clock), and the paste below proves the copy itself.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible: "Copied"
 - tapOn: "Close"
 - assertNotVisible: "Copy image"
 - longPressOn: "Ask ${output.bot.name}"

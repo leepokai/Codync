@@ -1,0 +1,395 @@
+//! Two working threads of one bot whose changes would conflict if merged now, found by code alone as part of the
+//! watchdog's look ([`super::watch`]; [overlap notice](../../../../docs/features/work.md#overlap-notice)). Each
+//! thread's worktree is snapshotted (uncommitted changes to tracked files included) and the two are merged in memory
+//! (`git merge-tree`, nothing on disk changes). A file counts when it conflicts, both threads changed it themselves
+//! (not what they merged in from the project's own branch) and it isn't one that conflicts all the time (generated,
+//! a lockfile, or one `.gitattributes` leaves out). The thread that started later is told, once per file, and owes no
+//! answer.
+
+use super::tasks::{self, Status, Task};
+use super::thread::{post_to, thread_of};
+use super::worktree::{Left, Worktree};
+use super::{peer, plan};
+use crate::LockExt;
+use crate::agent::bot::Cmd;
+use crate::analytics::{self, Event};
+use crate::chat::prompt::TOLD;
+use crate::hub::Hub;
+use crate::prompt::NoteKind;
+use crate::store::BotConfig;
+use anyhow::{Context as _, Result, bail};
+use serde_json::{Map, Value, json};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+/// The field of a host entry's `data` that marks the notice.
+pub const FIELD: &str = "overlap";
+/// The most files a notice names.
+const NAMED: usize = 8;
+/// Files a package manager writes, whose conflicts it resolves by running again (`*.lock` too).
+const LOCKFILES: [&str; 6] =
+    ["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "bun.lockb", "Package.resolved", "go.sum"];
+
+/// (earlier task, later task) → the files the later one was told about.
+// ponytail: gone with the host process, so a restart tells each pair once more; keep it on the task if that annoys.
+pub(super) type Told = HashMap<(String, String), HashSet<String>>;
+
+/// A thread's work as it is now.
+struct Side<'a> {
+    task: &'a Task,
+    tree: &'a Worktree,
+    /// The repository both sides must share.
+    repo: String,
+    /// A commit of its files as they are now.
+    now: String,
+    /// The files it changed itself.
+    own: HashSet<String>,
+}
+
+/// Looks at every bot's threads on the watchdog's beat, apart from its look: git that is slow or never answers holds
+/// up only this, never the reports' deadlines. A look still running skips the next. Called on the runtime.
+pub(super) fn start(hub: &Arc<Hub>) {
+    if hub.work.overlap_busy.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let (busy, hub) = (Arc::clone(hub), Arc::clone(hub));
+    let looking = tokio::task::spawn_blocking(move || {
+        for bot in tasks::bots(&hub.store) {
+            if let Some(cfg) = hub.store.bot(&bot).ok().flatten().filter(|row| !row.deleted).map(|row| row.config) {
+                look(&hub, &cfg, &tasks::load(&hub.store, &bot));
+            }
+        }
+    });
+    tokio::spawn(async move {
+        if let Err(error) = looking.await {
+            tracing::warn!(error = format!("{error:#}"), "the look for conflicting threads failed");
+        }
+        busy.work.overlap_busy.store(false, Ordering::Release);
+    });
+}
+
+/// Looks at `bot`'s working threads two by two, and tells the later of each pair about files that now conflict.
+pub(super) fn look(hub: &Arc<Hub>, bot: &BotConfig, tasks: &[Task]) {
+    let mut working: Vec<(&Task, &Worktree)> = tasks
+        .iter()
+        .filter(|t| t.status == Status::Working && peer::handed_out(t) && t.thread.is_some())
+        .filter_map(|t| t.worktree.as_ref().filter(|w| w.left == Left::InUse).map(|w| (t, w)))
+        .collect();
+    if working.len() < 2 {
+        return;
+    }
+    working.sort_by_key(|(t, _)| t.started_at);
+    let sides: Vec<Side> = working
+        .into_iter()
+        .filter_map(|(task, tree)| {
+            side(task, tree)
+                .inspect_err(|error| {
+                    tracing::warn!(task = task.id, error = format!("{error:#}"), "couldn't read a thread's changes");
+                    failed(hub, &task.id, Stage::Read);
+                })
+                .ok()
+        })
+        .collect();
+    for (i, later) in sides.iter().enumerate() {
+        for earlier in sides[..i].iter().filter(|e| e.repo == later.repo && e.tree.path != later.tree.path) {
+            match conflicts(earlier, later) {
+                Ok(files) if !files.is_empty() => tell(hub, &bot.id, earlier.task, later.task, files),
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(task = later.task.id, error = format!("{error:#}"), "couldn't try a merge");
+                    failed(hub, &later.task.id, Stage::Merge);
+                }
+            }
+        }
+    }
+}
+
+fn side<'a>(task: &'a Task, tree: &'a Worktree) -> Result<Side<'a>> {
+    let top = tree.path.as_str();
+    let repo = git(top, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    // The project's own branch, as the repository's checkout has it and as its remote does: what a thread merged in
+    // from there isn't its own work. Read from the worktree's own repository, which may not be the bot's folder.
+    let project: Vec<String> = ["HEAD", "@{upstream}"]
+        .iter()
+        .filter_map(|rev| git(top, &["--git-dir", &repo, "rev-parse", "--verify", "-q", rev]).ok())
+        .collect();
+    let index = git(top, &["rev-parse", "--path-format=absolute", "--git-path", "codync-overlap.index"])?;
+    let head = git(top, &["rev-parse", "HEAD"])?;
+    let stashed = plan::stash_commit(Path::new(top), Path::new(&index))?;
+    let now = if stashed.is_empty() { head.clone() } else { stashed };
+    let mut log = vec!["log", "--no-merges", "--no-renames", "--name-only", "--pretty=format:", "-z"];
+    log.extend([head.as_str(), "--not", tree.base()]);
+    log.extend(project.iter().map(String::as_str));
+    let committed = git(top, &log)?;
+    let uncommitted = git(top, &["diff", "--no-renames", "--name-only", "-z", &head, &now])?;
+    let own = names(&committed).chain(names(&uncommitted)).collect();
+    Ok(Side { task, tree, repo, now, own })
+}
+
+/// The files of a `-z` list.
+fn names(list: &str) -> impl Iterator<Item = String> {
+    list.split('\0').map(|name| name.trim_start_matches('\n')).filter(|name| !name.is_empty()).map(str::to_owned)
+}
+
+/// The files that conflict between the two, that both changed and that are worth a word.
+fn conflicts(a: &Side, b: &Side) -> Result<BTreeSet<String>> {
+    if a.own.is_disjoint(&b.own) {
+        return Ok(BTreeSet::new());
+    }
+    let mut merge = crate::git::blocking_command(Path::new(&b.tree.path));
+    merge.args(["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", &a.now, &b.now]);
+    let out = merge.output().context("running git merge-tree")?;
+    // 0: merges cleanly; 1: conflicts, listed after the tree's id.
+    match out.status.code() {
+        Some(0) => return Ok(BTreeSet::new()),
+        Some(1) => {}
+        _ => bail!("git merge-tree failed: {}", String::from_utf8_lossy(&out.stderr).trim()),
+    }
+    let listed = String::from_utf8_lossy(&out.stdout);
+    let both: Vec<String> =
+        names(&listed).skip(1).filter(|f| a.own.contains(f) && b.own.contains(f) && !lockfile(f)).collect();
+    if both.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let left_out = left_out(&b.tree.path, &both)?;
+    Ok(both.into_iter().filter(|f| !left_out.contains(f)).collect())
+}
+
+fn lockfile(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    Path::new(name).extension().is_some_and(|e| e == "lock") || LOCKFILES.contains(&name)
+}
+
+/// Those of `files` the repository's `.gitattributes` leaves out: generated (`linguist-generated`), binary (`-diff`),
+/// or marked `-codync-notice` (a file every change appends to).
+fn left_out(top: &str, files: &[String]) -> Result<HashSet<String>> {
+    let mut check = vec!["check-attr", "-z", "linguist-generated", "diff", "codync-notice", "--"];
+    check.extend(files.iter().map(String::as_str));
+    let answer = git(top, &check)?;
+    // Triples: path, attribute, value.
+    let fields: Vec<&str> = answer.split('\0').collect();
+    Ok(fields
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter(|t| match t[1] {
+            "linguist-generated" => matches!(t[2], "set" | "true"),
+            _ => matches!(t[2], "unset" | "false"),
+        })
+        .map(|t| t[0].to_owned())
+        .collect())
+}
+
+/// Tells `later`'s thread that `files` conflict with `earlier`'s, those it wasn't told about yet.
+fn tell(hub: &Arc<Hub>, bot: &str, earlier: &Task, later: &Task, files: BTreeSet<String>) {
+    let pair = (earlier.id.clone(), later.id.clone());
+    let new: Vec<String> = {
+        let told = hub.work.overlaps.locked();
+        files.into_iter().filter(|f| !told.get(&pair).is_some_and(|t| t.contains(f))).collect()
+    };
+    if new.is_empty() {
+        return;
+    }
+    let said = said(earlier, &new);
+    let data = json!({
+        "text": said, "from": "host", FIELD: true,
+        // The title and the file names are outside words.
+        TOLD: NoteKind::Overlap.element().data(&said).to_string(),
+    });
+    // Under the box's lock, so the task can't end in between.
+    let posted = tasks::change(hub, bot, |tasks| {
+        let Some(task) = tasks.iter().find(|t| t.id == later.id && t.status == Status::Working) else {
+            return Ok(None);
+        };
+        let thread = thread_of(&hub.store, task)?;
+        let (entry, queued) = post_to(hub, &thread, data)?;
+        Ok(Some((thread.id, queued.then_some(entry.id))))
+    });
+    let sent = posted.and_then(|posted| {
+        let Some((thread, steer)) = posted else { return Ok(false) };
+        if let Some(entry_id) = steer {
+            hub.send_cmd(&thread, Cmd::Steer { entry_id })?;
+        }
+        Ok(true)
+    });
+    match sent {
+        Ok(true) => {
+            let mut properties = Map::new();
+            properties.insert("files".into(), Value::from(new.len()));
+            analytics::capture(hub, Event::ThreadOverlapNoticed, properties);
+            hub.work.overlaps.locked().entry(pair).or_default().extend(new);
+        }
+        Ok(false) => {}
+        Err(error) => {
+            tracing::warn!(task = later.id, error = format!("{error:#}"), "couldn't tell a thread of a conflict");
+            failed(hub, &later.id, Stage::Tell);
+        }
+    }
+}
+
+/// Where a look for a conflict failed (`thread_overlap_failed`'s `stage`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Stage {
+    /// Snapshotting a thread's worktree or listing its own changes.
+    Read,
+    /// `git merge-tree`.
+    Merge,
+    /// Posting the notice in the thread.
+    Tell,
+}
+
+impl Stage {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Merge => "merge",
+            Self::Tell => "tell",
+        }
+    }
+}
+
+/// Reports `stage` failing for `task`, once a host run: the look comes back every few minutes.
+fn failed(hub: &Hub, task: &str, stage: Stage) {
+    if !hub.work.overlap_failures.locked().insert((task.to_owned(), stage)) {
+        return;
+    }
+    let mut properties = Map::new();
+    properties.insert("stage".into(), Value::from(stage.as_str()));
+    analytics::capture(hub, Event::ThreadOverlapFailed, properties);
+}
+
+fn said(earlier: &Task, files: &[String]) -> String {
+    // One line, whatever the title holds.
+    let title = earlier.title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut named = files.iter().take(NAMED).cloned().collect::<Vec<_>>().join(", ");
+    if files.len() > NAMED {
+        named = format!("{named} and {} more", files.len() - NAMED);
+    }
+    format!(
+        "Codync noticed that you and the thread \"{title}\" ({}) changed the same lines: merged now, these would \
+         conflict: {named}. If you need to agree on something, {} it; if it is a small conflict, carry on, and \
+         whoever merges second resolves it. This needs no reply.",
+        earlier.id,
+        super::tools::TELL
+    )
+}
+
+/// Whether `task` was told of a conflict, or is the one another was told about (`thread_messaged`'s `afterOverlap`).
+pub(super) fn involved(hub: &Hub, a: &str, b: &str) -> bool {
+    let told = hub.work.overlaps.locked();
+    told.contains_key(&(a.to_owned(), b.to_owned())) || told.contains_key(&(b.to_owned(), a.to_owned()))
+}
+
+/// Runs git in `dir`; its output, trimmed of line ends.
+fn git(dir: &str, args: &[&str]) -> Result<String> {
+    let mut command = crate::git::blocking_command(Path::new(dir));
+    // Paths are paths, never patterns.
+    command.arg("--literal-pathspecs").args(args);
+    let out = command.output().context("running git")?;
+    if !out.status.success() {
+        bail!("git {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim_end_matches('\n').to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::calls::context::tests::{bot, hub};
+
+    fn run(dir: &Path, args: &[&str]) {
+        let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false"];
+        all.extend(args);
+        git(&dir.to_string_lossy(), &all).expect("git");
+    }
+
+    fn write(dir: &Path, file: &str, text: &str) {
+        std::fs::write(dir.join(file), text).expect("written");
+    }
+
+    /// A repository with two worktrees, and a box whose two tasks work in them, of a bot whose own folder is another
+    /// repository.
+    fn setup(root: &Path) -> (Arc<Hub>, BotConfig) {
+        let own = root.join("own");
+        std::fs::create_dir_all(&own).expect("folder");
+        run(&own, &["init", "-q", "-b", "main"]);
+        write(&own, "memory.md", "one\n");
+        run(&own, &["add", "."]);
+        run(&own, &["commit", "-qm", "own"]);
+        let main = root.join("main");
+        std::fs::create_dir_all(&main).expect("folder");
+        run(&main, &["init", "-q", "-b", "dev"]);
+        for file in ["code.txt", "notes.md", "Cargo.lock", "shared.txt"] {
+            write(&main, file, "one\n");
+        }
+        write(&main, ".gitattributes", "notes.md -codync-notice\n");
+        run(&main, &["add", "."]);
+        run(&main, &["commit", "-qm", "start"]);
+        let base = git(&main.to_string_lossy(), &["rev-parse", "HEAD"]).expect("head");
+        let hub = hub();
+        let owner = bot("b1", "Mika", &own.to_string_lossy());
+        hub.store.save_bot(&owner).expect("saved");
+        let tasks: Vec<Value> = [("a", "OAuth", 1), ("b", "Capsule", 2)]
+            .into_iter()
+            .map(|(id, title, started)| {
+                let path = root.join(id);
+                run(&main, &["worktree", "add", "-q", "-b", id, &path.to_string_lossy()]);
+                let thread = BotConfig { thread_of: Some("b1".into()), ..bot(&format!("thread-{id}"), "Mika", "/tmp") };
+                hub.store.save_bot(&thread).expect("saved");
+                let path = path.to_string_lossy();
+                json!({"id": id, "title": title, "brief": "x", "status": "working", "order": 1, "createdAt": 0,
+                    "startedAt": started, "thread": thread.id,
+                    "worktree": {"branch": id, "path": path, "cwd": path, "base": base}})
+            })
+            .collect();
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &Value::from(tasks).to_string()).expect("saved");
+        (hub, owner)
+    }
+
+    fn notices(hub: &Hub, thread: &str) -> Vec<String> {
+        let history = hub.store.history(thread, i64::MAX, 20).expect("read");
+        history.iter().filter(|e| e.data[FIELD] == true).map(|e| e.data["text"].to_string()).collect()
+    }
+
+    #[tokio::test]
+    async fn the_later_thread_hears_once_of_lines_both_changed() {
+        let root = std::env::temp_dir().join(format!("codync-overlap-{}", uuid::Uuid::new_v4()));
+        let (hub, owner) = setup(&root);
+        let (a, b) = (root.join("a"), root.join("b"));
+        let check = || look(&hub, &owner, &tasks::load(&hub.store, "b1"));
+
+        // One committed, one not; the lockfile and the file left out conflict too.
+        for file in ["code.txt", "notes.md", "Cargo.lock"] {
+            write(&a, file, "from a\n");
+            write(&b, file, "from b\n");
+        }
+        run(&a, &["commit", "-qam", "a"]);
+        // The project's branch moves, and `b` merges it in: `shared.txt` isn't b's own change.
+        let main = root.join("main");
+        write(&main, "shared.txt", "from dev\n");
+        run(&main, &["commit", "-qam", "dev"]);
+        write(&a, "shared.txt", "from a\n");
+        run(&b, &["stash", "-q"]);
+        run(&b, &["merge", "-q", "dev"]);
+        run(&b, &["stash", "pop", "-q"]);
+
+        check();
+        check();
+        let told = notices(&hub, "thread-b");
+        assert_eq!(told.len(), 1, "once: {told:?}");
+        assert!(told[0].contains("OAuth") && told[0].contains("code.txt"), "{told:?}");
+        for quiet in ["notes.md", "Cargo.lock", "shared.txt"] {
+            assert!(!told[0].contains(quiet), "{quiet}: {told:?}");
+        }
+        assert!(notices(&hub, "thread-a").is_empty(), "the earlier one isn't told");
+        assert!(involved(&hub, "b", "a"));
+        // It waits for the running turn to end, and the task isn't over before it is read.
+        let history = hub.store.history("thread-b", i64::MAX, 20).expect("read");
+        let notice = history.iter().find(|e| e.data[FIELD] == true).expect("posted");
+        assert!(crate::chat::work::never_interrupts(&notice.data));
+        assert_eq!(hub.store.queued_messages("thread-b").expect("read").len(), 1);
+        std::fs::remove_dir_all(&root).expect("removed");
+    }
+}

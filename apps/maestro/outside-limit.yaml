@@ -3,7 +3,8 @@
 # second, dashed card below the seats' (no heading of their own; Maestro can't assert the dash, so look at the
 # outside-limit screenshot in light and dark), each with an ⓘ that says what outside the limit means; the
 # reply's row opens the group's chat. Run it as `tasks.yaml` says (signed in and paired
-# with the worktree's sandbox, HOST_PORT, HOST_TOKEN and TASK_AGENT passed with `-e`).
+# with the worktree's sandbox), passing HOST_PORT, HOST_TOKEN and, as `tools/maestro-run.mjs` reads it from here:
+#   -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
   - tasks

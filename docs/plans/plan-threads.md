@@ -83,7 +83,7 @@ Two traps the research turned up:
   started from the chat). The terminal has no new-thread page; `/plan` is its way in.
 - **The lead bot asks**: when it judges a piece of work needs a plan first, `open_plan` posts a card in its chat
   (**Open plan thread** / **Not now**). Only the yes opens the plan thread, with the same `Planning · <title>` notice;
-  Not now ends the card and nothing opens. Only the lead bot lists the tool.
+  Not now ends the card and nothing opens. The card alerts as one that needs the user. Only the lead bot lists the tool.
 
 A plan thread opened from the chat starts with the chat's last messages (the `/side` snapshot, and the message a
 `/plan` replies to), shown in the thread as one folded **From the chat** block (the first user message's
@@ -145,7 +145,9 @@ the card's press (`respondDecision`, or the option typed) and `/start`, both the
 - **Snapshot**: kept on the plan task as `context`, given in the thread's instructions every session, so a session that
   starts over is told it again.
 - **Copy**: `copy_of` holds the user's folder when the agent works on a copy (`setup.cwd` is the copy).
-- **Start card**: `start_card` holds the open card's entry id.
+- **Start card**: `start_card` holds the last start card's entry id. Whether it is still open is read from the card
+  itself (`plan::open_start_card`): a host restart expires the card without the plan hearing of it
+  (`plan_work_answered` `restart`), and the plan then reads open, not Needs you, and may propose again.
 
 ### Seats, dispatch and status
 
@@ -226,10 +228,11 @@ Deny picks the agent's `reject_once` option (else `reject_always`, else `cancell
 user's (`plan::copy`, under the cache folder's `codync-plan-copies`, or `CODYNC_PLAN_COPIES`, which test hosts point
 into their own folder): a git folder with commits gets a clone of its
 own (`--shared`, its remote removed, so its refs, stash and config aren't the user's) checked out at `git stash create`
-(its uncommitted tracked changes included, untracked files not), any other folder a
+(its uncommitted tracked changes included, untracked files not; run on a copy of the user's index that keeps its
+time, so another git command holding `index.lock` there, such as the bot's folder being saved, doesn't stop it), any other folder a
 plain copy without `node_modules`, `target`, `build`, `.build` (at most 20,000 files and 500 MB). The agent is told
 the folder is a copy and names the user's. The working thread runs in the user's folder. The copy is removed with the
-plan. Its git commands drop inherited `GIT_*` variables (`git::blocking_command`), as every host git call does.
+plan. A copy that can't be made refuses the plan thread (`plan_open_refused` `reason: copy`). Its git commands drop inherited `GIT_*` variables (`git::blocking_command`), as every host git call does.
 
 **The command classifier** (`plan::classify::readonly_command`, pure, unit-tested; fails closed): shell words, a pipe
 only when every stage passes; refused: `;`, `&`, `&&`, `||`, newlines, redirection, substitution (`$(`, backticks),
@@ -406,12 +409,12 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 | Event | Properties |
 | --- | --- |
 | `plan_opened` | `via` (`command`, `bot`), `agent`, `hold` (`mode`, `gate`, `copy`), `snapshot` (lines carried) |
-| `plan_open_refused` | `reason` (`group`, `not_a_bot`, `limit`, `ceiling`, `not_lead`, `invalid`) |
+| `plan_open_refused` | `reason` (`group`, `not_a_bot`, `limit`, `ceiling`, `not_lead`, `invalid`, `copy`: the throwaway copy of its folder couldn't be made) |
 | `plan_saved` | `version`, `size` (`small`, `medium`, `large`) |
 | `plan_request_gated` | `kind`, `verdict` (`allowed`, `denied`), `reason` (`kind`, `no_command`, `not_listed`, `operator`, `flag`, `data_folder`, `script`, `background`), `browser` (an ego-browser command) |
 | `plan_mode_restored` | `agent` (it left its read-only mode mid-session) |
 | `plan_work_proposed` | `version`, `parts` |
-| `plan_work_answered` | `outcome` (`started`, `not_yet`, `changes`, `superseded`) |
+| `plan_work_answered` | `outcome` (`started`, `not_yet`, `changes`, `superseded`, `stopped`, `restart`) |
 | `plan_work_started` | `via` (`card`, `command`), `threads`, `version` |
 | `plan_viewed` (iOS, Android, desktop) | `version` |
 | `plan_link_opened` (iOS, Android) | `to` (`working`, `plan`), `stacked` |

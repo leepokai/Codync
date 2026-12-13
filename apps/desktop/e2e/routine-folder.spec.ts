@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'nod
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, openDetails, openPage, setPref, workAgent } from './sandbox.ts'
+import { api, attach, keepPrefs, openDetails, openPage, setPref, workAgent } from './sandbox.ts'
 
 type Saved = { routines: { id: string; name: string; folder?: string | null }[] }
 
@@ -17,6 +17,8 @@ async function openEditor(page: Page, bot: string, routine: string) {
 
 test("a routine's folder is picked in its editor, its run works there, and clearing it puts it back to the bot's", async () => {
   const { browser, page } = await attach()
+  // It picks a grouping in the list's menu, which the sandbox keeps after the run.
+  const restorePrefs = await keepPrefs(page, ['threadsGroup'])
   const name = `Routine folder e2e ${Date.now()}`
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'codync-routine-folder-')))
   let botId: string | undefined
@@ -71,6 +73,7 @@ test("a routine's folder is picked in its editor, its run works there, and clear
     await expect(page.locator('aside.sidebar').getByRole('group', { name, exact: true }).locator('[data-thread-row="Elsewhere"]')).toBeVisible()
     await openPage(page, 'Bots')
   } finally {
+    await restorePrefs()
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     rmSync(dir, { recursive: true, force: true })
     await page.evaluate(() => localStorage.removeItem('appLanguage'))

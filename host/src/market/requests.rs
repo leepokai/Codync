@@ -1,6 +1,7 @@
 //! Durable, non-secret connection requests. Only the client submits credentials;
 //! tools receive status, never credential values.
 use super::connectors;
+use crate::analytics::{self, Event};
 use crate::prompt::NoteKind;
 use crate::{
     agent::bot::Cmd,
@@ -30,6 +31,8 @@ pub(super) enum RequestStatus {
     Pending,
     Ready,
     Cancelled,
+    /// A password, login or connector request nobody answered in [`MAX_AGE`].
+    Expired,
 }
 
 fn has_status(request: &Value, status: RequestStatus) -> bool {
@@ -139,6 +142,43 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
         }
         _ => bail!("Unknown connection tool"),
     }
+}
+
+/// Expires the password, login and connector requests older than [`MAX_AGE`], now and every ten minutes, so none
+/// keeps its bot's dot for good.
+pub fn watch_age(hub: &Arc<Hub>) {
+    let hub = Arc::clone(hub);
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_mins(10));
+        loop {
+            tick.tick().await;
+            if let Err(error) = expire_old(&hub, now_ms()).await {
+                tracing::warn!(error = format!("{error:#}"), "couldn't expire old requests");
+            }
+        }
+    });
+}
+
+async fn expire_old(hub: &Hub, now: i64) -> Result<()> {
+    let _guard = MUTATION.lock().await;
+    for card in hub.store.requests_waiting_since_before(now - MAX_AGE)? {
+        let kind = card.data["connectionRequest"]["kind"].clone();
+        // Read again under the emission lock: a rewind or answer since the query above leaves the card as it is.
+        let mut expired = false;
+        hub.edit_entry(&card.id, |e| {
+            if e.data["removed"] == true || !has_status(&e.data["connectionRequest"], RequestStatus::Pending) {
+                return Ok(false);
+            }
+            e.data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Expired)?;
+            expired = true;
+            Ok(true)
+        })?;
+        if expired {
+            let properties = serde_json::Map::from_iter([("kind".to_owned(), kind)]);
+            analytics::capture(hub, Event::ConnectionRequestExpired, properties);
+        }
+    }
+    Ok(())
 }
 
 fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
@@ -374,6 +414,27 @@ pub(super) mod tests {
             assert!(crate::api::devices::permit(&caller, method).is_err());
         }
         assert!(crate::api::devices::permit(&caller, "connectorRequestFinish").is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_request_nobody_answers_expires_after_a_day() {
+        let (hub, dir) = fixture();
+        let r = call(&hub, "bot", "request_login", &json!({"site":"github.com","reason":"Sign in"})).await.unwrap();
+        let id = r["requestId"].as_str().unwrap();
+        expire_old(&hub, now_ms()).await.unwrap();
+        assert_eq!(hub.store.badge("bot", i64::MAX).waiting, 1, "still within its day");
+        expire_old(&hub, now_ms() + MAX_AGE + 1000).await.unwrap();
+        let card = hub.store.entry(id).unwrap();
+        assert_eq!(card.data["connectionRequest"]["status"], "expired");
+        assert_eq!(hub.store.badge("bot", i64::MAX).waiting, 0);
+        // One a rewind took back no longer waits: it isn't expired, or counted, a day later.
+        let r = call(&hub, "bot", "request_login", &json!({"site":"gitlab.com","reason":"Sign in"})).await.unwrap();
+        let taken = hub.store.entry(r["requestId"].as_str().unwrap()).unwrap();
+        hub.rewind_entries("bot", taken.seq).unwrap();
+        expire_old(&hub, now_ms() + MAX_AGE + 1000).await.unwrap();
+        assert_eq!(hub.store.entry(&taken.id).unwrap().data["connectionRequest"]["status"], "pending");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]

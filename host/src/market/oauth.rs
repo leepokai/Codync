@@ -395,9 +395,10 @@ fn end(store: &Store, c: &Connector, reason: Ended) -> Result<anyhow::Error> {
 /// its own (`connector_keeper`).
 /// `health`: what's recorded about its connection, so the proxy reports only a change (`market::health`).
 pub async fn target(store: &Store, id: &str, stale: bool) -> Result<Value> {
-    let c = market::connectors(store)?.into_iter().find(|c| c.id == id).ok_or_else(|| anyhow!("unknown connector"))?;
-    // Read before the token: a sign-in that lands meanwhile makes this request's report stale, not the new sign-in's.
+    // Read before the connector and its token: a sign-in that lands meanwhile makes this request's report stale, not
+    // the new sign-in's.
     let epoch = market::health::epoch(store, id);
+    let c = market::connectors(store)?.into_iter().find(|c| c.id == id).ok_or_else(|| anyhow!("unknown connector"))?;
     let mut target = target_of(store, &c, stale).await?;
     target["healthEpoch"] = epoch.into();
     target["health"] = market::health::of(store, &c).map_or(Value::Null, |h| json!(h.state));

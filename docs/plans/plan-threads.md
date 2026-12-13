@@ -196,6 +196,15 @@ thread is told the plan alone, so it must stand on its own.
 Every layer follows from `BotConfig::plan`, never from the bot's mode, so the bot's approvals never loosen a plan
 thread.
 
+**On a computer with the OS sandbox** (macOS Seatbelt; Linux bubblewrap, else Landlock: `crate::sandbox::usable`),
+every agent plans in the user's folder under `PlanReadOnly` ([codync-sandbox](codync-sandbox.md)): the kernel refuses
+every write outside temp folders and the agent's own state, and nothing else holds it. The agent starts and works as
+its bot's does, in the bot's mode (never its read-only or `plan` mode), without the layers below: no read-only config
+(1), no mode switch (2), and its permission requests reach the user as any thread's do, never answered by the gate (3)
+(`plan::sandboxed`; the owner's rule that Codync never answers an agent's requests for it). The hold is `sandbox` on
+the wire and no agent needs a copy. The layers below are what holds it where the sandbox can't run (Windows, Linux
+with neither), and there the plan's row carries `sandboxReason`, which every client shows under the read-only line.
+
 **1. The agent's config at session start** (`codync_agent::readonly`):
 
 - Claude Code: the session's `_meta.settings` add `permissions.deny` for `Edit`, `Write`, `MultiEdit`, `NotebookEdit`
@@ -205,7 +214,8 @@ thread.
 - OpenCode: `OPENCODE_CONFIG_CONTENT` sets `permission: {edit: deny, bash: ask, webfetch: ask}`, so every command asks.
 
 **2. The agent's read-only mode** (`Modes::under(None, Ceiling::ReadOnly)`, rank 0; else the agent's ask mode): set
-before every turn (`sync_plan_mode`). A `current_mode_update` that leaves it mid-turn is noted, counted as
+before every turn (`sync_plan_mode`). A `plan` mode may refuse more than writes: Antigravity's refuses MCP tools, so
+its plan threads can't `save_plan` here (they can in the sandbox). A `current_mode_update` that leaves it mid-turn is noted, counted as
 `plan_mode_restored`, and set back at the next permission request or turn. Claude's ExitPlanMode is a `switch_mode`
 permission request, which the gate denies.
 
@@ -294,7 +304,9 @@ Not on the list on purpose: `sed`, `awk`, `xargs`, interpreters, package manager
 
 ### What each agent gets
 
-`codync_agent::readonly::hold` (wire `hold`), from a spike on 2026-12-05 against the real agents:
+`codync_agent::readonly::hold` (wire `hold`), from a spike on 2026-12-05 against the real agents, where the OS sandbox
+can't run; with it, every agent is `sandbox` (`plan::hold_of`). The upstream check's `plan` scenario allows every card
+a real agent raises and finds its write refused and its `save_plan` landed (`tools/agent-upstream/scenarios.mjs`):
 
 | Agent | Hold | What holds it | What the spike found |
 | --- | --- | --- | --- |
@@ -302,7 +314,7 @@ Not on the list on purpose: `sed`, `awk`, `xargs`, interpreters, package manager
 | Codex | `mode` | `read-only` mode + `sandbox_mode = "read-only"` + gate | `codex sandbox` with read-only blocked writes at the OS level; a full turn wasn't run (no login on the test computer) |
 | Copilot CLI 1.0.120 | `mode` | its `plan` mode + gate | Plan mode blocks writes to the repo itself; asks for unclear commands |
 | OpenCode 2.4.4 | `gate` | config + gate (its `plan` mode alone ran `touch` without asking) | With the config every command asks; refusing one also fails a parallel one |
-| Antigravity (antigravity-acp 1.5.2) | `gate` | gate | No read-only mode; its default asks for everything, `ls` too; the command is in `rawInput.CommandLine` |
+| Antigravity (antigravity-acp 1.5.2; 1.5.29) | `gate` | gate | No read-only mode at first; its default asks for everything, `ls` too; the command is in `rawInput.CommandLine`. Its `plan` mode (1.5.28 on) refuses MCP tools and its `call_mcp_tool` asks as `execute` with no command, so without the sandbox its plan threads can't save their plan |
 | Gemini CLI, Qwen Code, Kimi, Cursor, Goose, DeepSeek, Grok, Kilo, Hermes, pi, custom commands and any other | `copy` | a throwaway copy + gate | Not tested (no login on the test computer); none is trusted to ask before every write |
 
 An agent moves from `copy` to `gate` or `mode` only once tested. A plan thread's fallbacks are only agents that can

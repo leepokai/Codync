@@ -1,7 +1,8 @@
 # Codync sandbox
 
 **Status: in progress** (2026-12-13). Part 1 (the `codync-sandbox` crate) is built for macOS, Linux and Windows
-(part 4); parts 2–3 are next.
+(part 4's crate backend), and part 2 for plan threads on macOS and Linux; part 3 and the host's Windows wiring are
+next.
 
 The owner asked for one OS sandbox that holds plan threads read only for every agent, and a per-bot Sandbox
 setting that lets a bot work (Bypass included) while it can only change the folders it was given
@@ -17,9 +18,9 @@ Sources of truth this builds on: [plan threads](plan-threads.md) (read-only enfo
 ## Decided
 
 1. **The OS sandbox is the guarantee; an agent's mode is only the experience.** Every agent runs in its normal mode
-   (the bot's permission profile) inside the sandbox. Plan threads stop using agents' read-only modes: that also
-   fixes Antigravity plan threads, whose `plan` mode (antigravity-acp 1.5.28) blocks MCP tools, so `save_plan`
-   failed.
+   (the bot's permission profile) inside the sandbox, and Codync answers none of its requests for it. Plan threads
+   stop using agents' read-only modes: that also fixes Antigravity plan threads, whose `plan` mode
+   (antigravity-acp 1.5.28) blocks MCP tools, so `save_plan` failed.
 2. **The whole agent process tree is inside** (adapter, CLI, its shell, its stdio MCP servers), not only its shell
    as Claude Code's own sandbox does. The agent's own sandbox is turned off: Seatbelt can't nest.
 3. **Readable everywhere by default**, except hidden paths (Codync's data folder, credentials). Writable only where
@@ -106,56 +107,85 @@ sandboxed < plain + 200 ms.
 The crate isn't published (`publish = false`): only the host depends on it, and `codync-agent` stays free of it, so
 it doesn't have to be on crates.io first. It follows the agent crate's publishing pattern once its API settles.
 
-### 2. Host integration (next)
+### 2. Host integration: plan threads (built)
+
+Built for plan threads only (2026-12-13); the `Bot` profile, its setting and its limits ship with the switch (part 3),
+so no API field ships without its UI.
 
 **How a sandboxed agent starts.** The host prefixes the agent's command line with its own helper:
 `codync-host sandbox-run <policy JSON> -- /bin/sh -c 'exec <agent command>'`. `sandbox-run` drops the filtered
-variables, applies the policy to itself (`codync_sandbox::exec`) and runs the program. It goes through the shim
-unchanged (`Spec.command`), the shim itself stays outside, and `codync-agent` needs no sandbox dependency. Whatever
-spawns `sandbox-run` does it from a thread that outlives the agent (an async runtime's worker, a process's main
-thread), never a `spawn_blocking` one: under bubblewrap, `--die-with-parent` kills the tree when that thread ends
-(`codync_sandbox::wrap`'s docs, `bubblewrap_kills_the_tree_when_the_thread_that_spawned_it_ends`). The host
-keeps the `Snapshot` of the locked paths and restores them after each turn and when the agent exits (Linux,
-Windows). On Windows `sandbox-run` doesn't replace itself: it starts the agent in the MXC container, waits and exits
-with its code, and must run in the signed-in user's session (the host does, from its sign-in Run entry).
+variables and applies the policy (`codync_sandbox::exec`). It goes through the shim unchanged (`Spec.command`), the
+shim itself stays outside, and `codync-agent` needs no sandbox dependency. Seatbelt and Landlock apply to the helper,
+which becomes the agent. Under bubblewrap the helper stays as the tree's parent instead: it spawns `bwrap` from its
+own main thread and waits, so `--die-with-parent` (which follows the thread that spawned `bwrap`) ties the tree to
+the helper, not to whichever thread of the host or shim started it (an idle `spawn_blocking` thread ends and took the
+tree with it). Pinned by `a_tree_started_through_exec_outlives_the_thread_that_started_it` (fails with the helper
+exec'ing into `bwrap`); CI runs it under bubblewrap. On Windows `sandbox-run` doesn't replace itself either: it
+starts the agent in the MXC container, waits and exits with its code, and must run in the signed-in user's session
+(the host does, from its sign-in Run entry); the host doesn't use it there yet. The host keeps the `Snapshot` of the
+locked paths and restores them after each turn and when the agent exits (Linux).
 
-**`SandboxProfile`** (host, `host/src/sandbox/`): `Off`, `PlanReadOnly` (plan threads and `/side`, whatever the bot's
-setting), `Bot { writable }` (the bot's setting: its project folders, its own folder, its thread's worktree and the
-project's common `.git`, which `git worktree` writes). The final policy:
+**`Profile`** (`host/src/sandbox/`): `Off`, or `PlanReadOnly` for a plan thread on a computer whose probe is usable.
+The policy:
 
-- writable: the profile's folders + temp folders + the agent's state folders (from its footprint, or the login
-  profile's folder when one is in use);
+- writable: temp folders + the agent's state folders (from its footprint, or the login profile's folder when one is
+  in use); nothing of the user's;
+- readable: everything else, the agent's global settings, hooks and MCP config included (it loads them as it always
+  does), except the hidden paths;
 - hidden: Codync's data folder, with what the agent needs revealed (the host binary, Codync's Node and installed
-  agents, the bot's own folder, the thread's worktree, the login profile in use, shared memory); `~/.ssh` (but
-  `known_hosts`), `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.config/gh`, `~/.netrc`,
-  `~/.git-credentials`, `~/.gnupg`, `~/.npmrc`, `~/.pypirc`, browser profiles, macOS keychains other than the
-  login keychain the agents' sign-in needs;
-- locked: in every writable root `.git/hooks`, `.git/config`, `.vscode`, `.idea`, `.mcp.json`, `.envrc` and each
-  agent's project settings (`.claude`, `.codex`, `.gemini`, `.cursor`, `.agents`, `.opencode`…); the agent's own
-  settings and hooks in its state folder; shell rc files; Codync's data folder;
-- env: secret-looking names dropped, the agent's own sign-in variables kept.
+  agents, the bot's own folder, the thread's worktree, shared memory); `~/.ssh` (but `known_hosts` and `config`),
+  `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.config/gh`, `~/.netrc`,
+  `~/.git-credentials`, `~/.gnupg`, `~/.npmrc`, `~/.pypirc`, browser profiles, container daemons' sockets;
+- locked: the agent's own settings and hooks in its state folder; shell rc files;
+- env: secret-looking names dropped; kept: the variables Codync sets for the agent, the model providers' sign-in and
+  endpoint variables (`footprint::PROVIDER_ENV`: `ANTHROPIC_*`, `OPENAI_*`, `GEMINI_API_KEY`…), and an agent's own
+  (Copilot's GitHub token; `AWS_*` for Claude Code on Bedrock). Without them an agent signed in by its environment
+  asked to sign in (found by the upstream check's `plan` scenario);
+- network: on (v1 has no switch: the agent must reach its model).
+
+**The agent keeps its own permission profile.** The owner decided (2026-12-13) that agents start and ask only the
+official way and Codync never answers an agent's requests on its behalf: a plan thread in the sandbox starts as its
+bot's agent does, in the bot's mode, without the read-only layers (Claude Code's deny rules, Codex's `read-only`
+config, OpenCode's config), and its permission requests reach the user as any thread's do; the gate doesn't answer
+them. Only the agent's own sandbox is turned off (Claude Code's `sandbox.enabled`, Codex's sandbox through
+`CODYNC_AGENT_OUTER_SANDBOX`): Seatbelt can't nest. A write the user allows still fails: the sandbox holds it.
 
 **The MCP token.** Codync's MCP servers run inside, so they can't read `~/.codync/token` (it is hidden). The host
-gives each sandboxed session a token of its own in the servers' environment, bound to that bot and allowed only the
-calls those servers make (for a plan thread: the plan tools). With it an agent can't call `updateBot`, turn its
-sandbox off or act as another bot.
+gives each sandboxed plan thread's servers a token of their own (`CODYNC_TOKEN`, an HMAC of the host's token, so it
+survives a restart and nothing is stored), bound to that thread and allowed only `chatCall`, `memoryCall`,
+`computerCall` and `computerTools`, always as that thread (`api::http`, `scoped`). The host refuses a plan thread the
+writes among them itself (its `chat` tools are the plan tools, `edit_memory`, the computer's actions). With it an
+agent can't call `updateBot` or act as another bot.
 
 **Host hardening** (the host is the trusted program outside): every git the host runs gets
 `-c core.hooksPath=/dev/null -c core.fsmonitor=false` (`host/src/git.rs`, and the bot-folder versions, whose
-`.git/no-hooks` was inside a folder the agent writes); `send_file` and `publish_artifact` from a sandboxed bot refuse
-hidden paths; a sandboxed bot's dev servers start under the same policy.
+`.git/no-hooks` was inside a folder the agent writes); `send_file` and `publish_artifact` from a sandboxed plan
+thread refuse hidden paths.
 
-**Plan threads**: on a computer whose probe is usable, a plan thread runs its agent in its normal mode under
-`PlanReadOnly`; the gate keeps answering requests (outside actions: `git push`, `gh` writes, network writes) but the
-command allow list and the throwaway copy are no longer needed there. On an unsupported computer (Windows before the August 2026 update, Linux
-with neither bubblewrap nor Landlock) the current holds stay (`codync_agent::readonly`), Antigravity no longer picking its `plan` mode.
+**Where it can't run** (Windows, until the host's Windows wiring; Linux with neither bubblewrap nor Landlock;
+`CODYNC_SANDBOX=off`): the plan thread keeps the holds it had (`codync_agent::readonly`, the gate, a throwaway copy),
+unchanged, and every client says so under the thread's read-only line with the host's reason (`sandboxReason` on the
+plan's row: "bubblewrap isn't installed (`sudo apt install bubblewrap`)", …). With the sandbox the row's `hold` is
+`sandbox`.
 
-**Analytics**: `sandbox_started` (backend, kind: `plan`/`side`/`bot`, support), `sandbox_start_failed` (category),
-`sandbox_lock_restored` (count; Linux), `bot_updated` with `sandbox`; the Antigravity `save_plan` bug keeps a failure
-event and a Bug fixes insight.
+**Antigravity's plan threads** never saved their plan: its `plan` mode refuses MCP tools, and its `call_mcp_tool`
+asks permission as `execute` with no command line, which the gate refused. In the sandbox it works in the bot's own
+mode and its `save_plan` goes through as in any thread; without the sandbox it still can't save (no stand-in
+answers): rows on [Antigravity](../upstream-agents/antigravity.md).
 
-**Tests**: unit tests for the policy builder; a host e2e with the fake agent writing in a plan thread; an
-`agent-upstream` `plan` scenario where a real agent tries to write (refused) and still calls `save_plan`.
+**Analytics** ([events](../reference/analytics-events.md)): `sandbox_started` (`kind`: `plan`; `agent`, `backend`,
+`support`), `sandbox_start_failed` (`failure`), `sandbox_lock_restored` (`count`; Linux); the Antigravity `save_plan`
+bug: `plan_saved` by agent, and its *Bug fixes* insight.
+
+**Tests**: unit tests for the policy builder, the scoped token and which plan threads the sandbox holds; the crate's
+escape tests on macOS and both Ubuntu VMs; the `agent-upstream` `plan` scenario, which allows every card the agent
+raises and still finds the project untouched, with the plan saved. Host e2e tests run with `CODYNC_SANDBOX=off`:
+their scripted agents log into the folder they work in.
+
+**Left for later**: an agent adopted by a restarted host has no lock snapshot until it restarts (Linux); Unix sockets
+aren't limited on Linux; under bubblewrap the agent's tree is in a session of its own (`--new-session`), so stopping
+it goes through the helper's death rather than a graceful interrupt, and the host doesn't see the background
+processes it starts as its own; Claude Code's statusline under the sandbox isn't checked.
 
 **Windows, still to do** (what part 4 measured; [the table](#4-windows-built)):
 

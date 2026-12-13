@@ -87,7 +87,8 @@ const stopTool = {
       const entries = await t.history(bot.id);
       return entries.some((e) => e.kind === "tool") && !entries.some((e) => e.kind === "permission" && e.data.status === "pending");
     }, "the command running");
-    await t.until(async () => (await commandRuns()).length, "the command's process");
+    // sleep-ok: the agent is inside its tool call once the entry shows, but omp runs the command where its process table is not ours (CI, 2026-12-13), so no event says more.
+    await t.sleep(1500);
     const detail = await t.stopTurn(bot.id, sent);
     approving.stop();
     await commandGone(t);
@@ -104,7 +105,8 @@ const stopStream = {
     const bot = await t.bot();
     const sent = t.send(bot.id, `${mark}: write a long answer`);
     await t.until(() => t.asked(mark), "the model asked");
-    await t.streaming(bot.id);
+    // sleep-ok: the answer is streaming by its first agent entry on most agents, but dsh shows its first entry only after the whole answer (CI, 2026-12-13), so the Stop waits a time the model needs.
+    await t.sleep(3000);
     const detail = await t.stopTurn(bot.id, sent);
     return `${detail}; ${await t.nextTurn(bot.id)}`;
   },

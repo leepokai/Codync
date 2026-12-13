@@ -114,21 +114,25 @@ public struct ChoicePicker<ID: Hashable>: View {
     var wide: Bool
     /// A picture before each label, in the menu and on the pill (an agent's logo).
     var image: ((ID) -> Image?)?
+    /// A line under each option in the menu.
+    var detail: ((ID) -> String)?
 
     public init(selection: Binding<ID>, options: [(id: ID, label: String)], fill: Color = .clear, fitsAvailableWidth: Bool = false,
-                wide: Bool = false, image: ((ID) -> Image?)? = nil) {
+                wide: Bool = false, image: ((ID) -> Image?)? = nil, detail: ((ID) -> String)? = nil) {
         _selection = selection
         self.options = options
         self.fill = fill
         self.fitsAvailableWidth = fitsAvailableWidth
         self.wide = wide
         self.image = image
+        self.detail = detail
     }
 
     public var body: some View {
         DropdownMenu {
             options.map { option in
-                MenuItem(option.label, image: image?(option.id), selected: option.id == selection) { selection = option.id }
+                MenuItem(option.label, image: image?(option.id), selected: option.id == selection,
+                         detail: detail.map { L10n.tr($0(option.id)) }) { selection = option.id }
             }
         } label: {
             let row = HStack(spacing: 6) {

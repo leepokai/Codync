@@ -33,6 +33,20 @@ When no test can show that, write a line `Prove: N/A: <why>` under Notes.
 
 <!-- Optional: the after-code-change report, or anything else the reviewer should know. -->
 
+## Evidence
+
+<!--
+One row per claim this PR makes. Evidence is something a tool printed or recorded: the command, its output and the
+commit sha; a CI run link; a screenshot or Maestro report. A sentence saying you checked is not evidence. A claim
+without evidence stays in the table marked "unverified". Mask tokens, keys and emails.
+A fix claims: the problem exists, the test fails without the fix, passes with it, the reproduction was walked in the
+app, the other checks are green. A feature: the acceptance criteria written before the work, one row each.
+-->
+
+| Claim | Evidence | Who ran it |
+|---|---|---|
+|  |  |  |
+
 ## What's New: iPhone
 
 <!--

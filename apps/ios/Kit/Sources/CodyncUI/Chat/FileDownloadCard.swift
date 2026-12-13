@@ -3,13 +3,14 @@ import SwiftUI
 import UIKit
 
 /// A file a bot shared: its picture (tap for full size) when it's an image, its name and size, and its Download button.
-/// Long-press for the message's menu; a picture's has Copy image and Copy name for Copy.
+/// A PDF or text file opens in the app on a tap. Long-press for the message's menu; a picture's has Copy image and Copy name for Copy.
 struct FileDownloadCard: View {
     let entry: Entry
     let file: SharedFile
     let menu: MessageMenu
     @Environment(BotStore.self) private var model
     @Environment(\.openImage) private var openImage
+    @Environment(\.openFile) private var openFile
     @State private var audio = SharedAudio()
 
     private var source: ImageSource { .shared(file, entryId: entry.id, botId: entry.botId) }
@@ -18,13 +19,17 @@ struct FileDownloadCard: View {
         let download = model.fileDownloads.states[file.id]
         let caption = Self.detail(download, play: audio.state, elapsed: audio.elapsed, duration: audio.duration, size: file.size)
         VStack(alignment: .leading, spacing: 12) {
-            if file.showsAsImage { preview }
+            if file.showsAsImage { picture }
             row(caption: caption)
         }
         .padding(14)
         .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 16))
+        .contentShape(RoundedRectangle(cornerRadius: 16))
+        // Only a card that opens takes the tap: on any other it stays the conversation's, which puts the keyboard away.
+        .gesture(TapGesture().onEnded { preview() }, isEnabled: file.preview != nil)
         .contextActions(reactions: menu.reactions) {
-            menu.items(copy: file.showsAsImage ? ImageCopy.menuItems(source, model: model) : menu.textCopy)
+            (file.preview == nil ? [] : [MenuItem("Preview", icon: "eye", action: preview)])
+                + menu.items(copy: file.showsAsImage ? ImageCopy.menuItems(source, model: model) : menu.textCopy)
         }
         .onDisappear { audio.stop() }
         // One element reads the whole card; its buttons become named actions.
@@ -32,6 +37,9 @@ struct FileDownloadCard: View {
         .accessibilityLabel("\(file.name), \(caption)")
         .accessibilityAction { firstAction() }
         .accessibilityActions {
+            if file.preview != nil {
+                Button(L10n.tr("Preview"), action: preview)
+            }
             if file.playsInChat {
                 Button(audio.state == .playing ? L10n.tr("Pause") : L10n.tr("Play"), action: play)
             }
@@ -43,16 +51,29 @@ struct FileDownloadCard: View {
         .audioSeekAdjustable(file.playsInChat ? audio : nil)
     }
 
-    /// A double tap runs what the card leads with: play a sound, open a picture, else download (Android's and the
-    /// desktop's first action, the voice-note bubble's double tap).
-    private func firstAction() {
-        if file.playsInChat { play() } else if file.showsAsImage { view() } else { download() }
+    /// What the card leads with (Android's and the desktop's first action).
+    enum Lead { case play, view, preview, download }
+
+    static func lead(_ file: SharedFile) -> Lead {
+        if file.playsInChat { .play } else if file.showsAsImage { .view } else if file.preview != nil { .preview } else { .download }
     }
+
+    /// A double tap runs what the card leads with (the voice-note bubble's double tap).
+    private func firstAction() {
+        switch Self.lead(file) {
+        case .play: play()
+        case .view: view()
+        case .preview: preview()
+        case .download: download()
+        }
+    }
+
+    private func preview() { openFile(FilePreviewing(file: file, entryId: entry.id, botId: entry.botId)) }
 
     private func view() { openImage(ImageViewing(source: source, menu: menu)) }
 
     /// The picture itself; tap for full size.
-    private var preview: some View {
+    private var picture: some View {
         AttachmentImage(source, maxPixels: 720)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .contentShape(Rectangle())

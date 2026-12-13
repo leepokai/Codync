@@ -21,9 +21,9 @@ onFlowComplete:
       platform: iOS
     commands:
       - runScript: icon-badge.js
+      # Started afresh: left running, the app stays on the screen the flow before left it on (a chat hides the tabs).
       - launchApp:
           appId: com.pokai.Codync.ios.dev
-          stopApp: false
           permissions:
             notifications: allow
           arguments:
@@ -35,7 +35,21 @@ onFlowComplete:
       - extendedWaitUntil:
           visible: ${output.bots[1].name}
           timeout: 30000
-      # Off by default: the icon shows no count.
+      # Off to start with (its default), also after an attempt that failed with it on: the icon shows no count.
+      - tapOn: "Settings"
+      - scrollUntilVisible:
+          element: "Needs-you count on app icon"
+          centerElement: true
+      - runFlow:
+          when:
+            visible:
+              text: "Needs-you count on app icon"
+              checked: true
+          commands:
+            - tapOn: "Needs-you count on app icon"
+      - tapOn:
+          text: "Bots"
+          leftOf: "Threads.*"
       - pressKey: Home
       - assertNotVisible: "2 new items"
       - launchApp:
@@ -82,6 +96,12 @@ onFlowComplete:
       - launchApp:
           appId: com.pokai.Codync.ios.dev
           stopApp: false
+      # Until the answer reaches the app, which sets the count: in the background, with no push on a simulator, it
+      # would stay at 2 (a slow CI simulator went Home first, 2026-12-12).
+      # (the stand-in's reply, which comes once its card is answered).
+      - extendedWaitUntil:
+          visible: "Devin stand-in.*"
+          timeout: 15000
       - pressKey: Home
       - extendedWaitUntil:
           visible: "1 new item"

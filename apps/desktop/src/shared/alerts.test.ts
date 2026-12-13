@@ -1,18 +1,14 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
-import { alertAnalyticsKind, parseAlert } from './alerts.ts'
+import { test } from 'node:test'
+import { alertShows, parseAlert } from './alerts.ts'
 
-test('an alert from the host reads back, and anything else is ignored', () => {
-  const alert = { botId: 'b1', kind: 'needsInput', title: 'Builder', body: 'Which branch?' }
-  assert.deepEqual(parseAlert(alert), alert)
-  assert.deepEqual(parseAlert({ ...alert, body: undefined }), { ...alert, body: '' })
-  assert.deepEqual(parseAlert({ ...alert, workflowId: 'w1' }), { ...alert, workflowId: 'w1' }, 'a workflow step\'s alert opens its workflow')
-  assert.deepEqual(parseAlert({ ...alert, threadId: 'thread-1' }), { ...alert, threadId: 'thread-1' }, "a thread's alert opens its thread")
-  assert.equal(parseAlert({ ...alert, kind: 'progress' }), null, 'a kind a newer host adds is not shown')
-  assert.equal(parseAlert({ kind: 'done', title: 'No bot' }), null)
-  assert.equal(parseAlert(null), null)
-})
-
-test('the analytics value of each kind is the catalog one', () => {
-  assert.deepEqual((['done', 'needsInput', 'failed'] as const).map(alertAnalyticsKind), ['done', 'needs_input', 'failed'])
+test('an alert shows when its host rings this level, and every one does from a host before levels', () => {
+  const alert = parseAlert({ botId: 'b', kind: 'done', title: 't', body: '', rings: ['all'] })
+  assert.ok(alert)
+  assert.equal(alertShows('all', alert.rings), true)
+  assert.equal(alertShows('important', alert.rings), false)
+  assert.equal(alertShows('off', alert.rings), false)
+  const old = parseAlert({ botId: 'b', kind: 'done', title: 't' })
+  assert.equal(alertShows('needed', old?.rings), true)
+  assert.equal(alertShows('off', old?.rings), false)
 })

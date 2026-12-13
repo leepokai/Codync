@@ -1,0 +1,82 @@
+# Notification levels (docs/design/push-and-live-activity.md#levels): the computer's card picks how much this phone
+# rings, and a bot's settings can override it, which the host keeps. The card's row shows only on a build that can
+# push (an Android build without Firebase, as in CI, has none). The phone must already be signed in and paired with
+# the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow
+# makes its own bot:
+#   maestro --device <simulator udid or adb serial> test --include-tags notifications \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - notifications
+onFlowComplete:
+  - runScript:
+      file: notification-level.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: notification-level.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          permissions:
+            notifications: allow
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+          permissions:
+            all: allow
+- extendedWaitUntil:
+    visible: "${output.bot.name}.*"
+    timeout: 60000
+# The computer's level, from the bot list's filter button.
+- tapOn: "Computers, .*Filter conversations"
+- tapOn: "Manage computers"
+# The level picker shows only once notifications are allowed: launchApp's grant doesn't reach a fresh iOS 27 simulator,
+# so the row's own button asks and the system prompt is answered.
+- runFlow:
+    when:
+      visible: "Turn on notifications in Settings"
+    commands:
+      - tapOn: "Push notifications"
+      - tapOn:
+          text: "Allow"
+          optional: true
+- runFlow:
+    when:
+      visible: "Every reply and report"
+    commands:
+      - takeScreenshot: notification-level-computer
+      - tapOn: "All"
+      - takeScreenshot: notification-level-menu
+      - tapOn: "Only when needed.*"
+      - assertVisible: "Only questions, approvals and errors make a sound. The rest arrives silently."
+      - takeScreenshot: notification-level-computer-needed
+      # Back to All, which the other flows expect.
+      - tapOn: "Only when needed"
+      - tapOn: "All.*"
+- runFlow:
+    file: subflows/bot-list.yaml
+# The bot's own level, which the host keeps.
+- tapOn: "${output.bot.name}.*"
+- tapOn: "${output.bot.name}, view details"
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Notification level"
+    centerElement: true
+    timeout: 60000
+- tapOn: "Follow device"
+- tapOn: "Important.*"
+- assertVisible: "Important"
+- takeScreenshot: notification-level-bot
+- runScript:
+    file: notification-level.js
+    env:
+      EXPECT: "important"

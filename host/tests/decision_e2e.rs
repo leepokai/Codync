@@ -414,5 +414,8 @@ async fn alerts_of(ask: &str) -> Vec<String> {
 async fn a_turn_that_left_a_card_open_alerts_only_that_it_needs_the_user() {
     assert_eq!(alerts_of("ASK Ship now or wait?|Ship now|Wait").await, ["needsInput"]);
     assert_eq!(alerts_of(r#"CHAT open_plan {"title": "Ship", "brief": "Plan the release"}"#).await, ["needsInput"]);
+    // A login card sends no alert of its own, so the turn that raised it says the user is needed.
+    let login = r#"CONNECTORS request_login {"site": "example.com", "reason": "To read the board"}"#;
+    assert_eq!(alerts_of(login).await, ["needsInput"]);
     assert_eq!(alerts_of("REPORT").await, ["done"], "a turn that asks nothing still says it is done");
 }

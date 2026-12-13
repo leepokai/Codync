@@ -3,7 +3,7 @@
 //! ([`background_tasks_meta`](crate::acp::claude::background_tasks_meta)): a command or a workflow it started in
 //! the background, a monitor, and a turn it began by itself (to answer what such work said when it ended).
 
-use crate::acp::text;
+use crate::acp::{RpcError, rpc_error, text};
 use serde_json::Value;
 
 /// One report about a piece of background work.
@@ -13,6 +13,8 @@ pub struct Task {
     /// The adapter's id for it.
     pub id: String,
     pub change: TaskChange,
+    /// The JSON-RPC error object of a turn of the agent's own that failed, when it said why ([`Task::failure`]).
+    pub error: Option<Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,7 +88,13 @@ impl Task {
             }),
             _ => return None,
         };
-        Some(Self { id, change })
+        let error = u.get("error").filter(|e| e.is_object()).cloned();
+        Some(Self { id, change, error })
+    }
+
+    /// Why a turn of the agent's own failed, as a prompt's error answer would have said it.
+    pub fn failure(&self) -> Option<RpcError> {
+        self.error.as_ref().map(rpc_error)
     }
 }
 

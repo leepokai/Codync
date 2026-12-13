@@ -279,7 +279,7 @@ impl Drop for Answer {
 }
 
 /// A JSON-RPC error object as an [`RpcError`].
-fn rpc_error(e: &Value) -> RpcError {
+pub(crate) fn rpc_error(e: &Value) -> RpcError {
     let msg = e["message"].as_str().map_or_else(|| e.to_string(), str::to_owned);
     let message = match e["data"]["details"].as_str().or(e["data"].as_str()) {
         Some(d) => format!("{msg} ({d})"),

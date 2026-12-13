@@ -388,6 +388,7 @@ fn what_the_adapters_send_reads_back_as_the_same_events() {
         Event::Task(crate::events::Task {
             id: "t1".to_owned(),
             change: crate::events::TaskChange::Ended(crate::events::TaskEnd::Completed),
+            error: None,
         }),
     ];
     for event in events {

@@ -169,6 +169,19 @@ pub fn agent_fell_back(
     capture(hub, Event::AgentFellBack, p.as_object().cloned().unwrap_or_default());
 }
 
+/// Why [`fallback_missed`] couldn't move a turn on.
+#[derive(Clone, Copy, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Missed {
+    NoAttempt,
+    OwnTurnNoReason,
+}
+
+/// `fallback_missed`: a bot with fallbacks had a turn fail on `agent` that the chain couldn't take on.
+pub fn fallback_missed(hub: &Hub, agent: &str, cause: Missed) {
+    capture(hub, Event::FallbackMissed, obj(json!({"agent": agent, "cause": cause})));
+}
+
 /// `chat_model_picked`: the user picked `agent` in a bot chat's message box, while on a fallback or not; `on_command`:
 /// another agent, which runs on the command of the chain's step on it.
 pub fn chat_model_picked(hub: &Hub, agent: &str, on_fallback: bool, on_command: bool) {

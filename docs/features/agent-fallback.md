@@ -196,6 +196,13 @@ When a turn fails with a reason, the actor (`Actor::fall_back`) records the rest
 same turn again on the first step, in order, that this turn hasn't tried and that isn't resting. The
 turn keeps its number, messages, routine run, room turn or bot request; permission cards still open expire.
 
+- **Across a host restart.** The running turn is kept (`kv` `fallback.tried.<bot>`: its messages, their words and the
+  agents it failed on) until it ends, so a turn the next host takes over, or resumes after a crash, moves on as before.
+  What the agents before the restart had done is not kept: the takeover summary of a resumed turn covers what happened
+  since.
+- **A turn the agent began by itself** (about work it left in the background) has no prompt of its own: when it fails
+  with a reason, the next agent is asked to check what was left and report. Codync's Claude adapter puts the reason on
+  that turn's end (`error` on `async_task_state_update`, as a prompt's error answer).
 - **Sessions per agent.** `bots.session_id` is always the session of the agent the bot is on. Moving to another agent
   parks it (`kv` `fallback.session.<bot>.<agent>`) and resumes that agent's own parked session, if any. `newSession`
   clears them all, and no agent is told what was said before it (`kv` `fallback.fresh.<bot>`); changing a step's agent

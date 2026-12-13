@@ -4,6 +4,8 @@
 # A turn resumed after a restart (Codync's resume prompt) just says "Resumed.".
 # "... bg" starts `sleep 300` in a session of its own (its pid in bg.pid) and ends the turn; once the file `ping`
 # appears, the agent asks a permission outside any turn and notes the answer in `pinged`.
+# With the file `limit` there, a turn fails after `release` as Claude's adapter reports a usage limit; so does the
+# resume.
 # "... quota" streams Antigravity's quota notice, waits for `release` and answers `refusal`.
 # Run with the argument "modes", its sessions list Manual and Bypass permissions (opening in Manual) and each mode
 # switch is noted in modes.log.
@@ -40,9 +42,15 @@ def ping():
     with open("pinged", "w") as f:
         f.write(json.dumps(ev.answer))
 
+def limited(rid):
+    send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32603,
+        "message": "Internal error: You've hit your limit \u00b7 resets 3pm (Asia/Taipei)", "data": {"errorKind": "rate_limit"}}})
+
 def turn(rid, text):
     stop = "end_turn"
     if "Codync restarted" in text:
+        if os.path.exists("limit"):
+            return limited(rid)
         say("Resumed.")
     elif text.endswith("bg"):
         bg = subprocess.Popen(["sleep", "300"], start_new_session=True)
@@ -72,6 +80,8 @@ def turn(rid, text):
         if text.endswith("tool"):
             send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
                 "sessionUpdate": "tool_call", "toolCallId": "t2", "title": "Check", "kind": "read", "status": "completed"}}})
+        if os.path.exists("limit"):
+            return limited(rid)
         say("Finished.")
     send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": stop}})
 

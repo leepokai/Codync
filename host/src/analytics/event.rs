@@ -134,6 +134,9 @@ pub enum Event {
     TurnFinished,
     /// A turn moved on to the bot's next agent (`agent::fallback`).
     AgentFellBack,
+    /// A turn failed where the chain couldn't move on for Codync's own lack (`cause`): nothing of the turn to send
+    /// again, or a turn of the agent's own that didn't say why it failed.
+    FallbackMissed,
     /// The user picked an agent, login or model in a bot chat's message box (`setChatModel`, `chat::chat_model`):
     /// `agent`, and `onFallback` when the bot ran on a fallback then.
     ChatModelPicked,
@@ -644,6 +647,7 @@ impl Event {
             Self::StopForced => "stop_forced",
             Self::TurnFinished => "turn_finished",
             Self::AgentFellBack => "agent_fell_back",
+            Self::FallbackMissed => "fallback_missed",
             Self::ChatModelPicked => "chat_model_picked",
             Self::AgentReturned => "agent_returned",
             Self::FallbackFlapped => "fallback_flapped",

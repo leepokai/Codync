@@ -97,6 +97,57 @@ async fn a_turn_goes_on_in_the_same_agent_across_a_host_restart() {
     idle(&host, &bot).await;
 }
 
+/// A kept bot whose agent is out of usage once its turn goes on, with a fallback that answers.
+async fn limited_bot(host: &Host) -> (String, PathBuf) {
+    let standin = common::fixture_command("relay_agent.py", "standin");
+    let command = common::fixture_command("kept_agent.py", "");
+    let (bot, folder) =
+        kept_bot_with(host, json!({"command": command, "fallbacks": [{"backend": "codex", "command": standin}]})).await;
+    std::fs::write(folder.join("limit"), "").expect("write the flag file");
+    (bot, folder)
+}
+
+/// The fallback carried the turn on: it answered, told the user's message, and the chat says why.
+async fn carried_on(host: &Host, bot: &str) {
+    wait_for(host, bot, "the fallback answers", says("standin answered")).await;
+    idle(host, bot).await;
+    let history = entries(host, bot).await;
+    assert!(history.iter().any(|e| e["data"]["agentSwitch"]["reason"] == "usageLimit"), "{history:#?}");
+    assert!(!history.iter().any(|e| e["kind"] == "notice" && e["data"]["style"] == "error"), "{history:#?}");
+    let prompts = host.log(bot, "standin.jsonl");
+    let prompt = prompts.iter().rfind(|r| r["method"] == "session/prompt").expect("the fallback got a prompt");
+    let text = prompt["params"]["prompt"][0]["text"].as_str().expect("text is a string");
+    assert!(text.contains("go on with it"), "{text}");
+}
+
+#[tokio::test]
+async fn a_turn_taken_over_after_a_restart_still_moves_to_the_fallback_at_a_usage_limit() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = limited_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go on with it"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    host.restart(|_| {}).await;
+    std::fs::write(folder.join("release"), "").unwrap();
+    carried_on(&host, &bot).await;
+}
+
+#[tokio::test]
+async fn a_turn_resumed_after_a_crash_still_moves_to_the_fallback_at_a_usage_limit() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, _folder) = limited_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go on with it"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    host.crash();
+    host.restart(|_| {}).await;
+    carried_on(&host, &bot).await;
+}
+
 /// A quota notice streamed before the restart still makes the taken-over turn's refusal a usage limit, not a plain
 /// "declined" (#639).
 #[tokio::test]

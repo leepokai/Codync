@@ -4,7 +4,7 @@ use super::background_work::Left;
 use super::fallback::History;
 use super::held::Held;
 use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Seg, SegKind};
-use crate::analytics::{self, TurnEnd, TurnOutcome, TurnSource};
+use crate::analytics::{self, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::memory;
 use crate::chat::work::{self, Failure, Outcome, Source};
@@ -148,6 +148,9 @@ impl Actor {
         done_tx: &mpsc::UnboundedSender<Done>,
     ) -> Result<()> {
         self.begin_task_source();
+        // A thread's own ceiling is only known now; retire a privileged process before any of its setup or prompt.
+        // The queue also checks before group turns and bot replies, where the ceiling comes with the queued item.
+        self.enforce_turn_turbo_boundary().await;
         let turn = entry_ids.last().and_then(|id| self.hub.store.entry(id)).map_or_else(
             // A resumed turn (hidden) carries on in the one that was cut off.
             || self.hub.store.max_turn(&lane.chat) + i64::from(!hidden && self.source() != TurnSource::User),
@@ -219,6 +222,7 @@ impl Actor {
         self.hub.set_runtime(&self.id(), |r| r.session.clone_from(&session));
         if let Some(sid) = session {
             self.sync_mode(&sid).await?;
+            self.turn_turbo = self.conn.as_ref().is_some_and(|c| c.turbo);
             self.sync_fast_mode(&sid).await;
         }
         if hidden && self.session_fresh {
@@ -413,6 +417,7 @@ impl Actor {
     /// Clears what the last turn left for the one beginning: everything its end reads that no prompt sets.
     pub(super) fn reset_turn_state(&mut self) {
         self.prompt_id = None;
+        self.turn_turbo = false;
         self.turn_memory_revision.clear();
         self.told = None;
         self.turn_reminders = 0;
@@ -752,6 +757,16 @@ impl Actor {
         let (context_bytes, reminders) = (self.turn_context_bytes, self.turn_reminders);
         let refusal_mentions_limit = self.refusal_mentions_limit;
         let adapter = self.adapter_name();
+        let turbo = if self.turn_turbo {
+            TurboTurn::Active
+        } else if !self.cfg.plan
+            && codync_agent::turbo::is_mode(&self.cfg.backend, self.cfg.mode.as_deref())
+            && self.cfg.command.as_deref().is_none_or(|c| c.trim().is_empty())
+        {
+            TurboTurn::Requested
+        } else {
+            TurboTurn::Off
+        };
         let end = TurnEnd {
             outcome,
             stop_reason,
@@ -763,6 +778,7 @@ impl Actor {
             reminders,
             refusal_mentions_limit,
             adapter,
+            turbo,
         };
         analytics::turn_finished(&self.hub, &self.cfg, end);
     }

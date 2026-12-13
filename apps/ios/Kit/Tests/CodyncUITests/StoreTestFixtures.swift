@@ -99,6 +99,10 @@ actor FakeRemote: RemoteTransport {
 
     var cancelResult = MailboxCancel.cancelled
 
+    /// The `agentModels` answer; by default an empty list, where no test has set one.
+    private var agentModelsAnswer = #"{"models":[]}"#
+    func setAgentModels(_ json: String) { agentModelsAnswer = json }
+
     private var hello = #"{"hostId":"h1","name":"Mac","version":"3.0.0","os":"macos","backends":[],"rev":0}"#
     /// What `hello` answers from now on (a host updated in place keeps its link).
     func setHello(_ json: String) { hello = json }
@@ -133,6 +137,8 @@ actor FakeRemote: RemoteTransport {
             throw HostError.unreachable
         }
         switch method {
+        case "agentModels":
+            return Data(agentModelsAnswer.utf8)
         case "hello":
             return Data(hello.utf8)
         case "markRead":

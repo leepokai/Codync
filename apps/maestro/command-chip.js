@@ -15,7 +15,7 @@ if (typeof CLEANUP !== 'undefined') {
   if (output.skill) api('removeSkill', { id: output.skill.id })
 } else if (typeof VERIFY !== 'undefined') {
   const sent = api('history', { botId: output.bot.id }).entries.filter((e) => e.kind === 'user').map((e) => e.data.text)
-  const want = `/${output.skill.id} merge these four files into one and keep their page order, then tell me which pages were blank or rotated`
+  const want = `/${output.skill.id} merge these files and say which pages were blank`
   if (sent[sent.length - 1] !== want) throw new Error(`sent ${JSON.stringify(sent)}, not ${JSON.stringify(want)}`)
 } else {
   const run = Math.random().toString(36).slice(2, 6)

@@ -50,7 +50,8 @@ onFlowComplete:
     timeout: 20000
 - waitForAnimationToEnd
 - tapOn: ${output.skill.name}
-- inputText: "merge these four files into one and keep their page order, then tell me which pages were blank or rotated"
+# Long enough to wrap in the bubble; Android types about one character a second, so keep it short of Maestro's 120 s.
+- inputText: "merge these files and say which pages were blank"
 # iOS types as a hardware keyboard, which hides the simulator's: touch the field and let the keyboard settle first, or
 # the tap on Send lands on the returning keyboard's Return.
 - tapOn: ".*merge these.*"

@@ -19,9 +19,10 @@ stops a running turn, is described at the end.
 1. `Cmd::Rewind` checks the message. A running turn is stopped (`cancel_turn`); the rewind waits in `rewinding` and
    runs from `next_in_queue` once the turn has ended, so nothing the ending turn writes is left behind. A second
    rewind before that replaces the first (which fails with `superseded`).
-2. `Store::rewind_entries` marks every entry of the chat from that `seq` on, of that message's `turn` or later (the
-   chat's order: a message queued while the turn before ran is stored before that turn's later steps and reply, which
-   stay), `removed: true, rewound: true` in one
+2. `Store::rewind_entries` marks every entry the chat shows after that message (its order, `turn` then `seq`: a
+   message queued while the turn before ran is stored before that turn's later steps and reply, which stay; one Send
+   now moved to an earlier turn goes with it; the host's turn-0 messages after a sign-in go by `seq`)
+   `removed: true, rewound: true` in one
    transaction, each with a new `rev`, and `Hub::rewind_entries` emits them under the emit lock. Clients already hide
    `removed` entries (the `unqueue` tombstone), so sync needs no new event and older apps hide them too; every host
    read of the chat (`history`, recaps, dreaming, search, Library) skips them.

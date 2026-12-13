@@ -50,10 +50,10 @@ onFlowComplete:
       - tapOn: "${output.profiles.name}, view details"
       - tapOn: "Settings"
       # The agent picker's summary under Agent names the bot's login; its agent list has the agent once per login,
-      # the bot's own listed while it's signed out.
+      # the bot's own listed while it's signed out. Not centered: it shows near the bottom, and the one swipe that
+      # centers it overshoots under the pinned tabs, where the tap lands on a tab.
       - scrollUntilVisible:
           element: ".*· ${output.profiles.work}.*"
-          centerElement: true
       - tapOn: ".*· ${output.profiles.work}.*"
       - tapOn: ".*· ${output.profiles.work}"
       # The list has every agent once per login: the agent's default login may sit below the fold.

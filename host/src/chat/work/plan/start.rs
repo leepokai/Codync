@@ -9,7 +9,7 @@ use crate::agent::bot::NoticeStyle;
 use crate::analytics::{self, Event};
 use crate::chat::decision::{self, Answers};
 use crate::hub::Hub;
-use crate::remote::push::{self, AlertKind};
+use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Plan};
 use anyhow::{Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -103,7 +103,16 @@ pub(super) fn post_card(
     analytics::capture(hub, Event::PlanWorkProposed, properties.as_object().cloned().unwrap_or_default());
     // Tapping it opens the plan thread (it is the user's).
     if let Some(row) = hub.store.bot(&thread)? {
-        push::notify(hub, &row.config, None, &owner.name, "Start working on this plan?", AlertKind::NeedsInput, None);
+        push::notify(
+            hub,
+            &row.config,
+            None,
+            &owner.name,
+            "Start working on this plan?",
+            AlertKind::NeedsInput,
+            AlertSource::Card,
+            None,
+        );
     }
     hub.emit_bot(bot);
     Ok(())
@@ -118,7 +127,16 @@ pub(super) fn ask_open(hub: &Arc<Hub>, cfg: &BotConfig, title: &str, brief: &str
     hub.add_entry(&Lane::main(&cfg.id), EntryKind::Notice, hub.store.live_turn(&cfg.id), &data)
         .ok_or_else(|| anyhow!("couldn't save the card"))?;
     let asks = format!("Open a plan thread for “{title}”?");
-    push::notify(hub, cfg, None, &cfg.name, &codync_agent::acp::truncate(&asks, 120), AlertKind::NeedsInput, None);
+    push::notify(
+        hub,
+        cfg,
+        None,
+        &cfg.name,
+        &codync_agent::acp::truncate(&asks, 120),
+        AlertKind::NeedsInput,
+        AlertSource::Card,
+        None,
+    );
     Ok(())
 }
 

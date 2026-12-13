@@ -140,12 +140,17 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             });
             // `setThreadModel` also takes the thread's agent and login (`backend`, `loginProfile`). Set apart:
             // the object above is as long as `json!` takes.
+            // `registerDevice` takes `level`, `alert` events name the levels that sound, and a bot may set
+            // `notificationLevel`.
+            hello["notificationLevels"] = true.into();
             hello["threadAgent"] = true.into();
             // `exportBots` writes this computer's bots to a file Import bots… reads.
             hello["botExport"] = true.into();
             // The user may rename their threads (`renameWork`); a thread's work row carries how full its context is
             // (`context`) when its agent says. (Past `json!`'s recursion limit.)
             hello["renameThreads"] = true.into();
+            // A bot's `maxThreads` may be any count up to this (`updateBot`); a host without it takes up to 6.
+            hello["maxThreadsLimit"] = crate::store::MAX_THREADS.into();
             // Plan threads (`chat::work::plan`): `/plan`, `readPlan`, plan rows on `work`.
             hello["planThreads"] = true.into();
             // Bots' agents run under shims, so an update (or any restart) doesn't stop their turns.

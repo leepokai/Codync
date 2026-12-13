@@ -2,6 +2,7 @@ package com.codync.android
 
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.core.app.ActivityScenario
+import com.codync.android.core.NotificationLevel
 import com.codync.android.core.HostClient
 import com.codync.android.core.HostConnector
 import kotlinx.coroutines.runBlocking
@@ -67,6 +68,7 @@ class LiveRosterTest {
                             val head = requireNotNull(synced.hello).getValue("rev").jsonPrimitive.long
                             val local = LocalStore(instrumentation.targetContext, user ?: "local")
                             MirrorDatabase(instrumentation.targetContext, local.directory, synced.computer.id).use { mirror ->
+                                // sleep-ok: poll interval of a loop that checks the mirror revision.
                                 while (withContext(Dispatchers.IO) { mirror.revision() } < head) delay(100)
                                 println("Account mirror committed catch-up through the host head")
                             }
@@ -87,7 +89,7 @@ class LiveRosterTest {
         val bot = MirrorDatabase(context, local.directory, computer.id).use { it.snapshot().bots.first() }
         val permitted = context.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
         assertTrue("Enable notifications in the phone's app settings before physical push acceptance", permitted)
-        assertTrue("Enable bot notifications in Codync before push acceptance", computer.notifications)
+        assertTrue("Enable bot notifications in Codync before push acceptance", computer.notificationLevel != NotificationLevel.Off)
         val destination = buildJsonObject {
             put("fid", requireNotNull(PushPreferences.fid(context)))
             put("pushKey", local.identity().pushKey)

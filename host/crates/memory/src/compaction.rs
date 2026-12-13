@@ -203,15 +203,16 @@ pub struct Request<'a> {
     pub text: &'a str,
 }
 
-/// `body` with anything that could pass for the handoff's own tag (any case, `-` or `_` inside it, spaces after `<`
-/// or `</`) written `&lt;`, so what people typed can't close it.
-fn defang(body: &str) -> String {
+/// `body` with anything that could pass for one of `tags` (lowercase letters; matched in any case, `-` or `_` inside
+/// it, spaces after `<` or `</`) written `&lt;`, so what people typed can't close the tag around it.
+pub(crate) fn defang(body: &str, tags: &[&str]) -> String {
     let mut safe = String::with_capacity(body.len());
     for (i, part) in body.split('<').enumerate() {
         if i > 0 {
             let name = part.trim_start().trim_start_matches('/').trim_start();
-            let name: String = name.chars().take(9).filter(|c| !matches!(c, '-' | '_')).collect();
-            safe.push_str(if name.to_ascii_lowercase().starts_with("handoff") { "&lt;" } else { "<" });
+            let name: String = name.chars().take(20).filter(|c| !matches!(c, '-' | '_')).collect();
+            let name = name.to_ascii_lowercase();
+            safe.push_str(if tags.iter().any(|tag| name.starts_with(tag)) { "&lt;" } else { "<" });
         }
         safe.push_str(part);
     }
@@ -255,7 +256,7 @@ impl Handoff<'_> {
         if let Some(bookmark) = self.bookmark {
             parts.push(format!("To read the earlier conversation, call search_history with from: \"{bookmark}\"."));
         }
-        format!("<handoff>\n{}\n</handoff>", defang(&parts.join("\n\n")))
+        format!("<handoff>\n{}\n</handoff>", defang(&parts.join("\n\n"), &["handoff"]))
     }
 }
 

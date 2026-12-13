@@ -32,6 +32,8 @@ Everything else stays the bot's own whichever agent is answering: its folder, co
 
 Codync moves on only when the agent returns an error that says it can't answer. The agents retry on their own first, so Codync doesn't ask the same agent again. Each agent (each model of it) is tried at most once per turn.
 
+A turn that was running when the host restarted (an update, say) moves on the same way, without trying again the agents it already failed on. So does a [thread](/docs/conversations#work)'s turn that reports on work the agent left running in the background: the next agent checks what was left and writes the report. Earlier versions stopped such a turn with an error instead: update Codync on that computer to fix it.
+
 **When your computer is offline, the bot doesn't move on.** Without a network every agent fails the same way, so trying the next one would only end somewhere less useful (a fallback you never signed in to, say). Instead the chat says "This computer is offline, so no other agent was tried. Your messages go out again once it's back online." Codync checks every few seconds, and once the network is back your messages go out again on the first agent of the list, the bot's own. Rests that the outage caused (an overload or a failed start from about the time it began) end then too; a signed-out agent stays resting until it's signed in. A [thread's](/docs/conversations#work) task waits the same way ("Waiting for the network to come back") and carries on by itself; stop the task if you don't want it to.
 
 The agent it leaves then rests: every bot on the computer skips it for a while, so one bot finding Claude Code out of usage spares the others from trying. A bot on another [login profile](/docs/agents#login-profiles) rests only that login profile: bots on the default one carry on, and the other way round.
@@ -92,7 +94,7 @@ Each turn starts from the top of the list on the first agent that isn't resting.
 
 To go back right away, press **Switch back** in the Agent card (`b` on the **Agent** field of the bot's settings in the terminal UI). It ends the rest of the bot's own agent and, if the bot is idle, moves it back now.
 
-The model chip in the chat's message box shows the agent actually answering, with its login and model, and a ↪ while it's a fallback. Its panel starts with why ("Using Codex: Claude Code reached its usage limit, resets 3:00 PM", or "Claude Code has recovered; your next message goes back to it") and **Switch back to Claude Code**. Resting logins show when they reset.
+The model chip in the chat's message box shows the agent actually answering, with its login and model, and a ↪ while it's a fallback. Its panel starts with one line: the agent it stands in for (its logo, as in the panel's list of agents), why in short ("Usage limit · Resets 3:00 PM", "Signed out", or "Recovered" once it's back) and **Switch back**. Hover over the line, or read it with VoiceOver or TalkBack, for the whole sentence ("Using Codex: Claude Code reached its usage limit, resets 3:00 PM"). Resting logins show when they reset.
 
 What you pick there comes first from then on:
 

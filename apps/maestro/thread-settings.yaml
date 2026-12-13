@@ -68,7 +68,12 @@ onFlowComplete:
     file: thread-settings.js
     env:
       STEP: picked
-# Closed again, so the threads' + sits right under their agent.
+# Closed again, so the threads' + sits right under their agent. The open list leaves that row under the sheet's top
+# bar on the iPhone, where a tap closes the sheet instead: their heading comes back into the middle first.
+- scrollUntilVisible:
+    element: "Threads' agent"
+    direction: UP
+    centerElement: true
 - tapOn:
     text: "Claude Code( \\(not installed\\))? · .*"
     below: "Threads' agent"

@@ -16,6 +16,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: macos-latest
@@ -26,6 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           # Schedules run from the default branch, so the nightly run checks out dev.
           ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
       - name: Lint the app's UI rules (apps/ios/.swiftlint.yml)
@@ -33,7 +37,7 @@ jobs:
         run: |
           command -v swiftlint >/dev/null || brew install swiftlint
           swiftlint lint --strict --quiet
-      - uses: maxim-lobanov/setup-xcode@v1
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: latest-stable
       - name: Test on an iPhone simulator

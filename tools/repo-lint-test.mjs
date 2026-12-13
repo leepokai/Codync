@@ -52,6 +52,36 @@ try {
   git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'base')
   check(names().length === 0, `a clean tree passes: ${names()}`)
 
+  // Trojan source: a bidi override, a zero-width space or a tag character, in any text file; an emoji's joiner passes.
+  for (const hidden of ['\u202e', '\u200b', '\u{e0041}']) {
+    write('web/x.ts', `const s = "a${hidden}b";\n`)
+    check(names().join() === 'hidden-unicode', `flags U+${hidden.codePointAt(0).toString(16)}: ${names()}`)
+  }
+  check(lint(repo)[0]?.[1][0] === 'web/x.ts:1:const s = "a\\u{e0041}b";', `writes the character out: ${lint(repo)[0]?.[1]}`)
+  // A staged file whose name git would quote (a space, non-ASCII) is still checked.
+  write('web/w\u00e9 b.ts', 'const s = "a\u202eb";\n')
+  git('add', 'web/w\u00e9 b.ts')
+  check(names({ staged: true }).join() === 'hidden-unicode', `flags a quoted name staged: ${names({ staged: true })}`)
+  git('rm', '-q', '--cached', 'web/w\u00e9 b.ts')
+  rmSync(join(repo, 'web/w\u00e9 b.ts'))
+  write('web/x.ts', 'const family = "\u{1f468}\u200d\u{1f469}";\n')
+  check(names().length === 0, `a joiner passes: ${names()}`)
+  rmSync(join(repo, 'web/x.ts'))
+  // Secret files: env files, keys and token files; an env template passes.
+  for (const file of ['.env', 'cloud/.env.production', 'apps/ios/AuthKey_X.p8', 'relay/.dev.vars', 'k/id_ed25519', 'x/token']) {
+    write(file, 'x\n')
+    git('add', file)
+    check(names().join() === 'secret-files', `flags ${file}: ${names()}`)
+    check(names({ staged: true }).join() === 'secret-files', `flags ${file} staged: ${names({ staged: true })}`)
+    git('rm', '-q', '--cached', file)
+    rmSync(join(repo, file))
+  }
+  write('.env.production.example', 'KEY=\n')
+  git('add', '.env.production.example')
+  check(names({ staged: true }).length === 0, `an env template passes: ${names({ staged: true })}`)
+  git('rm', '-q', '--cached', '.env.production.example')
+  rmSync(join(repo, '.env.production.example'))
+
   // Prompt text outside host/src/prompt: an old bracket header, a quote mark, a Codync tag by hand.
   for (const text of ['let s = "[Codync: hi]";', 'let s = format!("[Task] {t}");', 'let s = "«x»";', 'let s = "</handoff>";', 'if "<codync_note kind" in t:']) {
     write('host/tests/fixtures/g.py', `${text}\n`)
@@ -69,6 +99,14 @@ try {
   check(names().join() === 'agent-brands,tracing-error-format', `flags a brand that differs: ${names()}`)
   write(brands.desktop[0], brands.desktop[1]('top right'))
   write('apps/android/app/B.kt', 'val x = 1\n@SuppressLint("ViewConstructor")\nclass V\n')
+  // A sleep in e2e code fails unless a `sleep-ok:` reason sits on its line or the line above; other code may sleep.
+  write('tools/ci-e2e-x.sh', 'until curl -sf "$url"; do\n  sleep 1\ndone\n')
+  check(names().includes('fixed-sleep'), `flags a bare sleep in e2e code: ${names()}`)
+  write('tools/ci-e2e-x.sh', 'until curl -sf "$url"; do\n  sleep 1 # sleep-ok: poll interval\ndone\n')
+  write('apps/android/app/src/androidTest/T.kt', '// sleep-ok: the IME animation has no event\nSystemClock.sleep(500)\n')
+  write('tools/pr-gate.py', 'time.sleep(30)\n')
+  check(!names().includes('fixed-sleep'), `lets a reasoned sleep and other code sleep: ${names()}`)
+  for (const path of ['tools/ci-e2e-x.sh', 'apps/android/app/src/androidTest/T.kt', 'tools/pr-gate.py']) rmSync(join(repo, path))
   // A CLAUDE.md anywhere fails, whatever it holds: Claude Code would read it instead of the AGENTS.md beside it.
   for (const [what, make] of [
     ['an import', () => write('CLAUDE.md', '@AGENTS.md\n')],

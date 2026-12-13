@@ -60,8 +60,9 @@ impl Actor {
         if own && self.hand_to_agent(entry_id.clone(), &text) {
             return;
         }
-        // Another thread's message never stops a turn: an agent that can't take it mid-turn reads it next.
-        if self.hub.store.entry(&entry_id).is_some_and(|e| crate::chat::work::peer::from_thread(&e.data)) {
+        // Another thread's message, or Codync's word of a conflict with one, never stops a turn: an agent that can't
+        // take it mid-turn reads it next.
+        if self.hub.store.entry(&entry_id).is_some_and(|e| crate::chat::work::never_interrupts(&e.data)) {
             return;
         }
         self.move_first(at);
@@ -301,6 +302,8 @@ impl Actor {
             }
             let Some(moved) = self.hub.add_entry(lane, EntryKind::User, old.turn, &data) else { continue };
             let mut gone = old.data;
+            // No longer waiting: the copy below is (a host restart hands on what still reads queued).
+            gone["status"] = json!(RequestStatus::Cancelled);
             gone["removed"] = true.into();
             self.hub.set_entry(entry_id, &gone);
             *entry_id = moved.id;

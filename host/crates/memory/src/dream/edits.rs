@@ -3,7 +3,7 @@
 
 use rusqlite::Connection;
 
-use super::{Layer, Message, MoveOut, Plan, Snapshot, message, notes};
+use super::{Layer, Merge, Message, MoveOut, Plan, Snapshot, message, notes, organize};
 use crate::files::{self, Fact, MAIN};
 use crate::store::{self, fingerprint};
 
@@ -35,6 +35,16 @@ pub struct Edits {
     pub files: Vec<Edit>,
     pub added: Vec<Line>,
     pub removed: Vec<Line>,
+    /// Lines it put under a heading, as they were.
+    pub filed: Vec<Filed>,
+}
+
+/// A line of a bot's `MEMORY.md` that went under a heading.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Filed {
+    pub bot: Option<String>,
+    pub topic: String,
+    pub text: String,
 }
 
 /// Turns an audited plan into each file's new content. An add the user had forgotten, learned from a message whose
@@ -55,6 +65,7 @@ pub fn edits(
                 main.files.extend(edits.files);
                 main.added.extend(edits.added);
                 main.removed.extend(edits.removed);
+                main.filed.extend(edits.filed);
             }
             None if !moved.is_empty() => stuck.push(layer.shared),
             None => {}
@@ -69,7 +80,7 @@ pub fn edits(
     }
     notes.rejected.append(&mut rejected);
     notes.files.append(&mut main.files);
-    Ok((Edits { files: notes.files, added: main.added, removed: main.removed }, notes.rejected))
+    Ok((Edits { files: notes.files, ..main }, notes.rejected))
 }
 
 /// A layer's `MEMORY.md` after the run (`moved`: its lines a note took, each topic left as one line pointing to its
@@ -114,10 +125,44 @@ fn main_edit(
             rejected.push(format!("review \"{}\": the user had \"{text}\" forgotten", review.line));
             continue;
         }
-        if let Some(old) = take_out(&mut lines, &review.line) {
-            removed.push(old);
-            lines.push(format!("- {text}"));
+        // Rewritten where it is, so it stays under its heading.
+        if let Some(at) = find(&lines, &review.line) {
+            removed.push(std::mem::replace(&mut lines[at], format!("- {text}")));
             added.push(line(text, fact.message.clone(), Some(fact.clone())));
+        }
+    }
+    let passes = |lines: &[String]| files::check_change(bot, MAIN, before, &joined(lines), false, true).is_ok();
+    for merge in plan.merge.iter().filter(|m| m.shared == layer.shared) {
+        if store::forgotten(conn, bot, &merge.text)? {
+            rejected.push(format!("merge into \"{}\": the user had it forgotten", merge.text));
+            continue;
+        }
+        let Some((merged, gone)) = merged(&lines, merge).filter(|(merged, _)| passes(merged)) else {
+            rejected.push(format!("merge into \"{}\": it couldn't be made", merge.text));
+            continue;
+        };
+        let source = merge.lines.iter().find_map(|l| snapshot.fact(layer.shared, l)?.message.clone());
+        lines = merged;
+        removed.extend(gone);
+        added.push(line(&merge.text, source, None));
+    }
+    let mut filed = Vec::new();
+    // Only a bot's own MEMORY.md has headings: the shared one is about the user, not their topics of work.
+    for filing in plan.file.iter().filter(|_| !layer.shared) {
+        // Filed once: a line the user takes back out of its heading stays where they put it.
+        if store::marked(conn, bot, &filed_mark(&filing.line))? {
+            continue;
+        }
+        let top = lines.iter().position(|l| organize::starts_section(l)).unwrap_or(lines.len());
+        let Some(at) = find(&lines[..top], &filing.line) else { continue };
+        let mut next = lines.clone();
+        // As it is written, its own list marker too.
+        let written = next.remove(at).trim().to_owned();
+        let text = store::unmarked(&written).to_owned();
+        let topic = organize::place(&mut next, &filing.topic, written);
+        if passes(&next) {
+            lines = next;
+            filed.push(Filed { bot: bot.map(str::to_owned), topic, text });
         }
     }
     for add in plan.add.iter().filter(|a| a.shared == layer.shared) {
@@ -134,15 +179,14 @@ fn main_edit(
             rejected.push(format!("add \"{text}\": {why}"));
             continue;
         }
-        lines.push(format!("- {text}"));
-        if let Err(refusal) = files::check_change(bot, MAIN, before, &joined(&lines), false, true) {
-            lines.pop();
-            rejected.push(format!("add \"{text}\": {refusal}"));
+        if !add_line(&mut lines, layer.shared, &add.topic, text, passes) {
+            let refusal = files::check_change(bot, MAIN, before, &joined(&with(&lines, text)), false, true).err();
+            rejected.push(format!("add \"{text}\": {}", refusal.map_or("no room", crate::check::Refusal::message)));
             continue;
         }
         added.push(line(text, source.map(|m| m.id.clone()), None));
     }
-    if removed.is_empty() && added.is_empty() {
+    if removed.is_empty() && added.is_empty() && filed.is_empty() {
         return Ok(None);
     }
     let after = joined(&lines);
@@ -154,7 +198,71 @@ fn main_edit(
         files: vec![Edit { bot: bot.map(str::to_owned), name: MAIN.to_owned(), before: layer.content.clone(), after }],
         added,
         removed: removed.iter().map(|l| line(store::unmarked(l), None, None)).collect(),
+        filed,
     }))
+}
+
+/// Adds `- text` to `lines` when the result passes: in a bot's own `MEMORY.md` under its topic's heading (a file with
+/// no heading yet takes it as it is when a heading doesn't fit), in the shared one at the end.
+pub(super) fn add_line(
+    lines: &mut Vec<String>,
+    shared: bool,
+    topic: &str,
+    text: &str,
+    passes: impl Fn(&[String]) -> bool,
+) -> bool {
+    if !shared {
+        let mut next = lines.clone();
+        organize::place(&mut next, topic, format!("- {text}"));
+        if passes(&next) {
+            *lines = next;
+            return true;
+        }
+        if lines.iter().any(|l| l.starts_with('#')) {
+            return false;
+        }
+    }
+    let next = with(lines, text);
+    let ok = passes(&next);
+    if ok {
+        *lines = next;
+    }
+    ok
+}
+
+fn with(lines: &[String], text: &str) -> Vec<String> {
+    lines.iter().cloned().chain([format!("- {text}")]).collect()
+}
+
+/// `lines` with the merge's lines replaced, where the first of them was, by its text; and the lines taken out.
+/// `None` when one of them is gone, or its text is already there (another merge of the run wrote it).
+fn merged(lines: &[String], merge: &Merge) -> Option<(Vec<String>, Vec<String>)> {
+    let own = |l: &String| fingerprint(l) == fingerprint(&merge.text);
+    if find(lines, &merge.text).is_some() && !merge.lines.iter().any(own) {
+        return None;
+    }
+    let mut at = merge.lines.iter().map(|l| find(lines, l)).collect::<Option<Vec<_>>>()?;
+    at.sort_unstable();
+    let first = *at.first()?;
+    let mut next = lines.to_vec();
+    let mut gone: Vec<String> = at.iter().rev().map(|&i| next.remove(i)).collect();
+    gone.reverse();
+    next.insert(first, format!("- {}", merge.text));
+    Some((next, gone))
+}
+
+/// A line went under a heading (filed, or added there) of the `MEMORY.md` a run wrote (`content`): later runs leave
+/// it where it is. One the run left under no heading (a merge of loose lines, a rewrite in place) is still to file.
+pub fn mark_filed(conn: &Connection, bot: Option<&str>, content: &str, line: &str) -> store::Result<()> {
+    let wanted = fingerprint(line);
+    if organize::unfiled(content).into_iter().any(|loose| fingerprint(loose) == wanted) {
+        return Ok(());
+    }
+    store::mark(conn, bot, std::iter::once(filed_mark(line)))
+}
+
+fn filed_mark(line: &str) -> String {
+    format!("filed:{}", fingerprint(line))
 }
 
 /// A review's rewrite (`line`) was written: later reviews leave it alone.
@@ -191,6 +299,7 @@ fn take_out(lines: &mut Vec<String>, line: &str) -> Option<String> {
 
 pub(super) fn joined(lines: &[String]) -> String {
     let text = lines.join("\n");
+    let text = text.trim_start_matches('\n');
     if text.trim().is_empty() { String::new() } else { format!("{}\n", text.trim_end()) }
 }
 

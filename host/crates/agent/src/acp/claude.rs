@@ -25,6 +25,20 @@ pub fn job_meta(system: &str, env: Map<String, Value>, model: Option<String>) ->
     json!({"systemPrompt": system, "claudeCode": {"options": options}})
 }
 
+/// Closes Claude Code's own messaging between separate sessions of one computer, in a session's `settings`: this one
+/// drops what other sessions send it and can't list them. Messaging its own subagents (`SendMessage`) stays.
+/// <https://code.claude.com/docs/en/cross-session-messaging#turn-off-cross-session-messaging>
+pub fn refuse_peer_sessions(settings: &mut Value) {
+    settings["crossSessionInbound"] = "refuse".into();
+    let deny = &mut settings["permissions"]["deny"];
+    if !deny.is_array() {
+        *deny = json!([]);
+    }
+    if let Some(deny) = deny.as_array_mut() {
+        deny.push("ListAgents".into());
+    }
+}
+
 /// Claude Code ignores an `autoCompactWindow` under this many tokens.
 const MIN_COMPACT_WINDOW: u64 = 100_000;
 
@@ -82,6 +96,17 @@ mod tests {
         let meta = session_meta("Be brief.", &json!({"settings": {}}));
         assert_eq!(meta["systemPrompt"], json!({"append": "Be brief.", "excludeDynamicSections": true}));
         assert_eq!(meta["claudeCode"]["options"], json!({"settings": {}}));
+    }
+
+    #[test]
+    fn a_thread_drops_what_other_sessions_send_and_cannot_list_them_but_keeps_what_was_denied() {
+        let mut settings = json!({"permissions": {"deny": ["Edit"]}});
+        refuse_peer_sessions(&mut settings);
+        assert_eq!(settings["crossSessionInbound"], "refuse");
+        assert_eq!(settings["permissions"]["deny"], json!(["Edit", "ListAgents"]));
+        let mut bare = json!({});
+        refuse_peer_sessions(&mut bare);
+        assert_eq!(bare["permissions"]["deny"], json!(["ListAgents"]));
     }
 
     #[test]

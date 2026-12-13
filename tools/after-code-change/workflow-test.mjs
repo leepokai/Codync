@@ -23,15 +23,15 @@ const check = (ok, what) => { if (!ok) { failures++; console.error('FAIL', what)
 
 const head = 'a'.repeat(40)
 const plan = (e2e) => ({ tier: 'standard', reasons: ['r'], code: true, subagents: 0, e2e: { walk: true, platforms: 'this', wholeSuite: false, specs: ['chat.spec.ts'], maestro: [], ...e2e } })
-const walked = { checks: [{ platform: 'linux', flow: 'chat', result: 'pass', detail: 'ok' }], fixes: [], head }
+const walked = { checks: [{ platform: 'linux', flow: 'chat', result: 'pass', detail: 'ok', evidence: 'run: ok' }], fixes: [], head }
 const review = { fixed: [], needsUser: [], noted: [], unchecked: [], subagents: 0, tests: 'ok' }
-const answers = (e2e) => ({ plan: plan(e2e), 'e2e:': walked, review, docs: { status: 'none', files: [], why: 'x' } })
-const outside = { change: 'a fix', untrusted: true, ship: false, dir: '/w' }
+const answers = (e2e) => ({ plan: plan(e2e), 'e2e:': walked, commit: { head }, simplify: { applied: [], noted: [], tests: 'ok', head }, review, docs: { status: 'none', files: [], why: 'x' } })
+const outside = { change: 'a fix', untrusted: true, ship: false, dir: '/w', externalPr: { number: 7, headRef: 'fix/x', head } }
 
 // An outside PR's walk that needs this Mac (an iPhone flow) stops for the maintainer before any review.
 let x = await run(outside, answers({ maestro: ['chat'] }))
 check(typeof x.result.macApproval === 'string' && x.result.macApproval.includes('iPhone'), `an iPhone flow waits for the maintainer: ${x.result.macApproval}`)
-check(!x.ran('review'), 'no review before the approval')
+check(!x.ran('review') && !x.ran('gate'), 'no review or pull request before the approval')
 check(x.prompts.plan.includes('<main checkout>/tools/after-code-change/plan.mjs'), 'the plan runs from the main checkout, never the branch\'s copy')
 const walk = x.prompts['e2e:1']
 check(walk.includes('untrusted-vm.py desktop-e2e <worktree> chat.spec.ts') && walk.includes('waits for the maintainer'), 'the walk runs the desktop specs in the VM')
@@ -42,20 +42,38 @@ check(walk.includes('GIT_CONFIG_VALUE_0=/dev/null') && walk.includes('with the h
 x = await run(outside, { ...answers({ maestro: [] }), plan: { ...plan({ maestro: [] }), tier: 'full' } })
 check(x.result.macApproval?.includes('macOS app'), `the full tier waits for the maintainer: ${x.result.macApproval}`)
 
-// Nothing that needs this Mac: the whole change runs in the VM, reviewer included.
+// Nothing that needs this Mac: the whole change runs in the VM, reviewer included (a fork has no cloud Claude review).
 x = await run(outside, answers({ maestro: [] }))
 check(!x.result.macApproval && x.ran('review') && x.prompts.review.includes('OUTSIDE CODE') && x.prompts.docs.includes('OUTSIDE CODE'), 'without Mac steps it goes on, every step under the VM rule')
 
 // The branch's copy of a repo tool is the contributor's code: every step names the main checkout's (the gate's too).
 const local = /`(python3|node) tools\//
-x = await run({ ...outside, ship: true, pr: { number: 7, headRef: 'fix/x', head } }, answers({ maestro: [] }))
+x = await run({ ...outside, ship: true, externalPr: { number: 7, headRef: 'fix/x', head } }, answers({ maestro: [] }))
 check(x.ran('gate'), `the outside change reaches its gate: ${Object.keys(x.prompts)}`)
 for (const [label, prompt] of Object.entries(x.prompts)) check(!local.test(prompt), `${label} runs no tool from the branch's own tools/ on this Mac: ${prompt.match(local)?.[0]}`)
 check(x.prompts['gate:1'].includes('python3 <main checkout>/tools/pr-gate.py <n>'), 'the gate runs the main checkout\'s pr-gate.py')
+// Someone else's pull request has the local reviewer's refactor pass instead of /simplify.
+check(!x.ran('simplify'), 'an outside pull request skips /simplify')
 
 // Our own change keeps the local flow.
 x = await run({ change: 'ours', ship: false }, answers({ maestro: ['chat'] }))
-check(!x.result.macApproval && x.ran('review') && x.prompts.plan.includes('node tools/after-code-change/plan.mjs') && x.prompts['e2e:1'].includes('npm run phone-account') && !x.prompts['e2e:1'].includes('OUTSIDE CODE'), 'our own change walks this Mac as before')
+check(!x.result.macApproval && !x.ran('review') && x.prompts.plan.includes('node tools/after-code-change/plan.mjs') && x.prompts['e2e:1'].includes('npm run phone-account') && !x.prompts['e2e:1'].includes('OUTSIDE CODE'), 'our own change walks this Mac as before')
+
+// A Greptile thread that was only refuted is replied to and resolved without a push: the gate is read again, not given up.
+const fixed = { applied: [], rerun: [], findings: [{ source: 'codex', summary: 'not a defect', verdict: 'irrelevant', fixed: false }], unrelated: [], needsUser: [], tests: 'none', resolved: ['t1'] }
+const held = { status: 'not_ready', pr: 9, head, findings: ['unhandled thread u0: unresolved'], detail: '' }
+const shipping = { ...answers({ maestro: [] }), 'gate:1': held, 'gate:2': { ...held, status: 'ready', findings: [] }, 'gate-fix': fixed, merge: { status: 'merged', detail: '' } }
+x = await run({ change: 'ours' }, shipping)
+check(x.result.pr?.merged === true, `a thread answered and resolved lets the gate pass on its next read: ${x.result.next}`)
+// The gate holds a title that isn't a Conventional Commit subject: each step that meets it is told what to do with it.
+check(x.prompts['gate:1'].includes('Conventional Commit subject') && x.prompts['gate:1'].includes('each line of its `title_problems`'), 'the gate step titles the pull request and reports a refused title')
+check(x.prompts['gate-fix:1'].includes('gh pr edit <n> --title'), 'the fix step edits a refused title of our own pull request')
+// The reply's opening words are what pr-gate.py matches: the prompt shows them exactly, with no stray backslash.
+check(x.prompts['gate-fix:1'].includes('`Fixed in <sha>: ...`') && !x.prompts['gate-fix:1'].includes('\\`'), 'the fix step is told the reply form the gate accepts')
+// A rejected Greptile finding gets one call back, then our judgment stands: never a question for the user.
+check(x.prompts['gate-fix:1'].includes('end that thread reply with `@greptileai`') && x.prompts['gate-fix:1'].includes('Never ask the user to settle a disagreement'), 'the fix step is told how a rejected finding is settled')
+x = await run({ change: 'ours' }, { ...shipping, 'gate-fix': { ...fixed, resolved: [] } })
+check(!x.result.pr?.merged && x.result.blocked?.includes('nothing there could be fixed'), `a gate nothing changed for stays held: ${x.result.next}`)
 
 if (failures) process.exit(1)
 console.log('ok')

@@ -510,6 +510,17 @@ impl Actor {
                     {
                         continue;
                     }
+                    // A request stopped or answered before its turn began: the room's Stop can get here first.
+                    if kind == TurnKind::Request
+                        && turn.asked.request.as_deref().is_some_and(|id| !self.hub.team.is_open(id))
+                    {
+                        crate::analytics::capture(
+                            &self.hub,
+                            crate::analytics::Event::BotRequestStoppedStarting,
+                            serde_json::Map::new(),
+                        );
+                        continue;
+                    }
                     if let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, self.cfg.owner()) {
                         tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "room turn dropped");
                         continue;
@@ -689,8 +700,16 @@ impl Actor {
         } else {
             prompt::note(NoteKind::Restart, RESUME_PROMPT)
         };
-        if let Err(e) = self.start_turn(lane, &[], &prompt, true, done_tx).await {
-            self.start_failed(&e);
+        let cut_off = self.kept_turn();
+        match self.start_turn(lane.clone(), &[], &prompt, true, done_tx).await {
+            // Still the cut-off turn's messages: it moves on as it would have.
+            Ok(()) if self.turn.is_some() => self.relay_restored(&lane, cut_off),
+            Ok(()) => {}
+            // It couldn't start: the cut-off turn is restored all the same, so the chain can still move it on.
+            Err(e) => {
+                self.relay_restored(&lane, cut_off);
+                self.start_error(e, done_tx).await;
+            }
         }
     }
 

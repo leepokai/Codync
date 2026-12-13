@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fastModeRefusal, fastModeShown } from '@shared/fast-mode'
+import { BOT_LEVELS } from '@shared/alerts'
 import { restLine, restOf, threadsOptions, withBackend, withThreadBackend, withThreadSettings } from '@shared/fallbacks'
 import { draftOf, type Bot, type BotDraft, type CompactionThreshold } from '@shared/models'
-import { DEFAULT_THREADS, MAX_THREADS, threadsOfStep, threadsStep, UNLIMITED_STEP } from '@shared/work'
 import { CharacterAvatar } from '../../components/Avatar'
-import { CardSection, DropdownMenu, IconButton, Pill, Spinner, Stepper, ValueRow } from '../../components/Controls'
+import { CardSection, ChoicePicker, DropdownMenu, IconButton, Pill, Spinner, ValueRow } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { AnchoredPanel } from '../../components/Menu'
 import { ModalHeader, Sheet, SheetPage, useDismiss } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { controlReady } from '../../lib/screen-state'
+import { controlReady, screenAvailable } from '../../lib/screen-state'
 import { useStore } from '../../store/context'
 import { useAgentModels } from './agent-models'
 import { ModelPicker } from './ModelPicker'
@@ -282,19 +282,6 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
               {saved && saved.threadWorktrees !== null ? <GitStateLine bot={saved} /> : null}
             </VStack>
           )}
-          {/* Only from a host that has the box (its bots say). */}
-          {saved && saved.maxThreads !== null ? (
-            <ValueRow label="Threads at once">
-              <Stepper
-                label="Threads at once"
-                value={threadsStep(draft.maxThreads === undefined ? DEFAULT_THREADS : draft.maxThreads)}
-                min={1}
-                max={store.unlimitedThreads ? UNLIMITED_STEP : MAX_THREADS}
-                format={(step) => (threadsOfStep(step) === null ? tr('Unlimited') : String(step))}
-                onChange={(step) => set('maxThreads', threadsOfStep(step))}
-              />
-            </ValueRow>
-          ) : null}
           {/* Only where it matters (a project folder in a git repository: a bot's own folder keeps all its work in
               one place), from a host that has it and no projects. */}
           {!store.hasProjects && saved?.gitRepo && !saved.managedWorkspace && saved.threadWorktrees !== null ? (
@@ -311,17 +298,24 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
 
         <CardSection title="Activity" fold="bot.activity">
           <SwitchRow title="Notifications" detail="Get notified when this bot finishes or needs you" on={draft.notify ?? true} onChange={(on) => set('notify', on)} />
+          {(draft.notify ?? true) && store.notificationLevels ? (
+            <ValueRow label="Notification level">
+              <ChoicePicker
+                selection={draft.notificationLevel ?? 'follow'}
+                options={BOT_LEVELS}
+                onChange={(level) => set('notificationLevel', level === 'follow' ? null : level)}
+              />
+            </ValueRow>
+          ) : null}
           {store.screen && !inspector ? (
             <SwitchRow
               title="Use the computer"
               detail={
                 !controlReady(store.screen)
                   ? 'Let this bot use apps. On that computer, open Codync → Settings → Computer access to set up permissions first.'
-                  : store.screen.enabled
+                  : screenAvailable(store.screen)
                   ? 'Let this bot see the screen and use the mouse and keyboard. You can watch and take over from your phone.'
-                  : store.screen.computerUse
-                    ? 'Let this bot see the screen and use the mouse and keyboard.'
-                    : "Let this bot see the screen and use the mouse and keyboard. On that computer, open Codync → Settings → Computer access to set up permissions first."
+                  : 'Let this bot see the screen and use the mouse and keyboard.'
               }
               on={draft.computer ?? false}
               onChange={(on) => set('computer', on)}

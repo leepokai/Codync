@@ -218,6 +218,19 @@ pub fn agent_fell_back(
     capture(hub, Event::AgentFellBack, p.as_object().cloned().unwrap_or_default());
 }
 
+/// Why [`fallback_missed`] couldn't move a turn on.
+#[derive(Clone, Copy, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Missed {
+    NoAttempt,
+    OwnTurnNoReason,
+}
+
+/// `fallback_missed`: a bot with fallbacks had a turn fail on `agent` that the chain couldn't take on.
+pub fn fallback_missed(hub: &Hub, agent: &str, cause: Missed) {
+    capture(hub, Event::FallbackMissed, obj(json!({"agent": agent, "cause": cause})));
+}
+
 /// `chat_model_picked`: the user picked `agent` in a bot chat's message box, while on a fallback or not; `on_command`:
 /// another agent, which runs on the command of the chain's step on it.
 pub fn chat_model_picked(hub: &Hub, agent: &str, on_fallback: bool, on_command: bool) {
@@ -413,6 +426,11 @@ pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired, idle: Option<IdleS
     capture(hub, Event::AgentRetired, p.as_object().cloned().unwrap_or_default());
 }
 
+/// `agent_idle_held`: a bot's idle `agent` kept running, with its sessions, for what it runs detached.
+pub fn agent_idle_held(hub: &Hub, agent: &str) {
+    capture(hub, Event::AgentIdleHeld, obj(json!({"agent": agent})));
+}
+
 /// How a bot's session in a two-bot conversation started: a fork of its own chat, or new and why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -450,6 +468,11 @@ pub fn agent_server_started(hub: &Hub, agent: &str, report: Option<codync_agent:
     let mut p = json!({"agent": agent, "server": server});
     if let Some(fallback) = report.fallback {
         p["fallback"] = fallback.as_str().into();
+    }
+    if report.server == Some(codync_agent::backends::Server::Registry)
+        && let Some(build) = codync_agent::backends::antigravity::registry_build()
+    {
+        p["registry_build"] = build.as_str().into();
     }
     capture(hub, Event::AgentServerStarted, p.as_object().cloned().unwrap_or_default());
 }

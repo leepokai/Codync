@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { failedFlows, narrow, planRuns, readFlow, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
+import { driverLost, failedFlows, needsReboot, narrow, outcomes, planRuns, readFlow, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
 
 const flow = (env, clearsState = false, file = 'f.yaml', alone = false) => ({ file, tags: [], env, clearsState, alone })
 
@@ -82,4 +82,23 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith('.yaml'))) {
   const used = new Set([text, ...scripts.map((s) => readFileSync(join(dir, s), 'utf8'))].flatMap((t) => t.match(/\b[A-Z][A-Z0-9]*_AGENT\b/g) ?? []))
   for (const name of used) assert.ok(f.env[name], `${file}: its scripts start ${name}; name it in the header as -e ${name}="$PWD/host/tests/…"`)
 }
+
+// Each flow's outcome per attempt for the job summary: from the JUnit report; with none, a failed attempt failed them all.
+const junit = '<testsuite><testcase id="a" name="a"></testcase><testcase id="b" name="b"><failure>x</failure></testcase></testsuite>'
+assert.deepEqual(outcomes(['/f/a.yaml', '/f/b.yaml'], junit, false), [{ flow: 'a.yaml', ok: true }, { flow: 'b.yaml', ok: false }])
+assert.deepEqual(outcomes(['/f/a.yaml'], null, true), [{ flow: 'a.yaml', ok: true }])
+assert.deepEqual(outcomes(['/f/a.yaml'], null, false), [{ flow: 'a.yaml', ok: false, unreported: true }])
+assert.deepEqual(outcomes(['/f/a.yaml'], '<testsuite></testsuite>', false), [{ flow: 'a.yaml', ok: false, unreported: true }])
+
 console.log('maestro-run: ok')
+
+// A report whose driver went away mid-run asks for a fresh simulator; an ordinary failure doesn't.
+assert.equal(driverLost('<failure message="Unable to set permissions for app x: Failed to connect to /127.0.0.1:7001"/>'), true)
+assert.equal(driverLost('<failure message="Unable to launch app com.pokai.Codync.ios.dev"/>'), true)
+assert.equal(driverLost('<failure message="Assertion is false: &quot;4 / 12&quot; is visible"/>'), false)
+assert.equal(driverLost(null), false)
+// A retry gets a fresh boot even when the report names no driver error; the last attempt only when it does.
+const failedCheck = [{ flow: 'a.yaml', ok: false }]
+assert.equal(needsReboot(1, failedCheck, '<failure message="Assertion is false"/>'), true)
+assert.equal(needsReboot(0, failedCheck, '<failure message="Assertion is false"/>'), false)
+assert.equal(needsReboot(0, failedCheck, '<failure message="Failed to connect to /127.0.0.1:7001"/>'), true)

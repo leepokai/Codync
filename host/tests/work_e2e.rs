@@ -430,6 +430,32 @@ async fn a_joined_turn_that_fails_fails_its_task() {
     assert_eq!(failed["result"], "its agent failed: its agent's turn failed", "{failed}");
 }
 
+/// A turn the agent begins by itself that fails out of usage moves the thread to the fallback, which is told to report,
+/// not the task's brief again.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_agents_own_turn_out_of_usage_moves_its_thread_to_the_fallback() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    let fallbacks = json!([{"backend": "codex", "command": relay_agent("standin")}]);
+    host.call("updateBot", json!({"id": bot, "fallbacks": fallbacks})).await;
+    host.reply(&bot, "ADD Review|WORKFLOW:review TURNLIMIT").await;
+    let thread = task(&host, &bot, "Review", "working").await["thread"].clone();
+    let progress = "Report Review: briefed; no chat; started the workflow, waiting for it to finish";
+    // Its turn over, what comes next is a turn of the agent's own.
+    wait("the thread's turn to end", async || {
+        finals(&host, &bot, &thread).await.contains(&progress.into()).then_some(())
+    })
+    .await;
+    release(&host, &bot, "review");
+    let done = task(&host, &bot, "Review", "done").await;
+    assert_eq!(done["result"], "standin answered", "{done}");
+    let prompts = host.log(&bot, "standin.jsonl");
+    let prompt = prompts.iter().find(|r| r["method"] == "session/prompt").expect("the fallback got a prompt");
+    let text = prompt["params"]["prompt"][0]["text"].as_str().expect("text is a string");
+    assert!(text.contains("<codync_note kind=\"report_due\">"), "{text}");
+}
+
 /// A server its agent runs in the background, left listening for the user, doesn't hold its task: the turn's last
 /// message is the report.
 #[cfg(unix)]
@@ -723,7 +749,7 @@ async fn a_follow_up_set_while_a_task_works_is_set_and_says_its_report_comes_by_
     assert_eq!(host.call("routines", json!({"botId": bot})).await["followUps"].as_array().unwrap().len(), 2);
 }
 
-/// Unlimited (`maxThreads: null`) is kept as null and starts every task at once; back at six, the next one waits.
+/// Unlimited (`maxThreads: null`, the default) is kept as null and starts every task at once; at six, the next one waits.
 #[tokio::test]
 async fn a_bot_with_no_ceiling_starts_every_task_at_once() {
     let host = Host::start().await;
@@ -745,10 +771,10 @@ async fn a_bot_with_no_ceiling_starts_every_task_at_once() {
 #[tokio::test]
 async fn tasks_wait_their_turn_in_order_and_one_moved_first_starts_first() {
     let host = Host::start().await;
-    for agents in [0, 7] {
+    for agents in [0, 100] {
         let bot = host.fixture_bot("Odd", "work_agent.py", "").await;
         let refused = host.refused("updateBot", json!({"id": bot, "maxThreads": agents})).await;
-        assert_eq!(refused, "maxThreads is 1 to 6, or null for no limit");
+        assert_eq!(refused, "maxThreads is 1 to 99, or null for no limit");
     }
     let bot = bot_with(&host, 1).await;
     host.reply(&bot, "ADD One|HOLD:one").await;
@@ -2524,7 +2550,7 @@ async fn a_routines_run_takes_no_message_and_a_message_in_a_thread_answers_its_c
 }
 
 #[tokio::test]
-async fn stopping_a_task_drops_what_waited_in_its_thread_and_a_host_restart_fails_it() {
+async fn stopping_a_task_drops_what_waited_in_its_thread_and_a_host_restart_keeps_it() {
     let mut host = Host::start().await;
     let bot = bot_with(&host, 2).await;
     host.reply(&bot, "ADD One|HOLD:one").await;
@@ -2534,15 +2560,17 @@ async fn stopping_a_task_drops_what_waited_in_its_thread_and_a_host_restart_fail
     task(&host, &bot, "One", "stopped").await;
     thread_status(&host, &bot, &one, &waited["entry"]["id"], "cancelled").await;
 
-    // A restart: the cut-off turn is picked up, the message that waited is not (as in a chat), and the task's
-    // report holds none of it. The thread still takes a message afterwards.
+    // A restart: the cut-off turn is picked up and the message that waited goes to the thread after it, as it would
+    // have (it used to be marked failed). The thread still takes a message afterwards.
     host.reply(&bot, "ADD Long|HOLD:long").await;
     let long = task(&host, &bot, "Long", "working").await;
     let waited = tell(&host, &bot, &long, "after the restart?").await;
     host.restart(|_| {}).await;
-    thread_status(&host, &bot, &long, &waited["entry"]["id"], "failed").await;
+    // The task reports the turn that took it, with the user's words.
     let relayed = reply(&host, &bot, "Relayed:").await;
-    assert!(relayed.contains("Codync restarted") && !relayed.contains("after the restart?"), "{relayed}");
+    assert!(relayed.contains("Thread after the restart?"), "{relayed}");
+    let message = thread_entry(&host, &bot, &long, &waited["entry"]["id"]).await.expect("the message is there");
+    assert_ne!(message["data"]["status"], "failed", "{message}");
     let done = task(&host, &bot, "Long", "done").await;
     assert_eq!(tell(&host, &bot, &done, "still there?").await["reopened"], true);
     assert_eq!(result(&host, &bot, "Long", "Thread").await["result"], "Thread still there?: same session");

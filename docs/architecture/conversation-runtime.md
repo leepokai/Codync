@@ -70,7 +70,7 @@ what that turn hands to `add_task` is a task of the first row.
 The bot sees and steers only its own work (its tasks and runs: `work_status`, `recall_task`,
 `steer_task`, `tell_thread`); a thread the user or an app started is not its.
 
-**Seats.** **Threads at once** (`maxThreads`: 1 to 6, or Unlimited) is a per-bot ceiling on the bot's own work;
+**Seats.** **Threads at once** (`maxThreads`: 1 to 99, or Unlimited, the default) is a per-bot ceiling on the bot's own work;
 the computer has none. The dispatcher (`dispatch::standings`, one pure function, run whenever the box or a thread
 changes) starts a task that follows one that ended in that thread first, then the rest in order, while a seat is
 free, the bot's own turn is over (not for a task from a group chat or a conversation), and the agent is not near its usage limit for a bot that slows down there (near it, one thread at a time); the

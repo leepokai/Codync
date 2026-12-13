@@ -31,12 +31,12 @@ const orb = (canvas: Locator) =>
 /** True when the orb's picture changes within a second (it animates). */
 async function animates(canvas: Locator) {
   const first = (await orb(canvas)).print
-  for (let i = 0; i < 10; i++) {
-    // eslint-disable-next-line no-restricted-syntax -- samples the canvas over a second: whether it changes at all is the answer.
-    await canvas.page().waitForTimeout(100)
-    if ((await orb(canvas)).print !== first) return true
+  try {
+    await expect.poll(async () => (await orb(canvas)).print, { intervals: [100], timeout: 1000 }).not.toBe(first)
+    return true
+  } catch {
+    return false
   }
-  return false
 }
 
 const cssColor = (page: Page, value: string) =>

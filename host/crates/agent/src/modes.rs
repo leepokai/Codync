@@ -32,8 +32,8 @@ pub struct Mode {
     pub description: Option<String>,
 }
 
-/// A session's modes as the agent last listed them.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A session's modes as the agent last listed them; kept for the next host when the agent outlives this one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Modes {
     /// The config option that switches them; none for an agent that lists only the older `modes` field.
     pub config_id: Option<String>,

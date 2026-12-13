@@ -60,6 +60,20 @@ fn str_arg<'a>(b: &'a Value, k: &str) -> Result<&'a str> {
 /// Runs one API method for `caller` (permissions per spec §6.6).
 pub async fn dispatch(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value) -> Result<Value> {
     devices::permit(caller, method)?;
+    // Beside `a bot's agent changed`: which client asked for that change.
+    if matches!(method, "updateBot" | "setChatModel")
+        && let Some(backend) = b["backend"].as_str()
+        && let Some(bot) = b["id"].as_str().or_else(|| b["botId"].as_str())
+        && let Ok(Some(row)) = hub.store.bot(bot)
+        && row.config.backend != backend
+    {
+        let source = match caller {
+            Caller::Local => "local",
+            Caller::Device { .. } => "device",
+            Caller::Pairing { .. } => "pairing",
+        };
+        tracing::info!(method, source, backend, bot, "asked for a bot's agent");
+    }
     let observed = crate::analytics::observe_call(hub, caller, method, &b);
     let result = route(hub, caller, method, b).await;
     let report = observed.and_then(|(event, properties)| match &result {

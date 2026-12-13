@@ -6,7 +6,9 @@
 //   node tools/maestro-run.mjs --flows tasks.yaml,new-session.yaml   (those flows only, set up the same way)
 //   CI (.github/workflows/android-e2e.yml) adds: --all (every flow), --ci (leave out the flows whose header says
 //   `# maestro-run: not in CI`), --state clearing|keeping (only the flows that do or don't clear the app's state),
-//   --shard 2/6 (every sixth flow, from the second) and --retries 1 (run the flows that failed once more).
+//   --shard 2/6 (every sixth flow, from the second), --retries 1 (run the flows that failed once more),
+//   --results <file> (append each flow's outcome per attempt, a JSON line, for tools/ci-e2e-summary.mjs) and
+//   --not-run <why> (run nothing: note each flow as not run, and why, in the results, and exit 1).
 //
 // - Every flow gets the sandbox's HOST_PORT and HOST_TOKEN, and the stand-in agents its header names
 //   (`-e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"`): one Maestro `-e` holds one value for every flow of a
@@ -18,17 +20,18 @@
 // - A flow whose header names a setup script (`# maestro-run: setup chain-continue-setup.mjs`, beside the flow) gets a
 //   run of its own: the script starts first with the sandbox's port, token and data folder, prints `ready` or the `-e KEY=value`
 //   line the flow needs, stays up through the run and is stopped (SIGTERM, which cleans up after it) once the run ends.
-// - Flows whose header asks for a value only a person can give (`-e LOGIN_PROFILE=<…>`, `PAIRING_URL`) run without it
+// - Flows whose header asks for a value only a person can give (`-e LOGIN_PROFILE=<…>`) run without it
 //   (they sit out, as their header says) unless it is in the environment.
 // - One Maestro process per Mac: the run holds the Maestro lock (/private/tmp/claude-<uid>/maestro.lock).
 //
 // Exits non-zero when a run fails; prints each run's command first.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { avdName, emulators, serialOf } from './android-emulator.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const flowsDir = join(root, 'apps/maestro')
@@ -77,26 +80,69 @@ export function failedFlows(report) {
 }
 
 /**
- * Runs `files` with `maestro <args>`, and what failed once more per retry (the JUnit report names it; without one,
- * all of them). Returns whether everything passed in the end.
+ * Whether a Maestro JUnit report says its driver went away mid-run: once it does, every flow after it fails the same
+ * way ("Failed to connect to /127.0.0.1:7001", the iPhone app no longer launching) until the phone starts afresh.
  */
+export function driverLost(report) {
+  return /Failed to connect to \/127\.0\.0\.1:7001|Unable to launch app|driver not ready in time/.test(report ?? '')
+}
+
+/** Whether the simulators are booted again after a failed attempt: always before a retry (the driver can die after its
+ * last flow without the report saying so), else when the report shows it gone. */
+export function needsReboot(left, reached, report) {
+  return left > 0 || reached.every((o) => o.unreported) || driverLost(report)
+}
+
 /** `--retries` as a count: a whole number from 0, else an error (the retry loop stops only at exactly 0). */
 export function retryCount(value = '0') {
   if (!/^\d+$/.test(value)) throw new Error(`--retries is a whole number from 0, not ${value}.`)
   return Number(value)
 }
 
-function maestro(args, files, retries) {
+/**
+ * Each of `files`' outcome in one attempt, from its Maestro JUnit report (null when Maestro wrote none) and whether
+ * the attempt `passed`.
+ */
+export function outcomes(files, report, passed) {
+  const failed = report === null ? [] : failedFlows(report)
+  const named = files.map((file) => ({ flow: basename(file), ok: !failed.some((name) => basename(name, '.yaml') === basename(file, '.yaml')) }))
+  // A failed attempt whose report names none of them (no report, or Maestro died first) failed them all.
+  if (passed || named.some((o) => !o.ok)) return named
+  return named.map(({ flow }) => ({ flow, ok: false, unreported: true }))
+}
+
+/**
+ * Runs `files` with `maestro <args>`, and what failed once more per retry (the JUnit report names it; without one,
+ * all of them). Appends each attempt's outcomes to `results` when given. Returns whether everything passed in the end.
+ */
+function maestro(args, files, retries, results) {
   const report = join(tmpdir(), `maestro-report-${process.pid}.xml`)
-  for (let left = retries; ; left -= 1) {
+  for (let attempt = 1, left = retries; ; attempt += 1, left -= 1) {
     rmSync(report, { force: true })
-    const reporting = retries ? ['--format', 'junit', '--output', report] : []
-    if (spawnSync('maestro', [...args, ...reporting, ...files], { stdio: 'inherit' }).status === 0) return true
+    const passed = spawnSync('maestro', [...args, '--format', 'junit', '--output', report, ...files], { stdio: 'inherit' }).status === 0
+    const text = existsSync(report) ? readFileSync(report, 'utf8') : null
+    const reached = outcomes(files, text, passed)
+    if (results) appendFileSync(results, reached.map((o) => `${JSON.stringify({ ...o, attempt })}\n`).join(''))
+    if (passed) return true
+    // The driver is gone: no report (it never came up, as after an app crash on CI: "iOS driver not ready in time" on
+    // every run after it, pairing included) or one saying so. A fresh boot gives the next attempt or run a working one.
+    if (needsReboot(left, reached, text)) rebootSimulators(args[args.indexOf('--device') + 1].split(','))
     if (!left) return false
-    const failed = existsSync(report) ? failedFlows(readFileSync(report, 'utf8')) : []
+    const failed = text ? failedFlows(text) : []
     const again = files.filter((file) => failed.some((name) => basename(name, '.yaml') === basename(file, '.yaml')))
     if (again.length) files = again
     console.log(`\n== Retrying ${files.map((f) => basename(f)).join(', ')}`)
+  }
+}
+
+/** The iPhone simulators among Maestro's `ids`, which are booted again (an Android serial is left as it is). */
+function rebootSimulators(ids) {
+  if (process.platform !== 'darwin') return
+  const known = Object.values(JSON.parse(output('xcrun', ['simctl', 'list', 'devices', '-j'])).devices).flat()
+  for (const id of ids.filter((id) => known.some((d) => d.udid === id))) {
+    console.log(`\n== Maestro's driver is gone: booting simulator ${id} again`)
+    spawnSync('xcrun', ['simctl', 'shutdown', id], { stdio: 'inherit' })
+    spawnSync('xcrun', ['simctl', 'bootstatus', id, '-b'], { stdio: 'inherit' })
   }
 }
 
@@ -141,7 +187,7 @@ function sandbox() {
 
 /**
  * The phone this computer walks, as Maestro's `--device` (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os): on a
- * Mac the worktree's booted simulator `Codync <name>`, elsewhere the running emulator. CI covers the other phone;
+ * Mac the worktree's booted simulator `Codync <name>`, elsewhere its running emulator `codync-<name>`. CI covers the other phone;
  * `--devices` names any others.
  */
 function devices(name) {
@@ -150,8 +196,8 @@ function devices(name) {
     const sim = booted && Object.values(JSON.parse(booted).devices).flat().find((d) => d.name === `Codync ${name}`)
     return [sim?.udid].filter(Boolean)
   }
-  const emulator = output('adb', ['devices'])?.split('\n').map((l) => l.split('\t')).find(([id, state]) => id.startsWith('emulator-') && state === 'device')
-  return [emulator?.[0]].filter(Boolean)
+  // CI's emulator (reactivecircus/android-emulator-runner) has its own AVD name and is the only one there.
+  return [serialOf(avdName(name)) ?? (process.env.CI ? emulators()[0] : null)].filter(Boolean)
 }
 
 /** What `command` prints; null on a computer that doesn't have it (Linux has no `xcrun`). */
@@ -194,10 +240,12 @@ function startSetup(script, box) {
   const exited = new Promise((done) => child.once('exit', done))
   const stop = async () => {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
+    // sleep-ok: the cap on waiting for the exit event, which resolves the race at once.
     await Promise.race([exited, new Promise((done) => setTimeout(done, 30_000))])
   }
   return new Promise((resolve, reject) => {
     let output = ''
+    // sleep-ok: the deadline for the ready line, cleared the moment it arrives.
     const timer = setTimeout(() => stop().then(() => reject(new Error(`${script} printed no ready or -e line in 3 minutes.`))), 180_000)
     child.stdout.on('data', (chunk) => {
       process.stdout.write(chunk)
@@ -242,7 +290,7 @@ function lock() {
 async function main() {
   const text = { type: 'string' }
   const flag = { type: 'boolean' }
-  const { values } = parseArgs({ options: { tags: text, flows: text, devices: text, state: text, shard: text, retries: text, all: flag, ci: flag, 'dry-run': flag } })
+  const { values } = parseArgs({ options: { tags: text, flows: text, devices: text, state: text, shard: text, retries: text, results: text, 'not-run': text, all: flag, ci: flag, 'dry-run': flag } })
   const list = (value) => (value ?? '').split(',').map((t) => t.trim()).filter(Boolean)
   const tags = list(values.tags)
   const files = list(values.flows)
@@ -254,9 +302,15 @@ async function main() {
   const flows = narrow(named, values)
   const retries = retryCount(values.retries)
   if (!flows.length) return console.log('No flow left to run here.')
+  // What couldn't run (CI's pairing failed): each flow gets its line in the results, so the summary names it.
+  if (values['not-run']) {
+    console.error(`\n== Not run (${values['not-run']}): ${flows.map((f) => f.file).join(', ')}`)
+    if (values.results) appendFileSync(values.results, flows.map((f) => `${JSON.stringify({ flow: f.file, ok: false, notRun: values['not-run'], attempt: 0 })}\n`).join(''))
+    process.exit(1)
+  }
   const box = sandbox()
   const ids = values.devices ? values.devices.split(',') : devices(box.name)
-  if (!ids.length) throw new Error(process.platform === 'darwin' ? `No booted simulator "Codync ${box.name}": boot it first (docs/guides/dev-app.md#worktree-sandboxes).` : 'No running emulator: start it first (docs/guides/dev-app.md#worktree-sandboxes).')
+  if (!ids.length) throw new Error(process.platform === 'darwin' ? `No booted simulator "Codync ${box.name}": boot it first (docs/guides/dev-app.md#worktree-sandboxes).` : `No running emulator "${avdName(box.name)}": \`node tools/android-emulator.mjs start ${box.name}\` boots it (docs/guides/dev-app.md#worktree-sandboxes).`)
   const runs = planRuns(flows)
   const release = values['dry-run'] ? () => {} : lock()
   let failed = 0
@@ -282,7 +336,7 @@ async function main() {
         for (const args of commands) {
           console.log(`maestro ${[...args, ...files].map((a) => (a.startsWith('HOST_TOKEN=') ? 'HOST_TOKEN=…' : a)).join(' ')}`)
           if (values['dry-run']) continue
-          if (!maestro(args, files, retries)) failed += 1
+          if (!maestro(args, files, retries, values.results)) failed += 1
         }
       } finally {
         await setup?.stop()

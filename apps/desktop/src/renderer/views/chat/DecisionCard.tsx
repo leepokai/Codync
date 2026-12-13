@@ -68,7 +68,7 @@ export function DecisionCard({ entry, answering, respond, reply }: {
             <Text as="div" size="caption" weight="medium" tone="secondary" className="decision-outcome">
               {status === 'answered' && chosen
                 ? (d.forUser ? `${chosen} · ${trNow('Answered for you')}` : chosen)
-                : trNow('No answer — the bot moved on')}
+                : d.askedAgain ? trNow('Asked again below') : trNow('No answer — the bot moved on')}
             </Text>
           </HStack>
         )}

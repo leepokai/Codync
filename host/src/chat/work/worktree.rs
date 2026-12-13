@@ -90,6 +90,11 @@ pub struct Worktree {
 }
 
 impl Worktree {
+    /// The commit it started from.
+    pub(super) fn base(&self) -> &str {
+        &self.base
+    }
+
     /// `work[].worktree`, while there is one to go to.
     pub fn wire(&self) -> Option<serde_json::Value> {
         self.left.there().then(|| serde_json::json!({"branch": self.branch, "path": self.path}))

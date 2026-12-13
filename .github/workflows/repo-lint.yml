@@ -12,6 +12,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -29,3 +32,4 @@ jobs:
           node tools/hooks/bash-guard-test.mjs
           node tools/hooks/edit-guard-test.mjs
           node tools/issue-triage-clean-test.mjs
+          python3 tools/security-scan-test.py

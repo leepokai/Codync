@@ -1,6 +1,6 @@
 // Self-check for the review-issue-pr workflow's routing, with canned agent results: node tools/review-issue-pr/workflow-test.mjs
 import { readFileSync } from 'node:fs'
-import { planItem } from './plan.mjs'
+import { parseItems, planItem } from './plan.mjs'
 
 const src = readFileSync(new URL('../../.claude/workflows/review-issue-pr.js', import.meta.url), 'utf8')
   .replace('export const meta', 'const meta')
@@ -8,7 +8,10 @@ const AsyncFunction = (async () => {}).constructor
 const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', 'workflow', src)
 
 // Runs the workflow; each agent label gets the answer of the longest key it starts with (a function sees the prompt).
-const run = async (args, answers) => {
+const run = async (args, given) => {
+  // Unless a case answers for the planner itself, it answers: a standard tier that leaves what steers agents alone.
+  const planned = parseItems(typeof args === 'string' ? args : args.items).map((it) => ({ ...it, tier: 'standard', afterCodeChangeAtLeast: 'standard', steersAgents: false, reasons: [] }))
+  const answers = { plan: { items: planned }, ...given }
   const calls = []
   const prompts = {}
   const models = {}
@@ -32,7 +35,7 @@ const check = (ok, what) => { if (!ok) { failures++; console.error('FAIL', what)
 
 const head = 'a'.repeat(40)
 const facts = { title: 't', author: 'someone', external: true, head_sha: head, head_ref: 'fix/x', base: 'dev', cross_repository: true, maintainer_can_modify: true }
-const clean = { verdict: 'clean', findings: [], checked: 'x', facts }
+const clean = { verdict: 'clean', findings: [], scan: [], checked: 'x', facts }
 const bug = { kind: 'bug_fix', approach: 'sound', deviations: [], excessive_reasons: [], status: 'open', contribution: 'real', reasons: '', author_owes: [], summary: 's', drafts: { merged: 'thanks', changes: 'please change', decide: 'closing or asking' } }
 const feature = { ...bug, kind: 'feature', excessive_reasons: ['feature'] }
 const real = { problem: 'real', evidence: 'e', test: 't', test_proves: false, greptile_ok: false, blocked: 'none', worktree: '/w', branch: 'pr-1' }
@@ -44,7 +47,7 @@ const agents = ['plan', 'baseline', 'security:', 'judge:', 'confirm:', 'shortcut
 let x = await run('pr 1', pr)
 check(x.outcome === 'merged' && !x.ran('shortcut:'), `bug-fix PR merges through after-code-change: ${x.outcome}`)
 let passedTo = x.passed['after-code-change']
-check(passedTo.ship === undefined && passedTo.pr.number === 1 && passedTo.pr.head === head && passedTo.pr.headRef === 'fix/x', `after-code-change ships the author's branch from the checked head: ${JSON.stringify(passedTo.pr)}`)
+check(passedTo.ship === undefined && passedTo.externalPr.number === 1 && passedTo.externalPr.head === head && passedTo.externalPr.headRef === 'fix/x', `after-code-change ships the author's branch from the checked head: ${JSON.stringify(passedTo.externalPr)}`)
 check(passedTo.atLeast === 'standard' && !passedTo.tier, `other people's changes get at least the standard tier: ${passedTo.atLeast}`)
 check(x.results[0].drafts[0].text === 'thanks', 'the judge drafted the thank-you')
 check(passedTo.walk === true, 'after-code-change walks the reproduction even where no app test covers the diff (a TUI-only fix)')
@@ -59,7 +62,8 @@ const short = { ...proven, ...small }
 x = await run('pr 1', short)
 check(x.outcome === 'merged' && x.ran('shortcut:') && !x.ran('workflow:'), `all conditions met: merged as is: ${x.calls}`)
 check(x.prompts['shortcut:pr#1'].includes(`--match-head-commit ${head}`) && x.prompts['shortcut:pr#1'].includes(`--approve-ci ${head}`), 'the shortcut merges only the checked commit')
-check(x.prompts['confirm:pr#1'].includes('no app run'), 'a PR with a test is confirmed with it')
+check(x.prompts['confirm:pr#1'].includes('Prove check'), 'a PR with a test is confirmed by CI\'s Prove check')
+check(x.prompts['shortcut:pr#1'].includes('--require-proven'), 'the shortcut merges only a proven fix')
 const concerns = { ...clean, verdict: 'concerns', findings: [{ where: 'a.rs:1', severity: 'medium', summary: 'unbounded retries', evidence: 'loop {}' }] }
 const deviation = [{ rule: 'docs kept current', where: 'docs/x.md', why: 'stale' }]
 const full = { plan: { items: [planItem('pr', 1, { state: 'OPEN', isDraft: false, headRefOid: head, files: [{ path: 'tools/x.py', additions: 1 }, { path: 'host/src/chat/a_tests.rs', additions: 2 }] })] } }
@@ -67,7 +71,7 @@ for (const [what, args, change] of [
   ['security concerns', 'pr 1', { 'security:': concerns }],
   ['a sensitive path', 'pr 1', full],
   ['no test that proves it', 'pr 1', { 'confirm:': real }],
-  ['no plan', 'pr 1', { plan: null }],
+  ['no plan, approved', { items: 'pr 1', approved: [1] }, { plan: null }],
   ['a rule break', 'pr 1', { 'judge:': { ...bug, deviations: deviation } }],
   ['a defect in the approach', 'pr 1', { 'judge:': { ...bug, approach: 'needs_changes' } }],
   ['full e2e asked', { items: 'pr 1', e2e: 'full' }, {}],
@@ -76,6 +80,33 @@ for (const [what, args, change] of [
   x = await run(args, { ...short, ...change })
   check(!x.ran('shortcut:') && x.ran('workflow:'), `${what}: no shortcut, after-code-change: ${x.calls}`)
 }
+// An outside PR that changes what steers agents or reviewers waits for the maintainer, even a routine bug fix.
+const steering = { plan: { items: [planItem('pr', 1, { state: 'OPEN', isDraft: false, headRefOid: head, files: [{ path: '.greptile/config.json', additions: 1 }, { path: 'host/src/chat/a_tests.rs', additions: 2 }] })] } }
+for (const [what, change] of [['review settings', steering], ['no plan, so unknown', { plan: null }]]) {
+  x = await run('pr 1', { ...short, ...change })
+  check(x.outcome === 'ask' && !x.ran('confirm:') && !x.ran('workflow:'), `${what}: waits for the maintainer: ${x.outcome} ${x.calls}`)
+}
+x = await run('pr 1', { ...short, ...steering, 'security:': { ...clean, scan: [{ tool: 'gitleaks', where: 'a.ts:3', level: 'high', real: true, why: 'an AWS key' }] } })
+check(x.outcome === 'ask' && x.results[0].why.includes('gitleaks a.ts:3') && x.results[0].why.includes('steers agents'), `one ask names both holds: ${x.results[0].why}`)
+x = await run({ items: 'pr 1', approved: [1] }, { ...short, ...steering })
+check(x.outcome === 'merged' && x.ran('workflow:') && !x.ran('shortcut:'), `approved review settings go on without the shortcut: ${x.calls}`)
+x = await run('pr 1', { ...short, ...steering, 'security:': { ...clean, facts: { ...facts, external: false } } })
+check(x.outcome === 'merged', `the maintainer's own PR is not held: ${x.outcome}`)
+// The security scan: a high finding the lens judged real holds even a bug fix for the maintainer; a false positive or a
+// warning doesn't. Once approved, the finding goes on after-code-change's must-check list.
+const scanned = (level, real) => ({ ...clean, scan: [{ tool: 'gitleaks', where: 'a.ts:3', level, real, why: 'an AWS key' }] })
+x = await run('pr 1', { ...short, 'security:': scanned('high', true) })
+check(x.outcome === 'ask' && !x.ran('confirm:') && x.results[0].why.includes('gitleaks a.ts:3'), `a real high scan finding asks: ${x.outcome}`)
+for (const [level, real] of [['high', false], ['warn', true]]) {
+  x = await run('pr 1', { ...short, 'security:': scanned(level, real) })
+  check(x.outcome === 'merged', `a ${level} finding judged ${real ? 'real' : 'false'} goes on: ${x.outcome}`)
+}
+x = await run({ items: 'pr 1', approved: [1] }, { ...pr, 'security:': scanned('high', true) })
+check(x.outcome === 'merged' && x.passed['after-code-change'].check.some((c) => c.startsWith('security scan: gitleaks')), `approved: the reviewer must settle it: ${x.passed['after-code-change']?.check}`)
+check(x.prompts['security:code:pr#1'].includes('tools/security-scan.py 1 --head'), 'the code lens runs the scanners first')
+const { scan: _, ...unscanned } = clean
+x = await run('pr 1', { ...short, 'security:': unscanned })
+check(!x.ran('confirm:') && !x.ran('shortcut:') && x.outcome !== 'merged', `a lens without its scan results stops: ${x.outcome}`)
 x = await run('pr 1', { ...short, 'shortcut:': { status: 'not_ready', detail: 'greptile 3/5' } })
 check(x.outcome === 'merged' && x.ran('workflow:'), `a gate that fails takes the full way: ${x.calls}`)
 for (const answer of [{ status: 'head_moved', detail: 'new commit' }, null]) {
@@ -114,7 +145,7 @@ x = await run('pr 16', { ...pr, 'confirm:': { ...real, blocked: 'leftover_work',
 check(x.outcome === 'unfinished' && x.results[0].why === 'uncommitted fixes', `leftover work is kept: ${x.outcome}`)
 x = await run('pr 17', { ...pr, 'confirm:': { ...real, blocked: 'conflict' } })
 check(x.outcome === 'changes' && x.results[0].drafts[0].as === 'request_changes', `dev conflict asks for changes: ${x.outcome}`)
-x = await run('pr 18', { ...short, 'confirm:': { ...real, problem: 'not_reproduced', reply: 'could not see it' } })
+x = await run('pr 1', { ...short, 'confirm:': { ...real, problem: 'not_reproduced', reply: 'could not see it' } })
 check(x.outcome === 'reply' && x.results[0].drafts[0].text === 'could not see it' && !x.ran('shortcut:') && !x.ran('workflow:'), `not seen on dev: stop and reply: ${x.outcome}`)
 x = await run('pr 18', { ...pr, 'judge:': { ...bug, approach: 'wrong' } })
 check(x.outcome === 'changes' && !x.ran('workflow:'), `a wrong approach goes back: ${x.outcome}`)
@@ -197,7 +228,7 @@ x = await run('pr 44', { ...pr, ...planOf(tier(44, 'lite', { headRefOid: 'c'.rep
 check(x.outcome === 'stop' && !x.ran('judge:') && x.results[0].why.includes('planned'), `head moved after planning stops: ${x.outcome}`)
 x = await run('pr 45, issue 46', { ...pr, ...planOf(planItem('pr', 45, { state: 'MERGED' }), planItem('issue', 46, { state: 'CLOSED' })) })
 check(x.outcome === 'skip,skip' && !x.ran('security:') && !x.ran('baseline'), `closed items are skipped before anything runs: ${x.calls}`)
-x = await run('pr 47', { ...pr, plan: null })
+x = await run({ items: 'pr 47', approved: [47] }, { ...pr, plan: null })
 check(x.outcome === 'merged' && x.ran('security:code') && x.passed['after-code-change'].atLeast === 'standard', 'no plan: the standard tier')
 
 // Early exit: already fixed, superseded or obsolete closes with a comment, no worktree.

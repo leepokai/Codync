@@ -1,5 +1,5 @@
 // Self-check for the commit message check: node tools/commit-msg-test.mjs
-import { problems } from './commit-msg.mjs'
+import { problems, titleProblems } from './commit-msg.mjs'
 
 let failures = 0
 const check = (ok, what) => {
@@ -34,6 +34,16 @@ for (const bad of [
   'fix(host): x\nbody right under the subject',
   'fix:no space',
 ]) check(problems(bad).length > 0, `rejects: ${bad}`)
+
+for (const [title, base] of [
+  ['fix(host): keep the queue', 'dev'],
+  ['Revert "fix(host): keep the queue"', 'dev'],
+  ['release: 2.61.2', 'main'],
+  ['Release 2.52.0', 'main'],
+]) check(titleProblems(title, base).length === 0, `accepts title: ${title} → ${titleProblems(title, base)}`)
+
+for (const title of ['Fix: keep the queue', 'bugfix: keep the queue', 'Keep the queue', 'Merge the queue fix',
+  'fixup! fix(host): x', '', 'release: 2.61.2', '#123 Fix the queue', '# fix: x']) check(titleProblems(title, 'dev').length > 0, `rejects title: ${title}`)
 
 if (failures) {
   console.error(`${failures} check(s) failed`)

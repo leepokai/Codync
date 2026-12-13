@@ -74,8 +74,8 @@ dev = proc("node --experimental-strip-types tools/dev.mjs --cdp", cwd=f"{gone}/a
 electron = proc("/repo/apps/desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron .", cwd=f"{gone}/apps/desktop")
 # A removed worktree a host moved to its trash.
 trashed = proc("node server.js", cwd="/h/.codync-dev/worktrees-trash/1234/web")
-# The shared Android emulator, started from a worktree that went since: its program is the SDK's.
-emulator = proc("/u/Library/Android/sdk/emulator/qemu/qemu-system-aarch64-headless -avd codync_worktree", cwd=gone)
+# A worktree's Android emulator, started from a worktree that went since: its program is the SDK's.
+emulator = proc("/u/Library/Android/sdk/emulator/qemu/qemu-system-aarch64-headless -avd codync-gone", cwd=gone)
 shell = proc(f"/bin/zsh -c cd {gone}; ls", cwd=gone)
 # An agent whose worktree went, and the MCP server it runs itself.
 agent = proc("/opt/bin/claude --print", cwd=gone)
@@ -137,10 +137,11 @@ with tempfile.TemporaryDirectory() as scratch:
     mod.with_lock("x.lock", lambda: done.append("stale"))
     assert done[-1] == "stale" and not list(P(scratch).iterdir()), "a stale one is taken over, nothing left aside"
 
-# Devices: only the shared worktree AVD; a booted sandbox simulator only once its sandbox isn't running.
-assert mod.shared_emulators({"emulator-5554": "codync_api36", "emulator-5556": "codync_worktree"}) == ["emulator-5556"]
-booted = [{"name": f"Codync {n}", "state": s} for n, s in [("up", "Booted"), ("down", "Booted"), ("none", "Booted"), ("off", "Shutdown")]]
+# Devices: a worktree's AVD and a booted sandbox simulator only once its sandbox isn't running; your own AVD never.
 ports = {"up": 1, "down": 2, "off": 3}
+avds = {"emulator-5554": "codync_api36", "emulator-5556": "codync-up", "emulator-5558": "codync-down", "emulator-5560": "codync-none"}
+assert mod.idle_emulators(avds, ports.get, lambda port: port == 1) == ["emulator-5558"]
+booted = [{"name": f"Codync {n}", "state": s} for n, s in [("up", "Booted"), ("down", "Booted"), ("none", "Booted"), ("off", "Shutdown")]]
 idle = mod.idle_simulators(booted + [{"name": "iPhone 17", "state": "Booted"}], ports.get, lambda port: port == 1)
 assert [d["name"] for d in idle] == ["Codync down"], idle
 
@@ -149,6 +150,8 @@ task, kept_task = "0a1b2c3d-0000-4000-8000-000000000001", "0a1b2c3d-0000-4000-80
 names = ["Codync gone", f"Codync {task}", f"Codync {kept_task}", "Codync Dev", "iPhone 17", "Codync fix-x"]
 picked = [d["name"] for d in mod.orphan_simulators([{"name": n} for n in names], lambda name: name == kept_task)]
 assert picked == [f"Codync {task}"], picked
+gone_avds = mod.orphan_avds(["codync-gone", f"codync-{task}", f"codync-{kept_task}", "codync_api36", "codync_worktree", "codync-fix-x"], lambda name: name == kept_task)
+assert gone_avds == [f"codync-{task}"], gone_avds
 
 # A process's name is its program's, even past the 16 characters macOS keeps of `comm`.
 with tempfile.TemporaryDirectory() as bin_dir:

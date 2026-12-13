@@ -16,12 +16,17 @@ on:
       - "apps/ios/Kit/Package.resolved"
       - ".github/workflows/screen-macos.yml"
 
+permissions:
+  contents: read
+
 jobs:
   build:
     timeout-minutes: 25
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install XcodeGen
         run: command -v xcodegen >/dev/null || brew install xcodegen

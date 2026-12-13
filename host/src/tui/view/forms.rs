@@ -306,6 +306,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::Compaction(Scope::Chat) => "Summarize",
             Field::Compaction(Scope::Threads) => "Threads' summarize",
             Field::Notify => "Notify",
+            Field::NotifyLevel => "Notification level",
             Field::Computer => "Use computer",
             Field::Team => "Manage team",
             Field::Network => "Network",
@@ -592,7 +593,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             }
             Field::MaxThreads => {
                 let n = match f.max_threads {
-                    Some(Threads::AtMost(n)) => n.to_string(),
+                    Some(Threads::AtMost(n)) => format!("{} {n}", tr("At most")),
                     Some(Threads::Unlimited) => tr("Unlimited").into_owned(),
                     None => String::new(),
                 };
@@ -640,6 +641,10 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::Notify => {
                 let s = if f.notify { "◉ Done and needs-you   ○ Off" } else { "○ Done and needs-you   ◉ Off" };
                 put(buf, vx, y, vw, s, t.text.patch(base));
+            }
+            Field::NotifyLevel => {
+                let level = tr(super::super::app::bot_level_name(f.notification_level));
+                put(buf, vx, y, vw, &format!("‹ {level} ›"), t.text.patch(base));
             }
             Field::Color => {
                 let mut x = vx;
@@ -703,6 +708,9 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             "space on / off · ←→ starts at · tab next"
         }
         Field::Limit(_) if f.limit(f.current()).is_some_and(|l| l.on) => "space on / off · ←→ change · tab next",
+        Field::MaxThreads if matches!(f.max_threads, Some(Threads::AtMost(_))) => {
+            "←→ unlimited / a number · type digits · tab next"
+        }
         Field::SlowNearLimit | Field::PauseNearLimit | Field::Limit(_) => "space on / off · tab next",
         Field::Skills => "←→ move · space toggle · i details · tab next",
         Field::Agent => "←→ change · ↵ install / sign in · tab next",
@@ -723,6 +731,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         | Field::Permissions(_)
         | Field::Compaction(_)
         | Field::Notify
+        | Field::NotifyLevel
         | Field::Computer
         | Field::Team
         | Field::Network

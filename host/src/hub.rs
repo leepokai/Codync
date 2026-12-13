@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{broadcast, watch};
 
+mod agent_flip;
 mod auto_resend;
 mod bot_thread_status;
 mod bots;
@@ -281,8 +282,9 @@ impl Hub {
     }
 
     pub fn start(self: &Arc<Self>) -> Result<()> {
-        // Approval and choice cards and queued sends from a previous run can't be honored anymore.
+        // Approval and choice cards from a previous run can't be honored anymore; queued messages go on below.
         let expired = self.store.expire_pending()?;
+        let left_queued = crate::chat::messages::left_queued(self);
         for _ in 0..expired.decisions {
             crate::chat::decision::Expiry::Restart.capture(self);
         }
@@ -304,6 +306,7 @@ impl Hub {
             }
         }
         crate::chat::work::restore(self);
+        crate::chat::messages::hand_on_queued(self, left_queued);
         crate::agent::fallback::resend::arm_all(self);
         crate::agent::fallback::watch_rests(self);
         crate::market::requests::watch_age(self);

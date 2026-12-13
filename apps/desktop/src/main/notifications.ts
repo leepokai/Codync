@@ -1,5 +1,5 @@
 import { app, ipcMain, Notification } from 'electron'
-import type { DesktopAlert } from '../shared/alerts'
+import { alertShows, type DesktopAlert, type DeviceLevel } from '../shared/alerts'
 import { notificationFailure, type ErrorReport } from '../shared/error-report'
 import type { WindowCommand } from '../shared/ipc'
 import { identity } from './environment'
@@ -8,15 +8,23 @@ import { prefs } from './host-controller'
 // Hosts' alerts as system notifications (shared/alerts.ts). Off by default: a phone paired to the
 // same computer gets each one as a push, so turning both on alerts twice.
 
-const PREF = 'systemNotifications'
+const PREF = 'notificationLevel'
 
 /** Shown and not yet clicked or closed: a notification nothing holds is collected, and its click lost. */
 const shown = new Set<Notification>()
 
-const enabled = () => prefs.get(PREF) === true
+const level = (): DeviceLevel => (prefs.get(PREF) as DeviceLevel | undefined) ?? 'off'
+
+/** The switch this setting replaced, read once: on was every alert. */
+function takeOldSwitch() {
+  const on = prefs.get('systemNotifications')
+  if (on === undefined) return
+  prefs.set(PREF, on === true ? 'all' : 'off')
+  prefs.set('systemNotifications', undefined)
+}
 
 function show(alert: DesktopAlert, send: (command: WindowCommand) => void, report: (report: ErrorReport) => void) {
-  if (!enabled() || !Notification.isSupported()) return
+  if (!alertShows(level(), alert.rings) || !Notification.isSupported()) return
   const notification = new Notification({ title: alert.title, body: alert.body })
   const forget = () => void shown.delete(notification)
   notification.on('click', () => {
@@ -39,10 +47,11 @@ export function registerNotifications(send: (command: WindowCommand) => void, re
   // Windows ties a toast (its name, and the click back to the app) to the Start Menu shortcut's ID, the installer's appId.
   if (process.platform === 'win32') app.setAppUserModelId(identity.appId)
   ipcMain.on('notifications:supported', (e) => (e.returnValue = Notification.isSupported()))
-  ipcMain.handle('notifications:enabled', () => enabled())
-  ipcMain.handle('notifications:setEnabled', (_e, on: boolean) => {
-    prefs.set(PREF, on)
-    return enabled()
+  takeOldSwitch()
+  ipcMain.handle('notifications:level', () => level())
+  ipcMain.handle('notifications:setLevel', (_e, next: DeviceLevel) => {
+    prefs.set(PREF, next)
+    return level()
   })
   ipcMain.on('notifications:show', (_e, alert: DesktopAlert) => show(alert, send, report))
 }

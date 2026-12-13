@@ -51,7 +51,7 @@ Take everything at once: failing checks, every thread in the gate's `unhandled`,
 
 If those fixes changed code, walk the flows they touch once more, as in step 1.
 
-**On someone else's pull request** there is no Claude review (a fork gets no secrets): before step 2's gate, one reviewer (you with fresh eyes, or one subagent given the description, diff and E2E results) reads the diff once for bugs, gaps and refactors, fixes what it can prove (a failing test, or input → lines → wrong result), and first settles what the security check and the judge found (a security finding left unfixed holds the merge; so does the whole list on a diff of docs alone). It may start up to `subagents` read-only subagents.
+**On someone else's pull request** there is no Claude review (a fork gets no secrets): before step 2's gate, one reviewer (you with fresh eyes, or one subagent given the description, diff and E2E results) reads the diff once for bugs, gaps and refactors, fixes what it can prove (a failing test, or input → lines → wrong result; only what the diff causes, anything unproven or already there is noted, not fixed), leaves a proven fix that is big (changes the wire's meaning, the database schema or `MIN_APP`, touches more than 3 files the diff didn't, replaces the design or needs a product choice) for the user, walks the flows again if it changed code (as in step 1), and first settles what the security check and the judge found (a security finding left unfixed holds the merge; so does the whole list on a diff of docs alone). It may start up to `subagents` read-only subagents.
 
 ## 4. Docs, then merge
 

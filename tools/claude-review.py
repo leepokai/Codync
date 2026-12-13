@@ -44,10 +44,21 @@ def places(finding, first):
     ]
 
 
+def posted(api, pull):
+    """The (path, text) of every thread this workflow already posted: a push that arrives while a review is being
+    posted starts a second run that may review the same commits, and its findings must not be posted twice."""
+    comments = api(f"{pull}/comments?per_page=100", "--paginate", "--slurp") or []
+    return {(c["path"], c["body"].removeprefix(THREAD).strip())
+            for page in comments for c in page if c["body"].startswith(THREAD)}
+
+
 def post(findings, repo, number, head, api=gh, model=""):
     pull = f"repos/{repo}/pulls/{number}"
     first = api(f"{pull}/files?per_page=1")[0]["filename"] if findings else None
+    seen = posted(api, pull) if findings else set()
     for finding in findings:
+        if (finding["path"], finding["body"].strip()) in seen:
+            continue
         *tries, last = places(finding, first)
         for place in tries:
             try:

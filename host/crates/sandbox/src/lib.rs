@@ -5,7 +5,8 @@
 //! | OS | Backend | |
 //! | --- | --- | --- |
 //! | macOS | Seatbelt (`sandbox-exec`), deny-default rules from Codex | [`Support::Full`] |
-//! | Linux 5.13+ | Landlock | [`Support::Partial`]: locked paths are restored, not blocked; older ABIs lack more |
+//! | Linux with `bwrap` and user namespaces | bubblewrap, from Codex (+ its seccomp filter with the network off) | [`Support::Partial`]: locked paths that don't exist yet are restored, not refused |
+//! | Other Linux 5.13+ | Landlock | [`Support::Partial`]: locked paths are restored, not blocked; older ABIs lack more |
 //! | Windows, others | none yet | [`Support::Unsupported`] |
 //!
 //! ```no_run
@@ -26,6 +27,8 @@ mod policy;
 #[cfg(unix)]
 mod restore;
 
+#[cfg(target_os = "linux")]
+mod bwrap;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -68,6 +71,7 @@ impl Support {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Backend {
     Seatbelt,
+    Bubblewrap,
     Landlock,
     None,
 }
@@ -76,20 +80,21 @@ impl Backend {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Seatbelt => "seatbelt",
+            Self::Bubblewrap => "bubblewrap",
             Self::Landlock => "landlock",
             Self::None => "none",
         }
     }
 }
 
+/// The backend in use: on Linux bubblewrap wherever it can run, else Landlock.
 pub fn backend() -> Backend {
-    if cfg!(target_os = "macos") {
-        Backend::Seatbelt
-    } else if cfg!(target_os = "linux") {
-        Backend::Landlock
-    } else {
-        Backend::None
-    }
+    #[cfg(target_os = "macos")]
+    return Backend::Seatbelt;
+    #[cfg(target_os = "linux")]
+    return if bwrap::status().is_ok() { Backend::Bubblewrap } else { Backend::Landlock };
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    return Backend::None;
 }
 
 /// What this computer can enforce. Cached after the first call (macOS runs `sandbox-exec` once).
@@ -147,7 +152,16 @@ pub struct Guard {
     env: EnvFilter,
     snapshot: Snapshot,
     #[cfg(target_os = "linux")]
-    ruleset: std::os::fd::OwnedFd,
+    child: Child,
+}
+
+/// What the child does between `fork` and `exec` (Linux).
+#[cfg(target_os = "linux")]
+enum Child {
+    /// Restricts itself with this Landlock ruleset.
+    Landlock(std::os::fd::OwnedFd),
+    /// Installs this seccomp filter (the network off) before `bwrap` runs, or nothing.
+    Bubblewrap(Option<seccompiler::BpfProgram>),
 }
 
 impl Guard {
@@ -156,7 +170,11 @@ impl Guard {
     pub fn configure(&self, command: &mut Command) {
         self.env.apply(command);
         #[cfg(target_os = "linux")]
-        linux::restrict_in_child(command, &self.ruleset);
+        match &self.child {
+            Child::Landlock(ruleset) => linux::restrict_in_child(command, ruleset),
+            Child::Bubblewrap(Some(filter)) => bwrap::filter_in_child(command, filter),
+            Child::Bubblewrap(None) => {}
+        }
     }
 
     /// Puts back the locked paths the tree changed, where the kernel couldn't block it; returns them. Call it after
@@ -167,6 +185,11 @@ impl Guard {
 }
 
 /// Prepares `argv` to run under `policy`. Fails, never runs unsandboxed, when this computer can't enforce it.
+///
+/// Spawn it from a thread that outlives the tree (an async runtime's worker, a process's main thread), never one
+/// that may end first (`spawn_blocking`'s, which the runtime retires when idle): bubblewrap's `--die-with-parent`
+/// is Linux's parent-death signal, which follows the thread that spawned `bwrap`, so the whole tree is killed when
+/// that thread ends.
 pub fn wrap(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
     if argv.is_empty() {
         return Err(Error::EmptyCommand);
@@ -183,7 +206,7 @@ pub fn wrap(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
 }
 
 /// Applies `policy` to this process and replaces it with `argv` (for a helper the app puts in front of a command
-/// line). Returns only on failure.
+/// line). Returns only on failure. The thread that spawned this process must outlive it, as for [`wrap`].
 #[cfg(unix)]
 pub fn exec(policy: &Policy, argv: &[OsString]) -> Error {
     use std::os::unix::process::CommandExt;
@@ -201,7 +224,7 @@ pub fn exec(policy: &Policy, argv: &[OsString]) -> Error {
 /// Copies the locked paths the kernel can't block writes to (Linux: those inside writable roots), so the caller
 /// can put them back with [`Snapshot::restore`]. Empty where the kernel blocks them (macOS).
 pub fn snapshot_locked(policy: &Policy) -> Result<Snapshot, Error> {
-    if backend() != Backend::Landlock {
+    if !matches!(backend(), Backend::Landlock | Backend::Bubblewrap) {
         return Ok(Snapshot::default());
     }
     let policy = policy.resolved()?;
@@ -223,15 +246,16 @@ fn wrap_resolved(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
 
 #[cfg(target_os = "linux")]
 fn wrap_resolved(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
-    // Only the locked paths inside a writable root can change; the rest are read-only anyway.
-    Ok(Wrapped {
-        argv: argv.to_vec(),
-        guard: Guard {
-            env: policy.env.clone(),
-            snapshot: Snapshot::take(&at_risk(policy), &policy.writable)?,
-            ruleset: linux::ruleset(policy)?,
-        },
-    })
+    // Only the locked paths inside a writable root can change; the rest are read-only anyway. Bubblewrap mounts
+    // the existing ones read-only; the snapshot still covers the missing ones and a folder renamed away.
+    let snapshot = Snapshot::take(&at_risk(policy), &policy.writable)?;
+    let env = policy.env.clone();
+    if let Ok(bin) = bwrap::status() {
+        let child = Child::Bubblewrap(bwrap::filter(policy)?);
+        return Ok(Wrapped { argv: bwrap::argv(bin, policy, argv)?, guard: Guard { env, snapshot, child } });
+    }
+    let child = Child::Landlock(linux::ruleset(policy)?);
+    Ok(Wrapped { argv: argv.to_vec(), guard: Guard { env, snapshot, child } })
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]

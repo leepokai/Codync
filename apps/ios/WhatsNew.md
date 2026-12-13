@@ -10,9 +10,11 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 ### zh-Hant
 - Permissions 設成「問我」或「自動核准」的 Codex bot，現在照 Codex 自己的設定開始（例如 Default 或 Read-only），不再被 Codync 設成 Auto review；選了 Codex 模式或 Auto 的照舊。新增 Codex 的 Default 模式可選。Codex 問你的選擇題現在會出現成卡片等你回答，不再被自動略過。
 - 修正：剛換掉機器人的 agent 時打開它的聊天，輸入框旁的模型選項有時會把舊的 agent 存回去。
+- 修正：在機器人詳細資料往下捲很遠後切換分頁，頁面有時一片空白。
 ### en-US
 - Codex bots set to Ask me or Approve automatically now start in the mode Codex's own config gives them (such as Default or Read-only), not in an Auto review Codync picked; bots set to Auto or a Codex mode work as before. Codex's Default mode can now be picked. Questions Codex asks you now wait on a card for your answer instead of being skipped.
 - Fixed: opening a bot's chat right after its agent was changed could make the model chip save the old agent back.
+- Fixed: switching tabs in a bot's details after scrolling far down could leave the page blank.
 
 ## 2.62.0
 ### zh-Hant
@@ -35,6 +37,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Thread 頁面上，工作的分支或資料夾改到右上角「⋯」選單（取代「複製資料夾路徑」），點一下就複製路徑；輸入框那一列不再被擠掉。
 - 在電腦或其他裝置刪掉一個機器人時，iPhone 上開著的那個聊天會回到列表，不再停在空白頁。
 - 模型面板上方的備援提示縮成一行：被代替的登入用它的圖示表示，只寫原因與重置時間，旁邊直接「切回」，不再重複寫出 email。
+- 在「連接器與技能」點一下已安裝的連接器，就能看到它的來源、登入方式、工具和最近的錯誤；金鑰被拒或登入結束時會顯示「重新連線」，不再看起來正常。
 
 ### en-US
 - Memory now shows the whole MEMORY.md, one tap to edit, with notes in folders. Between chats the bot sorts it by topic and merges repeats itself. This version is required.
@@ -56,6 +59,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - On a thread's page, the branch or folder it works in moved to the ⋯ menu at the top right (in place of Copy folder path); tap it to copy the path. The message box's row no longer gets cut off.
 - When a bot is deleted on your computer or another device, its chat open on the iPhone now goes back to the list instead of staying blank.
 - The fallback note at the top of the model panel is now one line: the login it stands in for shows as its icon, with the reason, its reset time and Switch back, without repeating the email.
+- Tap an installed connector in Connectors & skills to see where it came from, how it signs in, its tools and its last error. A connector whose key was refused or whose sign-in ended now shows Reconnect instead of looking fine.
 
 ## 2.60.0
 ### zh-Hant

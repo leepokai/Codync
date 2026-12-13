@@ -7,7 +7,8 @@
 //! | macOS | Seatbelt (`sandbox-exec`), deny-default rules from Codex | [`Support::Full`] |
 //! | Linux with `bwrap` and user namespaces | bubblewrap, from Codex (+ its seccomp filter with the network off) | [`Support::Partial`]: locked paths that don't exist yet are restored, not refused |
 //! | Other Linux 5.13+ | Landlock | [`Support::Partial`]: locked paths are restored, not blocked; older ABIs lack more |
-//! | Windows, others | none yet | [`Support::Unsupported`] |
+//! | Windows 11 with MXC (24H2/25H2, August 2026 update+) | MXC `ProcessContainer`, through [`exec`] only | [`Support::Partial`]: locked paths whose folder is renamed or missing are restored, not refused; no links |
+//! | Older Windows, others | none | [`Support::Unsupported`] |
 //!
 //! ```no_run
 //! use codync_sandbox::{Policy, wrap};
@@ -23,9 +24,15 @@
 
 mod env;
 mod locks;
+#[cfg(any(windows, test))]
+mod mxc_rules;
 mod policy;
 #[cfg(unix)]
 mod restore;
+#[cfg(windows)]
+mod restore_windows;
+#[cfg(windows)]
+mod windows;
 
 #[cfg(target_os = "linux")]
 mod bwrap;
@@ -73,6 +80,8 @@ pub enum Backend {
     Seatbelt,
     Bubblewrap,
     Landlock,
+    /// Windows: Microsoft's MXC `ProcessContainer`.
+    Mxc,
     None,
 }
 
@@ -82,6 +91,7 @@ impl Backend {
             Self::Seatbelt => "seatbelt",
             Self::Bubblewrap => "bubblewrap",
             Self::Landlock => "landlock",
+            Self::Mxc => "mxc",
             Self::None => "none",
         }
     }
@@ -93,7 +103,9 @@ pub fn backend() -> Backend {
     return Backend::Seatbelt;
     #[cfg(target_os = "linux")]
     return if bwrap::status().is_ok() { Backend::Bubblewrap } else { Backend::Landlock };
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    return if windows::probe().is_usable() { Backend::Mxc } else { Backend::None };
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     return Backend::None;
 }
 
@@ -103,7 +115,9 @@ pub fn probe() -> Support {
     return macos::probe();
     #[cfg(target_os = "linux")]
     return linux::probe();
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    return windows::probe();
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     return Support::Unsupported("Sandbox isn't supported on this operating system yet".into());
 }
 
@@ -121,6 +135,8 @@ pub enum Error {
     Unenforceable(String),
     #[error("Landlock: {0}")]
     Landlock(String),
+    #[error("MXC: {0}")]
+    Mxc(String),
     #[error("nothing to run")]
     EmptyCommand,
 }
@@ -135,6 +151,7 @@ impl Error {
             Self::Unsupported(_) => "unsupported",
             Self::Unenforceable(_) => "unenforceable",
             Self::Landlock(_) => "landlock",
+            Self::Mxc(_) => "mxc",
             Self::EmptyCommand => "empty_command",
         }
     }
@@ -186,6 +203,8 @@ impl Guard {
 
 /// Prepares `argv` to run under `policy`. Fails, never runs unsandboxed, when this computer can't enforce it.
 ///
+/// Not on Windows: MXC starts the tree itself, so a helper process runs it through [`exec`] instead.
+///
 /// Spawn it from a thread that outlives the tree (an async runtime's worker, a process's main thread), never one
 /// that may end first (`spawn_blocking`'s, which the runtime retires when idle): bubblewrap's `--die-with-parent`
 /// is Linux's parent-death signal, which follows the thread that spawned `bwrap`, so the whole tree is killed when
@@ -207,6 +226,18 @@ pub fn wrap(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
 
 /// Applies `policy` to this process and replaces it with `argv` (for a helper the app puts in front of a command
 /// line). Returns only on failure. The thread that spawned this process must outlive it, as for [`wrap`].
+///
+/// On Windows it starts `argv` in an MXC process container with this process's stdio, folder and environment (minus
+/// the filtered variables), waits, and exits with its code. The container's job dies with this process, so killing
+/// the helper kills the tree.
+#[cfg(windows)]
+pub fn exec(policy: &Policy, argv: &[OsString]) -> Error {
+    match windows::run(policy, argv) {
+        Ok(code) => std::process::exit(code),
+        Err(e) => e,
+    }
+}
+
 #[cfg(unix)]
 pub fn exec(policy: &Policy, argv: &[OsString]) -> Error {
     use std::os::unix::process::CommandExt;
@@ -224,7 +255,7 @@ pub fn exec(policy: &Policy, argv: &[OsString]) -> Error {
 /// Copies the locked paths the kernel can't block writes to (Linux: those inside writable roots), so the caller
 /// can put them back with [`Snapshot::restore`]. Empty where the kernel blocks them (macOS).
 pub fn snapshot_locked(policy: &Policy) -> Result<Snapshot, Error> {
-    if !matches!(backend(), Backend::Landlock | Backend::Bubblewrap) {
+    if !matches!(backend(), Backend::Landlock | Backend::Bubblewrap | Backend::Mxc) {
         return Ok(Snapshot::default());
     }
     let policy = policy.resolved()?;
@@ -258,7 +289,12 @@ fn wrap_resolved(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
     Ok(Wrapped { argv: argv.to_vec(), guard: Guard { env, snapshot, child } })
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(windows)]
+fn wrap_resolved(_: &Policy, _: &[OsString]) -> Result<Wrapped, Error> {
+    Err(Error::Unsupported("On Windows a sandboxed tree starts through `exec`, in a helper process".into()))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn wrap_resolved(_: &Policy, _: &[OsString]) -> Result<Wrapped, Error> {
     Err(Error::Unsupported("Sandbox isn't supported on this operating system yet".into()))
 }

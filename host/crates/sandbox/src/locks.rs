@@ -1,5 +1,6 @@
-//! Locked paths a kernel can't keep read-only inside a writable root (Landlock only adds access), kept by
-//! copying them before the tree starts and putting them back afterwards.
+//! Locked paths a kernel can't keep read-only inside a writable root (Landlock only adds access; bubblewrap and
+//! Windows' MXC miss ones that don't exist yet or whose folder is renamed away), kept by copying them before the
+//! tree starts and putting them back afterwards.
 //!
 //! Nothing here follows a symlink: a locked path, or a folder above it, that the tree swapped for a link is
 //! removed, not written through ([`crate::restore`]), and a FIFO swapped in is removed, never read.
@@ -49,9 +50,8 @@ impl Snapshot {
             .iter()
             .map(|path| {
                 let entry = read(path, &mut budget)?;
-                if has_special(&entry) {
-                    let special = io::Error::new(io::ErrorKind::InvalidInput, "a locked path holds a special file");
-                    return Err(crate::Error::Io(path.clone(), special));
+                if let Some(why) = unrestorable(&entry) {
+                    return Err(crate::Error::Io(path.clone(), io::Error::new(io::ErrorKind::InvalidInput, why)));
                 }
                 let root = writable
                     .iter()
@@ -179,11 +179,15 @@ fn ancestors(path: &Path) -> Ancestors {
     Ancestors::Intact
 }
 
-fn has_special(entry: &Entry) -> bool {
+/// Why `entry` couldn't be put back, refused when the snapshot is taken rather than half-restored later: a special
+/// file anywhere, and on Windows a symlink or junction too (the standard library can't make a junction, and a symlink
+/// needs Developer Mode or an administrator).
+fn unrestorable(entry: &Entry) -> Option<&'static str> {
     match entry {
-        Entry::Special => true,
-        Entry::Dir { children, .. } => children.iter().any(|(_, child)| has_special(child)),
-        _ => false,
+        Entry::Special => Some("a locked path holds a special file"),
+        Entry::Link(_) if cfg!(windows) => Some("a locked path holds a link, which can't be restored on Windows"),
+        Entry::Dir { children, .. } => children.iter().find_map(|(_, child)| unrestorable(child)),
+        _ => None,
     }
 }
 
@@ -192,9 +196,14 @@ fn put_back(root: &Path, path: &Path, entry: &Entry) -> io::Result<()> {
     crate::restore::restore(root, path, entry)
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn put_back(root: &Path, path: &Path, entry: &Entry) -> io::Result<()> {
+    crate::restore_windows::restore(root, path, entry)
+}
+
+#[cfg(not(any(unix, windows)))]
 fn put_back(_: &Path, _: &Path, _: &Entry) -> io::Result<()> {
-    Err(io::Error::new(io::ErrorKind::Unsupported, "locked paths are restored on Unix only"))
+    Err(io::Error::new(io::ErrorKind::Unsupported, "locked paths are restored on Unix and Windows only"))
 }
 
 #[cfg(all(test, unix))]

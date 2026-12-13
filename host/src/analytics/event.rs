@@ -306,6 +306,10 @@ pub enum Event {
     /// (`connector`: catalog name or `custom`; `reason`: `no_refresh_token` | `revoked` | `unregistered` | `keeper`;
     /// `market::oauth::end`). `no_refresh_token` on a server that offers `offline_access` was fixed in 2.62.0.
     ConnectorSignInEnded,
+    /// What a remote connector's server answered changed (`market::health`): `state` `ok` | `rejected` | `failed`,
+    /// `from` the state before (null: nothing recorded), `status` the HTTP status, `connector` catalog name or
+    /// `custom`. `from` `rejected` to `ok` is a server taking the same credential back (a Reconnect clears the record first).
+    ConnectorHealthChanged,
     /// A task's turn couldn't go on until the user signs in to its agent, so it waits for them (`agent`, `source`).
     WorkNeedsSignIn,
     /// A new bot's agent said it isn't signed in, so its chat asks to sign in before the first message (`agent`;
@@ -455,6 +459,9 @@ pub enum Event {
     ConnectorRemoved,
     ConnectorUpdated,
     ConnectorSigninStarted,
+    /// An installed connector's page opened (`connectorDetails`): `source`, `signIn`, `needsReconnect`, `tools`
+    /// (whether its fresh start listed them).
+    ConnectorDetailsOpened,
     SkillInstalled,
     SkillRemoved,
     SkillWritten,
@@ -736,6 +743,7 @@ impl Event {
             Self::ProjectMcpFailed => "project_mcp_failed",
             Self::ConnectorUnavailable => "connector_unavailable",
             Self::ConnectorSignInEnded => "connector_sign_in_ended",
+            Self::ConnectorHealthChanged => "connector_health_changed",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::SignInAskedBeforeFirst => "sign_in_asked_before_first",
             Self::ConnectionRequestExpired => "connection_request_expired",
@@ -805,6 +813,7 @@ impl Event {
             Self::ConnectorRemoved => "connector_removed",
             Self::ConnectorUpdated => "connector_updated",
             Self::ConnectorSigninStarted => "connector_signin_started",
+            Self::ConnectorDetailsOpened => "connector_details_opened",
             Self::SkillInstalled => "skill_installed",
             Self::SkillRemoved => "skill_removed",
             Self::SkillWritten => "skill_written",

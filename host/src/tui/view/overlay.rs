@@ -158,6 +158,7 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
         Overlay::Fields(f) => super::super::sheets::fields(buf, area, f),
         Overlay::KeyImport(i) => super::super::sheets::key_import(buf, area, app, i),
         Overlay::Skill(s) => super::skill::skill(buf, area, app, s),
+        Overlay::Connector(p) => super::connector::connector(buf, area, p),
         Overlay::Analytics(s) => super::analytics::analytics(buf, area, s),
         Overlay::Network(n) => super::network::network(buf, area, n),
         Overlay::Mcp(s) => super::mcp_access::mcp_access(buf, area, s),

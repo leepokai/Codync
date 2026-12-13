@@ -767,11 +767,14 @@ app over [MCP](mcp-access.md) that picked this bot. Not a plan thread (it only r
 an owner elsewhere), another bot's threads (a thread reaches another bot through its chat, `ask_chat`), and never
 threads without a bot, which don't talk to each other at all (`peer::takes_part`; refused as `excluded`).
 
-Each thread works at the access level of whoever started it, as a cap (`peer::level`): an app's thread at the level
-the user gave that app (`Task::started_by`), any other at Allow. A thread reaches only threads at its own level or
-below: one above it isn't listed and refuses its message (`above`, without naming the thread), so an app's thread at
-Ask can't have a thread at Allow act for it. A message down can't ask for an answer (`one_way`): the thread below
-couldn't send one. These are host checks, a boundary, not a brake: unlike the limit below they can't be turned off.
+Each thread works at one access level, as a cap (`peer::level`), the same one an app's call sees it at
+(`external::level_of`, [MCP](mcp-access.md)): an app's thread at the level the user gave that app
+(`Task::started_by`), any other by its setup, Allow in a mode picked for it and Ask in the agent's default mode. A
+thread reaches only threads at its own level or below: one above it isn't listed and refuses its message (`above`,
+without naming the thread), so an app's thread at Ask, or a thread at Ask it may write to, can't have a thread at
+Allow act for it. A message down can't ask for an answer (`one_way`): the thread below couldn't send one. These are
+host checks, a boundary, not a brake: unlike the limit below they can't be turned off. So the ceiling an app's thread
+works under (`Ceilings`) doesn't hold a thread's own `tell_thread` and `work_status` (`api::bots`).
 **Limit messages between threads** (`limits.threadMessages`, off by default, 20 a task) refuses a task's messages
 past that many. Analytics: `thread_messaged`, `thread_wait_ended`.
 

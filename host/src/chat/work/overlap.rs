@@ -100,8 +100,8 @@ pub(super) fn look(hub: &Arc<Hub>, bot: &BotConfig, tasks: &[Task]) {
         for earlier in sides[..i].iter().filter(|e| e.repo == later.repo && e.top != later.top) {
             match conflicts(earlier, later) {
                 Ok(files) if !files.is_empty() => {
-                    let (other, told) = told(earlier.task, later.task);
-                    tell(hub, &bot.id, other, told, files);
+                    let (other, told) = told(bot, earlier.task, later.task);
+                    tell(hub, bot, other, told, files);
                 }
                 Ok(_) => {}
                 Err(error) => {
@@ -116,8 +116,8 @@ pub(super) fn look(hub: &Arc<Hub>, bot: &BotConfig, tasks: &[Task]) {
 /// Of two threads whose changes conflict, `earlier` having started first: (the other, the one told). At one access
 /// level the later is told; else the higher, the only one of the two that may message the other, and the lower
 /// isn't shown the higher's title or files.
-fn told<'a>(earlier: &'a Task, later: &'a Task) -> (&'a Task, &'a Task) {
-    if peer::level(earlier) > peer::level(later) { (later, earlier) } else { (earlier, later) }
+fn told<'a>(bot: &BotConfig, earlier: &'a Task, later: &'a Task) -> (&'a Task, &'a Task) {
+    if peer::level(bot, earlier) > peer::level(bot, later) { (later, earlier) } else { (earlier, later) }
 }
 
 /// Where `task`'s thread works: its worktree's top folder and the commit it started from, or the top folder of the
@@ -217,7 +217,7 @@ fn left_out(top: &str, files: &[String]) -> Result<HashSet<String>> {
 }
 
 /// Tells `told`'s thread that `files` conflict with `other`'s, those it wasn't told about yet.
-fn tell(hub: &Arc<Hub>, bot: &str, other: &Task, told: &Task, files: BTreeSet<String>) {
+fn tell(hub: &Arc<Hub>, bot: &BotConfig, other: &Task, told: &Task, files: BTreeSet<String>) {
     let pair = (other.id.clone(), told.id.clone());
     let new: Vec<String> = {
         let told = hub.work.overlaps.locked();
@@ -226,7 +226,7 @@ fn tell(hub: &Arc<Hub>, bot: &str, other: &Task, told: &Task, files: BTreeSet<St
     if new.is_empty() {
         return;
     }
-    let one_way = peer::level(told) > peer::level(other);
+    let one_way = peer::level(bot, told) > peer::level(bot, other);
     let said = said(other, &new, one_way);
     let data = json!({
         "text": said, "from": "host", FIELD: true,
@@ -234,7 +234,7 @@ fn tell(hub: &Arc<Hub>, bot: &str, other: &Task, told: &Task, files: BTreeSet<St
         TOLD: NoteKind::Overlap.element().data(&said).to_string(),
     });
     // Under the box's lock, so the task can't end in between.
-    let posted = tasks::change(hub, bot, |tasks| {
+    let posted = tasks::change(hub, &bot.id, |tasks| {
         let Some(task) = tasks.iter().find(|t| t.id == told.id && t.status == Status::Working) else {
             return Ok(None);
         };
@@ -397,7 +397,8 @@ mod tests {
         run(&main, &["commit", "-qm", "start"]);
         let base = git(&main.to_string_lossy(), &["rev-parse", "HEAD"]).expect("head");
         let hub = hub();
-        let owner = bot("b1", "Mika", &own.to_string_lossy());
+        // Its threads in a mode picked for them: Allow.
+        let owner = BotConfig { mode: Some("bypassPermissions".into()), ..bot("b1", "Mika", &own.to_string_lossy()) };
         hub.store.save_bot(&owner).expect("saved");
         let tasks: Vec<Value> = [("a", "OAuth", 1), ("b", "Capsule", 2)]
             .into_iter()

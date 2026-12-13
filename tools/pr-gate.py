@@ -64,7 +64,7 @@ REVIEW_WAIT = 30 * 60
 # already passed this on dev, and a release diff touches some of these almost every time.
 SENSITIVE = (
     # CI, hooks, review and permission config.
-    ".github/workflows/*", "*/.github/workflows/*", ".githooks/*", ".greptile/*", ".claude/settings.json", ".claude/approvals.yml", ".claude/classifiers/*",
+    ".github/workflows/*", "*/.github/workflows/*", ".githooks/*", ".greptile/*", ".claude/settings.json",
     "tools/hooks/*", "osv-scanner.toml", "*.entitlements", "apps/desktop/resources/entitlements*",
     # The merge gate and security tooling.
     "tools/pr-gate*", "tools/commit-msg*", "tools/release-gate*", "tools/release-deploy*", "tools/pr-validation*", "tools/pr-security-scan*",

@@ -220,7 +220,9 @@ impl Actor {
         let background = if self.cfg.is_thread() { Background::Reported } else { Background::Unreported };
         let conn =
             match start_agent(&self.cfg.backend, server, &command[0], &self.cfg.cwd, &env, budget, background).await {
-                Ok(conn) => {
+                Ok(mut conn) => {
+                    // Only the flag Codync added is Turbo's: one in the user's own command is theirs to keep.
+                    conn.turbo = turbo_flag;
                     if turbo_flag {
                         analytics::turbo_launch(&self.hub, analytics::TurboLaunch::Started);
                     }

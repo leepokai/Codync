@@ -214,7 +214,8 @@ impl Actor {
                 if fast_changed {
                     self.fast_mode_changed();
                 }
-                if turbo_changed || self.conn.as_ref().is_some_and(|c| c.turbo) {
+                // A running turn keeps its process: the next turn retires it (`start_turn`), as a restart waits.
+                if self.turn.is_none() && (turbo_changed || self.conn.as_ref().is_some_and(|c| c.turbo)) {
                     self.enforce_turn_turbo_boundary().await;
                 }
                 let mode_changed = mode_changed && !turbo_changed;
@@ -1001,6 +1002,55 @@ mod turbo_tests {
     #[tokio::test]
     async fn a_plan_thread_never_inherits_the_owners_turbo_process() {
         assert_plan_fixture_is_restricted().await;
+    }
+
+    #[tokio::test]
+    async fn a_custom_command_carrying_the_flag_keeps_its_process_across_turns() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("custom-flag");
+        let mut cfg = turbo_cfg("custom-flag", &dir, None, false);
+        cfg.mode = Some("default".into());
+        cfg.command = Some(format!(
+            "python3 -X utf8 -u '{}' {}",
+            dir.join("turbo_acp.py").display(),
+            codync_agent::turbo::SKIP_PERMISSIONS
+        ));
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        fixture
+            .actor
+            .start_turn(fixture.actor.lane.clone(), &[], "a turn on the user's own command", false, &done_tx)
+            .await
+            .expect("the turn starts");
+        assert!(!fixture.actor.conn.as_ref().expect("a process").turbo, "the user's own flag isn't Turbo's");
+        let old = pid(&fixture);
+
+        fixture.actor.enforce_turn_turbo_boundary().await;
+
+        assert_eq!(pid(&fixture), old, "the user's own command isn't restarted before every turn");
+    }
+
+    #[tokio::test]
+    async fn crossing_turbo_mid_turn_leaves_the_running_turn_its_process() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("mid-turn");
+        let cfg = turbo_cfg("turbo-mid-turn", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        fixture
+            .actor
+            .start_turn(fixture.actor.lane.clone(), &[], "a turbo turn", false, &done_tx)
+            .await
+            .expect("turbo turn starts");
+        assert!(fixture.actor.turn.is_some(), "the turn is running");
+        let old = pid(&fixture);
+
+        let mut native = fixture.actor.cfg.clone();
+        native.mode = Some("default".into());
+        fixture.actor.on_cmd(Cmd::Reconfigure(Box::new(native)), &done_tx).await;
+
+        assert_eq!(pid(&fixture), old, "the running turn keeps its process until it ends");
+        assert!(fixture.actor.restart_before_turn, "the next turn starts without Turbo's flag");
     }
 
     #[tokio::test]

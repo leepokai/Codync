@@ -9,8 +9,10 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 ## 2.62.1
 ### zh-Hant
 - 修正：剛換掉機器人的 agent 時打開它的聊天，輸入框旁的模型選項有時會把舊的 agent 存回去。
+- 修正：在機器人詳細資料往下捲很遠後切換分頁，頁面有時一片空白。
 ### en-US
 - Fixed: opening a bot's chat right after its agent was changed could make the model chip save the old agent back.
+- Fixed: switching tabs in a bot's details after scrolling far down could leave the page blank.
 
 ## 2.62.0
 ### zh-Hant

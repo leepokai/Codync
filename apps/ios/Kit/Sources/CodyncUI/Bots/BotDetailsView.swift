@@ -112,9 +112,10 @@ struct BotDetailsView: View {
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > identityHeight } action: {
             underTabs = $1
         }
-        // The pages share one scroll: a page picked while the last one was scrolled far down starts at its own top,
-        // under the pinned tabs, not at the old offset past its end (a blank sheet until scrolled).
-        .onChange(of: tab) { if underTabs { scroll.scrollTo(y: identityHeight) } }
+        // The pages share one scroll: a page (or memory section) picked while the last one was scrolled far down
+        // starts at its own top, under the pinned tabs, not at the old offset past its end (a blank sheet until scrolled).
+        .onChange(of: tab) { toPageTop() }
+        .onChange(of: memorySection) { toPageTop() }
         .scrollDismissesKeyboard(.interactively)
         .background(Palette.background)
         .tracked(.screenViewed(.botDetails))
@@ -127,6 +128,10 @@ struct BotDetailsView: View {
         .onAppear { presence.shown = true }
         .onDisappear { presence.shown = false }
         .codyncSheet(item: $template) { BotTemplateView(draft: $0.draft) }
+    }
+
+    private func toPageTop() {
+        if underTabs { scroll.scrollTo(y: identityHeight) }
     }
 
     /// The pages' tabs (and the memory page's own), pinned under the corner buttons while the page scrolls.

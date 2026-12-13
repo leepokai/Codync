@@ -836,6 +836,9 @@ export function cardAsk(card: TaskCard, tr: Translate): string {
 export function readOnlyReason(task: Pick<WorkTask, 'talk' | 'source'>): string | null {
   if (task.talk) return null
   switch (task.source?.kind) {
+    // A host from before routine runs took messages says so with `talk` false.
+    case 'routine':
+      return "Read only: a routine's run"
     case 'request':
       return "Read only: another bot's request"
     default:

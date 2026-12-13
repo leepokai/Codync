@@ -128,12 +128,13 @@ internal fun waitText(task: WorkTask, tr: (String) -> String, clock: (Long) -> S
 }
 
 /**
- * Why a thread that takes no message has no composer: another bot's request has an owner already. Null for any other
- * task, a routine's run included (it takes messages, or has no thread to write to yet): nothing to say.
+ * Why a thread that takes no message has no composer: a routine's run and another bot's request have an owner already.
+ * Null for the bot's own task (it takes messages, or has no thread to write to yet): nothing to say.
  */
 internal fun readOnlyLine(task: WorkTask): String? = when (task.source?.kind) {
+    SourceKind.Routine -> "Read only: a routine's run"
     SourceKind.Request -> "Read only: another bot's request"
-    SourceKind.Routine, null -> null
+    null -> null
 }
 
 /**

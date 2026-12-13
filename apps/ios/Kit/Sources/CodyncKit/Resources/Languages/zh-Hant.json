@@ -2190,6 +2190,7 @@
   "Pause bot-to-bot work near usage limit": "接近用量上限時暫停 bot 之間的工作",
   "Near an agent's usage limit, work bots hand each other without you pauses until you press Continue.": "agent 用量接近上限時，bot 之間不經過你自動往來的工作會暫停，等你按「繼續」。",
   "Starts at": "起始於",
+  "Read only: a routine's run": "唯讀：例行任務的執行",
   "Read only: another bot's request": "唯讀：另一個 bot 的請求",
   "Git repository": "Git repository",
   "Not a git repository": "不是 git repository",

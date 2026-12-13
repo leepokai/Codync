@@ -16,7 +16,7 @@ private func entry(_ id: String, seq: Int64, kind: String = "agent", data: Strin
     @Test func theHostSaysWhichTasksTakeAMessage() throws {
         let work = try bot(#","work":[{"id":"a","status":"working","thread":"thread-1","talk":true,"folder":"/Users/kai/site"},{"id":"b","status":"done","thread":"thread-2","source":{"kind":"routine","id":"r1"}},{"id":"c","status":"working","thread":"thread-3","talk":"yes","source":{"kind":"request"}},{"id":"d","status":"waiting"}]"#).work
         #expect(work.map(\.talk) == [true, false, false, false])
-        #expect(work.map(\.readOnlyLine) == [nil, nil, "Read only: another bot's request", nil])
+        #expect(work.map(\.readOnlyLine) == [nil, "Read only: a routine's run", "Read only: another bot's request", nil])
         #expect(work[0].folder == "/Users/kai/site")
         #expect(work[0].workThread(of: "b1") == WorkThread(botId: "b1", taskId: "a", threadId: "thread-1"))
         #expect(work[0].workThread(of: "b1")?.draftKey == "b1/item/a")
@@ -134,7 +134,7 @@ private func entry(_ id: String, seq: Int64, kind: String = "agent", data: Strin
             // `Git repository` reads the same in Chinese.
             for word in ["Not a git repository", "Git isn't installed on this computer",
                          "About working folders and git", "Message this thread", "What it was told",
-                         "Copy path", "Path copied", "Waiting: usage near limit",
+                         "Copy path", "Path copied", "Waiting: usage near limit", "Read only: a routine's run",
                          "Read only: another bot's request"] {
                 #expect(L10n.tr(word, preference: language) != word, "\(word) in \(language)")
             }

@@ -2190,6 +2190,7 @@
   "Pause bot-to-bot work near usage limit": "使用量の上限が近いときはボット間の作業を一時停止",
   "Near an agent's usage limit, work bots hand each other without you pauses until you press Continue.": "エージェントの使用量が上限に近づくと、あなたを介さずにボット同士が渡し合う作業は「続ける」を押すまで一時停止します。",
   "Starts at": "開始ライン",
+  "Read only: a routine's run": "読み取り専用：ルーティンの実行",
   "Read only: another bot's request": "読み取り専用：別の bot からの依頼",
   "Git repository": "Git リポジトリ",
   "Not a git repository": "Git リポジトリではありません",

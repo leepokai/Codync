@@ -333,12 +333,14 @@ impl Actor {
     }
 
     /// The user's own messages among `entry_ids`, when this is a thread: what they wrote to its thread. Not what
-    /// the host wrote there (a task, as the thread is told it).
+    /// the host wrote there (a task, as the thread is told it), nor an outside app's (`external::app`): a report
+    /// quotes these as the user's words.
     fn written_to_thread(&self, entry_ids: &[String]) -> Vec<String> {
         if !self.cfg.is_thread() {
             return Vec::new();
         }
-        let entries = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).filter(|e| e.data["from"] != "host");
+        let users = |e: &Entry| e.data["from"] != "host" && work::external::app(&e.data).is_none();
+        let entries = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).filter(users);
         entries.map(|e| work::written(&e.data)).collect()
     }
 

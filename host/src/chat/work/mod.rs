@@ -538,7 +538,8 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
             }
             Outcome::Done(text)
                 if task.settling.is_none()
-                    && !task.source.is_routine()
+                    // A run's result may be nothing (`(pass)`); reopened, it reports as the bot's own work does.
+                    && (!task.source.is_routine() || sources::run_over(task))
                     && report_text(task, text.clone()).is_none()
                     && ask_for_report(hub, cfg, SettleWhy::NoText) =>
             {
@@ -717,7 +718,7 @@ fn end(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
                     (Status::Done, Some(Ok(text)), None)
                 }
                 // A routine run with nothing to tell says nothing (`(pass)`), unless the host asked it for its report.
-                None if task.source.is_routine() && task.settling.is_none() => {
+                None if task.source.is_routine() && !sources::run_over(task) && task.settling.is_none() => {
                     (Status::Done, Some(Ok(String::new())), None)
                 }
                 // Asked for its report and gave none (`settling`): what it said along the way is all there is.
@@ -1387,7 +1388,9 @@ mod tests {
         let mut tasks = [
             Task { source: routine.clone(), ..working("a", "t1") },
             Task { source: routine.clone(), ..working("b", "t2") },
-            Task { source: routine, ..working("c", "t3") },
+            Task { source: routine.clone(), ..working("c", "t3") },
+            // Reopened by a message after its result was posted.
+            Task { source: routine, restarted: true, ..working("d", "t4") },
         ];
         for thread in ["t1", "t2"] {
             let cut = end(&mut tasks, thread, Outcome::Failed(Failure::Lost, "lost".into())).expect("it ends at once");
@@ -1396,6 +1399,9 @@ mod tests {
         let silent = end(&mut tasks, "t3", Outcome::Done(None)).expect("ended");
         assert_eq!((silent.status, silent.failure, silent.result), (Status::Done, None, None));
         assert_eq!(silent.report.expect("the run's end still goes to its routine").outcome, Ok(String::new()));
+        // Reopened, it owes a report as the bot's own work does: saying nothing isn't a silent run any more.
+        let reopened = end(&mut tasks, "t4", Outcome::Done(None)).expect("ended");
+        assert_ne!(reopened.report.expect("a report for the bot's chat").outcome, Ok(String::new()));
         assert_eq!(json!(Failure::TimedOut), "timed_out");
     }
 }

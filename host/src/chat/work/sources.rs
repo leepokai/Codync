@@ -438,7 +438,7 @@ mod tests {
         assert!(run_over(&reopened), "reopened by a message, it reports to the bot's chat");
         let posted = hub.store.entry(&routines::reply_id("run")).expect("its result in the chat");
         let text = posted.data["text"].as_str().unwrap_or_default();
-        assert!(text.starts_with("Three new issues.") && text.contains("> skip staging"), "{text}");
+        assert!(text.ends_with("Three new issues.") && text.contains("> skip staging"), "{text}");
     }
 
     #[test]

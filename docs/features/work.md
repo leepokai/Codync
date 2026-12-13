@@ -314,10 +314,13 @@ chat's own queue: nothing here is a second copy of it.
   included; [threads talking to each other](#threads-talking-to-each-other) as well), and is renamed, given a model
   or permissions the same way: it is a task thread with its routine's parts on top (its trigger and time limit, its
   result posted as the routine's message, `send_message` refused, no restart after a crash, retry as a new run). What
-  the user wrote to it while it ran ends the run's result, quoted under `While it ran, you wrote to it:`
-  (`prompts::run_result`, as a task's report carries `told`); what the chat passed on before it started follows the
+  the user wrote to it while it ran heads the run's result, quoted under `While it ran, you wrote to it:`
+  (`prompts::run_result`, as a task's report carries `told`; an outside app's messages aren't the user's and stay
+  out, and the run's own words come last, so a `(pass)` run stays silent); what the chat passed on before it started follows the
   routine's prompt (`prompts::run_prompt`). Once its result is posted, a message reopens it as any task, and what it
-  comes to then is reported to the bot's chat as the bot's own work is (`sources::run_over`). A task that hasn't started has no thread yet (`"<title>" hasn't started yet: there is nothing to
+  comes to then is reported to the bot's chat as the bot's own work is (`sources::run_over`: asked for a report
+  when it says nothing, and never silent). Clients still show `Read only: a routine's run` when a host from before
+  this says `talk` false. A task that hasn't started has no thread yet (`"<title>" hasn't started yet: there is nothing to
   write to`), and one whose thread is gone can't be picked up (`"<title>" ended too long ago to write to: add new
   work instead`). `work[].talk` says which tasks take a message, so no client guesses.
 - **What the thread shares stays in the chat.** Its cards, files, voice notes and artifacts are the chat's entries

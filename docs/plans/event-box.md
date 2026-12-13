@@ -548,7 +548,8 @@ The rules are one set, written three times: `apps/desktop/src/shared/work.ts` (`
   two buttons. On the desktop a message that never arrived has Resend and Delete, and one dropped by Stop reads
   `Not sent — stopped`; the phones show the chat's own lines for both.
 - **Read-only threads**: no composer and one quiet line, `Read only: another bot's request`, with Stop beside it
-  while it runs. A routine's run is not one: it takes messages as any thread does. An own task whose thread is gone (`talk` false) has neither.
+  while it runs. A routine's run is not one on a host that lets it take messages (`talk`); an older host's still
+  shows `Read only: a routine's run`. An own task whose thread is gone (`talk` false) has neither.
 - **Where line.** Every client writes the computer's home (`hello.home`) as `~`, with one rule (`homeRelative`,
   the terminal's `tilde`): at a separator boundary only, `/` or `\`; any other path shows whole and is cut in the
   middle.

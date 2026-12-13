@@ -103,14 +103,13 @@ pub(crate) fn support() -> Support {
     if cfg!(windows) {
         return Support::Unsupported("Codync doesn't run agents in the Windows sandbox yet".into());
     }
-    // Landlock alone can only put an agent's settings back after a turn (over the user's own edits, and not past a
-    // size), and before Linux 6.2 can't stop a read-only file being truncated: plans keep the gate there.
-    if cfg!(target_os = "linux") && codync_sandbox::backend() == codync_sandbox::Backend::Landlock {
-        let why = match codync_sandbox::probe() {
-            Support::Unsupported(reason) => reason,
-            _ => "bubblewrap isn't installed (Landlock alone can't keep an agent's settings read only)".into(),
-        };
-        return Support::Unsupported(why);
+    // Landlock before ABI 3 (Linux 6.2) can't stop a read-only file being truncated: plans keep the gate there.
+    #[cfg(target_os = "linux")]
+    if codync_sandbox::backend() == codync_sandbox::Backend::Landlock && codync_sandbox::landlock_abi() < 3 {
+        return Support::Unsupported(format!(
+            "this Linux kernel can't keep files read only without bubblewrap (Linux 6.2 or later can): {}",
+            codync_sandbox::probe().reason()
+        ));
     }
     // Hidden paths that don't exist yet are covered by their folder, which can't be done inside a writable one.
     if dirs::home_dir().is_some_and(|home| in_temp(&home)) {

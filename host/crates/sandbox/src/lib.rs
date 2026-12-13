@@ -109,6 +109,13 @@ pub fn backend() -> Backend {
     return Backend::None;
 }
 
+/// Linux: the kernel's Landlock ABI version, 0 when it has none or it is turned off. Version 3 (Linux 6.2) is the first
+/// that keeps a read-only file from being truncated.
+#[cfg(target_os = "linux")]
+pub fn landlock_abi() -> i64 {
+    linux::abi()
+}
+
 /// What this computer can enforce. Cached after the first call (macOS runs `sandbox-exec` once).
 pub fn probe() -> Support {
     #[cfg(target_os = "macos")]

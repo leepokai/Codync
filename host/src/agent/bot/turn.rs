@@ -206,6 +206,7 @@ impl Actor {
         let _ = tokio::task::spawn_blocking(move || memory::files::scan(&hub, &cfg)).await;
         let slot = self.slot();
         self.ensure_turn_session(slot.as_deref()).await?;
+        self.rebase_locked().await?;
         if !hidden {
             self.tell_moved();
         }

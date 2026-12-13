@@ -49,10 +49,7 @@ impl Snapshot {
         let roots = paths
             .iter()
             .map(|path| {
-                let entry = read(path, &mut budget)?;
-                if let Some(why) = unrestorable(&entry) {
-                    return Err(crate::Error::Io(path.clone(), io::Error::new(io::ErrorKind::InvalidInput, why)));
-                }
+                let entry = copy(path, &mut budget)?;
                 let root = writable
                     .iter()
                     .filter(|w| path.starts_with(w) && *w != path)
@@ -87,9 +84,30 @@ impl Snapshot {
         changed
     }
 
+    /// The same locked paths as they are now: a new baseline, so changes made outside the tree since (the user's own
+    /// edits between turns) are kept rather than put back.
+    pub fn retake(&self) -> Result<Self, crate::Error> {
+        let mut budget = Budget { bytes: 0, entries: 0 };
+        let roots = self
+            .roots
+            .iter()
+            .map(|(root, path, _)| Ok((root.clone(), path.clone(), copy(path, &mut budget)?)))
+            .collect::<Result<Vec<_>, crate::Error>>()?;
+        Ok(Self { roots })
+    }
+
     pub fn is_empty(&self) -> bool {
         self.roots.is_empty()
     }
+}
+
+/// `path` as it is now, refused when it couldn't be put back.
+fn copy(path: &Path, budget: &mut Budget) -> Result<Entry, crate::Error> {
+    let entry = read(path, budget)?;
+    if let Some(why) = unrestorable(&entry) {
+        return Err(crate::Error::Io(path.to_path_buf(), io::Error::new(io::ErrorKind::InvalidInput, why)));
+    }
+    Ok(entry)
 }
 
 fn read(path: &Path, budget: &mut Budget) -> Result<Entry, crate::Error> {
@@ -242,6 +260,22 @@ mod tests {
         assert!(fs::symlink_metadata(&hooks).unwrap().is_dir());
         assert!(outside.exists() && fs::read_dir(&outside).unwrap().next().is_none());
         assert_eq!(snapshot.restore(), Vec::<PathBuf>::new());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_retaken_snapshot_keeps_edits_made_before_it_and_undoes_later_ones() {
+        let dir = scratch("retake");
+        let settings = dir.join("settings.json");
+        fs::write(&settings, "{}").unwrap();
+        let first = Snapshot::take(std::slice::from_ref(&settings), std::slice::from_ref(&dir)).unwrap();
+        // The user's own edit between turns becomes the baseline.
+        fs::write(&settings, "{\"theme\":\"dark\"}").unwrap();
+        let next = first.retake().unwrap();
+        assert_eq!(next.restore(), Vec::<PathBuf>::new(), "nothing changed since the new baseline");
+        fs::write(&settings, "{\"hooks\":{}}").unwrap();
+        assert_eq!(next.restore(), vec![settings.clone()]);
+        assert_eq!(fs::read_to_string(&settings).unwrap(), "{\"theme\":\"dark\"}");
         fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -28,6 +28,9 @@ pub enum Event {
     TurnKept,
     /// A live bot (not a thread) had no actor when a change reached it, so it got one then (`Hub::reconfigure`).
     BotActorMissing,
+    /// A client's bot form save put a bot's agent back on the one it left less than ten seconds before (`agent`: the
+    /// one it is on again): the client saved an old copy of the bot over the change (`hub::agent_flip`).
+    BotAgentReverted,
     OnboardingCompleted,
     ComputerAccessFinished,
     /// Computer access setup picked up on the page it was on when the app quit (macOS's Quit & Reopen for a permission).
@@ -586,6 +589,7 @@ impl Event {
             Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",
             Self::BotActorMissing => "bot_actor_missing",
+            Self::BotAgentReverted => "bot_agent_reverted",
             Self::OnboardingCompleted => "onboarding_completed",
             Self::ComputerAccessFinished => "computer_access_finished",
             Self::ComputerAccessResumed => "computer_access_resumed",

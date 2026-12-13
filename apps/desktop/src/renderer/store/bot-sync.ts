@@ -106,6 +106,7 @@ export class BotSync extends BotMirror {
   private readonly streamedCompletions = new Map<string, { rev: number; replyId?: string }>()
   private readonly liveLegacyBots = new Set<string>()
   private readonly pendingRoomFailures = new Map<string, Map<string, Entry>>()
+  private readonly pendingDirectFailures = new Map<string, Map<string, Entry>>()
   /** RPC snapshots can be ahead of the last turn state observed on the event stream. */
   private readonly streamedIslandBots = new Map<string, StreamedIslandBot>()
   private readonly directFailures = new Map<string, Entry>()
@@ -168,6 +169,7 @@ export class BotSync extends BotMirror {
     if (bot.hidden) {
       this.discardCompletion(bot.id)
       this.discardRoomFailures(bot.id)
+      this.discardDirectFailure(bot.id)
     }
     return super.putHostBot(bot)
   }
@@ -192,6 +194,16 @@ export class BotSync extends BotMirror {
 
   protected discardDirectFailure(botId: string) {
     this.directFailures.delete(botId)
+    this.pendingDirectFailures.delete(botId)
+  }
+
+  directFailuresFor(botId: string): Entry[] {
+    return [...(this.pendingDirectFailures.get(botId)?.values() ?? [])]
+  }
+
+  consumeDirectFailure(botId: string, entryId: string) {
+    const pending = this.pendingDirectFailures.get(botId)
+    if (pending?.delete(entryId) && !pending.size) this.pendingDirectFailures.delete(botId)
   }
 
   private noteStreamedIslandBot(bot: Bot, live: boolean) {
@@ -201,8 +213,18 @@ export class BotSync extends BotMirror {
     if (previous && bot.rev <= previous.rev) return
     const staleAwayPreview = live && previous && !streamed?.previewHidden ? this.staleAwayPreview(previous, bot) : undefined
     this.streamedIslandBots.set(bot.id, { bot, staleAwayPreview })
+    if (bot.hidden) {
+      this.discardDirectFailure(bot.id)
+      return
+    }
+    const failure = this.directFailures.get(bot.id)
+    if (bot.status === 'failed' && previous?.status !== 'failed' && failure && failure.rev < bot.rev) {
+      let pending = this.pendingDirectFailures.get(bot.id)
+      if (!pending) this.pendingDirectFailures.set(bot.id, pending = new Map())
+      pending.set(failure.id, failure)
+    }
     const sameActiveTurn = previous && isWorkingIn(previous, bot.id) && isWorkingIn(bot, bot.id) && bot.startedAt === previous.startedAt
-    if (bot.hidden || (bot.status !== 'failed' && !sameActiveTurn)) this.discardDirectFailure(bot.id)
+    if (bot.status !== 'failed' && !sameActiveTurn) this.directFailures.delete(bot.id)
   }
 
   private staleAwayPreview(previous: Bot, bot: Bot): IslandBot['staleAwayPreview'] {
@@ -229,7 +251,7 @@ export class BotSync extends BotMirror {
     if (live) this.directFailures.set(bot.id, entry)
     else if (pending && entry.rev > pending.rev && entry.createdAt >= pending.createdAt) {
       // A different terminal entry in catch-up supersedes the old error, but isn't live news.
-      this.discardDirectFailure(bot.id)
+      this.directFailures.delete(bot.id)
     }
   }
 
@@ -915,6 +937,7 @@ export class BotSync extends BotMirror {
     this.pendingBotDeletions.clear()
     this.clearCompletions()
     this.pendingRoomFailures.clear()
+    this.pendingDirectFailures.clear()
     this.streamedIslandBots.clear()
     this.directFailures.clear()
     this.artifacts.reset()
@@ -936,6 +959,7 @@ export class BotSync extends BotMirror {
     this.clearCompletions()
     this.streamedIslandBots.clear()
     this.directFailures.clear()
+    this.pendingDirectFailures.clear()
     this.replaySendReceipts.clear()
     this.deletedBotRevisions.clear()
     this.refetched = new Set()

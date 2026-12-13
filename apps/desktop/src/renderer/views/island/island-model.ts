@@ -212,7 +212,7 @@ export class IslandModel extends Observable {
     const bot = this.bot(notice.ref)
     if (!bot) return false
     if (notice.roomRef) return this.summary.roomRefs?.includes(notice.roomRef) ?? bot.roomFailures?.some((failure) => failure.roomRef === notice.roomRef) ?? false
-    return notice.kind === 'finished' || !inTurn(bot.chat)
+    return notice.kind === 'finished' || notice.entryId != null || !inTurn(bot.chat)
   }
 
   close() {
@@ -271,7 +271,7 @@ export class IslandModel extends Observable {
       const stillAvailable = (notice: IslandNotice) => !fromReset(notice.ref) && this.available(notice)
       const active = this.notice && stillAvailable(this.notice) ? this.notice : null
       const pending = this.pendingNotices.filter(({ notice }) => stillAvailable(notice))
-      if (incoming.length && active?.roomRef) pending.unshift({ notice: active })
+      if (incoming.length && (active?.roomRef || active?.entryId)) pending.unshift({ notice: active })
       this.pendingNotices = [...incoming, ...pending]
       if (incoming.length || !active) this.showNextNotice()
       if (before && !reset.size) this.reportStaleAwayPreview(before)

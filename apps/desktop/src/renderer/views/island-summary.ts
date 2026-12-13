@@ -38,12 +38,13 @@ export function publishIslandSummary(app: AppModel) {
   if (json === sent) return
   window.codync.island.setSummary(summary)
   sent = json
-  for (const { ref, completions, roomFailures } of summary.bots) {
-    if (!completions?.length && !roomFailures?.length) continue
+  for (const { ref, completions, directFailures, roomFailures } of summary.bots) {
+    if (!completions?.length && !directFailures?.length && !roomFailures?.length) continue
     const bot = parseRef(ref)
     const store = bot && app.store(bot.computerId)
     if (!store) continue
     for (const reply of completions ?? []) store.consumeCompletion(bot.botId, reply.id)
+    for (const failure of directFailures ?? []) store.consumeDirectFailure(bot.botId, failure.id)
     for (const failure of roomFailures ?? []) store.consumeRoomFailure(bot.botId, failure.id)
   }
 }
@@ -66,6 +67,7 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
   const entries = store.allEntries(bot.id)
   const workingEntries = isWorking(bot) && bot.workingChat && bot.workingChat !== bot.id ? store.allEntries(bot.workingChat) : entries
   const { chat, away, awayRev, failure, staleAwayPreview } = store.islandTurn(bot.id)
+  const directFailures = store.directFailuresFor(bot.id).map(({ id, rev, data }) => ({ id, rev, text: data.text ?? '' }))
   const roomFailures = store.roomFailuresFor(bot.id).map(({ id, rev, botId, data }) =>
     ({ id, rev, text: data.text ?? '', roomRef: refKey({ computerId: store.computer.id, botId }) }))
   const completions = store.completionIdsFor(bot)?.flatMap((id) => {
@@ -96,6 +98,7 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     error: failure?.data.text || null,
     errorId: failure?.id ?? null,
     errorRev: failure?.rev,
+    directFailures,
     roomFailures,
   }
 }

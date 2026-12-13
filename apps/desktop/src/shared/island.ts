@@ -18,11 +18,14 @@ export interface IslandReply {
   text: string
 }
 
-export interface IslandRoomFailure {
+export interface IslandFailure {
   id: string
   rev: number
-  roomRef: string
   text: string
+}
+
+export interface IslandRoomFailure extends IslandFailure {
+  roomRef: string
 }
 
 /** One bot as the island shows it (`ref` = computerId/botId). */
@@ -46,6 +49,7 @@ export interface IslandBot {
   staleAwayPreview?: { fromRev: number; expiresAt: number }
   /** Live replies since the last summary. Older hosts use the transcript fallback. */
   completions?: IslandReply[]
+  directFailures?: IslandFailure[]
   roomFailures?: IslandRoomFailure[]
   /** The newest final reply on a host that doesn't report completions. */
   reply?: IslandReply | null
@@ -126,6 +130,7 @@ export interface IslandNotice {
   kind: 'finished' | 'failed'
   ref: string
   roomRef?: string
+  entryId?: string
   /** The fresh reply or failure text from the turn that just ended; never a stale chat preview. */
   text?: string | null
 }
@@ -138,6 +143,7 @@ export interface BotTurnState {
   awayRev?: number
   completionIds?: ReadonlySet<string>
   roomFailureIds?: ReadonlySet<string>
+  directFailureIds?: ReadonlySet<string>
   legacyStreamRev?: number
   baselineReplyId: string | null
   baselineErrorId: string | null
@@ -237,6 +243,7 @@ export function nextTurnStates(before: ReadonlyMap<string, BotTurnState> | null,
       awayRev: b.awayRev,
       completionIds: b.completions?.length ? new Set(b.completions.map((reply) => reply.id)) : prev?.completionIds,
       roomFailureIds: b.roomFailures?.length ? new Set(b.roomFailures.map((failure) => failure.id)) : prev?.roomFailureIds,
+      directFailureIds: b.directFailures?.length ? new Set(b.directFailures.map((failure) => failure.id)) : prev?.directFailureIds,
       legacyStreamRev: b.legacyStreamRev,
       baselineReplyId: active && prev && prev.legacyStreamRev === b.legacyStreamRev ? prev.baselineReplyId : (b.reply?.id ?? null),
       baselineErrorId: active && prev ? prev.baselineErrorId : (b.errorId ?? null),
@@ -264,11 +271,17 @@ function noticesForBot(prev: BotTurnState | undefined, bot: IslandBot): TurnNoti
   const ownTurn = prev && inTurn(prev.chat) && !prev.away
   const freshError = bot.errorId != null && bot.errorId !== prev?.baselineErrorId
   const room = bot.roomFailures?.filter(({ id }) => !prev?.roomFailureIds?.has(id)) ?? []
+  const direct = bot.directFailures?.filter(({ id }) => !prev?.directFailureIds?.has(id)) ?? []
   const notices: TurnNotice[] = room.map(({ rev, roomRef, text }) => ({
     rev, notice: { kind: 'failed', ref: bot.ref, roomRef, text },
   }))
+  for (const { id, rev, text } of direct) {
+    notices.push({ rev, notice: { kind: 'failed', ref: bot.ref, entryId: id, text: text || null } })
+  }
   if (bot.chat === 'failed' && (ownTurn || (replies.length && freshError))) {
-    notices.push({ rev: freshError ? bot.errorRev : undefined, notice: { kind: 'failed', ref: bot.ref, text: freshError ? bot.error : null } })
+    if (!direct.some(({ id }) => id === bot.errorId)) {
+      notices.push({ rev: freshError ? bot.errorRev : undefined, notice: { kind: 'failed', ref: bot.ref, text: freshError ? bot.error : null } })
+    }
     return notices
   }
   if (bot.completions === undefined && ownTurn && bot.chat === 'idle' && bot.legacyStreamRev === prev.legacyStreamRev

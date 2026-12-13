@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { api, attach, echoBot, openGeneralSettings, openPage, pick, setPref } from './sandbox.ts'
+import { api, attach, echoBot, frames, openGeneralSettings, openPage, pick, setPref } from './sandbox.ts'
 
 // The voice input shortcut's tap after its double tap (#385): Settings → General picks Send or Stop without
 // sending, and on Stop the words stay in the composer. The ⌘ key watcher lives in the main process, so the taps go
@@ -23,8 +23,8 @@ async function dictateByShortcut(page: Page) {
   await voiceKey(page, 'tap')
   await voiceKey(page, 'double')
   await expect(page.locator('.composer-recording')).toBeVisible()
-  // eslint-disable-next-line no-restricted-syntax -- a recording must last half a second to be sent: a duration the app needs.
-  await page.waitForTimeout(1500)
+  // A recording must last half a second to be sent: its timer reads 0:01 once it has.
+  await expect(page.locator('.composer-recording')).toContainText('0:01', { timeout: 5_000 })
   await voiceKey(page, 'tap')
   await expect(page.locator('.composer-recording')).toHaveCount(0, { timeout: 20_000 })
 }
@@ -80,8 +80,8 @@ test('Tap again to: Stop without sending keeps the words in the box, Send sends 
     // Stop: the words land in the box and nothing is sent.
     await dictateByShortcut(page)
     await expect(page.locator('.composer .composer-input')).toHaveAttribute('data-value', 'Please check the parser')
-    // eslint-disable-next-line no-restricted-syntax -- checks that nothing is sent: no state to wait for.
-    await page.waitForTimeout(500)
+    // The words landing in the box is the app's decision to keep them there: a send would have shown within a few frames.
+    await frames(page, 5)
     await expect(page.locator('.message.user')).toHaveCount(0)
 
     // Send: the same tap sends what was said.

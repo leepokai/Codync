@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { until } from './until.mjs'
 
 export const AVD_PREFIX = 'codync-'
 /** The host's own CPU runs the emulator natively: Apple Silicon and ARM machines arm64, the others x86_64. */
@@ -68,8 +69,7 @@ export async function stopAvd(avd) {
   const serial = serialOf(avd)
   if (!serial) return false
   adb('-s', serial, 'emu', 'kill')
-  for (let i = 0; i < 30 && emulators().includes(serial); i++) await new Promise((r) => setTimeout(r, 1000))
-  if (emulators().includes(serial)) throw new Error(`${avd} (${serial}) is still running after emu kill.`)
+  await until(() => !emulators().includes(serial), { timeout: 30_000, every: 500, what: `${avd} (${serial}) stopping after emu kill` })
   return true
 }
 
@@ -92,14 +92,10 @@ export async function startAvd(avd, { window = false } = {}) {
     // ponytail: the emulator picks the first free console port itself; a shared snapshot isn't kept, every boot is cold (~1.5 min).
     const args = ['-avd', avd, ...(window ? [] : ['-no-window']), '-no-snapshot', '-no-audio', '-no-boot-anim', '-gpu', 'swangle_indirect', '-camera-back', 'none', '-camera-front', 'none', ...(fresh ? ['-wipe-data'] : [])]
     spawn(tool('emulator', 'emulator'), args, { detached: true, stdio: 'ignore' }).unref()
-    for (let i = 0; i < 60 && !(serial = serialOf(avd)); i++) await new Promise((r) => setTimeout(r, 2000))
-    if (!serial) throw new Error(`${avd} didn't show up in adb devices within 2 minutes.`)
+    serial = await until(() => serialOf(avd), { timeout: 120_000, every: 1000, what: `${avd} in adb devices` })
   }
-  for (let i = 0; i < 120; i++) {
-    if (adb('-s', serial, 'shell', 'getprop', 'sys.boot_completed') === '1') return serial
-    await new Promise((r) => setTimeout(r, 2000))
-  }
-  throw new Error(`${avd} (${serial}) didn't finish booting within 4 minutes.`)
+  await until(() => adb('-s', serial, 'shell', 'getprop', 'sys.boot_completed') === '1', { timeout: 240_000, every: 1000, what: `${avd} (${serial}) finishing its boot` })
+  return serial
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

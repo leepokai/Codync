@@ -377,6 +377,11 @@ pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired, idle: Option<IdleS
     capture(hub, Event::AgentRetired, p.as_object().cloned().unwrap_or_default());
 }
 
+/// `agent_idle_held`: a bot's idle `agent` kept running, with its sessions, for what it runs detached.
+pub fn agent_idle_held(hub: &Hub, agent: &str) {
+    capture(hub, Event::AgentIdleHeld, obj(json!({"agent": agent})));
+}
+
 /// How a bot's session in a two-bot conversation started: a fork of its own chat, or new and why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

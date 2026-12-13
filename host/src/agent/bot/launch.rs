@@ -313,6 +313,7 @@ impl Conn {
             sessions,
             loaded: HashMap::new(),
             spent: false,
+            idle_held: false,
             started: Instant::now(),
             opening: false,
             fast_options: HashMap::new(),

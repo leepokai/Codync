@@ -23,6 +23,10 @@ pub const ASK: &str = "ask";
 /// with bypass and full access ([`asks_nothing`]). Not `approve`: that is Goose's mode that asks before every tool.
 pub const APPROVE: &str = "approveAll";
 
+/// Codex's mode (Codync's adapter) for a thread its own config opened in no preset: only that session lists it, and
+/// clients aren't offered it ([`Modes::catalog`]), since Ask me ([`ASK`]) already means the mode a session opened in.
+pub const CODEX_CUSTOM: &str = "custom";
+
 /// One mode, with the agent's own id and words.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mode {
@@ -204,6 +208,8 @@ impl Modes {
         // Another agent's mode under Codync's id for Auto (Goose's approves every tool call) can't be told apart from
         // it, so it isn't offered.
         modes.retain(|m| m.id != AUTO || auto == Some(AUTO));
+        // Not every session of the agent has it, so a bot set to it would find it missing on the next.
+        modes.retain(|m| m.id != CODEX_CUSTOM);
         modes.sort_by_key(|m| Some(m.id.as_str()) != auto);
         for mode in &mut modes {
             mode.id = self.catalog_id(mode);
@@ -262,15 +268,16 @@ const FREE_RANK: u8 = 4;
 const UNKNOWN: u8 = 5;
 
 /// How freely a mode lets the agent act, from its id or name, least first: read-only and plan (0), ask, manual and
-/// `default` (Claude's Manual) (1), auto-edit (2), Auto ([`AUTO_RANK`], only the agent's own: another agent's `auto` may approve
-/// everything), bypass, full access and [`APPROVE`] ([`FREE_RANK`]). `None` for words it doesn't know.
+/// `default` (Claude's Manual) (1), auto-edit and Codex's `workspace` (its Default: edits the workspace unasked) (2),
+/// Auto ([`AUTO_RANK`], only the agent's own: another agent's `auto` may approve everything), bypass,
+/// full access and [`APPROVE`] ([`FREE_RANK`]). `None` for words it doesn't know.
 fn rank(word: &str) -> Option<u8> {
     let word: String = word.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect();
     match word.as_str() {
         "readonly" | "plan" => Some(READ_ONLY_RANK),
         // `default` is Claude's Manual (and Gemini's ask-first default): it asks before every edit.
         "ask" | "manual" | "dontask" | "default" => Some(ASK_RANK),
-        "autoedit" | "acceptedits" => Some(2),
+        "autoedit" | "acceptedits" | "workspace" => Some(2),
         "bypass" | "bypasspermissions" | "fullaccess" | "agentfullaccess" | "yolo" | "approveall" => Some(FREE_RANK),
         _ => None,
     }
@@ -347,6 +354,7 @@ mod tests {
     fn codex() -> Value {
         json!({"configOptions": [{"id": "mode", "category": "mode", "type": "select", "currentValue": "agent", "options": [
             {"value": "read-only", "name": "Read-only"},
+            {"value": "workspace", "name": "Default"},
             {"value": "agent", "name": "Auto review", "description": "Only ask for actions detected as potentially unsafe"},
             {"value": "agent-full-access", "name": "Full access"}]}]})
     }
@@ -422,6 +430,17 @@ mod tests {
     }
 
     #[test]
+    fn codexs_custom_mode_is_never_offered_to_clients() {
+        let mut custom = codex();
+        custom["configOptions"][0]["currentValue"] = CODEX_CUSTOM.into();
+        let options = custom["configOptions"][0]["options"].as_array_mut().expect("options");
+        options.push(json!({"value": CODEX_CUSTOM, "name": "Custom"}));
+        let modes = Modes::from_session(&custom, "codex").expect("modes");
+        assert!(modes.catalog().as_array().expect("a list").iter().all(|m| m["id"] != CODEX_CUSTOM));
+        assert_eq!(switch(Some(&modes), Some(ASK)), Switch::Stay, "Ask me is the mode it opened in");
+    }
+
+    #[test]
     fn the_mode_in_effect_is_the_wanted_one_or_the_agents_stand_in_by_its_catalog_id() {
         let codex = Modes::from_session(&codex(), "codex").unwrap().catalog();
         assert_eq!(in_effect(&codex, "codex", Some("bypassPermissions")).as_deref(), Some("agent-full-access"));
@@ -469,7 +488,8 @@ mod tests {
         let stand_in = |modes: &Modes, wanted: &str| modes.stand_in(wanted).map(|m| m.id.clone());
         let codex = Modes::from_session(&codex(), "codex").unwrap();
         assert_eq!(stand_in(&codex, "plan").as_deref(), Some("read-only"));
-        assert_eq!(stand_in(&codex, "acceptEdits").as_deref(), Some("read-only"), "Auto review is freer");
+        assert_eq!(stand_in(&codex, "acceptEdits").as_deref(), Some("workspace"), "Auto review is freer");
+        assert_eq!(stand_in(&codex, "default").as_deref(), Some("read-only"), "its Default edits unasked");
         assert_eq!(stand_in(&codex, "bypassPermissions").as_deref(), Some("agent-full-access"));
         let claude = Modes::from_session(&claude(), "claude").unwrap();
         assert_eq!(stand_in(&claude, "read-only").as_deref(), Some("plan"));
@@ -573,7 +593,7 @@ mod tests {
     fn clients_get_the_auto_mode_first_and_under_codyncs_name() {
         let codex = Modes::from_session(&codex(), "codex").unwrap().catalog();
         let ids: Vec<&str> = codex.as_array().unwrap().iter().filter_map(|m| m["id"].as_str()).collect();
-        assert_eq!(ids, ["auto", "read-only", "agent-full-access"]);
+        assert_eq!(ids, ["auto", "read-only", "workspace", "agent-full-access"]);
         assert_eq!(codex[0]["name"], "Auto review");
         let claude = Modes::from_session(&claude(), "claude").unwrap().catalog();
         assert_eq!(claude[0]["id"], "auto");

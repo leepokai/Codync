@@ -20,24 +20,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Linux 電腦用 X11 或 Sway 時，bot 不用開遠端畫面也能使用電腦（Ubuntu 22.04 也可以）。
 - 主機重新啟動時，agent 正在等你回答的權限或問題卡片會在下方重新詢問，舊卡片標示「已在下方重新詢問」，不再留下無法回答的卡片。
 - Bot 分享的 PDF 與文字檔，點一下就能直接在 App 裡看，不用先下載。
-
-### en-US
-- Memory now shows the whole MEMORY.md, one tap to edit, with notes in folders. Between chats the bot sorts it by topic and merges repeats itself. This version is required.
-- Each computer's notifications now have a level: Off, All, Important or Only when needed. What you aren't waiting for arrives silently. Bots can have their own.
-- A bot's question no longer also sends "Task complete".
-- On Linux with X11 or Sway, bots can use the computer with remote screen off (Ubuntu 22.04 included).
-- When the host restarts while the agent waits on your answer, its permission or question card is asked again below, and the old card reads "Asked again below" instead of being left unanswerable.
-- Tap a PDF or text file a bot shared to read it in the app, without downloading it first.
-
-## 2.61.2
-### zh-Hant
 - 「同時幾個 thread」現在預設無上限，也可以改成指定數量（1–99），直接輸入數字；設定移到 Limits 第一列。
-
-### en-US
-- Threads at once is now unlimited by default, or any number from 1 to 99 typed in directly; the setting moved to the top of Limits.
-
-## 2.61.1
-### zh-Hant
 - 機器人問你的問題、要你登入或輸入密碼時，現在都會亮黃點、算進 App 圖示的數字，回答後才消失；密碼和連接器的要求 24 小時沒回會過期。修正電腦重啟後 plan 一直顯示「需要你」。
 - 輸入框和訊息裡的指令標籤前面加上來源圖示（例如 Claude Code 的標誌），樣子和電腦版一致。
 - 送出訊息時，泡泡往上移的動畫放慢一點、更順，不再像跳一下。
@@ -48,8 +31,16 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - thread 的模型面板底部現在可以直接改權限模式、Fast 和摘要時機，跟聊天的一樣；開啟「Thread 設定」時改的是所有 thread 的設定，聊天不受影響。Thread 設定也有自己的權限模式、Fast 和摘要時機。
 - 確認對話框（刪除、停止、登出、重新開始等）與錯誤提示改用 iPhone 系統的對話框；點對話框外面即可取消。
 - Thread 頁面上，工作的分支或資料夾改到右上角「⋯」選單（取代「複製資料夾路徑」），點一下就複製路徑；輸入框那一列不再被擠掉。
+- 在電腦或其他裝置刪掉一個機器人時，iPhone 上開著的那個聊天會回到列表，不再停在空白頁。
 
 ### en-US
+- Memory now shows the whole MEMORY.md, one tap to edit, with notes in folders. Between chats the bot sorts it by topic and merges repeats itself. This version is required.
+- Each computer's notifications now have a level: Off, All, Important or Only when needed. What you aren't waiting for arrives silently. Bots can have their own.
+- A bot's question no longer also sends "Task complete".
+- On Linux with X11 or Sway, bots can use the computer with remote screen off (Ubuntu 22.04 included).
+- When the host restarts while the agent waits on your answer, its permission or question card is asked again below, and the old card reads "Asked again below" instead of being left unanswerable.
+- Tap a PDF or text file a bot shared to read it in the app, without downloading it first.
+- Threads at once is now unlimited by default, or any number from 1 to 99 typed in directly; the setting moved to the top of Limits.
 - Questions, sign-ins and password requests from your bots now show the amber dot and count on the app icon until you answer them; password and connector requests expire after 24 hours. Fixed a plan staying on Needs you after your computer restarted.
 - Commands in the message box and in your messages now show their source's icon, such as the Claude Code logo, as on the computer.
 - A message you send now glides up a little more slowly instead of seeming to jump.
@@ -60,6 +51,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - A thread's model panel now ends in the same controls as the chat's: change its permissions, Fast mode and when it's summarized right there. With Thread settings on, a change goes to all the bot's threads; the chat stays as it is. Thread settings get their own permissions, Fast mode and summarizing.
 - Confirmations (delete, stop, sign out, start over and the like) and error notices now use the iPhone's system dialogs; tap outside one to cancel.
 - On a thread's page, the branch or folder it works in moved to the ⋯ menu at the top right (in place of Copy folder path); tap it to copy the path. The message box's row no longer gets cut off.
+- When a bot is deleted on your computer or another device, its chat open on the iPhone now goes back to the list instead of staying blank.
 
 ## 2.60.0
 ### zh-Hant

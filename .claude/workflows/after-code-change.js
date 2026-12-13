@@ -1,9 +1,10 @@
 export const meta = {
   name: 'after-code-change',
-  description: 'Finish a code change (a diff with no code in it goes straight to its pull request): walk it end to end, open the pull request into dev, where CI, Claude, Codex and Greptile review it, check and fix what they found (2 rounds at most), the walk again if code changed, the docs, and merge; someone else\'s pull request, which gets no cloud Claude review, is also read by a local reviewer first (docs/guides/after-code-change.md)',
+  description: 'Finish a code change (a diff with no code in it goes straight to its pull request): /simplify it (standard and full tiers), walk it end to end, open the pull request into dev, where CI, Claude, Codex and Greptile review it, check and fix what they found (2 rounds at most), the walk again if code changed, the docs, and merge; someone else\'s pull request, which gets no cloud Claude review, is also read by a local reviewer first (docs/guides/after-code-change.md)',
   whenToUse: 'For every code change of our own, once it is written and its tests pass, before its pull request (a diff of docs alone, or none, ends right after the plan; issues and PRs from other people go through review-issue-pr, which runs this on them). Run it from the change\'s worktree. args: {change: what changed, what it is for and which flows to walk, ship?: false to stop before the pull request (the workflows that have their own), pr?: {number, headRef, head: the security-checked sha} for someone else\'s pull request (pushed to its branch and squash-merged; review-issue-pr sets it), check?: [findings the local reviewer must settle], maxRounds?: rounds of fixes to the reviewers\' findings (default 2), untrusted?: true for an outside contributor\'s pull request the maintainer hasn\'t approved for this Mac (its code runs only in the codync-untrusted VM; review-issue-pr sets it), walk?: true to walk the change\'s flows (its reproduction) even when the plan picks no app test, base?: git ref (default origin/dev), tier?: "light" | "standard" | "full" (forces the tier; by default tools/after-code-change/plan.mjs picks it from the diff), atLeast?: the lowest tier to run, (change states the reproduction for a fix, the acceptance criteria written before the work for a feature) dir?: the worktree\'s path when not run from it}',
   phases: [
     { title: 'Plan', detail: 'tools/after-code-change/plan.mjs reads the diff: no code changed ends here; else it picks the tier and the e2e tests' },
+    { title: 'Simplify', detail: 'standard and full tiers, our own change only: the built-in /simplify cleans up the diff (no bug hunting), the tests of what it touched run again, and it commits' },
     { title: 'E2E', detail: 'one agent walks the changed flows and fixes what the change broke (3 rounds at most), then commits' },
     { title: 'Review', detail: 'someone else\'s pull request only, which gets no Claude review in the cloud: one local reviewer (Fable, else Opus) that fixes what it can prove, and the walk again if it did' },
     { title: 'Reviews', detail: 'pull request into dev: CI, Claude, Codex and Greptile at once; one agent checks every finding against the code, fixes the real ones and replies to the rest, maxRounds (2) rounds at most' },
@@ -52,7 +53,7 @@ Its diff: \`git diff $(git merge-base ${base} HEAD)\` (committed and uncommitted
 const COMMIT = `commit whatever of the change is uncommitted (\`git status\`; a Conventional Commit in English; never build output, screenshots or linked folders such as node_modules; ${untrusted ? 'with the hooks off as OUTSIDE CODE says, after their checks passed in the VM' : 'the hooks run: fix what they report, never `--no-verify`'}), and return head: the full \`git rev-parse HEAD\`.`
 
 // Minutes per step, by tier where it matters. An e2e step walks and fixes; the whole Playwright suite alone takes about 45.
-const LIMITS = { plan: 3, commit: 5, e2e: { light: 30, standard: 60, full: 120 }, review: { light: 15, standard: 30, full: 45 }, docs: 15, gate: 60, gateFix: 40, merge: 20 }
+const LIMITS = { plan: 3, commit: 5, e2e: { light: 30, standard: 60, full: 120 }, review: { light: 15, standard: 30, full: 45 }, simplify: 20, docs: 15, gate: 60, gateFix: 40, merge: 20 }
 
 // Steps that passed their limit or returned nothing: the report lists them, and callers treat them as unfinished.
 const unfinished = []
@@ -166,6 +167,17 @@ const REVIEW = {
   required: ['fixed', 'needsUser', 'noted', 'unchecked', 'subagents', 'tests'],
 }
 
+const SIMPLIFIED = {
+  type: 'object',
+  properties: {
+    applied: { ...STRINGS, description: 'each cleanup you committed; empty when nothing needed one' },
+    noted: { ...STRINGS, description: 'cleanups that would touch code outside the diff: written in the pull request, not made' },
+    tests: { type: 'string', description: 'each test command you ran after the cleanups, its result lines and the commit sha' },
+    head: { type: 'string', description: 'git rev-parse HEAD after committing' },
+  },
+  required: ['applied', 'noted', 'tests', 'head'],
+}
+
 const DOCS = {
   type: 'object',
   properties: {
@@ -272,8 +284,8 @@ const waitForGate = (result, round) => withLimit(LIMITS.gate, `gate:${round}`, a
 ${scope}
 ${shell(LIMITS.gate)}
 ${OPEN_PR}
-${theirs ? '' : 'A pull request of this branch that is already open is reused: commit anything left, `git push`, and change nothing in its body but the Evidence table, brought up to date with the report and this head\'s CI runs.'} A branch with nothing beyond ${base}: status nothing. A push refused as non-fast-forward: status head_moved (never force).
-The report for Notes: ${JSON.stringify({ e2e: result.e2e, blocked: result.blocked })}
+${theirs ? '' : 'A pull request of this branch that is already open is reused: commit anything left, `git push`, and change nothing in its body but the Evidence table, brought up to date with the report and this head\'s CI runs, and the report\'s cleanupsOutsideTheDiff, added to Notes when it has them.'} A branch with nothing beyond ${base}: status nothing. A push refused as non-fast-forward: status head_moved (never force).
+The report for Notes: ${JSON.stringify({ e2e: result.e2e, blocked: result.blocked, ...(result.simplify?.noted.length ? { cleanupsOutsideTheDiff: result.simplify.noted } : {}) })}
 3) With <sha> = \`git rev-parse HEAD\`, run \`python3 ${TOOLS}/pr-gate.py <n> --wait 540 --approve-ci <sha>\`; rerun it while it exits 2 (not settled) or 3 (a GitHub call failed), about 45 minutes at most, then status timed_out. Exit 4: status head_moved. Once every check has finished, if Greptile still hasn't reviewed <sha> after 10 minutes, comment \`@greptileai review\` once. Exit 0: status ready. Exit 1: status not_ready. Either way list in findings each failing check (run id and job), each line of its \`title_problems\`, each thread in its \`unhandled\` (url and why), a Greptile score below its \`min_score\` (5 when \`sensitive\` names paths), and every finding in Greptile's latest summary: the check passing says nothing about open findings. Return pr, and head = <sha>.`,
   { label: `gate:${round}`, phase: 'Merge', schema: GATE, model: 'sonnet' }))
 
@@ -487,6 +499,9 @@ let checks = []
 const e2eFixes = []
 let docs = { status: 'skipped', why: 'the change did not get that far' }
 let review = null
+let simplified = null
+// The cleanups /simplify left unmade, for whoever opens the pull request when this run doesn't.
+const notedForPr = () => simplified?.noted.length ? ` Write these cleanups outside the diff in the pull request's Notes: ${JSON.stringify(simplified.noted)}.` : ''
 
 // A step left behind at its limit is still running and may still write, so nothing ships after it. The plan step
 // only reads, and a plan that didn't answer ran the full tier.
@@ -508,13 +523,14 @@ const report = async () => {
   const asks = blocked && !stuck().length && !checks.some((c) => c.result === 'fail')
   const result = {
     plan: { tier, reasons: planned.reasons, code: true, e2e },
+    simplify: simplified,
     e2e: { checks, fixes: e2eFixes },
     review,
     docs,
     unfinished: stuck(),
     blocked,
-    next: !blocked ? HANDOFF
-      : asks ? `Do not merge: ${blocked}. Commit, push and open the pull request into dev (steps 1 and 2 of docs/guides/clean-code.md#into-dev-through-a-pull-request) with this at the top of its Notes, then ask the user about each item, with its recommendation.`
+    next: !blocked ? `${HANDOFF}${notedForPr()}`
+      : asks ? `Do not merge: ${blocked}. Commit, push and open the pull request into dev (steps 1 and 2 of docs/guides/clean-code.md#into-dev-through-a-pull-request) with this at the top of its Notes, then ask the user about each item, with its recommendation.${notedForPr()}`
         : `Do not open or merge a pull request: ${blocked}. Report it to the user; the worktree is kept.`,
   }
   // A walk that fails or a step that didn't finish gets no pull request; a question for the user gets one that waits.
@@ -525,6 +541,22 @@ const report = async () => {
   docs = await writeDocs()
   const late = blocker()
   return { ...result, docs, unfinished: stuck(), blocked: late, next: stuck().length ? `Do not open or merge a pull request: ${late}. Report it to the user; the worktree is kept.` : result.next }
+}
+
+// Before the walk, so the walk and every reviewer see the cleaned-up code. It only tidies: no bug hunting and no
+// check of its own, so the tests of what it touched run again, and the walk and the reviews after it all still run.
+// A light change is too small to need it; someone else's pull request has the local reviewer's refactor pass instead.
+if (tier !== 'light' && !theirs) {
+  phase('Simplify')
+  simplified = await withLimit(LIMITS.simplify, 'simplify', agent(`Clean up a written code change before it is walked and reviewed: quality only, not bugs.
+${scope}
+${shell(LIMITS.simplify)}
+First, if any of the change is uncommitted, commit it as it is, under the change's own type (\`fix:\`, \`feat:\`, …), so your cleanups stay apart from it (\`git status\`; never build output, screenshots or linked folders such as node_modules; the hooks run: fix what they report, never \`--no-verify\`). Then run the built-in simplify skill (the Skill tool, skill \`simplify\`), with the review target \`git diff $(git merge-base ${base} HEAD)\` plus the new files \`git status --short\` lists. If no skill named simplify is available, or the one there isn't Claude Code's built-in (review changed code for reuse, simplification, efficiency and altitude, then apply the fixes), do that review yourself instead and say so in tests.
+Rules over the skill's own: change only lines this diff adds or changes, behavior identical; a cleanup that would touch anything else goes in noted, unmade. Look for no bugs: reviewers do that next. Never edit docs/, web/content/, a WhatsNew.md or AGENTS.md.
+Then run the tests of every file you changed until they pass (a cleanup you can't get green in two tries is reverted), and commit your cleanups apart as \`refactor: …\` (a Conventional Commit in English; the hooks run: fix what they report, never \`--no-verify\`). Return head: the full \`git rev-parse HEAD\`.`,
+    { label: 'simplify', phase: 'Simplify', schema: SIMPLIFIED, model: 'opus' }))
+  if (stuck().length) return report()
+  log(`Simplify: ${simplified.applied.length} cleanups, ${simplified.noted.length} noted for the pull request`)
 }
 
 phase('E2E')

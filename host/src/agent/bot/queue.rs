@@ -664,7 +664,11 @@ impl Actor {
             // Still the cut-off turn's messages: it moves on as it would have.
             Ok(()) if self.turn.is_some() => self.relay_restored(&lane, cut_off),
             Ok(()) => {}
-            Err(e) => self.start_failed(&e),
+            // It couldn't start: the cut-off turn is restored all the same, so the chain can still move it on.
+            Err(e) => {
+                self.relay_restored(&lane, cut_off);
+                self.start_error(e, done_tx).await;
+            }
         }
     }
 

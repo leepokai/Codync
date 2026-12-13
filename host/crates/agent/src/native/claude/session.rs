@@ -455,7 +455,9 @@ impl Session {
             turn.own.take()
         };
         if let Some(id) = own {
-            self.task(id, TaskChange::Ended(TaskEnd::Failed)).await;
+            // Said, so a thread's own turn that ends with the process isn't read as one that failed without a reason.
+            let error = Some(json!({"code": -32603, "message": "Claude Code exited"}));
+            self.report(Task { id, change: TaskChange::Ended(TaskEnd::Failed), error }).await;
         }
         for id in reader.lose_running() {
             self.task(id, TaskChange::Ended(TaskEnd::Lost)).await;

@@ -81,8 +81,10 @@ Right after a Stop, ↑ in the empty message box of a bot's own chat brings back
   and no message is queued (a queued one comes back first, as before). Anything after the notice, a new message or a
   task's report, ends it; a turn that ended on its own never qualifies, so a message answered in full never comes
   back. No time limit.
-- What the host does (`recallStopped`, `Actor::recall_stopped`): it finds the user's own first message of the stopped
-  turn (`Store::turn_start`) and rewinds to it without the folder. The stopped message, the partial reply and tool
+- What the host does (`recallStopped`, `Actor::recall_stopped`): it finds the first of the messages the stopped turn
+  was given (the actor's `turn_entries`, so a batch comes back whole) and rewinds to it without the folder. A turn the
+  user's messages didn't start (a compaction, a routine) has none, and neither has an older Stop's notice once the
+  messages after it were taken back. The stopped message, the partial reply and tool
   steps of that turn, the queued messages the Stop dropped (*Not sent — stopped*) and the notice leave the chat; the
   session goes and the next message opens a new one with the recap, as any rewind. The answer is `recallQueued`'s
   (`{text, attachments, replyTo?, pasted?}`): the words of every message taken back, oldest first and a blank line

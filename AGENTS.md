@@ -99,7 +99,7 @@ After every change, test it end to end on the real apps, not just builds and uni
 
 - This file holds only rules an agent needs on every task; a `CLAUDE.md` in any folder would make Claude Code ignore the `AGENTS.md` beside it, so `tools/repo-lint.mjs` rejects one; a folder's own rules go in its own `AGENTS.md`. Reference material (file structure, naming tables, API details, audits, how-tos) goes in `docs/` as its own file, with a one-line pointer here.
 - Whenever you edit this file, check its length: past ~100 lines (`tools/repo-lint.mjs` fails past 110), or a section past a few lines of reference detail, refactor that detail into `docs/` and leave the pointer, without being asked.
-- Keep `docs/` in step with the codebase: update the doc in the same change that makes it stale, plans included (mark a part Built and drop "next"/"proposed" once it lands); a doc you read that disagrees with the code gets fixed in that change, not left for later. A change users can see also updates its page of the user manual (`web/content/docs/`): [user docs](docs/guides/user-docs.md).
+- Keep `docs/` in step with the codebase: update the doc in the same change that makes it stale, plans included (mark a part Built and drop "next"/"proposed" once it lands; a finished plan's current state moves to `docs/features/`), confirmed limits and platform differences too; a doc you read that disagrees with the code gets fixed in that change, not left for later. A change users can see also updates its page of the user manual (`web/content/docs/`): [user docs](docs/guides/user-docs.md).
 
 ## Code Review Rules
 

@@ -281,6 +281,9 @@ const limited = { ...passed, checks: [...passed.checks, { platform: 'Windows', f
 w = await go({ 'gate:1': red, 'e2e:2': limited })
 check(w.prompts.docs.includes('Windows: pnpm install: not_run: no junctions in the sandbox') && w.prompts.docs.includes('"reviewersFixed":["lost a file"]'), `the docs step gets the walk's checks and the reviewers' findings: ${w.prompts.docs}`)
 check(w.prompts.docs.includes('docs/features/') && w.prompts.docs.includes('never written as fact') && w.prompts.docs.includes('docs/features/<feature>.md') && w.prompts.docs.includes('no limit or finished plan to record, edit nothing'), 'the docs step writes confirmed limits and turns a finished plan into a feature page')
+const otherFlow = { ...passed, checks: [{ platform: 'iOS', flow: 'other flow', result: 'pass', detail: 'ok', evidence: 'ran' }] }
+w = await go({ 'gate:1': red, 'e2e:2': otherFlow })
+check(w.prompts.docs.includes('Windows: pnpm install') === false && w.prompts.docs.includes('iOS: other flow') && passed.checks.every((c) => w.prompts.docs.includes(`${c.platform}: ${c.flow}`)), `a later walk of other flows keeps the first walk's checks for the docs step: ${w.prompts.docs}`)
 w = await flow({ change: 'x', localReview: true }, small, { review: { ...nothing, noted: ['only on Linux'] } })
 check(w.prompts.docs.includes('only on Linux'), `the docs step gets the local reviewer's notes: ${w.prompts.docs}`)
 w = await go({ 'gate:1': red }, run(['tools/native-host.mjs']))

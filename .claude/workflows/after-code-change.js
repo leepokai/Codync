@@ -307,7 +307,7 @@ ${judgeOnly
 // (a not_run check, a detail, a finding left for the user), and the fixed ones tell it what no longer holds. Reviewer
 // findings judged irrelevant or harmful are left out: they are untrue, nits or not this change's.
 const docsFindings = (gateFixes = []) => JSON.stringify({
-  e2e: checks.map((c) => `${c.platform}: ${c.flow}: ${c.result}: ${c.detail}`),
+  e2e: [...earlierChecks, ...checks].map((c) => `${c.platform}: ${c.flow}: ${c.result}: ${c.detail}`),
   e2eFixes,
   ...(review ? { review: { fixed: review.fixed.map((f) => f.summary), needsUser: review.needsUser.map((n) => n.summary), unprovenNotes: review.noted } } : {}),
   ...(gateFixes.length ? { reviewersFixed: gateFixes.flatMap((f) => f.findings.filter((x) => x.verdict === 'real').map((x) => x.summary)) } : {}),
@@ -413,7 +413,7 @@ const ship = async (result) => {
     if (fixedSince && e2e.walk) {
       phase('Retest')
       const again = await walk(`Fixes for what the reviewers found changed the code after the first walk: ${JSON.stringify(fixes.flatMap((f) => f.applied))}. Walk the flows they touch once more.`, 2, 'Retest')
-      checks = proven(again?.checks ?? [{ platform: 'any', flow: 'e2e', result: 'not_run', detail: `The second walk returned nothing within its ${e2eMinutes}-minute limit.` }])
+      walked(proven(again?.checks ?? [{ platform: 'any', flow: 'e2e', result: 'not_run', detail: `The second walk returned nothing within its ${e2eMinutes}-minute limit.` }]))
       walkedAgain = again?.fixes ?? []
       e2eFixes.push(...walkedAgain)
       result = { ...result, e2e: { checks, fixes: e2eFixes }, blocked: blocker() }
@@ -523,6 +523,12 @@ Last, ${COMMIT}`,
   { label: `e2e:${round}`, phase: name, schema: CHECKS, model: 'opus' }))
 
 let checks = []
+// Checks of an earlier walk that a later walk (of the flows a fix touched) didn't cover again: their limits still stand.
+let earlierChecks = []
+const walked = (next) => {
+  earlierChecks = [...earlierChecks, ...checks.filter((o) => !next.some((n) => n.platform === o.platform && n.flow === o.flow))]
+  checks = next
+}
 const e2eFixes = []
 let docs = { status: 'skipped', why: 'the change did not get that far' }
 let review = null
@@ -633,7 +639,7 @@ log(`Review: ${review.fixed.length} fixed, ${review.needsUser.length} for the us
 if (review.fixed.length && e2e.walk) {
   phase('Retest')
   const again = await walk(`The reviewer changed the code after the first walk: ${JSON.stringify(review.fixed.map((f) => f.summary))}. Walk the same flows once more.`, 2, 'Retest')
-  checks = proven(again?.checks ?? [{ platform: 'any', flow: 'e2e', result: 'not_run', detail: `The second walk returned nothing within its ${e2eMinutes}-minute limit.` }])
+  walked(proven(again?.checks ?? [{ platform: 'any', flow: 'e2e', result: 'not_run', detail: `The second walk returned nothing within its ${e2eMinutes}-minute limit.` }]))
   e2eFixes.push(...(again?.fixes ?? []))
 }
 }

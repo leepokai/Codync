@@ -328,6 +328,16 @@ fn users(store: &Store, id: &str) -> Result<Vec<String>> {
     Ok(names)
 }
 
+/// Variables pointing an account login profile at its folder, without touching the vault or spawning anything.
+/// Empty for the default login (`None`) or an API key profile; errors if a named profile was removed.
+pub fn account_env(store: &Store, backend: &str, profile: Option<&str>) -> Result<Vec<(String, String)>> {
+    let Some(profile) = resolve(store, backend, profile)? else { return Ok(Vec::new()) };
+    match profile.kind {
+        Kind::Account => account::env(&profile.account),
+        Kind::ApiKey => Ok(Vec::new()),
+    }
+}
+
 /// What `backend`'s process needs to run on `profile`: an account's folder, or an API key profile's variables (with
 /// the grants a cloud computer's proxied keys are on). Nothing when it runs on the default login (`resolve`).
 pub fn env(store: &Store, backend: &str, profile: Option<&str>) -> Result<(Vec<(String, String)>, Grants)> {

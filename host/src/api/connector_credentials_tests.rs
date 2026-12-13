@@ -77,3 +77,40 @@ async fn remote_edits_refresh_the_bots_whenever_the_revision_moves() {
     hub.shutdown().await;
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// A key a server refused shows Reconnect in the list until it's replaced; the bridge's report holds no secret.
+#[tokio::test]
+async fn a_refused_key_needs_reconnect_until_a_new_one_is_saved() {
+    let dir = std::env::temp_dir().join(format!("codync-health-{}", uuid::Uuid::new_v4()));
+    let (hub, _commands) = fixture(&dir);
+    market::update_connectors(&hub.store, |all| {
+        all[0].oauth = None;
+        all[0].auth_revision = "r1".into();
+        Ok(())
+    })
+    .unwrap();
+    let listed = || async {
+        let list = dispatch(&hub, &Caller::Local, "connectors", json!({})).await.unwrap();
+        list["items"][0].clone()
+    };
+    assert_eq!(listed().await["needsReconnect"], false);
+    let report = json!({"id": "remote", "authRevision": "r1", "state": "rejected", "status": 401});
+    let answer = dispatch(&hub, &Caller::Local, "connectorHealth", report).await.unwrap();
+    assert_eq!((answer["changed"].clone(), answer["connector"].clone()), (json!(true), json!("custom")));
+    let item = listed().await;
+    assert_eq!((item["auth"].clone(), item["needsReconnect"].clone()), (json!("none"), json!(true)));
+    assert_eq!(item["health"]["status"], 401);
+    let phone = Caller::Device { key: "test".into(), scopes: vec![crate::store::Scope::Control] };
+    assert!(crate::api::devices::permit(&phone, "connectorHealth").is_err(), "only the bridge on this computer");
+
+    let patch = json!({"id": "remote", "fields": {"X-Key": "second"}});
+    let _ = dispatch(&hub, &Caller::Local, "credentialUpdateConnector", patch).await;
+    let item = listed().await;
+    assert_eq!(
+        (item["needsReconnect"].clone(), item["health"].clone()),
+        (json!(false), Value::Null),
+        "a new key clears it"
+    );
+    hub.shutdown().await;
+    std::fs::remove_dir_all(dir).unwrap();
+}

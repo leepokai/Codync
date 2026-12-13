@@ -137,7 +137,7 @@ class BotEditorTest {
             AgentMode("default", "Manual", "Always ask before making changes"), AgentMode("plan", "Plan")))
         var draft by mutableStateOf(scout)
         compose.setContent { Hosted {
-            AgentModelPicker(fixture(), { _, _, _ -> claude }, draft.backend, null, emptyMap(), false, null, { _, _ -> }, {},
+            AgentModelPicker(fixture(), { _, _, _, _ -> claude }, draft.backend, null, emptyMap(), false, null, { _, _ -> }, {},
                 mode = draft.mode, setMode = { draft = draft.copy(mode = it) })
         } }
         // The summary names the mode; the panel's control lists the agent's modes with their words, nothing Codync adds.
@@ -155,7 +155,7 @@ class BotEditorTest {
             AgentMode("approveAll", "Approve automatically", "Tool requests are approved automatically. Your agent's own settings still apply.")))
         var draft by mutableStateOf(scout.copy(backend = "custom", mode = null))
         compose.setContent { Hosted {
-            AgentModelPicker(fixture(), { _, _, _ -> plain }, draft.backend, null, emptyMap(), false, null, { _, _ -> }, {},
+            AgentModelPicker(fixture(), { _, _, _, _ -> plain }, draft.backend, null, emptyMap(), false, null, { _, _ -> }, {},
                 mode = draft.mode, setMode = { draft = draft.copy(mode = it) })
         } }
         compose.onNodeWithText("Ask me", substring = true).performClick()

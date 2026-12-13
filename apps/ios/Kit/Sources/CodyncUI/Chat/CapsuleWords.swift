@@ -10,29 +10,9 @@ enum CapsuleShape {
     static let gap: CGFloat = 3
 }
 
-/// A command leading a sent message as one token: the symbol of where it comes from and its title, on a fill step, no line.
-struct CommandCapsule: View {
-    let command: SlashCommand
-    /// The registry id of an agent (`BotStore.agentRegistry`), for its logo.
-    let agentRegistry: (String) -> String
-
-    var body: some View {
-        HStack(spacing: CapsuleShape.gap) {
-            CommandIcon(command: command, agentRegistry: agentRegistry, font: .footnote, size: CapsuleShape.icon)
-                .foregroundStyle(Palette.secondary)
-            Text(command.title).font(.body.weight(.medium)).lineLimit(1)
-        }
-        .foregroundStyle(Palette.text)
-        .padding(.horizontal, CapsuleShape.padding)
-        .padding(.vertical, 2)
-        .background(Palette.field, in: RoundedRectangle(cornerRadius: CapsuleShape.radius, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("/\(command.name)")
-    }
-}
-
-/// A sent message's words, each command it names later on (`marks`, character offsets) drawn inline as its capsule: its
-/// symbol in place of the `/`, then its name, on the fill. An inline run, so the text still wraps around it.
+/// A sent message's words, each command it names (`marks`, character offsets) drawn inline as its capsule: its symbol in
+/// place of the `/`, then its title leading the text or its name later on, on the fill. One run, so the text wraps around
+/// it and its lines go back to the bubble's edge, under a leading one too.
 struct CapsuleWords: View {
     let text: String
     let marks: [Range<Int>]
@@ -50,19 +30,18 @@ struct CapsuleWords: View {
     }
 
     private var styled: Text {
-        let chars = Array(text)
-        var result = Text(verbatim: ""), done = 0
-        for mark in marks {
-            let name = String(chars[mark].dropFirst())
-            guard let command = commands.first(where: { $0.name == name }) else { continue }
-            // Thin spaces are the capsule's padding and the gap after the symbol; no-break ones, so a line never ends
-            // inside the capsule.
-            let capsule = Text("\u{202F}\(icon(command))\u{202F}\(Text(verbatim: name).fontWeight(.medium))\u{202F}")
-                .customAttribute(CapsuleMark(start: mark.lowerBound))
-            result = Text("\(result)\(Text(verbatim: String(chars[done..<mark.lowerBound])))\(capsule)")
-            done = mark.upperBound
+        SlashCommands.sentPieces(text, marks: marks, commands: commands).reduce(Text(verbatim: "")) { result, piece in
+            switch piece {
+            case let .text(words):
+                return Text("\(result)\(Text(verbatim: words))")
+            case let .capsule(command, label, start):
+                // Thin spaces are the capsule's padding and the gap after the symbol; no-break ones, so a line never ends
+                // inside the capsule.
+                let capsule = Text("\u{202F}\(icon(command))\u{202F}\(Text(verbatim: label).fontWeight(.medium))\u{202F}")
+                    .customAttribute(CapsuleMark(start: start))
+                return Text("\(result)\(capsule)")
+            }
         }
-        return Text("\(result)\(Text(verbatim: String(chars[done...])))")
     }
 
     private func icon(_ command: SlashCommand) -> Text {

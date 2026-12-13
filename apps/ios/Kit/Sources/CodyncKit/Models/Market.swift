@@ -20,6 +20,10 @@ public struct InstalledConnector: Codable, Hashable, Sendable, Identifiable {
     public var auth: String?
     /// Set up with a token that a sign-in can replace (GitHub); absent from older hosts.
     public var canSignIn: Bool?
+    /// The sign-in ended or the server refused the saved key; absent from older hosts.
+    public var needsReconnect: Bool?
+    /// How its last connection went; nil when nothing is recorded or the host is older.
+    public var health: ConnectorHealth?
 
     public var needsSignIn: Bool { auth == "signedOut" }
 }
@@ -224,6 +228,11 @@ public extension HostClient {
         struct Body: Encodable { var state: String; var code: String?; var error: String? }
         let res: Installed = try await call("connectorSignInFinish", Body(state: state, code: code, error: error), timeout: 60)
         return res.connector
+    }
+
+    /// An installed connector's page. Starts the connector to list its tools, so it can take a minute and more.
+    func connectorDetails(_ id: String) async throws -> ConnectorDetails {
+        try await call("connectorDetails", ["id": id], timeout: 120)
     }
 
     func removeConnector(_ id: String) async throws {

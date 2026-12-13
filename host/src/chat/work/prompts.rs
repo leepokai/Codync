@@ -107,9 +107,6 @@ pub(super) fn stuck(task: &Task, evidence: &str) -> String {
         .to_string()
 }
 
-/// What was said about `task`, a tag each: the user's own words that led to it (`<user_words when="asked">`), what
-/// they said since (`when="since"`), and what the bot's chat passed on (`<passed_on>`; `tell_thread`, `relayed`:
-/// those of the task's to show), which is never theirs.
 /// What a routine's run is told when it starts: its routine's prompt, then what the chat passed on to it while it
 /// waited (`tell_thread`), as any task's thread hears that. None when nothing was passed on: the prompt alone.
 pub(super) fn run_prompt(task: &Task) -> Option<String> {
@@ -117,6 +114,9 @@ pub(super) fn run_prompt(task: &Task) -> Option<String> {
     (!said.is_empty()).then(|| std::iter::once(task.brief.clone()).chain(said).collect::<Vec<_>>().join("\n\n"))
 }
 
+/// What was said about `task`, a tag each: the user's own words that led to it (`<user_words when="asked">`), what
+/// they said since (`when="since"`), and what the bot's chat passed on (`<passed_on>`; `tell_thread`, `relayed`:
+/// those of the task's to show), which is never theirs.
 fn said(task: &Task, relayed: &[String]) -> Vec<String> {
     let words = |when: When, text: &str| Element::new(Tag::UserWords).attr("when", when).data(text).to_string();
     let asked = task.words.as_deref().map(|w| words(When::Asked, w));

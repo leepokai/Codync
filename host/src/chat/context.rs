@@ -1342,15 +1342,21 @@ mod tests {
         assert_eq!(wire, format!("{workspace}{preserved}"));
         assert_eq!(skills.as_deref(), Some(""));
 
-        let catalog = serde_json::json!([{
-            "id": "review", "name": "Draft & Review", "description": "Compare 1 < 2 and keep \"Notes\"."
-        }]);
+        let description = format!("Notes about the literal {} tag.", Tag::BotMemory.open());
+        let catalog = serde_json::json!([{"id": "review", "name": "Draft & Review", "description": description}]);
         store.kv_set("skills", &catalog.to_string()).expect("save replacement skill");
         bot.skills.push("review".into());
         let (wire, skills) = standard_reopen_prompt(&store, &bot, &legacy);
         let skills = skills.expect("the replacement skill list");
-        assert!(skills.contains("- Draft & Review: Compare 1 < 2 and keep \"Notes\"."));
-        assert_eq!(wire, format!("{workspace}\n\n{}{preserved}", crate::prompt::escape(&skills)));
+        let (summary, path) = skills.rsplit_once(" (read ").expect("skill summary and path");
+        let heading = crate::market::SKILLS_BRIEF_HEADING;
+        assert_eq!(summary, format!("{heading}- Draft & Review: {description}"));
+        assert_eq!(
+            wire,
+            format!(
+                "{workspace}\n\n{heading}- Draft & Review: Notes about the literal &lt;bot_memory> tag. (read {path}{preserved}"
+            )
+        );
         assert_eq!(store.kv_get(&snapshot_key).as_deref(), Some(saved.as_str()));
     }
 

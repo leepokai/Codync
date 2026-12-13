@@ -114,7 +114,7 @@ codebase, then labels, closes or follows up.
    the review as `approve_mac`): e2e with the PR applied (the
    reproduction walked again, even where no app test covers the diff, such as a TUI-only fix), one reviewer
    that must settle what the security check and the judge found (and fixes it), e2e again if it changed code, docs,
-   then CI and Greptile fixed until the gate passes, and the merge. Our commits are pushed to the PR's own branch;
+   then CI and the reviewers' findings settled until the gate passes ([two rounds](after-code-change.md)), and the merge. Our commits are pushed to the PR's own branch;
    an issue's fix gets a pull request of our own (`Refs #N`). On someone else's PR its replies to reviewer findings
    come back as drafts, never posted before the maintainer reads them. A reviewer's question for the maintainer, a part it
    didn't get to or a flow still failing means no merge.

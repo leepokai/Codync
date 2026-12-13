@@ -19,7 +19,7 @@ REVIEWED = "<!-- claude-review sha={} -->"
 SECRET = re.compile(r"sk-ant-|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_")
 # Each severity's badge, in the form tools/pr-gate.py reads off a thread's first bytes: P1 must end `Fixed in <sha>` or
 # `False positive:`; a pre-existing bug (not this change's) and a nit need a reply and a resolved thread (P2, P3).
-BADGE = "**<sub><sub>![{0} Badge](https://img.shields.io/badge/{0}-{1}?style=flat)</sub></sub>  "
+BADGE = "**<sub><sub>![{0} Badge](https://img.shields.io/badge/{0}-{1}?style=flat)</sub></sub>**  "
 SEVERITY = {"P1": ("P1", "orange", ""), "pre_existing": ("P2", "yellow", "Pre-existing, not caused by this change. "),
             "nit": ("P3", "lightgrey", "Nit. ")}
 NITS = 3

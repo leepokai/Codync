@@ -37,6 +37,8 @@ finding = {"path": "a.rs", "line": 9, "severity": "P1", "trigger": "a restart mi
 (kind, comment), (last, summary) = run([finding])
 assert kind == "comments" and comment["line"] == 9 and comment["commit_id"] == head
 assert review.THREAD in comment["body"] and "a restart mid-send" in comment["body"]
+# The badge's bold is closed: GitHub shows an unclosed `**` as two asterisks before the badge.
+assert comment["body"].split(review.THREAD)[0].count("**") == 2
 assert last == "reviews" and summary["event"] == "COMMENT" and f"sha={head}" in summary["body"] and "Claude (FFA, claude-mythos-5-2)" in summary["body"]
 # A line the diff doesn't show goes on the file, a file it doesn't touch on the change's first file.
 assert run([finding], {("a.rs", True)})[0][1]["subject_type"] == "file"

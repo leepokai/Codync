@@ -546,7 +546,8 @@ extension BotStore {
         // back), and a later delete from another device isn't this one's.
         Task {
             await attempt(replay: true, undo: {
-                deletedHere.remove(id)
+                // The mark is gone once the computer's `botDeleted` arrived: it took the delete, so nothing comes back.
+                guard deletedHere.remove(id) != nil else { return }
                 if bots[id] == nil { Motion.animate { bots[id] = bot } }
                 if entries[id] == nil { entries[id] = kept }
             }) { try await $0.deleteBot(id) }

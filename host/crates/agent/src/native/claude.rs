@@ -34,8 +34,8 @@ pub struct Reader {
     /// Compactions reported so far, for the id of the one under way.
     compactions: u32,
     compacting: bool,
-    /// The id of the summary the latest compaction's boundary named (its preserved segment's anchor).
-    summary: Option<String>,
+    /// The summary the latest compaction's boundary leads to, until it arrives.
+    summary: Option<Summary>,
     /// The API error the turn's latest assistant message reported.
     failure: Option<Failure>,
     /// Each background task's last reported activity, so a repeat reports nothing.
@@ -77,7 +77,7 @@ impl Reader {
                 self.status(&line)
             }
             "system/compact_boundary" => {
-                self.summary = summary_id(&line["compact_metadata"]);
+                self.summary = Some(summary_id(&line["compact_metadata"]).map_or(Summary::Next, Summary::Anchor));
                 self.compacted()
             }
             "system/task_started" | "system/task_progress" | "system/task_updated" | "system/task_notification" => {
@@ -121,7 +121,11 @@ impl Reader {
 
     /// Whether `line` is the summary the latest compaction's boundary named.
     fn is_summary(&self, line: &Value) -> bool {
-        self.summary.as_deref().is_some_and(|id| line["uuid"] == id)
+        match &self.summary {
+            Some(Summary::Anchor(id)) => line["uuid"] == id.as_str(),
+            Some(Summary::Next) => line["isSynthetic"] == true,
+            None => false,
+        }
     }
 
     /// The summary a compaction left, which Claude Code writes as a user message after the boundary.
@@ -293,6 +297,7 @@ impl Reader {
     }
 
     fn result(&mut self, line: &Value) -> Vec<Event> {
+        self.summary = None;
         let failure = self.failure.take();
         let window = line["modelUsage"]
             .as_object()
@@ -326,6 +331,14 @@ impl Reader {
 struct Failure {
     category: String,
     text: Option<String>,
+}
+
+/// Where a compaction's summary is: the line its boundary anchors the kept messages to, else (none kept) the synthetic
+/// user line that follows the boundary.
+#[derive(Debug)]
+enum Summary {
+    Anchor(String),
+    Next,
 }
 
 /// The id of the summary a `compact_boundary` names: the anchor of the messages it kept.

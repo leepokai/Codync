@@ -391,6 +391,24 @@ fn claudes_streamed_summary_named_by_the_boundary_finishes_the_compaction() {
     );
 }
 
+/// A boundary that keeps no messages names no anchor: the summary is the synthetic user line that follows it.
+#[test]
+fn claudes_summary_after_a_boundary_without_an_anchor_finishes_the_compaction() {
+    let events = claude_events(lines(include_str!("fixtures/claude-2.1.345-compact-no-anchor.jsonl")));
+    let summaries: Vec<&str> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Compaction(c) if c.done => c.summary.as_deref(),
+            _ => None,
+        })
+        .collect();
+    assert!(matches!(&summaries[..], [s] if s.contains("Summary:")), "{events:?}");
+    assert!(
+        !events.iter().any(|e| matches!(e, Event::UserText { text } if text.starts_with("This session"))),
+        "the summary isn't the user's words: {events:?}"
+    );
+}
+
 #[test]
 fn a_codex_mcp_call_is_titled_by_its_server_and_tool() {
     let item = json!({"type": "mcpToolCall", "id": "m1", "server": "linear", "tool": "list_issues",

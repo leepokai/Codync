@@ -25,7 +25,7 @@ const head = 'a'.repeat(40)
 const plan = (e2e) => ({ tier: 'standard', reasons: ['r'], code: true, subagents: 0, e2e: { walk: true, platforms: 'this', wholeSuite: false, specs: ['chat.spec.ts'], maestro: [], ...e2e } })
 const walked = { checks: [{ platform: 'linux', flow: 'chat', result: 'pass', detail: 'ok', evidence: 'run: ok' }], fixes: [], head }
 const review = { fixed: [], needsUser: [], noted: [], unchecked: [], subagents: 0, tests: 'ok' }
-const answers = (e2e) => ({ plan: plan(e2e), 'e2e:': walked, commit: { head }, review, docs: { status: 'none', files: [], why: 'x' } })
+const answers = (e2e) => ({ plan: plan(e2e), 'e2e:': walked, commit: { head }, simplify: { applied: [], noted: [], tests: 'ok', head }, review, docs: { status: 'none', files: [], why: 'x' } })
 const outside = { change: 'a fix', untrusted: true, ship: false, dir: '/w', pr: { number: 7, headRef: 'fix/x', head } }
 
 // An outside PR's walk that needs this Mac (an iPhone flow) stops for the maintainer before any review.
@@ -52,6 +52,8 @@ x = await run({ ...outside, ship: true, pr: { number: 7, headRef: 'fix/x', head 
 check(x.ran('gate'), `the outside change reaches its gate: ${Object.keys(x.prompts)}`)
 for (const [label, prompt] of Object.entries(x.prompts)) check(!local.test(prompt), `${label} runs no tool from the branch's own tools/ on this Mac: ${prompt.match(local)?.[0]}`)
 check(x.prompts['gate:1'].includes('python3 <main checkout>/tools/pr-gate.py <n>'), 'the gate runs the main checkout\'s pr-gate.py')
+// Someone else's pull request has the local reviewer's refactor pass instead of /simplify.
+check(!x.ran('simplify'), 'an outside pull request skips /simplify')
 
 // Our own change keeps the local flow.
 x = await run({ change: 'ours', ship: false }, answers({ maestro: ['chat'] }))

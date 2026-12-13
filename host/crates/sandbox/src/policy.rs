@@ -190,6 +190,7 @@ mod tests {
         assert_eq!(plain(PathBuf::from(r"\\?\Volume{x}\a")), PathBuf::from(r"\\?\Volume{x}\a"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_most_specific_rule_says_what_reads() {
         let policy = Policy::default().hide("/codync-x").reveal("/codync-x/node").write("/codync-x/bots/a");

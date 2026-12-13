@@ -180,6 +180,7 @@ mod tests {
         assert_eq!(Profile::of(&cfg), if usable() { Profile::PlanReadOnly } else { Profile::Off });
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_folder_inside_a_temporary_folder_is_never_held_by_the_sandbox() {
         let temp = std::env::temp_dir().join(format!("codync-in-temp-{}", std::process::id()));

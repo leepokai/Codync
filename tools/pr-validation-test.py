@@ -67,4 +67,35 @@ for kept in ("web/public/screens/a.webp", "marketing/app-store-screenshots/publi
              "apps/android/app/src/main/res/drawable/a.webp", "apps/ios/Kit/Sources/CodyncUI/Resources/a.mp4"):
     assert media(kept) == [], kept
 assert media("docs/screenshots/old.png", "modified") == [] and media("docs/screenshots/old.png", "removed") == []
+
+# A UI change shows a screenshot, unless its item says N/A.
+assert any(text.startswith(mod.UI_ITEM) for text in mod.required()), "the template's UI item must start with UI_ITEM"
+view = [{"filename": "apps/ios/Kit/Sources/CodyncUI/ChatView.swift", "status": "modified"}]
+missing = mod.screenshot_problems(ticked, view)
+assert len(missing) == 1 and "N/A: <why>" in missing[0]
+for picture in ("![after](https://github.com/user-attachments/assets/0a1b)", '<img width="300" src="x">',
+                "https://github.com/user-attachments/assets/0a1b-2c3d", "https://example.com/after.MOV",
+                "https://private-user-images.githubusercontent.com/1/2.png?jwt=x"):
+    assert mod.screenshot_problems(ticked + "\n" + picture, view) == [], picture
+na = ticked.replace("- [x] UI change", "- [x] UI change N/A: refactor, nothing visible changes", 1)
+assert mod.screenshot_problems(na, view) == [], "N/A on the UI item passes"
+assert mod.screenshot_problems(ticked.replace("### Notes", "### Notes\n<!-- ![x](y.png) -->"), view), "a commented-out image doesn't count"
+for code in ("`![x](https://example.com/a.png)`", "```\n![x](https://example.com/a.png)\n```",
+             "~~~md\n<img src=\"a.png\">\n~~~"):
+    assert mod.screenshot_problems(ticked + "\n" + code, view), f"an image in code doesn't count: {code}"
+inline_fence = "```npm test``` runs first.\n\n![after](https://github.com/user-attachments/assets/0a1b)\n\n```\nlog\n```"
+assert mod.screenshot_problems(ticked + "\n" + inline_fence, view) == [], "a triple-backtick inline span opens no fence"
+fenced_crlf = (ticked + "\n```\n![x](https://example.com/a.png)\n```\nafter").replace("\n", "\r\n")
+assert mod.screenshot_problems(fenced_crlf, view), "an image in a fenced block of a CRLF body doesn't count"
+assert mod.screenshot_problems(ticked + "\n```\ncode\n```\n![after](https://example.com/a.png)", view) == []
+bold = ticked.replace("- [x] UI change", "- [x] **UI change**", 1)
+assert bold != ticked and mod.screenshot_problems(bold, view), "an emphasised UI item is still checked"
+for other in ("host/src/hub.rs", "host/src/tui/app/tests.rs", "host/src/tui/l10n_tests.rs",
+              "docs/guides/a.md", "apps/desktop/src/renderer/client/host.ts",
+              "apps/desktop/src/renderer/lib/a.test.ts", "apps/ios/Kit/Tests/CodyncKitTests/a.swift",
+              "apps/android/app/src/test/kotlin/A.kt", "web/content/docs/a.mdx"):
+    assert mod.screenshot_problems(ticked, [{"filename": other, "status": "modified"}]) == [], other
+for ui in ("apps/android/design/src/main/kotlin/a/Controls.kt", "apps/desktop/src/renderer/views/Chat.tsx",
+           "host/src/tui/app/bot.rs", "web/app/components/phone.tsx", "apps/ios/Widgets/A.swift"):
+    assert mod.screenshot_problems(ticked, [{"filename": ui, "status": "modified"}]), ui
 print("ok")

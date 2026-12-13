@@ -972,7 +972,7 @@ dependencies = [
 
 [[package]]
 name = "codync-host"
-version = "2.62.0"
+version = "2.62.1"
 dependencies = [
  "anyhow",
  "atspi",
@@ -990,6 +990,7 @@ dependencies = [
  "codync-mem",
  "codync-network",
  "codync-test-support",
+ "core-foundation 0.10.1",
  "croner",
  "crossterm",
  "dbus-secret-service",
@@ -1019,6 +1020,7 @@ dependencies = [
  "resvg",
  "rusqlite",
  "rustls",
+ "security-framework 3.7.0",
  "semver",
  "serde",
  "serde_json",

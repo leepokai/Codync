@@ -157,6 +157,10 @@ public final class BotStore {
     var onPromptSent: @MainActor () -> Void = { ReviewInvitation.shared.sent() }
     /// A bot appeared, changed or went away, or this stream's catch-up finished (`rosterIsCurrent`).
     var onRosterChanged: (@MainActor () -> Void)?
+    /// Bots deleted on this phone, until the computer says so too.
+    @ObservationIgnored var deletedHere: Set<String> = []
+    /// A bot went away (deleted here or elsewhere): a chat open on it closes.
+    var onBotDeleted: (@MainActor (_ botId: String, _ elsewhere: Bool) -> Void)?
     /// The computer's addresses or keys changed (merged from its `hello`); persist it.
     var onComputerChanged: (@MainActor (Computer) -> Void)?
 

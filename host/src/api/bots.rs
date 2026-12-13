@@ -321,7 +321,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "updateBot" => {
             let hub = hub.clone();
             let updated = tokio::task::spawn_blocking(move || {
-                let bot = hub.update_bot(&b)?;
+                let bot = hub.save_bot_form(&b)?;
                 // Its `maxThreads` may have made room.
                 work::dispatch(&hub, b["id"].as_str().unwrap_or_default());
                 anyhow::Ok(bot)

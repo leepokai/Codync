@@ -123,7 +123,7 @@ fn report_skills(hub: &Hub, cfg: &BotConfig, e: &Entry) {
         if asked.agent_skills_missing > 0 {
             tracing::warn!(bot = %cfg.id, missing = asked.agent_skills_missing, "the agent's skill files are gone; sent as text");
         }
-        crate::analytics::skill_command_sent(hub, asked);
+        analytics::skill_command_sent(hub, asked);
     }
 }
 

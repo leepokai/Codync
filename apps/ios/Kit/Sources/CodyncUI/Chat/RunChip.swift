@@ -60,17 +60,21 @@ struct RunStatusRow: View {
     var useBot: (() -> Void)?
 
     var body: some View {
-        HStack(spacing: 8) {
-            if let head { head.accessibilityHidden(true) }
-            Text("\(Text(verbatim: text))\(Text(verbatim: detail.map { " · \($0)" } ?? "").foregroundStyle(Palette.tertiary))")
-                .font(.footnote)
-                .foregroundStyle(Palette.secondary)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel(line ?? text)
-            if let back { action("Switch back", back) }
-            if let follow { action("Follow the bot", follow) }
-            if let useBot { action("Use the bot's settings", useBot) }
+        // One line where the buttons fit beside a few words of the text; else the buttons go under it (one under another
+        // where even that line is too narrow), never cut off.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                summary
+                actions
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                summary
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { actions }
+                    VStack(alignment: .leading, spacing: 6) { actions }
+                }
+            }
+            .padding(.vertical, 8)
         }
         .padding(.leading, 14)
         .padding(.trailing, 8)
@@ -80,6 +84,25 @@ struct RunStatusRow: View {
         .padding(.top, 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("run-status")
+    }
+
+    /// The head and the text, which gives way down to a few words (`idealWidth`) before the buttons move under it.
+    private var summary: some View {
+        HStack(spacing: 8) {
+            if let head { head.accessibilityHidden(true) }
+            Text("\(Text(verbatim: text))\(Text(verbatim: detail.map { " · \($0)" } ?? "").foregroundStyle(Palette.tertiary))")
+                .font(.footnote)
+                .foregroundStyle(Palette.secondary)
+                .lineLimit(1)
+                .frame(minWidth: 0, idealWidth: 96, maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(line ?? text)
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if let back { action("Switch back", back) }
+        if let follow { action("Follow the bot", follow) }
+        if let useBot { action("Use the bot's settings", useBot) }
     }
 
     private func action(_ title: String, _ run: @escaping () -> Void) -> some View {

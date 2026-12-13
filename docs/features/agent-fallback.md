@@ -382,11 +382,12 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
 - **Message box**: the model chip of the bot's chat (`agentStep`) and of a thread (its row's `model`, `loginProfile`,
   `fallback`) shows the agent actually running, its logo, login and model, with ↪ while on a fallback and a small
   **Recovered** dot when its head is back (`headBack`). Its panel opens, on a fallback or a thread's own pick, with a
-  one-line status row that never wraps: the login it stands in for as the rail draws it (its agent's logo and login
+  one-line status row: the login it stands in for as the rail draws it (its agent's logo and login
   badge, dimmed until it is back), why in a word or two and its reset ("Usage limit · Resets 3:00 PM", "Signed out",
   "Can't answer", "Recovered · Your next message goes back to it"; on another model of the same login led by the
   head's model, "opus · Usage limit · …"; the head's rest read from `agentStep.headRest`; the text gives way, its time
-  first), and **Switch back**, plus **Follow the bot** on a thread with a pick of its own. The whole sentence ("Using
+  first), and **Switch back**, plus **Follow the bot** on a thread with a pick of its own and **Use the bot's settings**
+  on one with settings of its own; buttons that don't fit beside a few words of the text move under it, never cut off. The whole sentence ("Using
   Codex: Claude Code reached its usage limit, resets 3:00 PM") is the row's tooltip and accessibility label, so the
   login's name and email are never spelled out in the row. The terminal UI keeps the sentence: it has no rail or logos
   to stand for the login; its logins show "Resets 3:00 PM" while resting. A pick heads the chain ([going back](#carrying-the-turn-over)).

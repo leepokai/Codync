@@ -321,14 +321,16 @@
   background: var(--field);
 }
 /* On a fallback or a thread's own pick, the panel's first row, one line: the login it stands in for, why, and the ways
-   back. The text gives way (its time first); the buttons never wrap. */
+   back. The text gives way (its time first) down to a few words; buttons that still don't fit (three of a thread's)
+   wrap onto a second line rather than being cut off. */
 .model-picker-status {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   min-height: calc(36px * var(--scale));
-  padding: 0 6px 0 12px;
+  padding: 4px 6px 4px 12px;
   background: var(--group);
 }
 .model-picker-status-head {
@@ -345,6 +347,10 @@
 }
 .model-picker-status-head.resting > :first-child {
   opacity: 0.45;
+}
+.model-picker-status-text {
+  flex: 1 1 96px;
+  min-width: 0;
 }
 .model-picker-status-action {
   flex: none;

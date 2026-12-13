@@ -3,6 +3,7 @@ package com.codync.android
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,12 +15,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.FallbackPhrase
@@ -78,22 +81,47 @@ internal fun statusHead(state: AppState, login: Login, back: Boolean): StatusHea
 /**
  * The first row of a model menu on a fallback or a thread's own pick (iOS `RunStatusRow`), one line: the login it stands in
  * for ([head]; its whole sentence, [line], is what it says to accessibility), [text] in short ("Usage limit") with its
- * quieter end ([detail]: "Resets 3:00 PM"), which gives way first, then its [actions] (Switch back, Follow the bot), which
- * never wrap; [busy] while one is under way.
+ * quieter end ([detail]: "Resets 3:00 PM"), which gives way first, then its [actions] (Switch back, Follow the bot); [busy]
+ * while one is under way. Buttons that don't fit beside a few words of the text go under it, wrapping, never cut off.
  */
 @Composable internal fun ModelStatusRow(state: AppState, line: String, text: String, detail: String?, head: StatusHead?, actions: List<StatusAction>,
     busy: Boolean) {
-    Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp).fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(20.dp))
-        .background(Palette.surface).padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        head?.let { StatusHeadIcon(state, it, line) }
-        val tertiary = Palette.tertiary
-        Text(buildAnnotatedString {
-            append(text)
-            detail?.let { withStyle(SpanStyle(color = tertiary)) { append(" · $it") } }
-        }, Modifier.weight(1f), style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (busy) Spinner()
-        else for (action in actions) CompactSecondaryButton(action.title, action.run)
+    val tertiary = Palette.tertiary
+    Layout({
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            head?.let { StatusHeadIcon(state, it, line) }
+            Text(buildAnnotatedString {
+                append(text)
+                detail?.let { withStyle(SpanStyle(color = tertiary)) { append(" · $it") } }
+            }, style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (busy) Spinner()
+            else for (action in actions) CompactSecondaryButton(action.title, action.run)
+        }
+    }, Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp).fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(20.dp))
+        .background(Palette.surface).padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)) { (summary, buttons), constraints ->
+        val width = constraints.maxWidth
+        val gap = 8.dp.roundToPx()
+        val oneLine = buttons.maxIntrinsicWidth(constraints.maxHeight)
+        if (oneLine == 0 || oneLine + gap + 140.dp.roundToPx() <= width) {
+            val shownButtons = buttons.measure(Constraints(maxWidth = oneLine))
+            val shown = summary.measure(Constraints(maxWidth = (width - oneLine - if (oneLine > 0) gap else 0).coerceAtLeast(0)))
+            val height = maxOf(shown.height, shownButtons.height, constraints.minHeight)
+            layout(width, height) {
+                shown.place(0, (height - shown.height) / 2)
+                shownButtons.place(width - shownButtons.width, (height - shownButtons.height) / 2)
+            }
+        } else {
+            val pad = 4.dp.roundToPx()
+            val shown = summary.measure(Constraints(maxWidth = width))
+            val shownButtons = buttons.measure(Constraints(maxWidth = width))
+            val height = pad + shown.height + 6.dp.roundToPx() + shownButtons.height + pad
+            layout(width, height) {
+                shown.place(0, pad)
+                shownButtons.place(0, height - pad - shownButtons.height)
+            }
+        }
     }
 }
 

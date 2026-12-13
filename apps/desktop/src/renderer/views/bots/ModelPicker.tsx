@@ -146,7 +146,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
                 {status.head.badge ? <span className="model-picker-badge">{status.head.badge}</span> : null}
               </span>
             ) : null}
-            <Text size="caption" tone="secondary" truncate grow>
+            <Text size="caption" tone="secondary" truncate className="model-picker-status-text">
               {status.text}
               {status.detail ? <Text tone="tertiary"> · {status.detail}</Text> : null}
             </Text>

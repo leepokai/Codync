@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { chatFallback, chatRun, fallbackPhrase, fallbackShort, sameLogin, seatRest, withBackend, type FallbackState, type Login } from '@shared/fallbacks'
 import { fill } from '@shared/fill'
-import { draftOf, type Bot, type CompactionThreshold, type ModelPick, type Resting } from '@shared/models'
+import { draftOf, type Backend, type Bot, type CompactionThreshold, type ModelPick, type Resting } from '@shared/models'
 import { threadFallback, type ThreadOptions, type WorkTask } from '@shared/work'
 import { isPlan } from '@shared/plans'
 import { AgentIcon } from '../../components/AgentIcon'
@@ -15,7 +15,7 @@ import { useAgentModels, type AgentModelsState } from '../bots/agent-models'
 import { useModeMenu } from '../bots/mode-menu'
 import { normalized } from '../bots/drafts'
 import { ModelPicker, type PickerStatus } from '../bots/ModelPicker'
-import { readySeats, type Seat } from '../bots/seats'
+import { initials, readySeats } from '../bots/seats'
 import { useLoginName } from '../bots/use-login-name'
 
 /** One thing a conversation runs on, as a quiet chip that opens its choices. */
@@ -71,7 +71,7 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
         pick: (compaction) => save({ compaction }),
       } : null}
       locked={run.fallback ? tr("The bot's own settings, which its fallbacks follow. Change them in Settings.") : null}
-      status={state && fallbackStatus(state, seats, name, now, tr, () => store.switchBack(bot.id))}
+      status={state && fallbackStatus(state, store.hello?.backends ?? [], name, now, tr, () => store.switchBack(bot.id))}
       seats={seats}
     />
   )
@@ -128,7 +128,7 @@ function ThreadModelPicker({ botId, task, model, agent }: { botId: string; task:
   const actions = [...follow, ...ownOptions]
   const state = threadFallback(task)
   const status: PickerStatus | null = state
-    ? fallbackStatus(state, seats, name, now, tr, () => store.switchBack(botId, task.id), actions)
+    ? fallbackStatus(state, store.hello?.backends ?? [], name, now, tr, () => store.switchBack(botId, task.id), actions)
     : actions.length ? ownStatus(tr(follow.length ? 'Picked for this thread' : 'Settings picked for this thread'), actions) : null
   return (
     <ModelPicker backend={pick.login.backend} model={pick.model} models={models} set={(m) => save({ ...pick, model: m })} seats={seats} status={status}
@@ -166,20 +166,21 @@ function restNote(resting: Resting[], login: Login, now: number, tr: (text: stri
   return rest.model ? `${rest.model} · ${text}` : text
 }
 
-/** The panel's status row on a fallback: the head as its seat in the rail (`seats`; a head the rail leaves out, signed
- *  out, as its agent's icon), why it can't answer in short (`fallbackShort`), the whole sentence (`fallbackPhrase`) on
- *  hover, with Switch back to it, then `more`. */
-function fallbackStatus(state: FallbackState, seats: Seat[], name: (login: Login, own: boolean) => string, now: number, tr: (text: string) => string, switchBack: () => void, more: PickerStatus['actions'] = []): PickerStatus {
+/** The panel's status row on a fallback: the head as the rail draws a seat (its agent's icon, its login profile's
+ *  initials from `backends`, signed out too), why it can't answer in short (`fallbackShort`), the whole sentence
+ *  (`fallbackPhrase`) on hover, with Switch back to it, then `more`. */
+function fallbackStatus(state: FallbackState, backends: Backend[], name: (login: Login, own: boolean) => string, now: number, tr: (text: string) => string, switchBack: () => void, more: PickerStatus['actions'] = []): PickerStatus {
   const phrase = fallbackPhrase(state, name, now, tr('Default'))
   const short = fallbackShort(state, now, tr('Default'))
-  const seat = seats.find((s) => sameLogin(s, state.head))
+  const profile = state.head.loginProfile ? backends.find((b) => b.id === state.head.backend)?.loginProfiles?.find((p) => p.id === state.head.loginProfile) : null
+  const badge = profile?.name ? initials(profile.name) : ''
   return {
     fallback: true,
     back: state.headBack,
     line: fill(tr(phrase.key), phrase.values),
     text: [short.model, tr(short.reason)].filter(Boolean).join(' · '),
     detail: short.detail && fill(tr(short.detail.key), short.detail.values),
-    head: { backend: state.head.backend, ...(seat?.badge ? { badge: seat.badge } : {}) },
+    head: { backend: state.head.backend, ...(badge ? { badge } : {}) },
     actions: [{ title: tr('Switch back'), action: switchBack }, ...more],
   }
 }

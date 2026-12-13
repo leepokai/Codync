@@ -146,7 +146,8 @@ def screenshot_problems(body, files):
         return []
     if PICTURE.search(re.sub(r"<!--.*?-->", "", body, flags=re.S)):
         return []
-    return [f"UI change without a screenshot ({touched[0]}{f' and {len(touched) - 1} more' if len(touched) > 1 else ''}): "
+    more = f" and {len(touched) - 1} more" if len(touched) > 1 else ""
+    return [f"UI change without a screenshot ({touched[0]}{more}): "
             "paste or drag a screenshot or recording of each changed client into the PR description, or write "
             "\"N/A: <why>\" on the UI change item when nothing visible changes."]
 

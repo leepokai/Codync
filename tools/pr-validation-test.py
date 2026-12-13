@@ -71,7 +71,8 @@ assert media("docs/screenshots/old.png", "modified") == [] and media("docs/scree
 # A UI change shows a screenshot, unless its item says N/A.
 assert any(text.startswith(mod.UI_ITEM) for text in mod.required()), "the template's UI item must start with UI_ITEM"
 view = [{"filename": "apps/ios/Kit/Sources/CodyncUI/ChatView.swift", "status": "modified"}]
-assert len(mod.screenshot_problems(ticked, view)) == 1 and "N/A: <why>" in mod.screenshot_problems(ticked, view)[0]
+missing = mod.screenshot_problems(ticked, view)
+assert len(missing) == 1 and "N/A: <why>" in missing[0]
 for picture in ("![after](https://github.com/user-attachments/assets/0a1b)", '<img width="300" src="x">',
                 "https://github.com/user-attachments/assets/0a1b-2c3d", "https://example.com/after.MOV",
                 "https://private-user-images.githubusercontent.com/1/2.png?jwt=x"):

@@ -38,6 +38,8 @@
         </provider>
         <meta-data android:name="firebase_messaging_installation_id_enabled" android:value="true" />
         <meta-data android:name="firebase_messaging_notification_delegation_enabled" android:value="false" />
+        <!-- Draws shared PDFs, untrusted input, with no permissions and none of the app's files. -->
+        <service android:name=".PdfPageService" android:exported="false" android:isolatedProcess="true" />
         <service android:name=".PushService" android:exported="false">
             <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
         </service>

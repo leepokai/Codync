@@ -287,7 +287,7 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         // How it is approved, its Fast mode and summarize setting (`m`, `v`, `c` change them): its bot's threads', or
         // its own, which says so. A plan thread's read-only line says its own.
         if let Some(p) = task.permissions.as_ref().filter(|_| !task.is_plan()) {
-            let shown = format!("{}: {}", tr("Permissions"), app.permissions_shown(p));
+            let shown = format!("{}: {}", tr("Permissions"), app.permissions_shown_for(task.thread.as_deref(), p));
             line.push(Span::styled(format!(" · {shown}"), secondary));
             if p.fast {
                 line.push(Span::styled(format!(" · {}", tr("Fast mode")), secondary));

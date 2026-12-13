@@ -68,13 +68,15 @@ const shaped = (base, tier, reasons) => ({ steersAgents: false, ...base, tier, .
  */
 export const planItem = (kind, number, meta) => {
   const item = { kind, number }
-  if (meta.state !== 'OPEN') return { ...item, skip: `${kind} is ${String(meta.state).toLowerCase()}`, reasons: [] }
+  // A skipped item is never read, so it steers nothing; the workflow's schema wants the field on every item.
+  const skipped = (skip) => ({ ...item, skip, steersAgents: false, reasons: [] })
+  if (meta.state !== 'OPEN') return skipped(`${kind} is ${String(meta.state).toLowerCase()}`)
   if (kind === 'issue') {
     const linked = (meta.closedByPullRequestsReferences ?? []).map((p) => `#${Number(p.number)} (${String(p.state).toLowerCase()})`)
     return shaped({ ...item, linked }, 'lite',
       ['issue: its text is checked by one lens, and its fix is our own code, so after-code-change runs at the tier its diff picks'])
   }
-  if (meta.isDraft) return { ...item, skip: 'pr is a draft: not ready for review', reasons: [] }
+  if (meta.isDraft) return skipped('pr is a draft: not ready for review')
   const files = meta.files ?? []
   const paths = files.map((f) => f.path)
   const lines = (f) => (f.additions ?? 0) + (f.deletions ?? 0)

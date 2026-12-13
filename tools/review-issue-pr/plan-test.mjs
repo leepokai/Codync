@@ -90,6 +90,10 @@ check(p.tier === 'full', `the PR's own totals count: ${p.tier}`)
 check(pr([], { state: 'MERGED' }).skip === 'pr is merged', 'a merged PR is skipped')
 check(pr([file('host/src/a.rs', 1)], { isDraft: true }).skip.includes('draft'), 'a draft PR is skipped')
 check(planItem('issue', 2, { state: 'CLOSED' }).skip === 'issue is closed', 'a closed issue is skipped')
+// The workflow's plan schema requires steersAgents of every item, a skipped one included.
+for (const q of [pr([], { state: 'MERGED' }), pr([file('AGENTS.md', 1)], { isDraft: true }), planItem('issue', 2, { state: 'CLOSED' }), planItem('issue', 2, { state: 'OPEN' })]) {
+  check(q.steersAgents === false, `an item that is skipped, or an issue, says steersAgents false: ${JSON.stringify(q)}`)
+}
 
 // Issues: one lens, the usual confirmation, after-code-change at its own tier; linked PRs are named for the judge.
 p = planItem('issue', 3, { state: 'OPEN', closedByPullRequestsReferences: [{ number: 9, state: 'MERGED' }] })

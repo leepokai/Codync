@@ -18,6 +18,7 @@ use crate::hub::Hub;
 use crate::prompt::NoteKind;
 use crate::store::BotConfig;
 use anyhow::{Context as _, Result, bail};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -269,17 +270,33 @@ fn said(earlier: &Task, files: &[String]) -> String {
     }
     format!(
         "Codync noticed that you and the thread \"{title}\" ({}) changed the same lines: merged now, these would \
-         conflict: {named}. If you need to agree on something, {} it; if it is a small conflict, carry on, and \
-         whoever merges second resolves it. This needs no reply.",
+         conflict: {named}. If your change goes the opposite way to theirs, not only through the same lines (they \
+         split a function you are folding back, say), {} it once: what you are doing and why. If it is only the \
+         same lines, carry on, and whoever merges second resolves it. This needs no reply.",
         earlier.id,
         super::tools::TELL
     )
 }
 
-/// Whether `task` was told of a conflict, or is the one another was told about (`thread_messaged`'s `afterOverlap`).
-pub(super) fn involved(hub: &Hub, a: &str, b: &str) -> bool {
+/// A message between the two threads of a conflict: `fromThread`'s `overlap`, and `thread_messaged`'s `afterOverlap`.
+/// At most one round: the later thread speaks, the earlier one may answer once, and that answer gets none.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum Exchange {
+    /// From the thread that was told to the one it conflicts with, which may answer once.
+    Opened,
+    /// From the earlier thread to the one that was told, which doesn't answer it.
+    Answered,
+}
+
+/// What a message from task `from` to task `to` is in a conflict between them, if they have one.
+pub(super) fn exchange(hub: &Hub, from: &str, to: &str) -> Option<Exchange> {
     let told = hub.work.overlaps.locked();
-    told.contains_key(&(a.to_owned(), b.to_owned())) || told.contains_key(&(b.to_owned(), a.to_owned()))
+    if told.contains_key(&(to.to_owned(), from.to_owned())) {
+        Some(Exchange::Opened)
+    } else {
+        told.contains_key(&(from.to_owned(), to.to_owned())).then_some(Exchange::Answered)
+    }
 }
 
 /// Runs git in `dir`; its output, trimmed of line ends.
@@ -380,11 +397,13 @@ mod tests {
         let told = notices(&hub, "thread-b");
         assert_eq!(told.len(), 1, "once: {told:?}");
         assert!(told[0].contains("OAuth") && told[0].contains("code.txt"), "{told:?}");
+        assert!(told[0].contains("opposite way") && told[0].contains("tell_thread it once"), "{told:?}");
         for quiet in ["notes.md", "Cargo.lock", "shared.txt"] {
             assert!(!told[0].contains(quiet), "{quiet}: {told:?}");
         }
         assert!(notices(&hub, "thread-a").is_empty(), "the earlier one isn't told");
-        assert!(involved(&hub, "b", "a"));
+        assert_eq!(exchange(&hub, "b", "a"), Some(Exchange::Opened));
+        assert_eq!(exchange(&hub, "a", "b"), Some(Exchange::Answered));
         // It waits for the running turn to end, and the task isn't over before it is read.
         let history = hub.store.history("thread-b", i64::MAX, 20).expect("read");
         let notice = history.iter().find(|e| e.data[FIELD] == true).expect("posted");

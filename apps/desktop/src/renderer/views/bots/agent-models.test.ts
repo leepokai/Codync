@@ -33,7 +33,7 @@ test('a refresh asks the computer to read the agent again', () => {
   assert.deepEqual(agentModelsRequest('claude', 'p-1', false), { backend: 'claude', loginProfile: 'p-1' })
 })
 
-test('catalog stays on live shared models while modeCatalog uses matching bot-scoped modes', () => {
+test('catalog stays on live shared models while modeCatalog adds the matching bot-scoped Turbo to them', () => {
   const shared = { models: [{ id: 'gpt', name: 'GPT', options: [] }], modes: [{ id: 'auto', name: 'Auto' }], currentModelId: null, fastMode: false, defaultModelOptions: false }
   const live = { ...shared, models: [{ id: 'gemini', name: 'Gemini', options: [] }] }
   const scopedList = { models: [{ id: 'stale', name: 'Stale', options: [] }], modes: [{ id: 'bypassPermissions', name: 'Turbo' }], currentModelId: null, fastMode: false, defaultModelOptions: false }
@@ -42,10 +42,13 @@ test('catalog stays on live shared models while modeCatalog uses matching bot-sc
   // Offline or before scoped loads: shared catalog still powers both models and modes.
   assert.deepEqual(resolveAgentModelsCatalogs(shared, null, key, 'b1'), { catalog: shared, modeCatalog: shared })
 
-  // With a matching scoped response, models track live shared updates while modes come from the scoped answer.
+  // With a matching scoped response, models and the agent's own modes track live shared updates, with Turbo added.
   const resolved = resolveAgentModelsCatalogs(live, { key, catalog: scopedList }, key, 'b1')
   assert.equal(resolved.catalog, live)
-  assert.equal(resolved.modeCatalog, scopedList)
+  assert.deepEqual(resolved.modeCatalog?.modes, [{ id: 'auto', name: 'Auto' }, { id: 'bypassPermissions', name: 'Turbo' }])
+  const refreshed = { ...live, modes: [{ id: 'auto', name: 'Auto' }, { id: 'plan', name: 'Plan' }] }
+  assert.deepEqual(resolveAgentModelsCatalogs(refreshed, { key, catalog: scopedList }, key, 'b1').modeCatalog?.modes?.map((m) => m.id),
+    ['auto', 'plan', 'bypassPermissions'], 'a mode the agent newly lists shows without asking for the bot again')
 
   // If shared has not arrived yet, catalog falls back to the scoped list so models remain selectable.
   assert.deepEqual(resolveAgentModelsCatalogs(null, { key, catalog: scopedList }, key, 'b1'), { catalog: scopedList, modeCatalog: scopedList })

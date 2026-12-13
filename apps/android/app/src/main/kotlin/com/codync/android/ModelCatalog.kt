@@ -49,8 +49,8 @@ internal class ModelCatalog(private val kept: State<AgentModels?>) {
         }
 
     val catalog: AgentModels? get() = kept.value ?: matchedAnswer ?: matchedScoped
-    /** Where the permission control reads its modes: a bot-scoped answer matching the active scope, else the agent's list. */
-    val modeCatalog: AgentModels? get() = matchedScoped ?: catalog
+    /** Where the permission control reads its modes: the agent's list with a matching bot-scoped answer's Turbo added. */
+    val modeCatalog: AgentModels? get() = catalog?.withTurbo(matchedScoped) ?: matchedScoped
     var loading by mutableStateOf(false)
         private set
     var failure by mutableStateOf<String?>(null)

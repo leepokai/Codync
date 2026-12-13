@@ -4,6 +4,10 @@
  */
 import type { AgentModels } from '../../../shared/agent-models.ts'
 
+/** Antigravity's Turbo, its official launch flag, which the host offers per bot under the id of a mode that never
+ *  asks. Antigravity's own list never has that id. */
+const TURBO_ID = 'bypassPermissions'
+
 export interface ScopedAgentModels {
   key: string
   catalog: AgentModels
@@ -26,8 +30,8 @@ export function agentModelsScopeKey(
 /**
  * Resolve the display catalog (models, fast mode, etc.) and the permission-mode catalog for a hook call.
  * - `catalog` prefers the live shared cache so model updates from host events show through even when a scoped call exists.
- * - `modeCatalog` prefers the bot-scoped response matching `scopeKey` so bot-only modes (Turbo) reach the permission menu
- *   without polluting the shared cache.
+ * - `modeCatalog` is the live shared list with the bot-scoped answer's Turbo (matching `scopeKey`) added, so the agent's
+ *   own modes stay current and Turbo reaches the permission menu without entering the shared cache.
  */
 export function resolveAgentModelsCatalogs(
   shared: AgentModels | null,
@@ -38,13 +42,16 @@ export function resolveAgentModelsCatalogs(
   const matched = botId && scoped && scoped.key === scopeKey ? scoped.catalog : null
   return {
     catalog: shared ?? matched,
-    modeCatalog: matched ?? shared,
+    modeCatalog: shared ? withTurbo(shared, matched) : matched,
   }
 }
 
-/** Antigravity's Turbo, its official launch flag, which the host offers per bot under the id of a mode that never
- *  asks. Antigravity's own list never has that id. */
-const TURBO_ID = 'bypassPermissions'
+/** `shared` with `scoped`'s Turbo entry where `shared` lacks it. */
+function withTurbo(shared: AgentModels, scoped: AgentModels | null): AgentModels {
+  const turbo = scoped?.modes?.find((m) => m.id === TURBO_ID)
+  if (!turbo || shared.modes?.some((m) => m.id === TURBO_ID)) return shared
+  return { ...shared, modes: [...(shared.modes ?? []), turbo] }
+}
 
 /** Older hosts ignore `botId` and return the shared list (no Turbo): keep those in the shared cache too. Another agent's
  *  bot-scoped list is its shared one. */

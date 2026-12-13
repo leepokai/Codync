@@ -31,7 +31,7 @@ import Testing
     #expect(store.models(for: AgentLogin(backend: "antigravity"))?.models.map(\.id) == ["gpt"], "the scoped answer never enters the shared cache")
     let choice = ModeChoice.choices(mode: "bypassPermissions", catalog: scoped.modeCatalog)
     #expect((choice.selected.label, choice.selected.icon, choice.selected.listed) == ("Turbo", "exclamationmark.shield", true))
-    #expect(choice.all.map(\.id) == ["bypassPermissions"], "the scoped answer's modes are the permission menu's list")
+    #expect(choice.all.map(\.id) == ["auto", "bypassPermissions"], "the shared list with the scoped answer's Turbo")
     let unlisted = ModeChoice.choices(mode: "bypassPermissions", catalog: shared.modeCatalog).selected
     #expect((unlisted.label, unlisted.listed) == ("bypassPermissions", false), "without botId Turbo is not offered locally")
 
@@ -39,7 +39,7 @@ import Testing
     let updated = try JSONDecoder().decode(AgentModels.self, from: Data(#"{"models":[{"id":"gemini","name":"Gemini"}],"modes":[{"id":"auto","name":"Auto"}]}"#.utf8))
     store.keepModels(updated, for: AgentLogin(backend: "antigravity"))
     #expect(scoped.catalog?.models.map(\.id) == ["gemini"])
-    #expect(ModeChoice.choices(mode: "bypassPermissions", catalog: scoped.modeCatalog).all.map(\.id) == ["bypassPermissions"])
+    #expect(ModeChoice.choices(mode: "bypassPermissions", catalog: scoped.modeCatalog).all.map(\.id) == ["auto", "bypassPermissions"])
 
     // Switching scope drops stale Turbo from `modeCatalog`.
     await fake.setAgentModels(#"{"models":[{"id":"gemini","name":"Gemini"}],"modes":[{"id":"auto","name":"Auto"}]}"#)

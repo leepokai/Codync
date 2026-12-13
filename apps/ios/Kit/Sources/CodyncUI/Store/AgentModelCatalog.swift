@@ -38,8 +38,9 @@ import SwiftUI
 
     /// Models and per-model options always prefer the live shared catalog so background host updates show immediately.
     var catalog: AgentModels? { sharedCatalog ?? matchedScoped }
-    /// Where the permission control reads its modes: a bot-scoped answer matching the active scope, else the shared list.
-    var modeCatalog: AgentModels? { matchedScoped ?? sharedCatalog }
+    /// Where the permission control reads its modes: the live shared list with a matching bot-scoped answer's Turbo added,
+    /// so the agent's own modes stay current; the bot-scoped answer while there is no shared list.
+    var modeCatalog: AgentModels? { sharedCatalog.map { $0.addingTurbo(from: matchedScoped) } ?? matchedScoped }
 
     /// What a view's `.task(id:)` loads the list on.
     func key(_ store: BotStore, backend: String, loginProfile: String?, botId: String? = nil) -> String {

@@ -7,7 +7,7 @@
 
 use super::super::l10n::tr;
 use super::{App, Form, Scope, cycle};
-use codync_agent::modes::{APPROVE, ASK, AUTO, Mode};
+use codync_agent::modes::{APPROVE, ASK, AUTO, BYPASS, Mode};
 
 /// One Permissions choice: the mode it sets (`None`: a choice that keeps the bot's as it is).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,15 +59,24 @@ impl App {
         login_profile: Option<&str>,
         mode: Option<&str>,
     ) -> (Vec<ModeChoice>, usize) {
-        let modes = bot_id
+        let scoped = bot_id
             .filter(|id| !id.is_empty())
             .and_then(|id| self.scoped_modes.get(&Self::scoped_mode_key(id, backend, login_profile)))
-            .and_then(Option::as_ref)
-            .or_else(|| self.modes.get(&Self::model_key(backend, login_profile)));
-        let Some(modes) = modes else {
-            return (vec![ModeChoice::unlisted(mode, true)], 0);
+            .and_then(Option::as_ref);
+        let shared = self.modes.get(&Self::model_key(backend, login_profile));
+        // The agent's own modes from the live shared list, with the bot-scoped answer's Turbo added; that answer alone
+        // while there is no shared list.
+        let modes: Vec<&Mode> = match (shared, scoped) {
+            (Some(shared), scoped) => {
+                let turbo = scoped
+                    .and_then(|s| s.iter().find(|m| m.id == BYPASS))
+                    .filter(|_| shared.iter().all(|m| m.id != BYPASS));
+                shared.iter().chain(turbo).collect()
+            }
+            (None, Some(scoped)) => scoped.iter().collect(),
+            (None, None) => return (vec![ModeChoice::unlisted(mode, true)], 0),
         };
-        let mut choices: Vec<ModeChoice> = modes.iter().map(ModeChoice::of).collect();
+        let mut choices: Vec<ModeChoice> = modes.into_iter().map(ModeChoice::of).collect();
         let at = |id: &str| choices.iter().position(|c| c.mode.as_deref() == Some(id));
         let found = match mode {
             Some(id) if at(id).is_some() => at(id),
@@ -117,7 +126,6 @@ impl App {
 mod tests {
     use super::super::{Overlay, test_app};
     use super::*;
-    use codync_agent::modes::BYPASS;
     use serde_json::{Value, json};
 
     fn form(app: &mut App, bot: &Value) -> Form {

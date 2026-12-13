@@ -237,8 +237,12 @@ pub fn switch<'a>(modes: Option<&'a Modes>, wanted: Option<&str>) -> Switch<'a> 
 /// The mode a bot that wants `wanted` works in on agent `backend`, whose modes clients were offered as `catalog`
 /// ([`Modes::catalog`], none while unread): `wanted` where the agent has it or it carries over, else the agent's
 /// [`Modes::stand_in`] for it, by its catalog id, so clients show the mode in effect. `wanted` as it is when the agent
-/// has none to stand in, since its turns don't start then.
+/// has none to stand in, since its turns don't start then. Antigravity's Turbo as it is: a launch flag the shared
+/// catalog never lists ([`crate::turbo`]), not a mode it lacks.
 pub fn in_effect(catalog: &Value, backend: &str, wanted: Option<&str>) -> Option<String> {
+    if crate::turbo::is_mode(backend, wanted) {
+        return wanted.map(str::to_owned);
+    }
     let modes = Modes::from_session(&json!({"modes": {"availableModes": catalog}}), backend);
     match (modes.as_ref(), switch(modes.as_ref(), wanted)) {
         (Some(modes), Switch::StandIn(mode)) => Some(modes.catalog_id(mode)),
@@ -413,6 +417,8 @@ mod tests {
         assert_eq!(kept("read-only").as_deref(), Some("plan"), "an equal rank is stored under its catalog id");
         // A ceiling still lowers full access to what it allows.
         assert_eq!(agy.under(Some(BYPASS), Ceiling::Ask).map(|m| m.id.as_str()), Some("default"));
+        // A thread in Turbo shows as Turbo, not as the Auto its shared list would stand in.
+        assert_eq!(in_effect(&agy.catalog(), "antigravity", Some(BYPASS)).as_deref(), Some(BYPASS));
     }
 
     #[test]

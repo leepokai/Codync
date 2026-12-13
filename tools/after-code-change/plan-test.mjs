@@ -223,6 +223,8 @@ check(w.prompts['gate:1'].includes('cleanupsOutsideTheDiff, added to Notes'), 'a
 check(w.prompts.simplify.includes('never build output'), 'the first commit keeps stray files out')
 w = await flow({ change: 'x', ship: false }, bigger, { simplify: { applied: [], noted: ['dup in chat/send.rs'], tests: 'ok', head } })
 check(w.r.next.includes('dup in chat/send.rs'), `without a pull request of its own, the caller is told to note them: ${w.r.next}`)
+w = await flow({ change: 'x', ship: false, check: ['a finding'] }, bigger, { simplify: { applied: [], noted: ['dup in chat/send.rs'], tests: 'ok', head }, review: { ...nothing, needsUser: [{ summary: 'pick one' }] } })
+check(w.r.blocked.includes('pick one') && w.r.next.includes('open the pull request') && w.r.next.includes('dup in chat/send.rs'), `a pull request that waits on a question gets them too: ${w.calls} ${w.r.next}`)
 w = await flow({ change: 'x' }, bigger, { simplify: null })
 check(w.calls.join() === 'plan,simplify' && w.r.unfinished.includes('simplify'), `a simplify step that never answered stops the run: ${w.calls}`)
 w = await flow({ change: 'main', tier: 'full' }, run(['apps/desktop/src/main/index.ts']))

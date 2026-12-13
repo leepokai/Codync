@@ -530,7 +530,7 @@ const report = async () => {
     unfinished: stuck(),
     blocked,
     next: !blocked ? `${HANDOFF}${notedForPr()}`
-      : asks ? `Do not merge: ${blocked}. Commit, push and open the pull request into dev (steps 1 and 2 of docs/guides/clean-code.md#into-dev-through-a-pull-request) with this at the top of its Notes, then ask the user about each item, with its recommendation.`
+      : asks ? `Do not merge: ${blocked}. Commit, push and open the pull request into dev (steps 1 and 2 of docs/guides/clean-code.md#into-dev-through-a-pull-request) with this at the top of its Notes, then ask the user about each item, with its recommendation.${notedForPr()}`
         : `Do not open or merge a pull request: ${blocked}. Report it to the user; the worktree is kept.`,
   }
   // A walk that fails or a step that didn't finish gets no pull request; a question for the user gets one that waits.

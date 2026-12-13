@@ -1019,14 +1019,14 @@ pub(super) fn row(
     runs_on: Option<String>,
 ) -> Value {
     let folder = folder_of(&task, cwd);
-    let writable = task.source.own() && cwd.is_some();
+    let writable = cwd.is_some();
     let mut row = json!({
         "id": task.id, "title": task.title, "status": status, "activity": activity, "thread": task.thread,
         "wait": wait, "cutIn": task.cut_in, "createdAt": task.created_at, "startedAt": task.started_at,
         "endedAt": task.ended_at,
         "result": task.result.map(|r| codync_agent::acp::truncate(&r, WIRE_RESULT)),
-        // The user may write to its thread: the bot's own work, whose thread is still there (parked too); with files
-        // too, which a host from before them doesn't say.
+        // The user may write to its thread, any task's (a routine's run too) whose thread is still there (parked too);
+        // with files too, which a host from before them doesn't say.
         "talk": writable,
         "talkFiles": writable,
         "seat": seat,

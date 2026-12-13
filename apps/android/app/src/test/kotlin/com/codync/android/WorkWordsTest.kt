@@ -150,7 +150,7 @@ class WorkWordsTest {
 
     @Test fun `a thread that takes no message says whose it is, and the bot's own says nothing`() {
         val own = task(WorkStatus.Working)
-        assertEquals("Read only: a routine's run", readOnlyLine(own.copy(source = WorkSource(SourceKind.Routine, "r1"))))
+        assertNull("a routine's run takes messages", readOnlyLine(own.copy(source = WorkSource(SourceKind.Routine, "r1"))))
         assertEquals("Read only: another bot's request", readOnlyLine(own.copy(source = WorkSource(SourceKind.Request))))
         assertNull(readOnlyLine(own))
         assertEquals("Started by Cursor (MCP)", startedByLine(own.copy(startedBy = StartedBy("Cursor")), english))

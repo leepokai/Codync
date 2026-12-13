@@ -386,7 +386,7 @@ test('a message to a working thread waits with Send now and Remove, and one to a
   }
 })
 
-test("what the thread puts in the chat is answered in its open thread too, and a routine's run is read only", async () => {
+test("what the thread puts in the chat is answered in its open thread too, and a routine's run takes messages", async () => {
   const { browser, page } = await attach()
   const name = `Work thread card e2e ${Date.now()}`
   let botId: string | undefined
@@ -407,15 +407,13 @@ test("what the thread puts in the chat is answered in its open thread too, and a
     await expect(threadStatus(details)).toContainText('Working')
     await closeThread(details)
 
-    // A routine's run can be read and stopped, not written to.
+    // A routine's run is a thread like any other: it takes the user's messages.
     const { routine } = await api<{ routine: { id: string } }>(page, 'saveRoutine', { botId, name: 'Digest', instruction: HOLD, triggers: [{ type: 'webhook' }] })
     await api(page, 'runRoutine', { botId, id: routine.id })
     const run = await openThread(details, row(details, 'Threads', 'Digest'))
-    await expect(run.locator('.work-thread-read-only')).toHaveText("Read only: a routine's run")
-    await expect(run.getByRole('textbox', { name: 'Message this thread' })).toHaveCount(0)
-    await run.locator('.work-thread-read-only').getByRole('button', { name: 'Stop', exact: true }).click()
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Stop', exact: true }).click()
-    await expect(run.locator('.work-thread-read-only').getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
+    await expect(run.locator('.work-thread-read-only')).toHaveCount(0)
+    await typeInThread(details, 'skip staging tonight')
+    await expect(run.getByText('skip staging tonight')).toBeVisible()
   } finally {
     await cleanUp(page, botId)
     await browser.close()

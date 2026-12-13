@@ -818,11 +818,12 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
 }
 
 /// Sends what `task` came to where its source reads it: the bot's own work, as a turn in the chat it was started
-/// from (its own, or its chat in a group, `chat::group::speak`); a routine run, as the routine's message there; a
-/// thread the user started, nowhere (they read it there). A report that can't be handed on stays on its task for the
+/// from (its own, or its chat in a group, `chat::group::speak`); a routine run, as the routine's message there, and
+/// once that was posted, as the bot's own work (a message reopened it, `sources::run_over`); a thread the user
+/// started, nowhere (they read it there). A report that can't be handed on stays on its task for the
 /// next host start.
 fn deliver(hub: &Hub, bot: &str, task: &Task) {
-    if task.source.is_bot() {
+    if task.source.is_bot() || sources::run_over(hub, task) {
         // With where its work is, as its worktree stands now.
         let Some(report) = task.report.clone().map(|report| Report { worktree: task.worktree.clone(), ..report })
         else {

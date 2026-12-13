@@ -147,8 +147,7 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   the archive and takes no seat or hop check. One with no follower comes back to go on once it may and there is room;
   refused, it stays archived. Refused for a
   stopped task (`stopped`: add a new one), a thread that is gone (`gone`), a thread the user started (`users`; a
-  [plan thread](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads) opened from the chat aside), for a
-  routine's run (read only, as [its thread](#talking-to-a-thread) is), and under a
+  [plan thread](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads) opened from the chat aside), and under a
   ceiling, as `add_task` is. `answer_thread`'s late answer goes the same way but never reopens an ended task
   (`ended`: that answer came too late). Each report the bot reads names its
   task's id, so it can tell that thread to go on.
@@ -311,8 +310,14 @@ chat's own queue: nothing here is a second copy of it.
   a restart isn't there. Nothing is added when the user wrote nothing. The same words join the task's `notes`, so
   a session that starts the task again reads them: once per turn (a turn a fallback retries doesn't add them again),
   and never the opening message of a thread the user started, which its brief already holds (`prompts::opening`).
-- **Read-only threads.** A routine's run refuses a message (`"<title>" is a routine's
-  run: it can be read and stopped, not written to`): its result has an owner already. A task that hasn't started has no thread yet (`"<title>" hasn't started yet: there is nothing to
+- **A routine's run takes messages** as any task's thread does (the bot's `tell_thread` too, `reply` and `now`
+  included; [threads talking to each other](#threads-talking-to-each-other) as well), and is renamed, given a model
+  or permissions the same way: it is a task thread with its routine's parts on top (its trigger and time limit, its
+  result posted as the routine's message, `send_message` refused, no restart after a crash, retry as a new run). What
+  the user wrote to it while it ran ends the run's result, quoted under `While it ran, you wrote to it:`
+  (`prompts::run_result`, as a task's report carries `told`); what the chat passed on before it started follows the
+  routine's prompt (`prompts::run_prompt`). Once its result is posted, a message reopens it as any task, and what it
+  comes to then is reported to the bot's chat as the bot's own work is (`sources::run_over`). A task that hasn't started has no thread yet (`"<title>" hasn't started yet: there is nothing to
   write to`), and one whose thread is gone can't be picked up (`"<title>" ended too long ago to write to: add new
   work instead`). `work[].talk` says which tasks take a message, so no client guesses.
 - **What the thread shares stays in the chat.** Its cards, files, voice notes and artifacts are the chat's entries
@@ -366,7 +371,7 @@ What is owed is kept (`fallback.handoff.<thread>`), so a host restart in between
 actor isn't running (it ended, or came back from the archive) owes the same when it is switched
 (`agent::bot::owe_switch`): its saved session is let go for another agent, kept for another login of the same one; one whose worktree went
 moves back to its task's folder first, as a message to it does.
-Refused, with nothing changed: a routine's run (`read_only`), as its messages are; an agent
+Refused, with nothing changed: an agent
 that isn't installed (`not_installed`); a login known to be signed out (`signed_out`: the computer's last check, so a
 login that expired since fails at its next turn and asks to sign in there, as any turn does); a login profile of
 another agent. A thread that ended over a week ago comes back from the archive first, as a message to it does. Each
@@ -415,8 +420,7 @@ a menu (`setThreadOptions {botId, taskId, mode?, fastMode?, compaction?, follow?
   the threads' agent (`work::follow`), and a change of Fast mode alone there is `applied: "thread"`.
 
 The thread switches at once, as a change of the bot's reaches it (`Cmd::Reconfigure`: a running turn from its next
-tool call where the agent can). Refused: a routine's run and a plan thread (`read_only`; a plan
-thread's footer reads Read only). Event: `thread_options_set` (`mode`, `fastMode`, `compaction` kind, `follow`,
+tool call where the agent can). Refused: a plan thread (`read_only`; its footer reads Read only). Event: `thread_options_set` (`mode`, `fastMode`, `compaction` kind, `follow`,
 `applied`).
 
 ## How a thread's session begins
@@ -763,8 +767,8 @@ these names (the chat's are unchanged):
 ### Who talks to whom
 
 Every working thread of one bot takes part, whoever started it: the bot's chat (`add_task`), the user, or an outside
-app over [MCP](mcp-access.md) that picked this bot. Not a plan thread (it only reads), a routine's run (its result has
-an owner elsewhere), another bot's threads (a thread reaches another bot through its chat, `ask_chat`), and never
+app over [MCP](mcp-access.md) that picked this bot, or a routine's run. Not a plan thread (it only reads), another
+bot's threads (a thread reaches another bot through its chat, `ask_chat`), and never
 threads without a bot, which don't talk to each other at all (`peer::takes_part`; refused as `excluded`).
 
 Each thread works at one access level, as a cap (`peer::level`), the same one an app's call sees it at

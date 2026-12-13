@@ -2190,7 +2190,6 @@
   "Pause bot-to-bot work near usage limit": "Pausar el trabajo entre bots cerca del límite de uso",
   "Near an agent's usage limit, work bots hand each other without you pauses until you press Continue.": "Cerca del límite de uso de un agente, el trabajo que los bots se pasan sin ti se pausa hasta que pulses Continuar.",
   "Starts at": "Desde",
-  "Read only: a routine's run": "Solo lectura: ejecución de una rutina",
   "Read only: another bot's request": "Solo lectura: solicitud de otro bot",
   "Git repository": "Repositorio de Git",
   "Not a git repository": "No es un repositorio de Git",

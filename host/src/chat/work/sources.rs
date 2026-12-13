@@ -3,7 +3,7 @@
 //! takes no turn of the bot's: its last message is the routine's message in the chat, as a run in the chat posted it.
 
 use super::tasks::{self, FolderKind, Setup, Source, Status, Task};
-use super::{Failure, MAX_BRIEF, MAX_TITLE, NOT_STARTED, dispatch, end, ended};
+use super::{Failure, MAX_BRIEF, MAX_TITLE, NOT_STARTED, dispatch, end, ended, prompts};
 use crate::agent::bot::Cmd;
 use crate::analytics::errors::host_error;
 use crate::analytics::{self, Event};
@@ -265,6 +265,13 @@ pub(super) fn resumed(hub: &Arc<Hub>, cfg: &BotConfig) {
     }
 }
 
+/// Whether `task` is a routine's run whose result its routine already has (its run is over), reopened since by a
+/// message to its thread: what it comes to now is reported to the bot's chat, as the bot's own work is.
+pub(super) fn run_over(hub: &Hub, task: &Task) -> bool {
+    let Source::Routine { run, .. } = &task.source else { return false };
+    hub.routines.run(run).is_none_or(|r| !r.status.active())
+}
+
 /// Sends what `task` (ended, or stopped while it waited) came to where its source reads it. Whether it arrived:
 /// if not, its report stays for the next host start.
 pub(super) fn deliver(hub: &Hub, bot: &str, task: &Task) -> bool {
@@ -283,7 +290,14 @@ fn routine_result(hub: &Hub, bot: &str, task: &Task, run: &str) -> Result<()> {
     let outcome = task.report.as_ref().map(|report| &report.outcome);
     let (status, detail, text) = match (task.status, task.failure, outcome) {
         (Status::Stopped, ..) | (.., None) => (Run::Cancelled, Some(routines::STOPPED_BY_USER.to_owned()), None),
-        (_, _, Some(Ok(text))) => (Run::Succeeded, None, Some(text.clone()).filter(|text| !text.is_empty())),
+        (_, _, Some(Ok(text))) => {
+            let told = task.report.as_ref().map_or(&[][..], |report| report.told.as_slice());
+            (
+                Run::Succeeded,
+                None,
+                Some(text.clone()).filter(|text| !text.is_empty()).map(|t| prompts::run_result(t, told)),
+            )
+        }
         (_, Some(Failure::TimedOut), Some(Err(_))) => (Run::Failed, Some(routines::TIMED_OUT.to_owned()), None),
         (_, Some(Failure::Restart | Failure::Lost), Some(Err(why))) => (Run::Interrupted, Some(why.clone()), None),
         (_, Some(Failure::Start), Some(Err(why))) => {
@@ -392,6 +406,31 @@ mod tests {
             (&state["runs"][0]["status"], &state["runs"][0]["detail"]),
             (&json!("interrupted"), &json!(super::super::CUT_OFF))
         );
+    }
+
+    #[tokio::test]
+    async fn a_runs_result_notes_what_the_user_wrote_to_it_while_it_ran() {
+        let hub = crate::chat::calls::context::tests::hub();
+        hub.store.save_bot(&crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp")).expect("saved");
+        let routine = json!({"id": "r", "botId": "b1", "name": "Digest", "instruction": "x", "triggers": [],
+            "enabled": true, "createdAt": 0, "updatedAt": 0, "nextRuns": [], "webhookKey": "k", "deleted": false});
+        let run = json!({"id": "run", "routineId": "r", "botId": "b1", "status": "running", "createdAt": 0,
+            "finishedAt": null, "detail": null, "event": null, "deliveryId": null, "boxed": true});
+        let state = json!({"routines": [routine], "runs": [run]});
+        hub.store.kv_set("routines.v1", &state.to_string()).expect("saved");
+        hub.routines.restore(&hub.store).expect("restored");
+        let task: Task = serde_json::from_value(json!({"id": "t", "title": "Digest", "brief": "x", "status": "done",
+            "order": 1, "createdAt": 0, "thread": "t1", "source": {"kind": "routine", "id": "r", "run": "run"},
+            "report": {"task": "t", "title": "Digest", "outcome": {"Ok": "Three new issues."}, "hops": 0,
+                "told": ["skip staging"]}}))
+        .expect("a task");
+
+        assert!(!run_over(&hub, &task), "its result goes to its routine");
+        assert!(deliver(&hub, "b1", &task));
+        assert!(run_over(&hub, &task), "reopened now, it reports to the bot's chat");
+        let posted = hub.store.entry(&routines::reply_id("run")).expect("its result in the chat");
+        let text = posted.data["text"].as_str().unwrap_or_default();
+        assert!(text.starts_with("Three new issues.") && text.contains("> skip staging"), "{text}");
     }
 
     #[test]

@@ -249,10 +249,10 @@ function contextOf(raw: unknown): { context?: WorkContext } {
   return typeof used === 'number' && typeof size === 'number' && size > 0 ? { context: { used, size } } : {}
 }
 
-/** The user may rename it (`renameWork`): the bot's own work and the user's threads, not a routine's run or another
- * bot's request, whose owner named it. */
+/** The user may rename it (`renameWork`): any thread, a routine's run too; not another bot's request, whose owner
+ * named it. */
 export function canRename(task: WorkTask): boolean {
-  return !task.source
+  return task.source?.kind !== 'request'
 }
 
 /** It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card. */
@@ -836,8 +836,6 @@ export function cardAsk(card: TaskCard, tr: Translate): string {
 export function readOnlyReason(task: Pick<WorkTask, 'talk' | 'source'>): string | null {
   if (task.talk) return null
   switch (task.source?.kind) {
-    case 'routine':
-      return "Read only: a routine's run"
     case 'request':
       return "Read only: another bot's request"
     default:

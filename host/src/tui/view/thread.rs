@@ -8,7 +8,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 
-use super::super::app::{App, Bot, Entry, Folder, Kind, Source, WorkStatus, WorkTask, nested, tilde};
+use super::super::app::{App, Bot, Entry, Folder, Kind, WorkStatus, WorkTask, nested, tilde};
 use super::super::l10n::{fill, tr};
 use super::super::manage::{Fetched, PlanLink, ThreadSheet};
 use super::super::md::{self, truncate};
@@ -105,13 +105,6 @@ fn pull_words(pr: &Pull) -> (String, String) {
         Checks::Pending => " …",
     });
     (format!("#{}", pr.number), format!("{state}{checks}"))
-}
-
-/// Why a task's thread takes no message, where a client says so: its result has an owner already.
-fn read_only(task: &WorkTask) -> Option<Cow<'static, str>> {
-    Some(match task.source.as_ref()? {
-        Source::Routine => tr("Read only: a routine's run"),
-    })
 }
 
 /// What the transcript's keys are for.
@@ -368,7 +361,7 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         &thread_keys(
             live,
             s.pr(task).is_some(),
-            task.is_some_and(|t| app.renames(t)),
+            task.is_some() && app.renames(),
             keys,
             task.map(FallbackKeys::of).unwrap_or_default(),
             PlanKeys { plan: task.is_some_and(|t| t.is_plan() && t.plan_doc.is_some()), links: !links.is_empty() },
@@ -376,13 +369,10 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         ),
         t.dim.patch(t.panel),
     );
-    // Between the transcript and the keys: what waits in the thread over its composer, or why it has none.
+    // Between the transcript and the keys: what waits in the thread over its composer.
     let mut bottom = foot;
     if talks {
         bottom = thread_composer(buf, inner, app, s, foot);
-    } else if let Some(why) = task.and_then(read_only) {
-        bottom = foot - 1;
-        put(buf, inner.x, bottom, inner.width, &format!(" {why}"), t.dim.patch(t.panel));
     }
     // Over them: what the thread's agent runs in the background, as a chat's capsule shows its tasks.
     if let Some((what, since)) = task.and_then(|task| task.background.as_ref()) {
@@ -860,7 +850,8 @@ mod tests {
             &mut app,
             &json!([{"id": "i", "title": "Fix login", "status": "working", "thread": "thread-1", "talk": true,
                 "folder": "/Users/me/code/app"},
-            {"id": "r", "title": "Digest", "status": "working", "thread": "thread-2", "source": {"kind": "routine"}}
+            {"id": "r", "title": "Digest", "status": "working", "thread": "thread-2", "source": {"kind": "routine"},
+                "talk": true}
             ]),
         );
         let entry = |seq: i64, data: serde_json::Value| {
@@ -897,12 +888,9 @@ mod tests {
         assert!(lines[composer - 1].ends_with("queued · esc · S sends now · D removes · E edits"), "{lines:?}");
         assert_eq!(lines[composer + 1], "↵ sends after this turn · esc");
 
-        // Read-only threads: no composer, one quiet line saying why.
+        // A routine's run takes messages as any thread does.
         let run = draw(&app, &ThreadSheet::new("a".into(), "r".into(), "thread-2".into()));
-        assert!(
-            at(&run, "Read only: a routine's run").is_some() && at(&run, "Message this thread").is_none(),
-            "{run:?}"
-        );
+        assert!(at(&run, "Message this thread").is_some(), "{run:?}");
 
         // What its agent runs in the background: one line over the composer, as a chat's capsule.
         bot(

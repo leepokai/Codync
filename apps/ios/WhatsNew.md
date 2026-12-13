@@ -8,9 +8,11 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.62.1
 ### zh-Hant
+- 例行任務的執行現在跟一般 thread 一樣：可以直接寫訊息給它、改名、換模型或權限。執行中寫的話會附在它的結果裡。
 - 修正：剛換掉機器人的 agent 時打開它的聊天，輸入框旁的模型選項有時會把舊的 agent 存回去。
 - 修正：在機器人詳細資料往下捲很遠後切換分頁，頁面有時一片空白。
 ### en-US
+- A routine's run is now a thread like any other: you can write to it, rename it, or change its model or permissions. What you write while it runs is quoted in its result.
 - Fixed: opening a bot's chat right after its agent was changed could make the model chip save the old agent back.
 - Fixed: switching tabs in a bot's details after scrolling far down could leave the page blank.
 

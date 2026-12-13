@@ -1,8 +1,9 @@
 //! Talking to a thread: the user writes to the thread that works, or worked, one of the bot's own tasks, as to a
 //! chat. The thread is a bot with an actor, so the message is a message in the thread's own chat: it waits behind a
 //! running turn, can be sent now or removed, and starts a turn when none runs. A task that ended is reopened by
-//! the first message, and reports again when that turn ends. A routine's run and another bot's request take none:
-//! their result has an owner already. The bot's chat talks to a thread in `tell`, with the pieces here.
+//! the first message, and reports again when that turn ends. A routine's run takes words as any thread does: what the
+//! user wrote while it ran is noted in the run's result, and once that result is posted a reopened run answers in
+//! its thread alone (`sources::deliver`). The bot's chat talks to a thread in `tell`, with the pieces here.
 
 use super::tasks::{self, Source, Status, Task};
 use super::{prompts, worktree};
@@ -20,20 +21,8 @@ const TOLD_KEPT: usize = 20;
 /// A message a thread didn't take, with why for analytics (`category`).
 pub use crate::analytics::Refused;
 
-/// Whether `task` takes words at all: the bot's own work does; a routine's run and another bot's request have an
-/// owner for their result already.
-pub(super) fn writable(task: &Task) -> Result<()> {
-    let whose = match &task.source {
-        Source::Bot | Source::User => return Ok(()),
-        Source::Routine { .. } => "a routine's run",
-    };
-    let why = format!("\"{}\" is {whose}: it can be read and stopped, not written to", task.title);
-    Err(Refused::error("read_only", why))
-}
-
 /// The thread that takes the user's messages for `task`, or why it takes none.
 pub(super) fn thread_of(store: &Store, task: &Task) -> Result<BotConfig> {
-    writable(task)?;
     let title = &task.title;
     let Some(thread) = task.thread.as_deref() else {
         let why = format!("\"{title}\" hasn't started yet: there is nothing to write to");
@@ -321,22 +310,19 @@ mod tests {
     }
 
     #[test]
-    fn only_the_bots_own_work_whose_thread_is_there_takes_a_message() {
+    fn any_task_whose_thread_is_there_takes_a_message() {
         let hub = hub();
         let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
         let refusal = |task: &Task| thread_of(&hub.store, task).expect_err("refused");
         let refused = |task: &Task| refusal(task).to_string();
         let category = |task: &Task| refusal(task).downcast_ref::<Refused>().map(|refused| refused.category);
         assert_eq!(category(&task(&json!({}))), Some("gone"));
-        assert_eq!(category(&task(&json!({"source": {"kind": "routine", "id": "r", "run": "u"}}))), Some("read_only"));
         assert_eq!(category(&task(&json!({"status": "waiting", "thread": null}))), Some("not_started"));
         assert_eq!(refused(&task(&json!({}))), "\"Fix login\" ended too long ago to write to: add new work instead");
         hub.store.save_bot(&thread).expect("saved");
         assert_eq!(thread_of(&hub.store, &task(&json!({}))).expect("its thread").id, "thread-1");
-        assert_eq!(
-            refused(&task(&json!({"source": {"kind": "routine", "id": "r", "run": "u"}}))),
-            "\"Fix login\" is a routine's run: it can be read and stopped, not written to"
-        );
+        let run = task(&json!({"source": {"kind": "routine", "id": "r", "run": "u"}}));
+        assert_eq!(thread_of(&hub.store, &run).expect("a routine's run takes words too").id, "thread-1");
         assert_eq!(
             refused(&task(&json!({"status": "waiting", "thread": null}))),
             "\"Fix login\" hasn't started yet: there is nothing to write to"

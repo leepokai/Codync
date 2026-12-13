@@ -483,8 +483,8 @@ differs from the text above:
 - **Terminal**: the transcript page has the composer under the steps. `i` or `↵` gives it the keys (so `q`, `T`,
   `X` type), `↵` sends, `⇧↵` / `^j` is a new line, `esc` gives the keys back. What waits shows over the composer
   as in the chat, with the chat's keys: `S` sends the next one now, `D` takes back the last. The heading has `⎇
-  <branch>` or the folder (home as `~`) after the status. A routine's run and another bot's request have no
-  composer and one dim line: `Read only: a routine's run`, `Read only: another bot's request`. The composer's
+  <branch>` or the folder (home as `~`) after the status. Another bot's request has no
+  composer and one dim line: `Read only: another bot's request` (a routine's run takes messages as any thread). The composer's
   placeholder is `Message this thread`. What the thread put in the bot's chat (the entries `app::is_shared` names:
   cards, answered or not, a sign-in, files, voice notes, artifacts) shows among the steps where it came as the chat
   draws it (`view::transcript::shared_entry_lines`): a waiting card whole, with its keys, an answered one as its
@@ -547,8 +547,8 @@ The rules are one set, written three times: `apps/desktop/src/shared/work.ts` (`
   under it. iPhone and Android: they leave the transcript for the chat's tray above the composer, with the same
   two buttons. On the desktop a message that never arrived has Resend and Delete, and one dropped by Stop reads
   `Not sent — stopped`; the phones show the chat's own lines for both.
-- **Read-only threads**: no composer and one quiet line, `Read only: a routine's run` or `Read only: another bot's
-  request`, with Stop beside it while it runs. An own task whose thread is gone (`talk` false) has neither.
+- **Read-only threads**: no composer and one quiet line, `Read only: another bot's request`, with Stop beside it
+  while it runs. A routine's run is not one: it takes messages as any thread does. An own task whose thread is gone (`talk` false) has neither.
 - **Where line.** Every client writes the computer's home (`hello.home`) as `~`, with one rule (`homeRelative`,
   the terminal's `tilde`): at a separator boundary only, `/` or `\`; any other path shows whole and is cut in the
   middle.
@@ -560,7 +560,7 @@ The rules are one set, written three times: `apps/desktop/src/shared/work.ts` (`
 **What no test covers.** The desktop's Playwright spec (`e2e/work.spec.ts`) and the phones' Maestro flow
 (`apps/maestro/tasks.yaml`) walk opening a thread from its row, writing to a working thread (the message waits,
 Send now and Remove show) and, on the desktop, reopening a done task, a card's line in an open thread that shows
-the card in the chat and turns `Answered` once it is answered there, and a routine run's read-only line. Neither
+the card in the chat and turns `Answered` once it is answered there, and writing to a routine's run. Neither
 has a step for: copying the path from the header, the git state line and its button, Escape, Resend of a failed
 message, a shared line on the phones, or a Windows path in the where line.
 Whether a real iPhone, a real Android phone, and the desktop on Linux and Windows were looked at is not recorded

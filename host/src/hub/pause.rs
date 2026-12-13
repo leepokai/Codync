@@ -21,12 +21,17 @@ pub struct Pause {
     transition: Mutex<()>,
     state: Mutex<State>,
     wake: Condvar,
+    /// A pause that stopped saving: a prompt waiting for its outcome wakes here and reads the gate.
+    resolved: tokio::sync::Notify,
 }
 
 #[derive(Default)]
 struct State {
     /// Bots whose pause transaction has closed admission.
     blocked: HashSet<String>,
+    /// Bots whose pause is still saving: admission is closed, but the flag isn't stored yet and a refused
+    /// save reopens the gate, so this is not yet a pause the bot has.
+    pending: HashSet<String>,
     /// How many pauses each bot has committed. A request made before one is refused even after a resume.
     epochs: HashMap<String, u64>,
     /// Prompt writes admitted before a pause: the transition waits for them to reach the agent.
@@ -47,17 +52,31 @@ pub(super) struct PendingPause<'a> {
 }
 
 impl PendingPause<'_> {
+    /// The save landed: the bot has this pause. `Drop` ends the transaction either way, so the pending mark
+    /// and the waiters' wake are its. The mark goes in the same lock as the record, so no reader sees the bot
+    /// closed but not yet paused.
     pub(super) fn commit(mut self) {
-        self.pause.state.locked().record_pause(self.bot);
+        {
+            let mut state = self.pause.state.locked();
+            state.pending.remove(self.bot);
+            state.record_pause(self.bot);
+        }
         self.reopen = false;
     }
 }
 
 impl Drop for PendingPause<'_> {
+    /// Ends the transaction: committed, or refused by its save, which opens admission again. A prompt waiting
+    /// on `Pause::settled` wakes here and reads the gate as it now is.
     fn drop(&mut self) {
-        if self.reopen {
-            self.pause.unblock(self.bot);
+        {
+            let mut state = self.pause.state.locked();
+            state.pending.remove(self.bot);
+            if self.reopen {
+                state.blocked.remove(self.bot);
+            }
         }
+        self.pause.resolved.notify_waiters();
     }
 }
 
@@ -89,6 +108,7 @@ impl Pause {
     }
 
     pub(super) fn prepare_pause<'a>(&'a self, bot: &'a str) -> PendingPause<'a> {
+        self.state.locked().pending.insert(bot.to_owned());
         let reopen = self.close_and_drain(bot, self.state.locked());
         PendingPause { pause: self, bot, reopen }
     }
@@ -135,6 +155,46 @@ impl Pause {
     pub fn generation(&self, bot: &str) -> Generation {
         let state = self.state.locked();
         Generation { epoch: state.epochs.get(bot).copied().unwrap_or(0), blocked: state.blocked.contains(bot) }
+    }
+
+    /// [`Self::generation`] for a message's arrival, read once: `blocked` means a pause the bot *has*, not one whose
+    /// save has only closed admission so far. A message that arrives during that save arrived before the pause it may
+    /// become, so it is not refused as if it had reached a paused bot; one that arrives at a committed pause says so
+    /// here, and one sent after the resume that follows still says so (a resume does not move the generation).
+    pub fn arrival(&self, bot: &str) -> Generation {
+        let state = self.state.locked();
+        Generation {
+            epoch: state.epochs.get(bot).copied().unwrap_or(0),
+            blocked: state.blocked.contains(bot) && !state.pending.contains(bot),
+        }
+    }
+
+    /// Waits, up to the prompt-write deadline, for a pause that is still saving to commit or be refused.
+    /// Admission is closed while it saves; a refused save reopens it and leaves the bot unpaused, so a turn
+    /// must not be refused (or read as paused) for a pause the bot never got.
+    pub async fn settled(&self, bot: &str) {
+        let deadline = Instant::now() + PROMPT_WRITE_TIMEOUT;
+        loop {
+            let wait = self.resolved.notified();
+            tokio::pin!(wait);
+            wait.as_mut().enable();
+            if !self.pending(bot) {
+                return;
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                tracing::error!(%bot, "a pause stayed unsaved past its deadline; admitting against the closed gate");
+                return;
+            }
+            if tokio::time::timeout(left, wait).await.is_err() {
+                return;
+            }
+        }
+    }
+
+    /// Whether a pause of `bot` is still saving (admission closed, flag not stored).
+    fn pending(&self, bot: &str) -> bool {
+        self.state.locked().pending.contains(bot)
     }
 
     /// Admits a prompt on the current committed epoch while the gate is open. A saved pause followed by a resume
@@ -237,6 +297,40 @@ mod tests {
         );
         release.send(()).unwrap();
         waiting.recv_timeout(Duration::from_secs(1)).expect("the second transition ran after the first");
+    }
+
+    /// A refused save reopens admission without advancing the generation, so a prompt waiting for it
+    /// settles free to go.
+    #[tokio::test]
+    async fn a_refused_pause_settles_with_admission_open_again() {
+        let pause = std::sync::Arc::new(Pause::default());
+        let saving = pause.prepare_pause("bot");
+        let waiter = tokio::spawn({
+            let pause = pause.clone();
+            async move { pause.settled("bot").await }
+        });
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert!(!waiter.is_finished(), "a pause that was still saving settled early");
+        drop(saving);
+        tokio::time::timeout(Duration::from_secs(1), waiter).await.expect("a refused pause settles").unwrap();
+        assert!(!pause.blocked("bot"));
+        assert_eq!(pause.epoch("bot"), 0, "a refused save advanced the generation");
+    }
+
+    /// A committed pause settles with the gate still closed, so the prompt that waited is refused.
+    #[tokio::test]
+    async fn a_committed_pause_settles_with_admission_closed() {
+        let pause = std::sync::Arc::new(Pause::default());
+        let saving = pause.prepare_pause("bot");
+        let waiter = tokio::spawn({
+            let pause = pause.clone();
+            async move { pause.settled("bot").await }
+        });
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        saving.commit();
+        tokio::time::timeout(Duration::from_secs(1), waiter).await.expect("a committed pause settles").unwrap();
+        assert!(pause.blocked("bot"));
+        assert_eq!(pause.epoch("bot"), 1);
     }
 
     #[test]

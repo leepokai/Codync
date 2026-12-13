@@ -67,8 +67,8 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
     } else {
         // `/skill …` reaches the agent as "read this skill first"; the chat keeps what was typed.
         let prompt = crate::chat::prompt::of_entry(hub, cfg, e);
-        // The owner's generation, read once. A thread has no pause generation of its own.
-        let arrived = hub.pause.generation(cfg.owner());
+        // The owner's pause as the message arrives, read once. A thread has no pause generation of its own.
+        let arrived = hub.pause.arrival(cfg.owner());
         hub.send_cmd(
             &cfg.id,
             Cmd::Send {
@@ -117,8 +117,9 @@ fn hand_on_again(hub: &Hub, e: &Entry) -> analytics::QueuedRestore {
         return analytics::QueuedRestore::TaskEnded;
     }
     let prompt = crate::chat::prompt::of_entry(hub, &cfg, e);
-    // The owner's generation, read once, as `hand_on` does. A thread has no pause generation of its own.
-    let arrived = hub.pause.generation(cfg.owner());
+    // The owner's pause as the message arrives, read once, as `hand_on` does. A thread has no pause generation of its
+    // own.
+    let arrived = hub.pause.arrival(cfg.owner());
     let sent = hub.send_cmd(
         &cfg.id,
         Cmd::Send {

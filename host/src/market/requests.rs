@@ -305,7 +305,7 @@ fn complete(hub: &Arc<Hub>, e: &Entry, id: &str, kind: NoteKind, note: &str) -> 
         // The reply thread answers the card. It has no pause generation of its own, so the
         // arrival is read on the owning bot, the same way a thread message is in `hand_on`.
         let to = resumed(hub, e, &bot)?;
-        let arrived = hub.pause.generation(&bot);
+        let arrived = hub.pause.arrival(&bot);
         hub.send_cmd(
             &to,
             Cmd::Send {

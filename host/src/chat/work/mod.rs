@@ -1081,6 +1081,21 @@ mod tests {
         assert_eq!(ids(archive::recent(&hub.store, "b1", 0, 10)), ["old"]);
     }
 
+    /// A plan thread runs turns of its own on the bot's agent, so a pause of the bot has to reach it too:
+    /// it is a thread in the bot's box (`in_box`), which is what `pause_targets` starts from.
+    #[test]
+    fn a_plan_thread_is_a_pause_target_of_its_bot() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let plan = BotConfig { id: "thread-plan".into(), thread_of: Some("b1".into()), plan: true, ..cfg.clone() };
+        hub.store.save_bot(&plan).expect("saved");
+
+        let targets: Vec<String> = pause_targets(&hub.store, "b1").into_iter().map(|c| c.id).collect();
+        assert!(targets.contains(&"thread-plan".to_string()), "a plan thread is not a pause target: {targets:?}");
+    }
+
     #[test]
     fn a_threads_approvals_follow_its_bots_when_they_change_and_at_host_start() {
         use crate::chat::calls::context::tests::{bot, hub};

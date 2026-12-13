@@ -191,8 +191,9 @@ fn fire(hub: &Hub, bot: &str, pending: &Pending) -> Result<()> {
         entry.data["status"] = "queued".into();
         hub.set_entry(&entry.id, &entry.data);
         let lane = Lane::main(&entry.bot_id);
-        // The owner's generation, read once, as `hand_on` does. A thread has no pause generation of its own.
-        let arrived = hub.pause.generation(row.config.owner());
+        // The owner's pause as the message arrives, read once, as `hand_on` does. A thread has no pause generation of
+        // its own.
+        let arrived = hub.pause.arrival(row.config.owner());
         hub.send_cmd(
             &row.config.id,
             Cmd::Send {

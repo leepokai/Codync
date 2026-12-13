@@ -280,7 +280,7 @@ pub fn send_again<'a>(hub: &Hub, ids: impl IntoIterator<Item = &'a str>) -> Resu
         entry.data["status"] = "queued".into();
         hub.set_entry(&entry.id, &entry.data);
         let lane = Lane::main(&entry.bot_id);
-        let arrived = hub.pause.generation(bot.config.owner());
+        let arrived = hub.pause.arrival(bot.config.owner());
         hub.send_cmd(
             &bot.config.id,
             Cmd::Send {
@@ -523,7 +523,7 @@ mod tests {
         let lane = Lane::main(&bot);
         invite(&hub, &bot, &lane, &own("junie"), &[], None).unwrap();
         let hi = message(&hub, &lane, "hi");
-        let arrived = hub.pause.generation(&bot);
+        let arrived = hub.pause.arrival(&bot);
         hub.send_cmd(
             &bot,
             Cmd::Send {

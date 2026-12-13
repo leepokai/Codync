@@ -322,6 +322,9 @@ impl Actor {
         // Admission is the last gate before the prompt. A pause that began during session setup has closed it, and
         // one that begins after this point waits until the prompt has reached the agent before it returns.
         super::race_gate::wait("before_prompt_admission").await;
+        // A pause still saving has closed admission but has not reached the bot: a refused save reopens it. Wait
+        // for that transaction so a turn is refused (or starts paused) only for a pause the bot actually got.
+        self.hub.pause.settled(self.cfg.owner()).await;
         let admission = self
             .hub
             .pause

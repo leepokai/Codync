@@ -910,6 +910,28 @@ mod tests {
         assert!(!f.saving);
     }
 
+    /// A form opened on an unpaused bot that another client pauses meanwhile cannot resume it: `changes` diffs
+    /// the form against the snapshot it opened on, so an untouched `paused` is never sent (and a `paused: false`
+    /// the user did not type would be a resume).
+    #[tokio::test]
+    async fn a_save_from_an_older_form_does_not_resume_a_bot_paused_elsewhere() {
+        let mut app = test_app();
+        app.bot_pause = true;
+        let paused = |paused: bool| {
+            Bot::parse(&json!({"id": "b", "name": "B", "backend": "claude", "paused": paused})).expect("a bot")
+        };
+        app.bots.insert("b".into(), paused(false));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+        // The roster is paused by another client while this form is open; the form still holds its own snapshot.
+        app.bots.insert("b".into(), paused(true));
+        f.name.text = "B2".into();
+        let body = f.changes();
+        assert_eq!(body["name"], "B2", "the edit the user made: {body}");
+        assert_eq!(body.get("paused"), None, "an untouched pause is sent, which would resume the bot: {body}");
+    }
+
     #[tokio::test]
     async fn a_bot_whose_threads_run_on_another_agent_asks_for_that_agents_models() {
         let (base, mut requests) = super::super::recording_host().await;

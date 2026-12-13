@@ -849,6 +849,103 @@ async fn a_message_that_arrived_during_a_pause_is_refused_after_resume() {
     );
 }
 
+/// A pause that is refused must not cancel the message that arrived while it was saving: admission was
+/// closed for a save that never became a pause, and the bot is still unpaused. The message runs, and no
+/// "paused" notice is shown for a pause the bot never got.
+#[tokio::test]
+async fn a_refused_pause_does_not_cancel_a_message_that_arrived_while_it_saved() {
+    let gates = Gates::new();
+    let host = gates.host().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+
+    // A pause that fails validation after `prepare_pause` has closed admission: `maxThreads: 0` is refused
+    // by `hub::validate` under the same `emit_lock` the save would use.
+    gates.arm("after_prepare_pause");
+    let (base, token) = (host.base.clone(), host.token.clone());
+    let id = bot.clone();
+    let update = tokio::spawn(async move {
+        let response = reqwest::Client::new()
+            .post(format!("{base}/api/updateBot"))
+            .bearer_auth(token)
+            .json(&json!({"id": id, "paused": true, "maxThreads": 0}))
+            .timeout(Duration::from_secs(60))
+            .send()
+            .await
+            .expect("the test host answers its API");
+        (response.status().as_u16(), response.text().await.unwrap_or_default())
+    });
+    gates.entered("after_prepare_pause").await;
+    host.call("send", json!({"botId": bot, "text": "ARRIVED_WHILE_SAVING", "clientNonce": "saving"})).await;
+    gates.release("after_prepare_pause");
+    let (status, body) = update.await.expect("the update task ran");
+    assert!(status >= 400, "the invalid pause was accepted: {status} {body}");
+
+    let snapshot = host.snapshot().await;
+    assert_eq!(common::bot(&snapshot, &bot)["paused"], false, "the refused pause left the bot paused: {snapshot}");
+    let history = host.call("history", json!({"botId": bot})).await;
+    assert_ne!(
+        user_status(&history, "ARRIVED_WHILE_SAVING").as_deref(),
+        Some("cancelled"),
+        "a message was cancelled for a pause that was refused: {history}"
+    );
+    assert!(
+        !history.to_string().contains("This bot is paused. Resume it to respond."),
+        "a pause notice was shown for a pause that was refused: {history}"
+    );
+    wait_for("the message to reach the agent", async || prompt_blob(&host).contains("ARRIVED_WHILE_SAVING")).await;
+}
+
+/// A turn that reaches the prompt gate while a pause is still saving must not end as a paused start when that
+/// save is refused. Admission was closed for a pause the bot never got: the message the turn carries is not
+/// cancelled and no "paused" notice is shown.
+#[tokio::test]
+async fn a_turn_at_the_prompt_gate_is_not_refused_by_a_pause_whose_save_fails() {
+    let gates = Gates::new();
+    let host = gates.host().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+
+    // The turn waits at the last gate before its prompt.
+    gates.arm("before_prompt_admission");
+    host.call("send", json!({"botId": bot, "text": "WAITING_AT_ADMISSION", "clientNonce": "admission"})).await;
+    gates.entered("before_prompt_admission").await;
+    // A pause that closes admission and then fails validation inside the save (`maxThreads: 0`).
+    gates.arm("after_prepare_pause");
+    let (base, token) = (host.base.clone(), host.token.clone());
+    let id = bot.clone();
+    let update = tokio::spawn(async move {
+        let response = reqwest::Client::new()
+            .post(format!("{base}/api/updateBot"))
+            .bearer_auth(token)
+            .json(&json!({"id": id, "paused": true, "maxThreads": 0}))
+            .timeout(Duration::from_secs(60))
+            .send()
+            .await
+            .expect("the test host answers its API");
+        (response.status().as_u16(), response.text().await.unwrap_or_default())
+    });
+    gates.entered("after_prepare_pause").await;
+    // The turn is past the gate and reads the pause gate only after the transaction has ended.
+    gates.release("before_prompt_admission");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    gates.release("after_prepare_pause");
+    let (status, body) = update.await.expect("the update task ran");
+    assert!(status >= 400, "the invalid pause was accepted: {status} {body}");
+
+    let snapshot = host.snapshot().await;
+    assert_eq!(common::bot(&snapshot, &bot)["paused"], false, "the refused pause left the bot paused: {snapshot}");
+    let history = host.call("history", json!({"botId": bot})).await;
+    assert_ne!(
+        user_status(&history, "WAITING_AT_ADMISSION").as_deref(),
+        Some("cancelled"),
+        "a message was cancelled for a pause that was refused: {history}"
+    );
+    assert!(
+        !history.to_string().contains("This bot is paused. Resume it to respond."),
+        "a pause notice was shown for a pause that was refused: {history}"
+    );
+    wait_for("the message to reach the agent", async || prompt_blob(&host).contains("WAITING_AT_ADMISSION")).await;
+}
+
 /// A paused member's in-flight group-room turn is cancelled too: the room runs it in the member's reply thread,
 /// outside its box, so the pause notice has to reach that thread as well (`work::pause_targets`).
 #[tokio::test]
@@ -1226,7 +1323,7 @@ async fn a_press_queued_before_a_pause_is_refused_after_the_resume() {
     // The press reached the actor and was refused there: the API answers an error that says why, which the pause's
     // own cleanup (which would only expire the card) cannot produce.
     assert!(status >= 400, "the press was accepted after the resume: {status} {body}");
-    assert!(body.contains("paused"), "the refusal does not say why: {body}");
+    assert!(body.contains("a pause ended"), "the refusal does not say why: {body}");
     let history = host.call("history", json!({"botId": bot})).await;
     let now = history["entries"]
         .as_array()
@@ -1327,7 +1424,7 @@ async fn a_press_on_a_card_that_outlived_its_turn_is_refused_after_a_pause() {
 
     // Refused at the actor, not expired by the pause's cleanup: the API answers an error that says why.
     assert!(status >= 400, "a press on a card from before the pause was accepted after the resume: {status} {body}");
-    assert!(body.contains("paused"), "the refusal does not say why: {body}");
+    assert!(body.contains("a pause ended"), "the refusal does not say why: {body}");
     // And the pause's own cleanup ends the card (`pause_changed` → `expire_open_card`), rather than leaving it pending
     // for ever with no turn to answer it. That is also what pins the expiry: without it the card stays pending.
     wait_for("the pause to end the card", async || {

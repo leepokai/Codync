@@ -27,6 +27,8 @@
 //! - `before_prompt_admission` — a turn's setup is done and its prompt is not yet admitted. A
 //!   pause that lands in that gap is refused at admission, and the drain comes round again with
 //!   the queue it must leave for the resume.
+//! - `after_prepare_pause` — a pause has closed admission and its config is not saved yet. A message
+//!   that arrives in that gap arrived before the bot was paused: a refused save must let it run.
 //! - `before_cmd` — the actor has read a command and has not acted on it. A pause can close
 //!   admission in that gap, so a click, an answer or a grant is read while the bot is paused.
 //! - `after_request_begun` — a request's room turn has passed its admission (`chat::team::Requests::begin`)

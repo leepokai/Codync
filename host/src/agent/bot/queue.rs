@@ -48,10 +48,14 @@ impl Actor {
             }
             Cmd::TaskAnswer { prompt, hops } => self.enqueue(Queued::TaskAnswer { prompt, hops }, done_tx).await,
             Cmd::Send { lane, entry_id, mut text, arrived_epoch, arrived_blocked } => {
-                // Arrival is the snapshot from `hand_on`, not `paused()` now. A resume does not move the
-                // epoch, so an equal epoch is not proof the message arrived afterwards: `arrived_blocked`
-                // is that fact. A message that arrived while admission was open is held when this actor
-                // only reads it after a later pause began.
+                // Arrival is the snapshot from `hand_on` (`Pause::arrival`), not `paused()` now. A resume does not
+                // move the epoch, so an equal epoch is not proof the message arrived afterwards: `arrived_blocked`
+                // is that fact. A message that arrived while admission was open — or while a pause was only saving,
+                // which may still be refused — is held when this actor only reads it after a later pause began.
+                //
+                // Wait for a save still in flight first: while it saves, admission is closed and a message must not be
+                // left queued behind a pause the bot never got. The message's own generation is what it arrived with.
+                self.hub.pause.settled(self.cfg.owner()).await;
                 let pause_began_after_arrival = self.hub.pause.epoch(self.cfg.owner()) != arrived_epoch;
                 if arrived_blocked {
                     // A message that reached the paused bot is cancelled whatever it says. It must not
@@ -130,7 +134,7 @@ impl Actor {
                 let admitted = card_epoch(open, self.turn, self.turn_epoch, hub.pause.epoch(&owner))
                     .and_then(|epoch| hub.pause.admit_prompt(&owner, epoch));
                 if !reply.is_closed() && admitted.is_none() {
-                    let _ = reply.send(Err(anyhow!("this bot is paused")));
+                    let _ = reply.send(Err(anyhow!("a pause ended this card")));
                 } else if !reply.is_closed() {
                     // `request_decision`'s card is open: a press on it is the asker's next message.
                     self.expire_abandoned_decisions();
@@ -156,7 +160,7 @@ impl Actor {
                 if !reply.is_closed() {
                     let answer = match &admitted {
                         Some(_ticket) => self.answer_for_user(&answer, &message),
-                        None => Err(anyhow!("this bot is paused")),
+                        None => Err(anyhow!("a pause ended this card")),
                     };
                     let _ = reply.send(answer);
                 }

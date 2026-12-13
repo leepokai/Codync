@@ -165,6 +165,11 @@ impl Hub {
         };
         // Drain admitted writes before taking the event lock. Keep admission closed through the checked save.
         let pending_pause = pausing.then(|| self.pause.prepare_pause(&id));
+        // The pause has closed admission and has not saved yet: a message that arrives here is not one that
+        // arrived at a paused bot, and a refused save must leave it free to run (`Pause::settled`).
+        if pending_pause.is_some() {
+            crate::agent::bot::race_gate::hold_blocking("after_prepare_pause");
+        }
         // Read, check, merge and save under one lock: a section rename in between would otherwise be written back.
         let (before, cfg) = {
             let _g = self.emit_lock.locked();

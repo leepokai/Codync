@@ -135,12 +135,18 @@ pub const PROVIDER_ENV: &[&str] = &[
 
 pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
     let Some(home) = dirs::home_dir() else { return Footprint::default() };
-    let var = |key: &str| env.iter().find(|(k, v)| k == key && !v.is_empty()).map(|(_, v)| PathBuf::from(v));
+    // A launch variable first, else the one the agent inherits from the host.
+    let var = |key: &str| {
+        env.iter()
+            .find(|(k, v)| k == key && !v.is_empty())
+            .map(|(_, v)| PathBuf::from(v))
+            .or_else(|| std::env::var_os(key).filter(|v| !v.is_empty()).map(PathBuf::from))
+    };
     let mut state: Vec<PathBuf> = Vec::new();
     let mut files: Vec<PathBuf> = Vec::new();
     let mut out_env: Vec<(String, String)> = vec![(OUTER_SANDBOX.into(), "1".into())];
     let mut sign_in: Vec<&'static str> = PROVIDER_ENV.to_vec();
-    let set = |key: &str| var(key).is_some() || std::env::var_os(key).is_some_and(|v| !v.is_empty());
+    let set = |key: &str| var(key).is_some();
     match backend {
         "claude" => {
             // A login profile's folder shares the rest with `~/.claude` through links, so both are written.
@@ -249,7 +255,7 @@ mod tests {
     fn unknown_agents_write_their_dot_folder_and_odd_ids_nothing() {
         let home = dirs::home_dir().expect("home");
         assert_eq!(footprint("kimi", &[]).state, [home.join(".kimi")]);
-        assert!(footprint("../x", &[]).state.is_empty());
+        assert_eq!(footprint("../x", &[]).state, Vec::<PathBuf>::new());
     }
 
     #[test]

@@ -31,7 +31,7 @@ impl Profile {
     /// The profile `cfg`'s agent runs under on this computer: a plan thread read only where the sandbox works (else
     /// the plan gate and the agents' own read-only holds, `codync_agent::readonly`), nothing otherwise.
     pub(crate) fn of(cfg: &BotConfig) -> Self {
-        if cfg.plan && usable() { Self::PlanReadOnly } else { Self::Off }
+        if cfg.plan && usable_in(Path::new(&cfg.cwd)) { Self::PlanReadOnly } else { Self::Off }
     }
 }
 
@@ -103,12 +103,49 @@ pub(crate) fn support() -> Support {
     if cfg!(windows) {
         return Support::Unsupported("Codync doesn't run agents in the Windows sandbox yet".into());
     }
+    // Landlock alone can only put an agent's settings back after a turn (over the user's own edits, and not past a
+    // size), and before Linux 6.2 can't stop a read-only file being truncated: plans keep the gate there.
+    if cfg!(target_os = "linux") && codync_sandbox::backend() == codync_sandbox::Backend::Landlock {
+        let why = match codync_sandbox::probe() {
+            Support::Unsupported(reason) => reason,
+            _ => "bubblewrap isn't installed (Landlock alone can't keep an agent's settings read only)".into(),
+        };
+        return Support::Unsupported(why);
+    }
+    // Hidden paths that don't exist yet are covered by their folder, which can't be done inside a writable one.
+    if dirs::home_dir().is_some_and(|home| in_temp(&home)) {
+        return Support::Unsupported(
+            "the home folder is inside a temporary folder, which the sandbox leaves writable".into(),
+        );
+    }
     codync_sandbox::probe()
 }
 
 /// Whether the sandbox can run here at all (fully or with gaps).
 pub(crate) fn usable() -> bool {
     support().is_usable()
+}
+
+/// Why the sandbox can't hold a plan thread working in `folder` read only on this computer, if it can't.
+pub(crate) fn unavailable_in(folder: &Path) -> Option<String> {
+    if let Support::Unsupported(reason) = support() {
+        return Some(reason);
+    }
+    in_temp(folder)
+        .then(|| format!("{} is inside a temporary folder, which the sandbox leaves writable", folder.display()))
+}
+
+/// Whether the sandbox holds a plan thread working in `folder` read only.
+pub(crate) fn usable_in(folder: &Path) -> bool {
+    unavailable_in(folder).is_none()
+}
+
+/// Whether `path` lies in a temporary folder every sandboxed agent may write (`Policy::read_only`).
+fn in_temp(path: &Path) -> bool {
+    let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let path = canonical(path);
+    path.is_absolute()
+        && codync_sandbox::temp_folders().iter().any(|temp| path.starts_with(temp) || path.starts_with(canonical(temp)))
 }
 
 /// The command line that runs `command` (one program and its arguments, as a shell line) under `policy`, through
@@ -136,7 +173,21 @@ mod tests {
         let mut cfg = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
         assert_eq!(Profile::of(&cfg), Profile::Off);
         cfg.plan = true;
+        assert_eq!(Profile::of(&cfg), Profile::Off, "a project in a temporary folder keeps the gate");
+        cfg.cwd = dirs::home_dir().unwrap().to_string_lossy().into_owned();
         assert_eq!(Profile::of(&cfg), if usable() { Profile::PlanReadOnly } else { Profile::Off });
+    }
+
+    #[test]
+    fn a_folder_inside_a_temporary_folder_is_never_held_by_the_sandbox() {
+        let temp = std::env::temp_dir().join(format!("codync-in-temp-{}", std::process::id()));
+        std::fs::create_dir_all(&temp).unwrap();
+        assert!(in_temp(&temp));
+        assert!(in_temp(Path::new("/tmp/project")));
+        assert!(!usable_in(&temp));
+        assert!(unavailable_in(&temp).is_some());
+        assert!(!in_temp(&dirs::home_dir().unwrap()) || !usable());
+        std::fs::remove_dir_all(&temp).unwrap();
     }
 
     #[cfg(unix)]

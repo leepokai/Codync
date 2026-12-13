@@ -196,7 +196,9 @@ thread is told the plan alone, so it must stand on its own.
 Every layer follows from `BotConfig::plan`, never from the bot's mode, so the bot's approvals never loosen a plan
 thread.
 
-**On a computer with the OS sandbox** (macOS Seatbelt; Linux bubblewrap, else Landlock: `crate::sandbox::usable`),
+**On a computer with the OS sandbox** (macOS Seatbelt; Linux bubblewrap, not Landlock alone, which could only put
+locked settings back after a turn; never for a home or project inside a temporary folder, which stays writable:
+`crate::sandbox::usable_in`),
 every agent plans in the user's folder under `PlanReadOnly` ([codync-sandbox](codync-sandbox.md)): the kernel refuses
 every write outside temp folders and the agent's own state, and nothing else holds it. The agent starts and works as
 its bot's does, in the bot's mode (never its read-only or `plan` mode), without the layers below: no read-only config

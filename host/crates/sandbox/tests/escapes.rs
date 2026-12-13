@@ -221,7 +221,7 @@ fn hidden_paths_cant_be_read_but_revealed_ones_can() {
 }
 
 /// A program finds its own folder inside a hidden one (Node's `realpath` stats every folder above it), while what
-/// else those folders hold stays unlisted: DeepSeek's `dsh` failed to start in a bot folder under Codync's hidden
+/// else those folders hold stays unlisted: `DeepSeek`'s `dsh` failed to start in a bot folder under Codync's hidden
 /// data folder. (Listing them fails on macOS; bubblewrap shows only the empty folders on the way to the revealed one.)
 #[test]
 fn a_revealed_folder_deep_in_a_hidden_one_resolves_but_its_parents_stay_unlisted() {

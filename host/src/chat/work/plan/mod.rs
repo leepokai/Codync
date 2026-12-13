@@ -31,6 +31,7 @@ use anyhow::{Context as _, Result, anyhow, ensure};
 use codync_agent::readonly::{self, Hold};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
+use std::path::Path;
 use std::sync::Arc;
 
 pub use prompts::PLAN as PROMPT;
@@ -122,14 +123,13 @@ pub fn open(hub: &Arc<Hub>, bot: &str, opening: Opening) -> Result<String> {
         ));
     }
     let checked = (|| {
-        let full = |cwd: &str| std::path::Path::new(cwd).is_absolute();
+        let full = |cwd: &str| Path::new(cwd).is_absolute();
         ensure!(opening.setup.cwd.as_deref().is_none_or(full), "a thread's folder is a full path");
         let run = opening.setup.over(&crate::agent::fallback::threads(&cfg));
         crate::hub::validate(&run)?;
         Ok(run.backend)
     })();
     let agent = checked.map_err(|error| refuse(hub, Refused::Invalid, &format!("{error:#}")))?;
-    let hold = hold_of(&agent);
     let title: String = opening
         .title
         .lines()
@@ -148,6 +148,7 @@ pub fn open(hub: &Arc<Hub>, bot: &str, opening: Opening) -> Result<String> {
         ..Task::waiting(&title, brief, None, None, 0)
     };
     let folder = task.existing_folder(&cfg)?;
+    let hold = hold_of(&agent, &folder);
     if gate_cant_read(hold, &folder) {
         return Err(refuse(
             hub,
@@ -255,14 +256,15 @@ pub(super) fn prepare_thread(thread: &mut BotConfig, task: &Task) {
     }
     thread.plan = true;
     let on_copy = copy::is_copy(&thread.cwd);
-    thread.fallbacks.retain(|f| on_copy || hold_of(&f.backend).in_place());
+    let cwd = thread.cwd.clone();
+    thread.fallbacks.retain(|f| on_copy || hold_of(&f.backend, &cwd).in_place());
 }
 
 /// What holds agent `backend` read only in a plan thread on this computer: the OS sandbox where it works (every agent
 /// in the user's folder, in its usual mode and permission requests), else the agent's own layer with the gate
-/// (`codync_agent::readonly`).
-pub fn hold_of(backend: &str) -> Hold {
-    if crate::sandbox::usable() { Hold::Sandbox } else { readonly::hold(backend) }
+/// (`codync_agent::readonly`). Not in a `folder` inside a temporary folder: the sandbox leaves those writable.
+pub fn hold_of(backend: &str, folder: &str) -> Hold {
+    if crate::sandbox::usable_in(Path::new(folder)) { Hold::Sandbox } else { readonly::hold(backend) }
 }
 
 /// Whether a plan held by `hold` in `folder` couldn't read its own files: the gate denies every path in Codync's data
@@ -281,7 +283,7 @@ pub fn sandboxed(cfg: &BotConfig) -> bool {
 /// Whether plan thread `cfg` may run a turn on its agent now: one that only a copy holds never runs in the user's
 /// folder (a fallback, or an agent switched to since it opened).
 pub fn holdable(cfg: &BotConfig) -> bool {
-    !cfg.plan || copy::is_copy(&cfg.cwd) || hold_of(&cfg.backend).in_place()
+    !cfg.plan || copy::is_copy(&cfg.cwd) || hold_of(&cfg.backend, &cfg.cwd).in_place()
 }
 
 /// What plan thread `cfg` is told in its instructions, beside a thread's own: how it plans, a copy's folder, and the
@@ -318,13 +320,15 @@ pub(super) fn row_fields(store: &Store, task: &Task, status: Status) -> Map<Stri
         row.insert("hold".into(), json!(Hold::Copy));
     }
     if let Some(thread) = task.thread.as_deref() {
+        let thread_cfg = store.bot(thread).ok().flatten().map(|row| row.config);
         if task.copy_of.is_none()
-            && let Some(row_cfg) = store.bot(thread).ok().flatten()
+            && let Some(cfg) = &thread_cfg
         {
-            row.insert("hold".into(), json!(hold_of(&row_cfg.config.backend)));
+            row.insert("hold".into(), json!(hold_of(&cfg.backend, &cfg.cwd)));
         }
         // Why the OS sandbox doesn't hold it here, so every client can say so (and how to fix it, on Linux).
-        if let codync_sandbox::Support::Unsupported(reason) = crate::sandbox::support() {
+        let folder = thread_cfg.map(|cfg| cfg.cwd).unwrap_or_default();
+        if let Some(reason) = crate::sandbox::unavailable_in(Path::new(&folder)) {
             row.insert("sandboxReason".into(), reason.into());
         }
         if let Ok(Some(plan)) = store.plan(thread, None) {

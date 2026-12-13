@@ -52,6 +52,10 @@
         "stop-early": {
           "reason": "agy acp (1.5.16) sometimes ignores a cancel sent right after the prompt, so the host's kill ends the turn, a row of docs/upstream-agents/antigravity.md",
           "match": "s to end \\(the host's kill, not the agent\\)"
+        },
+        "plan": {
+          "reason": "without the OS sandbox (CI's home is in a temporary folder, so plans keep the gate there) a plan thread works in Antigravity's plan mode, which refuses MCP calls, so it never saves its plan, a row of docs/upstream-agents/antigravity.md",
+          "match": "ended failed without a plan"
         }
       }
     },
@@ -72,6 +76,10 @@
         "stop-early": {
           "reason": "the registry build is agy itself since 1.5.29, and agy acp sometimes ignores a cancel sent right after the prompt, so the host's kill ends the turn, a row of docs/upstream-agents/antigravity.md",
           "match": "s to end \\(the host's kill, not the agent\\)"
+        },
+        "plan": {
+          "reason": "without the OS sandbox (CI's home is in a temporary folder, so plans keep the gate there) a plan thread works in Antigravity's plan mode, which refuses MCP calls, so it never saves its plan, a row of docs/upstream-agents/antigravity.md",
+          "match": "ended failed without a plan"
         }
       }
     },

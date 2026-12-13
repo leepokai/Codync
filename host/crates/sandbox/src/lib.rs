@@ -42,7 +42,7 @@ mod linux;
 mod macos;
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub use env::EnvFilter;
@@ -284,8 +284,27 @@ pub fn snapshot_locked(policy: &Policy) -> Result<Snapshot, Error> {
     Snapshot::take(&at_risk(&policy), &policy.writable)
 }
 
+/// The locked paths inside a writable root that the kernel doesn't keep read-only itself. Bubblewrap mounts an existing
+/// one straight inside a writable root read-only (that root is a mount too, so neither can be renamed away): copying
+/// it would only put back over the user's own later edits, and a big folder would fail the start.
 fn at_risk(policy: &Policy) -> Vec<PathBuf> {
-    policy.locked.iter().filter(|l| policy.writable.iter().any(|w| l.starts_with(w))).cloned().collect()
+    policy
+        .locked
+        .iter()
+        .filter(|l| policy.writable.iter().any(|w| l.starts_with(w)))
+        .filter(|l| !mounted_read_only(l, policy))
+        .cloned()
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn mounted_read_only(path: &Path, policy: &Policy) -> bool {
+    backend() == Backend::Bubblewrap && bwrap::mounts_read_only(path, policy)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn mounted_read_only(_path: &Path, _policy: &Policy) -> bool {
+    false
 }
 
 #[cfg(target_os = "macos")]

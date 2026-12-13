@@ -575,7 +575,7 @@ impl Actor {
         } else {
             Ok(final_text.clone())
         });
-        crate::chat::work::account_streamed(&self.hub, &self.cfg, &self.streamed);
+        work::account_streamed(&self.hub, &self.cfg, &self.streamed);
         let goes_on = self.end_task(|| {
             if stopped {
                 Outcome::Stopped

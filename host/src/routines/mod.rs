@@ -123,7 +123,7 @@ pub struct Run {
 }
 
 /// What a turn streamed, accounted as its text segments closed (`agent::bot::updates::end_seg`).
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Streamed {
     /// Closed text segments.

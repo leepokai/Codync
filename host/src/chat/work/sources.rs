@@ -508,7 +508,7 @@ mod tests {
         let hub = crate::chat::calls::context::tests::hub();
         let bot = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
         hub.store.save_bot(&bot).expect("saved");
-        let thread = crate::store::BotConfig { id: "t1".into(), thread_of: Some("b1".into()), ..bot };
+        let thread = BotConfig { id: "t1".into(), thread_of: Some("b1".into()), ..bot };
         hub.store.save_bot(&thread).expect("saved");
         let routine = json!({"id": "r", "botId": "b1", "name": "Check", "instruction": "x", "triggers": [],
             "enabled": true, "createdAt": 0, "updatedAt": 0, "nextRuns": [], "webhookKey": "k", "deleted": false});
@@ -521,10 +521,10 @@ mod tests {
             "source": {"kind": "routine", "id": "r", "run": "run-s1"}});
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([task]).to_string()).expect("saved");
 
-        let mut first = crate::routines::Streamed::default();
+        let mut first = routines::Streamed::default();
         first.account("Lanzo la generación en segundo plano y actualizo el estado.");
         super::super::account_streamed(&hub, &thread, &first);
-        let mut second = crate::routines::Streamed::default();
+        let mut second = routines::Streamed::default();
         second.account("Listo: informe generado.");
         super::super::account_streamed(&hub, &thread, &second);
 

@@ -55,8 +55,7 @@ struct InstalledConnectorSheet: View {
                 Button(L10n.tr("Remove"), role: .destructive) { withAnimation(Motion.layout) { removing = true } }
                     .buttonStyle(.plain)
                     .foregroundStyle(Palette.danger)
-                    // A second tap on Check again would start the connector twice.
-                    .disabled(busy || (loading && action == .checkAgain))
+                    .disabled(busy)
             }
         }
         .animation(Motion.layout, value: details)
@@ -90,7 +89,8 @@ struct InstalledConnectorSheet: View {
             if let action = lines.reconnect {
                 Button(action == .checkAgain ? L10n.tr("Check again") : L10n.tr("Reconnect")) { reconnect(action) }
                     .buttonStyle(.primary)
-                    .disabled(busy)
+                    // A second tap on Check again would start the connector twice.
+                    .disabled(busy || (loading && action == .checkAgain))
             }
             if let error = page.actionError {
                 Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger).textSelection(.enabled)

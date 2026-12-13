@@ -13,10 +13,10 @@ extension BotStore {
         composerFiles[key] ?? []
     }
 
-    /// `files` join draft `key`; their copies are written off the main thread.
-    func addComposerFiles(_ files: [OutgoingFile], for key: String) {
+    /// `files` join draft `key` (`first`: before those there); their copies are written off the main thread.
+    func addComposerFiles(_ files: [OutgoingFile], for key: String, first: Bool = false) {
         guard !retired, !files.isEmpty else { return }
-        composerFiles[key, default: []] += files
+        composerFiles[key] = first ? files + (composerFiles[key] ?? []) : (composerFiles[key] ?? []) + files
         persistComposerFiles()
         let folder = draftFilesFolder
         Task.detached(priority: .utility) { [weak self] in
@@ -54,7 +54,9 @@ extension BotStore {
     }
 
     private func persistComposerFiles() {
-        let saved = composerFiles.mapValues { $0.map { SavedDraftFile(id: $0.id, name: $0.name) } }
+        let saved = composerFiles.mapValues {
+            $0.map { SavedDraftFile(id: $0.id, name: $0.name, uploaded: $0.uploaded ? true : nil, size: $0.uploaded ? $0.size : nil) }
+        }
         storage.composerDraftFiles[computer.id] = saved.isEmpty ? nil : saved
     }
 
@@ -75,7 +77,7 @@ extension BotStore {
         for (key, saved) in storage.composerDraftFiles[computer.id] ?? [:] {
             let files = saved.compactMap { file in
                 (try? Data(contentsOf: folder.appending(path: file.id.uuidString), options: .mappedIfSafe))
-                    .map { OutgoingFile(id: file.id, name: file.name, data: $0) }
+                    .map { OutgoingFile(id: file.id, name: file.name, data: $0, uploaded: file.uploaded == true, size: file.size) }
             }
             lost += saved.count - files.count
             if !files.isEmpty { restored[key] = files }

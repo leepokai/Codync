@@ -161,8 +161,8 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
             if (setFast != null) Text("Changing the model starts a new agent session. Chat history is kept.", style = Type.caption, color = Palette.secondary)
         }
     }
-    if (store != null && addsLogin != null) CodyncSheet(adding, { adding = false }) { AgentSheet(addsLogin, state, store, opensLogins = true) }
-    CodyncDialog("Another login", aboutSuggested, { aboutSuggested = false }, ABOUT_SUGGESTED, cancel = "OK") { emptyList() }
+    if (store != null && addsLogin != null) CodyncSheet(adding, { adding = false }) { AgentSheet(addsLogin, state, store, opensLogins = true, startLogin = loginProfile.orEmpty()) }
+    NoticeDialog("Another login", aboutSuggested, { aboutSuggested = false }, ABOUT_SUGGESTED)
 }
 
 /** [agents] as the Agent pickers list them, one row per login ("(not installed)" after an agent that isn't), in the app's language. */

@@ -6,7 +6,7 @@ use super::{Actor, Adapter, Reacted, Seg, SegKind};
 use crate::agent::elicitation::Declined;
 use crate::chat::work::plan::gate;
 use crate::hub::BotStatus;
-use crate::remote::push::{self, AlertKind};
+use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use codync_agent::acp::{ELICITATION, Incoming, Permission, Request};
 use codync_agent::events::{Event, Update};
@@ -79,6 +79,7 @@ impl Actor {
     }
 
     pub(super) fn on_update(&mut self, event: Event) {
+        self.heard = Instant::now();
         let turn = self.turn.unwrap_or(0);
         match event {
             Event::Text { text, notice } => {
@@ -334,6 +335,7 @@ impl Actor {
             &format!("{} needs you", self.cfg.name),
             title,
             AlertKind::NeedsInput,
+            AlertSource::Card,
             None,
         );
     }
@@ -380,17 +382,12 @@ impl Actor {
     }
 
     /// A `send_message`: the user's next bubble, in the turn's lane, right away. In a chat of the bot's, its own or a
-    /// group's (where the room reads it as the bot's message); a bot request or a routine reads the turn's reply.
+    /// group's (where the room reads it as the bot's message); a routine reads the turn's reply.
     /// `quote`: the message it answers.
     pub(super) fn send_to_user(&mut self, text: String, quote: Option<Value>) -> anyhow::Result<()> {
         let data = crate::chat::replies::with_quote(json!({"text": text, "final": true}), quote);
         let Some(turn) = self.turn else { return self.send_between_turns(&text, data) };
         // A background result can't be told from this turn's own send (no session in the call): it may try again later.
-        if self.in_request() {
-            anyhow::bail!(
-                "send_message isn't available in a bot request: your final reply goes to the requesting bot, so put your answer there {LATER}"
-            );
-        }
         if self.in_routine() || self.active_workflow.is_some() {
             anyhow::bail!("send_message isn't available in this turn: write your answer as your reply {LATER}");
         }
@@ -417,7 +414,7 @@ impl Actor {
         anyhow::ensure!(!self.stop_requested, "the user stopped you: send nothing until they write again");
         data["author"] = self.cfg.id.as_str().into();
         self.add_between_turns(EntryKind::Agent, &data).ok_or_else(|| anyhow::anyhow!("couldn't save the message"))?;
-        push::notify(&self.hub, &self.cfg, None, &self.cfg.name, text, AlertKind::Done, None);
+        push::notify(&self.hub, &self.cfg, None, &self.cfg.name, text, AlertKind::Done, AlertSource::Reply, None);
         Ok(())
     }
 
@@ -466,6 +463,7 @@ impl Actor {
             if let Some(e) = self.add(k, self.turn.unwrap_or(0), data) {
                 if kind == SegKind::Text {
                     self.last_text = Some(e.id.clone());
+                    self.turn_notes.push(e.id.clone());
                 }
                 self.seg =
                     Seg::Open { kind, entry_id: e.id, buf: text.to_owned(), flushed: Instant::now(), dirty: false };

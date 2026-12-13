@@ -98,6 +98,9 @@ class AttachmentFiles(private val context: Context, private val directory: File)
         return File(root, UUID.randomUUID().toString())
     }
 
+    /** A new folder for one file being previewed, deleted when its preview closes (and at app start). */
+    fun previewFolder(): File = File(previewRoot(context).apply { mkdirs() }, UUID.randomUUID().toString())
+
     /**
      * Picture [source] itself as a clip (iOS `UIPasteboard` image): a copy named [name] in a `shareFolder`, as a
      * `content://` link the app that pastes reads through the FileProvider. The clipboard grants it that read once
@@ -147,6 +150,8 @@ class AttachmentFiles(private val context: Context, private val directory: File)
     }
 
     companion object {
+        fun previewRoot(context: Context) = File(context.cacheDir, "file-previews")
+
         /** Where account folder [directory] keeps the files its drafts and queued messages send. */
         fun outgoingFolder(directory: File) = File(directory, "outgoing")
         fun inOutgoing(directory: File, path: String) = File(path).canonicalFile.parentFile == outgoingFolder(directory).canonicalFile

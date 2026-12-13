@@ -11,7 +11,7 @@ pub use crate::chat::work::Status as WorkStatus;
 use crate::chat::work::Wait;
 use crate::chat::work::pull::Pull;
 use crate::hub::Dot;
-use crate::store::DEFAULT_THREADS;
+
 pub use crate::store::MAX_THREADS;
 
 /// An open plan's row line between its turns (a catalog phrase).
@@ -34,8 +34,36 @@ pub fn word(status: WorkStatus) -> &'static str {
 pub enum Source {
     /// A run of one of the bot's routines.
     Routine,
-    /// Another bot asked for it: that bot's id, when it is one of this computer's.
-    Request(Option<String>),
+}
+
+/// How a thread is approved (its row's `permissions`): the mode it works in on the agent and login it runs on (its
+/// bot's, or that agent's stand-in for it; none: the agent's default), its Fast mode and summarize setting, and whether
+/// it keeps any of them of its own rather than its bot's threads'.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Permissions {
+    pub mode: Option<String>,
+    pub own: bool,
+    pub fast: bool,
+    /// `None`: a host before it, or none to show.
+    pub compaction: Option<codync_mem::compaction::Threshold>,
+    pub agent: String,
+    pub login_profile: Option<String>,
+}
+
+impl Permissions {
+    /// From a work row `v`; none from a host before them.
+    fn parse(v: &Value) -> Option<Self> {
+        let p = v["permissions"].as_object()?;
+        let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+        Some(Self {
+            mode: p.get("mode").and_then(text),
+            own: p.get("own").is_some_and(|own| own == true),
+            fast: v["fastMode"] == true,
+            compaction: serde_json::from_value(v["compaction"].clone()).ok().flatten(),
+            agent: text(&v["runsOn"]).unwrap_or_default(),
+            login_profile: text(&v["loginProfile"]),
+        })
+    }
 }
 
 /// One piece of work in a bot's box (`bot.work`).
@@ -74,7 +102,7 @@ pub struct WorkTask {
     /// The outside app that started it over MCP, by the name the user gave it.
     pub started_by: Option<String>,
     /// The name of the group chat its bot started it from (`add_task` there).
-    pub from_group: Option<String>,
+    pub from_group: Option<(String, String)>,
     /// What its thread's agent runs in the background, as the capsule says it, and since when the first piece runs.
     pub background: Option<(String, i64)>,
     /// The pull request its thread is tied to, as its host last looked it up; none from an older host, and for one
@@ -92,6 +120,8 @@ pub struct WorkTask {
     pub origin: Origin,
     /// Its thread runs on an agent, login or model the user picked for it (`pinned`): `F` follows the bot again.
     pub pinned: bool,
+    /// How its thread is approved, shown in its page's header; none from an older host.
+    pub permissions: Option<Permissions>,
     /// The fallback step its thread runs on now; none on its own.
     pub fallback: Option<ThreadFallback>,
     /// What its thread does between turns, as its host's `phase` says (a phrase to look up); none during a turn (its
@@ -111,6 +141,18 @@ pub struct WorkTask {
     pub start_card: bool,
     /// A plan whose turn ended with no work started from it yet: still open, never done (`planOpen`).
     pub plan_open: bool,
+    /// The card in its bot's chat it waits on, as its host says (`card`).
+    pub card: Option<TaskCard>,
+}
+
+/// A card a task waits on, and what it asks: one of an agent to sign in to, an approval's tool sentence (translated
+/// here) or the card's own words.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+pub struct TaskCard {
+    pub id: String,
+    pub agent: Option<String>,
+    pub tool: Option<String>,
+    pub title: Option<String>,
 }
 
 /// What a task is (`work[].kind`): work, or a plan thread. An older host, or a row without `kind`, is work.
@@ -172,6 +214,7 @@ fn phase_words(phase: &Value, awaiting: &Value) -> Option<&'static str> {
         ("background", _) => Some("In the background"),
         ("awaiting", Some("user")) => Some("Needs you"),
         ("awaiting", Some("chat")) => Some("Waiting for the chat's answer"),
+        ("awaiting", Some("thread")) => Some("Waiting for another thread"),
         ("awaiting", Some("resend")) => Some("Waiting to resend"),
         ("settling", _) => Some("Writing its report"),
         _ => None,
@@ -251,7 +294,6 @@ impl WorkTask {
             result: text("result"),
             source: match v["source"]["kind"].as_str() {
                 Some("routine") => Some(Source::Routine),
-                Some("request") => Some(Source::Request(v["source"]["id"].as_str().map(str::to_owned))),
                 _ => None,
             },
             branch: v["worktree"]["branch"].as_str().filter(|b| !b.is_empty()).map(str::to_owned),
@@ -263,7 +305,10 @@ impl WorkTask {
             talk_files: v["talkFiles"] == true,
             seat: v["seat"].as_bool(),
             started_by: v["startedBy"]["label"].as_str().filter(|l| !l.is_empty()).map(str::to_owned),
-            from_group: v["group"]["name"].as_str().filter(|n| !n.is_empty()).map(str::to_owned),
+            from_group: v["group"]["name"]
+                .as_str()
+                .filter(|n| !n.is_empty())
+                .map(|name| (v["group"]["id"].as_str().unwrap_or_default().to_owned(), name.to_owned())),
             background: background(&v["background"]),
             pr: Pull::deserialize(&v["pr"]).ok().filter(|pr| pr.url.starts_with("https://")),
             context: v["context"]["used"].as_u64().zip(v["context"]["size"].as_u64().filter(|&size| size > 0)),
@@ -272,6 +317,7 @@ impl WorkTask {
             // An older host doesn't say, which reads as the bot.
             origin: serde_json::from_value(v["origin"].clone()).unwrap_or(Origin::Bot),
             pinned: v["pinned"] == true,
+            permissions: Permissions::parse(v),
             fallback: ThreadFallback::parse(&v["fallback"]),
             phase: phase_words(&v["phase"], &v["awaiting"]),
             kind: TaskKind::deserialize(&v["kind"]).unwrap_or_default(),
@@ -286,6 +332,7 @@ impl WorkTask {
             hold: Hold::deserialize(&v["hold"]).ok(),
             start_card: v["startCard"] == true,
             plan_open: v["planOpen"] == true,
+            card: TaskCard::deserialize(&v["card"]).ok(),
         })
     }
 
@@ -375,7 +422,6 @@ impl WorkTask {
     /// its answer already. A routine's task runs the routine again.
     pub fn can_retry(&self) -> bool {
         matches!(self.status, WorkStatus::Failed | WorkStatus::Stopped)
-            && !matches!(self.source, Some(Source::Request(_)))
     }
 
     /// A thread has it and it may give way to a task that cuts in: only work the bot added that holds a seat. A
@@ -386,7 +432,8 @@ impl WorkTask {
     }
 }
 
-/// A bot's `maxThreads`: at most 1 to 6 threads at once, or no ceiling (`null` on the wire, `hello.unlimitedThreads`).
+/// A bot's `maxThreads`: at most 1 to `hello.maxThreadsLimit` (6 before it) threads at once, or no ceiling (`null` on
+/// the wire, `hello.unlimitedThreads`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Threads {
     AtMost(u8),
@@ -394,7 +441,7 @@ pub enum Threads {
 }
 
 impl Threads {
-    /// A bot's `maxThreads` field (`None` when it has none), held to 1 to 6; none from a host before the box.
+    /// A bot's `maxThreads` field (`None` when it has none), held to 1 to 99; none from a host before the box.
     pub(in crate::tui) fn parse(v: Option<&Value>) -> Option<Self> {
         match v? {
             Value::Null => Some(Self::Unlimited),
@@ -404,17 +451,23 @@ impl Threads {
         }
     }
 
-    /// Where it sits on the settings' stepper: Unlimited is the step past six.
-    pub fn step(self) -> u8 {
+    /// The other choice of the settings' pair: Unlimited, or a number (3 to begin with).
+    pub fn toggled(self) -> Self {
         match self {
-            Self::AtMost(n) => n,
-            Self::Unlimited => MAX_THREADS + 1,
+            Self::AtMost(_) => Self::Unlimited,
+            Self::Unlimited => Self::AtMost(3),
         }
     }
 
-    /// What a step of the settings' stepper stands for.
-    pub fn of_step(step: u8) -> Self {
-        if step > MAX_THREADS { Self::Unlimited } else { Self::AtMost(step) }
+    /// A digit typed after the number (`None` is Backspace), up to `top`: past it the digit starts again; never 0.
+    pub fn typed(self, digit: Option<u8>, top: u8) -> Self {
+        let Self::AtMost(n) = self else { return self };
+        let next = match digit {
+            Some(d) if u16::from(n) * 10 + u16::from(d) <= u16::from(top) => n * 10 + d,
+            Some(d) => d,
+            None => n / 10,
+        };
+        Self::AtMost(next.clamp(1, top))
     }
 
     /// As the host reads it: Unlimited is null.
@@ -426,9 +479,12 @@ impl Threads {
     }
 }
 
+/// What a host that sends no `maxThreads` counts as (it had 3 before the setting).
+const FROM_OLD_HOST: u8 = 3;
+
 /// How many threads a bot with this `maxThreads` may run at once; `None` with no ceiling.
 pub fn threads_at_once(max_threads: Option<Threads>) -> Option<usize> {
-    match max_threads.unwrap_or(Threads::AtMost(DEFAULT_THREADS)) {
+    match max_threads.unwrap_or(Threads::AtMost(FROM_OLD_HOST)) {
         Threads::AtMost(n) => Some(usize::from(n)),
         Threads::Unlimited => None,
     }
@@ -632,8 +688,8 @@ mod tests {
         assert_eq!(Threads::parse(None), None, "a host from before the box");
         assert_eq!(parse(Value::Null), Some(Threads::Unlimited), "no ceiling");
         assert_eq!(
-            (parse(json!(2)), parse(json!(0)), parse(json!(9))),
-            (Some(AtMost(2)), Some(AtMost(1)), Some(AtMost(6)))
+            (parse(json!(2)), parse(json!(0)), parse(json!(200))),
+            (Some(AtMost(2)), Some(AtMost(1)), Some(AtMost(99)))
         );
         assert_eq!(parse(json!("many")), None);
         assert_eq!(
@@ -650,8 +706,13 @@ mod tests {
         assert!(!can_cut_in(&three[..3], None), "nothing waits");
         assert!(!can_cut_in(&three, Some(Threads::Unlimited)), "no ceiling: never full");
         assert_eq!(
-            (Threads::Unlimited.step(), AtMost(6).step(), Threads::of_step(7), Threads::of_step(6)),
-            (7, 6, Threads::Unlimited, AtMost(6))
+            (
+                Threads::Unlimited.toggled(),
+                AtMost(6).toggled(),
+                AtMost(5).typed(Some(2), 99),
+                AtMost(5).typed(None, 99)
+            ),
+            (AtMost(3), Threads::Unlimited, AtMost(52), AtMost(1))
         );
         assert_eq!((Threads::Unlimited.to_wire(), AtMost(4).to_wire()), (Value::Null, json!(4)));
     }
@@ -721,8 +782,6 @@ mod tests {
         };
         let source = |source: Value| with("working", json!({"source": source})).source;
         assert_eq!(source(json!({"kind": "routine", "id": "r1"})), Some(Source::Routine));
-        assert_eq!(source(json!({"kind": "request", "id": "mika"})), Some(Source::Request(Some("mika".into()))));
-        assert_eq!(source(json!({"kind": "request"})), Some(Source::Request(None)), "a bot elsewhere");
         assert_eq!(
             (source(Value::Null), source(json!({"kind": "webhook"}))),
             (None, None),
@@ -733,14 +792,12 @@ mod tests {
         assert_eq!(branch(Value::Null), None);
 
         let routine = json!({"source": {"kind": "routine", "id": "r1"}});
-        let request = json!({"source": {"kind": "request", "id": "mika"}});
         let retries = |status: &str, more: &Value| with(status, more.clone()).can_retry();
         assert!(retries("failed", &Value::Null) && retries("stopped", &routine), "a routine's task runs it again");
-        assert!(!retries("failed", &request) && !retries("stopped", &request), "the asking bot has its answer");
         assert!(!retries("done", &Value::Null) && !retries("working", &Value::Null));
         let gives = |status: &str, more: &Value| with(status, more.clone()).gives_way();
         assert!(gives("working", &Value::Null) && gives("needsYou", &Value::Null));
-        assert!(!gives("working", &routine) && !gives("needsYou", &request) && !gives("waiting", &Value::Null));
+        assert!(!gives("working", &routine) && !gives("waiting", &Value::Null));
 
         // Cutting in needs every thread busy, a task that gives way, and a first in line a freed thread would start.
         let boxed = |tasks: Vec<Value>| WorkTask::list(&Value::Array(tasks));

@@ -36,18 +36,102 @@ impl App for Hub {
 
     /// For usage analytics (`usage_read_failed`): a failure once, not on every poll.
     fn report(&self, agent: &str, check: Result<(), Stage>) {
+        self.report_failure(agent, agent, check);
+    }
+}
+
+impl Hub {
+    /// Reports a failure under `key` (the agent, or one of its login profiles) once, as `agent`'s; whether it was
+    /// sent now.
+    fn report_failure(&self, key: &str, agent: &str, check: Result<(), Stage>) -> bool {
         let Err(stage) = check else {
-            FAILING.locked().remove(agent);
-            return;
+            FAILING.locked().remove(key);
+            return false;
         };
-        tracing::debug!(agent, ?stage, "couldn't read the agent's usage");
-        if FAILING.locked().insert(agent.to_owned()) {
+        tracing::debug!(agent, key, ?stage, "couldn't read the agent's usage");
+        let first = FAILING.locked().insert(key.to_owned());
+        if first {
             let properties = json!({"agent": agent, "stage": stage});
             analytics::capture(self, Event::UsageReadFailed, properties.as_object().cloned().unwrap_or_default());
         }
+        first
     }
 }
 
 fn session_key(backend: &str) -> String {
     format!("usage.session.{backend}")
+}
+
+fn profile_session_key(backend: &str, profile: &str) -> String {
+    format!("usage.session.{backend}.{profile}")
+}
+
+/// An agent started on one login profile: its own environment, session and failure report.
+pub(super) struct ProfileApp<'a> {
+    hub: &'a Hub,
+    profile: &'a str,
+}
+
+impl<'a> ProfileApp<'a> {
+    pub(super) fn new(hub: &'a Hub, profile: &'a str) -> Self {
+        Self { hub, profile }
+    }
+}
+
+impl App for ProfileApp<'_> {
+    fn start<'a>(
+        &'a self,
+        backend: &'a str,
+        extra: &'a [(&'a str, &'a str)],
+    ) -> BoxFuture<'a, anyhow::Result<Started>> {
+        let profile = self.profile;
+        Box::pin(async move {
+            let auth::Started { acp, inbox, init, .. } =
+                auth::start_with(&self.hub.store, backend, Some(profile), extra).await?;
+            Ok(Started { acp, inbox, init, dir: auth::probe_dir() })
+        })
+    }
+
+    fn kept_session(&self, backend: &str) -> Option<String> {
+        self.hub.store.kv_get(&profile_session_key(backend, self.profile))
+    }
+
+    fn keep_session(&self, backend: &str, id: &str) -> anyhow::Result<()> {
+        self.hub.store.kv_set(&profile_session_key(backend, self.profile), id)
+    }
+
+    fn report(&self, agent: &str, check: Result<(), Stage>) {
+        self.hub.report_failure(&codync_agent::usage::profile_key(agent, self.profile), agent, check);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use codync_agent::usage::Stage;
+
+    #[test]
+    fn a_profile_has_its_own_session_key() {
+        assert_eq!(session_key("antigravity"), "usage.session.antigravity");
+        assert_eq!(profile_session_key("antigravity", "one"), "usage.session.antigravity.one");
+        assert_ne!(profile_session_key("antigravity", "one"), profile_session_key("antigravity", "two"));
+    }
+
+    #[test]
+    fn a_profile_failure_reports_the_backend_and_profile_once() {
+        let hub = crate::usage::services::tests::hub();
+        let (agent, profile) = ("usage-test-797", "one");
+        let key = codync_agent::usage::profile_key(agent, profile);
+        assert!(hub.report_failure(&key, agent, Err(Stage::Parse)), "the first failure is sent");
+        assert!(!hub.report_failure(&key, agent, Err(Stage::Parse)), "not again on the next poll");
+        ProfileApp::new(&hub, profile).report(agent, Err(Stage::Parse));
+        assert!(FAILING.locked().contains(&key), "the key keeps the backend and the profile");
+
+        hub.report(agent, Err(Stage::Parse));
+        hub.report(agent, Ok(()));
+        assert!(!FAILING.locked().contains(agent), "a default reading clears its own key");
+        assert!(FAILING.locked().contains(&key), "and leaves the profile's");
+        ProfileApp::new(&hub, profile).report(agent, Ok(()));
+        assert!(!FAILING.locked().contains(&key), "the profile's reading clears its own key");
+    }
 }

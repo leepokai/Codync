@@ -1,9 +1,9 @@
 import CodyncKit
 import SwiftUI
 
-/// The user's messages waiting behind the bot's work, above the composer: each one line, sent now into the running
-/// turn (`steer`) or taken back. An older computer has neither action, so the rows only show. Under a task's thread
-/// (`workThread`) they are that thread's.
+/// The user's messages waiting behind the bot's work, above the composer: each one line, brought back to the box to edit
+/// (`recallQueued`), sent now into the running turn (`steer`) or taken back. An older computer has none of these, so the
+/// rows only show (one before 2.59.0 has no Edit). Under a task's thread (`workThread`) they are that thread's.
 struct QueuedMessages: View {
     let entries: [Entry]
     @Environment(BotStore.self) private var model
@@ -55,10 +55,13 @@ struct QueuedMessages: View {
                 .padding(.vertical, model.supportsQueueActions ? 0 : 9)
             if model.supportsQueueActions {
                 Group {
+                    if model.supportsRecall {
+                        IconButton("Edit", systemImage: "pencil") { model.recallQueued(entry, in: thread) }
+                    }
                     IconButton("Send now", systemImage: "arrow.turn.down.right") { model.steer(entry, in: thread) }
                     IconButton("Remove", systemImage: "trash") { model.unqueue(entry, in: thread) }
                 }
-                .disabled(model.answering[entry.id] != nil)
+                .disabled(model.answering[entry.id] != nil || entry.data.steering == true)
             }
         }
         .padding(.leading, 14)

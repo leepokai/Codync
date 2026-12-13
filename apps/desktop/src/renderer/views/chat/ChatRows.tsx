@@ -20,7 +20,7 @@ import { messageCopyItems, textCopyItem, type MessageMenu } from './use-image-ac
 import { callLength, relativeTime } from './chat-items'
 import { downloadItem } from './file-card'
 import { MarkdownText } from './Markdown'
-import { canReplyToPart, useSelectedPart, useSelectionAtMenu } from './selected-part'
+import { useSelectedPart, useSelectionAtMenu } from './selected-part'
 import { DecisionCard } from './DecisionCard'
 import { SentText } from './CommandText'
 import { rewindable } from '@shared/rewind'
@@ -56,7 +56,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
 }) {
   const store = useStore()
   const selected = useSelectedPart()
-  const reply = onReply && isReplyable(entry) ? () => onReply(quoteOf(entry, canReplyToPart(store.hostVersion?.version) ? selected.part() : '')) : undefined
+  const reply = onReply && isReplyable(entry) ? () => onReply(quoteOf(entry, store.hostSupported ? selected.part() : '')) : undefined
   switch (entry.kind) {
     case 'user':
       return (

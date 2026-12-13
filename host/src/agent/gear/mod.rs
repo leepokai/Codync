@@ -55,6 +55,17 @@ fn scan(backend: &str) -> Value {
     })
 }
 
+/// A command or address with its credentials removed, cut to a line: what `agentMcp` shows of a server.
+pub fn public_detail(text: &str) -> String {
+    let parts = shlex::split(text).unwrap_or_else(|| text.split_whitespace().map(str::to_owned).collect());
+    clip(&connectors::keep_public(&parts), TEXT_CHARS)
+}
+
+/// An error or note from an agent's MCP probe, with URL paths/queries, headers and tokens removed and cut to a line.
+pub fn public_reason(text: &str) -> String {
+    clip(&connectors::scrub_prose(text), 240)
+}
+
 pub(super) fn homes(base: &Path, rels: &[&str]) -> Vec<PathBuf> {
     if base.as_os_str().is_empty() {
         return Vec::new();

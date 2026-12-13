@@ -51,6 +51,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// typing wasn't confirmed.
     case setupTerminalFailed(SetupTerminalFailure)
     case settingChanged(Setting, on: Bool)
+    /// How much a computer notifies on this device was picked.
+    case notificationLevelSet(NotificationLevel)
     /// How a list is laid out, a choice in its filter menu (the desktop's): grouped, sorted.
     case listLayoutChanged(ListName, option: ListOption, on: Bool)
     /// A folded Threads heading showed a coral mark (once per app session): whose thread gave it and whether its
@@ -73,6 +75,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// A sent message starting with a `/command` found no bot to read its commands from, so its bubble drew them as text
     /// (once a thread's: its entry carries the thread's id). Where the bubble was; never the text.
     case commandBubbleUnresolved(BubblePlace)
+    /// The bot of the open chat was deleted elsewhere (another device, the computer): the chat closes instead of
+    /// staying on as an empty page.
+    case openChatBotDeleted
     case linkOpened(Link)
     case voiceCallStarted(VoiceEngine)
     /// How one engine of a call fared, when it's replaced or the call ends: milliseconds until it was ready (nil:
@@ -102,14 +107,22 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case devServerAction(DevServerUse)
     /// A voice note started from its beginning, or which step broke (`nil`: it played); never which note.
     case voiceNotePlayed(VoiceNoteFailure?)
+    /// A shared PDF or text file shown in the app, or why it couldn't be (`nil`: it opened); never which file.
+    case filePreviewOpened(SharedFile.Preview, PreviewFailure?)
     /// Find in a conversation opened.
     case conversationFindOpened
     /// A search in the find bar settled: whether it found anything, never the text.
     case conversationFindSearched(found: Bool)
     /// A quote at the top of a message was tapped: whether the quoted message was loaded and came into view.
     case quoteOpened(found: Bool)
+    /// A bot-to-bot row in a chat was tapped to open its conversation.
+    case conversationOpened(found: Bool)
     /// A member's line about a task it started in a group was tapped: whether its thread was still there to open.
     case groupTaskOpened(found: Bool)
+    /// A routine's line in the chat was tapped; `count`: how many runs it stands for.
+    case routineNoticeOpened(count: Int)
+    /// Settings › Chat › Show routine runs was switched on this device.
+    case routineRunsShown(on: Bool)
     /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
     case needsYouOpened(NeedsYouTarget)
     /// A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat.
@@ -204,6 +217,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum PasteFailure: String, Sendable { case unreadable, tooLarge = "too_large" }
     public enum DevServerUse: String, Sendable { case open, copy }
     public enum VoiceNoteFailure: String, Sendable { case load, playback }
+    /// `load`: the file didn't arrive whole; `content`: damaged, locked or not UTF-8.
+    public enum PreviewFailure: String, Sendable { case load, content }
     /// One share: how it ended, how many files went, whether it had text, and whether its bot came from Recent.
     /// Codable: the share extension can't send analytics, so it leaves this for the app (`Analytics.queueShare`).
     public struct ShareSent: Codable, Equatable, Sendable {
@@ -385,6 +400,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .setupTerminalUsed: "setup_terminal_used"
         case .setupTerminalFailed: "setup_terminal_failed"
         case .settingChanged: "setting_changed"
+        case .notificationLevelSet: "notification_level_set"
         case .listLayoutChanged: "list_layout_changed"
         case .threadsHeadingMark: "threads_heading_mark"
         case .botDragRefused: "bot_drag_refused"
@@ -393,6 +409,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .botUnhidden: "bot_unhidden"
         case .skillChipRemoved: "skill_chip_removed"
         case .commandBubbleUnresolved: "command_bubble_unresolved"
+        case .openChatBotDeleted: "open_chat_bot_deleted"
         case .linkOpened: "link_opened"
         case .voiceCallStarted: "voice_call_started"
         case .voiceCallQuality: "voice_call_quality"
@@ -408,10 +425,14 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .whatsNewShown: "whats_new_shown"
         case .devServerAction: "dev_server_action"
         case .voiceNotePlayed: "voice_note_played"
+        case .filePreviewOpened: "file_preview_opened"
         case .conversationFindOpened: "conversation_find_opened"
         case .conversationFindSearched: "conversation_find_searched"
         case .quoteOpened: "quote_opened"
+        case .conversationOpened: "conversation_opened"
         case .groupTaskOpened: "group_task_opened"
+        case .routineNoticeOpened: "routine_notice_opened"
+        case .routineRunsShown: "routine_runs_shown"
         case .needsYouOpened: "needs_you_opened"
         case .outsideThreadOpened: "outside_thread_opened"
         case .planLinkOpened: "plan_link_opened"
@@ -436,13 +457,16 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .signInStarted(provider), let .signedIn(provider): return ["provider": .string(provider.rawValue)]
         case let .signInFailed(provider, reason): return ["provider": .string(provider.rawValue), "reason": .string(reason.rawValue)]
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
-             .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .conversationFindOpened: return [:]
-        case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found): return ["found": .bool(found)]
+             .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .conversationFindOpened, .openChatBotDeleted: return [:]
+        case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found),
+             let .conversationOpened(found): return ["found": .bool(found)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
         case let .memoryBothOnAnswered(confirmed): return ["confirmed": .bool(confirmed)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .needsYouOpened(target): return ["target": .string(target.rawValue)]
         case let .planViewed(version): return ["version": .int(version)]
+        case let .routineNoticeOpened(count): return ["count": .int(count)]
+        case let .routineRunsShown(on): return ["on": .bool(on)]
         case let .planLinkOpened(to, stacked): return ["to": .string(to.rawValue), "stacked": .bool(stacked)]
         case let .addToAccountFailed(reason): return ["reason": .string(reason.rawValue)]
         case let .imagePreviewAction(action, from, outcome):
@@ -482,6 +506,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .setupTerminalUsed(action): return ["action": .string(action.rawValue)]
         case let .setupTerminalFailed(reason): return ["reason": .string(reason.rawValue)]
         case let .settingChanged(setting, on): return ["setting": .string(setting.rawValue), "on": .bool(on)]
+        case let .notificationLevelSet(level): return ["level": .string(level.rawValue)]
         case let .listLayoutChanged(list, option, on): return ["list": .string(list.rawValue), "option": .string(option.rawValue), "on": .bool(on)]
         case let .threadsHeadingMark(source, botStatus): return ["source": .string(source.rawValue), "bot_status": .bool(botStatus)]
         case let .botDragRefused(grouped): return ["grouped": .bool(grouped)]
@@ -505,6 +530,11 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .voiceNotePlayed(failure):
             guard let failure else { return ["outcome": .string("played")] }
             return ["outcome": .string("failed"), "error": .string(failure.rawValue)]
+        case let .filePreviewOpened(kind, failure):
+            var p: [String: Analytics.Value] = ["kind": .string(kind.rawValue),
+                                                "outcome": .string(failure == nil ? "opened" : "failed")]
+            p["error"] = failure.map { .string($0.rawValue) }
+            return p
         case let .screenViewed(screen), let .remoteScreenPaused(screen): return ["screen": .string(screen.rawValue)]
         case let .draftFilesRestoreFailed(files): return ["files": .int(files)]
         case let .composerFilesPasted(from, files, failure):

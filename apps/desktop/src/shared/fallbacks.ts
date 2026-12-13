@@ -1,5 +1,5 @@
 import { clockTime } from './clock-time.ts'
-import { isGroup, type Backend, type Bot, type BotDraft, type Fallback, type FallbackReason, type ModelFallback, type ModelPick, type Resend, type Resting } from './models.ts'
+import { isGroup, type Backend, type Bot, type BotDraft, type CompactionThreshold, type Fallback, type FallbackReason, type ModelFallback, type ModelPick, type Resend, type Resting } from './models.ts'
 
 /** The host refuses more. */
 export const MAX_FALLBACKS = 3
@@ -165,6 +165,33 @@ export function fallbackPhrase(state: FallbackState, name: (login: Login, own: b
     : { key: `Using {to} while {own} ${restPhrase(rest.reason)}`, values: { to, own } }
 }
 
+/** Why a head can't answer, in a word or two: "Signed out", "Rate limited"… (a usage limit says when it resets beside it). */
+export function restReason(reason: FallbackReason): string {
+  switch (reason) {
+    case 'usageLimit': return 'Usage limit'
+    case 'outOfCredits': return 'Out of credits'
+    case 'rateLimited': return 'Rate limited'
+    case 'overloaded': return 'Overloaded'
+    case 'signedOut': return 'Signed out'
+    case 'notStarting': return "Couldn't start"
+    default: return "Can't answer"
+  }
+}
+
+/** The model panel's one-line status on a fallback (the whole sentence is `fallbackPhrase`): the head's model where the
+ *  step runs the head's login on another (`defaultModel`: the agent's default), why it can't answer (a key), and when it
+ *  resets or that it is back. The login it stands in for shows as its icon, not its name. */
+export interface FallbackShort { model: string | null; reason: string; detail: FallbackPhrase | null }
+
+export function fallbackShort(state: FallbackState, now: number, defaultModel = 'Default'): FallbackShort {
+  const model = sameLogin(state.step, state.head) ? chainModel(state.head.model) ?? defaultModel : null
+  if (state.headBack) return { model, reason: 'Recovered', detail: { key: 'Your next message goes back to it', values: {} } }
+  const rest = state.headRest && state.headRest.until > now ? state.headRest : null
+  if (!rest) return { model, reason: "Can't answer", detail: null }
+  const detail = rest.reason === 'usageLimit' ? { key: 'Resets {time}', values: { time: clockTime(rest.until, now) } } : null
+  return { model, reason: restReason(rest.reason), detail }
+}
+
 /** The Agent card's first line while the bot runs on a fallback (`fallbackPhrase`); null on its own agent. */
 export function stepBannerPhrase(bot: Bot, name: (login: Login, own: boolean) => string, now: number, defaultModel = 'Default'): FallbackPhrase | null {
   const state = chatFallback(bot, now)
@@ -192,16 +219,34 @@ export function moveFallback(list: Fallback[], index: number, by: number): Fallb
   return next
 }
 
-/** Thread settings on: its threads start on the bot's own agent, model and fallbacks, for the user to change (on a custom
- * command, which the threads' picker doesn't offer, on the first agent that is installed); off: none. */
+/** Thread settings on: its threads start on the bot's own agent, model and fallbacks, and in its mode, Fast mode (on its
+ * own agent only) and compaction, for the user to change (on a custom command, which the threads' picker doesn't offer,
+ * on the first agent that is installed); off: none (the host clears the threads' mode, Fast mode and compaction). */
 export function withThreadSettings(d: BotDraft, on: boolean, backends: Backend[]): BotDraft {
-  if (!on) return { ...d, threadAgent: null, threadFallbacks: [] }
+  if (!on) return { ...d, threadAgent: null, threadFallbacks: [], threadMode: undefined, threadFastMode: undefined, threadCompaction: undefined }
+  const options = (threadAgent: Fallback) => ({
+    threadMode: d.mode ?? null,
+    threadFastMode: (d.fastMode ?? false) && threadAgent.backend === d.backend,
+    threadCompaction: d.compaction ?? null,
+  })
   if (d.backend !== 'custom') {
     const own = { backend: d.backend, loginProfile: d.loginProfile ?? null, model: d.model ?? null, modelOptions: d.modelOptions ?? {} }
-    return { ...d, threadAgent: own, threadFallbacks: d.fallbacks ?? [] }
+    return { ...d, threadAgent: own, threadFallbacks: d.fallbacks ?? [], ...options(own) }
   }
   const first = backends.find((b) => b.available) ?? backends[0]
-  return first ? { ...d, threadAgent: stepOn(first, []), threadFallbacks: [] } : d
+  if (!first) return d
+  const threadAgent = stepOn(first, [])
+  return { ...d, threadAgent, threadFallbacks: [], ...options(threadAgent) }
+}
+
+/** How the bot's threads run with Thread settings on: their own mode, Fast mode and compaction, else the chat's (Fast
+ *  mode only where they run on the chat's agent). */
+export function threadsOptions(d: BotDraft): { mode: string | null; fastMode: boolean; compaction: CompactionThreshold | null } {
+  return {
+    mode: d.threadMode ?? d.mode ?? null,
+    fastMode: d.threadFastMode ?? ((d.fastMode ?? false) && d.threadAgent?.backend === d.backend),
+    compaction: d.threadCompaction ?? d.compaction ?? null,
+  }
 }
 
 /** Its threads on `login`, as `withBackend` puts the bot on one: a threads' fallback on that login goes (`behind`). */

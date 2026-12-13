@@ -3,7 +3,9 @@ package com.codync.android
 import android.content.Context
 import android.os.Build
 import com.codync.android.core.CloudError
+import com.codync.android.core.FilePreview
 import com.codync.android.core.HostError
+import com.codync.android.core.NotificationLevel
 import com.codync.android.core.PairingProblem
 import com.codync.android.core.ThreadOrigin
 import com.codync.android.core.VersionMismatch
@@ -130,6 +132,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class NotificationOpened(val kind: NotificationKind) : AnalyticsEvent("notification_opened") {
         override val properties get() = mapOf("kind" to kind.json)
     }
+    /** How much a computer notifies this phone was picked in its card's menu (iOS `notificationLevelSet`). */
+    data class NotificationLevelSet(val level: NotificationLevel) : AnalyticsEvent("notification_level_set") {
+        override val properties get() = mapOf("level" to JsonPrimitive(level.wire))
+    }
     data class SettingChanged(val setting: PhoneSetting, val on: Boolean) : AnalyticsEvent("setting_changed") {
         override val properties get() = mapOf("setting" to setting.json, "on" to JsonPrimitive(on))
     }
@@ -171,6 +177,12 @@ internal sealed class AnalyticsEvent(val name: String) {
     }
     /** A picture in a chat or the Library opened full size. Never the picture or its name. */
     data object ImagePreviewOpened : AnalyticsEvent("image_preview_opened")
+    /** A shared PDF or text file shown in the app (once per opening), or why it couldn't be: its download (`load`) or
+     *  what's in it (`content`). Never the file or its name. */
+    data class FilePreviewOpened(val kind: FilePreview, val error: PreviewError? = null) : AnalyticsEvent("file_preview_opened") {
+        override val properties get() = mapOf("kind" to JsonPrimitive(kind.wire),
+            "outcome" to JsonPrimitive(if (error == null) "opened" else "failed")) + listOfNotNull(error?.let { "error" to it.json })
+    }
     /**
      * Something done to a picture (at most one `zoom` per opening), where from, and how it went: `error` is set only when it
      * failed. Never the picture or its name.
@@ -286,9 +298,21 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class QuoteOpened(val found: Boolean) : AnalyticsEvent("quote_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))
     }
+    /** A tap on a request's row: the conversation between the two bots, [found] false while this phone doesn't have it. */
+    data class ConversationOpened(val found: Boolean) : AnalyticsEvent("conversation_opened") {
+        override val properties get() = mapOf("found" to JsonPrimitive(found))
+    }
     /** A member's line about a task it started in a group was tapped: whether its thread was still there to open (iOS `groupTaskOpened`). */
     data class GroupTaskOpened(val found: Boolean) : AnalyticsEvent("group_task_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))
+    }
+    /** A routine's line in the chat was tapped; [count]: how many runs it stands for (iOS `routineNoticeOpened`). */
+    data class RoutineNoticeOpened(val count: Int) : AnalyticsEvent("routine_notice_opened") {
+        override val properties get() = mapOf("count" to JsonPrimitive(count))
+    }
+    /** Settings › Chat › Show routine runs was switched on this device (iOS `routineRunsShown`). */
+    data class RoutineRunsShown(val on: Boolean) : AnalyticsEvent("routine_runs_shown") {
+        override val properties get() = mapOf("on" to JsonPrimitive(on))
     }
     /** A row of a task that needs the user was opened (iOS `needsYouOpened`): its thread, or the chat at its card,
      *  found or not. */
@@ -509,6 +533,8 @@ internal enum class LayoutList(override val wire: String) : CatalogValue { Bots(
 internal enum class LayoutOption(override val wire: String) : CatalogValue {
     Folder("folder"), Bot("bot"), Computer("computer"), Status("status"), Activity("activity")
 }
+
+internal enum class PreviewError(override val wire: String) : CatalogValue { Load("load"), Content("content") }
 
 internal enum class DevServerUse(override val wire: String) : CatalogValue { Open("open"), Copy("copy") }
 internal enum class VoiceNoteFailure(override val wire: String) : CatalogValue { Load("load"), Playback("playback") }

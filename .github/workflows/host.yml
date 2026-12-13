@@ -8,13 +8,16 @@ on:
     branches: [dev]
     paths: ["host/**", "apps/screen-linux/**", "packaging/**", ".github/workflows/host.yml"]
   pull_request:
-    paths: ["host/**", "packaging/updates/**", "docs/reference/fixtures/remote-relay-vectors.json", ".github/workflows/host.yml"]
+    paths: ["host/**", "packaging/updates/**", "docs/reference/fixtures/remote-relay-vectors.json", "apps/ios/Kit/Sources/CodyncKit/Resources/Languages/**", "apps/ios/Kit/Sources/CodyncUI/Resources/Announcements/**", "apps/project.yml", ".github/workflows/release-desktop.yml", ".github/workflows/host.yml"]
 
 # A newer push to the same PR supersedes the run in progress; tag and dev runs always finish (dev runs queue, so
 # channel uploads never overlap).
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   # Tags ship a commit its PR already tested.
@@ -25,23 +28,27 @@ jobs:
       fail-fast: false
       matrix:
         # Windows hosts ship inside the desktop app (release-desktop.yml), so no release archive below.
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS only on release pull requests (docs/guides/test-stack.md#macos-only-on-release-pull-requests).
+        os: ${{ fromJSON(github.base_ref == 'main' && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: host
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install Rust (rust-toolchain.toml)
         run: rustup toolchain install
       # Restored from the cache rust-cache.yml saves on dev; pull requests only read it, so they don't
       # crowd the repository's 10 GB of caches with a copy each (a PR's own copy evicted the shared one).
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
           shared-key: host-test
           save-if: false
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: cargo-nextest
       # Cargo only warns when a patch stops applying (vendor/noq-udp/CODYNC.md).
@@ -55,8 +62,20 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # Each test in its own process (`host/.config/nextest.toml`): fixture hosts share no
       # process-global locks, so Windows runs them side by side too, and a test that only passes
-      # on a retry shows as FLAKY instead of failing the run. The host has no doctests.
-      - run: cargo nextest run --workspace --profile ci
+      # on a retry shows as FLAKY instead of failing the run. The host has no doctests. In an empty home of
+      # their own (tools/temp-home.mjs), never the runner's: the host's `tests_run_in_a_temporary_home` checks it.
+      - run: node ../tools/temp-home.mjs cargo nextest run --workspace --profile ci
+      # The run above has the runner's default Linux sandbox, Landlock: Ubuntu 24.04's AppArmor refuses bubblewrap's
+      # user namespaces. The sandbox's tests again under bubblewrap, where they fail instead of skipping without it.
+      - name: Sandbox tests under bubblewrap
+        if: runner.os == 'Linux'
+        env:
+          CODYNC_TEST_BUBBLEWRAP: "1"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          node ../tools/temp-home.mjs cargo nextest run -p codync-sandbox --profile ci
 
   # Tags publish to GitHub's releases; dev pushes publish the same archives, signed alike, to the dev channel (R2),
   # from this repository only (a fork has neither key). Each platform builds with no secret and a read-only token;
@@ -75,6 +94,7 @@ jobs:
           - { os: macos-latest, target: aarch64-apple-darwin, name: macos-arm64 }
           - { os: macos-latest, target: x86_64-apple-darwin, name: macos-x86_64 }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -145,8 +165,10 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 50 # covers the 30 min wait for the dev cloud deploy below
     permissions:
       contents: write
+      actions: read
     env:
       # The channel this run publishes to: a host takes only manifests that point into its own channel.
       RELEASES: ${{ github.ref_type == 'tag' && 'https://github.com/leepokai/Codync/releases' || 'https://dev-releases.codync.dev' }}
@@ -174,7 +196,7 @@ jobs:
               "dist/codync-host-$platform.tar.gz" --version "v$VERSION" --platform "$platform" --base "$RELEASES"
           done
       - if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           make_latest: false
           files: |
@@ -184,7 +206,7 @@ jobs:
             dist/codync-host-compat.json
       # The update manifests last: the release gate takes a release with all its feeds as fully uploaded.
       - if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           make_latest: false
           files: |
@@ -192,6 +214,21 @@ jobs:
             dist/codync-host-*.update.json.sig
       # The dev channel has no latest mark to hold: the version's own folder first, then `latest/`, each with the
       # update manifests last, as on GitHub. A rebuilt version replaces its files (versions are bumped by hand).
+      # A dev host never meets an older dev cloud (#741): the channel waits for the newest dev cloud deploy
+      # (cloudflare-deploy.yml, which runs on every push and retries what an earlier one left) and publishes only if it succeeded, so a
+      # failed cloud deploy holds every host upload after it until it is fixed and rerun.
+      - name: Wait for the newest dev cloud deploy
+        if: github.ref_type == 'branch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in $(seq 60); do
+            run=$(gh run list --workflow cloudflare-deploy.yml --branch dev --limit 1 --json status,conclusion --jq '.[0] // empty')
+            [ -z "$run" ] && exit 0
+            [ "$(jq -r .status <<<"$run")" = completed ] && break
+            sleep 30
+          done
+          [ "$(jq -r .conclusion <<<"$run")" = success ] || { echo "::error::the newest dev cloud deploy did not succeed: the dev channel stays as it was"; exit 1; }
       - name: Publish to the dev channel
         if: github.ref_type == 'branch'
         working-directory: dist

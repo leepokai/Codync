@@ -356,7 +356,8 @@ carries audio and talks to these methods:
   `search_memory(query)`. A failure is the tool's answer. The engines hold replies while a tool runs, so the model
   gets each result first.
 - **The user's own words:** `send_to_bot` attaches what the user said since the bot last heard from the call, word
-  for word from the transcript ("[The user's own words on the call: «…»]"), so the bot sees both, and the message
+  for word from the transcript (the message's `callWords`, which the bot reads as a `<user_words when="on_call">` after
+  the voice's words), so the bot sees both, and the message
   is marked `from: voice`: the voice may rephrase or translate, so memory never quotes it.
 - **`callLines`** `{callId, lines: [{from: user | voice, text, at, id}]}` appends the transcript as it is spoken, turn
   by turn: Gemini's `inputAudioTranscription` / `outputAudioTranscription`, OpenAI's input transcription and
@@ -403,8 +404,8 @@ carries audio and talks to these methods:
   when what its thread does changed (`Mika, in the background on "Fix login": Running tests`, the chat's own turn
   first, each said once per change, within the same 15 s), the "still working" names the task when only the box
   works, and an approval or choice card a thread raised in the chat names its task (`Mika needs the user's approval
-  for "Fix login" in the background: …`); a thread's choice card adds that it takes a press in the chat, since what
-  the user says goes to the bot there. `bot_status` names the task with a pending approval (`approval.work`). It sends each as a `call` event `{call, owner, kind: reply | notice | progress, text, seq}`, worded for the
+  for "Fix login" in the background: …`); a thread's choice card adds that it takes a press in the chat or a message in its
+  thread, since what the user says on the call goes to the bot in the chat. `bot_status` names the task with a pending approval (`approval.work`). It sends each as a `call` event `{call, owner, kind: reply | notice | progress, text, seq}`, worded for the
   call's mode as `startCall` last gave it: a realtime voice gets replies shortened for speech, approvals with their
   options ("Mika needs the user's approval: … (options: …)") and progress; an on-device or speech-to-text call gets
   replies as written (its engine shortens them), approvals for the listener ("Mika needs your approval in the chat:

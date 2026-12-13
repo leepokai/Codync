@@ -18,7 +18,14 @@ pub async fn install_info(backend: &str) -> Value {
         }
         _ => None,
     };
-    let own_acp = path.is_some() && h.is_some_and(|h| h.local.is_some());
+    let own_acp = match h {
+        // An `agy` too old for `agy acp` runs on the registry build, as the launch does.
+        Some(h) if h.id == "antigravity" => {
+            path.is_some() && tokio::task::spawn_blocking(|| super::antigravity::cli().is_ok()).await.unwrap_or(false)
+        }
+        Some(h) => path.is_some() && h.local.is_some(),
+        None => false,
+    };
     let cli = path.map(|p| {
         let added_by = if p.starts_with(&crate::setup::get().data_dir) { "codync" } else { "computer" };
         json!({"path": p.to_string_lossy(), "version": version, "addedBy": added_by})

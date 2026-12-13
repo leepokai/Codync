@@ -55,7 +55,7 @@ for line in sys.stdin:
     elif method == "session/prompt":
         text = params["prompt"][0]["text"]
         if "You keep the memory a bot has of working with its user" in text:
-            tidy = '"moveOut"' in text
+            tidy = "Tidy each MEMORY.md shown as nearly full" in text
             with open("dreams.log", "a", encoding="utf-8", newline="\n") as log:
                 log.write("tidy\n" if tidy else "dream\n")
             if failing:

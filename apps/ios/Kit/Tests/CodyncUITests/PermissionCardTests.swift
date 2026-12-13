@@ -41,4 +41,13 @@ import Testing
         #expect(Request.ending(entry(answered("session"))) != Request.ending(entry(answered("forever"))))
         #expect(Request.ending(entry(answered("session", status: "pending"))) == nil)
     }
+
+    @Test func aCardAskedAgainDoesntFoldWithAPlainlyExpiredOne() {
+        var expired = EntryData()
+        expired.status = "expired"
+        var again = expired
+        again.askedAgain = true
+        #expect(Request.ending(entry(again)) != Request.ending(entry(expired)))
+        #expect(Request.outcome(again) == L10n.tr("Asked again below"))
+    }
 }

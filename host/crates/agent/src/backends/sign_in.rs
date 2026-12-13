@@ -113,6 +113,16 @@ pub async fn cli_signed_in(h: &Harness, env: &[(String, String)]) -> Option<bool
 /// Runs `h`'s own CLI with `args` and `env`. `None`: it isn't installed, didn't answer in time, or the tests
 /// turned the agents' CLIs off.
 pub async fn run_cli(h: &Harness, args: &str, env: &[(String, String)]) -> Option<std::process::Output> {
+    run_cli_within(h, args, env, Duration::from_secs(15)).await
+}
+
+/// [`run_cli`] with `timeout` instead of 15 s, for a command that talks to servers (`claude mcp list`).
+pub async fn run_cli_within(
+    h: &Harness,
+    args: &str,
+    env: &[(String, String)],
+    timeout: Duration,
+) -> Option<std::process::Output> {
     let bin = h.bins.iter().find_map(|b| which(b))?;
     let mut command = tokio::process::Command::new(bin);
     crate::shell::apply_env(command.as_std_mut(), env);
@@ -123,7 +133,7 @@ pub async fn run_cli(h: &Harness, args: &str, env: &[(String, String)]) -> Optio
         .kill_on_drop(true);
     // tokio's `output()` starts the CLI as soon as it's called, so it's called only once `guarded` lets the check run.
     // Dropping its future kills the CLI (`kill_on_drop`): at the timeout, or when the host stops.
-    let run = async move { tokio::time::timeout(Duration::from_secs(15), command.output()).await };
+    let run = async move { tokio::time::timeout(timeout, command.output()).await };
     match guarded(run).await? {
         Ok(Ok(out)) => Some(out),
         Ok(Err(e)) => {

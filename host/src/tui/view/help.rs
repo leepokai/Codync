@@ -33,7 +33,7 @@ const HELP: [(&str, &str, &str); 94] = [
     ("CHAT", "s", "stop the bot, or cancel a resend that waits for a limit"),
     ("CHAT", "esc esc", "stop the running turn"),
     ("CHAT", "S", "send the next queued message now"),
-    ("CHAT", "D", "take back the last queued message"),
+    ("CHAT", "D  Y", "take back / edit the last queued message (↑ in an empty box too)"),
     ("CHAT", "B", "details: what the bot does in the background"),
     ("CHAT", "X", "stop the one task in the background"),
     ("CHAT", ">", "show / hide the working turn's steps (thinking details on)"),

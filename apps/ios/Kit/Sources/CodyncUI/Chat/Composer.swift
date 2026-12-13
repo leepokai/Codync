@@ -37,6 +37,8 @@ struct Composer: View {
         get { input.text }
         nonmutating set { input.replace(with: newValue) }
     }
+    /// Counts the recalls into this box: each flashes its outline (`RecallFlash`).
+    @State private var recallFlash = 0
     @State private var pickingFiles = false
     @State private var pickingPhotos = false
     @State private var photoItems: [PhotosPickerItem] = []
@@ -108,9 +110,6 @@ struct Composer: View {
         return SlashCommands.all(for: botId, in: model, inThread: thread != nil)
     }
 
-    /// Whether the computer's host reads a skill later in a message: else only a leading command is a capsule.
-    private var readsMidText: Bool { SlashCommands.readsMidText(model.hostVersion?.version) }
-
     /// The `/partial` at the caret, in a bot's or group's own box or a thread's.
     private var slash: SlashTrigger? { start == nil ? input.slashTrigger : nil }
 
@@ -118,7 +117,7 @@ struct Composer: View {
     private var commands: [SlashCommand] {
         guard let slash else { return [] }
         return SlashCommands.list(for: bot, members: members, query: slash.query, place: slash.place, skills: model.installedSkills,
-                                   hostVersion: model.hostVersion?.version, plans: model.startsPlans, inThread: thread != nil)
+                                   plans: model.startsPlans, inThread: thread != nil)
     }
 
     var body: some View {
@@ -158,6 +157,7 @@ struct Composer: View {
             box
         }
         .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay { RecallFlash(count: recallFlash, shape: RoundedRectangle(cornerRadius: 24, style: .continuous)) }
         // Lines, not the text: an animated transaction on every keystroke breaks IME composition.
         .animation(Motion.layout, value: draft.count(where: \.isNewline))
         .animation(Motion.layout, value: files.map(\.id))
@@ -275,8 +275,8 @@ struct Composer: View {
         }
         .animation(Motion.reduced(Motion.morph, reduceMotion), value: dictation.busy)
         .codyncSheet(isPresented: $dictation.needsKey) { VoiceChatSettingsView() }
-        .codyncDialog("Couldn't dictate", isPresented: Binding(get: { dictation.failure != nil }, set: { if !$0 { dictation.failure = nil } }),
-                      message: dictation.failure, cancel: "OK") { [] }
+        .notice("Couldn't dictate", isPresented: Binding(get: { dictation.failure != nil }, set: { if !$0 { dictation.failure = nil } }),
+                      message: dictation.failure)
     }
 
     /// Two layers, as on the desktop: the field on top; under it the + for files, what the bot runs on, the mic and
@@ -290,8 +290,8 @@ struct Composer: View {
                 .focused($focused)
                 // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
                 .pastesImages(pasteTarget)
-                // Each command it names stands on a capsule where it acts (a skill anywhere, on a host that reads one there).
-                .commandCapsules(capsuleCommands, later: readsMidText, text: input.text)
+                // Each command it names stands on a capsule where it acts (a skill anywhere).
+                .commandCapsules(capsuleCommands, later: true, text: input.text, agentRegistry: model.agentRegistry)
                 // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
                 .onSubmit(newline)
                 .padding(.horizontal, 10)
@@ -319,7 +319,7 @@ struct Composer: View {
             draft = model.composerDraft(for: draftKey)
         }
         .onChange(of: input.text) { old, _ in
-            if let place = input.edited(from: old, commands: capsuleCommands, later: readsMidText) { Analytics.shared.capture(.skillChipRemoved(place)) }
+            if let place = input.edited(from: old, commands: capsuleCommands) { Analytics.shared.capture(.skillChipRemoved(place)) }
         }
         // Another chat in the same view never inherits the reply.
         .onChange(of: botId) { replyingTo = nil }
@@ -329,6 +329,13 @@ struct Composer: View {
             starting?.cancel()
         }
         .onChange(of: draft) { _, value in model.setComposerDraft(value, for: draftKey) }
+        // A queued message brought back here: its quote returns, and the box's outline flashes once.
+        .onChange(of: model.lastRecall) { _, recall in
+            guard let recall, recall.draftKey == draftKey else { return }
+            if let reply = recall.reply, thread == nil, start == nil, artifact == nil { replyingTo = reply }
+            focused = true
+            recallFlash += 1
+        }
         // A draft put back from elsewhere (a rewind's message) shows in the box.
         .onChange(of: model.composerDraft(for: draftKey)) { _, saved in if saved != draft { draft = saved } }
         // Starting a command (a `/` that opens the list): list the computer's skills again.
@@ -482,8 +489,7 @@ struct Composer: View {
         if dictation.busy { return dictation.finish(then: submit) }
         // A start still waiting (key check, permission) never opens the microphone after the send.
         dictation.stop()
-        if thread == nil, start == nil, files.isEmpty, let command = SlashCommands.builtIn(for: bot, draft: draft, hostVersion: model.hostVersion?.version,
-                                                                                                   plans: model.startsPlans) { return run(command) }
+        if thread == nil, start == nil, files.isEmpty, let command = SlashCommands.builtIn(for: bot, draft: draft, plans: model.startsPlans) { return run(command) }
         guard canSend else { return }
         if let start { return send(start) }
         // The store's copy follows the box a view update late: a transcript just put in is not in it yet.

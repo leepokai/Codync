@@ -198,7 +198,7 @@ The setup takes over a host the provider's user already ran there (one a sandbox
 bots are exported with its own binary (`codync-host export`), its service turned off (`systemctl --user disable --now`)
 and its unit file set aside (`install.sh` restarts a unit that runs its binary, and that host would take the claim
 ticket), its data folder left where it is, and Codync's host, installed on the first free port from 19222, imports them
-(`codync-host import --moved`, which reports `cloud_bots_moved`). A failed export or import puts the old unit back and starts it, with its data as it was. If that old host was in the user's account, its computer stays there, offline, for the user to remove.
+(`codync-host import --moved`, which reports `cloud_bots_moved`). A failed export or import (no bot came over included) puts the old unit back and starts it, with its data as it was. A partial import (some bots or group chats failed: the export's `failed` list) keeps what moved on Codync's host, keeps the old unit stopped so no bot runs on both, and keeps the export (`partial`). If that old host was in the user's account, its computer stays there, offline, for the user to remove.
 
 ## Provider-neutral SDKs (read 2026-11-08)
 

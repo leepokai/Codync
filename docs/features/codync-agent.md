@@ -92,7 +92,7 @@ memory can be turned off ([own memory](#the-agents-own-memory)).
 | WorkBuddy (`workbuddy`) | inside the app | `--serve --acp` | none | the user (the app) | | | | off any launch |
 | MiniMax Code (`minimax`) | `mcode` | `acp` | `minimax-code` | npm | | | | stays on |
 | Junie (`junie`) | `junie` | `--acp=true` | `junie` | script | | | yes | stays on |
-| Google Antigravity (`antigravity`) | `agy` | build | `antigravity-acp` | script | | yes | yes | stays on |
+| Google Antigravity (`antigravity`) | `agy` | `acp` (1.5.5 or later) | `antigravity-acp` | script | | yes | yes | stays on |
 | Cortex Code (`cortex`) | `cortex` | `acp serve` | `cortex-code` | script | | | | stays on |
 | Poolside (`poolside`) | `pool` | `acp` | `poolside` | script | | | | stays on |
 | Doubao (`doubao`) | `doubao` | `acp serve` | none | npm | `auth status` | | | stays on |
@@ -175,6 +175,13 @@ is tried). An installed CLI that starts never downloads a second copy; one that 
 old for it falls through to the build. With neither, the error is `FailureKind::NotSetUp` with the catalog's setup
 sentence. The host tries them in order (`agent/bot/launch.rs` `start_first`; `agent/auth/agent.rs` for sign-in
 checks and model lists).
+
+Google Antigravity has more checks (`backends/antigravity.rs`, [which server](../upstream-agents/antigravity.md#which-server)):
+`agy` counts only from 1.5.5 (`agy --version`, run off the async thread by `launch_candidates_async`), and each
+candidate goes through `backends::prepare_launch` (its `--gemini-dir`; an error skips to the next candidate) and,
+once started, `backends::check_start` (the official server's `initialize`, and a login `agy` can read). `Server`
+(`Custom`/`Cli`/`Registry`) says which kind a candidate is, and `LaunchTrail` reports which one started and why
+not the CLI. Sign-in checks and model lists keep its registry build behind `agy` (`backends::checks_fall_back`).
 
 `Acp::spawn(command, cwd, env)` then starts it:
 
@@ -386,7 +393,8 @@ Two agents lose servers an app asks for, and the crate gets them through.
 - **A project's own config** (`project_config.rs`, `project_mcp.rs`), for an app that starts the agent outside the
   project: `project_config::find` lists the files and folder entries each agent reads from the folder it starts in
   (`CLAUDE.md`, `.claude/skills/*`, `AGENTS.md`, `.codex/config.toml`…), with where a second copy layers under the
-  folder's own and which need Codex's trust. Each item has a `Category` (instructions, settings, mcp, skills, agents,
+  folder's own, which file stands in for another (`stands_in_for`: Claude Code reads `AGENTS.md` only where there is
+  no `CLAUDE.md`; `item_at` looks an item up by path) and which need Codex's trust. Each item has a `Category` (instructions, settings, mcp, skills, agents,
   commands, rules; serialized lowercase) and `Found::name()` gives an entry's name within it (`review` for
   `.claude/skills/review`), for an app that groups them; `project_mcp::parse` reads Claude Code's `.mcp.json` (local and remote
   servers), `expand` fills in its `${VAR}` / `${VAR:-default}` as Claude Code does, and `disabled` gives the servers

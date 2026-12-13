@@ -1,0 +1,65 @@
+name: Security scan
+
+# What a pull request adds that a scanner can find (tools/security-scan.py, docs/guides/security-check.md#tools):
+# gitleaks on its commits, actionlint and zizmor on its workflows, Semgrep on its files, osv-scanner and a source check
+# on its lockfiles, each against the base's copy so only new findings count. A high finding fails the check; the
+# warnings go in the run's summary for the reviewer. pull_request with a read-only token and no secrets: it reads the
+# PR's files and never builds or runs them. An outside PR runs its own copy of the script here, so this is a second
+# opinion: review-issue-pr runs dev's copy on the maintainer's computer before anything else.
+on:
+  pull_request:
+
+# A newer push to the same PR supersedes the run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          # gitleaks reads the PR's commits, and the scan diffs against where the PR left its base.
+          fetch-depth: 0
+      # Pinned versions, release binaries checked against their checksums (the same tools as on the Mac, from Homebrew).
+      - name: Install the scanners
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          curl -fsSLO https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          curl -fsSLO https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64
+          sha256sum -c - <<'SUMS'
+          551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks_8.30.1_linux_x64.tar.gz
+          8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint_1.7.12_linux_amd64.tar.gz
+          fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  osv-scanner_linux_amd64
+          SUMS
+          tar -xzf gitleaks_8.30.1_linux_x64.tar.gz -C "$bin" gitleaks
+          tar -xzf actionlint_1.7.12_linux_amd64.tar.gz -C "$bin" actionlint
+          install -m 755 osv-scanner_linux_amd64 "$bin/osv-scanner"
+          pipx install semgrep==1.188.0
+          pipx install zizmor==1.33.1
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Scan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          code=0
+          python3 tools/security-scan.py --base "$BASE" --head "$HEAD" --summary "$GITHUB_STEP_SUMMARY" --sarif security-scan.sarif || code=$?
+          # 1 is warnings only: the reviewer judges them. 2 is a high finding; anything else, the scan itself broke.
+          [ "$code" -le 1 ]
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: security-scan
+          path: security-scan.sarif
+          if-no-files-found: ignore

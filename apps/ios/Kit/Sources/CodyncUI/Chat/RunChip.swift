@@ -41,42 +41,116 @@ struct RunChipLabel: View {
     }
 }
 
-/// The top of a message box's model panel while it runs on a fallback, or on a thread's own pick: why, and the way back.
+/// The top of a message box's model panel while it runs on a fallback, or on a thread's own pick, on one line: the login
+/// it stands in for (its agent's logo and login profile's initials, dimmed while it can't answer), why in short ("Usage
+/// limit · Resets 3:00 PM", its time giving way first), and the ways back. VoiceOver reads the whole sentence (`line`).
 struct RunStatusRow: View {
     let text: String
-    /// "Switch back to Claude Code".
-    var back: (title: String, action: () -> Void)?
+    /// The quieter end of `text`: when the head resets, or that the next message goes back to it.
+    var detail: String?
+    /// The whole sentence ("Using Codex: Claude Code reached its usage limit, resets 3:00 PM"); nil: `text` says it all.
+    var line: String?
+    /// The login it stands in for.
+    var head: RunStatusHead?
+    /// Switch back to the head of the chain.
+    var back: (() -> Void)?
     /// Follow the bot: a thread drops its own pick.
     var follow: (() -> Void)?
+    /// Use the bot's settings: a thread drops the permissions, Fast mode and compaction it keeps of its own.
+    var useBot: (() -> Void)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(text)
-                .font(.footnote)
-                .foregroundStyle(Palette.text)
-                .fixedSize(horizontal: false, vertical: true)
-            if back != nil || follow != nil {
-                HStack(spacing: 8) {
-                    if let back { Button(back.title, action: back.action).buttonStyle(.secondary) }
-                    if let follow { Button(L10n.tr("Follow the bot"), action: follow).buttonStyle(.secondary) }
+        // One line where the buttons fit beside a few words of the text; else the buttons go under it (one under another
+        // where even that line is too narrow), never cut off.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                summary
+                actions
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                summary
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { actions }
+                    VStack(alignment: .leading, spacing: 6) { actions }
                 }
             }
+            .padding(.vertical, 8)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .frame(minHeight: 44)
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))
         .padding(.horizontal, 12)
         .padding(.top, 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("run-status")
     }
+
+    /// The head and the text, which gives way down to a few words (`idealWidth`) before the buttons move under it.
+    private var summary: some View {
+        HStack(spacing: 8) {
+            if let head { head.accessibilityHidden(true) }
+            Text("\(Text(verbatim: text))\(Text(verbatim: detail.map { " · \($0)" } ?? "").foregroundStyle(Palette.tertiary))")
+                .font(.footnote)
+                .foregroundStyle(Palette.secondary)
+                .lineLimit(1)
+                .frame(minWidth: 0, idealWidth: 96, maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(line ?? text)
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if let back { action("Switch back", back) }
+        if let follow { action("Follow the bot", follow) }
+        if let useBot { action("Use the bot's settings", useBot) }
+    }
+
+    private func action(_ title: String, _ run: @escaping () -> Void) -> some View {
+        Button(L10n.tr(title), action: run).buttonStyle(.compactSecondary).fixedSize()
+    }
+}
+
+/// The login a fallback stands in for, as the status row draws it: its agent's logo, with its login profile's initials
+/// on a badge, dimmed until it can answer again.
+struct RunStatusHead: View {
+    let registry: String
+    /// The login profile's initials; nil on the computer's own login.
+    let badge: String?
+    let back: Bool
+
+    var body: some View {
+        AgentIcon(registry: registry, size: 18)
+            .overlay(alignment: .bottomTrailing) {
+                if let badge {
+                    Text(verbatim: badge)
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(Palette.background)
+                        .padding(.horizontal, 2)
+                        .frame(minWidth: 14, minHeight: 12)
+                        .background(Palette.text, in: RoundedRectangle(cornerRadius: 4))
+                        .offset(x: 6, y: 4)
+                }
+            }
+            .opacity(back ? 1 : 0.45)
+            .padding(.trailing, badge == nil ? 0 : 6)
+    }
 }
 
 extension BotStore {
     /// The status row for `run` (a chat or thread on a fallback), with Switch back to its head.
     func runStatus(_ run: FallbackRun, offline: Bool = false, switchBack: @escaping () -> Void) -> RunStatusRow {
-        RunStatusRow(text: filled(run.status(name: loginName)),
-                     back: offline ? nil : (switchBackTitle(run), switchBack))
+        let short = run.shortStatus()
+        return RunStatusRow(text: [short.model, L10n.tr(short.reason)].compactMap(\.self).joined(separator: " · "),
+                            detail: short.detail.map(filled),
+                            line: filled(run.status(name: loginName)),
+                            head: RunStatusHead(registry: agentRegistry(run.head.backend), badge: accountName(run.head).map(Self.initials),
+                                                back: run.isBack()),
+                            back: offline ? nil : switchBack)
+    }
+
+    /// The initials a login profile's badge shows ("Kevin Lee" → "KL"), as the desktop panel's rail draws them.
+    static func initials(_ name: String) -> String {
+        name.split(whereSeparator: { " @._-".contains($0) }).prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
     }
 
     /// A thread row's Switch back while `task`'s thread runs on a fallback; nil on the head of its chain.

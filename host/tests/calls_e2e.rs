@@ -61,7 +61,7 @@ async fn replies_are_the_calls_while_it_lasts() {
     assert_eq!(host.call("callTool", body).await["result"]["sent"], true);
     let relayed = wait_for(&host, &bot, 0, |e| e["kind"] == "user").await;
     assert_eq!((relayed["data"]["call"].as_str(), relayed["data"]["from"].as_str()), (Some("c1"), Some("voice")));
-    assert!(relayed["data"]["text"].as_str().unwrap().contains("«改一下 a.txt»"), "{relayed}");
+    assert_eq!(relayed["data"]["callWords"], "改一下 a.txt", "{relayed}");
 
     wait_for(&host, &bot, 0, pending).await;
     // The voice hears of the approval from the computer, worded for an on-device call's listener.

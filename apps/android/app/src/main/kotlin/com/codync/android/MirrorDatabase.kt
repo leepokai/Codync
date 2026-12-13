@@ -22,7 +22,7 @@ data class ThreadListCopy(val botThreadStatus: Boolean?, val olderThreads: Older
 
 /** All entity writes, send reconciliation and the event cursor commit together. */
 class MirrorDatabase(context: Context, directory: File, computerId: String) :
-    SQLiteOpenHelper(context, file(directory, computerId).absolutePath, null, 3) {
+    SQLiteOpenHelper(context, file(directory, computerId).absolutePath, null, 4) {
     companion object {
         /** Hidden rows read per chat row before a resident window stops. Keeps a tool-heavy chat bounded. */
         private const val RAW_PER_SHOWN = 10

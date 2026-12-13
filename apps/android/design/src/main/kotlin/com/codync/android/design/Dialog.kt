@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,18 +37,19 @@ import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 
 /**
- * A button in a Codync dialog; [enabled] is off while what it asks for isn't valid yet (a field that doesn't read).
- * [verbatim] shows [title] as it is, never translated: words the user or a bot gave.
+ * A button in a dialog (a confirmation, a notice or a text prompt); [enabled] is off while what it asks for isn't valid
+ * yet (a field that doesn't read). [verbatim] shows [title] as it is, never translated: words the user or a bot gave.
  */
 class DialogAction(val title: String, val destructive: Boolean = false, val enabled: Boolean = true, val verbatim: Boolean = false, val action: () -> Unit)
 
 /**
- * A centered card over a dimmed screen with the actions and Cancel: the replacement for
- * `confirmationDialog` and `alert`. `field`: what the user types for the actions (an alert's text field). [onCancel]
- * runs when it closes without an action (Cancel, Back, or a tap on the dim), after [onDismiss].
+ * Something to type (a name, a size): a centered card over a dimmed screen with the [field], the actions and Cancel.
+ * Confirmations and notices are iOS's system dialogs ([ConfirmationDialog], [NoticeDialog] in SystemDialogs.kt); this
+ * card is for the text field only, as on iOS. [onCancel] runs when it closes without an action (Cancel, Back, or a tap
+ * on the dim), after [onDismiss].
  */
-@Composable fun CodyncDialog(title: String, isPresented: Boolean, onDismiss: () -> Unit, message: String? = null,
-    cancel: String? = "Cancel", field: (@Composable () -> Unit)? = null, onCancel: (() -> Unit)? = null, actions: () -> List<DialogAction>) {
+@Composable fun TextPrompt(title: String, isPresented: Boolean, onDismiss: () -> Unit, message: String? = null,
+    field: @Composable () -> Unit, onCancel: (() -> Unit)? = null, actions: () -> List<DialogAction>) {
     val shown = remember { Animatable(0f) }
     var mounted by remember { mutableStateOf(isPresented) }
     val focus = LocalFocusManager.current
@@ -63,26 +63,27 @@ class DialogAction(val title: String, val destructive: Boolean = false, val enab
     val cancelled by rememberUpdatedState(onCancel)
     // Still on screen while it fades out: a second Cancel then runs nothing.
     val cancelNow = { if (isPresented) { dismiss(); cancelled?.invoke() } }
-    BackHandler(isPresented && cancel != null) { cancelNow() }
+    BackHandler(isPresented) { cancelNow() }
     Overlay {
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }.background(Color.Black.copy(alpha = 0.35f))
-            .clickable(remember { MutableInteractionSource() }, null) { if (cancel != null) cancelNow() }
-            .imePadding().padding(24.dp), contentAlignment = Alignment.Center) {
-            Column(Modifier.widthIn(max = 320.dp).fillMaxWidth()
-                .graphicsLayer { val s = 0.96f + 0.04f * shown.value; scaleX = s; scaleY = s; shadowElevation = 24f; shape = RoundedRectangle(22.dp); clip = true }
-                .background(Palette.bubbleAgent).clickable(remember { MutableInteractionSource() }, null) {}
-                .semantics { paneTitle = spokenTitle }.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(tr(title), style = Type.headline, color = Palette.text, textAlign = TextAlign.Center)
-                    if (!message.isNullOrEmpty()) Text(tr(message), style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
-                }
-                field?.invoke()
-                DialogButtons(cancelFirst = cancel != null) {
-                    if (cancel != null) DialogButton(tr(cancel), destructive = false, prominent = false) { cancelNow() }
-                    for (action in actions()) DialogButton(if (action.verbatim) action.title else tr(action.title), action.destructive, prominent = true, enabled = action.enabled) {
-                        // Still on screen while it fades out: a tap then (after Cancel or Back) runs nothing.
-                        if (isPresented) { dismiss(); action.action() }
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }) {
+            ModalDim(Color.Black.copy(alpha = 0.35f)) { cancelNow() }
+            Box(Modifier.fillMaxSize().imePadding().padding(24.dp), contentAlignment = Alignment.Center) {
+                Column(Modifier.widthIn(max = 320.dp).fillMaxWidth()
+                    .graphicsLayer { val s = 0.96f + 0.04f * shown.value; scaleX = s; scaleY = s; shadowElevation = 24f; shape = RoundedRectangle(22.dp); clip = true }
+                    .background(Palette.bubbleAgent).keepsTaps()
+                    .semantics { paneTitle = spokenTitle }.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(tr(title), style = Type.headline, color = Palette.text, textAlign = TextAlign.Center)
+                        if (!message.isNullOrEmpty()) Text(tr(message), style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
+                    }
+                    field()
+                    DialogButtons(cancelFirst = true) {
+                        DialogButton(tr("Cancel"), destructive = false, prominent = false) { cancelNow() }
+                        for (action in actions()) DialogButton(if (action.verbatim) action.title else tr(action.title), action.destructive, prominent = true, enabled = action.enabled) {
+                            // Still on screen while it fades out: a tap then (after Cancel or Back) runs nothing.
+                            if (isPresented) { dismiss(); action.action() }
+                        }
                     }
                 }
             }

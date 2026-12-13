@@ -34,7 +34,7 @@ fn read_agent(
     backend: String,
     login_profile: Option<String>,
 ) -> Pin<Box<dyn Future<Output = Result<Value>> + Send>> {
-    Box::pin(async move { models(&hub.store, &backend, login_profile.as_deref()).await })
+    Box::pin(async move { models(&hub, &backend, login_profile.as_deref()).await })
 }
 
 /// [`models`] for `backend` on `login_profile` as `wanted` takes it. No kept list waits for a read; a failed read

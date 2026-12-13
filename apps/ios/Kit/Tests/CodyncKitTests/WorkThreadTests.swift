@@ -45,6 +45,13 @@ private func entry(_ id: String, seq: Int64, kind: String = "agent", data: Strin
         #expect([hosts].mergingThreadEntries([local, other]).map(\.id) == ["e5", "local-n2"])
     }
 
+    @Test func anotherThreadsMessageIsNeverWhatTheThreadWasTold() throws {
+        let sibling = try entry("e1", seq: 1, kind: "user", data: #"{"text":"I split auth.rs.","from":"host","fromThread":{"taskId":"t7","title":"Refactor"}}"#)
+        #expect(sibling.data.fromThread?.title == "Refactor")
+        #expect([sibling].threadTranscript.told == nil)
+        #expect([sibling].threadTranscript.rest == [sibling])
+    }
+
     @Test func aTaskSaysWhereItWorks() {
         func task(folder: String? = nil, worktree: WorkTask.Worktree? = nil) -> WorkTask {
             WorkTask(id: "i", title: "Fix login", status: .working, worktree: worktree, folder: folder)

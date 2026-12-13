@@ -106,10 +106,12 @@ class CloudRefreshTest {
             accounts.mutableState.update { it.copy(error = "Shown") }
             val wait = launch { accounts.reachCloudComputer(previewComputer.id, every = 20) }
             try {
+                // sleep-ok: a negative check, that nothing asks the cloud while the error shows, over 15 poll rounds.
                 delay(300)
                 assertEquals(0, asked.get())
                 assertEquals("Shown", accounts.state.value.error)
                 accounts.clearError()
+                // sleep-ok: poll interval of a loop that checks the condition under withTimeout.
                 withTimeout(10_000) { while (asked.get() == 0) delay(20) }
                 accounts.open(previewComputer)
                 withTimeout(10_000) { wait.join() }

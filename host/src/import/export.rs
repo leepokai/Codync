@@ -37,7 +37,9 @@ fn write(hub: &Hub, path: &Path, now: i64) -> Result<Value> {
         .store
         .bots()?
         .into_iter()
-        .filter(|row| !row.deleted && !row.config.plain && row.config.thread_of.is_none())
+        .filter(|row| {
+            !row.deleted && !row.config.plain && row.config.thread_of.is_none() && row.config.conversation.is_none()
+        })
         .map(|row| row.config)
         .collect();
     let (bots, groups): (Vec<_>, Vec<_>) = rows.iter().partition(|c| c.kind == BotKind::Agent);

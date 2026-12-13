@@ -7,6 +7,10 @@ import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { type AgentGearItem } from '../../store/bot-store'
+import type { Backend } from '@shared/models'
+import { McpCard } from './McpCard'
+import { effectiveProfile, isLoginSignedIn } from './mcp-helpers'
+import { useAgentMcp } from './use-agent-mcp'
 import { FormSheet } from './pieces'
 import './marketplace.css'
 
@@ -14,17 +18,38 @@ const ICONS = { Skills: 'book.pages', Connectors: 'point.3.connected.trianglepat
 
 type Gear = { skills: AgentGearItem[]; connectors: AgentGearItem[]; rules: AgentGearItem[]; plugins: AgentGearItem[] }
 
+/** Loads and renders the per-login MCP card for an agent the host supports `agentMcp` for. */
+function AgentMcpSection({ backend, startLogin }: { backend: Backend; startLogin?: string }) {
+  const [picked, setPicked] = useState(startLogin ?? '')
+  useEffect(() => {
+    if (startLogin !== undefined) setPicked(startLogin)
+  }, [startLogin])
+  const profile = effectiveProfile(backend, picked)
+  const status = useAgentMcp(backend.id, profile, true)
+  const signedIn = isLoginSignedIn(backend, profile)
+  return <McpCard backend={backend} profile={profile} onProfile={setPicked} signedIn={signedIn} {...status} />
+}
+
 /**
  * Skills, connectors, rules and plugins the agent already has in the user's home, which every login of it brings (an account profile's
  * folder shares that setup): on Login profiles under the agent's logins, or on its sheet for an agent without login profiles.
  */
-export function AgentBrings({ backendId, title = 'What the agent brings' }: { backendId: string; title?: string }) {
+export function AgentBrings({ backendId, title = 'What the agent brings', mcp, startLogin }: {
+  backendId: string
+  title?: string
+  /** Given on Login profiles: the agent whose MCP servers the card below shows per login, when the host supports it. */
+  mcp?: Backend
+  /** Initial login profile to select in the MCP card (a bot's own login when opened from that bot). */
+  startLogin?: string
+}) {
   const store = useStore()
   const tr = useTr()
   const [gear, setGear] = useState<Gear | null>(null)
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
   const [query, setQuery] = useState('')
+  const hasMcp = Boolean(mcp?.agentMcp)
+  const mcpCard = hasMcp && mcp ? <AgentMcpSection backend={mcp} startLogin={startLogin} /> : null
   // Loaded again when the computer comes back online, so a failed load doesn't stay.
   const online = store.connection.kind === 'online'
 
@@ -42,16 +67,21 @@ export function AgentBrings({ backendId, title = 'What the agent brings' }: { ba
   }, [store, backendId, online])
 
   if (failed) {
-    return <CardSection><Text size="footnote" tone="danger">{tr("Couldn't load what this agent brings.")}</Text></CardSection>
+    return (
+      <>
+        <CardSection><Text size="footnote" tone="danger">{tr("Couldn't load what this agent brings.")}</Text></CardSection>
+        {mcpCard}
+      </>
+    )
   }
-  if (!gear) return null
+  if (!gear) return mcpCard
   const rows = [
     ['Skills', gear.skills],
-    ['Connectors', gear.connectors],
+    ...(hasMcp ? [] : [['Connectors', gear.connectors] as const]),
     ['Rules', gear.rules],
     ['Plugins', gear.plugins],
   ] as const
-  if (rows.every(([, items]) => items.length === 0)) return null
+  if (rows.every(([, items]) => items.length === 0)) return mcpCard
   const shown = rows.find(([kind]) => kind === open)
   const needle = query.trim().toLowerCase()
   const matches = (shown?.[1] ?? []).filter((item) => !needle || [item.name, item.description, item.detail].some((t) => t?.toLowerCase().includes(needle)))
@@ -71,6 +101,7 @@ export function AgentBrings({ backendId, title = 'What the agent brings' }: { ba
           </button>
         ))}
       </CardSection>
+      {mcpCard}
       {/* One kind's items in a modal of their own: a list of 100 skills doesn't push the page apart. */}
       <FormSheet open={shown !== undefined} onClose={() => setOpen(null)} width={520} height={600}>
         {shown ? (

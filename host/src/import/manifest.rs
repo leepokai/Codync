@@ -31,6 +31,8 @@ pub struct Plan {
     pub bots: Vec<Bot>,
     pub groups: Vec<Group>,
     pub warnings: Vec<String>,
+    /// The agents and group chats of the file that won't come over (read or imported), by name.
+    pub failed: Vec<String>,
 }
 
 #[derive(Serialize, Debug)]
@@ -168,22 +170,30 @@ pub fn read(archive: &mut Archive, now: i64) -> Result<Plan> {
     };
     let agents = manifest["agents"].as_array().map_or(&[][..], Vec::as_slice);
     capped("The export", agents.len(), MAX_BOTS, "agents", &mut plan.warnings);
+    plan.failed.extend(agents.iter().skip(MAX_BOTS).map(label));
     for raw in agents.iter().take(MAX_BOTS) {
         match bot(archive, raw, now, &mut plan.warnings) {
             Ok(bot) if plan.bots.iter().any(|b| b.key == bot.key) => {
                 plan.warnings.push(format!("Left out a second agent with the key {}", bot.key));
             }
             Ok(bot) => plan.bots.push(bot),
-            Err(e) => plan.warnings.push(format!("Left out the agent {}: {e:#}", label(raw))),
+            Err(e) => {
+                plan.warnings.push(format!("Left out the agent {}: {e:#}", label(raw)));
+                plan.failed.push(label(raw));
+            }
         }
     }
     sections(&manifest["settings"]["sidebarSections"], &mut plan.bots);
     let channels = manifest["channels"].as_array().map_or(&[][..], Vec::as_slice);
     capped("The export", channels.len(), MAX_BOTS, "group chats", &mut plan.warnings);
+    plan.failed.extend(channels.iter().skip(MAX_BOTS).map(label));
     for raw in channels.iter().take(MAX_BOTS) {
         match group(raw, &plan.bots, now, &mut plan.warnings) {
             Ok(group) => plan.groups.push(group),
-            Err(e) => plan.warnings.push(format!("Left out the group chat {}: {e:#}", label(raw))),
+            Err(e) => {
+                plan.warnings.push(format!("Left out the group chat {}: {e:#}", label(raw)));
+                plan.failed.push(label(raw));
+            }
         }
     }
     if plan.bots.is_empty() {

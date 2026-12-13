@@ -100,9 +100,11 @@ async fn an_empty_chat_asks_from_an_empty_snapshot() {
     assert_eq!(snapshot_of(&hub.store, "a", 24).unwrap(), "");
     let p = prompt("", "what's done?", None);
     assert!(p.contains("No messages yet."));
-    assert!(p.ends_with("Question: what's done?"));
+    let question = |words: &str| Element::new(Tag::UserMessage).ours("Question:").data(words).to_string();
+    assert!(p.ends_with(&question("what's done?")), "{p}");
     let p = prompt("", "why this one?", Some("we picked sqlite"));
-    assert!(p.ends_with("The question replies to this message:\nwe picked sqlite\n\nQuestion: why this one?"));
+    let quote = Element::new(Tag::ReplyingTo).ours("The question replies to this message:").data("we picked sqlite");
+    assert!(p.ends_with(&format!("{quote}\n\n{}", question("why this one?"))), "{p}");
     hub.shutdown().await;
     std::fs::remove_dir_all(&dir).ok();
 }
@@ -184,23 +186,49 @@ async fn a_side_question_offers_its_agent_no_tool() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// A harness whose sessions can't be opened without tools never runs one for `/side`: the bot says why.
-#[tokio::test]
-async fn a_bot_that_cannot_run_without_tools_is_told_so() {
+/// The side notice a bot on the fixture agent started with `args` gets for a question that tries a tool,
+/// checking that the bot's own folder and actor stay untouched.
+async fn side_answer_on(args: &str) -> String {
     let dir = temp();
     let cwd = dir.join("a");
     std::fs::create_dir_all(&cwd).unwrap();
-    let cfg = bot_with(&cwd, "a", "--no-claude");
+    let cfg = bot_with(&cwd, "a", args);
     let hub = hub(&dir, &cfg);
-    crate::api::dispatch(&hub, &Caller::Local, "send", json!({"botId": "a", "text": "/side what's done?"}))
+    crate::api::dispatch(&hub, &Caller::Local, "send", json!({"botId": "a", "text": "/side TRY_TOOL what's done?"}))
         .await
         .unwrap();
-
     let answer = side_notice(&hub, "a").await.data["text"].as_str().unwrap().to_owned();
-    assert_eq!(answer, NEEDS_CLAUDE);
-    assert!(!cwd.join("prompts.jsonl").exists(), "no session ran, so there was no tool to use");
+    assert!(!cwd.join("prompts.jsonl").exists(), "the bot's own folder and session saw nothing");
+    assert_eq!(hub.runtime("a").status, BotStatus::Idle);
     hub.shutdown().await;
     std::fs::remove_dir_all(&dir).ok();
+    answer
+}
+
+/// An agent that keeps its own tools answers too: held in its read-only mode, every request it sends refused, never
+/// in the bot's own session.
+#[tokio::test]
+async fn a_bot_on_another_agent_answers_held_read_only() {
+    let answer = side_answer_on("--no-claude --modes").await;
+    assert!(answer.contains("servers: 0"), "no MCP server was offered: {answer}");
+    assert!(answer.contains("attempted: refused"), "Codync's tools got nowhere: {answer}");
+    assert!(answer.contains("asked: refused"), "its own tool's request was refused: {answer}");
+    assert!(answer.contains("mode: plan switches: 1"), "it ran in its read-only mode: {answer}");
+    let answer = side_answer_on("--no-claude --modes=config").await;
+    assert!(answer.contains("mode: plan switches: 1"), "switched through its mode config option: {answer}");
+    let answer = side_answer_on("--no-claude --modes=plan").await;
+    assert!(answer.contains("mode: plan switches: 0"), "already read only, left as it was: {answer}");
+}
+
+/// An agent with no mode that holds it read only, and none known to ask before every change, never gets the
+/// question: its own tools might change something.
+#[tokio::test]
+async fn a_bot_on_an_agent_nothing_holds_is_told_so() {
+    for args in ["--no-claude", "--no-claude --modes=auto"] {
+        let answer = side_answer_on(args).await;
+        assert!(answer.contains("can't answer side questions"), "{args}: {answer}");
+        assert!(!answer.contains("reply") && !answer.contains("tools:"), "{args}: the agent got no prompt: {answer}");
+    }
 }
 
 #[tokio::test]

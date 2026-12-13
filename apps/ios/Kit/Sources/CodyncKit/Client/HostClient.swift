@@ -55,7 +55,7 @@ public struct Empty: Codable, Sendable {
 /// A full editor update must explicitly clear a previous model override.
 struct BotUpdate: Encodable {
     let draft: BotDraft
-    private enum CodingKeys: String, CodingKey { case model, mode, loginProfile, threadAgent }
+    private enum CodingKeys: String, CodingKey { case model, mode, loginProfile, threadAgent, notificationLevel }
 
     func encode(to encoder: Encoder) throws {
         try draft.encode(to: encoder)
@@ -63,6 +63,8 @@ struct BotUpdate: Encodable {
         if draft.model == nil { try container.encodeNil(forKey: .model) }
         if draft.mode == nil { try container.encodeNil(forKey: .mode) }
         if draft.loginProfile == nil { try container.encodeNil(forKey: .loginProfile) }
+        // Follow device; a computer without levels ignores the key.
+        if draft.notificationLevel == nil { try container.encodeNil(forKey: .notificationLevel) }
         // Thread settings off, on a host that has it; an older one gets neither key.
         if draft.threadAgent == nil, draft.threadFallbacks != nil { try container.encodeNil(forKey: .threadAgent) }
     }
@@ -283,11 +285,9 @@ public extension HostClient {
         let _: Empty = try await call("stopWork", Body(botId: botId, taskId: taskId))
     }
 
-    /// The newest 200 bot-to-bot notices between a bot's chat and a peer, oldest first.
-    func botConversation(botId: String, peerId: String) async throws -> [Entry] {
-        struct Res: Decodable { var entries: [Entry] }
-        let res: Res = try await call("botConversation", ["botId": botId, "peerId": peerId])
-        return res.entries
+    /// Continue on a bot chain paused near its usage limit: the bot gets "Continue" from the user, once.
+    func continueChain(entryId: String) async throws {
+        let _: Empty = try await call("continueChain", ["entryId": entryId])
     }
 
     /// Creates a group chat (or returns the one these bots already share).
@@ -374,6 +374,23 @@ public extension HostClient {
         let _: Empty = try await call("setThreadModel", req)
     }
 
+    /// Changes `botId`'s task `taskId`'s permissions, Fast mode or compaction as `options` name them (`ThreadOptions`).
+    func setThreadOptions(botId: String, taskId: String, options: ThreadOptions) async throws {
+        struct Req: Encodable {
+            var botId: String
+            var taskId: String
+            var options: ThreadOptions
+            func encode(to encoder: Encoder) throws {
+                try options.encode(to: encoder)
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                try c.encode(botId, forKey: .botId)
+                try c.encode(taskId, forKey: .taskId)
+            }
+            private enum CodingKeys: String, CodingKey { case botId, taskId }
+        }
+        let _: Empty = try await call("setThreadOptions", Req(botId: botId, taskId: taskId, options: options))
+    }
+
     func renameWork(botId: String, taskId: String, title: String) async throws {
         struct Req: Encodable { var botId: String; var taskId: String; var title: String }
         let _: Empty = try await call("renameWork", Req(botId: botId, taskId: taskId, title: title))
@@ -427,6 +444,11 @@ public extension HostClient {
         var ids: [String] = []
         var done = 0
         for file in files {
+            // A recalled message's file is on the computer already.
+            if file.uploaded {
+                ids.append(file.id.uuidString.lowercased())
+                continue
+            }
             let id = UUID().uuidString
             let before = done
             try await upload(botId: botId, taskId: taskId, id: id, name: file.name, data: file.data) { sent(before + $0) }
@@ -590,6 +612,13 @@ public extension HostClient {
         let _: Empty = try await call("unqueue", QueuedMessage(botId: botId, entryId: entryId, taskId: taskId))
     }
 
+    /// Edit on a queued message: back for the message box with its files still on the computer, unless the agent has
+    /// it (`refused`) (host 2.59.1). `via` and `draftMerged` are for analytics only.
+    func recallQueued(botId: String, entryId: String, taskId: String? = nil, draftMerged: Bool) async throws -> RecallAnswer {
+        struct Body: Encodable { var botId, entryId: String; var taskId: String?; var via = "button"; var draftMerged: Bool }
+        return try await call("recallQueued", Body(botId: botId, entryId: entryId, taskId: taskId, draftMerged: draftMerged))
+    }
+
     private struct QueuedMessage: Encodable {
         var botId: String
         var entryId: String
@@ -617,9 +646,14 @@ public extension HostClient {
     }
 
     /// Push tickets are bound to this device's key; `pushKey` lets the host seal notification text (§6.7).
-    func registerDevice(ticket: String, relay: String, name: String, pushKey: String?, ctx: String) async throws {
-        struct Body: Encodable { var ticket: String; var relay: String; var name: String; var pushKey: String?; var ctx: String }
-        let _: Empty = try await call("registerDevice", Body(ticket: ticket, relay: relay, name: name, pushKey: pushKey, ctx: ctx))
+    /// `level` is what the computer sends this device; a computer without levels ignores it.
+    func registerDevice(ticket: String, relay: String, name: String, pushKey: String?, ctx: String,
+                        level: NotificationLevel) async throws {
+        struct Body: Encodable {
+            var ticket: String; var relay: String; var name: String; var pushKey: String?; var ctx: String; var level: NotificationLevel
+        }
+        let _: Empty = try await call("registerDevice", Body(ticket: ticket, relay: relay, name: name, pushKey: pushKey,
+                                                             ctx: ctx, level: level))
     }
 
     /// Stops this device's alerts: notifications switched off in the app, or the phone signed out.

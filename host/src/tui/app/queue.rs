@@ -1,5 +1,6 @@
 //! The user's messages waiting behind a running turn: `S` sends the next one now (`steer`), `D` takes back the last
-//! one (`unqueue`).
+//! one (`unqueue`), `Y` (`E` on a thread's page, ↑ in an empty box) brings the last one back to the box to edit
+//! (`recallQueued`).
 
 use super::{After, App, Entry};
 use serde_json::{Value, json};
@@ -15,6 +16,23 @@ pub enum Queued {
 
 /// The first host that sends a queued message now and takes one back.
 const STEER_SINCE: &str = "2.39.0";
+
+/// The first host that brings a queued message back to the box (`recallQueued`).
+const RECALL_SINCE: &str = "2.59.1";
+
+/// The upload ids of a draft's files already on the computer, for `send`'s `attachments`.
+pub(in crate::tui) fn upload_ids(uploaded: Option<&Vec<Value>>) -> Vec<Value> {
+    uploaded.into_iter().flatten().filter_map(|f| f.get("id").cloned()).collect()
+}
+
+/// The box after a recall or a rewind: the message's text, then a draft that was there.
+pub(in crate::tui) fn refilled(recalled: &str, draft: &str) -> String {
+    match (recalled.trim().is_empty(), draft.trim().is_empty()) {
+        (_, true) => recalled.to_owned(),
+        (true, false) => draft.trim().to_owned(),
+        (false, false) => format!("{recalled}\n\n{}", draft.trim()),
+    }
+}
 
 impl App {
     /// `bot`'s queued messages, oldest (the next to go) first.
@@ -48,6 +66,83 @@ impl App {
         self.on_queued(Queued::Remove, json!({"botId": bot}), last);
     }
 
+    /// Whether the host brings a queued message back to the box.
+    pub fn recalls_queued(&self) -> bool {
+        crate::compat::at_least(&self.host_version, RECALL_SINCE)
+    }
+
+    /// Whether ↑ in `bot`'s empty box recalls: a message waits there and the host takes it back to the box.
+    pub(super) fn recalls(&self, bot: &str) -> bool {
+        !self.queued(bot).is_empty() && self.recalls_queued()
+    }
+
+    /// `Y` or ↑: the last queued message comes back to the box; again, the one before it.
+    pub(super) fn recall_last(&mut self) {
+        let Some(bot) = self.selected.clone() else { return };
+        let last = self.queued(&bot).last().map(|e| e.id.clone());
+        let draft = self.has_draft(&bot);
+        self.recall(json!({"botId": bot}), last, draft);
+    }
+
+    /// `bot`'s box holds a draft: words or files.
+    fn has_draft(&self, bot: &str) -> bool {
+        self.drafts.get(bot).is_some_and(|d| !d.text.trim().is_empty())
+            || self.files.get(bot).is_some_and(|f| !f.is_empty())
+            || self.uploaded.get(bot).is_some_and(|f| !f.is_empty())
+    }
+
+    /// Asks the host for the queued message `id` of the chat or thread `to` names; its words fill the box once it
+    /// answers (`recalled`). `draft`: the box already holds one (for analytics).
+    pub(in crate::tui) fn recall(&mut self, mut to: Value, id: Option<String>, draft: bool) {
+        let Some(id) = id else {
+            self.flash("No message waiting");
+            return;
+        };
+        if self
+            .host_supports(RECALL_SINCE, "Update Codync on {host}: editing a queued message needs {version} or newer.")
+            && self.answering.insert(id.clone(), "edit".into()).is_none()
+        {
+            to["entryId"] = id.into();
+            to["via"] = "key".into();
+            to["draftMerged"] = draft.into();
+            self.call("recallQueued", to.clone(), After::Recalled(to));
+        }
+    }
+
+    /// The host's answer to a recall: too late, or the message for the box of the chat or thread it waited in.
+    pub(super) fn recalled(&mut self, to: &Value, v: &Value) {
+        if let Some(id) = to["entryId"].as_str() {
+            self.answering.remove(id);
+        }
+        match v["refused"].as_str() {
+            Some("sent") => return self.flash("Already handed to the bot, too late to edit."),
+            Some("sending") => return self.flash("Handing it to the bot. Try again in a moment."),
+            Some(_) => return self.flash("That message isn't waiting anymore."),
+            None => {}
+        }
+        let text = v["text"].as_str().unwrap_or_default();
+        let files = v["attachments"].as_array().cloned().unwrap_or_default();
+        let Some(bot) = to["botId"].as_str() else { return };
+        if let Some(task) = to["taskId"].as_str() {
+            self.thread_recalled(task, text, files);
+        } else {
+            let draft = self.drafts.get(bot).map(|d| d.text.clone()).unwrap_or_default();
+            let filled = refilled(text, &draft);
+            self.recalled_text.insert(bot.to_owned(), filled.clone());
+            self.drafts.insert(bot.to_owned(), super::editor::Editor::with(&filled));
+            self.uploaded.entry(bot.to_owned()).or_default().splice(0..0, files);
+            if let Some(quoted) = v["replyTo"]["id"].as_str().filter(|_| self.selected.as_deref() == Some(bot)) {
+                self.reply = Some(quoted.to_owned());
+            }
+            let pasted = v["pasted"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned);
+            self.pasted.entry(bot.to_owned()).or_default().extend(pasted);
+            if self.selected.as_deref() == Some(bot) {
+                self.start_typing();
+            }
+        }
+        self.flash("Back in the message box to edit");
+    }
+
     /// `act` on the queued message `id` of the chat or thread `to` names (`botId`, and a `taskId` for a thread).
     pub(in crate::tui) fn on_queued(&mut self, act: Queued, mut to: Value, id: Option<String>) {
         let Some(id) = id else {
@@ -71,6 +166,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::super::{Msg, test_app};
+    use super::upload_ids;
     use serde_json::json;
 
     fn entry(app: &mut super::App, id: &str, seq: i64, data: &serde_json::Value) {
@@ -146,5 +242,40 @@ mod tests {
         assert!(app.queue_keys());
         assert_eq!(hint(&mut app, 'S'), "Sending now…");
         assert_eq!(hint(&mut app, 'D'), "Removed");
+    }
+
+    #[tokio::test]
+    async fn y_and_up_bring_the_last_waiting_message_back_before_the_draft() {
+        use super::super::{After, Msg};
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let mut app = test_app();
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A"}})));
+        app.selected = Some("a".into());
+        app.host = "test".into();
+        entry(&mut app, "q1", 1, &json!({"text": "one", "status": "queued"}));
+        entry(&mut app, "q2", 2, &json!({"text": "two", "status": "queued"}));
+        app.host_version = "2.59.0".into();
+        assert!(!app.recalls("a"), "an older host keeps ↑ for scrolling");
+        app.host_version = "2.59.1".into();
+        app.on_key(KeyEvent::new(KeyCode::Char('Y'), KeyModifiers::SHIFT));
+        assert_eq!(app.answering.get("q2").map(String::as_str), Some("edit"), "the last one is asked for");
+        let to = json!({"botId": "a", "entryId": "q2", "via": "key"});
+        let back = json!({"text": "two", "attachments": [{"id": "u1", "name": "a.png", "size": 3}]});
+        app.drafts.insert("a".into(), super::super::Editor::with("draft"));
+        app.on_msg(Msg::Reply(After::Recalled(to.clone()), Ok(back)));
+        assert_eq!(app.drafts["a"].text, "two\n\ndraft", "the recalled words go first, the draft after");
+        assert_eq!(upload_ids(app.uploaded.get("a")), [json!("u1")], "its file goes again by id");
+        assert!(app.answering.is_empty());
+        app.on_msg(Msg::Reply(After::Recalled(to), Ok(json!({"refused": "sent"}))));
+        assert_eq!(app.hint.take().map(|(t, _)| t).unwrap_or_default(), "Already handed to the bot, too late to edit.");
+        assert_eq!(app.drafts["a"].text, "two\n\ndraft", "a refusal leaves the box as it was");
+        // ↑ in a box the last recall filled asks for the one before; once typed in, it moves the caret again.
+        app.typing = true;
+        app.on_key(KeyEvent::from(KeyCode::Up));
+        assert!(app.answering.contains_key("q2"), "q2 is still listed until sync takes it out");
+        app.answering.clear();
+        app.drafts.insert("a".into(), super::super::Editor::with("typed"));
+        app.on_key(KeyEvent::from(KeyCode::Up));
+        assert!(app.answering.is_empty());
     }
 }

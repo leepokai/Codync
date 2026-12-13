@@ -1,0 +1,52 @@
+# Known findings in our lockfiles that are accepted for now, each with why.
+# Full scan: osv-scanner scan source --config=osv-scanner.toml -r .
+# Every entry expires (effectiveUntil), so it is looked at again; delete it as soon as a fix ships upstream.
+
+# --- Rust: "unmaintained" notices, not vulnerabilities; no maintained release to move to yet ---
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+effectiveUntil = 2027-06-11
+reason = "chrono is unmaintained (notice, no known bug). Used across the host for dates; no drop-in successor yet."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0555"
+effectiveUntil = 2027-06-11
+reason = "chrono-tz is unmaintained (notice, no known bug). Routine schedules use it for time zones; replace together with chrono."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0436"
+effectiveUntil = 2027-06-11
+reason = "paste is unmaintained (notice). Build-time proc macro pulled in by boa (the JS engine); no code of it runs in the host."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+effectiveUntil = 2027-06-11
+reason = "zvariant is unmaintained (notice). host: listed in Cargo.lock by keyring's optional async secret-service, never compiled; screen-linux: D-Bus portal calls via ashpd, waiting for zbus' successor."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+effectiveUntil = 2027-06-11
+reason = "zbus_names is unmaintained (notice); same as zvariant above."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+effectiveUntil = 2027-06-11
+reason = "zvariant_derive is unmaintained (notice); same as zvariant above."
+
+# --- apps/desktop: electron-builder's own file matching when we package the app (dev-only, never shipped) ---
+
+[[IgnoredVulns]]
+id = "GHSA-c6wh-w8c3-cv3g"
+effectiveUntil = 2027-06-11
+reason = "glob 7 inside @electron/asar (electron-builder): absolute ignore patterns. Runs only on our build machines over our own files and patterns; the fix is glob 14, a breaking API asar 3 can't take."
+
+[[IgnoredVulns]]
+id = "GHSA-g3hv-75wg-m249"
+effectiveUntil = 2027-06-11
+reason = "minimatch 9/10 inside electron-builder: slow on crafted glob patterns. Only our own packaging patterns reach it, at build time; the fix needs minimatch 11 (major)."
+
+[[IgnoredVulns]]
+id = "GHSA-c859-jr93-m5j4"
+effectiveUntil = 2027-06-11
+reason = "minimatch 9/10 inside electron-builder: escape() mismatch. electron-builder never escapes untrusted input; build-time only; the fix needs minimatch 11 (major)."

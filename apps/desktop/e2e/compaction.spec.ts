@@ -132,6 +132,32 @@ test('once the agent tells its window, Set a size lists sizes by 100K and takes 
   }
 })
 
+test('any ACP agent gets the menu once it tells its window, not only Claude Code or Codex', async () => {
+  const { browser, page } = await attach()
+  const name = `Summarize ACP e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    // An agent answering `initialize` as plain ACP, listing `/compress` the way Qwen Code does.
+    const command = `${fixtureCommand(agent)} listing`
+    botId = (await api<{ bot: Bot }>(page, 'createBot', { name, backend: 'custom', command, connectors: [], skills: [], notify: false })).bot.id
+    const pill = await settingsMenu(page, name)
+    await expect(pill, 'not before it tells its window').toHaveCount(0)
+    await page.keyboard.press('Escape')
+
+    await typeMessage(page, 'USAGE 10000 SIZE 1000000')
+    await expect(page.getByRole('log', { name: 'Messages' }).getByText('ok', { exact: true })).toBeVisible({ timeout: 20_000 })
+    await page.locator('.details-panel .model-picker-field').click()
+    await expect(pill).toHaveText(autoLabel, { timeout: 20_000 })
+    await pill.click()
+    await menuRow(page, 'Early').click()
+    await expect(pill).toHaveText('Early')
+    await expect.poll(() => stored(page, botId!)).toBe('early')
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
 test("the chat's model panel sets it in its footer, Custom size above the panel", async () => {
   const { browser, page } = await attach()
   const name = `Summarize panel e2e ${Date.now()}`

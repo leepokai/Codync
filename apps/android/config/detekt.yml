@@ -17,6 +17,14 @@ style:
         reason: 'No system pull to refresh: use PullToRefresh (design module), which shows Spinner.'
       - value: 'android.widget.ProgressBar'
         reason: 'No system loading indicator: use Spinner (design module), the thinking orb.'
+      - value: 'androidx.compose.material*.*AlertDialog*'
+        reason: 'No Android or Material dialog: confirmations are ConfirmationDialog, notices (errors, OK) NoticeDialog and text fields TextPrompt (design module), drawn like the iPhone system dialogs.'
+      - value: 'androidx.compose.ui.window.Dialog*'
+        reason: 'No Android or Material dialog: confirmations are ConfirmationDialog, notices (errors, OK) NoticeDialog and text fields TextPrompt (design module), drawn like the iPhone system dialogs.'
+      - value: 'android.app.AlertDialog*'
+        reason: 'No Android or Material dialog: confirmations are ConfirmationDialog, notices (errors, OK) NoticeDialog and text fields TextPrompt (design module), drawn like the iPhone system dialogs.'
+      - value: 'androidx.appcompat.app.AlertDialog*'
+        reason: 'No Android or Material dialog: confirmations are ConfirmationDialog, notices (errors, OK) NoticeDialog and text fields TextPrompt (design module), drawn like the iPhone system dialogs.'
 
 console-reports:
   exclude:

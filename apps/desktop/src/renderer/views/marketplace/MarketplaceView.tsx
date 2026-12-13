@@ -193,7 +193,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
               onAgent={(backend, install = false) => setAgent({ backend, install })}
             />
           ) : section === 'logins' ? (
-            <LoginProfilesPanel agents={agents} query={query} focus={focus?.agent} onAgent={(backend) => setAgent({ backend, install: false })} />
+            <LoginProfilesPanel agents={agents} query={query} focus={focus?.agent} focusLogin={focus?.loginProfile ?? undefined} onAgent={(backend) => setAgent({ backend, install: false })} />
           ) : section === 'connectors' ? (
             <ConnectorsPanel
               catalog={connectors}

@@ -21,7 +21,7 @@ impl Hub {
         // Null where Codync doesn't summarize the chat. The sizes it may take: none until the agent tells its window.
         let compacts = crate::agent::bot::offers_threshold(&self.store, cfg);
         v["compaction"] = if compacts { v["compaction"].take() } else { Value::Null };
-        let window = compacts.then(|| crate::agent::bot::context_window(&self.store, &cfg.id)).flatten();
+        let window = compacts.then(|| crate::agent::bot::context_window(&self.store, cfg)).flatten();
         v["compactionTokens"] = json!(window.and_then(codync_mem::compaction::sizes));
         // Where the agent compacts on its own by the user's settings, shown beside Auto ("Default · 400K").
         v["agentCompactSize"] =
@@ -133,14 +133,20 @@ mod tests {
         let claude = hub.bot_value_for_test("c");
         assert_eq!(claude["compaction"], 300_000);
         assert!(claude["compactionTokens"].is_null(), "no window reported yet");
-        hub.store.kv_set("context.window.c", "1000000").unwrap();
+        hub.store.kv_set("fallback.window.c.claude", "1000000").unwrap();
         assert_eq!(
             hub.bot_value_for_test("c")["compactionTokens"],
             json!({"min": 50_000, "max": 960_000, "step": 10_000, "presets": (1..=9).map(|n| n * 100_000).collect::<Vec<u64>>()})
         );
 
         let gemini = hub.bot_value_for_test("g");
-        assert!(gemini["compaction"].is_null() && gemini["compactionTokens"].is_null(), "Codync can't compact it");
+        assert!(gemini["compaction"].is_null() && gemini["compactionTokens"].is_null(), "not known to report its use");
+        hub.store.kv_set("fallback.window.g.codex", "200000").unwrap();
+        assert!(hub.bot_value_for_test("g")["compaction"].is_null(), "a window another agent reported");
+        hub.store.kv_set("fallback.window.g.gemini", "1000000").unwrap();
+        let gemini = hub.bot_value_for_test("g");
+        assert_eq!(gemini["compaction"], 300_000, "it reports how full its context is");
+        assert_eq!(gemini["compactionTokens"]["max"], 960_000);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -170,6 +176,20 @@ mod tests {
 
         hub.set_entry(&first.id, &json!({"status": "answered"})).unwrap();
         assert_eq!(badges(), [(json!(1), json!(1))], "answering one card sends the bot");
+
+        // A choice, a sign-in and a password request wait on the user too.
+        let notice = |data| hub.add_entry(&Lane::main("b"), EntryKind::Notice, 1, &data).unwrap();
+        notice(json!({"decision": true, "status": "pending"}));
+        notice(json!({"connectionRequest": {"kind": "agent", "status": "pending"}}));
+        let password = notice(json!({"connectionRequest": {"kind": "login", "status": "pending"}}));
+        assert_eq!(badges().last(), Some(&(json!(4), json!(4))));
+        assert_eq!(hub.bot_value("b").unwrap()["dot"], "needsYou");
+        assert_eq!(hub.store.totals().waiting, 4, "the icon counts them");
+        assert!(hub.store.waiting_cards("b").unwrap().iter().all(crate::store::Entry::waits_on_user));
+        // A restart keeps the requests: only approvals and choices expire.
+        hub.store.expire_pending().unwrap();
+        assert_eq!(hub.store.badge("b", 0).waiting, 2);
+        assert!(hub.store.entry(&password.id).unwrap().waits_on_user());
         std::fs::remove_dir_all(&dir).ok();
     }
 }

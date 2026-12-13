@@ -363,3 +363,9 @@ button.member-row:hover {
 .project-file-row {
   padding-left: 12px;
 }
+/* Threads at once: the number typed in under the Unlimited / Specific number choice. */
+.threads-input {
+  width: 64px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

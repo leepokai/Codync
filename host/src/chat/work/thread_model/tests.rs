@@ -97,7 +97,7 @@ async fn a_running_thread_is_reconfigured_and_a_model_picked_on_a_fallback_heads
 
     // Follow the bot: Claude Code heads the chain again, Codex behind it.
     // This computer's agents as a fixture: CI runners don't have Claude Code.
-    let switched = set_on(&hub, "b1", "i1", &Pick::Follow, &agents()).expect("followed");
+    let switched = set_on(&hub, "b1", "i1", &Pick::Follow, &agents()).expect("followed").0;
     assert!(switched.agent && switched.login);
     let Ok(Cmd::Reconfigure(cfg)) = actor.try_recv() else { panic!("reconfigured") };
     assert_eq!(
@@ -131,7 +131,7 @@ async fn a_thread_on_a_fallback_goes_back_to_another_login_picked() {
 
     // No actor runs it: it starts again on the other Claude Code login, told what the fallback did.
     let switched =
-        set_on(&hub, "b1", "i1", &Pick::Model(opus(), Some(on("claude", Some("p1")))), &agents()).expect("switched");
+        set_on(&hub, "b1", "i1", &Pick::Model(opus(), Some(on("claude", Some("p1")))), &agents()).expect("switched").0;
     assert!(switched.agent && switched.login, "from the fallback it ran on");
     assert_eq!(switched.on_fallback, OnFallback::Left);
     assert_eq!((&rows()[0]["runsOn"], &rows()[0]["loginProfile"]), (&json!("claude"), &json!("p1")));
@@ -144,7 +144,7 @@ async fn a_thread_on_a_fallback_goes_back_to_another_login_picked() {
     hub.store.kv_set("fallback.on.thread-1", &login(&thread(&hub).config, 1)).expect("saved");
     let mut actor = hub.attach_bot_for_test("thread-1");
     let switched =
-        set_on(&hub, "b1", "i1", &Pick::Model(opus(), Some(on("claude", None))), &agents()).expect("switched");
+        set_on(&hub, "b1", "i1", &Pick::Model(opus(), Some(on("claude", None))), &agents()).expect("switched").0;
     // The login of the fallback it runs on (the bot's own, behind the pick): a pick of that step.
     assert_eq!(switched.on_fallback, OnFallback::StepModel);
     let Ok(Cmd::Reconfigure(cfg)) = actor.try_recv() else { panic!("reconfigured") };
@@ -228,15 +228,15 @@ fn a_thread_on_a_fallback_names_the_login_it_runs_on() {
 }
 
 #[test]
-fn another_bots_request_and_an_unknown_task_keep_their_model() {
+fn a_routines_run_and_an_unknown_task_keep_their_model() {
     let hub = hub();
     hub.store.save_bot(&bot("b1", "Mika", &folder())).expect("saved");
     put(
         &hub,
         &json!({"id": "r1", "title": "Asked", "brief": "x", "status": "waiting", "order": 1, "createdAt": 0,
-        "source": {"kind": "request"}}),
+        "source": {"kind": "routine", "id": "r", "run": "u"}}),
     );
-    assert!(set_model(&hub, "b1", "r1", &Pick::Model(sonnet(), None)).is_err(), "another bot's request is read only");
+    assert!(set_model(&hub, "b1", "r1", &Pick::Model(sonnet(), None)).is_err(), "a routine's run is read only");
     assert!(set_model(&hub, "b1", "nope", &Pick::Model(sonnet(), None)).is_err());
     let long = Model { id: Some("x".repeat(tasks::MAX_MODEL_TEXT + 1)), options: BTreeMap::new() };
     assert!(set_model(&hub, "b1", "r1", &Pick::Model(long, None)).is_err());
@@ -259,7 +259,7 @@ fn opus() -> Model {
 }
 
 /// Bot b1 with thread bot `thread-1` (on Claude Code, in session `s1`) working task i1, and task i2 waiting.
-fn box_with_a_thread() -> std::sync::Arc<Hub> {
+fn box_with_a_thread() -> Arc<Hub> {
     let hub = hub();
     hub.store.save_bot(&bot("b1", "Mika", &folder())).expect("saved");
     let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", &folder()) };
@@ -295,7 +295,7 @@ fn a_thread_moved_to_another_agent_starts_a_new_session_told_the_thread_so_far()
     let agents = [json!({"id": "codex", "available": true, "signedIn": true})];
     crate::chat::work::context_use::record(&hub, "thread-1", 176_000, 200_000);
 
-    let switched = set_on(&hub, "b1", "i1", &Pick::Model(opus(), Some(codex)), &agents).expect("switched");
+    let switched = set_on(&hub, "b1", "i1", &Pick::Model(opus(), Some(codex)), &agents).expect("switched").0;
     assert!(switched.agent && switched.login);
     let row = thread(&hub);
     assert_eq!((row.config.backend.as_str(), row.session_id), ("codex", None), "Codex can't open Claude's session");

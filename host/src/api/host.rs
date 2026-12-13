@@ -140,12 +140,17 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             });
             // `setThreadModel` also takes the thread's agent and login (`backend`, `loginProfile`). Set apart:
             // the object above is as long as `json!` takes.
+            // `registerDevice` takes `level`, `alert` events name the levels that sound, and a bot may set
+            // `notificationLevel`.
+            hello["notificationLevels"] = true.into();
             hello["threadAgent"] = true.into();
             // `exportBots` writes this computer's bots to a file Import bots… reads.
             hello["botExport"] = true.into();
             // The user may rename their threads (`renameWork`); a thread's work row carries how full its context is
             // (`context`) when its agent says. (Past `json!`'s recursion limit.)
             hello["renameThreads"] = true.into();
+            // A bot's `maxThreads` may be any count up to this (`updateBot`); a host without it takes up to 6.
+            hello["maxThreadsLimit"] = crate::store::MAX_THREADS.into();
             // Plan threads (`chat::work::plan`): `/plan`, `readPlan`, plan rows on `work`.
             hello["planThreads"] = true.into();
             // Bots' agents run under shims, so an update (or any restart) doesn't stop their turns.
@@ -157,6 +162,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hello["autoResend"] = hub.auto_resend().into();
             hello["chatModel"] = true.into();
             hello["threadFollow"] = true.into();
+            // A thread's permissions, Fast mode and compaction change in its model panel (`setThreadOptions`), and
+            // Thread settings have their own (`threadMode`, `threadFastMode`, `threadCompaction`).
+            hello["threadOptions"] = true.into();
             hello
         }
         "refreshBackends" => {
@@ -260,6 +268,11 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let wanted = if b["refresh"] == true { ModelListWanted::New } else { ModelListWanted::Kept };
             crate::agent::auth::shared_models(hub, str_arg(&b, "backend")?, login_profile_arg(&b)?, wanted).await?
         }
+        // What an agent brings on one login: the account's MCP servers and the shared ones, each with its state.
+        "agentMcp" => {
+            let backend = str_arg(&b, "backend")?;
+            crate::agent::mcp_status::agent_mcp(hub, backend, login_profile_arg(&b)?, b["refresh"] == true).await?
+        }
         // A login profile's own sign-in state: `{signedIn, loginProfile}`, and the agent list it changed.
         "agentAuth" if b["loginProfile"].is_string() => {
             let id = str_arg(&b, "loginProfile")?;
@@ -278,9 +291,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let backend = str_arg(&b, "backend")?;
             let status = match method {
                 "agentAuth" => crate::agent::auth::check(&hub.store, backend).await?,
-                "agentAuthenticate" => {
-                    crate::agent::auth::authenticate(&hub.store, backend, str_arg(&b, "method")?).await?
-                }
+                "agentAuthenticate" => crate::agent::auth::authenticate(hub, backend, str_arg(&b, "method")?).await?,
                 _ => {
                     let vars = b["vars"].as_object().ok_or_else(|| anyhow!("`vars` is required"))?;
                     crate::agent::auth::set_env(&hub.store, backend, vars).await?
@@ -393,6 +404,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
 fn agents(hub: &Hub) -> Vec<Value> {
     let mut agents = backends::list();
     crate::agent::login_profiles::annotate(&hub.store, &mut agents);
+    crate::agent::mcp_status::annotate(&mut agents);
     agents
 }
 

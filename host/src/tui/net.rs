@@ -17,7 +17,8 @@ use super::app::{After, Msg};
 use super::manage::Reply;
 
 /// Methods that start an agent or download something: they can take minutes.
-const SLOW: [&str; 7] = [
+const SLOW: [&str; 8] = [
+    "agentMcp",
     "agentAuth",
     "agentAuthenticate",
     "agentModels",
@@ -172,7 +173,10 @@ impl Client {
                     }
                     ids.push(id);
                 }
-                body["attachments"] = ids.into();
+                // After those already on the computer (a recalled message's), sent again by id.
+                let mut all = body["attachments"].as_array().cloned().unwrap_or_default();
+                all.extend(ids.into_iter().map(Value::from));
+                body["attachments"] = all.into();
                 c.call("send", &body).await
             };
             let _ = tx.send(Msg::Reply(after, upload.await));

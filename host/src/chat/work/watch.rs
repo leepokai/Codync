@@ -5,17 +5,18 @@
 //! that has waited on the user for two hours reminds them, once. Only a turn is looked at that way: a thread whose
 //! work runs in the background, or that waits on someone, is never taken for stuck. A routine's run and another bot's
 //! request aren't watched so: their result has an owner other than the bot's chat. Every working task's report the
-//! host asked for (`settling`) is held to its deadline, and one in no phase at all is reported as a bug.
+//! host asked for (`settling`) is held to its deadline, and one in no phase at all is reported as a bug. On the same
+//! beat, apart from the look, `overlap` finds threads whose changes would conflict.
 
 use super::phase::{self, Phase};
 use super::tasks::{self, Task};
-use super::{Status, prompts};
+use super::{Status, overlap, prompts};
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::agent::fallback;
 use crate::analytics::{self, Event};
 use crate::hub::{BotStatus, Hub};
-use crate::remote::push::{self, AlertKind};
+use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, Entry, EntryKind, Store, now_ms};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -167,6 +168,7 @@ pub(super) fn start(hub: &Arc<Hub>) {
                 awake = now;
             }
             last = now;
+            overlap::start(&hub);
             if let Err(error) = tokio::task::spawn_blocking(move || look(&hub, awake)).await {
                 tracing::warn!(error = format!("{error:#}"), "the watchdog's look failed");
             }
@@ -308,7 +310,16 @@ fn overdue_card(cards: &[Entry], now: i64) -> Option<(&str, String)> {
 /// one itself.
 fn remind(hub: &Hub, cfg: &BotConfig, id: &str, asks: &str) {
     hub.work.watch.locked().reminded.insert(id.to_owned());
-    push::notify(hub, cfg, None, &format!("{} needs you", cfg.name), asks, AlertKind::NeedsInput, None);
+    push::notify(
+        hub,
+        cfg,
+        None,
+        &format!("{} needs you", cfg.name),
+        asks,
+        AlertKind::NeedsInput,
+        AlertSource::Card,
+        None,
+    );
     analytics::capture(hub, Event::WatchdogFlagged, Action::Reminded.properties("card"));
 }
 
@@ -634,13 +645,12 @@ mod tests {
         };
         let (prompt, hops) = stuck.turn(&hub.store, "b1").expect("still working");
         assert_eq!(hops, 3, "a task it adds carries the chain on");
-        assert_eq!(
-            prompt,
-            "[Codync watchdog] Task \"Work\" (i1) looks stuck: it has called \"x\" 6 times in a row. Look at it \
+        let said = "Task \"Work\" (i1) looks stuck: it has called \"x\" 6 times in a row. Look at it \
              (work_status, recall_task) and do one thing: tell_thread its thread what to change, steer_task it (stop, \
              or replace it with a better brief), or, if it is fine, reply exactly (pass). This is Codync checking on \
-             your work, not the user speaking: if you act, tell the user in a sentence what you did."
-        );
+             your work, not the user speaking: if you act, tell the user in a sentence what you did.";
+        let watchdog = crate::prompt::Element::new(crate::prompt::Tag::Watchdog).attr("task", "i1").data(said);
+        assert_eq!(prompt, watchdog.to_string());
         let elsewhere = Stuck { thread: "thread-2".into(), ..stuck };
         assert!(elsewhere.turn(&hub.store, "b1").is_none(), "set aside, or another thread has it now");
     }

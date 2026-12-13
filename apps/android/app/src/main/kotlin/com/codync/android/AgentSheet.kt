@@ -76,7 +76,7 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
  * computer's own login. `opensInstall`: it opens on its install's progress (a notice in Extensions).
  */
 @Composable internal fun AgentSheet(initial: AgentBackend, state: AppState, store: AppStore, recheck: Boolean = false, openLoginProfile: String? = null,
-    opensLogins: Boolean = false, opensInstall: Boolean = false) {
+    opensLogins: Boolean = false, opensInstall: Boolean = false, startLogin: String = "") {
     val scope = rememberCoroutineScope()
     val backend = agentBackends(state).firstOrNull { it.id == initial.id } ?: initial
     // One this app hasn't heard of yet (added from another app) opens nothing: its kind isn't known.
@@ -153,7 +153,7 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
             SetupRoute.Logins -> Column(Modifier.fillMaxSize().background(Palette.background)) {
                 BackHandler(onBack = back)
                 ScreenHeader({ BackButton(back) }, { Text(tr("Login profiles"), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis) })
-                CardForm(Modifier.weight(1f)) { AgentLogins(backend, state, store, back) }
+                CardForm(Modifier.weight(1f)) { AgentLogins(backend, state, store, back, startLogin = startLogin) }
             }
             is SetupRoute.Keys -> AgentKeysForm(backend, shown.method, auth?.savedEnv.orEmpty(), state, store, back) { auth = it }
             SetupRoute.Install -> InstallSheet(backend, "install", state, store, back)

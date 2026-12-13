@@ -2,25 +2,8 @@ import type { HostClient } from '../client/host-client'
 import { Observable } from '../lib/observable'
 import { trNow } from '../lib/tr-now.ts'
 
-/** One memory entry (the host's `codync_mem::store::Entry`). */
-export interface MemoryEntry {
-  id: number
-  /** The bot whose own layer holds it; null for what all bots share. */
-  bot: string | null
-  state: 'active' | 'archived' | string
-  text: string
-  /** user · bot · dream · imported */
-  author: string
-  authorBot: string | null
-  pinned: boolean
-  evidence: string[]
-  /** The message it was learned from, while the chat still has it. */
-  source?: { text: string; at: number; botId: string; entryId: string } | null
-  createdAt: number
-  updatedAt: number
-}
-
-export interface MemoryLayer { entries: MemoryEntry[]; used: number; cap: number }
+/** How full one layer's `MEMORY.md` is, in tokens. */
+export interface MemoryLayer { used: number; cap: number }
 
 /** One dreaming run: what it added and archived (`undone` when an older app undid it). */
 export interface DreamRun {
@@ -48,8 +31,6 @@ export interface MemoryFile {
 export interface MemoryFiles {
   yours: { files: MemoryFile[]; folder: string }
   bot: { files: MemoryFile[]; folder: string }
-  /** Tokens one file may hold. */
-  cap: number
 }
 
 export interface MemoryFileVersion {
@@ -83,7 +64,7 @@ export type MemoryEditResult =
   | { conflict: { file: string; content: string | null; hash: string | null } }
 
 /** The edit methods (`chat/memory/edit_api.rs`). */
-export type MemoryEdit = 'editMemoryLine' | 'saveMemoryFile' | 'renameMemoryFile' | 'deleteMemoryFile' | 'restoreMemoryFile'
+export type MemoryEdit = 'saveMemoryFile' | 'renameMemoryFile' | 'deleteMemoryFile' | 'restoreMemoryFile'
 
 /** One of Claude Code's notes `memoryImportSources` offers. */
 export interface ImportNote {
@@ -185,16 +166,6 @@ export class MemoryStore extends Observable {
     } finally {
       void this.load()
     }
-  }
-}
-
-/** Who wrote an entry, for its detail line. */
-export function authorLabel(entry: MemoryEntry, botName: (id: string | null) => string) {
-  switch (entry.author) {
-    case 'user': return trNow('You wrote it')
-    case 'bot': return trNow('{name} remembered it').replaceAll('{name}', () => botName(entry.authorBot))
-    case 'dream': return trNow('Dreaming')
-    default: return trNow('Moved from the old memory')
   }
 }
 

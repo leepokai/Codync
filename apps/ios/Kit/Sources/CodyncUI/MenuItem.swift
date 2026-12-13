@@ -164,19 +164,18 @@ extension MenuRows: @MainActor Equatable {
 }
 
 @ViewBuilder private func menuLabel(_ item: MenuItem) -> some View {
-    if let image = item.image {
-        SwiftUI.Label { menuTitle(item) } icon: { image }
+    if let detail = item.detail {
+        // The system menu reads a subtitle only from sibling texts, the icon beside them: a `Label` drops the second text.
+        Text(item.shownTitle())
+        Text(detail)
+        if let image = item.image { image } else if let icon = item.icon { Image(systemName: icon) }
+    } else if let image = item.image {
+        SwiftUI.Label { Text(item.shownTitle()) } icon: { image }
     } else if let icon = item.icon {
-        SwiftUI.Label { menuTitle(item) } icon: { Image(systemName: icon) }
+        SwiftUI.Label { Text(item.shownTitle()) } icon: { Image(systemName: icon) }
     } else {
-        menuTitle(item)
+        Text(item.shownTitle())
     }
-}
-
-/// The row's title, and under it its `detail` (the system menu shows a second text as a subtitle).
-@ViewBuilder private func menuTitle(_ item: MenuItem) -> some View {
-    Text(item.shownTitle())
-    if let detail = item.detail { Text(detail) }
 }
 
 /// A button that opens the system menu.

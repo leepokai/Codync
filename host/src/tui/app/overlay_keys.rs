@@ -18,6 +18,7 @@ impl App {
         let mut bots: Vec<&Bot> = self
             .bots
             .values()
+            .filter(|b| !b.conversation)
             .filter(|b| want.is_none_or(|m| b.roster_mark() == m))
             .filter(|b| fuzzy(q, &[&b.name, &b.backend]) || contains(q, &[&b.cwd, &b.last_message]))
             .collect();
@@ -69,6 +70,7 @@ impl App {
             Action::AutoOrder => self.toggle_auto_order(),
             Action::AutoResend => self.toggle_auto_resend(),
             Action::ThreadKeep(days) => self.set_thread_keep(days),
+            Action::NotifyLevel(level) => self.pick_notification_level(level),
             Action::ComputerName => self.ask_computer_name(),
             Action::ResetCredentials => self.ask_reset_credentials(),
             Action::AboutAnalytics => self.overlays.push(Overlay::Analytics(AnalyticsSheet::default())),
@@ -85,8 +87,16 @@ impl App {
             } else {
                 "Thinking details off"
             }),
+            Action::RoutineRuns => self.toggle_routine_runs(),
             Action::Keys => self.overlays.push(Overlay::Help(Editor::default())),
         }
+    }
+
+    /// Show routine runs: this terminal's chats draw routines' run lines, or leave them out.
+    fn toggle_routine_runs(&mut self) {
+        let on = super::super::routine_runs::toggle();
+        self.track(Reported::RoutineRunsShown { on });
+        self.flash(if on { "Routine runs show in the chats" } else { "Routine runs hidden from the chats" });
     }
 
     pub(super) fn overlay_key(&mut self, k: KeyEvent) {
@@ -114,9 +124,7 @@ impl App {
                             self.track(Reported::MemoryBothOnAnswered { confirmed: true });
                             self.call("updateBot", json!({"id": bot, turn_on.key(): true}), changed);
                         }
-                        ConfirmAct::ForgetMemoryLine { .. } | ConfirmAct::DeleteMemoryFile { .. } => {
-                            self.memory_confirmed(&c.act);
-                        }
+                        ConfirmAct::DeleteMemoryFile { .. } => self.memory_confirmed(&c.act),
                         ConfirmAct::DeleteRoutine(bot, id) => {
                             self.call("deleteRoutine", json!({"botId": bot, "id": id}), changed);
                         }
@@ -166,7 +174,6 @@ impl App {
             Overlay::ProjectFiles(s) => self.project_files_key(s, k),
             Overlay::Group(g) => self.group_key(g, k),
             Overlay::Memory(m) => self.memory_key(m, k),
-            Overlay::BotChat(c) => Self::bot_chat_key(c, k),
             Overlay::Thread(s) => self.thread_key(s, k),
             Overlay::Plan(p) => self.plan_key(p, k),
             Overlay::CutIn(c) => self.cut_in_key(c, k),
@@ -176,7 +183,7 @@ impl App {
             Overlay::Routine(f) => self.routine_key(f, k),
             Overlay::Computer(bot) => self.computer_key(bot, k),
             Overlay::Library(l) => self.library_key(l, k),
-            Overlay::Gear(g) => Self::gear_key(g, k),
+            Overlay::Gear(g) => self.gear_key(g, k),
             Overlay::Market(m) => self.market_key(m, k),
             Overlay::Agent(a) => self.agent_key(a, k),
             Overlay::Fields(f) => self.fields_key(f, k),

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { clockTime } from './clock-time.ts'
-import { addChoices, chatFallback, chatRun, familyName, fallbackPhrase, freeLogins, mixesAgents, modelFallbackPhrase, moveFallback, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, sameStep, seatRest, stepBannerPhrase, stepLogins, stepOn, withThreadSettings, withBackend, withThreadBackend } from './fallbacks.ts'
+import { addChoices, chatFallback, chatRun, familyName, fallbackPhrase, fallbackShort, freeLogins, mixesAgents, modelFallbackPhrase, moveFallback, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, sameStep, seatRest, stepBannerPhrase, stepLogins, stepOn, threadsOptions, withThreadSettings, withBackend, withThreadBackend } from './fallbacks.ts'
 import { fill } from './fill.ts'
 import { draftOf, normalizeBot, type Backend, type Bot } from './models.ts'
 
@@ -142,6 +142,24 @@ test('Thread settings starts the threads on the bot\'s own agent and chain, and 
   assert.equal(withThreadSettings({ ...draft, backend: 'custom' }, true, [installed]).threadAgent?.backend, 'gemini', 'the picker has no custom command')
 })
 
+test("Thread settings start in the chat's mode, Fast mode (on its agent only) and compaction, and the threads' own win", () => {
+  const draft = draftOf(normalizeBot({ id: 'b', backend: 'claude', mode: 'plan', fastMode: true, compaction: 'early', threadAgent: null, threadFallbacks: [] }))
+  const on = withThreadSettings(draft, true, [])
+  assert.deepEqual([on.threadMode, on.threadFastMode, on.threadCompaction], ['plan', true, 'early'])
+  const installed = { id: 'gemini', name: 'Gemini', available: true } as Backend
+  assert.equal(withThreadSettings({ ...draft, backend: 'custom' }, true, [installed]).threadFastMode, false, "another agent: not the chat's Fast mode")
+  const off = withThreadSettings(on, false, [])
+  assert.deepEqual([off.threadMode, off.threadFastMode, off.threadCompaction], [undefined, undefined, undefined], 'the host clears them')
+  assert.deepEqual(threadsOptions({ ...on, threadMode: 'default', threadFastMode: false, threadCompaction: 'off' }), { mode: 'default', fastMode: false, compaction: 'off' })
+  // None of their own: the chat's, its Fast mode only on its agent.
+  const following = { ...on, threadMode: null, threadFastMode: null, threadCompaction: null }
+  assert.deepEqual(threadsOptions(following), { mode: 'plan', fastMode: true, compaction: 'early' })
+  assert.equal(threadsOptions(withThreadBackend(following, { backend: 'codex' })).fastMode, false)
+  const saved = normalizeBot({ id: 'b', threadAgent: on.threadAgent, threadFallbacks: [], threadMode: 'plan', threadFastMode: false, threadCompaction: 9000 })
+  assert.deepEqual([draftOf(saved).threadMode, draftOf(saved).threadFastMode, draftOf(saved).threadCompaction], ['plan', false, 9000])
+  assert.equal('threadMode' in draftOf(normalizeBot({ id: 'b' })), false, 'left out where the bot has none')
+})
+
 test('an older host has no fallbacks to show or send', () => {
   const bot = normalizeBot({ id: 'b' })
   assert.equal(bot.selfFallbacks, null)
@@ -222,6 +240,17 @@ test("the status row says the head is back, and the next message goes back to it
   assert.equal(fill(resets.key, resets.values), `Using Codex: Claude Code reached its usage limit, resets ${time(at3)}`)
   const over = fallbackPhrase(thread, called, at3 + 1)
   assert.equal(over.key, "Using {to} while {own} can't answer", 'a rest that ended says no time')
+})
+
+test('the status row says in short why the head rests, with its model when the step is on its login', () => {
+  const thread = { step: { backend: 'codex' }, head: { backend: 'claude' }, headRest: { until: at3, reason: 'usageLimit' }, headBack: false }
+  assert.deepEqual(fallbackShort(thread, now), { model: null, reason: 'Usage limit', detail: { key: 'Resets {time}', values: { time: time(at3) } } })
+  assert.deepEqual(fallbackShort({ ...thread, headRest: { until: at3, reason: 'signedOut' } }, now), { model: null, reason: 'Signed out', detail: null }, 'only a usage limit says a time')
+  assert.deepEqual(fallbackShort(thread, at3 + 1), { model: null, reason: "Can't answer", detail: null }, 'a rest that ended')
+  assert.equal(fallbackShort({ ...thread, headBack: true }, now).reason, 'Recovered')
+  const models = { ...thread, step: { backend: 'claude', model: 'sonnet' }, head: { backend: 'claude', model: 'opus' } }
+  assert.equal(fallbackShort(models, now).model, 'opus')
+  assert.equal(fallbackShort({ ...models, head: { backend: 'claude', model: 'default' } }, now, 'Standard').model, 'Standard')
 })
 
 test("a model's own rest leaves its login free, and the seat says when that model resets", () => {

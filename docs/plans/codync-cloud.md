@@ -469,7 +469,7 @@ InstaBox key holder through `exec`. Decided (owner, 2026-11-09, after comparing 
   for a grant and gets `http://127.0.0.1:19230/t/<token>`, and the keeper forwards each request to the record's fixed
   upstream with the real header added (client auth headers and named query parameters dropped; only the methods an API
   takes, so no `TRACE` echoes the key back; redirects returned, not followed, so a key never follows one; responses
-  streamed; OAuth access tokens refreshed by the keeper itself, before expiry and once on a 401, and the sign-in
+  streamed; OAuth access tokens refreshed by the keeper itself, before expiry (at expiry for one with no refresh token) and once on a 401, and the sign-in
   dropped once it can't be renewed, which the host then shows as signed out). Proxied: agents'
   `ANTHROPIC_API_KEY`/`ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`, `GEMINI_API_KEY`/`GOOGLE_API_KEY` (the agent gets `VAR=codync-keeper` and its base-URL variable pointed at a grant,
   unless the user set that base URL themselves), voice keys, the Composio key, and remote connectors' headers and
@@ -731,7 +731,7 @@ The Cloudflare Worker gates it: with `CLOUD_SECRET_KEYS` unset the apps show no 
 changes nothing; with it set, every signed-in account has Codync Cloud (no allowlist, the owner's call on 2026-11-09).
 
 1. **Dark merge into `dev`**: the branch split into reviewable commits that pass the pre-commit checks, the
-   `after-change` workflow with full e2e (it touches the host, every client and the Cloudflare Worker), `npm run deploy:dev`
+   `after-code-change` workflow with full e2e (it touches the host, every client and the Cloudflare Worker), `npm run deploy:dev`
    with migrations `0007`–`0009` on the dev D1 and dev's own `CLOUD_SECRET_KEYS`, then `npm run e2e:cloud` and the iPhone and
    Android apps against dev.
 2. **Launch on `main`**: done on 2026-11-09 with 2.43.1, the owner's call: migrations `0007`–`0009`, production's own

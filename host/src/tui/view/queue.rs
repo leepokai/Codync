@@ -20,7 +20,7 @@ pub(super) fn queue_band(buf: &mut Buffer, r: Rect, app: &App, bot: &Bot, bottom
         (true, false) => QueueKeys::Ready,
         (true, true) => QueueKeys::AfterEsc,
     };
-    let rows = queued_rows(&app.queued(&bot.id), keys);
+    let rows = queued_rows(&app.queued(&bot.id), keys, app.recalls_queued().then_some("Y edits"));
     let strip_top = bottom.saturating_sub(u(rows.len()));
     for (i, (text, hint)) in rows.iter().enumerate() {
         let y = strip_top + u(i);
@@ -41,8 +41,8 @@ pub(super) enum QueueKeys {
 }
 
 /// The queue band's rows, (text, keys): up to three messages, oldest first (more are counted), `S` beside the first
-/// (it goes next) and `D` beside the last.
-pub(super) fn queued_rows(queued: &[&Entry], keys: QueueKeys) -> Vec<(String, String)> {
+/// (it goes next) and `D` beside the last, with the key that brings it back to edit (`edit`) on a host that does.
+pub(super) fn queued_rows(queued: &[&Entry], keys: QueueKeys, edit: Option<&str>) -> Vec<(String, String)> {
     let label = |e: &Entry| {
         let text = super::roster::plain(e.text().lines().next().unwrap_or_default());
         let files: Vec<String> = e.attachments().iter().map(|(name, _)| format!("▤ {name}")).collect();
@@ -67,10 +67,10 @@ pub(super) fn queued_rows(queued: &[&Entry], keys: QueueKeys) -> Vec<(String, St
     };
     match rows.as_mut_slice() {
         [] => {}
-        [only] => only.1 = hint(true, &["S sends now", "D removes"]),
+        [only] => only.1 = hint(true, &["S sends now", "D removes"].into_iter().chain(edit).collect::<Vec<_>>()),
         [first, .., last] => {
             first.1 = hint(true, &["S sends this now"]);
-            last.1 = hint(false, &["D removes the last"]);
+            last.1 = hint(false, &["D removes the last"].into_iter().chain(edit).collect::<Vec<_>>());
         }
     }
     rows
@@ -93,23 +93,23 @@ mod tests {
         };
         let one = entry("1", serde_json::json!({"text": "first\nmore", "status": "queued"}));
         let file = entry("2", serde_json::json!({"attachments": [{"name": "a.png", "size": 1}], "status": "queued"}));
-        assert_eq!(queued_rows(&[], QueueKeys::Ready), Vec::<(String, String)>::new());
+        assert_eq!(queued_rows(&[], QueueKeys::Ready, None), Vec::<(String, String)>::new());
         assert_eq!(
-            queued_rows(&[&one], QueueKeys::Ready),
-            [("› first".to_owned(), "queued · S sends now · D removes".to_owned())]
+            queued_rows(&[&one], QueueKeys::Ready, Some("Y edits")),
+            [("› first".to_owned(), "queued · S sends now · D removes · Y edits".to_owned())]
         );
         assert_eq!(
-            queued_rows(&[&one, &file], QueueKeys::AfterEsc),
+            queued_rows(&[&one, &file], QueueKeys::AfterEsc, None),
             [
                 ("› first".to_owned(), "queued · esc · S sends this now".to_owned()),
                 ("› ▤ a.png".to_owned(), "esc · D removes the last".to_owned())
             ]
         );
-        let rows = queued_rows(&[&one, &one, &one, &file], QueueKeys::Ready);
+        let rows = queued_rows(&[&one, &one, &one, &file], QueueKeys::Ready, None);
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[2], ("  +2 more".to_owned(), "D removes the last".to_owned()));
         // An older host takes neither key: the band only says what waits.
-        let rows = queued_rows(&[&one, &file], QueueKeys::Hidden);
+        let rows = queued_rows(&[&one, &file], QueueKeys::Hidden, Some("Y edits"));
         assert_eq!((rows[0].1.as_str(), rows[1].1.as_str()), ("queued", ""));
     }
 }

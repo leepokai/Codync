@@ -19,14 +19,14 @@ function menu(b: Bot, t: WorkTask, canStart = true) {
     first: log('first'), retry: log('retry'), drop: log('drop'), copy: (text) => did.push(`copy ${text}`),
     openLink: (url) => did.push(`link ${url}`),
   }
-  const items = threadMenuItems(b, t, canStart, act)
+  const items = threadMenuItems(b, t, canStart, '/Users/me', act)
   return { titles: items.flatMap((i) => (i.divider ? ['—', i.title] : [i.title])), items, did, act }
 }
 
 test('a working thread opens, goes to its chat, starts another, stops and copies, and is never dropped while it runs', () => {
   const working = task('w', 'working', { thread: 'th', folder: '/repo' })
   const { titles, items, did } = menu(bot([working]), working)
-  assert.deepEqual(titles, ['Open thread', 'Open chat', 'New thread', '—', 'Stop', '—', 'Copy title', 'Copy folder path'])
+  assert.deepEqual(titles, ['Open thread', 'Open chat', 'New thread', '—', 'Stop', '—', 'Copy title', '/repo'])
   for (const item of items) item.action?.()
   assert.deepEqual(did, ['open', 'chat', 'new', 'stop', 'copy Title w', 'copy /repo'])
 })
@@ -83,7 +83,7 @@ test('a thread tied to a pull request opens it in the browser, after the thread'
 test("the user's threads are renamed after Open thread where the computer can, a routine's run never", () => {
   const done = task('d', 'done', { thread: 'th' })
   const renamed: string[] = []
-  const withRename = (t: WorkTask) => threadMenuItems(bot([t]), t, false, { ...menu(bot([t]), t).act, rename: () => renamed.push(t.id) })
+  const withRename = (t: WorkTask) => threadMenuItems(bot([t]), t, false, '', { ...menu(bot([t]), t).act, rename: () => renamed.push(t.id) })
   const items = withRename(done)
   assert.deepEqual(items.slice(0, 2).map((i) => i.title), ['Open thread', 'Rename'])
   items[1]!.action?.()
@@ -101,4 +101,17 @@ test('a thread on a fallback switches back to the head of its chain', () => {
   items.find((i) => i.title === 'Switch back')?.action?.()
   assert.deepEqual(did, ['switchBack'])
   assert.ok(!menu(bot([task('o', 'working')]), task('o', 'working')).titles.includes('Switch back'), 'only on a fallback')
+})
+
+test("where it works is the copy item: its worktree's branch, else its folder with home as ~, over Copy path", () => {
+  const where = (change: Partial<WorkTask>) => menu(bot([]), task('w', 'done', { thread: 'th', ...change })).items.at(-2)!
+  const tree = where({ folder: '/w/a/i', worktree: { branch: 'codync/fix-login', path: '/w/a/i' } })
+  assert.deepEqual([tree.title, tree.icon, tree.detail, tree.verbatim], ['codync/fix-login', 'arrow.triangle.branch', 'Copy path', true])
+  const folder = where({ folder: '/Users/me/code/app' })
+  assert.deepEqual([folder.title, folder.icon], ['~/code/app', 'folder'])
+  const own = where({ folder: '/Users/me/.codync/threads/1', ownFolder: true })
+  assert.deepEqual([own.title, own.verbatim], ['Own folder', false])
+  const copied = menu(bot([]), task('w', 'done', { thread: 'th', folder: '/Users/me/.codync/threads/1', ownFolder: true }))
+  copied.items.at(-2)!.action!()
+  assert.deepEqual(copied.did, ['copy /Users/me/.codync/threads/1'], 'Own folder still copies the real path')
 })

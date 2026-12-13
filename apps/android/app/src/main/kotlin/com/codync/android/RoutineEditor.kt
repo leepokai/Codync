@@ -149,7 +149,7 @@ import kotlinx.coroutines.delay
             }
         }
     }
-    CodyncDialog("Delete routine?", confirmDelete, { confirmDelete = false }, "This deletes the routine and stops its future runs. This can't be undone.") {
+    ConfirmationDialog("Delete routine?", confirmDelete, { confirmDelete = false }, "This deletes the routine and stops its future runs. This can't be undone.") {
         listOf(DialogAction("Delete routine", destructive = true) { routine?.let { store.routineAction(botId, it.id, "deleteRoutine") { saved(null) } } })
     }
     CodyncSheet(choosingFolder, { choosingFolder = false }) {

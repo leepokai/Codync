@@ -97,6 +97,14 @@ extension BotStore {
         try await ready().agentGear(backend: backend)
     }
 
+    /// The MCP servers `backend` reaches under `loginProfile` ("" is the default login), kept for the next ask.
+    func agentMcp(_ backend: String, loginProfile: String, refresh: Bool = false) async throws -> AgentMcp {
+        let profile = loginProfile.isEmpty ? nil : loginProfile
+        let answer = try await ready().agentMcp(backend: backend, loginProfile: profile, refresh: refresh)
+        keepAgentMcp(answer, for: AgentLogin(backend: backend, loginProfile: profile))
+        return answer
+    }
+
     /// The agent list a reply carries replaces the one on screen. The reply is awaited before this is called:
     /// `hello?.backends = try await …` tells the screens of the change as the request leaves, so they draw the old
     /// list again and miss the new one.

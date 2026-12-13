@@ -116,7 +116,10 @@ fn save(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result<Value> {
 fn propose(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result<Value> {
     let (bot, task) = plan_of(hub, cfg, PROPOSE)?;
     let plan = hub.store.plan(&cfg.id, None)?.ok_or_else(|| anyhow!("save the plan with save_plan first"))?;
-    ensure!(task.start_card.is_none(), "a start card is already open: wait for the user's answer");
+    ensure!(
+        super::open_start_card(&hub.store, &task).is_none(),
+        "a start card is already open: wait for the user's answer"
+    );
     let parts: Vec<Part> = match args.get("parts").filter(|p| !p.is_null()) {
         Some(parts) => serde_json::from_value(parts.clone()).map_err(|e| anyhow!("parts: {e}"))?,
         None => Vec::new(),

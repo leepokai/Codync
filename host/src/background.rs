@@ -25,6 +25,7 @@ pub fn start(hub: &Arc<Hub>) -> JoinSet<()> {
     tokio::spawn(voice::refresh_loop(hub.clone()));
     tokio::spawn(crate::chat::calls::sweep_loop(hub.clone()));
     tokio::spawn(crate::chat::team::expire_loop(hub.clone()));
+    tokio::spawn(crate::agent::bot::recall_sweep_loop(hub.clone()));
     tokio::spawn(crate::dev_servers::scan_loop(hub.clone()));
     let mut agent_checks = JoinSet::new();
     agent_checks.spawn({
@@ -35,7 +36,7 @@ pub fn start(hub: &Arc<Hub>) -> JoinSet<()> {
     agent_checks.spawn(crate::agent::auth::warm_models(hub.clone()));
     tokio::spawn(update::automatic_loop(hub.clone()));
     tokio::spawn(update::release_watch());
-    tokio::spawn(screen::serve_helpers(hub.screen.clone()));
+    tokio::spawn(screen::serve_helpers(hub.clone()));
     tokio::spawn(relay::run(hub.clone()));
     tokio::spawn(claim::run_ticket(hub.clone()));
     tokio::spawn(managed::sleep_loop(hub.clone()));

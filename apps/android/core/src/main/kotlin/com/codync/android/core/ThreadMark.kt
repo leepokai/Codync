@@ -59,12 +59,17 @@ private val HEADING_STATUSES = listOf(
 /** What a Threads group's heading shows while folded (iOS `Group.folded`, the desktop's `foldedGroupMark`): the highest dot of the
  *  threads the user started, else the highest status mark its rows show (failed or stopped, then working; a bot-started thread's
  *  only while shown). Never a failed thread's mark as a fallback: one nobody can clear would stay for good. */
-val <T> ThreadGroup<T>.folded: FoldedMark<T>? get() {
+val <T> ThreadGroup<T>.folded: FoldedMark<T>? get() = rows.foldedMark()
+
+/** What a folded Plans heading shows: [folded] over the group's plans. */
+val <T> ThreadGroup<T>.foldedPlans: FoldedMark<T>? get() = plans.foldedMark()
+
+private fun <T> List<ThreadRow<T>>.foldedMark(): FoldedMark<T>? {
     for (dot in listOf(NotificationDot.NeedsYou, NotificationDot.Failed, NotificationDot.Unread)) {
-        rows.firstOrNull { it.task.dot == dot }?.let { return FoldedMark(ThreadMark.Dot(dot), it) }
+        firstOrNull { it.task.dot == dot }?.let { return FoldedMark(ThreadMark.Dot(dot), it) }
     }
     for ((shown, matching) in HEADING_STATUSES) {
-        rows.firstOrNull { (it.mark as? ThreadMark.Status)?.status in matching }?.let { return FoldedMark(ThreadMark.Status(shown), it) }
+        firstOrNull { (it.mark as? ThreadMark.Status)?.status in matching }?.let { return FoldedMark(ThreadMark.Status(shown), it) }
     }
     return null
 }

@@ -56,7 +56,7 @@ pub async fn capabilities(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Resu
             out["models"] = Value::Null;
             out["note"] = "Model lists aren't fetched over the cloud: leave model out for the agent's default.".into();
         } else {
-            out["models"] = crate::agent::auth::models(&hub.store, agent, None).await?["models"].clone();
+            out["models"] = crate::agent::auth::models(hub, agent, None).await?["models"].clone();
         }
     }
     Ok(out)

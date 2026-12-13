@@ -1,0 +1,16 @@
+# Semgrep (docs/guides/security-check.md#tools): files nobody writes by hand. tools/security-scan.py copies this file
+# from the trusted base over whatever a pull request brings.
+node_modules/
+target/
+dist/
+build/
+# Vendored minified xterm.js and its addons (vendor-manifest.json); bridge.js and guard.js beside them are ours and scanned.
+apps/android/app/src/main/assets/terminal/xterm.js
+apps/android/app/src/main/assets/terminal/addon-fit.js
+apps/android/app/src/main/assets/terminal/addon-web-links.js
+# Built web demo bundle and static assets.
+web/public/
+*.min.js
+# Lockfiles: osv-scanner and the lockfile source check read them.
+package-lock.json
+Cargo.lock

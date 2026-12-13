@@ -9,6 +9,13 @@ private func bot(_ id: String, kind: String = "bot", members: [String] = [], hid
         #"{"id":"\#(id)","name":"\#(id)","kind":"\#(kind)","members":[\#(members)],"hidden":\#(hidden)}"#.utf8))
 }
 
+/// A conversation between two bots: never a share target.
+private func conversation(_ id: String, members: [String]) throws -> Bot {
+    var group = try bot(id, kind: "group", members: members)
+    group.conversation = Bot.Conversation()
+    return group
+}
+
 @Test func shareTargetsListRecentFirstThenEachComputerInOrder() throws {
     let laptop = Vectors.shared.computer
     var mini = laptop
@@ -18,6 +25,7 @@ private func bot(_ id: String, kind: String = "bot", members: [String] = [], hid
                 BotSnapshot(computerId: laptop.id, bot: try bot("b")),
                 BotSnapshot(computerId: laptop.id, bot: try bot("hidden", hidden: true)),
                 BotSnapshot(computerId: laptop.id, bot: try bot("empty", kind: "group")),
+                BotSnapshot(computerId: laptop.id, bot: try conversation("a-b", members: ["a", "b"])),
                 BotSnapshot(computerId: laptop.id, bot: try bot("team", kind: "group", members: ["a", "b"])),
                 BotSnapshot(computerId: mini.id, bot: try bot("c")),
                 BotSnapshot(computerId: "removed", bot: try bot("d"))]

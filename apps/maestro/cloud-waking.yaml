@@ -10,6 +10,7 @@
 # suspended. Run the phones one after another, since the first to open wakes it for both, and apart from `smoke`, whose
 # welcome flow clears the sign-in:
 #   SIMCTL_CHILD_CODYNC_CLOUD_URL=<url> maestro --device <simulator udid> test --include-tags cloud-waking apps/maestro
+# maestro-run: not in CI: needs a cloud computer asleep on a local cloud.
 appId: com.pokai.Codync.ios.dev
 tags:
   - cloud-waking

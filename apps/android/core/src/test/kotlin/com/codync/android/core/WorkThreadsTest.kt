@@ -15,6 +15,19 @@ class WorkThreadsTest {
         Entry(id, seq, botId, rev, "agent", data = buildJsonObject { put("text", text) })
     private fun event(thread: String, entry: Entry) = MirrorEvent.ThreadEntryChanged(thread, entry)
 
+    @Test fun `a plan thread's choice card is last in its turn`() {
+        fun e(id: String, kind: String, turn: Long, status: String? = null) =
+            Entry(id, 1, "thread-1", 1, kind, turn = turn, data = buildJsonObject {
+                if (status != null) { put("decision", true); put("status", status) }
+            })
+        val entries = listOf(e("u1", "user", 1), e("c1", "notice", 1, "pending"), e("a1", "agent", 1),
+            e("u2", "user", 2), e("c2", "notice", 2, "pending"))
+        assertEquals(listOf("u1", "a1", "c1", "u2", "c2"), threadTranscript(entries).rest.map { it.id })
+        // An answered card stays before what its answer made (the started notice).
+        val answered = listOf(e("c3", "notice", 3, "answered"), e("n3", "notice", 3), e("a3", "agent", 3))
+        assertEquals(listOf("c3", "n3", "a3"), threadTranscript(answered).rest.map { it.id })
+    }
+
     @Test fun `a thread entry event is its own kind, never a chat's entry`() {
         val wire = Json.parseToJsonElement(
             """{"type":"threadEntry","rev":9,"thread":"thread-1","entry":{"id":"e1","seq":3,"botId":"thread-1","rev":9,"kind":"tool","data":{"title":"Run"}}}""").jsonObject

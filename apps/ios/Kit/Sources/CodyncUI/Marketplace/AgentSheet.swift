@@ -51,6 +51,8 @@ struct AgentSheet: View {
     var signInLoginProfile: String?
     /// Opens on the agent's login profiles (a model menu's Add login profile).
     var opensLogins = false
+    /// The login whose MCP servers the login profiles page opens on: the bot's own, from its model menu.
+    var loginProfile: String?
     /// Opens on its install's progress (a notice in Extensions).
     var opensInstall = false
     @Environment(BotStore.self) private var model
@@ -132,7 +134,7 @@ struct AgentSheet: View {
                 } trailing: {
                     EmptyView()
                 }
-                CardForm { AgentLogins(backend: backend, openSetup: back) }
+                CardForm { AgentLogins(backend: backend, openSetup: back, loginProfile: loginProfile) }
             }
         case .profileKeys(let id):
             if let profile = backend.loginProfiles?.first(where: { $0.id == id }) {
@@ -197,7 +199,7 @@ struct AgentSheet: View {
                 }
             }
             // An agent with login profiles shows what it brings under its default login, on Login profiles.
-            if backend.loginProfiles == nil { AgentBrings(backendId: backend.id) }
+            if backend.loginProfiles == nil { AgentBrings(backend: backend) }
             if let error {
                 CardSection { Text(L10n.tr(error)).foregroundStyle(Palette.danger).textSelection(.enabled) }
             }

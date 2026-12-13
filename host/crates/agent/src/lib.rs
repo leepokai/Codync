@@ -1,7 +1,7 @@
 //! Coding agents on one computer, for an app that runs them: which are installed and how to install, start and
 //! sign in to each ([`backends`], [`registry`], [`node`]), ACP over stdio ([`acp`]) with what they say as typed
 //! [`events`] and the process tree each one starts ([`process`]), the proxy variables each starts with, their
-//! permission modes ([`modes`]), where the skills they list keep their files ([`skill_files`]), which models to
+//! permission modes ([`modes`]), the command each compacts its session with ([`compaction`]), where the skills they list keep their files ([`skill_files`]), which models to
 //! try when one model's own limit is used up ([`models_chain`]), and more than one login per agent ([`accounts`]). With the `usage` feature, `usage`
 //! reads each agent's plan limits.
 //!
@@ -11,6 +11,7 @@ pub mod accounts;
 pub mod acp;
 pub mod backends;
 pub mod codex_app;
+pub mod compaction;
 pub mod config;
 pub mod events;
 pub mod mcp_names;

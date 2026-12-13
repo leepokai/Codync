@@ -52,12 +52,23 @@ data class Entry(
     val isQueued: Boolean get() = kind == "user" && status == "queued"
     /** A queued message the user took back (`unqueue`): the app's state leaves it out (`withRemovals`). */
     val isRemoved: Boolean get() = data["removed"]?.jsonPrimitive?.booleanOrNull == true
+    /** A queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait. */
+    val isSteering: Boolean get() = data["steering"]?.jsonPrimitive?.booleanOrNull == true
     /** Of memory and context, only a fresh conversation gets a line: memory lives in the bot's memory settings, a
      *  summary keeps the same conversation going, and a kept handoff changed nothing. */
     val isChat: Boolean get() = kind in listOf("user", "permission") ||
         kind == "notice" && "memory" !in data && "memoryFile" !in data && "compaction" !in data &&
             (data["handoff"] as? JsonObject)?.text("status") != "kept" ||
         kind == "agent" && data["final"]?.jsonPrimitive?.booleanOrNull == true
+    /** The routine whose run this line announces. The failure notices (`retry`; `error` style from hosts before 2.21)
+     *  and "Created routine" (no `runId`) name a routine too. */
+    val routineRun: String? get() = data.text("routineId")
+        .takeIf { kind == "notice" && "runId" in data && "retry" !in data && data.text("style") != "error" }
+    /** A routine run's status line: its "Routine · <name>" or an automatic "Trying again" after a failure, which Show
+     *  routine runs off hides. A failure that waits on the user (`error` style), "Created routine" (no `runId`) and a
+     *  workflow's lines (a `runId`, no `routineId`) aren't. */
+    val isRoutineStatus: Boolean get() =
+        kind == "notice" && data.text("routineId") != null && "runId" in data && data.text("style") != "error"
     /** A step the working indicator unfolds: thinking, narration, a tool call or a plan; never the bot's bookkeeping,
      *  nor a call the host didn't flag (one older than 2.25.0 flags none). */
     val isWorkingStep: Boolean get() = when (kind) {
@@ -137,9 +148,17 @@ fun isAudioName(name: String) = name.substringAfterLast('.', "").lowercase() in 
 /** The largest shared image the phone fetches whole to show. */
 private const val INLINE_BYTES = 20L * 1024 * 1024
 
+/** What a shared file's preview shows. */
+enum class FilePreview(val wire: String) { Pdf("pdf"), Text("text") }
+
 /** A file a bot shared: immutable on the computer, checked against its SHA-256 once downloaded. */
 /** [playsInChat]: a sound the chat plays in place, as the computer stamps it; missing (an older computer) means a plain file card. */
-@Serializable data class SharedFile(val id: String, val name: String, val size: Long, val sha256: String, val playsInChat: Boolean = false) {
+@Serializable data class SharedFile(val id: String, val name: String, val size: Long, val sha256: String, val playsInChat: Boolean = false,
+    /** How the computer says this file can be shown in the app (`pdf`, `text`); missing means download only. */
+    val preview: String? = null) {
+    /** [preview] as this app knows it: a kind it doesn't is download only. */
+    val previewKind: FilePreview? get() = FilePreview.entries.firstOrNull { it.wire == preview }
+
     /** An image small enough to show in the chat. */
     val showsAsImage: Boolean get() = isImageName(name) && size <= INLINE_BYTES
 
@@ -185,8 +204,13 @@ data class PendingSend(
     }
 }
 
+/** A file a message goes out with: a copy on this phone ([path]), or one already on the computer under the upload id
+ *  [upload] (a recalled queued message's, `recallQueued`), which is sent again by that id and has no copy here. */
 @Serializable
-data class OutgoingFile(val path: String, val name: String, val size: Long)
+data class OutgoingFile(val path: String, val name: String, val size: Long, val upload: String? = null) {
+    /** What tells it apart from the draft's other files: its copy, or its upload id. */
+    val key: String get() = upload ?: path
+}
 
 sealed interface MirrorEvent {
     data class Icons(val icons: Map<String, CustomIcon>, val revision: Long = 0) : MirrorEvent

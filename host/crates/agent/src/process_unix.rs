@@ -1,6 +1,6 @@
 //! A program's tree on Unix: the session it leads (`own_tree`) with every process group in it, and what `ps` lists.
 
-use super::process::{JobProcess, parse_ps};
+use super::process::{JobProcess, descendants, parse_ps};
 use anyhow::{Context, Result};
 use tokio::process::Child;
 
@@ -56,6 +56,31 @@ pub(super) fn end_groups(session: libc::pid_t, listed: &[JobProcess]) {
         }
         ended.push(group);
     }
+}
+
+/// The sessions of their own that processes under `leader` run in, the way Codex runs each command (its MCP servers
+/// stay in its own session).
+pub async fn sessions_under(leader: u32) -> Result<Vec<libc::pid_t>> {
+    Ok(sessions_in(&list_processes().await?, leader))
+}
+
+/// Ends every group in the sessions of their own under `leader` but those in `kept`: the commands a stopped Codex turn
+/// left running, without ending what an earlier turn left on purpose.
+pub async fn end_sessions_under(leader: u32, kept: &[libc::pid_t]) -> Result<()> {
+    let listed = list_processes().await?;
+    for sid in sessions_in(&listed, leader).into_iter().filter(|sid| !kept.contains(sid)) {
+        end_groups(sid, &listed);
+    }
+    Ok(())
+}
+
+fn sessions_in(listed: &[JobProcess], leader: u32) -> Vec<libc::pid_t> {
+    let Some(own) = session(leader) else { return Vec::new() };
+    let mut sessions: Vec<_> = descendants(listed, leader).iter().filter_map(|p| session(p.pid)).collect();
+    sessions.sort_unstable();
+    sessions.dedup();
+    sessions.retain(|sid| *sid != own);
+    sessions
 }
 
 /// The program leads its process group and its session (`own_tree`), under the same id.

@@ -79,6 +79,16 @@ const USAGE_LIMIT_TEXT: [&str; 12] = [
     "usage limit",
 ];
 
+/// Whether `text` opens with a usage-limit or rate-limit notice streamed by an agent instead of a real reply
+/// ("You've hit your 5-hour limit…", "Usage Limit Reached…"): skipped when picking a failed turn's progress notes.
+pub fn is_limit_notice(text: &str) -> bool {
+    let trimmed = text.trim_start();
+    codync_agent::acp::refusal::is_limit_notice(trimmed)
+        || USAGE_LIMIT_TEXT
+            .iter()
+            .any(|prefix| trimmed.get(..prefix.len()).is_some_and(|start| start.eq_ignore_ascii_case(prefix)))
+}
+
 /// Why `error` moves the bot on, or `None` when it shouldn't (a stop, a refusal, a bug in the request).
 pub fn of(error: &anyhow::Error) -> Option<Reason> {
     for cause in error.chain() {
@@ -183,6 +193,13 @@ mod tests {
         assert_eq!(of(&no_model), Some(Reason::ModelMissing));
         let no_mode = Failure::error(FailureKind::ModeMissing, "OpenCode doesn't have bypassPermissions");
         assert_eq!(of(&no_mode), Some(Reason::ModeMissing));
+    }
+
+    #[test]
+    fn claude_code_exiting_ends_a_turn_without_moving_the_chain_on() {
+        // What the Claude adapter ends its own turn with when the process exits.
+        let exited = rpc(-32603, "Claude Code exited", None);
+        assert_eq!(of(&exited), None, "a crash isn't a usage limit, so it isn't read as one");
     }
 
     #[test]

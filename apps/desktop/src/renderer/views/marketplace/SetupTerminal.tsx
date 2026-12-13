@@ -45,10 +45,10 @@ export function SetupTerminalView({ backend, method, loginProfile, back }: {
       <HStack gap={8} className="setup-terminal-status">
         {error ? (
           <Text tone="danger" lines={2}>{error}</Text>
-        ) : exitCode !== null ? (
+        ) : exitCode === 0 ? null : exitCode !== null ? (
           <>
-            <Icon name={exitCode === 0 ? 'checkmark.circle.fill' : 'exclamationmark.circle.fill'} size={10} color={exitCode === 0 ? 'var(--added)' : 'var(--warning)'} />
-            <Text tone="secondary" lines={2}>{exitCode === 0 ? tr('Finished.') : tr('Ended with an error ({code}).').replaceAll('{code}', () => String(exitCode))}</Text>
+            <Icon name="exclamationmark.circle.fill" size={10} color="var(--warning)" />
+            <Text tone="secondary" lines={2}>{tr('Ended with an error ({code}).').replaceAll('{code}', () => String(exitCode))}</Text>
           </>
         ) : (
           <>

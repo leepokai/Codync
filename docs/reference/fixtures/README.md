@@ -21,4 +21,4 @@ Consumers:
 - `cloud/test/vectors.test.ts` and `cloud/test/relay.test.ts`
 - `private-relay/test/` (`harness.ts`, `vectors.test.ts`, `relay.test.ts`)
 
-When moving or changing a fixture, update those paths and the cloud, iOS Kit (`kit.yml`), Android (`android.yml`) and host CI path filters. Run the affected vector tests; a Markdown link check alone cannot validate executable imports. [Protocol reference](../remote-relay.md).
+When moving or changing a fixture, update those paths and the cloud, Android (`android.yml`) and host CI path filters (iOS Kit's `kit.yml` has none: it runs on every release pull request). Run the affected vector tests; a Markdown link check alone cannot validate executable imports. [Protocol reference](../remote-relay.md).

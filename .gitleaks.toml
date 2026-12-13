@@ -1,0 +1,41 @@
+# gitleaks (docs/guides/security-check.md#tools): its default rules, minus what this repository holds on purpose.
+# Every entry says why it is safe; a real secret is removed and revoked, never added here. A made-up one in a test
+# or doc says `secret-scan: allow` on its line, the marker tools/pr-validation.py also honours.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Lines marked as made-up secrets (the same marker tools/pr-validation.py reads)"
+regexTarget = "line"
+regexes = ['''secret-scan: allow''']
+
+[[allowlists]]
+description = "Public by design or not a secret at all"
+regexTarget = "match"
+regexes = [
+  # PostHog project keys only ingest events; every client ships one (docs/features/analytics.md).
+  '''phc_[A-Za-z0-9]{43}''',
+  # Claude Code transcript ids in agent fixtures: message ids, not keys.
+  '''msg_[0-9]{13}''',
+  # The public link token in the website's TestFlight / store links.
+  '''link_token=[0-9a-z-]{36}''',
+  # A Swift type name, `Curve25519.Signing.PrivateKey`.
+  '''Signing\.PrivateKey''',
+  # A PEM header written around a key the test generates at run time.
+  '''BEGIN PRIVATE KEY-----\\n" \+ btoa''',
+  # Made-up keys in cloud and Android tests: boat_live_ plus a padded counter, not the real key shape.
+  '''boat_live_[a-z]+0+1''',
+  # A made-up GitHub token in the MCP fixture agent, too short to be a real one.
+  '''ghp_secret123''',
+  # An E2B request idempotency key in a test.
+  '''Idempotency-Key": "clm-''',
+]
+
+[[allowlists]]
+description = "Files that hold key material on purpose"
+paths = [
+  # Published test vectors for the relay's key exchange (docs/reference/remote-relay.md): their keys protect nothing.
+  '''^docs/reference/fixtures/remote-relay-vectors\.json$''',
+  # Vendored minified xterm.js: its identifiers trip the generic-key rule.
+  '''^apps/android/app/src/main/assets/terminal/xterm\.js$''',
+]

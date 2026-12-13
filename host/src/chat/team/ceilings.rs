@@ -91,10 +91,10 @@ impl Ceilings {
     }
 
     /// Whether a request the agent itself asks in a turn is approved without a card: only on an agent without modes
-    /// set to Approve automatically ([`codync_agent::modes::APPROVE`]), and never under a ceiling. In any of its own
-    /// modes, what the agent asks comes to the user: that mode decided it should.
+    /// set to Approve automatically ([`codync_agent::modes::APPROVE`]) or Antigravity's Bypass permissions, and never
+    /// under a ceiling. In any of its own modes, what the agent asks comes to the user: that mode decided it should.
     pub fn approves_agent_requests(&self, bot: &BotConfig) -> bool {
-        bot.mode.as_deref() == Some(codync_agent::modes::APPROVE) && !self.holds(&bot.id)
+        codync_agent::modes::approves_requests(&bot.backend, bot.mode.as_deref()) && !self.holds(&bot.id)
     }
 }
 
@@ -120,6 +120,19 @@ mod tests {
         for tool in UNDER_CEILING {
             assert!(offered.iter().any(|t| t == tool), "{tool} isn't a host tool");
         }
+    }
+
+    #[test]
+    fn antigravitys_bypass_approves_the_agents_requests_unless_a_ceiling_holds_it() {
+        let bot = |backend: &str, mode: &str| -> BotConfig {
+            serde_json::from_value(serde_json::json!({"id": "a", "name": "A", "backend": backend, "mode": mode}))
+                .expect("a bot")
+        };
+        let ceilings = Ceilings::default();
+        assert!(ceilings.approves_agent_requests(&bot("antigravity", "bypassPermissions")));
+        assert!(!ceilings.approves_agent_requests(&bot("claude", "bypassPermissions")));
+        ceilings.set("a", Access::Ask);
+        assert!(!ceilings.approves_agent_requests(&bot("antigravity", "bypassPermissions")));
     }
 
     #[test]

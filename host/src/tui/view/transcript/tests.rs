@@ -113,7 +113,7 @@ fn app_with_bots() -> App {
     app
 }
 
-fn exchange_entry(status: &str) -> Entry {
+fn link_entry(status: &str) -> Entry {
     Entry {
         id: "n".into(),
         seq: 1,
@@ -121,41 +121,60 @@ fn exchange_entry(status: &str) -> Entry {
         kind: Kind::Notice,
         created_at: 0,
         data: serde_json::json!({
-            "text": "Messaged b: Please review the secret plan\nCompleted.", "style": "info", "status": status,
-            "heading": "Messaged b: Please review the secret plan",
-            "botMessage": {"sourceBotId": "a", "targetBotId": "b", "text": "Please review the secret plan"},
-            "sourceBotId": "a", "targetBotId": "b", "delegationId": "r",
+            "text": "Review feat/login\nand the tests", "style": "info",
+            "conversation": {"id": "c", "name": "Owen", "status": status},
         }),
     }
 }
 
 #[test]
-fn bot_message_is_one_line_with_a_click_and_marks_only_failure() {
-    let app = app_with_bots();
-    let bot = &app.bots["a"];
-    let render = |e: &Entry| {
+fn a_request_between_bots_links_to_their_conversation_and_says_how_it_stands() {
+    let mut app = app_with_bots();
+    let render = |app: &App, status: &str| {
         let mut out = Built::default();
-        entry_lines(&mut out, &app, bot, e, &HashMap::new(), 80);
+        entry_lines(&mut out, app, &app.bots["a"], &link_entry(status), &HashMap::new(), 80);
         out
     };
-    let ok = render(&exchange_entry("completed"));
-    let text = ok.lines.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
-    assert!(text.contains("Messaged") && text.contains("Owen"));
-    assert!(!text.contains("secret plan") && !text.contains("failed"));
-    assert!(matches!(ok.buttons.as_slice(), [(_, 3, _, Click::BotChat(id))] if id == "n"));
-    assert_eq!(ok.messages.len(), 1);
-    let mut failed = exchange_entry("failed");
-    failed.data["text"] = "Messaged b: Please review the secret plan\nRecipient stopped.".into();
-    let bad = render(&failed);
-    let line = bad.lines.last().unwrap();
-    assert!(line.to_string().ends_with("Owen · failed"));
-    assert_eq!(line.spans[0].style, theme().red);
+    let line = |out: &Built| out.lines[0].to_string().trim_end().to_owned();
+    let open = render(&app, "sent");
+    assert_eq!(open.lines.len(), 1, "who, never what");
+    assert_eq!(line(&open), " · Messaged Owen · Working ›");
+    assert!(matches!(open.buttons.as_slice(), [(_, 3, _, Click::Conversation(a))] if a == "c"));
+    assert_eq!(open.messages.len(), 1);
+    assert_eq!(line(&render(&app, "completed")), " · Messaged Owen ›");
+    let failed = render(&app, "failed");
+    assert_eq!(line(&failed), " × Messaged Owen ›");
+    assert_eq!(failed.lines[0].spans[0].style, theme().red);
+
+    let mut asked = link_entry("completed");
+    asked.data["conversation"]["incoming"] = true.into();
+    let mut out = Built::default();
+    entry_lines(&mut out, &app, &app.bots["a"], &asked, &HashMap::new(), 80);
+    assert_eq!(line(&out), " · Message from Owen ›");
+    let first = link_entry("completed");
+    let mut run = Built::default();
+    conversation_line(&mut run, &app, &app.bots["a"], &[&first, &asked], 80);
+    assert_eq!(line(&run), " · 2 messages with Owen ›");
+
+    // The conversation itself: not in the roster, a card waiting in it shows on the line.
+    app.on_msg(super::super::super::app::Msg::Event(serde_json::json!({"type": "bot", "bot": {"id": "c",
+        "name": "Egan ⇄ Reviewer", "kind": "group", "members": ["a"], "waiting": 1,
+        "conversation": {"peer": {"id": "reviewer@desk", "name": "Reviewer on desk"}}}})));
+    assert_eq!(line(&render(&app, "sent")), " ◆ Messaged Owen · Waiting for you ›");
+    assert!(app.roster().iter().all(|b| b.id != "c"), "a conversation isn't listed");
+    assert_eq!(app.author_name(Some("reviewer@desk")), "Reviewer on desk");
+
+    app.show_chat("a", None);
+    app.open_conversation("c");
+    assert_eq!(app.selected.as_deref(), Some("c"));
+    assert!(app.leave_conversation());
+    assert_eq!(app.selected.as_deref(), Some("a"));
 }
 
 #[test]
 fn memory_lines_and_kept_handoffs_stay_out_of_the_chat() {
     let app = app_with_bots();
-    let mut line = exchange_entry("done");
+    let mut line = link_entry("completed");
     line.data =
         serde_json::json!({"text": "Remembered: likes tea", "memory": {"action": "remember", "status": "done"}});
     let mut out = Built::default();
@@ -171,49 +190,57 @@ fn memory_lines_and_kept_handoffs_stay_out_of_the_chat() {
 }
 
 #[test]
-fn a_run_of_exchanges_is_one_counted_line() {
-    let app = app_with_bots();
-    let bot = &app.bots["a"];
-    let mut entries = vec![];
-    for (i, status) in ["completed", "failed", "completed"].into_iter().enumerate() {
-        let mut e = exchange_entry(status);
-        e.id = format!("n{i}");
-        e.seq = i64::try_from(i).unwrap_or(0) + 1;
-        entries.push(e);
-    }
-    let refs: Vec<&Entry> = entries.iter().collect();
-    let build = |refs: &[&Entry]| {
-        let mut out = Built::default();
-        for item in group(&bot.id, refs) {
-            match item {
-                Item::Entry(e) => entry_lines(&mut out, &app, bot, e, &HashMap::new(), 80),
-                Item::Group(g) => {
-                    let lead = format!("{} messages with ", g.count);
-                    bot_message_line(&mut out, &app, g.first, (&g.peer, g.peer_name.as_deref()), &lead, g.failed, 0);
-                }
-            }
-        }
-        out
+fn a_routines_runs_in_a_row_are_one_counted_line() {
+    use serde_json::json;
+    let mut app = app_with_bots();
+    let run = |routine: &str, name: &str| {
+        ("notice", json!({"text": format!("Routine · {name}"), "routineId": routine, "runId": "r"}))
     };
-    let out = build(&refs);
-    assert_eq!(out.lines.len(), 1);
-    let line = &out.lines[0];
-    assert!(line.to_string().contains("3 messages with") && line.to_string().ends_with("Owen · failed"), "{line}");
-    assert_eq!(line.spans[0].style, theme().red);
-    assert!(matches!(out.buttons.as_slice(), [(_, 3, _, Click::BotChat(id))] if id == "n0"));
-    assert_eq!(out.messages.len(), 1);
-    assert!(build(&refs[..1]).lines[0].to_string().contains("Messaged"));
-}
-
-#[test]
-fn a_bot_on_another_computer_is_named_by_its_exchange() {
-    let app = app_with_bots();
-    let mut e = exchange_entry("completed");
-    e.data["botMessage"]["targetBotId"] = "reviewer@desk".into();
-    e.data["botMessage"]["peerName"] = "Reviewer on desk".into();
-    let mut out = Built::default();
-    entry_lines(&mut out, &app, &app.bots["a"], &e, &HashMap::new(), 80);
-    assert!(out.lines[out.lines.len() - 1].to_string().ends_with("Messaged ? Reviewer on desk"), "{:?}", out.lines);
+    let mut chat = vec![run("a", "Scout"); 12];
+    chat.push(run("a", "Scout triage"));
+    chat.push(("notice", json!({"text": "Created memory", "memory": {}})));
+    chat.push(run("a", "Scout triage"));
+    chat.push(run("b", "Digest"));
+    chat.push(run("a", "Scout"));
+    chat.push(run("a", "Scout"));
+    let failure = "Routine could not finish: no. Trying again in 1 minute.";
+    chat.push(("notice", json!({"text": failure, "routineId": "a", "runId": "r", "retry": false})));
+    chat.push(run("a", "Scout"));
+    chat.push(("notice", json!({"text": "Updated routine: Scout", "routineId": "a"})));
+    // An older host's failure notice has no retry key.
+    let old = json!({"text": "Routine could not finish: old", "routineId": "a", "runId": "r", "style": "error"});
+    chat.push(("notice", old));
+    chat.push(run("a", "Scout"));
+    for (i, (kind, data)) in chat.iter().enumerate() {
+        let seq = i + 1;
+        app.on_msg(crate::tui::app::Msg::Event(json!({"type": "entry", "entry": {
+            "id": format!("n{seq}"), "botId": "a", "seq": seq, "kind": kind, "turn": 1, "createdAt": seq, "data": data}})));
+    }
+    // A moment over an hour after the one before it (an hourly routine), then well over.
+    for (seq, at) in [(98, 3_600_500), (99, 8_000_000)] {
+        app.on_msg(crate::tui::app::Msg::Event(json!({"type": "entry", "entry": {"id": format!("n{seq}"),
+            "botId": "a", "seq": seq, "kind": "notice", "turn": 1, "createdAt": at, "data": run("a", "Scout").1}})));
+    }
+    let lines: Vec<String> = build_chat(&app, &app.bots["a"], 200)
+        .lines
+        .iter()
+        .map(|l| l.to_string().trim().to_owned())
+        .filter(|l| !l.is_empty() && !l.starts_with('↑'))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "· Routine · Scout triage (14)",
+            "· Routine · Digest",
+            "· Routine · Scout (2)",
+            "· Routine could not finish: no. Trying again in 1 minute.",
+            "· Routine · Scout",
+            "· Updated routine: Scout",
+            "× Routine could not finish: old",
+            "· Routine · Scout (2)",
+            "· Routine · Scout",
+        ]
+    );
 }
 
 #[test]

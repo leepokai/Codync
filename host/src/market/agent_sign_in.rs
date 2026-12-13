@@ -227,6 +227,7 @@ fn settled(hub: &Hub, profile: &login_profiles::Profile) -> Result<Value> {
 pub fn signed_in(hub: &Hub, backend: &str, login_profile: Option<&str>) -> Result<()> {
     crate::agent::fallback::signed_in(hub, backend, login_profile);
     crate::agent::auth::model_list_signed_in(&hub.store, backend, login_profile);
+    crate::agent::mcp_status::signed_in(&hub.store, backend, login_profile);
     if login_profile.is_some() {
         // Its limits are read and listed from now on.
         crate::usage::login_profiles_changed(hub);
@@ -254,7 +255,7 @@ pub async fn sign_in_account(hub: &Hub, id: &str) -> Result<Value> {
     let backend = login_profiles::find_account(&hub.store, id)?.agent;
     // The login profile isn't removed under its sign-in.
     let _running = login_profiles::Running::on(id);
-    crate::agent::auth::authenticate_account(&hub.store, &backend, id).await?;
+    crate::agent::auth::authenticate_account(hub, &backend, id).await?;
     // A finished sign-in counts again, whatever a prompt was refused for before.
     backends::clear_prompt_refused(id);
     check_login_profile(hub, id).await

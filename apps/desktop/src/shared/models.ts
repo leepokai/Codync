@@ -1,3 +1,4 @@
+import type { NotificationLevel } from './alerts'
 import type { ArtifactCard } from './artifacts'
 import type { CallLine } from './calls'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
@@ -21,6 +22,8 @@ export interface Bot {
   /** `agent`, or `group`: several bots and the user in one chat. */
   kind: string
   members: string[]
+  /** Set on a conversation between two bots (a group of its own kind). */
+  conversation: Conversation | null
   name: string
   description: string
   avatarColor: string
@@ -52,6 +55,11 @@ export interface Bot {
   threadAgent: Fallback | null
   /** With Thread settings on, the threads' fallbacks; null from an older host (no Thread settings there). */
   threadFallbacks: Fallback[] | null
+  /** With Thread settings on, the threads' own mode, Fast mode and compaction; null follows the chat's (Fast mode: only
+   *  where the threads' agent is the chat's, `threadsOptions`). */
+  threadMode: string | null
+  threadFastMode: boolean | null
+  threadCompaction: CompactionThreshold | null
   /** The fallback the bot is on right now; null on its own agent. */
   agentStep: AgentStep | null
   /** Agents of its chain (its own included) resting now; one whose `until` passed isn't. */
@@ -69,6 +77,8 @@ export interface Bot {
   /** The computer's box for threads without a bot: an agent on its own. Never a bot to the user. */
   plain: boolean
   notify?: boolean | null
+  /** This bot's level on every device; unset follows each device's own. */
+  notificationLevel?: NotificationLevel | null
   connectors: string[]
   skills: string[]
   /** The `/` commands of the agent it runs on now, as the agent lists them; none for a group. */
@@ -181,6 +191,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     id: raw.id,
     kind: raw.kind ?? 'agent',
     members: raw.members ?? [],
+    conversation: raw.conversation ? { peer: raw.conversation.peer ?? null } : null,
     name: raw.name ?? 'Bot',
     description: raw.description ?? '',
     avatarColor: raw.avatarColor ?? 'blue',
@@ -200,6 +211,9 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     selfFallbacks: raw.selfFallbacks ?? null,
     threadAgent: raw.threadAgent ?? null,
     threadFallbacks: raw.threadFallbacks ?? null,
+    threadMode: raw.threadMode ?? null,
+    threadFastMode: raw.threadFastMode ?? null,
+    threadCompaction: raw.threadCompaction ?? null,
     agentStep: raw.agentStep ?? null,
     agentCommands: raw.agentCommands ?? [],
     resting: raw.resting ?? [],
@@ -212,6 +226,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     hidden: raw.hidden ?? false,
     plain: raw.plain === true,
     notify: raw.notify ?? null,
+    notificationLevel: raw.notificationLevel ?? null,
     connectors: raw.connectors ?? [],
     skills: raw.skills ?? [],
     computer: raw.computer ?? false,
@@ -441,6 +456,8 @@ export interface SharedFile extends Attachment {
   sha256: string
   /** A sound the chat plays in place, as the host stamps it; missing (an older host) means a plain file card. */
   playsInChat?: boolean
+  /** How the app shows it in place, as the host stamps it; missing means download only. */
+  preview?: 'pdf' | 'text'
 }
 
 export const isImageName = (name: string) =>
@@ -465,14 +482,21 @@ export interface ConnectionRequest {
   [key: string]: unknown
 }
 
-export interface BotMessage {
-  sourceBotId: string
-  targetBotId: string
-  text: string
-  reply?: string
-  detail?: string
-  /** The peer's name when it is on another of the user's computers (its id is `name@computer`). */
-  peerName?: string
+/** A group that is the conversation between two bots: not in any list, reached from a row in a bot's chat. `peer` is
+ * the other side when it isn't one of this computer's bots. */
+export interface Conversation {
+  peer: { id: string; name: string } | null
+}
+
+/** notice: a request between bots, in a bot's own chat; it opens their conversation. */
+export interface ConversationLink {
+  id: string
+  /** The other bot's name. */
+  name: string
+  /** queued | sent | completed | failed | cancelled */
+  status: string
+  /** The other bot asked; this chat's bot got the request. */
+  incoming?: boolean
 }
 
 /** When Codync summarizes a bot's chat ahead of time: a preset, or at a size in tokens. */
@@ -558,8 +582,7 @@ export interface ToolLabel {
 }
 
 export interface EntryData {
-  /** Structured conversation data added to the existing team-tool notice. */
-  botMessage?: BotMessage
+  conversation?: ConversationLink
   /** notice: the agent summarized its context; kept out of the chat. */
   compaction?: Compaction
   /** notice: the bot's chat starts over with this handoff (see `HandoffNotice`). */
@@ -580,9 +603,6 @@ export interface EntryData {
   /** The offer's answer, once given: it then offers nothing more. */
   projectSettingsAnswer?: 'on' | 'off'
   heading?: string
-  delegationId?: string
-  sourceBotId?: string
-  targetBotId?: string
   connectionRequest?: ConnectionRequest
   /** A memory line an older host put in the chat. Memory lives in the bot's memory settings, so it isn't shown. */
   memory?: unknown
@@ -597,6 +617,8 @@ export interface EntryData {
   status?: string
   /** user: taken back from the queue before it went out (`unqueue`); no view reads it (`withoutRemoved`). */
   removed?: boolean
+  /** A queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait. */
+  steering?: boolean
   clientNonce?: string
   title?: string
   toolKind?: string
@@ -631,6 +653,8 @@ export interface EntryData {
   ownWords?: boolean
   /** decision: the bot's chat answered a thread's card for the user, on their word in their message `message`. */
   forUser?: { message?: string }
+  /** permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again to the next one: its new card is below. */
+  askedAgain?: boolean
   command?: string
   detail?: string
   cwd?: string
@@ -656,6 +680,8 @@ export interface EntryData {
   /** user: `voice` when a call's voice wrote it for the user (`send_to_bot`), `host` when the host did (what a
    * thread was told). */
   from?: string
+  /** user, in a thread: the thread that sent it (its task's id and title; `ended`: it ended without answering). */
+  fromThread?: { taskId: string; title: string; ended?: boolean }
   /** user: the outside app that wrote it over MCP (host `work::external`). */
   mcp?: { label: string; client: string }
   /** The thread this chat entry comes from (its approval card): its id, and the title of the task it works on. */
@@ -830,6 +856,8 @@ export interface Backend {
   loginProfileSignIn?: 'terminal' | 'browser' | null
   /** The variable names its API key usually goes in, which the key form starts with. */
   loginKeys?: string[]
+  /** True when the host lists this agent's MCP servers per login (`agentMcp`). Absent on older hosts. */
+  agentMcp?: boolean
 }
 
 /** One more login to an agent, beside the one the computer already has: the agent's own sign-in in a folder of the profile's (`account`), or named environment variables (`apiKey`). */
@@ -955,6 +983,8 @@ export interface Hello {
   threadFolders?: boolean
   /** A bot's `maxThreads` may be null: no limit on its threads at once. */
   unlimitedThreads?: boolean
+  /** The most a bot's `maxThreads` may be; a host without it takes up to 6. */
+  maxThreadsLimit?: number
   /** Work rows name their thread's `model` (and `loginProfile`), which `setThreadModel` switches. */
   threadModel?: boolean
   /** `setThreadModel` also switches the thread's agent and login (`backend`, `loginProfile`). */
@@ -970,6 +1000,12 @@ export interface Hello {
   threadFollow?: boolean
   /** Plan threads: `/plan`, `readPlan`, and plan rows on `work` (`plans.ts`). */
   planThreads?: boolean
+  /** `registerDevice` takes a `level` and a bot takes `notificationLevel`. */
+  notificationLevels?: boolean
+  /** A thread's permissions, Fast mode and compaction change in its model panel (`setThreadOptions`; work rows carry
+   *  `fastMode` and `compaction`), and Thread settings have their own (`threadMode`, `threadFastMode`,
+   *  `threadCompaction`). */
+  threadOptions?: boolean
 }
 
 export interface PairingInfo {
@@ -1113,11 +1149,16 @@ export interface BotDraft {
   /** Left out for a host before Thread settings; null turns it off. */
   threadAgent?: Fallback | null
   threadFallbacks?: Fallback[]
+  /** With Thread settings on, the threads' own; null follows the chat's. Left out where the bot has none. */
+  threadMode?: string | null
+  threadFastMode?: boolean | null
+  threadCompaction?: CompactionThreshold | null
   pinned?: boolean
   /** A name puts the bot in that roster section, null takes it out; left out, the host keeps it. */
   section?: string | null
   hidden?: boolean
   notify?: boolean | null
+  notificationLevel?: NotificationLevel | null
   connectors?: string[]
   skills?: string[]
   computer?: boolean
@@ -1135,7 +1176,7 @@ export interface BotDraft {
   dreamBatch?: number
   /** Left out where the bot has none: the host keeps what it has. */
   compaction?: CompactionThreshold
-  /** The most threads at once, 1 to 6 or null for no limit; left out for a host before the box. */
+  /** The most threads at once, 1 to 99 or null for no limit; left out for a host before the box. */
   maxThreads?: number | null
   /** Left out for a host before worktrees, and for one with `worktreeMode`. */
   threadWorktrees?: boolean
@@ -1173,9 +1214,13 @@ export function draftOf(bot: Bot): BotDraft {
     fallbacks: bot.fallbacks,
     selfFallbacks: bot.selfFallbacks ?? undefined,
     ...(bot.threadFallbacks === null ? {} : { threadAgent: bot.threadAgent, threadFallbacks: bot.threadFallbacks }),
+    ...(bot.threadMode === null ? {} : { threadMode: bot.threadMode }),
+    ...(bot.threadFastMode === null ? {} : { threadFastMode: bot.threadFastMode }),
+    ...(bot.threadCompaction === null ? {} : { threadCompaction: bot.threadCompaction }),
     pinned: bot.pinned,
     hidden: bot.hidden,
     notify: bot.notify ?? null,
+    notificationLevel: bot.notificationLevel ?? null,
     connectors: bot.connectors,
     skills: bot.skills,
     computer: bot.computer,

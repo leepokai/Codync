@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.codync.android.core.AgentBackend
 import com.codync.android.design.*
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -59,9 +60,13 @@ private fun JsonObject.gearItems(key: String): List<GearItem> {
 
 /**
  * Skills, connectors, rules and plugins the agent already has in the user's home, which every login of it brings: under the
- * agent's login profiles, or on its sheet for an agent without them.
+ * agent's login profiles, or on its sheet for an agent without them. With [login] (the agent, on its login profiles) it
+ * also shows the MCP card, opening on the login [startLogin] ("": the default one).
  */
-@Composable internal fun AgentBrings(backendId: String, store: AppStore, online: Boolean, title: String = "What the agent brings") {
+@Composable internal fun AgentBrings(backendId: String, store: AppStore, online: Boolean, title: String = "What the agent brings",
+    login: AgentBackend? = null, startLogin: String = "") {
+    // The agent's MCP card replaces its Connectors row when the computer lists connectors of it per login (`agentMcp`).
+    val withMcp = login?.agentMcp == true
     var gear by remember(backendId) { mutableStateOf<AgentGear?>(null) }
     var failed by remember(backendId) { mutableStateOf(false) }
     var open by remember(backendId) { mutableStateOf<String?>(null) }
@@ -76,20 +81,21 @@ private fun JsonObject.gearItems(key: String): List<GearItem> {
             failed = true
         }
     }
+    val groups = gear?.let { loaded ->
+        listOf("Skills" to loaded.skills, "Connectors" to (if (withMcp) emptyList() else loaded.connectors), "Rules" to loaded.rules, "Plugins" to loaded.plugins)
+    }.orEmpty()
     when {
         failed -> CardSection { row { Text(tr("Couldn't load what this agent brings."), style = Type.footnote, color = Palette.danger) } }
-        gear?.shows == true -> {
-            val loaded = gear ?: return
-            val groups = listOf("Skills" to loaded.skills, "Connectors" to loaded.connectors, "Rules" to loaded.rules, "Plugins" to loaded.plugins)
+        groups.any { it.second.isNotEmpty() } -> {
             CardSection(title) {
-                for ((title, items) in groups) {
+                for ((groupTitle, items) in groups) {
                     if (items.isEmpty()) continue
                     row {
-                        Disclosure(open == title, { open = if (open == title) null else title }, label = {
+                        Disclosure(open == groupTitle, { open = if (open == groupTitle) null else groupTitle }, label = {
                             Box(Modifier.size(26.dp).clip(CircleShape).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
-                                Symbol(icon(title), size = 13.dp, tint = Palette.text)
+                                Symbol(icon(groupTitle), size = 13.dp, tint = Palette.text)
                             }
-                            Text(tr(title), Modifier.weight(1f).padding(start = 10.dp), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tr(groupTitle), Modifier.weight(1f).padding(start = 10.dp), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("${items.size}", Modifier.clip(CircleShape).background(Palette.bubbleAgent).padding(horizontal = 7.dp, vertical = 2.dp),
                                 style = Type.caption.semibold.monospacedDigit, color = Palette.secondary)
                         }) {
@@ -109,6 +115,7 @@ private fun JsonObject.gearItems(key: String): List<GearItem> {
             }
         }
     }
+    login?.takeIf { it.agentMcp }?.let { AgentMcp(it, startLogin, store, online) }
 }
 
 private fun icon(title: String) = when (title) {

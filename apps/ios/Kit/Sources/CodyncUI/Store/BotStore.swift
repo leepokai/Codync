@@ -115,6 +115,8 @@ public final class BotStore {
     public internal(set) var setupNotices: [AgentSetup] = []
     /// Installed on the computer, for the Plugins screen and bot settings.
     public internal(set) var installedConnectors: [InstalledConnector] = []
+    /// The last `agentMcp` answer per agent and login (`agentMcp(for:)`), so a reopened card shows at once.
+    private var agentMcpCache: [AgentLogin: AgentMcp] = [:]
     public internal(set) var installedSkills: [InstalledSkill] = []
     /// Bots whose older history has been fully paged in.
     public internal(set) var historyComplete: Set<String> = []
@@ -155,6 +157,10 @@ public final class BotStore {
     var onPromptSent: @MainActor () -> Void = { ReviewInvitation.shared.sent() }
     /// A bot appeared, changed or went away, or this stream's catch-up finished (`rosterIsCurrent`).
     var onRosterChanged: (@MainActor () -> Void)?
+    /// Bots deleted on this phone, until the computer says so too.
+    @ObservationIgnored var deletedHere: Set<String> = []
+    /// A bot went away (deleted here or elsewhere): a chat open on it closes.
+    var onBotDeleted: (@MainActor (_ botId: String, _ elsewhere: Bool) -> Void)?
     /// The computer's addresses or keys changed (merged from its `hello`); persist it.
     var onComputerChanged: (@MainActor (Computer) -> Void)?
 
@@ -201,6 +207,9 @@ public final class BotStore {
     /// Permission cards whose answer is on its way, with the chosen option: the card shows
     /// a spinner on it and takes no second answer.
     public internal(set) var answering: [String: String] = [:]
+
+    /// The last queued message brought back to a message box (`recallQueued`): the box flashes and takes its quote.
+    public internal(set) var lastRecall: Recall?
 
     /// The chats on screen, by the view showing each.
     @ObservationIgnored var readingViews: [UUID: String] = [:]
@@ -305,7 +314,7 @@ public final class BotStore {
 
         /// Roster order: the lead, pinned bots, then where the user dragged them, then most recent activity.
     public var roster: [Bot] {
-        bots.values.filter { !$0.hidden }.sorted {
+        bots.values.filter { !$0.hidden && !$0.isConversation }.sorted {
             if $0.band != $1.band { return $0.band < $1.band }
             if $0.position != $1.position { return $0.position < $1.position }
             return $0.lastAt > $1.lastAt
@@ -319,42 +328,27 @@ public final class BotStore {
     /// Every section on this computer by name, hidden and pinned bots' too (a row's "Move to section").
     public var sections: [String] { RosterSection.sorted(Set(bots.values.compactMap(\.section))) }
 
-    /// Roster sections came with host 2.32.0: an older one drops a bot's `section` and has no
-    /// `renameSection`, so its bots offer no "Move to section". Unknown until the host answers.
-    public var supportsSections: Bool {
-        hostVersion.map { !AppVersion.isBelow($0.version, Self.sectionsHost) } ?? false
+    /// The host has answered and works with this app (`mismatch` nil): the controls that call it (sections, the lead,
+    /// a queued message's actions, Select Text, rewind, the Library, renaming the computer) wait for this, so a host
+    /// below `minHost` offers nothing that would fail.
+    public var hostSupported: Bool { hostVersion != nil && mismatch == nil }
+
+    /// Section controls (a bot's `section`, `renameSection`, "Move to section") show on a supported host.
+    public var supportsSections: Bool { hostSupported }
+
+    /// "Make lead agent" (`setLead`) and the lead's Delete wait for a supported host.
+    public var supportsLeadChoice: Bool { hostSupported }
+
+    /// A queued message is sent now (`steer`) or taken back (`unqueue`) on a supported host; before that it only shows.
+    public var supportsQueueActions: Bool { hostSupported }
+
+    /// From host 2.59.1 a queued message comes back to the message box to edit (`recallQueued`); an older host shows no Edit.
+    public var supportsRecall: Bool {
+        hostVersion.map { !AppVersion.isBelow($0.version, recallHost) } ?? false
     }
 
-    /// From host 2.33.0 the user picks the lead (`setLead`) and may delete it; an older host refuses both.
-    public var supportsLeadChoice: Bool {
-        hostVersion.map { !AppVersion.isBelow($0.version, Self.leadChoiceHost) } ?? false
-    }
-
-    static let leadChoiceHost = "2.33.0"
-
-    /// From host 2.39.0 a queued message can be sent now (`steer`) or taken back (`unqueue`); an older host has neither.
-    public var supportsQueueActions: Bool {
-        hostVersion.map { !AppVersion.isBelow($0.version, Self.queueActionsHost) } ?? false
-    }
-
-    static let queueActionsHost = "2.39.0"
-
-    /// From host 2.48.1 a reply can quote a part of a message (`send`'s `replyPart`); an older host drops the part
-    /// and quotes the whole message, so its messages offer no Select Text.
-    public var supportsReplyPart: Bool {
-        hostVersion.map { !AppVersion.isBelow($0.version, Self.replyPartHost) } ?? false
-    }
-
-    static let replyPartHost = "2.48.1"
-
-    /// From host 2.50.0 the user names their own computer (`setComputerName`); an older host has no such method.
-    public var supportsComputerName: Bool {
-        hostVersion.map { !AppVersion.isBelow($0.version, Self.computerNameHost) } ?? false
-    }
-
-    static let computerNameHost = "2.50.0"
-
-    static let sectionsHost = "2.32.0"
+    /// Select Text replies to a part of a message (`send`'s `replyPart`) on a supported host.
+    public var supportsReplyPart: Bool { hostSupported }
 
     /// Display name for a harness id, as the host reports it (falls back to the built-in list).
     public func backendName(_ id: String) -> String {
@@ -412,15 +406,24 @@ public final class BotStore {
     /// A group's bots that still exist.
     public func members(of group: Bot) -> [Bot] { group.members.compactMap { bots[$0] } }
 
-    /// Display name of an entry's author; `fallback` for one that isn't this computer's (a bot on another computer).
-    public func authorName(_ id: String?, fallback: String? = nil) -> String {
-        id.flatMap { bots[$0]?.name } ?? fallback ?? "A deleted bot"
+    /// The conversations between two bots: in no list, but their waiting cards still count.
+    public var conversations: [Bot] { bots.values.filter(\.isConversation) }
+
+    /// Display name of an entry's author; one that isn't this computer's is the other side of a conversation.
+    public func authorName(_ id: String?) -> String {
+        id.flatMap { id in bots[id]?.name ?? conversations.lazy.compactMap(\.conversation?.peer).first { $0.id == id }?.name }
+            ?? "A deleted bot"
     }
 
     /// The model list `login` offers as this computer gave it last.
     func models(for login: AgentLogin) -> AgentModels? { modelLists[Self.listed(login)] }
 
     func keepModels(_ list: AgentModels, for login: AgentLogin) { modelLists[Self.listed(login)] = list }
+
+    /// The MCP servers `login` reaches as this computer gave them last.
+    func agentMcp(for login: AgentLogin) -> AgentMcp? { agentMcpCache[Self.listed(login)] }
+
+    func keepAgentMcp(_ answer: AgentMcp, for login: AgentLogin) { agentMcpCache[Self.listed(login)] = answer }
 
     /// An empty login profile is the default login.
     private static func listed(_ login: AgentLogin) -> AgentLogin {

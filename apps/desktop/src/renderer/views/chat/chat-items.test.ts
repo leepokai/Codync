@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Entry } from '@shared/models'
+import { buildChat, showingRoutineRuns } from './chat-items.ts'
+
+let seq = 0
+const notice = (text: string, routineId: string, data: object = {}, after = 0) => {
+  seq += 1
+  return { id: `e${seq}`, seq, kind: 'notice', createdAt: seq * 1000 + after, data: { text, routineId, ...data } } as unknown as Entry
+}
+const run = (routineId: string, name: string, after = 0) => notice(`Routine · ${name}`, routineId, { runId: 'r' }, after)
+const lines = (entries: Entry[]) =>
+  buildChat(entries).map((item) => (item.kind === 'separator' ? '—' : item.kind === 'routineRuns' ? `${item.entry.data.text} (${item.count})` : item.entry.data.text))
+
+test("a routine's runs in a row are one counted line under its latest name", () => {
+  const scouts = [...Array.from({ length: 12 }, () => run('a', 'Scout')), run('a', 'Scout triage')]
+  assert.deepEqual(lines(scouts), ['—', 'Routine · Scout triage (13)'])
+  assert.equal(buildChat(scouts).at(-1)!.id, scouts[0]!.id)
+})
+
+test('anything between them, and a gap over an hour, starts a new line', () => {
+  const entries = [
+    run('a', 'A'), run('a', 'A'), run('b', 'B'), run('a', 'A'),
+    notice('Routine could not finish: no', 'a', { runId: 'r', retry: false }), run('a', 'A'),
+    notice('Updated routine: A', 'a'), run('a', 'A'),
+    run('a', 'A', 4_000_000),
+  ]
+  assert.deepEqual(lines(entries), ['—', 'Routine · A (2)', 'Routine · B', 'Routine · A', 'Routine could not finish: no', 'Routine · A', 'Updated routine: A', 'Routine · A', '—', 'Routine · A'])
+})
+
+test("an hourly routine's runs, a moment over an hour apart, stay on one line", () => {
+  assert.deepEqual(lines([run('a', 'A'), run('a', 'A', 3_599_500)]), ['—', 'Routine · A (2)'])
+})
+
+test("an older host's failure notice, which has no retry key, stays its own line", () => {
+  const failed = notice('Routine could not finish: old', 'a', { runId: 'r', style: 'error' })
+  assert.deepEqual(lines([run('a', 'A'), failed]), ['—', 'Routine · A', 'Routine could not finish: old'])
+})
+
+test('with routine runs hidden, only what the user needs from a routine stays: its reply, a failure to retry, Created routine', () => {
+  const reply = { id: 'reply', seq: 99, kind: 'agent', createdAt: 99_000, data: { text: 'Cleaned 3 worktrees', final: true } } as unknown as Entry
+  const entries = [
+    notice('Created routine: A', 'a'),
+    run('a', 'A'),
+    notice('Routine could not finish: limit. Trying again in 5 minutes.', 'a', { runId: 'r', retry: false, style: 'info' }),
+    notice('Routine could not finish: timed out', 'a', { runId: 'r', retry: true, style: 'error' }),
+    reply,
+  ]
+  assert.deepEqual(lines(showingRoutineRuns(entries, false)), ['—', 'Created routine: A', 'Routine could not finish: timed out', 'Cleaned 3 worktrees'])
+  assert.equal(showingRoutineRuns(entries, true), entries)
+})
+
+test("with routine runs hidden, a workflow's lines stay: they carry a runId too, but no routine", () => {
+  const workflow = (text: string, kind: string) =>
+    ({ id: `w${++seq}`, seq, kind: 'notice', createdAt: seq * 1000, data: { text, workflowId: 'w', runId: 'wr', stepId: 's', notice: kind } }) as unknown as Entry
+  const entries = [workflow('Workflow · Release', 'workflow'), workflow('Shipped 2.61.1', 'workflow-output')]
+  assert.deepEqual(showingRoutineRuns(entries, false), entries)
+})
+
+test('requests in a row in one conversation between bots are one line', () => {
+  const asked = (conversation: string) => notice('Review it', '', { conversation: { id: conversation } })
+  const entries = [asked('dex'), asked('dex'), asked('owen'), asked('dex')]
+  assert.deepEqual(buildChat(entries).flatMap((item) => (item.kind === 'conversation' ? [item.entries.length] : [])), [2, 1, 1])
+})

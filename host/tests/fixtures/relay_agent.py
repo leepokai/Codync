@@ -113,6 +113,33 @@ for line in sys.stdin:
                     "unifiedWindows": windows}
             update(sid, {"sessionUpdate": "usage_update", "used": 1000, "size": 100000, "_meta": {"_claude/rateLimit": rate}})
             send({"id": message["id"], "error": LIMIT})
+        elif os.path.exists(f"{NAME}.limit_rich"):
+            update(sid, {
+                "sessionUpdate": "plan",
+                "entries": [
+                    {"content": "Build MCP card", "status": "completed", "priority": "high"},
+                    {"content": "Commit and test", "status": "in_progress", "priority": "high"},
+                ],
+            })
+            diff = {"type": "diff", "path": "src/McpCard.tsx", "oldText": "Failed", "newText": "Failed to connect"}
+            update(sid, {"sessionUpdate": "tool_call", "toolCallId": "e1", "title": "Edit src/McpCard.tsx",
+                         "kind": "edit", "status": "completed", "content": [diff]})
+            heredoc = "cd /repo\ncat > shot.ts <<'E'\nline1\nline2\nE\nnpm run e2e"
+            for i in range(2):
+                update(sid, {"sessionUpdate": "tool_call", "toolCallId": f"b{i}", "title": heredoc,
+                             "kind": "execute", "status": "completed",
+                             "rawInput": {"command": heredoc, "description": "Capture MCP screenshot"}})
+            commit = 'git commit -m "feat: MCP card\n\nShows the connect error in full."'
+            for i, status in enumerate(["failed", "failed", "completed"]):
+                update(sid, {"sessionUpdate": "tool_call", "toolCallId": f"g{i}", "title": commit,
+                             "kind": "execute", "status": status})
+            update(sid, {"sessionUpdate": "agent_message_chunk",
+                         "content": {"type": "text", "text": "Finished UI updates; committing next."}})
+            update(sid, {"sessionUpdate": "tool_call", "toolCallId": "c1", "title": "cargo test",
+                         "kind": "execute", "status": "failed"})
+            update(sid, {"sessionUpdate": "agent_message_chunk",
+                         "content": {"type": "text", "text": "You've hit your 5-hour limit · resets 3:50am (Asia/Taipei)"}})
+            send({"id": message["id"], "error": LIMIT})
         elif os.path.exists(f"{NAME}.limit"):
             diff = {"type": "diff", "path": "a.txt", "oldText": "", "newText": "the edit's own text\n"}
             tool = {"toolCallId": "t1", "title": "Edit a.txt", "kind": "edit", "status": "completed", "content": [diff]}

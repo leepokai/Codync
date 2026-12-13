@@ -8,6 +8,8 @@ import SwiftUI
 struct AgentLogins: View {
     let backend: Backend
     let openSetup: () -> Void
+    /// The login the MCP card opens on (a bot's own); nil: the default login.
+    var loginProfile: String?
     @Environment(BotStore.self) private var model
     @State private var step: LoginProfileStep?
     @State private var checking = false
@@ -36,7 +38,7 @@ struct AgentLogins: View {
             }
             // Read from the user's home: an account login profile's folder shares that setup, and an API key one runs
             // on the home itself, so every login brings the same.
-            AgentBrings(backendId: backend.id, title: "Brought in by default")
+            AgentBrings(backend: backend, title: "Brought in by default", loginProfile: loginProfile, showsMcp: true)
         }
         .codyncSheet(item: $step) { shown in
             switch shown {

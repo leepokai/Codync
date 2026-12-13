@@ -3,7 +3,8 @@ import SwiftUI
 
 /// A model panel's bottom row (the desktop's footer): when the chat is summarized in the middle (`CompactionPicker`)
 /// and the permissions at the right end (`ModeMenu`), each where this place can change it; a plan thread's permissions
-/// read Read only, not a choice. Only the permissions' label gives way on a narrow screen.
+/// read Read only, not a choice. Only the permissions' label gives way on a narrow screen. While a fallback runs they
+/// are the bot's own settings, shown as they are (`locked`), with where they change under them.
 struct PanelMenus: View {
     var compaction: Binding<CompactionThreshold>?
     /// The saved bot: its window's sizes and the size its agent compacts at by the user's settings.
@@ -13,9 +14,25 @@ struct PanelMenus: View {
     var readOnly = false
     /// The agent's model list; nil while it loads.
     let catalog: AgentModels?
+    /// Shown, not chosen here (a fallback runs): where they change.
+    var locked: String?
+    /// The list that names the mode while `locked`: the bot's own agent's.
+    var ownModes: AgentModels?
 
     var body: some View {
-        if compaction != nil || mode != nil || readOnly {
+        if let locked, compaction != nil || mode != nil {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    if let compaction {
+                        CompactionValue(selection: compaction.wrappedValue, own: bot?.agentCompactSize).fixedSize()
+                        Spacer(minLength: 0)
+                    }
+                    if let mode { ModeValue(mode: mode.wrappedValue, catalog: ownModes) }
+                }
+                Text(L10n.tr(locked)).font(.caption).foregroundStyle(Palette.secondary)
+            }
+        } else if compaction != nil || mode != nil || readOnly {
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
                 if let compaction {

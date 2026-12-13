@@ -3,7 +3,6 @@ import { AgentIcon } from '../../components/AgentIcon'
 import { Button, DropdownMenu, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { AnchoredPanel, type MenuItem } from '../../components/Menu'
-import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
@@ -11,7 +10,7 @@ import { OpenExtensions } from '../NavRail'
 import { EffortTrack } from './EffortTrack'
 import { effortLevel, effortSelection, type ModelOption } from '@shared/agent-models'
 import type { ModelPick } from '@shared/models'
-import { CompactionMenu, CustomSizeDialog, type Compaction } from './CompactionMenu'
+import { CompactionMenu, CustomSizeDialog, compactionShown, type Compaction } from './CompactionMenu'
 import { modelChoices, type AgentModelsState } from './agent-models'
 import type { Seat } from './seats'
 import './model-picker.css'
@@ -20,14 +19,20 @@ import './model-picker.css'
 const isEffort = (o: ModelOption) => /effort|reasoning|thinking/i.test(`${o.id} ${o.name}`)
 const shortcut = window.codync.platform === 'darwin' ? '⌘' : 'Ctrl+'
 
-/** The panel's first row, on a fallback or a pick of a thread's own: why it runs where it does, and the ways back
- *  (Switch back, Follow the bot). Everything in it already in the app's language. */
+/** The panel's first row, on a fallback or a pick of a thread's own: one line of why it runs where it does, and the
+ *  ways back (Switch back, Follow the bot). Everything in it already in the app's language. */
 export interface PickerStatus {
   /** It runs on a fallback whose head is back: the next message goes back to it. */
   back: boolean
   /** On a fallback: the chip carries the ↪ mark, which says `line` on hover. */
   fallback: boolean
+  /** The whole sentence, said on hover (the row's, the chip's marks'). */
   line: string
+  /** The row's short text ("Usage limit"), and its quieter end ("Resets Thu 1:00 PM"), which gives way first. */
+  text: string
+  detail?: string | null
+  /** The login it stands in for, drawn as the rail draws its seat (dimmed while it can't answer), its name on hover. */
+  head?: { backend: string; badge?: string } | null
   actions: { title: string; action: () => void }[]
 }
 
@@ -38,7 +43,7 @@ export interface PickerStatus {
  * approved (right). Another model starts without settings.
  * `trigger`: a quiet chip in a message box's row, or a full-width row in a settings card.
  */
-export function ModelPicker({ backend, model, models, set, fast, seats, modes, readOnly = false, compaction, status, trigger = 'chip', startOpen = false, children }: {
+export function ModelPicker({ backend, model, models, set, fast, seats, modes, readOnly = false, compaction, locked = null, status, trigger = 'chip', startOpen = false, children }: {
   backend: string
   model: ModelPick
   models: AgentModelsState
@@ -53,6 +58,9 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   readOnly?: boolean
   /** When the chat is summarized (the bot's `compaction`), as the footer's middle menu, where the agent has it. */
   compaction?: Compaction | null
+  /** The footer shows `fast`, `compaction` and `modes` as they are, without changing them (the bot's own settings while
+   *  a fallback runs): this says where they change, under them. */
+  locked?: string | null
   /** Why it runs where it does, on a fallback or a thread's own pick: the panel's first row, and the chip's marks. */
   status?: PickerStatus | null
   trigger?: 'chip' | 'row'
@@ -131,16 +139,18 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
       )}
       <AnchoredPanel open={open} onClose={close} anchor={anchor} width={380} className="model-picker">
         {status ? (
-          <div className="model-picker-status">
-            <HStack gap={8} align="flex-start">
-              <Icon name={status.back ? 'arrow.uturn.backward' : 'arrow.turn.down.right'} size={11} color="var(--secondary)" />
-              <Text size="caption" tone="secondary" grow>{status.line}</Text>
-            </HStack>
-            {status.actions.length ? (
-              <HStack gap={6} wrap>
-                {status.actions.map((a) => <Button key={a.title} kind="secondary" onClick={() => { close(); a.action() }}>{a.title}</Button>)}
-              </HStack>
+          <div className="model-picker-status" title={status.line}>
+            {status.head ? (
+              <span className={`model-picker-status-head${status.back ? '' : ' resting'}`} role="img" aria-label={status.line}>
+                <AgentIcon registry={store.agentRegistry(status.head.backend)} size={16} />
+                {status.head.badge ? <span className="model-picker-badge">{status.head.badge}</span> : null}
+              </span>
             ) : null}
+            <Text size="caption" tone="secondary" truncate className="model-picker-status-text">
+              {status.text}
+              {status.detail ? <Text tone="tertiary"> · {status.detail}</Text> : null}
+            </Text>
+            {status.actions.map((a) => <Button key={a.title} kind="secondary" className="model-picker-status-action" onClick={() => { close(); a.action() }}>{a.title}</Button>)}
           </div>
         ) : null}
         <div className="model-picker-columns" onKeyDown={jump}>
@@ -154,7 +164,11 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
             {/* Another agent or login is added (installed, signed in) in Extensions, then shows here. */}
             {openExtensions ? (
               <button className="model-picker-agent model-picker-add" title={tr(adds === 'login' ? 'Add login profile' : 'Add agent')} aria-label={tr(adds === 'login' ? 'Add login profile' : 'Add agent')}
-                onClick={() => { close(); openExtensions(store.computer.id, adds === 'login' ? { section: 'logins', agent: backend } : { section: 'agents' }) }}>
+                onClick={() => {
+                  const activeLogin = seats.find((s) => s.on)?.loginProfile ?? null
+                  close()
+                  openExtensions(store.computer.id, adds === 'login' ? { section: 'logins', agent: backend, loginProfile: activeLogin } : { section: 'agents' })
+                }}>
                 <Icon name="plus" size={13} color="var(--secondary)" />
               </button>
             ) : null}
@@ -216,7 +230,16 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
             {children ? <div className="model-picker-extra">{children}</div> : null}
           </div>
         </div>
-        {fast || modes || readOnly || compaction ? (
+        {locked && (fast || modes || compaction) ? (
+          <div className="model-picker-footer locked">
+            <div className="model-picker-footer-row">
+              {fast ? <StaticChip icon={fast.on ? 'bolt' : undefined} label={tr(fast.on ? 'Fast' : 'Standard')} title={`${tr('Fast mode')}: ${tr(fast.on ? 'Fast' : 'Standard')}\n${locked}`} /> : null}
+              {compaction ? <StaticChip icon="arrow.down.right.and.arrow.up.left" label={compactionShown(compaction, tr)} title={`${tr('Summarize long chats')}: ${compactionShown(compaction, tr)}\n${locked}`} className="model-picker-compaction" /> : null}
+              {modes ? <StaticChip icon={modes.icon} label={modes.label} title={`${tr('Permissions')}: ${modes.label}\n${locked}`} className="model-picker-permissions" /> : null}
+            </div>
+            <Text size="caption" tone="tertiary">{locked}</Text>
+          </div>
+        ) : fast || modes || readOnly || compaction ? (
           <div className="model-picker-footer">
             {fast ? (
               <div className="model-picker-speed" role="radiogroup" aria-label={tr('Fast mode')}>
@@ -235,10 +258,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
             ) : null}
             {/* The label alone can give way on a narrow footer: the tooltip names the whole mode. */}
             {readOnly ? (
-              <span className="model-picker-footer-menu model-picker-permissions static" title={`${tr('Permissions')}: ${tr('Read only')}`}>
-                <Icon name="lock" size={11} />
-                <Text size="caption" tone="secondary" truncate>{tr('Read only')}</Text>
-              </span>
+              <StaticChip icon="lock" label={tr('Read only')} title={`${tr('Permissions')}: ${tr('Read only')}`} className="model-picker-permissions" />
             ) : modes ? (
               <DropdownMenu items={modes.items} title={`${tr('Permissions')}: ${modes.label}`} className="model-picker-footer-menu model-picker-permissions">
                 <FooterChip icon={modes.icon} label={modes.label} />
@@ -252,6 +272,16 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
         <CustomSizeDialog text={typing} sizes={compaction.sizes} onText={setTyping} onClose={() => setTyping(null)} onSave={compaction.pick} />
       ) : null}
     </>
+  )
+}
+
+/** A footer value shown, not chosen here: its icon and value, the whole of it on hover. */
+function StaticChip({ icon, label, title, className = '' }: { icon?: string; label: string; title: string; className?: string }) {
+  return (
+    <span className={`model-picker-footer-menu static ${className}`} title={title}>
+      {icon ? <Icon name={icon} size={11} /> : null}
+      <Text size="caption" tone="secondary" truncate>{label}</Text>
+    </span>
   )
 }
 

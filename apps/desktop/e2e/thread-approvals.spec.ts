@@ -19,7 +19,7 @@ function threadModes(botId: string, title: string) {
   const lines = (file: string) => existsSync(join(workspace(botId), file))
     ? readFileSync(join(workspace(botId), file), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
     : []
-  const session = lines('prompts.jsonl').find((p) => p.text.includes('[Task]') && p.text.includes(`"${title}"`))?.session
+  const session = lines('prompts.jsonl').find((p) => p.text.includes('<task_brief ') && p.text.includes(`"${title}"`))?.session
   if (!session) return []
   return lines('modes.jsonl').filter((m) => m.session === session).map((m) => `${m.mode}:${m.inTurn}`)
 }

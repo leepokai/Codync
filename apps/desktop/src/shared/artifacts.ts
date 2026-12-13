@@ -1,6 +1,5 @@
 // Artifacts and the Library on the wire (`host/src/chat/artifacts.rs`, `host/src/chat/library.rs`).
 import type { Attachment, ReplyQuote, SharedFile } from './models'
-import { isBelow } from './compat.ts'
 import { decodeFileChunk, sha256Hex } from './files.ts'
 
 /** An HTML artifact a bot published; `readArtifact` returns its HTML. */
@@ -50,14 +49,6 @@ export interface ArtifactCard {
 
 /** One `readArtifact` answer. */
 export interface ArtifactChunk { data: string; size: number; artifact: Artifact }
-
-/** The first host with artifacts and the Library. */
-export const ARTIFACTS_HOST = '2.25.0'
-
-/** Whether the computer's host has the Library; an older one has no `library` method, so the app leaves it out. */
-export function hasLibrary(hostVersion: string | undefined): boolean {
-  return !!hostVersion && !isBelow(hostVersion, ARTIFACTS_HOST)
-}
 
 /** How a message about the artifact quotes its card (`chat::replies`) until the computer's own quote arrives; none
  * without a card (a group chat or another bot's request published it). */

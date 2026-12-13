@@ -88,3 +88,9 @@ internal fun ComposeTestRule.rosterAction(name: String, label: String) {
     rosterActions(name)
     onNodeWithText(label).performClick()
 }
+
+/** Closes the open confirmation the way a user cancels it: like iOS's, it has no Cancel button, so Back. */
+internal fun AndroidComposeTestRule<*, out ComponentActivity>.cancelDialog() {
+    runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
+    waitForIdle()
+}

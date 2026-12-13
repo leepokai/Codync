@@ -1,14 +1,50 @@
 import { isBelow } from '../../../shared/compat.ts'
 import type { ImportNote } from '../../store/memory-store'
 
-/** The first host with the memory edit methods (`editMemoryLine`, `saveMemoryFile`, …). */
+/** The first host with the memory edit methods (`saveMemoryFile`, `renameMemoryFile`, …). */
 const MEMORY_EDIT_HOST = '2.58.3'
 
 /** Whether the computer's host takes the user's memory edits; an older one has no such methods, so nothing offers them. */
 export const canEditMemory = (hostVersion: string | undefined) => !!hostVersion && !isBelow(hostVersion, MEMORY_EDIT_HOST)
 
-// What the memory editors work out without the host: a note's size, what a save's warnings say, and how the Claude
-// Code import lists its notes. English text here; the views translate it.
+// What the memory screen works out without the host: how a file's lines and the notes tree show, a note's size, what a
+// save's warnings say, and how the Claude Code import lists its notes. English text here; the views translate it.
+
+/** A line of a memory file as shown: a `## ` heading is bold, a trailing ` → path/note.md` points at a note. */
+export interface FileLine { text: string; heading: boolean; link: string | null }
+
+export const fileLines = (content: string): FileLine[] => content.trimEnd().split('\n').map((line) => {
+  const pointer = /^(.*?) → ([^→]+\.md)\s*$/.exec(line)
+  return { text: pointer ? pointer[1] : line, heading: line.startsWith('## '), link: pointer ? pointer[2] : null }
+})
+
+/** A folder of notes; `count` is every note in it, however deep. */
+export interface NoteFolder<T> { name: string; path: string; count: number; folders: NoteFolder<T>[]; files: T[] }
+
+/** Notes by the folders in their names, folders and files each alphabetical. */
+export function noteTree<T extends { name: string }>(notes: T[]): NoteFolder<T> {
+  const root: NoteFolder<T> = { name: '', path: '', count: 0, folders: [], files: [] }
+  for (const note of [...notes].sort((a, b) => a.name.localeCompare(b.name))) {
+    let folder = root
+    folder.count++
+    for (const name of note.name.split('/').slice(0, -1)) {
+      const path = `${folder.path}${name}/`
+      let next = folder.folders.find((f) => f.path === path)
+      if (!next) {
+        next = { name, path, count: 0, folders: [], files: [] }
+        folder.folders.push(next)
+        folder.folders.sort((a, b) => a.name.localeCompare(b.name))
+      }
+      folder = next
+      folder.count++
+    }
+    folder.files.push(note)
+  }
+  return root
+}
+
+/** A note's file name, without its folders. */
+export const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 
 /** The most tokens a note should hold (`codync_mem::files::FILE_CAP`). */
 export const NOTE_CAP = 2000
@@ -64,4 +100,9 @@ export function skipReason(reason: string) {
     case 'about_you': return "This bot doesn't use what your bots share"
     default: return "Couldn't import"
   }
+}
+
+/** Drops the draft a save wrote. One typed since (the page was left and opened again while it saved) stays. */
+export const dropSaved = <T>(drafts: Map<string, T>, key: string, sent: T) => {
+  if (drafts.get(key) === sent) drafts.delete(key)
 }

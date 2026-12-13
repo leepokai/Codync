@@ -7,6 +7,7 @@ here are Codex's own behavior; the adapter is ours, so a defect of the adapter i
 
 | Defect | Codync's patch | Upstream | Drop when |
 |---|---|---|---|
+| A Stop while a shell command runs ends the turn at once (`turn/completed` `interrupted`), but not the command: Codex starts each command in a session of its own and leaves it running, with no `item/completed` for it, until Codex exits (codex-cli 0.167.0 and 0.174.0, the upstream check's `stop-tool`, 2026-12-08). The app-server protocol has no way to end it (`command/exec/terminate` only ends the client's own `command/exec`) | `host/crates/agent/src/native/codex/session.rs` (`end_stopped_commands`): once a stopped turn ends, the adapter ends every session of its own that Codex started during that turn, each group in it (`end_sessions_under` in `process_unix.rs`, anywhere under Codex, a launcher in between too); commands an earlier turn left running are kept, and so are its MCP servers, which stay in Codex's session. Unix only: on Windows Codex's commands are untested | [openai/codex#42717](https://github.com/openai/codex/issues/42717), [#64751](https://github.com/openai/codex/issues/64751) | Codex ends the command on `turn/interrupt` (the check's `stop-tool` passes without the patch) |
 | Silently left out a requested MCP server whose name Codex's own config uses, even a disabled one, and says so only in a notice before the first turn | `host/crates/agent/src/mcp_names.rs` (`Agent::Codex`): reads the Codex config files and renames the clashing server `codync-<name>` (called from `host/src/agent/bot/session.rs`); `host/src/agent/bot/tool_entry.rs` tracks the new names | Codync #217 | Seen with codex-acp. Codync's adapter passes each server as a `mcp_servers.<name>` config override, which replaces the config's own: once a test confirms it, drop the rename |
 | `/compact` takes no instructions (`thread/compact/start` has only the thread) | `host/src/agent/bot/session.rs`: `CODEX_CONFIG={"compact_prompt": KEEP}`, which the adapter passes as config | none | Compaction takes instructions |
 | Sets no tool timeout for Codync's servers, so Codex's 300 s default drops a call without telling the server | `host/src/chat/manage.rs`: `APPROVAL_TIMEOUT` is 270 s (approval cards); `request_decision` and `ask_chat` return at once and never wait | none | A per-server timeout, or Codex sends `notifications/cancelled` |
@@ -20,6 +21,11 @@ here are Codex's own behavior; the adapter is ours, so a defect of the adapter i
 ## Fork
 
 Checked 2026-11-15 for threads ([spikes](../archive/background-tasks-plan-2026-11-15.md#spikes)). Through codex-acp 2.6.0 on Codex CLI 0.167.0 (model `gpt-6.1-sol`); Codync's adapter advertises `sessionCapabilities.fork: {}` too and forks with `thread/fork`, which the host reads (`host/crates/agent/src/acp/capabilities.rs`). `session/fork` from a second process, right after the first one's turn and while it still held the session, returned a new session that knew the chat; the original never saw what the fork was told after. No history is replayed. The fork's first turn read 7,168 of 25,728 input tokens from the cache (the chat's one turn before it had written none yet); its second read 25,600 of 25,751. Through the host (2026-11-16, an isolated host on the default login, two agents at once): a bot added two tasks, both threads began with `start: fork` with Codync's MCP servers and instructions, the chat answered in between, and both reports came back.
+
+Checked again 2026-12-11 for [two bots' conversations](../features/bot-collaboration.md#how-a-conversations-session-begins)
+(codex-cli 0.167.0, Codync's adapter): `session/fork` while the source ran a shell command returned a session that
+knew what had been said, the source's turn finished as usual and never saw what the fork was told. No history is
+replayed.
 
 ## Prompt cache across a reopen
 

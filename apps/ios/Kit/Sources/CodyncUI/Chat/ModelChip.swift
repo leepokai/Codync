@@ -6,7 +6,7 @@ import SwiftUI
 /// the agent and model picker, whose rows are the installed agents' logins (a resting one says when it resets). A pick
 /// of an agent, login or model goes to the host a moment after it's made (`setChatModel`, `hello.chatModel`): it
 /// becomes the bot's own, the agent it ran on first among its fallbacks. An older host saves the bot instead, as its
-/// Settings would. Its permissions (the mode) and Fast mode are the bot's own agent's, so a fallback's panel leaves them out. The chip,
+/// Settings would. Its permissions (the mode), Fast mode and summarizing are the bot's own, so a fallback's panel shows them as they are. The chip,
 /// not its sheet, keeps the draft and the save, so closing the sheet right after a pick still saves it (a typed model
 /// ID isn't saved per keystroke: each save starts a new agent session).
 struct ModelChip: View {
@@ -61,8 +61,11 @@ struct ModelChip: View {
         try? await Task.sleep(for: .milliseconds(600))
         guard !Task.isCancelled else { return }
         await saving?.value
-        guard !Task.isCancelled, let saved = model.bots[bot.id], draft != BotDraft(saved), draft.isValid else { return }
-        await save { _ = try await model.save(draft.normalized(saved: saved)) }
+        // `bot` is the one this draft was made from: only what was edited since goes out, on top of the bot as the host
+        // has it now. A chip that appeared just before the bot's agent changed would otherwise save the old agent back.
+        guard !Task.isCancelled, let saved = model.bots[bot.id], draft.isValid,
+              let edits = draft.edits(from: BotDraft(bot), onto: BotDraft(saved)) else { return }
+        await save { _ = try await model.save(edits.normalized(saved: saved)) }
     }
 
     private func autosave(_ pick: ThreadPick) async {
@@ -91,7 +94,7 @@ struct ModelChip: View {
 }
 
 /// The chat's agent, login and model: the desktop's model panel. On a fallback it opens on that step, under a status
-/// row with Switch back; the permission control and Fast mode stay the bot's own agent's, so only its own agent's panel has them.
+/// row with Switch back; the permissions, Fast mode and summarizing are the bot's own, shown there as they are (`locked`).
 private struct ModelSheet: View {
     let bot: Bot
     @Binding var draft: BotDraft
@@ -101,13 +104,13 @@ private struct ModelSheet: View {
 
     var body: some View {
         if model.picksChatModel {
-            let own = bot.agentStep == nil
             ModelPanel(backend: pick.login.backend, loginProfile: pick.login.loginProfile, model: $pick.model.id,
                        options: $pick.model.options,
-                       fast: own ? Binding(get: { draft.fastMode ?? false }, set: { draft.fastMode = $0 }) : nil,
-                       bot: bot, mode: own ? $draft.mode : nil, compaction: own ? compaction : nil,
+                       fast: Binding(get: { draft.fastMode ?? false }, set: { draft.fastMode = $0 }),
+                       bot: bot, mode: $draft.mode, compaction: compaction,
                        seats: model.readySeats(on: pick.login), pickSeat: { pick.pick($0) },
-                       notes: notes(pick.login), status: status, resting: bot.resting)
+                       notes: notes(pick.login), status: status, resting: bot.resting,
+                       locked: bot.agentStep == nil ? nil : Self.locked)
         } else {
             // An older host: the panel saves the bot's own agent and model.
             ModelPanel(backend: draft.backend, loginProfile: draft.loginProfile, model: $draft.model, options: $draft.modelOptions,
@@ -117,6 +120,9 @@ private struct ModelSheet: View {
                        notes: notes(draft.login), resting: bot.resting)
         }
     }
+
+    /// On a fallback: the permissions, Fast mode and summarizing are the bot's own, which the fallback follows.
+    static let locked = "The bot's own settings, which its fallbacks follow. Change them in Settings."
 
     /// When the bot's chat is summarized, where Codync can do it (`Bot.compaction`).
     private var compaction: Binding<CompactionThreshold>? {

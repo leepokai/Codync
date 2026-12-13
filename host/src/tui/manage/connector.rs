@@ -185,14 +185,22 @@ impl App {
 
     /// Asks for connector `id`'s details again; its page says Checking… meanwhile.
     fn load_connector(&mut self, id: &str) {
-        let mut check = 0;
+        // Every open page of this connector gets the same new number, so the one answer settles them all.
+        let check = self
+            .overlays
+            .iter()
+            .filter_map(|o| match o {
+                Overlay::Connector(p) if p.id == id => Some(p.check),
+                _ => None,
+            })
+            .max()
+            .map_or(0, |n| n + 1);
         for o in &mut self.overlays {
             if let Overlay::Connector(p) = o
                 && p.id == id
             {
                 p.loading = true;
-                p.check += 1;
-                check = p.check;
+                p.check = check;
             }
         }
         self.sheet("connectorDetails", json!({"id": id}), Reply::ConnectorDetails(id.to_owned(), check));
@@ -367,6 +375,24 @@ mod tests {
         assert_eq!(setup_rows(&json!({"kind": "composio", "auth": "none"}))[1].1, "No sign-in");
         assert_eq!(tools_title(&json!({"toolCount": 3})), "Tools (3)");
         assert_eq!(tools_title(&json!({"toolCount": null})), "Tools");
+    }
+
+    #[tokio::test]
+    async fn one_answer_settles_every_open_page_of_the_connector() {
+        let mut app = test_app();
+        let c = json!({"id": "c1", "name": "C"});
+        app.open_connector(&c);
+        app.open_connector(&c);
+        app.load_connector("c1");
+        let checks: Vec<u64> = app
+            .overlays
+            .iter()
+            .filter_map(|o| if let Overlay::Connector(p) = o { Some(p.check) } else { None })
+            .collect();
+        assert_eq!(checks.len(), 2);
+        assert_eq!(checks[0], checks[1]);
+        app.connector_loaded("c1", checks[0], Ok(&json!({"id": "c1"})));
+        assert!(app.overlays.iter().all(|o| !matches!(o, Overlay::Connector(p) if p.loading)));
     }
 
     #[tokio::test]

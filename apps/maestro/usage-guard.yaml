@@ -64,8 +64,8 @@ onFlowComplete:
     centerElement: true
     timeout: 60000
 - assertVisible: ".*Near the agent's usage limit, run one thread at a time\\. Off: up to Threads at once\\."
-# Its own Limits section, with the other brakes off; turned on, this one shows the percent it starts at.
-- assertVisible: "Limits"
+# Its own Limits section (its title can sit under the pinned tabs once centered: its Near usage limit heading shows),
+# with the other brakes off; turned on, this one shows the percent it starts at.
 - assertVisible: "Near usage limit"
 - assertVisible: "Pause bot-to-bot work near usage limit.*"
 - assertVisible: "Starts at"

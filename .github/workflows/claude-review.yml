@@ -138,23 +138,24 @@ jobs:
             --tools "Read,Grep,Glob"
             --strict-mcp-config
             --json-schema '${{ env.REVIEW_SCHEMA }}'
-      - name: Fail when no account reviewed
+      # No usable account (a secret unset, a token refused or out of usage, a model that answered nothing) is not the
+      # change's problem: the job stays green with a warning, and tools/pr-gate.py holds no merge on this workflow.
+      - name: Say why no account reviewed
         if: steps.diff.outputs.head && steps.ffa.outcome != 'success' && steps.personal.outcome != 'success'
         env:
           FFA: ${{ env.HAS_FFA == 'true' && steps.ffa.outcome || 'secret CLAUDE_CODE_OAUTH_TOKEN_FFA not set' }}
           PERSONAL: ${{ env.HAS_PERSONAL == 'true' && steps.personal.outcome || 'secret CLAUDE_CODE_OAUTH_TOKEN_PERSONAL not set' }}
         run: |
-          msg="No account reviewed: FFA (claude-mythos-5-2): $FFA; PERSONAL (fable): $PERSONAL. See docs/reference/secrets.md."
+          msg="No Claude review: no account answered. FFA (claude-mythos-5-2): $FFA; PERSONAL (fable): $PERSONAL. Renew the token (docs/reference/secrets.md); the merge isn't held."
           echo "$msg" >> "$GITHUB_STEP_SUMMARY"
-          echo "::error::$msg"
-          exit 1
+          echo "::warning::$msg"
 
   # Turns the answer into review threads, which tools/pr-gate.py holds the merge on until each is answered. It runs the
   # branch's own copy of the script, as trusted as this file (both come from a branch of this repository), with no secret
   # but the job's token.
   post:
     needs: review
-    if: needs.review.outputs.head
+    if: needs.review.outputs.head && needs.review.outputs.result
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

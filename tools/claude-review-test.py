@@ -75,9 +75,13 @@ for key in ("REVIEW_SCHEMA", "REVIEW_SETTINGS"):
 ffa = workflow.index("secrets.CLAUDE_CODE_OAUTH_TOKEN_FFA }}")
 personal = workflow.index("secrets.CLAUDE_CODE_OAUTH_TOKEN_PERSONAL }}")
 assert ffa < workflow.index("--model claude-mythos-5-2") < personal < workflow.index("--model fable")
+# No usable account warns and stays green (tools/pr-gate.py holds no merge on it), and nothing is posted without an answer.
+said = workflow[workflow.index("name: Say why no account reviewed"):workflow.index("\n  post:")]
+assert "::warning::" in said and "exit 1" not in said and "::error::" not in said
+assert "if: needs.review.outputs.head && needs.review.outputs.result" in workflow
 assert "secrets.CLAUDE_CODE_OAUTH_TOKEN }}" not in workflow and "opus" not in workflow.lower()
 assert workflow.count("${{ env.REVIEW_SCHEMA }}") == 2 and "steps.ffa.outcome != 'success' && env.HAS_PERSONAL == 'true'" in workflow
-assert "steps.ffa.outcome != 'success' && steps.personal.outcome != 'success'" in workflow and "exit 1" in workflow
+assert "steps.ffa.outcome != 'success' && steps.personal.outcome != 'success'" in said
 assert "steps.ffa.outcome == 'success' && 'FFA, claude-mythos-5-2' || 'PERSONAL, fable'" in workflow
 # The job outlasts both accounts' runs stalling to their limits, so the step that says why nobody reviewed still runs.
 job, *runs = (int(m) for m in re.findall(r"timeout-minutes: (\d+)", workflow)[:3])

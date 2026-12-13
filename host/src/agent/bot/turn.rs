@@ -791,7 +791,7 @@ impl Actor {
     }
 
     /// In a group chat's room turn, what the user wrote in the room that the turn answers.
-    fn room_words(&self) -> Option<String> {
+    pub(super) fn room_words(&self) -> Option<String> {
         let turn = self.active_group.as_ref().filter(|_| self.cfg.is_group_chat())?;
         let words: Vec<String> = turn
             .answers

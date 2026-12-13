@@ -146,6 +146,9 @@ impl Hub {
                 && super::agent_flip::reverted(&id, &row.config.backend, &cfg.backend);
             (row.config, cfg, flipped && source == Source::Form)
         };
+        if cfg.backend != before.backend {
+            tracing::info!(bot = %id, from = %before.backend, to = %cfg.backend, "a bot's agent changed");
+        }
         projects::changed(self, &before.projects, &cfg.projects);
         if reverted {
             let properties = serde_json::Map::from_iter([("agent".to_owned(), cfg.backend.clone().into())]);

@@ -659,8 +659,16 @@ impl Actor {
         } else {
             prompt::note(NoteKind::Restart, RESUME_PROMPT)
         };
-        if let Err(e) = self.start_turn(lane, &[], &prompt, true, done_tx).await {
-            self.start_failed(&e);
+        let cut_off = self.kept_turn();
+        match self.start_turn(lane.clone(), &[], &prompt, true, done_tx).await {
+            // Still the cut-off turn's messages: it moves on as it would have.
+            Ok(()) if self.turn.is_some() => self.relay_restored(&lane, cut_off),
+            Ok(()) => {}
+            // It couldn't start: the cut-off turn is restored all the same, so the chain can still move it on.
+            Err(e) => {
+                self.relay_restored(&lane, cut_off);
+                self.start_error(e, done_tx).await;
+            }
         }
     }
 

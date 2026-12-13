@@ -10,6 +10,7 @@ Decided 2026-12-12. The cloud review is built and described in
 | [Older findings kept private](#security-scanning) | Built for the reviewers, as instructions |
 | [Cloudflare deploys from CI](#cloudflare-deploys-from-ci) | Built |
 | [Release follow-up in CI](#release-follow-up-in-ci) | Built |
+| [Retrospective of the review flow](review-retro-2026-12-27.md) | Due 2026-12-27 |
 
 ## Cloud review of a change
 
@@ -31,8 +32,12 @@ outside code doesn't run on the maintainer's computer
 ([running outside code](../guides/security-check.md#running-outside-code)).
 
 **The Claude review** runs [Claude Code GitHub Actions](https://code.claude.com/docs/en/github-actions)
-with `CLAUDE_CODE_OAUTH_TOKEN`, so it uses the maintainer's Claude subscription (Team plan) instead
-of API billing. A public repository's workflow gets no secrets on a fork's pull request.
+with two accounts' subscription tokens tried in order (`CLAUDE_CODE_OAUTH_TOKEN_FFA` on Mythos, then
+`CLAUDE_CODE_OAUTH_TOKEN_PERSONAL` on Fable: [the tokens](../reference/secrets.md)), so it
+uses Claude subscriptions instead of API billing. A public repository's workflow gets no secrets on a fork's pull request.
+Built: findings carry a severity and are ranked (P1, pre-existing, at most 3 nits), and a light change gets no Claude
+review; each P1 is checked on the settling agent's computer, by a test or a reproduction where it can run one
+([how](../guides/after-code-change.md#the-reviewers)). Not yet: parallel finders by angle for the full tier.
 
 **Not used: the hosted [Code Review](https://code.claude.com/docs/en/code-review).** It is for Team
 and Enterprise plans, offers no model choice, and is billed as

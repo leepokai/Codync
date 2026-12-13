@@ -60,16 +60,18 @@ const TIER = {
     tier: { type: 'string', enum: ['lite', 'standard', 'full'] },
     security: { type: 'string', enum: ['single', 'two'] },
     hasTest: { type: 'boolean' },
+    steersAgents: { type: 'boolean' },
     afterCodeChangeAtLeast: { type: 'string', enum: ['standard', 'none'], description: 'none: after-code-change picks its own tier' },
     head_sha: { type: 'string' },
     linked: { type: 'array', items: { type: 'string' } },
     reasons: { type: 'array', items: { type: 'string' } },
   },
-  required: ['kind', 'number', 'reasons'],
+  required: ['kind', 'number', 'reasons', 'steersAgents'],
 }
 const PLAN = { type: 'object', properties: { items: { type: 'array', items: TIER } }, required: ['items'] }
-// When the planner can't run, an item gets the standard tier: two lenses, no shortcut, after-code-change at least standard.
-const FALLBACK = { tier: 'standard', security: 'two', afterCodeChangeAtLeast: 'standard', reasons: ['the plan script did not answer: standard tier'] }
+// When the planner can't run, an item gets the standard tier: two lenses, no shortcut, after-code-change at least standard,
+// and an outside PR waits for the maintainer, since nothing says it leaves what steers agents alone.
+const FALLBACK = { steersAgents: true, tier: 'standard', security: 'two', afterCodeChangeAtLeast: 'standard', reasons: ['the plan script did not answer: standard tier'] }
 const BASELINE = {
   type: 'object',
   properties: {
@@ -358,10 +360,14 @@ const reviewItem = async (it, plan, sec, verdict, baseline) => {
   if (!verdict) return { outcome: 'unfinished', why: 'judging did not finish' }
   // Already fixed, superseded or obsolete: a closing comment, no worktree.
   if (verdict.status !== 'open') return { outcome: 'close', judge: verdict, drafts: draft(it, verdict.drafts.decide) }
-  // A real high finding from the security scan waits for the maintainer, whatever kind of change it is.
-  if (sec.held?.length && !approved.has(it.number)) {
-    return { outcome: 'ask', judge: verdict, why: `security scan: ${sec.held.map((f) => `${f.tool} ${f.where}: ${f.why}`).join('; ')}`, drafts: draft(it, verdict.drafts.decide) }
-  }
+  // What the maintainer must see first, whatever kind of change it is: a real high finding from the security scan, and an
+  // outside PR's edit of what steers agents and reviewers (held by its paths, not by the judge's reading of it). One
+  // `ask` names them all, since one approval covers them all.
+  const holds = [
+    ...(sec.held?.length ? [`security scan: ${sec.held.map((f) => `${f.tool} ${f.where}: ${f.why}`).join('; ')}`] : []),
+    ...(outside(it, sec) && plan.steersAgents ? [`it changes what steers agents or reviewers (or its paths couldn't be listed): ${plan.reasons.join(' ')}`] : []),
+  ]
+  if (holds.length && !approved.has(it.number)) return { outcome: 'ask', judge: verdict, why: holds.join('; '), drafts: draft(it, verdict.drafts.decide) }
   const excessive = verdict.excessive_reasons
   const routine = verdict.kind === 'bug_fix' && !excessive.length && verdict.contribution === 'real'
   // A small feature the maintainer pre-approved for the batch: excessive only for being a feature, and not in the full tier.
@@ -408,7 +414,7 @@ const reviewItem = async (it, plan, sec, verdict, baseline) => {
     ...(untrusted(it, sec) ? { untrusted: true } : {}),
     // Its walk is what checks the fix against the reproduction, so it runs even where no app test covers the diff.
     change: `${change} ${knownOnDev(baseline)} ${UNTRUSTED}`, check, walk: true, base: 'origin/dev', dir: repro.worktree,
-    ...(pr ? { pr: { number: it.number, headRef: sec.facts.head_ref, head: sec.facts.head_sha } } : {}),
+    ...(pr ? { externalPr: { number: it.number, headRef: sec.facts.head_ref, head: sec.facts.head_sha } } : {}),
     ...(atLeast ? { atLeast } : {}),
   })
   // Its gate-fix replies to reviewer findings are drafts too: posted only once the maintainer has read them.

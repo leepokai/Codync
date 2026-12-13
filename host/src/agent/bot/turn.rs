@@ -110,6 +110,9 @@ impl Actor {
             self.told = Some((snapshot.clone(), missing));
         }
         let update = if as_bot {
+            if instructions == Instructions::ClaudeMeta {
+                snapshot.recheck_compacted_profile_skills();
+            }
             context::profile_update(&self.hub.store, &snapshot, &self.cfg, resend_system_update)
         } else {
             context::task_skills_update(&self.hub.store, &snapshot, &self.cfg, resend_skills).map(|update| {

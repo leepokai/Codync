@@ -316,6 +316,73 @@ async fn a_reopened_claude_user_thread_revokes_a_skill_from_a_profile_update() {
     assert!(!text(&checked).contains("<agent_profile_update>"), "the revocation was already delivered");
 }
 
+async fn profile_turn(host: &Host, bot: &str, thread: &mut Option<Value>, message: &str) -> Value {
+    if let Some(done) = thread {
+        assert_eq!(tell(host, bot, done, message).await["reopened"], true);
+        *done = result(host, bot, TITLE, &format!("Thread {message}:")).await;
+    } else {
+        host.reply(bot, message).await;
+    }
+    prompt(host, bot, message).await
+}
+
+async fn claude_profile_reasserts_a_withdrawal(in_thread: bool) {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "claude report-compaction track-skills").await;
+    let mut thread = None;
+    let first = if in_thread {
+        host.call("startThread", json!({"botId": bot, "text": TITLE})).await;
+        thread = Some(result(&host, &bot, TITLE, "Thread Ship it:").await);
+        prompt(&host, &bot, TITLE).await
+    } else {
+        profile_turn(&host, &bot, &mut thread, "open the chat without skills").await
+    };
+    let session = &first["session"];
+
+    enable_skill(&host, &bot).await;
+    let learned = profile_turn(&host, &bot, &mut thread, "learn B").await;
+    assert_eq!(&learned["session"], session);
+    assert!(text(&learned).contains("<agent_profile_update>") && text(&learned).contains(SKILL), "{learned}");
+    disable_skills(&host, &bot).await;
+
+    let mut withdrawals = Vec::new();
+    for message in [
+        "withdraw B before summarizing",
+        "summarize the conversation COMPACT_AGAIN",
+        "continue after the summary",
+        "continue with the withdrawal confirmed",
+    ] {
+        let received = profile_turn(&host, &bot, &mut thread, message).await;
+        assert_eq!(&received["session"], session);
+        let text = text(&received);
+        assert!(!text.contains("<bot_profile>") && !text.contains("<skills_update>"), "{received}");
+        if let Some((_, update)) = text.split_once("<agent_profile_update>") {
+            let (body, _) = update.split_once("</agent_profile_update>").unwrap();
+            assert_eq!(body.lines().skip(2).collect::<Vec<_>>(), ["Skills: none."], "{received}");
+        }
+        withdrawals.push(text.matches("\nSkills: none.\n</agent_profile_update>").count());
+    }
+    let [dropped] = host.log(&bot, "compacted_skills.jsonl").try_into().unwrap();
+    assert_eq!(&dropped["session"], session);
+    assert!(dropped["dropped"].as_str().unwrap().ends_with("\nSkills: none."), "{dropped}");
+    let sessions = host.log(&bot, "claude_sessions.jsonl");
+    assert_eq!(&sessions[0]["session"], session);
+    let system = &sessions[0]["system"];
+    assert!(!system.as_str().unwrap().contains("<bot_skills>"));
+    assert!(sessions.iter().all(|event| &event["session"] == session && &event["system"] == system));
+    assert_eq!(withdrawals, [1, 0, 1, 0], "reassert the withdrawn list once after compaction");
+}
+
+#[tokio::test]
+async fn a_compacted_claude_chat_reasserts_a_withdrawal_from_an_empty_opening() {
+    claude_profile_reasserts_a_withdrawal(false).await;
+}
+
+#[tokio::test]
+async fn a_compacted_claude_user_thread_reasserts_a_withdrawal_from_an_empty_opening() {
+    claude_profile_reasserts_a_withdrawal(true).await;
+}
+
 #[tokio::test]
 async fn a_standard_chat_resends_a_skill_revocation_dropped_by_compaction() {
     let host = Host::start().await;

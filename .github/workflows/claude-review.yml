@@ -61,7 +61,8 @@ jobs:
       pull-requests: read
     outputs:
       head: ${{ steps.diff.outputs.head }}
-      result: ${{ steps.ffa.outputs.structured_output || steps.personal.outputs.structured_output }}
+      # Both by which account succeeded, so a failed run's partial answer is never posted under the other's name.
+      result: ${{ steps.ffa.outcome == 'success' && steps.ffa.outputs.structured_output || steps.personal.outputs.structured_output }}
       reviewer: ${{ steps.ffa.outcome == 'success' && 'FFA, claude-mythos-5-2' || 'PERSONAL, fable' }}
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0

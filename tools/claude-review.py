@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Posts the Claude review workflow's findings on its pull request (.github/workflows/claude-review.yml).
 
-Env: REPO, NUMBER, HEAD (the reviewed commit), MODEL (which one reviewed), RESULT ({"findings": [{path, line, body}]}), GH_TOKEN.
+Env: REPO, NUMBER, HEAD (the reviewed commit), REVIEWER (the account and model that reviewed), RESULT ({"findings": [{path, line, body}]}), GH_TOKEN.
 Each finding becomes a review thread (tools/pr-gate.py holds the merge until it is answered): on its line, else on its
 file, else on the change's first file. Then one review marks HEAD as reviewed, where the next run starts from.
 """
@@ -53,7 +53,7 @@ def posted(api, pull, head):
             if c["body"].startswith(THREAD) and c["original_commit_id"] == head}
 
 
-def post(findings, repo, number, head, api=gh, model=""):
+def post(findings, repo, number, head, api=gh, reviewer=""):
     pull = f"repos/{repo}/pulls/{number}"
     first = api(f"{pull}/files?per_page=1")[0]["filename"] if findings else None
     done = posted(api, pull, head) if findings else set()
@@ -72,10 +72,10 @@ def post(findings, repo, number, head, api=gh, model=""):
             api(f"{pull}/comments", body={**last, "commit_id": head})
     api(f"{pull}/reviews", body={
         "commit_id": head, "event": "COMMENT",
-        "body": f"{REVIEWED.format(head)}\nClaude ({model or 'unknown model'}) reviewed `{head[:8]}`: {len(findings)} finding(s).",
+        "body": f"{REVIEWED.format(head)}\nClaude ({reviewer or 'unknown account'}) reviewed `{head[:8]}`: {len(findings)} finding(s).",
     })
 
 
 if __name__ == "__main__":
     post(parse(os.environ.get("RESULT", "")), os.environ["REPO"], os.environ["NUMBER"], os.environ["HEAD"],
-         model=os.environ.get("MODEL", ""))
+         reviewer=os.environ.get("REVIEWER", ""))

@@ -524,6 +524,9 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   is the report when nothing else still runs. One that begins while a turn runs, or just as it ends (reported before
   the prompt's answer), joins it (`AgentTurn::Joined`): that turn ends once both have, and fails
   when the joined one failed (`joined_failure`, whichever ended first), the prompt's own error kept when it failed too.
+  Codync's adapter puts why an own turn failed on its end (`error` on `async_task_state_update`), so a usage limit
+  there moves a bot with fallbacks on: the next agent is asked to check what was left and report
+  ([agent fallbacks](agent-fallback.md)).
 - **Work that ends unheard.** Work that ends after the model's last request of a turn began (the end came after
   Claude Code's latest `system/status` `requesting`) is news the turn's last words were written without: Claude Code
   begins a turn of its own about it right after the `result`. Codync's adapter announces that turn before it answers

@@ -28,6 +28,9 @@ pub enum Event {
     TurnKept,
     /// A live bot (not a thread) had no actor when a change reached it, so it got one then (`Hub::reconfigure`).
     BotActorMissing,
+    /// A client's bot form save put a bot's agent back on the one it left less than ten seconds before (`agent`: the
+    /// one it is on again): the client saved an old copy of the bot over the change (`hub::agent_flip`).
+    BotAgentReverted,
     OnboardingCompleted,
     ComputerAccessFinished,
     /// Computer access setup picked up on the page it was on when the app quit (macOS's Quit & Reopen for a permission).
@@ -134,6 +137,9 @@ pub enum Event {
     TurnFinished,
     /// A turn moved on to the bot's next agent (`agent::fallback`).
     AgentFellBack,
+    /// A turn failed where the chain couldn't move on for Codync's own lack (`cause`): nothing of the turn to send
+    /// again, or a turn of the agent's own that didn't say why it failed.
+    FallbackMissed,
     /// The user picked an agent, login or model in a bot chat's message box (`setChatModel`, `chat::chat_model`):
     /// `agent`, and `onFallback` when the bot ran on a fallback then.
     ChatModelPicked,
@@ -163,6 +169,9 @@ pub enum Event {
     OpencodeLoginsImported,
     /// A bot's `type_login` typed a saved login, or why it refused (`screen::login`).
     LoginTyped,
+    /// A process on `screen.sock` that isn't Codync's: the host refused a helper, or a helper refused a host
+    /// (`screen::peer`): `side`, `reason`, `platform`, `count`.
+    ScreenPeerRefused,
     /// A bot's `computer` call was refused before it ran because computer use is off here (`screen::computer`):
     /// `reason`, `backend`.
     ComputerRefused,
@@ -225,7 +234,7 @@ pub enum Event {
     BotMessageSent,
     /// A request a bot here was asked ended (`how`: `reply`, `failed`, `cancelled`).
     BotRequestEnded,
-    /// The user stopped a request while its recipient took it up, so its turn didn't run (it ran anyway before 2.61.3).
+    /// The user stopped a request while its recipient took it up, so its turn didn't run (it ran anyway before 2.62.0).
     BotRequestStoppedStarting,
     /// `message_bot` was refused because its chain already went as far as the bot's `limits.botRounds` (`limit`).
     BotRoundsLimited,
@@ -289,7 +298,7 @@ pub enum Event {
     ConnectorUnavailable,
     /// A remote connector's sign-in ended on its own, so it shows as signed out until the user signs in again
     /// (`connector`: catalog name or `custom`; `reason`: `no_refresh_token` | `revoked` | `unregistered` | `keeper`;
-    /// `market::oauth::end`). `no_refresh_token` on a server that offers `offline_access` was fixed in 2.61.3.
+    /// `market::oauth::end`). `no_refresh_token` on a server that offers `offline_access` was fixed in 2.62.0.
     ConnectorSignInEnded,
     /// What a remote connector's server answered changed (`market::health`): `state` `ok` | `rejected` | `failed`,
     /// `from` the state before (null: nothing recorded), `status` the HTTP status, `connector` catalog name or
@@ -311,7 +320,7 @@ pub enum Event {
     /// `silent`: that level held its sound).
     AlertPushed,
     /// A turn's "Task complete" wasn't sent because a choice card that turn raised still waits and its "Response
-    /// needed" already went (both arrived before 2.61.3; `kind`: `done`; `reason`: `cardWaits`).
+    /// needed" already went (both arrived before 2.62.0; `kind`: `done`; `reason`: `cardWaits`).
     AlertSkipped,
     /// A phone or desktop app's `hello` got no `welcome` (`reason`: `unsupported_version`, an app from before the
     /// X-Wing handshake; `malformed`; `bad_signature`; `platform`), once per device and reason per UTC day.
@@ -587,6 +596,7 @@ impl Event {
             Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",
             Self::BotActorMissing => "bot_actor_missing",
+            Self::BotAgentReverted => "bot_agent_reverted",
             Self::OnboardingCompleted => "onboarding_completed",
             Self::ComputerAccessFinished => "computer_access_finished",
             Self::ComputerAccessResumed => "computer_access_resumed",
@@ -653,6 +663,7 @@ impl Event {
             Self::StopForced => "stop_forced",
             Self::TurnFinished => "turn_finished",
             Self::AgentFellBack => "agent_fell_back",
+            Self::FallbackMissed => "fallback_missed",
             Self::ChatModelPicked => "chat_model_picked",
             Self::AgentReturned => "agent_returned",
             Self::FallbackFlapped => "fallback_flapped",
@@ -664,6 +675,7 @@ impl Event {
             Self::AgentRetired => "agent_retired",
             Self::OpencodeLoginsImported => "opencode_logins_imported",
             Self::LoginTyped => "login_typed",
+            Self::ScreenPeerRefused => "screen_peer_refused",
             Self::ComputerRefused => "computer_refused",
             Self::AgentServerStarted => "agent_server_started",
             Self::MemoryNotice => "memory_notice",

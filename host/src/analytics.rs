@@ -31,6 +31,8 @@ pub use dream::{
     refusal as memory_refusal,
 };
 pub use event::Event;
+#[cfg(unix)]
+pub use lifecycle::screen_peer_refused;
 pub use lifecycle::{
     DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, alert_pushed, alert_skipped,
     cloud_keeper_checked, cloud_sleep_asked, computer_refused, device_paired, discovery_failed, handshake_failed,
@@ -43,13 +45,13 @@ pub use refused::{Refused, category};
 pub use reported::track;
 pub use side::{SideEnd, side_answered, side_asked};
 pub use turns::{
-    Carried, CompactBy, CompactionFailure, ConversationStart, IdleStop, IdleTimer, NetworkWait, Recall, Resend,
+    Carried, CompactBy, CompactionFailure, ConversationStart, IdleStop, IdleTimer, Missed, NetworkWait, Recall, Resend,
     Retired, Returned, Steer, StepKind, TurnEnd, TurnOutcome, TurnSource, agent_command_sent, agent_fell_back,
     agent_retired, agent_returned, agent_server_started, agent_skills_remarked, agent_switched_by_user,
     chat_model_picked, context_compacted, context_compaction_failed, conversation_session_started, fallback_flapped,
-    handoff_carried, memory_notice, message_steered, model_fell_back, network_wait, opencode_logins_imported,
-    plugin_skills_checked, queued_message_recalled, resend, skill_command_sent, stop_forced, thread_phase_invalid,
-    turn_finished,
+    fallback_missed, handoff_carried, memory_notice, message_steered, model_fell_back, network_wait,
+    opencode_logins_imported, plugin_skills_checked, queued_message_recalled, resend, skill_command_sent, stop_forced,
+    thread_phase_invalid, turn_finished,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";

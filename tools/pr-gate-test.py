@@ -45,6 +45,13 @@ assert gate.ci([running, failed]) == ("pending", ["test"])
 assert gate.ci([ok, failed]) == ("fail", ["test"])
 assert gate.ci([]) == ("pending", [])
 assert gate.ci([greptile_check]) == ("pending", [])
+# The Claude review is waited for, but its failure (no usable token, no answer) holds nothing; another workflow's job of
+# the same name, and its own post job (an answer whose findings weren't posted), still do.
+claude_review = {**failed, "workflowName": "Claude review", "name": "review"}
+assert gate.ci([ok, claude_review]) == ("pass", [])
+assert gate.ci([ok, {**claude_review, "status": "IN_PROGRESS", "conclusion": ""}]) == ("pending", [])
+assert gate.ci([ok, {**claude_review, "workflowName": "CI"}]) == ("fail", ["review"])
+assert gate.ci([ok, {**claude_review, "name": "post"}]) == ("fail", ["post"])
 
 # A release pull request needs the iPhone's macOS checks passed; one into dev never waits for them.
 kit = {"__typename": "CheckRun", "workflowName": "iOS Kit", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}
@@ -108,6 +115,16 @@ for body, by in ((GREPTILE_P1, "greptile-apps"), (CODEX_P1, "chatgpt-codex-conne
     assert why(thread(body, (ME, "Fixed in 1a2b3c4: guard"), by=by)) == []
     assert why(thread(body, (ME, "False positive: a.py:3 checks it"), by=by)) == []
 assert why(thread(GREPTILE_P1, (ME, "Fixed in the next push")))[0].startswith("no reply starting")
+# The Claude review's threads, exactly as tools/claude-review.py writes them: a P1 ends fixed or shown wrong, a nit and
+# a pre-existing bug (not the change's) need a reply and the resolve.
+spec = importlib.util.spec_from_file_location("review", pathlib.Path(__file__).with_name("claude-review.py"))
+review = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(review)
+claude = lambda severity: review.text({"severity": severity, "trigger": "t", "body": "b"})
+assert why(thread(claude("P1"), (ME, "won't fix, rare"), by="github-actions"))[0].startswith("no reply starting")
+for severity in ("nit", "pre_existing"):
+    assert why(thread(claude(severity), (ME, "filed #1"), by="github-actions")) == [], severity
+assert [f["severity"] for f in gate.unhandled([thread(claude(s), by="github-actions") for s in ("nit", "pre_existing", "P1")], [])] == ["P1", "P2", "P3"]
 found = gate.unhandled([thread(GREPTILE_P2), thread(CODEX_P1, by="chatgpt-codex-connector")], [])
 assert [f["severity"] for f in found] == ["P1", "P2"]
 assert found[0]["next"].endswith("then resolve the thread")
@@ -153,11 +170,11 @@ for path in (".github/workflows/host.yml", "host/crates/agent/.github/workflows/
              "apps/ios/Kit/Sources/CodyncKit/Client/RelayCrypto.swift", "host/src/agent/auth/proxied.rs",
              "host/crates/agent/src/acp/auth.rs", "host/src/market/oauth/device.rs", "host/src/market/vault.rs",
              "tools/pr-gate.py", "tools/untrusted-vm.py", "tools/pr-security-scan.py", "docs/guides/security-check.md",
-             ".env.production.example", "apps/ios/NotificationService/NotificationService.swift", ".greptile/config.json",
+             ".env.production.example", "apps/ios/NotificationService/NotificationService.swift", ".greptile/config.json", "REVIEW.md",
              "apps/android/core/src/main/kotlin/com/codync/android/core/EncryptedChannel.kt"):
     assert gate.sensitive([path]) == [path], path
 assert gate.sensitive(["host/src/hub.rs", "apps/desktop/src/renderer/views/Chat.tsx", "docs/guides/development.md",
-                       "AGENTS.md", ".github/pull_request_template.md"]) == []
+                       "AGENTS.md", ".github/pull_request_template.md", "host/REVIEW.md"]) == []
 assert gate.min_score("dev", ["cloud/x"]) == 5
 assert gate.min_score("dev", []) == 4
 assert gate.min_score("main", ["cloud/x"]) == 4

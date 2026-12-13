@@ -16,11 +16,13 @@ spec.loader.exec_module(review)
 head = "a" * 40
 
 
-def run(findings, refuse=()):
+def run(findings, refuse=(), existing=()):
     """Posts against a fake API that refuses the comments whose (path, has a line) is listed."""
     sent = []
 
-    def api(url, body=None):
+    def api(url, *flags, body=None):
+        if body is None and "/comments" in url:
+            return [[{"body": text, "commit_id": sha} for text, sha in existing]]
         if body is None:
             return [{"filename": "first.rs"}]
         if (body.get("path"), "line" in body) in refuse:
@@ -40,6 +42,13 @@ assert last == "reviews" and summary["event"] == "COMMENT" and f"sha={head}" in 
 assert run([finding], {("a.rs", True)})[0][1]["subject_type"] == "file"
 moved = run([finding], {("a.rs", True), ("a.rs", False)})[0][1]
 assert moved["path"] == "first.rs" and "a.rs:9" in moved["body"]
+# A thread already on this commit is not posted again (a re-run of a failed post job), also one that fell back to
+# the first file; one on an older commit is, so a bug that comes back gets a thread of its own.
+text = f"{review.THREAD}\n{finding['body']}"
+assert [k for k, _ in run([finding], existing=[(text, head)])] == ["reviews"]
+assert [k for k, _ in run([finding], existing=[(f"{review.THREAD}\n`a.rs:9`: {finding['body']}", head)])] == ["reviews"]
+assert [k for k, _ in run([finding], existing=[(text, "b" * 40)])] == ["comments", "reviews"]
+assert [k for k, _ in run([finding], existing=[(finding["body"], head)])] == ["comments", "reviews"]
 # No findings still marks the commit as reviewed.
 assert [k for k, _ in run([])] == ["reviews"]
 

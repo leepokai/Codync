@@ -92,11 +92,13 @@ final class Driver {
         _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         input = stdin.fileHandleForWriting
         let deadline = startupDeadline
+        // `send` below takes this id for `initialize` (nothing runs in between).
+        let handshake = nextID
         let watchdog = Task { [weak self] in
             do { try await Task.sleep(for: deadline) } catch { return }
-            // The handshake may have finished while this was waking up.
-            guard !Task.isCancelled else { return }
-            self?.stalled(p)
+            // The driver answered `initialize` while this was waking up: it started in time.
+            guard let self, !Task.isCancelled, self.waiting[handshake] != nil else { return }
+            self.stalled(p)
         }
         defer { watchdog.cancel() }
         let info = Bundle.main.infoDictionary

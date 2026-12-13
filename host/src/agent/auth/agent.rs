@@ -52,7 +52,11 @@ pub(crate) async fn start_with(
     env.extend(extra.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())));
     let dir = probe_dir();
     tokio::fs::create_dir_all(&dir).await?;
-    start_candidates(backend, candidates, trail, &env, grants, &dir).await
+    let started = start_candidates(backend, candidates, trail, &env, grants, &dir).await?;
+    if backend == "antigravity" {
+        backends::antigravity::note_launch(login_profile, started.report.as_ref());
+    }
+    Ok(started)
 }
 
 /// Starts `backend` with one explicit `cmd` (such as a cached legacy `.par` Antigravity server) on `login_profile`.

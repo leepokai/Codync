@@ -9,6 +9,8 @@ Required, and checked by CI (the "PR validation" check fails until this is fille
 Keep every item and tick its box. When one doesn't apply, tick it anyway and add "N/A: <why>" after it.
 Screenshots and logs: mask every token, key, recovery code, OAuth code and email (at most a prefix like cdy_mcp_••••).
 CI fails a PR that commits images or videos outside the asset folders, or carries a secret here or in its added lines.
+It also fails a PR that changes a client's UI files and ticks the UI change item with no image or video in this
+description: paste one, or write "N/A: <why>" on that item when nothing visible changes.
 A PR merges once CI passes, Greptile's confidence score on its latest commit is 4/5 or more (5/5 when it touches
 a sensitive path listed in tools/pr-gate.py), and every Greptile, Codex and Claude comment is answered: `Fixed in <sha>: …`, or `False positive: …` with evidence (a P2 may stay, with why), its thread then resolved.
 For a feature, reaching that is part of the PR.
@@ -32,6 +34,20 @@ When no test can show that, write a line `Prove: N/A: <why>` under Notes.
 ### Notes
 
 <!-- Optional: the after-code-change report, or anything else the reviewer should know. -->
+
+## Evidence
+
+<!--
+One row per claim this PR makes. Evidence is something a tool printed or recorded: the command, its output and the
+commit sha; a CI run link; a screenshot or Maestro report. A sentence saying you checked is not evidence. A claim
+without evidence stays in the table marked "unverified". Mask tokens, keys and emails.
+A fix claims: the problem exists, the test fails without the fix, passes with it, the reproduction was walked in the
+app, the other checks are green. A feature: the acceptance criteria written before the work, one row each.
+-->
+
+| Claim | Evidence | Who ran it |
+|---|---|---|
+|  |  |  |
 
 ## What's New: iPhone
 

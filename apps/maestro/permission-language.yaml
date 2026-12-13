@@ -34,9 +34,10 @@ onFlowComplete:
     file: permission-language.js
     env:
       SEND: "true"
+# The agent starts first, which on a CI runner can take most of a minute.
 - extendedWaitUntil:
     visible: "想要修改文件"
-    timeout: 20000
+    timeout: 60000
 # What the agent wrote stays as it wrote it, its answers included; Codync's own words follow the app language.
 - assertVisible: "Edit a.txt"
 - assertVisible: ".*运行于.*"

@@ -355,6 +355,48 @@ async fn stopping_the_conversation_cancels_its_requests_and_tells_the_sender() {
     f.shutdown().await;
 }
 
+/// A Stop that lands while the recipient takes a request up still finds it: the request ends cancelled, `begin` hands
+/// its turn nothing to run and the sender's place comes back once.
+#[tokio::test]
+async fn a_request_stopped_while_it_starts_never_runs() {
+    let f = Fixture::new();
+    let running = f.message("BLOCK running work").unwrap();
+    f.until(|| f.prompts().len() == 1).await;
+    let waiting = f.message("must never run").unwrap();
+    let id = waiting["requestId"].as_str().unwrap();
+    let (starting, asked) = f.hub.team.mark_started(id).expect("still open");
+    f.stop(&waiting);
+    assert!(f.hub.team.taken_up(id, starting, asked).is_none(), "begin hands its turn nothing to run");
+    assert!(f.hub.team.begin(id).is_none());
+    f.until(|| f.hub.team.0.locked().messages == 0).await;
+    assert!(f.ended(&running, "cancelled"));
+    assert!(f.ended(&waiting, "cancelled"));
+    f.until(|| f.idle("b")).await;
+    assert!(f.prompts().iter().all(|p| !p.contains("must never run")));
+    f.shutdown().await;
+}
+
+/// A link whose update started before a Stop (the recipient taking the request up) shows the request's status as it
+/// is when written, not the older one it started with.
+#[tokio::test]
+async fn a_link_shows_the_requests_status_when_written() {
+    let f = Fixture::new();
+    let running = f.message("BLOCK running work").unwrap();
+    f.until(|| f.prompts().len() == 1).await;
+    f.stop(&running);
+    f.until(|| f.ended(&running, "cancelled")).await;
+    let link = f.links(&running)[0].id.clone();
+    f.hub
+        .edit_entry(&link, |e| {
+            e.data["conversation"]["status"] = json!("sent");
+            Ok(true)
+        })
+        .unwrap();
+    conversation::show_status(&f.hub, &f.request(&running).id, &[link]);
+    assert!(f.ended(&running, "cancelled"));
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn replies_that_arrive_while_the_sender_works_are_one_turn() {
     let f = Fixture::new();
@@ -406,6 +448,22 @@ async fn requests_keep_their_order_and_each_reply_goes_to_its_sender() {
     assert!(a.contains("reply: BLOCK first message") && a.contains("reply: second message"), "{a}");
     assert!(!a.contains("message from c"));
     assert_eq!(f.finals("c"), ["Relayed: reply: message from c"]);
+    f.shutdown().await;
+}
+
+/// A Stop can reach the chat before the room hands it the request's turn: one already ended gets no turn.
+#[tokio::test]
+async fn a_request_ended_before_its_turn_began_is_not_asked() {
+    let f = Fixture::new();
+    f.hub.groups.set_member_timeout(Duration::from_millis(50));
+    let first = f.message("BLOCK first message").unwrap();
+    f.until(|| f.prompts().len() == 1).await;
+    let second = f.message("second message").unwrap();
+    f.until(|| f.status_of(&second) == "sent").await;
+    drop(f.hub.team.take(second["requestId"].as_str().unwrap()));
+    std::fs::write(f.dir.join("b/release"), "").unwrap();
+    f.until(|| f.ended(&first, "completed") && f.idle("a") && f.idle("b")).await;
+    assert!(!f.prompts().iter().any(|prompt| prompt.contains("second message")), "{:?}", f.prompts());
     f.shutdown().await;
 }
 

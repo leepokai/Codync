@@ -236,8 +236,12 @@ def prompt(request):
             pass
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
-    if text.split("\n\n")[-1].startswith(("MANAGE ", "TEAM ", "CHAT ")):
-        helper, tool, arguments = text.split("\n\n")[-1].split(" ", 2)
+    # As with CHAIN and ASK: a note can follow the message, and a line naming an app can lead it.
+    last = strip_tags(text, "codync_note").split("\n\n")[-1]
+    tools = ("MANAGE ", "TEAM ", "CHAT ", "CONNECTORS ")
+    called = next((last[last.index(line) :] for line in last.split("\n") if line.startswith(tools)), None)
+    if called:
+        helper, tool, arguments = called.split(" ", 2)
         response = mcp_call(helper.lower(), tool, json.loads(arguments))
         reply = ("Refused: " if response.get("isError") else "Done: ") + response["content"][0]["text"]
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})

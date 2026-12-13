@@ -5,7 +5,7 @@ import { api, attach, echoBot, openDetails, rosterRow, sandbox, useEnglish } fro
 
 useEnglish()
 
-// Notes have no cap: past the old 20-note cap the list shows every note, topic folders included, with no warning.
+// Notes have no cap: past the old 20-note cap the tree shows every note, topic folders included, with no warning.
 test("a bot's memory lists every note, in topic folders too, with no note cap", async () => {
   const { browser, page } = await attach()
   const name = `Memory notes e2e ${Date.now()}`
@@ -25,6 +25,11 @@ test("a bot's memory lists every note, in topic folders too, with no note cap", 
     await rosterRow(page, name).click()
     const details = await openDetails(page, 'Memory')
     await details.getByRole('tab', { name: 'This bot', exact: true }).click()
+    // Folders come first, closed, with their note count.
+    const demo = details.getByRole('button', { name: /^demo\// })
+    await expect(demo).toHaveText('demo/1')
+    await expect(details.getByText('decisions.md', { exact: true })).toHaveCount(0)
+    await demo.click()
     await expect(details.locator('.memory-content').filter({ hasText: 'decisions.md' })).toBeVisible()
     await expect(details.locator('.memory-content').filter({ hasText: /note-\d+\.md/ })).toHaveCount(21)
     await expect(details.getByText(/note cap/)).toHaveCount(0)

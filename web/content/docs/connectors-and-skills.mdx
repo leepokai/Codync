@@ -10,6 +10,12 @@ You add both in **Extensions**. They install on the computer, so every bot on th
 
 The header names the computer everything installs on. **Credentials** sits on that same row, beside the name. Under the open section, one line says where those items come from and that they install on this computer. Once you've added something, a count under it ("3 installed", **Connectors & skills**) opens your library, where you can sign in to a connector or remove one.
 
+Click a connector in your library (on a phone, tap it; in the terminal, press ↵ on it) to open its page. It shows whether the connector is working, where it came from (the MCP Registry, a URL you added, a command on your computer, or Composio), how it signs in (with a sign-in page, with saved keys, or not at all; key values stay hidden), the tools it offers, and the last error it ran into. **Remove** is at the bottom.
+
+### Reconnect a connector
+
+If a connector's sign-in ends, or its service refuses the key you saved (for example, the key was revoked or expired), the connector says **Reconnect so bots can use it** in your library and on its page, instead of looking fine. Choose **Reconnect**: a connector you signed in to opens its sign-in page again, and one that uses a key asks for the new value, then checks that it works. A connector with nothing to sign in to shows **Check again** instead.
+
 ## Add a connector from the registry
 
 Extensions opens on one section at a time: **Agents**, **Login profiles**, **Connectors**, or **Skills**. On the desktop they are a row of chips under the search field; on a wide phone they are a side list, and on a narrow phone tabs along the top. Each section is one list you scroll. The **Connectors** list starts with the first connectors from the official MCP Registry, and more load as you scroll down to the end; if that fails, **Try again** at the end of the list asks again. Search by service name. In the terminal, Tab switches sections, and moving down the Connectors list loads more as you near its end.
@@ -33,7 +39,7 @@ Some hosted connectors ask you to sign in with your account on that service. The
 - On the iPhone, it opens in the system sign-in sheet; on Android, in your browser. A few services accept a sign-in only from the computer; for those, the phone says so, and you sign in from the desktop app or the terminal on the computer instead.
 - In the desktop app, it opens in your browser on the computer.
 
-The tokens stay on the computer and are refreshed when they expire. If the service can't be reached for a refresh, the connector stays signed in and Codync tries again on its next use; you only need to sign in again when the service ends the sign-in. Until someone signs in, bots don't get the connector, and your library shows a **Sign in** button for it.
+The tokens stay on the computer and are refreshed when they expire. If the service can't be reached for a refresh, the connector stays signed in and Codync tries again on its next use; you only need to sign in again when the service ends the sign-in. When a service offers it, Codync asks for offline access as you sign in, so the sign-in can be renewed instead of ending after an hour. Until someone signs in, bots don't get the connector, and your library shows a **Reconnect** button for it.
 
 GitHub signs in with a short code instead. Codync shows the code; press **Copy and open**, paste the code on the GitHub page that opens, and authorize Codync. The connector is ready as soon as GitHub confirms. In the terminal, the code is copied and shown at the bottom while GitHub's page opens, or next to the page's address when the terminal can't open a browser.
 

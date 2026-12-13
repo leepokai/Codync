@@ -454,7 +454,14 @@ fn config_servers(v: &Value) -> Vec<(String, Value)> {
 
 /// Installed MCP servers, then the apps connected through Composio.
 pub fn list_connectors(store: &crate::store::Store) -> Result<Value> {
-    let mut items: Vec<Value> = connectors(store)?.iter().map(Connector::public).collect();
+    let mut items: Vec<Value> = connectors(store)?
+        .iter()
+        .map(|c| {
+            let mut public = c.public();
+            super::health::annotate(store, c, &mut public);
+            public
+        })
+        .collect();
     items.extend(composio::connections(store)?.iter().filter(|c| c.active()).map(|c| {
         json!({
             "id": format!("{}{}", composio::PREFIX, c.toolkit),
@@ -465,6 +472,7 @@ pub fn list_connectors(store: &crate::store::Store) -> Result<Value> {
             "command": null,
             "url": null,
             "keys": [],
+            "needsReconnect": false,
             "logo": c.logo,
         })
     }));
@@ -475,7 +483,9 @@ pub fn remove_connector(store: &crate::store::Store, id: &str) -> Result<()> {
     update_connectors(store, |all| {
         all.retain(|c| c.id != id);
         Ok(())
-    })
+    })?;
+    super::health::clear(store, id);
+    Ok(())
 }
 
 #[cfg(test)]

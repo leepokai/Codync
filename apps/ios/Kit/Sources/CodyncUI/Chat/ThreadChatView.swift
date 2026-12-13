@@ -120,6 +120,7 @@ struct ThreadChatView: View {
     @State private var artifact: ArtifactTarget?
     @State private var pushedChat: PushedChat?
     @State private var viewingImage: ImageViewing?
+    @State private var previewing: FilePreviewing?
     /// What the last look at its pull request answered (`refreshThreadPr`), with the task's own `pr` when asked.
     @State private var shownPull: (answer: ShownPull, asked: PullRequest?)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -175,8 +176,9 @@ struct ThreadChatView: View {
             }
             .threadRename($renaming)
             .imageViewer($viewingImage)
+            .filePreviewer($previewing)
             .rewindDialog($rewinding)
-            .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil)
+            .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil && previewing == nil)
             .codyncSheet(item: $artifact) { ArtifactView(target: $0) }
             .conversationDestination($pushedChat, model: model)
             .codyncSheet(item: $details) { request in

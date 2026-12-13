@@ -228,6 +228,32 @@ fn claude_exiting_loses_its_background_work_and_fails_its_own_turn() {
     let own = own.unwrap_or_else(|| panic!("Claude's own turn is announced: {updates:?}"));
     let after = adapter.read_until(Duration::from_secs(5), |l| l["params"]["update"]["asyncTaskId"] == own.as_str());
     assert_eq!(task_updates(&after).pop(), Some((own, "async_task_state_update:failed".into())));
+    // Said why, so the host doesn't count the exit as a turn that failed with no reason.
+    let end = after.last().expect("the own turn's end");
+    assert_eq!(end["params"]["update"]["error"]["message"], "Claude Code exited", "{end:#}");
+}
+
+/// Claude's own turn that fails says why on its end, so the host can move to another agent.
+#[test]
+fn an_own_turn_that_fails_says_why() {
+    if common::python_missing() {
+        return;
+    }
+    let lines = std::fs::read_to_string(capture(UNHEARD)).expect("the capture");
+    let mut lines: Vec<String> = lines.lines().map(str::to_owned).collect();
+    let last = lines.iter().rposition(|l| l.contains(r#""type":"result""#)).expect("the own turn's result");
+    let said = json!({"type": "assistant", "error": "rate_limit", "parent_tool_use_id": null,
+        "message": {"content": [{"type": "text", "text": "You've hit your weekly limit"}]}});
+    let failed = json!({"type": "result", "subtype": "error_during_execution", "is_error": true});
+    lines.splice(last.., [said.to_string(), failed.to_string()]);
+    let file = std::env::temp_dir().join(format!("own-turn-limit-{}.jsonl", std::process::id()));
+    std::fs::write(&file, lines.join("\n")).expect("write the capture");
+
+    let mut adapter = Adapter::start(&file, &[]);
+    let mut updates = adapter.prompt();
+    updates.extend(adapter.read_until(Duration::from_secs(10), |l| l["params"]["update"]["state"] == "failed"));
+    let end = updates.last().expect("the own turn's end");
+    assert_eq!(end["params"]["update"]["error"]["data"]["errorKind"], "rate_limit", "{end:#}");
 }
 
 /// A Stop during the `UserPromptSubmit` hooks (Claude Code 2.1.339): the message is dropped without its echo, and the

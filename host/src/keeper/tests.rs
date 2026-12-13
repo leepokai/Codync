@@ -420,6 +420,38 @@ async fn the_keeper_refreshes_a_sign_in_when_it_expires_and_once_on_a_401() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_keeper_uses_a_token_without_a_refresh_token_until_it_expires() {
+    let (base, up, _) = upstream().await;
+    let k = test_keeper();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let mut record = Record::header(&format!("{base}/oauth"), "authorization", "Bearer access-0".into());
+    record.oauth = Some(OAuth {
+        token_url: format!("{base}/token"),
+        client_id: "codync".into(),
+        client_secret: None,
+        refresh_token: None,
+        // Inside the window a renewable sign-in is refreshed in.
+        expires_at: now + 30,
+        header: "authorization".into(),
+        resource: None,
+    });
+    k.keeper.put_record("connector:a", &record).unwrap();
+    *up.valid.locked() = "access-0".into();
+    let grant = k.keeper.grant("connector:a", None).unwrap().url;
+
+    assert_eq!(reqwest::get(format!("{grant}/x")).await.unwrap().status(), 200);
+    let saved = k.keeper.record("connector:a").unwrap().unwrap();
+    assert!(saved == record, "a token that still worked was thrown away");
+
+    // Expired: nothing can renew it, so the sign-in is over.
+    record.oauth.as_mut().unwrap().expires_at = 1;
+    k.keeper.put_record("connector:a", &record).unwrap();
+    assert_eq!(reqwest::get(format!("{grant}/x")).await.unwrap().status(), 401);
+    assert!(k.keeper.record("connector:a").unwrap().unwrap().oauth.is_none());
+    assert_eq!(up.token_calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_keeper_asks_the_cloud_for_its_key_until_it_answers() {
     #[derive(Default)]
     struct Cloud {

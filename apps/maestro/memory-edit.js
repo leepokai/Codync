@@ -13,7 +13,7 @@ const api = (method, body) => {
 if (typeof CLEANUP !== 'undefined') {
   if (output.bot) api('deleteBot', { botId: output.bot.id })
 } else if (typeof FACT !== 'undefined') {
-  const has = () => api('memory', { botId: output.bot.id }).bot.entries.some((e) => e.text === FACT)
+  const has = () => (api('memoryFile', { botId: output.bot.id, file: 'MEMORY.md' }).content || '').indexOf(FACT) >= 0
   let kept = has()
   for (let tries = 0; tries < 10 && String(kept) !== PRESENT; tries++) {
     const until = Date.now() + 300

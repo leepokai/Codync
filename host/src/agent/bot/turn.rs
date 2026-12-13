@@ -4,14 +4,14 @@ use super::background_work::Left;
 use super::fallback::History;
 use super::held::Held;
 use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Seg, SegKind};
-use crate::analytics::{self, TurnEnd, TurnOutcome, TurnSource};
+use crate::analytics::{self, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::memory;
 use crate::chat::work::{self, Failure, Outcome, Source};
 use crate::hub::BotStatus;
 use crate::prompt::{Element, NoteKind, Tag, note};
-use crate::remote::push::{self, AlertKind};
-use crate::store::{BotConfig, EntryKind, Lane, now_ms};
+use crate::remote::push::{self, AlertKind, AlertSource};
+use crate::store::{BotConfig, Entry, EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::{self, Incoming, StopReason};
 use serde_json::{Value, json};
@@ -148,6 +148,9 @@ impl Actor {
         done_tx: &mpsc::UnboundedSender<Done>,
     ) -> Result<()> {
         self.begin_task_source();
+        // A thread's own ceiling is only known now; retire a privileged process before any of its setup or prompt.
+        // The queue also checks before group turns and bot replies, where the ceiling comes with the queued item.
+        self.enforce_turn_turbo_boundary().await;
         let turn = entry_ids.last().and_then(|id| self.hub.store.entry(id)).map_or_else(
             // A resumed turn (hidden) carries on in the one that was cut off.
             || self.hub.store.max_turn(&lane.chat) + i64::from(!hidden && self.source() != TurnSource::User),
@@ -219,6 +222,7 @@ impl Actor {
         self.hub.set_runtime(&self.id(), |r| r.session.clone_from(&session));
         if let Some(sid) = session {
             self.sync_mode(&sid).await?;
+            self.turn_turbo = self.conn.as_ref().is_some_and(|c| c.turbo);
             self.sync_fast_mode(&sid).await;
         }
         if hidden && self.session_fresh {
@@ -413,6 +417,7 @@ impl Actor {
     /// Clears what the last turn left for the one beginning: everything its end reads that no prompt sets.
     pub(super) fn reset_turn_state(&mut self) {
         self.prompt_id = None;
+        self.turn_turbo = false;
         self.turn_memory_revision.clear();
         self.told = None;
         self.turn_reminders = 0;
@@ -448,6 +453,8 @@ impl Actor {
         if self.turn.is_none() {
             return false;
         }
+        // Read before the turn's end clears it: the cards it raised are the ones made since.
+        let started_at = self.hub.runtime(&self.id()).started_at;
         // A compaction is no use of the session: the agent still stops on the clock of the last turn before it.
         let compaction = self.compacting.is_some();
         self.after_turn(done);
@@ -631,6 +638,7 @@ impl Actor {
         let held_back = final_text.is_none() && matches!(reacted, Reacted::Refused);
         // A turn the host started that found nothing worth saying (a follow-up's `(pass)`): the same.
         let passed = final_text.is_none() && host_turn.is_some();
+        // Its card already said the user is needed, so the turn that asked doesn't also say it is done.
         if !self.stop_requested
             && !grouped
             && host_turn.is_none_or(HostTurn::alerts)
@@ -641,13 +649,55 @@ impl Actor {
                 (AlertKind::Done, _) => "Finished.".into(),
                 _ => "The agent didn't finish.".into(),
             });
-            push::notify(&self.hub, &self.cfg, None, &self.cfg.name, &body, kind, None);
+            let waiting = (kind == AlertKind::Done)
+                .then(|| match goes_on {
+                    Some(Held::Choice) => Some(WaitingCard::Alerted),
+                    _ => self.card_waits(started_at),
+                })
+                .flatten();
+            let (kind, source, body) = match waiting {
+                Some(WaitingCard::Alerted) => {
+                    analytics::alert_skipped(&self.hub, kind);
+                    return waits;
+                }
+                // A login, app or key request sends no alert of its own: this one says the user is needed.
+                Some(WaitingCard::Silent(asks)) => (AlertKind::NeedsInput, AlertSource::Card, asks),
+                None => (kind, alert_source(host_turn), body),
+            };
+            push::notify(&self.hub, &self.cfg, None, &self.cfg.name, &body, kind, source, None);
         }
         waits
     }
 }
 
 impl Actor {
+    /// The card raised in the turn begun at `started_at` (ms) that still waits on the user, if any. A request card
+    /// waits in the turn's own chat; a thread's choice waits in its bot's chat (`add_for_user`), where the bot's own
+    /// turn must not take it for its own.
+    fn card_waits(&self, started_at: Option<i64>) -> Option<WaitingCard> {
+        let started_at = started_at?;
+        let mark = work::mark(&self.hub.store, &self.cfg);
+        let chats = std::iter::once((self.cfg.id.as_str(), None))
+            .chain(mark.as_ref().map(|mark| (mark.bot.as_str(), Some(mark.thread()))));
+        let mut silent = None;
+        for (chat, thread) in chats {
+            let cards = self.hub.store.waiting_cards(chat).unwrap_or_else(|error| {
+                tracing::warn!(error = format!("{error:#}"), "couldn't read the chat's waiting cards");
+                Vec::new()
+            });
+            let own = |c: &Entry| c.created_at >= started_at && c.data["thread"]["id"].as_str() == thread;
+            for card in cards.into_iter().filter(own) {
+                if card.data["decision"] == true {
+                    return Some(WaitingCard::Alerted);
+                }
+                if !card.data["connectionRequest"].is_null() {
+                    silent = Some(card.data["text"].as_str().unwrap_or_default().to_owned());
+                }
+            }
+        }
+        silent.map(WaitingCard::Silent)
+    }
+
     /// Says why the running turn ended early; `stopReason` tells scripts (`codync-host send`) without the words.
     fn stop_notice(&self, text: &str, reason: &str) {
         self.notice_data(json!({"text": text, "style": NoticeStyle::Info, "stopReason": reason}));
@@ -707,6 +757,16 @@ impl Actor {
         let (context_bytes, reminders) = (self.turn_context_bytes, self.turn_reminders);
         let refusal_mentions_limit = self.refusal_mentions_limit;
         let adapter = self.adapter_name();
+        let turbo = if self.turn_turbo {
+            TurboTurn::Active
+        } else if !self.cfg.plan
+            && codync_agent::turbo::is_mode(&self.cfg.backend, self.cfg.mode.as_deref())
+            && self.cfg.command.as_deref().is_none_or(|c| c.trim().is_empty())
+        {
+            TurboTurn::Requested
+        } else {
+            TurboTurn::Off
+        };
         let end = TurnEnd {
             outcome,
             stop_reason,
@@ -718,6 +778,7 @@ impl Actor {
             reminders,
             refusal_mentions_limit,
             adapter,
+            turbo,
         };
         analytics::turn_finished(&self.hub, &self.cfg, end);
     }
@@ -746,7 +807,7 @@ impl Actor {
     }
 
     /// In a group chat's room turn, what the user wrote in the room that the turn answers.
-    fn room_words(&self) -> Option<String> {
+    pub(super) fn room_words(&self) -> Option<String> {
         let turn = self.active_group.as_ref().filter(|_| self.cfg.is_group_chat())?;
         let words: Vec<String> = turn
             .answers
@@ -797,6 +858,25 @@ fn reminders(system: &str, told: &[Missing], own_chat: bool, known: bool) -> (Ve
         texts.push(note(NoteKind::EachTurn, work::EACH_TURN));
     }
     (owed, texts)
+}
+
+/// A card a turn left waiting on the user.
+enum WaitingCard {
+    /// A choice card: its own alert already went out.
+    Alerted,
+    /// A request card, which sends none: what it asks.
+    Silent(String),
+}
+
+/// What a turn's end is news of, by who started it: a message of the user's (or work it led to), else the host.
+const fn alert_source(host_turn: Option<HostTurn>) -> AlertSource {
+    match host_turn {
+        None | Some(HostTurn::Opening) => AlertSource::Reply,
+        Some(HostTurn::TaskReport) => AlertSource::Report,
+        Some(HostTurn::FollowUp) => AlertSource::FollowUp,
+        Some(HostTurn::Watchdog) => AlertSource::Watchdog,
+        Some(HostTurn::TaskAnswer) => AlertSource::Continuation,
+    }
 }
 
 /// A finished turn alerts once the user's work is done: not when it's `quiet` (their next message

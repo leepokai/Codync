@@ -61,8 +61,11 @@ struct ModelChip: View {
         try? await Task.sleep(for: .milliseconds(600))
         guard !Task.isCancelled else { return }
         await saving?.value
-        guard !Task.isCancelled, let saved = model.bots[bot.id], draft != BotDraft(saved), draft.isValid else { return }
-        await save { _ = try await model.save(draft.normalized(saved: saved)) }
+        // `bot` is the one this draft was made from: only what was edited since goes out, on top of the bot as the host
+        // has it now. A chip that appeared just before the bot's agent changed would otherwise save the old agent back.
+        guard !Task.isCancelled, let saved = model.bots[bot.id], draft.isValid,
+              let edits = draft.edits(from: BotDraft(bot), onto: BotDraft(saved)) else { return }
+        await save { _ = try await model.save(edits.normalized(saved: saved)) }
     }
 
     private func autosave(_ pick: ThreadPick) async {

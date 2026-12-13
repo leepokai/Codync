@@ -55,7 +55,7 @@ public struct Empty: Codable, Sendable {
 /// A full editor update must explicitly clear a previous model override.
 struct BotUpdate: Encodable {
     let draft: BotDraft
-    private enum CodingKeys: String, CodingKey { case model, mode, loginProfile, threadAgent }
+    private enum CodingKeys: String, CodingKey { case model, mode, loginProfile, threadAgent, notificationLevel }
 
     func encode(to encoder: Encoder) throws {
         try draft.encode(to: encoder)
@@ -63,6 +63,8 @@ struct BotUpdate: Encodable {
         if draft.model == nil { try container.encodeNil(forKey: .model) }
         if draft.mode == nil { try container.encodeNil(forKey: .mode) }
         if draft.loginProfile == nil { try container.encodeNil(forKey: .loginProfile) }
+        // Follow device; a computer without levels ignores the key.
+        if draft.notificationLevel == nil { try container.encodeNil(forKey: .notificationLevel) }
         // Thread settings off, on a host that has it; an older one gets neither key.
         if draft.threadAgent == nil, draft.threadFallbacks != nil { try container.encodeNil(forKey: .threadAgent) }
     }
@@ -644,9 +646,14 @@ public extension HostClient {
     }
 
     /// Push tickets are bound to this device's key; `pushKey` lets the host seal notification text (§6.7).
-    func registerDevice(ticket: String, relay: String, name: String, pushKey: String?, ctx: String) async throws {
-        struct Body: Encodable { var ticket: String; var relay: String; var name: String; var pushKey: String?; var ctx: String }
-        let _: Empty = try await call("registerDevice", Body(ticket: ticket, relay: relay, name: name, pushKey: pushKey, ctx: ctx))
+    /// `level` is what the computer sends this device; a computer without levels ignores it.
+    func registerDevice(ticket: String, relay: String, name: String, pushKey: String?, ctx: String,
+                        level: NotificationLevel) async throws {
+        struct Body: Encodable {
+            var ticket: String; var relay: String; var name: String; var pushKey: String?; var ctx: String; var level: NotificationLevel
+        }
+        let _: Empty = try await call("registerDevice", Body(ticket: ticket, relay: relay, name: name, pushKey: pushKey,
+                                                             ctx: ctx, level: level))
     }
 
     /// Stops this device's alerts: notifications switched off in the app, or the phone signed out.
@@ -702,9 +709,10 @@ public extension HostClient {
 
     /// Starts the agent to see whether it's signed in and how it can be (first run may download it).
     /// `loginProfile`: the login profile to list them for; nil for the computer's own. The computer answers with the
-    /// list it kept when it has one; `refresh` waits for a new one.
-    func agentModels(_ backend: String, loginProfile: String? = nil, refresh: Bool = false) async throws -> AgentModels {
-        try await call("agentModels", AgentModelsRequest(backend: backend, loginProfile: loginProfile, refresh: refresh ? true : nil), timeout: 300)
+    /// list it kept when it has one; `refresh` waits for a new one. `botId` asks for the permission modes that depend
+    /// on one saved bot (Antigravity's Turbo), which the computer only offers where that bot is eligible.
+    func agentModels(_ backend: String, loginProfile: String? = nil, refresh: Bool = false, botId: String? = nil) async throws -> AgentModels {
+        try await call("agentModels", AgentModelsRequest(backend: backend, loginProfile: loginProfile, refresh: refresh ? true : nil, botId: botId), timeout: 300)
     }
 
     func agentAuth(_ backend: String) async throws -> AgentAuth {
@@ -792,9 +800,10 @@ public extension HostClient {
     }
 }
 
-/// `agentModels`' body: no `loginProfile` (the default login) when it's nil.
+/// `agentModels`' body: no `loginProfile` (the default login) when it's nil, no `botId` for a shared list.
 struct AgentModelsRequest: Encodable {
     var backend: String
     var loginProfile: String?
     var refresh: Bool?
+    var botId: String?
 }

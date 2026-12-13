@@ -111,7 +111,7 @@ struct BotSettingsForm: View {
                          onAgentChange: { draft.setAgent($0) },
                          command: $draft.command,
                          installHint: model.hello?.backends.first { $0.id == draft.backend && !$0.available }?.installHint,
-                         restLine: bot?.rest(of: draft.login).map { L10n.tr($0.line) }, mode: $draft.mode,
+                         restLine: bot?.rest(of: draft.login).map { L10n.tr($0.line) }, mode: $draft.mode, botId: bot?.id,
                          compaction: compaction)
     }
 
@@ -266,15 +266,22 @@ struct BotSettingsForm: View {
 
             CardSection("Activity", fold: "bot.activity") {
                 SwitchRow("Notifications", detail: "Get notified when this bot finishes or needs you",
-                          isOn: Binding(get: { draft.notify ?? true }, set: { draft.notify = $0 }))
+                          isOn: Binding(get: { draft.notify ?? true }, set: { draft.notify = $0 }).animation(Motion.layout))
+                if draft.notify ?? true, model.hello?.notificationLevels == true {
+                    ValueRow("Notification level") {
+                        ChoicePicker(selection: $draft.notificationLevel,
+                                     options: [(id: NotificationLevel?.none, label: "Follow device")]
+                                         + NotificationLevel.botLevels.map { (id: $0, label: $0.label) },
+                                     detail: { $0?.detail ?? "Each device's own setting" })
+                    }
+                    .transition(.opacity)
+                }
                 if model.screen != nil, !inDetails {
                     SwitchRow("Use the computer", detail: model.screen?.controlReady != true
                         ? "Let this bot use apps. On that computer, open Codync → Settings → Computer access to set up permissions first."
-                        : model.screen?.enabled == true
+                        : model.screen?.available == true
                         ? "Let this bot see the screen and use the mouse and keyboard. You can watch and take over from your phone."
-                        : model.screen?.computerUse == true
-                        ? "Let this bot see the screen and use the mouse and keyboard."
-                        : "Let this bot see the screen and use the mouse and keyboard. On that computer, open Codync → Settings → Computer access to set up permissions first.",
+                        : "Let this bot see the screen and use the mouse and keyboard.",
                               isOn: Binding(get: { draft.computer ?? false }, set: { draft.computer = $0 }))
                 }
                 // Only from a host that has it (its bots say).

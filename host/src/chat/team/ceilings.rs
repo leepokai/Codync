@@ -35,6 +35,11 @@ const UNDER_CEILING: [&str; 18] = [
     "read_memory",
 ];
 
+/// Whether a network rule leaves a bot free to use a mode that asks nothing, including Antigravity's Turbo.
+pub fn access_allows_automatic_approval(access: Access) -> bool {
+    access == Access::Allow
+}
+
 /// Each bot's ceiling, keyed by the bot whose turn runs (a thread's own id for a thread); a bot under none has no entry.
 #[derive(Default)]
 pub struct Ceilings(Mutex<HashMap<String, Access>>);
@@ -60,6 +65,11 @@ impl Ceilings {
     /// Whether `bot` works under a network rule's ceiling.
     pub fn holds(&self, bot: &str) -> bool {
         self.access(bot).is_ceiling()
+    }
+
+    /// Whether this bot may use a mode that asks nothing, including Antigravity's Turbo.
+    pub fn allows_automatic_approval(&self, bot: &str) -> bool {
+        access_allows_automatic_approval(self.access(bot))
     }
 
     /// Refuses `tool` to a bot under a ceiling unless it is one of [`UNDER_CEILING`].
@@ -90,11 +100,18 @@ impl Ceilings {
         self.own_action(bot) == Approved::Mode
     }
 
+    /// Whether a request the agent asks outside a turn (`Actor::answer_background`) is approved: where its mode asks
+    /// nothing ([`Self::approves_by_itself`]), but never on Antigravity's Turbo, which is its own launch flag: what
+    /// `agy` still asks there is never Codync's to answer.
+    pub fn approves_in_background(&self, bot: &BotConfig) -> bool {
+        self.approves_by_itself(bot) && !codync_agent::turbo::is_mode(&bot.backend, bot.mode.as_deref())
+    }
+
     /// Whether a request the agent itself asks in a turn is approved without a card: only on an agent without modes
-    /// set to Approve automatically ([`codync_agent::modes::APPROVE`]) or Antigravity's Bypass permissions, and never
-    /// under a ceiling. In any of its own modes, what the agent asks comes to the user: that mode decided it should.
+    /// set to Approve automatically ([`codync_agent::modes::APPROVE`]), and never under a ceiling. In any of its own
+    /// modes, what the agent asks comes to the user: that mode decided it should.
     pub fn approves_agent_requests(&self, bot: &BotConfig) -> bool {
-        codync_agent::modes::approves_requests(&bot.backend, bot.mode.as_deref()) && !self.holds(&bot.id)
+        codync_agent::modes::approves_requests(bot.mode.as_deref()) && !self.holds(&bot.id)
     }
 }
 
@@ -123,16 +140,25 @@ mod tests {
     }
 
     #[test]
-    fn antigravitys_bypass_approves_the_agents_requests_unless_a_ceiling_holds_it() {
+    fn only_approve_automatically_answers_the_agents_requests_and_never_under_a_ceiling() {
         let bot = |backend: &str, mode: &str| -> BotConfig {
             serde_json::from_value(serde_json::json!({"id": "a", "name": "A", "backend": backend, "mode": mode}))
                 .expect("a bot")
         };
         let ceilings = Ceilings::default();
-        assert!(ceilings.approves_agent_requests(&bot("antigravity", "bypassPermissions")));
-        assert!(!ceilings.approves_agent_requests(&bot("claude", "bypassPermissions")));
-        ceilings.set("a", Access::Ask);
+        // Antigravity's Turbo is its own launch flag: what agy still asks goes to the user, never answered by Codync.
         assert!(!ceilings.approves_agent_requests(&bot("antigravity", "bypassPermissions")));
+        assert!(!ceilings.approves_agent_requests(&bot("claude", "bypassPermissions")));
+        assert!(ceilings.approves_agent_requests(&bot("custom", codync_agent::modes::APPROVE)));
+        // Nor outside a turn: Claude's own bypass mode still is, as before.
+        assert!(!ceilings.approves_in_background(&bot("antigravity", "bypassPermissions")));
+        assert!(ceilings.approves_in_background(&bot("claude", "bypassPermissions")));
+        ceilings.set("a", Access::Ask);
+        assert!(!ceilings.allows_automatic_approval("a"));
+        assert!(!ceilings.approves_agent_requests(&bot("custom", codync_agent::modes::APPROVE)));
+        ceilings.set("a", Access::Allow);
+        assert!(ceilings.allows_automatic_approval("a"));
+        assert!(!access_allows_automatic_approval(Access::Deny));
     }
 
     #[test]

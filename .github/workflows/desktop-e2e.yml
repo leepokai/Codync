@@ -119,7 +119,7 @@ jobs:
             if [ -n "$cdp" ] && curl -sf "http://127.0.0.1:$cdp/json/version" > /dev/null; then
               exit 0
             fi
-            sleep 2
+            sleep 2 # sleep-ok: the poll interval of this loop, which exits the moment the DevTools port answers.
           done
           cat "$RUNNER_TEMP/sandbox.log"
           exit 1

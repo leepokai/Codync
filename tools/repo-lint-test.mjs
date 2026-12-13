@@ -99,6 +99,14 @@ try {
   check(names().join() === 'agent-brands,tracing-error-format', `flags a brand that differs: ${names()}`)
   write(brands.desktop[0], brands.desktop[1]('top right'))
   write('apps/android/app/B.kt', 'val x = 1\n@SuppressLint("ViewConstructor")\nclass V\n')
+  // A sleep in e2e code fails unless a `sleep-ok:` reason sits on its line or the line above; other code may sleep.
+  write('tools/ci-e2e-x.sh', 'until curl -sf "$url"; do\n  sleep 1\ndone\n')
+  check(names().includes('fixed-sleep'), `flags a bare sleep in e2e code: ${names()}`)
+  write('tools/ci-e2e-x.sh', 'until curl -sf "$url"; do\n  sleep 1 # sleep-ok: poll interval\ndone\n')
+  write('apps/android/app/src/androidTest/T.kt', '// sleep-ok: the IME animation has no event\nSystemClock.sleep(500)\n')
+  write('tools/pr-gate.py', 'time.sleep(30)\n')
+  check(!names().includes('fixed-sleep'), `lets a reasoned sleep and other code sleep: ${names()}`)
+  for (const path of ['tools/ci-e2e-x.sh', 'apps/android/app/src/androidTest/T.kt', 'tools/pr-gate.py']) rmSync(join(repo, path))
   // A CLAUDE.md anywhere fails, whatever it holds: Claude Code would read it instead of the AGENTS.md beside it.
   for (const [what, make] of [
     ['an import', () => write('CLAUDE.md', '@AGENTS.md\n')],

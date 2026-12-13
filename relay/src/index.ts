@@ -6,11 +6,13 @@
 // one device — without ever learning the raw token or holding a shared secret.
 //
 //   POST /register { token, env: "sandbox" | "production", kind: "alert" | "liveactivity" } -> { ticket }
-//   POST /push     { ticket, alert?: { title, body }, threadId?, category?, data?, mutableContent?,
+//   POST /push     { ticket, alert?: { title, body }, threadId?, category?, data?, mutableContent?, silent?,
 //                    liveActivity?: { event: "update" | "end", contentState } }
 //
 // `mutableContent: true` sets `mutable-content: 1` so the Notification Service Extension can replace the
 // generic alert with the host's end-to-end encrypted title/body (`data.sealed`).
+// `silent: true` (the phone's notification level) keeps the alert in the notification center without sound or waking
+// the screen: APNs `interruption-level: passive`, FCM `data.silent` for Android's quiet channel.
 
 import { ApnsClient, Notification, PushType, Priority } from "@fivesheepco/cloudflare-apns2";
 import { FcmError, fcmClient } from "./fcm.ts";
@@ -138,6 +140,7 @@ export interface PushBody {
   category?: string;
   data?: Record<string, unknown>;
   mutableContent?: boolean;
+  silent?: boolean;
   liveActivity?: { event?: "update" | "end"; timestamp?: number; staleDate?: number; contentState?: Record<string, unknown> };
 }
 
@@ -145,7 +148,7 @@ export interface PushBody {
 export function alertAps(body: PushBody & { alert: NonNullable<PushBody["alert"]> }): Record<string, unknown> {
   const aps: Record<string, unknown> = {
     alert: { title: (body.alert.title ?? "Codync").slice(0, 120), body: (body.alert.body ?? "").slice(0, 400) },
-    sound: "default",
+    ...(body.silent === true ? { "interruption-level": "passive" } : { sound: "default" }),
     "thread-id": body.threadId,
     category: body.category,
   };
@@ -264,7 +267,8 @@ export function fcmData(ticket: FcmTicket, body: PushBody): Record<string, strin
       return typeof value === "string" && value.length <= 64 ? [[key, value]] : [];
     }));
     const sealed: Record<string, string> = typeof data.sealed === "string" ? { sealed: data.sealed } : {};
-    return { kind: "alert", ctx: ticket.c, computerId: ticket.h, botId: data.botId, ...sealed,
+    const quiet: Record<string, string> = body.silent === true ? { silent: "1" } : {};
+    return { kind: "alert", ctx: ticket.c, computerId: ticket.h, botId: data.botId, ...sealed, ...quiet,
       title: body.alert.title.slice(0, 120), body: body.alert.body.slice(0, 400), category: body.category ?? "", ...link };
   }
   if (!body.liveActivity || !ticket.b || !ticket.r) throw new InvalidFcmPayload();

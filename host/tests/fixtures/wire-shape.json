@@ -1,5 +1,5 @@
 {
-  "minApp": "2.61.0",
+  "minApp": "2.62.0",
   "shapes": {
     "event:bot": "object",
     "event:bot.bot": "object",
@@ -363,6 +363,7 @@
     "hello.mcpAccess": "bool",
     "hello.minApp": "string",
     "hello.name": "string",
+    "hello.notificationLevels": "bool",
     "hello.os": "string",
     "hello.planThreads": "bool",
     "hello.projects": "bool",

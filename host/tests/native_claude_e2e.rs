@@ -228,6 +228,9 @@ fn claude_exiting_loses_its_background_work_and_fails_its_own_turn() {
     let own = own.unwrap_or_else(|| panic!("Claude's own turn is announced: {updates:?}"));
     let after = adapter.read_until(Duration::from_secs(5), |l| l["params"]["update"]["asyncTaskId"] == own.as_str());
     assert_eq!(task_updates(&after).pop(), Some((own, "async_task_state_update:failed".into())));
+    // Said why, so the host doesn't count the exit as a turn that failed with no reason.
+    let end = after.last().expect("the own turn's end");
+    assert_eq!(end["params"]["update"]["error"]["message"], "Claude Code exited", "{end:#}");
 }
 
 /// Claude's own turn that fails says why on its end, so the host can move to another agent.

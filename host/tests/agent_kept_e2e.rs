@@ -108,11 +108,11 @@ async fn limited_bot(host: &Host) -> (String, PathBuf) {
 }
 
 /// The fallback carried the turn on: it answered, told the user's message, and the chat says why.
-async fn carried_on(host: &Host, bot: &str) {
+async fn carried_on(host: &Host, bot: &str, reason: &str) {
     wait_for(host, bot, "the fallback answers", says("standin answered")).await;
     idle(host, bot).await;
     let history = entries(host, bot).await;
-    assert!(history.iter().any(|e| e["data"]["agentSwitch"]["reason"] == "usageLimit"), "{history:#?}");
+    assert!(history.iter().any(|e| e["data"]["agentSwitch"]["reason"] == reason), "{history:#?}");
     assert!(!history.iter().any(|e| e["kind"] == "notice" && e["data"]["style"] == "error"), "{history:#?}");
     let prompts = host.log(bot, "standin.jsonl");
     let prompt = prompts.iter().rfind(|r| r["method"] == "session/prompt").expect("the fallback got a prompt");
@@ -131,7 +131,7 @@ async fn a_turn_taken_over_after_a_restart_still_moves_to_the_fallback_at_a_usag
     wait_for(&host, &bot, "the turn starts", says("Started.")).await;
     host.restart(|_| {}).await;
     std::fs::write(folder.join("release"), "").unwrap();
-    carried_on(&host, &bot).await;
+    carried_on(&host, &bot, "usageLimit").await;
 }
 
 #[tokio::test]
@@ -145,7 +145,22 @@ async fn a_turn_resumed_after_a_crash_still_moves_to_the_fallback_at_a_usage_lim
     wait_for(&host, &bot, "the turn starts", says("Started.")).await;
     host.crash();
     host.restart(|_| {}).await;
-    carried_on(&host, &bot).await;
+    carried_on(&host, &bot, "usageLimit").await;
+}
+
+#[tokio::test]
+async fn a_turn_resumed_after_a_crash_whose_agent_cant_start_moves_to_the_fallback() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = limited_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go on with it"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    host.crash();
+    std::fs::write(folder.join("broken"), "").unwrap();
+    host.restart(|_| {}).await;
+    carried_on(&host, &bot, "notStarting").await;
 }
 
 /// A quota notice streamed before the restart still makes the taken-over turn's refusal a usage limit, not a plain

@@ -5,7 +5,7 @@
 # "... bg" starts `sleep 300` in a session of its own (its pid in bg.pid) and ends the turn; once the file `ping`
 # appears, the agent asks a permission outside any turn and notes the answer in `pinged`.
 # With the file `limit` there, a turn fails after `release` as Claude's adapter reports a usage limit; so does the
-# resume.
+# resume. With the file `broken` there, a process exits as soon as it starts.
 # "... quota" streams Antigravity's quota notice, waits for `release` and answers `refusal`.
 # Run with the argument "modes", its sessions list Manual and Bypass permissions (opening in Manual) and each mode
 # switch is noted in modes.log.
@@ -19,6 +19,10 @@ def send(m):
 
 with open("agent.pid", "a") as f:
     f.write(f"{os.getpid()}\n")
+
+# With the file `broken` there, the process exits at once, as an agent that can't start does.
+if os.path.exists("broken"):
+    sys.exit(1)
 
 sid = "s1"
 answers = {}

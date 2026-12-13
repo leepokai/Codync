@@ -182,7 +182,7 @@ impl Actor {
     async fn rewound(&mut self, entry: &Entry, folder: bool) -> Result<(Rewound, Vec<Entry>)> {
         // The message may have gone meanwhile (a Stop's cancelled message is still there; an unqueue isn't).
         let entry = self.rewind_point(&entry.id)?;
-        let removed = self.hub.rewind_entries(&self.cfg.id, entry.seq)?;
+        let removed = self.hub.rewind_entries(&self.cfg.id, entry.seq, entry.turn)?;
         let gone: HashSet<&str> = removed.iter().map(|e| e.id.as_str()).collect();
         // Messages that waited after it never go out.
         self.queue.retain(|q| !matches!(q, Queued::User { entry_id, .. } if gone.contains(entry_id.as_str())));

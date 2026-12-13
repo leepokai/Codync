@@ -159,6 +159,7 @@ async fn up_after_a_stopped_batch_brings_every_message_of_it_back() {
     assert_eq!(back["text"], "three\n\nfour HOLD", "every message of the stopped batch: {back}");
     let left = texts(&chat(&host, &bot).await);
     assert!(left.iter().any(|t| t.starts_with("two")), "{left:?}");
+    assert!(left.iter().any(|t| t == "Got: two SLOW"), "the answer of the turn before stays: {left:?}");
     assert!(!left.iter().any(|t| t == "three" || t.contains("four")), "{left:?}");
 }
 

@@ -177,15 +177,17 @@ impl Store {
 
     /// A rewind (`agent::bot::rewind`): takes back every entry of `bot_id`'s chat from `from_seq` on, in one
     /// transaction, each stamped with the next rev and marked `removed` (what every client already hides, and no
-    /// bot, model or list reads) and `rewound`. The entries as updated, oldest first.
-    pub fn rewind_entries(&self, bot_id: &str, from_seq: i64) -> Result<Vec<Entry>> {
+    /// bot, model or list reads) and `rewound`. The entries as updated, oldest first. Only those of turn `from_turn`
+    /// or later, as the chat shows them: a message queued while the turn before ran is stored before that turn's
+    /// later steps and reply, which stay.
+    pub fn rewind_entries(&self, bot_id: &str, from_seq: i64, from_turn: i64) -> Result<Vec<Entry>> {
         let mut c = self.db.locked();
         let tx = c.transaction()?;
         let ids: Vec<String> = {
             let mut st = tx.prepare(&format!(
-                "SELECT id FROM entries WHERE bot_id = ?1 AND seq >= ?2 AND {NOT_REMOVED} ORDER BY seq"
+                "SELECT id FROM entries WHERE bot_id = ?1 AND seq >= ?2 AND turn >= ?3 AND {NOT_REMOVED} ORDER BY seq"
             ))?;
-            st.query_map(params![bot_id, from_seq], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+            st.query_map(params![bot_id, from_seq, from_turn], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
         };
         let mut updated = Vec::with_capacity(ids.len());
         for id in ids {

@@ -152,8 +152,7 @@ extension BotStore {
             if bot.unseen > 0 { acknowledgeVisibleConversations(bot.id) }
             acknowledgeVisibleThreads(of: bot)
         case let .botDeleted(id, r):
-            // Deleted on this phone, it left `bots` before the computer's word came back.
-            let elsewhere = bots[id] != nil
+            let elsewhere = deletedHere.remove(id) == nil
             removeComposerDrafts(for: id)
             bots[id] = nil
             entries[id] = nil

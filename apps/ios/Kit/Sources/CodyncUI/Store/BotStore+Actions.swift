@@ -536,6 +536,7 @@ extension BotStore {
     }
 
     public func delete(_ bot: Bot) {
+        deletedHere.insert(bot.id)
         removeComposerDrafts(for: bot.id)
         bots[bot.id] = nil
         entries[bot.id] = nil

@@ -33,4 +33,14 @@ import Testing
     // The open chat's own bot going takes the phone back to the list.
     await remote.emit(#"{"type":"bot","rev":6,"bot":{"id":"b1","deleted":true,"rev":6}}"#)
     #expect(await until { accounts.selection == nil })
+
+    // A bot deleted on this phone isn't one deleted elsewhere, even when an update of it arrives first.
+    await remote.emit(#"{"type":"bot","rev":7,"bot":{"id":"b3","name":"Cy","rev":7}}"#)
+    #expect(await until { store.bots["b3"] != nil })
+    var elsewhere: [Bool] = []
+    store.onBotDeleted = { _, other in elsewhere.append(other) }
+    store.delete(try #require(store.bots["b3"]))
+    await remote.emit(#"{"type":"bot","rev":8,"bot":{"id":"b3","name":"Cy","rev":8}}"#)
+    await remote.emit(#"{"type":"bot","rev":9,"bot":{"id":"b3","deleted":true,"rev":9}}"#)
+    #expect(await until { elsewhere == [false] })
 }

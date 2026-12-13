@@ -53,7 +53,7 @@ export function InstalledConnectorSheet({ connector, onRemove, startReconnect = 
               <Text weight="medium" tone="text">{head}</Text>
               {detail ? <Text size="callout" tone="secondary">{detail}</Text> : null}
             </VStack>
-            {busy ? <Spinner /> : status.kind === 'reconnect' ? <Button onClick={() => void page.reconnect()}>{tr(page.action === 'checkAgain' ? 'Check again' : 'Reconnect')}</Button> : null}
+            {busy || page.loading ? <Spinner /> : status.kind === 'reconnect' ? <Button onClick={() => void page.reconnect()}>{tr(page.action === 'checkAgain' ? 'Check again' : 'Reconnect')}</Button> : null}
           </HStack>
           {page.actionError ? <ErrorText text={page.actionError} /> : null}
         </CardSection>

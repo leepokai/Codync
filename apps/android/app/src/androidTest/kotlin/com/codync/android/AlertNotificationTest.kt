@@ -98,7 +98,8 @@ class AlertNotificationTest {
         if (InstrumentationRegistry.getArguments().getString("notificationSnapshots") != "true") return
         val automation = instrumentation.uiAutomation
         automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
-        pollUntil(3000) { automation.rootInActiveWindow?.packageName == "com.android.systemui" }
+        // The shade's window is active as it starts to open: also wait for the alert's own row to be drawn.
+        pollUntil(5000) { listOf("Task complete", "Task failed").any { automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(it)?.isNotEmpty() == true } }
         val shot = requireNotNull(automation.takeScreenshot())
         File(context.cacheDir, "notification-$name.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
         if (Build.VERSION.SDK_INT >= 31) automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)

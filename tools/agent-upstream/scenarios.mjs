@@ -171,6 +171,8 @@ const stopWaiting = {
     const approving = t.answerCards(bot.id, "allow_once");
     const sent = t.send(bot.id, `${mark}: run the command in the background and wait`);
     await t.until(async () => (await commandRuns()).length, "the command running");
+    // The Stop is for the wait itself: the agent has asked the model again, with the command's id in hand.
+    await t.until(() => t.requests(mark).length >= 2, "the agent waiting on the command");
     // A background command may outlive the turn (Grok's do, up to 10 hours): only the Stop's time is checked. The
     // check ends it itself once the next turn answered (Grok reports its end in the turn after), so a later
     // `stop-tool` doesn't find it still running.

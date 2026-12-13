@@ -59,10 +59,10 @@ test('with "Sort by last active" on, a bot with a new message rises; off, the or
 
     await setAutoOrder(page, false)
     await api(page, 'send', { botId: ids[0], text: 'hi' })
-    // The reply is what would have moved it: it has landed once the bot's history holds more than the user's message.
+    // The finished reply is what would have moved it (the host reorders on `final`, not on the first word).
     await expect.poll(async () => {
-      const { entries } = await api<{ entries: { kind: string }[] }>(page, 'history', { botId: ids[0], limit: 10 })
-      return entries.some((e) => e.kind !== 'user')
+      const { entries } = await api<{ entries: { kind: string; data: { final?: boolean } }[] }>(page, 'history', { botId: ids[0], limit: 10 })
+      return entries.some((e) => e.kind === 'agent' && e.data.final === true)
     }, { timeout: 20_000 }).toBe(true)
     await frames(page, 5)
     expect(await above(page, lower, upper)).toBe(true)

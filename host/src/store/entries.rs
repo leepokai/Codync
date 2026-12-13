@@ -439,7 +439,7 @@ impl Store {
     pub fn file_messages(&self, bot_id: &str, limit: i64) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND {NOT_REMOVED}
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND {NOT_REMOVED} AND {NOT_SCHEDULED}
                AND (json_array_length(data, '$.files') > 0 OR json_array_length(data, '$.attachments') > 0)
              ORDER BY seq DESC LIMIT ?2"
         ))?;
@@ -886,6 +886,27 @@ mod tests {
         assert_eq!(ids(s.recent_talk("b1", 10).unwrap()), std::slice::from_ref(&seen.id), "a side question's snapshot");
         let history = ids(s.history("b1", i64::MAX, 10).unwrap());
         assert_eq!(history, [seen.id, held.id], "the scheduling UI still reads its pending row");
+    }
+
+    /// A held message is not something the user said yet: the roster preview and the Library wait for it to go
+    /// out, like every other pre-delivery reader.
+    #[test]
+    fn a_held_message_is_not_the_roster_preview_or_in_the_library() {
+        let s = temp_store();
+        let main = Lane::main("b1");
+        let file = json!([{"name": "plan.png", "size": 1}]);
+        let seen = s.insert_entry(&main, EntryKind::User, 1, &json!({"text": "ship it"})).unwrap();
+        s.insert_entry(
+            &main,
+            EntryKind::User,
+            2,
+            &json!({"text": "the reveal is tomorrow", "status": "scheduled",
+                    "notBefore": now_ms() + 60_000, "attachments": file}),
+        )
+        .unwrap();
+        let last = s.last_message("b1").unwrap();
+        assert_eq!((last.text.as_str(), last.at), ("ship it", seen.updated_at), "the roster preview");
+        assert!(s.file_messages("b1", 10).unwrap().is_empty(), "the Library");
     }
 
     #[test]

@@ -4,8 +4,8 @@
 use serde_json::{Map, Value, json};
 
 /// Codex's answer to `requestUserInput`'s `params`, each question put to the user with `ask(message, schema)` (a form's
-/// `{action, content}` back) in turn. Once one goes unanswered the rest aren't asked: Codex goes on without them, as its
-/// tool tells the model to when answers are missing.
+/// `{action, content}` back) in turn. Once one goes unanswered the rest aren't asked: Codex goes on without them, as
+/// its tool tells the model to when answers are missing.
 pub async fn answers<F: Future<Output = Value>>(params: &Value, mut ask: impl FnMut(Value, Value) -> F) -> Value {
     let mut answers = Map::new();
     for question in params["questions"].as_array().into_iter().flatten() {

@@ -283,8 +283,9 @@ const FREE_RANK: u8 = 4;
 const UNKNOWN: u8 = 5;
 
 /// How freely a mode lets the agent act, from its id or name, least first: read-only and plan (0), ask, manual and
-/// `default` (Claude's Manual) (1), auto-edit and Codex's `workspace` (its Default: edits the workspace unasked) (2), Auto ([`AUTO_RANK`], only the agent's own: another agent's `auto` may approve
-/// everything), bypass, full access and [`APPROVE`] ([`FREE_RANK`]). `None` for words it doesn't know.
+/// `default` (Claude's Manual) (1), auto-edit and Codex's `workspace` (its Default: edits the workspace unasked) (2),
+/// Auto ([`AUTO_RANK`], only the agent's own: another agent's `auto` may approve everything), bypass,
+/// full access and [`APPROVE`] ([`FREE_RANK`]). `None` for words it doesn't know.
 fn rank(word: &str) -> Option<u8> {
     let word: String = word.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect();
     match word.as_str() {

@@ -517,6 +517,40 @@ async fn a_user_message_queued_before_a_pause_is_delivered_on_resume() {
     );
 }
 
+/// The last host left the message queued behind a turn, and the bot paused. This host reclosed the gate before its
+/// actor ran, so a second read of the pause state would call it an arrival at a paused bot: it must stay queued and
+/// reach the agent with the resume instead.
+#[tokio::test]
+async fn a_restart_while_paused_keeps_a_message_queued_before_the_pause() {
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+
+    host.call("send", json!({"botId": bot, "text": "HOLD:chat", "clientNonce": "hold-chat"})).await;
+    wait_for("the held turn's prompt", async || prompt_blob(&host).contains("HOLD:chat")).await;
+    host.call("send", json!({"botId": bot, "text": "QUEUED_BEFORE_PAUSE", "clientNonce": "queued-before"})).await;
+    wait_for("the second message to queue behind the turn", async || {
+        let history = host.call("history", json!({"botId": bot})).await;
+        user_status(&history, "QUEUED_BEFORE_PAUSE").as_deref() == Some("queued")
+    })
+    .await;
+
+    host.call("updateBot", json!({"id": bot, "paused": true})).await;
+    host.restart(|_| {}).await;
+
+    let history = host.call("history", json!({"botId": bot})).await;
+    assert_eq!(
+        user_status(&history, "QUEUED_BEFORE_PAUSE").as_deref(),
+        Some("queued"),
+        "a restart while paused cancelled a message queued before the pause: {history}"
+    );
+
+    host.call("updateBot", json!({"id": bot, "paused": false})).await;
+    wait_for("the message queued before the pause to reach the agent", async || {
+        prompt_blob(&host).contains("QUEUED_BEFORE_PAUSE")
+    })
+    .await;
+}
+
 /// A pause that lands while a turn is being set up is refused at admission, and the drain comes round again with the
 /// queue it was about to work through. What waits there arrived before the pause, so it keeps waiting for the resume:
 /// working through it now cancels or drops it during the pause. The workflow's step is queued first (its run returns

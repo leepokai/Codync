@@ -117,9 +117,9 @@ fn hand_on_again(hub: &Hub, e: &Entry) -> analytics::QueuedRestore {
         return analytics::QueuedRestore::TaskEnded;
     }
     let prompt = crate::chat::prompt::of_entry(hub, &cfg, e);
-    // The owner's pause as the message arrives, read once, as `hand_on` does. A thread has no pause generation of its
-    // own.
-    let arrived = hub.pause.arrival(cfg.owner());
+    // The message was left queued, so it was never refused: a pause this host reclosed before the bot's actor ran
+    // (`Hub::start`) must not cancel it as if it had reached a paused bot. A thread has no pause generation of its own.
+    let arrived = hub.pause.restored(cfg.owner());
     let sent = hub.send_cmd(
         &cfg.id,
         Cmd::Send {

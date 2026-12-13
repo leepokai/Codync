@@ -169,6 +169,14 @@ impl Pause {
         }
     }
 
+    /// [`Self::generation`] for a message the last host left queued, handed to its bot again at startup: one that
+    /// reached a paused bot was cancelled then, not left queued, so it arrived with admission open. It is not read
+    /// against the pause this host reclosed before its actor ran (`Hub::start`), which would cancel it instead of
+    /// holding it for the resume.
+    pub fn restored(&self, bot: &str) -> Generation {
+        Generation { epoch: self.epoch(bot), blocked: false }
+    }
+
     /// Waits, up to the prompt-write deadline, for a pause that is still saving to commit or be refused.
     /// Admission is closed while it saves; a refused save reopens it and leaves the bot unpaused, so a turn
     /// must not be refused (or read as paused) for a pause the bot never got.
@@ -331,6 +339,18 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(1), waiter).await.expect("a committed pause settles").unwrap();
         assert!(pause.blocked("bot"));
         assert_eq!(pause.epoch("bot"), 1);
+    }
+
+    /// A message the last host left queued arrived with admission open, so the pause this host reclosed before its
+    /// actor ran is not an arrival at a paused bot.
+    #[test]
+    fn a_message_left_queued_restores_as_arrived_with_admission_open() {
+        let pause = Pause::default();
+        pause.block("bot");
+        let arrived = pause.restored("bot");
+        assert!(!arrived.blocked, "a message left queued was restored as arriving at a paused bot");
+        assert_eq!(arrived.epoch, pause.epoch("bot"), "the restored message was read against another generation");
+        assert!(pause.admit_prompt("bot", arrived.epoch).is_none(), "the closed gate admitted the restored message");
     }
 
     #[test]

@@ -166,6 +166,9 @@ pub enum Event {
     OpencodeLoginsImported,
     /// A bot's `type_login` typed a saved login, or why it refused (`screen::login`).
     LoginTyped,
+    /// A process on `screen.sock` that isn't Codync's: the host refused a helper, or a helper refused a host
+    /// (`screen::peer`): `side`, `reason`, `platform`, `count`.
+    ScreenPeerRefused,
     /// A bot's `computer` call was refused before it ran because computer use is off here (`screen::computer`):
     /// `reason`, `backend`.
     ComputerRefused,
@@ -661,6 +664,7 @@ impl Event {
             Self::AgentRetired => "agent_retired",
             Self::OpencodeLoginsImported => "opencode_logins_imported",
             Self::LoginTyped => "login_typed",
+            Self::ScreenPeerRefused => "screen_peer_refused",
             Self::ComputerRefused => "computer_refused",
             Self::AgentServerStarted => "agent_server_started",
             Self::MemoryNotice => "memory_notice",

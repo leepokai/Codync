@@ -1,6 +1,6 @@
 # Plan threads on the phones (docs/plans/plan-threads.md): a plan the user opened lists on the Threads tab with its group
 # (grouped by bot: under its bot, above its other threads under a small Plans label);
-# its page says `Planning · read only` (a tap explains what holds the agent: the test agent works on a throwaway copy),
+# its page says `Planning · read only` (a tap explains what holds the agent: the OS sandbox, or a throwaway copy where there is none),
 # has its plan in the bar (`v1`, a sheet with the rendered Markdown), and its start card in its own transcript. Start
 # working makes a working thread, which the plan links (`Working · …`) and which links back (`From plan · … · v1`).
 # In the bot's chat, + → Plan fills in `/plan `, and the `Planning · …` notice the host answers with opens the new plan
@@ -44,12 +44,13 @@ onFlowComplete:
     timeout: 20000
 - assertVisible: "Needs you.*"
 - tapOn: ".*${output.bot.topic}.*"
-# Read only, and why: the test agent is none Codync checked, so it plans on a throwaway copy of the folder.
+# Read only, and why: where the computer has the OS sandbox it holds the test agent in its folder; elsewhere the
+# agent is none Codync checked, so it plans on a throwaway copy of the folder.
 - extendedWaitUntil:
     visible: "Planning · read only"
     timeout: 10000
 - tapOn: "Planning · read only"
-- assertVisible: "This agent can't be held read only, so it works on a throwaway copy of the folder.*"
+- assertVisible: "(The OS sandbox keeps it from changing your files|This agent can't be held read only, so it works on a throwaway copy of the folder).*"
 - tapOn: "OK"
 # The plan in the bar opens the latest version, rendered.
 - tapOn: "Plan"

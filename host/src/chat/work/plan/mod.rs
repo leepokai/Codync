@@ -148,8 +148,7 @@ pub fn open(hub: &Arc<Hub>, bot: &str, opening: Opening) -> Result<String> {
         ..Task::waiting(&title, brief, None, None, 0)
     };
     let folder = task.existing_folder(&cfg)?;
-    // The gate denies every path in Codync's data folder, so a thread held in place there couldn't read its own files.
-    if hold.in_place() && classify::may_name_data_folder(&folder) {
+    if gate_cant_read(hold, &folder) {
         return Err(refuse(
             hub,
             Refused::Invalid,
@@ -264,6 +263,13 @@ pub(super) fn prepare_thread(thread: &mut BotConfig, task: &Task) {
 /// (`codync_agent::readonly`).
 pub fn hold_of(backend: &str) -> Hold {
     if crate::sandbox::usable() { Hold::Sandbox } else { readonly::hold(backend) }
+}
+
+/// Whether a plan held by `hold` in `folder` couldn't read its own files: the gate denies every path in Codync's data
+/// folder, while the OS sandbox has no gate and keeps the thread's folder readable (`sandbox::build`), and a copy lives
+/// outside it.
+fn gate_cant_read(hold: Hold, folder: &str) -> bool {
+    matches!(hold, Hold::Mode | Hold::Gate) && classify::may_name_data_folder(folder)
 }
 
 /// Whether plan thread `cfg` runs in the OS sandbox, which alone holds it: its agent keeps its own mode and its

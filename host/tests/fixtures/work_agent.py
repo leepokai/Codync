@@ -155,8 +155,10 @@ def server_tool(name, tool, arguments):
     if server is None:
         # A thread isn't given that server at all.
         return {"isError": True, "content": [{"type": "text", "text": f"no {name} server"}]}
+    # The server's own variables, as an agent passes them (a sandboxed thread's token is one).
+    env = {**os.environ, **{e["name"]: e["value"] for e in server.get("env") or []}}
     with subprocess.Popen([server["command"], *server["args"]], stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, encoding="utf-8") as mcp:
+                          stdout=subprocess.PIPE, encoding="utf-8", env=env) as mcp:
         def rpc(identifier, method, params):
             mcp.stdin.write(json.dumps({"jsonrpc": "2.0", "id": identifier, "method": method, "params": params}) + "\n")
             mcp.stdin.flush()

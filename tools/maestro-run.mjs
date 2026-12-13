@@ -87,6 +87,12 @@ export function driverLost(report) {
   return /Failed to connect to \/127\.0\.0\.1:7001|Unable to launch app|driver not ready in time/.test(report ?? '')
 }
 
+/** Whether the simulators are booted again after a failed attempt: always before a retry (the driver can die after its
+ * last flow without the report saying so), else when the report shows it gone. */
+export function needsReboot(left, reached, report) {
+  return left > 0 || reached.every((o) => o.unreported) || driverLost(report)
+}
+
 /** `--retries` as a count: a whole number from 0, else an error (the retry loop stops only at exactly 0). */
 export function retryCount(value = '0') {
   if (!/^\d+$/.test(value)) throw new Error(`--retries is a whole number from 0, not ${value}.`)
@@ -120,7 +126,7 @@ function maestro(args, files, retries, results) {
     if (passed) return true
     // The driver is gone: no report (it never came up, as after an app crash on CI: "iOS driver not ready in time" on
     // every run after it, pairing included) or one saying so. A fresh boot gives the next attempt or run a working one.
-    if (reached.every((o) => o.unreported) || driverLost(text)) rebootSimulators(args[args.indexOf('--device') + 1].split(','))
+    if (needsReboot(left, reached, text)) rebootSimulators(args[args.indexOf('--device') + 1].split(','))
     if (!left) return false
     const failed = text ? failedFlows(text) : []
     const again = files.filter((file) => failed.some((name) => basename(name, '.yaml') === basename(file, '.yaml')))

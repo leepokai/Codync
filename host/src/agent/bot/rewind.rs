@@ -258,7 +258,11 @@ impl Actor {
             .filter_map(|id| self.hub.store.entry(id))
             .filter(|e| e.data["removed"] != true)
             .collect();
-        let from_turn = given.iter().map(|e| e.turn).min()?;
+        // The host's own go-on after a sign-in has turn 0, no place in the chat's turns.
+        let from_turn = given.iter().map(|e| e.turn).filter(|t| *t > 0).min().unwrap_or(0);
+        if given.is_empty() {
+            return None;
+        }
         given.into_iter().min_by_key(|e| e.seq).map(|e| (e, from_turn))
     }
 

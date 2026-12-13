@@ -59,6 +59,13 @@ with tempfile.TemporaryDirectory() as folder:
     foreground_xml = icons.convert(foreground)
     assert foreground_xml is not None
     assert foreground_xml.index("<clip-path") < foreground_xml.index("</group>") < foreground_xml.index("#FF6C4DFF"), foreground_xml
+    # A clip path outside <defs> is not painted either.
+    bare_clip = svg(
+        '<clipPath id="tile"><path d="M0 0h10v10z"/></clipPath>'
+        '<g clip-path="url(#tile)"><path d="M-2 -2h20v20z" fill="#FFFFFF"/></g>'
+    )
+    bare_clip_xml = icons.convert(bare_clip)
+    assert bare_clip_xml is not None and bare_clip_xml.count("android:fillColor") == 1, bare_clip_xml
     transformed = svg('<g transform="translate(1 1)"><path d="M0 0h1v1z" fill="#000"/></g>')
     assert icons.convert(transformed) is None
 print("agent_icons: ok")

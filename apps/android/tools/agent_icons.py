@@ -20,7 +20,7 @@ ASSETS = ROOT.parent / "desktop/src/renderer/assets"
 DRAWABLES = ROOT / "app/src/main/res/drawable"
 KOTLIN = ROOT / "app/src/main/kotlin/com/codync/android"
 SVG = "{http://www.w3.org/2000/svg}"
-IGNORED = {"title", "desc", "defs", "clippath"}
+IGNORED = {"title", "desc", "defs", "clipPath"}
 
 
 def resource(registry: str, prefix: str = "agent_") -> str:
@@ -183,14 +183,6 @@ def convert(svg: pathlib.Path, logos: str = "agent logos") -> str | None:
     )
 
 
-def raster_logos(prefix: str) -> set[str]:
-    """Registry ids that already have a png, for logos a vector drawable can't draw."""
-    names = set()
-    for png in DRAWABLES.parent.glob(f"drawable-*/{prefix}*.png"):
-        names.add(png.stem.removeprefix(prefix).replace("_", "-"))
-    return names
-
-
 def generate(*, folder: str, prefix: str, logos: str, kotlin: str, doc: str, fn: str, param: str, color_fn: str | None = None) -> None:
     source = ASSETS / folder
     for old in DRAWABLES.glob(f"{prefix}*.xml"):
@@ -205,12 +197,6 @@ def generate(*, folder: str, prefix: str, logos: str, kotlin: str, doc: str, fn:
         made.append(svg.stem)
         if keeps_its_colors(svg):
             colored.append(svg.stem)
-    # A picture the vector conversion can't draw ships as a png beside the vectors and keeps its colors.
-    for name in sorted(raster_logos(prefix) - set(made)):
-        made.append(name)
-        colored.append(name)
-    made.sort()
-    colored.sort()
     cases = "\n".join(f'    "{r}" -> R.drawable.{resource(r, prefix)}' for r in made)
     color_cases = "\n".join(f'    "{r}" -> true' for r in colored)
     colors = ""

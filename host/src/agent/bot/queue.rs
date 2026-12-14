@@ -1010,26 +1010,24 @@ mod turbo_tests {
         assert_thread_boundary(Level::Auto).await;
     }
 
-    async fn assert_plan_fixture_is_restricted() {
+    #[tokio::test]
+    async fn a_plan_thread_never_runs_on_the_owners_turbo_process_nor_outside_the_sandbox() {
         crate::agent::init_runtime();
         let dir = fixture_dir("plan");
         let cfg = turbo_cfg("turbo-plan-thread", &dir, None, true);
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
         let old = pid(&fixture);
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
-        fixture
+        // Unit tests never sandbox: the plan turn is refused, and the process that started outside it stops.
+        let refused = fixture
             .actor
             .start_turn(fixture.actor.lane.clone(), &[], "a plan turn", false, &done_tx)
             .await
-            .expect("plan turn starts");
+            .expect_err("a plan turn outside the sandbox is refused");
+        assert!(format!("{refused:#}").contains("Plan mode isn't available"), "{refused:#}");
         wait_for_exit(old).await;
-        let log = wait_for_prompts(&fixture.log, 1, "plan turn").await;
-        assert_restricted(&log, "a plan thread can't inherit Turbo");
-    }
-
-    #[tokio::test]
-    async fn a_plan_thread_never_inherits_the_owners_turbo_process() {
-        assert_plan_fixture_is_restricted().await;
+        let prompted = std::fs::read_to_string(&fixture.log).unwrap_or_default();
+        assert!(!prompted.contains("a plan turn"), "no prompt reached the agent");
     }
 
     #[tokio::test]

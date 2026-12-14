@@ -35,13 +35,6 @@ the agent restarted and reopened its session, 4–107 minutes after the previous
 that keeps the prefix, but too few and too small to build on: `Adapter::resume_reads_cache` stays off for Codex
 ([idle stop and the prompt cache](../plans/idle-and-prompt-cache.md)).
 
-## Read only (plan threads)
-
-Checked 2026-12-05 (`hold: mode`): no logged-in Codex on the test computer, so no ACP turn ran. `codex sandbox` with
-`-c sandbox_mode="read-only"` blocked writes at the OS level; a plan thread starts with that config and the `read-only`
-mode. An approval it asks to run a command outside the sandbox goes through the host's gate (only read-only commands
-pass).
-
 ## Opening mode and questions
 
 Checked 2026-12-13 on codex-cli 0.177.4 (`app-server`, a fresh `CODEX_HOME`): `thread/start` without

@@ -371,3 +371,17 @@ fn an_agent_that_cant_run_the_thread_is_refused_and_nothing_changes() {
     let task = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "i1").expect("there");
     assert_eq!(task.setup, Setup::default());
 }
+
+#[test]
+fn a_plan_threads_chain_built_again_keeps_out_agents_plan_mode_refuses() {
+    let hub = box_with_a_thread();
+    let mut planning = thread(&hub).config;
+    planning.plan = true;
+    hub.store.save_bot(&planning).expect("saved");
+    let mut owner = hub.store.bot("b1").expect("read").expect("there").config;
+    owner.fallbacks = vec![crate::store::Fallback { backend: "hermes".into(), ..Default::default() }];
+    hub.store.save_bot(&owner).expect("saved");
+    crate::chat::work::bot_changed(&hub, &owner);
+    let behind: Vec<String> = thread(&hub).config.fallbacks.into_iter().map(|f| f.backend).collect();
+    assert!(!behind.iter().any(|b| b == "hermes"), "the bot's chain reaches a plan thread held: {behind:?}");
+}

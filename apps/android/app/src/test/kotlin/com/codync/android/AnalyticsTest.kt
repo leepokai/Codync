@@ -43,6 +43,8 @@ class AnalyticsTest {
         assertEquals("""{"from":"field","files":1,"outcome":"attached"}""", json(AnalyticsEvent.ComposerFilesPasted(PasteFrom.Field, 1)))
         assertEquals("""{"from":"menu","files":0,"outcome":"failed","error":"unreadable"}""",
             json(AnalyticsEvent.ComposerFilesPasted(PasteFrom.Menu, 0, PasteFailure.Unreadable)))
+        assertEquals("plan_unavailable", AnalyticsEvent.PlanUnavailable("agent", PlanUnavailableAt.Menu).name)
+        assertEquals("""{"reason":"temp_folder","at":"command"}""", json(AnalyticsEvent.PlanUnavailable("temp_folder", PlanUnavailableAt.Command)))
         assertEquals("draft_files_restore_failed", AnalyticsEvent.DraftFilesRestoreFailed(2).name)
         assertEquals("""{"files":2}""", json(AnalyticsEvent.DraftFilesRestoreFailed(2)))
         assertEquals("review_requested", AnalyticsEvent.ReviewRequested(5).name)

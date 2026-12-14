@@ -40,13 +40,10 @@ fn claude_options(cfg: &BotConfig) -> Value {
     if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
         acp::claude::set_compact_window(&mut settings, tokens);
     }
-    // A plan thread in Codync's sandbox keeps the bot's own permission profile, with none of Claude Code's own
-    // sandbox (Seatbelt can't run inside Seatbelt); without it, no writing tools and every command asked about
-    // (`chat::work::plan`).
-    if crate::chat::work::plan::sandboxed(cfg) {
+    // A plan thread (always in Codync's sandbox) keeps the bot's own permission profile, with none of Claude Code's own
+    // sandbox (Seatbelt can't run inside Seatbelt).
+    if cfg.plan {
         codync_agent::footprint::claude_sandbox_off(&mut settings);
-    } else if cfg.plan {
-        codync_agent::readonly::claude_settings(&mut settings);
     }
     // Threads talk through Codync's `tell_thread`, which the user sees and which reaches any agent, never behind its
     // back through Claude Code's own session messaging. A thread the user started without a bot has no `tell_thread`.
@@ -60,10 +57,6 @@ fn claude_options(cfg: &BotConfig) -> Value {
 /// and the size the user set, where Codex compacts on its own.
 pub(super) fn codex_config(cfg: &BotConfig) -> Value {
     let mut config = json!({"compact_prompt": codync_mem::compaction::KEEP});
-    // Codex's read-only sandbox holds a plan thread only where Codync's can't (it can't run inside it).
-    if cfg.plan && crate::sandbox::Profile::of(cfg) == crate::sandbox::Profile::Off {
-        codync_agent::readonly::codex_config(&mut config);
-    }
     if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
         config["model_auto_compact_token_limit"] = tokens.into();
     }

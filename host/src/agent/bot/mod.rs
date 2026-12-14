@@ -178,8 +178,6 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         asked: HashMap::new(),
         open_card: None,
         stop_requested: false,
-        plan_mode_left: false,
-        plan_mode: None,
         stopped_for_message: false,
         cancel_deadline: None,
         heard: Instant::now(),
@@ -470,11 +468,6 @@ struct Actor {
     /// message.
     open_card: Option<decisions::OpenCard>,
     stop_requested: bool,
-    /// A plan thread's agent left its read-only mode mid-turn: it is put back before its next request is answered
-    /// (`modes::hold_plan_mode`) and before its next turn.
-    plan_mode_left: bool,
-    /// The mode a plan thread's session is held in (its agent's id), once set.
-    plan_mode: Option<String>,
     /// Send now stopped the turn for a waiting message (`steer`): that message going out says so, not a `Stopped.`
     /// line drawn under it.
     stopped_for_message: bool,
@@ -914,8 +907,6 @@ for line in sys.stdin:
             asked: std::collections::HashMap::new(),
             open_card: None,
             stop_requested: false,
-            plan_mode_left: false,
-            plan_mode: None,
             stopped_for_message: false,
             cancel_deadline: None,
             heard: std::time::Instant::now(),

@@ -344,10 +344,6 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var started: [String]
     /// A working task started from a plan: that plan and the version.
     public var fromPlan: FromPlan?
-    /// What keeps a plan read only; nil for work, and where the host didn't say.
-    public var hold: PlanHold?
-    /// Why the OS sandbox doesn't hold a plan on this computer (the host's words, with a fix where there is one).
-    public var sandboxReason: String?
     /// A plan's start card is open (its status then reads `needsYou`).
     public var startCard: Bool
     /// A plan whose turn ended with no work started from it yet: still open, never done (the host's `planOpen`).
@@ -403,8 +399,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
                 startedBy: StartedBy? = nil, group: FromGroup? = nil, model: ThreadSetup.Model? = nil, loginProfile: String? = nil, background: [BackgroundTask] = [], pr: PullRequest? = nil,
                 context: Context? = nil, origin: ThreadOrigin? = nil, dot: NotificationDot? = nil, pinned: Bool = false,
                 permissions: Permissions? = nil, fastMode: Bool = false, compaction: CompactionThreshold? = nil, fallback: Fallback? = nil, phase: Phase? = nil, awaiting: Awaiting? = nil, kind: Kind = .work,
-                planDoc: PlanVersion? = nil, started: [String] = [], fromPlan: FromPlan? = nil, hold: PlanHold? = nil,
-                sandboxReason: String? = nil, startCard: Bool = false, planOpen: Bool = false, card: Card? = nil) {
+                planDoc: PlanVersion? = nil, started: [String] = [], fromPlan: FromPlan? = nil,
+                startCard: Bool = false, planOpen: Bool = false, card: Card? = nil) {
         self.id = id
         self.title = title
         self.status = status
@@ -445,8 +441,6 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         self.planDoc = planDoc
         self.started = started
         self.fromPlan = fromPlan
-        self.hold = hold
-        self.sandboxReason = sandboxReason
         self.startCard = startCard
         self.planOpen = planOpen
         self.card = card
@@ -503,8 +497,6 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         planDoc = (try? c.decodeIfPresent(PlanVersion.self, forKey: .planDoc)).flatMap { $0 }
         started = (try? c.decodeIfPresent([String].self, forKey: .started)).flatMap { $0 } ?? []
         fromPlan = (try? c.decodeIfPresent(FromPlan.self, forKey: .fromPlan)).flatMap { $0 }
-        hold = (try? c.decodeIfPresent(PlanHold.self, forKey: .hold)).flatMap { $0 }
-        sandboxReason = (try? c.decodeIfPresent(String.self, forKey: .sandboxReason)).flatMap { $0 }.flatMap { $0.isEmpty ? nil : $0 }
         startCard = (try? c.decodeIfPresent(Bool.self, forKey: .startCard)).flatMap { $0 } ?? false
         planOpen = (try? c.decodeIfPresent(Bool.self, forKey: .planOpen)).flatMap { $0 } ?? false
     }

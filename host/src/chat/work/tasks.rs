@@ -477,8 +477,7 @@ pub(super) struct Task {
     /// thread is told again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<String>,
-    /// For a plan thread on a throwaway copy (`plan::copy`, an agent nothing else holds read only): the user's folder
-    /// it copies, which its rows show and its work starts in. Its own folder (`setup.cwd`) is the copy.
+    /// A plan's original project when it runs on a copy (`plan::copy`), shown on its row and used when work starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy_of: Option<String>,
     /// For a plan: its open start card (`propose_start_work`), until it is answered or ends.

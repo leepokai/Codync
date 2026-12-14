@@ -95,16 +95,14 @@ pub enum Event {
     /// A sent message that starts with a `/command` found no bot to read its commands from, so its bubble drew them
     /// as plain text (`where`: `chat` | `thread`; a thread's entry carries the thread's id, not its bot's).
     CommandBubbleUnresolved,
-    /// A plan thread opened (`chat::work::plan`): `via`, `agent`, `hold`, `snapshot`.
+    /// A plan thread opened (`chat::work::plan`): `via`, `agent`, `hold` (always `sandbox`), `snapshot`.
     PlanOpened,
     /// A plan thread wasn't opened (`reason`).
     PlanOpenRefused,
     /// A plan thread saved a version of its plan (`version`, `size`).
     PlanSaved,
-    /// The read-only gate answered a plan thread's permission request (`kind`, `verdict`, `reason`).
-    PlanRequestGated,
-    /// A plan thread's agent left its read-only mode mid-session and was put back (`agent`).
-    PlanModeRestored,
+    /// Plan mode wasn't available: the sandbox can't hold the agent in its folder here (`reason`, `agent`, `at`).
+    PlanUnavailable,
     /// A plan thread's agent proposed starting work (`version`, `parts`).
     PlanWorkProposed,
     /// A start card ended (`outcome`).
@@ -586,6 +584,8 @@ pub enum Event {
     DesktopNotificationOpened,
     /// Show routine runs (Settings → Chat) was switched on this device.
     RoutineRunsShown,
+    /// A bot's fallbacks (or its threads') were put in another order in its settings form (`via`).
+    FallbackReordered,
     /// A Codync Cloud computer's host started: how its keeper stood, and whether its agents could still use sudo.
     CloudKeeperChecked,
     /// A Codync Cloud computer's host, idle long enough, asked the cloud to put it to sleep (`remote::managed`).
@@ -686,8 +686,7 @@ impl Event {
             Self::PlanOpened => "plan_opened",
             Self::PlanOpenRefused => "plan_open_refused",
             Self::PlanSaved => "plan_saved",
-            Self::PlanRequestGated => "plan_request_gated",
-            Self::PlanModeRestored => "plan_mode_restored",
+            Self::PlanUnavailable => "plan_unavailable",
             Self::PlanWorkProposed => "plan_work_proposed",
             Self::PlanWorkAnswered => "plan_work_answered",
             Self::PlanWorkStarted => "plan_work_started",
@@ -918,6 +917,7 @@ impl Event {
             Self::NotificationLevelSet => "notification_level_set",
             Self::DesktopNotificationOpened => "desktop_notification_opened",
             Self::RoutineRunsShown => "routine_runs_shown",
+            Self::FallbackReordered => "fallback_reordered",
             Self::CloudKeeperChecked => "cloud_keeper_checked",
             Self::CloudSleepAsked => "cloud_sleep_asked",
             Self::JoinFromPhoneAnswered => "join_from_phone_answered",

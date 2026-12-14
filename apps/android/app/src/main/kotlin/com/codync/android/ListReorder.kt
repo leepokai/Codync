@@ -17,7 +17,7 @@ internal class ListReorder {
     private var offset by mutableFloatStateOf(0f)
     private var origin = 0f
     val heights = mutableMapOf<String, Int>()
-    /** LazyColumn item offsets, before graphics transforms, so folding and scrolling don't move the held row. */
+    /** Each row's offset in its list, before graphics transforms, so folding and scrolling don't move the held row. */
     var position: (String) -> Float = { 0f }
     var save: (List<String>) -> Unit = {}
     /** Just before a drag swaps two rows, while the old order is still laid out. */

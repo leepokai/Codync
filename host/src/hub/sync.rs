@@ -50,6 +50,10 @@ impl Hub {
             v["projectGitRepos"] = repos.into();
             // Whether the host can run git at all: without it a repository gets no worktrees either.
             v["gitInstalled"] = crate::git::installed().into();
+            // Why the chat offers no plan mode (`/plan`), where the OS sandbox can't hold its agent there.
+            v["planUnavailable"] = crate::chat::work::plan::unavailable_in_chat(&self.store, cfg)
+                .map(|u| json!({"reason": u.why, "text": crate::chat::work::plan::unavailable_message(&u)}))
+                .into();
         }
         let rt = if cfg.is_group() {
             // A group has no agent: Fast mode belongs to its members.
@@ -77,7 +81,7 @@ impl Hub {
                 &crate::chat::context::enabled_skills(&self.store, cfg)
             ));
             // Why `/side` is unavailable to this bot; null where it runs.
-            v["sideUnavailable"] = crate::chat::side::unavailable(cfg).into();
+            v["sideUnavailable"] = crate::chat::side::unavailable(&self.store, cfg).into();
             // How it stands to what shows it outside its chat (a Live Activity, an ongoing notification, a tray):
             // the chat's status with its work in the background, as the pushes say it.
             let (status, started_at) = crate::chat::work::outside(self, cfg, &rt);

@@ -122,6 +122,9 @@ pub(crate) enum Unkept {
     Unreadable,
     /// The host stopped while the agent ran without a shim (one didn't start), so the agent stopped with it.
     Unshimmed,
+    /// A plan thread's agent: it runs only as this host starts it, in the OS sandbox (one an older host kept may not
+    /// have been).
+    PlanThread,
     /// The host stopped while something tied the agent to it, so the agent stopped with it.
     Tied(Tie),
 }
@@ -156,6 +159,9 @@ pub(crate) enum Tie {
     NoTask,
     /// The shim refused to let it go, or its answer arrived as it detached.
     Detach,
+    /// A plan thread's agent in the OS sandbox: the next host can't tell it was, nor put back what it changed in the
+    /// locked files (Linux).
+    Sandbox,
 }
 
 impl Tie {
@@ -175,6 +181,7 @@ impl Tie {
             Self::NoSession => "no_session",
             Self::NoTask => "no_task",
             Self::Detach => "detach",
+            Self::Sandbox => "sandbox",
         }
     }
 }
@@ -216,6 +223,7 @@ impl Unkept {
             Self::NotSaved => "not_saved",
             Self::Unreadable => "unreadable",
             Self::Unshimmed => "unshimmed",
+            Self::PlanThread => "plan_thread",
             Self::Tied(tie) => tie.name(),
         }
     }

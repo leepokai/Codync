@@ -214,10 +214,3 @@ data class Resting(val agent: String = "", val until: Long = 0, val reason: Stri
 
 /** Most fallbacks a bot has (the host refuses more). */
 const val MAX_FALLBACKS = 3
-
-/** The list with the fallback at [index] moved one place up ([by] -1) or down (+1); unchanged at either end. */
-fun List<Fallback>.moved(index: Int, by: Int): List<Fallback> {
-    val to = index + by
-    if (index !in indices || to !in indices) return this
-    return toMutableList().apply { add(to, removeAt(index)) }
-}

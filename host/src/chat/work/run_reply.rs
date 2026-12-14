@@ -81,9 +81,7 @@ pub fn answer(hub: &Arc<Hub>, bot: &str, task: &str, text: &str, hops: u8, held:
         Ok(told) => {
             // A request it sends next is one more round of the chain (`limit::hops`).
             if let Some(thread) = &thread {
-                let mut chain = hub.work.chain.locked();
-                let at = chain.entry(thread.clone()).or_default();
-                *at = (*at).max(hops);
+                hub.work.chain.locked().entry(thread.clone()).and_modify(|at| *at = (*at).max(hops)).or_insert(hops);
             }
             if matches!(told, tell::Told::Reopened { .. }) { Went::Reopened } else { Went::Run }
         }
@@ -174,7 +172,7 @@ mod tests {
     #[test]
     fn the_run_hears_the_answer_as_another_bots_not_the_users() {
         let heard = framed(&Asked::said("Rev replied to your message_bot request q1:\n\nfine"));
-        let open = format!("<{}>", crate::prompt::Tag::BotReply.name());
+        let open = format!("<{}>", Tag::BotReply.name());
         assert!(heard.starts_with(&open) && heard.contains("not the user's words"), "{heard}");
     }
 }

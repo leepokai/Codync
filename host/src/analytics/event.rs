@@ -103,16 +103,14 @@ pub enum Event {
     /// A sent message that starts with a `/command` found no bot to read its commands from, so its bubble drew them
     /// as plain text (`where`: `chat` | `thread`; a thread's entry carries the thread's id, not its bot's).
     CommandBubbleUnresolved,
-    /// A plan thread opened (`chat::work::plan`): `via`, `agent`, `hold`, `snapshot`.
+    /// A plan thread opened (`chat::work::plan`): `via`, `agent`, `hold` (always `sandbox`), `snapshot`.
     PlanOpened,
     /// A plan thread wasn't opened (`reason`).
     PlanOpenRefused,
     /// A plan thread saved a version of its plan (`version`, `size`).
     PlanSaved,
-    /// The read-only gate answered a plan thread's permission request (`kind`, `verdict`, `reason`).
-    PlanRequestGated,
-    /// A plan thread's agent left its read-only mode mid-session and was put back (`agent`).
-    PlanModeRestored,
+    /// Plan mode wasn't available: the sandbox can't hold the agent in its folder here (`reason`, `agent`, `at`).
+    PlanUnavailable,
     /// A plan thread's agent proposed starting work (`version`, `parts`).
     PlanWorkProposed,
     /// A plan thread's proposal was refused (`reason`).
@@ -703,8 +701,7 @@ impl Event {
             Self::PlanOpened => "plan_opened",
             Self::PlanOpenRefused => "plan_open_refused",
             Self::PlanSaved => "plan_saved",
-            Self::PlanRequestGated => "plan_request_gated",
-            Self::PlanModeRestored => "plan_mode_restored",
+            Self::PlanUnavailable => "plan_unavailable",
             Self::PlanWorkProposed => "plan_work_proposed",
             Self::PlanWorkProposalRefused => "plan_work_proposal_refused",
             Self::PlanStartChoiceUnapplied => "plan_start_choice_unapplied",

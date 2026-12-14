@@ -5,6 +5,7 @@
 import type { DeviceLevel } from './alerts'
 import type { AlertAnalyticsKind } from './alerts'
 import type { AccessPage } from './computer-access'
+import type { PlanUnavailableReason } from './plans'
 
 /** Screens, sheets and tabs, named the same on every client. */
 export type Screen =
@@ -179,6 +180,8 @@ export type AnalyticsEvent =
   | { event: 'notification_level_set'; level: DeviceLevel }
   /** The message box took a picked skill's chip out: where it stood, never which skill. */
   | { event: 'skill_chip_removed'; place: 'start' | 'text' }
+  /** The `/` list's Plan was picked where the bot has no plan mode here (`planUnavailable`): why, never the text. */
+  | { event: 'plan_unavailable'; reason: PlanUnavailableReason; at: 'menu' | 'command' }
   /** A sent message starting with a `/command` found no bot to read its commands from, so its bubble drew them as text. */
   | { event: 'command_bubble_unresolved'; where: 'chat' | 'thread' }
   | { event: 'desktop_notification_opened'; kind: AlertAnalyticsKind }

@@ -303,6 +303,13 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class PlanLinkOpened(val to: PlanLink, val stacked: Boolean) : AnalyticsEvent("plan_link_opened") {
         override val properties get() = mapOf("to" to to.json, "stacked" to JsonPrimitive(stacked))
     }
+    /**
+     * A Plan item (+ → Plan, or `/plan` in the list) chosen where the bot's chat opens no plan thread: why (the host's
+     * `planUnavailable.reason`) and where (iOS `planUnavailable`). The host's own `plan_unavailable` counts its refusals.
+     */
+    data class PlanUnavailable(val reason: String, val at: PlanUnavailableAt) : AnalyticsEvent("plan_unavailable") {
+        override val properties get() = mapOf("reason" to JsonPrimitive(reason), "at" to at.json)
+    }
     /** A quote at the top of a message was tapped: whether the quoted message was loaded and came into view (iOS `quoteOpened`). */
     data class QuoteOpened(val found: Boolean) : AnalyticsEvent("quote_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))
@@ -362,6 +369,9 @@ internal enum class ReorderVia(override val wire: String) : CatalogValue { Drag(
 /** Which row outside the thread limit was opened (`outside_thread_opened`'s `kind`). */
 internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply") }
 internal enum class PlanLink(override val wire: String) : CatalogValue { Working("working"), Plan("plan") }
+
+/** [AnalyticsEvent.PlanUnavailable]'s `at`: the + menu's Plan, or `/plan` picked from the list or sent bare. */
+internal enum class PlanUnavailableAt(override val wire: String) : CatalogValue { Menu("menu"), Command("command") }
 /** Why the Threads list moved on open (`thread_list_moved_on_open`'s `cause`). */
 internal enum class ThreadListMove(override val wire: String) : CatalogValue {
     StatusWithoutCopy("status_without_copy"), StatusSwitched("status_switched"), OlderWithoutCopy("older_without_copy");

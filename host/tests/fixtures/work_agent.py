@@ -50,7 +50,8 @@ turn does its work and then fails, asking to sign in or the way Claude's adapter
 says `SIGNIN` does that once: its turn leaves a `sign-in-asked` file and fails asking to sign in, and the message,
 sent again, goes through.
 
-In a plan thread, words `PLAN:<step>` run steps in order: `write` asks to edit a file, `ls` and `rm` ask to run
+In a plan thread, words `PLAN:<step>` run steps in order: `write` asks to edit a file, `touch` writes `made.txt` without
+asking, `ls` and `rm` ask to run
 `ls -la` / `rm -rf src` (each answer, the option picked, in its reply), `memory` tries `edit_memory`, `add` tries
 `add_task`, `save` saves a plan (`save_plan`), `propose` proposes starting work (`propose_start_work`). Its reply:
 `Plan: <notes>`.
@@ -508,6 +509,13 @@ def plan(text, session):
     for n, step in enumerate(re.findall(r"PLAN:(\w+)", re.sub(r"/plan [^\n]*", "", text))):
         if step == "write":
             notes.append("write " + plan_ask(session, n, "edit", "Write made.txt"))
+        elif step == "touch":
+            # Writes without asking, as an agent whose tools run on their own would: only the OS sandbox stops it.
+            try:
+                pathlib.Path("made.txt").write_text("made", encoding="utf-8")
+                notes.append("touch wrote")
+            except OSError:
+                notes.append("touch refused")
         elif step == "ls":
             notes.append("ls " + plan_ask(session, n, "execute", "ls -la", "ls -la"))
         elif step == "rm":

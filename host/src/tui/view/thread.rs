@@ -53,21 +53,16 @@ fn window_title(label: &str) -> &str {
     label.split_once(" · ").map_or(label, |(_, model)| model)
 }
 
-/// A plan thread's heading lines under how it stands: that it only reads and what holds it; then, on a plan or a
-/// working thread started from one, a line per link (`picked`: the one `l` picked, which `↵` opens).
+/// A plan thread's heading lines under how it stands: that it only reads and that the OS sandbox holds it; then, on a
+/// plan or a working thread started from one, a line per link (`picked`: the one `l` picked, which `↵` opens).
 fn plan_heading(task: &WorkTask, links: &[PlanLink], picked: Option<usize>) -> Vec<Line<'static>> {
     let t = theme();
     let mut out = vec![];
     if task.is_plan() {
-        let mut line = vec![Span::styled(format!("▤ {}", tr("Planning · read only")), t.secondary.patch(t.panel))];
-        if let Some(hold) = task.hold {
-            line.push(Span::styled(format!(" · {}", tr(hold.explained())), t.dim.patch(t.panel)));
-        }
-        out.push(Line::from(line));
-        if let Some(reason) = &task.sandbox_reason {
-            let text = fill(super::super::app::UNISOLATED, &[("reason", reason)]);
-            out.push(Line::from(Span::styled(format!("  {}", tr(&text)), t.dim.patch(t.panel))));
-        }
+        out.push(Line::from(vec![
+            Span::styled(format!("▤ {}", tr("Planning · read only")), t.secondary.patch(t.panel)),
+            Span::styled(format!(" · {}", tr(super::super::app::PLAN_HOLD)), t.dim.patch(t.panel)),
+        ]));
     }
     for (i, link) in links.iter().enumerate() {
         let on = picked == Some(i);
@@ -975,7 +970,7 @@ mod tests {
         bot(
             &mut app,
             &json!([{"id": "p", "title": "Plan login", "status": "needsYou", "thread": "thread-p", "talk": true,
-                "kind": "plan", "hold": "gate", "started": ["w"], "startCard": true,
+                "kind": "plan", "hold": "gate", "sandboxReason": "no sandbox", "started": ["w"], "startCard": true,
                 "planDoc": {"version": 2, "title": "Login", "savedAt": 5}},
             {"id": "w", "title": "Fix login", "status": "working", "thread": "thread-w",
                 "fromPlan": {"task": "p", "version": 2}}]),
@@ -1014,8 +1009,10 @@ mod tests {
         let mut plan =
             ThreadSheet { fetched: Fetched::Loaded, ..ThreadSheet::new("a".into(), "p".into(), "thread-p".into()) };
         let lines = draw(&app, &plan);
-        let read_only =
-            at(&lines, "▤ Planning · read only · Codync answers every request").expect("the read-only line");
+        // Only the OS sandbox holds a plan now: an older host's other `hold` reads the same, and says no more.
+        let read_only = at(&lines, "▤ Planning · read only · The OS sandbox keeps it from changing your files")
+            .expect("the read-only line");
+        assert!(at(&lines, "no sandbox").is_none(), "an older host's reason isn't drawn: {lines:?}");
         assert_eq!(at(&lines, "↳ Working · Fix login"), Some(read_only + 1), "its working thread: {lines:?}");
         let keys = lines.iter().find(|line| line.contains("T full")).cloned().unwrap_or_default();
         assert!(keys.contains("P the plan · l picks a link"), "{keys}");

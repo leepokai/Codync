@@ -11,7 +11,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ### zh-Hant
 - 備用 agent 可按住拖曳排序，每列有刪除按鈕，「使用中」會跟著 agent 移動。
 - 從備份還原電腦後，Android 會顯示已編輯的訊息和核准卡片。
-- 在 Mac 和 Linux 上，計畫 thread 和 /side 由作業系統沙箱保持唯讀，照 Bot 權限工作，請求會成為卡片。Antigravity 的計畫也能儲存。無法用沙箱時會說明原因。
+- 計畫 thread 和 /side 問題由作業系統沙箱保持唯讀，照 Bot 權限工作，請求會成為卡片。Antigravity 的計畫也能儲存。沙箱無法保護時不提供計畫模式，並說明原因。
 - 例行任務可像一般 thread 一樣傳訊息、改名、換模型或權限。
 - Antigravity 新增 Turbo（agy 官方的 --dangerously-skip-permissions）。Codync 不再代它按「允許」：Bypass permissions 的 bot 改用 Turbo，不能用的改回預設模式。
 - Codex bot 設成「問我」時照 Codex 自己的模式開始；Codex 的選擇題和使用工具前的詢問會出現成卡片。
@@ -21,7 +21,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ### en-US
 - Hold and drag fallbacks. Delete per row. In use follows the agent.
 - Restores show edits and approvals. Pending text/files survive removal, restore or Host updates.
-- Sandboxed read-only plans and /side show cards on Mac/Linux. Antigravity plans save.
+- Plans and /side require OS isolation. Antigravity plans save.
 - Message or rename routine runs, or change model or permissions.
 - Antigravity adds Turbo. Auto-approval ends.
 - Codex Ask me uses native mode with question and approval cards.

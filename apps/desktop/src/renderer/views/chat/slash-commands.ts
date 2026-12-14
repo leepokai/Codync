@@ -8,6 +8,7 @@
 // "Slash commands"). docs/features/marketplace.md, "Commands".
 import { runningAgent } from '../../../shared/fallbacks.ts'
 import type { AgentCommand, AgentCommandSource, Bot } from '../../../shared/models.ts'
+import type { PlanUnavailable } from '../../../shared/plans.ts'
 import type { Capsule, SlashPlace } from './command-capsules.ts'
 
 export type SlashAction = { kind: 'side' } | { kind: 'new' } | { kind: 'plan' } | { kind: 'skill'; id: string } | { kind: 'agent'; agent: string; skill: boolean }
@@ -20,7 +21,13 @@ export interface SlashCommand {
   title: string
   detail: string
   action: SlashAction
+  /** Listed but can't run here, and why: Plan where the bot has no plan mode (`planUnavailable`). Picking it shows the
+   * why instead of filling in. */
+  unavailable?: PlanUnavailable
 }
+
+/** What Plan says in the list where the bot has no plan mode here, the same on every client. */
+export const PLAN_UNAVAILABLE_DETAIL = 'Not available here'
 
 /** The command name being typed after a leading `/`, before any space; otherwise null. */
 function slashQuery(draft: string): string | null {
@@ -66,8 +73,14 @@ function builtIn(bot: Bot, planThreads: boolean): SlashCommand[] {
   // `/new`: the bot menu's New session, typed. Only a bot's own chat, as the menu.
   const newSession = bot.kind !== 'group'
   const newCommand = newSession ? [{ name: 'new', icon: 'arrow.counterclockwise', title: 'New session', detail: 'Start over with a fresh context; the messages above stay in the chat', action: { kind: 'new' as const } }] : []
-  // `/plan` is one too: a plan thread on the topic, opened from the chat. A bot's own chat, on a host with plan threads.
-  const planCommand = bot.kind !== 'group' && planThreads ? [{ name: 'plan', icon: 'list.bullet.clipboard', title: 'Plan', detail: 'Plan it in a read-only thread before any work starts', action: { kind: 'plan' as const } }] : []
+  // `/plan` is one too: a plan thread on the topic, opened from the chat. A bot's own chat, on a host with plan threads;
+  // listed where the bot has no plan mode here too, as unavailable, so picking it says why.
+  const unavailable = bot.planUnavailable
+  const plan: SlashCommand = {
+    name: 'plan', icon: 'list.bullet.clipboard', title: 'Plan', action: { kind: 'plan' },
+    ...(unavailable ? { detail: PLAN_UNAVAILABLE_DETAIL, unavailable } : { detail: 'Plan it in a read-only thread before any work starts' }),
+  }
+  const planCommand = bot.kind !== 'group' && planThreads ? [plan] : []
   return [...sideCommand, ...newCommand, ...planCommand]
 }
 
@@ -110,10 +123,11 @@ export function matching(commands: SlashCommand[], query: string): SlashCommand[
   return commands.filter((c) => c.name.toLowerCase().includes(q) || (c.action.kind !== 'agent' && c.title.toLowerCase().includes(q)))
 }
 
-/** A draft that is just a built-in command (`/new`): sending it runs the command. */
+/** A draft that is just a built-in command (`/new`): sending it runs the command. One unavailable here (`/plan` without
+ * plan mode) is sent as typed: the host says why. */
 export function builtInCommand(bot: Bot | null, draft: string, planThreads = false): SlashCommand | null {
   const name = slashQuery(draft.trim())
-  return bot && name !== null ? (builtIn(bot, planThreads).find((c) => c.name === name) ?? null) : null
+  return bot && name !== null ? (builtIn(bot, planThreads).find((c) => c.name === name && !c.unavailable) ?? null) : null
 }
 
 /**

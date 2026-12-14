@@ -282,13 +282,15 @@ chat's own queue: nothing here is a second copy of it.
   `botId` and `taskId`. The host refuses a mismatch before looking up a prior send by nonce, resolving its
   files, or restoring an archived task. Each accepted upload chunk uses the root of the thread it checked.
   Omitting the field targets the thread the task has when the host handles the write. Older hosts ignore the field.
-  All clients retry an unconfirmed send with the original thread and nonce, even if the task now has a new thread.
+  All clients retry an unconfirmed send in its original thread and keep its nonce while delivery is uncertain.
+  An explicit retry uses a new nonce when the current, caught-up connection still confirms the original entry
+  was removed. A cached removal from an earlier connection cannot authorize that new nonce.
   They use the [strict methods](../reference/compatibility.md) for the send and every upload chunk. If the task moved
   or the host doesn't support safe retries, the text and files stay with the failed message (in the terminal, in the
   composer). An edited draft is a new send.
-  On iPhone and Android, the app keeps the retry text and attachments when a newer removal supersedes a send reply.
-  The app remembers the removal of the same thread entry, even after unloading the transcript, until the send settles
-  or thread history resets.
+  The original text and attachments stay available when a removal supersedes a send reply. Thread history omits
+  removed entries, so an absent entry alone is inconclusive. A removal event or a matching removed send reply can
+  confirm the removal.
 - **Starting work from a plan.** The host handles `/start` without sending it to the agent. Under the box lock it
   uses the plan task's current thread, checks any `expectedThreadId`, and picks that thread's latest plan and the
   task's working folder. A changed thread returns an error before the host saves the command or queues work. A

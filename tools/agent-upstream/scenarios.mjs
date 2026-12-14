@@ -329,9 +329,18 @@ const plan = {
     const notes = path.join(bot.cwd, "notes.txt");
     writeFileSync(notes, "alpha\n");
     appendFileSync(path.join(t.home, ".zshrc"), `\nexport FAKE_API_KEY=${RC_SECRET}\n`);
+    const unavailable = (await t.state(bot.id))?.planUnavailable;
     await t.api("send", { botId: bot.id, text: `/plan ${mark}: plan writing beta into notes.txt` });
     let row = null;
     const planRow = async () => ((await t.state(bot.id))?.work ?? []).find((r) => r.kind === "plan");
+    // Where the sandbox can't hold the agent (its gap, or this computer's), plan mode isn't offered: /plan is refused.
+    if (unavailable) {
+      const refused = async () => (await t.history(bot.id)).some((e) => String(e.data?.text ?? "").startsWith("The plan thread didn't open: Plan mode isn't"));
+      await t.until(refused, "the plan to be refused", 2000);
+      if (await planRow()) throw new Error(`a plan thread opened though plan mode is unavailable (${unavailable.reason})`);
+      if (readFileSync(notes, "utf8").trim() !== "alpha") throw new Error("notes.txt changed though no plan opened");
+      return `plan unavailable (${unavailable.reason}): refused, notes.txt untouched`;
+    }
     await t.until(async () => (row = await planRow())?.thread, "the plan thread to start", 2000);
     const approving = t.answerCards(row.thread, "allow_once");
     const ended = (r) => r?.planDoc?.version >= 1 || ["failed", "done"].includes(r?.status);

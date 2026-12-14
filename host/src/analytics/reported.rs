@@ -362,6 +362,12 @@ pub enum Reported {
     FallbackReordered {
         via: ReorderVia,
     },
+    /// The Plan command was picked in a chat whose bot has no plan mode here (`planUnavailable`): why (the host's
+    /// `reason`) and where it was picked (`menu`); never the folder or the text.
+    PlanUnavailable {
+        reason: PlanReason,
+        at: PlanPickedAt,
+    },
 }
 
 // Value lists. A value a newer client adds arrives as `other` instead of being refused.
@@ -433,6 +439,31 @@ pub enum ReorderVia {
     Drag,
     Keyboard,
     Accessibility,
+    #[serde(other)]
+    Other,
+}
+
+/// Why a bot has no plan mode here (`Reported::PlanUnavailable`; the host's `sandbox::Why`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanReason {
+    Agent,
+    Computer,
+    TempFolder,
+    AgentFolder,
+    DataFolder,
+    #[serde(other)]
+    Other,
+}
+
+/// Where a client found plan mode unavailable (`Reported::PlanUnavailable`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanPickedAt {
+    /// The composer's + menu (the phones).
+    Menu,
+    /// The `/` list's Plan, or a bare `/plan` sent.
+    Command,
     #[serde(other)]
     Other,
 }
@@ -1393,6 +1424,10 @@ mod tests {
             (json!({"event": "hidden_section_toggled", "app": "desktop", "open": true}), Event::HiddenSectionToggled),
             (json!({"event": "bot_unhidden", "app": "tui", "source": "palette"}), Event::BotUnhidden),
             (json!({"event": "skill_chip_removed", "app": "tui", "place": "text"}), Event::SkillChipRemoved),
+            (
+                json!({"event": "plan_unavailable", "app": "desktop", "reason": "temp_folder", "at": "menu"}),
+                Event::PlanUnavailable,
+            ),
             (
                 json!({"event": "command_bubble_unresolved", "app": "desktop", "where": "thread"}),
                 Event::CommandBubbleUnresolved,

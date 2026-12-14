@@ -25,7 +25,8 @@ export const CHECKS = [
   {
     name: 'maestro-transient-text',
     // POSIX classes: git grep's -E has no `\s`.
-    pattern: `^[[:space:]]*(-[[:space:]]*)?(assertVisible|visible|text|tapOn):[[:space:]]*"(${MAESTRO_TRANSIENT.join('|').replaceAll("'", '.')})"`,
+    // Quoted or not, alone or in a regex (`".*Copied.*"`), with a trailing comment or none.
+    pattern: `^[[:space:]]*(-[[:space:]]*)?(assertVisible|visible|text|tapOn):[[:space:]]*["']?(\\.\\*)?(${MAESTRO_TRANSIENT.join('|').replaceAll("'", '.')})(\\.\\*)?["']?[[:space:]]*(#.*)?$`,
     paths: ['apps/maestro/*.yaml'],
     message: 'A Maestro flow never waits for a notice that shows for a moment ("Copied" lasts 1.5 s, less than one screen read on a busy CI phone): check what the action did instead, such as pasting what was copied (docs/guides/test-stack.md#flaky-specs).',
   },
@@ -213,7 +214,7 @@ const maestroShortWaits = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap(
   const lines = src.read(file).split('\n')
   const indent = (line) => line.length - line.trimStart().length
   return lines.flatMap((line, i) => {
-    const start = line.match(/^(\s*)(-\s+)?extendedWaitUntil:\s*$/)
+    const start = line.match(/^(\s*)(-\s+)?extendedWaitUntil:\s*(#.*)?$/)
     if (!start) return []
     const own = start[1].length + (start[2]?.length ?? 0)
     const block = []
@@ -224,7 +225,7 @@ const maestroShortWaits = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap(
     const timeout = block.map((b) => b.match(/^\s*timeout:\s*(\d+)/)).find(Boolean)
     const short = timeout && Number(timeout[1]) < MAESTRO_MIN_WAIT_MS
     const shows = block.some((b) => /^\s*visible:/.test(b))
-    const excused = block.some((b) => /^\s*optional:\s*true/.test(b) || b.includes('wait-ok:')) || (lines[i - 1] ?? '').includes('wait-ok:')
+    const excused = block.some((b) => /^\s*optional:\s*true/.test(b) || b.includes('wait-ok:')) || [line, lines[i - 1] ?? ''].some((l) => l.includes('wait-ok:'))
     return short && shows && !excused ? [`${file}:${i + 1}:timeout ${timeout[1]}`] : []
   })
 })

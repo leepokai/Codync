@@ -112,12 +112,20 @@ try {
   // (`optional`), a reasoned short wait, a wait for something to go and a comment naming the notice pass.
   write('apps/maestro/a.yaml', '- runFlow:\n    commands:\n      - assertVisible: "Copied"\n')
   check(names().includes('maestro-transient-text') && !names().includes('maestro-short-wait'), `flags a wait for "Copied": ${names()}`)
+  for (const form of ['Copied', "'Copied'", '".*Copied.*"', '"Copied" # the notice']) {
+    write('apps/maestro/a.yaml', `- assertVisible: ${form}\n`)
+    check(names().includes('maestro-transient-text'), `flags a wait for ${form}: ${names()}`)
+  }
   write('apps/maestro/a.yaml', '# "Copied" shows for a moment: the paste proves the copy.\n- extendedWaitUntil:\n    visible: "Remove .*"\n    timeout: 5000\n')
   check(names().includes('maestro-short-wait') && !names().includes('maestro-transient-text'), `flags a 5 s wait for something to show: ${names()}`)
+  write('apps/maestro/a.yaml', '- extendedWaitUntil: # the menu\n    visible: "Menu"\n    timeout: 5000\n')
+  check(names().includes('maestro-short-wait'), `a comment without wait-ok: excuses nothing: ${names()}`)
   write('apps/maestro/a.yaml', [
     '- extendedWaitUntil:\n    visible: "Enjoying .*"\n    timeout: 4000\n    optional: true',
     '# wait-ok: the toast must still be up\n- extendedWaitUntil:\n    visible: "Saved"\n    timeout: 3000',
     '- extendedWaitUntil:\n    notVisible: "Close"\n    timeout: 5000',
+    '- extendedWaitUntil: # wait-ok: the sheet closes itself\n    visible: "Gone"\n    timeout: 2000',
+    '- assertVisible: ".*Copy path.*"',
     '- extendedWaitUntil:\n    visible: "Done"\n    timeout: 10000\n- tapOn: "Close"\n',
   ].join('\n'))
   check(!names().some((name) => name.startsWith('maestro-')), `lets probes, reasoned and long waits pass: ${names()}`)

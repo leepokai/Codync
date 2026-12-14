@@ -767,6 +767,7 @@ mod tests {
         hub.store.save_bot(&owner).unwrap();
         hub.store.save_bot(&thread).unwrap();
         crate::chat::work::put_working_for_test(&hub.store, &owner.id, &thread.id);
+        let mut actor = hub.attach_bot_for_test(&thread.id);
         let rev = hub.store.current_rev();
         let upload_id = uuid::Uuid::new_v4().to_string();
         let mut upload = json!({"botId": owner.id, "taskId": "i1", "uploadId": upload_id, "name": "test.txt",
@@ -784,6 +785,7 @@ mod tests {
             body["expectedThreadId"] = json!(thread.id);
         }
         assert_eq!(hub.store.current_rev(), rev);
+        assert!(actor.try_recv().is_err());
         assert!(crate::chat::uploads::resolve(&crate::chat::uploads::root(&thread), &upload_id).is_err());
 
         let uploaded = phone.call(3, api::UPLOAD_TO_EXPECTED_THREAD, upload).await;
@@ -792,8 +794,10 @@ mod tests {
         let sent = phone.call(4, api::SEND_TO_EXPECTED_THREAD, send.clone()).await;
         assert_eq!(sent["ok"]["entry"]["botId"], thread.id, "{sent}");
         assert_eq!(sent["ok"]["entry"]["data"]["attachments"][0]["name"], "test.txt");
+        assert!(actor.try_recv().is_ok());
         let repeat = phone.call(5, api::SEND_TO_EXPECTED_THREAD, send).await;
         assert_eq!(repeat["ok"]["entry"]["id"], sent["ok"]["entry"]["id"]);
+        assert!(actor.try_recv().is_err());
     }
 
     #[tokio::test]

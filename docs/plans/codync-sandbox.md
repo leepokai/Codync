@@ -122,8 +122,10 @@ the helper, not to whichever thread of the host or shim started it (an idle `spa
 tree with it). Pinned by `a_tree_started_through_exec_outlives_the_thread_that_started_it` (fails with the helper
 exec'ing into `bwrap`); CI runs it under bubblewrap. On Windows `sandbox-run` doesn't replace itself either: it
 starts the agent in the MXC container, waits and exits with its code, and must run in the signed-in user's session
-(the host does, from its sign-in Run entry); the host doesn't use it there yet. The host keeps the `Snapshot` of the
-locked paths and restores them after each turn and when the agent exits (Linux).
+(the host does, from its sign-in Run entry); the host doesn't use it there yet. The host takes a `Snapshot` of
+locked paths before launch. It restores them after a turn, on a host-initiated stop or while cleaning up a failed
+reopen. An unexpected exit restores them only if a turn, session setup or tracked background work was still active, or a
+failed reopen still needed cleanup. An idle exit leaves the user's edits alone.
 
 **`Profile`** (`host/src/sandbox/`): `Off`, or `PlanReadOnly` for a plan thread on a computer whose probe is usable.
 The policy:
@@ -233,8 +235,8 @@ mode and its `save_plan` goes through as in any thread; without the sandbox it s
 answers): rows on [Antigravity](../upstream-agents/antigravity.md).
 
 **Analytics** ([events](../reference/analytics-events.md)): `sandbox_started` (`kind`: `plan`; `agent`, `backend`,
-`support`), `sandbox_start_failed` (`failure`), `sandbox_lock_restored` (`count`; Linux); the Antigravity `save_plan`
-bug: `plan_saved` by agent, and its *Bug fixes* insight.
+`support`), `sandbox_start_failed` (`failure`), `sandbox_lock_restored` (`count`, `backend`, `reason`); the
+Antigravity `save_plan` bug: `plan_saved` by agent, and its *Bug fixes* insight.
 
 **Tests**: unit tests for the policy builder, the scoped token and which plan threads the sandbox holds; the crate's
 escape tests on macOS and both Ubuntu VMs; the `agent-upstream` `plan` scenario, which allows every card the agent

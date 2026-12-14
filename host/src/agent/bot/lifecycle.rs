@@ -8,7 +8,7 @@
 
 use super::background_work::{background_work, holds_restart};
 use super::{Actor, UnpreparedReopen};
-use crate::analytics::{IdleStop, IdleTimer, Retired};
+use crate::analytics::{IdleStop, IdleTimer, LockRestoreReason, Retired};
 use codync_agent::acp::{Incoming, Request};
 use codync_mem::compaction::CacheLife;
 use serde_json::json;
@@ -295,7 +295,11 @@ impl Actor {
             UnpreparedReopen::Close(sid) => {
                 let sid = sid.clone();
                 let reason = match tokio::time::timeout(FAILED_REOPEN_CLOSE_TIMEOUT, self.close_session(&sid)).await {
-                    Ok(true) => None,
+                    Ok(true) => {
+                        // Finish recovery before dropping the reopen marker; the process can now stay idle.
+                        self.restore_locked(LockRestoreReason::FailedReopen).await;
+                        None
+                    }
                     Ok(false) => Some(Retired::SessionNotClosed),
                     Err(elapsed) => {
                         tracing::warn!(bot = %self.cfg.id, session = %sid, %elapsed, "timed out closing a failed session reopen");
@@ -382,19 +386,35 @@ impl Actor {
     /// Stops the agent's process: what it ran in the background goes with it (`background_lost`).
     pub(super) async fn kill_agent(&mut self) {
         let Some(conn) = self.conn.take() else { return };
+        let reason = if conn.unprepared_reopen.is_some() {
+            LockRestoreReason::FailedReopen
+        } else {
+            LockRestoreReason::AgentStopped
+        };
         conn.acp.kill().await;
-        self.agent_disconnected(conn.locks).await;
+        self.agent_disconnected(conn.locks.map(|locks| (locks, reason))).await;
     }
 
     pub(super) async fn agent_exited(&mut self) {
-        let locks = self.conn.take().and_then(|conn| conn.locks);
-        self.agent_disconnected(locks).await;
+        let repair = self.conn.take().and_then(|conn| {
+            let locks = conn.locks?;
+            let reason = if conn.unprepared_reopen.is_some() {
+                LockRestoreReason::FailedReopen
+            } else if self.turn.is_some() || conn.opening || self.runs_in_background() {
+                LockRestoreReason::AgentExit
+            } else {
+                // A launch snapshot cannot tell a user's idle edit from an agent write.
+                return None;
+            };
+            Some((locks, reason))
+        });
+        self.agent_disconnected(repair).await;
     }
 
-    async fn agent_disconnected(&mut self, locks: Option<Arc<codync_sandbox::Snapshot>>) {
+    async fn agent_disconnected(&mut self, repair: Option<(Arc<codync_sandbox::Snapshot>, LockRestoreReason)>) {
         self.background_lost();
-        if let Some(locks) = locks {
-            restore_locked(&self.hub, &self.cfg.id, locks).await;
+        if let Some((locks, reason)) = repair {
+            restore_locked(&self.hub, &self.cfg.id, locks, reason).await;
         }
     }
 
@@ -404,10 +424,10 @@ impl Actor {
         self.cfg.plan && self.conn.as_ref().is_some_and(super::Conn::sandboxed)
     }
 
-    /// Puts back the locked paths the agent's sandbox couldn't block (Linux) after a turn.
-    pub(super) async fn restore_locked(&self) {
+    /// Puts back the locked paths the agent's sandbox couldn't block.
+    pub(super) async fn restore_locked(&self, reason: LockRestoreReason) {
         if let Some(locks) = self.conn.as_ref().and_then(|c| c.locks.clone()) {
-            restore_locked(&self.hub, &self.cfg.id, locks).await;
+            restore_locked(&self.hub, &self.cfg.id, locks, reason).await;
         }
     }
 
@@ -448,21 +468,36 @@ impl Actor {
     }
 }
 
-/// Restores `locks` and reports what the agent of bot `bot` had changed (count only).
-async fn restore_locked(hub: &crate::hub::Hub, bot: &str, locks: Arc<codync_sandbox::Snapshot>) {
+async fn restore_locked(
+    hub: &crate::hub::Hub,
+    bot: &str,
+    locks: Arc<codync_sandbox::Snapshot>,
+    reason: LockRestoreReason,
+) {
     if locks.is_empty() {
         return;
     }
     let changed = tokio::task::spawn_blocking(move || locks.restore()).await.unwrap_or_default();
     if !changed.is_empty() {
         tracing::warn!(bot, count = changed.len(), "a sandboxed agent changed locked files; they were put back");
-        crate::analytics::sandbox_lock_restored(hub, changed.len());
+        crate::analytics::sandbox_lock_restored(hub, changed.len(), reason);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use super::super::test_support::{SID, TurboFixture, turbo_cfg, turbo_test_actor};
     use super::*;
+    #[cfg(unix)]
+    use std::{fs, path::PathBuf};
+
+    #[cfg(unix)]
+    const SAVED_SETTINGS: &str = r#"{"theme":"system"}"#;
+    #[cfg(unix)]
+    const ACTIVE_SETTINGS: &str = r#"{"theme":"dark"}"#;
+    #[cfg(unix)]
+    const USER_SETTINGS: &str = r#"{"theme":"light"}"#;
 
     #[test]
     fn a_server_deferral_is_counted_once_for_a_failed_reopen() {
@@ -478,24 +513,98 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
-    async fn an_exit_queued_after_a_failed_reopen_restores_locked_files() {
-        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
+    async fn locked_settings() -> (TurboFixture, PathBuf) {
         use crate::chat::calls::context::tests::hub;
         use codync_network::Access;
-        use std::fs;
 
         crate::agent::init_runtime();
-        let temp = std::env::temp_dir().join(format!("codync-reopen-locks-{}", uuid::Uuid::new_v4()));
-        let cfg = turbo_cfg("reopen-locks", &temp, Some("owner"), true);
+        let temp = std::env::temp_dir().join(format!("codync-test-locks-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("locked-settings", &temp, Some("owner"), true);
         let mut fixture = turbo_test_actor(hub(), cfg, &temp, Access::Ask, Some(false)).await;
-        let actor = &mut fixture.actor;
         let dir = dunce::canonicalize(&temp).unwrap();
-        let locked = dir.join("locked.txt");
-        fs::write(&locked, b"saved settings").unwrap();
+        let locked = dir.join("settings.json");
+        fs::write(&locked, SAVED_SETTINGS).unwrap();
+        fixture.actor.conn.as_mut().unwrap().locks =
+            Some(Arc::new(codync_sandbox::Snapshot::take(std::slice::from_ref(&locked), &[dir]).unwrap()));
+        (fixture, locked)
+    }
+
+    #[cfg(unix)]
+    fn lock_repairs(actor: &Actor) -> Vec<serde_json::Value> {
+        actor
+            .hub
+            .analytics
+            .take_events()
+            .into_iter()
+            .filter(|event| event["event"] == "sandbox_lock_restored")
+            .collect()
+    }
+
+    #[cfg(unix)]
+    fn assert_lock_repair(actor: &Actor, reason: &str) {
+        let events = lock_repairs(actor);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["properties"]["count"], 1);
+        assert_eq!(events[0]["properties"]["backend"], codync_sandbox::backend().as_str());
+        assert_eq!(events[0]["properties"]["reason"], reason);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_idle_exit_keeps_the_users_settings_edit_after_a_turn() {
+        for done in [Ok(json!({"stopReason": "end_turn"})), Err(anyhow::anyhow!("turn failed"))] {
+            let (mut fixture, locked) = locked_settings().await;
+            let actor = &mut fixture.actor;
+            let conn = actor.conn.as_mut().unwrap();
+            conn.sessions.load = false;
+            conn.sessions.resume = false;
+            conn.sessions.tasks = true;
+            actor.turn = Some(1);
+            fs::write(&locked, ACTIVE_SETTINGS).unwrap();
+            let (done_tx, _done_rx) = tokio::sync::mpsc::unbounded_channel();
+            actor.turn_ended(done, &done_tx).await;
+
+            assert!(actor.turn.is_none());
+            assert!(actor.conn.is_some(), "the agent cannot reopen its session");
+            assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
+            fs::write(&locked, USER_SETTINGS).unwrap();
+            actor.on_incoming(Some(Incoming::Closed { stderr_tail: String::new() })).await;
+
+            assert!(actor.conn.is_none());
+            assert_eq!(fs::read_to_string(&locked).unwrap(), USER_SETTINGS);
+            assert_lock_repair(actor, "turn_ended");
+            fs::remove_dir_all(locked.parent().unwrap()).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_exit_or_stop_during_a_turn_restores_locked_settings() {
+        for (stop, reason) in [(false, "agent_exit"), (true, "agent_stopped")] {
+            let (mut fixture, locked) = locked_settings().await;
+            let actor = &mut fixture.actor;
+            actor.turn = Some(1);
+            fs::write(&locked, ACTIVE_SETTINGS).unwrap();
+            if stop {
+                actor.kill_agent().await;
+            } else {
+                actor.on_incoming(Some(Incoming::Closed { stderr_tail: String::new() })).await;
+            }
+
+            assert!(actor.conn.is_none());
+            assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
+            assert_lock_repair(actor, reason);
+            fs::remove_dir_all(locked.parent().unwrap()).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_exit_queued_after_a_failed_reopen_restores_locked_files() {
+        let (mut fixture, locked) = locked_settings().await;
+        let actor = &mut fixture.actor;
         let conn = actor.conn.as_mut().unwrap();
-        conn.locks = Some(Arc::new(codync_sandbox::Snapshot::take(std::slice::from_ref(&locked), &[dir]).unwrap()));
-        fs::write(&locked, b"changed settings").unwrap();
+        fs::write(&locked, ACTIVE_SETTINGS).unwrap();
         conn.unprepared_reopen =
             Some(UnpreparedReopen::Retire { reason: Retired::SessionNotClosed, server_deferral_reported: false });
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
@@ -506,11 +615,28 @@ mod tests {
         assert!(actor.conn.is_none());
         assert_eq!(actor.exit_tail.as_deref(), Some("exited during close"), "the drain handled Closed");
         assert_eq!(actor.session_id.as_deref(), Some(SID), "the saved session remains available for a retry");
-        assert_eq!(fs::read(&locked).unwrap(), b"saved settings");
+        assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
         assert!(actor.retire_unprepared_reopen().await);
-        let events = actor.hub.analytics.take_events();
-        assert_eq!(events.iter().filter(|event| event["event"] == "sandbox_lock_restored").count(), 1);
-        fs::remove_dir_all(&temp).unwrap();
+        assert_lock_repair(actor, "failed_reopen");
+        fs::remove_dir_all(locked.parent().unwrap()).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn closing_a_failed_reopen_repairs_settings_before_the_agent_goes_idle() {
+        let (mut fixture, locked) = locked_settings().await;
+        let actor = &mut fixture.actor;
+        actor.conn.as_mut().unwrap().unprepared_reopen = Some(UnpreparedReopen::Close(SID.into()));
+        fs::write(&locked, ACTIVE_SETTINGS).unwrap();
+
+        assert!(actor.retire_unprepared_reopen().await);
+        assert!(actor.conn.as_ref().unwrap().unprepared_reopen.is_none());
+        assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
+        fs::write(&locked, USER_SETTINGS).unwrap();
+        actor.on_incoming(Some(Incoming::Closed { stderr_tail: String::new() })).await;
+        assert_eq!(fs::read_to_string(&locked).unwrap(), USER_SETTINGS);
+        assert_lock_repair(actor, "failed_reopen");
+        fs::remove_dir_all(locked.parent().unwrap()).unwrap();
     }
 
     #[test]

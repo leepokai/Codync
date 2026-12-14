@@ -23,9 +23,23 @@ pub fn sandbox_failed(hub: &Hub, error: &anyhow::Error) {
     capture(hub, Event::SandboxStartFailed, p.as_object().cloned().unwrap_or_default());
 }
 
-/// `count` locked paths an agent changed were put back.
-pub fn sandbox_lock_restored(hub: &Hub, count: usize) {
-    let p = json!({"count": count, "backend": codync_sandbox::backend().as_str()});
+#[derive(Clone, Copy, Debug)]
+pub enum LockRestoreReason {
+    TurnEnded,
+    AgentStopped,
+    AgentExit,
+    FailedReopen,
+}
+
+/// `count` locked paths were put back; reports why, never which files.
+pub fn sandbox_lock_restored(hub: &Hub, count: usize, reason: LockRestoreReason) {
+    let reason = match reason {
+        LockRestoreReason::TurnEnded => "turn_ended",
+        LockRestoreReason::AgentStopped => "agent_stopped",
+        LockRestoreReason::AgentExit => "agent_exit",
+        LockRestoreReason::FailedReopen => "failed_reopen",
+    };
+    let p = json!({"count": count, "backend": codync_sandbox::backend().as_str(), "reason": reason});
     capture(hub, Event::SandboxLockRestored, p.as_object().cloned().unwrap_or_default());
 }
 

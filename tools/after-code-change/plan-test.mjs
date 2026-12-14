@@ -103,11 +103,9 @@ for (const f of inventory(root).flows) check(f.tags.length, `flow ${f.name} has 
 
 // The CLI against a scratch repository: renames, untracked files, a bump, the fork point, --commit, bad flags.
 const repo = mkdtempSync(join(tmpdir(), 'plan-test-'))
-const g = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: gitEnv })
+const g = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: gitEnv })
 try {
   g('init', '-q', '-b', 'dev')
-  g('config', 'user.email', 't@t')
-  g('config', 'user.name', 't')
   writeFileSync(join(repo, 'Cargo.toml'), 'version = "1.0.0"\n')
   writeFileSync(join(repo, 'a.txt'), 'one\ntwo\n')
   mkdirSync(join(repo, 'apps/desktop/e2e'), { recursive: true })

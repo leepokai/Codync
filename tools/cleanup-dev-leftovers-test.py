@@ -6,6 +6,7 @@ import importlib.util
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -165,6 +166,10 @@ assert picked == [f"Codync {task}"], picked
 gone_avds = mod.orphan_avds(["codync-gone", f"codync-{task}", f"codync-{kept_task}", "codync_api36", "codync_worktree", "codync-fix-x"], lambda name: name == kept_task)
 assert gone_avds == [f"codync-{task}"], gone_avds
 
+if sys.platform != "darwin":
+    print("cleanup-dev-leftovers: decision checks pass (process listing and the scratch repo are macOS only)")
+    sys.exit(0)
+
 # A process's name is its program's, even past the 16 characters macOS keeps of `comm`.
 with tempfile.TemporaryDirectory() as bin_dir:
     long_name = P(bin_dir) / "claude-agent-acp-with-a-long-name"
@@ -196,11 +201,9 @@ with tempfile.TemporaryDirectory() as scratch:
     # A scratch repository: merged, rebased (same patches) and unmerged work.
     repo = scratch / "repo"
     # The script's own git: without git's hook variables (a hook running this sets them), which would point it here.
-    git = lambda cwd, *a: mod.git(cwd, *a).stdout  # noqa: E731
+    git = lambda cwd, *a: mod.git(cwd, "-c", "user.name=t", "-c", "user.email=t@t", *a).stdout  # noqa: E731
     repo.mkdir()
     git(repo, "init", "-q", "-b", "dev")
-    git(repo, "config", "user.email", "t@t")
-    git(repo, "config", "user.name", "t")
     (repo / "a").write_text("a")
     git(repo, "add", "a")
     git(repo, "commit", "-qm", "a")

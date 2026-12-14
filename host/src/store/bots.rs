@@ -278,6 +278,8 @@ mod tests {
             id: "b1".into(),
             kind: BotKind::Agent,
             members: vec![],
+            remote_members: vec![],
+            shared_space: None,
             conversation: None,
             name: "Rev".into(),
             description: String::new(),

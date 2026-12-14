@@ -205,9 +205,28 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
 /** What a connection request in the chat opens. */
 internal class ConnectionRequestActions(val openApp: (String, ComposioApp) -> Unit, val install: (String, MarketConnector) -> Unit)
 
+/** Resolves a local bot or a remote member's display bot for an entry's author id. */
+internal fun AppState.authorBot(id: String?): Bot? {
+    if (id == null) return null
+    bots.firstOrNull { it.id == id }?.let { return it }
+    for (bot in bots) {
+        bot.remoteMembers.firstOrNull { it.address.equals(id, ignoreCase = true) }?.let { return it.asBot() }
+    }
+    return null
+}
+
 /** A bot's name; [fallback] for one that isn't this computer's (a bot on another computer). */
-internal fun AppState.authorName(id: String?, fallback: String? = null): String =
-    bots.firstOrNull { it.id == id }?.name ?: fallback ?: "A deleted bot"
+internal fun AppState.authorName(id: String?, fallback: String? = null): String {
+    if (id != null) {
+        bots.firstOrNull { it.id == id }?.let { return it.name }
+        for (bot in bots) {
+            bot.remoteMembers.firstOrNull { it.address.equals(id, ignoreCase = true) }?.let { remote ->
+                return if (remote.computer.isEmpty()) remote.name else "${remote.name} · ${remote.computer}"
+            }
+        }
+    }
+    return fallback ?: "A deleted bot"
+}
 
 /** The compact line requests between this chat's bot and another leave in it (iOS `ConversationLinkRow`): who, never
  *  what. A tap opens their conversation. [entries] is a run of the chat's notices in one conversation, oldest first. */
@@ -243,7 +262,7 @@ internal fun AppState.authorName(id: String?, fallback: String? = null): String 
 
 /** Who wrote a message: their avatar and name in their color, or [name] for a bot on another computer. */
 @Composable internal fun AuthorLabel(botId: String?, state: AppState, name: String? = null) {
-    val bot = state.bots.firstOrNull { it.id == botId }
+    val bot = state.authorBot(botId)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (bot != null) CharacterAvatar(bot.avatarShape, bot.avatarColor, 26.dp, customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
         Text(state.authorName(botId, name), style = Type.subheadline.medium, color = bot?.let { AvatarPalette.tint(it.avatarColor) } ?: Palette.secondary)

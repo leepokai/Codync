@@ -52,11 +52,19 @@ impl Hub {
             crate::chat::naming::PLACEHOLDER.clone_into(&mut cfg.name);
         }
         if cfg.is_group() {
-            cfg.members = crate::chat::group::valid_members(&self.store, &cfg.id, &cfg.members)?;
+            let network = cfg.shared_space.as_ref().map_or("", |s| s.network.as_str());
+            cfg.remote_members =
+                crate::chat::group::remote::valid_remote_members(self, &cfg.remote_members, &[], network)?;
+            cfg.members =
+                crate::chat::group::valid_members(&self.store, &cfg.id, &cfg.members, !cfg.remote_members.is_empty())?;
             // The same bots again: open the group they already share (Grok Bot's rule).
-            if let Some(existing) = crate::chat::group::with_members(&self.store, &cfg.members)? {
+            if let Some(existing) = crate::chat::group::with_members(&self.store, &cfg.members, &cfg.remote_members)? {
                 return Ok(self.bot_value(&existing).unwrap_or(Value::Null));
             }
+            crate::chat::group::space::prepare_new(self, &mut cfg)?;
+        } else {
+            cfg.remote_members.clear();
+            cfg.shared_space = None;
         }
         let closed = !cfg.reachable_by_assistants && !cfg.plain && !cfg.is_thread();
         {
@@ -130,11 +138,32 @@ impl Hub {
             // A conversation is its two sides: they and its name aren't the user's to change.
             cfg.conversation.clone_from(&row.config.conversation);
             if cfg.conversation.is_some() {
-                if cfg.members != row.config.members || cfg.name != row.config.name || !cfg.is_group() {
+                if cfg.members != row.config.members
+                    || cfg.remote_members != row.config.remote_members
+                    || cfg.name != row.config.name
+                    || !cfg.is_group()
+                {
                     return Err(anyhow!("a conversation between two bots can't be renamed or have its bots changed"));
                 }
             } else if cfg.is_group() {
-                cfg.members = crate::chat::group::valid_members(&self.store, &cfg.id, &cfg.members)?;
+                let network =
+                    row.config.shared_space.as_ref().or(cfg.shared_space.as_ref()).map_or("", |s| s.network.as_str());
+                cfg.remote_members = crate::chat::group::remote::valid_remote_members(
+                    self,
+                    &cfg.remote_members,
+                    &row.config.remote_members,
+                    network,
+                )?;
+                cfg.members = crate::chat::group::valid_members(
+                    &self.store,
+                    &cfg.id,
+                    &cfg.members,
+                    !cfg.remote_members.is_empty(),
+                )?;
+                crate::chat::group::space::prepare_update(self, &row.config, &mut cfg)?;
+            } else {
+                cfg.remote_members.clear();
+                cfg.shared_space = None;
             }
             // Only the host makes the box of threads without a bot (`chat::work::plain`).
             cfg.plain = row.config.plain;

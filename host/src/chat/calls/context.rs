@@ -335,6 +335,8 @@ pub(crate) mod tests {
             id: id.into(),
             kind: BotKind::Agent,
             members: vec![],
+            remote_members: vec![],
+            shared_space: None,
             conversation: None,
             name: name.into(),
             description: "Keeps the shop's site running".into(),

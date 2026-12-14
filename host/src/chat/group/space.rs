@@ -1,0 +1,1320 @@
+//! Shared Spaces: cross-machine group chats synchronized across participating computers over
+//! `codync-network`.
+//!
+//! Each participating computer stores its own synced copy as a group `BotConfig` with
+//! `shared_space: Some(SharedSpace { space_id, network, origin, editor, version })`.
+//! - `origin` coordinates room turns so concurrent posts never race.
+//! - Any participating computer (even across different users in the same `codync-network`) sees
+//!   the same space, can post messages (forwarded to `origin` when not `origin`), receive
+//!   replicated transcript entries (`user` / `agent` / `notice` — never permission cards),
+//!   edit members/name/description, and stop active turns.
+//! - Every computer enforces its own `codync-network` access rules (`allow` / `auto` / `ask` /
+//!   `deny`) and keeps permission approval strictly on the computer where the bot runs.
+
+use super::remote::HANDLE;
+use crate::LockExt;
+use crate::analytics::{self, Event};
+use crate::hub::Hub;
+use crate::network::{Recipient, Slot, Target, handles};
+use crate::store::{BotConfig, BotKind, Entry, EntryKind, Lane, RemoteMember, SharedSpace};
+use anyhow::{Result, anyhow, bail};
+use codync_network::{Access, Address, Letter, Message, Sent};
+use serde_json::{Value, json};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
+
+/// Metadata key carrying Shared Space sync envelopes over `codync-network`.
+pub const META_KEY: &str = "codyncSpace";
+
+const ID_PREFIX: &str = "space-";
+const MAX_ROSTER: usize = 32;
+const MAX_ENTRY_TEXT: usize = 256 * 1024;
+const MAX_NAME_LEN: usize = 120;
+const MAX_DESC_LEN: usize = 2000;
+/// Letters held until their space exists, and unfinished multi-part bodies.
+const MAX_HELD: usize = 32;
+/// Bodies a letter may be split into. Entry text is at most 256 KiB and a body is 64 KiB, so a
+/// real letter fits in a handful of parts. A larger count is refused before any buffer is allocated.
+const MAX_PARTS: u64 = 8;
+
+/// Parts of a letter, and entries that arrived before the space they belong to.
+#[derive(Default)]
+pub struct Pending {
+    parts: HashMap<String, Vec<Option<String>>>,
+    early: Vec<EarlyEntry>,
+}
+
+struct EarlyEntry {
+    network: String,
+    agent: String,
+    computer: String,
+    access: Access,
+    payload: Value,
+}
+
+/// `incoming` is newer than the saved `(version, editor)`. Equal versions keep the editor name
+/// that sorts later, so two computers that both move version 1 to 2 converge on one roster.
+pub(crate) fn outranks(version: u64, editor: &str, saved_version: u64, saved_editor: &str) -> bool {
+    version > saved_version || (version == saved_version && editor_after(editor, saved_editor))
+}
+
+fn editor_after(incoming: &str, saved: &str) -> bool {
+    match (incoming.is_empty(), saved.is_empty()) {
+        (true, _) => false,
+        (false, true) => true,
+        _ => incoming.to_ascii_lowercase() > saved.to_ascii_lowercase(),
+    }
+}
+
+/// Splits `text` into letter bodies. The wire allows [`codync_network::MAX_BODY`] bytes, and a
+/// body has to be non-empty, so an empty message is one space the receiver drops.
+pub(crate) fn text_chunks(text: &str) -> Vec<String> {
+    let limit = codync_network::MAX_BODY;
+    if text.is_empty() {
+        return vec![" ".to_owned()];
+    }
+    let mut chunks = Vec::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let mut end = rest.len().min(limit);
+        while end > 0 && !rest.is_char_boundary(end) {
+            end -= 1;
+        }
+        if end == 0 {
+            end = rest.chars().next().map_or(rest.len(), char::len_utf8);
+        }
+        let (head, tail) = rest.split_at(end);
+        chunks.push(head.to_owned());
+        rest = tail;
+    }
+    chunks
+}
+
+/// Deterministic local bot id for a Shared Space (`space-<space_id>`).
+pub fn bot_id(space_id: &str) -> String {
+    format!("{ID_PREFIX}{space_id}")
+}
+
+/// Validates a `spaceId` received from a peer or API caller.
+pub fn valid_space_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Finds a Shared Space in this computer's store by its `space_id`.
+pub fn find_by_space_id(hub: &Hub, space_id: &str) -> Option<BotConfig> {
+    let direct = bot_id(space_id);
+    if let Ok(Some(row)) = hub.store.bot(&direct)
+        && !row.deleted
+        && row.config.shared_space.as_ref().is_some_and(|s| s.space_id == space_id)
+    {
+        return Some(row.config);
+    }
+    hub.store
+        .bots()
+        .ok()?
+        .into_iter()
+        .filter(|r| !r.deleted && r.config.is_group())
+        .map(|r| r.config)
+        .find(|b| b.shared_space.as_ref().is_some_and(|s| s.space_id == space_id))
+}
+
+/// Resolves the `codync-network` slot for a Shared Space using its network key/name, its remote
+/// members, or this computer's default network.
+pub fn slot_for_space(hub: &Hub, network_hint: &str, remotes: &[RemoteMember]) -> Option<Slot> {
+    let slots = hub.network.slots();
+    if !network_hint.is_empty()
+        && let Some(slot) = slots.iter().find(|s| {
+            s.node.network_id().as_deref() == Some(network_hint)
+                || s.name.eq_ignore_ascii_case(network_hint)
+                || s.id == network_hint
+        })
+    {
+        return Some(slot.clone());
+    }
+    for remote in remotes {
+        if let Ok(Recipient::There(target)) = hub.network.recipient(&remote.address)
+            && let Ok(slot) = hub.network.slot(Some(&target.network))
+        {
+            return Some(slot);
+        }
+    }
+    slots.into_iter().find(|s| s.node.name().is_some())
+}
+
+/// Whether this computer is the coordinator (`origin`) for `cfg`. Non-shared local groups always
+/// return `true`.
+pub fn is_origin(hub: &Hub, cfg: &BotConfig) -> bool {
+    let Some(space) = cfg.shared_space.as_ref() else {
+        return true;
+    };
+    let Some(slot) = slot_for_space(hub, &space.network, &cfg.remote_members) else {
+        return true;
+    };
+    slot.node.name().is_some_and(|me| me.eq_ignore_ascii_case(&space.origin))
+}
+
+/// Prepares a newly created group to become a Shared Space whenever it includes any remote member
+/// or explicitly requests `shared_space`.
+pub fn prepare_new(hub: &Hub, cfg: &mut BotConfig) -> Result<()> {
+    if !cfg.is_group() || (cfg.remote_members.is_empty() && cfg.shared_space.is_none()) {
+        return Ok(());
+    }
+    let hint = cfg.shared_space.as_ref().map_or("", |s| s.network.as_str());
+    let slot = slot_for_space(hub, hint, &cfg.remote_members)
+        .ok_or_else(|| anyhow!("join a network before creating a shared space"))?;
+    let origin = slot.node.name().ok_or_else(|| anyhow!("this computer isn't ready in its network yet"))?;
+    let space_id = cfg
+        .shared_space
+        .as_ref()
+        .map(|s| s.space_id.trim().to_owned())
+        .filter(|id| valid_space_id(id))
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    cfg.id = bot_id(&space_id);
+    cfg.shared_space = Some(SharedSpace {
+        space_id,
+        network: slot.node.network_id().unwrap_or_else(|| slot.name.clone()),
+        origin: origin.clone(),
+        editor: origin,
+        version: 1,
+    });
+    ensure_roster_size(cfg)?;
+    Ok(())
+}
+
+/// Keeps or promotes `shared_space` metadata when updating a group, bumping `version`.
+pub fn prepare_update(hub: &Hub, existing: &BotConfig, cfg: &mut BotConfig) -> Result<()> {
+    if !cfg.is_group() {
+        cfg.shared_space = None;
+        return Ok(());
+    }
+    let Some(prev) = existing.shared_space.as_ref() else {
+        if cfg.remote_members.is_empty() && cfg.shared_space.is_none() {
+            return Ok(());
+        }
+        let hint = cfg.shared_space.as_ref().map_or("", |s| s.network.as_str());
+        let slot = slot_for_space(hub, hint, &cfg.remote_members)
+            .ok_or_else(|| anyhow!("join a network before adding bots from other computers"))?;
+        let origin = slot.node.name().ok_or_else(|| anyhow!("this computer isn't ready in its network yet"))?;
+        let space_id = existing
+            .id
+            .strip_prefix(ID_PREFIX)
+            .filter(|id| valid_space_id(id))
+            .map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned);
+        cfg.shared_space = Some(SharedSpace {
+            space_id,
+            network: slot.node.network_id().unwrap_or_else(|| slot.name.clone()),
+            origin: origin.clone(),
+            editor: origin,
+            version: 1,
+        });
+        ensure_roster_size(cfg)?;
+        return Ok(());
+    };
+    let editor = slot_for_space(hub, &prev.network, &cfg.remote_members)
+        .and_then(|slot| slot.node.name())
+        .unwrap_or_else(|| prev.editor.clone());
+    cfg.shared_space = Some(SharedSpace {
+        space_id: prev.space_id.clone(),
+        network: prev.network.clone(),
+        origin: prev.origin.clone(),
+        editor,
+        version: prev.version.saturating_add(1),
+    });
+    ensure_roster_size(cfg)?;
+    Ok(())
+}
+
+/// A shared space the sender saves has to fit the roster every receiver will accept.
+fn ensure_roster_size(cfg: &BotConfig) -> Result<()> {
+    if cfg.shared_space.is_some() && !roster_fits(cfg.members.len(), cfg.remote_members.len()) {
+        bail!("a shared space can include at most {MAX_ROSTER} bots");
+    }
+    Ok(())
+}
+
+pub(crate) fn roster_fits(local: usize, remote: usize) -> bool {
+    local.saturating_add(remote) <= MAX_ROSTER
+}
+
+/// Builds the full canonical roster (local + remote members as `RemoteMember`s) for a Shared Space.
+pub fn canonical_roster(hub: &Hub, cfg: &BotConfig, slot: &Slot) -> Vec<RemoteMember> {
+    let my_name = slot.node.name().unwrap_or_default();
+    let mut roster = Vec::new();
+    let mut seen = HashSet::new();
+
+    for local_id in &cfg.members {
+        let Ok(Some(row)) = hub.store.bot(local_id) else {
+            continue;
+        };
+        if row.deleted {
+            continue;
+        }
+        let handle = hub.network.handle_of(local_id).unwrap_or_else(|| handles::handle(&row.config.name));
+        let address = format!("{handle}@{my_name}");
+        let key = address.to_ascii_lowercase();
+        if !seen.insert(key) {
+            continue;
+        }
+        roster.push(RemoteMember {
+            address,
+            name: row.config.name,
+            computer: my_name.clone(),
+            avatar_color: row.config.avatar_color,
+            avatar_shape: row.config.avatar_shape,
+        });
+    }
+
+    for remote in &cfg.remote_members {
+        let (handle, computer) = split_member_address(&remote.address, &remote.computer);
+        let address = format!("{handle}@{computer}");
+        let key = address.to_ascii_lowercase();
+        if !seen.insert(key) {
+            continue;
+        }
+        roster.push(RemoteMember {
+            address,
+            name: remote.name.clone(),
+            computer,
+            avatar_color: remote.avatar_color.clone(),
+            avatar_shape: remote.avatar_shape.clone(),
+        });
+    }
+
+    roster
+}
+
+/// Broadcasts Shared Space metadata (create, edit, or delete) to every participating peer computer.
+pub fn sync_to_peers(hub: &Arc<Hub>, cfg: &BotConfig, previous_remotes: &[RemoteMember], deleted: bool) {
+    let Some(space) = cfg.shared_space.clone() else {
+        return;
+    };
+    let Some(slot) = slot_for_space(hub, &space.network, &cfg.remote_members)
+        .or_else(|| slot_for_space(hub, &space.network, previous_remotes))
+    else {
+        return;
+    };
+    let my_name = slot.node.name().unwrap_or_default();
+    let roster = canonical_roster(hub, cfg, &slot);
+    let peers = peer_targets(&slot, &my_name, &space.origin, &cfg.remote_members, previous_remotes);
+    if peers.is_empty() {
+        return;
+    }
+    let _ = hub.network.send_as(HANDLE);
+    let control = json!({
+        "kind": "sync",
+        "spaceId": space.space_id,
+        "network": space.network,
+        "origin": space.origin,
+        "editor": space.editor,
+        "version": space.version,
+        "deleted": deleted,
+    });
+    // Name, description and roster ride in the body. Meta is capped at 16 KiB, and a full roster
+    // plus a long description does not fit there.
+    let body = json!({"name": cfg.name, "description": cfg.description, "roster": roster}).to_string();
+    for (computer, agent) in peers {
+        spawn_space(hub.clone(), slot.node.clone(), computer, agent, control.clone(), body.clone(), "sync");
+    }
+}
+
+/// Broadcasts a finalized transcript entry (`user`, `agent`, or `notice`) from a Shared Space to
+/// every participating peer computer (optionally skipping `skip_computer`).
+pub fn broadcast_entry(hub: &Arc<Hub>, group: &BotConfig, entry: &Entry, skip_computer: Option<&str>) {
+    let Some(space) = group.shared_space.as_ref() else {
+        return;
+    };
+    if !matches!(entry.kind.as_str(), "user" | "agent" | "notice") {
+        return;
+    }
+    if entry.kind == "agent" && entry.data["final"] != true {
+        return;
+    }
+    let Some(slot) = slot_for_space(hub, &space.network, &group.remote_members) else {
+        return;
+    };
+    let my_name = slot.node.name().unwrap_or_default();
+    let peers = peer_targets(&slot, &my_name, &space.origin, &group.remote_members, &[]);
+    if peers.is_empty() {
+        return;
+    }
+    let author = entry.data["author"].as_str().map(|raw| canonical_author(hub, &my_name, raw));
+    let sender_computer = if entry.kind == "user" {
+        Some(
+            entry.data["senderComputer"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map_or_else(|| my_name.clone(), str::to_owned),
+        )
+    } else {
+        None
+    };
+    let _ = hub.network.send_as(HANDLE);
+    let text = entry.data["text"].as_str().unwrap_or_default();
+    let control = json!({
+        "kind": "entry",
+        "spaceId": space.space_id,
+        "entryId": entry.id,
+        "entryKind": entry.kind,
+        "author": author,
+        "senderComputer": sender_computer,
+        "senderAgent": entry.data["senderAgent"].as_str().filter(|s| !s.is_empty()),
+        "replyTo": quote_for_wire(hub, &my_name, entry.data.get("replyTo")),
+        "level": entry.data.get("level").cloned().unwrap_or(Value::Null),
+        "createdAt": entry.created_at,
+        "emptyText": text.is_empty(),
+    });
+    for (computer, agent) in peers {
+        if skip_computer.is_some_and(|s| s.eq_ignore_ascii_case(&computer)) {
+            continue;
+        }
+        spawn_space(hub.clone(), slot.node.clone(), computer, agent, control.clone(), text.to_owned(), "entry");
+    }
+}
+
+/// Forwards a user message posted on a non-origin peer computer to the Shared Space's `origin`
+/// coordinator so `origin` runs the room turn and replicates replies to every participant.
+pub fn post_from_peer(hub: &Arc<Hub>, group: &BotConfig, entry: &Entry) {
+    let Some(space) = group.shared_space.clone() else {
+        return;
+    };
+    let Some(slot) = slot_for_space(hub, &space.network, &group.remote_members) else {
+        offline_notice(hub, &group.id, &space.origin);
+        return;
+    };
+    let my_name = slot.node.name().unwrap_or_default();
+    let Some(anchor) = anchor_agent(&slot, &space.origin, &group.remote_members, &[]) else {
+        offline_notice(hub, &group.id, &space.origin);
+        return;
+    };
+    let _ = hub.network.send_as(HANDLE);
+    let text = entry.data["text"].as_str().unwrap_or_default().to_owned();
+    let control = json!({
+        "kind": "post",
+        "spaceId": space.space_id,
+        "entryId": entry.id,
+        "senderComputer": my_name,
+        "senderAgent": HANDLE,
+        "replyTo": quote_for_wire(hub, &my_name, entry.data.get("replyTo")),
+        "emptyText": text.is_empty(),
+    });
+    let hub = hub.clone();
+    let group_id = group.id.clone();
+    let origin_name = space.origin;
+    let node = slot.node.clone();
+    tokio::spawn(async move {
+        let outcome = send_parts(&node, &origin_name, &anchor, &control, &text).await;
+        if outcome != "delivered" {
+            offline_notice(&hub, &group_id, &origin_name);
+        }
+        capture(&hub, "post", "outbound", if outcome == "queued" { "offline" } else { outcome });
+    });
+}
+
+/// Forwards a Stop press on a non-origin peer computer to the Shared Space's `origin` coordinator.
+pub fn stop_from_peer(hub: &Hub, group: &BotConfig) {
+    let Some(space) = group.shared_space.clone() else {
+        return;
+    };
+    let Some(slot) = slot_for_space(hub, &space.network, &group.remote_members) else {
+        return;
+    };
+    let Some(anchor) = anchor_agent(&slot, &space.origin, &group.remote_members, &[]) else {
+        return;
+    };
+    let stop_id = uuid::Uuid::new_v4().to_string();
+    let meta = json!({
+        "sync": true,
+        META_KEY: {
+            "kind": "stop",
+            "spaceId": space.space_id,
+            "stopId": stop_id,
+        }
+    });
+    let _ = hub.network.send_as(HANDLE);
+    let origin = space.origin;
+    tokio::spawn(async move {
+        let mut letter =
+            Letter::new(HANDLE, Address { agent: anchor, computer: origin.clone() }, "Stop shared space").meta(meta);
+        letter.wake = false;
+        if let Err(error) = slot.node.send(letter).await {
+            tracing::warn!(
+                origin = %origin,
+                error = format!("{error:#}"),
+                "shared space stop forward failed"
+            );
+        }
+    });
+}
+
+/// Handles an inbound `codyncSpace` message from a peer computer in `codync-network`.
+/// Returns `true` when `m` carried a `codyncSpace` envelope and was handled.
+pub fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> bool {
+    let Some(payload) = m.meta.as_ref().and_then(|v| v.get(META_KEY).cloned()) else {
+        return false;
+    };
+    let Some(payload) = assemble(hub, m, payload) else {
+        return true;
+    };
+    if payload.is_null() {
+        return true;
+    }
+    let kind = payload["kind"].as_str().unwrap_or_default();
+    match kind {
+        "sync" => handle_sync(hub, network, m, &payload),
+        "entry" => handle_entry(hub, network, m, &payload, true),
+        "post" => handle_post(hub, network, m, &payload),
+        "stop" => handle_stop(hub, network, m, &payload),
+        "activity" => handle_activity(hub, network, m, &payload),
+        _ => {
+            tracing::warn!(kind, from = %m.from, "ignored unknown shared space envelope");
+            capture(hub, "unknown", "inbound", "ignored");
+        }
+    }
+    true
+}
+
+/// Joins a multi-part body and, for a sync, copies name, description and roster out of it.
+/// `None` while a later part is still missing.
+fn assemble(hub: &Arc<Hub>, m: &Message, mut payload: Value) -> Option<Value> {
+    let parts = payload["parts"].as_u64().unwrap_or(1).max(1);
+    let part = payload["part"].as_u64().unwrap_or(0);
+    if !part_count_ok(parts) {
+        capture(hub, payload["kind"].as_str().unwrap_or("unknown"), "inbound", "too_large");
+        return Some(Value::Null);
+    }
+    let text = if parts == 1 {
+        if payload["emptyText"] == true { String::new() } else { m.body.clone() }
+    } else {
+        let key = part_key(&payload);
+        let count = usize::try_from(parts).unwrap_or(1);
+        let mut pending = hub.space_pending.locked();
+        if pending.parts.len() >= MAX_HELD && !pending.parts.contains_key(&key) {
+            pending.parts.clear();
+        }
+        let pieces = {
+            let slots = pending.parts.entry(key.clone()).or_insert_with(|| vec![None; count]);
+            if slots.len() != count {
+                *slots = vec![None; count];
+            }
+            if let Some(slot) = usize::try_from(part).ok().and_then(|index| slots.get_mut(index)) {
+                *slot = Some(m.body.clone());
+            }
+            if slots.iter().any(Option::is_none) {
+                return None;
+            }
+            slots.iter().filter_map(Clone::clone).collect::<Vec<String>>()
+        };
+        pending.parts.remove(&key);
+        if payload["emptyText"] == true { String::new() } else { pieces.concat() }
+    };
+    if payload["kind"] == "sync" {
+        if let Ok(doc) = serde_json::from_str::<Value>(&text) {
+            for key in ["name", "description", "roster"] {
+                if let Some(value) = doc.get(key) {
+                    payload[key] = value.clone();
+                }
+            }
+        }
+    } else {
+        payload["text"] = json!(text);
+    }
+    Some(payload)
+}
+
+fn part_key(payload: &Value) -> String {
+    format!(
+        "{}:{}:{}:{}:{}",
+        payload["kind"].as_str().unwrap_or(""),
+        payload["spaceId"].as_str().unwrap_or(""),
+        payload["entryId"].as_str().or_else(|| payload["stopId"].as_str()).unwrap_or(""),
+        payload["version"].as_u64().unwrap_or(0),
+        payload["editor"].as_str().unwrap_or("")
+    )
+}
+
+fn handle_sync(hub: &Arc<Hub>, network: &str, m: &Message, payload: &Value) {
+    if m.access == Access::Deny {
+        capture(hub, "sync", "inbound", "denied");
+        return;
+    }
+    let Some(space_id) = payload["spaceId"].as_str().filter(|id| valid_space_id(id)) else {
+        capture(hub, "sync", "inbound", "invalid");
+        return;
+    };
+    let Some(origin) = payload["origin"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        capture(hub, "sync", "inbound", "invalid");
+        return;
+    };
+    let version = payload["version"].as_u64().unwrap_or(1);
+    let deleted = payload["deleted"] == true;
+    let Ok(slot) = hub.network.slot(Some(network)) else {
+        capture(hub, "sync", "inbound", "no_slot");
+        return;
+    };
+    let Some(my_name) = slot.node.name() else {
+        capture(hub, "sync", "inbound", "no_name");
+        return;
+    };
+
+    let existing = find_by_space_id(hub, space_id);
+    let editor = payload["editor"].as_str().unwrap_or("").trim().to_owned();
+    if let Some(prev) = existing.as_ref()
+        && let Some(saved) = prev.shared_space.as_ref()
+    {
+        if !on_this_network(&slot, &saved.network) {
+            capture(hub, "sync", "inbound", "wrong_network");
+            return;
+        }
+        if !is_participant_computer(prev, &m.from.computer) {
+            capture(hub, "sync", "inbound", "unauthorized_peer");
+            return;
+        }
+        if !origin.eq_ignore_ascii_case(&saved.origin) {
+            capture(hub, "sync", "inbound", "unauthorized_peer");
+            return;
+        }
+        if !outranks(version, &editor, saved.version, &saved.editor) {
+            capture(hub, "sync", "inbound", "stale");
+            return;
+        }
+    } else if existing.is_none() {
+        if !m.from.computer.eq_ignore_ascii_case(origin) {
+            capture(hub, "sync", "inbound", "unauthorized_peer");
+            return;
+        }
+        let named = payload["network"].as_str().unwrap_or("");
+        if !named.is_empty() && !on_this_network(&slot, named) {
+            capture(hub, "sync", "inbound", "wrong_network");
+            return;
+        }
+        // A deleted space stays deleted. Knowing its id is not enough to put it back.
+        if hub.store.bot(&bot_id(space_id)).ok().flatten().is_some_and(|row| row.deleted) {
+            capture(hub, "sync", "inbound", "unauthorized_peer");
+            return;
+        }
+    }
+
+    if deleted {
+        let Some(prev) = existing else {
+            capture(hub, "sync", "inbound", "unauthorized_peer");
+            return;
+        };
+        let from_origin = prev.shared_space.as_ref().is_some_and(|s| s.origin.eq_ignore_ascii_case(&m.from.computer));
+        if !from_origin {
+            capture(hub, "sync", "inbound", "unauthorized_peer");
+            return;
+        }
+        super::stop(hub, &prev.id);
+        for member in &prev.members {
+            super::chats::forget(hub, &prev.id, member);
+        }
+        if hub.store.delete_bot(&prev.id).is_ok() {
+            hub.emit_bot(&prev.id);
+        }
+        capture(hub, "sync", "inbound", "deleted");
+        return;
+    }
+
+    let raw_roster: Vec<RemoteMember> = serde_json::from_value(payload["roster"].clone()).unwrap_or_default();
+    if raw_roster.is_empty() || raw_roster.len() > MAX_ROSTER {
+        capture(hub, "sync", "inbound", "invalid_roster");
+        return;
+    }
+
+    let (local_members, remote_members) = split_roster_for_local(hub, &slot, &my_name, &raw_roster);
+    // Do not let an unsolicited sync create a space on a computer with zero offered local bots in it.
+    if existing.is_none() && local_members.is_empty() {
+        capture(hub, "sync", "inbound", "no_local_member");
+        return;
+    }
+    if local_members.is_empty() && remote_members.is_empty() {
+        capture(hub, "sync", "inbound", "empty");
+        return;
+    }
+
+    let name = payload["name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map_or_else(|| "Shared space".into(), |s| s.chars().take(MAX_NAME_LEN).collect::<String>());
+    let description = payload["description"]
+        .as_str()
+        .map(|s| s.trim().chars().take(MAX_DESC_LEN).collect::<String>())
+        .unwrap_or_default();
+    let net_key = payload["network"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map_or_else(|| slot.node.network_id().unwrap_or_else(|| slot.name.clone()), str::to_owned);
+
+    let cfg = if let Some(mut prev) = existing {
+        let removed: Vec<String> = prev.members.iter().filter(|id| !local_members.contains(id)).cloned().collect();
+        prev.name = name;
+        prev.description = description;
+        prev.members = local_members;
+        prev.remote_members = remote_members;
+        prev.shared_space = Some(SharedSpace {
+            space_id: space_id.to_owned(),
+            network: net_key,
+            origin: origin.to_owned(),
+            editor: editor.clone(),
+            version,
+        });
+        for gone in &removed {
+            super::chats::forget(hub, &prev.id, gone);
+        }
+        prev
+    } else {
+        let id = bot_id(space_id);
+        let mut cfg: BotConfig = match serde_json::from_value(json!({
+            "id": id,
+            "kind": BotKind::Group,
+            "name": name,
+            "description": description,
+            "members": local_members,
+            "remoteMembers": remote_members,
+            "sharedSpace": {
+                "spaceId": space_id,
+                "network": net_key,
+                "origin": origin,
+                "editor": editor,
+                "version": version,
+            },
+        })) {
+            Ok(cfg) => cfg,
+            Err(error) => {
+                tracing::warn!(error = format!("{error:#}"), "couldn't construct synced shared space");
+                capture(hub, "sync", "inbound", "failed");
+                return;
+            }
+        };
+        cfg.created_at = crate::store::now_ms();
+        cfg
+    };
+
+    if let Err(error) = hub.store.save_bot(&cfg) {
+        tracing::warn!(error = format!("{error:#}"), space = %space_id, "couldn't save synced shared space");
+        capture(hub, "sync", "inbound", "failed");
+        return;
+    }
+    hub.emit_bot(&cfg.id);
+    capture(hub, "sync", "inbound", "applied");
+    flush_early(hub, space_id);
+}
+
+fn handle_entry(hub: &Arc<Hub>, network: &str, m: &Message, payload: &Value, buffer: bool) {
+    if m.access == Access::Deny {
+        capture(hub, "entry", "inbound", "denied");
+        return;
+    }
+    let Some(space_id) = payload["spaceId"].as_str().filter(|id| valid_space_id(id)) else {
+        return;
+    };
+    let Some(space) = find_by_space_id(hub, space_id) else {
+        if buffer {
+            hold_early(hub, network, m, payload);
+        }
+        capture(hub, "entry", "inbound", "unknown_space");
+        return;
+    };
+    if !on_space_network(hub, network, &space) {
+        capture(hub, "entry", "inbound", "wrong_network");
+        return;
+    }
+    if !is_participant_computer(&space, &m.from.computer) {
+        capture(hub, "entry", "inbound", "unauthorized_peer");
+        return;
+    }
+    let Some(entry_id) = payload["entryId"].as_str().filter(|id| !id.is_empty() && id.len() <= 128) else {
+        return;
+    };
+    // Strictly allow only passive transcript kinds — never permission or question cards from a peer.
+    let kind = match payload["entryKind"].as_str().unwrap_or_default() {
+        "user" => EntryKind::User,
+        "agent" => EntryKind::Agent,
+        "notice" => EntryKind::Notice,
+        _ => {
+            capture(hub, "entry", "inbound", "rejected_kind");
+            return;
+        }
+    };
+    let text = payload["text"].as_str().unwrap_or_default();
+    if text.len() > MAX_ENTRY_TEXT {
+        capture(hub, "entry", "inbound", "too_large");
+        return;
+    }
+    let Ok(slot) = hub.network.slot(Some(network)) else {
+        return;
+    };
+    let my_name = slot.node.name().unwrap_or_default();
+    let mut data = json!({ "text": text });
+    if kind == EntryKind::Agent {
+        data["final"] = json!(true);
+        if let Some(raw_author) = payload["author"].as_str().filter(|s| !s.is_empty()) {
+            data["author"] = json!(localize_author(hub, &slot, &my_name, raw_author));
+        }
+    } else if kind == EntryKind::User {
+        if let Some(sender) = payload["senderComputer"].as_str().filter(|s| !s.is_empty())
+            && !sender.eq_ignore_ascii_case(&my_name)
+        {
+            data["senderComputer"] = json!(sender);
+        }
+    } else if let Some(level) = payload["level"].as_str().filter(|s| !s.is_empty()) {
+        data["level"] = json!(level);
+    }
+    if let Some(reply_to) = payload.get("replyTo").filter(|v| v.is_object()) {
+        data["replyTo"] = localize_reply(hub, &slot, &my_name, reply_to);
+    }
+    // A peer's words stay under the access they arrived with, including a copy saved before the
+    // space existed. A later turn on this computer must not read them at Allow.
+    if m.access.is_ceiling()
+        && let Err(error) = crate::chat::team::conversation::hold(
+            &hub.store,
+            &space.id,
+            payload["senderComputer"].as_str().unwrap_or(&m.from.computer),
+            m.access,
+        )
+    {
+        tracing::warn!(space = %space.id, error = format!("{error:#}"), "couldn't hold shared space ceiling");
+    }
+
+    let lane = Lane::main(&space.id);
+    let turn = hub.store.max_turn(&space.id).max(1);
+    match hub.add_entry_once(entry_id, &lane, kind, turn, &data) {
+        Ok((_, added)) => capture(hub, "entry", "inbound", if added { "applied" } else { "duplicate" }),
+        Err(error) => {
+            tracing::warn!(error = format!("{error:#}"), space = %space_id, "couldn't save synced space entry");
+            capture(hub, "entry", "inbound", "failed");
+        }
+    }
+}
+
+fn handle_post(hub: &Arc<Hub>, network: &str, m: &Message, payload: &Value) {
+    if m.access == Access::Deny {
+        capture(hub, "post", "inbound", "denied");
+        return;
+    }
+    let Some(space_id) = payload["spaceId"].as_str().filter(|id| valid_space_id(id)) else {
+        return;
+    };
+    let Some(space) = find_by_space_id(hub, space_id) else {
+        capture(hub, "post", "inbound", "unknown_space");
+        return;
+    };
+    if !on_space_network(hub, network, &space) {
+        capture(hub, "post", "inbound", "wrong_network");
+        return;
+    }
+    if !is_origin(hub, &space) || !is_participant_computer(&space, &m.from.computer) {
+        capture(hub, "post", "inbound", "unauthorized_peer");
+        return;
+    }
+    let Some(entry_id) = payload["entryId"].as_str().filter(|id| !id.is_empty() && id.len() <= 128) else {
+        return;
+    };
+    let text = payload["text"].as_str().unwrap_or_default().trim();
+    if text.is_empty() || text.len() > MAX_ENTRY_TEXT {
+        capture(hub, "post", "inbound", "invalid_text");
+        return;
+    }
+    let mut data = json!({
+        "text": text,
+        "senderComputer": m.from.computer,
+        "senderAgent": m.from.agent,
+    });
+    if let Some(reply_to) = payload.get("replyTo").filter(|v| v.is_object()) {
+        let Ok(slot) = hub.network.slot(Some(network)) else {
+            capture(hub, "post", "inbound", "no_slot");
+            return;
+        };
+        let my_name = slot.node.name().unwrap_or_default();
+        data["replyTo"] = localize_reply(hub, &slot, &my_name, reply_to);
+    }
+    let lane = Lane::main(&space.id);
+    let turn = hub.store.max_turn(&space.id) + 1;
+    let Ok((entry, added)) = hub.add_entry_once(entry_id, &lane, EntryKind::User, turn, &data) else {
+        capture(hub, "post", "inbound", "failed");
+        return;
+    };
+    if !added {
+        capture(hub, "post", "inbound", "duplicate");
+        return;
+    }
+    if m.access.is_ceiling()
+        && let Err(error) = crate::chat::team::conversation::hold(&hub.store, &space.id, &m.from.computer, m.access)
+    {
+        tracing::warn!(space = %space.id, error = format!("{error:#}"), "couldn't hold shared space ceiling");
+    }
+    broadcast_entry(hub, &space, &entry, Some(&m.from.computer));
+    super::start(hub, &space, lane);
+    capture(hub, "post", "inbound", "started");
+}
+
+/// The origin's room became busy or idle. Peers show that, so Stop is available while the turn runs elsewhere.
+pub fn announce_activity(hub: &Hub, id: &str) {
+    let Ok(Some(row)) = hub.store.bot(id) else {
+        return;
+    };
+    let cfg = &row.config;
+    if !cfg.is_shared_space() || !is_origin(hub, cfg) {
+        return;
+    }
+    let Some(space) = cfg.shared_space.clone() else {
+        return;
+    };
+    let Some(slot) = slot_for_space(hub, &space.network, &cfg.remote_members) else {
+        return;
+    };
+    let Some(my_name) = slot.node.name() else {
+        return;
+    };
+    let peers = peer_targets(&slot, &my_name, &space.origin, &cfg.remote_members, &[]);
+    if peers.is_empty() {
+        return;
+    }
+    let rt = hub.group_runtime(cfg);
+    let status_value = serde_json::json!(rt.status);
+    let word = status_value.as_str().unwrap_or("idle");
+    let snapshot = format!("{word}\n{}\n{}", rt.activity, rt.started_at.unwrap_or(0));
+    let Some(hub) = hub.me() else {
+        return;
+    };
+    if !hub.group_remote.note_announced(id, &snapshot) {
+        return;
+    }
+    let _ = hub.network.send_as(HANDLE);
+    let control = json!({
+        "kind": "activity",
+        "spaceId": space.space_id,
+        "status": word,
+        "activity": rt.activity,
+        "startedAt": rt.started_at,
+    });
+    for (computer, agent) in peers {
+        spawn_space(hub.clone(), slot.node.clone(), computer, agent, control.clone(), " ".to_owned(), "activity");
+    }
+}
+
+fn handle_activity(hub: &Arc<Hub>, network: &str, m: &Message, payload: &Value) {
+    let Some(space_id) = payload["spaceId"].as_str().filter(|id| valid_space_id(id)) else {
+        return;
+    };
+    let Some(space) = find_by_space_id(hub, space_id) else {
+        return;
+    };
+    if !on_space_network(hub, network, &space) {
+        capture(hub, "activity", "inbound", "wrong_network");
+        return;
+    }
+    let from_origin = space.shared_space.as_ref().is_some_and(|s| s.origin.eq_ignore_ascii_case(&m.from.computer));
+    if !from_origin {
+        capture(hub, "activity", "inbound", "unauthorized_peer");
+        return;
+    }
+    let word = payload["status"].as_str().unwrap_or("idle");
+    if word == "idle" {
+        hub.group_remote.clear_shared(hub, &space.id);
+        capture(hub, "activity", "inbound", "stopped");
+        return;
+    }
+    let status = match word {
+        "needsYou" => crate::hub::BotStatus::NeedsYou,
+        "failed" => crate::hub::BotStatus::Failed,
+        _ => crate::hub::BotStatus::Working,
+    };
+    let activity = payload["activity"].as_str().unwrap_or("Working…").to_owned();
+    let started_at = payload["startedAt"].as_i64();
+    hub.group_remote.set_shared(hub, &space.id, status, activity, started_at);
+    capture(hub, "activity", "inbound", "started");
+}
+
+fn handle_stop(hub: &Arc<Hub>, network: &str, m: &Message, payload: &Value) {
+    if m.access == Access::Deny {
+        capture(hub, "stop", "inbound", "denied");
+        return;
+    }
+    let Some(space_id) = payload["spaceId"].as_str().filter(|id| valid_space_id(id)) else {
+        return;
+    };
+    let Some(space) = find_by_space_id(hub, space_id) else {
+        return;
+    };
+    if !on_space_network(hub, network, &space) {
+        capture(hub, "stop", "inbound", "wrong_network");
+        return;
+    }
+    if !is_origin(hub, &space) || !is_participant_computer(&space, &m.from.computer) {
+        capture(hub, "stop", "inbound", "unauthorized_peer");
+        return;
+    }
+    super::stop(hub, &space.id);
+    capture(hub, "stop", "inbound", "stopped");
+}
+
+fn is_participant_computer(space: &BotConfig, computer: &str) -> bool {
+    if space.shared_space.as_ref().is_some_and(|s| s.origin.eq_ignore_ascii_case(computer)) {
+        return true;
+    }
+    space.remote_members.iter().any(|m| m.computer.eq_ignore_ascii_case(computer))
+}
+
+fn split_member_address(address: &str, fallback_computer: &str) -> (String, String) {
+    if let Some((handle, rest)) = address.rsplit_once('@') {
+        let (computer, _) = crate::network::split_computer(rest);
+        let comp = if computer.is_empty() { fallback_computer } else { computer };
+        return (handle.to_owned(), comp.to_owned());
+    }
+    (address.to_owned(), fallback_computer.to_owned())
+}
+
+fn split_roster_for_local(
+    hub: &Hub,
+    slot: &Slot,
+    my_name: &str,
+    roster: &[RemoteMember],
+) -> (Vec<String>, Vec<RemoteMember>) {
+    let mut local_ids = Vec::new();
+    let mut seen_local = HashSet::new();
+    let mut remotes = Vec::new();
+    let mut seen_remote = HashSet::new();
+
+    for member in roster {
+        let (handle, computer) = split_member_address(&member.address, &member.computer);
+        if computer.eq_ignore_ascii_case(my_name) {
+            if let Some(local_id) = hub.network.bot_for(&handle)
+                && let Ok(Some(row)) = hub.store.bot(&local_id)
+                && !row.deleted
+                && !row.config.is_group()
+                && row.config.offered_to_network
+                && seen_local.insert(local_id.clone())
+            {
+                local_ids.push(local_id);
+            }
+            continue;
+        }
+        let target =
+            Target { network: slot.id.clone(), address: Address { agent: handle.clone(), computer: computer.clone() } };
+        let address = hub.network.address_text(&target);
+        if !seen_remote.insert(address.to_ascii_lowercase()) {
+            continue;
+        }
+        let (def_color, def_shape) = RemoteMember::avatar_for(&address);
+        remotes.push(RemoteMember {
+            address,
+            name: if member.name.trim().is_empty() { handle } else { member.name.clone() },
+            computer,
+            avatar_color: if member.avatar_color.is_empty() { def_color } else { member.avatar_color.clone() },
+            avatar_shape: if member.avatar_shape.is_empty() { def_shape } else { member.avatar_shape.clone() },
+        });
+    }
+    (local_ids, remotes)
+}
+
+fn canonical_author(hub: &Hub, my_name: &str, raw: &str) -> String {
+    if raw.contains('@') {
+        let (handle, computer) = split_member_address(raw, my_name);
+        return format!("{handle}@{computer}");
+    }
+    if let Some(handle) = hub.network.handle_of(raw) {
+        return format!("{handle}@{my_name}");
+    }
+    if let Ok(Some(row)) = hub.store.bot(raw) {
+        return format!("{}@{my_name}", handles::handle(&row.config.name));
+    }
+    raw.to_owned()
+}
+
+fn localize_author(hub: &Hub, slot: &Slot, my_name: &str, raw: &str) -> String {
+    if raw == "user" {
+        return "user".to_owned();
+    }
+    let (handle, computer) = split_member_address(raw, my_name);
+    if computer.eq_ignore_ascii_case(my_name)
+        && let Some(local_id) = hub.network.bot_for(&handle)
+    {
+        return local_id;
+    }
+    let target = Target { network: slot.id.clone(), address: Address { agent: handle, computer } };
+    hub.network.address_text(&target)
+}
+
+fn peer_targets(
+    slot: &Slot,
+    my_name: &str,
+    origin: &str,
+    remotes: &[RemoteMember],
+    previous: &[RemoteMember],
+) -> Vec<(String, String)> {
+    let mut computers = BTreeSet::new();
+    for m in remotes.iter().chain(previous) {
+        if !m.computer.is_empty() && !m.computer.eq_ignore_ascii_case(my_name) {
+            computers.insert(m.computer.clone());
+        }
+    }
+    if !origin.is_empty() && !origin.eq_ignore_ascii_case(my_name) {
+        computers.insert(origin.to_owned());
+    }
+    computers
+        .into_iter()
+        .filter_map(|computer| {
+            let anchor = anchor_agent(slot, &computer, remotes, previous)?;
+            Some((computer, anchor))
+        })
+        .collect()
+}
+
+fn anchor_agent(slot: &Slot, computer: &str, remotes: &[RemoteMember], previous: &[RemoteMember]) -> Option<String> {
+    if let Some(m) = remotes.iter().chain(previous).find(|m| m.computer.eq_ignore_ascii_case(computer)) {
+        let (handle, _) = split_member_address(&m.address, computer);
+        if !handle.is_empty() {
+            return Some(handle);
+        }
+    }
+    slot.node
+        .directory()
+        .into_iter()
+        .find(|p| p.name.eq_ignore_ascii_case(computer))
+        .and_then(|p| p.agents.into_iter().next().map(|a| a.id))
+}
+
+fn offline_notice(hub: &Hub, group_id: &str, origin: &str) {
+    let lane = Lane::main(group_id);
+    let turn = hub.store.max_turn(group_id);
+    let _ = hub.add_entry(
+        &lane,
+        EntryKind::Notice,
+        turn,
+        &json!({
+            "text": format!("{origin} is offline right now."),
+            "level": "info",
+        }),
+    );
+}
+
+fn quote_for_wire(hub: &Hub, my_name: &str, reply: Option<&Value>) -> Value {
+    let Some(reply) = reply.filter(|v| v.is_object()) else {
+        return Value::Null;
+    };
+    let mut quoted = reply.clone();
+    if let Some(author) = quoted["author"].as_str().filter(|author| *author != "user" && !author.is_empty()) {
+        quoted["author"] = json!(canonical_author(hub, my_name, author));
+    }
+    quoted
+}
+
+fn localize_reply(hub: &Hub, slot: &Slot, my_name: &str, reply: &Value) -> Value {
+    let mut quoted = reply.clone();
+    if let Some(author) = quoted["author"].as_str().filter(|author| !author.is_empty()) {
+        quoted["author"] = json!(localize_author(hub, slot, my_name, author));
+    }
+    quoted
+}
+
+/// The letter arrived on the network this space belongs to. Computer names are not unique across
+/// networks, so a same-named computer elsewhere cannot post, stop, or write the transcript.
+fn on_space_network(hub: &Hub, arrival: &str, space: &BotConfig) -> bool {
+    let Some(saved) = space.shared_space.as_ref() else {
+        return true;
+    };
+    let Ok(slot) = hub.network.slot(Some(arrival)) else {
+        return false;
+    };
+    on_this_network(&slot, &saved.network)
+}
+
+/// A real letter fits in [`MAX_PARTS`]. A larger count is refused before any buffer is allocated.
+fn part_count_ok(parts: u64) -> bool {
+    (1..=MAX_PARTS).contains(&parts)
+}
+
+fn on_this_network(slot: &Slot, network: &str) -> bool {
+    network.is_empty()
+        || slot.node.network_id().as_deref() == Some(network)
+        || slot.name.eq_ignore_ascii_case(network)
+        || slot.id == network
+}
+
+/// How `agent` on `computer` may address `member` on this computer. A shared space's post is
+/// admitted for one anchor bot; each other local member is checked on its own before it is asked.
+pub(super) fn access_to_member(
+    hub: &Hub,
+    group: &BotConfig,
+    computer: &str,
+    agent: &str,
+    member: &BotConfig,
+) -> Access {
+    let Some(space) = group.shared_space.as_ref() else {
+        return Access::Allow;
+    };
+    let Some(slot) = slot_for_space(hub, &space.network, &group.remote_members) else {
+        return Access::Deny;
+    };
+    let handle = hub.network.handle_of(&member.id).unwrap_or_else(|| handles::handle(&member.name));
+    codync_network::rules::access(&slot.node.rules(), slot.node.default_access(), computer, agent, &handle)
+}
+
+fn hold_early(hub: &Arc<Hub>, network: &str, m: &Message, payload: &Value) {
+    let mut pending = hub.space_pending.locked();
+    if pending.early.len() >= MAX_HELD {
+        pending.early.remove(0);
+    }
+    pending.early.push(EarlyEntry {
+        network: network.to_owned(),
+        agent: m.from.agent.clone(),
+        computer: m.from.computer.clone(),
+        access: m.access,
+        payload: payload.clone(),
+    });
+}
+
+fn flush_early(hub: &Arc<Hub>, space_id: &str) {
+    let ready: Vec<EarlyEntry> = {
+        let mut pending = hub.space_pending.locked();
+        let (mine, rest) = std::mem::take(&mut pending.early)
+            .into_iter()
+            .partition(|entry| entry.payload["spaceId"].as_str() == Some(space_id));
+        pending.early = rest;
+        mine
+    };
+    for entry in ready {
+        let message = Message {
+            id: String::new(),
+            from: Address { agent: entry.agent, computer: entry.computer },
+            to: String::new(),
+            body: String::new(),
+            wake: false,
+            reply_to: None,
+            hops: 0,
+            meta: None,
+            access: entry.access,
+        };
+        handle_entry(hub, &entry.network, &message, &entry.payload, false);
+    }
+}
+
+fn spawn_space(
+    hub: Arc<Hub>,
+    node: Arc<codync_network::Node>,
+    computer: String,
+    agent: String,
+    control: Value,
+    body: String,
+    kind: &'static str,
+) {
+    tokio::spawn(async move {
+        let outcome = send_parts(&node, &computer, &agent, &control, &body).await;
+        if outcome == "failed" {
+            tracing::warn!(peer = %computer, kind, "shared space letter failed");
+        }
+        capture(&hub, kind, "outbound", outcome);
+    });
+}
+
+async fn send_parts(
+    node: &codync_network::Node,
+    computer: &str,
+    agent: &str,
+    control: &Value,
+    body: &str,
+) -> &'static str {
+    let pieces = text_chunks(body);
+    let parts = pieces.len();
+    let mut outcome = "delivered";
+    for (part, piece) in pieces.into_iter().enumerate() {
+        let mut space = control.clone();
+        space["part"] = json!(part);
+        space["parts"] = json!(parts);
+        let meta = json!({"sync": true, META_KEY: space});
+        let mut letter =
+            Letter::new(HANDLE, Address { agent: agent.to_owned(), computer: computer.to_owned() }, piece).meta(meta);
+        letter.wake = false;
+        match node.send(letter).await {
+            Ok(Sent::Delivered) => {}
+            Ok(Sent::Queued) => outcome = "queued",
+            Err(error) => {
+                tracing::warn!(peer = %computer, error = format!("{error:#}"), "shared space letter failed");
+                return "failed";
+            }
+        }
+    }
+    outcome
+}
+
+/// Publishes one finished line of a shared space this computer coordinates. Tool replies
+/// (`send_message`) and the turn's own final text both come through here.
+pub fn broadcast_saved(hub: &Arc<Hub>, entry: &Entry) {
+    let share = matches!(entry.kind.as_str(), "user" | "notice") || entry.data["final"] == true;
+    if !share {
+        return;
+    }
+    let Ok(Some(row)) = hub.store.bot(&entry.bot_id) else {
+        return;
+    };
+    if row.config.is_shared_space() && is_origin(hub, &row.config) {
+        broadcast_entry(hub, &row.config, entry, None);
+    }
+}
+
+fn capture(hub: &Hub, kind: &str, direction: &str, outcome: &str) {
+    let props = json!({
+        "kind": kind,
+        "direction": direction,
+        "outcome": outcome,
+    });
+    analytics::capture(hub, Event::SharedSpaceSynced, props.as_object().cloned().unwrap_or_default());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{editor_after, outranks, text_chunks};
+
+    #[test]
+    fn a_later_version_replaces_an_earlier_one() {
+        assert!(outranks(2, "a", 1, "z"));
+        assert!(!outranks(1, "z", 2, "a"));
+    }
+
+    #[test]
+    fn equal_versions_keep_the_editor_that_sorts_later() {
+        assert!(outranks(2, "mac-mini", 2, "laptop"));
+        assert!(!outranks(2, "laptop", 2, "mac-mini"));
+        assert!(!outranks(2, "Laptop", 2, "laptop"));
+        assert!(editor_after("zed", ""));
+        assert!(!editor_after("", "zed"));
+        assert!(!editor_after("", ""));
+    }
+
+    #[test]
+    fn message_text_splits_on_the_wire_limit_and_char_boundaries() {
+        let limit = codync_network::MAX_BODY;
+        let long = "a".repeat(limit + 10);
+        let chunks = text_chunks(&long);
+        assert_eq!(chunks.len(), 2);
+        assert!(chunks.iter().all(|chunk| chunk.len() <= limit));
+        assert_eq!(chunks.concat(), long);
+
+        let han = "字".repeat(limit / 3 + 2);
+        let split = text_chunks(&han);
+        assert!(split.len() > 1);
+        assert!(split.iter().all(|chunk| chunk.len() <= limit && chunk.is_char_boundary(chunk.len())));
+        assert_eq!(split.concat(), han);
+
+        assert_eq!(text_chunks(""), vec![" ".to_owned()]);
+    }
+
+    #[test]
+    fn a_letter_may_arrive_in_only_a_few_parts() {
+        assert!(super::part_count_ok(1));
+        assert!(super::part_count_ok(4), "256 KiB of text still fits");
+        assert!(super::part_count_ok(super::MAX_PARTS));
+        assert!(!super::part_count_ok(super::MAX_PARTS + 1));
+        assert!(!super::part_count_ok(1_000_000_000));
+    }
+
+    #[test]
+    fn a_shared_space_refuses_a_roster_its_peers_would_drop() {
+        assert!(super::roster_fits(32, 0));
+        assert!(super::roster_fits(20, 12));
+        assert!(!super::roster_fits(20, 13));
+        assert!(!super::roster_fits(33, 0));
+    }
+}

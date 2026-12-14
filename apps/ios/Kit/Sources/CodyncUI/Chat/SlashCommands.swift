@@ -256,10 +256,23 @@ enum SlashCommands {
 
 /// The `@partial` being typed at the end of a group's draft, if any. A member's full name and its space end it, so the
 /// list doesn't stay up for a longer name that holds this one.
+/// A remote member's id is its `handle@computer` address. Picking it inserts that, not the shared display name.
+func mentionToken(_ member: Bot) -> String {
+    member.id.contains("@") ? member.id : member.name
+}
+
+/// The computer a remote member runs on, so two bots with the same name can be told apart.
+func mentionDetail(_ member: Bot) -> String {
+    member.id.contains("@") && !member.cwd.isEmpty ? member.cwd : member.description
+}
+
 func mentionQuery(_ draft: String, members: [Bot]) -> String? {
     guard let at = draft.lastIndex(of: "@") else { return nil }
     if at > draft.startIndex, !draft[draft.index(before: at)].isWhitespace { return nil }
     let query = String(draft[draft.index(after: at)...])
     if query.first?.isWhitespace == true || query.contains(where: \.isNewline) || query.count > 24 { return nil }
-    return members.contains { query.lowercased() == "\($0.name.lowercased()) " } ? nil : query
+    let done = members.contains {
+        query.lowercased() == "\($0.name.lowercased()) " || query.lowercased() == "\(mentionToken($0).lowercased()) "
+    }
+    return done ? nil : query
 }

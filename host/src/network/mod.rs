@@ -9,7 +9,7 @@
 //! bot requests (`chat::team::remote`).
 
 mod api;
-mod handles;
+pub(crate) mod handles;
 pub(crate) mod saved;
 pub mod sessions;
 
@@ -454,8 +454,9 @@ pub fn publish(hub: &Hub) {
 fn given_handles(store: &crate::store::Store) -> HashMap<String, String> {
     let mut given: HashMap<String, String> =
         store.kv_get(KV_HANDLES).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
-    // The cloud assistant's address name never goes to a bot (`chat::team::assistant::HANDLE`).
+    // The cloud assistant's and cross-machine group room's address names never go to a bot.
     given.entry(crate::chat::team::assistant::HANDLE.into()).or_insert_with(|| "assistant".into());
+    given.entry(crate::chat::group::remote::HANDLE.into()).or_insert_with(|| "group".into());
     given
 }
 

@@ -327,6 +327,11 @@ impl Node {
 
     /// Sends a letter from one of the agents this computer offers. An answer (`reply_to`) may also
     /// come from one it no longer offers: renamed or gone while it worked, it still says how it ended.
+    /// Drops a letter that [`send`](Self::send) queued because the other computer was away.
+    pub fn forget_queued(&self, id: &str) -> bool {
+        self.inner.forget_letter(id)
+    }
+
     pub async fn send(&self, letter: Letter) -> Result<Sent> {
         let sender = |from: &str| {
             self.inner.offered().iter().any(|a| a.id == from) || locked(&self.inner.senders).iter().any(|s| s == from)

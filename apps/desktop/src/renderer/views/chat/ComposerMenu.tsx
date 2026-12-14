@@ -7,6 +7,7 @@ import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import type { Caret } from './command-capsules'
 import type { SlashCommand } from './slash-commands'
+import { mentionDetail } from './mentions'
 
 interface ComposerMenuState<T> {
   shown: T[]
@@ -128,6 +129,6 @@ export function MentionMenu({ menu }: { menu: ComposerMenuState<Bot> }) {
     key: m.id,
     icon: <BotAvatar bot={m} size={18} animated={false} />,
     title: m.name,
-    detail: m.description,
+    detail: mentionDetail(m),
   })} />
 }

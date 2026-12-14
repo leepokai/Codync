@@ -476,7 +476,7 @@ public struct DirItem: Codable, Hashable, Sendable, Identifiable {
     public var id: String { path }
 }
 
-/// Create / update payload for a group chat.
+/// Create / update payload for a group chat or Shared Space.
 public struct GroupDraft: Codable, Hashable, Sendable {
     public var id: String?
     public var kind = "group"
@@ -484,14 +484,16 @@ public struct GroupDraft: Codable, Hashable, Sendable {
     /// What the group is for; its bots are told.
     public var description = ""
     public var members: [String]
+    public var remoteMembers: [Bot.RemoteMember]?
     public var pinned: Bool?
     /// The group's limits (`groupRounds`, `groupReplies`); nil where the host has none, so it isn't sent.
     public var limits: [String: Limit]?
 
-    public init(name: String, description: String = "", members: [String]) {
+    public init(name: String, description: String = "", members: [String], remoteMembers: [Bot.RemoteMember] = []) {
         self.name = name
         self.description = description
         self.members = members
+        self.remoteMembers = remoteMembers.isEmpty ? nil : remoteMembers
     }
 
     public init(_ group: Bot) {
@@ -499,6 +501,7 @@ public struct GroupDraft: Codable, Hashable, Sendable {
         name = group.name
         description = group.description
         members = group.members
+        remoteMembers = group.remoteMembers.isEmpty ? nil : group.remoteMembers
         pinned = group.pinned
         limits = group.limits
     }

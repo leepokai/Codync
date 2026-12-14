@@ -584,7 +584,7 @@ private fun rosterFace(bot: Bot, state: AppState, logos: Boolean, style: AgentPo
         }
         bot.status == "failed" -> Text(messagePreview(bot.lastMessage ?: "Something went wrong"), style = Type.subheadline, color = Palette.danger,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        else -> Text(messagePreview(bot.lastMessage ?: if (bot.kind == "group") "${bot.members.size} bots"
+        else -> Text(messagePreview(bot.lastMessage ?: if (bot.kind == "group") "${bot.groupMemberCount} bots"
             else "${backendName(state, bot.backend)} · ${bot.folderName ?: tr("Own folder")}"),
             style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

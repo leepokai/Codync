@@ -23,4 +23,39 @@ class ManagementTest {
                 Bot("nested", "Team", kind = "group"), Bot("deleted", "Gone", deleted = true))) }
         }
     }
+
+    @Test fun `shared spaces accept remote members alongside local bots and group peer bots by computer`() {
+        val roster = listOf(Bot("a", "agent a"))
+        val remote = RemoteMember("agent-b@mac-b", "Agent b", "mac-b", "coral", "star")
+        val draft = GroupDraft(name = "", members = listOf("a"), remoteMembers = listOf(remote))
+        val payload = draft.body(roster)
+        assertEquals("agent a, Agent b", payload.getValue("name").jsonPrimitive.content)
+        assertEquals(1, payload.getValue("remoteMembers").jsonArray.size)
+
+        val space = Bot("space-1", "work", kind = "group", members = listOf("a"), remoteMembers = listOf(remote), sharedSpace = SharedSpace("1", "home", "mac-a", 1))
+        assertTrue(space.isSharedSpace)
+        assertEquals(2, space.groupMemberCount)
+        assertEquals(2, space.memberBots(roster).size)
+
+        val network = NetworkView(
+            joined = true,
+            networks = listOf(
+                NetworkInfo(
+                    id = "n1",
+                    name = "home",
+                    computers = listOf(
+                        NetworkComputer("mac-a", me = true, online = true, agents = listOf(NetworkAgent("a", "agent a", "codync"))),
+                        NetworkComputer("mac-b", me = false, online = true, agents = listOf(
+                            NetworkAgent("agent-b", "Agent b", "codync", "agent-b@mac-b", "coral", "star"),
+                            NetworkAgent("cli", "CLI", "claude"),
+                        )),
+                    ),
+                ),
+            ),
+        )
+        val groups = network.remoteBotGroups()
+        assertEquals(1, groups.size)
+        assertEquals("mac-b", groups[0].computer)
+        assertEquals(listOf("agent-b@mac-b"), groups[0].bots.map(RemoteMember::address))
+    }
 }

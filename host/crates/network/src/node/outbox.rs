@@ -31,6 +31,15 @@ impl Inner {
         Ok(())
     }
 
+    /// Drops a letter still waiting to be delivered. A turn that gave up because the computer was
+    /// away must not run later, when that computer answers and the outbox flushes.
+    pub(super) fn forget_letter(&self, id: &str) -> bool {
+        let mut outbox = locked(&self.outbox);
+        let before = outbox.len();
+        outbox.retain(|queued| queued.envelope.id != id);
+        outbox.len() != before
+    }
+
     /// Sends what waited for `id`, in order, now that it answered.
     pub(super) fn flush(self: Arc<Self>, id: EndpointId) {
         let waiting: Vec<Queued> = {

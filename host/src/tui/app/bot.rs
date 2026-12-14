@@ -152,6 +152,10 @@ pub struct Bot {
     /// A conversation's other side when it isn't a bot here: its id (its entries' author) and name.
     pub peer: Option<(String, String)>,
     pub members: Vec<String>,
+    /// Bots on other computers in this group (`codync-network`).
+    pub remote_members: Vec<crate::store::RemoteMember>,
+    /// Present when this group is a Shared Space synchronized across computers in `codync-network`.
+    pub shared_space: Option<crate::store::SharedSpace>,
     /// Where the running turn talks: a chat (`None` = its own).
     pub working_chat: Option<String>,
     /// Its event box: the working tasks, then the waiting in the order they will be taken, then those ended in the
@@ -435,6 +439,8 @@ impl Bot {
                 .zip(v["conversation"]["peer"]["name"].as_str())
                 .map(|(id, name)| (id.to_owned(), name.to_owned())),
             members: strs(&v["members"]),
+            remote_members: serde_json::from_value(v["remoteMembers"].clone()).unwrap_or_default(),
+            shared_space: serde_json::from_value(v["sharedSpace"].clone()).ok().flatten(),
             working_chat: v["workingChat"].as_str().map(str::to_owned),
             work: WorkTask::list(&v["work"]),
             max_threads: work::Threads::parse(v.get("maxThreads")),

@@ -164,7 +164,54 @@ data class NetworkComputer(
 }
 
 @Serializable
-data class NetworkAgent(val id: String, val name: String = id)
+data class NetworkAgent(
+    val id: String,
+    val name: String = id,
+    val kind: String? = null,
+    val address: String? = null,
+    val avatarColor: String? = null,
+    val avatarShape: String? = null,
+)
+
+/** A peer computer's offered Codync bots available to pull into a Shared Space. */
+data class RemoteBotGroup(val computer: String, val online: Boolean, val bots: List<RemoteMember>)
+
+/** Extracts peer computers' offered Codync bots grouped by computer. */
+fun NetworkView?.remoteBotGroups(existing: List<RemoteMember> = emptyList()): List<RemoteBotGroup> {
+    val order = mutableListOf<String>()
+    val byComputer = linkedMapOf<String, MutableList<RemoteMember>>()
+    val onlineMap = mutableMapOf<String, Boolean>()
+    val seen = mutableSetOf<String>()
+    val nets = this?.networks.orEmpty()
+    val several = nets.size > 1
+    for (net in nets) {
+        for (comp in net.computers) {
+            if (comp.me) continue
+            for (agent in comp.agents) {
+                if (agent.kind != null && agent.kind != "codync") continue
+                val address = agent.address ?: if (several && net.name.isNotEmpty()) "${agent.id}@${comp.name}.${net.name}" else "${agent.id}@${comp.name}"
+                if (!seen.add(address.lowercase())) continue
+                val member = RemoteMember(
+                    address = address,
+                    name = agent.name.ifEmpty { agent.id },
+                    computer = comp.name,
+                    avatarColor = agent.avatarColor ?: "blue",
+                    avatarShape = agent.avatarShape ?: "blob",
+                )
+                val list = byComputer.getOrPut(comp.name) { order.add(comp.name); mutableListOf() }
+                list.add(member)
+                if (comp.online) onlineMap[comp.name] = true
+            }
+        }
+    }
+    for (member in existing) {
+        if (!seen.add(member.address.lowercase())) continue
+        val comp = member.computer.ifEmpty { "Remote" }
+        val list = byComputer.getOrPut(comp) { order.add(comp); mutableListOf() }
+        list.add(member)
+    }
+    return order.map { comp -> RemoteBotGroup(comp, onlineMap[comp] == true, byComputer[comp].orEmpty()) }
+}
 
 /** `{fromComputer, fromAgent, toAgent, access}`, `*` meaning any. */
 @Serializable

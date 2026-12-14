@@ -212,6 +212,11 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     #expect(mentionQuery("meet @ home", members: members) == nil, "an @ and a space is ordinary text")
     #expect(mentionQuery("@alpha ", members: members) == nil)
     #expect(mentionQuery("@Alpha T", members: members) == "Alpha T", "a longer name can still be typed")
+    let laptop = try bot(#"{"id":"lead@laptop","name":"Lead","cwd":"laptop"}"#)
+    let desk = try bot(#"{"id":"lead@desk","name":"Lead","cwd":"desk"}"#)
+    #expect(mentionToken(laptop) == "lead@laptop")
+    #expect(mentionDetail(laptop) == "laptop")
+    #expect(mentionQuery("@lead@laptop ", members: [laptop, desk]) == nil)
 }
 
 @MainActor @Test func theCommandListHugsItsRowsAndScrollsPastItsCap() {

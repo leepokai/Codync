@@ -215,6 +215,12 @@ pub async fn listen(hub: Arc<Hub>, network: String, mut inbox: mpsc::Receiver<Me
 }
 
 fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> Result<()> {
+    if crate::chat::group::space::take(hub, network, m) {
+        return Ok(());
+    }
+    if crate::chat::group::remote::take_reply(hub, m) {
+        return Ok(());
+    }
     if let Some((id, waiter)) = m.reply_to.as_deref().and_then(|id| Some((id, hub.waiting.take_for(id, None)?))) {
         let status = m.meta.as_ref().and_then(|meta| serde_json::from_value(meta["codync"].clone()).ok());
         let from = hub.network.address_text(&Target { network: network.to_owned(), address: m.from.clone() });
@@ -236,6 +242,14 @@ fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> Result<()> {
         }
         Ok((bot, m.access))
     });
+    if let Some(handled) = crate::chat::group::remote::take_inbound(
+        hub,
+        network,
+        m,
+        target.as_ref().cloned().map_err(|e| anyhow!("{e:#}")),
+    ) {
+        return handled;
+    }
     match target {
         // A note, or a reply this computer no longer waits for (it restarted): the chat shows it.
         Ok((target, _)) if !m.wake || m.reply_to.is_some() => {

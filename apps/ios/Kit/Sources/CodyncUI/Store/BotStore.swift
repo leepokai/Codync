@@ -403,16 +403,38 @@ public final class BotStore {
         refetched == nil && !historyComplete.contains(botId) && chat(botId).contains { $0.seq > 0 && $0.seq != Int64.max }
     }
 
-    /// A group's bots that still exist.
-    public func members(of group: Bot) -> [Bot] { group.members.compactMap { bots[$0] } }
+    /// A group's bots that still exist (local bots on this computer plus remote bots on `codync-network`).
+    public func members(of group: Bot) -> [Bot] {
+        group.members.compactMap { bots[$0] } + group.remoteMembers.map(Bot.remote)
+    }
+
+    /// Finds a local bot or a remote member's display bot for an entry's author id.
+    public func authorBot(_ id: String?) -> Bot? {
+        guard let id else { return nil }
+        if let local = bots[id] { return local }
+        let lower = id.lowercased()
+        for bot in bots.values {
+            if let remote = bot.remoteMembers.first(where: { $0.address.lowercased() == lower }) {
+                return Bot.remote(remote)
+            }
+        }
+        return nil
+    }
 
     /// The conversations between two bots: in no list, but their waiting cards still count.
     public var conversations: [Bot] { bots.values.filter(\.isConversation) }
 
-    /// Display name of an entry's author; one that isn't this computer's is the other side of a conversation.
+    /// Display name of an entry's author; one that isn't this computer's is a remote member or conversation peer.
     public func authorName(_ id: String?) -> String {
-        id.flatMap { id in bots[id]?.name ?? conversations.lazy.compactMap(\.conversation?.peer).first { $0.id == id }?.name }
-            ?? "A deleted bot"
+        guard let id else { return "A deleted bot" }
+        if let local = bots[id] { return local.name }
+        let lower = id.lowercased()
+        for bot in bots.values {
+            if let remote = bot.remoteMembers.first(where: { $0.address.lowercased() == lower }) {
+                return remote.computer.isEmpty ? remote.name : "\(remote.name) · \(remote.computer)"
+            }
+        }
+        return conversations.lazy.compactMap(\.conversation?.peer).first { $0.id == id }?.name ?? "A deleted bot"
     }
 
     /// The model list `login` offers as this computer gave it last.

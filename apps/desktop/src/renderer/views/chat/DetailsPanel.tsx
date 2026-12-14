@@ -1,5 +1,5 @@
 import { closeView, conversationTab, isConversationTab, isPlanTab, isThreadTab, multiView, PANEL_VIEWS, panelLayout, planTab, showChooser, showView, threadTab, toggleSplit, type ConversationTab, type PanelView, type ThreadTab } from '@shared/panel-layout'
-import { isGroup, isWorking, type Bot } from '@shared/models'
+import { groupMemberCount, isGroup, isSharedSpace, isWorking, type Bot } from '@shared/models'
 import type { WorkTask } from '@shared/work'
 import { createContext, useState, type ReactNode } from 'react'
 import { AgentIcon } from '../../components/AgentIcon'
@@ -199,15 +199,17 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
 
 /** The bot's avatar and name, and what runs it (a group: how many bots it has). */
 function Identity({ bot }: { bot: Bot }) {
+  const tr = useTr()
   const store = useStore()
   const group = isGroup(bot)
+  const count = groupMemberCount(bot)
   return (
     <div className="details-identity">
       {group ? <GroupAvatar members={store.members(bot)} size={48} /> : <div className="avatar-frame"><BotAvatar bot={bot} size={48} />{bot.lead ? <LeadAgentBadge size={24} interactive /> : null}</div>}
       <span className="details-name">{bot.name}</span>
       <span className="details-subtitle">
         {group ? (
-          `${bot.members.length} ${bot.members.length === 1 ? 'bot' : 'bots'}`
+          `${isSharedSpace(bot) ? `${tr('Shared space')} · ` : ''}${count} ${count === 1 ? 'bot' : 'bots'}`
         ) : (
           <>
             <AgentIcon registry={store.agentRegistry(bot.backend)} size={12} />
@@ -226,18 +228,28 @@ function GroupMembersList({ group, editGroup }: { group: Bot; editGroup: () => v
   const store = useStore()
   return (
     <div className="details-members">
-      {store.members(group).map((bot) => (
-        <div key={bot.id} className="member-row removable">
-          <button className="member-open press" title={tr("Open {name}'s own chat").replaceAll('{name}', () => bot.name)} onClick={() => store.setSelection(bot.id)}>
-            <BotAvatar bot={bot} size={32} />
-            <VStack as="span" gap={1} grow>
-              <span className="member-name">{bot.name}</span>
-              {isWorking(bot) ? <Text size="compactSecondary" tone="secondary" className="member-name">{tr(bot.activity || 'Working…')}</Text> : null}
-            </VStack>
-          </button>
-          {group.members.length > 1 && !group.conversation ? <IconButton title={tr('Remove {name} from the group').replaceAll('{name}', () => bot.name)} icon="xmark" onClick={() => store.removeMember(group, bot.id)} /> : null}
-        </div>
-      ))}
+      {store.members(group).map((bot) => {
+        const local = store.bots.has(bot.id)
+        const total = groupMemberCount(group)
+        return (
+          <div key={bot.id} className="member-row removable">
+            <button
+              className="member-open press"
+              disabled={!local}
+              title={local ? tr("Open {name}'s own chat").replaceAll('{name}', () => bot.name) : bot.cwd}
+              onClick={() => { if (local) store.setSelection(bot.id) }}
+            >
+              <BotAvatar bot={bot} size={32} animated={local} />
+              <VStack as="span" gap={1} grow>
+                <span className="member-name">{bot.name}</span>
+                {!local && bot.cwd ? <Text size="compactSecondary" tone="secondary" className="member-name">{bot.cwd}</Text> : null}
+                {local && isWorking(bot) ? <Text size="compactSecondary" tone="secondary" className="member-name">{tr(bot.activity || 'Working…')}</Text> : null}
+              </VStack>
+            </button>
+            {total > 1 && !group.conversation ? <IconButton title={tr('Remove {name} from the group').replaceAll('{name}', () => bot.name)} icon="xmark" onClick={() => store.removeMember(group, bot.id)} /> : null}
+          </div>
+        )
+      })}
       {group.conversation ? null : (
         <button className="member-row press" onClick={editGroup}>
           <span className="member-add-icon">

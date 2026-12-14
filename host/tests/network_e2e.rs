@@ -840,3 +840,133 @@ async fn an_agents_hook_tells_its_session_of_new_mail_in_the_shape_its_agent_rea
     assert!(text.contains("1 letter(s)"), "{grok_told}");
     assert_eq!(host.call("agentCall", tool("codex", "t1", "whoami", json!({}))).await["tier"], "turn");
 }
+
+#[tokio::test]
+async fn shared_space_syncs_roster_and_messages_across_two_computers() {
+    let (desk, laptop, reviewer, lead) = two_computers().await;
+
+    // 1. Wait until desk sees laptop's offered Lead bot with canonical address & avatar metadata.
+    let remote_lead = tokio::time::timeout(Duration::from_secs(40), async {
+        loop {
+            let view = desk.call("networkView", json!({})).await;
+            if let Some(agent) = view["networks"][0]["computers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|c| c["name"] == "laptop")
+                .and_then(|c| c["agents"].as_array())
+                .into_iter()
+                .flatten()
+                .find(|a| a["name"] == "Lead")
+            {
+                return agent.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+    })
+    .await
+    .expect("desk never saw laptop's offered Lead bot");
+    let lead_address = remote_lead["address"].as_str().expect("address is present").to_owned();
+    assert_eq!(lead_address, "lead@laptop");
+
+    // 2. Desk creates a Shared Space ("work") with local Reviewer + remote Lead@laptop.
+    let created = desk
+        .call(
+            "createBot",
+            json!({
+                "kind": "group",
+                "name": "work",
+                "members": [reviewer],
+                "remoteMembers": [{
+                    "address": lead_address,
+                    "name": "Lead",
+                    "computer": "laptop",
+                    "avatarColor": remote_lead["avatarColor"].as_str().unwrap_or("blue"),
+                    "avatarShape": remote_lead["avatarShape"].as_str().unwrap_or("blob"),
+                }],
+            }),
+        )
+        .await;
+    let space_id = created["bot"]["id"].as_str().expect("space bot id").to_owned();
+    assert!(space_id.starts_with("space-"), "expected space-* id: {created}");
+    assert_eq!(created["bot"]["sharedSpace"]["origin"], "desk");
+
+    // 3. Laptop automatically receives the synced Shared Space with Lead local and Reviewer remote.
+    let synced_on_laptop = tokio::time::timeout(Duration::from_secs(40), async {
+        loop {
+            let snap = common::snapshot(&laptop.base, &laptop.token).await;
+            if let Some(bot) = snap["bots"].as_array().expect("bots").iter().find(|b| b["id"] == space_id) {
+                return bot.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+    })
+    .await
+    .expect("laptop never received the synced Shared Space");
+    assert_eq!(synced_on_laptop["name"], "work");
+    assert_eq!(synced_on_laptop["members"], json!([lead]));
+    assert_eq!(synced_on_laptop["remoteMembers"].as_array().expect("remoteMembers").len(), 1);
+    assert_eq!(synced_on_laptop["remoteMembers"][0]["address"], "reviewer@desk");
+
+    // 4. Desk posts "@Lead hello from desk": Lead runs on laptop and reply syncs to both machines.
+    desk.call("send", json!({"botId": space_id, "text": "@Lead hello from desk"})).await;
+    let desk_reply = desk
+        .wait_for(&space_id, |e| {
+            is_final(e)
+                && e["data"]["author"] == "lead@laptop"
+                && e["data"]["text"].as_str().unwrap_or_default().contains("reply: group")
+        })
+        .await;
+    assert_eq!(desk_reply["data"]["author"], "lead@laptop");
+
+    // Laptop gets both the desk user message (with senderComputer: "desk") and localized Lead reply.
+    let laptop_user = laptop
+        .wait_for(&space_id, |e| {
+            e["kind"] == "user" && e["data"]["text"].as_str().unwrap_or_default().contains("hello from desk")
+        })
+        .await;
+    assert_eq!(laptop_user["data"]["senderComputer"], "desk");
+    let laptop_lead_reply = laptop
+        .wait_for(&space_id, |e| {
+            is_final(e)
+                && e["data"]["author"] == lead
+                && e["data"]["text"].as_str().unwrap_or_default().contains("reply: group")
+        })
+        .await;
+    assert_eq!(laptop_lead_reply["data"]["author"], lead);
+
+    // 5. Laptop (non-origin) posts "@Reviewer hello from laptop": forwarded to desk (origin),
+    //    Reviewer runs on desk, and Reviewer's reply syncs back to laptop.
+    laptop.call("send", json!({"botId": space_id, "text": "@Reviewer hello from laptop"})).await;
+    let desk_from_laptop = desk
+        .wait_for(&space_id, |e| {
+            e["kind"] == "user" && e["data"]["text"].as_str().unwrap_or_default().contains("hello from laptop")
+        })
+        .await;
+    assert_eq!(desk_from_laptop["data"]["senderComputer"], "laptop");
+    let laptop_reviewer_reply = laptop
+        .wait_for(&space_id, |e| {
+            is_final(e)
+                && e["data"]["author"] == "reviewer@desk"
+                && e["data"]["text"].as_str().unwrap_or_default().contains("reply: group")
+        })
+        .await;
+    assert_eq!(laptop_reviewer_reply["data"]["author"], "reviewer@desk");
+
+    // 6. Deleting the Shared Space on laptop (non-origin) removes only laptop's local bot and leaves
+    //    desk's Shared Space intact without Lead.
+    laptop.call("deleteBot", json!({"botId": space_id})).await;
+    tokio::time::timeout(Duration::from_secs(40), async {
+        loop {
+            let snap = common::snapshot(&desk.base, &desk.token).await;
+            if let Some(bot) = snap["bots"].as_array().expect("bots").iter().find(|b| b["id"] == space_id)
+                && bot["remoteMembers"].as_array().is_none_or(Vec::is_empty)
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+    })
+    .await
+    .expect("desk never received laptop's leave update");
+}

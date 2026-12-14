@@ -75,38 +75,66 @@ private extension BotStore {
     }
 }
 
-/// A new group chat, laid out like a new bot: who's in it and its name. What it works on is set
+/// A new group chat or Shared Space, laid out like a new bot: who's in it and its name. What it works on is set
 /// afterwards in the group editor.
 public struct NewGroupView: View {
     @Environment(BotStore.self) private var model
     @Environment(\.dismissModal) private var dismiss
     @State private var name = ""
     @State private var members: [String] = []
+    @State private var remoteMembers: [Bot.RemoteMember] = []
     @State private var saving = false
     @State private var error: String?
 
     public init() {}
 
-    private var picked: [Bot] { members.compactMap { model.bots[$0] } }
+    private var picked: [Bot] {
+        members.compactMap { model.bots[$0] } + remoteMembers.map(Bot.remote)
+    }
     /// "Alice, Bob" when no name is typed.
     private var defaultName: String { picked.map(\.name).joined(separator: ", ") }
+    private var shared: Bool { !remoteMembers.isEmpty }
+    private var remoteGroups: [NetworkView.RemoteBotGroup] {
+        model.network?.remoteBotGroups() ?? []
+    }
 
     public var body: some View {
-        CreateForm(title: "New group chat", placeholder: picked.isEmpty ? "Name your group" : defaultName, name: $name,
-                   saving: saving, canCreate: !members.isEmpty && !saving, error: error, create: save) {
+        CreateForm(
+            title: shared ? "New shared space" : "New group chat",
+            placeholder: picked.isEmpty ? (shared ? "Name your shared space" : "Name your group") : defaultName,
+            name: $name,
+            saving: saving,
+            canCreate: !picked.isEmpty && !saving,
+            error: error,
+            create: save
+        ) {
             GroupAvatar(members: picked, size: 96)
-                .animation(Motion.layout, value: members)
+                .animation(Motion.layout, value: picked.map(\.id))
         } content: {
             let bots = model.roster.filter { !$0.isGroup }
             VStack(spacing: 14) {
-                if bots.isEmpty {
+                if bots.isEmpty && remoteGroups.isEmpty {
                     Text(L10n.tr("No bots yet. Create a bot first.")).font(.subheadline).foregroundStyle(Palette.secondary)
                 } else {
-                    WrapLayout(spacing: 8) {
-                        ForEach(bots) { tile($0) }
+                    if !bots.isEmpty {
+                        WrapLayout(spacing: 8) {
+                            ForEach(bots) { tile($0) }
+                        }
+                    }
+                    ForEach(remoteGroups) { group in
+                        VStack(spacing: 8) {
+                            Text("\(group.computer) · \(L10n.tr(group.online ? "Online" : "Offline"))")
+                                .font(.caption)
+                                .foregroundStyle(Palette.tertiary)
+                            WrapLayout(spacing: 8) {
+                                ForEach(group.bots) { remoteTile($0) }
+                            }
+                        }
                     }
                 }
-                Text(L10n.tr("Everyone answers in turn unless you @mention someone."))
+                Text(L10n.tr(shared
+                    ? "Shared space syncs across participating computers over codync-network."
+                    : "Everyone answers in turn unless you @mention someone."))
                     .font(.caption)
                     .foregroundStyle(Palette.tertiary)
                     .multilineTextAlignment(.center)
@@ -133,21 +161,50 @@ public struct NewGroupView: View {
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
+    private func remoteTile(_ remote: Bot.RemoteMember) -> some View {
+        let chosen = remoteMembers.contains { $0.address.caseInsensitiveCompare(remote.address) == .orderedSame }
+        return Button { toggleRemote(remote) } label: {
+            VStack(spacing: 4) {
+                CharacterAvatar(shape: remote.avatarShape, color: remote.avatarColor, size: 44, still: true)
+                    .choiceRing(chosen)
+                Text(remote.name)
+                    .font(.caption)
+                    .foregroundStyle(chosen ? Palette.text : Palette.secondary)
+                    .lineLimit(1)
+            }
+            .frame(width: 64)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(remote.name) (\(remote.computer))")
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
     private func toggle(_ id: String) {
         withAnimation(Motion.layout) {
             if members.contains(id) { members.removeAll { $0 == id } } else { members.append(id) }
         }
     }
 
+    private func toggleRemote(_ remote: Bot.RemoteMember) {
+        withAnimation(Motion.layout) {
+            if remoteMembers.contains(where: { $0.address.caseInsensitiveCompare(remote.address) == .orderedSame }) {
+                remoteMembers.removeAll { $0.address.caseInsensitiveCompare(remote.address) == .orderedSame }
+            } else {
+                remoteMembers.append(remote)
+            }
+        }
+    }
+
     private func save() {
-        guard !members.isEmpty, !saving else { return }
+        guard !picked.isEmpty, !saving else { return }
         saving = true
         error = nil
         let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = typed.isEmpty ? defaultName : typed
         Task {
             do {
-                _ = try await model.createGroup(name: name, members: members)
+                _ = try await model.createGroup(name: name, members: members, remoteMembers: remoteMembers)
                 dismiss()
             } catch {
                 withAnimation(Motion.fade) { self.error = error.localizedDescription }

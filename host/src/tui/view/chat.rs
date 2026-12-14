@@ -49,8 +49,9 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     // A conversation is named by its two sides already.
     if b.conversation {
     } else if b.group {
-        let names: Vec<String> = b.members.iter().map(|m| app.author_name(Some(m))).collect();
-        put(buf, x, r.y, room, &truncate(&format!("group · {}", names.join(", ")), usize::from(room)), t.secondary);
+        let names = app.group_member_names(&b);
+        let kind = if b.shared_space.is_some() { "shared space" } else { "group" };
+        put(buf, x, r.y, room, &truncate(&format!("{kind} · {}", names.join(", ")), usize::from(room)), t.secondary);
     } else if !narrow {
         let mode = match b.mode.as_deref() {
             None => "ask",

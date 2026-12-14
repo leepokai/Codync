@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
-import { isGroup, type Bot } from '@shared/models'
+import { isGroup, remoteMemberAsBot, type Bot, type RemoteMember } from '@shared/models'
+import { remoteBotGroups } from '@shared/network'
 import { BotAvatar, CharacterAvatar, GroupAvatar } from '../../components/Avatar'
 import { Button, ChoicePicker, Spinner } from '../../components/Controls'
 import { ModalHeader, useDismiss } from '../../components/Overlay'
@@ -46,51 +47,87 @@ export function NewBotView({ computer }: { computer: ComputerChoice | null }) {
   )
 }
 
-/** A new group chat, laid out like a new bot: its face, an optional name, then the bots to put in it. */
+/** A new group chat or Shared Space, laid out like a new bot: its face, an optional name, then the bots to put in it. */
 export function NewGroupView({ computer }: { computer: ComputerChoice | null }) {
   const tr = useTr()
   const store = useStore()
   const [name, setName] = useState('')
   const [members, setMembers] = useState<string[]>([])
+  const [remoteMembers, setRemoteMembers] = useState<RemoteMember[]>([])
   const bots = store.roster.filter((b) => !isGroup(b))
-  const picked = members.map((id) => store.bots.get(id)).filter((b): b is Bot => !!b)
+  const remoteGroups = remoteBotGroups(store.network)
+  const pickedLocal = members.map((id) => store.bots.get(id)).filter((b): b is Bot => !!b)
+  const picked = [...pickedLocal, ...remoteMembers.map(remoteMemberAsBot)]
   // "Alice, Bob" when no name is typed.
   const defaultName = picked.map((b) => b.name).join(', ')
+  const shared = remoteMembers.length > 0
 
   const toggle = (id: string) => setMembers((list) => (list.includes(id) ? list.filter((m) => m !== id) : [...list, id]))
+  const toggleRemote = (member: RemoteMember) =>
+    setRemoteMembers((list) =>
+      list.some((m) => m.address.toLowerCase() === member.address.toLowerCase())
+        ? list.filter((m) => m.address.toLowerCase() !== member.address.toLowerCase())
+        : [...list, member],
+    )
   const create = async () => {
-    await store.createGroup(name.trim() || defaultName, '', members)
+    await store.createGroup(name.trim() || defaultName, '', members, remoteMembers)
   }
 
   return (
     <CreateLayout
-      title="New group chat"
+      title={shared ? 'New shared space' : 'New group chat'}
       preview={<GroupAvatar members={picked} size={96} />}
       name={name}
-      placeholder={defaultName || 'Name your group'}
+      placeholder={defaultName || (shared ? 'Name your shared space' : 'Name your group')}
       onName={setName}
-      canCreate={members.length > 0}
+      canCreate={picked.length > 0}
       computer={computer}
       create={create}
     >
-      {bots.length ? (
-        <HStack wrap justify="center" align="flex-start" gap={4} className="create-members">
-          {bots.map((bot) => {
-            const on = members.includes(bot.id)
-            return (
-              <button key={bot.id} className="press create-member" aria-pressed={on} onClick={() => toggle(bot.id)}>
-                <span className={`swatch ${on ? 'on' : ''}`}>
-                  <BotAvatar bot={bot} size={44} animated={false} />
-                </span>
-                <Text size="caption" tone={on ? 'text' : 'secondary'} truncate className="create-member-name">{bot.name}</Text>
-              </button>
-            )
-          })}
-        </HStack>
+      {bots.length || remoteGroups.length ? (
+        <VStack gap={12}>
+          {bots.length ? (
+            <HStack wrap justify="center" align="flex-start" gap={4} className="create-members">
+              {bots.map((bot) => {
+                const on = members.includes(bot.id)
+                return (
+                  <button key={bot.id} className="press create-member" aria-pressed={on} onClick={() => toggle(bot.id)}>
+                    <span className={`swatch ${on ? 'on' : ''}`}>
+                      <BotAvatar bot={bot} size={44} animated={false} />
+                    </span>
+                    <Text size="caption" tone={on ? 'text' : 'secondary'} truncate className="create-member-name">{bot.name}</Text>
+                  </button>
+                )
+              })}
+            </HStack>
+          ) : null}
+          {remoteGroups.map((group) => (
+            <VStack key={group.computer} gap={6}>
+              <Text as="div" size="caption" tone="tertiary">
+                {group.computer} · {group.online ? tr('Online') : tr('Offline')}
+              </Text>
+              <HStack wrap justify="center" align="flex-start" gap={4} className="create-members">
+                {group.bots.map((remote) => {
+                  const on = remoteMembers.some((m) => m.address.toLowerCase() === remote.address.toLowerCase())
+                  return (
+                    <button key={remote.address} className="press create-member" aria-pressed={on} onClick={() => toggleRemote(remote)}>
+                      <span className={`swatch ${on ? 'on' : ''}`}>
+                        <CharacterAvatar shape={remote.avatarShape} color={remote.avatarColor} size={44} mood="idle" />
+                      </span>
+                      <Text size="caption" tone={on ? 'text' : 'secondary'} truncate className="create-member-name">{remote.name}</Text>
+                    </button>
+                  )
+                })}
+              </HStack>
+            </VStack>
+          ))}
+        </VStack>
       ) : (
         <Text tone="secondary">{tr(`No bots yet. Create a bot first.`)}</Text>
       )}
-      <Text as="div" size="caption" tone="tertiary">{tr(`Everyone answers in turn unless you @mention someone.`)}</Text>
+      <Text as="div" size="caption" tone="tertiary">
+        {tr(shared ? 'Shared space syncs across participating computers over codync-network.' : 'Everyone answers in turn unless you @mention someone.')}
+      </Text>
     </CreateLayout>
   )
 }

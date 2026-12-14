@@ -121,7 +121,7 @@ function LiveDecision({ entry }: { entry: Entry }) {
 /** Who wrote a message: their avatar and name in their color, or `name` for a bot on another computer. */
 export function AuthorLabel({ botId, name }: { botId?: string | null; name?: string }) {
   const store = useStore()
-  const bot = botId ? store.bots.get(botId) : undefined
+  const bot = store.authorBot(botId)
   return (
     <HStack gap={8}>
       {bot ? <BotAvatar bot={bot} size={26} animated={false} /> : null}

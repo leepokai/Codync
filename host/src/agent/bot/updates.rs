@@ -257,8 +257,15 @@ impl Actor {
     }
 
     /// An entry the user must see or act on, in the running turn: in its lane, or, from a thread, where the user is,
-    /// its bot's chat, named by the task it works on.
+    /// its bot's chat, named by the task it works on. A remote group turn also surfaces its cards in its bot's own
+    /// chat on this computer so only this computer's user can approve them.
     pub(super) fn add_for_user(&self, kind: EntryKind, mut data: Value) -> Option<Entry> {
+        if let Some(title) = self.active_group.as_ref().and_then(|g| g.asked.remote_card_title.as_deref()) {
+            let bot = self.cfg.owner();
+            data["author"] = bot.into();
+            data["thread"] = json!({"id": self.cfg.id, "title": title});
+            return self.hub.add_entry(&Lane::main(bot), kind, self.hub.store.max_turn(bot), &data);
+        }
         let Some(mark) = crate::chat::work::mark(&self.hub.store, &self.cfg) else {
             return self.add(kind, self.turn.unwrap_or(0), data);
         };

@@ -157,6 +157,11 @@ class SlashCommandsTest {
         assertNull("an @ and a space is ordinary text", mentionQuery("meet @ home", members))
         assertNull(mentionQuery("@alpha ", members))
         assertEquals("a longer name can still be typed", "Alpha T", mentionQuery("@Alpha T", members))
+        val laptop = Bot("lead@laptop", "Lead", cwd = "laptop")
+        val desk = Bot("lead@desk", "Lead", cwd = "desk")
+        assertEquals("lead@laptop", mentionToken(laptop))
+        assertEquals("laptop", mentionDetail(laptop))
+        assertNull(mentionQuery("@lead@laptop ", listOf(laptop, desk)))
     }
 
     @Test fun `any command leading the text is one capsule in the text's run`() {

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { Limit } from '@shared/limits'
-import { isGroup, type Bot } from '@shared/models'
-import { BotAvatar, GroupAvatar } from '../../components/Avatar'
+import { isGroup, isSharedSpace, remoteMemberAsBot, type Bot, type RemoteMember } from '@shared/models'
+import { remoteBotGroups } from '@shared/network'
+import { BotAvatar, CharacterAvatar, GroupAvatar } from '../../components/Avatar'
 import { IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { Dialog, ModalHeader, SheetPage, useDismiss } from '../../components/Overlay'
@@ -27,6 +28,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
   const [name, setName] = useState(group.name)
   const [about, setAbout] = useState(group.description)
   const [members, setMembers] = useState<string[]>(group.members)
+  const [remoteMembers, setRemoteMembers] = useState<RemoteMember[]>(group.remoteMembers ?? [])
   const [query, setQuery] = useState('')
   const [adding, setAdding] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -35,11 +37,20 @@ export function GroupEditorView({ group }: { group: Bot }) {
   // Only the limits changed here: the host keeps the others as they are.
   const [limits, setLimits] = useState<Record<string, Limit> | undefined>(undefined)
 
-  const picked = members.map((id) => store.bots.get(id)).filter((b): b is Bot => !!b)
+  const pickedLocal = members.map((id) => store.bots.get(id)).filter((b): b is Bot => !!b)
+  const picked = [...pickedLocal, ...remoteMembers.map(remoteMemberAsBot)]
   // Bots that can still join, filtered by the search.
   const q = query.trim().toLowerCase()
   const candidates = store.roster.filter((b) => !isGroup(b) && !members.includes(b.id) && (!q || b.name.toLowerCase().includes(q)))
-  const canSave = members.length > 0 && !saving
+  const remoteCandidates = remoteBotGroups(store.network, remoteMembers)
+    .flatMap((g) => g.bots)
+    .filter(
+      (r) =>
+        !remoteMembers.some((m) => m.address.toLowerCase() === r.address.toLowerCase()) &&
+        (!q || r.name.toLowerCase().includes(q) || r.computer.toLowerCase().includes(q)),
+    )
+  const canSave = picked.length > 0 && !saving
+  const shared = isSharedSpace(group) || remoteMembers.length > 0
   // "Alice, Bob" when no name is typed.
   const defaultName = picked.length ? picked.map((b) => b.name).join(', ') : 'Name'
   const current = store.bots.get(group.id)
@@ -49,11 +60,29 @@ export function GroupEditorView({ group }: { group: Bot }) {
     setQuery('')
   }
 
+  const toggleRemote = (remote: RemoteMember) => {
+    setRemoteMembers((list) =>
+      list.some((m) => m.address.toLowerCase() === remote.address.toLowerCase())
+        ? list.filter((m) => m.address.toLowerCase() !== remote.address.toLowerCase())
+        : [...list, remote],
+    )
+    setQuery('')
+  }
+
   const save = () => {
     setSaving(true)
     setError(null)
     store
-      .updateGroup({ id: group.id, kind: 'group', name: name.trim() || defaultName, description: about.trim(), members, pinned: current?.pinned, limits })
+      .updateGroup({
+        id: group.id,
+        kind: 'group',
+        name: name.trim() || defaultName,
+        description: about.trim(),
+        members,
+        remoteMembers,
+        pinned: current?.pinned,
+        limits,
+      })
       .then(dismiss)
       .catch((e: unknown) => setError(errorText(e)))
       .finally(() => setSaving(false))
@@ -61,7 +90,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
 
   return (
     <SheetPage>
-      <ModalHeader icon="person.2" title={tr(`Group chat`)} trailing={saving ? <Spinner /> : <IconButton title="Save" icon="checkmark" disabled={!canSave} onClick={save} />} />
+      <ModalHeader icon="person.2" title={tr(shared ? 'Shared space' : 'Group chat')} trailing={saving ? <Spinner /> : <IconButton title="Save" icon="checkmark" disabled={!canSave} onClick={save} />} />
       <div className="group-scroll scroll-edges">
         <div className="group-form">
           <div className="group-identity">
@@ -71,11 +100,21 @@ export function GroupEditorView({ group }: { group: Bot }) {
           </div>
           <VStack>
             <div className="group-section-title">{tr('Members')}</div>
-            {picked.map((bot) => (
+            {pickedLocal.map((bot) => (
               <div key={bot.id} className="member-row fade-in">
                 <BotAvatar bot={bot} size={32} animated={false} />
                 <span className="member-name">{bot.name}</span>
                 <IconButton title={tr('Remove {name}').replaceAll('{name}', () => bot.name)} icon="xmark" onClick={() => toggle(bot.id)} />
+              </div>
+            ))}
+            {remoteMembers.map((remote) => (
+              <div key={remote.address} className="member-row fade-in">
+                <CharacterAvatar shape={remote.avatarShape} color={remote.avatarColor} size={32} mood="idle" />
+                <VStack as="span" gap={1} grow>
+                  <span className="member-name">{remote.name}</span>
+                  {remote.computer ? <Text size="compactSecondary" tone="secondary" className="member-name">{remote.computer}</Text> : null}
+                </VStack>
+                <IconButton title={tr('Remove {name}').replaceAll('{name}', () => remote.name)} icon="xmark" onClick={() => toggleRemote(remote)} />
               </div>
             ))}
             {adding ? (
@@ -87,7 +126,10 @@ export function GroupEditorView({ group }: { group: Bot }) {
                   placeholder={tr('Search bots')}
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing && candidates[0]) toggle(candidates[0].id)
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                      if (candidates[0]) toggle(candidates[0].id)
+                      else if (remoteCandidates[0]) toggleRemote(remoteCandidates[0])
+                    }
                     if (e.key === 'Escape') setAdding(false)
                   }}
                 />
@@ -98,8 +140,18 @@ export function GroupEditorView({ group }: { group: Bot }) {
                     <Icon name="plus.circle" size={18} color="var(--secondary)" />
                   </button>
                 ))}
+                {remoteCandidates.map((remote) => (
+                  <button key={remote.address} className="member-row press fade-in" aria-label={tr('Add {name}').replaceAll('{name}', () => remote.name)} onClick={() => toggleRemote(remote)}>
+                    <CharacterAvatar shape={remote.avatarShape} color={remote.avatarColor} size={32} mood="idle" />
+                    <VStack as="span" gap={1} grow>
+                      <Text tone="secondary" className="member-name">{remote.name}</Text>
+                      {remote.computer ? <Text size="compactSecondary" tone="tertiary" className="member-name">{remote.computer}</Text> : null}
+                    </VStack>
+                    <Icon name="plus.circle" size={18} color="var(--secondary)" />
+                  </button>
+                ))}
               </>
-            ) : candidates.length ? (
+            ) : candidates.length || remoteCandidates.length ? (
               <button className="member-row press" onClick={() => setAdding(true)}>
                 <span className="member-add-icon">
                   <Icon name="plus" size={16} color="var(--secondary)" />
@@ -107,7 +159,9 @@ export function GroupEditorView({ group }: { group: Bot }) {
                 <Text tone="secondary" className="member-name">{tr(`Add Member`)}</Text>
               </button>
             ) : null}
-            <Text as="div" size="caption" tone="tertiary" className="group-note">{tr(`Everyone answers in turn unless you @mention someone.`)}</Text>
+            <Text as="div" size="caption" tone="tertiary" className="group-note">
+              {tr(shared ? 'Shared space syncs across participating computers over codync-network.' : 'Everyone answers in turn unless you @mention someone.')}
+            </Text>
           </VStack>
           {current ? <GroupLimitsSection limits={limits} saved={current} set={(key, limit) => setLimits((l) => ({ ...l, [key]: limit }))} /> : null}
           {error ? <Text size="footnote" tone="danger" className="fade-in">{error}</Text> : null}

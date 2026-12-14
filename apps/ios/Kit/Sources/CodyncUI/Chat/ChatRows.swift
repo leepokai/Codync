@@ -147,7 +147,7 @@ struct AuthorLabel: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        let bot = botId.flatMap { model.bots[$0] }
+        let bot = model.authorBot(botId)
         HStack(spacing: 8) {
             if let bot { CharacterAvatar(bot: bot, size: 26, animated: false) }
             Text(model.authorName(botId))

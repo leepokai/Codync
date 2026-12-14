@@ -100,7 +100,11 @@ struct Composer: View {
     /// The group's bots whose name holds the `@partial` at the end of the draft.
     private var suggestions: [Bot] {
         guard start == nil, bot?.isGroup == true, let query = mentionQuery(draft, members: members) else { return [] }
-        return members.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+        return members.filter { member in
+            query.isEmpty || member.name.localizedCaseInsensitiveContains(query)
+                || mentionToken(member).localizedCaseInsensitiveContains(query)
+                || (member.id.contains("@") && member.cwd.localizedCaseInsensitiveContains(query))
+        }
     }
 
     /// A group's bots, which its commands act on.
@@ -460,7 +464,7 @@ struct Composer: View {
 
     private func mention(_ member: Bot) {
         guard let at = draft.lastIndex(of: "@") else { return }
-        draft = String(draft[..<at]) + "@\(member.name) "
+        draft = String(draft[..<at]) + "@\(mentionToken(member)) "
         focused = true
     }
 

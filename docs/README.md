@@ -51,6 +51,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Lead bot](features/lead-bot.md) (every computer's own bot: on top, checks in, speaks first on calls)
 - [Chat messages](features/chat-messages.md)
 - [Group chats and replies](features/groups-and-replies.md)
+- [Shared spaces](features/shared-spaces.md) (a group whose bots are on more than one computer in a codync-network)
 - [Bot-to-bot collaboration](features/bot-collaboration.md)
 - [codync-network](features/codync-network.md) (your computers' network: bots message bots on the user's other computers)
 - [Cloud assistants](features/cloud-assistants.md) (ChatGPT, Claude and others message the bots through the Codync connector)

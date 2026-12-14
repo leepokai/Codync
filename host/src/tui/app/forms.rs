@@ -27,6 +27,7 @@ impl App {
                 name: Editor::with(&b.name),
                 about: Editor::with(&b.description),
                 members: b.members.clone(),
+                remote_members: b.remote_members.clone(),
                 limits: b
                     .limits
                     .iter()

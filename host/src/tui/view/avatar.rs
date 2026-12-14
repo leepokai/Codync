@@ -316,7 +316,13 @@ fn seconds(app: &App) -> f64 {
 /// A bot's face on one line, 2 cells: its character (4 × 4 dots), or a group's first two members' initials.
 pub(super) fn avatar(app: &App, b: &Bot) -> Line<'static> {
     if b.group {
-        let mut v: Vec<Span<'static>> = b.members.iter().take(2).map(|m| person(app, m)).collect();
+        let mut v: Vec<Span<'static>> = b
+            .members
+            .iter()
+            .map(|m| person(app, m))
+            .chain(b.remote_members.iter().map(|m| person(app, &m.address)))
+            .take(2)
+            .collect();
         v.resize(2, Span::raw(" "));
         return Line::from(v);
     }
@@ -329,17 +335,28 @@ pub(super) fn avatar(app: &App, b: &Bot) -> Line<'static> {
 pub(super) fn avatar_large(app: &App, b: &Bot) -> [Line<'static>; 2] {
     let t = theme();
     let mut lines = if b.group {
-        let members: Vec<&Bot> = b.members.iter().filter_map(|m| app.bots.get(m)).collect();
-        let face = |m: &Bot| braille(&m.shape, &m.color, mood(m), seconds(app), 1).remove(0).spans;
+        let faces: Vec<(String, String, Mood)> = b
+            .members
+            .iter()
+            .filter_map(|m| app.bots.get(m))
+            .map(|m| (m.shape.clone(), m.color.clone(), mood(m)))
+            .chain(b.remote_members.iter().map(|m| (m.avatar_shape.clone(), m.avatar_color.clone(), Mood::Idle)))
+            .collect();
+        let face =
+            |(shape, color, m): &(String, String, Mood)| braille(shape, color, *m, seconds(app), 1).remove(0).spans;
         let blank = || vec![Span::raw("  ")];
-        let (top, bottom) = match members.as_slice() {
+        let (top, bottom) = match faces.as_slice() {
             [] => (vec![Span::raw("    ")], vec![Span::raw("    ")]),
-            [one] => return braille2(app, one),
+            [(shape, color, m)] => {
+                let mut v = braille(shape, color, *m, seconds(app), 2);
+                let second = v.pop().expect("two lines");
+                return [v.pop().expect("two lines"), second];
+            }
             [a, b] => ([blank(), face(b)].concat(), [face(a), blank()].concat()),
             [a, b, c] => ([vec![Span::raw(" ")], face(a), vec![Span::raw(" ")]].concat(), [face(b), face(c)].concat()),
             [a, b, c, d] => ([face(a), face(b)].concat(), [face(c), face(d)].concat()),
             [a, b, c, ..] => {
-                let more = Span::styled(format!("+{}", (members.len() - 3).min(9)), t.secondary);
+                let more = Span::styled(format!("+{}", (faces.len() - 3).min(9)), t.secondary);
                 ([face(a), face(b)].concat(), [face(c), vec![more]].concat())
             }
         };
@@ -371,10 +388,18 @@ pub(super) fn person(app: &App, id: &str) -> Span<'static> {
     if id == "user" {
         return Span::styled("Y", t.text.patch(t.btn).add_modifier(Modifier::BOLD));
     }
-    let Some(b) = app.bots.get(id) else { return Span::styled("?", t.dim) };
-    let initial: String = b.name.chars().next().map_or_else(|| "?".into(), |c| c.to_uppercase().collect());
+    let (name, color) = if let Some(b) = app.bots.get(id) {
+        (b.name.as_str(), b.color.as_str())
+    } else if let Some(r) =
+        app.bots.values().flat_map(|b| b.remote_members.iter()).find(|m| m.address.eq_ignore_ascii_case(id))
+    {
+        (r.name.as_str(), r.avatar_color.as_str())
+    } else {
+        return Span::styled("?", t.dim);
+    };
+    let initial: String = name.chars().next().map_or_else(|| "?".into(), |c| c.to_uppercase().collect());
     let style = if t.color {
-        Style::default().fg(t.on_color).bg(bot_color(&b.color)).add_modifier(Modifier::BOLD)
+        Style::default().fg(t.on_color).bg(bot_color(color)).add_modifier(Modifier::BOLD)
     } else {
         t.bold
     };

@@ -149,7 +149,14 @@ impl Inner {
         let meta = envelope.meta.as_ref().map(ToString::to_string).unwrap_or_default();
         // Two answers to two different letters may well say the same thing ("Done.").
         let said = digest(&[&envelope.body, &meta, envelope.reply_to.as_deref().unwrap_or_default()]);
-        if let Err(reason) = locked(&self.guard).admit(pair.clone(), envelope.hops, said, Instant::now()) {
+        let is_sync = !envelope.wake
+            && envelope.meta.as_ref().and_then(|m| m.get("sync")).and_then(serde_json::Value::as_bool) == Some(true);
+        let admitted = if is_sync {
+            locked(&self.guard).admit_notice(&pair, envelope.hops, said, Instant::now())
+        } else {
+            locked(&self.guard).admit(pair.clone(), envelope.hops, said, Instant::now())
+        };
+        if let Err(reason) = admitted {
             return refuse(reason);
         }
         // An answer that says how the request ended (`meta`) is the last one past the rules.

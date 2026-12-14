@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.BotDraft
 import com.codync.android.core.GroupDraft
+import com.codync.android.core.RemoteMember
+import com.codync.android.core.remoteBotGroups
 import com.codync.android.core.LinkState
 import com.codync.android.design.*
 
@@ -57,21 +59,61 @@ import com.codync.android.design.*
     }
 }
 
-/** A new group chat from the bots it brings together (iOS `NewGroupView`); what it works on is set later in its editor. */
+/** A new group chat or Shared Space from the bots it brings together (iOS `NewGroupView`); what it works on is set later in its editor. */
 @Composable fun NewGroupView(state: AppState, store: AppStore) {
     var name by remember { mutableStateOf("") }
     var members by remember { mutableStateOf(emptyList<String>()) }
+    var remoteMembers by remember { mutableStateOf(emptyList<RemoteMember>()) }
     val dismiss = LocalDismissModal.current
     val bots = roster(state.bots).filter { it.kind != "group" }
-    val picked = members.mapNotNull { id -> bots.firstOrNull { it.id == id } }
-    CreateLayout(state, "New group chat", name, { name = it }, picked.joinToString(", ") { it.name }.ifEmpty { "Name your group" }, picked.isNotEmpty(),
-        { store.saveGroup(GroupDraft(name = name, members = picked.map(Bot::id))) { dismiss() } },
-        { GroupAvatar(picked.map { AvatarFace(it.avatarShape, it.avatarColor, it.status) }, 96.dp) }) {
-        if (bots.isEmpty()) Text("No bots yet. Create a bot first.", style = Type.subheadline, color = Palette.secondary)
-        else ChoiceGrid(8.dp) {
-            for (bot in bots) MemberTile(bot, state.bots, bot.id in members) { members = if (bot.id in members) members - bot.id else members + bot.id }
+    val pickedLocal = members.mapNotNull { id -> bots.firstOrNull { it.id == id } }
+    val pickedFaces = pickedLocal.map { AvatarFace(it.avatarShape, it.avatarColor, it.status) } +
+        remoteMembers.map { AvatarFace(it.avatarShape, it.avatarColor, "idle") }
+    val defaultName = (pickedLocal.map(Bot::name) + remoteMembers.map(RemoteMember::name)).joinToString(", ")
+    val shared = remoteMembers.isNotEmpty()
+    val remoteGroups = state.network.remoteBotGroups()
+    CreateLayout(
+        state,
+        if (shared) "New shared space" else "New group chat",
+        name,
+        { name = it },
+        defaultName.ifEmpty { if (shared) "Name your shared space" else "Name your group" },
+        pickedLocal.isNotEmpty() || remoteMembers.isNotEmpty(),
+        { store.saveGroup(GroupDraft(name = name, members = pickedLocal.map(Bot::id), remoteMembers = remoteMembers)) { dismiss() } },
+        { GroupAvatar(pickedFaces, 96.dp) },
+    ) {
+        if (bots.isEmpty() && remoteGroups.isEmpty()) {
+            Text("No bots yet. Create a bot first.", style = Type.subheadline, color = Palette.secondary)
+        } else {
+            if (bots.isNotEmpty()) {
+                ChoiceGrid(8.dp) {
+                    for (bot in bots) MemberTile(bot, state.bots, bot.id in members) {
+                        members = if (bot.id in members) members - bot.id else members + bot.id
+                    }
+                }
+            }
+            for (group in remoteGroups) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${group.computer} · ${if (group.online) "Online" else "Offline"}", style = Type.caption, color = Palette.tertiary)
+                    ChoiceGrid(8.dp) {
+                        for (remote in group.bots) {
+                            val chosen = remoteMembers.any { it.address.equals(remote.address, ignoreCase = true) }
+                            RemoteMemberTile(remote, chosen) {
+                                remoteMembers = if (chosen) remoteMembers.filterNot { it.address.equals(remote.address, ignoreCase = true) }
+                                else remoteMembers + remote
+                            }
+                        }
+                    }
+                }
+            }
         }
-        Text("Everyone answers in turn unless you @mention someone.", style = Type.caption, color = Palette.tertiary)
+        Text(
+            tr(if (shared) "Shared space syncs across participating computers over codync-network."
+            else "Everyone answers in turn unless you @mention someone."),
+            style = Type.caption,
+            color = Palette.tertiary,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -107,6 +149,14 @@ import com.codync.android.design.*
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(Modifier.ring(picked)) { BotAvatar(bot, bots, 44.dp) }
         Text(bot.name, style = Type.caption, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable private fun RemoteMemberTile(remote: RemoteMember, picked: Boolean, toggle: () -> Unit) {
+    Column(Modifier.width(64.dp).choice(picked, "${remote.name} (${remote.computer})", Role.Checkbox, toggle), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.ring(picked)) { CharacterAvatar(remote.avatarShape, remote.avatarColor, 44.dp) }
+        Text(remote.name, style = Type.caption, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

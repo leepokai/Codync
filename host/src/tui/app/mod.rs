@@ -13,7 +13,7 @@ mod events;
 mod fallbacks;
 mod find;
 mod forms;
-mod group_form;
+pub(super) mod group_form;
 mod input;
 mod kofi;
 mod login_profiles;
@@ -471,9 +471,25 @@ impl App {
     pub fn author_name(&self, id: Option<&str>) -> String {
         id.and_then(|id| {
             let peer = || self.bots.values().filter_map(|b| b.peer.as_ref()).find(|(p, _)| p == id);
-            self.bots.get(id).map(|b| b.name.clone()).or_else(|| peer().map(|(_, name)| name.clone()))
+            let remote = || {
+                self.bots.values().flat_map(|b| b.remote_members.iter()).find(|m| m.address.eq_ignore_ascii_case(id))
+            };
+            self.bots
+                .get(id)
+                .map(|b| b.name.clone())
+                .or_else(|| peer().map(|(_, name)| name.clone()))
+                .or_else(|| remote().map(|m| format!("{} · {}", m.name, m.computer)))
         })
         .unwrap_or_else(|| "A deleted bot".into())
+    }
+
+    /// Names of every member (local and remote) in group `b`.
+    pub fn group_member_names(&self, b: &Bot) -> Vec<String> {
+        b.members
+            .iter()
+            .map(|m| self.author_name(Some(m)))
+            .chain(b.remote_members.iter().map(|m| format!("{} · {}", m.name, m.computer)))
+            .collect()
     }
 
     /// The chat's turns, oldest first: the trace steps through these.

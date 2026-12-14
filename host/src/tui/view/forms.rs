@@ -744,20 +744,28 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
 }
 
 pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm) {
+    use super::super::app::group_form::GroupCandidate;
     let t = theme();
-    let bots = app.group_candidates(&g.members);
+    let bots = app.group_candidates(&g.members, &g.remote_members);
     // A new group gets its About afterwards, in the editor.
     let about = g.group_id.is_some();
     let limits: Vec<(LimitKey, Limit)> = g.limits.iter().map(|(k, l)| (*k, *l)).collect();
     let limit_y = if about { 4 } else { 2 };
     let top = limit_y + if limits.is_empty() { 0 } else { u(limits.len()) + 1 };
     let r = centered(area, 74, u(bots.len() + 8).saturating_add(top).max(16));
-    let title = tr(if about { "Group chat" } else { "New group chat" });
+    let is_shared = !g.remote_members.is_empty()
+        || g.group_id.as_deref().and_then(|id| app.bots.get(id)).is_some_and(|b| b.shared_space.is_some());
+    let title = tr(match (about, is_shared) {
+        (true, true) => "Shared space",
+        (false, true) => "New shared space",
+        (true, false) => "Group chat",
+        (false, false) => "New group chat",
+    });
     let inner = frame_box(buf, r, t.text, t.panel, Some((title.as_ref(), t.text)));
     let label = |on: bool| if on { t.bold } else { t.secondary }.patch(t.panel);
     let on_bots = g.field == GroupField::Bots;
     put(buf, inner.x, inner.y, 8, tr("Name").as_ref(), label(g.field == GroupField::Name));
-    let default = app.group_default_name(&g.members);
+    let default = app.group_default_name(&g.members, &g.remote_members);
     let fallback = tr("Name your group");
     let placeholder = if default.is_empty() { fallback.as_ref() } else { default.as_str() };
     input_line(
@@ -787,7 +795,8 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
         put(buf, inner.x, y, 22, &tr(limit_text(*key).0), label(on));
         put(buf, inner.x + 22, y, inner.width.saturating_sub(22), &limit_value(*key, *l), t.text.patch(t.panel));
     }
-    put(buf, inner.x, inner.y + top, inner.width, &format!("Bots · {}", g.members.len()), label(on_bots));
+    let picked_count = g.members.len() + g.remote_members.len();
+    put(buf, inner.x, inner.y + top, inner.width, &format!("Bots · {picked_count}"), label(on_bots));
     let list_h = usize::from(inner.height.saturating_sub(top + 5));
     let off = g.cursor.saturating_sub(list_h.saturating_sub(1));
     if bots.is_empty() {
@@ -800,18 +809,31 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
             t.dim.patch(t.panel),
         );
     }
-    for (y, (i, b)) in (inner.y + top + 1..).zip(bots.iter().enumerate().skip(off).take(list_h)) {
+    for (y, (i, candidate)) in (inner.y + top + 1..).zip(bots.iter().enumerate().skip(off).take(list_h)) {
         let sel = on_bots && i == g.cursor;
         let base = if sel { t.sel } else { t.panel };
         if sel {
             restyle(buf, Rect::new(inner.x - 1, y, inner.width + 2, 1), t.sel);
         }
-        let on = g.members.contains(&b.id);
-        put(buf, inner.x, y, 2, if on { "☑" } else { "☐" }, if on { t.bold } else { t.dim }.patch(base));
-        put_line(buf, inner.x + 2, y, 2, &avatar(app, b));
-        put(buf, inner.x + 5, y, inner.width / 2, &b.name, if sel { t.bold } else { t.text }.patch(base));
-        let folder = b.work_folder().map_or_else(|| "own folder".to_owned(), folder_name);
-        rput(buf, inner.right(), y, &truncate(&folder, usize::from(inner.width / 3)), t.dim.patch(base));
+        match candidate {
+            GroupCandidate::Local(b) => {
+                let on = g.members.contains(&b.id);
+                put(buf, inner.x, y, 2, if on { "☑" } else { "☐" }, if on { t.bold } else { t.dim }.patch(base));
+                put_line(buf, inner.x + 2, y, 2, &avatar(app, b));
+                put(buf, inner.x + 5, y, inner.width / 2, &b.name, if sel { t.bold } else { t.text }.patch(base));
+                let folder = b.work_folder().map_or_else(|| "own folder".to_owned(), folder_name);
+                rput(buf, inner.right(), y, &truncate(&folder, usize::from(inner.width / 3)), t.dim.patch(base));
+            }
+            GroupCandidate::Remote { member, online } => {
+                let on = g.remote_members.iter().any(|m| m.address.eq_ignore_ascii_case(&member.address));
+                put(buf, inner.x, y, 2, if on { "☑" } else { "☐" }, if on { t.bold } else { t.dim }.patch(base));
+                let dot = if *online { "●" } else { "○" };
+                put(buf, inner.x + 2, y, 2, dot, if *online { t.green } else { t.dim }.patch(base));
+                put(buf, inner.x + 5, y, inner.width / 2, &member.name, if sel { t.bold } else { t.text }.patch(base));
+                let where_at = format!("@{}", member.computer);
+                rput(buf, inner.right(), y, &truncate(&where_at, usize::from(inner.width / 3)), t.dim.patch(base));
+            }
+        }
     }
     let by = inner.bottom() - 1;
     if let Some(e) = &g.error {

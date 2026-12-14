@@ -221,6 +221,13 @@ internal object SlashCommands {
     val HELD_BACK_PLAN = PLAN_COMMAND.copy(detail = PlanUnavailable.ITEM_DETAIL)
 }
 
+/** A remote member's id is its `handle@computer` address. Picking it inserts that, not the shared display name. */
+internal fun mentionToken(member: Bot): String = if ('@' in member.id) member.id else member.name
+
+/** The computer a remote member runs on, so two bots with the same name can be told apart. */
+internal fun mentionDetail(member: Bot): String =
+    if ('@' in member.id && member.cwd.isNotEmpty()) member.cwd else member.description
+
 /**
  * The `@partial` being typed at the end of a group's draft, if any. A member's full name and its space end it, so the list
  * doesn't stay up for a longer name that holds this one.
@@ -230,5 +237,8 @@ internal fun mentionQuery(draft: String, members: List<Bot>): String? {
     if (at < 0 || at > 0 && !draft[at - 1].isWhitespace()) return null
     val query = draft.substring(at + 1)
     if (query.firstOrNull()?.isWhitespace() == true || query.contains('\n') || query.length > 24) return null
-    return query.takeUnless { members.any { query.equals("${it.name} ", ignoreCase = true) } }
+    val done = members.any {
+        query.equals("${it.name} ", ignoreCase = true) || query.equals("${mentionToken(it)} ", ignoreCase = true)
+    }
+    return if (done) null else query
 }

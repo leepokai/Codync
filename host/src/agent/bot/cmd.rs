@@ -113,8 +113,10 @@ pub enum Cmd {
     /// Its turn in a group's room turn.
     Group(GroupTurn),
     /// The group's room turns stopped: drop its queued turns, stop a running one.
+    /// `request` set stops only that remote request, so a newer one in the same chat keeps going.
     CancelGroup {
         chat: String,
+        request: Option<String>,
     },
     Stop,
     /// A thread's task ended or was set aside (`work::task_over`): its open choice card in its bot's chat goes

@@ -63,9 +63,25 @@ pub(super) fn goto(buf: &mut Buffer, area: Rect, app: &mut App, g: &super::super
                 put(buf, inner.x, y, 1, gl, gs.patch(base));
                 put_line(buf, inner.x + 2, y, 2, &avatar(app, b));
                 put(buf, inner.x + 5, y, 10, &b.name, t.bold.patch(base));
-                put(buf, inner.x + 16, y, 10, if b.group { "group" } else { &b.backend }, t.secondary.patch(base));
-                let cwd =
-                    if b.group { format!("{} bots", b.members.len()) } else { truncate(&b.folder(&app.home), 18) };
+                put(
+                    buf,
+                    inner.x + 16,
+                    y,
+                    10,
+                    if b.shared_space.is_some() {
+                        "space"
+                    } else if b.group {
+                        "group"
+                    } else {
+                        &b.backend
+                    },
+                    t.secondary.patch(base),
+                );
+                let cwd = if b.group {
+                    format!("{} bots", b.members.len() + b.remote_members.len())
+                } else {
+                    truncate(&b.folder(&app.home), 18)
+                };
                 put(buf, inner.x + 27, y, 19, &cwd, t.secondary.patch(base));
                 let (pv, ps) = preview(b);
                 let room = inner.width.saturating_sub(47);
@@ -112,8 +128,9 @@ pub(super) fn goto(buf: &mut Buffer, area: Rect, app: &mut App, g: &super::super
         && let Some(b) = app.bots.get(id)
     {
         let meta = if b.group {
-            let names: Vec<String> = b.members.iter().map(|m| app.author_name(Some(m))).collect();
-            format!("{} · group · {}", b.name, names.join(", "))
+            let names = app.group_member_names(b);
+            let kind = if b.shared_space.is_some() { "shared space" } else { "group" };
+            format!("{} · {kind} · {}", b.name, names.join(", "))
         } else {
             format!("{} · {} · {}", b.name, b.backend, b.folder(&app.home))
         };

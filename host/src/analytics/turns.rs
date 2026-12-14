@@ -512,7 +512,7 @@ pub fn context_compacted(
     capture(hub, Event::ContextCompacted, p.as_object().cloned().unwrap_or_default());
 }
 
-/// Why a compaction Codync ran with the agent's command came to nothing (`context_compaction_failed`).
+/// A failure or handled failure for the agent's command (`context_compaction_failed`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CompactionFailure {
@@ -520,6 +520,8 @@ pub enum CompactionFailure {
     TurnFailed,
     /// The turn ended, but the agent neither reported a compaction nor its context use falling: counted as one anyway.
     Unconfirmed,
+    /// Codync skills would hide every usable compaction command from the user's slash-command list.
+    SkillShadowed,
 }
 
 pub fn context_compaction_failed(hub: &Hub, agent: &str, reason: CompactionFailure) {

@@ -143,6 +143,63 @@ async fn an_acp_agent_is_compacted_with_its_own_command_or_rolled_over() {
     assert!(!host.prompts(&plain).iter().any(|p| p.starts_with('/')), "nothing to compact with");
 }
 
+#[tokio::test]
+async fn a_bots_new_skill_does_not_hide_its_threads_compaction_command() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Qwen-like", "instructions_agent.py", "listing").await;
+    let task = host
+        .call(
+            "startThread",
+            json!({"botId": bot, "text": "Open a conversation HOLD", "setup": {"compaction": "early"}}),
+        )
+        .await;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let thread = loop {
+        let sync = host.snapshot().await;
+        let work = common::bot(&sync, &bot)["work"].as_array().unwrap();
+        if let Some(running) = work.iter().find(|t| t["id"] == task["taskId"] && t["status"] == "working")
+            && !host.prompts(&bot).is_empty()
+        {
+            break running["thread"].as_str().unwrap().to_owned();
+        }
+        assert!(Instant::now() < deadline, "the thread never started its first prompt: {work:?}");
+    };
+    assert_eq!(host.requests(&bot, "session/new").len(), 1);
+
+    let skill = host
+        .call(
+            "installSkill",
+            json!({"name": "Compress", "description": "Condense text.", "instructions": "Keep the key points."}),
+        )
+        .await;
+    assert_eq!(skill["skill"]["id"], "compress");
+    let sync = host.snapshot().await;
+    assert_eq!(common::bot(&sync, &bot)["skills"], json!(["compress"]));
+    host.call(
+        "send",
+        json!({"botId": bot, "taskId": task["taskId"], "text": "/compress USAGE 210000 SIZE 1000000",
+               "clientNonce": uuid::Uuid::new_v4().to_string()}),
+    )
+    .await;
+    std::fs::write(host.workspace(&bot).join("release"), "").unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let prompts = loop {
+        let history = host.call("threadEntries", json!({"botId": bot, "threadId": thread})).await;
+        let handoff = history["entries"].as_array().unwrap().iter().find(|e| e["data"]["handoff"].is_object());
+        assert!(handoff.is_none(), "expected the agent's command instead of a handoff: {handoff:?}");
+        let prompts = host.prompts(&bot);
+        if prompts.len() >= 3 {
+            break prompts;
+        }
+        assert!(Instant::now() < deadline, "no automatic compaction command: {prompts:?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert!(prompts[1].contains("The user picked the \"Compress\" skill"), "{prompts:?}");
+    assert_eq!(prompts[2], "/compress");
+    assert_eq!(host.requests(&bot, "session/new").len(), 1, "compaction stays in the same session");
+}
+
 /// An agent whose compaction shows neither in a `compaction_update` nor in its usage during the command's turn still
 /// compacted: that counts once, and the lower usage it reports on the next prompt settles it instead of counting again.
 #[tokio::test]

@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use super::fallback::context_window;
-use super::{Actor, Adapter, Conn, Done, Queued};
+use super::{Actor, Adapter, Conn, Done, Queued, commands};
 use crate::agent::fallback::login;
 use crate::analytics::{CompactBy, CompactionFailure};
 use crate::chat::{context, handoff, memory};
@@ -179,14 +179,7 @@ impl Actor {
         match self.adapter() {
             Adapter::Claude => Some(format!("/compact {}", rules::KEEP)),
             Adapter::Codex => Some("/compact".into()),
-            Adapter::Other => {
-                let enabled = context::enabled_skills(&self.hub.store, &self.cfg);
-                let listed = super::commands::listed(&self.hub.store, &self.cfg.id, &self.cfg.backend, &enabled);
-                codync_agent::compaction::command(
-                    &self.cfg.backend,
-                    listed.iter().filter(|c| !c.skill).map(|c| c.name.as_str()),
-                )
-            }
+            Adapter::Other => commands::compaction_command(&self.hub.store, &self.cfg.id, &self.cfg.backend),
         }
     }
 
@@ -478,6 +471,11 @@ impl Actor {
             // Tried once per stretch of idle: a compaction that fails isn't queued again every check, holding the agent.
             c.idle_compacted = true;
             self.save_conversation(&sid, &c);
+        }
+        if self.adapter() == Adapter::Other
+            && commands::compaction_command_shadowed(&self.hub.store, &self.cfg, &command)
+        {
+            crate::analytics::context_compaction_failed(&self.hub, &self.cfg.backend, CompactionFailure::SkillShadowed);
         }
         crate::analytics::context_compacted(&self.hub, &self.cfg.backend, idle, at, CompactBy::Command);
         let _ = self.dreamer.send(memory::DreamEvent::Flush);

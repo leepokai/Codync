@@ -386,9 +386,10 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 
   It runs as a hidden turn: dreaming first, then `/compact <keep-list>` for Claude, or `/compact` for Codex, whose
   keep-list is its
-  `CODEX_CONFIG` `compact_prompt`; another agent gets the command it lists for compacting (`/compact`, `/compress`;
-  `codync_agent::compaction::command`), and one that lists none a handoff card instead (reason `long`). The
-  keep-list is also in the opening.
+  `CODEX_CONFIG` `compact_prompt`; another agent gets its compaction command (`/compact`, `/compress`, or
+  `/summarize`, including Kilo's unlisted `/compact`). The host ignores listed skills but doesn't let a
+  same-named Codync skill hide the agent's command from automatic compaction. An agent without a compaction
+  command gets a handoff card instead (reason `long`). The keep-list is also in the opening.
   A compaction queued behind another turn runs only if it is still due when its turn comes.
 - **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a bot whose agent
   reports its context use, its only place; shown read-only while a fallback runs; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no compaction or rollover from the host, the harness compacts on its

@@ -109,18 +109,35 @@ fn parse(commands: &[Command], is_skill: impl Fn(&str) -> bool) -> Vec<AgentComm
 /// What `agent` last listed for `bot`, without the names Codync's own commands and the bot's skills take:
 /// typing those runs Codync's. Empty when another agent listed it.
 pub fn listed(store: &Store, bot: &str, agent: &str, enabled_skills: &[String]) -> Vec<AgentCommand> {
-    let Some(saved) = store.kv_get(&key(bot)).and_then(|v| serde_json::from_str::<Listed>(&v).ok()) else {
-        return Vec::new();
-    };
-    if saved.agent != agent {
-        return Vec::new();
-    }
-    saved
-        .commands
+    saved_for(store, bot, agent)
         .into_iter()
         .filter(|c| !BUILT_IN.contains(&c.name.as_str()) && !enabled_skills.contains(&c.name))
         .map(|c| AgentCommand { source: CommandSource::of(&c.name, c.skill), ..c })
         .collect()
+}
+
+fn saved_for(store: &Store, bot: &str, agent: &str) -> Vec<AgentCommand> {
+    store
+        .kv_get(&key(bot))
+        .and_then(|v| serde_json::from_str::<Listed>(&v).ok())
+        .filter(|saved| saved.agent == agent)
+        .map_or_else(Vec::new, |saved| saved.commands)
+}
+
+/// Automatic compaction uses the agent's commands, not the precedence for user-entered slash commands.
+pub(super) fn compaction_command(store: &Store, bot: &str, agent: &str) -> Option<String> {
+    resolve_compaction(agent, &saved_for(store, bot, agent))
+}
+
+/// Whether user-entered command precedence would have left automatic compaction with no command.
+pub(super) fn compaction_command_shadowed(store: &Store, cfg: &BotConfig, command: &str) -> bool {
+    let enabled = crate::chat::context::enabled_skills(store, cfg);
+    command.strip_prefix('/').is_some_and(|name| enabled.iter().any(|skill| skill == name))
+        && resolve_compaction(&cfg.backend, &listed(store, &cfg.id, &cfg.backend, &enabled)).is_none()
+}
+
+fn resolve_compaction(agent: &str, commands: &[AgentCommand]) -> Option<String> {
+    codync_agent::compaction::command(agent, commands.iter().filter(|c| !c.skill).map(|c| c.name.as_str()))
 }
 
 /// The `SKILL.md` of the skill `name` that `agent` lists for `cfg`'s bot, where the agent itself would take it from
@@ -335,6 +352,43 @@ mod tests {
         assert_eq!(names("claude"), ["review"]);
         assert!(names("codex").is_empty(), "another agent's list isn't this one's");
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn compaction_ignores_agent_skills_and_other_agents_lists() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let listed = json!({"agent": "opencode", "commands": [
+            {"name": "compact", "skill": true}, {"name": "compress"},
+        ]});
+        hub.store.kv_set(&key("thread"), &listed.to_string()).unwrap();
+        assert_eq!(compaction_command(&hub.store, "thread", "opencode").as_deref(), Some("/compress"));
+        assert_eq!(compaction_command(&hub.store, "thread", "gemini"), None);
+        assert_eq!(compaction_command(&hub.store, "thread", "kilo").as_deref(), Some("/compact"));
+        assert_eq!(compaction_command(&hub.store, "parent", "opencode"), None);
+    }
+
+    #[test]
+    fn a_skill_collision_is_counted_only_if_it_would_leave_no_compaction_command() {
+        use crate::chat::calls::context::tests::{bot, hub};
+
+        let hub = hub();
+        let mut parent = bot("parent", "Parent", "/tmp");
+        parent.skills = vec!["compress".into(), "compact".into()];
+        hub.store.save_bot(&parent).unwrap();
+        let mut thread = bot("thread", "Thread", "/tmp");
+        thread.backend = "opencode".into();
+        thread.thread_of = Some(parent.id);
+        let save = |names: &[&str]| {
+            let commands: Vec<_> = names.iter().map(|name| json!({"name": name})).collect();
+            let listed = json!({"agent": "opencode", "commands": commands});
+            hub.store.kv_set(&key("thread"), &listed.to_string()).unwrap();
+        };
+        save(&["compress"]);
+        assert!(compaction_command_shadowed(&hub.store, &thread, "/compress"));
+        save(&["compress", "summarize"]);
+        assert!(!compaction_command_shadowed(&hub.store, &thread, "/compress"));
+        thread.backend = "kilo".into();
+        assert!(!compaction_command_shadowed(&hub.store, &thread, "/compact"), "Kilo has its unlisted fallback");
     }
 
     #[test]

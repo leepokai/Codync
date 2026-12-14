@@ -161,15 +161,29 @@ enum SlashCommands {
     }
 
     /// Backspace at the end of a word drawn as a capsule (`capsuleWords`) takes the whole word, as the desktop's capsule
-    /// goes: `new` is `old` less that word's last character. The text without the word, and where the caret goes (in
-    /// characters).
-    static func wholeCommandDeleted(old: String, new: String, commands: [SlashCommand], later: Bool) -> (text: String, caret: Int)? {
+    /// goes: `new` is `old` less one run of characters that takes that word's last character but not its start. Two
+    /// backspaces the field reports as one change (a busy main thread, a hardware keyboard's quick presses: the capsule's
+    /// space and its end) count too. `caret` is where the field put the caret after the change (in characters of `new`):
+    /// the text alone can't tell which run went (`/pdf f` less `f ` or less ` f`, `/pdf /pdf` less either word), so the run
+    /// must start there; nil (no caret known) takes the first run that fits. The text without the word or that run, and
+    /// where the caret goes (in characters).
+    static func wholeCommandDeleted(old: String, new: String, caret: Int?, commands: [SlashCommand], later: Bool) -> (text: String, caret: Int)? {
         let before = Array(old), after = Array(new)
-        guard after.count == before.count - 1 else { return nil }
-        let cut = zip(before, after).enumerated().first { $1.0 != $1.1 }?.offset ?? after.count
-        guard Array(before[..<cut] + before[(cut + 1)...]) == after,
-              let word = capsuleWords(old, commands: commands, later: later).first(where: { $0.upperBound - 1 == cut }) else { return nil }
-        return (String(before[..<word.lowerBound] + before[word.upperBound...]), word.lowerBound)
+        let count = before.count - after.count
+        guard count > 0 else { return nil }
+        // Where the run may start: from the end both share back to their first difference (`/pdf foo` less `f ` or
+        // less ` f` both read `/pdfoo`), so a run that ends a capsule is found even when it isn't the leftmost one.
+        let first = zip(before, after).prefix { $0 == $1 }.count
+        let last = after.count - zip(before.reversed(), after.reversed()).prefix { $0 == $1 }.count
+        guard last <= first else { return nil }
+        for word in capsuleWords(old, commands: commands, later: later) {
+            let earliest = max(last, word.lowerBound + 1, word.upperBound - count)
+            let cut = caret ?? earliest
+            if earliest <= cut, cut <= min(first, word.upperBound - 1) {
+                return (String(before[..<word.lowerBound] + after[cut...]), word.lowerBound)
+            }
+        }
+        return nil
     }
 
     /// The `/<name>` words of `text` drawn as capsules, as character offsets (the desktop's `draftPieces`, the host's

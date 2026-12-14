@@ -149,6 +149,8 @@ pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
     let mut state: Vec<PathBuf> = Vec::new();
     let mut out_env: Vec<(String, String)> = vec![(OUTER_SANDBOX.into(), "1".into())];
     let mut sign_in: Vec<&'static str> = PROVIDER_ENV.to_vec();
+    // Paths of the agent's own, beyond [`STATE_LOCKED`], that it loads or runs later.
+    let mut own_locked: Vec<PathBuf> = Vec::new();
     let set = |key: &str| var(key).is_some();
     match backend {
         "claude" => {
@@ -189,18 +191,46 @@ pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
             state.push(home.join(".gemini"));
             out_env.push(("GEMINI_SANDBOX".into(), "false".into()));
         }
-        "opencode" | "devin" => {
+        "opencode" | "devin" | "kilo" => {
             let data = var("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
             let state_home = var("XDG_STATE_HOME").unwrap_or_else(|| home.join(".local/state"));
             state.push(data.join(backend));
             state.push(state_home.join(backend));
             state.push(home.join(".cache").join(backend));
+            if backend == "kilo" {
+                // Kilo (an OpenCode fork) keeps the policy of its own command sandbox per project here, made on every
+                // prompt whether that sandbox is on or not.
+                state.push(state_home.join("kilo-sandbox-policy"));
+            }
+        }
+        "kimi" => {
+            // Kimi Code (its installer's CLI, `kimi`) keeps its sessions and settings in `~/.kimi-code`; Kimi CLI, the
+            // registry's `kimi`, in `~/.kimi`.
+            state.extend(var("KIMI_CODE_HOME"));
+            state.push(home.join(".kimi-code"));
+            state.extend(var("KIMI_SHARE_DIR"));
+            state.push(home.join(".kimi"));
+        }
+        "goose" => {
+            // Its sessions and logs; `~/.config/goose` (its settings and extensions) stays read only.
+            let data = var("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
+            let state_home = var("XDG_STATE_HOME").unwrap_or_else(|| home.join(".local/state"));
+            state.push(data.join("goose"));
+            state.push(state_home.join("goose"));
         }
         "pi" => {
             state.extend(var("PI_CODING_AGENT_DIR"));
             state.push(home.join(".pi/agent"));
             // pi-acp's own map of ACP sessions to pi's.
             state.push(home.join(".pi/pi-acp"));
+        }
+        // Factory Droid keeps its sessions, settings and `host.json` in `~/.factory`, and signs in with
+        // `FACTORY_API_KEY` from the environment when one is set.
+        "droid" => {
+            state.push(home.join(".factory"));
+            sign_in.push("FACTORY_API_KEY");
+            // Its custom subagents and the helper programs it runs later, outside a plan's sandbox.
+            own_locked.extend(["droids", "bin"].map(|name| home.join(".factory").join(name)));
         }
         other => {
             // Unknown agents: the folder most keep under the home, `~/.<id>`.
@@ -209,7 +239,9 @@ pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
             }
         }
     }
-    let locked = state.iter().flat_map(|dir| STATE_LOCKED.iter().map(move |name| dir.join(name))).collect();
+    let mut locked: Vec<PathBuf> =
+        state.iter().flat_map(|dir| STATE_LOCKED.iter().map(move |name| dir.join(name))).collect();
+    locked.extend(own_locked);
     Footprint { state, locked, env: out_env, sign_in }
 }
 
@@ -230,6 +262,19 @@ pub fn claude_sandbox_off(settings: &mut serde_json::Value) {
 pub fn sandbox_gap(backend: &str) -> Option<&'static str> {
     match backend {
         "hermes" => Some("Hermes runs its tools in its gateway, a background process the sandbox can't hold"),
+        // Its ACP server connects to the hub daemon any earlier Cline run left running and runs the session there.
+        "cline" => Some("Cline runs its sessions in its hub, a background process the sandbox can't hold"),
+        // `devin acp` relays its session to the daemon `devin` commands share when its settings say so, which a
+        // run started outside the sandbox may have left running.
+        "devin" => Some("Devin can run its sessions in its shared daemon, a background process the sandbox can't hold"),
+        // Its `create_thread` starts a thread on an Amp runner the user started, through ampcode.com.
+        "amp" => Some("Amp can start threads on an Amp runner, a background process the sandbox can't hold"),
+        // `connectToIde` (on by default) runs builds, tests and renames in a running JetBrains IDE.
+        "junie" => Some("Junie can work through a running JetBrains IDE, which the sandbox can't hold"),
+        // Its notebook tools run cells on any Jupyter server already running.
+        "cortex" => {
+            Some("Cortex Code runs notebooks on a Jupyter server already running, which the sandbox can't hold")
+        }
         _ => None,
     }
 }
@@ -251,9 +296,56 @@ mod tests {
     }
 
     #[test]
+    fn kilo_writes_its_xdg_folders_and_its_command_sandbox_policies() {
+        let home = dirs::home_dir().expect("home");
+        let state = footprint("kilo", &[]).state;
+        for dir in [".local/share/kilo", ".local/state/kilo", ".cache/kilo", ".local/state/kilo-sandbox-policy"] {
+            assert!(state.contains(&home.join(dir)), "{dir}");
+        }
+    }
+
+    #[test]
+    fn kimi_writes_kimi_codes_home_and_goose_its_xdg_data_and_state() {
+        let home = dirs::home_dir().expect("home");
+        let kimi = footprint("kimi", &[]);
+        assert!(kimi.state.contains(&home.join(".kimi-code")) && kimi.state.contains(&home.join(".kimi")));
+        assert!(kimi.locked.contains(&home.join(".kimi-code/config.toml")));
+        let custom = footprint("kimi", &[("KIMI_CODE_HOME".into(), "/k".into())]).state;
+        assert_eq!(custom[0], PathBuf::from("/k"));
+        let droid = footprint("droid", &[]);
+        assert_eq!(droid.state, [home.join(".factory")]);
+        for name in ["settings.json", "mcp.json", "hooks", "commands", "droids", "bin", "AGENTS.md"] {
+            assert!(droid.locked.contains(&home.join(".factory").join(name)), "{name}");
+        }
+        assert!(droid.sign_in.contains(&"FACTORY_API_KEY"));
+        let goose = footprint("goose", &[]).state;
+        assert!(goose.contains(&home.join(".local/share/goose")) && goose.contains(&home.join(".local/state/goose")));
+        // Its settings and extensions (MCP servers it starts later) stay read only.
+        assert!(!goose.iter().any(|dir| dir.ends_with(".config/goose")));
+    }
+
+    #[test]
     fn an_agent_whose_tools_run_in_a_shared_daemon_has_a_sandbox_gap() {
         assert!(sandbox_gap("hermes").is_some());
-        for held in ["claude", "codex", "copilot", "antigravity", "opencode", "pi", "grok"] {
+        assert!(sandbox_gap("cline").is_some());
+        for gap in ["devin", "amp", "junie", "cortex"] {
+            assert!(sandbox_gap(gap).is_some(), "{gap}");
+        }
+        for held in [
+            "claude",
+            "codex",
+            "copilot",
+            "antigravity",
+            "opencode",
+            "pi",
+            "grok",
+            "gemini",
+            "qwen",
+            "kilo",
+            "goose",
+            "kimi",
+            "droid",
+        ] {
             assert_eq!(sandbox_gap(held), None, "{held}");
         }
     }
@@ -288,7 +380,7 @@ mod tests {
     #[test]
     fn unknown_agents_write_their_dot_folder_and_odd_ids_nothing() {
         let home = dirs::home_dir().expect("home");
-        assert_eq!(footprint("kimi", &[]).state, [home.join(".kimi")]);
+        assert_eq!(footprint("vtcode", &[]).state, [home.join(".vtcode")]);
         assert_eq!(footprint("../x", &[]).state, Vec::<PathBuf>::new());
     }
 

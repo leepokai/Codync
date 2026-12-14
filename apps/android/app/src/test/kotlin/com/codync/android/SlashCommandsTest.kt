@@ -179,7 +179,8 @@ class SlashCommandsTest {
 
     @Test fun `backspace at the end of a capsule takes the whole command`() {
         val commands = listOf(skill("pdf"), SlashCommand("tidy", "doc.text", "tidy", "", "tidy", agent = "claude"), plan)
-        fun deleted(old: String, new: String, later: Boolean = true) = SlashCommands.wholeCommandDeleted(old, new, commands, later)
+        fun deleted(old: String, new: String, later: Boolean = true) = SlashCommands.wholeCommandDeleted(old, new, null, commands, later)
+        fun at(old: String, new: String, caret: Int) = SlashCommands.wholeCommandDeleted(old, new, caret, commands, later = true)
         assertEquals("merge  now" to 6, deleted("merge /pdf now", "merge /pd now"))
         assertEquals("merge " to 6, deleted("merge /pdf", "merge /pd"))
         assertEquals("a leading one too", " merge" to 0, deleted("/pdf merge", "/pd merge"))
@@ -193,6 +194,16 @@ class SlashCommandsTest {
         assertNull("after an unknown command, no capsule", deleted("/compact /pdf", "/compact /pd"))
         assertNull("an older host: only a leading one", deleted("x /pdf", "x /pd", later = false))
         assertEquals(" x" to 0, deleted("/pdf x", "/pd x", later = false))
+        assertEquals("its space and its end in one change: two quick backspaces", "" to 0, deleted("/pdf ", "/pd"))
+        assertEquals("merge now" to 6, deleted("merge /pdf now", "merge /pdnow"))
+        assertNull("the whole word already gone", deleted("merge /pdf now", "merge now"))
+        assertEquals("the next word starting with its last character", "foo" to 0, deleted("/pdf foo", "/pdfoo"))
+        assertEquals("merge fix" to 6, deleted("merge /pdf fix", "merge /pdfix"))
+        assertEquals("the caret where the run started", "" to 0, at("/pdf ", "/pd", 3))
+        assertEquals("foo" to 0, at("/pdf foo", "/pdfoo", 3))
+        assertNull("the word after it backspaced: the capsule stays", at("/pdf f", "/pdf", 4))
+        assertNull("` f` backspaced after the capsule, not its end", at("/pdf foo", "/pdfoo", 4))
+        assertNull("the second one selected and deleted: the first stays", at("/pdf /pdf", "/pdf", 4))
     }
 
     @Test fun `mid-text lists the agent's own skills under its heading, never its other commands`() {

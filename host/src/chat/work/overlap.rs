@@ -100,7 +100,7 @@ pub(super) fn look(hub: &Arc<Hub>, bot: &BotConfig, tasks: &[Task]) {
         for earlier in sides[..i].iter().filter(|e| e.repo == later.repo && e.top != later.top) {
             match conflicts(earlier, later) {
                 Ok(files) if !files.is_empty() => {
-                    let (other, told) = told(bot, earlier.task, later.task);
+                    let (other, told) = told(earlier.task, later.task);
                     tell(hub, bot, other, told, files);
                 }
                 Ok(_) => {}
@@ -116,8 +116,8 @@ pub(super) fn look(hub: &Arc<Hub>, bot: &BotConfig, tasks: &[Task]) {
 /// Of two threads whose changes conflict, `earlier` having started first: (the other, the one told). At one access
 /// level the later is told; else the higher, the only one of the two that may message the other, and the lower
 /// isn't shown the higher's title or files.
-fn told<'a>(bot: &BotConfig, earlier: &'a Task, later: &'a Task) -> (&'a Task, &'a Task) {
-    if peer::level(bot, earlier) > peer::level(bot, later) { (later, earlier) } else { (earlier, later) }
+fn told<'a>(earlier: &'a Task, later: &'a Task) -> (&'a Task, &'a Task) {
+    if peer::level(earlier) > peer::level(later) { (later, earlier) } else { (earlier, later) }
 }
 
 /// Where `task`'s thread works: its worktree's top folder and the commit it started from, or the top folder of the
@@ -234,8 +234,7 @@ fn tell(hub: &Arc<Hub>, bot: &BotConfig, other: &Task, told: &Task, files: BTree
             return Ok(None);
         };
         let Some(peer_task) = tasks.iter().find(|t| t.id == other.id) else { return Ok(None) };
-        let cfg = hub.store.bot(&bot.id)?.map_or_else(|| bot.clone(), |row| row.config);
-        let (level, peer_level) = (peer::level(&cfg, task), peer::level(&cfg, peer_task));
+        let (level, peer_level) = (peer::level(task), peer::level(peer_task));
         if level < peer_level {
             return Ok(None);
         }

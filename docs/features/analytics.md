@@ -96,6 +96,8 @@ For the queued thread edit race in #606, name the *Bug fixes* insight
 **Fixed in 2.63.0: Queued edit left a second thread draft**. Count daily unique users (UTC) of
 `thread_recall_settled_pending_send` in `env = main` by `app_version`. The event counts edits that
 restored one draft and settled the matching unconfirmed send.
+The description links the [Android](https://github.com/leepokai/Codync/commit/9dadda00373697d561df7e3d6142e735a09e86d8) and
+[iPhone and terminal](https://github.com/leepokai/Codync/commit/2c47a3d48020ed119ae68edf7c2127b41a880679) fixes.
 
 ## Where events come from
 

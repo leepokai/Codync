@@ -30,6 +30,7 @@ import { latestOnly } from '../lib/latest-only'
 import { trNow } from '../lib/tr-now.ts'
 import { prefs } from '../lib/prefs'
 import { noteActiveDay } from '../lib/use-kofi-ask'
+import { analytics } from './analytics'
 import { updatePayload } from './bot-draft'
 import { BotExport } from './bot-import'
 import { FileDownloads } from './file-downloads'
@@ -89,6 +90,7 @@ interface UnstreamedSend {
   readonly local: Entry
   readonly files?: OutgoingFile[]
   readonly thread?: { ownerBotId: string; entryId: string; seq: number }
+  reportedAfterCursor?: true
 }
 
 interface ThreadSendReceipt {
@@ -186,9 +188,18 @@ export class BotStore extends BotSync {
   }
 
   private releaseStreamedChatSends() {
-    for (const [nonce, { rev, thread }] of this.unstreamedSends) {
-      if (!thread && rev <= this.rev) this.unstreamedSends.delete(nonce)
+    for (const [nonce, held] of this.unstreamedSends) {
+      if (held.rev <= this.rev) {
+        if (held.thread) this.trackThreadSendRetained(held)
+        else this.unstreamedSends.delete(nonce)
+      }
     }
+  }
+
+  private trackThreadSendRetained(held: UnstreamedSend) {
+    if (held.reportedAfterCursor) return
+    held.reportedAfterCursor = true
+    analytics.track({ event: 'thread_send_retained_after_cursor' })
   }
 
   protected override applyThreadEntry(threadId: string, entry: Entry) {
@@ -202,10 +213,16 @@ export class BotStore extends BotSync {
 
   private keepUnstreamedSend(entry: Entry, local: Entry, stream: Readonly<EventStream>, ownerBotId?: string) {
     const nonce = local.data.clientNonce
+    const cursorPassedSend = stream.caughtUp && entry.rev <= this.rev
     // Catch-up skips thread entries, so the cursor cannot confirm them.
-    if (!nonce || (ownerBotId === undefined && stream.caughtUp && entry.rev <= this.rev)) return
+    if (!nonce || (ownerBotId === undefined && cursorPassedSend)) return
     const thread = ownerBotId === undefined ? undefined : { ownerBotId, entryId: entry.id, seq: entry.seq }
-    this.unstreamedSends.set(nonce, { rev: entry.rev, local, files: this.outgoingFiles.get(nonce), thread })
+    const held = {
+      rev: entry.rev, local, files: this.outgoingFiles.get(nonce), thread,
+      reportedAfterCursor: this.unstreamedSends.get(nonce)?.reportedAfterCursor,
+    }
+    this.unstreamedSends.set(nonce, held)
+    if (thread && cursorPassedSend) this.trackThreadSendRetained(held)
   }
 
   protected override afterEventCatchUp() {

@@ -56,6 +56,7 @@ pub enum Reported {
         reason: ThreadRetryBlock,
     },
     TuiLegacyToastSuppressed,
+    ThreadSendRetainedAfterCursor,
     OnboardingCompleted {
         #[serde(skip_serializing_if = "Option::is_none")]
         signed_in: Option<bool>,
@@ -1069,6 +1070,7 @@ mod tests {
     #[test]
     fn desktop_restore_and_island_counters_reach_track_without_content() {
         let names = [
+            "thread_send_retained_after_cursor",
             "stale_bot_removed_after_deletion",
             "island_queued_reply_expired",
             "island_removed_completion_discarded",

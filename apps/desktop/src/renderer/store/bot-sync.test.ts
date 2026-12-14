@@ -1177,6 +1177,9 @@ for (const acknowledgedBy of ['send reply', 'history first']) {
 
 for (const activity of ['bot update during lookup', 'bot update after lookup', 'matching thread entry'] as const) {
   test(`recovery of a thread send confirmed after reconnect (${activity})`, { timeout: 5000 }, async (t) => {
+    const track = t.mock.method(analytics, 'track', () => {})
+    const retained = [{ event: 'thread_send_retained_after_cursor' }]
+    const tracked = () => track.mock.calls.flatMap(({ arguments: args }) => args)
     const reads: DeferredCall<{ entries: Entry[] }>[] = []
     const writes: { method: string; body: Record<string, unknown> }[] = []
     const sends: DeferredCall<{ entry: Entry }>[] = []
@@ -1216,6 +1219,13 @@ for (const activity of ['bot update during lookup', 'bot update after lookup', '
     await nextTurn()
     assert.deepEqual(store.threadEntriesOf(threadId), [entry])
     assert.deepEqual(writes.map(({ method }) => method), ['upload', 'send'])
+    assert.deepEqual(tracked(), activity === 'bot update during lookup' ? retained : [])
+    if (activity === 'bot update during lookup') {
+      const page = store.loadThread(thread.botId, threadId)
+      await nextTurn()
+      reads[1]!.reply({ entries: [entry] })
+      await page
+    }
     closePanel()
 
     if (activity === 'bot update after lookup') {
@@ -1225,6 +1235,7 @@ for (const activity of ['bot update during lookup', 'bot update after lookup', '
       send({ type: 'threadEntry', thread: threadId, entry: { ...entry, rev: 132 } })
       update('unrelated', 133, 'idle')
     }
+    assert.deepEqual(tracked(), activity === 'matching thread entry' ? [] : retained)
 
     await connect(129, 0)
     await nextTurn()

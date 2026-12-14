@@ -54,8 +54,7 @@ extension BotStore {
                 switch error as? HostError {
                 case .http(404, "unknown method"):
                     Analytics.shared.capture(.threadResendUnsupported)
-                    let help = L10n.tr(UpdateNeededText.how(os: hello?.os, cloud: cloudHosting != nil))
-                    lastError = "\(L10n.tr("This computer can't safely resend this message.")) \(help)"
+                    lastError = L10n.tr(UpdateNeededText.how(os: hello?.os, cloud: cloudHosting != nil))
                 case let error? where error.isTransient: break
                 default: lastError = error.localizedDescription
                 }

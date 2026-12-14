@@ -77,6 +77,9 @@ only threads at its level or below (next section).
 
 ## Who talks to whom
 
+Planned: [trust domains](../plans/trust-domains.md) replace the level rules between this computer's own threads
+and bots with checks only across domains.
+
 Between threads of one bot (`work::peer`, [details](../features/work.md#who-talks-to-whom)):
 
 - A thread messages only threads at its own level or below. One above it isn't listed and refuses the message

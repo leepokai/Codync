@@ -725,7 +725,8 @@ mod tests {
 
     #[cfg(unix)]
     fn task_update(session: Option<&str>, kind: &str, id: &str, fields: Value) -> Update {
-        let mut params = json!({"update": fields});
+        let mut params = json!({});
+        params["update"] = fields;
         params["update"]["sessionUpdate"] = kind.into();
         params["update"]["asyncTaskId"] = id.into();
         if let Some(session) = session {

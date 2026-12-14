@@ -16,6 +16,14 @@ class SlashCommandsTest {
     private fun skill(id: String) = SlashCommand(id, "book.pages", id, "", id)
     private val plan = SlashCommand("plan", "list.bullet.clipboard", "Plan", "")
 
+    @Test fun `side question says why where no OS sandbox holds the bot`() {
+        val why = "Side questions run in the OS sandbox, which can't hold this bot's agent here: no sandbox."
+        val open = SlashCommands.list(Bot("b", "Bot"), "side", emptyList()).first { it.name == "side" }
+        assertEquals("Ask one question about the chat so far, read only, without a new turn", open.detail)
+        val held = SlashCommands.list(Bot("b", "Bot", sideUnavailable = why), "side", emptyList()).first { it.name == "side" }
+        assertEquals("the host's words, as on every client", why, held.detail)
+    }
+
     @Test fun `only a leading slash word lists commands and the bot's skills`() {
         assertEquals("ne", SlashCommands.query("/ne"))
         assertNull(SlashCommands.query("/new session"))

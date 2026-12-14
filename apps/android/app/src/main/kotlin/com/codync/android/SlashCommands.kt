@@ -190,9 +190,10 @@ internal object SlashCommands {
      *  none. Fast mode isn't one: the model panel and the bot's settings set it. */
     private fun builtIn(bot: Bot, planThreads: Boolean): List<SlashCommand> {
         if (bot.kind == "group") return emptyList()
-        // A host command: one read-only question from the chat so far; a group has no single chat to ask about.
+        // A host command: one read-only question from the chat so far, in the OS sandbox; a group has no single chat to ask
+        // about. Where no sandbox holds the bot's agent, the row says why (the host's words, as on every client).
         val side = SlashCommand("side", "questionmark.circle", "Side question",
-            "Ask one question about the chat so far, without tools or a new turn")
+            bot.sideUnavailable ?: "Ask one question about the chat so far, read only, without a new turn")
         // The bot menu's New session, typed: no confirm, typing it is the ask.
         val newSession = SlashCommand("new", "arrow.counterclockwise", "New session",
             "Start over with a fresh context; the messages above stay in the chat", newSession = true)

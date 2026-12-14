@@ -120,6 +120,16 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     #expect(SlashCommands.list(for: older, query: "", place: .midText, skills: installed).isEmpty, "a host that sends no `skill`")
 }
 
+@Test func sideQuestionSaysWhyWhereNoSandboxHoldsTheBot() throws {
+    let why = "Side questions run in the OS sandbox, which can't hold this bot's agent here: no sandbox."
+    let open = SlashCommands.list(for: try bot(#"{"id":"b"}"#), query: "side", skills: installed).first { $0.name == "side" }
+    #expect(open?.detail == "Ask one question about the chat so far, read only, without a new turn")
+    let held = SlashCommands.list(for: try bot(#"{"id":"b","sideUnavailable":"\#(why)"}"#), query: "side", skills: installed)
+        .first { $0.name == "side" }
+    #expect(held?.detail == why, "the host's words, as on every client")
+    #expect(held?.action == .side, "sent, the host answers with the same reason")
+}
+
 @Test func builtInCommandsComeFirstThenOnlyTheBotsOwnSkills() throws {
     let offered = try bot(#"{"id":"b","skills":["pdf","code-review"],"fastModeSupport":"offered"}"#)
     #expect(SlashCommands.list(for: offered, query: "", skills: installed).map(\.name) == ["side", "new", "pdf", "code-review"])

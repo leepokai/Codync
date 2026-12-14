@@ -431,6 +431,8 @@
   "Loading…": "Загрузка…",
   "Switch back": "Переключить обратно",
   "No fallbacks yet.": "Запасных агентов пока нет.",
+  "Drag to reorder.": "Перетащите, чтобы изменить порядок.",
+  "Touch and hold to reorder.": "Удерживайте, чтобы изменить порядок.",
   "Own folder": "Своя папка",
   "Fast mode": "Быстрый режим",
   "Faster replies for more usage, on models that offer it.": "Более быстрые ответы при большем расходе, на моделях, которые это поддерживают.",

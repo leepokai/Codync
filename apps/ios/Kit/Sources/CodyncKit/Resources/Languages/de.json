@@ -431,6 +431,8 @@
   "Loading…": "Wird geladen…",
   "Switch back": "Zurückwechseln",
   "No fallbacks yet.": "Noch keine Ersatzagenten.",
+  "Drag to reorder.": "Zum Sortieren ziehen.",
+  "Touch and hold to reorder.": "Zum Sortieren gedrückt halten.",
   "Own folder": "Eigener Ordner",
   "Fast mode": "Schnellmodus",
   "Faster replies for more usage, on models that offer it.": "Schnellere Antworten bei höherem Verbrauch, sofern das Modell es unterstützt.",

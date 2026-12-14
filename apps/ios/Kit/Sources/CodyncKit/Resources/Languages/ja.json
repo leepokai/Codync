@@ -431,6 +431,8 @@
   "Loading…": "読み込み中…",
   "Switch back": "元に戻す",
   "No fallbacks yet.": "まだフォールバックはありません。",
+  "Drag to reorder.": "ドラッグして並べ替え。",
+  "Touch and hold to reorder.": "長押しして並べ替え。",
   "Own folder": "専用フォルダー",
   "Fast mode": "高速モード",
   "Faster replies for more usage, on models that offer it.": "それを提供するモデルでは、より多くの使用量に対してより迅速な応答が可能になります。",

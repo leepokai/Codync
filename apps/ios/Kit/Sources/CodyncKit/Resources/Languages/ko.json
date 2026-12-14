@@ -431,6 +431,8 @@
   "Loading…": "로드 중…",
   "Switch back": "다시 전환",
   "No fallbacks yet.": "아직 대체가 없습니다.",
+  "Drag to reorder.": "끌어서 순서 변경.",
+  "Touch and hold to reorder.": "길게 눌러 순서 변경.",
   "Own folder": "전용 폴더",
   "Fast mode": "빠른 모드",
   "Faster replies for more usage, on models that offer it.": "이를 제공하는 모델에서는 사용량이 많을수록 응답 속도가 빨라집니다.",

@@ -301,6 +301,25 @@ private func waitFor(_ states: AsyncStream<LinkState>, _ match: (LinkState) -> B
     await t.shutdown()
 }
 
+/// With no relay after them, the direct addresses aren't cut at `directBudget`: a handshake a busy computer answers
+/// late still connects (a signed-out pairing on a slow CI runner failed with "Can't reach your computer").
+@Test(.timeLimit(.minutes(1))) func withNoRelayASlowHandshakeStillConnects() async throws {
+    let (dial, sockets) = fakeDialer()
+    var computer = v.computer
+    computer.urls = ["http://192.168.1.20:19222"]
+    computer.cloud = nil
+    let t = ChannelTransport(computer: computer, identity: v.identity, pairingCode: nil, dial: dial,
+                             directBudget: .milliseconds(50), watchesNetwork: false)
+    await t.start()
+    var it = sockets.makeAsyncIterator()
+    var host = HostSide(try #require(await it.next()))
+    // Well past the 50 ms budget, so a relay-backed computer would have given this address up.
+    try await Task.sleep(for: .milliseconds(500)) // sleep-ok: the late answer under test, not a wait for an event.
+    try await host.accept()
+    #expect(await t.settled(within: .seconds(5)) == .ready(.direct))
+    await t.shutdown()
+}
+
 @Test(.timeLimit(.minutes(1))) func directRejectFallsBackToTheRelay() async throws {
     let (dial, sockets) = fakeDialer()
     var computer = v.computer

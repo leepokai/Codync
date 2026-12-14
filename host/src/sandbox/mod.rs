@@ -9,10 +9,12 @@ mod policy;
 mod run;
 mod token;
 
+use crate::hub::Hub;
 use crate::store::BotConfig;
 use anyhow::{Result, bail};
-use codync_sandbox::{Policy, Support};
+use codync_sandbox::{Policy, Snapshot, Support};
 use std::path::Path;
+use std::sync::Arc;
 
 pub(crate) use policy::build;
 pub(crate) use run::{RUN_ARG, run_args};
@@ -25,6 +27,8 @@ pub(crate) enum Profile {
     Off,
     /// A plan thread: nothing writable but the temp folders and the agent's own state.
     PlanReadOnly,
+    /// A side question (`chat::side`): the same read-only policy, in the bot's own folder.
+    SideReadOnly,
 }
 
 impl Profile {
@@ -40,15 +44,63 @@ impl Profile {
             Self::Off
         }
     }
+
+    /// The profile a side question of `cfg`'s bot runs under: read only where the sandbox holds its agent in its
+    /// folder, nothing otherwise (no side question runs then: `chat::side`).
+    pub(crate) fn side(cfg: &BotConfig) -> Self {
+        if usable_for(&cfg.backend, Path::new(&cfg.cwd)) { Self::SideReadOnly } else { Self::Off }
+    }
+
+    /// The `kind` its analytics events carry.
+    pub(crate) fn kind(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::PlanReadOnly => "plan",
+            Self::SideReadOnly => "side",
+        }
+    }
 }
 
-/// Readies a sandboxed start of plan thread `cfg`'s agent: adds to its launch environment `env` what
-/// turns its own sandbox off, and returns the policy. Fails, so the turn doesn't start, where the sandbox can't run.
+/// A sandboxed start, readied ([`ready`]): the policy the agent's command runs under, and the locked paths its
+/// sandbox can't block (Linux), put back after each turn and when it ends ([`restore`]).
+pub(crate) struct Ready {
+    pub(crate) policy: Policy,
+    pub(crate) locks: Arc<Snapshot>,
+}
+
+/// Readies a sandboxed start of `cfg`'s agent under `profile` (not [`Profile::Off`]): [`prepare`], then a snapshot of
+/// what it locks. A failure is reported (`sandbox_start_failed`) and the agent doesn't start.
+pub(crate) fn ready(
+    hub: &Hub,
+    profile: Profile,
+    cfg: &BotConfig,
+    env: &mut Vec<(String, String)>,
+    original: Option<&Path>,
+) -> Result<Ready> {
+    let ready = prepare(cfg, env, original).and_then(|policy| {
+        let locks = codync_sandbox::snapshot_locked(&policy).map_err(anyhow::Error::from)?;
+        Ok(Ready { policy, locks: Arc::new(locks) })
+    });
+    ready.inspect_err(|e| crate::analytics::sandbox_failed(hub, profile, e))
+}
+
+/// Puts back `locks` (from [`ready`]) and reports what the agent of bot `bot` had changed (count only).
+pub(crate) async fn restore(hub: &Hub, bot: &str, locks: Arc<Snapshot>) {
+    if locks.is_empty() {
+        return;
+    }
+    let changed = tokio::task::spawn_blocking(move || locks.restore()).await.unwrap_or_default();
+    if !changed.is_empty() {
+        tracing::warn!(bot, count = changed.len(), "a sandboxed agent changed locked files; they were put back");
+        crate::analytics::sandbox_lock_restored(hub, changed.len());
+    }
+}
+
+/// Readies a sandboxed start of `cfg`'s agent: adds to its launch environment `env` what turns its own sandbox off,
+/// and returns the policy. Fails, so the agent doesn't start, where the sandbox can't run.
 pub(crate) fn prepare(cfg: &BotConfig, env: &mut Vec<(String, String)>, original: Option<&Path>) -> Result<Policy> {
     if let Support::Unsupported(reason) = support() {
-        bail!(
-            "This computer can't run the sandbox that holds a plan thread read only ({reason}), so its turn didn't start."
-        );
+        bail!("This computer can't run the sandbox that holds the agent read only ({reason}), so it didn't start.");
     }
     let npm = policy::npm_cache();
     if let Err(e) = std::fs::create_dir_all(&npm) {
@@ -69,7 +121,7 @@ pub(crate) fn prepare(cfg: &BotConfig, env: &mut Vec<(String, String)>, original
     }
     // A login profile's folders (its `CODEX_HOME`) aren't known before its launch environment: checked again here.
     if let Some(reason) = inside_writable(Path::new(&cfg.cwd), &policy.writable) {
-        bail!("The sandbox can't hold this plan thread read only ({reason}), so its turn didn't start.");
+        bail!("The sandbox can't hold the agent read only here ({reason}), so it didn't start.");
     }
     Ok(policy)
 }
@@ -103,7 +155,7 @@ pub(crate) fn reader(cfg: &BotConfig) -> Option<Policy> {
     match Profile::of(cfg) {
         Profile::Off => None,
         // A copy's original holds the same files as the copy, so the host may read it for the thread.
-        Profile::PlanReadOnly => Some(build(cfg, &[], None)),
+        Profile::PlanReadOnly | Profile::SideReadOnly => Some(build(cfg, &[], None)),
     }
 }
 

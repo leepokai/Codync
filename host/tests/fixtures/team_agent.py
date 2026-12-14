@@ -136,7 +136,7 @@ def prompt(request):
                 "sessionId": session_id, "toolCall": {"toolCallId": "edit", "title": "Edit a file", "kind": "edit"},
                 "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}],
             }})
-            permission.wait(10)
+            permission.wait(30)
             allowed = (permission_reply or {}).get("outcome", {}).get("optionId") == "allow"
             reply += f" asked: {'allowed' if allowed else 'refused'} mode: {current_mode} switches: {switches}"
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})

@@ -78,16 +78,57 @@ pub(crate) fn ready(
     ready.inspect_err(|e| crate::analytics::sandbox_failed(hub, profile, e))
 }
 
-/// Puts back `locks` (from [`ready`]) and reports what the agent of bot `bot` had changed (count only).
-pub(crate) async fn restore(hub: &Hub, bot: &str, locks: Arc<Snapshot>) {
+/// What a sandboxed agent ran for: where the notice that something was put back goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Ran {
+    /// A thread's turn: the notice is in its chat.
+    Thread,
+    /// A side question (`chat::side`): in its bot's chat, kept out of every session (`side: true`).
+    Side,
+}
+
+/// Puts back `locks` (from [`ready`]), reports what the agent of bot `bot` had changed (count only), and tells the
+/// user in `bot`'s chat which files went back. Only where the kernel can't block those writes (Linux): a change the
+/// user or another agent made to one of them meanwhile is undone too, which the notice says.
+pub(crate) async fn restore(hub: &Hub, bot: &str, locks: Arc<Snapshot>, ran: Ran) {
     if locks.is_empty() {
         return;
     }
     let changed = tokio::task::spawn_blocking(move || locks.restore()).await.unwrap_or_default();
-    if !changed.is_empty() {
-        tracing::warn!(bot, count = changed.len(), "a sandboxed agent changed locked files; they were put back");
-        crate::analytics::sandbox_lock_restored(hub, changed.len());
+    if changed.is_empty() {
+        return;
     }
+    tracing::warn!(bot, count = changed.len(), "a sandboxed agent changed locked files; they were put back");
+    crate::analytics::sandbox_lock_restored(hub, changed.len());
+    let text = put_back(&changed, dirs::home_dir().as_deref());
+    let mut data = serde_json::json!({"text": text, "style": crate::agent::bot::NoticeStyle::Info});
+    if ran == Ran::Side {
+        data["side"] = true.into();
+    }
+    let lane = crate::store::Lane::main(bot);
+    hub.add_entry(&lane, crate::store::EntryKind::Notice, hub.store.live_turn(bot), &data);
+}
+
+/// Files [`restore`] names at most; the rest are counted.
+const NAMED: usize = 5;
+
+/// The notice for locked files put back after a sandboxed agent changed them: which ones (under `home` as `~`), and
+/// that a change made to them meanwhile from outside the sandbox was undone too.
+fn put_back(changed: &[std::path::PathBuf], home: Option<&Path>) -> String {
+    let name = |p: &std::path::PathBuf| match home.and_then(|h| p.strip_prefix(h).ok()) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => p.display().to_string(),
+    };
+    let mut names: Vec<String> = changed.iter().take(NAMED).map(name).collect();
+    if changed.len() > NAMED {
+        names.push(format!("{} more", changed.len() - NAMED));
+    }
+    let files = if changed.len() == 1 { "a settings file" } else { "settings files" };
+    format!(
+        "The sandbox put back {files} the agent changed, which runs outside the sandbox later: {}. A change you or \
+         another agent made to them while it ran was undone too.",
+        names.join(", ")
+    )
 }
 
 /// Readies a sandboxed start of `cfg`'s agent: adds to its launch environment `env` what turns its own sandbox off,
@@ -263,10 +304,11 @@ pub(crate) fn wrap_line(exe: &Path, line: &str, policy: &Policy) -> Result<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     #[test]
     fn a_project_inside_a_folder_the_agent_writes_is_never_held_by_the_sandbox() {
-        let codex_home = std::path::PathBuf::from("/home/me/work");
+        let codex_home = PathBuf::from("/home/me/work");
         let writable = [codex_home.clone()];
         let reason = inside_writable(Path::new("/home/me/work/repo"), &writable).expect("refused");
         assert!(reason.contains("/home/me/work"), "{reason}");
@@ -299,6 +341,18 @@ mod tests {
         assert!(unavailable_for("claude", &temp).is_some());
         assert!(!in_temp(&dirs::home_dir().unwrap()) || !usable());
         std::fs::remove_dir_all(&temp).unwrap();
+    }
+
+    #[test]
+    fn the_put_back_notice_names_the_files_under_the_home_and_counts_the_rest() {
+        let home = Path::new("/home/u");
+        let one = put_back(&[home.join(".claude/settings.json")], Some(home));
+        assert!(one.starts_with("The sandbox put back a settings file"), "{one}");
+        assert!(one.contains("~/.claude/settings.json") && one.contains("undone too"), "{one}");
+        let many: Vec<_> = (0..7).map(|i| PathBuf::from(format!("/etc/x{i}"))).collect();
+        let text = put_back(&many, Some(home));
+        assert!(text.contains("settings files") && text.contains("/etc/x4, 2 more"), "{text}");
+        assert!(!text.contains("/etc/x5"), "{text}");
     }
 
     #[cfg(unix)]

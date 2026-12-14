@@ -335,14 +335,29 @@ async fn a_taken_over_turn_keeps_its_number_past_a_queued_message() {
     let (bot, folder) = kept_bot(&host).await;
     host.call("send", json!({"botId": bot, "text": "go with a tool"})).await;
     let started = wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    let pid = starts(&folder)[0].clone();
     // Queued behind the running turn, it holds the turn after it.
-    host.call("send", json!({"botId": bot, "text": "later"})).await;
+    let queued = host.call("send", json!({"botId": bot, "text": "later"})).await["entry"].clone();
+    assert_ne!(queued["turn"], started["turn"], "{queued}");
 
     host.restart(|_| {}).await;
     std::fs::write(folder.join("release"), "").unwrap();
     let tool = wait_for(&host, &bot, "the kept turn's tool call", |e| e["kind"] == "tool").await;
     assert_eq!(tool["turn"], started["turn"], "{tool}");
-    assert_eq!(starts(&folder).len(), 1, "no second agent started");
+    assert_eq!(starts(&folder), [pid.as_str()], "no second agent started during takeover");
+    let waiting = entries(&host, &bot)
+        .await
+        .into_iter()
+        .find(|e| e["id"] == queued["id"])
+        .expect("the queued message is still in the chat");
+    assert_eq!(waiting["data"]["status"], "queued", "{waiting}");
+
+    std::fs::write(folder.join("finish_tool"), "").unwrap();
+    wait_for(&host, &bot, "the queued turn finishes", |e| {
+        e["turn"] == queued["turn"] && e["data"]["final"] == true && says("Finished.")(e)
+    })
+    .await;
+    assert_eq!(starts(&folder).len(), 2, "the new agent starts for the queued turn");
 }
 
 #[tokio::test]

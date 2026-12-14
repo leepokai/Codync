@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use super::super::app::{App, Editor, Entry, Overlay};
 use super::super::net::artifacts::ArtifactTo;
 use super::{Fields, Input, Library, Page, Reply, Submit};
+use crate::analytics::reported::Reported;
 use crate::chat::artifacts::Artifact;
 use crate::chat::files::SharedFile;
 
@@ -33,20 +34,38 @@ pub enum LibraryItem {
 /// The newest artifact details for the cards, and the bots whose Library was requested for them.
 #[derive(Default)]
 pub struct ArtifactTitles {
-    artifacts: HashMap<String, Artifact>,
+    artifacts: HashMap<String, KnownArtifact>,
     asked: HashSet<String>,
     retry: HashSet<String>,
 }
 
-impl ArtifactTitles {
-    fn newer_than(&self, artifact: &Artifact) -> Option<&Artifact> {
-        self.artifacts.get(&artifact.id).filter(|known| {
-            if known.rev > 0 && artifact.rev > 0 {
-                known.rev > artifact.rev
+struct KnownArtifact {
+    artifact: Artifact,
+    // A reconnect can move an artifact's revision backward without rewinding the stream.
+    connection: u64,
+}
+
+impl KnownArtifact {
+    fn is_newer_than(&self, other: &Artifact, connection: u64) -> bool {
+        self.connection == connection
+            && if self.artifact.rev > 0 && other.rev > 0 {
+                self.artifact.rev > other.rev
             } else {
-                known.updated_at > artifact.updated_at
+                self.artifact.updated_at > other.updated_at
             }
-        })
+    }
+
+    fn title_revision_regressed(&self, other: &Artifact, connection: u64) -> bool {
+        self.connection != connection
+            && other.rev > 0
+            && self.artifact.rev > other.rev
+            && self.artifact.title != other.title
+    }
+}
+
+impl ArtifactTitles {
+    fn remember(&mut self, artifact: &Artifact, connection: u64) {
+        self.artifacts.insert(artifact.id.clone(), KnownArtifact { artifact: artifact.clone(), connection });
     }
 }
 
@@ -183,7 +202,7 @@ impl App {
             .artifact_titles
             .artifacts
             .get(id)
-            .map_or_else(|| card["title"].as_str().unwrap_or_default(), |artifact| artifact.title.as_str());
+            .map_or_else(|| card["title"].as_str().unwrap_or_default(), |known| known.artifact.title.as_str());
         Some(title.to_owned())
     }
 
@@ -200,20 +219,24 @@ impl App {
     }
 
     /// A fetched Library: shown, and its artifacts' titles kept for their cards.
-    pub(super) fn library_loaded(&mut self, bot: &str, connection: Option<u64>, value: &Value) {
+    pub(super) fn library_loaded(&mut self, bot: &str, asked_on: Option<u64>, value: &Value) {
+        let connection = self.mirror_connection();
         let mut rev = 0;
+        let mut title_revision_regressed = false;
         let mut items: Vec<_> =
             value["items"].as_array().into_iter().flatten().filter_map(LibraryItem::parse).collect();
         for item in &mut items {
-            if let LibraryItem::Artifact(a) = item {
-                if let Some(newer) = self.artifact_titles.newer_than(a) {
-                    *a = newer.clone();
-                } else {
-                    rev = rev.max(a.rev);
+            let LibraryItem::Artifact(a) = item else { continue };
+            if let Some(known) = self.artifact_titles.artifacts.get(&a.id) {
+                if known.is_newer_than(a, connection) {
+                    *a = known.artifact.clone();
+                    continue;
                 }
+                title_revision_regressed |= known.title_revision_regressed(a, connection);
             }
+            rev = rev.max(a.rev);
         }
-        if !connection.is_some_and(|connection| self.send_receipts.accept_library_revision(connection, rev)) {
+        if asked_on != Some(connection) || !self.send_receipts.accept_library_revision(connection, rev) {
             self.artifact_titles.retry.insert(bot.to_owned());
             self.resume_library_replies();
             return;
@@ -221,8 +244,11 @@ impl App {
         self.artifact_titles.retry.remove(bot);
         for item in &items {
             if let LibraryItem::Artifact(a) = item {
-                self.artifact_titles.artifacts.insert(a.id.clone(), a.clone());
+                self.artifact_titles.remember(a, connection);
             }
+        }
+        if title_revision_regressed {
+            self.track(Reported::TuiLibraryTitleRevisionRegressed);
         }
         items.sort_by_key(|item| std::cmp::Reverse(item.at()));
         for o in &mut self.overlays {
@@ -238,10 +264,12 @@ impl App {
     /// An `artifact` event (a publish or a rename): its cards' title, and the open Library lists it first.
     pub(in crate::tui) fn artifact_changed(&mut self, v: &Value) {
         let Ok(artifact) = serde_json::from_value::<Artifact>(v.clone()) else { return };
-        if self.artifact_titles.newer_than(&artifact).is_some() {
+        let connection = self.mirror_connection();
+        let known = self.artifact_titles.artifacts.get(&artifact.id);
+        if known.is_some_and(|known| known.is_newer_than(&artifact, connection)) {
             return;
         }
-        self.artifact_titles.artifacts.insert(artifact.id.clone(), artifact.clone());
+        self.artifact_titles.remember(&artifact, connection);
         for o in &mut self.overlays {
             let Overlay::Library(l) = o else { continue };
             let Some(items) = l.items.as_mut().filter(|_| l.bot == artifact.bot_id) else { continue };
@@ -361,6 +389,65 @@ mod tests {
         ]})
     }
 
+    #[tokio::test]
+    async fn a_fresh_library_read_replaces_titles_from_an_earlier_connection() {
+        use std::sync::atomic::Ordering;
+
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let client = crate::tui::net::Client::new("http://127.0.0.1:1", None);
+        let mut app = App::new(client.clone(), tx, String::new());
+        app.overlays.push(Overlay::Library(Library { bot: "bot".into(), items: None, cursor: 0 }));
+        let card = Entry::parse(&json!({"id": "e", "botId": "bot", "seq": 1, "kind": "agent",
+            "data": {"final": true, "artifact": {"id": "a", "title": "Original card"}}}))
+        .expect("a card parses")
+        .1;
+        let cursor = 20;
+        client.rev.store(cursor, Ordering::Relaxed);
+        app.on_msg(Msg::Event(json!({"type": "hello", "hostId": "host", "rev": cursor, "catchUp": 0})));
+        let epoch = app.mirror_epoch();
+        let old = app.library_reply("bot");
+        let discarded = library_payload(&revised_artifact("Discarded rename", 30, 30));
+        app.on_sheet_reply(old.clone(), Ok(discarded.clone()));
+        assert_library_title(&app, &card, "Discarded rename");
+
+        let receipts = app.send_receipts.clone();
+        receipts.invalidate_connection();
+        app.on_msg(Msg::Disconnected { since: cursor });
+        let (connection, evidence) = receipts.begin_request();
+        assert_eq!(evidence.library, 30);
+        // The same-host hello is ahead of both the cursor and the Library evidence, so there is no Rewind.
+        app.on_msg(Msg::Connected { since: cursor, connection, send_receipts: receipts });
+        app.on_msg(Msg::Event(json!({"type": "hello", "hostId": "host", "rev": 35, "catchUp": 0})));
+        assert_eq!(app.mirror_epoch(), epoch);
+        let current = app.library_reply("bot");
+        app.on_sheet_reply(current.clone(), Ok(library_payload(&revised_artifact("Restored title", 12, 12))));
+        assert_library_title(&app, &card, "Restored title");
+        assert_eq!(client.rev.load(Ordering::Relaxed), cursor);
+        app.on_sheet_reply(old, Ok(discarded));
+        assert_library_title(&app, &card, "Restored title");
+
+        let event = |row: Value| Msg::Event(json!({"type": "artifact", "rev": row["rev"], "artifact": row}));
+        app.on_msg(event(revised_artifact("Older replay", 40, 11)));
+        assert_library_title(&app, &card, "Restored title");
+        app.on_msg(event(revised_artifact("Current stream title", 12, 36)));
+        app.on_sheet_reply(current.clone(), Ok(library_payload(&revised_artifact("Stale read", 41, 12))));
+        app.on_sheet_reply(current.clone(), Ok(library_payload(&artifact("a", "Stale legacy read", 11))));
+        assert_library_title(&app, &card, "Current stream title");
+        app.on_sheet_reply(current.clone(), Ok(library_payload(&revised_artifact("Current read title", 12, 38))));
+        app.on_msg(event(revised_artifact("Older stream title", 45, 37)));
+        assert_library_title(&app, &card, "Current read title");
+        app.on_msg(event(artifact("a", "Legacy update", 13)));
+        app.on_sheet_reply(current, Ok(library_payload(&artifact("a", "Stale legacy read", 12))));
+        assert_library_title(&app, &card, "Legacy update");
+    }
+
+    fn assert_library_title(app: &App, card: &Entry, expected: &str) {
+        let Some(Overlay::Library(library)) = app.overlays.last() else { panic!("the Library stays open") };
+        let Some([LibraryItem::Artifact(row)]) = library.items.as_deref() else { panic!("only the valid row shows") };
+        assert_eq!(row.title, expected, "Library row");
+        assert_eq!(app.artifact_title(card).as_deref(), Some(expected), "artifact card");
+    }
+
     #[test]
     fn older_rows_cannot_overwrite_current_library_or_card_titles() {
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
@@ -370,7 +457,7 @@ mod tests {
         app.on_sheet_reply(reply.clone(), Ok(library_payload(&revised_artifact("Current", 3, 30))));
         app.on_sheet_reply(reply, Ok(library_payload(&revised_artifact("Old reply", 7, 27))));
         app.artifact_changed(&revised_artifact("Old replay", 8, 28));
-        assert_eq!(app.artifact_titles.artifacts["a"].title, "Current");
+        assert_eq!(app.artifact_titles.artifacts["a"].artifact.title, "Current");
         let Some(Overlay::Library(library)) = app.overlays.last() else { panic!("the Library stays open") };
         let Some([LibraryItem::Artifact(row)]) = library.items.as_deref() else { panic!("only the valid row shows") };
         assert_eq!(row.title, "Current");
@@ -392,7 +479,7 @@ mod tests {
         app.on_msg(Msg::Event(json!({"type": "hello", "rev": 25, "catchUp": 0})));
         assert!(app.artifact_titles.retry.is_empty(), "the read retries on the next hello");
         app.on_sheet_reply(app.library_reply("bot"), Ok(library_payload(&revised_artifact("Current link", 2, 24))));
-        assert_eq!(app.artifact_titles.artifacts["a"].title, "Current link");
+        assert_eq!(app.artifact_titles.artifacts["a"].artifact.title, "Current link");
         assert_eq!(receipts.begin_request().1.library, 24);
     }
 
@@ -419,7 +506,7 @@ mod tests {
         app.overlays.push(Overlay::Library(Library { bot: "bot".into(), items: None, cursor: 0 }));
         let before = app.library_reply("bot");
         app.on_sheet_reply(before.clone(), Ok(old.clone()));
-        assert_eq!(app.artifact_titles.artifacts["a"].title, "Edited");
+        assert_eq!(app.artifact_titles.artifacts["a"].artifact.title, "Edited");
 
         app.on_msg(Msg::Rewind(SendReceipts::default()));
         app.on_msg(Msg::Reply(After::Sheet(before), Ok(old)));

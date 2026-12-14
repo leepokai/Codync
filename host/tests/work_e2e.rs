@@ -3997,7 +3997,14 @@ async fn plan_feedback_after_failed_write(fallback_starts: bool) {
     std::fs::remove_file(hold).expect("release the fallback's initialization");
 
     if fallback_starts {
-        result(&host, &bot, title, "standin answered").await;
+        wait("the fallback's reply in the plan thread", async || {
+            transcript(&host, &bot, &task)
+                .await
+                .iter()
+                .any(|e| e["kind"] == "agent" && e["data"]["final"] == true && e["data"]["text"] == "standin answered")
+                .then_some(())
+        })
+        .await;
     } else {
         wait_for_row(&host, &bot, title, |row| row["status"] == "failed").await;
     }

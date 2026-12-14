@@ -898,7 +898,7 @@ test('a restored host discards the abandoned stream and rebuilds the bot and cha
 
 function artifactVersion(title: string, updatedAt: number, rev?: number): ArtifactChunk {
   const bytes = Buffer.from(`<p>${title}</p>`)
-  const artifact = { botId: 'a', id: 'report', title, rev, updatedAt, createdAt: 10, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+  const artifact = { botId: 'a', id: 'report', title, ...(rev == null ? {} : { rev }), updatedAt, createdAt: 10, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
   return { artifact, size: bytes.length, data: bytes.toString('base64') }
 }
 
@@ -935,6 +935,96 @@ test('a rewind shows an older artifact title and reads its HTML again', { timeou
   })
 })
 
+test('a Library read can restore an older title without rewinding the stream', { timeout: 5000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const discarded = artifactVersion('Discarded edit', 30, 30)
+  const restored = artifactVersion('Restored title', 12, 12)
+  const newer = artifactVersion('Current update', 10, 36)
+  const legacy = artifactVersion('Legacy update', 40)
+  const list = ({ artifact }: ArtifactChunk) => ({ items: [{ kind: 'artifact', at: artifact.updatedAt, artifact }] })
+  const reads: ((answer: ReturnType<typeof list>) => void)[] = []
+  const track = t.mock.method(analytics, 'track', (_event: AnalyticsEvent) => {})
+  const opened = recordArtifactOpens(t)
+  let html = discarded
+  const { store, send, connect, update, requests, drop, nextStream } = storeWithStream(t, async (method) => {
+    if (method === 'library') return new Promise((resolve) => reads.push(resolve))
+    if (method === 'readArtifact') return html
+    return { ...hostHello, hostId: 'host' }
+  })
+  const sendOld = await connect(28, 1)
+  update('a', 28, 'idle')
+  send({ type: 'artifact', artifact: discarded.artifact })
+  await store.artifacts.openInBrowser(store.client, discarded.artifact)
+  const epoch = store.syncEpoch
+  const client = store.client
+  const read = () => store.artifacts.library(store.client, 'a')
+  const oldConnection = assert.rejects(read(), /Try again/)
+
+  drop()
+  await nextTurn()
+  const connected = nextStream()
+  t.mock.timers.tick(1000)
+  await connected
+  send({ type: 'hello', hostId: 'host', rev: 35, catchUp: 0 })
+  assert.deepEqual(requests, [0, 28])
+  assert.equal(store.syncEpoch, epoch)
+  assert.equal(store.client, client, 'the automatic reconnect reuses the client')
+  assert.equal(store.artifacts.byId.get('report')?.title, 'Discarded edit', 'the card stays visible pending a fresh read')
+  const correction = read()
+  reads[1](list(restored))
+  await correction
+  sendOld({ type: 'artifact', artifact: discarded.artifact })
+  assert.equal(store.artifacts.byId.get('report')?.title, 'Restored title')
+  assert.equal(store.artifacts.html.has('report'), false, 'the older connection’s HTML is invalidated')
+  html = restored
+  await store.artifacts.openInBrowser(store.client, restored.artifact)
+  assert.deepEqual(opened, ['<p>Discarded edit</p>', '<p>Restored title</p>'])
+
+  const late = read()
+  send({ type: 'artifact', artifact: newer.artifact })
+  reads[2](list(restored))
+  assert.deepEqual(await late, list(newer).items)
+  send({ type: 'artifact', artifact: discarded.artifact })
+  assert.equal(store.artifacts.byId.get('report')?.title, 'Current update')
+  reads[0](list(discarded))
+  await oldConnection
+  const legacyRead = read()
+  send({ type: 'artifact', artifact: legacy.artifact })
+  reads[3](list(artifactVersion('Older legacy read', 39)))
+  assert.deepEqual(await legacyRead, list(legacy).items)
+  assert.deepEqual(requests, [0, 28])
+  assert.deepEqual(track.mock.calls.map(({ arguments: args }) => args[0]), [{ event: 'library_title_revision_regressed' }])
+})
+
+for (const kind of ['ordinary', 'legacy', 'catch-up', 'other computer', 'other host'] as const) {
+  test(`Library title reporting respects the connection: ${kind}`, { timeout: 5000 }, async (t) => {
+    const prior = artifactVersion('Edited title', 30, 30).artifact
+    const current = kind === 'ordinary' ? prior : artifactVersion('Earlier title', 18, kind === 'legacy' ? undefined : 18).artifact
+    const track = t.mock.method(analytics, 'track', (_event: AnalyticsEvent) => {})
+    let hostId = 'host'
+    let computerId = 'computer'
+    const { store, send, connect, update } = storeWithStream(t, async (method) =>
+      method === 'library' ? { items: [{ kind: 'artifact', at: current.updatedAt, artifact: current }] } : { ...hostHello, hostId, computerId })
+    await connect(30, 1)
+    update('a', 10, 'idle')
+    send({ type: 'artifact', artifact: prior })
+    if (kind === 'catch-up') send({ type: 'artifact', artifact: { ...prior, id: 'second' } })
+
+    if (kind === 'other host') hostId = 'other'
+    if (kind === 'other computer') computerId = 'other'
+    await connect(35, kind === 'catch-up' ? 2 : 0, hostId)
+    if (kind === 'catch-up') {
+      send({ type: 'artifact', artifact: current })
+      send({ type: 'artifact', artifact: { ...current, id: 'second' } })
+      assert.equal(store.artifacts.byId.get('second')?.title, current.title)
+    }
+    await store.artifacts.library(store.client, 'a')
+    await store.artifacts.library(store.client, 'a')
+    assert.equal(store.artifacts.byId.get('report')?.title, current.title)
+    assert.deepEqual(track.mock.calls.map(({ arguments: args }) => args[0]), kind === 'catch-up' ? [{ event: 'library_title_revision_regressed' }] : [])
+  })
+}
+
 test('a library reply after subscribing survives an older hello on the same host', async (t) => {
   const { artifact } = artifactVersion('New report', 101, 101)
   const { store, connect, update, nextStream, send, requests } = storeWithStream(t, async (method) =>
@@ -951,10 +1041,15 @@ test('a library reply after subscribing survives an older hello on the same host
 })
 
 test('a restore older than a directly read artifact drops its cached title and HTML', { timeout: 5000 }, async (t) => {
+  t.mock.method(analytics, 'track', () => {})
   const backup = artifactVersion('Before the edit', 21, 24)
   let current = artifactVersion('After the edit', 129, 130)
   const opened = recordArtifactOpens(t)
-  const { store, send, connect, update, requests } = storeWithStream(t, async (method) => method === 'readArtifact' ? current : hostHello)
+  const { store, send, connect, update, nextStream, requests } = storeWithStream(t, async (method) => {
+    if (method === 'readArtifact') return current
+    if (method === 'library') return { items: [{ kind: 'artifact', at: current.artifact.updatedAt, artifact: current.artifact }] }
+    return hostHello
+  })
   t.after(() => storage.clear())
   await connect(23, 1)
   update('a', 23, 'idle')
@@ -962,7 +1057,11 @@ test('a restore older than a directly read artifact drops its cached title and H
   assert.deepEqual(opened, ['<p>After the edit</p>'])
 
   current = backup
-  await connect(24, 0)
+  const subscribed = nextStream()
+  store.restartStream()
+  await subscribed
+  await store.artifacts.library(store.client, 'a')
+  send({ type: 'hello', hostId: 'host', rev: 24, catchUp: 0 })
   await nextTurn()
   assert.deepEqual(requests, [0, 23, 0])
   send({ type: 'hello', hostId: 'host', rev: 24, catchUp: 2 })

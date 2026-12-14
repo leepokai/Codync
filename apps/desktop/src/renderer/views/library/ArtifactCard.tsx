@@ -14,9 +14,9 @@ export function ArtifactCard({ botId, card, open }: { botId: string; card: Card;
   const artifact = store.artifacts.byId.get(card.id)
   const html = store.artifacts.html.get(card.id)
   const title = artifact?.title ?? card.title
-  const newest = artifact?.updatedAt
-  const epoch = store.syncEpoch
-  useEffect(() => store.artifacts.load(store.client, botId, card.id, card.updatedAt), [store, store.client, botId, card.id, card.updatedAt, newest, epoch])
+  const newest = artifact?.sha256
+  const connection = store.artifacts.connection
+  useEffect(() => store.artifacts.load(store.client, botId, card.id, card.updatedAt), [store, store.client, botId, card.id, card.updatedAt, newest, connection])
   return (
     <button className="artifact-card" onClick={open} aria-label={`${title}, ${tr('Artifact')}`}>
       <div className="artifact-card-preview">{html ? <ArtifactFrame id={card.id} html={html} title={title} preview /> : null}</div>

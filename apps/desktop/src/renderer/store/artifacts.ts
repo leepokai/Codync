@@ -2,9 +2,14 @@ import { readArtifactHTML, type Artifact, type LibraryItem } from '@shared/artif
 import { FILE_CHUNK_SIZE } from '../../shared/files.ts'
 import type { HostClient } from '../client/host-client'
 import { trNow } from '../lib/tr-now.ts'
+import { analytics } from './analytics'
 
 /** An artifact's HTML as last read; `updatedAt` and `sha256` name the version it is. */
 export interface ArtifactHTML { updatedAt: number; sha256: string; bytes: Uint8Array }
+
+function reportRegression() {
+  analytics.track({ event: 'library_title_revision_regressed' })
+}
 
 /**
  * One computer's artifacts (`host/src/chat/artifacts.rs`): their details by id, from `library`, `readArtifact` and the `artifact`
@@ -15,42 +20,82 @@ export class Artifacts {
   readonly html = new Map<string, ArtifactHTML>()
   readonly failed = new Map<string, string>()
   private reading = new Map<string, Promise<ArtifactHTML>>()
+  // Retained rows stay visible but only this connection's rows can outrank new data.
+  private readonly seenOnConnection = new Set<string>()
+  private reportedCatchUp = false
+  private client: HostClient | null = null
   private epoch = 0
   private changed: () => void
   constructor(changed: () => void) { this.changed = changed }
 
-  reset() {
+  get connection() { return this.client ? this.epoch : null }
+
+  connect(client: HostClient | null) {
+    this.client = client
+  }
+
+  disconnect() {
+    this.client = null
     this.epoch++
-    this.byId.clear()
-    this.html.clear()
+    this.seenOnConnection.clear()
+    this.reportedCatchUp = false
     this.failed.clear()
     this.reading.clear()
+  }
+
+  reset() {
+    this.disconnect()
+    this.byId.clear()
+    this.html.clear()
   }
 
   private checkEpoch(epoch: number) {
     if (epoch !== this.epoch) throw new Error(trNow('Try again'))
   }
 
-  upsert(artifact: Artifact) {
+  applyEvent(artifact: Artifact) {
+    if (this.remember(artifact).regressed && !this.reportedCatchUp) {
+      this.reportedCatchUp = true
+      reportRegression()
+    }
+  }
+
+  private remember(artifact: Artifact): { row: Artifact; regressed: boolean } {
     const known = this.byId.get(artifact.id)
-    if (known && known.updatedAt > artifact.updatedAt) return
+    const earlierConnection = !this.seenOnConnection.has(artifact.id)
+    const rev = artifact.rev ?? 0
+    const knownRev = known?.rev ?? 0
+    if (known && !earlierConnection && (knownRev > 0 && rev > 0 ? knownRev > rev : known.updatedAt > artifact.updatedAt)) {
+      return { row: known, regressed: false }
+    }
+    const regressed = earlierConnection && known != null && rev > 0 && knownRev > rev && known.title !== artifact.title
+    this.seenOnConnection.add(artifact.id)
     this.byId.set(artifact.id, artifact)
+    if (earlierConnection && this.html.get(artifact.id)?.sha256 !== artifact.sha256) this.html.delete(artifact.id)
     this.changed()
+    return { row: artifact, regressed }
   }
 
   /** The chat's Library (`library`); its artifacts join the ones known here. */
   async library(client: HostClient | null, botId: string): Promise<LibraryItem[]> {
-    if (!client) throw new Error(trNow('Connect to this computer to see its library'))
+    if (!client || client !== this.client) throw new Error(trNow('Connect to this computer to see its library'))
     const epoch = this.epoch
     const { items } = await client.library(botId)
     this.checkEpoch(epoch)
-    for (const item of items) if (item.kind === 'artifact') this.upsert(item.artifact)
-    return items
+    let regressed = false
+    const rows = items.map((item) => {
+      if (item.kind !== 'artifact') return item
+      const result = this.remember(item.artifact)
+      regressed ||= result.regressed
+      return result.row === item.artifact ? item : { ...item, at: result.row.updatedAt, artifact: result.row }
+    })
+    if (regressed) reportRegression()
+    return rows.sort((a, b) => b.at - a.at)
   }
 
   /** Reads the artifact's HTML in the background unless the newest version known is already here; a failure shows. */
   load(client: HostClient | null, botId: string, id: string, updatedAt = 0) {
-    if (this.current(id, updatedAt) || this.reading.has(id) || !client) return
+    if (!client || client !== this.client || this.current(id, updatedAt) || this.reading.has(id)) return
     const epoch = this.epoch
     this.failed.delete(id)
     this.fetch(client, botId, id).catch((error: unknown) => {
@@ -61,11 +106,11 @@ export class Artifacts {
   }
 
   async rename(client: HostClient | null, botId: string, id: string, title: string) {
-    if (!client) throw new Error(trNow('Connect to this computer to rename the artifact'))
+    if (!client || client !== this.client) throw new Error(trNow('Connect to this computer to rename the artifact'))
     const epoch = this.epoch
     const { artifact } = await client.renameArtifact(botId, id, title)
     this.checkEpoch(epoch)
-    this.upsert(artifact)
+    this.remember(artifact)
   }
 
   /** Saves the artifact's newest HTML where the user picks (the native Save dialog). */
@@ -101,13 +146,15 @@ export class Artifacts {
   private async newest(client: HostClient | null, artifact: Artifact): Promise<ArtifactHTML> {
     const cached = this.html.get(artifact.id)
     if (cached && this.current(artifact.id)) return cached
-    if (!client) throw new Error(trNow('Connect to this computer to open the artifact'))
-    return this.fetch(client, artifact.botId, artifact.id)
+    if (!client || client !== this.client) throw new Error(trNow('Connect to this computer to open the artifact'))
+    const html = await this.fetch(client, artifact.botId, artifact.id)
+    if (this.byId.get(artifact.id)?.sha256 !== html.sha256) throw new Error(trNow('Try again'))
+    return html
   }
 
   private current(id: string, updatedAt = 0) {
-    const newest = Math.max(updatedAt, this.byId.get(id)?.updatedAt ?? 0)
-    return (this.html.get(id)?.updatedAt ?? -1) >= newest
+    const html = this.html.get(id)
+    return this.seenOnConnection.has(id) && !!html && html.updatedAt >= updatedAt && html.sha256 === this.byId.get(id)?.sha256
   }
 
   /** One read of an artifact at a time; callers share it. */
@@ -131,12 +178,16 @@ export class Artifacts {
     })
     this.checkEpoch(epoch)
     const read = { updatedAt: artifact.updatedAt, sha256: artifact.sha256, bytes }
-    this.html.set(id, read)
-    this.upsert(artifact)
-    // A newer version published while this one was read is read next.
-    if (!this.current(id)) setTimeout(() => {
-      if (epoch === this.epoch) this.load(client, botId, id)
-    })
+    if (this.remember(artifact).regressed) reportRegression()
+    if (this.byId.get(id)?.sha256 === read.sha256) {
+      this.html.set(id, read)
+      this.failed.delete(id)
+    } else {
+      // A newer version published while this one was read is read next.
+      setTimeout(() => {
+        if (epoch === this.epoch) this.load(client, botId, id)
+      })
+    }
     return read
   }
 }

@@ -79,6 +79,7 @@ export type AnalyticsEvent =
   | { event: 'composer_pageup_scrolled_chat' }
   /** A draft came back without `files` of its files (0: none of the kept files could be read). */
   | { event: 'draft_files_restore_failed'; files: number }
+  | { event: 'library_title_revision_regressed' }
   | { event: 'thread_send_retained_after_cursor' }
   | { event: 'thread_send_reply_superseded_by_removal' }
   | { event: 'onboarding_completed'; signed_in: boolean }

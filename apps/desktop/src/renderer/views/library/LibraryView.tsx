@@ -28,7 +28,9 @@ export function LibraryView({ botId, openArtifact }: { botId: string; openArtifa
   useScreenViewed('library')
   // Read again when the chat gets an artifact card or a file.
   const shared = store.allEntries(botId).filter((e) => e.data.artifact || e.data.files?.length || e.data.attachments?.length).length
+  const connection = store.artifacts.connection
   useEffect(() => {
+    if (connection === null) return
     let live = true
     store.artifacts.library(store.client, botId).then(
       (items) => live && (setItems(items), setError(null)),
@@ -37,7 +39,7 @@ export function LibraryView({ botId, openArtifact }: { botId: string; openArtifa
     return () => {
       live = false
     }
-  }, [store, store.client, botId, shared])
+  }, [store, store.client, botId, shared, connection])
   return (
     <VStack gap={20}>
       {error ? <Text size="caption" tone="danger" role="alert">{error}</Text> : null}

@@ -576,6 +576,7 @@ export class BotSync extends BotMirror {
 
   private clearEventStream() {
     this.streamGeneration++
+    this.artifacts.disconnect()
     if (this.eventStream) {
       this.eventStream = null
       this.changed()
@@ -659,6 +660,11 @@ export class BotSync extends BotMirror {
           }
           this.requestedSince = this.rev
           const knownRevAtSubscribe = this.latestHostRevision()
+          // Keep restore evidence from before the fresh reads, and wait for a different host's mirror reset.
+          if (!this.hostId || !this.hello?.hostId || this.hello.hostId === this.hostId) {
+            this.artifacts.connect(client)
+            this.changed()
+          }
           this.floors = new Map()
           let ended = false
           this.closeEvents = client.events(
@@ -730,6 +736,9 @@ export class BotSync extends BotMirror {
     const epoch = ++this.iconsEpoch
     const h = await client.hello()
     if (this.retired || loop !== this.eventsLoop || epoch !== this.iconsEpoch) return
+    const previous = this.hello
+    if ((h.hostId && previous?.hostId && h.hostId !== previous.hostId)
+      || (h.computerId && previous?.computerId && h.computerId !== previous.computerId)) this.artifacts.reset()
     this.iconsRevision = -1
     this.hello = h
     this.olderThreads.reset()
@@ -799,6 +808,7 @@ export class BotSync extends BotMirror {
         this.explicitReplayReplies.clear()
         this.liveLegacyBots.clear()
         if (this.hostId && this.hostId !== event.hostId) this.resetMirror(event.hostId)
+        else if (!this.hostId && this.hello?.hostId && this.hello.hostId !== event.hostId) this.artifacts.reset()
         else if (this.hostId === event.hostId && event.rev < knownRevAtSubscribe) {
           this.restoring = true
           this.clearSyncedChats(event.rev)
@@ -817,6 +827,7 @@ export class BotSync extends BotMirror {
           if (replyId) this.completionsBeforeLive.add(replyId)
         }
         this.hostId = event.hostId
+        this.artifacts.connect(this.client)
         if (event.icons) this.applyIcons(event.icons)
         this.usage = event.usage
         this.screen = event.screen
@@ -906,7 +917,7 @@ export class BotSync extends BotMirror {
         if (!this.isReading(event.alert.threadId ?? event.alert.botId)) this.onAlert?.(event.alert)
         break
       case 'artifact':
-        this.artifacts.upsert(event.artifact)
+        this.artifacts.applyEvent(event.artifact)
         break
       case 'screen':
         this.screen = event.screen

@@ -13,6 +13,7 @@ use super::super::manage::Reply;
 
 pub enum Msg {
     Online,
+    RetryHello(uuid::Uuid),
     Disconnected {
         since: i64,
     },

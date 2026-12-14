@@ -18,6 +18,8 @@ pub enum Event {
     ThreadRetryBlocked,
     TuiLegacyToastSuppressed,
     TuiCatchUpToastSuppressed,
+    TuiNotificationHelloRetried,
+    TuiStaleToastSuppressed,
     /// The desktop kept a thread send the caught-up event cursor could not confirm.
     ThreadSendRetainedAfterCursor,
     HostStarted,
@@ -629,6 +631,8 @@ impl Event {
             Self::ThreadRetryBlocked => "thread_retry_blocked",
             Self::TuiLegacyToastSuppressed => "tui_legacy_toast_suppressed",
             Self::TuiCatchUpToastSuppressed => "tui_catch_up_toast_suppressed",
+            Self::TuiNotificationHelloRetried => "tui_notification_hello_retried",
+            Self::TuiStaleToastSuppressed => "tui_stale_toast_suppressed",
             Self::ThreadSendRetainedAfterCursor => "thread_send_retained_after_cursor",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",

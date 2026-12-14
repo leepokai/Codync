@@ -57,6 +57,8 @@ pub enum Reported {
     },
     TuiLegacyToastSuppressed,
     TuiCatchUpToastSuppressed,
+    TuiNotificationHelloRetried,
+    TuiStaleToastSuppressed,
     ThreadSendRetainedAfterCursor,
     OnboardingCompleted {
         #[serde(skip_serializing_if = "Option::is_none")]

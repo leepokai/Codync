@@ -1036,27 +1036,24 @@ impl App {
                 _ => None,
             })
             .min_by_key(|s| s.sheet_id != recall.sheet);
-        match open {
-            Some(s) => {
-                let settled = s.sheet_id == recall.sheet
-                    && recall
-                        .send_request
-                        .is_some_and(|request| s.sending.as_ref().is_some_and(|sent| sent.request == request));
-                if settled {
-                    s.finish_send();
-                }
-                refill(s, text, files);
-                settled
+        if let Some(s) = open {
+            let settled = s.sheet_id == recall.sheet
+                && recall
+                    .send_request
+                    .is_some_and(|request| s.sending.as_ref().is_some_and(|sent| sent.request == request));
+            if settled {
+                s.finish_send();
             }
-            None => {
-                self.thread_recalls.entry((recall.epoch, recall.thread.clone())).or_default().prepend(ThreadDraft {
-                    text: text.to_owned(),
-                    uploaded: files,
-                    recalled: true,
-                    ..ThreadDraft::default()
-                });
-                false
-            }
+            refill(s, text, files);
+            settled
+        } else {
+            self.thread_recalls.entry((recall.epoch, recall.thread.clone())).or_default().prepend(ThreadDraft {
+                text: text.to_owned(),
+                uploaded: files,
+                recalled: true,
+                ..ThreadDraft::default()
+            });
+            false
         }
     }
 

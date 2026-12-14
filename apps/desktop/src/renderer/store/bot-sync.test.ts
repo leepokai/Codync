@@ -414,6 +414,22 @@ test('a live completion can precede the hello revision after the counted catch-u
   assert.equal(update('a', 124, 'idle', 'next-reply'), 'next-reply')
 })
 
+test('a new subscription cannot confirm a completion from the abandoned catch-up', async (t) => {
+  const { send, connect, update } = storeWithStream(t)
+  await connect(100, 2)
+  send({ type: 'icons' })
+  update('a', 100, 'working', null)
+
+  await connect(120, 3)
+  send({ type: 'icons' })
+  assert.equal(update('a', 119, 'idle', 'during-connect'), null)
+  await connect(120, 1)
+  send({ type: 'icons' })
+  assert.equal(update('a', 119, 'idle', 'during-connect'), null)
+  assert.equal(update('a', 121, 'idle', 'during-connect'), null)
+  assert.equal(update('a', 123, 'idle', 'next-reply'), 'next-reply')
+})
+
 test('hiding a bot drops pending and unseen completions', async (t) => {
   const { store, send, connect } = storeWithStream(t)
   const update = (rev: number, completionReplyId: string | null, hidden = false) => {
@@ -3343,6 +3359,49 @@ async function islandWithPendingReply(t: TestContext) {
   }
   return { ...stream, ...view, reply, reads, lookup, reconnect, ids: () => store.completionIdsFor(store.bots.get('a')!) }
 }
+
+test('the Island shows a completion repeated in the live tail after a full refetch once', async (t) => {
+  const track = t.mock.method(analytics, 'track', () => {})
+  let schema = 1
+  const stream = storeWithStream(t, async () => ({ ...hostHello, schema }))
+  const { store, connect, send, update, requests } = stream
+  const { island, notice, publish } = await islandWithStores(t, store)
+  const reply = { ...restoredEntry('report', 118, 'The report'), data: { final: true, text: 'The report' } }
+  const complete = (rev: number) => {
+    send({ type: 'entry', entry: reply })
+    update('a', rev, 'idle', reply.id)
+  }
+  await connect(100, 2)
+  send({ type: 'icons' })
+  update('a', 100, 'working', null)
+  publish()
+
+  schema++
+  await connect(120, 3)
+  assert.deepEqual(requests, [0, 0], 'the new schema refetches from zero')
+  send({ type: 'icons' })
+  complete(119)
+  publish()
+  assert.equal(notice(), null, 'the counted catch-up is quiet')
+
+  complete(119)
+  publish()
+  assert.deepEqual(notice(), { kind: 'finished', ref: 'stream/a', replyId: reply.id, text: 'The report' })
+  island.dismissNotice()
+  update('a', 119, 'idle', reply.id)
+  update('a', 121, 'idle', reply.id)
+  publish()
+  assert.equal(notice(), null, 'a repeat or later metadata cannot reopen the banner')
+
+  schema++
+  await connect(125, 3)
+  send({ type: 'icons' })
+  complete(124)
+  update('a', 124, 'idle', reply.id)
+  publish()
+  assert.equal(notice(), null, 'a refetch cannot make an already shown reply new')
+  assert.deepEqual(track.mock.calls.map(({ arguments: args }) => args), [[{ event: 'island_replayed_completion_confirmed' }]])
+})
 
 for (const result of ['interrupted', 'late'] as const) {
   test(`a live Island completion behind the cursor retries after catch-up if the lookup is ${result}`, { timeout: 5000 }, async (t) => {

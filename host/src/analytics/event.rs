@@ -560,6 +560,7 @@ pub enum Event {
     /// The desktop's notch message field lost an IME composition to a stale re-render (#761).
     IslandCompositionReset,
     IslandStaleAwayReplyBlocked,
+    IslandReplayedCompletionConfirmed,
     IslandQueuedReplyExpired,
     IslandRemovedCompletionDiscarded,
     IslandDirectFailureRetained,
@@ -903,6 +904,7 @@ impl Event {
             Self::WhatsNewShown => "whats_new_shown",
             Self::IslandCompositionReset => "island_composition_reset",
             Self::IslandStaleAwayReplyBlocked => "island_stale_away_reply_blocked",
+            Self::IslandReplayedCompletionConfirmed => "island_replayed_completion_confirmed",
             Self::IslandQueuedReplyExpired => "island_queued_reply_expired",
             Self::IslandRemovedCompletionDiscarded => "island_removed_completion_discarded",
             Self::IslandDirectFailureRetained => "island_direct_failure_retained",

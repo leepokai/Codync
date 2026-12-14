@@ -146,6 +146,7 @@ export type AnalyticsEvent =
   /** An IME composition in the notch's message field started over before it ended: a late re-render broke it (#761). */
   | { event: 'island_composition_reset' }
   | { event: 'island_stale_away_reply_blocked' }
+  | { event: 'island_replayed_completion_confirmed' }
   | { event: 'island_queued_reply_expired' }
   | { event: 'island_removed_completion_discarded' }
   | { event: 'island_direct_failure_retained' }

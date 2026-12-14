@@ -111,6 +111,7 @@ export class BotSync extends BotMirror {
   private readonly checkedBotDeletions = new Map<string, number>()
   private readonly completionsBeforeLive = new Set<string>()
   private readonly streamedCompletions = new Map<string, { rev: number; replyId?: string }>()
+  private readonly replayedCompletionBots = new Set<string>()
   private readonly liveLegacyBots = new Set<string>()
   private readonly pendingRoomFailures = new Map<string, Map<string, Entry>>()
   private readonly pendingDirectFailures = new Map<string, Map<string, Entry>>()
@@ -196,6 +197,7 @@ export class BotSync extends BotMirror {
 
   protected discardCompletion(botId: string) {
     this.liveLegacyBots.delete(botId)
+    this.replayedCompletionBots.delete(botId)
     this.pendingCompletionReplies.delete(botId)
     const streamed = this.streamedIslandBots.get(botId)
     if (streamed) streamed.previewHidden = true
@@ -203,6 +205,7 @@ export class BotSync extends BotMirror {
 
   private clearCompletions() {
     this.streamedCompletions.clear()
+    this.replayedCompletionBots.clear()
     this.pendingCompletionReplies.clear()
   }
 
@@ -356,20 +359,29 @@ export class BotSync extends BotMirror {
     if (!pending.has(entry.id)) pending.set(entry.id, entry)
   }
 
-  private noteCompletion(bot: Bot, live: boolean, wasHidden: boolean) {
+  private noteCompletion(bot: Bot, source: 'live' | 'catchUp' | 'legacyReplay', wasHidden: boolean) {
     const replyId = bot.completionReplyId
     if (!replyId) return
+    const live = source === 'live'
+    const seenInReplay = this.completionsBeforeLive.has(replyId)
     if (!live) this.completionsBeforeLive.add(replyId)
     const previous = this.streamedCompletions.get(bot.id)
-    if (previous && (bot.rev <= previous.rev || replyId === previous.replyId)) return
+    // The host subscribes before gathering catch-up, so the live tail can confirm the same row.
+    const confirmsReplay = live && this.replayedCompletionBots.has(bot.id)
+      && previous?.rev === bot.rev && previous.replyId === replyId
+    if (!confirmsReplay && previous && (bot.rev <= previous.rev || replyId === previous.replyId)) return
     this.streamedCompletions.set(bot.id, { rev: bot.rev, replyId })
+    this.replayedCompletionBots.delete(bot.id)
     if (bot.hidden) this.discardCompletion(bot.id)
-    if (live && !bot.hidden && !wasHidden && !this.completionsBeforeLive.has(replyId)) {
+    if (bot.hidden || wasHidden) return
+    if (source === 'catchUp' && !seenInReplay) this.replayedCompletionBots.add(bot.id)
+    if (live && (confirmsReplay || !seenInReplay)) {
       const pending = { id: replyId, expiresAt: Date.now() + FINISHED_MS }
       let replies = this.pendingCompletionReplies.get(bot.id)
       if (!replies) this.pendingCompletionReplies.set(bot.id, replies = new Map())
       if (replies.has(replyId)) return
       replies.set(replyId, pending)
+      if (confirmsReplay) analytics.track({ event: 'island_replayed_completion_confirmed' })
       const stream = this.eventStream
       if (stream?.caughtUp) void this.readCompletion(stream.client, bot.id, pending)
     }
@@ -711,6 +723,7 @@ export class BotSync extends BotMirror {
         this.replaySendReceipts.clear()
         this.deletedBotRevisions.clear()
         this.completionsBeforeLive.clear()
+        this.replayedCompletionBots.clear()
         this.liveLegacyBots.clear()
         if (this.hostId && this.hostId !== event.hostId) this.resetMirror(event.hostId)
         else if (this.hostId === event.hostId && event.rev < knownRevAtSubscribe) {
@@ -755,7 +768,7 @@ export class BotSync extends BotMirror {
         if (pending !== undefined && bot.rev > pending) this.pendingBotDeletions.delete(bot.id)
         const live = catchUpLeft === null ? bot.rev > this.replayRev : !replaying
         this.noteStreamedIslandBot(bot, live)
-        this.noteCompletion(bot, live, previous?.hidden === true)
+        this.noteCompletion(bot, live ? 'live' : replaying ? 'catchUp' : 'legacyReplay', previous?.hidden === true)
         if ((catchUpLeft === 0 || recoveringReplay || deletionRev !== undefined) &&
           previousRev !== undefined && bot.rev <= previousRev) break
         if (catchUpLeft === 0 && bot.completionReplyId === undefined && !bot.hidden) this.liveLegacyBots.add(bot.id)
@@ -1041,7 +1054,9 @@ export class BotSync extends BotMirror {
   /** Fetches everything again from rev 0, underneath what's shown: the chats keep their entries until the catch-up has all arrived (`finishRefetch`). */
   private refetchAll() {
     this.rev = 0
-    this.clearCompletions()
+    // Refetching the same host drops pending notices, not the completions already seen.
+    this.replayedCompletionBots.clear()
+    this.pendingCompletionReplies.clear()
     this.streamedIslandBots.clear()
     this.directFailures.clear()
     this.pendingDirectFailures.clear()

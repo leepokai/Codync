@@ -17,6 +17,7 @@ use super::app::{After, Msg, SendReceipts};
 use super::manage::Reply;
 use crate::api::{SEND_TO_EXPECTED_THREAD, UPLOAD_TO_EXPECTED_THREAD};
 
+#[derive(Clone, Copy)]
 pub(in crate::tui) enum SendMode {
     Normal,
     ThreadRetry,

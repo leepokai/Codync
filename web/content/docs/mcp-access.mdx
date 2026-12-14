@@ -16,6 +16,10 @@ Threads an app starts below Allow run in Codync's sandbox: they can change only 
 
 The same levels cover messaging a bot (the way a [cloud assistant](/docs/cloud-assistants) asks one for help): Read only lists bots, and Ask, Auto and Allow let the bot work on the message no more freely than that. They're the computer's [access rules](/docs/teamwork#who-may-do-what-here): an app has one level on every bot, and a cloud assistant or a session can also have a level for one bot.
 
+A level is not the bot's mode. The level is how much you trust the app on that bot; the mode (Bypass permissions, Auto, ask first…) is how the bot's agent works. A thread an app starts follows whichever of the two is stricter.
+
+Threads you start yourself aren't held to a level: they work in the mode you picked for them. A thread you start in an ask-first mode still asks you before it acts.
+
 A thread keeps the level it was started at. An app can't act on a thread that works more freely than the app is allowed to.
 
 A thread an app starts stays at the level you gave that app, even on a bot set to ask nothing: if you gave the app Ask, every request its thread makes comes to you as an approval. The bot's own chat and its other threads can't do the work for it at a higher level either: the thread can't ask the chat, write to the bot's memory or have another thread act for it, and what it finishes stays in the thread.

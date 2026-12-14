@@ -1873,11 +1873,13 @@ for (const roster of ['matching', 'changed', 'catching up'] as const) {
       id: thread.botId, rev: 128, status: 'idle',
       work: [{ id: thread.taskId, status: 'done', thread: roster === 'changed' ? 'replacement' : threadId, talk: true }],
     } })
+    store.reportWorkflowFailure(new HostError(404, 'unknown method'))
     store.resendToThread(thread, failed)
     await nextTurn()
     assert.deepEqual(calls.map(({ method }) => method), ['uploadToExpectedThread'])
     assert.equal(calls[0]!.body.expectedThreadId, threadId)
     assert.equal(store.lastError, retryNeedsUpdate)
+    assert.equal(store.quietError, false)
     assert.deepEqual(store.threadEntriesOf(threadId), [failed])
 
     if (roster === 'matching') {

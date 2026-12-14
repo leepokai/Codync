@@ -935,9 +935,9 @@ export class BotStore extends BotSync {
       },
       (error: unknown) => {
         if (epoch !== this.mirrorEpoch || this.retired) return
-        this.lastError = error instanceof HostError && error.status === 404 && error.message === 'unknown method'
+        const message = error instanceof HostError && error.status === 404 && error.message === 'unknown method'
           ? trNow('Update Codync on that computer.') : errorText(error)
-        this.markThreadSendFailed(local)
+        this.markThreadSendFailed(local, message)
       },
     )
   }
@@ -971,11 +971,12 @@ export class BotStore extends BotSync {
     this.changed()
   }
 
-  private markThreadSendFailed(local: Entry) {
+  private markThreadSendFailed(local: Entry, message?: string) {
     if (this.threadEntriesOf(local.botId).some((e) => e.id === local.id && !e.data.removed)) {
       this.mergeThread(local.botId, [{ ...local, data: { ...local.data, status: 'failed' } }])
     }
-    this.changed()
+    if (message === undefined) this.changed()
+    else this.setError(message)
   }
 
   /** Resend a failed local message to its original thread, with the same nonce and files. */

@@ -56,11 +56,25 @@ class FallbacksTest {
         assertEquals("Claude Code has recovered; your next message goes back to it", line(HeadRest(2000, "usageLimit"), back = true))
     }
 
+    @Test fun `the status row says in short why the head rests, with its model when the step is on its login`() {
+        val clock = { _: Long -> "3:00 PM" }
+        fun short(rest: HeadRest?, back: Boolean = false, on: Login = Login("codex"), headModel: String? = null) =
+            fallbackShort(on, Login("claude"), headModel, rest, back, "Default", clock)
+        assertEquals(FallbackShort(null, "Usage limit", FallbackPhrase("Resets {time}", mapOf("time" to "3:00 PM"))), short(HeadRest(2000, "usageLimit")))
+        assertEquals("only a usage limit says a time", FallbackShort(null, "Signed out", null), short(HeadRest(2000, "signedOut")))
+        assertEquals(FallbackShort(null, "Can't answer", null), short(null))
+        assertEquals("Recovered", short(null, back = true).reason)
+        assertEquals("opus", short(null, on = Login("claude"), headModel = "opus").model)
+        assertEquals("Default", short(null, on = Login("claude"), headModel = "default").model)
+    }
+
     @Test fun `every status line and note a fallback shows has its phrase in the catalog`() {
         val catalog = Json.parseToJsonElement(java.io.File("../../ios/Kit/Sources/CodyncKit/Resources/Languages/zh-Hant.json").readText()).jsonObject
         val keys = listOf(HeadRest(1, "usageLimit"), null).map { fallbackStatusPhrase("a", "b", it, false, { "" }).key } +
             fallbackStatusPhrase("a", "b", null, true, { "" }).key + Resting().seatLine("").key +
-            ModelFallbackNotice("claude", "Fable", "Opus", null).phrase.key
+            ModelFallbackNotice("claude", "Fable", "Opus", null).phrase.key +
+            listOf("usageLimit", "outOfCredits", "rateLimited", "overloaded", "signedOut", "notStarting", "other").map { Resting(reason = it).reasonName } +
+            "Your next message goes back to it" + "Recovered" + "Switch back"
         for (key in keys) assertTrue(key, key in catalog)
     }
 

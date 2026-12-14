@@ -345,7 +345,7 @@ this: [a login that stops working](marketplace.md#a-login-that-stops-working).
 ## Modes
 
 `modes.rs`: how an agent asks before it acts (Claude's Manual / Accept edits / Plan / Auto, Codex's Read-only /
-Auto review / Full access), read from its `mode` config option or the older `modes` field.
+Default / Auto review / Full access), read from its `mode` config option or the older `modes` field.
 
 - **Auto** (`modes::AUTO`) is Codync's one name for "the agent decides what is safe and asks about the rest":
   Claude's `auto`, or a mode named "Auto review" (Codex's `agent`). Only those two: another agent's `auto` may

@@ -23,11 +23,12 @@ impl Actor {
         let (reply, answered) = oneshot::channel();
         self.ask_agents_question(form.card(), reply);
         let hub = self.hub.clone();
+        let backend = self.cfg.backend.clone();
         // The card's waiter gets the answer, or is dropped or told it expired when the card stops waiting.
         tokio::spawn(async move {
             let answer = answered.await.ok().and_then(Result::ok);
             let reply = form.reply(answer.as_ref());
-            elicitation::report(&hub, &reply, None);
+            elicitation::report(&hub, &backend, &reply, None);
             if let Err(error) = request.respond(reply).await {
                 tracing::warn!(error = format!("{error:#}"), "couldn't answer the agent's question");
             }
@@ -38,7 +39,7 @@ impl Actor {
     pub(super) async fn decline_elicitation(&self, request: Request, why: Declined) {
         tracing::info!(bot = %self.id(), reason = ?why, "declined the agent's question");
         let reply = elicitation::decline();
-        elicitation::report(&self.hub, &reply, Some(why));
+        elicitation::report(&self.hub, &self.cfg.backend, &reply, Some(why));
         if let Err(error) = request.respond(reply).await {
             tracing::warn!(error = format!("{error:#}"), "couldn't decline the agent's question");
         }

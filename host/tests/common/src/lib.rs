@@ -58,6 +58,9 @@ async fn serve_binary(binary: &Path, home: &Path, env: &[(&str, &std::ffi::OsStr
             .env("CODYNC_VAULT", "folder")
             // And no agent outlives a stopped test host: its turns resume as a crash's do (`agent_kept_e2e` turns shims on).
             .env("CODYNC_AGENT_SHIMS", "off")
+            // And runs no agent in the OS sandbox: the scripted agents log into the folder they work in, which a
+            // plan thread's sandbox keeps read only (codync-sandbox's own tests and the upstream check cover it).
+            .env("CODYNC_SANDBOX", "off")
             // And reads itself as online, so an agent's failure never depends on the machine's network
             // (`fallback::network`); `fallback_network_e2e` points it elsewhere.
             .env("CODYNC_NET_PROBE", format!("127.0.0.1:{port}"))

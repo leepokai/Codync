@@ -67,10 +67,33 @@ fn authorized(hub: &Hub, headers: &HeaderMap, peer: SocketAddr) -> bool {
         .unwrap_or_default();
     let local = is_loopback(peer.ip());
     let ok = local && crypto::ct_eq(given.as_bytes(), hub.token.as_bytes());
-    if local && !ok && !given.is_empty() {
+    // A sandboxed session's token is checked on its own (`sandbox_grant`).
+    if local && !ok && !given.is_empty() && crate::sandbox::check_token(&hub.token, given).is_none() {
         report_rejected_token(hub);
     }
     ok
+}
+
+/// The grant of a sandboxed session's token (`sandbox::token_for`), from this computer only.
+fn sandbox_grant(hub: &Hub, headers: &HeaderMap, peer: SocketAddr) -> Option<crate::sandbox::Grant> {
+    let given = headers.get("authorization")?.to_str().ok()?.strip_prefix("Bearer ")?;
+    is_loopback(peer.ip()).then(|| crate::sandbox::check_token(&hub.token, given)).flatten()
+}
+
+/// `body` for `method` called with a sandboxed plan thread's `grant`: only the calls its servers make, always as
+/// that thread.
+fn scoped(grant: &crate::sandbox::Grant, method: &str, mut body: Value) -> Result<Value, ApiError> {
+    if !crate::sandbox::Grant::allows(method) {
+        return Err(ApiError(StatusCode::FORBIDDEN, format!("a sandboxed session can't call {method}")));
+    }
+    if body.is_null() {
+        body = json!({});
+    }
+    let Some(fields) = body.as_object_mut() else {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "expected a JSON object".into()));
+    };
+    fields.insert("botId".into(), grant.bot.clone().into());
+    Ok(body)
 }
 
 /// A program on this computer sent a token this host doesn't hold: most often another user's Codync on the same
@@ -160,13 +183,19 @@ async fn command(
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
     // The token is checked before the body is even looked at.
-    if !authorized(&hub, &headers, peer) {
-        return Err(unauthorized());
-    }
+    let sandboxed = if authorized(&hub, &headers, peer) {
+        None
+    } else {
+        Some(sandbox_grant(&hub, &headers, peer).ok_or_else(unauthorized)?)
+    };
     let body = if body.is_empty() {
         Value::Null
     } else {
         serde_json::from_slice(&body).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("invalid JSON: {e}")))?
+    };
+    let body = match sandboxed {
+        Some(grant) => scoped(&grant, &method, body)?,
+        None => body,
     };
     dispatch(&hub, &Caller::Local, &method, body).await.map(Json).map_err(|e| {
         let (status, message) = error_status(&e);

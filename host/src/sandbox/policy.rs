@@ -1,0 +1,174 @@
+//! The policy a plan thread's agent runs under: nothing of the user's writable, the agent's own footprint
+//! (`codync_agent::footprint`), and Codync's lock and hide lists.
+
+use crate::store::BotConfig;
+use codync_agent::footprint;
+use codync_sandbox::{EnvFilter, Network, Policy};
+use std::path::{Path, PathBuf};
+
+/// Container daemons' sockets: reaching one runs anything as the daemon (root), outside the sandbox. Hiding them
+/// keeps them out of reach on macOS and with bubblewrap; Landlock can't (`codync_sandbox` says so).
+const DAEMON_SOCKETS: &[&str] =
+    &["/var/run/docker.sock", "/run/docker.sock", "/run/containerd/containerd.sock", "/run/podman/podman.sock"];
+
+/// The same under the home, and in the user's runtime folder (`XDG_RUNTIME_DIR`).
+const HOME_DAEMON_SOCKETS: &[&str] = &[".colima", ".orbstack/run", ".lima"];
+const RUNTIME_DAEMON_SOCKETS: &[&str] = &["docker.sock", "podman", "containerd"];
+
+/// Credentials no sandboxed agent reads, under the home.
+const CREDENTIALS: &[&str] = &[
+    ".ssh",
+    ".aws",
+    ".azure",
+    ".config/gcloud",
+    ".kube",
+    ".docker",
+    ".config/gh",
+    ".config/hub",
+    ".netrc",
+    ".git-credentials",
+    ".gnupg",
+    ".npmrc",
+    ".pypirc",
+    ".cargo/credentials.toml",
+    ".terraform.d",
+    ".config/op",
+    ".password-store",
+    // Browsers: sessions and saved passwords.
+    "Library/Application Support/Google/Chrome",
+    "Library/Application Support/BraveSoftware",
+    "Library/Application Support/Firefox",
+    "Library/Application Support/Microsoft Edge",
+    "Library/Application Support/Arc",
+    "Library/Cookies",
+    "Library/Safari",
+    ".config/google-chrome",
+    ".config/chromium",
+    ".config/BraveSoftware",
+    ".mozilla",
+];
+
+/// In `.ssh`: what `ssh` and `git` read to check a host, never a key.
+const SSH_READABLE: &[&str] = &[".ssh/known_hosts", ".ssh/config"];
+
+/// In Codync's data folder: what an agent's process runs or reads (Codync's Node, the agents it installed, its
+/// shims and skills, `/side`'s folder). The token, the database and other bots' folders stay hidden.
+const DATA_READABLE: &[&str] = &["agents", "node", "opencode", "shims", "skills", "pi", "background"];
+
+/// The read-only policy plan thread `cfg`'s agent runs under, started with launch environment `env` (the
+/// variables Codync sets for it, which are kept even when they look like secrets: they are its sign-in).
+/// `original`: the user's folder a throwaway copy was made from, hidden: the agent works on the copy, and the
+/// original is in a temporary folder the sandbox leaves writable.
+pub(crate) fn build(cfg: &BotConfig, env: &[(String, String)], original: Option<&Path>) -> Policy {
+    let data = crate::service::data_dir();
+    let home = dirs::home_dir().unwrap_or_default();
+    let agent = footprint::footprint(&cfg.backend, env);
+    let mut policy = Policy::read_only();
+    policy.network = Network::On;
+    policy.env = EnvFilter::secrets()
+        .keeping(env.iter().map(|(k, _)| k.clone()))
+        .keeping(agent.sign_in.iter().map(|name| (*name).to_owned()));
+
+    policy.writable.extend(writable_roots(&cfg.backend, env));
+    policy.locked.extend(agent.locked);
+    policy.locked.extend(footprint::HOME_LOCKED.iter().map(|p| home.join(p)));
+
+    policy.hidden.push(data.clone());
+    policy.hidden.extend(original.map(Path::to_path_buf));
+    policy.hidden.extend(CREDENTIALS.iter().map(|p| home.join(p)));
+    // Other agents' logins: a plan thread on one agent never reads another's.
+    policy.hidden.extend(footprint::others_credentials(&cfg.backend, &agent.state));
+    policy.hidden.extend(DAEMON_SOCKETS.iter().map(PathBuf::from));
+    policy.hidden.extend(HOME_DAEMON_SOCKETS.iter().map(|p| home.join(p)));
+    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(PathBuf::from) {
+        policy.hidden.extend(RUNTIME_DAEMON_SOCKETS.iter().map(|p| runtime.join(p)));
+    }
+    policy.readable.extend(SSH_READABLE.iter().map(|p| home.join(p)));
+    policy.readable.extend(DATA_READABLE.iter().map(|p| data.join(p)));
+    if let Ok(exe) = std::env::current_exe() {
+        policy.readable.push(exe);
+    }
+    // A plan thread reads its bot's memory and its own folder (a thread's worktree is in the data folder).
+    policy.readable.push(PathBuf::from(&cfg.cwd));
+    policy.readable.push(data.join("bots").join(cfg.owner()));
+    policy.readable.push(crate::chat::memory::files::folder(None));
+    policy.readable.extend(git_common_dir(Path::new(&cfg.cwd)));
+    policy
+}
+
+/// The folders agent `backend` may write under the plan sandbox, besides the temporary folders: its own state and the
+/// sandbox's npm cache.
+pub(crate) fn writable_roots(backend: &str, env: &[(String, String)]) -> Vec<PathBuf> {
+    let mut roots = footprint::footprint(backend, env).state;
+    roots.push(npm_cache());
+    roots
+}
+
+/// The npm cache sandboxed agents use (`npm_config_cache`), so `npx` can start an agent or an MCP server inside: never
+/// the user's `~/.npm`, where a package planted from inside would run outside later.
+pub(crate) fn npm_cache() -> PathBuf {
+    dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("codync-sandbox-npm")
+}
+
+/// The common `.git` of the worktree at `dir`, where its commits and index go: `dir/.git` is then a file
+/// (`gitdir: <common>/worktrees/<name>`). None for a main checkout, whose `.git` is inside it.
+fn git_common_dir(dir: &Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(dir.join(".git")).ok()?;
+    let gitdir = PathBuf::from(text.strip_prefix("gitdir:")?.trim());
+    let gitdir = if gitdir.is_absolute() { gitdir } else { dir.join(gitdir) };
+    // `<common>/worktrees/<name>`, or what its `commondir` file names.
+    let common = std::fs::read_to_string(gitdir.join("commondir"))
+        .map(|c| gitdir.join(c.trim()))
+        .ok()
+        .or_else(|| gitdir.parent()?.parent().map(Path::to_path_buf))?;
+    common.canonicalize().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("codync-sandbox-policy-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.canonicalize().unwrap()
+    }
+
+    #[test]
+    fn a_plan_thread_writes_nothing_of_the_users_and_reads_no_secrets() {
+        let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", "/Users/me/project");
+        cfg.backend = "claude".into();
+        cfg.plan = true;
+        let policy = build(&cfg, &[("ANTHROPIC_API_KEY".into(), "sk".into())], Some(Path::new("/tmp/original")));
+        assert!(policy.hidden.contains(&PathBuf::from("/tmp/original")), "a copy's original stays out of reach");
+        let npm = npm_cache();
+        assert!(policy.writable.contains(&npm), "npx starts inside, on a cache of its own");
+        assert!(!npm.ends_with(".npm"), "never the user's npm cache");
+        let home = dirs::home_dir().unwrap();
+        assert!(!policy.writable.contains(&PathBuf::from("/Users/me/project")));
+        assert!(policy.writable.contains(&home.join(".claude")));
+        assert!(policy.locked.contains(&home.join(".claude/settings.json")));
+        assert!(policy.hidden.contains(&crate::service::data_dir()));
+        assert!(policy.hidden.contains(&home.join(".ssh")));
+        assert!(policy.hidden.contains(&home.join(".codex/auth.json")), "another agent's login");
+        assert!(!policy.hidden.contains(&home.join(".claude/.credentials.json")), "its own");
+        assert!(policy.hidden.contains(&PathBuf::from("/var/run/docker.sock")), "a container daemon is root");
+        assert!(!policy.env.drops("ANTHROPIC_API_KEY".as_ref()), "its own sign-in stays");
+        assert!(policy.env.drops("GITHUB_TOKEN".as_ref()));
+    }
+
+    #[test]
+    fn a_worktrees_common_git_folder_is_found_through_its_git_file() {
+        let root = scratch("worktree");
+        let common = root.join("repo/.git");
+        std::fs::create_dir_all(common.join("worktrees/t1")).unwrap();
+        std::fs::write(common.join("worktrees/t1/commondir"), "../..\n").unwrap();
+        let tree = root.join("t1");
+        std::fs::create_dir_all(&tree).unwrap();
+        std::fs::write(tree.join(".git"), format!("gitdir: {}\n", common.join("worktrees/t1").display())).unwrap();
+        assert_eq!(git_common_dir(&tree), Some(common.canonicalize().unwrap()));
+        assert_eq!(git_common_dir(&root.join("repo")), None);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}

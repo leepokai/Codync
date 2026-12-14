@@ -35,8 +35,17 @@ private func bot(_ work: [WorkTask]) throws -> Bot {
     let old = try row(#"{"id":"t","title":"Old","status":"done"}"#)
     #expect(old.kind == .work && old.planDoc == nil && old.started.isEmpty)
     // A newer host's kind or hold, or a plan field this app can't read, never fails the row.
-    let newer = try row(#"{"id":"t","title":"New","status":"done","kind":"review","hold":"sandbox","planDoc":{"title":"x"},"fromPlan":7}"#)
+    let newer = try row(#"{"id":"t","title":"New","status":"done","kind":"review","hold":"glue","planDoc":{"title":"x"},"fromPlan":7}"#)
     #expect(newer.kind == .work && newer.hold == nil && newer.planDoc == nil && newer.fromPlan == nil)
+}
+
+@Test func aPlanSaysWhetherTheOSSandboxHoldsIt() throws {
+    let held = try row(#"{"id":"p","title":"Auth","status":"working","kind":"plan","hold":"sandbox"}"#)
+    #expect(held.hold == .sandbox && held.sandboxReason == nil && held.unisolatedLine == nil)
+    #expect(held.holdExplanation.contains("OS sandbox"))
+    let bare = try row(#"{"id":"p","title":"Auth","status":"working","kind":"plan","hold":"gate","sandboxReason":"bubblewrap isn't installed"}"#)
+    #expect(bare.unisolatedLine == "Plan threads aren't isolated by the OS sandbox on this computer: bubblewrap isn't installed")
+    #expect(bare.holdExplanation.hasSuffix("bubblewrap isn't installed"))
 }
 
 @Test func aPlansFieldsSurviveTheAppsOwnCopy() throws {

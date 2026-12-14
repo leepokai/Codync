@@ -396,7 +396,8 @@ you can go on, call request_decision; to hand over a file or a page, send_file o
 
 /// What a thread on a routine's run is told of where it is.
 const ROUTINE: &str = "You are running one of your routines. Its message says which and what to \
-do; your final reply is the run's result, posted in your chat, so write it for the user.";
+do; your final reply is the run's result, posted in your chat, so write it for the user. The user may also write to \
+you here while you run, as in any thread: take it into account in the same run.";
 
 /// What the bot's chat in a group is told of where it is (`chat::group::chats`), in place of its own chat's paragraph
 /// on other conversations.

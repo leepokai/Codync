@@ -164,6 +164,9 @@ jobs:
         timeout-minutes: 90
         env:
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          # Maestro's iOS driver missed its start time on a busy runner after a simulator boot ("iOS driver not
+          # ready in time"); five minutes, in milliseconds.
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
         run: tools/ci-e2e-flows.sh --all --shard "$SHARD" --results "$RUNNER_TEMP/maestro-results.jsonl"
       # The failed flows on the checks page, without opening the log; also when the job was cut off.
       - name: Summary
@@ -177,10 +180,12 @@ jobs:
         if: ${{ !success() }}
         with:
           name: ios-e2e-shard-${{ matrix.shard }}
-          # Maestro's report per flow (its commands, the screen when one failed) and the host's log.
+          # Maestro's report per flow (its commands, the screen when one failed), the host's log and the app's crash
+          # reports ("App crashed or stopped while executing flow" points at them).
           path: |
             ~/.maestro/tests
             ~/.codync-dev-*/host.log
+            ~/Library/Logs/DiagnosticReports/Codync*
           include-hidden-files: true
           retention-days: 14
 

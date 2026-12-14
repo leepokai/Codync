@@ -64,8 +64,8 @@ onFlowComplete:
     centerElement: true
     timeout: 60000
 - assertVisible: ".*Near the agent's usage limit, run one thread at a time\\. Off: up to Threads at once\\."
-# Its own Limits section, with the other brakes off; turned on, this one shows the percent it starts at.
-- assertVisible: "Limits"
+# In its own Limits section (checked below), with the other brakes off; turned on, this one shows the percent it starts
+# at.
 - assertVisible: "Near usage limit"
 - assertVisible: "Pause bot-to-bot work near usage limit.*"
 - assertVisible: "Starts at"
@@ -91,6 +91,13 @@ onFlowComplete:
             id: "brake-slow"
 - assertVisible: "80%"
 - tapOn: "Slow down near usage limit.*"
+# The section's title sits above, under the pinned tabs once the switch was centered: checked last, as scrolling up to
+# it can push the rows above off a shorter screen.
+- scrollUntilVisible:
+    element: "Limits"
+    direction: UP
+    timeout: 20000
+- assertVisible: "Limits"
 # The brakes on work without you sit below, each off: turned on, one shows the number it holds to.
 - scrollUntilVisible:
     element: "Limit waiting tasks.*"

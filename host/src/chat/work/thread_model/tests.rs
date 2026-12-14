@@ -228,7 +228,7 @@ fn a_thread_on_a_fallback_names_the_login_it_runs_on() {
 }
 
 #[test]
-fn a_routines_run_and_an_unknown_task_keep_their_model() {
+fn a_routines_run_takes_a_model_and_an_unknown_task_or_long_one_is_refused() {
     let hub = hub();
     hub.store.save_bot(&bot("b1", "Mika", &folder())).expect("saved");
     put(
@@ -236,7 +236,7 @@ fn a_routines_run_and_an_unknown_task_keep_their_model() {
         &json!({"id": "r1", "title": "Asked", "brief": "x", "status": "waiting", "order": 1, "createdAt": 0,
         "source": {"kind": "routine", "id": "r", "run": "u"}}),
     );
-    assert!(set_model(&hub, "b1", "r1", &Pick::Model(sonnet(), None)).is_err(), "a routine's run is read only");
+    set_model(&hub, "b1", "r1", &Pick::Model(sonnet(), None)).expect("a routine's run takes a model as any thread");
     assert!(set_model(&hub, "b1", "nope", &Pick::Model(sonnet(), None)).is_err());
     let long = Model { id: Some("x".repeat(tasks::MAX_MODEL_TEXT + 1)), options: BTreeMap::new() };
     assert!(set_model(&hub, "b1", "r1", &Pick::Model(long, None)).is_err());

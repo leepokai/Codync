@@ -29,7 +29,10 @@ onFlowComplete:
       - launchApp:
           appId: com.pokai.Codync.android.dev
 - tapOn: ${output.bot.name}
-- assertVisible: ".*:${output.port}.*"
+# The host reads ports every 10 s, later on a busy CI runner.
+- extendedWaitUntil:
+    visible: ".*:${output.port}.*"
+    timeout: 60000
 - takeScreenshot: dev-servers-title
 - tapOn: ".*:${output.port}.*"
 - scrollUntilVisible:
@@ -40,8 +43,11 @@ onFlowComplete:
 - assertVisible: "Failed to start"
 - takeScreenshot: dev-servers-details
 # On all interfaces: the menu opens it, with Open or, when this computer has several addresses, a row for each. Those
-# leave the app, so they're only read.
-- assertVisible: ":${output.sharedPort}"
+# leave the app, so they're only read. A server not listening yet 5 s after it starts shows Running, and 30 s on the
+# host reads ports only every 10 s: on a slow CI runner the port can come in after the row.
+- extendedWaitUntil:
+    visible: ":${output.sharedPort}"
+    timeout: 60000
 - tapOn: "More actions for shared"
 - assertVisible: "Copy address"
 - runFlow:
@@ -70,7 +76,9 @@ onFlowComplete:
 - assertNotVisible: ".*:${output.port}.*"
 - tapOn: "More actions for web"
 - tapOn: "Start"
-- assertVisible: ":${output.port}"
+- extendedWaitUntil:
+    visible: ":${output.port}"
+    timeout: 60000
 - tapOn: "More actions for web"
 - tapOn: "Stop"
 - assertVisible: "Stopped"

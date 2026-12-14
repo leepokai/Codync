@@ -23,6 +23,11 @@ export const CHECKS = [
     message: 'Say why on a `//` comment on the same line or the line above the @Suppress / @SuppressLint (docs/guides/clean-code.md#lint-rules).',
   },
   {
+    name: 'fixed-sleep',
+    run: (src) => fixedSleep(src),
+    message: 'An e2e wait is triggered by an event, never by time: poll the condition with a timeout (Playwright `expect.poll` / `toPass`, Maestro `extendedWaitUntil`, shell `until <check>; do …; done` under `timeout`, Kotlin `waitUntil(timeoutMs) { … }`, a Node `until(check, ms)`). A sleep that is the poll interval of such a loop, or a duration the product itself needs, says why on a `sleep-ok: <reason>` comment on its line or the line above (docs/guides/test-stack.md#flaky-specs).',
+  },
+  {
     name: 'agent-file-length',
     run: (src) => tooLong(src, ['AGENTS.md'], 110),
     message: 'AGENTS.md holds only rules needed on every task: move reference detail into docs/ and leave a one-line pointer (AGENTS.md, keeping this file short).',
@@ -154,6 +159,27 @@ const suppressWithoutReason = (src) => {
     if (!match) continue
     const [, , kind, , text] = match
     if (kind === ':' && new RegExp(SUPPRESS).test(text) && !text.includes('//') && !/^\s*\/\//.test(previous)) findings.push(line)
+    previous = text
+  }
+  return findings
+}
+
+/** The e2e code: tests and the scripts that boot and drive them. Playwright's `waitForTimeout` is ESLint's (apps/desktop). */
+const E2E_PATHS = ['tools/ci-e2e-*.sh', 'tools/ci-ios-hang-samples.sh', 'tools/maestro-run*.mjs', 'tools/android-emulator.mjs',
+  'tools/agent-upstream', 'apps/maestro/*.mjs', 'apps/maestro/*.js', 'apps/desktop/e2e', 'apps/android/app/src/androidTest',
+  '.github/workflows/*e2e*.yml']
+const FIXED_SLEEP = String.raw`(^|[^A-Za-z0-9_.])(sleep [0-9$"(]|sleep\(|setTimeout\()|\.sleep\(|SystemClock\.sleep|Thread\.sleep|(^|[^A-Za-z0-9_.])delay\(|usleep|Task\.sleep`
+const FIXED_SLEEP_LINE = new RegExp(FIXED_SLEEP)
+/** A sleep line in the e2e code with no `sleep-ok:` reason on it or the line above. */
+const fixedSleep = (src) => {
+  const findings = []
+  let previous = ''
+  for (const line of src.grep(FIXED_SLEEP, E2E_PATHS, ['-B1'])) {
+    if (line === '--') { previous = ''; continue }
+    const match = line.match(/^(.+?)([:-])(\d+)\2(.*)$/)
+    if (!match) continue
+    const [, , kind, , text] = match
+    if (kind === ':' && FIXED_SLEEP_LINE.test(text) && !text.includes('sleep-ok:') && !previous.includes('sleep-ok:')) findings.push(line)
     previous = text
   }
   return findings

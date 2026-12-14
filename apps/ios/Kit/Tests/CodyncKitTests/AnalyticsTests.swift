@@ -94,6 +94,8 @@ import Testing
     #expect(AnalyticsEvent.PairingFailure(HostError.versionRefused(.updateApp(minimum: "3.0.0"))) == .upgradeRequired)
     #expect(try json(.imagePreviewOpened) == "{}")
     #expect(AnalyticsEvent.imagePreviewOpened.name == "image_preview_opened")
+    #expect(try json(.detailsPageOutOfView) == "{}")
+    #expect(AnalyticsEvent.detailsPageOutOfView.name == "details_page_out_of_view")
     #expect(AnalyticsEvent.imagePreviewAction(.zoom, from: .viewer).name == "image_preview_action")
     #expect(try json(.connectorDetailOpened(.chat, state: .needsRuntime)) == #"{"from":"chat","state":"needs_runtime"}"#)
     #expect(try json(.connectorConnectTapped(.extensions, step: .signIn)) == #"{"from":"extensions","step":"sign_in"}"#)

@@ -74,7 +74,7 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     let claude = try bot(#"{"id":"b","backend":"claude","skills":["pdf"],"agentCommands":\#(commands)}"#)
     #expect(SlashCommands.list(for: claude, query: "", skills: installed, plans: true, inThread: true).map(\.name) == ["pdf", "ego-browser", "review"])
     let thread = SlashCommands.list(for: claude, query: "", skills: installed, inThread: true)
-    #expect(SlashCommands.leading("/ego-browser 看我的 e2b", commands: thread)?.command.name == "ego-browser")
+    #expect(SlashCommands.capsuleWords("/ego-browser 看我的 e2b", commands: thread, later: true) == [0..<12])
 }
 
 @MainActor @Test func aThreadsBubbleReadsItsBotsCommandsNotTheThreadsId() throws {
@@ -87,7 +87,7 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     store.bots["b"] = try bot(#"{"id":"b","backend":"claude","agentCommands":[{"name":"ego-browser","skill":true}]}"#)
     let entry = try JSONDecoder().decode(Entry.self, from: Data(#"{"id":"e1","botId":"t1","seq":1,"rev":1,"kind":"user","turn":1,"data":{"text":"/ego-browser 看我的 e2b"},"createdAt":1,"updatedAt":1}"#.utf8))
     let thread = WorkThread(botId: "b", taskId: "task", threadId: "t1")
-    #expect(SlashCommands.leading("/ego-browser 看我的 e2b", commands: SlashCommands.sent(entry, in: thread, model: store))?.command.name == "ego-browser")
+    #expect(SlashCommands.capsuleWords("/ego-browser 看我的 e2b", commands: SlashCommands.sent(entry, in: thread, model: store), later: true) == [0..<12])
     #expect(SlashCommands.sent(entry, in: nil, model: store).isEmpty, "the thread's id names no bot")
 }
 
@@ -109,12 +109,13 @@ private func trigger(_ marked: String) -> SlashTrigger? {
             "starting it, the agent's skill is a capsule that goes as typed, so nothing after it asks")
     #expect(SlashCommands.capsuleWords("/tidy", commands: all, later: false) == [0..<5], "typed in full")
     #expect(SlashCommands.wholeCommandDeleted(old: "/tidy", new: "/tid", commands: all, later: true)! == ("", 0))
-    #expect(SlashCommands.leading("/tidy this", commands: all)?.rest == "this", "it leads its bubble as a capsule")
+    #expect(SlashCommands.sentPieces("/tidy this", marks: [0..<5], commands: all).last == .text(" this"), "it leads its bubble as a capsule")
     let plugin = try bot(#"{"id":"b","backend":"claude","agentCommands":[{"name":"eli5:eli5","skill":true,"source":"plugin"}]}"#)
     let withPlugin = SlashCommands.list(for: plugin, query: "", skills: installed)
     #expect(SlashCommands.capsuleWords("/eli5:eli5 this", commands: withPlugin, later: true) == [0..<10],
             "a plugin's skill leads as one capsule, name and all")
-    #expect(SlashCommands.leading("/eli5:eli5 this", commands: withPlugin)?.command.icon == "puzzlepiece.extension")
+    #expect(SlashCommands.sentPieces("/eli5:eli5 this", marks: [0..<10], commands: withPlugin).first
+        == .capsule(withPlugin.first { $0.name == "eli5:eli5" }!, label: "eli5:eli5", start: 0))
     let older = try bot(#"{"id":"b","backend":"claude","agentCommands":[{"name":"tidy"}]}"#)
     #expect(SlashCommands.list(for: older, query: "", place: .midText, skills: installed).isEmpty, "a host that sends no `skill`")
 }
@@ -205,26 +206,31 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     #expect(height(20) == 280)
 }
 
-@Test func anyCommandLeadingAMessageIsOneCapsuleAndTheTextStaysAsTyped() throws {
+@Test func anyCommandLeadingAMessageIsOneCapsuleInTheTextsRun() throws {
     let agent = #"[{"name":"gstack"},{"name":"figma:figma-use","source":"plugin"},{"name":"mcp:github:x","source":"mcp"}]"#
     let claude = try bot(#"{"id":"b","backend":"claude","skills":["pdf"],"agentCommands":\#(agent)}"#)
     let commands = SlashCommands.list(for: claude, query: "", skills: installed, plans: true)
+    /// The leading capsule's symbol and label, then the rest of the text in the same run, as the bubble draws it.
     func leading(_ text: String) -> [String]? {
-        SlashCommands.leading(text, commands: commands).map { [$0.command.logo ?? $0.command.icon, $0.command.title, $0.rest] }
+        let pieces = SlashCommands.sentPieces(text, marks: SlashCommands.capsuleWords(text, commands: commands, later: true), commands: commands)
+        guard case let .capsule(command, label, 0) = pieces.first else { return nil }
+        let rest = pieces.dropFirst().map { if case let .text(words) = $0 { words } else { "" } }.joined()
+        return [command.logo ?? command.icon, label, rest]
     }
-    #expect(leading("/gstack ") == ["claude", "gstack", ""], "an agent's own command shows the agent's logo")
-    #expect(leading("/figma:figma-use x") == ["puzzlepiece.extension", "figma:figma-use", "x"])
+    #expect(leading("/gstack ") == ["claude", "gstack", " "], "an agent's own command shows the agent's logo")
+    #expect(leading("/figma:figma-use x") == ["puzzlepiece.extension", "figma:figma-use", " x"])
     #expect(leading("/mcp:github:x") == ["point.3.connected.trianglepath.dotted", "mcp:github:x", ""])
-    #expect(leading("/pdf merge these") == ["book.pages", "PDF", "merge these"])
+    #expect(leading("/pdf merge these") == ["book.pages", "PDF", " merge these"])
     #expect(leading("/pdf") == ["book.pages", "PDF", ""], "a sent bubble may end at the name")
-    #expect(leading("/side why?") == ["questionmark.circle", "Side question", "why?"])
-    #expect(leading("/plan auth") == ["list.bullet.clipboard", "Plan", "auth"])
+    #expect(leading("/side why?") == ["questionmark.circle", "Side\u{00A0}question", " why?"], "a title's spaces don't break")
+    #expect(leading("/plan auth") == ["list.bullet.clipboard", "Plan", " auth"])
+    #expect(leading("/pdf\nmerge") == ["book.pages", "PDF", "\nmerge"])
     #expect(leading("/fast ") == nil, "no longer a command")
     #expect(leading("/pd merge") == nil, "not a command")
-    #expect(leading("/pdf\nmerge") == nil, "only the space the list fills in")
     #expect(leading("hi /pdf") == nil)
-    let parts = try #require(SlashCommands.leading("/pdf  a", commands: commands))
-    #expect("/\(parts.command.name) \(parts.rest)" == "/pdf  a", "the capsule and the rest make the text again")
+    let long = "/pdf merge these four files into one and keep their page order as it is"
+    #expect(SlashCommands.sentPieces(long, marks: [0..<4], commands: commands).count == 2,
+            "the words follow the capsule in one run, so their lines wrap back under it")
 }
 
 @Test func eachAgentCommandShowsTheAgentsLogoOrTheSymbolOfItsSource() throws {

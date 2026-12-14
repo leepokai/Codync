@@ -155,7 +155,7 @@ impl Reader {
         gone.into_iter()
             .map(|id| {
                 self.running.remove(&id);
-                Event::Task(Task { id, change: TaskChange::Ended(TaskEnd::Lost) })
+                Event::Task(Task { id, change: TaskChange::Ended(TaskEnd::Lost), error: None })
             })
             .collect()
     }
@@ -183,7 +183,7 @@ impl Reader {
             },
             _ => self.progress(&id, text(&line["description"]))?,
         };
-        Some(Task { id, change })
+        Some(Task { id, change, error: None })
     }
 
     /// Task `id` ended. One that ran in the background and completed or failed is news to the model until its next

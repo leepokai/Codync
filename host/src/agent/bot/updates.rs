@@ -184,8 +184,9 @@ impl Actor {
     }
 
     pub(super) async fn on_permission(&mut self, request: Request, permission: Permission) {
-        // A plan thread's requests are the host's to answer, never a card (`chat::work::plan::gate`).
-        if self.cfg.plan {
+        // A plan thread's requests are the host's to answer, never a card (`chat::work::plan::gate`), where no OS
+        // sandbox holds it; one the sandbox holds asks the user as any thread does.
+        if self.cfg.plan && !self.plan_sandboxed() {
             self.hold_plan_mode().await;
             let verdict = gate::judge(&permission);
             self.answer_plan_request(request, &permission, verdict).await;
@@ -239,7 +240,7 @@ impl Actor {
         let browser = permission.command.as_deref().is_some_and(gate::is_browser);
         let properties = json!({
             "kind": permission.tool.kind.as_deref().unwrap_or("other"), "verdict": verdict_name, "reason": reason,
-            "browser": browser,
+            "browser": browser, "agent": codync_agent::backends::agent_id(&self.cfg.backend),
         });
         crate::analytics::capture(
             &self.hub,
@@ -250,8 +251,8 @@ impl Actor {
     }
 
     /// A permission request from work the agent goes on with after its turn ended (a background subagent): no turn
-    /// shows a card for it, so it is approved where the bot's mode asks nothing (`Ceilings::approves_by_itself`), for
-    /// one of this bot's own sessions, unless the user stopped its last turn.
+    /// shows a card for it, so it is approved where the bot's mode asks nothing (`Ceilings::approves_in_background`),
+    /// for one of this bot's own sessions, unless the user stopped its last turn.
     /// Anything else is declined; a plan thread's is always declined.
     pub(super) async fn answer_background(&self, request: Request, permission: &Permission) {
         // A plan thread's work outside a turn is never let through.
@@ -262,7 +263,7 @@ impl Actor {
         }
         let Some(conn) = &self.conn else { return };
         let own = permission.session.as_deref().is_some_and(|sid| conn.loaded.contains_key(sid));
-        let pick = (self.hub.ceilings.approves_by_itself(&self.cfg) && own && !self.stop_requested)
+        let pick = (self.hub.ceilings.approves_in_background(&self.cfg) && own && !self.stop_requested)
             .then(|| permission.allow())
             .flatten();
         tracing::info!(bot = %self.id(), approved = pick.is_some(), title = permission.tool.title.as_deref(), "permission asked outside a turn");

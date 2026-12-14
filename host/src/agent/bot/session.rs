@@ -218,14 +218,17 @@ impl Actor {
         env.push((crate::mcp::BOT_ENV.into(), self.cfg.id.clone()));
         self.hub.set_runtime(&self.id(), |r| r.activity = "Starting agent…".into());
         own_memory::apply(&self.cfg, &mut env, &mut command).await;
+        // The agent's own line, not the sandbox's helper in front of it: what Turbo and dev servers are read off.
+        let agent_line = command[0].clone();
         if let Some(policy) = sandbox {
             let exe = std::env::current_exe()?;
-            command[0] = crate::sandbox::wrap_command(&exe, &command[0], policy)?;
+            command[0] = crate::sandbox::wrap_command(&exe, &command[0], policy, &mut env)?;
         }
         let background = if self.cfg.is_thread() { Background::Reported } else { Background::Unreported };
         let conn =
             match start_agent(&self.cfg.backend, server, &command[0], &self.cfg.cwd, &env, budget, background).await {
                 Ok(mut conn) => {
+                    conn.command.clone_from(&agent_line);
                     // Only the flag Codync added is Turbo's: one in the user's own command is theirs to keep.
                     conn.turbo = turbo_flag;
                     if turbo_flag {
@@ -241,7 +244,7 @@ impl Actor {
                     return Err(e);
                 }
             };
-        self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &command[0]);
+        self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &agent_line);
         crate::agent::shim::started(&self.hub, &self.cfg.backend, &conn.acp);
         Ok(conn)
     }

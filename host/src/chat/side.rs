@@ -71,6 +71,13 @@ fn profile(cfg: &BotConfig) -> Result<Profile, (String, SideUnavailable)> {
     if cfg!(test) && cfg.backend == "fixture" {
         return Ok(Profile::Off);
     }
+    // Plan threads were walked in the Windows sandbox; side questions weren't yet, so they wait for that.
+    if cfg!(windows) {
+        return Err((
+            "Side questions run in the OS sandbox, which this Codync doesn't use for them on Windows yet.".into(),
+            SideUnavailable::NoSandbox,
+        ));
+    }
     let Some(reason) = crate::sandbox::unavailable_for(&cfg.backend, std::path::Path::new(&cfg.cwd)) else {
         return Ok(Profile::SideReadOnly);
     };

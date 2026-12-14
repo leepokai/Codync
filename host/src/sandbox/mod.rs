@@ -245,14 +245,20 @@ pub(crate) fn check_read(policy: Option<&Policy>, path: &Path) -> Result<()> {
 /// they work in. Unit tests never sandbox: their agents start through the test binary, which has no `sandbox-run`.
 const SWITCH: &str = "CODYNC_SANDBOX";
 
-/// What this computer's kernel can enforce (cached), as far as the host uses it: on Windows the crate has the MXC
-/// backend, but the host starts agents through `/bin/sh` and doesn't run them in it yet.
+/// What this computer's kernel can enforce (cached), as far as the host uses it.
 pub(crate) fn support() -> Support {
     if cfg!(test) || std::env::var_os(SWITCH).is_some_and(|v| v == "off") {
         return Support::Unsupported(format!("turned off on this host ({SWITCH}=off)"));
     }
-    if cfg!(windows) {
-        return Support::Unsupported("Codync doesn't run agents in the Windows sandbox yet".into());
+    // Without a signed-in desktop (a service, SSH) agents' Node or PowerShell can't start in the container: plans keep
+    // the gate there rather than fail every turn.
+    #[cfg(windows)]
+    if codync_sandbox::without_desktop() {
+        return Support::Unsupported(
+            "the host runs without a signed-in desktop (as a service or over SSH), where agents can't start in the \
+             Windows sandbox; start Codync from your Windows sign-in"
+                .into(),
+        );
     }
     // Landlock before ABI 3 (Linux 6.2) can't stop a read-only file being truncated: plans keep the gate there.
     #[cfg(target_os = "linux")]
@@ -277,9 +283,10 @@ pub(crate) fn usable() -> bool {
 }
 
 /// Whether the sandbox holds a plan's throwaway copy: its policy hides the original, in a temporary folder, which
-/// Landlock can't do inside a writable folder without closing it.
+/// Landlock can't do inside a writable folder without closing it, and MXC refuses (renaming a folder above a hidden
+/// one would reveal it).
 pub(crate) fn holds_copies() -> bool {
-    !cfg!(target_os = "linux") || codync_sandbox::backend() != codync_sandbox::Backend::Landlock
+    !cfg!(windows) && (!cfg!(target_os = "linux") || codync_sandbox::backend() != codync_sandbox::Backend::Landlock)
 }
 
 /// Why the sandbox can't hold a plan thread of agent `backend` working in `folder` read only on this computer, if it
@@ -294,15 +301,36 @@ pub(crate) fn unavailable_for(backend: &str, folder: &Path) -> Option<String> {
     if in_temp(folder) {
         return Some(format!("{} is inside a temporary folder, which the sandbox leaves writable", folder.display()));
     }
+    if cfg!(windows)
+        && let Some(gap) = in_hidden_data(folder, &crate::service::data_dir())
+    {
+        return Some(gap);
+    }
     inside_writable(folder, &policy::writable_roots(backend, &[]))
+}
+
+/// Windows: why a plan can't be held in `folder`, inside Codync's data folder `data` (a bot's own folder). Windows
+/// PowerShell can't make a folder its location when a folder above it is denied, even one revealed for reading
+/// (measured in MXC): it starts in `C:\`, so every relative path misses.
+fn in_hidden_data(folder: &Path, data: &Path) -> Option<String> {
+    is_inside(folder, data).then(|| {
+        format!(
+            "{} is inside Codync's data folder, which the Windows sandbox hides, so PowerShell couldn't work in it",
+            folder.display()
+        )
+    })
+}
+
+/// Whether `path` is `folder` or inside it, symlinks resolved where they exist.
+fn is_inside(path: &Path, folder: &Path) -> bool {
+    let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    canonical(path).starts_with(canonical(folder))
 }
 
 /// Why `folder` can't be held read only, if a folder the sandbox leaves writable (the agent's own state, say
 /// `CODEX_HOME`) holds it.
 fn inside_writable(folder: &Path, writable: &[std::path::PathBuf]) -> Option<String> {
-    let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
-    let folder = canonical(folder);
-    writable.iter().find(|root| folder.starts_with(canonical(root))).map(|root| {
+    writable.iter().find(|root| is_inside(folder, root)).map(|root| {
         format!(
             "{} is inside {}, which the agent writes, so the sandbox leaves it writable",
             folder.display(),
@@ -325,19 +353,38 @@ fn in_temp(path: &Path) -> bool {
 }
 
 /// The command line that runs `command` (one program and its arguments, as a shell line) under `policy`, through
-/// `exe` (this host): the shell `exec`s it, so signals reach it.
-pub(crate) fn wrap_command(exe: &Path, command: &str, policy: &Policy) -> Result<String> {
-    wrap_line(exe, &format!("exec {command}"), policy)
-}
-
-/// The command line that runs shell line `line` (any: variables, `&&`) under `policy`, through `exe`.
-pub(crate) fn wrap_line(exe: &Path, line: &str, policy: &Policy) -> Result<String> {
+/// `exe` (this host). On Unix the shell `exec`s it, so signals reach it. On Windows the policy and the command go in
+/// the launch environment `env` (`run::FROM_ENV`): `cmd` can't quote JSON.
+pub(crate) fn wrap_command(
+    exe: &Path,
+    command: &str,
+    policy: &Policy,
+    env: &mut Vec<(String, String)>,
+) -> Result<String> {
     if let Support::Unsupported(reason) = support() {
         bail!("Sandbox isn't available on this computer: {reason}");
     }
-    let policy = serde_json::to_string(policy)?;
-    let quote = |s: &str| shlex::try_quote(s).map(std::borrow::Cow::into_owned);
-    Ok(format!("{} {RUN_ARG} {} -- /bin/sh -c {}", quote(&exe.to_string_lossy())?, quote(&policy)?, quote(line)?))
+    wrapped(exe, command, &serde_json::to_string(policy)?, env)
+}
+
+/// [`wrap_command`] once the sandbox is known to run here, with the policy as JSON.
+#[cfg_attr(windows, expect(clippy::unnecessary_wraps, reason = "only Unix's quoting can fail"))]
+fn wrapped(exe: &Path, command: &str, policy: &str, env: &mut Vec<(String, String)>) -> Result<String> {
+    #[cfg(windows)]
+    {
+        for (key, value) in [(run::POLICY_ENV, policy), (run::COMMAND_ENV, command)] {
+            env.retain(|(k, _)| k != key);
+            env.push((key.to_owned(), value.to_owned()));
+        }
+        Ok(format!("{} {RUN_ARG} {}", codync_agent::shell::quote(&exe.to_string_lossy()), run::FROM_ENV))
+    }
+    #[cfg(unix)]
+    {
+        let _ = env; // Unix passes both on the command line.
+        let quote = |s: &str| shlex::try_quote(s).map(std::borrow::Cow::into_owned);
+        let line = format!("exec {command}");
+        Ok(format!("{} {RUN_ARG} {} -- /bin/sh -c {}", quote(&exe.to_string_lossy())?, quote(policy)?, quote(&line)?))
+    }
 }
 
 #[cfg(test)]
@@ -357,6 +404,16 @@ mod tests {
             None,
             "a writable folder inside it is the agent's own"
         );
+    }
+
+    #[test]
+    fn a_folder_inside_the_data_folder_is_named_so_windows_keeps_its_hold() {
+        let data = std::env::temp_dir().join(format!("codync-data-{}", std::process::id()));
+        let own = data.join("bots/b1/workspace");
+        std::fs::create_dir_all(&own).unwrap();
+        assert!(in_hidden_data(&own, &data).is_some_and(|gap| gap.contains("PowerShell")));
+        assert_eq!(in_hidden_data(&std::env::temp_dir(), &data), None, "a project outside it");
+        std::fs::remove_dir_all(&data).unwrap();
     }
 
     #[test]
@@ -417,14 +474,38 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_wrapped_line_keeps_the_command_whole_after_the_helper() {
-        if !usable() {
-            return;
-        }
-        let line = wrap_command(Path::new("/opt/codync host"), "claude --x 'a b'", &Policy::read_only()).unwrap();
+        let policy = serde_json::to_string(&Policy::read_only()).unwrap();
+        let mut env = Vec::new();
+        let line = wrapped(Path::new("/opt/codync host"), "claude --x 'a b'", &policy, &mut env).unwrap();
+        assert!(env.is_empty(), "Unix passes everything on the command line");
         let words = shlex::split(&line).unwrap();
         assert_eq!(words[0], "/opt/codync host");
         assert_eq!(words[1], "sandbox-run");
         assert!(serde_json::from_str::<Policy>(&words[2]).is_ok());
         assert_eq!(&words[3..], ["--", "/bin/sh", "-c", "exec claude --x 'a b'"]);
+    }
+
+    /// The helper starts through `cmd`: a policy longer than a `cmd` line (8191) still reaches it in the environment.
+    #[cfg(windows)]
+    #[test]
+    fn cmd_passes_on_a_variable_longer_than_its_line_limit() {
+        let shell = codync_agent::shell::line(
+            r#"powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable('CODYNC_LONG').Length""#,
+        );
+        let output = shell.std().env("CODYNC_LONG", "x".repeat(20_000)).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "20000");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_the_policy_and_the_command_go_in_the_environment() {
+        let policy = serde_json::to_string(&Policy::read_only()).unwrap();
+        let mut env = vec![(run::POLICY_ENV.to_owned(), "stale".to_owned())];
+        let command = r#"K="a b" "C:\Program Files\node.exe" agent.js"#;
+        let line = wrapped(Path::new(r"C:\Program Files\Codync\codync-host.exe"), command, &policy, &mut env).unwrap();
+        assert_eq!(line, r#""C:\Program Files\Codync\codync-host.exe" sandbox-run --env"#, "no JSON for cmd to mangle");
+        let get = |k: &str| env.iter().filter(|(key, _)| key == k).map(|(_, v)| v.as_str()).collect::<Vec<_>>();
+        assert_eq!(get(run::POLICY_ENV), [policy.as_str()], "set once, the stale one replaced");
+        assert_eq!(get(run::COMMAND_ENV), [command]);
     }
 }

@@ -20,6 +20,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 修正：在機器人詳細資料往下捲很遠後切換分頁，頁面有時一片空白。
 - 重送 thread 訊息時，舊版 Host 若無法確認原本的 thread，App 會保留訊息和附件並提示你更新。
 - 電腦從備份還原後，App 會重新載入 Bot 清單與聊天紀錄，並保留草稿。尚未確認送出的 thread 訊息即使被移除，仍可連同附件重送。
+- 電腦從備份還原後，App 重新連線時，資料庫會顯示還原的 Artifact 標題。
 - 編輯排隊中的 thread 訊息只會帶回一份草稿與附件。
 ### en-US
 - Reorder a bot's fallbacks by touching and holding a row and dragging it; each row has its own trash button, and "In use" stays with its agent.
@@ -34,6 +35,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Fixed: switching tabs in a bot's details after scrolling far down could leave the page blank.
 - If an older Host can't verify the original thread during a resend, the app keeps the message and its files and shows how to update.
 - After a backup restore, the app reloads the bot list and chats and keeps your drafts. Unconfirmed thread messages and files stay available to retry even if the message was removed on the computer.
+- After a backup restore, the Library shows the restored artifact titles when the app reconnects.
 - Editing a queued thread message brings its text and files back as one draft.
 
 ## 2.62.0

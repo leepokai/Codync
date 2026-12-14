@@ -64,6 +64,7 @@ struct ArtifactView: View {
         .background(Palette.background)
         .onAppear { model.loadArtifact(target.id, botId: botId) }
         .onChange(of: model.artifacts.newest(target.id)) { model.loadArtifact(target.id, botId: botId) }
+        .onChange(of: model.eventStream) { if model.eventStream != nil { model.loadArtifact(target.id, botId: botId) } }
         .onChange(of: model.artifactEpoch) {
             renaming = nil
             shareError = nil

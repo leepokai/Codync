@@ -14,12 +14,13 @@ extension BotStore {
     /// The client once the link is up. A reconnect in progress, or a cloud computer the relay is waking, is waited
     /// out (headers show it, see `shownConnection`), and an unreachable computer gets one fresh attempt first. A
     /// computer that is off or refusing this device throws at once; so does a wait that outlasts `deadline`.
-    func ready(until deadline: ContinuousClock.Instant = .now + BotStore.actionPatience) async throws -> HostClient {
+    func ready(until deadline: ContinuousClock.Instant = .now + BotStore.actionPatience,
+               requiringEventStream: Bool = false) async throws -> HostClient {
         var counted = false
         var retried = false
         defer { if counted { Motion.animate { waiting -= 1 } } }
         while !retired {
-            if let live { return live }
+            if let live, !requiringEventStream || eventStream != nil { return live }
             switch connection {
             case .online, .connecting: break
             case .computerOffline where isWaking: break
@@ -44,10 +45,11 @@ extension BotStore {
 
     /// Runs `op` once the link is up. With `replay`, only for calls the computer can safely get
     /// twice, a call the link dropped under is tried again after the reconnect.
-    func withLink<T>(replay: Bool = false, _ op: @MainActor (HostClient) async throws -> T) async throws -> T {
+    func withLink<T>(replay: Bool = false, requiringEventStream: Bool = false,
+                     _ op: @MainActor (HostClient) async throws -> T) async throws -> T {
         let deadline = ContinuousClock.now + Self.actionPatience
         while true {
-            let client = try await ready(until: deadline)
+            let client = try await ready(until: deadline, requiringEventStream: requiringEventStream)
             do {
                 return try await op(client)
             } catch let error as HostError where replay && error.isTransient && ContinuousClock.now < deadline {

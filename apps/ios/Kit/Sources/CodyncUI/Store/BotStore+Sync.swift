@@ -5,6 +5,11 @@ import os
 private let log = Logger(subsystem: "com.pokai.Codync", category: "BotStore")
 
 extension BotStore {
+    func clearEventStream() {
+        eventStream = nil
+        historyStream = nil
+    }
+
     private var threadRevisionForHello: Int64 {
         max(threadHistoryRevision, threadEntries.values.lazy.flatMap { $0 }.map(\.rev).max() ?? 0)
     }
@@ -12,7 +17,7 @@ extension BotStore {
     /// Events (catch-up since `rev`, then live) for as long as the link stays ready.
     func runEvents(_ client: HostClient) async {
         var backoff: Double = 1
-        defer { if !Task.isCancelled { historyStream = nil } }
+        defer { if !Task.isCancelled { clearEventStream() } }
         while !Task.isCancelled {
             do {
                 let knownCursor = rev
@@ -34,12 +39,19 @@ extension BotStore {
                 let knownThreadRevision = threadRevisionForHello
                 windowFloors = [:]
                 var catchUpLeft = 0
+                var reportedArtifactRegression = false
+                let stream = UUID()
                 let link = try await client.threadWriteGeneration()
                 for try await event in client.events(since: requestedSince, client: "ios") {
                     guard !Task.isCancelled, !retired else { return }
                     setConnection(.online)
                     backoff = 1
-                    apply(event, knownCursor: knownCursor, knownHistoryRevision: knownHistoryRevision, knownThreadRevision: knownThreadRevision)
+                    apply(event, stream: stream, knownCursor: knownCursor, knownHistoryRevision: knownHistoryRevision,
+                          knownThreadRevision: knownThreadRevision) {
+                        guard catchUpLeft > 0, !reportedArtifactRegression else { return }
+                        reportedArtifactRegression = true
+                        captureAnalytics(.libraryTitleRevisionRegressed)
+                    }
                     // An event that restarted the stream leaves the refetch to the new one.
                     guard !Task.isCancelled else { return }
                     if case let .hello(_, _, _, _, _, _, catchUp) = event {
@@ -63,7 +75,7 @@ extension BotStore {
                 }
             }
             // Waiting for the next stream, the roster can fall behind. A cancelled task's stream is already replaced.
-            if !Task.isCancelled { historyStream = nil }
+            if !Task.isCancelled { clearEventStream() }
             try? await Task.sleep(for: .seconds(backoff))
             backoff = min(backoff * 2, 20)
         }
@@ -133,7 +145,8 @@ extension BotStore {
         if new != hostVersion { Motion.animate { hostVersion = new } }
     }
 
-    private func apply(_ event: HostEvent, knownCursor: Int64, knownHistoryRevision: Int64, knownThreadRevision: Int64) {
+    private func apply(_ event: HostEvent, stream: UUID, knownCursor: Int64, knownHistoryRevision: Int64,
+                       knownThreadRevision: Int64, onArtifactRegression: () -> Void) {
         switch event {
         case let .icons(icons, revision):
             applyIcons(icons, revision: revision)
@@ -185,6 +198,7 @@ extension BotStore {
             windowFloors = requestedSince > 0 ? loadedFloors() : [:]
             catchUpRev = hostRev
             bump(rev)
+            eventStream = stream
         case .bot(let received):
             let bot = putHostBot(received)
             dropEndedThreads()
@@ -215,7 +229,7 @@ extension BotStore {
                 break
             }
             upsert(e)
-            if let card = e.data.artifact { artifacts.announce(card) }
+            if let card = e.data.artifact { artifacts.announce(card, stream: stream) }
             bump(e.rev)
             acknowledgeVisibleConversations(e.botId, entry: e)
         case let .threadEntry(thread, e):
@@ -249,7 +263,7 @@ extension BotStore {
             hello?.threadKeepDays = days
             resetOlderThreads()
         case let .artifact(artifact):
-            artifacts.upsert(artifact)
+            if artifacts.upsert(artifact, stream: stream) == .titleRevisionRegressed { onArtifactRegression() }
         case .resync:
             restartEvents()
         case .skipped:
@@ -373,7 +387,7 @@ extension BotStore {
             scheduleSave()
         }
         historyLinkGeneration = link
-        historyStream = UUID()
+        historyStream = eventStream
         // `rosterIsCurrent` turned true even if no bot changed.
         onRosterChanged?()
     }

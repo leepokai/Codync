@@ -93,6 +93,8 @@ import Testing
     #expect(try json(.chatPageRestoreReset) == "{}")
     #expect(AnalyticsEvent.chatStreamRestoreRestart.name == "chat_stream_restore_restart")
     #expect(try json(.chatStreamRestoreRestart) == "{}")
+    #expect(AnalyticsEvent.libraryTitleRevisionRegressed.name == "library_title_revision_regressed")
+    #expect(try json(.libraryTitleRevisionRegressed) == "{}")
     #expect(AnalyticsEvent.botRosterPrunedAfterRestore.name == "bot_roster_pruned_after_restore")
     #expect(try json(.botRosterPrunedAfterRestore) == "{}")
     #expect(AnalyticsEvent.botLiveActivityEndDeferredForRestore.name == "bot_live_activity_end_deferred_for_restore")

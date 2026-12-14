@@ -3,32 +3,113 @@ import Testing
 @testable import CodyncKit
 @testable import CodyncUI
 
-private func artifact(_ id: String = "p1", title: String = "Weekly report", updatedAt: Int64, entryId: String? = "e9") -> Artifact {
-    Artifact(id: id, botId: "b1", title: title, size: 1, sha256: "", createdAt: 1, updatedAt: updatedAt, entryId: entryId)
+private func artifact(_ id: String = "p1", title: String = "Weekly report", updatedAt: Int64,
+                      entryId: String? = "e9", rev: Int64? = nil, digest: String = "") -> Artifact {
+    Artifact(id: id, botId: "b1", title: title, size: 1, sha256: digest, createdAt: 1, updatedAt: updatedAt, entryId: entryId, rev: rev)
 }
 
 @Test func aArtifactIsReadAgainOnlyWhenANewerVersionIsKnown() {
     var cache = ArtifactCache()
+    let stream = UUID()
     #expect(cache.needsRead("p1"), "nothing held yet")
     cache.reading.insert("p1")
     #expect(!cache.needsRead("p1"), "one read at a time")
     cache.reading.remove("p1")
 
-    cache.store(artifact(updatedAt: 5), html: "<h1>v5</h1>")
+    cache.store(artifact(updatedAt: 5), html: "<h1>v5</h1>", stream: stream)
     #expect(!cache.needsRead("p1"))
     // The card a newer publish posted names its version before any artifact event does.
-    cache.announce(ArtifactRef(id: "p1", title: "Weekly report", updatedAt: 9))
+    cache.announce(ArtifactRef(id: "p1", title: "Weekly report", updatedAt: 9), stream: stream)
     #expect(cache.needsRead("p1"))
-    cache.store(artifact(updatedAt: 9), html: "<h1>v9</h1>")
+    cache.store(artifact(updatedAt: 9), html: "<h1>v9</h1>", stream: stream)
     #expect(!cache.needsRead("p1") && cache.html["p1"]?.text == "<h1>v9</h1>")
 
     // A late answer about an older version changes nothing; a rename keeps the version and still lands.
-    cache.upsert(artifact(title: "Old", updatedAt: 5))
+    cache.upsert(artifact(title: "Old", updatedAt: 5), stream: stream)
     #expect(cache.details["p1"]?.title == "Weekly report")
-    cache.upsert(artifact(title: "Sales", updatedAt: 9))
+    cache.upsert(artifact(title: "Sales", updatedAt: 9), stream: stream)
     #expect(cache.details["p1"]?.title == "Sales" && !cache.needsRead("p1"))
     #expect(cache.title(ArtifactRef(id: "p1", title: "Weekly report", updatedAt: 9)) == "Sales", "an older card shows the newest title")
-    #expect(cache.title(ArtifactRef(id: "p1", title: "Q4", updatedAt: 12)) == "Q4", "until the details catch up with a newer card")
+    let nextCard = ArtifactRef(id: "p1", title: "Q4", updatedAt: 12)
+    cache.announce(nextCard, stream: stream)
+    #expect(cache.title(nextCard) == "Q4", "until the details catch up with a newer card")
+}
+
+@Test func aRestoredArtifactWithDifferentHTMLNeedsAnotherRead() {
+    var cache = ArtifactCache()
+    let earlier = UUID(), current = UUID()
+    let discarded = artifact(title: "Discarded", updatedAt: 30, rev: 30, digest: "new")
+    let restored = artifact(title: "Restored", updatedAt: 12, rev: 12, digest: "old")
+    cache.store(discarded, html: "new HTML", stream: earlier)
+    cache.upsert(restored, stream: current)
+    #expect(cache.needsRead("p1"))
+    cache.store(restored, html: "old HTML", stream: current)
+    cache.store(artifact(title: "Stale", updatedAt: 40, rev: 11, digest: "stale"), html: "stale HTML", stream: current)
+    #expect(!cache.needsRead("p1") && cache.html["p1"]?.text == "old HTML")
+}
+
+@MainActor @Test func aLibraryReadRepairsATitleAcrossReconnectWithoutRewinding() async throws {
+    let (storage, suite) = context()
+    defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let fake = FakeRemote(.ready(.direct))
+    var events: [AnalyticsEvent] = []
+    let store = BotStore(computer: Computer(id: "artifacts", name: "Mac", signKey: ""), storage: storage,
+                         captureAnalytics: { events.append($0) }) { _ in fake }
+    defer { store.retire() }
+    let encoder = JSONEncoder()
+    func row(_ title: String, at: Int64, rev: Int64? = nil) throws -> String {
+        String(decoding: try encoder.encode(artifact(title: title, updatedAt: at, rev: rev)), as: UTF8.self)
+    }
+    func library(_ row: String) -> String { #"{"items":[{"kind":"artifact","at":1,"artifact":\#(row)}]}"# }
+
+    store.setActive(true)
+    try #require(await until { await fake.subscribed })
+    await fake.emit(#"{"type":"hello","hostId":"h1","rev":20,"catchUp":1}"#)
+    await fake.emit(botEvent("b1", name: "Bot", rev: 20))
+    try #require(await until { store.rosterIsCurrent })
+    let epoch = store.artifactEpoch
+    let discarded = library(try row("Discarded", at: 30, rev: 30))
+    let staleCard = ArtifactRef(id: "p1", title: "Discarded", updatedAt: 30)
+    await fake.setLibrary(discarded)
+    _ = try await store.loadLibrary("b1")
+    #expect(store.artifacts.title(staleCard) == "Discarded")
+    await fake.holdNextLibrary()
+    let oldReply = Task { try await store.loadLibrary("b1") }
+    try #require(await until { await fake.hasHeldLibrary })
+
+    await fake.set(.connecting)
+    try #require(await until { !store.rosterIsCurrent })
+    await fake.set(.ready(.direct))
+    try #require(await until { await fake.eventSubscriptionCount == 2 })
+    await fake.emit(#"{"type":"hello","hostId":"h1","rev":35,"catchUp":0}"#)
+    try #require(await until { store.rosterIsCurrent && store.catchUpRev == 35 })
+    #expect(store.artifactEpoch == epoch && store.requestedSince == 20 && store.rev == 20)
+    #expect(events.isEmpty, "the reconnect itself is not a correction")
+
+    let restored = library(try row("Restored", at: 12, rev: 12))
+    await fake.setLibrary(restored)
+    _ = try await store.loadLibrary("b1")
+    #expect(store.artifacts.artifacts(of: "b1").map(\.title) == ["Restored"])
+    #expect(store.artifacts.title(staleCard) == "Restored")
+    await fake.answerLibrary(discarded)
+    await #expect(throws: CancellationError.self) { try await oldReply.value }
+    _ = try await store.loadLibrary("b1")
+    #expect(events == [.libraryTitleRevisionRegressed], "the correction is counted once, not its duplicate")
+
+    await fake.holdNextLibrary()
+    let delayed = Task { try await store.loadLibrary("b1") }
+    try #require(await until { await fake.hasHeldLibrary })
+    let newer = try row("Current update", at: 12, rev: 36)
+    await fake.emit(#"{"type":"artifact","rev":36,"artifact":\#(newer)}"#)
+    try #require(await until { store.artifacts.details["p1"]?.title == "Current update" })
+    await fake.answerLibrary(library(try row("Older reply", at: 41, rev: 34)))
+    _ = try await delayed.value
+    await fake.setLibrary(library(try row("Legacy reply at the same publish time", at: 12)))
+    _ = try await store.loadLibrary("b1")
+    #expect(store.artifacts.details["p1"]?.title == "Current update")
+    #expect(store.artifacts.title(staleCard) == "Current update")
+    #expect(store.rev == 20, "Library repair and ordering leave the event cursor alone")
+    #expect(events == [.libraryTitleRevisionRegressed])
 }
 
 @Test func theLibraryGroupsByWhenEachThingCame() throws {

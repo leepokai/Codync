@@ -18,36 +18,51 @@ extension BotStore {
         try Task.checkCancellation()
     }
 
-    private func withArtifactLink<T>(epoch: Int, replay: Bool = false, _ op: @MainActor (HostClient) async throws -> T) async throws -> T {
-        let result: T
+    private func withArtifactLink<Reply, T>(epoch: Int, replay: Bool = false,
+                                            _ op: @MainActor (HostClient) async throws -> Reply,
+                                            apply: (Reply, UUID) -> T) async throws -> T {
         do {
-            result = try await withLink(replay: replay) { client in
+            return try await withLink(replay: replay, requiringEventStream: true) { _ in
                 try checkArtifactEpoch(epoch)
-                return try await op(client)
+                guard let client = live, let stream = eventStream else { throw HostError.unreachable }
+                let reply: Result<Reply, Error>
+                do { reply = .success(try await op(client)) }
+                catch { reply = .failure(error) }
+                try checkArtifactEpoch(epoch)
+                if stream != eventStream {
+                    if case .failure(let error as HostError) = reply, replay && error.isTransient { throw error }
+                    throw CancellationError()
+                }
+                // Apply in the same main-actor turn as the generation check.
+                return apply(try reply.get(), stream)
             }
         } catch {
             try checkArtifactEpoch(epoch)
             throw error
         }
-        try checkArtifactEpoch(epoch)
-        return result
     }
 
     /// The chat's Library as the computer lists it now: its artifacts go to `artifacts` (where their events land too),
     /// the files shared in the chat come back.
     func loadLibrary(_ botId: String) async throws -> [ChatLibraryItem] {
-        let items = try await withArtifactLink(epoch: artifactEpoch, replay: true) { try await $0.library(botId: botId) }
-        return items.filter { item in
-            guard case .artifact(let artifact) = item.kind else { return true }
-            artifacts.upsert(artifact)
-            return false
+        try await withArtifactLink(epoch: artifactEpoch, replay: true) {
+            try await $0.library(botId: botId)
+        } apply: { items, stream in
+            var regressed = false
+            let files = items.filter { item in
+                guard case .artifact(let artifact) = item.kind else { return true }
+                if artifacts.upsert(artifact, stream: stream) == .titleRevisionRegressed { regressed = true }
+                return false
+            }
+            if regressed { captureAnalytics(.libraryTitleRevisionRegressed) }
+            return files
         }
     }
 
     /// A card on screen: the version it names is known now (history and the cache don't come as events), and the
     /// artifact's HTML is read unless the newest version is here.
     func showArtifact(_ ref: ArtifactRef, botId: String) {
-        artifacts.announce(ref)
+        artifacts.announceFromHistory(ref, stream: eventStream)
         loadArtifact(ref.id, botId: botId)
     }
 
@@ -57,6 +72,7 @@ extension BotStore {
         artifacts.reading.insert(id)
         artifacts.failures[id] = nil
         let epoch = artifactEpoch
+        let stream = eventStream
         Task {
             do {
                 try await readArtifact(id, botId: botId, epoch: epoch)
@@ -64,6 +80,10 @@ extension BotStore {
                 artifacts.reading.remove(id)
                 // A version published while this one was read is read next.
                 loadArtifact(id, botId: botId)
+            } catch is CancellationError {
+                guard epoch == artifactEpoch else { return }
+                artifacts.reading.remove(id)
+                if !Task.isCancelled, let eventStream, eventStream != stream { loadArtifact(id, botId: botId) }
             } catch {
                 guard epoch == artifactEpoch else { return }
                 artifacts.reading.remove(id)
@@ -73,24 +93,31 @@ extension BotStore {
     }
 
     private func readArtifact(_ id: String, botId: String, epoch: Int) async throws {
-        let read = try await withArtifactLink(epoch: epoch, replay: true) { try await $0.readArtifactHTML(botId: botId, artifactId: id) }
-        artifacts.store(read.artifact, html: String(decoding: read.html, as: UTF8.self))
+        try await withArtifactLink(epoch: epoch, replay: true) {
+            try await $0.readArtifactHTML(botId: botId, artifactId: id)
+        } apply: { read, stream in
+            let update = artifacts.store(read.artifact, html: String(decoding: read.html, as: UTF8.self), stream: stream)
+            if update == .titleRevisionRegressed { captureAnalytics(.libraryTitleRevisionRegressed) }
+        }
     }
 
     func renameArtifact(_ artifact: Artifact, title: String) async throws {
-        let renamed = try await withArtifactLink(epoch: artifactEpoch) {
+        try await withArtifactLink(epoch: artifactEpoch) {
             try await $0.renameArtifact(botId: artifact.botId, artifactId: artifact.id, title: title)
+        } apply: { renamed, stream in
+            _ = artifacts.upsert(renamed, stream: stream)
         }
-        artifacts.upsert(renamed)
     }
 
     /// The artifact's newest HTML as `<title>.html`, in a folder of its own for the share sheet
     /// (`removeArtifactFile`).
     func artifactFile(_ id: String, botId: String) async throws -> URL {
         let epoch = artifactEpoch
-        if artifacts.html[id] == nil || artifacts.needsRead(id) { try await readArtifact(id, botId: botId, epoch: epoch) }
+        if !artifacts.hasCurrentHTML(id) { try await readArtifact(id, botId: botId, epoch: epoch) }
         try checkArtifactEpoch(epoch)
-        guard let artifact = artifacts.details[id], let html = artifacts.html[id] else { throw FileDownloadError.invalidMetadata }
+        guard artifacts.hasCurrentHTML(id), let artifact = artifacts.details[id], let html = artifacts.html[id] else {
+            throw FileDownloadError.invalidMetadata
+        }
         let folder = FileManager.default.temporaryDirectory.appending(path: "CodyncArtifacts/\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let name = artifact.title.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")

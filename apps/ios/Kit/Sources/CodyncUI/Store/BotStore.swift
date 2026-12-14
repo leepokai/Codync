@@ -43,6 +43,8 @@ public final class BotStore {
     /// The first catch-up has arrived: everything up to the host's rev when this app connected.
     public internal(set) var caughtUp = false
     var catchUpRev = Int64.max
+    /// The current events subscription once its hello identifies the host, including during catch-up.
+    var eventStream: UUID?
     /// The stream that delivered its whole catch-up; nil while it is catching up or has stopped.
     var historyStream: UUID?
     var historyLinkGeneration: Int?
@@ -189,8 +191,7 @@ public final class BotStore {
     @ObservationIgnored var chatHistoryRevision: Int64 = 0
     var hostId: String?
     var streamTask: Task<Void, Never>?
-    /// Replacing or dropping it clears `historyStream`: no new stream has caught up yet.
-    var eventsTask: Task<Void, Never>? { didSet { historyStream = nil } }
+    var eventsTask: Task<Void, Never>? { didSet { clearEventStream() } }
     var isActive = true
     /// A call's audio: what the computer tells its voice (`CallCue`), and its end.
     struct VoiceCall {

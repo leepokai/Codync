@@ -134,6 +134,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case chatHistoryPageDiscardedAfterReset
     case chatPageRestoreReset
     case chatStreamRestoreRestart
+    case libraryTitleRevisionRegressed
     case botRosterPrunedAfterRestore
     case botLiveActivityEndDeferredForRestore
     case threadSendHistoryObservationReset
@@ -466,6 +467,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .chatHistoryPageDiscardedAfterReset: "chat_history_page_discarded_after_reset"
         case .chatPageRestoreReset: "chat_page_restore_reset"
         case .chatStreamRestoreRestart: "chat_stream_restore_restart"
+        case .libraryTitleRevisionRegressed: "library_title_revision_regressed"
         case .botRosterPrunedAfterRestore: "bot_roster_pruned_after_restore"
         case .botLiveActivityEndDeferredForRestore: "bot_live_activity_end_deferred_for_restore"
         case .threadSendHistoryObservationReset: "thread_send_history_observation_reset"
@@ -501,7 +503,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .signInFailed(provider, reason): return ["provider": .string(provider.rawValue), "reason": .string(reason.rawValue)]
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
              .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .conversationFindOpened, .openChatBotDeleted,
-             .detailsPageOutOfView: return [:]
+             .detailsPageOutOfView, .libraryTitleRevisionRegressed: return [:]
         case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found),
              let .conversationOpened(found): return ["found": .bool(found)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]

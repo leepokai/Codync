@@ -81,6 +81,25 @@ actor FakeRemote: RemoteTransport {
         return await withCheckedContinuation { heldHistory[index] = $0 }
     }
 
+    private var library = #"{"items":[]}"#
+    private var holdsLibrary = false
+    private var heldLibrary: CheckedContinuation<Data, Never>?
+    var hasHeldLibrary: Bool { heldLibrary != nil }
+
+    func setLibrary(_ json: String) { library = json }
+    func holdNextLibrary() { holdsLibrary = true }
+    func answerLibrary(_ json: String) {
+        heldLibrary?.resume(returning: Data(json.utf8))
+        heldLibrary = nil
+    }
+
+    private func readLibrary(_ body: Data) async throws -> Data {
+        let reply = try respond("library", body)
+        guard holdsLibrary else { return reply }
+        holdsLibrary = false
+        return await withCheckedContinuation { heldLibrary = $0 }
+    }
+
     private var holdsThreadSend = false
     private var heldThreadSend: CheckedContinuation<Data, Never>?
     var hasHeldThreadSend: Bool { heldThreadSend != nil }
@@ -219,6 +238,8 @@ actor FakeRemote: RemoteTransport {
             return Data(hello.utf8)
         case "history":
             return Data(#"{"entries":[]}"#.utf8)
+        case "library":
+            return Data(library.utf8)
         case "threadEntries":
             return Data(threadEntries.utf8)
         case "recallQueued":
@@ -264,6 +285,7 @@ actor FakeRemote: RemoteTransport {
         if method == "setUsageOrder" { await receiveUsageOrder(body) }
         if method == "mcpClients" { return try await readMcpApps(body) }
         if method == "history" { return try await readHistory(body) }
+        if method == "library" { return try await readLibrary(body) }
         if method == "recallQueued" { return try await recallMessage(body) }
         if method == "send" || method == "sendToExpectedThread" { return try await sendMessage(method, body) }
         if method == "uploadToExpectedThread" { return try await uploadToThread(body) }
@@ -320,6 +342,8 @@ actor FakeRemote: RemoteTransport {
         isShutdown = true
         for index in Array(heldHistory.keys) { answerHistory(index, with: #"{"entries":[]}"#) }
         historyToHold = 0
+        answerLibrary(#"{"items":[]}"#)
+        holdsLibrary = false
         answerThreadSend("{}")
         for s in eventSinks { s.finish() }
         for s in stateSinks { s.finish() }

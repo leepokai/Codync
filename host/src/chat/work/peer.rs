@@ -540,6 +540,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_message_records_whether_an_apps_thread_wrote_or_was_told() {
+        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        assert_eq!(refusal(say(&hub, "thread-e", "a", false)), "above");
+        say(&hub, "thread-1", "e", false).expect("told down");
+        assert_eq!(refusal(say(&hub, "thread-1", "x", false)), "unknown");
+        let sent: Vec<Value> = hub
+            .analytics
+            .take_events()
+            .into_iter()
+            .filter(|e| e["event"] == "thread_messaged")
+            .map(|e| e["properties"].clone())
+            .collect();
+        let apps = |p: &Value| (p["outcome"].clone(), p["fromApp"].clone(), p.get("toApp").cloned());
+        assert_eq!(
+            sent.iter().map(apps).collect::<Vec<_>>(),
+            [
+                (json!("failed"), json!(true), Some(json!(false))),
+                (json!("sent"), json!(false), Some(json!(true))),
+                (json!("failed"), json!(false), None),
+            ]
+        );
+    }
+
+    #[tokio::test]
     async fn an_apps_thread_under_its_ceiling_still_talks_to_its_level() {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
         hub.ceilings.set("thread-e", codync_network::Access::Ask);

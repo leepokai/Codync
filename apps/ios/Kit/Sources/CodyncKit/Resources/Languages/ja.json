@@ -2728,6 +2728,8 @@
   "The agent's read-only mode and Codync's check keep it from changing anything.": "エージェントの読み取り専用モードと Codync のチェックにより、何も変更できません。",
   "Codync answers every request it makes: only reading and read-only commands go through.": "Codync がすべてのリクエストに応答します。読み取りと読み取り専用のコマンドだけが通ります。",
   "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes reaches your files.": "このエージェントは読み取り専用にできないため、フォルダの使い捨てコピーで作業します。変更はあなたのファイルに届きません。",
+  "The OS sandbox keeps it from changing your files, and the agent works in its usual mode.": "OS のサンドボックスがファイルの変更を防ぎ、エージェントは普段のモードで動作します。",
+  "Plan threads aren't isolated by the OS sandbox on this computer: {reason}": "このコンピュータでは計画 thread は OS のサンドボックスで隔離されていません：{reason}",
   "No plan saved yet": "まだ計画は保存されていません",
   "From the chat": "チャットから",
   "Plan it in a read-only thread before any work starts": "作業を始める前に、読み取り専用の thread で計画します",

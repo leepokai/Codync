@@ -995,6 +995,7 @@ dependencies = [
  "codync-agent",
  "codync-mem",
  "codync-network",
+ "codync-sandbox",
  "codync-test-support",
  "core-foundation 0.10.1",
  "croner",

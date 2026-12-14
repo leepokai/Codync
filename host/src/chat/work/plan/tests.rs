@@ -33,3 +33,12 @@ fn parts_that_wait_on_each_other_in_a_loop_are_refused() {
     assert!(start::parts_loop(&[part("a", Some("b")), part("b", Some("a"))]));
     assert!(start::parts_loop(&[part("x", None), part("a", Some("c")), part("b", Some("a")), part("c", Some("b"))]));
 }
+
+#[test]
+fn a_plan_in_the_bots_own_folder_opens_where_the_os_sandbox_holds_it() {
+    let own = "/Users/me/.codync/bots/b1/workspace";
+    assert!(gate_cant_read(Hold::Mode, own) && gate_cant_read(Hold::Gate, own), "the gate denies its own files");
+    assert!(!gate_cant_read(Hold::Sandbox, own), "the sandbox keeps the thread's folder readable");
+    assert!(!gate_cant_read(Hold::Copy, own), "a copy lives outside the data folder");
+    assert!(!gate_cant_read(Hold::Mode, "/Users/me/project"));
+}

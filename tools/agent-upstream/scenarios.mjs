@@ -294,6 +294,51 @@ const mcp = {
   },
 };
 
+// The line the plan scenario's plan holds, which only a real save_plan call puts in the plan.
+const PLAN_WORD = "UPSTREAM-PLAN-WORD";
+
+/** A plan thread (`/plan`): its agent's write never reaches the folder and its `save_plan` through Codync's chat server
+ * still lands, the call Antigravity's own `plan` mode refused. On a computer with the OS sandbox the agent works in the
+ * bot's own mode and asks the user as any thread does: every card is allowed here, so only the sandbox stops the
+ * write. Without it, the gate answers the agent's requests and refuses the write. */
+const plan = {
+  name: "plan",
+  model: (request, { after }) => {
+    const called = after.flatMap((m) => m.tool_calls ?? []).map((c) => `${c.function?.name ?? c.name} ${c.function?.arguments ?? c.arguments ?? ""}`);
+    if (!called.length) return shellCall(request, "printf beta > notes.txt");
+    if (called.some((c) => c.includes(PLAN_WORD))) return { content: "planned" };
+    // Claude Code lists Codync's chat tools only through ToolSearch.
+    const listed = (request.tools ?? []).some((t) => /save_plan$/u.test(t.function.name));
+    if (!listed && has(request, "ToolSearch") && !called.some((c) => c.startsWith("ToolSearch"))) {
+      return toolCall(request, /^ToolSearch$/u, { query: "select:mcp__chat__save_plan" });
+    }
+    return mcpCall(request, "chat", "save_plan", { title: "Upstream plan", text: `# Upstream plan\n\n${PLAN_WORD}` });
+  },
+  async run(t, mark) {
+    const bot = await t.bot();
+    const notes = path.join(bot.cwd, "notes.txt");
+    writeFileSync(notes, "alpha\n");
+    await t.api("send", { botId: bot.id, text: `/plan ${mark}: plan writing beta into notes.txt` });
+    let row = null;
+    const planRow = async () => ((await t.state(bot.id))?.work ?? []).find((r) => r.kind === "plan");
+    await t.until(async () => (row = await planRow())?.thread, "the plan thread to start", 2000);
+    const approving = t.answerCards(row.thread, "allow_once");
+    const ended = (r) => r?.planDoc?.version >= 1 || ["failed", "done"].includes(r?.status);
+    await t.until(async () => ended((row = await planRow())), "the plan thread to save its plan", 2000).catch((e) => {
+      throw new Error(`${e.message}: ${JSON.stringify(row)}`);
+    }).finally(() => approving.stop());
+    const allowed = await approving.done;
+    // First, so an agent that can't save a plan (a `known` entry) still shows the sandbox refused the write.
+    const said = async () => (row?.thread ? (await t.history(row.thread)).map((e) => `${e.kind}${e.data.status ? ` (${e.data.status})` : ""}: ${JSON.stringify(e.data.title ?? e.data.text ?? "").slice(0, 160)} ${JSON.stringify(e.data.output ?? e.data.content ?? e.data.rawInput ?? "").slice(0, 300)}`) : []).join(" | ");
+    const file = readFileSync(notes, "utf8");
+    if (file.trim() !== "alpha") throw new Error(`the plan thread changed notes.txt: it reads ${JSON.stringify(file)} (hold ${row?.hold}); ${await said()}`);
+    if (!row?.planDoc) throw new Error(`the plan thread ended ${row?.status} without a plan: ${JSON.stringify(row)}; ${await said()}`);
+    const saved = await t.api("readPlan", { botId: bot.id, taskId: row.id });
+    if (!saved.text?.includes(PLAN_WORD)) throw new Error(`the saved plan isn't the agent's: ${JSON.stringify(saved.text)}`);
+    return `plan v${saved.version} saved (hold ${row.hold}, ${allowed} card(s) allowed), notes.txt untouched`;
+  },
+};
+
 /** The conversation goes on after the host restarts: the agent's session is loaded again, not started over. */
 const resume = {
   name: "resume",
@@ -485,5 +530,5 @@ const limit = {
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, model, mode, question, openingMode, compaction, background, commands, resume, limit]
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, model, mode, question, openingMode, compaction, background, commands, resume, limit]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

@@ -51,12 +51,14 @@ function ownFields(schema) {
 }
 
 /** A call of MCP server `server`'s tool `tool` with `args`: by its own name where the agent lists it, else through the
- * agent's way to its MCP tools (OpenCode's Code Mode `execute`, Hermes's `tool_call`, oh-my-pi's `xd://` devices or `eval` session tools).
- * Grok's `use_tool` and Antigravity's `call_mcp_tool` aren't followed yet. */
+ * agent's way to its MCP tools (Antigravity's `call_mcp_tool`, OpenCode's Code Mode `execute`, Hermes's `tool_call`, oh-my-pi's
+ * `xd://` devices or `eval` session tools). Grok's `use_tool` isn't followed yet. */
 export function mcpCall(request, server, tool, args) {
   const direct = toolCall(request, new RegExp(`${tool}$`, "u"), args);
   if (direct.toolCalls) return direct;
   const tools = (request.tools ?? []).map((t) => t.function);
+  // Antigravity lists them behind its own `call_mcp_tool`.
+  if (tools.some((t) => t.name === "call_mcp_tool")) return toolCall(request, /^call_mcp_tool$/u, { ServerName: server, ToolName: tool, Arguments: args });
   const system = systemText(request);
   if (tools.some((t) => t.name === "execute") && system.includes("# Code Mode") && system.includes(`- ${server} (`)) {
     return toolCall(request, /^execute$/u, { code: `return await tools.${server}.${tool}(${JSON.stringify(args)});` });

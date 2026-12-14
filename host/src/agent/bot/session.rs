@@ -199,6 +199,7 @@ impl Actor {
         candidate: Candidate,
         mut env: Vec<(String, String)>,
         budget: Duration,
+        sandbox: Option<&codync_sandbox::Policy>,
         progress: impl Fn(&str),
     ) -> Result<Conn> {
         let (mut cmd, server) = resolve_candidate(&self.cfg, candidate, &env, progress).await?;
@@ -217,6 +218,10 @@ impl Actor {
         env.push((crate::mcp::BOT_ENV.into(), self.cfg.id.clone()));
         self.hub.set_runtime(&self.id(), |r| r.activity = "Starting agent…".into());
         own_memory::apply(&self.cfg, &mut env, &mut command).await;
+        if let Some(policy) = sandbox {
+            let exe = std::env::current_exe()?;
+            command[0] = crate::sandbox::wrap_command(&exe, &command[0], policy)?;
+        }
         let background = if self.cfg.is_thread() { Background::Reported } else { Background::Unreported };
         let conn =
             match start_agent(&self.cfg.backend, server, &command[0], &self.cfg.cwd, &env, budget, background).await {
@@ -272,8 +277,20 @@ impl Actor {
                 self.kill_agent().await;
             }
         }
+        // A plan thread's agent runs in the OS sandbox exactly when this computer has one: one that started otherwise
+        // (kept by its shim through an update, or before the sandbox could run) starts again.
+        let sandbox = crate::sandbox::Profile::of(&self.cfg);
+        if self.cfg.plan
+            && self.conn.as_ref().is_some_and(|c| c.sandboxed() != (sandbox == crate::sandbox::Profile::PlanReadOnly))
+        {
+            self.kill_agent().await;
+        }
         let mut servers = self.mcp_servers()?;
         self.add_project_servers(&mut servers).await;
+        // Codync's servers run inside the agent's sandbox, where the data folder's token is hidden.
+        if let Ok(exe) = std::env::current_exe() {
+            crate::sandbox::give_token(&self.hub.token, sandbox, &self.cfg, &exe, &mut servers);
+        }
         // pi gets its servers when it starts (`codync_agent::pi`), so they take pi's names before that.
         let pi = self.cfg.backend == "pi";
         let mut renamed =
@@ -289,24 +306,50 @@ impl Actor {
             let profile = self.cfg.login_profile.as_deref();
             let on_profile = crate::agent::login_profiles::prepare(&self.hub, &self.cfg.backend, profile).await?;
             let (mut env, grants) = crate::agent::auth::launch_env(&self.hub.store, &self.cfg.backend, profile)?;
-            // A plan thread's own config wins over one saved for the agent: it holds the session read only.
-            if self.cfg.backend == "codex" && (self.cfg.plan || !env.iter().any(|(k, _)| k == readonly::CODEX_CONFIG)) {
+            // A plan thread's own config wins over one saved for the agent where it holds the session read only (no OS
+            // sandbox here).
+            let held_by_config = self.cfg.plan && sandbox == crate::sandbox::Profile::Off;
+            if self.cfg.backend == "codex" && (held_by_config || !env.iter().any(|(k, _)| k == readonly::CODEX_CONFIG))
+            {
                 env.retain(|(k, _)| k != readonly::CODEX_CONFIG);
                 env.push((readonly::CODEX_CONFIG.into(), codex_config(&self.cfg).to_string()));
             }
-            if self.cfg.plan {
+            // A plan thread the OS sandbox holds starts as the bot's agent does, in its own permission profile: only a
+            // plan thread on a computer without the sandbox gets the agent's read-only layers.
+            if held_by_config {
                 readonly::launch_env(&self.cfg.backend, &mut env);
             }
             if pi {
                 let dir = crate::service::data_dir().join("pi");
                 env.extend(codync_agent::pi::env(dir, crate::agent::APP, &servers, PI_CALL_TIMEOUT).await?);
             }
+            let policy = match sandbox {
+                crate::sandbox::Profile::Off => None,
+                crate::sandbox::Profile::PlanReadOnly => Some(
+                    crate::sandbox::prepare(
+                        &self.cfg,
+                        &mut env,
+                        crate::chat::work::plan::copied_from(&self.hub.store, &self.cfg).as_deref(),
+                    )
+                    .inspect_err(|e| analytics::sandbox_failed(&self.hub, e))?,
+                ),
+            };
+            let locks = policy
+                .as_ref()
+                .map(|policy| codync_sandbox::snapshot_locked(policy).map(std::sync::Arc::new))
+                .transpose()
+                .map_err(anyhow::Error::from)
+                .inspect_err(|e| analytics::sandbox_failed(&self.hub, e))?;
             let mut conn = start_first(&self.hub, &self.cfg, candidates, &env, |candidate, env, fallback_left| {
                 // A local CLI too old for ACP just hangs; don't make the user wait long before the fallback.
                 let budget = Duration::from_secs(if fallback_left { 20 } else { 180 });
-                self.start_candidate(candidate, env, budget, &progress)
+                self.start_candidate(candidate, env, budget, policy.as_ref(), &progress)
             })
             .await?;
+            if policy.is_some() {
+                analytics::sandbox_started(&self.hub, &self.cfg.backend);
+            }
+            conn.locks = locks;
             grants.held_by(&conn.acp);
             conn.on_profile = on_profile;
             conn.codex_home =

@@ -50,6 +50,7 @@ const AGENTS = {
   claude: ({ url, home }) => {
     const hook = put(home, ".claude/hold.sh", `#!/bin/sh\ngrep -q ${markOf("stop-hook")} && touch "${home}/${CLAUDE_HOOK_RAN}" && sleep 4\nexit 0\n`); // sleep-ok: the hook is the product under test: it must hold the message 4 s for the stop to land inside it.
     put(home, `.claude/skills/${CLAUDE_SKILL}/SKILL.md`, `---\nname: ${CLAUDE_SKILL}\ndescription: The upstream check's own skill\n---\nSay ok.\n`);
+    put(home, ".claude.json", JSON.stringify({ hasCompletedOnboarding: true, numStartups: 3, projects: {}, mcpServers: {} }));
     put(home, ".claude/settings.json", JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: `sh ${hook}` }] }] } }));
     return { ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: "aimock", CLAUDE_CODE_MAX_RETRIES: "0" };
   },

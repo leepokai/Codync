@@ -49,10 +49,7 @@ impl Snapshot {
         let roots = paths
             .iter()
             .map(|path| {
-                let entry = read(path, &mut budget)?;
-                if let Some(why) = unrestorable(&entry) {
-                    return Err(crate::Error::Io(path.clone(), io::Error::new(io::ErrorKind::InvalidInput, why)));
-                }
+                let entry = copy(path, &mut budget)?;
                 let root = writable
                     .iter()
                     .filter(|w| path.starts_with(w) && *w != path)
@@ -90,6 +87,15 @@ impl Snapshot {
     pub fn is_empty(&self) -> bool {
         self.roots.is_empty()
     }
+}
+
+/// `path` as it is now, refused when it couldn't be put back.
+fn copy(path: &Path, budget: &mut Budget) -> Result<Entry, crate::Error> {
+    let entry = read(path, budget)?;
+    if let Some(why) = unrestorable(&entry) {
+        return Err(crate::Error::Io(path.to_path_buf(), io::Error::new(io::ErrorKind::InvalidInput, why)));
+    }
+    Ok(entry)
 }
 
 fn read(path: &Path, budget: &mut Budget) -> Result<Entry, crate::Error> {

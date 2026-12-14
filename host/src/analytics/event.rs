@@ -374,6 +374,7 @@ pub enum Event {
     ThreadBackground,
     ThreadBackgroundLegacyEndRecovered,
     ThreadBackgroundWorkflowReportRecovered,
+    ThreadBackgroundStateRestored,
     /// A Codync tool call shown by its tool's own name, as no sentence matched it (`reason`, `server`, `tool`; never its arguments).
     ToolTitleFallback,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
@@ -812,6 +813,7 @@ impl Event {
             Self::ThreadBackground => "thread_background",
             Self::ThreadBackgroundLegacyEndRecovered => "thread_background_legacy_end_recovered",
             Self::ThreadBackgroundWorkflowReportRecovered => "thread_background_workflow_report_recovered",
+            Self::ThreadBackgroundStateRestored => "thread_background_state_restored",
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::ThreadSettled => "thread_settled",

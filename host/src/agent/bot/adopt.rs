@@ -108,6 +108,13 @@ impl Actor {
             r.pending_report.clone_from(&kept.pending_report);
             r.independent_reply = independent_reply;
         });
+        if independent_reply || kept.pending_report.is_some() {
+            crate::analytics::capture(
+                &self.hub,
+                crate::analytics::Event::ThreadBackgroundStateRestored,
+                serde_json::Map::new(),
+            );
+        }
     }
 
     /// The turn as the last host left it, for what the agent says next to land on it.

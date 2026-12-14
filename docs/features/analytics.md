@@ -97,6 +97,7 @@ target (2.63.0). Count daily unique users (UTC), filter to `env = main`, and bre
 |---|---|
 | Fixed in 2.63.0: Adopted background job missed its scoped end | `thread_background_legacy_end_recovered` |
 | Fixed in 2.63.0: Separate workflow turn dropped a background task report request | `thread_background_workflow_report_recovered` |
+| Fixed in 2.63.0: Host restart forgot an independent reply or pending report | `thread_background_state_restored` |
 
 These measure handled cases, not remaining failures. Use the shipped version in the names and
 the [runtime fix commit](https://github.com/leepokai/Codync/commit/ddd92a7240ca284f613460d1f303534b5c59857f)

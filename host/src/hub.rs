@@ -695,6 +695,24 @@ impl Hub {
         Ok((entry, added))
     }
 
+    pub(crate) fn add_entry_with_kv(
+        &self,
+        lane: &Lane,
+        kind: EntryKind,
+        turn: i64,
+        data: &Value,
+        kv: (&str, &str),
+    ) -> Result<Entry> {
+        let entry = {
+            let _guard = self.emit_lock.locked();
+            let entry = self.store.insert_entry_with_kv(lane, kind, turn, data, kv)?;
+            let _ = self.events.send(entry_event(&entry));
+            entry
+        };
+        self.order_on_message(&entry);
+        Ok(entry)
+    }
+
     /// Updates and broadcasts an entry; failures are logged here, like [`Self::add_entry`].
     pub fn set_entry(&self, id: &str, data: &Value) -> Option<Entry> {
         self.set_entry_turn(id, None, data)

@@ -83,7 +83,7 @@ use crate::agent::bot::Cmd;
 use crate::analytics::errors::host_error;
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
-use crate::store::{BotConfig, Entry, Store, now_ms};
+use crate::store::{BotConfig, Entry, EntryKind, Lane, Store, now_ms};
 use anyhow::{Result, anyhow};
 pub(crate) use phase::PendingReport;
 pub use phase::SettleWhy;
@@ -608,36 +608,30 @@ pub(crate) fn settle_pending(hub: &Arc<Hub>, cfg: &BotConfig, report: &PendingRe
     settle_report(hub, cfg, report.why, Some(report))
 }
 
-enum ReportAttempt {
-    Obsolete,
-    Retry,
-    Queued,
-}
-
 fn settle_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy, pending: Option<&PendingReport>) -> bool {
     let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return true };
-    let asked = tasks::change(hub, bot, |tasks| {
-        let task = tasks::of_thread_mut(tasks, &cfg.id);
-        let Some(task) = task.filter(|task| task.settling.is_none()) else { return Ok(ReportAttempt::Obsolete) };
+    let asked = (|| -> Result<bool> {
+        let _box = tasks::lock(hub);
+        let mut tasks = tasks::load(&hub.store, bot);
+        let task = tasks::of_thread_mut(&mut tasks, &cfg.id);
+        let Some(task) = task.filter(|task| task.settling.is_none()) else { return Ok(false) };
         if pending.is_some_and(|report| !report.matches(task) || thread::unheard(&hub.store, &cfg.id)) {
-            return Ok(ReportAttempt::Obsolete);
-        }
-        if !ask_for_report(hub, cfg, why) {
-            return Ok(ReportAttempt::Retry);
+            return Ok(false);
         }
         task.settling = Some(Settling::now(why));
-        Ok(ReportAttempt::Queued)
-    });
+        let data = queued_report(why, task);
+        save_report_request(hub, cfg, bot, &tasks, &data)?;
+        Ok(true)
+    })();
     match asked {
-        Ok(ReportAttempt::Queued) => {
+        Ok(true) => {
             settled_event(hub, cfg, why, "asked");
             if pending.is_some_and(|report| report.deferred_by_workflow) {
                 analytics::capture(hub, Event::ThreadBackgroundWorkflowReportRecovered, serde_json::Map::new());
             }
             true
         }
-        Ok(ReportAttempt::Obsolete) => true,
-        Ok(ReportAttempt::Retry) => false,
+        Ok(false) => true,
         Err(error) => {
             host_error!(hub, "couldn't ask a thread for its report", thread = %cfg.id, error = format!("{error:#}"));
             false
@@ -676,11 +670,34 @@ pub fn works_on(store: &Store, cfg: &BotConfig) -> bool {
     task_of(store, cfg).is_some()
 }
 
+fn report_message(why: SettleWhy) -> Value {
+    let (said, told) = prompts::settle(why);
+    json!({"text": said, "from": "host", crate::chat::prompt::TOLD: told})
+}
+
+fn queued_report(why: SettleWhy, task: &Task) -> Value {
+    let mut data = report_message(why);
+    data["status"] = json!("queued");
+    data["workReport"] = json!({"task": task.id, "startedAt": task.started_at});
+    data
+}
+
+fn save_report_request(hub: &Arc<Hub>, cfg: &BotConfig, bot: &str, tasks: &[Task], data: &Value) -> Result<()> {
+    let turn = hub.store.max_turn(&cfg.id) + 1;
+    let value = serde_json::to_string(tasks)?;
+    let entry = hub.add_entry_with_kv(&Lane::main(&cfg.id), EntryKind::User, turn, data, (&tasks::key(bot), &value))?;
+    if !hub.has_actor(&cfg.id) {
+        hub.spawn_bot(cfg.clone());
+    }
+    if let Err(error) = crate::chat::messages::hand_on(hub, cfg, &entry) {
+        host_error!(hub, "couldn't hand on a queued report request", thread = %cfg.id, error = format!("{error:#}"));
+    }
+    Ok(())
+}
+
 /// Posts the host's request for thread `cfg`'s report (`why`) in its thread. Whether it could.
 fn ask_for_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) -> bool {
-    let (said, told) = prompts::settle(why);
-    let data = json!({"text": said, "from": "host", crate::chat::prompt::TOLD: told});
-    if let Err(error) = thread::post_to(hub, cfg, data) {
+    if let Err(error) = thread::post_to(hub, cfg, report_message(why)) {
         host_error!(hub, "couldn't ask a thread for its report", thread = %cfg.id, error = format!("{error:#}"));
         return false;
     }
@@ -1031,19 +1048,23 @@ fn pick_up(hub: &Arc<Hub>, bot: &str) -> Result<()> {
     Ok(())
 }
 
-/// Thread `cfg` of `bot` was asked for its report before the host restarted, and no turn of it resumes: the request
-/// may have gone with the last process (a message queued then fails), so it is asked again, its deadline from now.
+/// Renews the report deadline at restart, reusing a request the host will hand on from the saved queue.
 fn ask_again(hub: &Arc<Hub>, bot: &str, cfg: &BotConfig) {
-    let asked = tasks::change(hub, bot, |tasks| {
-        let task = tasks::of_thread_mut(tasks, &cfg.id);
-        let Some(task) = task.filter(|task| task.settling.is_some()) else { return Ok(false) };
+    let asked = (|| -> Result<()> {
+        let _box = tasks::lock(hub);
+        let mut tasks = tasks::load(&hub.store, bot);
+        let Some(task) = tasks::of_thread_mut(&mut tasks, &cfg.id) else { return Ok(()) };
+        let Some(settling) = task.settling else { return Ok(()) };
         if crate::agent::bot::resumable(&hub.store, &cfg.id) || thread::unheard(&hub.store, &cfg.id) {
-            return Ok(false);
+            return Ok(());
         }
-        let why = task.settling.map_or(SettleWhy::Invalid, |s| s.why);
-        task.settling = Some(Settling::now(why));
-        Ok(ask_for_report(hub, cfg, why))
-    });
+        task.settling = Some(Settling::now(settling.why));
+        if hub.store.queued_report_request(&cfg.id, &task.id, task.started_at)? {
+            return hub.store.kv_set(&tasks::key(bot), &serde_json::to_string(&tasks)?);
+        }
+        let data = queued_report(settling.why, task);
+        save_report_request(hub, cfg, bot, &tasks, &data)
+    })();
     if let Err(error) = asked {
         host_error!(hub, "couldn't ask a thread for its report again", thread = %cfg.id, error = format!("{error:#}"));
     }
@@ -1276,7 +1297,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_report_request_can_retry_when_its_message_could_not_be_saved() {
+    async fn a_report_request_retries_when_either_write_fails() {
         use crate::chat::calls::context::tests::bot;
         use crate::remote::identity::Identity;
         use std::time::Instant;
@@ -1306,11 +1327,25 @@ mod tests {
         assert!(receiver.try_recv().is_err());
         connection.execute_batch("DROP TRIGGER reject_report;").unwrap();
 
+        connection
+            .execute_batch(
+                "CREATE TRIGGER reject_settlement BEFORE UPDATE OF v ON kv
+                 WHEN OLD.k = 'work.b1'
+                 BEGIN SELECT RAISE(ABORT, 'fixture rejected a task update'); END;",
+            )
+            .unwrap();
+        assert!(!settle_pending(&hub, &thread, &report));
+        assert!(tasks::load(&hub.store, "b1")[0].settling.is_none());
+        assert!(hub.store.history(&thread.id, i64::MAX, 10).unwrap().is_empty());
+        assert!(receiver.try_recv().is_err());
+        connection.execute_batch("DROP TRIGGER reject_settlement;").unwrap();
+
         assert!(settle_pending(&hub, &thread, &report));
         assert!(settle_pending(&hub, &thread, &report));
         assert!(matches!(receiver.try_recv(), Ok(Cmd::Send { .. })));
         assert!(receiver.try_recv().is_err());
         assert!(tasks::load(&hub.store, "b1")[0].settling.is_some());
+        assert_eq!(hub.store.history(&thread.id, i64::MAX, 10).unwrap().len(), 1);
         drop(connection);
         drop(hub);
         std::fs::remove_dir_all(dir).unwrap();
@@ -1356,6 +1391,31 @@ mod tests {
         let settling = tasks::load(&hub.store, "b1")[0].settling.expect("still asked");
         assert_eq!((asked(), settling.why), (1, SettleWhy::BackgroundEnded));
         assert!(settling.at > 1, "its deadline counts from now");
+    }
+
+    #[tokio::test]
+    async fn a_durable_queued_report_is_handed_on_once_at_restart() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        use crate::chat::messages;
+
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).unwrap();
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&thread).unwrap();
+        put_working_for_test(&hub.store, "b1", &thread.id);
+        let mut old_actor = hub.attach_bot_for_test(&thread.id);
+        settle(&hub, &thread, SettleWhy::BackgroundEnded);
+        let Ok(Cmd::Send { entry_id, .. }) = old_actor.try_recv() else { panic!("report wasn't queued") };
+        let queued = messages::left_queued(&hub);
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0].id, entry_id);
+
+        let mut new_actor = hub.attach_bot_for_test(&thread.id);
+        ask_again(&hub, "b1", &thread);
+        messages::hand_on_queued(&hub, queued);
+        assert!(matches!(new_actor.try_recv(), Ok(Cmd::Send { entry_id: sent, .. }) if sent == entry_id));
+        assert!(new_actor.try_recv().is_err());
+        assert_eq!(hub.store.history(&thread.id, i64::MAX, 10).unwrap().len(), 1);
     }
 
     #[test]

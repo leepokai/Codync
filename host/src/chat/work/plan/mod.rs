@@ -327,8 +327,7 @@ pub(super) fn row_fields(store: &Store, task: &Task, status: Status) -> Map<Stri
             row.insert("hold".into(), json!(hold_of(&cfg.backend, &cfg.cwd)));
         }
         // Why the OS sandbox doesn't hold it here, so every client can say so (and how to fix it, on Linux).
-        // A copy is judged by the user's folder it was made from.
-        let folder = task.copy_of.clone().or_else(|| thread_cfg.map(|cfg| cfg.cwd)).unwrap_or_default();
+        let folder = thread_cfg.map(|cfg| cfg.cwd).unwrap_or_default();
         if let Some(reason) = crate::sandbox::unavailable_in(Path::new(&folder)) {
             row.insert("sandboxReason".into(), reason.into());
         }
@@ -443,6 +442,11 @@ pub(super) fn plan_task(store: &Store, bot: &str, id: &str) -> Option<Task> {
 }
 
 /// The plan task of plan thread `cfg`, working or not: a plan thread has one task for good.
+/// The user's folder plan thread `cfg` works on a throwaway copy of, if it does.
+pub fn copied_from(store: &Store, cfg: &BotConfig) -> Option<std::path::PathBuf> {
+    task_of(store, cfg)?.copy_of.map(std::path::PathBuf::from)
+}
+
 pub(super) fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     let bot = cfg.thread_of.as_deref()?;
     tasks::load(store, bot).into_iter().find(|t| t.kind == Kind::Plan && t.thread.as_deref() == Some(&cfg.id))

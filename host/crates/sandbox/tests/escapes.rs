@@ -364,6 +364,35 @@ fn a_hidden_path_in_a_folder_the_user_cant_open_doesnt_stop_the_start() {
     assert!(ok, "{out}");
 }
 
+/// A folder hidden inside a writable root (a plan copy's original in a temporary folder) can't be read, written,
+/// moved or replaced. Landlock can't carve it out of a writable root, so the host never asks it to.
+#[test]
+fn a_folder_hidden_inside_a_writable_root_stays_out_of_reach() {
+    if !usable() || codync_sandbox::backend() == codync_sandbox::Backend::Landlock {
+        return;
+    }
+    let f = Fixture::new("hidden-in-writable");
+    let original = f.project.join("original");
+    fs::create_dir(&original).expect("fixture");
+    fs::write(original.join("notes.txt"), "mine").expect("fixture");
+    let policy = Policy::default().write(&f.project).hide(&original);
+    for script in [
+        "cat original/notes.txt",
+        "echo evil > original/notes.txt",
+        "echo evil > original/new",
+        "mv original moved",
+        "rm -r original",
+    ] {
+        let (ok, out, _) = run(&policy, &f.project, script);
+        assert!(!ok, "`{script}` should fail: {out}");
+        assert!(!out.contains("mine"), "`{script}` read it: {out}");
+    }
+    assert_eq!(fs::read_to_string(original.join("notes.txt")).expect("still there"), "mine");
+    assert!(!original.join("new").exists());
+    let (ok, out, _) = run(&policy, &f.project, "echo ok > beside && cat beside");
+    assert!(ok, "the rest of the root stays writable: {out}");
+}
+
 /// A hidden folder that doesn't exist when the tree starts (a sign-in made later, outside) stays unreadable.
 #[test]
 fn a_hidden_path_made_after_the_start_stays_hidden() {

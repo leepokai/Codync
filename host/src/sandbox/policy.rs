@@ -57,7 +57,9 @@ const DATA_READABLE: &[&str] = &["agents", "node", "opencode", "shims", "skills"
 
 /// The read-only policy plan thread `cfg`'s agent runs under, started with launch environment `env` (the
 /// variables Codync sets for it, which are kept even when they look like secrets: they are its sign-in).
-pub(crate) fn build(cfg: &BotConfig, env: &[(String, String)]) -> Policy {
+/// `original`: the user's folder a throwaway copy was made from, hidden: the agent works on the copy, and the
+/// original is in a temporary folder the sandbox leaves writable.
+pub(crate) fn build(cfg: &BotConfig, env: &[(String, String)], original: Option<&Path>) -> Policy {
     let data = crate::service::data_dir();
     let home = dirs::home_dir().unwrap_or_default();
     let agent = footprint::footprint(&cfg.backend, env);
@@ -72,6 +74,7 @@ pub(crate) fn build(cfg: &BotConfig, env: &[(String, String)]) -> Policy {
     policy.locked.extend(footprint::HOME_LOCKED.iter().map(|p| home.join(p)));
 
     policy.hidden.push(data.clone());
+    policy.hidden.extend(original.map(Path::to_path_buf));
     policy.hidden.extend(CREDENTIALS.iter().map(|p| home.join(p)));
     // Other agents' logins: a plan thread on one agent never reads another's.
     policy.hidden.extend(footprint::others_credentials(&cfg.backend, &agent.state));
@@ -123,7 +126,8 @@ mod tests {
         let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", "/Users/me/project");
         cfg.backend = "claude".into();
         cfg.plan = true;
-        let policy = build(&cfg, &[("ANTHROPIC_API_KEY".into(), "sk".into())]);
+        let policy = build(&cfg, &[("ANTHROPIC_API_KEY".into(), "sk".into())], Some(Path::new("/tmp/original")));
+        assert!(policy.hidden.contains(&PathBuf::from("/tmp/original")), "a copy's original stays out of reach");
         let home = dirs::home_dir().unwrap();
         assert!(!policy.writable.contains(&PathBuf::from("/Users/me/project")));
         assert!(policy.writable.contains(&home.join(".claude")));

@@ -204,7 +204,10 @@ every write outside temp folders and the agent's own state, and nothing else hol
 its bot's does, in the bot's mode (never its read-only or `plan` mode), without the layers below: no read-only config
 (1), no mode switch (2), and its permission requests reach the user as any thread's do, never answered by the gate (3)
 (`plan::sandboxed`; the owner's rule that Codync never answers an agent's requests for it). The hold is `sandbox` on
-the wire and no agent needs a copy. The layers below are what holds it where the sandbox can't run (Windows, Linux
+the wire. A project inside a temporary folder can't be held there, so its plan works on a throwaway copy (4) in the
+cache folder, under `PlanReadOnly` too, with the user's folder hidden from the agent (`plan::copied_from`); on Linux
+Landlock, which can't hide a folder inside a writable temporary one, that copy runs unsandboxed with the layers below.
+The layers below are what holds it where the sandbox can't run (Windows, Linux
 with neither), and there the plan's row carries `sandboxReason`, which every client shows under the read-only line.
 
 **1. The agent's config at session start** (`codync_agent::readonly`):

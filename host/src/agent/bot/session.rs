@@ -303,8 +303,12 @@ impl Actor {
             let policy = match sandbox {
                 crate::sandbox::Profile::Off => None,
                 crate::sandbox::Profile::PlanReadOnly => Some(
-                    crate::sandbox::prepare(&self.cfg, &mut env)
-                        .inspect_err(|e| analytics::sandbox_failed(&self.hub, e))?,
+                    crate::sandbox::prepare(
+                        &self.cfg,
+                        &mut env,
+                        crate::chat::work::plan::copied_from(&self.hub.store, &self.cfg).as_deref(),
+                    )
+                    .inspect_err(|e| analytics::sandbox_failed(&self.hub, e))?,
                 ),
             };
             let locks = policy

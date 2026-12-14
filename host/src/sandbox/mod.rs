@@ -31,16 +31,22 @@ impl Profile {
     /// The profile `cfg`'s agent runs under on this computer: a plan thread read only where the sandbox works (else
     /// the plan gate and the agents' own read-only holds, `codync_agent::readonly`), nothing otherwise.
     pub(crate) fn of(cfg: &BotConfig) -> Self {
-        // A throwaway copy holds its agent already, and the sandbox would leave the original writable when that is
-        // in a temporary folder (why it was copied).
+        // A throwaway copy is of a folder the sandbox leaves writable (in a temporary folder): its policy hides that
+        // original (`prepare`), which Landlock can't do inside a writable temporary folder without closing it.
         let copy = crate::chat::work::plan::copy::is_copy(&cfg.cwd);
-        if cfg.plan && !copy && usable_in(Path::new(&cfg.cwd)) { Self::PlanReadOnly } else { Self::Off }
+        let hides_inside_temp =
+            !cfg!(target_os = "linux") || codync_sandbox::backend() != codync_sandbox::Backend::Landlock;
+        if cfg.plan && (!copy || hides_inside_temp) && usable_in(Path::new(&cfg.cwd)) {
+            Self::PlanReadOnly
+        } else {
+            Self::Off
+        }
     }
 }
 
 /// Readies a sandboxed start of plan thread `cfg`'s agent: adds to its launch environment `env` what
 /// turns its own sandbox off, and returns the policy. Fails, so the turn doesn't start, where the sandbox can't run.
-pub(crate) fn prepare(cfg: &BotConfig, env: &mut Vec<(String, String)>) -> Result<Policy> {
+pub(crate) fn prepare(cfg: &BotConfig, env: &mut Vec<(String, String)>, original: Option<&Path>) -> Result<Policy> {
     if let Support::Unsupported(reason) = support() {
         bail!(
             "This computer can't run the sandbox that holds a plan thread read only ({reason}), so its turn didn't start."
@@ -50,7 +56,7 @@ pub(crate) fn prepare(cfg: &BotConfig, env: &mut Vec<(String, String)>) -> Resul
         env.retain(|(k, _)| *k != key);
         env.push((key, value));
     }
-    Ok(build(cfg, env))
+    Ok(build(cfg, env, original))
 }
 
 /// Gives `servers` (a session's MCP servers) that are Codync's own, run by `exe`, the token for `cfg` under `profile`:
@@ -81,7 +87,8 @@ pub(crate) fn give_token(secret: &str, profile: Profile, cfg: &BotConfig, exe: &
 pub(crate) fn reader(cfg: &BotConfig) -> Option<Policy> {
     match Profile::of(cfg) {
         Profile::Off => None,
-        Profile::PlanReadOnly => Some(build(cfg, &[])),
+        // A copy's original holds the same files as the copy, so the host may read it for the thread.
+        Profile::PlanReadOnly => Some(build(cfg, &[], None)),
     }
 }
 

@@ -199,6 +199,8 @@ pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
         "pi" => {
             state.extend(var("PI_CODING_AGENT_DIR"));
             state.push(home.join(".pi/agent"));
+            // pi-acp's own map of ACP sessions to pi's.
+            state.push(home.join(".pi/pi-acp"));
         }
         other => {
             // Unknown agents: the folder most keep under the home, `~/.<id>`.

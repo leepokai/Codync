@@ -65,8 +65,10 @@ test('each mode has its icon', () => {
   const icon = (id: string, label: string) => modeIcon({ id, label })
   assert.deepEqual(
     [icon('ask', 'Ask me'), icon('approveAll', 'Approve automatically'), icon('plan', 'Plan'), icon('read-only', 'Read-only'),
-      icon('acceptEdits', 'Accept edits'), icon('bypassPermissions', 'Bypass permissions'), icon('agent-full-access', 'Full access'), icon('auto', 'Auto')],
-    ['hand.raised', 'checkmark.shield', 'list.bullet.clipboard', 'eye', 'pencil', 'exclamationmark.shield', 'exclamationmark.shield', 'shield'],
+      icon('acceptEdits', 'Accept edits'), icon('bypassPermissions', 'Bypass permissions'), icon('agent-full-access', 'Full access'),
+      icon('bypassPermissions', 'Turbo'), icon('auto', 'Auto')],
+    ['hand.raised', 'checkmark.shield', 'list.bullet.clipboard', 'eye', 'pencil', 'exclamationmark.shield', 'exclamationmark.shield',
+      'exclamationmark.shield', 'shield'],
   )
 })
 

@@ -156,6 +156,10 @@ const bridge: CodyncBridge = {
     setAutoCheck: (on) => ipcRenderer.send('updates:autoCheck', on),
     setAutoDownload: (on) => ipcRenderer.send('updates:autoDownload', on),
   },
+  previews: {
+    show: (id, pdf) => ipcRenderer.invoke('previews:show', id, pdf),
+    hide: (id) => ipcRenderer.invoke('previews:hide', id),
+  },
   artifacts: {
     show: (id, html) => ipcRenderer.invoke('artifacts:show', id, html),
     openInBrowser: (id, html) => ipcRenderer.invoke('artifacts:openInBrowser', id, html),

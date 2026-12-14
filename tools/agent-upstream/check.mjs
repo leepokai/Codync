@@ -12,7 +12,7 @@
 import { LLMock } from "@copilotkit/aimock";
 import { execFile, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir } from "node:os";
 import path from "node:path";
 import { pointAtMock, withOldCli } from "./agents.mjs";
 import { driver, sleep } from "./driver.mjs";
@@ -98,7 +98,10 @@ async function runAgent(backend, mode, scenarios, server) {
   }
   mock.on({ predicate: (request) => turnOf(request).mark === "CODYNC-NEXT" }, () => ({ content: "next-ok" }));
   mock.on({ predicate: () => true }, () => ({ content: "ok" }));
-  const root = mkdtempSync(path.join(tmpdir(), "cu-"));
+  // Outside the temporary folders: the sandbox leaves those writable, so a plan thread whose home is there keeps the gate.
+  const base = path.join(homedir(), ".cache", "codync-agent-upstream");
+  mkdirSync(base, { recursive: true });
+  const root = mkdtempSync(path.join(base, "cu-"));
   await mock.start();
   const [home, data] = ["h", "d"].map((dir) => path.join(root, dir));
   const port = String(19500 + Math.floor(Math.random() * 400));
@@ -121,7 +124,7 @@ async function runAgent(backend, mode, scenarios, server) {
       const hello = await t.api("hello").catch(() => null);
       if (hello?.backends?.find((b) => b.id === backend)?.available) return;
       if (i > 90) throw new Error(`${backend} never became available`);
-      await sleep(2000);
+      await sleep(2000); // sleep-ok: the poll interval of the loop that waits for the agent to be available, 90 tries at most.
     }
   };
   try {

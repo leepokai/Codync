@@ -47,14 +47,14 @@ class SlashCommandsTest {
         val claude = Bot("b", "Bot", backend = "claude", skills = listOf("pdf"), agentCommands = commands)
         val thread = SlashCommands.list(claude, "", skills, planThreads = true, inThread = true)
         assertEquals("/side, /new and /plan are the bot's own chat's", listOf("pdf", "ego-browser", "review"), thread.map { it.name })
-        assertEquals("ego-browser", SlashCommands.leading("/ego-browser 看我的 e2b", thread)?.command?.name)
+        assertEquals(listOf(0 until 12), SlashCommands.capsuleWords("/ego-browser 看我的 e2b", thread, later = true))
     }
 
     @Test fun `a thread's bubble reads its bot's commands, not the thread's id the entry carries`() {
         val claude = Bot("b", "Bot", backend = "claude", agentCommands = listOf(AgentCommand("ego-browser", skill = true)))
         val entry = Entry("e1", 1, "thread-1", 1, "user", data = buildJsonObject { put("text", "/ego-browser 看我的 e2b") })
-        val (leading, _) = sentCommands(entry, claude, AppState(Computer("fixture", "Studio", "fixture")), inThread = true)
-        assertEquals("ego-browser", leading?.command?.name)
+        val marks = sentCommands(entry, claude, AppState(Computer("fixture", "Studio", "fixture")), inThread = true)
+        assertEquals("ego-browser", marks.firstOrNull { it.range.first == 0 }?.command?.name)
     }
 
     /** The trigger in [marked], whose `|` is the caret. */
@@ -141,25 +141,33 @@ class SlashCommandsTest {
         assertEquals("a longer name can still be typed", "Alpha T", mentionQuery("@Alpha T", members))
     }
 
-    @Test fun `any command leading the text is one capsule, and the text stays as typed`() {
+    @Test fun `any command leading the text is one capsule in the text's run`() {
         val skills = listOf(InstalledSkill("pdf", "PDF", "PDFs", "src", "/p"))
         val bot = Bot("b", "Bot", backend = "claude", skills = listOf("pdf"), agentCommands = listOf(AgentCommand("gstack", ""),
             AgentCommand("figma:figma-use", sourceName = "plugin"), AgentCommand("mcp:github:x", sourceName = "mcp")))
         val commands = SlashCommands.list(bot, "", skills, planThreads = true)
-        fun leading(text: String) = SlashCommands.leading(text, commands)?.let { listOf(it.command.logo ?: it.command.icon, it.command.title, it.rest) }
-        assertEquals("an agent's own command shows the agent's logo", listOf("claude", "gstack", ""), leading("/gstack "))
-        assertEquals(listOf("puzzlepiece.extension", "figma:figma-use", "x"), leading("/figma:figma-use x"))
+        /** The leading capsule's symbol and label, then the rest of the text in the same run, as the bubble draws it. */
+        fun leading(text: String): List<String>? {
+            val pieces = SlashCommands.sentPieces(text, SlashCommands.marks(text, commands, later = true))
+            val first = pieces.firstOrNull() as? SentPiece.Capsule ?: return null
+            if (first.start != 0) return null
+            val rest = pieces.drop(1).joinToString("") { (it as? SentPiece.Words)?.text ?: "" }
+            return listOf(first.command.logo ?: first.command.icon, first.label, rest)
+        }
+        assertEquals("an agent's own command shows the agent's logo", listOf("claude", "gstack", " "), leading("/gstack "))
+        assertEquals(listOf("puzzlepiece.extension", "figma:figma-use", " x"), leading("/figma:figma-use x"))
         assertEquals(listOf("point.3.connected.trianglepath.dotted", "mcp:github:x", ""), leading("/mcp:github:x"))
-        assertEquals(listOf("book.pages", "PDF", "merge these"), leading("/pdf merge these"))
+        assertEquals(listOf("book.pages", "PDF", " merge these"), leading("/pdf merge these"))
         assertEquals("a sent bubble may end at the name", listOf("book.pages", "PDF", ""), leading("/pdf"))
-        assertEquals(listOf("questionmark.circle", "Side question", "why?"), leading("/side why?"))
-        assertEquals(listOf("list.bullet.clipboard", "Plan", "auth"), leading("/plan auth"))
+        assertEquals("a title's spaces don't break", listOf("questionmark.circle", "Side\u00A0question", " why?"), leading("/side why?"))
+        assertEquals(listOf("list.bullet.clipboard", "Plan", " auth"), leading("/plan auth"))
+        assertEquals(listOf("book.pages", "PDF", "\nmerge"), leading("/pdf\nmerge"))
         assertNull("no longer a command", leading("/fast "))
         assertNull("not a command", leading("/pd merge"))
-        assertNull("only the space the list fills in", leading("/pdf\nmerge"))
         assertNull(leading("hi /pdf"))
-        val c = SlashCommands.leading("/pdf  a", commands)!!
-        assertEquals("the capsule and the rest make the text again", "/pdf  a", "/${c.command.name} ${c.rest}")
+        val long = "/pdf merge these four files into one and keep their page order as it is"
+        assertEquals("the words follow the capsule in one run, so their lines wrap back under it", 2,
+            SlashCommands.sentPieces(long, SlashCommands.marks(long, commands, later = true)).size)
     }
 
     @Test fun `each agent command shows the agent's logo or the symbol of its source`() {
@@ -203,12 +211,12 @@ class SlashCommandsTest {
         assertEquals("starting it, the agent's skill is a capsule that goes as typed, so nothing after it asks", listOf(0 until 5),
             SlashCommands.capsuleWords("/tidy this with /pdf", all, later = true))
         assertEquals("typed in full", listOf(0 until 5), SlashCommands.capsuleWords("/tidy", all, later = false))
-        assertEquals("it leads its bubble as a capsule", "this", SlashCommands.leading("/tidy this", all)?.rest)
+        assertEquals("it leads its bubble as a capsule", SentPiece.Words(" this"), SlashCommands.sentPieces("/tidy this", SlashCommands.marks("/tidy this", all, later = true)).last())
         assertFalse("picking it fills it in", all.first { it.name == "tidy" }.newSession)
         val plugin = SlashCommands.list(bot.copy(agentCommands = listOf(AgentCommand("eli5:eli5", "Explain", skill = true))), "", skills)
         assertEquals("a plugin's skill leads as one capsule, name and all", listOf(0 until 10),
             SlashCommands.capsuleWords("/eli5:eli5 this", plugin, later = true))
-        assertEquals("this", SlashCommands.leading("/eli5:eli5 this", plugin)?.rest)
+        assertEquals(SentPiece.Words(" this"), SlashCommands.sentPieces("/eli5:eli5 this", SlashCommands.marks("/eli5:eli5 this", plugin, later = true)).last())
         assertEquals("a group has no agent commands", listOf("pdf"),
             SlashCommands.list(Bot("g", "Team", kind = "group", members = listOf("b"), agentCommands = bot.agentCommands), "", skills, listOf(bot),
                 place = SlashPlace.MidText).map { it.name })

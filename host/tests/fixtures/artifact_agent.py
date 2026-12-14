@@ -10,6 +10,19 @@ sessions = {}
 def send(value):
     print(json.dumps(value), flush=True)
 
+def pdf(text):
+    stream = f'BT /F1 36 Tf 40 700 Td ({text}) Tj ET'
+    objects = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>',
+               '<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>/Annots[<</Type/Annot/Subtype/Link/Border[0 0 0]/Rect[0 0 612 792]/A<</S/URI/URI(http://127.0.0.1:9/left)>>>>]>>',
+               f'<</Length {len(stream)}>>\nstream\n{stream}\nendstream', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>']
+    out, offsets = '%PDF-1.4\n', []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += f'{number} 0 obj\n{body}\nendobj\n'
+    start = len(out)
+    out += f'xref\n0 {len(objects) + 1}\n0000000000 65535 f \n' + ''.join(f'{o:010} 00000 n \n' for o in offsets)
+    return out + f'trailer\n<</Size {len(objects) + 1}/Root 1 0 R>>\nstartxref\n{start}\n%%EOF'
+
 def prompt(message):
     params = message['params']
     session = sessions[params['sessionId']]
@@ -47,6 +60,12 @@ def prompt(message):
             html = Path(artifact['path']).read_text() + '<p>Updated</p>'
             (cwd / 'report.html').write_text(html)
             results.append(call('publish_artifact', {'path':'report.html', 'artifact':artifact['id']}))
+        elif 'share-previews' in text:
+            (cwd / 'homework.pdf').write_text(pdf('Preview works'))
+            (cwd / 'page.html').write_text('<h1>Source</h1><script>document.title = "ran"</script>')
+            (cwd / 'locked.pdf').write_text('not a pdf')
+            for name in ['homework.pdf', 'page.html', 'locked.pdf']:
+                results.append(call('send_file', {'path':name}))
         elif 'share-file' in text:
             (cwd / 'notes.txt').write_text('notes')
             results.append(call('send_file', {'path':'notes.txt'}))

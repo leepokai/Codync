@@ -341,6 +341,9 @@ impl App {
         // Its header names its permissions as its agent lists them.
         if let Some(p) = &task.permissions {
             self.want_models(&p.agent, p.login_profile.as_deref());
+            if !task.is_plan() {
+                self.refresh_scoped_modes(&thread, &p.agent, p.login_profile.as_deref());
+            }
         }
         self.refresh_thread_pr(bot, &thread, task.pr.clone());
         let mut sheet = ThreadSheet::new(bot.to_owned(), task.id.clone(), thread);
@@ -973,7 +976,7 @@ impl App {
             KeyCode::Char('T') => s.full = !s.full,
             // `R`: a new name for it, the phones' Rename (`N` denies a card).
             KeyCode::Char('R') => {
-                if let Some(task) = s.task(self).filter(|t| self.renames(t)) {
+                if let Some(task) = task.filter(|_| self.renames()) {
                     let fields = rename_fields(s.bot.clone(), task);
                     self.overlays.push(Overlay::Thread(s));
                     self.overlays.push(Overlay::Fields(Box::new(fields)));
@@ -1034,9 +1037,9 @@ impl App {
 
 /// `R` on a thread: its title in a field of its own.
 impl App {
-    /// The user may rename `task` here: the host takes `renameWork` (`hello.renameThreads`) and the task is theirs to name.
-    pub(in crate::tui) fn renames(&self, task: &WorkTask) -> bool {
-        self.rename_threads && task.can_rename()
+    /// The user may rename a thread here (any, a routine's run too): the host takes `renameWork` (`hello.renameThreads`).
+    pub(in crate::tui) fn renames(&self) -> bool {
+        self.rename_threads
     }
 
     /// `bot`'s task `task` took the name `title`: an older thread on its Details page, which no `work` brings again,

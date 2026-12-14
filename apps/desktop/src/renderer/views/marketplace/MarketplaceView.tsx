@@ -14,10 +14,12 @@ import { CredentialsView } from './CredentialsView'
 import { CustomConnectorSheet, NewSkillSheet } from './ConnectorSheets'
 import { ConnectorDetailSheet } from './ConnectorDetail'
 import { InstallSheet } from './InstallSheet'
+import { InstalledConnectorSheet } from './InstalledConnectorSheet'
+import { hasConnectorPage, rowAction } from './installed-connector'
 import { SkillSheet, type SkillRef } from './SkillSheet'
 import { useModel } from '../../lib/observable'
 import { ConnectorCatalog } from './connector-catalog'
-import { errorText, market, needsSignIn, type ExtensionFocus, type ExtensionSection, type MarketConnector, type MarketSkill } from './market-models'
+import { errorText, market, needsSignIn, type ExtensionFocus, type InstalledConnector, type ExtensionSection, type MarketConnector, type MarketSkill } from './market-models'
 import { LoginProfilesPanel } from './LoginProfilesPanel'
 import { AgentsPanel, ConnectorsPanel, MarketPanel, SkillsPanel } from './MarketplacePanel'
 import { AppLogo, ExtensionTabs, FormSheet, ItemGrid, ItemRow, MarketSection, ScreenHeader, ServiceLogo, SkillGlyph, SlideStack } from './pieces'
@@ -253,6 +255,10 @@ function InstalledView({ back }: { back: () => void }) {
   const [removing, setRemoving] = useState<{ id: string; name: string; isSkill: boolean } | null>(null)
   const [signingIn, setSigningIn] = useState<string | null>(null)
   const [viewingSkill, setViewingSkill] = useState<SkillRef | null>(null)
+  // An installed connector's page; `reconnect`: opened from the row's Reconnect, which it starts at once.
+  const [viewing, setViewing] = useState<{ connector: InstalledConnector; reconnect: boolean } | null>(null)
+  // An older host has no page to open: its rows keep their buttons only.
+  const opens = hasConnectorPage(store.hostVersion?.version)
   const empty = plugins.installedConnectors.length === 0 && plugins.installedSkills.length === 0
 
   const signIn = async (id: string) => {
@@ -288,13 +294,17 @@ function InstalledView({ back }: { back: () => void }) {
                     <ItemRow
                       key={c.id}
                       title={c.name}
-                      subtitle={needsSignIn(c) ? tr('Sign in so bots can use it') : c.canSignIn ? tr('Sign in instead of using a saved token') : (c.command ?? c.url ?? c.description)}
+                      subtitle={c.needsReconnect ? tr('Reconnect so bots can use it') : needsSignIn(c) ? tr('Sign in so bots can use it') : c.canSignIn ? tr('Sign in instead of using a saved token') : (c.command ?? c.url ?? c.description)}
                       icon={c.kind === 'composio' ? <AppLogo url={c.logo} name={c.name} /> : <ServiceLogo name={c.name} registryName={c.registryName} />}
+                      onOpen={opens ? () => setViewing({ connector: c, reconnect: false }) : undefined}
                       trailing={(
-                        <>
-                          {signingIn === c.id ? <Spinner /> : needsSignIn(c) || c.canSignIn ? <Button onClick={() => void signIn(c.id)}>Sign in</Button> : null}
+                        // Its buttons' clicks stay here: the row's own open would replace the Reconnect page's start.
+                        <HStack as="span" gap={14} onClick={(e) => e.stopPropagation()}>
+                          {signingIn === c.id ? <Spinner /> : rowAction(c) === 'reconnect' ? (
+                            <Button onClick={() => setViewing({ connector: c, reconnect: true })}>Reconnect</Button>
+                          ) : rowAction(c) === 'signIn' ? <Button onClick={() => void signIn(c.id)}>Sign in</Button> : null}
                           <RemoveButton title={c.name} onClick={() => setRemoving({ id: c.id, name: c.name, isSkill: false })} />
-                        </>
+                        </HStack>
                       )}
                     />
                   ))}
@@ -327,6 +337,19 @@ function InstalledView({ back }: { back: () => void }) {
         actions={removing ? [{ title: 'Remove', destructive: true, action: () => void remove(removing) }] : []}
         onClose={() => setRemoving(null)}
       />
+      <FormSheet open={viewing !== null} onClose={() => setViewing(null)}>
+        {viewing ? (
+          <InstalledConnectorSheet
+            key={viewing.connector.id}
+            connector={viewing.connector}
+            startReconnect={viewing.reconnect}
+            onRemove={() => {
+              setViewing(null)
+              void remove({ id: viewing.connector.id, isSkill: false })
+            }}
+          />
+        ) : null}
+      </FormSheet>
       <FormSheet open={viewingSkill !== null} onClose={() => setViewingSkill(null)}>
         {viewingSkill ? <SkillSheet key={viewingSkill.name} skill={viewingSkill} /> : null}
       </FormSheet>

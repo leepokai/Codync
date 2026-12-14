@@ -6,6 +6,7 @@
 import { spawn } from 'node:child_process'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
+import { until } from '../../tools/until.mjs'
 
 const [port, token, home] = process.argv.slice(2)
 if (!home) throw new Error('usage: remote-screen-setup.mjs <sandbox port> <token> <sandbox data folder>')
@@ -40,8 +41,5 @@ process.on('uncaughtException', (error) => { console.error(error); stop(1) })
 standIn.once('exit', ended)
 // Ready once the host has the stand-in's display: the phone's viewer opens on it.
 for await (const line of createInterface({ input: standIn.stdout })) if (line === 'ready') break
-for (let tries = 0; !(await api('hello')).screen.connected; tries += 1) {
-  if (tries > 50) throw new Error('the host never saw the stand-in screen helper')
-  await new Promise((done) => setTimeout(done, 200))
-}
+await until(async () => (await api('hello')).screen.connected, { timeout: 10_000, what: 'the host seeing the stand-in screen helper' })
 console.log('ready')

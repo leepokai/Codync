@@ -440,10 +440,12 @@ test('the host says which threads take a message, and a read-only one says whose
   assert.equal(own!.talkFiles, true)
   assert.equal(old!.talk, false, 'a host from before threads names none')
   assert.equal(old!.talkFiles, false, 'nor files')
-  assert.equal(readOnlyReason(task('a', 'working', { talk: true })), null)
-  assert.equal(readOnlyReason(task('a', 'working', { source: { kind: 'routine', id: 'r1' } })), "Read only: a routine's run")
-  assert.equal(readOnlyReason(task('a', 'done', { source: { kind: 'request', id: null } })), "Read only: another bot's request")
-  assert.equal(readOnlyReason(task('a', 'done')), null, "the bot's own task that takes none has nothing to explain")
+  assert.equal(readOnlyReason(task('a', 'working', { talk: true }), false), null)
+  const run = task('a', 'working', { source: { kind: 'routine', id: 'r1' } })
+  assert.equal(readOnlyReason(run, false), "Read only: a routine's run", 'an older host')
+  assert.equal(readOnlyReason(run, true), null, "a run that takes messages and has no thread yet says nothing")
+  assert.equal(readOnlyReason(task('a', 'done', { source: { kind: 'request', id: null } }), true), "Read only: another bot's request")
+  assert.equal(readOnlyReason(task('a', 'done'), false), null, "the bot's own task that takes none has nothing to explain")
 })
 
 test('a task says where its thread works: its branch in a worktree, else its folder with home as ~', () => {

@@ -459,6 +459,8 @@ export interface SharedFile extends Attachment {
   sha256: string
   /** A sound the chat plays in place, as the host stamps it; missing (an older host) means a plain file card. */
   playsInChat?: boolean
+  /** How the app shows it in place, as the host stamps it; missing means download only. */
+  preview?: 'pdf' | 'text'
 }
 
 export const isImageName = (name: string) =>
@@ -995,6 +997,9 @@ export interface Hello {
   threadAgent?: boolean
   /** A thread can be renamed (`renameWork`). */
   renameThreads?: boolean
+  /** A routine's run takes messages like any thread (`talk` false only before its thread is there). Absent from
+   *  older hosts, whose runs take none. */
+  routineRunsTalk?: boolean
   /** A bot whose every agent rests sends its turn again once the first resets (`setAutoResend`; on by default).
    *  Absent from older hosts. */
   autoResend?: boolean

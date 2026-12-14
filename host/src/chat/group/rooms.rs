@@ -172,6 +172,11 @@ impl Rooms {
         self.rooms.locked().get(group).and_then(|room| room.completion_reply_id.clone())
     }
 
+    #[cfg(all(test, unix))]
+    pub(crate) fn start_test_epoch(&self, lane: &Lane) -> u64 {
+        self.start(lane, false).0.expect("a new group room turn").epoch
+    }
+
     pub fn current(&self, lane: &Lane, epoch: u64) -> bool {
         self.rooms.locked().get(&lane.chat).is_some_and(|room| room.epoch == epoch)
     }

@@ -372,6 +372,7 @@
     "hello.renameThreads": "bool",
     "hello.rev": "number",
     "hello.routineFolder": "bool",
+    "hello.routineRunsTalk": "bool",
     "hello.schema": "number",
     "hello.signKey": "string",
     "hello.startThread": "bool",

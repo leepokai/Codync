@@ -10,6 +10,8 @@ use std::fmt::Write as _;
 
 fn row_entry(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
     let data: String = r.get(6)?;
+    let mut data = serde_json::from_str(&data).unwrap_or(Value::Null);
+    crate::chat::files::stamp_previews(&mut data);
     Ok(Entry {
         seq: r.get(0)?,
         id: r.get(1)?,
@@ -17,7 +19,7 @@ fn row_entry(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
         rev: r.get(3)?,
         kind: r.get(4)?,
         turn: r.get(5)?,
-        data: serde_json::from_str(&data).unwrap_or(Value::Null),
+        data,
         created_at: r.get(7)?,
         updated_at: r.get(8)?,
     })

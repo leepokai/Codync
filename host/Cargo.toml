@@ -1,6 +1,6 @@
 [package]
 name = "codync-host"
-version = "2.62.0"
+version = "2.63.0"
 edition = "2024"
 # iroh (codync-network) needs 1.91.
 rust-version = "1.91"
@@ -24,6 +24,7 @@ chrono = "0.4.45"
 chrono-tz = "0.10.4"
 codync-agent = { path = "crates/agent", features = ["usage"] }
 codync-mem = { path = "crates/memory" }
+codync-sandbox = { path = "crates/sandbox" }
 # aws-lc-rs, like reqwest and tokio-tungstenite. With ring built in too (a `--workspace` build turns
 # on the crate's default), rustls has no default provider, so `main` installs one.
 codync-network = { path = "crates/network", default-features = false, features = ["tls-aws-lc-rs"] }
@@ -86,6 +87,9 @@ common = { package = "codync-test-support", path = "tests/common" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3.6.3", features = ["apple-native"] }
+# Checking the code signature of the process on screen.sock (src/screen/peer.rs).
+security-framework = "3.7"
+core-foundation = "0.10"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6.3", features = ["sync-secret-service", "crypto-rust", "vendored"] }

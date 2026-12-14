@@ -94,6 +94,11 @@ suspend fun AppStore.installedConnectors(): List<InstalledConnector> {
     val response = hostQuery("connectors", JsonObject(emptyMap()), 60_000)
     return WireJson.decodeFromJsonElement(response.jsonObject.getValue("items"))
 }
+/** An installed connector's page; the host starts it to list its tools, which can take a minute and a half. */
+suspend fun AppStore.connectorDetails(id: String): ConnectorDetails {
+    val response = hostQuery("connectorDetails", body("id" to id), 120_000)
+    return WireJson.decodeFromJsonElement(response)
+}
 suspend fun AppStore.verifyConnector(id: String) {
     hostQuery("connectorVerify", body("id" to id), 120_000)
     refreshPlugins()

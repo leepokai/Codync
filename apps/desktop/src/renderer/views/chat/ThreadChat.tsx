@@ -134,7 +134,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   const root = useRef<HTMLDivElement>(null)
   const dock = useRef<HTMLDivElement>(null)
   useDockHeight(root, dock)
-  const readOnly = readOnlyReason(task)
+  const readOnly = readOnlyReason(task, store.routineRunsTalk)
   const plan = isPlan(task)
   // The plan's version the Plan tab shows: null for the latest.
   const [planVersion, setPlanVersion] = useState<number | null>(null)

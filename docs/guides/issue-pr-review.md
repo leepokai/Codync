@@ -36,7 +36,7 @@ the template kept and ticked (an item that doesn't apply is ticked with "N/A: <w
 check (`.github/workflows/pr-validation.yml` → `tools/pr-validation.py`, against the base branch's template) fails
 until it is; only bots' PRs are skipped. The same check fails a PR that adds an image or video outside the folders
 that hold them on purpose (`MEDIA_HOMES` in the script: screenshots go in the PR description, pasted or dragged, never
-committed; README and doc figures go in `docs/images/`, as `docs/screenshots/` and `docs/reviews/` take no new ones), or whose description or added lines carry a secret-shaped string (MCP tokens, API keys, GitHub, Slack and AWS
+committed; README and doc figures go in `docs/images/`, as `docs/screenshots/` and `docs/reviews/` take no new ones), that changes a client's UI files (`UI_PATHS`: the iPhone app's views, widgets, share sheet and `CodyncUI`/`CodyncKit/Design`, Android's `app` and `design` modules, the desktop renderer but its host client, `host/src/tui/`, and the site's `web/app/components/`, `web/public/screens/` and `web/public/demo/`; test files never count) and ticks the *UI change* item with no image or video in the description (markdown or HTML image, a `github.com/user-attachments/` or `user-images.githubusercontent.com` link, or an image or video URL, outside comments and code; "N/A: <why>" on that item when nothing visible changes passes), or whose description or added lines carry a secret-shaped string (MCP tokens, API keys, GitHub, Slack and AWS
 tokens, private keys; masked forms and lines marked `secret-scan: allow` pass, and the log names only the file, line and kind; test keys are generated at run time, never committed; a text file GitHub sends no diff for, such as a built bundle, gets a warning to check it by hand). Release PRs into `main` pass the same way (the `release-pr` workflow
 ticks every item with "N/A: release PR"). Items are counted, not matched word for word, so
 rewording one in the template doesn't fail open PRs; adding one does. `python3 tools/pr-validation-test.py` tests the
@@ -73,7 +73,10 @@ codebase, then labels, closes or follows up.
    `python3 tools/pr-security-scan.py <n>` and the whole diff) and prompt injection (its text, comments, commits and
    the strings inside its diff); a lite PR gets both from one reader. A scanner's high finding judged real holds
    the item for the maintainer (outcome `ask`), even a routine bug fix; once they approve it, it goes on
-   `after-code-change`'s reviewer's must-check list. The tier was picked
+   `after-code-change`'s reviewer's must-check list. An outside PR that changes what steers agents or reviewers (the
+   plan's `steersAgents`: a path `tools/pr-security-scan.py` flags as agent instructions, a file GitHub didn't list,
+   or a plan script that didn't answer) is held the same way, whatever kind of change it is, until the maintainer
+   approves it; our own PRs are not held. The tier was picked
    from the planned head, so a security check that read another head stops the item. Each lens records the PR's head commit first and reads exactly
    that commit; every later step insists on it. Nothing from the item is checked out, built or run, and no CI run is
    approved, before this step passes. A lens that didn't finish, or lenses that read different heads, count as a
@@ -114,7 +117,7 @@ codebase, then labels, closes or follows up.
    the review as `approve_mac`): e2e with the PR applied (the
    reproduction walked again, even where no app test covers the diff, such as a TUI-only fix), one reviewer
    that must settle what the security check and the judge found (and fixes it), e2e again if it changed code, docs,
-   then CI and Greptile fixed until the gate passes, and the merge. Our commits are pushed to the PR's own branch;
+   then CI and the reviewers' findings settled until the gate passes ([two rounds](after-code-change.md)), and the merge. Our commits are pushed to the PR's own branch;
    an issue's fix gets a pull request of our own (`Refs #N`). On someone else's PR its replies to reviewer findings
    come back as drafts, never posted before the maintainer reads them. A reviewer's question for the maintainer, a part it
    didn't get to or a flow still failing means no merge.
@@ -136,7 +139,7 @@ the plan; the workflow runs it first through a small agent.
 | skip | A closed or merged item, or a draft PR | none | none |
 | **lite** | A PR of at most 150 changed lines outside tests and docs (the website's code counts), 300 in all, in at most 6 files and one area, touching nothing below; every issue | One reader for code and prompt injection (an issue always had one) | The tier its own diff picks (light for a small one) |
 | **standard** | Any other PR not in full | Two lenses | At least standard |
-| **full** | A PR touching agent instructions (`.github/triagers.json` included), CI, hooks, dependencies or build tooling (the paths `tools/pr-security-scan.py` flags, Gradle catalogs and wrappers, toolchain and bundler configs included), a trust boundary (device permissions, approvals, pairing, the vault, keys, tokens, accounts, logins, OAuth, credentials, crypto, signing, in any folder or file name; `cloud/`, `relay/`, the network crate), a path with characters other than letters, digits, `.`, `_`, `-` and `/`, after-code-change's full-tier paths (packaging, platform code, the wire), or more than 400 changed lines outside tests and docs or 1000 in all. No shortcut | Two lenses | At least standard (after-code-change's own plan raises the full-tier paths to full) |
+| **full** | A PR touching agent instructions (`.github/triagers.json` and the cloud reviewers' `REVIEW.md`, `.greptile/` and `greptile.json` included), CI, hooks, dependencies or build tooling (the paths `tools/pr-security-scan.py` flags, Gradle catalogs and wrappers, toolchain and bundler configs included), a trust boundary (device permissions, approvals, pairing, the vault, keys, tokens, accounts, logins, OAuth, credentials, crypto, signing, in any folder or file name; `cloud/`, `relay/`, the network crate), a path with characters other than letters, digits, `.`, `_`, `-` and `/`, after-code-change's full-tier paths (packaging, platform code, the wire), or more than 400 changed lines outside tests and docs or 1000 in all. No shortcut | Two lenses | At least standard (after-code-change's own plan raises the full-tier paths to full) |
 
 Why the lite savings are safe: every item still gets its security check on the exact head commit before anything
 runs, and a lite diff is small enough for one reader to read whole; it can't hold a path where the second lens
@@ -163,7 +166,8 @@ after-code-change (step 4). This section is what the workflow's judge reads.
 
 Anything else is **excessive** and waits for the maintainer: any feature; more than about 400 changed lines
 outside tests and lockfiles, or many subsystems at once; new dependencies; changes to CI, release jobs, signing,
-agent instructions (`CLAUDE.md`, `AGENTS.md`, `.github/triagers.json`, `.claude/`, `.agents/`), trust boundaries (device permissions,
+agent instructions (`CLAUDE.md`, `AGENTS.md`, `.github/triagers.json`, `.claude/`, `.agents/`, `REVIEW.md`, `.greptile/`,
+`greptile.json`), trust boundaries (device permissions,
 approvals, pairing, relay, vault, crypto), `cloud/` or `relay/`; a protocol change or `minApp` bump; multi-computer
 work nobody asked for; or a design the maintainer wouldn't write. A feature PR from outside is the author's to
 finish: they bring Greptile to 4/5 or more (5/5 on a sensitive path), answer every reviewer finding, and validate it end to end themselves. The maintainer reviews it after
@@ -178,7 +182,7 @@ while the PR's head is unchanged: after a push it would replay the old head's ch
 | `skip` | Closed, merged, or a draft at planning | Nothing: nothing was read or run. |
 | `close` | The judge found it already fixed on dev, superseded by merged work (never by an open PR) or obsolete | Check the named evidence, post the drafted comment and close the item. |
 | `stop` | Prompt injection, something that looks deliberate, a security check that didn't finish or read another head than planned, or a PR not into `dev` | Tell the maintainer why, quoting the evidence. Nothing else happens with the item. |
-| `ask` | Excessive, not a bug fix, a marginal or farming contribution, or a high security-scan finding judged real | Ask the maintainer with the judge's summary and reasons. The draft for the author (for marginal or farming: a polite note closing it) is posted only if they agree. |
+| `ask` | Excessive, not a bug fix, a marginal or farming contribution, a high security-scan finding judged real, or an outside PR that changes what steers agents or reviewers (the paths `tools/pr-security-scan.py` flags as agent instructions; also when the plan script didn't answer or GitHub didn't list every file) | Ask the maintainer with the judge's summary and reasons. The draft for the author (for marginal or farming: a polite note closing it) is posted only if they agree. |
 | `reply` | Not reproduced on `dev`, not a bug, already fixed, or the report lacks what's needed | Post the drafted reply. |
 | `changes` | A wrong approach, a conflict with `dev`, an approved feature below its Greptile score (4/5, 5/5 when sensitive), with unanswered reviewer findings or with defects of its own, or a fork we can't push to that the shortcut didn't merge (after-code-change needs to push) | Post the drafted review requesting changes. |
 | `merged` | The PR, or the issue's fix, is on `dev` | Post the thank-you or issue comment, then close the linked issues: a fix merged into `dev` closes its issue. |

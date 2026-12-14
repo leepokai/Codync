@@ -34,6 +34,13 @@ struct SlashCommand: Identifiable, Equatable {
     }
 }
 
+/// A piece of a sent message's text (`SlashCommands.sentPieces`): its words, or a command word drawn as its capsule,
+/// showing `label`, starting at character `start`.
+enum SentPiece: Equatable {
+    case text(String)
+    case capsule(SlashCommand, label: String, start: Int)
+}
+
 extension AgentCommand.Source {
     /// The symbol an agent's command of this source shows; none for the agent's own commands and skills, which show its
     /// logo (docs/design/visual-language.md, "Slash commands").
@@ -135,16 +142,22 @@ enum SlashCommands {
         return builtIn(bot, plans: plans).first { $0.name == name }
     }
 
-    /// `/<name> rest` (or just `/<name>`) for one of `commands`: drawn as one capsule leading a sent bubble, while the
-    /// text itself stays as typed.
-    static func leading(_ text: String, commands: [SlashCommand]) -> (command: SlashCommand, rest: String)? {
-        guard text.hasPrefix("/") else { return nil }
-        let body = text.dropFirst()
-        let name = body.prefix { !$0.isWhitespace }
-        let after = body[name.endIndex...]
-        guard !name.isEmpty, after.isEmpty || after.hasPrefix(" "),
-              let command = commands.first(where: { $0.name == name }) else { return nil }
-        return (command, String(after.dropFirst()))
+    /// A sent message's text as its bubble draws it, in one run so the words wrap under a leading capsule: the words, and
+    /// each command word of `marks` (`capsuleWords`) as its capsule with what it shows, the title leading the text and the
+    /// name later on (desktop `sentPieces`). A title's spaces don't break, so a line never ends inside the capsule.
+    static func sentPieces(_ text: String, marks: [Range<Int>], commands: [SlashCommand]) -> [SentPiece] {
+        let chars = Array(text)
+        var pieces: [SentPiece] = [], done = 0
+        for mark in marks {
+            let name = String(chars[mark].dropFirst())
+            guard let command = commands.first(where: { $0.name == name }) else { continue }
+            if done < mark.lowerBound { pieces.append(.text(String(chars[done..<mark.lowerBound]))) }
+            let label = mark.lowerBound == 0 ? command.title.replacingOccurrences(of: " ", with: "\u{00A0}") : name
+            pieces.append(.capsule(command, label: label, start: mark.lowerBound))
+            done = mark.upperBound
+        }
+        if done < chars.count { pieces.append(.text(String(chars[done...]))) }
+        return pieces
     }
 
     /// Backspace at the end of a word drawn as a capsule (`capsuleWords`) takes the whole word, as the desktop's capsule

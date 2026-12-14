@@ -52,7 +52,11 @@ pub(crate) async fn start_with(
     env.extend(extra.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())));
     let dir = probe_dir();
     tokio::fs::create_dir_all(&dir).await?;
-    start_candidates(backend, candidates, trail, &env, grants, &dir).await
+    let started = start_candidates(backend, candidates, trail, &env, grants, &dir).await?;
+    if backend == "antigravity" {
+        backends::antigravity::note_launch(login_profile, started.report.as_ref());
+    }
+    Ok(started)
 }
 
 async fn start_candidates(
@@ -116,7 +120,8 @@ async fn start_candidates(
                     continue;
                 }
                 std::mem::take(&mut grants).held_by(&acp);
-                return Ok(Started { acp, inbox: rx, init, cmd, report: trail.started(server) });
+                let report = trail.started(server);
+                return Ok(Started { acp, inbox: rx, init, cmd, report });
             }
             Ok(Err(e)) => last = failed(backends::explain_exit(backend, e, &mut rx).await, &mut trail),
             Err(_) => last = failed(anyhow!("the agent didn't start within {}s", budget.as_secs()), &mut trail),

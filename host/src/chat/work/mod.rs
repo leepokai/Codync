@@ -64,12 +64,12 @@ pub use tasks::{
     Approval, FromGroup, Kind, Model, Origin, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads,
     wire, working_threads,
 };
-pub use tasks::{task_title, thread_of_task, thread_works};
+pub use tasks::{rewrite_approvals, task_title, thread_of_task, thread_works};
 pub use tell::{Passed, tell_choice};
 pub(super) use thread::restore_plan_feedback;
 pub use thread::{
-    Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, upload_root, wake, went_on,
-    written,
+    Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, upload_root, users_words,
+    wake, went_on, written,
 };
 pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as set_thread_model, switch_back};
 pub use thread_options::{Options as ThreadOptions, set_options as set_thread_options};
@@ -540,7 +540,8 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
             }
             Outcome::Done(text)
                 if task.settling.is_none()
-                    && !task.source.is_routine()
+                    // A run's result may be nothing (`(pass)`); reopened, it reports as the bot's own work does.
+                    && (!task.source.is_routine() || sources::run_over(task))
                     && report_text(task, text.clone()).is_none()
                     && ask_for_report(hub, cfg, SettleWhy::NoText) =>
             {
@@ -719,7 +720,7 @@ fn end(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
                     (Status::Done, Some(Ok(text)), None)
                 }
                 // A routine run with nothing to tell says nothing (`(pass)`), unless the host asked it for its report.
-                None if task.source.is_routine() && task.settling.is_none() => {
+                None if task.source.is_routine() && !sources::run_over(task) && task.settling.is_none() => {
                     (Status::Done, Some(Ok(String::new())), None)
                 }
                 // Asked for its report and gave none (`settling`): what it said along the way is all there is.
@@ -820,11 +821,12 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
 }
 
 /// Sends what `task` came to where its source reads it: the bot's own work, as a turn in the chat it was started
-/// from (its own, or its chat in a group, `chat::group::speak`); a routine run, as the routine's message there; a
-/// thread the user started, nowhere (they read it there). A report that can't be handed on stays on its task for the
+/// from (its own, or its chat in a group, `chat::group::speak`); a routine run, as the routine's message there, and
+/// once that was posted, as the bot's own work (a message reopened it, `sources::run_over`); a thread the user
+/// started, nowhere (they read it there). A report that can't be handed on stays on its task for the
 /// next host start.
 fn deliver(hub: &Hub, bot: &str, task: &Task) {
-    if task.source.is_bot() {
+    if task.source.is_bot() || sources::run_over(task) {
         // With where its work is, as its worktree stands now.
         let Some(report) = task.report.clone().map(|report| Report { worktree: task.worktree.clone(), ..report })
         else {
@@ -1389,7 +1391,9 @@ mod tests {
         let mut tasks = [
             Task { source: routine.clone(), ..working("a", "t1") },
             Task { source: routine.clone(), ..working("b", "t2") },
-            Task { source: routine, ..working("c", "t3") },
+            Task { source: routine.clone(), ..working("c", "t3") },
+            // Reopened by a message after its result was posted.
+            Task { source: routine, restarted: true, ..working("d", "t4") },
         ];
         for thread in ["t1", "t2"] {
             let cut = end(&mut tasks, thread, Outcome::Failed(Failure::Lost, "lost".into())).expect("it ends at once");
@@ -1398,6 +1402,9 @@ mod tests {
         let silent = end(&mut tasks, "t3", Outcome::Done(None)).expect("ended");
         assert_eq!((silent.status, silent.failure, silent.result), (Status::Done, None, None));
         assert_eq!(silent.report.expect("the run's end still goes to its routine").outcome, Ok(String::new()));
+        // Reopened, it owes a report as the bot's own work does: saying nothing isn't a silent run any more.
+        let reopened = end(&mut tasks, "t4", Outcome::Done(None)).expect("ended");
+        assert_ne!(reopened.report.expect("a report for the bot's chat").outcome, Ok(String::new()));
         assert_eq!(json!(Failure::TimedOut), "timed_out");
     }
 }

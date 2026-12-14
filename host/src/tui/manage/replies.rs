@@ -81,6 +81,11 @@ impl App {
                     }
                 }
             }
+            Reply::ConnectorDetails(id, check) => self.connector_loaded(&id, check, Ok(&v)),
+            Reply::ConnectorKeysSaved(id) => {
+                self.fields_saved(v, "Saved");
+                self.connector_keys_saved(&id);
+            }
             Reply::CallEntries(call) => {
                 self.call_entries.insert(call, entries_of(&v));
             }
@@ -264,6 +269,9 @@ impl App {
                 }
             }
             Reply::Models(key) => self.keep_models(key, &v),
+            Reply::ScopedModes(key) => {
+                self.scoped_modes.insert(key, Some(crate::tui::app::parse_modes(&v)));
+            }
             Reply::Downloaded => {
                 let paths: Vec<String> =
                     v["paths"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(str::to_owned)).collect();
@@ -339,6 +347,9 @@ impl App {
             Reply::Models(key) => {
                 self.models.insert(key.clone(), Some(vec![]));
             }
+            Reply::ScopedModes(key) => {
+                self.scoped_modes.remove(key);
+            }
             Reply::RoutineSaved => {
                 if let Some(Overlay::Routine(f)) = self.overlays.last_mut() {
                     f.saving = false;
@@ -347,6 +358,12 @@ impl App {
             }
             Reply::ConnectorInstalled => {
                 self.connect_finished(ConnectOutcome::Failed, Some(ConnectFailure::Install));
+                self.sheet_error(&Reply::FieldsSaved, e);
+            }
+            Reply::ConnectorDetails(id, check) => self.connector_loaded(id, *check, Err(&e)),
+            // The keys are saved even when the check after them fails: the form says why, the page checks again.
+            Reply::ConnectorKeysSaved(id) => {
+                self.connector_keys_saved(id);
                 self.sheet_error(&Reply::FieldsSaved, e);
             }
             Reply::FieldsSaved | Reply::SectionRenamed { .. } | Reply::ThreadRenamed { .. } => {

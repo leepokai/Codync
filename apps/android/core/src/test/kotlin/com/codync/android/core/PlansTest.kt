@@ -36,9 +36,16 @@ class PlansTest {
     }
 
     @Test fun `each hold explains what keeps the plan read only`() {
-        assertEquals(listOf(PlanHold.Mode, PlanHold.Gate, PlanHold.Copy), listOf("mode", "gate", "copy").map { PlanHold.of(it) })
+        assertEquals(listOf(PlanHold.Mode, PlanHold.Gate, PlanHold.Copy, PlanHold.Sandbox), listOf("mode", "gate", "copy", "sandbox").map { PlanHold.of(it) })
         assertTrue(PlanHold.Copy.explanation.contains("throwaway copy"))
+        assertTrue(PlanHold.Sandbox.explanation.contains("OS sandbox"))
         assertNull(PlanHold.of(null))
+    }
+
+    @Test fun `a plan says why the OS sandbox doesn't hold it here`() {
+        val (task) = work("""[{"id":"p","status":"working","kind":"plan","hold":"gate","sandboxReason":"bubblewrap isn't installed"}]""")
+        assertEquals("bubblewrap isn't installed", task.sandboxReason)
+        assertNull(work("""[{"id":"p","status":"working","kind":"plan","hold":"sandbox","sandboxReason":""}]""").single().sandboxReason)
     }
 
     @Test fun `readPlan's answer lists every version, newest first`() {

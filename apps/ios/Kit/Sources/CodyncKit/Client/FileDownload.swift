@@ -57,11 +57,15 @@ public actor FileDownload {
         return destination
     }
 
-    /// The whole file in memory, checked like a saved one (pictures shown in the chat).
-    public func data(client: HostClient, entryId: String, file: SharedFile) async throws -> Data {
+    /// The whole file in memory, checked like a saved one (pictures shown in the chat, previews).
+    public func data(client: HostClient, entryId: String, file: SharedFile,
+                     progress: @Sendable (Int64) async -> Void = { _ in }) async throws -> Data {
         try file.validate()
         var data = Data(capacity: Int(file.size))
-        try await read(client: client, entryId: entryId, file: file) { bytes, _ in data.append(bytes) }
+        try await read(client: client, entryId: entryId, file: file) { bytes, offset in
+            data.append(bytes)
+            await progress(offset)
+        }
         return data
     }
 

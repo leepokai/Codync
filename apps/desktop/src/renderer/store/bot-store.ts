@@ -633,6 +633,11 @@ export class BotStore extends BotSync {
     return this.hello?.renameThreads === true
   }
 
+  /** A routine's run takes messages here like any thread (`hello.routineRunsTalk`). */
+  get routineRunsTalk() {
+    return this.hello?.routineRunsTalk === true
+  }
+
   /** A routine can name the folder its runs work in here (`saveRoutine` with `folder`). */
   get routinesHaveFolders() {
     return this.hello?.routineFolder === true

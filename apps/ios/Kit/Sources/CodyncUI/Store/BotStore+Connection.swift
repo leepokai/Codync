@@ -21,6 +21,7 @@ extension BotStore {
         onUsageChanged = nil
         onSent = nil
         onRosterChanged = nil
+        onBotDeleted = nil
         onComputerChanged = nil
         client = nil
         selection = nil

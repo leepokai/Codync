@@ -79,15 +79,18 @@ import Testing
     #expect(draft.rebased(from: base, onto: fresh).model == "haiku")
 }
 
-@Test func modelListAsksForTheBotsLoginProfile() throws {
+@Test func modelListNamesTheSavedBotOnlyWhenItsPermissionsAreAskedFor() throws {
     func body(_ request: AgentModelsRequest) throws -> [String: Any] {
         try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
     }
     let profile = try body(AgentModelsRequest(backend: "gemini", loginProfile: "pro-7"))
     #expect(profile["backend"] as? String == "gemini")
     #expect(profile["loginProfile"] as? String == "pro-7")
-    // The default login sends none, as older apps did.
+    // The default login and a shared list send neither optional field, as older apps did.
     #expect(try body(AgentModelsRequest(backend: "gemini", loginProfile: nil)).keys.sorted() == ["backend"])
+    let scoped = try body(AgentModelsRequest(backend: "antigravity", loginProfile: nil, botId: "bot-7"))
+    #expect(scoped["botId"] as? String == "bot-7")
+    #expect(scoped.keys.sorted() == ["backend", "botId"])
 }
 
 @Test func modelChoicesFoldTheAgentDefaultAndKeepAnUnlistedSelection() throws {

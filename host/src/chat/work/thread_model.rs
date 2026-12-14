@@ -12,7 +12,7 @@
 
 use super::archive;
 use super::tasks::{self, Model, Setup, Task};
-use super::thread::{Refused, writable};
+use super::thread::Refused;
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::agent::fallback::login;
@@ -99,7 +99,6 @@ fn set_on(hub: &Hub, bot: &str, id: &str, pick: &Pick, agents: &[Value]) -> Resu
     // reaches either that row or the actor it started.
     let switched = tasks::change(hub, bot, |tasks| {
         let task = tasks::find(tasks, id)?;
-        writable(task)?;
         let thread = task.thread.as_deref().and_then(|t| hub.store.bot(t).ok().flatten()).filter(|row| !row.deleted);
         // What it runs on now: on a fallback, that step.
         let running = thread.as_ref().map(|row| running(hub, &row.config));
@@ -107,7 +106,10 @@ fn set_on(hub: &Hub, bot: &str, id: &str, pick: &Pick, agents: &[Value]) -> Resu
         // A plan thread in the user's own folder takes only an agent that can be held read only there.
         let plan_in_place = task.kind == tasks::Kind::Plan && task.copy_of.is_none();
         let backend = setup.over(&chain).backend;
-        if plan_in_place && !codync_agent::readonly::hold(&backend).in_place() {
+        if plan_in_place
+            && !crate::chat::work::plan::hold_of(&backend, thread.as_ref().map_or("", |row| row.config.cwd.as_str()))
+                .in_place()
+        {
             anyhow::bail!(
                 "{} can't be held read only in this folder: pick another agent for this plan thread",
                 crate::agent::fallback::name(&backend)

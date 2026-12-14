@@ -20,6 +20,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 修正：在機器人詳細資料往下捲很遠後切換分頁，頁面有時一片空白。
 - 重送 thread 訊息時，舊版 Host 若無法確認原本的 thread，App 會保留訊息和附件並提示你更新。
 - 電腦從備份還原後，App 會重新載入 Bot 清單與聊天紀錄，並保留草稿。尚未確認送出的 thread 訊息即使被移除，仍可連同附件重送。
+- 編輯排隊中的 thread 訊息只會帶回一份草稿與附件。
 ### en-US
 - Reorder a bot's fallbacks by touching and holding a row and dragging it; each row has its own trash button, and "In use" stays with its agent.
 - Plan threads are now held read only by the OS sandbox: the agent works with the bot's own permissions and still can't change your files, and Antigravity's plan threads save their plan again. Plan mode is offered only where the sandbox holds the agent (a Mac, Windows 11, most Linux computers; not for agents that hand work to other programs, such as Hermes and Cline), and the Plan item says why where it isn't.
@@ -33,6 +34,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Fixed: switching tabs in a bot's details after scrolling far down could leave the page blank.
 - If an older Host can't verify the original thread during a resend, the app keeps the message and its files and shows how to update.
 - After a backup restore, the app reloads the bot list and chats and keeps your drafts. Unconfirmed thread messages and files stay available to retry even if the message was removed on the computer.
+- Editing a queued thread message brings its text and files back as one draft.
 
 ## 2.62.0
 ### zh-Hant

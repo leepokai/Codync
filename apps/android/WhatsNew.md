@@ -17,10 +17,10 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Codex bot 設成「問我」時照 Codex 自己的模式開始；Codex 的選擇題和使用工具前的詢問會出現成卡片。
 - Artifact 的關閉和分享改為玻璃按鈕。
 - 修正 / 指令訊息換行縮排錯位。
-- 移除未確認的 thread 訊息、還原備份或需更新 Host 時，App 會保留訊息和附件。
+- 移除訊息、還原備份或需更新 Host 時，保留待確認的訊息與附件。編輯排隊訊息只帶回一份草稿。
 ### en-US
 - Hold and drag fallbacks. Delete per row. In use follows the agent.
-- Restores show edits and approvals. Pending text/files survive removal, restore or Host updates.
+- Restores show edits and approvals. Pending text/files survive removal, restore or Host updates. Edit returns one draft.
 - Plans and /side require OS isolation. Antigravity plans save.
 - Message or rename routine runs, or change model or permissions.
 - Antigravity adds Turbo. Auto-approval ends.

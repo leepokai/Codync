@@ -223,7 +223,10 @@ fn continue_run(hub: &Hub, run_id: &str, step_id: &str, status: StepStatus, outp
         if status == StepStatus::Done
             && let Some(bot) = schema_followup(hub, step_id, output).context("couldn't save a schema follow-up")?
         {
-            let _ = hub.send_cmd(&bot, crate::agent::bot::Cmd::WorkflowStep { step_id: step_id.to_owned() });
+            let retry = crate::agent::bot::Cmd::WorkflowStep { step_id: step_id.to_owned() };
+            if let Err(error) = hub.send_cmd(&bot, retry) {
+                tracing::warn!(step = step_id, error = format!("{error:#}"), "couldn't queue schema retry");
+            }
             return Ok(Settled::Followup);
         }
         return Ok(Settled::Replay(run_id.to_owned()));

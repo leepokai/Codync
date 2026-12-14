@@ -37,7 +37,7 @@ internal suspend fun AppStore.loadThread(botId: String, threadId: String) {
 
 internal suspend fun AppStore.receiveThreadHistory(threadId: String, epoch: Int, entries: List<Entry>) {
     historyChanges.withLock {
-        mutableState.update { it.receivingThreadHistory(threadId, epoch, entries) }
+        updateThreadReceipts { it.receivingThreadHistory(threadId, epoch, entries) }
     }
 }
 
@@ -69,6 +69,8 @@ internal fun AppStore.resetThreadHistoryIfNeeded(
     val after = mutableState.updateAndGet { it.resetConversationHistory(hostRev, knownThreadRevision) }
     if (after.threadHistoryEpoch != before.threadHistoryEpoch && ThreadSendEvidence.History in before.threadSendEvidence.values) {
         capture(AnalyticsEvent.ThreadSendHistoryObservationReset)
+    } else if (hostRev != null && knownThreadRevision != null && hostRev >= knownThreadRevision && hostRev < before.threadRevisionForHello) {
+        capture(AnalyticsEvent.ThreadHistoryAheadOfHello)
     }
 }
 
@@ -163,6 +165,12 @@ private fun AppStore.deliverToThread(taskId: String, send: PendingSend, delivery
 private fun AppStore.updateThreadReceipts(update: (AppState) -> AppState): AppState {
     val before = state.value
     val after = mutableState.updateAndGet(update)
+    if (before.threadSendEvidence.any { (nonce, evidence) ->
+            evidence is ThreadSendEvidence.Live && after.threadSendEvidence[nonce] !is ThreadSendEvidence.Live &&
+                after.threadSends.values.any { sends -> sends.any { it.nonce == nonce } }
+        }) {
+        Analytics.capture(AnalyticsEvent.ThreadSendReceiptRevoked)
+    }
     if (before.threadSends === after.threadSends) return after
     val confirmed = before.threadSends.flatMap { (taskId, sends) ->
         sends.filter { send -> after.threadSends[taskId].orEmpty().none { it.nonce == send.nonce } }

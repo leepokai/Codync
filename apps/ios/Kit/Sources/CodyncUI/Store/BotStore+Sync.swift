@@ -5,6 +5,10 @@ import os
 private let log = Logger(subsystem: "com.pokai.Codync", category: "BotStore")
 
 extension BotStore {
+    private var threadRevisionForHello: Int64 {
+        max(threadHistoryRevision, threadEntries.values.lazy.flatMap { $0 }.map(\.rev).max() ?? 0)
+    }
+
     /// Events (catch-up since `rev`, then live) for as long as the link stays ready.
     func runEvents(_ client: HostClient) async {
         var backoff: Double = 1
@@ -25,7 +29,7 @@ extension BotStore {
                 requestedSince = rev
                 // A page accepted later can be ahead of this stream's hello without a restore.
                 let knownHistoryRevision = chatHistoryRevision
-                let knownThreadRevision = max(threadHistoryRevision, threadEntries.values.lazy.flatMap { $0 }.map(\.rev).max() ?? 0)
+                let knownThreadRevision = threadRevisionForHello
                 windowFloors = [:]
                 var catchUpLeft = 0
                 for try await event in client.events(since: requestedSince, client: "ios") {
@@ -131,8 +135,9 @@ extension BotStore {
         case let .icons(icons, revision):
             applyIcons(icons, revision: revision)
         case let .hello(id, hostRev, newUsage, newScreen, newNetwork, setups, _):
-            let historyRewound = hostId == id && hostRev < knownHistoryRevision
-            let threadHistoryRewound = hostId == id && hostRev < knownThreadRevision
+            let sameHost = hostId == id
+            let historyRewound = sameHost && hostRev < knownHistoryRevision
+            let threadHistoryRewound = sameHost && hostRev < knownThreadRevision
             if let hostId, hostId != id {
                 // Different host database: start over.
                 resetMirror()
@@ -160,7 +165,11 @@ extension BotStore {
                 refetchAll()
             } else {
                 if artifacts.details.values.contains(where: { ($0.rev ?? 0) > hostRev }) { resetArtifacts() }
-                if threadHistoryRewound { resetThreadHistory() }
+                if threadHistoryRewound {
+                    resetThreadHistory()
+                } else if sameHost && hostRev < threadRevisionForHello {
+                    captureAnalytics(.threadHistoryAheadOfHello)
+                }
             }
             windowFloors = requestedSince > 0 && !hostRewound ? loadedFloors() : [:]
             catchUpRev = hostRev

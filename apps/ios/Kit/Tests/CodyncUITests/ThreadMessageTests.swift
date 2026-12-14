@@ -45,7 +45,8 @@ private enum ThreadReconnect: CaseIterable, Sendable {
 
 @MainActor @Test(arguments: [false, true])
 func anOpeningHelloChecksTheThreadHistoryHeldWhenSubscribing(restored: Bool) async throws {
-    let (store, fake, suite) = await threadStore()
+    var events: [AnalyticsEvent] = []
+    let (store, fake, suite) = await threadStore { events.append($0) }
     defer { store.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
     let held = #"{"entries":[{"id":"held","seq":4,"botId":"thread-1","rev":4,"kind":"agent","turn":1,"data":{"text":"Held"},"createdAt":1,"updatedAt":1}]}"#
     await fake.setThreadEntries(held)
@@ -68,6 +69,7 @@ func anOpeningHelloChecksTheThreadHistoryHeldWhenSubscribing(restored: Bool) asy
 
     #expect(store.threadHistoryEpoch == epoch + (restored ? 1 : 0))
     #expect(store.threadHistoryRevision == (restored ? 0 : 7))
+    #expect(events.contains(.threadHistoryAheadOfHello) == !restored)
 }
 
 @MainActor @Test(arguments: ThreadReconnect.allCases)

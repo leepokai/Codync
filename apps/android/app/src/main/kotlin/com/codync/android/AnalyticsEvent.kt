@@ -60,6 +60,8 @@ internal sealed class AnalyticsEvent(val name: String) {
     data object ChatPageRestoreReset : AnalyticsEvent("chat_page_restore_reset")
     data object ThreadSendHistoryObservationReset : AnalyticsEvent("thread_send_history_observation_reset")
     data object ThreadSendReplyDiscardedAfterReset : AnalyticsEvent("thread_send_reply_discarded_after_reset")
+    data object ThreadSendReceiptRevoked : AnalyticsEvent("thread_send_receipt_revoked")
+    data object ThreadHistoryAheadOfHello : AnalyticsEvent("thread_history_ahead_of_hello")
     /** A computer turned this app's channel version away (iOS `channelVersionRefused`): which side has to update. */
     data class ChannelVersionRefused(val needs: UpdateSide) : AnalyticsEvent("channel_version_refused") {
         override val properties get() = mapOf("needs" to needs.json)

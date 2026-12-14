@@ -51,6 +51,8 @@ export interface IslandBot {
   completions?: IslandReply[]
   removedCompletionIds?: string[]
   hiddenCompletionIds?: string[]
+  /** One group of forwarded reply IDs per buffered hide not already counted by the sender. */
+  bufferedHideCompletionGroups?: string[][]
   directFailures?: IslandFailure[]
   removedDirectFailureIds?: string[]
   roomFailures?: IslandRoomFailure[]

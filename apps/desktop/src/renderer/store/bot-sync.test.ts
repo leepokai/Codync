@@ -3524,20 +3524,34 @@ test('an ordinary live Island hide releases only the omitted bot’s forwarded c
   assert.deepEqual(track.mock.calls, [], 'an ordinary live hide is not a stale buffered hide')
 })
 
-for (const delivery of ['pending', 'already forwarded', 'expired'] as const) {
+for (const [delivery, senderCount, islandCount] of [
+  ['pending', 1, 0],
+  ['already forwarded', 0, 1],
+  ['dismissed', 0, 0],
+  ['expired', 0, 0],
+  ['mixed', 1, 0],
+  ['two hides', 0, 2],
+  ['queued', 0, 1],
+  ['expired queued', 0, 0],
+  ['replaced', 0, 0],
+] as const) {
   test(`a buffered Island hide clears a pre-hide completion (${delivery}) without rewinding the roster`, async (t) => {
     const { FINISHED_MS } = await import('@shared/island')
     t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
     const track = t.mock.method(analytics, 'track', (_event: AnalyticsEvent) => {})
-    const hiddenEvents = () => track.mock.calls.map(({ arguments: [event] }) => event)
-      .filter(({ event }) => event === 'island_buffered_hide_completion_discarded')
+    const discardEvent = { event: 'island_buffered_hide_completion_discarded' }
+    const hiddenEvents = (events: AnalyticsEvent[]) => events.filter(({ event }) => event === discardEvent.event)
+    const senderEvents = () => hiddenEvents(track.mock.calls.map(({ arguments: [event] }) => event))
     const { store, connect, send } = storeWithStream(t)
     const other = storeWithStream(t, undefined, 'other')
-    const { island, notice, publish } = await islandWithStores(t, store, other.store)
-    const row = (rev: number, completionReplyId: string | null, completionPublished = false, hidden = false) =>
-      ({ type: 'bot', completionPublished, bot: { id: 'a', rev, completionReplyId, hidden, name: `At ${rev}` } })
-    const reply = (id: string, rev: number) =>
-      ({ type: 'entry', entry: { ...restoredEntry(id, rev, id), data: { final: true, text: id } } })
+    const { island, notice, publish, deliver, tracked } = await islandWithStores(t, store, other.store)
+    const row = (rev: number, completionReplyId: string | null, completionPublished = false, hidden = false, id = 'a') =>
+      ({ type: 'bot', completionPublished, bot: { id, rev, completionReplyId, hidden, name: `At ${rev}` } })
+    const reply = (id: string, rev: number, botId = 'a') =>
+      ({ type: 'entry', entry: { ...restoredEntry(id, rev, id), botId, data: { final: true, text: id } } })
+    const first = 'before hide'
+    const second = 'also before hide'
+    const secondBot = delivery === 'two hides' ? 'b' : 'a'
     await other.connect(200, 1, 'other-host')
     other.update('a', 200, 'working', null)
     await connect(100, 1)
@@ -3546,27 +3560,52 @@ for (const delivery of ['pending', 'already forwarded', 'expired'] as const) {
     other.send(reply('before hide', 201))
     other.send(row(202, 'before hide', true))
 
-    await connect(108, 4)
+    await connect(108, secondBot === 'b' ? 5 : 4)
     send({ type: 'icons' })
-    send(reply('before hide', 101))
-    send(reply('also before hide', 103))
-    const shown = row(108, 'also before hide')
+    send(reply(first, 101))
+    send(reply(second, 103, secondBot))
+    if (secondBot === 'b') send(row(107, second, false, false, secondBot))
+    const shown = row(108, secondBot === 'b' ? first : second)
     send(shown)
     publish()
     assert.equal(notice()?.ref, 'other/a', 'catch-up alone does not announce the pre-hide reply')
 
     send(row(101, null, false, true))
-    assert.deepEqual(hiddenEvents(), [], 'a buffered hide with no pending reply is not counted')
-    const completed = row(102, 'before hide', true)
+    assert.deepEqual(senderEvents(), [], 'a buffered hide with no pending reply is not counted')
+    const completed = row(102, first, true)
     const hidden = row(106, null, false, true)
+    const forwardFirst = delivery === 'mixed' || delivery === 'replaced'
+    const forwardBoth = delivery === 'already forwarded' || delivery === 'dismissed' || delivery === 'two hides'
+      || delivery === 'queued' || delivery === 'expired queued'
     send(completed)
-    send(row(104, 'also before hide', true))
-    assert.deepEqual(store.completionIdsFor(store.bots.get('a')!), ['before hide', 'also before hide'])
-    if (delivery === 'already forwarded') {
+    if (forwardFirst) {
       publish()
-      assert.equal(notice()?.ref, 'stream/a')
+      assert.equal(notice()?.replyId, first)
+    }
+    if (delivery !== 'replaced') send(row(104, second, true, false, secondBot))
+    if (forwardBoth) {
+      publish()
+      assert.equal(notice()?.replyId, second)
+    }
+    if (delivery === 'dismissed') {
+      for (const id of [second, first]) {
+        assert.equal(notice()?.replyId, id)
+        island.dismissNotice()
+        assert.ok(store.completionEntry('a', id), 'OK cleared the Island, not the Desktop’s retained reply')
+      }
+      assert.equal(notice(), null)
     }
     if (delivery === 'expired') t.mock.timers.tick(FINISHED_MS)
+    const newerActive = delivery === 'queued' || delivery === 'expired queued' || delivery === 'replaced'
+    if (newerActive) {
+      t.mock.timers.tick(1)
+      other.send(reply(second, 203))
+      other.send(row(204, second, true))
+      publish()
+      assert.equal(notice()?.ref, 'other/a', 'another Host’s finish replaced the active notice')
+      assert.ok(store.completionEntry('a', first), 'the Desktop still holds the older forwarded completion')
+    }
+    if (secondBot === 'b') send(row(105, null, false, true, secondBot))
     send(hidden)
     send(hidden)
     send(shown)
@@ -3574,15 +3613,21 @@ for (const delivery of ['pending', 'already forwarded', 'expired'] as const) {
     assert.equal(store.bots.get('a')?.rev, 108)
     assert.equal(store.bots.get('a')?.hidden, false)
     assert.equal(store.bots.get('a')?.name, 'At 108')
-    const summary = publish()
+    const summary = publish('held')
     assert.deepEqual(summary.bots.find(({ ref }) => ref === 'stream/a')?.hiddenCompletionIds,
-      delivery === 'already forwarded' ? ['before hide', 'also before hide'] : undefined)
+      forwardBoth && secondBot === 'a' ? [first, second] : forwardBoth || forwardFirst ? [first] : undefined)
+    if (secondBot === 'b') assert.deepEqual(summary.bots.find(({ ref }) => ref === 'stream/b')?.hiddenCompletionIds, [second])
     assert.deepEqual(store.retractedCompletionIdsFor('a', 'hidden'), [])
-    if (delivery === 'pending') assert.equal(notice()?.ref, 'other/a', 'an older reply is not forwarded after hide')
-    else assert.equal(notice(), null, 'an older reply cannot keep its already forwarded banner')
-    const counted = delivery === 'expired' ? [] : [{ event: 'island_buffered_hide_completion_discarded' }]
-    assert.deepEqual(hiddenEvents(), counted, 'one content-free event per effective hide, even for two replies')
+    assert.deepEqual(senderEvents(), Array.from({ length: senderCount }, () => discardEvent), 'only canceled pending replies count at the sender')
+    assert.deepEqual(hiddenEvents(tracked), [], 'forwarding the retraction is not evidence the Island removed a notice')
+    if (delivery === 'expired queued') t.mock.timers.tick(FINISHED_MS - 1)
+    deliver(summary)
+    assert.equal(notice()?.ref, delivery === 'pending' || newerActive ? 'other/a' : undefined)
+    const countedByIsland = Array.from({ length: islandCount }, () => discardEvent)
+    assert.deepEqual(hiddenEvents(tracked), countedByIsland, 'one content-free event per effective retraction, even for two notices')
+    deliver(summary)
     island.dismissNotice()
+    assert.equal(notice(), null, 'the hidden replies cannot return from the queue')
 
     send(reply('after show', 109))
     send(row(110, 'after show', true))
@@ -3594,7 +3639,8 @@ for (const delivery of ['pending', 'already forwarded', 'expired'] as const) {
     send(row(111, 'after show'))
     publish()
     assert.equal(notice(), null, 'later metadata does not reopen the banner')
-    assert.deepEqual(hiddenEvents(), counted, 'a stale hide with only a newer reply is not counted')
+    assert.equal(senderEvents().length, senderCount)
+    assert.deepEqual(hiddenEvents(tracked), countedByIsland, 'duplicate and no-op hides are not counted')
   })
 }
 

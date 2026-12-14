@@ -67,6 +67,7 @@ interface PendingCompletion {
   entry?: Entry
   replayConfirmed?: boolean
   stage?: 'published' | 'removed' | 'hidden'
+  bufferedHideRev?: number
 }
 
 interface StreamedIslandBot {
@@ -163,6 +164,19 @@ export class BotSync extends BotMirror {
     return replies ? [...replies.values()].filter(({ stage }) => stage === reason).map(({ id }) => id) : []
   }
 
+  bufferedHideCompletionGroupsFor(botId: string): string[][] | undefined {
+    const replies = this.pendingCompletionReplies.get(botId)
+    if (!replies) return undefined
+    const groups = new Map<number, string[]>()
+    for (const { id, bufferedHideRev } of replies.values()) {
+      if (bufferedHideRev === undefined) continue
+      const group = groups.get(bufferedHideRev) ?? []
+      group.push(id)
+      groups.set(bufferedHideRev, group)
+    }
+    return groups.size ? [...groups.values()] : undefined
+  }
+
   acknowledgeOmittedCompletionRetractions(isEmitted: (botId: string) => boolean) {
     for (const [botId, replies] of this.pendingCompletionReplies) {
       if (isEmitted(botId)) continue
@@ -214,23 +228,30 @@ export class BotSync extends BotMirror {
     this.liveLegacyBots.delete(botId)
     this.replayedCompletionBots.delete(botId)
     if (hiddenRev === undefined) this.pendingCompletionReplies.delete(botId)
-    else this.hideCompletionsBefore(botId, hiddenRev)
+    else this.hideCompletionsBefore(botId, hiddenRev, 'roster')
     const streamed = this.streamedIslandBots.get(botId)
     if (streamed) streamed.previewHidden = true
   }
 
-  private hideCompletionsBefore(botId: string, rev: number) {
-    if (rev <= (this.completionHiddenThrough.get(botId) ?? -1)) return false
+  private hideCompletionsBefore(botId: string, rev: number, source: 'roster' | 'buffered') {
+    if (rev <= (this.completionHiddenThrough.get(botId) ?? -1)) return
     this.completionHiddenThrough.set(botId, rev)
     const now = Date.now()
-    let discarded = false
+    const forwarded: PendingCompletion[] = []
+    let pendingDiscarded = false
     for (const reply of this.pendingCompletionReplies.get(botId)?.values() ?? []) {
       if (reply.rev >= rev || reply.stage === 'removed' || reply.stage === 'hidden') continue
-      if (reply.stage === 'published') reply.stage = 'hidden'
-      else this.consumeCompletion(botId, reply.id)
-      if (now < reply.expiresAt) discarded = true
+      if (reply.stage === 'published') {
+        reply.stage = 'hidden'
+        forwarded.push(reply)
+      } else {
+        this.consumeCompletion(botId, reply.id)
+        pendingDiscarded ||= now < reply.expiresAt
+      }
     }
-    return discarded
+    if (source !== 'buffered') return
+    if (pendingDiscarded) analytics.track({ event: 'island_buffered_hide_completion_discarded' })
+    else for (const reply of forwarded) reply.bufferedHideRev = rev
   }
 
   private clearCompletions() {
@@ -823,9 +844,8 @@ export class BotSync extends BotMirror {
         this.noteCompletion(bot, live ? 'live' : replaying ? 'catchUp' : 'legacyReplay', previous?.hidden === true, event.completionPublished)
         if ((catchUpLeft === 0 || recoveringReplay || deletionRev !== undefined) &&
           previousRev !== undefined && bot.rev <= previousRev) {
-          if (live && bot.hidden && event.completionPublished !== undefined && bot.rev > this.requestedSince
-            && this.hideCompletionsBefore(bot.id, bot.rev)) {
-            analytics.track({ event: 'island_buffered_hide_completion_discarded' })
+          if (live && bot.hidden && event.completionPublished !== undefined && bot.rev > this.requestedSince) {
+            this.hideCompletionsBefore(bot.id, bot.rev, 'buffered')
           }
           break
         }

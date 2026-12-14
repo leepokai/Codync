@@ -48,6 +48,7 @@ export class IslandModel extends Observable {
   private turnStates: Map<string, BotTurnState> | null = null
   private hoverTimer: ReturnType<typeof setTimeout> | undefined
   private noticeTimer: ReturnType<typeof setTimeout> | undefined
+  private noticeExpiresAt: number | undefined
   private shape = { width: 0, height: 0 }
   private keys = false
   /** The window took the keyboard for the message field; it keeps it until the island closes. */
@@ -275,13 +276,14 @@ export class IslandModel extends Observable {
       this.summary = summary
       // Answered and expired cards leave the put-off set.
       for (const id of this.deferred) if (!summary.permissions.some((p) => p.entryId === id)) this.deferred.delete(id)
-      const expiresAt = Date.now() + FINISHED_MS
+      const now = Date.now()
       const incoming: QueuedNotice[] = changes.reverse().filter((notice) => this.available(notice))
-        .map((notice) => ({ notice, expiresAt: notice.kind === 'finished' ? expiresAt : undefined }))
+        .map((notice) => ({ notice, expiresAt: notice.kind === 'finished' ? now + FINISHED_MS : undefined }))
+      const discardedHideGroups = new Set<string[]>()
       const stillAvailable = (notice: IslandNotice, deadline?: number) => {
         if (fromReset(notice.ref)) return false
         if (this.completionRemoved(notice)) {
-          const expired = deadline !== undefined && deadline <= Date.now()
+          const expired = deadline !== undefined && deadline <= now
           window.codync.island.track({ event: expired ? 'island_queued_reply_expired' : 'island_removed_completion_discarded' })
           return false
         }
@@ -289,10 +291,17 @@ export class IslandModel extends Observable {
           window.codync.island.track({ event: 'island_removed_direct_failure_discarded' })
           return false
         }
-        return this.available(notice)
+        const available = this.available(notice)
+        const { replyId } = notice
+        if (!available && replyId !== undefined && (deadline ?? this.noticeExpiresAt ?? Infinity) > now) {
+          const group = this.bot(notice.ref)?.bufferedHideCompletionGroups?.find((ids) => ids.includes(replyId))
+          if (group) discardedHideGroups.add(group)
+        }
+        return available
       }
       const active = this.notice && stillAvailable(this.notice) ? this.notice : null
       const pending = this.pendingNotices.filter(({ notice, expiresAt }) => stillAvailable(notice, expiresAt))
+      discardedHideGroups.forEach(() => window.codync.island.track({ event: 'island_buffered_hide_completion_discarded' }))
       if (incoming.length && (active?.roomRef || active?.entryId)) pending.unshift({ notice: active })
       this.pendingNotices = [...incoming, ...pending]
       if (incoming.length || !active) this.showNextNotice()
@@ -324,6 +333,7 @@ export class IslandModel extends Observable {
       next = this.pendingNotices.shift()
     }
     this.notice = next?.notice ?? null
+    this.noticeExpiresAt = next?.expiresAt
     if (next?.expiresAt !== undefined) this.noticeTimer = setTimeout(() => this.dismissNotice(), next.expiresAt - now)
   }
 

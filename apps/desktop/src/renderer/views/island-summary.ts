@@ -102,6 +102,7 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     completions,
     removedCompletionIds: removedCompletionIds.length ? removedCompletionIds : undefined,
     hiddenCompletionIds: hiddenCompletionIds.length ? hiddenCompletionIds : undefined,
+    bufferedHideCompletionGroups: hiddenCompletionIds.length ? store.bufferedHideCompletionGroupsFor(bot.id) : undefined,
     reply: bot.completionReplyId === undefined ? islandReply(entries, messagePreview) : undefined,
     legacyStreamRev: bot.completionReplyId === undefined ? store.replayedThrough : undefined,
     backend: store.backendName(bot.backend),

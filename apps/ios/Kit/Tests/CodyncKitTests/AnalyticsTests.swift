@@ -99,6 +99,8 @@ import Testing
     #expect(try json(.botLiveActivityEndDeferredForRestore) == "{}")
     #expect(AnalyticsEvent.threadSendReplySupersededByRemoval.name == "thread_send_reply_superseded_by_removal")
     #expect(try json(.threadSendReplySupersededByRemoval) == "{}")
+    #expect(AnalyticsEvent.threadRecallSettledPendingSend.name == "thread_recall_settled_pending_send")
+    #expect(try json(.threadRecallSettledPendingSend) == "{}")
     #expect(AnalyticsEvent.threadResendAfterRemoval.name == "thread_resend_after_removal")
     #expect(try json(.threadResendAfterRemoval) == "{}")
     #expect(AnalyticsEvent.channelVersionRefused(needs: .host).name == "channel_version_refused")

@@ -24,6 +24,7 @@ pub enum Event {
     ThreadSendRetainedAfterCursor,
     /// The desktop kept a retry copy after a live removal superseded a thread send reply.
     ThreadSendReplySupersededByRemoval,
+    ThreadRecallSettledPendingSend,
     HostStarted,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
@@ -651,6 +652,7 @@ impl Event {
             Self::TuiStaleToastSuppressed => "tui_stale_toast_suppressed",
             Self::ThreadSendRetainedAfterCursor => "thread_send_retained_after_cursor",
             Self::ThreadSendReplySupersededByRemoval => "thread_send_reply_superseded_by_removal",
+            Self::ThreadRecallSettledPendingSend => "thread_recall_settled_pending_send",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",
             Self::LocalTokenRejected => "local_token_rejected",

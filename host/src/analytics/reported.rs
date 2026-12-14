@@ -63,6 +63,7 @@ pub enum Reported {
     TuiStaleToastSuppressed,
     ThreadSendRetainedAfterCursor,
     ThreadSendReplySupersededByRemoval,
+    ThreadRecallSettledPendingSend,
     OnboardingCompleted {
         #[serde(skip_serializing_if = "Option::is_none")]
         signed_in: Option<bool>,
@@ -1142,6 +1143,13 @@ mod tests {
             track(hub, &b).unwrap();
         });
         assert_eq!(events, [] as [Value; 0]);
+    }
+
+    #[test]
+    fn editing_a_pending_thread_send_reports_no_draft_data() {
+        let body = json!({"event": "thread_recall_settled_pending_send", "app": "tui",
+            "text": "draft", "attachments": ["local file"], "threadId": "thread"});
+        assert_eq!(read_json(&body), Some((Event::ThreadRecallSettledPendingSend, json!({"app": "tui"}))));
     }
 
     #[test]

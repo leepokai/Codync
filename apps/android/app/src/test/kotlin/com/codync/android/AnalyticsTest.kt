@@ -51,6 +51,8 @@ class AnalyticsTest {
         assertEquals("{}", json(AnalyticsEvent.ChatPageRestoreReset))
         assertEquals("thread_send_reply_superseded_by_removal", AnalyticsEvent.ThreadSendReplySupersededByRemoval.name)
         assertEquals("{}", json(AnalyticsEvent.ThreadSendReplySupersededByRemoval))
+        assertEquals("thread_recall_settled_pending_send", AnalyticsEvent.ThreadRecallSettledPendingSend.name)
+        assertEquals("{}", json(AnalyticsEvent.ThreadRecallSettledPendingSend))
         assertEquals("thread_resend_after_removal", AnalyticsEvent.ThreadResendAfterRemoval.name)
         assertEquals("{}", json(AnalyticsEvent.ThreadResendAfterRemoval))
         assertEquals("review_requested", AnalyticsEvent.ReviewRequested(5).name)

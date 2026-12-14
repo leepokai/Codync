@@ -92,6 +92,11 @@ by `app_version`. Name them **Fixed in 2.63.0: Desktop retry copy lost after rem
 `app = tui`, `stage = send` and `reason = connection_unavailable`. Reference the retry fix
 `20063e7cff0dabe1c0cfee74781d69c92a200135` in the insight descriptions.
 
+For the queued thread edit race in #606, name the *Bug fixes* insight
+**Fixed in 2.63.0: Queued edit left a second thread draft**. Count daily unique users (UTC) of
+`thread_recall_settled_pending_send` in `env = main` by `app_version`. The event counts edits that
+restored one draft and settled the matching unconfirmed send.
+
 ## Where events come from
 
 - **Host** (`host/src/analytics.rs`, `analytics/`): `api::dispatch` maps successful API calls to

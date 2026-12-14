@@ -4097,6 +4097,50 @@ test('a live completion reads its missing reply without adding it to chat histor
   assert.equal(calls.length, 1)
 })
 
+for (const location of ['in the current window', 'below the loaded window'] as const) {
+  test(`a removed reply ${location} cannot use an older completion copy`, { timeout: 5000 }, async (t) => {
+    const reply = { ...restoredEntry('older-reply', 2, 'The report'), data: { final: true, text: 'The report' } }
+    const later = { ...reply, id: 'later-step', seq: 201, rev: 202, kind: 'tool', data: {} }
+    const { store, connect, send, update } = storeWithStream(t, async (method) =>
+      method === 'history' ? { entries: [reply] } : hostHello,
+    )
+    t.after(() => storage.clear())
+    await connect(203, 2)
+    send({ type: 'entry', entry: later })
+    update('a', 203, 'working', null)
+    if (location === 'below the loaded window') await connect(203, 0)
+    update('a', 204, 'idle', reply.id)
+    await nextTurn()
+
+    assert.equal(store.completionEntry('a', reply.id)?.data.text, 'The report')
+    send({ type: 'entry', entry: { ...reply, rev: 205, data: { removed: true } } })
+    assert.equal(store.entries.get('a')?.some(({ id }) => id === reply.id), location === 'in the current window')
+    assert.equal(store.completionEntry('a', reply.id), undefined)
+    assert.equal(lastCompletion(store, store.bots.get('a')!), null)
+  })
+}
+
+test('a late completion history response cannot revive a removed reply', { timeout: 5000 }, async (t) => {
+  const reply = { ...restoredEntry('older-reply', 2, 'The report'), data: { final: true, text: 'The report' } }
+  let finishHistory!: (value: { entries: Entry[] }) => void
+  const { store, connect, send, update } = storeWithStream(t, async (method) =>
+    method === 'history' ? new Promise<{ entries: Entry[] }>((resolve) => { finishHistory = resolve }) : hostHello,
+  )
+  t.after(() => storage.clear())
+  await connect(203, 2)
+  send({ type: 'entry', entry: { ...reply, id: 'later-step', seq: 201, rev: 202, kind: 'tool', data: {} } })
+  update('a', 203, 'working', null)
+  await connect(203, 0)
+  update('a', 204, 'idle', reply.id)
+  await nextTurn()
+
+  send({ type: 'entry', entry: { ...reply, rev: 205, data: { removed: true } } })
+  finishHistory({ entries: [reply] })
+  await nextTurn()
+  assert.equal(store.completionEntry('a', reply.id), undefined)
+  assert.equal(lastCompletion(store, store.bots.get('a')!), null)
+})
+
 test('paging back to a missed reply cannot show a late completion notice', { timeout: 5000 }, async (t) => {
   const { FINISHED_MS, islandReply } = await import('@shared/island')
   t.mock.timers.enable({ apis: ['Date'] })

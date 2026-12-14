@@ -262,6 +262,7 @@ pub enum Reported {
     IslandCompositionReset,
     IslandStaleAwayReplyBlocked,
     IslandQueuedReplyExpired,
+    IslandRemovedCompletionDiscarded,
     StaleBotRemovedAfterDeletion,
     /// A message's right-click or hover Copy on the desktop copied the text selected in it or the whole message
     /// (`selection` is new in 2.57.3: before #758's fix, Copy ignored the selection).
@@ -1027,7 +1028,8 @@ mod tests {
 
     #[test]
     fn desktop_restore_and_island_counters_reach_track_without_content() {
-        let names = ["stale_bot_removed_after_deletion", "island_queued_reply_expired"];
+        let names =
+            ["stale_bot_removed_after_deletion", "island_queued_reply_expired", "island_removed_completion_discarded"];
         let events = crate::analytics::tests::queued(|hub| {
             for name in names {
                 track(hub, &json!({"event": name, "app": "desktop", "text": "example"})).unwrap();

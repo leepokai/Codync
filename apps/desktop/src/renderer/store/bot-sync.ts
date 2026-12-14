@@ -142,15 +142,24 @@ export class BotSync extends BotMirror {
   }
 
   completionEntry(botId: string, replyId: string): Entry | undefined {
-    const entry = this.allEntries(botId).find(({ id }) => id === replyId)
+    const entry = this.entries.get(botId)?.find(({ id }) => id === replyId)
     const fetched = this.pendingCompletionReplies.get(botId)?.get(replyId)?.entry
-    if (fetched && (!entry || fetched.rev > entry.rev)) return fetched
-    return entry
+    const latest = fetched && (!entry || fetched.rev > entry.rev) ? fetched : entry
+    return latest?.data.removed ? undefined : latest
   }
 
   consumeCompletion(botId: string, replyId: string) {
     const pending = this.pendingCompletionReplies.get(botId)
     if (pending?.delete(replyId) && !pending.size) this.pendingCompletionReplies.delete(botId)
+  }
+
+  private noteRemovedCompletion(entry: Entry) {
+    const { botId, id } = entry
+    if (!entry.data?.removed || !this.pendingCompletionReplies.get(botId)?.has(id)) return
+    const held = this.completionEntry(botId, id)
+    if (held && held.rev > entry.rev) return
+    this.consumeCompletion(botId, id)
+    analytics.track({ event: 'island_removed_completion_discarded' })
   }
 
   protected discardCompletion(botId: string) {
@@ -325,6 +334,11 @@ export class BotSync extends BotMirror {
       if (!current()) return
       const entry = entries.find((row) => row.id === pending.id && row.botId === botId)
       if (!entry) return
+      if (entry.data?.removed) {
+        this.noteRemovedCompletion(entry)
+        this.changed()
+        return
+      }
       pending.entry = { ...entry, data: entry.data ?? {} }
       this.changed()
     } catch (error) {
@@ -708,6 +722,7 @@ export class BotSync extends BotMirror {
         break
       }
       case 'entry': {
+        this.noteRemovedCompletion(event.entry)
         // Old entries re-stamped by the host (new rev) belong to history paging, not the live window.
         if (!this.isBelowFloor(event.entry)) {
           const live = catchUpLeft === null ? event.entry.rev > this.replayRev : !replaying

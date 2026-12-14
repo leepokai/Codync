@@ -58,8 +58,7 @@ impl std::error::Error for NotDownloaded {}
 /// This uses the same credentials as actual bot sessions and never reads project files.
 pub async fn models(hub: &crate::hub::Hub, backend: &str, login_profile: Option<&str>) -> Result<Value> {
     let login_profile = login_profile.filter(|s| !s.is_empty());
-    let build = codync_agent::backends::install_info(backend).await;
-    if build["runs"] == "build" && build["build"]["downloaded"] == false {
+    if codync_agent::backends::build_not_downloaded(backend).await {
         let name = codync_agent::registry::agent(backend).and_then(|a| a["name"].as_str().map(str::to_owned));
         return Err(NotDownloaded(name.unwrap_or_else(|| backend.to_owned())).into());
     }

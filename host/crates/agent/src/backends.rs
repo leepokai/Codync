@@ -22,7 +22,7 @@ mod sign_in;
 mod workbuddy;
 pub use catalog::HARNESSES;
 pub(crate) use codex_login::codex_login;
-pub use install_info::install_info;
+pub use install_info::{build_not_downloaded, install_info};
 #[cfg(any(test, feature = "test-support"))]
 pub use search_path::TestSearchPath;
 pub use search_path::{LoginPath, hydrate_path, on_path, which, which_in};

@@ -139,7 +139,9 @@ Windows, Doubao off macOS arm64, Windows x64 and Linux x64.
 
 `backends::install_info` (the agent's sheet, `api/marketplace.rs`) says where one agent comes from: the CLI found
 (path, `--version`, whether Codync added it) and the registry build it runs through (version, whether it is
-downloaded). It runs for one agent on demand: `--version` is never run for the whole list.
+downloaded). It runs for one agent on demand: `--version` is never run for the whole list. A build counts as downloaded once its installer marked it finished (`.installed`): a download cut short
+doesn't. `backends::build_not_downloaded` answers only that last part, running no CLI: the host asks it before reading
+an agent's models, for every agent at once.
 
 ## Installing
 

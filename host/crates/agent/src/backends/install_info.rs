@@ -18,19 +18,12 @@ pub async fn install_info(backend: &str) -> Value {
         }
         _ => None,
     };
-    let own_acp = match h {
-        // An `agy` too old for `agy acp` runs on the registry build, as the launch does.
-        Some(h) if h.id == "antigravity" => {
-            path.is_some() && tokio::task::spawn_blocking(|| super::antigravity::cli().is_ok()).await.unwrap_or(false)
-        }
-        Some(h) => path.is_some() && h.local.is_some(),
-        None => false,
-    };
+    let own_acp = own_acp(backend, path.is_some()).await;
     let cli = path.map(|p| {
         let added_by = if p.starts_with(&crate::setup::get().data_dir) { "codync" } else { "computer" };
         json!({"path": p.to_string_lossy(), "version": version, "addedBy": added_by})
     });
-    let build = match h.map_or(Some(backend), |h| h.registry).and_then(registry::agent).filter(|_| !own_acp) {
+    let build = match build_of(backend, own_acp) {
         Some(agent) => {
             let launch = registry::launch_kind(&agent).map(|l| match l {
                 registry::Launch::Download => "download",
@@ -49,6 +42,34 @@ pub async fn install_info(backend: &str) -> Value {
         json!("build")
     };
     json!({"cli": cli, "build": build, "runs": runs})
+}
+
+/// `backend` would run on its registry build and that build isn't downloaded yet. Unlike [`install_info`], runs no
+/// CLI: a screen asks this for every agent at once.
+pub async fn build_not_downloaded(backend: &str) -> bool {
+    let installed = harness_of(backend).and_then(installed_cli).is_some();
+    let own_acp = own_acp(backend, installed).await;
+    match build_of(backend, own_acp) {
+        Some(agent) => registry::downloaded(&agent).await == Some(false),
+        None => false,
+    }
+}
+
+/// `backend` runs its own CLI's ACP mode (`installed`: the CLI is on this computer).
+async fn own_acp(backend: &str, installed: bool) -> bool {
+    match harness_of(backend) {
+        // An `agy` too old for `agy acp` runs on the registry build, as the launch does.
+        Some(h) if h.id == "antigravity" => {
+            installed && tokio::task::spawn_blocking(|| super::antigravity::cli().is_ok()).await.unwrap_or(false)
+        }
+        Some(h) => installed && h.local.is_some(),
+        None => false,
+    }
+}
+
+/// The registry build `backend` runs through when its CLI has no ACP mode of its own.
+fn build_of(backend: &str, own_acp: bool) -> Option<Value> {
+    harness_of(backend).map_or(Some(backend), |h| h.registry).and_then(registry::agent).filter(|_| !own_acp)
 }
 
 /// The version a CLI's `--version` printed: its first word that starts with a digit and has a dot, without a `v`.

@@ -1843,17 +1843,21 @@ const largeReportFile: OutgoingFile = {
   data: Uint8Array.from({ length: uploadChunkBytes + 3 }, (_, i) => i % 251),
 }
 
-for (const destination of ['current', 'changed', 'catching up'] as const) {
-  test(`a thread send that failed before readiness resends on an older host with a ${destination} roster`, { timeout: 5000 }, async (t) => {
+const retryNeedsUpdate = 'Update Codync on that computer.'
+
+for (const roster of ['matching', 'changed', 'catching up'] as const) {
+  test(`a thread retry after failing before readiness stays guarded with a ${roster} roster`, { timeout: 5000 }, async (t) => {
     const calls: { method: string; body: Record<string, unknown> }[] = []
     const thread = { botId: 'a', taskId: 'task' }
     const threadId = 'original'
+    let supportsRetry = false
     const { store, connect, send } = storeWithStream(t, async (method, params) => {
       if (!/^(send|upload)(ToExpectedThread)?$/.test(method)) return hostHello
       const body = params as Record<string, unknown>
       calls.push({ method, body })
-      if (method.endsWith('ToExpectedThread')) throw new HostError(404, 'unknown method')
-      if (method === 'upload') return {}
+      if (!method.endsWith('ToExpectedThread')) throw new Error('Unexpected ordinary thread write')
+      if (!supportsRetry) throw new HostError(404, 'unknown method')
+      if (method === 'uploadToExpectedThread') return {}
       return { entry: { ...restoredEntry('sent', 129, String(body.text), String(body.clientNonce)), botId: threadId } }
     })
     t.after(store.watchThread(threadId))
@@ -1864,27 +1868,30 @@ for (const destination of ['current', 'changed', 'catching up'] as const) {
     assert.equal(failed.data.status, 'failed')
     assert.equal(calls.length, 0)
 
-    await connect(128, destination === 'catching up' ? 2 : 1)
+    await connect(128, roster === 'catching up' ? 2 : 1)
     send({ type: 'bot', rev: 128, bot: {
       id: thread.botId, rev: 128, status: 'idle',
-      work: [{ id: thread.taskId, status: 'done', thread: destination === 'changed' ? 'replacement' : threadId, talk: true }],
+      work: [{ id: thread.taskId, status: 'done', thread: roster === 'changed' ? 'replacement' : threadId, talk: true }],
     } })
     store.resendToThread(thread, failed)
     await nextTurn()
-    if (destination === 'current') {
-      assert.deepEqual(calls.map(({ method }) => method), ['upload', 'send'])
-      const upload = calls[0]!.body
+    assert.deepEqual(calls.map(({ method }) => method), ['uploadToExpectedThread'])
+    assert.equal(calls[0]!.body.expectedThreadId, threadId)
+    assert.equal(store.lastError, retryNeedsUpdate)
+    assert.deepEqual(store.threadEntriesOf(threadId), [failed])
+
+    if (roster === 'matching') {
+      supportsRetry = true
+      store.resendToThread(thread, failed)
+      await nextTurn()
+      assert.deepEqual(calls.map(({ method }) => method), ['uploadToExpectedThread', 'uploadToExpectedThread', 'sendToExpectedThread'])
+      const upload = calls[1]!.body
       assert.equal(upload.name, reportFile.name)
       assert.deepEqual([...Buffer.from(String(upload.data), 'base64')], [...reportFile.data])
-      assert.deepEqual(calls[1]!.body, {
+      assert.deepEqual(calls[2]!.body, {
         ...thread, expectedThreadId: threadId, text: reportText, clientNonce: reportNonce, attachments: [upload.uploadId],
       })
       assert.equal(store.threadEntriesOf(threadId)[0]?.id, 'sent')
-    } else {
-      assert.deepEqual(calls.map(({ method }) => method), ['uploadToExpectedThread'])
-      assert.equal(calls[0]!.body.expectedThreadId, threadId)
-      assert.deepEqual(reportDetails(store.threadEntriesOf(threadId)[0]!), reportDetails(failed))
-      assert.equal(store.threadEntriesOf(threadId)[0]?.data.status, 'failed')
     }
   })
 }
@@ -1893,18 +1900,17 @@ for (const files of [[], [largeReportFile]]) {
   test(`an older host refuses an unconfirmed thread retry ${files.length ? 'with files' : 'without files'}`, async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] })
     const calls: { method: string; body: Record<string, unknown> }[] = []
-    let lagging = true
+    let supportsRetry = false
     const thread = { botId: 'a', taskId: 'task' }
     const { store, connect, send } = storeWithStream(t, async (method, params) => {
       const body = params as Record<string, unknown>
       if (!/^(send|upload)(ToExpectedThread)?$/.test(method)) return hostHello
       calls.push({ method, body })
-      if (method.endsWith('ToExpectedThread') && lagging) throw new HostError(404, 'unknown method')
+      if (method.endsWith('ToExpectedThread') && !supportsRetry) throw new HostError(404, 'unknown method')
       if (method.startsWith('upload')) return {}
       if (calls.filter(({ method }) => method === 'send').length === 1 && method === 'send') throw HostError.unreachable()
-      // A plain replay on the lagging host can reach the task's new thread, regardless of the expected id.
       const entry = restoredEntry('sent', 129, String(body.text), String(body.clientNonce))
-      return { entry: { ...entry, botId: lagging ? 'replacement' : String(body.expectedThreadId) } }
+      return { entry: { ...entry, botId: String(body.expectedThreadId) } }
     })
     await connect(128, 1)
     send({ type: 'bot', rev: 128, bot: { id: 'a', rev: 128, status: 'idle', work: [{ id: 'task', status: 'done', thread: 'original', talk: true }] } })
@@ -1919,7 +1925,7 @@ for (const files of [[], [largeReportFile]]) {
     assert.deepEqual(calls.map(({ method }) => method), [...ordinary, strict])
 
     const failed = store.threadEntriesOf('original')[0]!
-    assert.equal(store.lastError, 'unknown method')
+    assert.equal(store.lastError, retryNeedsUpdate)
     assert.equal(failed.data.status, 'failed')
     assert.equal(failed.data.clientNonce, reportNonce)
     assert.equal(failed.data.text, reportText)
@@ -1930,7 +1936,7 @@ for (const files of [[], [largeReportFile]]) {
     assert.deepEqual(calls.map(({ method }) => method), [...ordinary, strict, strict])
     assert.equal(store.threadEntriesOf('original')[0]?.data.status, 'failed')
 
-    lagging = false
+    supportsRetry = true
     store.resendToThread(thread, store.threadEntriesOf('original')[0]!)
     await nextTurn()
     const retry = calls.slice(ordinary.length + 2)

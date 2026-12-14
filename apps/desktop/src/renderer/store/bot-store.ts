@@ -60,8 +60,6 @@ export interface ThreadRef {
   taskId: string
 }
 
-type ThreadDelivery = { kind: 'new' } | { kind: 'retry'; unwritten?: ThreadRef }
-
 export const QUICK_REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅']
 
 /** How many older pages opening a task's card loads to find it, like the iPhone. */
@@ -122,8 +120,6 @@ export class BotStore extends BotSync {
   private outgoingFiles = new Map<string, OutgoingFile[]>()
   private readonly pendingSends = new Map<string, PendingSend>()
   private readonly threadSendReceipts = new Map<string, ThreadSendReceipt>()
-  // Proof lives with the exact failed local row, not in the transcript's wire entries.
-  private readonly unwrittenThreadSends = new WeakMap<Entry, ThreadRef>()
   private readonly unstreamedSends = new Map<string, UnstreamedSend>()
 
   private checkMirror(epoch: number) {
@@ -889,38 +885,39 @@ export class BotStore extends BotSync {
    * task reopens it). A refusal leaves it as failed and says why.
    */
   sendToThread(thread: ThreadRef, threadId: string, text: string, { files = [], nonce = crypto.randomUUID() }: { files?: OutgoingFile[]; nonce?: string } = {}) {
-    this.deliverToThread(thread, threadId, text, files, nonce, { kind: 'new' })
-  }
-
-  private deliverToThread(thread: ThreadRef, threadId: string, text: string, files: OutgoingFile[], nonce: string, delivery: ThreadDelivery) {
     const trimmed = text.trim()
-    if ((!trimmed && !files.length) || this.retired) return
-    const epoch = this.mirrorEpoch
-    this.threadSendReceipts.delete(nonce)
+    if (!trimmed && !files.length) return
     const data: Entry['data'] = { text: trimmed, status: 'sending', clientNonce: nonce }
     if (files.length) {
       data.attachments = files.map((f) => ({ id: f.id, name: f.name, size: fileSize(f) }))
-      this.outgoingFiles.set(nonce, files)
     }
     const local: Entry = {
       id: localEntryId(nonce), seq: Number.MAX_SAFE_INTEGER, botId: threadId, rev: 0, kind: 'user',
       turn: 0, data, createdAt: Date.now(), updatedAt: 0,
     }
+    this.deliverToThread(thread, local, files, nonce, false)
+  }
+
+  private deliverToThread(thread: ThreadRef, local: Entry, files: OutgoingFile[], nonce: string, guardNextAttempt: boolean) {
+    if (this.retired) return
+    const threadId = local.botId
+    const epoch = this.mirrorEpoch
+    this.threadSendReceipts.delete(nonce)
+    if (files.length) this.outgoingFiles.set(nonce, files)
     this.mergeThread(threadId, [local])
     this.changed()
     const target = { taskId: thread.taskId, expectedThreadId: threadId }
-    let unwritten = delivery.kind === 'new' ? { ...thread } : delivery.unwritten
     void this.withLink(async (c) => {
       this.checkMirror(epoch)
-      const guarded = !unwritten || (delivery.kind === 'retry' && !this.confirmsThreadDestination(c, thread, local))
-      unwritten = undefined
+      const guarded = guardNextAttempt
+      guardNextAttempt = true
       const pending = this.outgoingFiles.get(nonce)
       const attachments = pending ? await uploadFiles(c, thread.botId, pending, { ...target, guarded }) : undefined
       this.checkMirror(epoch)
       const stream = this.currentEventStream
       if (stream?.client !== c) throw HostError.unreachable()
       const method = guarded ? 'sendToExpectedThread' : 'send'
-      const { entry } = await c.call<{ entry: Entry }>(method, { botId: thread.botId, ...target, text: trimmed, clientNonce: nonce, ...(attachments ? { attachments } : {}) })
+      const { entry } = await c.call<{ entry: Entry }>(method, { botId: thread.botId, ...target, text: local.data.text, clientNonce: nonce, ...(attachments ? { attachments } : {}) })
       return { entry, stream }
     }, true).then(
       ({ entry, stream }) => {
@@ -938,8 +935,9 @@ export class BotStore extends BotSync {
       },
       (error: unknown) => {
         if (epoch !== this.mirrorEpoch || this.retired) return
-        this.lastError = errorText(error)
-        this.markThreadSendFailed(local, unwritten)
+        this.lastError = error instanceof HostError && error.status === 404 && error.message === 'unknown method'
+          ? trNow('Update Codync on that computer.') : errorText(error)
+        this.markThreadSendFailed(local)
       },
     )
   }
@@ -973,34 +971,21 @@ export class BotStore extends BotSync {
     this.changed()
   }
 
-  private markThreadSendFailed(local: Entry, unwritten?: ThreadRef) {
-    const held = this.threadEntriesOf(local.botId).find((e) => e.id === local.id && !e.data.removed)
-    if (held) {
-      const failed = { ...local, data: { ...local.data, status: 'failed' } }
-      if (unwritten && held === local) this.unwrittenThreadSends.set(failed, unwritten)
-      this.mergeThread(local.botId, [failed])
+  private markThreadSendFailed(local: Entry) {
+    if (this.threadEntriesOf(local.botId).some((e) => e.id === local.id && !e.data.removed)) {
+      this.mergeThread(local.botId, [{ ...local, data: { ...local.data, status: 'failed' } }])
     }
     this.changed()
   }
 
-  /** Resend on a message that never reached the thread: the same nonce, with its files while this app still holds them. */
+  /** Resend a failed local message to its original thread, with the same nonce and files. */
   resendToThread(thread: ThreadRef, entry: Entry) {
-    const nonce = entry.data.clientNonce
-    if (!nonce) return
-    const files = filesToResend(entry, this.outgoingFiles)
+    const held = this.threadEntriesOf(entry.botId).find((e) => e.id === entry.id && e.rev === 0 && e.data.status === 'failed' && !e.data.removed)
+    const nonce = held?.data.clientNonce
+    if (!held || !nonce) return
+    const files = filesToResend(held, this.outgoingFiles)
     if (!files) return this.setError(trNow("This message's files aren't on this device anymore. Delete it and attach them again."))
-    const held = this.threadEntriesOf(entry.botId).find((e) => e.id === entry.id && e.data.status === 'failed' && !e.data.removed)
-    const original = held && this.unwrittenThreadSends.get(held)
-    const unwritten = original?.botId === thread.botId && original.taskId === thread.taskId ? original : undefined
-    if (held) this.unwrittenThreadSends.delete(held)
-    this.deliverToThread(original ?? thread, entry.botId, entry.data.text ?? '', files, nonce, { kind: 'retry', unwritten })
-  }
-
-  private confirmsThreadDestination(client: HostClient, thread: ThreadRef, local: Entry): boolean {
-    const stream = this.currentEventStream
-    if (stream?.client !== client || !stream.caughtUp || this.refetched || this.unreadable || this.pendingBotDeletions.has(thread.botId)) return false
-    const task = this.bots.get(thread.botId)?.work.find((task) => task.id === thread.taskId)
-    return task?.talk === true && task.thread === local.botId && this.threadEntriesOf(local.botId).includes(local)
+    this.deliverToThread(thread, { ...held, data: { ...held.data, status: 'sending' } }, files, nonce, true)
   }
 
   /** Takes a message that never reached the thread out of its transcript. */

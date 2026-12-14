@@ -105,9 +105,9 @@ internal fun AppStore.retryThreadSend(taskId: String, send: PendingSend) {
 }
 
 private fun AppStore.deliverToThread(taskId: String, send: PendingSend, delivery: ThreadDelivery) {
-    mutableState.update { it.holdingThreadSend(taskId, send.copy(status = SendStatus.Sending, error = null, unwrittenThreadTaskId = null)) }
+    mutableState.update { it.holdingThreadSend(taskId, send.copy(status = SendStatus.Sending, error = null)) }
     contextScope.launch {
-        when (val outcome = deliverThreadMessage(send, taskId, delivery, ::ready, { channel === it }, attachments::cache)) {
+        when (val outcome = deliverThreadMessage(send, taskId, delivery, ::ready, attachments::cache)) {
             is ThreadSendOutcome.Sent -> {
                 mutableState.update { it.withoutThreadSend(taskId, send.nonce).receivingThreadEntry(outcome.entry) }
                 try { withContext(Dispatchers.IO) { send.files.forEach(attachments::discard) } }

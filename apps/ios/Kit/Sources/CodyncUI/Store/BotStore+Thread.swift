@@ -32,7 +32,9 @@ extension BotStore {
     func receiveLiveThreadEntry(_ entry: Entry, thread: String) {
         putThreadEntry(entry, thread: thread)
         guard entry.botId == thread, let nonce = entry.threadReceiptNonce,
-              let local = threadEntries[thread]?.first(where: { $0.id == Entry.localId(nonce) && $0.botId == thread }) else { return }
+              let rows = threadEntries[thread],
+              rows.contains(where: { $0.id == entry.id && $0.botId == thread && $0.threadReceiptNonce == nonce }),
+              let local = rows.first(where: { $0.id == Entry.localId(nonce) && $0.botId == thread }) else { return }
         if local.data.status == "sending" {
             // Keep the retry copy if a reset overtakes the outstanding send reply.
             threadSendEvidence[nonce] = .live

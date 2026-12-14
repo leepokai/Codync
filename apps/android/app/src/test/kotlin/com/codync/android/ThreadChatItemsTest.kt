@@ -101,6 +101,18 @@ class ThreadChatItemsTest {
         assertEquals(listOf(receipt), confirmed.threadEntries["thread-1"])
     }
 
+    @Test fun `a live row superseded by a removal retains the retry copy`() {
+        val send = PendingSend("n1", "b", "Original", 40, status = SendStatus.Failed, expectedThreadId = "thread-1")
+        val receipt = entry("saved", 40, "user", data = buildJsonObject { put("clientNonce", send.nonce) }).copy(rev = 125)
+        val removed = receipt.copy(rev = 126, data = buildJsonObject { put("removed", true) })
+        val state = AppState(Computer("fixture", "Studio", "fixture"), threadSends = mapOf("task-1" to listOf(send)))
+        val event = MirrorEvent.ThreadEntryChanged("thread-1", receipt)
+        val open = state.copy(threadEntries = mapOf("thread-1" to listOf(removed)))
+
+        assertEquals(open, open.receivingThreadEvents(listOf(event)))
+        assertEquals(state, state.receivingThreadEvents(listOf(event, MirrorEvent.ThreadEntryChanged("thread-1", removed))))
+    }
+
     @Test fun `a chat already at its start can page past the restored catch-up`() = runBlocking {
         val bot = "b"
         val state = AppState(Computer("fixture", "Studio", "fixture"), selectedBot = bot,

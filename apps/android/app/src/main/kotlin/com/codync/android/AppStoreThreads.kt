@@ -197,7 +197,11 @@ internal fun Entry.confirmsThreadSend(threadId: String?, nonce: String): Boolean
     botId == threadId && kind == "user" && !isRemoved && clientNonce == nonce
 
 private fun AppState.observingThreadSends(threadId: String, rows: List<Entry>, source: ThreadSendEvidence): AppState {
-    val nonces = rows.mapNotNull { row -> row.clientNonce?.takeIf { row.confirmsThreadSend(threadId, it) } }.toSet()
+    val held = threadEntries[threadId].orEmpty().associateBy { it.id }
+    val nonces = mergeThreadEntries(emptyList(), rows).mapNotNull { row ->
+        val current = held[row.id] ?: row
+        row.clientNonce?.takeIf { row.confirmsThreadSend(threadId, it) && current.confirmsThreadSend(threadId, it) }
+    }.toSet()
     if (nonces.isEmpty()) return this
     return threadSends.entries.fold(this) { state, (taskId, sends) ->
         sends.filter { it.expectedThreadId == threadId && it.nonce in nonces }.fold(state) { updated, send ->

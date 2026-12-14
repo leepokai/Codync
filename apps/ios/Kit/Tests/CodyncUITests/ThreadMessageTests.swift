@@ -133,6 +133,16 @@ func historyShowingAThreadSendWithoutAReplyKeepsItsRetryCopy(untilLive: Bool) as
     #expect(store.outgoingFiles[nonce]?.first?.data == file.data)
 
     if untilLive {
+        let discarded = Entry(id: "discarded", seq: 2, botId: thread.threadId, rev: 3, kind: "user", turn: 1,
+                              data: EntryData(text: "Original", clientNonce: nonce), createdAt: 1, updatedAt: 1)
+        var removed = discarded
+        removed.rev = 4
+        removed.data.removed = true
+        store.putThreadEntry(removed, thread: thread.threadId)
+        store.receiveLiveThreadEntry(discarded, thread: thread.threadId)
+        #expect(store.outgoingFiles[nonce]?.first?.data == file.data)
+        store.dropThreadEntry(removed.id, thread: thread.threadId)
+
         await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(saved)}"#)
         try #require(await until { store.outgoingFiles[nonce] == nil })
         #expect(store.threadEntries[thread.threadId]?.map(\.id) == ["saved"])

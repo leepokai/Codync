@@ -49,7 +49,7 @@ pub async fn run(args: CloudArgs) -> Result<()> {
     } else if let Some(url) = url {
         let mut body = json!({ "url": url });
         if token {
-            let token = crate::prompt::read_secret("Relay token: ")?;
+            let token = crate::ask::read_secret("Relay token: ")?;
             // An empty answer would clear the saved token; `--clear-url` is the way to forget it.
             if token.is_empty() {
                 anyhow::bail!("No relay token was given.");
@@ -104,7 +104,7 @@ async fn leave_account(port: u16) -> Result<Value> {
     }
     let prompt =
         format!("Take this computer out of {owner}'s account? Every device paired with it loses access. [y/N] ");
-    if !crate::prompt::ask_yes_no(&prompt).await? {
+    if !crate::ask::ask_yes_no(&prompt).await? {
         return Ok(status);
     }
     // The cloud call and the state pull after it: the desktop app allows them 30 seconds too.

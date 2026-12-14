@@ -396,6 +396,20 @@ mod tests {
         serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap()
     }
 
+    /// The test runners give tests an empty home of their own (`tools/temp-home.mjs`), so no test reads or writes the
+    /// real `~/.codync`, the agents' logins or `~/.ssh`. Windows resolves the home without `HOME`, so it is checked
+    /// on Unix (docs/guides/test-stack.md#tests-never-see-the-real-home).
+    #[cfg(unix)]
+    #[test]
+    fn tests_run_in_a_temporary_home() {
+        let temp = std::env::var_os("CODYNC_TEST_HOME").filter(|t| !t.is_empty());
+        assert!(
+            temp.is_some() && dirs::home_dir().map(PathBuf::into_os_string) == temp,
+            "host tests ran in the real home folder ({:?}): run them through `node ../tools/temp-home.mjs cargo nextest run …`",
+            dirs::home_dir()
+        );
+    }
+
     #[test]
     fn install_refuses_a_port_another_program_holds() {
         let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

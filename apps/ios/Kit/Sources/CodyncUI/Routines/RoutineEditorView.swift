@@ -58,7 +58,7 @@ struct RoutineEditorView: View {
         .environment(\.cardStyle, .filled)
         // One surface from the header down, as on every sheet.
         .background(Palette.background)
-        .codyncDialog("Delete routine?", isPresented: $confirmDelete, message: "This deletes the routine and stops its future runs. This can't be undone.") {
+        .confirmation("Delete routine?", isPresented: $confirmDelete, message: "This deletes the routine and stops its future runs. This can't be undone.") {
             [DialogAction("Delete routine", destructive: true) {
                 guard let routine else { return }
                 Task {

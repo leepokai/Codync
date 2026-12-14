@@ -1,5 +1,8 @@
 # Event box
 
+> Superseded in part (2.61.0): another bot's `message_bot` request is no longer a task or an exchange notice; it is
+> answered in [the two bots' conversation](../features/bot-collaboration.md#how-a-message-runs).
+
 Status: **built** on `dev`, stages 1 to 11 (2026-11-30). Later changes are in [work](../features/work.md) and
 [bots, projects and threads](bots-projects-threads.md): threads no longer fork the chat's session (stage 10's forks
 went), a thread the user starts takes no seat, Threads at once can be Unlimited, and the map of it all is
@@ -47,7 +50,7 @@ coordinator.
 
 ## The dispatcher
 
-*(owner)* The user sets one number per bot, **threads at once** (`maxThreads`, 1 to 6, or Unlimited (`null`) one step past 6 where `hello.unlimitedThreads`; 3 unless changed).
+*(owner)* The user sets one number per bot, **threads at once** (`maxThreads`, 1 to 99, or Unlimited (`null`, the default) where `hello.unlimitedThreads`; Unlimited / Specific number in **Limits**).
 *(owner, 2026-11-15)* There is no limit for the computer as a whole: each bot's own number is the only ceiling. Within it the dispatcher decides how many run: the number is a ceiling, not a target.
 
 One function, `work::dispatch(hub, bot)`, run whenever the bot's box or one of its threads changes (a task added,
@@ -145,8 +148,8 @@ the time, as today. It opens Details. Its Stop (one task working) asks once, the
 | **Recent** | Tasks ended in the last day: done (a ring, time taken; opens its thread), stopped and failed (the danger mark, why; **Try again**). |
 
 **Settings** (the inspector's Settings tab; the phones' bot settings) gains what Details held: **Instructions** and
-**Agent** (the agent, model, fast mode, fallbacks) go first, then Profile, Workspace (with **Threads at once**, a
-1 to 6 stepper, then Unlimited one step past 6 where `hello.unlimitedThreads`), Activity, Connectors, Skills.
+**Agent** (the agent, model, fast mode, fallbacks) go first, then Profile, Workspace, Limits (**Threads at once** first: Unlimited /
+Specific number, 1 to 99, where `hello.unlimitedThreads`), Activity, Connectors, Skills.
 
 **Cut in** asks with the client's dialog: `Let "<title>" cut in`, `Every thread is busy. Pick the task that gives
 way: its thread closes and the task starts again later.`, one row per working task (title, what it does, how long), `Cancel`.
@@ -244,8 +247,8 @@ from the text below:
   and a request's artifact cards refused (a run's artifact card goes into the bot's chat); the `routines` tools
   (and, from a run, `message_bot`) work as the bot. Stage 5's
   asking and sharing is for the bot's own tasks.
-- **A thread's choice card is answered by a press only**: a message the user types is the coordinator's, so it neither
-  answers the card nor ends it; the chat's Stop doesn't end it either (stopping the task does). The cases are
+- **A thread's choice card is answered by a press in the chat**: a message the user types there is the coordinator's,
+  so it neither answers the card nor ends it (a message the user writes in the thread itself does answer it); the chat's Stop doesn't end it either (stopping the task does). The cases are
   listed in [asking and sharing from a thread](../features/work.md#asking-and-sharing-from-a-thread).
 - **A thread's file and artifact are the bot's** (its files, its Library); only the card or message carries the task.
 
@@ -293,7 +296,7 @@ The same on iPhone, Android, desktop and terminal unless said; where it settles 
   as `Planning`; with none it says `No work`), `↵` on a name opens Details, the task keys are the Details page's, `esc`, `q` or `E` closes.
   Screen `all_work`.
 - **5.** The `Work · <title>` line is on a thread's choice card, file message, voice note and artifact
-  card as on its permission card. A thread's choice card has no **Something else** row: only a press answers it.
+  card as on its permission card. A thread's choice card has no **Something else** row: in the chat only a press answers it.
 - **7.** **Worktree per thread** is a switch in Settings > Workspace, shown only when the host says the bot's folder
   is in a git repository and sends the setting, with the caption `Threads that work at once in this repository each
   get their own branch.` The task's branch is in its thread's transcript header (terminal: `⎇ <branch>` after the
@@ -480,8 +483,8 @@ differs from the text above:
 - **Terminal**: the transcript page has the composer under the steps. `i` or `↵` gives it the keys (so `q`, `T`,
   `X` type), `↵` sends, `⇧↵` / `^j` is a new line, `esc` gives the keys back. What waits shows over the composer
   as in the chat, with the chat's keys: `S` sends the next one now, `D` takes back the last. The heading has `⎇
-  <branch>` or the folder (home as `~`) after the status. A routine's run and another bot's request have no
-  composer and one dim line: `Read only: a routine's run`, `Read only: another bot's request`. The composer's
+  <branch>` or the folder (home as `~`) after the status. Another bot's request has no
+  composer and one dim line: `Read only: another bot's request` (a routine's run takes messages as any thread). The composer's
   placeholder is `Message this thread`. What the thread put in the bot's chat (the entries `app::is_shared` names:
   cards, answered or not, a sign-in, files, voice notes, artifacts) shows among the steps where it came as the chat
   draws it (`view::transcript::shared_entry_lines`): a waiting card whole, with its keys, an answered one as its
@@ -544,8 +547,9 @@ The rules are one set, written three times: `apps/desktop/src/shared/work.ts` (`
   under it. iPhone and Android: they leave the transcript for the chat's tray above the composer, with the same
   two buttons. On the desktop a message that never arrived has Resend and Delete, and one dropped by Stop reads
   `Not sent — stopped`; the phones show the chat's own lines for both.
-- **Read-only threads**: no composer and one quiet line, `Read only: a routine's run` or `Read only: another bot's
-  request`, with Stop beside it while it runs. An own task whose thread is gone (`talk` false) has neither.
+- **Read-only threads**: no composer and one quiet line, `Read only: another bot's request`, with Stop beside it
+  while it runs. A routine's run is not one on a host that lets it take messages (`talk`); an older host's still
+  shows `Read only: a routine's run`. An own task whose thread is gone (`talk` false) has neither.
 - **Where line.** Every client writes the computer's home (`hello.home`) as `~`, with one rule (`homeRelative`,
   the terminal's `tilde`): at a separator boundary only, `/` or `\`; any other path shows whole and is cut in the
   middle.
@@ -557,7 +561,7 @@ The rules are one set, written three times: `apps/desktop/src/shared/work.ts` (`
 **What no test covers.** The desktop's Playwright spec (`e2e/work.spec.ts`) and the phones' Maestro flow
 (`apps/maestro/tasks.yaml`) walk opening a thread from its row, writing to a working thread (the message waits,
 Send now and Remove show) and, on the desktop, reopening a done task, a card's line in an open thread that shows
-the card in the chat and turns `Answered` once it is answered there, and a routine run's read-only line. Neither
+the card in the chat and turns `Answered` once it is answered there, and writing to a routine's run. Neither
 has a step for: copying the path from the header, the git state line and its button, Escape, Resend of a failed
 message, a shared line on the phones, or a Windows path in the where line.
 Whether a real iPhone, a real Android phone, and the desktop on Linux and Windows were looked at is not recorded

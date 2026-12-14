@@ -68,5 +68,5 @@ export const modeIcon = ({ id, label }: Pick<ModeChoice, 'id' | 'label'>) =>
       : /plan/i.test(label) ? 'list.bullet.clipboard'
         : /read/i.test(label) ? 'eye'
           : /edit/i.test(label) ? 'pencil'
-            : /bypass|full|danger|yolo/i.test(label) ? 'exclamationmark.shield'
+            : /bypass|full|danger|yolo|turbo/i.test(label) ? 'exclamationmark.shield'
               : 'shield'

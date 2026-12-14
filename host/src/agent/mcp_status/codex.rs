@@ -19,10 +19,11 @@ const APPS_SERVER: &str = "codex_apps";
 const OPENAI_OWN: &str = "connector_openai_";
 const APPS_ORIGIN: &str = "https://chatgpt.com";
 
+/// The servers, and whether the account's list was read (false: `app/list` failed, its group is missing).
 pub(super) async fn read(
     env: Vec<(String, String)>,
     include_account: bool,
-) -> Result<Vec<Server>, (Failure, anyhow::Error)> {
+) -> Result<(Vec<Server>, bool), (Failure, anyhow::Error)> {
     if codync_agent::backends::agent_checks_off() {
         return Err((Failure::Unavailable, anyhow!("agent checks are off")));
     }
@@ -39,32 +40,31 @@ pub(super) async fn read(
     }
 }
 
-async fn ask_all(client: &Acp) -> Result<Vec<Server>> {
+async fn ask_all(client: &Acp) -> Result<(Vec<Server>, bool)> {
     ask(client, true).await
 }
 
-async fn ask_shared(client: &Acp) -> Result<Vec<Server>> {
+async fn ask_shared(client: &Acp) -> Result<(Vec<Server>, bool)> {
     ask(client, false).await
 }
 
-async fn ask(client: &Acp, include_account: bool) -> Result<Vec<Server>> {
+async fn ask(client: &Acp, include_account: bool) -> Result<(Vec<Server>, bool)> {
     // `toolsAndAuthOnly`: each server's tools and sign-in, not the resources (3 MB for 10 servers).
     let status = json!({"detail": "toolsAndAuthOnly"});
     if !include_account {
         let configured_servers = pages(client, "mcpServerStatus/list", status).await?;
-        return Ok(configured(&configured_servers));
+        return Ok((configured(&configured_servers), true));
     }
     let (listed, configured_servers) =
         tokio::join!(pages(client, "app/list", json!({})), pages(client, "mcpServerStatus/list", status));
-    let mut servers = match listed {
-        Ok(listed) => apps(&listed),
+    let configured_servers = configured(&configured_servers?);
+    match listed {
+        Ok(listed) => Ok((apps(&listed).into_iter().chain(configured_servers).collect(), true)),
         Err(error) => {
-            tracing::debug!(error = format!("{error:#}"), "Codex app/list failed; returning shared MCP servers only");
-            Vec::new()
+            tracing::info!(error = format!("{error:#}"), "Codex app/list failed; the account's last list stays");
+            Ok((configured_servers, false))
         }
-    };
-    servers.extend(configured(&configured_servers?));
-    Ok(servers)
+    }
 }
 
 /// Every `data` entry of a paged list.

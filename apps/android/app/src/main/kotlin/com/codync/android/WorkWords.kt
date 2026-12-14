@@ -100,9 +100,13 @@ internal fun outsideLine(bot: Bot, tr: (String) -> String): String = when {
 internal fun startedByLine(task: WorkTask, tr: (String) -> String): String? =
     task.startedBy?.label?.takeIf { it.isNotEmpty() }?.let { tr("Started by {name} (MCP)").replace("{name}", it) }
 
-/** The group chat its bot started it from, under the thread's title; null for any other. */
-internal fun groupLine(task: WorkTask, tr: (String) -> String): String? =
-    task.group?.name?.takeIf { it.isNotEmpty() }?.let { fill(tr("From group {name}"), "name" to it) }
+/** The group chat, or the conversation with another bot (one of [bots]), its bot started it from, under the thread's
+ *  title; null for any other. */
+internal fun groupLine(task: WorkTask, tr: (String) -> String, bots: List<Bot> = emptyList()): String? {
+    val from = task.group?.takeIf { it.name.isNotEmpty() } ?: return null
+    val conversation = bots.any { it.id == from.id && it.conversation != null }
+    return fill(tr(if (conversation) "From conversation {name}" else "From group {name}"), "name" to from.name)
+}
 
 /** A member's line about its task in a group, as its bubble shows it: how the task stands (the template translated first,
  *  then the title, which is content), and what it reported under it. */
@@ -124,11 +128,12 @@ internal fun waitText(task: WorkTask, tr: (String) -> String, clock: (Long) -> S
 }
 
 /**
- * Why a thread that takes no message has no composer: a routine's run and another bot's request have an owner already.
+ * Why a thread that takes no message has no composer: another bot's request has an owner already, and so does a routine's
+ * run on an older host (`routineRunsTalk` false; on a current one a run that takes no message has no thread yet).
  * Null for the bot's own task (it takes messages, or has no thread to write to yet): nothing to say.
  */
-internal fun readOnlyLine(task: WorkTask): String? = when (task.source?.kind) {
-    SourceKind.Routine -> "Read only: a routine's run"
+internal fun readOnlyLine(task: WorkTask, routineRunsTalk: Boolean): String? = when (task.source?.kind) {
+    SourceKind.Routine -> if (routineRunsTalk) null else "Read only: a routine's run"
     SourceKind.Request -> "Read only: another bot's request"
     null -> null
 }
@@ -142,6 +147,7 @@ internal fun phaseWords(task: WorkTask): String? = when (task.phase) {
     ThreadPhase.Awaiting -> when (task.awaiting) {
         ThreadAwaiting.User -> "Needs you"
         ThreadAwaiting.Chat -> "Waiting for the chat's answer"
+        ThreadAwaiting.Thread -> "Waiting for another thread"
         ThreadAwaiting.Resend -> "Waiting to resend"
         null -> null
     }

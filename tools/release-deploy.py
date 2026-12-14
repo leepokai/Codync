@@ -1,36 +1,39 @@
 #!/usr/bin/env python3
-"""Deploy a release's Cloudflare Workers to production, the same steps every time, rolling back what breaks.
+"""Deploy a Cloudflare Worker (cloud/, relay/, discord/) from a commit that is already on dev or main, the same steps every time, rolling back what breaks.
 
-python3 tools/release-deploy.py cloud --pr N --sha SHA [--dir WORKTREE] [--dry-run]
-python3 tools/release-deploy.py relay|discord --merge-commit SHA [--dir WORKTREE] [--dry-run]
+python3 tools/release-deploy.py cloud [--env dev|main] [--sha SHA] [--dir WORKTREE] [--no-install] [--dry-run]
+python3 tools/release-deploy.py relay|discord [--sha SHA] ...      (main only: they have no dev environment)
 
-cloud runs before the release PR merges (the merge tags the release and hosts update themselves within minutes, so
-a host must never meet an older cloud): it rechecks the gate on the PR (tools/pr-gate.py: the head is still SHA, CI
-passed, Greptile scored SHA 4/5 or more; nothing is approved), checks merging main leaves cloud/ as SHA has it,
-probes every route in cloud/src/index.ts on the live Worker, applies the pending D1 migrations (restore point
-first), notes the live version, runs `npm run deploy:main` from SHA, and probes again: a new route must answer
-(401 without credentials, not the router's own 404) and an old one as before. relay and discord run after the
-merge, only when the merge commit changed them, from origin/main, with their fixed check. A deploy whose checks fail
-is rolled back to the version noted before it. Migrations are never rolled back: they are additive.
+GitHub Actions runs it after every push to dev (cloud, dev) and to main (cloud, relay, discord) with the
+environment's own Cloudflare token (.github/workflows/cloudflare-deploy.yml); by hand it is the same command.
+The commit (default: the worktree's HEAD) is compared with the commit the live Worker's version message names
+(`release <sha>`), not with the previous merge: a deploy that failed is retried by the next run even when that run
+changed nothing in the folder. Same folder as the live one: not_changed. Otherwise it probes every route in
+cloud/src/index.ts on the live Worker, applies the pending D1 migrations (restore point first), notes the live
+version, runs the target's deploy script (`npm run deploy:main`, `deploy:dev` or `deploy`) from SHA, and probes
+again: a new route must answer (401 without credentials, not the router's own 404) and an old one as before.
+A deploy whose checks fail is rolled back to the version noted before it. Migrations are never rolled back: they
+are additive.
 
---dry-run changes nothing: it prints the plan (the cloud/ diff between the live deploy and SHA, the migrations to
-apply, the routes added and removed) and exits as the real run's checks before any change would (0 or 1). It works
-without a wrangler login, then from git alone. --dir is the release worktree (default: this checkout); a real run
-detaches it at the commit it deploys and refuses when the target's folder has uncommitted changes.
+--no-install: the packages were installed by an earlier job that holds no token (the deploy job never runs
+`npm ci`); the script refuses when node_modules is missing. --dry-run changes nothing: it prints the plan (the
+folder's diff from the live deploy, the migrations to apply, the routes added and removed) and exits as the real
+run's checks before any change would (0 or 1). It works without a wrangler login, then from git alone. --dir is
+the worktree (default: this checkout); a real run detaches it at the commit it deploys and refuses when the
+target's folder has uncommitted changes.
 
 Prints progress on stderr and one JSON object on the last stdout line; its `production` field says what production
-went through. Exit 0: deployed, not changed, or (dry run) the plan. 1: refused, production untouched (gate not
-ready, head moved, merge would change cloud/, a route it can't probe, dirty tree, wrangler not signed in, npm ci
-failed). 2: failed with the live Worker unchanged (a migration or the deploy failed; migrations that applied stay).
-3: rolled back (the new version failed its checks; the noted version is live again and passes them). 4: broken,
-needs a person now (the rollback or its checks failed). 64: bad arguments.
+went through. Exit 0: deployed, not changed, or (dry run) the plan. 1: refused, production untouched (a commit that
+is not here, a route it can't probe, dirty tree, wrangler not signed in, npm ci failed). 2: failed with the live
+Worker unchanged (a migration or the deploy failed; migrations that applied stay). 3: rolled back (the new version
+failed its checks; the noted version is live again and passes them). 4: broken, needs a person now (the rollback or
+its checks failed). 64: bad arguments.
 """
 
 from __future__ import annotations
 
 import argparse
 import http.client
-import importlib.util
 import json
 import os
 import pathlib
@@ -73,18 +76,18 @@ class Target:
     dir: str
     deploy: str
     origin: str
-    pre_merge: bool  # deploys the gated PR head before the merge (else origin/main after it)
     checks: tuple[tuple[str, str, Check], ...]  # (method, path, check): its fixed probes
     routes_file: str | None = None  # its routes table: every route in it is probed
     d1: str | None = None  # its D1 database; migrations in <dir>/migrations/
 
 
 TARGETS = {
-    "cloud": Target("cloud", "deploy:main", "https://api.codync.dev", pre_merge=True,
-                    checks=(("GET", "/v1/health", health),), routes_file="cloud/src/index.ts", d1="codync"),
-    "relay": Target("relay", "deploy", "https://push.codync.dev", pre_merge=False, checks=(("GET", "/health", health),)),
-    "discord": Target("discord", "deploy", "https://discord.codync.dev", pre_merge=False,
-                      checks=(("GET", "/", discord_authorize),)),
+    ("cloud", "main"): Target("cloud", "deploy:main", "https://api.codync.dev", checks=(("GET", "/v1/health", health),),
+                              routes_file="cloud/src/index.ts", d1="codync"),
+    ("cloud", "dev"): Target("cloud", "deploy:dev", "https://dev-api.codync.dev", checks=(("GET", "/v1/health", health),),
+                             routes_file="cloud/src/index.ts", d1="codync-dev"),
+    ("relay", "main"): Target("relay", "deploy", "https://push.codync.dev", checks=(("GET", "/health", health),)),
+    ("discord", "main"): Target("discord", "deploy", "https://discord.codync.dev", checks=(("GET", "/", discord_authorize),)),
 }
 
 
@@ -118,9 +121,14 @@ def git(root, *args, ok=(0,)):
     return run(["git", *args], root, ok=ok)
 
 
+# --env <name> for every wrangler call of a dev run: the dev Worker and its database are `[env.dev]` in wrangler.toml
+# (set once, by main()).
+WRANGLER_ENV: list[str] = []
+
+
 def wrangler(cwd, *args):
     # CI=1: wrangler skips its confirmation prompts (migrations apply), as it does in any non-interactive run.
-    return run(["npx", "--no-install", "wrangler", *args], cwd, env={"CI": "1"}).stdout
+    return run(["npx", "--no-install", "wrangler", *args, *WRANGLER_ENV], cwd, env={"CI": "1"}).stdout
 
 
 def tail(e):
@@ -271,78 +279,32 @@ def live_version(cwd):
     return {"id": version, "sha": m[1] if m else None}
 
 
-def load_gate():
-    spec = importlib.util.spec_from_file_location("pr_gate", pathlib.Path(__file__).with_name("pr-gate.py"))
-    gate = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(gate)
-    return gate
-
-
-def check_gate(pr, sha, tries=7):
-    """The gate as tools/pr-gate.py decides it, without its approvals; a gate not yet settled (GitHub recomputing
-    mergeable) is read again for up to a minute."""
-    gate = load_gate()
-    for attempt in range(tries):
-        try:
-            s = gate.state(pr, None)  # no expected head: pr-gate approves nothing
-        except subprocess.CalledProcessError as e:
-            raise Stop("refused", f"reading PR #{pr}'s gate failed: {(e.stderr or str(e)).strip()}") from e
-        if s["ready"] or s["settled"] or s["head"] != sha or attempt == tries - 1:
-            break
-        time.sleep(10)
-    if s["head"] != sha:
-        raise Stop("refused", f"PR #{pr}'s head moved to {s['head']}, not the gated {sha}")
-    if not s["ready"]:
-        g = s["greptile"]
-        raise Stop("refused", f"PR #{pr}'s gate does not pass on {sha}: ci {s['ci']} {s['failing']}, mergeable "
-                              f"{s['mergeable']}, Greptile {g['score']} on {g['commit']}")
-    return "passed on " + sha
-
-
-def merge_keeps(root, sha, folder):
-    """Merging origin/main into SHA leaves `folder` as SHA has it (else the deploy would not be what main gets)."""
-    tree = git(root, "merge-tree", "--write-tree", "origin/main", sha, ok=(0, 1))
-    if tree.returncode:
-        raise Stop("refused", f"origin/main does not merge cleanly into {sha}")
-    same = git(root, "diff", "--quiet", sha, tree.stdout.split()[0], "--", folder, ok=(0, 1)).returncode == 0
-    if not same:
-        raise Stop("refused", f"merging origin/main into {sha} changes {folder}/: merge main into the release branch and gate again")
-
-
-def resolve_commit(a, root, t, result):
-    """The commit to deploy: the gated head before the merge, origin/main after it (Stop when the merge left the
-    target as it was)."""
-    if t.pre_merge:
-        result.update(sha=a.sha, pr=a.pr)
-        if git(root, "cat-file", "-e", a.sha + "^{commit}", ok=(0, 1, 128)).returncode:
-            raise Stop("refused", f"{a.sha} is not a commit in {root}")
-        result["gate"] = check_gate(a.pr, a.sha)
-        merge_keeps(root, a.sha, t.dir)
-        return a.sha
-    m = a.merge_commit
-    if git(root, "merge-base", "--is-ancestor", m, "origin/main", ok=(0, 1, 128)).returncode:
-        raise Stop("refused", f"{m} is not on origin/main")
-    changed = git(root, "diff", "--quiet", m + "^1", m, "--", t.dir, ok=(0, 1, 128)).returncode
-    if changed not in (0, 1):
-        raise Stop("refused", f"cannot diff {m}^1..{m}")
-    sha = git(root, "rev-parse", "origin/main").stdout.strip()
-    result.update(sha=sha, merge_commit=m)
-    if not changed:
-        raise Stop("not_changed", f"{m} does not change {t.dir}/")
+def resolve_commit(a, root, result):
+    """The commit to deploy: --sha, else the worktree's HEAD."""
+    sha = a.sha or git(root, "rev-parse", "HEAD").stdout.strip()
+    if git(root, "cat-file", "-e", sha + "^{commit}", ok=(0, 1, 128)).returncode:
+        raise Stop("refused", f"{sha} is not a commit in {root}")
+    result["sha"] = sha
     return sha
 
 
-def checkout(root, t, sha, dry_run):
-    """A real run deploys exactly SHA: the worktree is detached there with the target's packages installed. A dry run
-    leaves the worktree as it is and installs them only when they are missing, to read the live version."""
+def checkout(root, t, sha, dry_run, install):
+    """A real run deploys exactly SHA: the worktree is detached there with the target's packages installed (or, with
+    --no-install, found installed: an earlier job without a token did it). A dry run leaves the worktree as it is and
+    installs them only when they are missing, to read the live version."""
     cwd = pathlib.Path(root, t.dir)
+    missing = not cwd.joinpath("node_modules").exists()
     if dry_run:
-        if not cwd.joinpath("node_modules").exists():
+        if missing and install:
             run(["npm", "ci"], str(cwd), ok=range(256))
         return
     if git(root, "status", "--porcelain", "--", t.dir).stdout.strip():
         raise Stop("refused", f"{t.dir}/ has uncommitted changes in {root}")
     git(root, "checkout", "--quiet", "--detach", sha)
+    if not install:
+        if missing:
+            raise Stop("refused", f"--no-install, but {t.dir}/node_modules is missing")
+        return
     try:
         run(["npm", "ci"], str(cwd))
     except subprocess.CalledProcessError as e:
@@ -359,13 +321,13 @@ def read_live(cwd, t, dry_run):
         return None
 
 
-def diff_basis(root, t, live, merge_commit):
-    """The commit the live version names, when this checkout has it; else what production should run before this
-    deploy."""
+def diff_basis(root, live, sha):
+    """(commit, known): the commit the live version names when this checkout has it (known), else the commit's parent,
+    which says nothing about what is live (not known: the deploy goes ahead whatever the folder's diff)."""
     named = (live or {}).get("sha")
     if named and not git(root, "cat-file", "-e", named + "^{commit}", ok=(0, 1, 128)).returncode:
-        return named
-    return "origin/main" if t.pre_merge else merge_commit + "^1"
+        return named, True
+    return sha + "^1", False
 
 
 def route_probes(root, t, sha, basis, fixed, result):
@@ -396,15 +358,36 @@ def pending_migrations(root, t, cwd, sha, basis, signed_in):
     return [f.rsplit("/", 1)[1] for f in files if f not in before], f"git: added since {basis}"
 
 
+def skip(a, root, t, basis, detail):
+    """not_changed, but only over a live Worker that passes: a failed rollback leaves a broken version that names its
+    commit, and a green run over it would let the release be tagged."""
+    if not a.dry_run:
+        probes = [Probe(method, path, check=check) for method, path, check in t.checks]
+        if t.routes_file:
+            probes += route_probes(root, t, basis, basis, probes, {})
+        for p in probes:
+            p.new = p.check is None  # nothing to compare with: the route must be there and not fail
+        problems = verify((a.origin or t.origin).rstrip("/"), probes, a.settle)
+        if problems:
+            raise Stop("rollback_failed", f"nothing to deploy, but the live Worker fails its checks ({'; '.join(problems)})")
+    raise Stop("not_changed", detail)
+
+
 def plan(a, root, t, result):
     git(root, "fetch", "--quiet", "origin")
-    sha = resolve_commit(a, root, t, result)
-    checkout(root, t, sha, a.dry_run)
+    sha = resolve_commit(a, root, result)
+    checkout(root, t, sha, a.dry_run, install=not a.no_install)
     cwd = str(pathlib.Path(root, t.dir))
     live = read_live(cwd, t, a.dry_run)
     result["previous_version"] = live["id"] if live else None
-    basis = result["basis"] = diff_basis(root, t, live, a.merge_commit)
-    result["diff"] = git(root, "diff", "--stat", basis, sha, "--", t.dir).stdout.strip() or "no change"
+    basis, known = diff_basis(root, live, sha)
+    result["basis"] = basis
+    result["diff"] = git(root, "diff", "--stat", basis, sha, "--", t.dir, ok=(0, 1, 128)).stdout.strip() or "no change"
+    if known and git(root, "diff", "--quiet", basis, sha, "--", t.dir, ok=(0, 1)).returncode == 0:
+        skip(a, root, t, basis, f"{t.dir}/ at {sha} is what the live Worker already runs ({basis})")
+    # A rerun of an older run must not put older code over a newer deploy (hosts already out may need its routes).
+    if known and basis != sha and git(root, "merge-base", "--is-ancestor", sha, basis, ok=(0, 1)).returncode == 0:
+        skip(a, root, t, basis, f"the live Worker already runs {basis}, which is newer than {sha}")
     probes = [Probe(method, path, check=check) for method, path, check in t.checks]
     if t.routes_file:
         probes += route_probes(root, t, sha, basis, probes, result)
@@ -483,6 +466,8 @@ def production(status, target, result):
     else:
         migrations = ""
     previous = result.get("previous_version")
+    if status == "rollback_failed" and result["stage"] == "untouched":
+        return f"URGENT: the live {target} Worker ({previous}) fails its checks; fix it before anything else"
     return {
         "deployed": f"{result.get('version')} is live, replacing {previous}",
         "not_changed": "untouched: nothing to deploy",
@@ -504,30 +489,30 @@ class Args(argparse.ArgumentParser):
 
 def parse(argv):
     p = Args(description=__doc__.splitlines()[0])
-    p.add_argument("target", choices=TARGETS)
-    p.add_argument("--pr", type=int)
-    p.add_argument("--sha")
-    p.add_argument("--merge-commit")
+    p.add_argument("target", choices=sorted({name for name, _ in TARGETS}))
+    p.add_argument("--env", choices=("dev", "main"), default="main")
+    p.add_argument("--sha", help="the commit to deploy (default: the worktree's HEAD)")
     p.add_argument("--dir", default=".")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--no-install", action="store_true", help="the packages are installed already (a job without a token did it)")
     p.add_argument("--origin", help="probe this origin instead of the target's production one (tests, a local Worker)")
     p.add_argument("--settle", type=int, default=90, metavar="SECONDS", help="how long a new version may take to pass")
     a = p.parse_args(argv)
-    t = TARGETS[a.target]
-    if t.pre_merge and not (a.pr and a.sha and SHA.match(a.sha)):
-        p.error(f"{a.target} needs --pr and a full --sha")
-    if not t.pre_merge and not (a.merge_commit and SHA.match(a.merge_commit)):
-        p.error(f"{a.target} needs a full --merge-commit")
+    if (a.target, a.env) not in TARGETS:
+        p.error(f"{a.target} has no {a.env} environment")
+    if a.sha and not SHA.match(a.sha):
+        p.error("--sha needs a full commit sha")
     return a
 
 
 def main(argv=None):
     a = parse(argv)
-    t = TARGETS[a.target]
+    t = TARGETS[(a.target, a.env)]
     origin = (a.origin or t.origin).rstrip("/")
+    WRANGLER_ENV[:] = ["--env", "dev"] if a.env == "dev" else []
     root = run(["git", "rev-parse", "--show-toplevel"], a.dir).stdout.strip()
 
-    result = {"target": a.target, "mode": "dry_run" if a.dry_run else "deploy", "stage": "untouched",
+    result = {"target": a.target, "env": a.env, "mode": "dry_run" if a.dry_run else "deploy", "stage": "untouched",
               "migrations_pending": [], "migrations_applied": []}
     try:
         p = plan(a, root, t, result)

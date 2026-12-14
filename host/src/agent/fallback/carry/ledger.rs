@@ -4,6 +4,7 @@
 //! here: standing rules reach every session through the bot's memory, and the handoff repeats the user's own
 //! messages. Design: `docs/features/agent-fallback.md`.
 
+use crate::prompt::{Element, Tag};
 use crate::store::Entry;
 use codync_agent::acp::truncate;
 
@@ -62,8 +63,9 @@ impl Ledger {
         Self { files: files(tools), commands: commands(tools), running: servers.iter().map(running).collect() }
     }
 
-    /// The ledger as the next agent reads it; `None` when the agents before left nothing.
-    pub fn render(&self) -> Option<String> {
+    /// The ledger as the next agent reads it; `None` when the agents before left nothing. Its lines are paths and
+    /// commands the agents wrote, so they go in as data.
+    pub fn render(&self) -> Option<Element> {
         let sections = [
             section("Files changed, newest first:", self.files.iter().map(Changed::line), FILES),
             section("Commands run, failed ones first:", self.commands.iter().map(Command::line), COMMANDS),
@@ -71,10 +73,9 @@ impl Ledger {
         ];
         let sections: Vec<String> = sections.into_iter().flatten().collect();
         (!sections.is_empty()).then(|| {
-            format!(
-                "<ledger>\nWhat the agents before you left behind, read from this chat's tool calls. It's an index, not the contents: read a file before you change it, and check a result before you rely on it.\n{}\n</ledger>",
-                sections.join("\n")
-            )
+            Element::new(Tag::Ledger)
+                .ours("What the agents before you left behind, read from this chat's tool calls. It's an index, not the contents: read a file before you change it, and check a result before you rely on it.")
+                .data(&sections.join("\n"))
         })
     }
 }

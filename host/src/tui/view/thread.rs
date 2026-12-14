@@ -8,7 +8,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 
-use super::super::app::{App, Bot, Entry, Folder, Kind, Source, WorkStatus, WorkTask, nested, tilde};
+use super::super::app::{App, Bot, Entry, Folder, Kind, WorkStatus, WorkTask, nested, tilde};
 use super::super::l10n::{fill, tr};
 use super::super::manage::{Fetched, PlanLink, ThreadSheet};
 use super::super::md::{self, truncate};
@@ -23,6 +23,7 @@ use super::transcript::shared_entry_lines;
 use super::work::{mark, pull_style, standing};
 use crate::chat::work::pull::{Checks, Pull, State};
 use crate::usage::{Level, Ring};
+use codync_mem::compaction::Threshold;
 
 /// A thread's plan ring as the heading says it, "Weekly 42% used", its window named as the apps' Usage names it
 /// ("Session" for the 5-hour one, the model for a model's own week): amber near the limit, coral used up; grey, then
@@ -63,6 +64,10 @@ fn plan_heading(task: &WorkTask, links: &[PlanLink], picked: Option<usize>) -> V
             line.push(Span::styled(format!(" · {}", tr(hold.explained())), t.dim.patch(t.panel)));
         }
         out.push(Line::from(line));
+        if let Some(reason) = &task.sandbox_reason {
+            let text = fill(super::super::app::UNISOLATED, &[("reason", reason)]);
+            out.push(Line::from(Span::styled(format!("  {}", tr(&text)), t.dim.patch(t.panel))));
+        }
     }
     for (i, link) in links.iter().enumerate() {
         let on = picked == Some(i);
@@ -106,14 +111,6 @@ fn pull_words(pr: &Pull) -> (String, String) {
     (format!("#{}", pr.number), format!("{state}{checks}"))
 }
 
-/// Why a task's thread takes no message, where a client says so: its result has an owner already.
-fn read_only(task: &WorkTask) -> Option<Cow<'static, str>> {
-    Some(match task.source.as_ref()? {
-        Source::Routine => tr("Read only: a routine's run"),
-        Source::Request(_) => tr("Read only: another bot's request"),
-    })
-}
-
 /// What the transcript's keys are for.
 #[derive(Clone, Copy)]
 enum Keys {
@@ -142,6 +139,20 @@ impl FallbackKeys {
     }
 }
 
+/// What the page's keys change of the thread's settings: `change`, `m` / `v` / `c` its permissions, Fast mode and
+/// summarize setting; `follow`, `U` the bot's settings again, where it keeps any of its own.
+#[derive(Clone, Copy, Default)]
+struct OptionKeys {
+    change: bool,
+    follow: bool,
+}
+
+impl OptionKeys {
+    fn of(app: &App, task: &WorkTask) -> Self {
+        app.thread_options_of(task).map_or_else(Self::default, |p| Self { change: true, follow: p.own })
+    }
+}
+
 /// What a plan thread's page offers: `plan`, its plan, which `P` shows; `links`, heading links `l` picks.
 #[derive(Clone, Copy, Default)]
 struct PlanKeys {
@@ -150,8 +161,17 @@ struct PlanKeys {
 }
 
 /// The transcript's keys, on its last line; `pr`: the thread is tied to a pull request, which `p` opens; `renames`: `R`
-/// names it anew; `fallback`: what it does about its fallback; `plan`: what it has of a plan's.
-fn thread_keys(live: bool, pr: bool, renames: bool, keys: Keys, fallback: FallbackKeys, plan: PlanKeys) -> String {
+/// names it anew; `fallback`: what it does about its fallback; `plan`: what it has of a plan's; `options`: what it changes
+/// of its settings.
+fn thread_keys(
+    live: bool,
+    pr: bool,
+    renames: bool,
+    keys: Keys,
+    fallback: FallbackKeys,
+    plan: PlanKeys,
+    options: OptionKeys,
+) -> String {
     let lines = match keys {
         Keys::Typing => return format!(" ↵ {} · esc", if live { "sends after this turn" } else { "sends" }),
         Keys::Picked { opens, saves } => {
@@ -165,6 +185,8 @@ fn thread_keys(live: bool, pr: bool, renames: bool, keys: Keys, fallback: Fallba
     let stop = if fallback.resend { Some(tr("X cancels the resend")) } else { live.then(|| tr("X stops")) };
     let back = fallback.back.then(|| tr("b switches back"));
     let follow = fallback.follow.then(|| tr("F follows the bot"));
+    let change = options.change.then(|| tr("m permissions · v Fast · c summarize"));
+    let own = options.follow.then(|| tr("U uses the bot's settings"));
     let tab = lines.then_some(Cow::Borrowed("tab picks a card or file"));
     let shows = plan.plan.then(|| tr("P the plan"));
     let link = plan.links.then(|| tr("l picks a link"));
@@ -174,6 +196,8 @@ fn thread_keys(live: bool, pr: bool, renames: bool, keys: Keys, fallback: Fallba
         .into_iter()
         .chain(back)
         .chain(follow)
+        .chain(change)
+        .chain(own)
         .chain(shows)
         .chain(link)
         .chain(tab)
@@ -257,14 +281,32 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         if let Some(title) = super::fallbacks::thread_step_title(app, task) {
             line.push(Span::styled(format!(" · {title}"), t.amber.patch(t.panel)));
         }
+        // How it is approved, its Fast mode and summarize setting (`m`, `v`, `c` change them): its bot's threads', or
+        // its own, which says so. A plan thread's read-only line says its own.
+        if let Some(p) = task.permissions.as_ref().filter(|_| !task.is_plan()) {
+            let shown = format!("{}: {}", tr("Permissions"), app.permissions_shown_for(task.thread.as_deref(), p));
+            line.push(Span::styled(format!(" · {shown}"), secondary));
+            if p.fast {
+                line.push(Span::styled(format!(" · {}", tr("Fast mode")), secondary));
+            }
+            if let Some(at) = p.compaction.filter(|at| *at != Threshold::Off) {
+                let shown = format!("{}: {}", tr("Summarize"), super::forms::compaction_label(at, None));
+                line.push(Span::styled(format!(" · {shown}"), secondary));
+            }
+            if p.own {
+                line.push(Span::styled(format!(" · {}", tr("Settings picked for this thread")), t.dim.patch(t.panel)));
+            }
+        }
         if let Some(app) = &task.started_by {
             line.push(Span::styled(
                 format!(" · {}", fill(&tr("Started by {name} (MCP)"), &[("name", app)])),
                 secondary,
             ));
         }
-        if let Some(group) = &task.from_group {
-            line.push(Span::styled(format!(" · {}", fill(&tr("From group {name}"), &[("name", group)])), secondary));
+        if let Some((id, name)) = &task.from_group {
+            let conversation = app.bots.get(id).is_some_and(|b| b.conversation);
+            let from = tr(if conversation { "From conversation {name}" } else { "From group {name}" });
+            line.push(Span::styled(format!(" · {}", fill(&from, &[("name", name)])), secondary));
         }
         // Its pull request's number in its state's color, then the state and checks.
         if let Some(pr) = s.pr(Some(task)) {
@@ -323,20 +365,18 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         &thread_keys(
             live,
             s.pr(task).is_some(),
-            task.is_some_and(|t| app.renames(t)),
+            task.is_some() && app.renames(),
             keys,
             task.map(FallbackKeys::of).unwrap_or_default(),
             PlanKeys { plan: task.is_some_and(|t| t.is_plan() && t.plan_doc.is_some()), links: !links.is_empty() },
+            task.map(|t| OptionKeys::of(app, t)).unwrap_or_default(),
         ),
         t.dim.patch(t.panel),
     );
-    // Between the transcript and the keys: what waits in the thread over its composer, or why it has none.
+    // Between the transcript and the keys: what waits in the thread over its composer.
     let mut bottom = foot;
     if talks {
         bottom = thread_composer(buf, inner, app, s, foot);
-    } else if let Some(why) = task.and_then(read_only) {
-        bottom = foot - 1;
-        put(buf, inner.x, bottom, inner.width, &format!(" {why}"), t.dim.patch(t.panel));
     }
     // Over them: what the thread's agent runs in the background, as a chat's capsule shows its tasks.
     if let Some((what, since)) = task.and_then(|task| task.background.as_ref()) {
@@ -445,8 +485,13 @@ fn detail_lines(app: &App, s: &ThreadSheet, width: usize) -> (Vec<Line<'static>>
     (out, picked)
 }
 
-/// What the thread was told (its task, a later one that follows it): quoted text, not a message of the user's.
+/// What the thread was told (its task, a later one that follows it, another thread's message): quoted text, not a
+/// message of the user's. Another thread's says whose it is above it.
 fn told(out: &mut Vec<Line<'static>>, e: &Entry, width: usize, full: bool) {
+    if let Some(title) = e.data["fromThread"]["title"].as_str() {
+        let from = format!("↪ {}", fill(&tr("From thread {name}"), &[("name", title)]));
+        out.push(Line::from(vec![Span::styled(" ▏ ", theme().dim), Span::styled(from, theme().dim)]));
+    }
     quoted(out, e.text(), width, full);
 }
 
@@ -497,7 +542,8 @@ mod tests {
                 false,
                 Keys::Reading { lines: false },
                 FallbackKeys::default(),
-                PlanKeys::default()
+                PlanKeys::default(),
+                OptionKeys::default()
             )
             .contains("p opens the PR")
         );
@@ -508,7 +554,8 @@ mod tests {
                 false,
                 Keys::Reading { lines: false },
                 FallbackKeys::default(),
-                PlanKeys::default()
+                PlanKeys::default(),
+                OptionKeys::default()
             )
             .contains("PR")
         );
@@ -519,7 +566,8 @@ mod tests {
                 true,
                 Keys::Reading { lines: false },
                 FallbackKeys::default(),
-                PlanKeys::default()
+                PlanKeys::default(),
+                OptionKeys::default()
             )
             .contains("R renames")
         );
@@ -528,15 +576,23 @@ mod tests {
     #[test]
     fn a_thread_on_a_fallback_or_pinned_or_waiting_for_a_limit_hints_its_keys() {
         let reading = Keys::Reading { lines: false };
-        let plain = thread_keys(true, false, false, reading, FallbackKeys::default(), PlanKeys::default());
+        let plain = thread_keys(
+            true,
+            false,
+            false,
+            reading,
+            FallbackKeys::default(),
+            PlanKeys::default(),
+            OptionKeys::default(),
+        );
         assert!(plain.starts_with(" X stops") && !plain.contains("b switches") && !plain.contains("F follows"));
         let on = FallbackKeys { resend: false, back: true, follow: true };
         assert!(
-            thread_keys(true, false, false, reading, on, PlanKeys::default())
+            thread_keys(true, false, false, reading, on, PlanKeys::default(), OptionKeys::default())
                 .starts_with(" X stops · b switches back · F follows the bot")
         );
         let waits = FallbackKeys { resend: true, back: false, follow: false };
-        let keys = thread_keys(true, false, false, reading, waits, PlanKeys::default());
+        let keys = thread_keys(true, false, false, reading, waits, PlanKeys::default(), OptionKeys::default());
         assert!(keys.starts_with(" X cancels the resend") && !keys.contains("X stops"), "{keys}");
     }
 
@@ -747,6 +803,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_heading_names_the_threads_permissions_as_its_agent_lists_them() {
+        let mut app = test_app();
+        let row = |id: &str, permissions: serde_json::Value| {
+            json!({"id": id, "title": "Fix login", "status": "working", "thread": id, "runsOn": "codex",
+                "permissions": permissions})
+        };
+        bot(
+            &mut app,
+            &json!([row("full", json!({"mode": "agent-full-access"})), row("default", json!({"mode": null})),
+                row("own", json!({"mode": "read-only", "own": true})),
+                {"id": "old", "title": "Fix login", "status": "working", "thread": "old"},
+                {"id": "plan", "title": "Fix login", "status": "working", "thread": "plan", "kind": "plan",
+                    "permissions": {"mode": "bypassPermissions"}}]),
+        );
+        let heading = |app: &App, id: &str| {
+            let area = Rect::new(0, 0, 100, 20);
+            let sheet = ThreadSheet::new("a".into(), id.into(), id.into());
+            let mut buf = Buffer::empty(area);
+            thread_details(&mut buf, area, app, &sheet);
+            (0..area.height)
+                .map(|y| (0..100).map(|x| buf[(x, y)].symbol()).collect::<String>())
+                .find(|row| row.contains("Working"))
+                .expect("how it stands")
+                .trim()
+                .trim_matches('│')
+                .trim()
+                .to_owned()
+        };
+        assert_eq!(heading(&app, "full"), "◷ Working · Permissions: agent-full-access", "its id while the list loads");
+        assert_eq!(heading(&app, "default"), "◷ Working · Permissions: Ask me", "the agent's default");
+        let codex = json!({"modes": [{"id": "read-only", "name": "Read-only"}, {"id": "auto", "name": "Auto review"},
+            {"id": "agent-full-access", "name": "Full access"}]});
+        app.modes.insert(("codex".into(), None), crate::tui::app::parse_modes(&codex));
+        assert_eq!(heading(&app, "full"), "◷ Working · Permissions: Full access", "named as Codex lists it");
+        assert_eq!(
+            heading(&app, "own"),
+            "◷ Working · Permissions: Read-only · Settings picked for this thread",
+            "what it was started with says so"
+        );
+        assert_eq!(heading(&app, "old"), "◷ Working", "an older host says nothing");
+        assert!(!heading(&app, "plan").contains("Permissions"), "a plan thread's read-only line says it");
+    }
+
+    #[tokio::test]
     async fn the_transcript_has_a_composer_for_the_bots_own_task_and_says_why_another_has_none() {
         let mut app = test_app();
         app.home = "/Users/me".into();
@@ -754,8 +854,9 @@ mod tests {
             &mut app,
             &json!([{"id": "i", "title": "Fix login", "status": "working", "thread": "thread-1", "talk": true,
                 "folder": "/Users/me/code/app"},
-            {"id": "r", "title": "Digest", "status": "working", "thread": "thread-2", "source": {"kind": "routine"}},
-            {"id": "m", "title": "Review", "status": "done", "thread": "thread-3", "source": {"kind": "request"}}]),
+            {"id": "r", "title": "Digest", "status": "working", "thread": "thread-2", "source": {"kind": "routine"},
+                "talk": true}
+            ]),
         );
         let entry = |seq: i64, data: serde_json::Value| {
             json!({"type": "threadEntry", "rev": seq, "thread": "thread-1", "entry": {"id": format!("t{seq}"),
@@ -791,14 +892,9 @@ mod tests {
         assert!(lines[composer - 1].ends_with("queued · esc · S sends now · D removes · E edits"), "{lines:?}");
         assert_eq!(lines[composer + 1], "↵ sends after this turn · esc");
 
-        // Read-only threads: no composer, one quiet line saying why.
+        // A routine's run takes messages as any thread does.
         let run = draw(&app, &ThreadSheet::new("a".into(), "r".into(), "thread-2".into()));
-        assert!(
-            at(&run, "Read only: a routine's run").is_some() && at(&run, "Message this thread").is_none(),
-            "{run:?}"
-        );
-        let asked = draw(&app, &ThreadSheet::new("a".into(), "m".into(), "thread-3".into()));
-        assert!(at(&asked, "Read only: another bot's request").is_some(), "{asked:?}");
+        assert!(at(&run, "Message this thread").is_some(), "{run:?}");
 
         // What its agent runs in the background: one line over the composer, as a chat's capsule.
         bot(
@@ -883,5 +979,17 @@ mod tests {
         let lines = draw(&app, &ThreadSheet::new("a".into(), "w".into(), "thread-w".into()));
         assert!(at(&lines, "↳ From plan · Plan login · v2").is_some(), "{lines:?}");
         assert!(at(&lines, "Planning").is_none());
+    }
+
+    #[test]
+    fn another_threads_message_says_whose_it_is() {
+        let data = json!({"text": "I split auth.rs.", "from": "host", "fromThread": {"taskId": "t7", "title": "Refactor auth"}});
+        let row = json!({"id": "e1", "botId": "t", "seq": 1, "turn": 1, "kind": "user", "data": data});
+        let (_, entry) = Entry::parse(&row).expect("an entry");
+        let mut out = Vec::new();
+        told(&mut out, &entry, 60, true);
+        let drawn = text(&out);
+        assert!(drawn[0].contains("↪ From thread Refactor auth"), "{drawn:?}");
+        assert!(drawn[1].contains("I split auth.rs."), "{drawn:?}");
     }
 }

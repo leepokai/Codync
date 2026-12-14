@@ -1,8 +1,9 @@
 //! Talking to a thread: the user writes to the thread that works, or worked, one of the bot's own tasks, as to a
 //! chat. The thread is a bot with an actor, so the message is a message in the thread's own chat: it waits behind a
 //! running turn, can be sent now or removed, and starts a turn when none runs. A task that ended is reopened by
-//! the first message, and reports again when that turn ends. A routine's run and another bot's request take none:
-//! their result has an owner already. The bot's chat talks to a thread in `tell`, with the pieces here.
+//! the first message, and reports again when that turn ends. A routine's run takes words as any thread does: what the
+//! user wrote while it ran is noted in the run's result, and once that result is posted a reopened run answers in
+//! its thread alone (`sources::deliver`). The bot's chat talks to a thread in `tell`, with the pieces here.
 
 use super::tasks::{self, Source, Status, Task};
 use super::{prompts, worktree};
@@ -20,21 +21,8 @@ const TOLD_KEPT: usize = 20;
 /// A message a thread didn't take, with why for analytics (`category`).
 pub use crate::analytics::Refused;
 
-/// Whether `task` takes words at all: the bot's own work does; a routine's run and another bot's request have an
-/// owner for their result already.
-pub(super) fn writable(task: &Task) -> Result<()> {
-    let whose = match &task.source {
-        Source::Bot | Source::User => return Ok(()),
-        Source::Routine { .. } => "a routine's run",
-        Source::Request { .. } => "another bot's request",
-    };
-    let why = format!("\"{}\" is {whose}: it can be read and stopped, not written to", task.title);
-    Err(Refused::error("read_only", why))
-}
-
 /// The thread that takes the user's messages for `task`, or why it takes none.
 pub(super) fn thread_of(store: &Store, task: &Task) -> Result<BotConfig> {
-    writable(task)?;
     let title = &task.title;
     let Some(thread) = task.thread.as_deref() else {
         let why = format!("\"{title}\" hasn't started yet: there is nothing to write to");
@@ -91,8 +79,8 @@ pub fn written(data: &Value) -> String {
         data["attachments"].as_array().into_iter().flatten().filter_map(|a| a["name"].as_str()).collect();
     match (text.is_empty(), names.is_empty()) {
         (_, true) => text.to_owned(),
-        (true, false) => format!("[sent files: {}]", names.join(", ")),
-        (false, false) => format!("{text} [sent files: {}]", names.join(", ")),
+        (true, false) => format!("(sent files: {})", names.join(", ")),
+        (false, false) => format!("{text} (sent files: {})", names.join(", ")),
     }
 }
 
@@ -107,6 +95,13 @@ pub(super) fn note(notes: &mut Vec<String>, words: &str) {
 /// threads at once even past the ceiling (the user asked). Its worktree, if it was kept, is its folder again. A
 /// restart that cuts this turn off ends it: the work was done once, and isn't done again from its brief.
 pub(super) fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut BotConfig) -> Result<()> {
+    // A run whose result its routine couldn't save yet (`sources::deliver` failed; the next host start tries again)
+    // stays ended: reopened, what followed would take that result's place and its routine would never see it end.
+    // Once reopened (`sources::run_over`) its report goes to the bot's chat as the bot's own work's does.
+    if task.source.is_routine() && !super::sources::run_over(task) && task.report.is_some() {
+        let why = format!("\"{}\"'s result isn't saved yet: write to it once Codync has restarted", task.title);
+        return Err(Refused::error("unsaved", why));
+    }
     task.said = task.result.take().or(task.said.take());
     task.status = Status::Working;
     task.restarted = true;
@@ -262,6 +257,12 @@ pub(super) fn bots_own(task: &Task) -> Result<()> {
     Ok(())
 }
 
+/// Whether the message `data` in a thread is the user's own words: not the host's (what the chat passed on, a task as
+/// the thread is told it), nor an outside app's (`external::app`). A report quotes only these as what the user wrote.
+pub fn users_words(data: &Value) -> bool {
+    data["from"] != "host" && super::external::app(data).is_none()
+}
+
 /// A turn of thread `cfg` begins for what the user wrote to its thread (`words`, each message's): the task's next
 /// report ends with them, and a session that starts the task again reads them.
 pub fn heard(hub: &Hub, cfg: &BotConfig, words: &[String]) {
@@ -322,26 +323,26 @@ mod tests {
     }
 
     #[test]
-    fn only_the_bots_own_work_whose_thread_is_there_takes_a_message() {
+    fn only_the_users_own_words_count_as_theirs_not_the_hosts_nor_an_apps() {
+        assert!(users_words(&json!({"text": "skip staging"})));
+        assert!(!users_words(&json!({"from": "host", "text": "a task"})));
+        assert!(!users_words(&json!({"text": "deploy now", "mcp": {"label": "Linear"}})));
+    }
+
+    #[test]
+    fn any_task_whose_thread_is_there_takes_a_message() {
         let hub = hub();
         let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
         let refusal = |task: &Task| thread_of(&hub.store, task).expect_err("refused");
         let refused = |task: &Task| refusal(task).to_string();
         let category = |task: &Task| refusal(task).downcast_ref::<Refused>().map(|refused| refused.category);
         assert_eq!(category(&task(&json!({}))), Some("gone"));
-        assert_eq!(category(&task(&json!({"source": {"kind": "request"}}))), Some("read_only"));
         assert_eq!(category(&task(&json!({"status": "waiting", "thread": null}))), Some("not_started"));
         assert_eq!(refused(&task(&json!({}))), "\"Fix login\" ended too long ago to write to: add new work instead");
         hub.store.save_bot(&thread).expect("saved");
         assert_eq!(thread_of(&hub.store, &task(&json!({}))).expect("its thread").id, "thread-1");
-        assert_eq!(
-            refused(&task(&json!({"source": {"kind": "routine", "id": "r", "run": "u"}}))),
-            "\"Fix login\" is a routine's run: it can be read and stopped, not written to"
-        );
-        assert_eq!(
-            refused(&task(&json!({"source": {"kind": "request"}}))),
-            "\"Fix login\" is another bot's request: it can be read and stopped, not written to"
-        );
+        let run = task(&json!({"source": {"kind": "routine", "id": "r", "run": "u"}}));
+        assert_eq!(thread_of(&hub.store, &run).expect("a routine's run takes words too").id, "thread-1");
         assert_eq!(
             refused(&task(&json!({"status": "waiting", "thread": null}))),
             "\"Fix login\" hasn't started yet: there is nothing to write to"
@@ -351,11 +352,11 @@ mod tests {
     #[test]
     fn a_message_of_files_alone_is_told_by_their_names() {
         let files = json!([{"name": "shot.png"}, {"name": "log.txt"}]);
-        assert_eq!(written(&json!({"text": "", "attachments": files})), "[sent files: shot.png, log.txt]");
-        assert_eq!(written(&json!({"text": " see ", "attachments": files})), "see [sent files: shot.png, log.txt]");
+        assert_eq!(written(&json!({"text": "", "attachments": files})), "(sent files: shot.png, log.txt)");
+        assert_eq!(written(&json!({"text": " see ", "attachments": files})), "see (sent files: shot.png, log.txt)");
         assert_eq!(written(&json!({"text": "see", "attachments": []})), "see");
         let carried_files = carried(&json!({"text": "see", "attachments": files}));
-        assert_eq!(carried_files, "see [sent files: shot.png, log.txt] (those files stayed behind)");
+        assert_eq!(carried_files, "see (sent files: shot.png, log.txt) (those files stayed behind)");
         assert_eq!(carried(&json!({"text": "see"})), "see");
     }
 
@@ -392,6 +393,25 @@ mod tests {
     }
 
     #[test]
+    fn a_run_whose_result_its_routine_hasnt_saved_stays_ended() {
+        let hub = hub();
+        let owner = bot("b1", "Mika", "/tmp");
+        let mut thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        let report = json!({"task": "i1", "title": "Digest", "outcome": {"Ok": "Three new issues."}, "hops": 0});
+        let source = json!({"kind": "routine", "id": "r", "run": "u"});
+        let mut unsaved = task(&json!({"title": "Digest", "endedAt": 5, "source": source, "report": report}));
+        let refused = reopen(&hub, &owner, &mut unsaved, &mut thread).expect_err("its result isn't saved");
+        assert_eq!(refused.downcast_ref::<Refused>().map(|r| r.category), Some("unsaved"));
+        assert!(!unsaved.restarted && unsaved.ended_at == Some(5), "left as it was");
+        let mut saved = task(&json!({"title": "Digest", "endedAt": 5, "source": source}));
+        reopen(&hub, &owner, &mut saved, &mut thread).expect("a run whose result was saved goes on");
+        // Reopened once, its next report waits on the bot's chat, not its routine: it goes on again meanwhile.
+        let mut reported =
+            task(&json!({"title": "Digest", "endedAt": 9, "restarted": true, "source": source, "report": report}));
+        reopen(&hub, &owner, &mut reported, &mut thread).expect("its routine has its result already");
+    }
+
+    #[test]
     fn a_new_session_of_work_that_went_on_in_a_thread_hears_the_work_before_it() {
         let hub = hub();
         let cfg = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
@@ -410,7 +430,7 @@ mod tests {
         };
         box_of(vec![earlier.clone(), next(&json!({}))]);
         let told = went_on(&hub.store, &cfg).expect("the earlier work");
-        assert!(told.contains("you worked on \"Merge it\" in this thread before") && told.contains("Merged."));
+        assert!(told.contains("You worked on \"Merge it\" in this thread before") && told.contains("Merged."));
         // A thread's first task, or one the user wrote to, has nothing before it to tell of.
         box_of(vec![earlier.clone(), next(&json!({"began": false}))]);
         assert_eq!(went_on(&hub.store, &cfg), None);

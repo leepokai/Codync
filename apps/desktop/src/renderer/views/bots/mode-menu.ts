@@ -8,7 +8,7 @@ import type { AgentModelsState } from './agent-models'
  *  pick sets the mode; an unlisted one changes nothing. */
 export function useModeMenu(mode: string | null, models: AgentModelsState, set: (mode: string) => void) {
   const tr = useTr()
-  const { choices, selected } = modeChoices(mode, models.catalog)
+  const { choices, selected } = modeChoices(mode, models.modeCatalog)
   const items = (): MenuItem[] => choices.map((c) => ({
     title: c.label, verbatim: !c.codync, icon: modeIcon(c), detail: c.note ?? undefined,
     selected: c.id === selected.id, action: () => { if (c.listed) set(c.id) },

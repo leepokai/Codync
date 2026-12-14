@@ -43,14 +43,16 @@ onFlowComplete:
 - assertNotVisible: "e2e-model"
 - extendedWaitUntil:
     # The summary goes on with the model's options when it has any ("· Medium").
-    visible: "Codex.* · Default.*"
+    visible: "Codex.* · Default(?! login profile).*"
     timeout: 5000
 - runScript:
     file: fallback-edit.js
     env:
       STEP: saved
-# Closed again, so the only open row's model button is the new step's.
-- tapOn: "Codex.* · Default.*"
+# Closed again, so the only open row's model button is the new step's. Not the row's ⋯ button, whose label also
+# names the agent and its login profile ("… · Default login profile fallback actions", Android's "… actions"): the
+# summary goes on past the login profile to the model.
+- tapOn: "Codex.* · Default(?! login profile).*"
 - tapOn: "Add fallback"
 # The new step opens on its agent and model without a tap.
 - extendedWaitUntil:

@@ -28,11 +28,13 @@ export function useAgentMcp(backendId: string, loginProfile: string, enabled: bo
   }, [store, backendId, loginProfile])
 
   useEffect(() => {
+    // The picked login's own answer, offline too: never another login's servers or failure.
+    setMcp(store.cachedMcp(backendId, loginProfile) ?? null)
+    setFailed(false)
     if (!online) {
       setLoading(false)
       return
     }
-    setMcp(store.cachedMcp(backendId, loginProfile) ?? null)
     load(false)
     return () => {
       latest.current++

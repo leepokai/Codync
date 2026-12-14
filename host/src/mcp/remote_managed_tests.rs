@@ -53,7 +53,7 @@ impl Managed {
     }
 
     fn remote(&self) -> Remote {
-        Remote { port: self.port, token: "fixture".into(), connector: "remote".into(), endpoint: Mutex::new(None) }
+        Remote::new(self.port, "fixture".into(), "remote".into())
     }
 
     async fn send(&self, remote: &Remote) -> Result<()> {

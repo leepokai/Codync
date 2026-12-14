@@ -162,6 +162,7 @@ private fun CardRows.serverRow(server: McpServer, key: String, revealed: String?
     val cached = state.mcpStatus[modelListKey(backend.id, profile.ifEmpty { null })]
     LaunchedEffect(backend.id, profile, round, online) {
         if (!online) {
+            failed = false
             refreshing = false
             return@LaunchedEffect
         }

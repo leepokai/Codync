@@ -8,6 +8,8 @@ final class MemoryStore {
     let botId: String
     private let client: () async throws -> HostClient
     var view: MemoryView?
+    /// Each layer's whole `MEMORY.md` (`true`: the shared one); empty when there is none yet.
+    var main: [Bool: String] = [:]
     var error: String?
     /// What the last edit has to say (a save past a cap, a line that changed meanwhile), as an English key.
     var notice: String?
@@ -32,8 +34,12 @@ final class MemoryStore {
         request += 1
         let asked = request
         do {
-            let value = try await client().memory(botId: botId)
+            let host = try await client()
+            let value = try await host.memory(botId: botId)
+            let own = try await host.memoryFile(botId: botId, file: "MEMORY.md", shared: false)
+            let yours = try await host.memoryFile(botId: botId, file: "MEMORY.md", shared: true)
             if asked == request {
+                main = [false: own.content ?? "", true: yours.content ?? ""]
                 view = value
                 error = nil
             }
@@ -79,19 +85,27 @@ final class MemoryStore {
     static let changedMeanwhile = "This changed meanwhile, so nothing was saved. It shows as it is now."
 
     /// A one-field sheet's edit: the host's refusal is thrown for the sheet to show; a file that changed meanwhile
-    /// closes it with a notice on the screen, which shows the file as it is now.
-    func editFromSheet(_ edit: MemoryEdit, shared: Bool) async throws {
+    /// closes it with a notice on the screen, which shows the file as it is now. Whether it was saved.
+    @discardableResult
+    func editFromSheet(_ edit: MemoryEdit, shared: Bool) async throws -> Bool {
         switch await self.edit(edit, shared: shared) {
-        case .saved: break
-        case .conflict: notice = Self.changedMeanwhile
+        case .saved: return true
+        case .conflict:
+            notice = Self.changedMeanwhile
+            return false
         case .failed(let message): throw EditError(message: message)
         }
     }
 
-    /// An edit made from a menu, with no sheet to show a refusal in: it shows as the screen's error.
-    func editInPlace(_ edit: MemoryEdit, shared: Bool) {
+    /// An edit made from a menu, with no sheet to show a refusal in: it shows as the screen's error. `saved` runs
+    /// once it went through.
+    func editInPlace(_ edit: MemoryEdit, shared: Bool, saved: @escaping @MainActor () -> Void = {}) {
         Task {
-            do { try await editFromSheet(edit, shared: shared) } catch { self.error = error.localizedDescription }
+            do {
+                if try await editFromSheet(edit, shared: shared) { saved() }
+            } catch {
+                self.error = error.localizedDescription
+            }
         }
     }
 

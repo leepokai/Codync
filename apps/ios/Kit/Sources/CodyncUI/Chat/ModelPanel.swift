@@ -17,7 +17,8 @@ struct ModelPanel: View {
     @Binding var options: [String: String]
     /// Fast mode, when this place can change it: shown where the agent offers it or it is on.
     var fast: Binding<Bool>?
-    /// The saved bot, for whether its sessions offer Fast mode; nil for a thread without one.
+    /// The saved bot, for whether its sessions offer Fast mode and the sizes its chat is summarized at; nil for a
+    /// thread without one. Its id is sent with the model request when this panel changes that bot's permissions.
     var bot: Bot?
     /// The mode the bot works in (its permissions, `ModeMenu`), where this place can change it.
     var mode: Binding<String?>?
@@ -34,6 +35,8 @@ struct ModelPanel: View {
     /// Fast mode, the summarizing and the permissions are shown as they are, not chosen here (the bot's own settings
     /// while a fallback runs): where they change.
     var locked: String?
+    /// Explicit bot/thread id for scoped permission modes when different from `bot?.id` (e.g. an active thread's `task.thread`).
+    var scopeBotId: String? = nil
     @Environment(BotStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismissModal) private var dismiss
@@ -92,7 +95,7 @@ struct ModelPanel: View {
             .searchable(text: $query, isPresented: $searching, prompt: L10n.tr("Search or enter a model ID"))
             .searchToolbarBehavior(.minimize)
             .showsSystemBar()
-        .task(id: models.key(store, backend: backend, loginProfile: loginProfile)) { await load(refresh: false) }
+        .task(id: models.key(store, backend: backend, loginProfile: loginProfile, botId: scopedBotId)) { await load(refresh: false) }
         // The one in use is never folded away.
         .onChange(of: models.catalog == nil) { unfoldSelected() }
         .onAppear(perform: unfoldSelected)
@@ -250,7 +253,7 @@ struct ModelPanel: View {
                     .frame(minHeight: 32)
                     if let refusal = bot?.fastModeRefusal { Text(refusal).font(.caption).foregroundStyle(Palette.secondary) }
                 }
-                PanelMenus(compaction: compaction, bot: bot, mode: mode, readOnly: readOnly, catalog: models.catalog, locked: locked,
+                PanelMenus(compaction: compaction, bot: bot, mode: mode, readOnly: readOnly, catalog: models.modeCatalog, locked: locked,
                            ownModes: ownModels)
             }
             .padding(14)
@@ -259,8 +262,15 @@ struct ModelPanel: View {
         }
     }
 
+    /// The bot whose permission menu this panel changes. A plan thread reads permissions as Read only and a fallback
+    /// shows its own settings as they are (`locked`), so neither asks for bot-specific modes.
+    private var scopedBotId: String? {
+        guard mode != nil, !readOnly, locked == nil else { return nil }
+        return scopeBotId ?? bot?.id
+    }
+
     private func load(refresh: Bool) async {
-        await models.load(store, backend: backend, loginProfile: loginProfile, refresh: refresh, animation: Motion.reduced(Motion.fade, reduceMotion))
+        await models.load(store, backend: backend, loginProfile: loginProfile, botId: scopedBotId, refresh: refresh, animation: Motion.reduced(Motion.fade, reduceMotion))
     }
 
     private func unfoldSelected() {

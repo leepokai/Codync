@@ -19,6 +19,8 @@ public extension WorkTask {
         case gate
         /// The agent can't be held, so it works on a throwaway copy of the folder.
         case copy
+        /// The OS sandbox: the agent keeps its usual mode, and nothing it runs can change the folder.
+        case sandbox
 
         /// What a tap on the read-only line says (a phrase to look up).
         public var explanation: String {
@@ -26,8 +28,20 @@ public extension WorkTask {
             case .mode: "The agent's read-only mode and Codync's check keep it from changing anything."
             case .gate: "Codync answers every request it makes: only reading and read-only commands go through."
             case .copy: "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes reaches your files."
+            case .sandbox: "The OS sandbox keeps it from changing your files, and the agent works in its usual mode."
             }
         }
+    }
+
+    /// The line a plan adds to what holds it where the OS sandbox doesn't hold it on this computer: why, translated
+    /// around the host's reason.
+    var unisolatedLine: String? {
+        sandboxReason.map { L10n.fill(L10n.tr("Plan threads aren't isolated by the OS sandbox on this computer: {reason}"), ["reason": $0]) }
+    }
+
+    /// What a tap on a plan's read-only line says: what holds it, and why the OS sandbox doesn't, where it doesn't.
+    var holdExplanation: String {
+        [L10n.tr((hold ?? .mode).explanation), unisolatedLine].compactMap { $0 }.joined(separator: "\n\n")
     }
 
     /// The plan a working task was started from (its row's `fromPlan`): the plan's task and the version it started from.

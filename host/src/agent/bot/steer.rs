@@ -57,7 +57,12 @@ impl Actor {
         let Some(Queued::User { lane, text, .. }) = self.queue.get(at) else { return };
         let own = self.answers_user_in(lane);
         let text = text.clone();
-        if own && self.hand_to_agent(entry_id, &text) {
+        if own && self.hand_to_agent(entry_id.clone(), &text) {
+            return;
+        }
+        // Another thread's message, or Codync's word of a conflict with one, never stops a turn: an agent that can't
+        // take it mid-turn reads it next.
+        if self.hub.store.entry(&entry_id).is_some_and(|e| crate::chat::work::never_interrupts(&e.data)) {
             return;
         }
         self.move_first(at);
@@ -203,7 +208,7 @@ impl Actor {
             self.hub.set_entry_turn(entry_id, self.turn, &e.data);
             // What the user wrote to a thread is in its task's next report, as when it starts a turn (what its chat
             // passed on is not theirs).
-            if self.cfg.is_thread() && e.data["from"] != "host" {
+            if self.cfg.is_thread() && crate::chat::work::users_words(&e.data) {
                 let words = crate::chat::work::written(&e.data);
                 crate::chat::work::heard(&self.hub, &self.cfg, &[words]);
             }
@@ -222,7 +227,7 @@ impl Actor {
             e.data["status"] = json!(RequestStatus::Queued);
             self.hub.set_entry(entry_id, &e.data);
             // What `steered` passed on to the task as heard, which their turn passes on again.
-            if self.cfg.is_thread() && e.data["from"] != "host" {
+            if self.cfg.is_thread() && crate::chat::work::users_words(&e.data) {
                 words.push(e.data["text"].as_str().unwrap_or_default().to_owned());
             }
         }
@@ -297,6 +302,8 @@ impl Actor {
             }
             let Some(moved) = self.hub.add_entry(lane, EntryKind::User, old.turn, &data) else { continue };
             let mut gone = old.data;
+            // No longer waiting: the copy below is (a host restart hands on what still reads queued).
+            gone["status"] = json!(RequestStatus::Cancelled);
             gone["removed"] = true.into();
             self.hub.set_entry(entry_id, &gone);
             *entry_id = moved.id;

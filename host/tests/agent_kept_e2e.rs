@@ -15,10 +15,13 @@ async fn kept_host() -> Host {
 }
 
 async fn kept_bot(host: &Host) -> (String, PathBuf) {
-    let bot = json!({
-        "name": "Kept", "backend": "custom", "command": common::fixture_command("kept_agent.py", ""),
-        "notify": false,
-    });
+    kept_bot_with(host, json!({"command": common::fixture_command("kept_agent.py", "")})).await
+}
+
+/// A kept bot with `fields` set on it (its `command` among them).
+async fn kept_bot_with(host: &Host, fields: Value) -> (String, PathBuf) {
+    let mut bot = json!({"name": "Kept", "backend": "custom", "notify": false});
+    bot.as_object_mut().expect("an object").extend(fields.as_object().expect("an object").clone());
     let id = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     (id, common::folder(&host.home, "Kept"))
 }
@@ -94,6 +97,72 @@ async fn a_turn_goes_on_in_the_same_agent_across_a_host_restart() {
     idle(&host, &bot).await;
 }
 
+/// A kept bot whose agent is out of usage once its turn goes on, with a fallback that answers.
+async fn limited_bot(host: &Host) -> (String, PathBuf) {
+    let standin = common::fixture_command("relay_agent.py", "standin");
+    let command = common::fixture_command("kept_agent.py", "");
+    let (bot, folder) =
+        kept_bot_with(host, json!({"command": command, "fallbacks": [{"backend": "codex", "command": standin}]})).await;
+    std::fs::write(folder.join("limit"), "").expect("write the flag file");
+    (bot, folder)
+}
+
+/// The fallback carried the turn on: it answered, told the user's message, and the chat says why.
+async fn carried_on(host: &Host, bot: &str, reason: &str) {
+    wait_for(host, bot, "the fallback answers", says("standin answered")).await;
+    idle(host, bot).await;
+    let history = entries(host, bot).await;
+    assert!(history.iter().any(|e| e["data"]["agentSwitch"]["reason"] == reason), "{history:#?}");
+    assert!(!history.iter().any(|e| e["kind"] == "notice" && e["data"]["style"] == "error"), "{history:#?}");
+    let prompts = host.log(bot, "standin.jsonl");
+    let prompt = prompts.iter().rfind(|r| r["method"] == "session/prompt").expect("the fallback got a prompt");
+    let text = prompt["params"]["prompt"][0]["text"].as_str().expect("text is a string");
+    assert!(text.contains("go on with it"), "{text}");
+}
+
+#[tokio::test]
+async fn a_turn_taken_over_after_a_restart_still_moves_to_the_fallback_at_a_usage_limit() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = limited_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go on with it"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    host.restart(|_| {}).await;
+    std::fs::write(folder.join("release"), "").unwrap();
+    carried_on(&host, &bot, "usageLimit").await;
+}
+
+#[tokio::test]
+async fn a_turn_resumed_after_a_crash_still_moves_to_the_fallback_at_a_usage_limit() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, _folder) = limited_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go on with it"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    host.crash();
+    host.restart(|_| {}).await;
+    carried_on(&host, &bot, "usageLimit").await;
+}
+
+#[tokio::test]
+async fn a_turn_resumed_after_a_crash_whose_agent_cant_start_moves_to_the_fallback() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = limited_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go on with it"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    host.crash();
+    std::fs::write(folder.join("broken"), "").unwrap();
+    host.restart(|_| {}).await;
+    carried_on(&host, &bot, "notStarting").await;
+}
+
 /// A quota notice streamed before the restart still makes the taken-over turn's refusal a usage limit, not a plain
 /// "declined" (#639).
 #[tokio::test]
@@ -116,6 +185,9 @@ async fn a_quota_notice_before_a_restart_still_ends_the_turn_as_a_usage_limit() 
     .await;
 }
 
+/// The card the agent's permission request waits on is asked again by the next host (its shim sends the request
+/// again): a new card, the old one marked asked again (no buttons, never a dead card), the answer reaching the agent
+/// once.
 #[tokio::test]
 async fn a_permission_the_agent_waits_on_is_asked_again_after_a_restart() {
     if common::python_missing() {
@@ -132,10 +204,77 @@ async fn a_permission_the_agent_waits_on_is_asked_again_after_a_restart() {
     // Unanswered through a second restart too.
     host.restart(|_| {}).await;
     let card = wait_for(&host, &bot, "the card a third time", move |e| pending(e) && e["id"] != again["id"]).await;
+    let history = entries(&host, &bot).await;
+    let cards: Vec<&Value> = history.iter().filter(|e| e["kind"] == "permission").collect();
+    assert_eq!(cards.len(), 3, "{cards:#?}");
+    assert_eq!(cards.iter().filter(|e| pending(e)).count(), 1, "one live card: {cards:#?}");
+    for old in cards.iter().filter(|e| e["id"] != card["id"]) {
+        assert_eq!((&old["data"]["status"], &old["data"]["askedAgain"]), (&json!("expired"), &json!(true)), "{old}");
+    }
     host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
     let reply = wait_for(&host, &bot, "the answer reaches the agent", says("Answered:")).await;
     assert!(reply["data"]["text"].as_str().unwrap().contains("\"allow\""), "{reply}");
+    idle(&host, &bot).await;
+    let answered = entries(&host, &bot).await.iter().filter(|e| says("Answered:")(e)).count();
+    assert_eq!(answered, 1, "the answer reached the agent once");
     assert_eq!(starts(&folder).len(), 1, "no second agent started");
+}
+
+/// The agent's own question (`elicitation/create`) is asked again as its permission request is: a new card, the old
+/// one marked asked again, the answer reaching the agent once.
+#[tokio::test]
+async fn a_question_the_agent_waits_on_is_asked_again_after_a_restart() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) =
+        kept_bot_with(&host, json!({"command": common::fixture_command("elicitation_agent.py", "")})).await;
+    let pending =
+        |e: &Value| e["kind"] == "notice" && e["data"]["decision"] == true && e["data"]["status"] == "pending";
+    host.call("send", json!({"botId": bot, "text": "ASK_CHOICE"})).await;
+    let first = wait_for(&host, &bot, "the question", pending).await;
+
+    host.restart(|_| {}).await;
+    let again = wait_for(&host, &bot, "the question again", pending).await;
+    assert_ne!(again["id"], first["id"], "a new card");
+    let history = entries(&host, &bot).await;
+    let old = history.iter().find(|e| e["id"] == first["id"]).expect("the first card is in the chat");
+    assert_eq!((&old["data"]["status"], &old["data"]["askedAgain"]), (&json!("expired"), &json!(true)), "{old}");
+    host.call("respondDecision", json!({"entryId": again["id"], "option": "sqlite"})).await;
+    wait_for(&host, &bot, "the answer reaches the agent", says("Reply:")).await;
+    idle(&host, &bot).await;
+    let replies: Vec<Value> = std::fs::read_to_string(folder.join("responses.jsonl"))
+        .expect("the agent logged its reply")
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("a JSON line"))
+        .collect();
+    assert_eq!(replies.len(), 1, "the answer reached the agent once: {replies:?}");
+    assert_eq!(replies[0]["result"], json!({"action": "accept", "content": {"answer": "sqlite"}}));
+}
+
+/// A host that crashes keeps no agent, so nothing asks its card again: it is plainly expired, and the turn resumes.
+#[tokio::test]
+async fn a_card_left_by_a_crashed_host_is_expired_not_asked_again() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "ask"})).await;
+    let card =
+        wait_for(&host, &bot, "the card", |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
+    let pid = starts(&folder)[0].clone();
+
+    host.crash();
+    common::eventually("the agent stops with its host", Duration::from_secs(40), async || !common::alive(&pid)).await;
+    host.restart(|_| {}).await;
+    wait_for(&host, &bot, "the turn resumes", says("Resumed.")).await;
+    idle(&host, &bot).await;
+    let history = entries(&host, &bot).await;
+    let old = history.iter().find(|e| e["id"] == card["id"]).expect("the card is in the chat");
+    assert_eq!(old["data"]["status"], "expired", "{old}");
+    assert!(old["data"]["askedAgain"].is_null(), "{old}");
 }
 
 #[tokio::test]
@@ -196,6 +335,7 @@ async fn a_taken_over_turn_keeps_its_number_past_a_queued_message() {
     let (bot, folder) = kept_bot(&host).await;
     host.call("send", json!({"botId": bot, "text": "go with a tool"})).await;
     let started = wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    let pid = starts(&folder)[0].clone();
     // Queued behind the running turn, it holds the turn after it.
     host.call("send", json!({"botId": bot, "text": "later"})).await;
 
@@ -203,7 +343,15 @@ async fn a_taken_over_turn_keeps_its_number_past_a_queued_message() {
     std::fs::write(folder.join("release"), "").unwrap();
     let tool = wait_for(&host, &bot, "the kept turn's tool call", |e| e["kind"] == "tool").await;
     assert_eq!(tool["turn"], started["turn"], "{tool}");
-    assert_eq!(starts(&folder).len(), 1, "no second agent started");
+    // The queued message runs next, in an agent this host starts as the kept turn ends: wait for it instead of racing
+    // it, then count what started.
+    let later = wait_for(&host, &bot, "the queued turn", |e| says("Started.")(e) && e["turn"] != started["turn"]).await;
+    assert!(later["turn"].as_i64() > started["turn"].as_i64(), "{later}");
+    idle(&host, &bot).await;
+    let history = entries(&host, &bot).await;
+    assert!(!history.iter().any(says("Resumed.")), "the kept turn was taken over, not resumed: {history:#?}");
+    let agents = starts(&folder);
+    assert_eq!((agents.len(), agents[0].as_str()), (2, pid.as_str()), "only the queued turn started an agent");
 }
 
 #[tokio::test]
@@ -282,4 +430,85 @@ async fn an_idle_agent_kept_through_a_restart_starts_again_before_its_next_turn(
     common::eventually("the next turn starts", Duration::from_mins(1), async || starts(&folder).len() == 2).await;
     common::eventually("the kept agent stops", Duration::from_secs(40), async || !common::alive(&pid)).await;
     idle(&host, &bot).await;
+}
+
+/// The modes the agent was switched to, in order.
+fn switches(folder: &Path) -> Vec<String> {
+    std::fs::read_to_string(folder.join("modes.log")).unwrap_or_default().lines().map(str::to_owned).collect()
+}
+
+/// A Bypass permissions bot's idle agent kept through a restart, with work in the background, still takes its next
+/// turn in Bypass permissions: the agent lists modes only as a session opens, so the next host holds them as the last
+/// one did. A record from a host that didn't pass them on gets the mode asked for as it is.
+#[tokio::test]
+async fn a_kept_session_keeps_the_bots_mode_across_a_host_restart() {
+    if common::python_missing() {
+        return;
+    }
+    for record_without_modes in [false, true] {
+        let mut host = kept_host().await;
+        let fields = json!({"command": common::fixture_command("kept_agent.py", "modes"), "mode": "bypassPermissions"});
+        let (bot, folder) = kept_bot_with(&host, fields).await;
+        host.call("send", json!({"botId": bot, "text": "bg"})).await;
+        wait_for(&host, &bot, "the turn ends", says("In the background.")).await;
+        idle(&host, &bot).await;
+        assert_eq!(switches(&folder), ["bypassPermissions"], "set once as the session opened");
+        let (pid, bg) = (starts(&folder)[0].clone(), std::fs::read_to_string(folder.join("bg.pid")).unwrap());
+
+        host.restart(|home| {
+            if record_without_modes {
+                let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+                let strip = "UPDATE kv SET v = json_remove(v, '$.modes', '$.mode_set') WHERE k LIKE 'agent.kept.%'";
+                assert_eq!(db.execute(strip, []).unwrap(), 1);
+            }
+        })
+        .await;
+        std::fs::write(folder.join("release"), "").unwrap();
+        host.call("send", json!({"botId": bot, "text": "again"})).await;
+        wait_for(&host, &bot, "the next turn", says("Finished.")).await;
+        idle(&host, &bot).await;
+
+        let history = entries(&host, &bot).await;
+        assert!(!history.iter().any(|e| e["kind"] == "notice" && e["data"]["style"] == "error"), "{history:#?}");
+        assert_eq!(starts(&folder), [pid.as_str()], "the kept agent took the turn");
+        let again = if record_without_modes { vec!["bypassPermissions"; 2] } else { vec!["bypassPermissions"] };
+        assert_eq!(switches(&folder), again, "record without modes: {record_without_modes}");
+        drop(host);
+        common::eventually("the killed host's agent stops", Duration::from_secs(40), async || !common::alive(&pid))
+            .await;
+        common::kill(&bg);
+    }
+}
+
+/// A bot whose mode the last host didn't pass on to its kept session (the bot's row changed, as a thread's is at host
+/// start to follow its bot) is switched to it before its next turn: the session isn't held as already in the bot's mode.
+#[tokio::test]
+async fn a_kept_session_takes_the_mode_its_bot_has_after_the_restart() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let fields = json!({"command": common::fixture_command("kept_agent.py", "modes"), "mode": "bypassPermissions"});
+    let (bot, folder) = kept_bot_with(&host, fields).await;
+    host.call("send", json!({"botId": bot, "text": "bg"})).await;
+    wait_for(&host, &bot, "the turn ends", says("In the background.")).await;
+    idle(&host, &bot).await;
+    let (pid, bg) = (starts(&folder)[0].clone(), std::fs::read_to_string(folder.join("bg.pid")).unwrap());
+
+    host.restart(|home| {
+        let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+        let manual = "UPDATE bots SET config = json_set(config, '$.mode', 'default') WHERE id = ?1";
+        assert_eq!(db.execute(manual, [&bot]).unwrap(), 1);
+    })
+    .await;
+    std::fs::write(folder.join("release"), "").unwrap();
+    host.call("send", json!({"botId": bot, "text": "again"})).await;
+    wait_for(&host, &bot, "the next turn", says("Finished.")).await;
+    idle(&host, &bot).await;
+
+    assert_eq!(starts(&folder), [pid.as_str()], "the kept agent took the turn");
+    assert_eq!(switches(&folder), ["bypassPermissions", "default"]);
+    drop(host);
+    common::eventually("the killed host's agent stops", Duration::from_secs(40), async || !common::alive(&pid)).await;
+    common::kill(&bg);
 }

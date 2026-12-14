@@ -35,12 +35,6 @@ fun artifactQuote(entryId: String, botId: String, artifactId: String, title: Str
 /** The draft of the message box under an artifact, apart from its chat's (deleting the bot drops both). */
 fun artifactDraftKey(botId: String, artifactId: String) = "$botId/artifact/$artifactId"
 
-/** The first host with artifacts and the Library. */
-const val ARTIFACTS_HOST = "2.25.0"
-
-/** Whether the computer's host has the Library; an older one has no `library` method, so the app leaves it out. */
-fun hasLibrary(hostVersion: String?): Boolean = hostVersion != null && !AppVersion.isBelow(hostVersion, ARTIFACTS_HOST)
-
 /** What an artifact card in the chat carries (`data.artifact`): the artifact and the version it announced. */
 @Serializable data class ArtifactCard(val id: String, val title: String = "", val updatedAt: Long = 0)
 

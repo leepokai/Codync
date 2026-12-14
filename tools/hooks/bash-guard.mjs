@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Claude Code PreToolUse hook for Bash (.claude/settings.json): refuses the commands CLAUDE.md rules out, with the
+// Claude Code PreToolUse hook for Bash (.claude/settings.json): refuses the commands AGENTS.md rules out, with the
 // fix in the message. Exit 2 shows the message to the agent, which then uses the fix it names.
 // - `pkill -f "serve --port 19398"` also matches the shell running it (its own command line holds the pattern),
 //   kills that shell and leaves the tool call hanging: once for 7.7 hours.

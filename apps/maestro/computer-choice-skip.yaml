@@ -4,6 +4,7 @@
 # Skipping finishes setup, so it runs on its own fresh setup, apart from `smoke` and computer-choice.
 # One flow for iPhone and Android (docs/guides/test-stack.md):
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags computer-choice-skip apps/maestro
+# maestro-run: not in CI: needs an account that has a computer.
 appId: com.pokai.Codync.ios.dev
 tags:
   - computer-choice-skip

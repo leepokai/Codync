@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { resolve } from 'node:path'
 import { agents, attach, openLoginProfiles } from './sandbox.ts'
 
 // Structural only: what the host's `agentMcp` answers depends on the CLIs and logins this computer has (Claude Code
@@ -26,6 +27,42 @@ test('an agent that has MCP servers per login shows its MCP card, and its picker
     await expect(card).toBeVisible()
   } finally {
     await page.reload() // Leaves Extensions, which would cover what the next spec clicks.
+    await browser.close()
+  }
+})
+
+const fixturePath = resolve(__dirname, 'login-profile-mcp-fixture.tsx').replace(/\\/g, '/')
+const fixture = fixturePath.startsWith('/') ? `/@fs${fixturePath}` : `/@fs/${fixturePath}`
+
+test('offline, picking another login shows its own kept servers, never the last login\'s servers or failure', async () => {
+  const { browser, page } = await attach()
+  try {
+    await page.evaluate(async (path) => {
+      const { mount } = (await import(path)) as typeof import('./login-profile-mcp-fixture.tsx')
+      ;(window as unknown as { __agentMcp: ReturnType<typeof mount> }).__agentMcp = mount()
+    }, fixture)
+    const card = page.locator('.e2e-agent-mcp section.card-section', { hasText: 'MCP servers' })
+    const rows = card.locator('.mcp-row')
+    const failure = card.getByText("Couldn't load this login's connectors.")
+    const pick = async (name: string) => {
+      await card.locator('.choice-picker').click()
+      await page.getByRole('menuitemradio', { name }).click()
+      await expect(page.getByRole('menu')).toHaveCount(0)
+    }
+    await expect(rows).toContainText(['default-server'])
+    await pick('Broken')
+    await expect(failure).toBeVisible()
+    await page.evaluate(() => (window as unknown as { __agentMcp: { goOffline: () => void } }).__agentMcp.goOffline())
+    await pick('Work')
+    await expect(rows).toContainText(['work-server'])
+    await expect(failure).toHaveCount(0)
+    await pick('Default login')
+    await expect(rows).toContainText(['default-server'])
+    await pick('Broken')
+    await expect(rows).toHaveCount(0)
+    await expect(failure).toHaveCount(0)
+  } finally {
+    await page.reload() // Drops the overlay.
     await browser.close()
   }
 })

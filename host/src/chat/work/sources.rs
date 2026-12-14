@@ -1,19 +1,16 @@
-//! Tasks that come from elsewhere than the bot's own `add_task`: a run of one of its routines, and another bot's
-//! `message_bot` request. They wait and start like any task, so the chat stays free and they count under
-//! `maxThreads`. Their result takes no turn of the bot's: a run's last message is the routine's message in the chat,
-//! as a run in the chat posted it, and a request's is the reply the asking bot gets.
+//! Tasks that come from elsewhere than the bot's own `add_task`: a run of one of its routines, and a thread the user
+//! starts. They wait and start like any task, so the chat stays free and they count under `maxThreads`. A run's result
+//! takes no turn of the bot's: its last message is the routine's message in the chat, as a run in the chat posted it.
 
 use super::tasks::{self, FolderKind, Setup, Source, Status, Task};
-use super::{Failure, MAX_BRIEF, MAX_TITLE, NOT_STARTED, dispatch, end, ended};
-use crate::LockExt;
+use super::{Failure, MAX_BRIEF, MAX_TITLE, NOT_STARTED, dispatch, end, ended, prompts};
 use crate::agent::bot::Cmd;
 use crate::analytics::errors::host_error;
 use crate::analytics::{self, Event};
-use crate::chat::team::{BotRequest, no_reply};
 use crate::hub::Hub;
 use crate::routines;
 use crate::store::{BotConfig, EntryKind, Lane, Store};
-use anyhow::{Context as _, Result, anyhow, bail, ensure};
+use anyhow::{Context as _, Result, bail, ensure};
 use codync_network::Access;
 use serde_json::json;
 use std::sync::Arc;
@@ -26,16 +23,10 @@ pub fn source_of(store: &Store, cfg: &BotConfig) -> Source {
     super::task_of(store, cfg).map(|task| task.source).unwrap_or_default()
 }
 
-/// The ceiling a network rule holds thread `cfg`'s turns to: its request's, on another computer's request (`Allow`
-/// for anything else). A request the box no longer holds is held to Ask, so it never works more freely than it got in.
+/// The ceiling thread `cfg`'s turns are held to: an outside app's works at the level it was given, kept on its task
+/// across restarts (`Allow` for anything else).
 pub fn access_of(hub: &Hub, cfg: &BotConfig) -> Access {
-    match super::task_of(&hub.store, cfg) {
-        Some(task) if matches!(task.source, Source::Request { .. }) => {
-            hub.work.requests.locked().get(&task.id).map_or(Access::Ask, BotRequest::access)
-        }
-        // An outside app's thread works at the level it was given, kept on its task across restarts.
-        _ => super::external::of_thread(&hub.store, cfg).map_or(Access::Allow, |by| by.level.ceiling()),
-    }
+    super::external::of_thread(&hub.store, cfg).map_or(Access::Allow, |by| by.level.ceiling())
 }
 
 /// `work_added` for a task that came from `source`.
@@ -176,22 +167,6 @@ pub(super) fn add_thread_by(
     Ok(id)
 }
 
-/// Another bot's request waits in `bot`'s box. One that can't be saved is dropped, which tells the asking bot it
-/// was cancelled.
-pub fn add_request(hub: &Arc<Hub>, bot: &str, request: BotRequest) {
-    let source = Source::Request { id: request.sender().map(str::to_owned) };
-    let task = Task { source, ..Task::waiting(&title(request.quote()), &request.prompt, None, None, 0) };
-    let (id, source) = (task.id.clone(), task.source.clone());
-    hub.work.requests.locked().insert(id.clone(), request);
-    if let Err(error) = put(hub, bot, task) {
-        host_error!(hub, "couldn't put a bot's request in the box", bot, error = format!("{error:#}"));
-        hub.work.requests.locked().remove(&id);
-        return;
-    }
-    added(hub, &source);
-    dispatch(hub, bot);
-}
-
 /// A row's title from `text`: its first line, as long as a title may be.
 fn title(text: &str) -> String {
     let line = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("Request");
@@ -204,12 +179,11 @@ pub fn routines_changed(hub: &Arc<Hub>, bot: &str) {
 }
 
 /// Whether what a waiting `task` came from no longer wants it: its run was cancelled (the routine paused or
-/// deleted), or its request went with the last host process.
+/// deleted).
 pub(super) fn withdrawn(hub: &Hub, task: &Task) -> bool {
     match &task.source {
         Source::Bot | Source::User => false,
         Source::Routine { run, .. } => !hub.routines.waits(run),
-        Source::Request { .. } => !hub.work.requests.locked().contains_key(&task.id),
     }
 }
 
@@ -248,10 +222,6 @@ pub(super) fn begin(hub: &Hub, bot: &str, task: &mut Task) -> Result<Begin> {
             task.brief = prepared.prompt;
             task.setup.cwd = prepared.folder;
         }
-        Source::Request { .. } => match hub.work.requests.locked().get_mut(&task.id) {
-            Some(request) => request.mark_started(),
-            None => return Ok(Begin::Gone),
-        },
     }
     Ok(Begin::Go)
 }
@@ -282,9 +252,10 @@ pub(super) fn watch(hub: &Arc<Hub>, bot: &str, thread: &str, task: &Task) {
 }
 
 /// Ends the routine run `task`, which `thread` took, as past its time limit. None when it ended in time: the thread
-/// may be on a task that followed the run by now, which the limit isn't for.
+/// may be on a task that followed the run by now, or on the run reopened by a message since (`restarted`), which the
+/// limit isn't for.
 fn time_out(tasks: &mut [Task], task: &str, thread: &str) -> Option<Task> {
-    let works = tasks.iter().any(|i| i.id == task && i.status == Status::Working);
+    let works = tasks.iter().any(|i| i.id == task && i.status == Status::Working && !i.restarted);
     works.then(|| end(tasks, thread, super::Outcome::timed_out())).flatten()
 }
 
@@ -295,6 +266,13 @@ pub(super) fn resumed(hub: &Arc<Hub>, cfg: &BotConfig) {
     }
 }
 
+/// Whether `task` is a routine's run that ended and was reopened since by a message to its thread (`thread::reopen`,
+/// the only thing that marks a run `restarted`: a run is never started again after a crash): its result went to its
+/// routine at its first end, and what it comes to now is reported to the bot's chat, as the bot's own work is.
+pub(super) fn run_over(task: &Task) -> bool {
+    task.source.is_routine() && task.restarted
+}
+
 /// Sends what `task` (ended, or stopped while it waited) came to where its source reads it. Whether it arrived:
 /// if not, its report stays for the next host start.
 pub(super) fn deliver(hub: &Hub, bot: &str, task: &Task) -> bool {
@@ -303,13 +281,6 @@ pub(super) fn deliver(hub: &Hub, bot: &str, task: &Task) -> bool {
         Source::Routine { run, .. } => routine_result(hub, bot, task, run)
             .inspect_err(|error| host_error!(hub, "couldn't save a run's result", run, error = format!("{error:#}")))
             .is_ok(),
-        Source::Request { .. } => {
-            let request = hub.work.requests.locked().remove(&task.id);
-            if let Some(request) = request {
-                answer(request, task);
-            }
-            true
-        }
     }
 }
 
@@ -320,7 +291,14 @@ fn routine_result(hub: &Hub, bot: &str, task: &Task, run: &str) -> Result<()> {
     let outcome = task.report.as_ref().map(|report| &report.outcome);
     let (status, detail, text) = match (task.status, task.failure, outcome) {
         (Status::Stopped, ..) | (.., None) => (Run::Cancelled, Some(routines::STOPPED_BY_USER.to_owned()), None),
-        (_, _, Some(Ok(text))) => (Run::Succeeded, None, Some(text.clone()).filter(|text| !text.is_empty())),
+        (_, _, Some(Ok(text))) => {
+            let told = task.report.as_ref().map_or(&[][..], |report| report.told.as_slice());
+            (
+                Run::Succeeded,
+                None,
+                Some(text.clone()).filter(|text| !text.is_empty()).map(|t| prompts::run_result(t, told)),
+            )
+        }
         (_, Some(Failure::TimedOut), Some(Err(_))) => (Run::Failed, Some(routines::TIMED_OUT.to_owned()), None),
         (_, Some(Failure::Restart | Failure::Lost), Some(Err(why))) => (Run::Interrupted, Some(why.clone()), None),
         (_, Some(Failure::Start), Some(Err(why))) => {
@@ -339,34 +317,7 @@ fn routine_result(hub: &Hub, bot: &str, task: &Task, run: &str) -> Result<()> {
     hub.routines.complete(hub, run, status, detail, text, &ran)
 }
 
-/// Gives the asking bot its reply: the task's last message, or why there is none.
-fn answer(request: BotRequest, task: &Task) {
-    let outcome = task.report.as_ref().map(|report| &report.outcome);
-    match (task.status, outcome) {
-        // Never started: dropping it says it was cancelled before it ran.
-        (Status::Stopped, _) | (_, None) if task.thread.is_none() => drop(request),
-        (Status::Stopped, _) | (_, None) => request.complete(Err(no_reply::stopped()), true),
-        (_, Some(Ok(text))) => request.complete(Ok(text.clone()), false),
-        (_, Some(Err(_))) if task.failure == Some(Failure::NoReport) => {
-            request.complete(Err(no_reply::no_text()), false);
-        }
-        (_, Some(Err(why))) if task.failure == Some(Failure::Start) => {
-            request.complete(Err(no_reply::not_started(why.strip_prefix(NOT_STARTED).unwrap_or(why))), false);
-        }
-        (_, Some(Err(why))) => request.complete(Err(no_reply::did_not_finish(why)), false),
-    }
-}
-
-/// `tasks` leave their box unanswered (their bot was deleted): the bots that asked hear it was cancelled.
-pub(super) fn forget_requests(hub: &Hub, tasks: &[Task]) {
-    let mut requests = hub.work.requests.locked();
-    let dropped: Vec<BotRequest> = tasks.iter().filter_map(|task| requests.remove(&task.id)).collect();
-    drop(requests);
-    drop(dropped);
-}
-
-/// Try again on an ended `task` that isn't the bot's own: a routine runs again, as a new run and a new task; a
-/// request can't, since the bot that asked already has its answer.
+/// Try again on an ended `task` that isn't the bot's own: a routine runs again, as a new run and a new task.
 pub(super) fn run_again(hub: &Arc<Hub>, bot: &str, task: &Task) -> Result<()> {
     match &task.source {
         Source::Bot | Source::User => Ok(()),
@@ -378,7 +329,6 @@ pub(super) fn run_again(hub: &Arc<Hub>, bot: &str, task: &Task) -> Result<()> {
             })?;
             hub.routines.put_in_box(hub, &again)
         }
-        Source::Request { .. } => Err(anyhow!("another bot's request can't be tried again: that bot asks again")),
     }
 }
 
@@ -433,9 +383,14 @@ mod tests {
         assert_eq!((ended.status, ended.failure), (Status::Failed, Some(Failure::TimedOut)));
 
         // The run finished early and its thread went on to a task that follows it.
-        let mut early = [task("a", "done", run), task("b", "working", json!({"kind": "bot"}))];
+        let mut early = [task("a", "done", run.clone()), task("b", "working", json!({"kind": "bot"}))];
         assert!(time_out(&mut early, "a", "t1").is_none());
         assert_eq!(early[1].status, Status::Working);
+
+        // It finished in time and a message reopened it: the first round's limit doesn't end the follow-up.
+        let mut reopened = [Task { restarted: true, ..task("a", "working", run) }];
+        assert!(time_out(&mut reopened, "a", "t1").is_none());
+        assert_eq!(reopened[0].status, Status::Working);
     }
 
     #[tokio::test]
@@ -457,6 +412,33 @@ mod tests {
             (&state["runs"][0]["status"], &state["runs"][0]["detail"]),
             (&json!("interrupted"), &json!(super::super::CUT_OFF))
         );
+    }
+
+    #[tokio::test]
+    async fn a_runs_result_notes_what_the_user_wrote_to_it_while_it_ran() {
+        let hub = crate::chat::calls::context::tests::hub();
+        hub.store.save_bot(&crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp")).expect("saved");
+        let routine = json!({"id": "r", "botId": "b1", "name": "Digest", "instruction": "x", "triggers": [],
+            "enabled": true, "createdAt": 0, "updatedAt": 0, "nextRuns": [], "webhookKey": "k", "deleted": false});
+        let run = json!({"id": "run", "routineId": "r", "botId": "b1", "status": "running", "createdAt": 0,
+            "finishedAt": null, "detail": null, "event": null, "deliveryId": null, "boxed": true});
+        let state = json!({"routines": [routine], "runs": [run]});
+        hub.store.kv_set("routines.v1", &state.to_string()).expect("saved");
+        hub.routines.restore(&hub.store).expect("restored");
+        let task: Task = serde_json::from_value(json!({"id": "t", "title": "Digest", "brief": "x", "status": "done",
+            "order": 1, "createdAt": 0, "thread": "t1", "source": {"kind": "routine", "id": "r", "run": "run"},
+            "report": {"task": "t", "title": "Digest", "outcome": {"Ok": "Three new issues."}, "hops": 0,
+                "told": ["skip staging"]}}))
+        .expect("a task");
+
+        assert!(!run_over(&task), "its result goes to its routine");
+        assert!(deliver(&hub, "b1", &task));
+        assert!(!run_over(&task), "a run over in its routine but never reopened still isn't the chat's");
+        let reopened = Task { restarted: true, ..task };
+        assert!(run_over(&reopened), "reopened by a message, it reports to the bot's chat");
+        let posted = hub.store.entry(&routines::reply_id("run")).expect("its result in the chat");
+        let text = posted.data["text"].as_str().unwrap_or_default();
+        assert!(text.ends_with("Three new issues.") && text.contains("> skip staging"), "{text}");
     }
 
     #[test]

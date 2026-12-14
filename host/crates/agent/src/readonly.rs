@@ -11,7 +11,8 @@
 //! - [`Hold::Copy`]: nothing checked holds it: it may write without asking. It works on a throwaway copy of the
 //!   folder, whose changes are thrown away, and the app still refuses whatever it does ask.
 //!
-//! An agent no check has placed is [`Hold::Copy`]: unknown is treated as unsafe.
+//! An agent no check has placed is [`Hold::Copy`]: unknown is treated as unsafe. Above all of them, [`Hold::Sandbox`]:
+//! an app that runs the agent in an OS sandbox (Codync's `codync-sandbox`) needs none of these layers.
 
 use serde::Serialize;
 
@@ -25,6 +26,9 @@ pub enum Hold {
     Gate,
     /// A throwaway copy of the folder: it may write without asking.
     Copy,
+    /// An OS sandbox the app runs it in, which refuses every write to the user's files: it keeps its usual mode and
+    /// permission requests. [`hold`] never says so; the app does, where it has one.
+    Sandbox,
 }
 
 /// Which layer holds agent `backend` (a backend id) read only, as checked against each agent

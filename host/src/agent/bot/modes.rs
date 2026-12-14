@@ -6,15 +6,65 @@
 //! asks. An agent that lacks the bot's mode runs in its freest mode that is no freer than it (`Modes::stand_in`), with
 //! a notice; with none, or refused, the turn doesn't start (on a fallback step, it moves on to the bot's next agent).
 //! A turn a network rule holds to a ceiling runs in a mode no freer than it (`sync_mode_under`), and the bot's own
-//! comes back before its next turn.
+//! comes back before its next turn. Antigravity's Turbo is a launch flag and a process boundary: it never becomes
+//! an ACP mode.
 
 use super::Actor;
 use super::fast_mode::Listing;
+use crate::hub::Hub;
+use crate::store::BotConfig;
 use anyhow::{Result, anyhow, bail};
 use codync_agent::acp;
+use codync_agent::backends::{Server, antigravity};
 use codync_agent::modes::{Ceiling, Mode, Modes, Switch, switch};
 use serde_json::{Value, json};
 use std::time::Duration;
+
+/// Whether the bot's own setup still permits a Turbo process. A ceiling set by the next queued turn is as much a
+/// boundary as the bot's mode: the flag can only run while this computer allows automatic approval for this bot.
+pub(super) fn turbo_process_allowed(cfg: &BotConfig, hub: &Hub) -> bool {
+    !cfg.plan
+        && codync_agent::turbo::is_mode(&cfg.backend, cfg.mode.as_deref())
+        && cfg.command.as_deref().is_none_or(|command| command.trim().is_empty())
+        && hub.ceilings.allows_automatic_approval(&cfg.id)
+}
+
+/// Whether the official `agy` CLI can serve `login_profile`, without spawning a process to check auth.
+/// Rejects when `agy` is missing/too old, a file-backed profile holds only the registry build's token, or the
+/// last observed launch for that login fell back to the registry build (until a CLI token appears or sign-in refreshes).
+pub(crate) fn antigravity_cli_usable(store: &crate::store::Store, login_profile: Option<&str>) -> bool {
+    if antigravity::cli().is_err() {
+        return false;
+    }
+    let profile = login_profile.filter(|s| !s.is_empty());
+    let Ok(env) = crate::agent::login_profiles::account_env(store, "antigravity", profile) else {
+        return false;
+    };
+    if antigravity::registry_only_profile(&env) {
+        return false;
+    }
+    if let Some((Server::Registry, fallback)) = antigravity::observed_server(profile) {
+        let upgraded =
+            fallback == Some(antigravity::Fallback::SignedInWithRegistry) && antigravity::cli_signed_in_profile(&env);
+        if !upgraded {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether a running or new process should carry Turbo's launch flag. A process that already has it keeps it while
+/// the mode and ceiling still allow it; one without it only asks for a restart when the official CLI can actually
+/// serve its login, so a registry fallback under an Allow turn doesn't restart on every turn.
+pub(super) fn turbo_process_wanted(cfg: &BotConfig, hub: &Hub, current: bool) -> bool {
+    turbo_process_allowed(cfg, hub) && (current || antigravity_cli_usable(&hub.store, cfg.login_profile.as_deref()))
+}
+
+/// Whether a mode change crosses Turbo's launch boundary, which needs a new process but keeps the session.
+pub(super) fn crosses_turbo(before: &BotConfig, after: &BotConfig) -> bool {
+    let turbo = |cfg: &BotConfig| codync_agent::turbo::is_mode(&cfg.backend, cfg.mode.as_deref());
+    turbo(before) != turbo(after)
+}
 
 /// How long a running turn's switch to a mode the user just picked may hold the actor (`Actor::mode_changed`).
 const MID_TURN_SWITCH: Duration = Duration::from_secs(10);
@@ -36,6 +86,14 @@ impl Actor {
             if let Some(known) = conn.modes.get(sid) {
                 modes.opening.clone_from(&known.opening);
                 modes.lowered_from.clone_from(&known.lowered_from);
+            } else if self.cfg.backend == "codex" {
+                // Codex's own ids (Codync's adapter): `read-only`, `workspace`, `agent`, `agent-full-access`, `custom`.
+                let properties = json!({"mode": modes.opening, "plan": self.cfg.plan});
+                let properties = properties.as_object().cloned().unwrap_or_default();
+                crate::analytics::capture(&self.hub, crate::analytics::Event::CodexSessionOpened, properties);
+            }
+            if conn.turbo && turbo_process_allowed(&self.cfg, &self.hub) {
+                modes.current = Some(codync_agent::modes::BYPASS.into());
             }
             conn.modes.insert(sid.to_owned(), modes);
         }
@@ -103,7 +161,29 @@ impl Actor {
     /// stand-in, with a notice: the bot never works more freely than the mode the user picked. Without a stand-in, or
     /// refused, the turn fails; on a fallback step as a `ModeMissing` failure, so the turn moves on to the next agent.
     pub(super) async fn sync_mode(&mut self, sid: &str) -> Result<()> {
-        if self.cfg.plan {
+        // Turbo is a launch flag: there is no ACP mode of that name to switch to, and a plan thread must never
+        // inherit the flag from its owner. A process that reached this point with it under a tighter ceiling is a
+        // permission boundary that must not be reused: fail closed.
+        if codync_agent::turbo::is_mode(&self.cfg.backend, self.cfg.mode.as_deref()) && !self.cfg.plan {
+            if self.conn.as_ref().is_some_and(|c| c.turbo) && !turbo_process_allowed(&self.cfg, &self.hub) {
+                crate::analytics::turbo_launch(&self.hub, crate::analytics::TurboLaunch::Refused("ceiling_boundary"));
+                bail!("Turbo is not allowed for this turn; the running process must be retired first");
+            }
+            if self.conn.as_ref().is_some_and(|c| c.turbo) {
+                self.note_current_mode(sid, Some(codync_agent::modes::BYPASS));
+                self.mode_synced(sid);
+                return Ok(());
+            }
+            // Under a ceiling, below, an agent mode no freer than the rule; its own flag comes back later. Otherwise no
+            // official CLI carries the flag (a registry build, a custom command, a fallback step on a login agy can't
+            // serve): the agent's own stand-in, never freer, with its notice. Codync never answers for it.
+            if ceiling(self.hub.ceilings.access(&self.cfg.id)).is_none() {
+                crate::analytics::turbo_launch(&self.hub, crate::analytics::TurboLaunch::Refused("cli_unavailable"));
+            }
+        }
+        // The OS sandbox holds a plan thread there: it works in the bot's mode, as any thread does (Turbo's flag
+        // aside, above: its stand-in).
+        if self.cfg.plan && !self.plan_sandboxed() {
             self.plan_mode_left = false;
             return self.sync_plan_mode(sid).await;
         }
@@ -127,14 +207,22 @@ impl Actor {
             }
             Switch::To(mode) => (mode.clone(), None),
             Switch::StandIn(mode) => {
+                // Turbo by its name: Antigravity can't run its flag here.
+                let turbo = codync_agent::turbo::is_mode(&self.cfg.backend, wanted.as_deref());
                 let notice = format!(
                     "{} doesn't have {}, the mode this bot works in; it runs this bot as {} instead.",
                     crate::agent::fallback::name(&self.cfg.backend),
-                    wanted.as_deref().unwrap_or_default(),
+                    if turbo { "Turbo here" } else { wanted.as_deref().unwrap_or_default() },
                     mode.name
                 );
                 let kept = modes.and_then(|m| m.kept_id(wanted.as_deref().unwrap_or_default(), mode));
                 (mode.clone(), Some((notice, kept)))
+            }
+            // Held without its modes (`Conn::modes_unread`): asked for as it is; refused, the turn doesn't start.
+            Switch::Missing if modes.is_none() && conn.modes_unread.as_deref() == Some(sid) => {
+                crate::analytics::approvals_sync_failed(&self.hub, crate::analytics::ApprovalsStage::Unread);
+                let id = wanted.clone().unwrap_or_default();
+                (Mode { name: id.clone(), id, description: None }, None)
             }
             Switch::Missing => {
                 let message = format!(
@@ -187,6 +275,9 @@ impl Actor {
 
     /// Asks the agent to put session `sid` in `mode` (through the `config` option where it has one) and records it.
     async fn set_session_mode(&mut self, sid: &str, config: Option<String>, mode: &Mode) -> Result<()> {
+        if codync_agent::turbo::is_mode(&self.cfg.backend, Some(&mode.id)) {
+            bail!("Antigravity's Turbo is a launch flag, not an ACP session mode");
+        }
         let (method, params) = mode_request(sid, config.as_deref(), &mode.id);
         let answer = self.session_request(method, params).await?;
         self.note_current_mode(sid, Some(&mode.id));
@@ -209,15 +300,21 @@ impl Actor {
     /// card); one without a mode careful enough for Ask either (or that lists none, so how freely it works can't be
     /// told) doesn't take the turn: its current mode may approve tools by itself (Goose's `auto`).
     async fn sync_mode_under(&mut self, sid: &str, ceiling: Ceiling) -> Result<()> {
-        let wanted = self.cfg.mode.clone();
+        // A launch flag can't be made careful by an ACP mode switch. `turbo_process_wanted` retires the process
+        // before the turn; rank the flag as the freest level so the session picks a careful native mode here.
+        let wanted = if codync_agent::turbo::is_mode(&self.cfg.backend, self.cfg.mode.as_deref()) {
+            None
+        } else {
+            self.cfg.mode.as_deref()
+        };
         let Some(conn) = self.conn.as_mut() else { return Ok(()) };
         conn.mode_set.remove(sid);
         let listed = conn.modes.get(sid);
-        let fits = listed.and_then(|m| m.under(wanted.as_deref(), ceiling)).cloned();
+        let fits = listed.and_then(|m| m.under(wanted, ceiling)).cloned();
         // Held to Auto without a mode for it: the agent's asking mode, never its current one, which may approve
         // tools by itself.
         let asks = match (&fits, ceiling) {
-            (None, Ceiling::Auto) => listed.and_then(|m| m.under(wanted.as_deref(), Ceiling::Ask)).cloned(),
+            (None, Ceiling::Auto) => listed.and_then(|m| m.under(wanted, Ceiling::Ask)).cloned(),
             _ => None,
         };
         let as_ask = asks.is_some();
@@ -279,6 +376,7 @@ pub(crate) fn mode_request(sid: &str, config: Option<&str>, id: &str) -> (&'stat
 #[cfg(test)]
 mod tests {
     use super::*;
+    use codync_agent::modes::BYPASS;
     use codync_network::Access;
 
     #[test]
@@ -287,5 +385,34 @@ mod tests {
         assert_eq!(ceiling(Access::Auto), Some(Ceiling::Auto));
         assert_eq!(ceiling(Access::Allow), None);
         assert_eq!(ceiling(Access::Deny), None);
+    }
+
+    #[test]
+    fn turbo_needs_an_official_antigravity_process_and_a_permitting_ceiling() {
+        let cfg = |backend: &str, mode: Option<&str>, command: Option<&str>| -> BotConfig {
+            serde_json::from_value(json!({
+                "id": "turbo-test", "name": "Turbo", "backend": backend, "cwd": "/tmp", "mode": mode, "command": command
+            }))
+            .expect("valid bot")
+        };
+        let hub = crate::chat::calls::context::tests::hub();
+        let turbo = cfg("antigravity", Some(BYPASS), None);
+        assert!(turbo_process_allowed(&turbo, &hub));
+        assert!(!turbo_process_allowed(&cfg("claude", Some(BYPASS), None), &hub), "Claude's bypass is its own mode");
+        assert!(!turbo_process_allowed(&cfg("antigravity", Some("auto"), None), &hub));
+        assert!(!turbo_process_allowed(&cfg("antigravity", Some(BYPASS), Some("agy acp")), &hub));
+        let mut plan = turbo.clone();
+        plan.plan = true;
+        assert!(!turbo_process_allowed(&plan, &hub), "plan bots never use Turbo");
+        hub.ceilings.set(&turbo.id, Access::Ask);
+        assert!(!turbo_process_allowed(&turbo, &hub), "Ask ceiling is a permission boundary");
+        hub.ceilings.set(&turbo.id, Access::Deny);
+        assert!(turbo_process_allowed(&turbo, &hub), "Deny isn't a turn ceiling; it has no process to run");
+        hub.ceilings.set(&turbo.id, Access::Allow);
+        let auto = cfg("antigravity", Some("auto"), None);
+        assert!(crosses_turbo(&auto, &turbo));
+        assert!(crosses_turbo(&turbo, &cfg("antigravity", Some("default"), None)));
+        assert!(!crosses_turbo(&auto, &cfg("antigravity", Some("default"), None)));
+        assert!(!crosses_turbo(&cfg("claude", Some("auto"), None), &cfg("claude", Some(BYPASS), None)));
     }
 }

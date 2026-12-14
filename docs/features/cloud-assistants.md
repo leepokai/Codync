@@ -43,7 +43,7 @@ ChatGPT / Claude ──MCP over HTTPS──▶ mcp.codync.dev (cloud/ Cloudflare
   stays hibernatable, fed by `assistant.task` frames the host pushes when tasks change. Others keep `check_inbox`:
   [MCP access: tasks](mcp-access.md#tasks).
 - **Host** (`host/src/chat/team/assistant.rs`): the assistant messages bots like a bot does
-  (`Back::Assistant`): the bot's chat shows "Message from ChatGPT" (the app's label; a call from a cloud too old to say
+  (`Back::Assistant`): it is asked in the bot's conversation with that app, named "ChatGPT" (the app's label; a call from a cloud too old to say
   which app it is is refused) and the reply becomes a letter in that app's mailbox here (at most 16 requests running
   per app, kept in memory only while they run). Which bots an app reaches and how far is its `cloud:` rows in the
   [access rules](codync-network.md#access-rules): a bot at `deny` (**Reachable by cloud assistants** off is
@@ -54,8 +54,8 @@ ChatGPT / Claude ──MCP over HTTPS──▶ mcp.codync.dev (cloud/ Cloudflare
   `cloud-assistant@<this computer>` (`Node::set_senders`: it may send but isn't offered, so nothing elsewhere can
   ask it). The letter carries `meta.cloud` (the app's client id and address), and that computer holds it to the stricter of
   its `cloud:` rows and its row for this computer (`remote::take`); the outcome comes back as a letter in the same mailbox, and a refusal ends
-  the request as failed with that computer's reason. The receiving bot's chat shows "Message from Cloud assistant on
-  desk". The relay session answers each call in a task of its own, so a listing that waits for the other
+  the request as failed with that computer's reason. The receiving bot answers it in its
+  [conversation](groups-and-replies.md#two-bots-conversations) with that assistant, which its own chat links to. The relay session answers each call in a task of its own, so a listing that waits for the other
   computers doesn't hold up the phones on the same connection.
 
 ## One address per assistant app

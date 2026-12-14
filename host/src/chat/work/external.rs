@@ -6,6 +6,7 @@
 use super::tasks::{self, Setup, Status, Task};
 use crate::chat::team::control::Level;
 use crate::hub::Hub;
+use crate::prompt::{Element, Tag};
 use crate::store::{BotConfig, Store};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -36,11 +37,16 @@ impl StartedBy {
 /// How long an app's `clientRequestId` answers for what it made: a retry within it gets that back.
 pub const KEPT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
-/// A message an app wrote, as the agent reads it: framed as that app's words ([`StartedBy::mark`]); `None` for
-/// anyone else's.
-pub fn framed(data: &Value, asked: &str) -> Option<String> {
-    let app = data["mcp"]["label"].as_str()?;
-    Some(format!("[Codync: a message from {app}, an outside app the user connected over MCP]\n{asked}"))
+/// The app that wrote a message ([`StartedBy::mark`]); `None` for anyone else's.
+pub fn app(data: &Value) -> Option<&str> {
+    data["mcp"]["label"].as_str()
+}
+
+/// The tag a message `app` wrote goes in, framed as that app's words, never the user's (`chat::prompt::of_entry`).
+pub fn element(app: &str) -> Element {
+    Element::new(Tag::OutsideApp)
+        .attr("name", app)
+        .data(&format!("A message from {app}, an outside app the user connected over MCP:"))
 }
 
 /// What an app's call needs of one task: who started it, where it stands and the thread that has or had it.
@@ -50,7 +56,7 @@ pub struct Target {
     pub status: Status,
     pub started_by: Option<StartedBy>,
     pub thread: Option<String>,
-    /// The level it works at: an app's thread, its app's; another, what its setup lets it do (`Level::of_setup`).
+    /// The level it works at: an app's thread, its app's; any other, Allow (`level_of`).
     pub level: Level,
     pub result: Option<String>,
     pub started_at: Option<i64>,
@@ -61,21 +67,15 @@ pub struct Target {
 
 /// `bot`'s task `id`, in its box or the archive.
 pub fn target(hub: &Hub, bot: &str, id: &str) -> Option<Target> {
-    let cfg = hub.store.bot(bot).ok().flatten().filter(|r| !r.deleted)?.config;
+    hub.store.bot(bot).ok().flatten().filter(|r| !r.deleted)?;
     let task = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == id);
     let task = task.or_else(|| super::archive::task(&hub.store, bot, id))?;
-    Some(target_of(hub, &cfg, &task))
+    Some(target_of(hub, &task))
 }
 
-/// What `task` of bot `cfg` is to an app's call.
-fn target_of(hub: &Hub, cfg: &BotConfig, task: &Task) -> Target {
-    let level = task.started_by.as_ref().map_or_else(
-        || {
-            let run = task.setup.over(&crate::agent::fallback::threads(cfg));
-            Level::of_setup(run.mode.as_deref())
-        },
-        |by| by.level,
-    );
+/// What `task` is to an app's call.
+fn target_of(hub: &Hub, task: &Task) -> Target {
+    let level = level_of(task);
     Target {
         title: task.title.clone(),
         status: if tasks::asks_user(hub, task) { Status::NeedsYou } else { task.status },
@@ -87,6 +87,14 @@ fn target_of(hub: &Hub, cfg: &BotConfig, task: &Task) -> Target {
         ended_at: task.ended_at,
         own: task.source.own(),
     }
+}
+
+/// The level `task` works at: an app's thread, its app's, which is the ceiling its turns run under (`access_of`); any
+/// other (the bot's, the user's, a routine's run) runs under none, whatever its agent's mode, so Allow. The one rule
+/// for what an app may act on and for which threads one may message (`peer::level`), so neither an app nor a thread
+/// below Allow can have a thread without a ceiling act for it.
+pub(super) fn level_of(task: &Task) -> Level {
+    task.started_by.as_ref().map_or(Level::Allow, |by| by.level)
 }
 
 /// How many of the threads `client` started are not over yet, on the whole computer.
@@ -111,7 +119,7 @@ pub fn message(
     by: &StartedBy,
     check: impl Fn(&Target) -> Result<()>,
 ) -> Result<Value> {
-    let looked = |task: &Task, cfg: &BotConfig| check(&target_of(hub, cfg, task));
+    let looked = |task: &Task, _: &BotConfig| check(&target_of(hub, task));
     super::thread::send(hub, bot, id, text, nonce, super::thread::Author::App(by), looked)
 }
 

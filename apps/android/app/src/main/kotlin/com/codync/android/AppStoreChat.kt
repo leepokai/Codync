@@ -21,12 +21,17 @@ fun AppStore.openBot(id: String?) {
         windows.remove(left)
         mutableState.update { it.copy(historyEnd = it.historyEnd - left) }
     }
-    mutableState.update { it.copy(selectedBot = id, trace = false, callRequest = it.callRequest.takeUnless { leaving },
+    mutableState.update { it.copy(selectedBot = id, backTo = if (leaving) it.backFrom(id) else it.backTo, trace = false, callRequest = it.callRequest.takeUnless { leaving },
         detailsRequest = it.detailsRequest.takeUnless { leaving }, cardRequest = it.cardRequest.takeUnless { leaving }) }
     if (id != null) { opened(this); acknowledgeVisible() }
     // The open chat swaps its preview for its window.
     if (leaving) contextScope.launch { refresh() }
 }
+/** Where back goes from [id] opened over the chat now open: that chat for a conversation between bots, else the list. */
+private fun AppState.backFrom(id: String?): String? =
+    if (bots.none { it.id == id && it.conversation != null }) null
+    else if (bots.any { it.id == selectedBot && it.conversation != null }) backTo else selectedBot
+
 fun AppStore.showTrace(show: Boolean) { mutableState.update { it.copy(trace = show) } }
 
 /**
@@ -78,7 +83,8 @@ internal fun AppStore.takeCardRequest(botId: String, found: Boolean): Boolean {
 internal fun AppStore.pageToCard(botId: String, task: WorkTask) = action(historyKey(botId)) {
     val found = { pendingCard(state.value.entries.filter { it.botId == botId }, task) != null }
     try {
-        pageUntil(found, more = { state.value.selectedBot == botId && botId !in state.value.historyEnd }) { pageHistory(botId) }
+        // None named (nothing waits in the chat, or an older host): no earlier page holds it.
+        pageUntil(found, more = { task.card != null && state.value.selectedBot == botId && botId !in state.value.historyEnd }) { pageHistory(botId) }
     } finally {
         if (!found() && state.value.cardRequest == (botId to task)) takeCardRequest(botId, found = false)
     }
@@ -92,7 +98,7 @@ internal fun AppStore.pageToCard(botId: String, task: WorkTask) = action(history
 internal fun AppStore.holdChat(botId: String, task: WorkTask?) = action(historyKey(botId)) {
     residents.touch(botId)
     refresh()
-    if (task == null) return@action
+    if (task?.card == null) return@action
     val found = { pendingCard(state.value.entries.filter { it.botId == botId }, task) != null }
     pageUntil(found, more = { botId !in state.value.historyEnd }) { pageHistory(botId) }
 }
@@ -193,7 +199,7 @@ internal fun AppStore.forgetSeenThreads(events: List<MirrorEvent>) {
     for (event in events) if (event is MirrorEvent.BotChanged) event.bot.work.mapNotNull { it.thread }.forEach(seenThreads::remove)
 }
 
-/** The entries of a host reply (`callEntries`, `botConversation`). */
+/** The entries of a host reply (`callEntries`). */
 internal fun entriesOf(response: JsonElement): List<Entry> =
     response.jsonObject["entries"]?.jsonArray?.map { Entry.decode(it.jsonObject) }.orEmpty()
 

@@ -66,12 +66,14 @@ mod tests {
         assert!(text.contains("studio") && text.contains("Connected"), "{text}");
         assert!(!text.contains("Use the computer"), "no screen reported: {text}");
 
-        app.screen = json!({"enabled": true, "connected": true, "capture": true, "input": false});
+        app.screen = json!({"enabled": true, "connected": true, "capture": true, "input": false, "computerUse": false});
         let text = shown(&app);
         assert!(text.contains("Use the computer") && text.contains("◉ On"), "{text}");
         assert!(text.contains("Computer access to set it up first"), "not ready yet: {text}");
-        app.screen["input"] = true.into();
+        app.screen["computerUse"] = true.into();
         assert!(!shown(&app).contains("set it up first"), "ready");
+        app.screen = json!({"platform": "linux", "enabled": false, "computerUse": true});
+        assert!(!shown(&app).contains("set it up first"), "Linux X11: ready with Remote screen off");
 
         app.online = false;
         assert!(shown(&app).contains("Offline"));

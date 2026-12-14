@@ -61,7 +61,7 @@ struct ConnectorDetailSheet: View {
             Analytics.shared.capture(.connectorDetailOpened(from, state: ConnectorStatus(installed: installed, option: option).event))
         }
         .signInCodeDialog(signInFlow.codePrompt)
-        .codyncDialog(L10n.fill(L10n.tr("Disconnect {name}?"), ["name": item.title]), isPresented: $disconnecting,
+        .confirmation(L10n.fill(L10n.tr("Disconnect {name}?"), ["name": item.title]), isPresented: $disconnecting,
                       message: "Bots lose this connector, and the keys saved for it are deleted.") {
             [DialogAction("Disconnect", destructive: true) { disconnect() }]
         }

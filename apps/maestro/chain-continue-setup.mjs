@@ -7,6 +7,7 @@
 // Once it prints the `-e CHAIN_IOS=… -e CHAIN_ANDROID=…` line, pass that to the Maestro run.
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { until } from '../../tools/until.mjs'
 
 const [port, token] = process.argv.slice(2)
 const agent = resolve(import.meta.dirname, '../../host/tests/fixtures/team_agent.py')
@@ -45,7 +46,11 @@ const cleanUp = async () => {
   }
 }
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => cleanUp().then(() => process.exit(0)))
+// A setup that fails leaves nothing behind either.
+process.on('uncaughtException', (error) => { console.error(error); cleanUp().then(() => process.exit(1)) })
 
+// A reading left by an earlier run that never cleaned up (it lasts an hour) would pause the chain at once.
+await claudeUsage(0)
 // The flow opens "Chain ios" / "Chain android" by the phone's platform.
 const ids = {}
 for (const platform of ['ios', 'android']) {
@@ -57,18 +62,16 @@ for (const platform of ['ios', 'android']) {
   writeFileSync(join(second.cwd, 'handoff.json'), JSON.stringify({ target: first.id }))
   ids[platform] = first.id
   await api('send', { botId: first.id, text: 'CHAIN' })
-  const deadline = Date.now() + 60_000
   const history = async () => (await api('history', { botId: first.id, limit: 200 })).entries
+  const handoffs = async () => (await history()).filter((e) => e.data.conversation).length
+  const stalled = async (what) => {
+    console.error((await history()).slice(-6).map((e) => JSON.stringify({ kind: e.kind, ...e.data }).slice(0, 300)).join('\n'))
+    throw new Error(`${what} (${await handoffs()} of 10 handoffs)`)
+  }
   // No hop limit: the first chain runs past 8 handoffs each way before the usage reading pauses it.
-  while (platform === 'ios' && (await history()).filter((e) => e.data.delegationId).length <= 10) {
-    if (Date.now() > deadline) throw new Error('the chain stopped before 10 handoffs')
-    await new Promise((r) => setTimeout(r, 500))
-  }
+  if (platform === 'ios') await until(async () => (await handoffs()) > 10, { timeout: 60_000, what: 'the chain reaching 10 handoffs' }).catch(() => stalled('the chain stopped'))
   await claudeUsage(95)
-  while (!(await history()).some((e) => e.data.continueChain === true)) {
-    if (Date.now() > deadline) throw new Error(`no Continue notice for ${platform}`)
-    await new Promise((r) => setTimeout(r, 500))
-  }
+  await until(async () => (await history()).some((e) => e.data.continueChain === true), { timeout: 60_000, what: `the Continue notice for ${platform}` })
 }
 console.log(`-e CHAIN_IOS=${ids.ios} -e CHAIN_ANDROID=${ids.android}`)
 // Stay up until Ctrl-C, whose handler deletes the bots and clears the usage reading.

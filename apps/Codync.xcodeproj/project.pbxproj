@@ -39,6 +39,7 @@
 		518BD325D0FE6D7AAE973588 /* BotRosterLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70093609851E57B883D23DB9 /* BotRosterLine.swift */; };
 		52CF04B855C6AAEC47B75B8F /* CodyncKit in Frameworks */ = {isa = PBXBuildFile; productRef = 1285DDFA0390A76ECDAAD6C0 /* CodyncKit */; };
 		54CEEA0734C2940E2D9FAC7D /* AXTree.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4D13418ABB5FD7CFC087677 /* AXTree.swift */; };
+		57D4AD39151E18A9781131A6 /* PeerIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = C818606081C900E30A3814FE /* PeerIdentity.swift */; };
 		5A56EF5D36D12ACCEA100642 /* LanguageSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73D324231A9BCE79C84C0403 /* LanguageSettings.swift */; };
 		5C9AE497DA83EB32AEC9057C /* OpenBotIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4EB0DBA2F08CD7C0E25E30 /* OpenBotIntent.swift */; };
 		5CF8180C760CFAE49CF4B8C6 /* CodyncBot-cloud-Tint.ttf in Resources */ = {isa = PBXBuildFile; fileRef = AAD970B8394F4EDFB85A8936 /* CodyncBot-cloud-Tint.ttf */; };
@@ -222,6 +223,7 @@
 		C484135603CEF437C27BE67B /* CodyncBot-blob-Ink.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "CodyncBot-blob-Ink.ttf"; sourceTree = "<group>"; };
 		C518FF3FFD22C3A114B6D1B8 /* AppStore+Shortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppStore+Shortcuts.swift"; sourceTree = "<group>"; };
 		C6B96EE690FC5355C9E3D1B5 /* CodyncBot-wedge-Ink.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "CodyncBot-wedge-Ink.ttf"; sourceTree = "<group>"; };
+		C818606081C900E30A3814FE /* PeerIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeerIdentity.swift; sourceTree = "<group>"; };
 		C8F46BD8301E7E2C83C35111 /* CodyncBot-teardrop-Tint.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "CodyncBot-teardrop-Tint.ttf"; sourceTree = "<group>"; };
 		C9BD05E0DC8A3F0F9EF3CF19 /* ComputerConnectionRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComputerConnectionRows.swift; sourceTree = "<group>"; };
 		CE63C84233B14A2D63640EAA /* Capture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Capture.swift; sourceTree = "<group>"; };
@@ -452,6 +454,7 @@
 				8CC3E47D480A5F15CA95C504 /* HostLink.swift */,
 				445DB0A03CFBB5CC7A830139 /* Info.plist */,
 				8BA06CEE98A7CDED62678522 /* Input.swift */,
+				C818606081C900E30A3814FE /* PeerIdentity.swift */,
 				4FA78A055791BBBA79DF8C8B /* Permissions.swift */,
 				28B2CB561A43ED9F2F1A4391 /* ScreenHelper.swift */,
 				F99C11684BFBEB49006600A9 /* Session.swift */,
@@ -821,6 +824,7 @@
 				82FED28ACB16CB014F5AEB8B /* Encoding.swift in Sources */,
 				9638BAA981354C4CE72884A0 /* HostLink.swift in Sources */,
 				974A5D8D89758A61E7D8D1B6 /* Input.swift in Sources */,
+				57D4AD39151E18A9781131A6 /* PeerIdentity.swift in Sources */,
 				A1B7C7774E7FAF6D45D1BEF8 /* Permissions.swift in Sources */,
 				F97C489DDB806224CEFCEB57 /* ScreenHelper.swift in Sources */,
 				921ED46A1643AB90BB3D4CF7 /* Session.swift in Sources */,
@@ -975,7 +979,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.60.0;
+				MARKETING_VERSION = 2.63.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -1073,7 +1077,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.60.0;
+				MARKETING_VERSION = 2.63.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1416,7 +1420,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.60.0;
+				MARKETING_VERSION = 2.63.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -1566,7 +1570,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.60.0;
+				MARKETING_VERSION = 2.63.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

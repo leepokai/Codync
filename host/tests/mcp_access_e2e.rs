@@ -91,7 +91,7 @@ async fn an_app_at_ask_starts_follows_and_writes_to_a_thread_that_runs_no_freer_
     let again =
         task(&host, &bot, &id, |t| t["status"] == "done" && t["result"].as_str().unwrap().contains("the docs")).await;
     let result = again["result"].as_str().unwrap();
-    assert!(result.contains("a message from Editor, an outside app"), "{result}");
+    assert!(result.contains("A message from Editor, an outside app"), "{result}");
     let steps = tool("thread_read", with(&thread, json!({"view": "steps", "limit": 100}))).await;
     let written = steps.to_string().matches("and the docs").count();
     assert!(written >= 1, "{steps}");
@@ -152,6 +152,10 @@ async fn an_apps_answer_to_a_choice_is_marked_as_the_apps_never_the_users_words(
         waited = tool("thread_wait", with(&thread, json!({"timeoutSecs": 10, "cursor": waited["cursor"]}))).await;
     }
     let card = tool("thread_pending", thread.clone()).await["pending"][0].clone();
+    // What the app writes in the thread is no answer of the user's, even when it names an option: the card stays open.
+    tool("thread_send", with(&thread, json!({"message": "Left", "clientRequestId": "not-an-answer"}))).await;
+    let still = tool("thread_pending", thread.clone()).await["pending"][0].clone();
+    assert_eq!(still["requestId"], card["requestId"], "{still}");
     let answer = with(&thread, json!({"action": "answer", "requestId": card["requestId"], "option": "Right"}));
     assert_eq!(tool("thread_pending", answer).await["choice"], "Right");
 
@@ -162,6 +166,63 @@ async fn an_apps_answer_to_a_choice_is_marked_as_the_apps_never_the_users_words(
     let said = entries.iter().find(|e| e["data"]["from"] == "decision").unwrap_or_else(|| panic!("{history}"));
     assert_eq!((&said["data"]["text"], &said["data"]["mcp"]["label"]), (&json!("Right"), &json!("Picker")), "{said}");
     assert_eq!(said["data"]["pasted"], json!(["Right"]), "memory never takes it as the user's own words");
+}
+
+#[tokio::test]
+async fn a_bots_reply_still_alerts_while_a_threads_card_waits_in_its_chat() {
+    let host = Host::start().await;
+    // A bot that notifies, as a new bot does.
+    let made = json!({"name": "Ada", "backend": "custom", "command": common::fixture_command("team_agent.py", "")});
+    let bot = host.call("createBot", made).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    let (token, _) = app(&host, "Picker", "allow").await;
+    let tool = async |name: &str, arguments: Value| host.call("agentCall", call(&token, name, arguments)).await;
+    let mut events = host.events().await;
+
+    // The bot's own turn runs while its thread asks: the thread's card lands in the bot's chat, in that turn.
+    host.call("send", json!({"botId": bot, "text": "BLOCK"})).await;
+    common::eventually("the bot's turn runs", Duration::from_secs(20), async || {
+        common::bot(&host.snapshot().await, &bot)["status"] == "working"
+    })
+    .await;
+    let launch = json!({"message": "ASK Which?|Left|Right", "botId": bot, "approval": "allow"});
+    let thread = tool("thread_launch", launch).await["thread"].clone();
+    let mut waited = tool("thread_wait", with(&thread, json!({"timeoutSecs": 10}))).await;
+    while waited["needsYou"].as_array().is_none_or(Vec::is_empty) {
+        assert_eq!(waited["timedOut"], false, "no card: {waited}");
+        waited = tool("thread_wait", with(&thread, json!({"timeoutSecs": 10, "cursor": waited["cursor"]}))).await;
+    }
+
+    // The bot's turn asked nothing itself: its end still says it is done.
+    std::fs::write(host.workspace(&bot).join("release"), "").expect("release the bot's turn");
+    let mut kinds = Vec::new();
+    while !kinds.iter().any(|kind| kind == "done") {
+        let Ok(Some(event)) = tokio::time::timeout(Duration::from_secs(10), events.recv()).await else { break };
+        if event["type"] == "alert" {
+            kinds.push(event["alert"]["kind"].as_str().expect("an alert names its kind").to_owned());
+        }
+    }
+    assert_eq!(kinds, ["needsInput", "done"]);
+}
+
+/// A thread's login card waits in its bot's chat: the thread's turn still says the user is needed, at every level.
+#[tokio::test]
+async fn a_thread_that_asks_for_a_login_alerts_that_it_needs_the_user() {
+    let host = Host::start().await;
+    let made = json!({"name": "Ada", "backend": "custom", "command": common::fixture_command("team_agent.py", "")});
+    let bot = host.call("createBot", made).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    let (token, _) = app(&host, "Picker", "allow").await;
+    let mut events = host.events().await;
+    let ask = r#"CONNECTORS request_login {"site": "example.com", "reason": "To read the board"}"#;
+    let launch = json!({"message": ask, "botId": bot, "approval": "allow"});
+    host.call("agentCall", call(&token, "thread_launch", launch)).await;
+    let kind = loop {
+        let event = tokio::time::timeout(Duration::from_secs(20), events.recv()).await;
+        let event = event.expect("the thread's turn sends an alert").expect("events stay open");
+        if event["type"] == "alert" {
+            break event["alert"]["kind"].clone();
+        }
+    };
+    assert_eq!(kind, "needsInput");
 }
 
 #[tokio::test]

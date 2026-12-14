@@ -12,7 +12,7 @@
 import { LLMock } from "@copilotkit/aimock";
 import { execFile, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir } from "node:os";
 import path from "node:path";
 import { pointAtMock, withOldCli } from "./agents.mjs";
 import { driver, sleep } from "./driver.mjs";
@@ -90,12 +90,18 @@ async function runAgent(backend, mode, scenarios, server) {
   // Every request's mark and model first (a predicate that never matches), for scenarios that check what reached the model.
   mock.on({ predicate: (request) => void asked.push({ mark: turnOf(request).mark, model: request.model }) }, () => ({ content: "never" }));
   const of = (request) => scenarios.find((s) => s.mark === turnOf(request).mark || turnOf(request).mark?.startsWith(`${s.mark}-`));
+  // Gemini ends a tool call with STOP: aimock's FUNCTION_CALL is no Gemini finish reason, and agy >= 1.5.28 discards
+  // the response ("unspecified provider stop reason"). Antigravity is the one backend on the Gemini wire.
+  const finished = (reply) => (backend === "antigravity" && reply?.toolCalls && !reply.finishReason ? { ...reply, finishReason: "stop" } : reply);
   for (const scenario of scenarios) {
-    mock.on({ predicate: (request) => of(request) === scenario }, (request) => scenario.model(request, turnOf(request)), scenario.latency);
+    mock.on({ predicate: (request) => of(request) === scenario }, (request) => finished(scenario.model(request, turnOf(request))), scenario.latency);
   }
   mock.on({ predicate: (request) => turnOf(request).mark === "CODYNC-NEXT" }, () => ({ content: "next-ok" }));
   mock.on({ predicate: () => true }, () => ({ content: "ok" }));
-  const root = mkdtempSync(path.join(tmpdir(), "cu-"));
+  // Outside the temporary folders: the sandbox leaves those writable, so a plan thread whose home is there keeps the gate.
+  const base = path.join(homedir(), ".cache", "codync-agent-upstream");
+  mkdirSync(base, { recursive: true });
+  const root = mkdtempSync(path.join(base, "cu-"));
   await mock.start();
   const [home, data] = ["h", "d"].map((dir) => path.join(root, dir));
   const port = String(19500 + Math.floor(Math.random() * 400));
@@ -118,7 +124,7 @@ async function runAgent(backend, mode, scenarios, server) {
       const hello = await t.api("hello").catch(() => null);
       if (hello?.backends?.find((b) => b.id === backend)?.available) return;
       if (i > 90) throw new Error(`${backend} never became available`);
-      await sleep(2000);
+      await sleep(2000); // sleep-ok: the poll interval of the loop that waits for the agent to be available, 90 tries at most.
     }
   };
   try {

@@ -119,8 +119,8 @@ const bridge: CodyncBridge = {
   ssh: sshBridge,
   notifications: {
     supported: ipcRenderer.sendSync('notifications:supported') as boolean,
-    enabled: () => ipcRenderer.invoke('notifications:enabled'),
-    setEnabled: (on) => ipcRenderer.invoke('notifications:setEnabled', on),
+    level: () => ipcRenderer.invoke('notifications:level'),
+    setLevel: (level) => ipcRenderer.invoke('notifications:setLevel', level),
     show: (alert) => ipcRenderer.send('notifications:show', alert),
   },
   island: {
@@ -155,6 +155,10 @@ const bridge: CodyncBridge = {
     install: () => ipcRenderer.send('updates:install'),
     setAutoCheck: (on) => ipcRenderer.send('updates:autoCheck', on),
     setAutoDownload: (on) => ipcRenderer.send('updates:autoDownload', on),
+  },
+  previews: {
+    show: (id, pdf) => ipcRenderer.invoke('previews:show', id, pdf),
+    hide: (id) => ipcRenderer.invoke('previews:hide', id),
   },
   artifacts: {
     show: (id, html) => ipcRenderer.invoke('artifacts:show', id, html),

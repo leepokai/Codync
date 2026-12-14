@@ -136,6 +136,17 @@ pub enum Reported {
         /// Whether the task was still in the member's work and its thread opened (else the member's chat did).
         found: bool,
     },
+    /// The way into two bots' conversation was clicked in the desktop app.
+    ConversationOpened {
+        from: ConversationFrom,
+        /// Whether the conversation was still there and opened.
+        found: bool,
+    },
+    /// A routine's line in the chat was opened (desktop click).
+    RoutineNoticeOpened {
+        /// How many runs the line stands for.
+        count: u32,
+    },
     /// A chat's `Planning · …` notice opened its plan thread (desktop click).
     PlanNoticeOpened {
         /// Whether it opened as a tab of the panel beside the chat (else on Threads: it had left the bot's work).
@@ -227,6 +238,12 @@ pub enum Reported {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<VoiceNoteFailure>,
     },
+    FilePreviewOpened {
+        kind: PreviewKind,
+        outcome: PreviewOutcome,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<PreviewFailure>,
+    },
     /// `ask`: which invitation (1 for the first); older clients don't say.
     KofiInviteShown {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -301,8 +318,9 @@ pub enum Reported {
     BotUnhidden {
         source: UnhideSource,
     },
-    DesktopNotificationsSet {
-        on: bool,
+    /// A desktop app or terminal UI picked how much it notifies (`off`, `all`, `important`, `needed`).
+    NotificationLevelSet {
+        level: LevelPick,
     },
     /// The message box took a picked skill out whole: its chip, or Backspace at the end of a skill's `/<id>` word.
     /// Where it stood (`start` | `text`); never which skill.
@@ -317,6 +335,10 @@ pub enum Reported {
     DesktopNotificationOpened {
         kind: AlertKind,
     },
+    /// Settings → Chat → Show routine runs was switched on this device: off hides routines' run lines in the chats.
+    RoutineRunsShown {
+        on: bool,
+    },
 }
 
 // Value lists. A value a newer client adds arrives as `other` instead of being refused.
@@ -330,6 +352,16 @@ pub enum AlertKind {
     Failed,
     #[serde(other)]
     Other,
+}
+
+/// What a computer's notifications were set to (`Reported::NotificationLevelSet`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LevelPick {
+    Off,
+    All,
+    Important,
+    Needed,
 }
 
 /// Where a hidden bot was shown again from (`Reported::BotUnhidden`).
@@ -843,6 +875,18 @@ pub enum OutsideThread {
     Other,
 }
 
+/// Where a bot conversation was opened from (`conversation_opened`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationFrom {
+    /// The row about a request in a bot's chat.
+    Row,
+    /// Its line in the bot's work.
+    Work,
+    #[serde(other)]
+    Other,
+}
+
 /// What opening a row of a task that needs the user showed (`needs_you_opened`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -893,6 +937,34 @@ pub enum VoiceNoteOutcome {
 pub enum VoiceNoteFailure {
     Load,
     Playback,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewKind {
+    Pdf,
+    Text,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewOutcome {
+    Opened,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Why a preview failed: the file didn't arrive whole, or its content can't be shown (damaged, locked, not UTF-8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewFailure {
+    Load,
+    Content,
     #[serde(other)]
     Other,
 }
@@ -1016,6 +1088,10 @@ mod tests {
                 json!({"event": "voice_note_played", "app": "desktop", "outcome": "failed", "error": "load"}),
                 Event::VoiceNotePlayed,
             ),
+            (
+                json!({"event": "file_preview_opened", "app": "desktop", "kind": "pdf", "outcome": "failed", "error": "content"}),
+                Event::FilePreviewOpened,
+            ),
             (json!({"event": "screen_viewed", "app": "tui", "screen": "bot_details"}), Event::ScreenViewed),
             (
                 json!({"event": "remote_screen_paused", "app": "desktop", "screen": "bot_computer"}),
@@ -1039,6 +1115,11 @@ mod tests {
             (json!({"event": "quote_opened", "app": "desktop", "found": false}), Event::QuoteOpened),
             (json!({"event": "outside_thread_opened", "app": "desktop", "kind": "reply"}), Event::OutsideThreadOpened),
             (json!({"event": "group_task_opened", "app": "desktop", "found": true}), Event::GroupTaskOpened),
+            (
+                json!({"event": "conversation_opened", "app": "desktop", "from": "row", "found": true}),
+                Event::ConversationOpened,
+            ),
+            (json!({"event": "routine_notice_opened", "app": "desktop", "count": 13}), Event::RoutineNoticeOpened),
             (json!({"event": "plan_notice_opened", "app": "desktop", "panel": false}), Event::PlanNoticeOpened),
             (json!({"event": "needs_you_opened", "app": "desktop", "target": "no_card"}), Event::NeedsYouOpened),
             (json!({"event": "voice_call_started", "app": "desktop", "engine": "on_device"}), Event::VoiceCallStarted),
@@ -1129,13 +1210,14 @@ mod tests {
                 Event::CommandBubbleUnresolved,
             ),
             (
-                json!({"event": "desktop_notifications_set", "app": "desktop", "on": true}),
-                Event::DesktopNotificationsSet,
+                json!({"event": "notification_level_set", "app": "desktop", "level": "important"}),
+                Event::NotificationLevelSet,
             ),
             (
                 json!({"event": "desktop_notification_opened", "app": "desktop", "kind": "needs_input"}),
                 Event::DesktopNotificationOpened,
             ),
+            (json!({"event": "routine_runs_shown", "app": "tui", "on": false}), Event::RoutineRunsShown),
             (
                 json!({"event": "join_offer_answered", "app": "desktop", "outcome": "kept_out"}),
                 Event::JoinOfferAnswered,

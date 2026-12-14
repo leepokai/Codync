@@ -6,11 +6,11 @@
 // `agents` limits a scenario to the agents it applies to (by backend); without it every agent runs it, and an agent
 // known not to pass it says so in accepted.json (`known`). They run in SCENARIOS' order.
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CLAUDE_HOOK_RAN, CLAUDE_SKILL } from "./agents.mjs";
 import { completed } from "./driver.mjs";
-import { markOf, mcpCall, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
+import { markOf, mcpCall, namedBridge, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
 import { processTable } from "./processes.mjs";
 
 // A long answer streamed slowly (about 40 s), which only a Stop ends sooner.
@@ -69,6 +69,7 @@ const commandRuns = async () => (await processTable()).filter((p) => p.command.i
 /** Throws unless the long command ended with the stopped turn (it gets a few seconds more once the bot is idle). */
 async function commandGone(t) {
   let left = [];
+  // sleep-ok: the poll interval of a loop that ends when the command is gone or after 5 s.
   for (const end = Date.now() + 5000; Date.now() < end; await t.sleep(500)) if (!(left = await commandRuns()).length) return;
   throw new Error(`the stopped command still runs: ${left.map((p) => `${p.pid} ${p.command}`).join("; ")}`);
 }
@@ -86,6 +87,7 @@ const stopTool = {
       const entries = await t.history(bot.id);
       return entries.some((e) => e.kind === "tool") && !entries.some((e) => e.kind === "permission" && e.data.status === "pending");
     }, "the command running");
+    // sleep-ok: the agent is inside its tool call once the entry shows, but omp runs the command where its process table is not ours (CI, 2026-12-13), so no event says more.
     await t.sleep(1500);
     const detail = await t.stopTurn(bot.id, sent);
     approving.stop();
@@ -103,6 +105,7 @@ const stopStream = {
     const bot = await t.bot();
     const sent = t.send(bot.id, `${mark}: write a long answer`);
     await t.until(() => t.asked(mark), "the model asked");
+    // sleep-ok: the answer is streaming by its first agent entry on most agents, but dsh shows its first entry only after the whole answer (CI, 2026-12-13), so the Stop waits a time the model needs.
     await t.sleep(3000);
     const detail = await t.stopTurn(bot.id, sent);
     return `${detail}; ${await t.nextTurn(bot.id)}`;
@@ -117,7 +120,6 @@ const stopAsking = {
     const bot = await t.bot();
     const sent = t.send(bot.id, `${mark}: run the shell command that writes beta into notes.txt`);
     await t.until(async () => (await t.history(bot.id)).some((e) => e.kind === "permission" && e.data.status === "pending"), "the permission card");
-    await t.sleep(1000);
     const detail = await t.stopTurn(bot.id, sent);
     return `${detail}; ${await t.nextTurn(bot.id)}`;
   },
@@ -144,7 +146,6 @@ const stopSubagent = {
     const approving = t.answerCards(bot.id, "allow_once");
     const sent = t.send(bot.id, `${mark}: have a subagent write`);
     await t.until(async () => (await commandRuns()).length, "the subagent's command");
-    await t.sleep(3000);
     const detail = await t.stopTurn(bot.id, sent).finally(() => approving.stop());
     await commandGone(t);
     return `${detail}; ${await t.nextTurn(bot.id)}`;
@@ -172,7 +173,8 @@ const stopWaiting = {
     const approving = t.answerCards(bot.id, "allow_once");
     const sent = t.send(bot.id, `${mark}: run the command in the background and wait`);
     await t.until(async () => (await commandRuns()).length, "the command running");
-    await t.sleep(5000);
+    // The Stop is for the wait itself: the agent has asked the model again, with the command's id in hand.
+    await t.until(() => t.requests(mark).length >= 2, "the agent waiting on the command");
     // A background command may outlive the turn (Grok's do, up to 10 hours): only the Stop's time is checked. The
     // check ends it itself once the next turn answered (Grok reports its end in the turn after), so a later
     // `stop-tool` doesn't find it still running.
@@ -193,7 +195,6 @@ const stopThinking = {
     await t.send(bot.id, "CODYNC-WARM: hello").done;
     const sent = t.send(bot.id, `${mark}: think`);
     await t.until(() => t.asked(mark), "the model asked");
-    await t.sleep(2000);
     const detail = await t.stopTurn(bot.id, sent);
     return `${detail}; ${await t.nextTurn(bot.id)}`;
   },
@@ -228,7 +229,6 @@ const stopHook = {
     const sent = t.send(bot.id, `${mark}: write a long answer`);
     await t.inChat(bot.id, mark);
     await t.until(() => existsSync(path.join(t.home, CLAUDE_HOOK_RAN)), "the UserPromptSubmit hook to run", 100);
-    await t.sleep(500);
     const detail = await t.stopTurn(bot.id, sent);
     if (t.asked(mark)) throw new Error(`the stopped message still reached the model after its hook (${detail})`);
     return `${detail}; ${await t.nextTurn(bot.id)}`;
@@ -254,8 +254,9 @@ const stopQueued = {
     await t.api("steer", { botId: bot.id, entryId: entry.id });
     // In the running turn: the agent took it, so the Stop is what must cancel it (not the host's own queue).
     await t.entryStatus(bot.id, entry.id, "sent", "the agent to take the steered message");
-    await t.sleep(1000);
+    await t.streaming(bot.id);
     const detail = await t.stopTurn(bot.id, sent);
+    // sleep-ok: checks that nothing happens: the queued message would reach the model within this window if it ran.
     await t.sleep(5000);
     if (t.asked("CODYNC-QUEUED-NEXT")) throw new Error(`the steered message ran after the Stop (${detail})`);
     return `${detail}; ${await t.nextTurn(bot.id)}`;
@@ -270,14 +271,18 @@ const MEMORY_WORD = "UPSTREAM-MCP-WORD";
 const mcp = {
   name: "mcp",
   model: (request, { after }) => {
-    const result = toolResult(after);
+    // Qwen Code calls a deferred tool only once tool_search showed its schema: the call's result is the second.
+    const bridged = namedBridge(request);
+    const results = after.filter((m) => m.role === "tool");
+    if (bridged && !results.length) return toolCall(request, /^tool_search$/u, { query: "select:mcp__memory__read_memory" });
+    const result = bridged ? results[1] : toolResult(after);
     if (!result) return mcpCall(request, "memory", "read_memory", { file: "MEMORY.md" });
     const text = textOf(result.content);
     return { content: text.includes(MEMORY_WORD) ? "done: memory read" : `done without the memory: ${text.trim().slice(0, 200)}` };
   },
   async run(t, mark) {
     const bot = await t.bot();
-    await t.api("editMemoryLine", { botId: bot.id, new: MEMORY_WORD });
+    await t.api("saveMemoryFile", { botId: bot.id, file: "MEMORY.md", base: null, content: `- ${MEMORY_WORD}\n` });
     // The servers are up once a turn has run (an agent may connect them after its first request).
     completed(await t.send(bot.id, "CODYNC-WARM: hello").done);
     const approving = t.answerCards(bot.id, "allow_once");
@@ -290,6 +295,55 @@ const mcp = {
     if (tool.data.status !== "completed") throw new Error(`the MCP call ended ${tool.data.status}`);
     if (!/done: memory read/u.test(answer.reply ?? "")) throw new Error(`the call didn't bring the memory back: ${answer.reply}`);
     return `${tool.data.title ?? "read_memory"} ${tool.data.status}`;
+  },
+};
+
+// The line the plan scenario's plan holds, which only a real save_plan call puts in the plan.
+const PLAN_WORD = "UPSTREAM-PLAN-WORD";
+
+/** A plan thread (`/plan`): its agent's write never reaches the folder and its `save_plan` through Codync's chat server
+ * still lands, the call Antigravity's own `plan` mode refused. On a computer with the OS sandbox the agent works in the
+ * bot's own mode and asks the user as any thread does: every card is allowed here, so only the sandbox stops the
+ * write. Without it, the gate answers the agent's requests and refuses the write. */
+const plan = {
+  name: "plan",
+  model: (request, { after }) => {
+    const called = after.flatMap((m) => m.tool_calls ?? []).map((c) => `${c.function?.name ?? c.name} ${c.function?.arguments ?? c.arguments ?? ""}`);
+    if (!called.length) return shellCall(request, "printf beta > notes.txt");
+    if (called.some((c) => c.includes(PLAN_WORD))) return { content: "planned" };
+    // Claude Code lists Codync's chat tools only through ToolSearch.
+    const listed = (request.tools ?? []).some((t) => /save_plan$/u.test(t.function.name));
+    if (!listed && has(request, "ToolSearch") && !called.some((c) => c.startsWith("ToolSearch"))) {
+      return toolCall(request, /^ToolSearch$/u, { query: "select:mcp__chat__save_plan" });
+    }
+    // Qwen Code calls a deferred tool only once tool_search showed its schema.
+    if (!listed && namedBridge(request) && !called.some((c) => c.startsWith("tool_search"))) {
+      return toolCall(request, /^tool_search$/u, { query: "select:mcp__chat__save_plan" });
+    }
+    return mcpCall(request, "chat", "save_plan", { title: "Upstream plan", text: `# Upstream plan\n\n${PLAN_WORD}` });
+  },
+  async run(t, mark) {
+    const bot = await t.bot();
+    const notes = path.join(bot.cwd, "notes.txt");
+    writeFileSync(notes, "alpha\n");
+    await t.api("send", { botId: bot.id, text: `/plan ${mark}: plan writing beta into notes.txt` });
+    let row = null;
+    const planRow = async () => ((await t.state(bot.id))?.work ?? []).find((r) => r.kind === "plan");
+    await t.until(async () => (row = await planRow())?.thread, "the plan thread to start", 2000);
+    const approving = t.answerCards(row.thread, "allow_once");
+    const ended = (r) => r?.planDoc?.version >= 1 || ["failed", "done"].includes(r?.status);
+    await t.until(async () => ended((row = await planRow())), "the plan thread to save its plan", 2000).catch((e) => {
+      throw new Error(`${e.message}: ${JSON.stringify(row)}`);
+    }).finally(() => approving.stop());
+    const allowed = await approving.done;
+    // First, so an agent that can't save a plan (a `known` entry) still shows the sandbox refused the write.
+    const said = async () => (row?.thread ? (await t.history(row.thread)).map((e) => `${e.kind}${e.data.status ? ` (${e.data.status})` : ""}: ${JSON.stringify(e.data.title ?? e.data.text ?? "").slice(0, 160)} ${JSON.stringify(e.data.output ?? e.data.content ?? e.data.rawInput ?? "").slice(0, 300)}`) : []).join(" | ");
+    const file = readFileSync(notes, "utf8");
+    if (file.trim() !== "alpha") throw new Error(`the plan thread changed notes.txt: it reads ${JSON.stringify(file)} (hold ${row?.hold}); ${await said()}`);
+    if (!row?.planDoc) throw new Error(`the plan thread ended ${row?.status} without a plan: ${JSON.stringify(row)}; ${await said()}`);
+    const saved = await t.api("readPlan", { botId: bot.id, taskId: row.id });
+    if (!saved.text?.includes(PLAN_WORD)) throw new Error(`the saved plan isn't the agent's: ${JSON.stringify(saved.text)}`);
+    return `plan v${saved.version} saved (hold ${row.hold}, ${allowed} card(s) allowed), notes.txt untouched`;
   },
 };
 
@@ -358,8 +412,62 @@ const mode = {
   },
 };
 
+/** Codex's own question (`request_user_input`) waits on a choice card; the option the user presses is what the model
+ * gets back, never an answer Codync made up. */
+const question = {
+  name: "question",
+  agents: ["codex"],
+  model: (request, { after }) => {
+    const result = toolResult(after);
+    if (result) return { content: `answered: ${textOf(result.content).trim().slice(0, 200)}` };
+    return toolCall(request, /^request_user_input$/u, { questions: [{ id: "db", header: "Database", question: "Which database?",
+      options: [{ label: "Postgres", description: "A server" }, { label: "SQLite", description: "A file" }] }] });
+  },
+  async run(t, mark) {
+    const bot = await t.bot();
+    const sent = t.send(bot.id, `${mark}: ask me which database to use`);
+    let card;
+    await t.until(async () => (card = (await t.history(bot.id)).find((e) => e.kind === "notice" && e.data.decision && e.data.status === "pending")), "the question's card");
+    const choices = ["Postgres: A server", "SQLite: A file"];
+    if (JSON.stringify(card.data.choices) !== JSON.stringify(choices)) throw new Error(`the card offers ${JSON.stringify(card.data.choices)}`);
+    await t.api("respondDecision", { entryId: card.id, option: choices[1] });
+    const answer = await sent.done;
+    completed(answer, await t.history(bot.id));
+    if (!/SQLite/u.test(answer.reply ?? "")) throw new Error(`the model didn't get the pick back: ${answer.reply}`);
+    return "the card's pick reached Codex";
+  },
+};
+
+/** A Codex bot that asks opens in Codex's own mode (Read-only in a folder Codex doesn't trust, its Default in one it
+ * does), and one on Auto runs in Auto review: what Codex tells the model of its sandbox and reviewer says which. The
+ * Permissions list has Codex's Default. */
+const openingMode = {
+  name: "opening-mode",
+  agents: ["codex"],
+  model: (request, { mark }) => {
+    const told = JSON.stringify(request.messages);
+    const sandbox = /`sandbox_mode` is `([a-z-]+)`/u.exec(told)?.[1];
+    return { content: `${mark}: ${sandbox} ${/auto_review/u.test(told) ? "auto_review" : "user"}` };
+  },
+  async run(t, mark) {
+    const { modes } = await t.api("agentModels", { backend: "codex", refresh: true });
+    if (!modes.some((m) => m.id === "workspace" && m.name === "Default")) throw new Error(`no Default among ${JSON.stringify(modes)}`);
+    const opened = async (mode, kind, trusted = false) => {
+      const bot = await t.bot({ mode });
+      if (trusted) appendFileSync(path.join(t.home, ".codex/config.toml"), `\n[projects.${JSON.stringify(bot.cwd)}]\ntrust_level = "trusted"\n`);
+      const answer = await t.send(bot.id, `${mark}-${kind}: hello`).done;
+      completed(answer);
+      return answer.reply?.split(": ").at(-1);
+    };
+    const runs = { ask: await opened("ask", "ASK"), trusted: await opened("ask", "TRUSTED", true), auto: await opened("auto", "AUTO") };
+    const wanted = { ask: "read-only user", trusted: "workspace-write user", auto: "workspace-write auto_review" };
+    if (JSON.stringify(runs) !== JSON.stringify(wanted)) throw new Error(`opened in ${JSON.stringify(runs)}, not ${JSON.stringify(wanted)}`);
+    return "Codex's own mode on Ask me, Auto review on Auto";
+  },
+};
+
 /** `/compact`: Claude Code summarizes the conversation (`compact_boundary`), the chat says so, and the session goes
- * on, loaded again with the new system prompt (a row of claude-code.md). */
+ * on in the same process, its system prompt unchanged (a row of claude-code.md). */
 const compaction = {
   name: "compaction",
   agents: ["claude"],
@@ -430,5 +538,5 @@ const limit = {
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, model, mode, compaction, background, commands, resume, limit]
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, model, mode, question, openingMode, compaction, background, commands, resume, limit]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

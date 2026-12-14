@@ -128,7 +128,7 @@ async fn answer(request: &Value) -> Result<Answer> {
     let or_decline = |yes: bool, answer: Answer| if yes { answer } else { Answer::Decline };
     if !can_join {
         let prompt = "Let it in? It can connect only over Wi-Fi or Tailscale. [y/N] ";
-        return Ok(or_decline(crate::prompt::ask_yes_no(prompt).await?, Answer::PhoneOnly));
+        return Ok(or_decline(crate::ask::ask_yes_no(prompt).await?, Answer::PhoneOnly));
     }
     let email = request["email"].as_str().unwrap_or("a Codync account");
     if let Some(removes) = removes_line(request) {
@@ -136,13 +136,13 @@ async fn answer(request: &Value) -> Result<Answer> {
     }
     if !phone_only {
         let prompt = format!("Add this computer to {email}'s account and let the phone in? [y/N] ");
-        return Ok(or_decline(crate::prompt::ask_yes_no(&prompt).await?, Answer::Join));
+        return Ok(or_decline(crate::ask::ask_yes_no(&prompt).await?, Answer::Join));
     }
-    if !crate::prompt::ask_yes_no("Let it in? [y/N] ").await? {
+    if !crate::ask::ask_yes_no("Let it in? [y/N] ").await? {
         return Ok(Answer::Decline);
     }
     let prompt = format!("Add this computer to {email}'s account? {WIFI_ONLY} [y/N] ");
-    Ok(if crate::prompt::ask_yes_no(&prompt).await? { Answer::Join } else { Answer::PhoneOnly })
+    Ok(if crate::ask::ask_yes_no(&prompt).await? { Answer::Join } else { Answer::PhoneOnly })
 }
 
 /// The phones that lose access if this computer joins, as one line.

@@ -1,5 +1,5 @@
 import type { CallError } from '@shared/ipc'
-import type { InstalledConnector, InstalledSkill, MarketConnector, MarketSkill } from '../views/marketplace/market-models'
+import type { ConnectorDetails, InstalledConnector, InstalledSkill, MarketConnector, MarketSkill } from '../views/marketplace/market-models'
 
 // The demo Mac's Extensions: the connectors and skills it has, and a few of the registries' to browse. Installing,
 // removing or signing in shows the demo notice (fake-host.ts).
@@ -37,12 +37,38 @@ const marketSkills: MarketSkill[] = [
 /** A skill's `SKILL.md`, as the details sheet shows it. */
 const skillMarkdown = (name: string) => `# ${name}\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill.`
 
+/** An installed connector's page: how it is set up and the tools it listed. */
+function connectorDetails(id: string): ConnectorDetails {
+  const c = installedConnectors.find((i) => i.id === id)
+  if (!c) throw { status: 400, message: 'That connector is gone.' } satisfies CallError
+  const remote = c.kind === 'remote'
+  return {
+    id: c.id,
+    name: c.name,
+    description: c.description,
+    source: c.registryName ? 'registry' : remote ? 'remote' : 'local',
+    registryName: c.registryName ?? null,
+    url: c.url ?? null,
+    command: c.command ? c.command.split(' ')[0] : null,
+    signIn: remote ? 'oauth' : c.keys.length > 0 ? 'key' : 'none',
+    keys: c.keys,
+    auth: c.auth ?? 'none',
+    needsReconnect: false,
+    health: null,
+    tools: [{ name: 'search', description: 'Find what you ask for' }],
+    toolCount: 1,
+    error: null,
+  }
+}
+
 /** The Extensions reads; null for any other method. */
 export function call(method: string, b: Record<string, unknown>): object | null {
   const str = (k: string) => (typeof b[k] === 'string' ? (b[k] as string) : '')
   switch (method) {
     case 'connectors':
       return { items: installedConnectors }
+    case 'connectorDetails':
+      return connectorDetails(str('id'))
     case 'marketConnectors': {
       const search = str('search').toLowerCase()
       return { items: marketConnectors.filter((c) => `${c.title} ${c.description ?? ''}`.toLowerCase().includes(search)), nextCursor: null }

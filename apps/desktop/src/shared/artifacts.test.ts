@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { artifactFrameURL, artifactQuote, followsUser, hasLibrary, isArtifactURL, isArtifactViewer, readArtifactHTML, type Artifact } from './artifacts.ts'
+import { artifactFrameURL, artifactQuote, followsUser, isArtifactURL, isArtifactViewer, readArtifactHTML, type Artifact } from './artifacts.ts'
 import { FILE_CHUNK_SIZE } from './files.ts'
 
 function version(text: string, updatedAt: number) {
@@ -38,10 +38,7 @@ test('HTML that fails its digest is refused', async () => {
   await assert.rejects(readArtifactHTML(read), /integrity/)
 })
 
-test('the Library needs a host that has it, and only a card takes messages about its artifact', () => {
-  assert.equal(hasLibrary('2.25.0'), true)
-  assert.equal(hasLibrary('2.24.3'), false)
-  assert.equal(hasLibrary(undefined), false)
+test('only a card takes messages about its artifact', () => {
   const { artifact } = version('x', 1)
   assert.equal(artifactQuote(artifact), null, 'a group chat or another bot published it')
   assert.deepEqual(artifactQuote({ ...artifact, entryId: 'e' }), { id: 'e', author: 'b', text: 'Artifact: Report', artifact: 'a' })

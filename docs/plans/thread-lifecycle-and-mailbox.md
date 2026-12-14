@@ -1,5 +1,8 @@
 # Thread lifecycle and mailbox
 
+> Superseded in part (2.61.0): another bot's `message_bot` request is no longer a task or an exchange notice; it is
+> answered in [the two bots' conversation](../features/bot-collaboration.md#how-a-message-runs).
+
 **Status: phases and settling Built** (2026-12-05); the mailbox (§2), `grace`, `stopped`/`parked` phases and the
 dev server changes are still proposed. The owner asked for a design of a thread's lifecycle and of its inbox and
 outbox ("要設計一下 thread 的生命週期和 thread 的 inbox outbox"). Decisions waiting for the owner are under
@@ -8,7 +11,7 @@ outbox ("要設計一下 thread 的生命週期和 thread 的 inbox outbox"). De
 **What was built** (the source of truth is now [work: phases](../features/work.md#phases-and-whose-move-it-is)), and how it
 differs from §1 below, which stays as the design for the rest:
 
-- `chat/work/phase.rs`: `Phase` = `turn` | `background` | `awaiting(user | chat | resend)` | `settling`, with `Next`
+- `chat/work/phase.rs`: `Phase` = `turn` | `background` | `awaiting(user | chat | thread | resend)` | `settling`, with `Next`
   (whose move). Only `settling` is saved (`Task::settling`); the rest is derived from the thread's runtime each time
   it is read, as `needsYou` already was. `awaiting(chat)` lasts while an `ask_chat` question is open, past the thread's turn
   (`ask_chat` and `request_decision` return at once; a thread whose turn ends with one open waits for its answer,

@@ -24,7 +24,7 @@ private struct RewindDialog: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .codyncDialog("Rewind to this message?", isPresented: presented, message: message) {
+            .confirmation("Rewind to this message?", isPresented: presented, message: message) {
                 guard let target else { return [] }
                 let withFolder = DialogAction("Rewind with folder") { model.rewind(target.entry, folder: true, in: target.thread) }
                 return (folder ? [withFolder] : []) + [DialogAction("Rewind") { model.rewind(target.entry, folder: false, in: target.thread) }]

@@ -37,7 +37,8 @@ import com.kyant.shapes.Capsule
             MenuItem(choice.label, icon = choice.icon, selected = choice.id == selected.id, verbatim = !choice.codync,
                 detail = choice.note) { if (choice.listed && choice.id != mode) setMode(choice.id) }
         }
-    }, Modifier.clip(Capsule()).semantics { stateDescription = label }, label = tr("Permissions")) {
+    }, Modifier.semantics { testTagsAsResourceId = true }.testTag("permissions-menu").clip(Capsule()).semantics { stateDescription = label },
+        label = tr("Permissions")) {
         PanelChip(selected.icon, label)
     }
 }

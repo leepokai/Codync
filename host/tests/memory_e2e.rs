@@ -9,12 +9,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn texts(layer: &Value) -> Vec<String> {
-    layer["entries"]
-        .as_array()
-        .expect("entries is a list")
-        .iter()
-        .map(|e| e["text"].as_str().expect("text is a string").to_owned())
+/// The lines of a layer's MEMORY.md as the host last recorded it, without headings and list markers.
+async fn texts(host: &Host, bot: &str, shared: bool) -> Vec<String> {
+    let detail = host.call("memoryFile", json!({"botId": bot, "file": "MEMORY.md", "shared": shared})).await;
+    detail["versions"][0]["content"]
+        .as_str()
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|l| l.trim_start_matches("- ").to_owned())
         .collect()
 }
 
@@ -46,22 +49,19 @@ async fn moves_old_memory_into_files_once() {
     })
     .await;
 
-    let view = host.memory(&a).await;
-    assert_eq!(texts(&view["bot"]), Vec::<String>::new());
-    assert_eq!(view["shared"], true, "a bot uses the shared layer unless the user turned it off");
-    assert_eq!(texts(&view["yours"]), ["Time zone is Asia/Taipei"]);
-    assert_eq!(view["yours"]["entries"][0]["author"], "user");
+    assert_eq!(texts(&host, &a, false).await, Vec::<String>::new());
+    assert_eq!(host.memory(&a).await["shared"], true, "a bot uses the shared layer unless the user turned it off");
+    assert_eq!(texts(&host, &a, true).await, ["Time zone is Asia/Taipei"]);
 
-    let view = host.memory(&b).await;
-    assert_eq!(texts(&view["bot"]), ["Reviews PRs on Fridays"]);
-    let moved = &view["bot"]["entries"][0];
-    assert_eq!((&moved["author"], &moved["evidence"]), (&json!("dream"), &json!(["msg-1"])), "who wrote it moves too");
+    assert_eq!(texts(&host, &b, false).await, ["Reviews PRs on Fridays"]);
+    let found = host.tool(&b, "search_memory", json!({"query": "Fridays"})).await;
+    assert_eq!(found["results"][0]["source"], "msg-1", "where it was learned moves too: {found}");
     let earlier = std::fs::read_to_string(host.memory_folder(Some(&b)).join("earlier.md")).unwrap();
     assert!(earlier.contains("- Worked at Acme"), "archived entries stay searchable in a note: {earlier}");
 
     host.restart(|_| {}).await;
-    assert_eq!(texts(&host.memory(&a).await["yours"]).len(), 1, "nothing moves twice");
-    assert_eq!(texts(&host.memory(&b).await["bot"]).len(), 1);
+    assert_eq!(texts(&host, &a, true).await.len(), 1, "nothing moves twice");
+    assert_eq!(texts(&host, &b, false).await.len(), 1);
 }
 
 #[tokio::test]
@@ -73,9 +73,7 @@ async fn a_bot_keeps_its_memory_and_only_the_users_own_turn_changes_it() {
     let saved =
         host.tool(&auto, "edit_memory", json!({"file": "MEMORY.md", "append": "- Prefers short replies"})).await;
     assert_eq!(saved["status"], "saved");
-    let memory = host.memory(&auto).await;
-    assert_eq!(texts(&memory["bot"]), ["Prefers short replies"]);
-    assert_eq!(memory["bot"]["entries"][0]["author"], "bot");
+    assert_eq!(texts(&host, &auto, false).await, ["Prefers short replies"]);
     let history = host.call("history", json!({"botId": auto})).await;
     assert!(history["entries"].as_array().unwrap().is_empty(), "{history}");
     let change = json!({"file": "MEMORY.md", "old": "short", "new": "long"});
@@ -111,10 +109,9 @@ async fn a_bot_keeps_its_memory_and_only_the_users_own_turn_changes_it() {
     let card = wait(&host, &bot, |e| e["kind"] == "permission").await;
     let edit = json!({"file": "MEMORY.md", "content": "- Likes green tea\n"});
     assert_eq!(host.tool(&bot, "edit_memory", edit).await["status"], "saved");
-    let view = host.memory(&bot).await;
-    assert_eq!(texts(&view["bot"]), ["Likes green tea"]);
-    assert_eq!(view["bot"]["entries"][0]["author"], "bot");
-    assert_eq!(view["bot"]["entries"][0]["evidence"].as_array().unwrap().len(), 1, "learned from that message");
+    assert_eq!(texts(&host, &bot, false).await, ["Likes green tea"]);
+    let found = host.tool(&bot, "search_memory", json!({"query": "green tea"})).await;
+    assert!(found["results"][0]["source"].is_string(), "learned from that message: {found}");
     // There MEMORY.md may pass its cap: what the user asks to remember is never turned away for space.
     let over = json!({"file": "MEMORY.md", "shared": true, "content": filler(5, 99)});
     assert_eq!(host.tool(&bot, "edit_memory", over).await["status"], "saved");
@@ -197,16 +194,10 @@ async fn dreaming_keeps_only_what_the_user_typed() {
         assert!(Instant::now() < deadline, "dreaming didn't run: {view}");
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
-    assert_eq!(texts(&view["bot"]), ["Prefers concise Traditional Chinese explanations"]);
-    let entry = &view["bot"]["entries"][0];
-    assert_eq!(entry["author"], "dream");
-    assert_eq!(entry["evidence"], json!([message]), "it cites the message it learned from");
-    // The message's own text is shown as the fact's source; nothing remembered may hold the paste.
-    let mut remembered = view.clone();
-    for entry in remembered["bot"]["entries"].as_array_mut().expect("entries") {
-        entry["source"] = Value::Null;
-    }
-    assert!(!remembered.to_string().contains("durian"), "pasted text isn't the user's own words");
+    assert_eq!(texts(&host, &bot, false).await, ["Prefers concise Traditional Chinese explanations"]);
+    assert!(!view.to_string().contains("durian"), "pasted text isn't the user's own words");
+    let main = std::fs::read_to_string(host.memory_folder(Some(&bot)).join("MEMORY.md")).unwrap();
+    assert_eq!(main, "## General\n- Prefers concise Traditional Chinese explanations\n");
     assert_eq!(view["dreams"][0]["added"][0]["text"], "Prefers concise Traditional Chinese explanations");
     // The review's session is deleted, or it would show in the harness's own history (Codex, ChatGPT: #346).
     let log = std::fs::read_to_string(host.home.join("background/dreams.log")).unwrap();
@@ -329,7 +320,7 @@ async fn instructions_reach_every_harness_and_survive_compaction() {
     assert_eq!(new["systemPrompt"]["mode"], "append");
     let system = new["systemPrompt"]["content"][0]["text"].as_str().unwrap();
     assert!(system.contains("Standard") && system.contains("Allergic to peanuts"), "{system}");
-    assert!(!host.prompts(&standard)[0].contains("<bot-profile>"));
+    assert!(!host.prompts(&standard)[0].contains("<bot_profile>"));
     // A change reaches the session as a note on its next message; the opening stays as it was.
     host.write_memory(Some(&standard), "MEMORY.md", "- Allergic to peanuts\n- Plays the piano\n");
     host.reply(&standard, "again").await;
@@ -348,10 +339,10 @@ async fn instructions_reach_every_harness_and_survive_compaction() {
     host.reply(&reporting, "later").await;
     assert!(host.requests(&reporting, "session/new")[0]["params"].get("systemPrompt").is_none());
     let prompts = host.prompts(&reporting);
-    assert!(prompts[0].contains("<bot-profile>") && !prompts[0].contains(profile_again), "{}", prompts[0]);
-    assert!(!prompts[1].contains("<bot-profile>"));
-    assert!(prompts[2].contains("<bot-profile>") && prompts[2].contains(profile_again), "{}", prompts[2]);
-    assert!(!prompts[3].contains("<bot-profile>"), "only once");
+    assert!(prompts[0].contains("<bot_profile>") && !prompts[0].contains(profile_again), "{}", prompts[0]);
+    assert!(!prompts[1].contains("<bot_profile>"));
+    assert!(prompts[2].contains("<bot_profile>") && prompts[2].contains(profile_again), "{}", prompts[2]);
+    assert!(!prompts[3].contains("<bot_profile>"), "only once");
 
     // An agent that doesn't report compactions shows them as its context use halving.
     let silent = host.fixture_bot("Silent", "instructions_agent.py", "silent").await;
@@ -361,7 +352,7 @@ async fn instructions_reach_every_harness_and_survive_compaction() {
     host.reply(&silent, "USAGE 9000").await;
     host.reply(&silent, "after").await;
     let prompts = host.prompts(&silent);
-    assert!(!prompts[2].contains("<bot-profile>"), "a small fall isn't a compaction");
+    assert!(!prompts[2].contains("<bot_profile>"), "a small fall isn't a compaction");
     assert!(prompts[4].contains(profile_again), "{}", prompts[4]);
 }
 
@@ -408,7 +399,7 @@ async fn retry_after_failed_first_prompt(restart: bool) {
     host.reply(&bot, "second").await;
     let prompts = host.prompts(&bot);
     assert_eq!(prompts.len(), 2, "{prompts:?}");
-    assert!(prompts[0].contains("<bot-profile>") && prompts[1].contains("<bot-profile>"), "{prompts:?}");
+    assert!(prompts[0].contains("<bot_profile>") && prompts[1].contains("<bot_profile>"), "{prompts:?}");
 }
 
 #[tokio::test]

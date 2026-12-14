@@ -38,6 +38,7 @@ public struct ChatLibraryItem: Hashable, Sendable, Identifiable {
             var name: String
             var size: Int64
             var sha256: String?
+            var preview: String?
         }
 
         var kind: String
@@ -63,7 +64,9 @@ public struct ChatLibraryItem: Hashable, Sendable, Identifiable {
                 ChatLibraryItem(.artifact(artifact), at: at)
             case ("file", _, let file?, let entryId?):
                 file.sha256.map {
-                    ChatLibraryItem(.file(SharedFile(id: file.id, name: file.name, size: file.size, sha256: $0), entryId: entryId), at: at)
+                    ChatLibraryItem(.file(SharedFile(id: file.id, name: file.name, size: file.size, sha256: $0,
+                                                     preview: file.preview.flatMap(SharedFile.Preview.init)),
+                                          entryId: entryId), at: at)
                 }
             case ("attachment", _, let file?, let entryId?):
                 ChatLibraryItem(.attachment(Attachment(id: file.id, name: file.name, size: file.size), entryId: entryId), at: at)

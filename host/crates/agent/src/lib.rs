@@ -14,6 +14,7 @@ pub mod codex_app;
 pub mod compaction;
 pub mod config;
 pub mod events;
+pub mod footprint;
 pub mod mcp_names;
 pub mod mcp_timeout;
 pub mod models_chain;
@@ -34,6 +35,7 @@ mod setup;
 pub mod shell;
 pub mod shim;
 pub mod skill_files;
+pub mod turbo;
 #[cfg(feature = "usage")]
 pub mod usage;
 

@@ -1,5 +1,5 @@
 //! Launching Google Antigravity through its official `agy acp` server, with the
-//! registry build (`antigravity-acp`, a `.par`) kept as a fallback.
+//! registry build (`antigravity-acp`: the `agy` CLI itself from 1.5.29, a `.par` before) kept as a fallback.
 
 use super::Server;
 use super::search_path::is_executable;
@@ -8,11 +8,11 @@ use crate::registry::{self, Cmd};
 use crate::shell;
 use semver::Version;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 const MIN_VERSION: Version = Version::new(1, 5, 5);
@@ -77,10 +77,41 @@ struct CliCache {
 }
 
 static CHECKED_CLI: Mutex<CliCache> = Mutex::new(CliCache { generation: 0, checked: None });
+type ObservedServer = (Server, Option<Fallback>);
+type ObservedServerMap = HashMap<Option<String>, ObservedServer>;
+static OBSERVED_SERVERS: LazyLock<Mutex<ObservedServerMap>> = LazyLock::new(Mutex::default);
+
+fn profile_key(login_profile: Option<&str>) -> Option<String> {
+    login_profile.map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
+}
+
+/// Records which server actually started Antigravity for `login_profile`, so eligibility checks know when a login
+/// fell back to the registry build (which lacks `--dangerously-skip-permissions`).
+pub fn note_launch(login_profile: Option<&str>, report: Option<&super::LaunchReport>) {
+    let Some(report) = report else { return };
+    let Some(server) = report.server else { return };
+    OBSERVED_SERVERS.locked().insert(profile_key(login_profile), (server, report.fallback));
+}
+
+/// The server last observed starting Antigravity for `login_profile`, if any.
+pub fn observed_server(login_profile: Option<&str>) -> Option<(Server, Option<Fallback>)> {
+    OBSERVED_SERVERS.locked().get(&profile_key(login_profile)).copied()
+}
+
+/// Drops any remembered server for `login_profile` (after sign-in or profile removal).
+pub fn forget_server(login_profile: Option<&str>) {
+    OBSERVED_SERVERS.locked().remove(&profile_key(login_profile));
+}
+
+/// Clears every remembered server outcome (when the CLI cache clears or test search path changes).
+pub fn clear_observed_servers() {
+    OBSERVED_SERVERS.locked().clear();
+}
 
 /// Clears the cached `agy` probe so the next lookup re-checks the search path.
 pub fn clear_cache() {
     clear_cache_in(&CHECKED_CLI);
+    clear_observed_servers();
 }
 
 fn clear_cache_in(cache: &Mutex<CliCache>) {
@@ -216,21 +247,37 @@ pub fn command(cli: &Cli) -> Cmd {
     Cmd { program: shell::quote(&cli.path.to_string_lossy()), args: String::new() }
 }
 
+/// Whether a file-backed login profile holds only the registry build's token, which `agy` can't read.
+/// Read-only: clears nothing on disk and spawns no process.
+pub fn registry_only_profile(env: &[(String, String)]) -> bool {
+    file_storage_slot(env).is_some_and(|slot| {
+        !crate::accounts::antigravity_cli_signed_in(&slot) && crate::accounts::antigravity_registry_signed_in(&slot)
+    })
+}
+
+/// Whether a file-backed login profile holds a token `agy` itself can read.
+pub fn cli_signed_in_profile(env: &[(String, String)]) -> bool {
+    file_storage_slot(env).is_some_and(|slot| crate::accounts::antigravity_cli_signed_in(&slot))
+}
+
 /// The launch of `server` on the login `env` holds: stale auth state cleared, and for `agy acp`
-/// its `--gemini-dir`. Fails, so the registry build is tried next, when `agy` can't read the
-/// profile's login.
+/// (the installed CLI, or a registry build that is the same CLI) its `--gemini-dir`. Fails, so the
+/// registry build is tried next, when `agy` can't read the profile's login.
 pub(super) fn prepare(server: Server, cmd: Cmd, env: &[(String, String)]) -> anyhow::Result<Cmd> {
     let home = gemini_home(env);
     if let Some(dir) = gemini_dir(env) {
         clear_stale_auth_state(&dir);
     }
+    if server == Server::Registry
+        && let Some(rest) = registry_cli_args(&cmd.args)
+    {
+        let acp = acp_command(&cmd.program, home.as_deref());
+        return Ok(Cmd { program: acp.program, args: rest.to_owned() });
+    }
     if server != Server::Cli {
         return Ok(cmd);
     }
-    if let Some(slot) = file_storage_slot(env)
-        && !crate::accounts::antigravity_cli_signed_in(&slot)
-        && crate::accounts::antigravity_registry_signed_in(&slot)
-    {
+    if registry_only_profile(env) {
         return Err(RegistrySignIn.into());
     }
     Ok(acp_command(&cmd.program, home.as_deref()))
@@ -243,6 +290,15 @@ fn file_storage_slot(env: &[(String, String)]) -> Option<PathBuf> {
     (var("AGY_CLI_FORCE_FILE_TOKEN_STORAGE") == Some("1"))
         .then(|| var("GEMINI_HOME").filter(|v| !v.is_empty()).map(PathBuf::from))
         .flatten()
+}
+
+/// The registry build's arguments after its `acp` subcommand, when it is the `agy` CLI itself
+/// (1.5.29 on, `antigravity acp --process-per-session`), not the older `.par` server: it then
+/// needs `agy acp`'s flags too, or it ignores a login profile's folder and keeps its state apart.
+fn registry_cli_args(args: &str) -> Option<&str> {
+    let args = args.trim_start();
+    let rest = args.strip_prefix("acp")?;
+    (rest.is_empty() || rest.starts_with(char::is_whitespace)).then(|| rest.trim())
 }
 
 /// `agy acp` on `program`; `--app-data-dir antigravity-acp` keeps its ACP state apart from `antigravity-cli`'s.
@@ -303,6 +359,34 @@ pub fn ready(init: &Value) -> bool {
     let resumed = caps["sessionCapabilities"]["resume"].is_object();
     let listed = caps["sessionCapabilities"]["list"].is_object();
     loaded && resumed && listed
+}
+
+/// Which server the registry build is (`agent_server_started`'s `registry_build`, an analytics category).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegistryBuild {
+    /// The `agy` CLI itself (1.5.29 on): started like `agy acp` ([`prepare`]).
+    Cli,
+    /// The older `.par` server, started with its own command.
+    Par,
+}
+
+impl RegistryBuild {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Cli => "cli",
+            Self::Par => "par",
+        }
+    }
+
+    fn of_args(args: &str) -> Self {
+        if registry_cli_args(args).is_some() { Self::Cli } else { Self::Par }
+    }
+}
+
+/// Which server the registry's current `antigravity-acp` build for this platform is, when it has one.
+pub fn registry_build() -> Option<RegistryBuild> {
+    let agent = registry::agent("antigravity-acp")?;
+    registry::binary_args(&agent).map(|args| RegistryBuild::of_args(&args))
 }
 
 /// The registry build exists only for platforms with a downloadable binary.
@@ -417,6 +501,23 @@ mod tests {
         for server in [Server::Registry, Server::Custom] {
             assert_eq!(prepare(server, par.clone(), &profile("/tmp/slot")).expect("kept"), par);
         }
+    }
+
+    #[test]
+    fn a_registry_build_that_is_the_cli_runs_like_agy_acp() {
+        let cli =
+            Cmd { program: "/agents/antigravity-acp/antigravity".into(), args: "acp --process-per-session".into() };
+        let cmd = prepare(Server::Registry, cli.clone(), &profile("/tmp/slot")).expect("registry cli");
+        assert_eq!(
+            cmd.program,
+            "/agents/antigravity-acp/antigravity acp --gemini-dir /tmp/slot --app-data-dir antigravity-acp"
+        );
+        assert_eq!(cmd.args, "--process-per-session");
+        assert_eq!(registry_cli_args("acp"), Some(""));
+        assert_eq!(registry_cli_args("acpx --flag"), None);
+        assert_eq!(RegistryBuild::of_args("acp --process-per-session"), RegistryBuild::Cli);
+        assert_eq!(RegistryBuild::of_args(""), RegistryBuild::Par);
+        assert_eq!(prepare(Server::Custom, cli.clone(), &profile("/tmp/slot")).expect("kept"), cli);
     }
 
     #[test]
@@ -548,5 +649,41 @@ mod tests {
             assert_eq!(probe_cached(&cache, true, || Err(failed)), Err(failed));
         }
         assert_eq!(probe_cached(&cache, true, || Ok(found.clone())), Ok(found));
+    }
+
+    #[test]
+    fn profile_and_observed_server_helpers_track_registry_fallback() {
+        let slot = std::env::temp_dir().join(format!("codync-agy-pred-{}", uuid::Uuid::new_v4()));
+        let server = slot.join("antigravity-acp");
+        std::fs::create_dir_all(&server).expect("slot");
+        let env = profile(&slot.to_string_lossy());
+        assert!(!registry_only_profile(&env));
+        assert!(!cli_signed_in_profile(&env));
+
+        std::fs::write(server.join("acp_token.json"), "{}").expect("registry token");
+        assert!(registry_only_profile(&env));
+        assert!(!cli_signed_in_profile(&env));
+
+        std::fs::write(server.join("antigravity-oauth-token"), "tok").expect("agy token");
+        assert!(!registry_only_profile(&env));
+        assert!(cli_signed_in_profile(&env));
+
+        // Without file-storage forcing, default/Keychain profiles are not marked registry-only from disk alone.
+        let keychain = [("GEMINI_HOME".to_owned(), slot.to_string_lossy().into_owned())];
+        std::fs::remove_file(server.join("antigravity-oauth-token")).expect("rm");
+        assert!(!registry_only_profile(&keychain));
+
+        clear_observed_servers();
+        let reg = crate::backends::LaunchReport {
+            server: Some(Server::Registry),
+            fallback: Some(Fallback::SignedInWithRegistry),
+        };
+        note_launch(None, Some(&reg));
+        assert_eq!(observed_server(None), Some((Server::Registry, Some(Fallback::SignedInWithRegistry))));
+        assert_eq!(observed_server(Some("")), Some((Server::Registry, Some(Fallback::SignedInWithRegistry))));
+        assert_eq!(observed_server(Some("pro-7")), None);
+        forget_server(None);
+        assert_eq!(observed_server(None), None);
+        std::fs::remove_dir_all(&slot).expect("cleanup");
     }
 }

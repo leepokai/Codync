@@ -22,6 +22,11 @@ here are Codex's own behavior; the adapter is ours, so a defect of the adapter i
 
 Checked 2026-11-15 for threads ([spikes](../archive/background-tasks-plan-2026-11-15.md#spikes)). Through codex-acp 2.6.0 on Codex CLI 0.167.0 (model `gpt-6.1-sol`); Codync's adapter advertises `sessionCapabilities.fork: {}` too and forks with `thread/fork`, which the host reads (`host/crates/agent/src/acp/capabilities.rs`). `session/fork` from a second process, right after the first one's turn and while it still held the session, returned a new session that knew the chat; the original never saw what the fork was told after. No history is replayed. The fork's first turn read 7,168 of 25,728 input tokens from the cache (the chat's one turn before it had written none yet); its second read 25,600 of 25,751. Through the host (2026-11-16, an isolated host on the default login, two agents at once): a bot added two tasks, both threads began with `start: fork` with Codync's MCP servers and instructions, the chat answered in between, and both reports came back.
 
+Checked again 2026-12-11 for [two bots' conversations](../features/bot-collaboration.md#how-a-conversations-session-begins)
+(codex-cli 0.167.0, Codync's adapter): `session/fork` while the source ran a shell command returned a session that
+knew what had been said, the source's turn finished as usual and never saw what the fork was told. No history is
+replayed.
+
 ## Prompt cache across a reopen
 
 Measured on Codync Dev's turns (2026-12-03, one small test bot, October, hosts 2.22–2.25): 6 of 6 first turns after
@@ -36,3 +41,17 @@ Checked 2026-12-05 (`hold: mode`): no logged-in Codex on the test computer, so n
 `-c sandbox_mode="read-only"` blocked writes at the OS level; a plan thread starts with that config and the `read-only`
 mode. An approval it asks to run a command outside the sandbox goes through the host's gate (only read-only commands
 pass).
+
+## Opening mode and questions
+
+Checked 2026-12-13 on codex-cli 0.177.4 (`app-server`, a fresh `CODEX_HOME`): `thread/start` without
+`approvalPolicy`, `approvalsReviewer` or `sandbox` answers with the mode Codex's own config gives the thread:
+`on-request`, reviewer `user`, `readOnly` in a folder the config doesn't trust and `workspaceWrite` in one it does
+(Codex's Default); with `approvalsReviewer: "auto_review"` it is Auto review. The adapter sends none of the three, so a
+session opens in Codex's own mode and the host switches it to the bot's (`session/set_config_option`, sent with the
+next `turn/start`). `item/tool/requestUserInput` (where Codex offers the tool; outside Plan mode only with
+the `default_mode_request_user_input` feature) has 1 to 3 questions, each with options; the tool tells the model to go on with its best judgment when the
+answers come back empty, which is what Codex gets for the questions the user left unanswered.
+The upstream check's `question` scenario (codex only) asks one through a real Codex and checks the option pressed on the card reaches the model.
+Its `opening-mode` scenario checks from what Codex tells the model that a bot on Ask me works in Read-only in an
+untrusted folder and in Codex's Default in a trusted one, and a bot on Auto in Auto review.

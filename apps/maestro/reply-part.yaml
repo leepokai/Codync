@@ -70,7 +70,7 @@ onFlowComplete:
 - tapOn: "Send"
 # The bubble keeps the part, and the bot is told which part the reply is about (its agent answers with what it was sent).
 - extendedWaitUntil:
-    visible: '[\s\S]*this replies to this part of your message: "mode"[\s\S]*'
+    visible: '[\s\S]*This replies to this part of your message:\s*mode\s*</replying_to>[\s\S]*'
     timeout: 20000
 - assertVisible: "“mode”"
 # Reply without Select Text quotes the whole message.

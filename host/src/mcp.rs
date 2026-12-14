@@ -75,9 +75,18 @@ pub async fn serve_network(port: u16, token: Option<String>) -> Result<()> {
     serve(String::new(), port, Server::Network).await
 }
 
+/// The token to call the host with: a sandboxed session's own (`sandbox::TOKEN_ENV`; the data folder is hidden
+/// there), else the computer's.
+pub(crate) fn local_token() -> String {
+    std::env::var(crate::sandbox::TOKEN_ENV)
+        .ok()
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or_else(|| std::fs::read_to_string(crate::service::data_dir().join("token")).unwrap_or_default())
+}
+
 /// Serves MCP on stdio until the agent closes it.
 pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
-    let token = std::fs::read_to_string(crate::service::data_dir().join("token")).unwrap_or_default();
+    let token = local_token();
     let token: Arc<str> = token.trim().into();
     let bot: Arc<str> = bot.into();
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
@@ -283,6 +292,7 @@ pub(crate) fn chat_tools(chat: ChatOf) -> Value {
         list.retain(|tool| crate::chat::work::thread_may(chat, tool["name"].as_str().unwrap_or_default()));
         if chat == ChatOf::Thread {
             list.push(crate::chat::work::ask_chat::tool());
+            list.extend(crate::chat::work::peer::tools());
         }
     }
     tools

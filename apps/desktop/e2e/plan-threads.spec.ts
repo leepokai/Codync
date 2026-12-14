@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { api, attach, openDetails, openPage, withPrefs, workBot } from './sandbox.ts'
+import { holdText, type PlanHold } from '../src/shared/plans.ts'
 
 // Plan threads (docs/plans/plan-threads.md): `/plan` from the chat opens one, its notice opens it in the panel beside
 // the chat (the Threads page has it too),
@@ -8,13 +9,15 @@ import { api, attach, openDetails, openPage, withPrefs, workBot } from './sandbo
 // (a saved row opens its own),
 // says it is read only, and its start card starts a working thread linked both ways. The scripted agent
 // host/tests/fixtures/work_agent.py runs a plan thread's `PLAN:<step>` words: `save` saves "# Fix the login",
-// `propose` posts the start card; the topic saves and proposes twice, so there are two versions and two cards. It is no agent Codync checked, so it plans on a throwaway copy (`hold: copy`).
+// `propose` posts the start card; the topic saves and proposes twice, so there are two versions and two cards. It is no agent Codync checked, so it plans in its folder in the OS sandbox (`hold: sandbox`) where the computer has one, else on a throwaway copy (`hold: copy`).
 
-interface Row { id: string; title: string; kind?: string; status: string; planOpen?: boolean; planDoc?: { version: number }; started?: string[]; fromPlan?: { task: string } }
+interface Row { id: string; title: string; kind?: string; hold?: PlanHold; status: string; planOpen?: boolean; planDoc?: { version: number }; started?: string[]; fromPlan?: { task: string } }
 const topic = 'Login PLAN:save PLAN:propose PLAN:save PLAN:propose'
 
 test('a plan opened with /plan shows its plan beside it, reads only, and its start card starts linked work', async () => {
   const { browser, page } = await attach()
+  // The list starts grouped by folder (the default), whatever grouping the sandbox kept from an earlier run.
+  const restorePrefs = await withPrefs(page, { threadsGroup: 'folder' })
   const name = `Plan e2e ${Date.now()}`
   let botId: string | undefined
   const work = async () => (await api<{ bot: { work: Row[] } }>(page, 'updateBot', { id: botId })).bot.work
@@ -71,7 +74,8 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     await expect(page.locator('section[aria-label="Needs you"] .thread-row', { hasText: topic })).toBeVisible()
     await expect(thread.locator('.thread-plan-line', { hasText: 'Planning · read only' })).toBeVisible()
     await thread.locator('.thread-plan-line', { hasText: 'Planning · read only' }).click()
-    await expect(thread.locator('.thread-plan-hold')).toContainText('throwaway copy')
+    const hold = (await work()).find((t) => t.kind === 'plan')?.hold
+    await expect(thread.locator('.thread-plan-hold')).toContainText(holdText(hold))
 
     // The plan opens beside it by default, as rendered Markdown, and its `v1` button and saved row name the version.
     const plan = page.locator('.plan-panel').filter({ visible: true })
@@ -94,7 +98,8 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     // Once it's no longer waiting it lists where its group puts it, marked a plan (grouped by folder, in its bot's
     // folder: under Recent), with no Plans section of its own; it links to the working thread, whose page links back.
     const planRow = page.locator('aside.sidebar .thread-row', { hasText: topic })
-    await expect(planRow.locator('[title="Plan"]')).toBeVisible()
+    // By symbol: without exported SF Symbols (Linux) the icon is an SVG with a <title>, not a title attribute.
+    await expect(planRow.locator('[data-symbol="list.bullet.clipboard"]')).toBeVisible()
     await expect(page.locator('section[aria-label="Plans"]')).toHaveCount(0)
     const working = page.locator('.thread-plan-line', { hasText: 'Working · Fix the login' })
     await expect(working).toBeVisible()
@@ -117,7 +122,7 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
       const second = plans.locator('.thread-row', { hasText: 'Second PLAN:save' })
       await expect(second).toBeVisible()
       await expect(plans.locator('.thread-row', { hasText: topic })).toBeVisible()
-      await expect(plans.locator('[title="Plan"]')).toHaveCount(0)
+      await expect(plans.locator('[data-symbol="list.bullet.clipboard"]')).toHaveCount(0)
       const fix = section.locator('.thread-group-rows > .thread-item .thread-row', { hasText: 'Fix the login' })
       await expect(fix).toBeVisible()
       const above = await plans.evaluate((p, row) => (p.compareDocumentPosition(row as Node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, await fix.elementHandle())
@@ -145,6 +150,7 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     await expect(open).toHaveCount(1)
     await expect(open).toContainText('Planning')
   } finally {
+    await restorePrefs()
     if (botId) {
       await api(page, 'stopWork', { botId }).catch(() => {})
       await api(page, 'deleteBot', { botId }).catch(() => {})

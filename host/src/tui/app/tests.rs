@@ -319,7 +319,7 @@ async fn a_long_field_help_wraps_to_a_second_row() {
     app.selected = Some("b".into());
     app.edit_bot();
     let Some(Overlay::Form(f)) = app.overlays.last_mut() else { panic!("the editor opens") };
-    f.field = FIELDS.iter().position(|x| *x == Field::Compaction).expect("a compaction field");
+    f.field = FIELDS.iter().position(|x| *x == Field::Compaction(Scope::Chat)).expect("a compaction field");
     let mut terminal = Terminal::new(TestBackend::new(100, 44)).expect("terminal");
     terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw the form");
     let drawn = terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect::<String>();
@@ -415,4 +415,24 @@ async fn a_both_memories_confirm_turns_its_memory_on_only_when_confirmed() {
     let more = tokio::time::timeout(Duration::from_millis(300), requests.recv()).await;
     assert!(more.is_err(), "Cancel changes nothing: {more:?}");
     assert!(app.overlays.is_empty());
+}
+
+/// `u` goes through the roster only: what two bots say to each other isn't unread, a card in their conversation
+/// still waits (`!`).
+#[tokio::test]
+async fn a_jump_enters_a_conversation_of_two_bots_only_for_a_card() {
+    let mut app = test_app();
+    let conversation = |status: &str| {
+        Msg::Event(json!({"type": "bot", "bot": {"id": "c", "name": "Ada ⇄ Bo", "kind": "group", "members": ["a"],
+            "status": status, "unread": 2, "conversation": {}}}))
+    };
+    app.on_msg(conversation("idle"));
+    app.jump(Mark::Unread);
+    assert_eq!(app.selected, None, "its messages aren't the user's to catch up on");
+    app.on_msg(conversation("working"));
+    app.jump(Mark::Work);
+    assert_eq!(app.selected, None);
+    app.on_msg(conversation("needsYou"));
+    app.jump(Mark::Need);
+    assert_eq!(app.selected.as_deref(), Some("c"));
 }

@@ -1,0 +1,109 @@
+# The Lima VM `codync-untrusted`: where an outside contributor's pull request is built, tested and run before the
+# maintainer approves it for this Mac (docs/guides/security-check.md#running-outside-code). `tools/untrusted-vm.py
+# setup` creates it from this file. It holds none of the maintainer's accounts: no folder of the Mac is shared, no SSH
+# agent, keys, gh token, keychain or proxy settings are passed in, no port of the VM reaches the Mac, and the user
+# that runs the PR's code (`pr`, no sudo) can't reach the Mac's own services or the local network, only the internet
+# (package registries). The PR's files come in as a copy (`untrusted-vm.py sync`), never a mount.
+minimumLimaVersion: 2.0.0
+base: template:_images/ubuntu-24.04
+vmType: vz
+cpus: 6
+memory: 12GiB
+disk: 100GiB
+
+# Nothing from the Mac. Plain mode runs no guest agent, so no folder is shared and no port forwarded whatever else
+# says so; the settings below say it again in case plain mode ever changes: no shared folders (Lima's default shares
+# the home folder), no containerd, no proxy variables, no SSH agent or keys.
+plain: true
+mounts: []
+containerd:
+  system: false
+  user: false
+propagateProxyEnv: false
+ssh:
+  loadDotSSHPubKeys: false
+  forwardAgent: false
+  forwardX11: false
+# A port the PR's code opens in the VM is never forwarded to the Mac's localhost.
+portForwards:
+  - guestIP: 0.0.0.0
+    guestIPMustBeZero: false
+    guestPortRange: [1, 65535]
+    proto: any
+    ignore: true
+
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -euxo pipefail
+      # Electron's own sandbox needs user namespaces, which Ubuntu 24.04 keeps from unprivileged users by default;
+      # without them the Linux app quits at start ("The SUID sandbox helper binary ... is not configured correctly").
+      echo 'kernel.apparmor_restrict_unprivileged_userns = 0' > /etc/sysctl.d/60-codync-untrusted.conf
+      sysctl --system > /dev/null
+      [ -f /var/lib/codync-untrusted/ready ] && exit 0
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update
+      # Builds (host, desktop), the host's Linux libraries, and Electron under a virtual display for the Linux app's e2e.
+      apt-get install -y --no-install-recommends build-essential pkg-config git curl ca-certificates xz-utils \
+        python3 unzip nftables xvfb xauth dbus-x11 libssl-dev libdbus-1-dev \
+        libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev \
+        libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 libgtk-3-0t64 libgbm1 libasound2t64 libxss1 libxkbfile1 \
+        libsecret-1-0 libdrm2 libxcomposite1 libxdamage1 libxrandr2 libcups2t64 libpango-1.0-0 fonts-liberation
+
+      # Node 24 (as CI), checked against the release's published checksums.
+      node_dir=https://nodejs.org/dist/latest-v24.x
+      tarball=$(curl -fsSL "$node_dir/SHASUMS256.txt" | awk '/linux-arm64.tar.xz$/ {print $2}')
+      curl -fsSLo "/tmp/$tarball" "$node_dir/$tarball"
+      (cd /tmp && curl -fsSL "$node_dir/SHASUMS256.txt" | grep " $tarball\$" | sha256sum -c -)
+      tar -xJf "/tmp/$tarball" -C /usr/local --strip-components=1
+      rm "/tmp/$tarball"
+
+      # The user that runs a PR's code: no sudo, no group with privileges.
+      id pr >/dev/null 2>&1 || useradd --create-home --shell /bin/bash pr
+      install -d -o pr -g pr -m 700 /home/pr/work
+      # Rust for that user; each copy's rust-toolchain.toml picks the toolchain.
+      su - pr -c 'curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none'
+
+      # `pr` reaches the internet but not the Mac (Lima's gateway 192.168.5.2 is the Mac's own localhost, where the
+      # Codync host and other local services listen), the local network, Tailscale, or link-local and cloud metadata
+      # addresses. DNS goes to Lima's resolver only. The rules load at every boot; root alone can change them.
+      cat > /etc/nftables-codync-untrusted.conf <<'EOF'
+      table inet codync_untrusted
+      delete table inet codync_untrusted
+      table inet codync_untrusted {
+        chain output {
+          type filter hook output priority 0; policy accept;
+          meta skuid "pr" ip daddr 192.168.5.3 meta l4proto { udp, tcp } th dport 53 accept
+          meta skuid "pr" ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 } counter reject
+          meta skuid "pr" ip6 daddr { fc00::/7, fe80::/10 } counter reject
+        }
+      }
+      EOF
+      cat > /etc/systemd/system/codync-untrusted-firewall.service <<'EOF'
+      [Unit]
+      Description=Keep the pr user off the Mac and the local network
+      Before=network-pre.target
+      Wants=network-pre.target
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft -f /etc/nftables-codync-untrusted.conf
+      [Install]
+      WantedBy=multi-user.target
+      EOF
+      systemctl daemon-reload
+      systemctl enable --now codync-untrusted-firewall.service
+
+      install -d /var/lib/codync-untrusted
+      touch /var/lib/codync-untrusted/ready
+
+probes:
+  - description: the VM is provisioned (tools, the pr user, the firewall)
+    script: |
+      #!/bin/bash
+      set -eux -o pipefail
+      if ! timeout 1800s bash -c "until test -f /var/lib/codync-untrusted/ready; do sleep 5; done"; then
+        echo >&2 "codync-untrusted is not provisioned yet"
+        exit 1
+      fi

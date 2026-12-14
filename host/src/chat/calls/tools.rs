@@ -58,12 +58,10 @@ fn relay(hub: &Arc<Hub>, cfg: &BotConfig, call: &str, text: &str) -> Result<Valu
         return Ok(json!({"error": "Nothing to send."}));
     }
     let said = super::take_said(&hub.store, call)?;
-    let text = if said.is_empty() || said == text {
-        text.to_owned()
-    } else {
-        format!("{text}\n\n[The user's own words on the call: «{said}»]")
-    };
-    let data = json!({"text": text, "attachments": [], "call": call, "from": "voice"});
+    let mut data = json!({"text": text, "attachments": [], "call": call, "from": "voice"});
+    if !said.is_empty() && said != text {
+        data[super::CALL_WORDS] = said.into();
+    }
     crate::chat::messages::post(hub, cfg, data)?;
     Ok(json!({"sent": true, "note": "The bot's reply will arrive as a separate message."}))
 }
@@ -148,10 +146,9 @@ fn answer(hub: &Hub, cfg: &BotConfig, option: &str) -> Result<Value> {
         let names: Vec<String> = options.iter().map(option_name).collect();
         return Ok(json!({"error": "No such option.", "options": names}));
     };
-    // A card in a group belongs to the bot that asked.
-    let owner = crate::chat::work::card_actor(card);
+    // A card in a group belongs to the bot that asked; a side question's to the question.
     let option_id = pick["optionId"].as_str().map(str::to_owned);
-    hub.send_cmd(&owner, Cmd::Permission { entry_id: card.id.clone(), option_id })?;
+    crate::chat::side::cards::press(hub, card, option_id)?;
     Ok(json!({"answered": option_word(pick)}))
 }
 

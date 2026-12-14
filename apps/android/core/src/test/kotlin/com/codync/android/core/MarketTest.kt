@@ -27,6 +27,34 @@ class MarketTest {
         assertTrue(WireJson.decodeFromString<InstalledConnector>(newer).canSignIn)
     }
 
+    @Test fun reconnectAndHealthDecodeWithDefaultsFromOlderHosts() {
+        val older = WireJson.decodeFromString<InstalledConnector>("""{"id":"n","name":"Notion","kind":"remote","auth":"none"}""")
+        assertFalse(older.needsReconnect)
+        assertEquals(null, older.health)
+        val refused = WireJson.decodeFromString<InstalledConnector>(
+            """{"id":"n","name":"Notion","kind":"remote","keys":["Authorization"],"auth":"none","needsReconnect":true,
+               "health":{"state":"rejected","status":401,"error":"401 Unauthorized","at":1700000000}}""")
+        assertTrue(refused.needsReconnect)
+        assertEquals(ConnectorHealth("rejected", 401, "401 Unauthorized", 1_700_000_000), refused.health)
+        assertEquals("key", refused.signIn)
+        assertEquals("oauth", InstalledConnector("c", "C", kind = "remote", auth = "signedOut").signIn)
+        assertEquals("none", InstalledConnector("c", "C", kind = "remote", auth = "none").signIn)
+    }
+
+    @Test fun aConnectorPageDecodesNullsAndAComposioAppsShortPage() {
+        val page = WireJson.decodeFromString<ConnectorDetails>(
+            """{"id":"composio:slack","name":"Slack","source":"composio","registryName":null,"url":null,"command":null,"signIn":"none",
+               "keys":[],"auth":"none","needsReconnect":false,"health":null,"tools":[],"toolCount":null,"error":null}""")
+        assertEquals("composio", page.source)
+        assertEquals(null, page.canSignIn)
+        assertEquals(null, page.toolCount)
+        val tools = WireJson.decodeFromString<ConnectorDetails>(
+            """{"id":"g","name":"GitHub","description":"Repos","source":"registry","signIn":"oauth","auth":"signedIn","canSignIn":false,
+               "needsReconnect":false,"tools":[{"name":"search","description":"Search code"}],"toolCount":1,"error":null}""")
+        assertEquals(listOf(ConnectorTool("search", "Search code")), tools.tools)
+        assertEquals(1, tools.toolCount)
+    }
+
     @Test fun catalogRowsReadAddedFromTheInstalledLists() {
         val github = "io.github.github/github-mcp-server"
         val skill = WireJson.decodeFromString<MarketSkill>("""{"source":"doc_coauthoring","installedId":"doc-coauthoring","name":"Doc"}""")

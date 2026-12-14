@@ -38,7 +38,7 @@ internal class Naming(val title: String, val name: String, val message: String? 
     }
     val submit = { if (naming != null) clean(name.text)?.takeIf { it != naming.name }?.let(naming.save) }
     val focus = remember { FocusRequester() }
-    CodyncDialog(opened?.title.orEmpty(), naming != null, dismiss, opened?.message, field = {
+    TextPrompt(opened?.title.orEmpty(), naming != null, dismiss, opened?.message, field = {
         LaunchedEffect(Unit) { focus.requestFocus() }
         PlainTextField(name, { name = it.copy(text = limit(it.text)) }, Modifier.fillMaxWidth().pill().focusRequester(focus),
             prompt, singleLine = true, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),

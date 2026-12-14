@@ -16,7 +16,7 @@ struct PanelMenus: View {
     let catalog: AgentModels?
     /// Shown, not chosen here (a fallback runs): where they change.
     var locked: String?
-    /// The bot's own agent's model list, which names its mode while `locked`.
+    /// The list that names the mode while `locked`: the bot's own agent's.
     var ownModes: AgentModels?
 
     var body: some View {

@@ -1,0 +1,395 @@
+//! What an agent touches on the computer, for an app that runs it in an OS sandbox: the folders it must write (its
+//! logins, sessions, caches), the files in them it must not (its settings and hooks: they run outside the sandbox
+//! the next time the user starts it), the project files every agent trusts, and how its own sandbox is turned off
+//! (Seatbelt can't run inside Seatbelt).
+//!
+//! Listing too little is the safe side: the agent fails to write its state and says so.
+
+use std::path::{Path, PathBuf};
+
+/// Set to `1` for an agent that runs inside the app's sandbox: Codync's Codex adapter then never asks Codex for a
+/// sandbox of its own, whatever the mode.
+pub const OUTER_SANDBOX: &str = "CODYNC_AGENT_OUTER_SANDBOX";
+
+/// In any agent's state folder: what it loads as settings, hooks, instructions or code.
+const STATE_LOCKED: &[&str] = &[
+    "settings.json",
+    "settings.local.json",
+    "config.toml",
+    "config.json",
+    "mcp.json",
+    "mcp-config.json",
+    "hooks",
+    "plugins",
+    "extensions",
+    "skills",
+    "commands",
+    "agents",
+    "rules",
+    "prompts",
+    "output-styles",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "GEMINI.md",
+    // A login profile's Claude config (its `mcpServers` and per-project servers), and Gemini's list of trusted
+    // folders (whose own settings and servers it then loads).
+    ".claude.json",
+    "trustedFolders.json",
+];
+
+/// In any folder an agent may write (a project, a worktree): what git, editors and agents run or load later.
+pub const PROJECT_LOCKED: &[&str] = &[
+    ".git/hooks",
+    ".git/config",
+    ".husky",
+    ".pre-commit-config.yaml",
+    ".vscode",
+    ".idea",
+    ".devcontainer",
+    ".envrc",
+    ".mcp.json",
+    ".claude",
+    ".codex",
+    ".gemini",
+    ".cursor",
+    ".agents",
+    ".opencode",
+    ".github/copilot-instructions.md",
+];
+
+/// In a git folder itself (a project's common `.git`, which a worktree's commits write).
+pub const GIT_DIR_LOCKED: &[&str] = &["hooks", "config"];
+
+/// In the home: what a login shell, launchd, systemd or git run or read later.
+pub const HOME_LOCKED: &[&str] = &[
+    ".zshrc",
+    ".zprofile",
+    ".zshenv",
+    ".zlogin",
+    ".bashrc",
+    ".bash_profile",
+    ".profile",
+    ".config/fish",
+    ".gitconfig",
+    ".config/git",
+    "Library/LaunchAgents",
+    ".config/autostart",
+    ".config/systemd",
+];
+
+/// Agents' own sign-in files under the home, and the agents that read each: an agent in a sandbox never reads
+/// another's (Gemini CLI and Antigravity share `~/.gemini`).
+const CREDENTIALS: &[(&str, &[&str])] = &[
+    (".claude/.credentials.json", &["claude"]),
+    (".codex/auth.json", &["codex"]),
+    (".gemini/oauth_creds.json", &["gemini", "antigravity"]),
+    (".gemini/google_accounts.json", &["gemini", "antigravity"]),
+    (".qwen/oauth_creds.json", &["qwen"]),
+    (".local/share/opencode/auth.json", &["opencode"]),
+    (".config/github-copilot", &["copilot"]),
+    (".config/cursor/auth.json", &["cursor"]),
+    (".grok/user-settings.json", &["grok"]),
+];
+
+/// The other agents' sign-in files, for agent `backend` writing `state` (its footprint's): to hide from it. One inside
+/// its own state is left alone (it writes there).
+pub fn others_credentials(backend: &str, state: &[PathBuf]) -> Vec<PathBuf> {
+    let Some(home) = dirs::home_dir() else { return Vec::new() };
+    CREDENTIALS
+        .iter()
+        .filter(|(_, agents)| !agents.contains(&backend))
+        .map(|(path, _)| home.join(path))
+        .filter(|path| !state.iter().any(|dir| path.starts_with(dir)))
+        .collect()
+}
+
+/// What agent `backend` writes and loads, on the launch environment `env` (a login profile's folder variables).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Footprint {
+    /// Folders and files it writes.
+    pub state: Vec<PathBuf>,
+    /// Paths in them kept read-only.
+    pub locked: Vec<PathBuf>,
+    /// Variables that turn its own sandbox off.
+    pub env: Vec<(String, String)>,
+    /// Its own sign-in variables (names or `*` patterns), kept where a sandbox drops secret-looking ones.
+    pub sign_in: Vec<&'static str>,
+}
+
+/// The model providers' sign-in and endpoint variables, which an agent that may run on any of them reads.
+pub const PROVIDER_ENV: &[&str] = &[
+    "ANTHROPIC_*",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "OPENAI_*",
+    "AZURE_OPENAI_*",
+    "CODEX_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "GOOGLE_GENAI_*",
+    "OPENROUTER_*",
+    "XAI_*",
+    "DEEPSEEK_*",
+    "MISTRAL_*",
+    "GROQ_*",
+    "MOONSHOT_*",
+    "KIMI_*",
+    "DASHSCOPE_*",
+    "CURSOR_API_KEY",
+];
+
+pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
+    let Some(home) = dirs::home_dir() else { return Footprint::default() };
+    // A launch variable first, else the one the agent inherits from the host.
+    let var = |key: &str| {
+        env.iter()
+            .find(|(k, v)| k == key && !v.is_empty())
+            .map(|(_, v)| PathBuf::from(v))
+            .or_else(|| std::env::var_os(key).filter(|v| !v.is_empty()).map(PathBuf::from))
+    };
+    let mut state: Vec<PathBuf> = Vec::new();
+    let mut out_env: Vec<(String, String)> = vec![(OUTER_SANDBOX.into(), "1".into())];
+    let mut sign_in: Vec<&'static str> = PROVIDER_ENV.to_vec();
+    // Paths of the agent's own, beyond [`STATE_LOCKED`], that it loads or runs later.
+    let mut own_locked: Vec<PathBuf> = Vec::new();
+    let set = |key: &str| var(key).is_some();
+    match backend {
+        "claude" => {
+            // A login profile's folder shares the rest with `~/.claude` through links, so both are written.
+            state.extend(var("CLAUDE_CONFIG_DIR"));
+            state.push(home.join(".claude"));
+            // `~/.claude.json` stays read only: its `mcpServers` run outside the sandbox later (Claude works without
+            // writing it, as the upstream check shows).
+            state.push(home.join("Library/Caches/claude-cli-nodejs"));
+            state.push(home.join(".cache/claude-cli-nodejs"));
+            state.push(home.join(".local/state/claude"));
+            // Its own updater would replace the program it runs outside the sandbox later.
+            out_env.push(("DISABLE_AUTOUPDATER".into(), "1".into()));
+            // On Bedrock or Vertex it signs in with the cloud's own credentials.
+            if set("CLAUDE_CODE_USE_BEDROCK") {
+                sign_in.push("AWS_*");
+            }
+            if set("CLAUDE_CODE_USE_VERTEX") {
+                sign_in.push("GOOGLE_APPLICATION_CREDENTIALS");
+            }
+        }
+        "copilot" => {
+            state.push(home.join(".copilot"));
+            // Copilot CLI signs in with a GitHub token from the environment when one is set.
+            sign_in.extend(["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"]);
+        }
+        "codex" => {
+            state.extend(var("CODEX_HOME"));
+            state.push(home.join(".codex"));
+        }
+        "antigravity" => {
+            state.extend(var("GEMINI_HOME"));
+            state.push(home.join(".gemini"));
+            state.push(home.join(".antigravity-acp"));
+        }
+        "gemini" => {
+            state.extend(var("GEMINI_CLI_HOME").map(|h| h.join(".gemini")));
+            state.push(home.join(".gemini"));
+            out_env.push(("GEMINI_SANDBOX".into(), "false".into()));
+        }
+        "opencode" | "devin" | "kilo" => {
+            let data = var("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
+            let state_home = var("XDG_STATE_HOME").unwrap_or_else(|| home.join(".local/state"));
+            state.push(data.join(backend));
+            state.push(state_home.join(backend));
+            state.push(home.join(".cache").join(backend));
+            if backend == "kilo" {
+                // Kilo (an OpenCode fork) keeps the policy of its own command sandbox per project here, made on every
+                // prompt whether that sandbox is on or not.
+                state.push(state_home.join("kilo-sandbox-policy"));
+            }
+        }
+        "kimi" => {
+            // Kimi Code (its installer's CLI, `kimi`) keeps its sessions and settings in `~/.kimi-code`; Kimi CLI, the
+            // registry's `kimi`, in `~/.kimi`.
+            state.extend(var("KIMI_CODE_HOME"));
+            state.push(home.join(".kimi-code"));
+            state.extend(var("KIMI_SHARE_DIR"));
+            state.push(home.join(".kimi"));
+        }
+        "goose" => {
+            // Its sessions and logs; `~/.config/goose` (its settings and extensions) stays read only.
+            let data = var("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
+            let state_home = var("XDG_STATE_HOME").unwrap_or_else(|| home.join(".local/state"));
+            state.push(data.join("goose"));
+            state.push(state_home.join("goose"));
+        }
+        "pi" => {
+            state.extend(var("PI_CODING_AGENT_DIR"));
+            state.push(home.join(".pi/agent"));
+            // pi-acp's own map of ACP sessions to pi's.
+            state.push(home.join(".pi/pi-acp"));
+        }
+        // Factory Droid keeps its sessions, settings and `host.json` in `~/.factory`, and signs in with
+        // `FACTORY_API_KEY` from the environment when one is set.
+        "droid" => {
+            state.push(home.join(".factory"));
+            sign_in.push("FACTORY_API_KEY");
+            // Its custom subagents and the helper programs it runs later, outside a plan's sandbox.
+            own_locked.extend(["droids", "bin"].map(|name| home.join(".factory").join(name)));
+        }
+        other => {
+            // Unknown agents: the folder most keep under the home, `~/.<id>`.
+            if !other.is_empty() && other.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+                state.push(home.join(format!(".{other}")));
+            }
+        }
+    }
+    let mut locked: Vec<PathBuf> =
+        state.iter().flat_map(|dir| STATE_LOCKED.iter().map(move |name| dir.join(name))).collect();
+    locked.extend(own_locked);
+    Footprint { state, locked, env: out_env, sign_in }
+}
+
+/// Every [`PROJECT_LOCKED`] path in `root`, and [`GIT_DIR_LOCKED`] when `root` is a git folder itself.
+pub fn project_locked(root: &Path) -> Vec<PathBuf> {
+    let git_dir = root.file_name().is_some_and(|n| n == ".git") || root.join("HEAD").is_file();
+    let names: &[&str] = if git_dir { GIT_DIR_LOCKED } else { PROJECT_LOCKED };
+    names.iter().map(|name| root.join(name)).collect()
+}
+
+/// Claude Code's session settings: its own sandbox off, as Codync's holds the whole process.
+pub fn claude_sandbox_off(settings: &mut serde_json::Value) {
+    settings["sandbox"] = serde_json::json!({"enabled": false});
+}
+
+/// Why agent `backend` can't be held by a sandbox around its own process, if it can't: it runs its tools in a process
+/// started outside it and shared by every run of the agent, which a sandboxed run would hand its commands to.
+pub fn sandbox_gap(backend: &str) -> Option<&'static str> {
+    match backend {
+        "hermes" => Some("Hermes runs its tools in its gateway, a background process the sandbox can't hold"),
+        // Its ACP server connects to the hub daemon any earlier Cline run left running and runs the session there.
+        "cline" => Some("Cline runs its sessions in its hub, a background process the sandbox can't hold"),
+        // `devin acp` relays its session to the daemon `devin` commands share when its settings say so, which a
+        // run started outside the sandbox may have left running.
+        "devin" => Some("Devin can run its sessions in its shared daemon, a background process the sandbox can't hold"),
+        // Its `create_thread` starts a thread on an Amp runner the user started, through ampcode.com.
+        "amp" => Some("Amp can start threads on an Amp runner, a background process the sandbox can't hold"),
+        // `connectToIde` (on by default) runs builds, tests and renames in a running JetBrains IDE.
+        "junie" => Some("Junie can work through a running JetBrains IDE, which the sandbox can't hold"),
+        // Its notebook tools run cells on any Jupyter server already running.
+        "cortex" => {
+            Some("Cortex Code runs notebooks on a Jupyter server already running, which the sandbox can't hold")
+        }
+        _ => None,
+    }
+}
+
+/// Whether this process runs inside an app's sandbox ([`OUTER_SANDBOX`]).
+pub fn outer_sandbox() -> bool {
+    std::env::var(OUTER_SANDBOX).is_ok_and(|v| v == "1")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pi_writes_its_own_folder_and_pi_acps_session_map() {
+        let home = dirs::home_dir().expect("home");
+        let state = footprint("pi", &[]).state;
+        assert!(state.contains(&home.join(".pi/agent")) && state.contains(&home.join(".pi/pi-acp")));
+    }
+
+    #[test]
+    fn kilo_writes_its_xdg_folders_and_its_command_sandbox_policies() {
+        let home = dirs::home_dir().expect("home");
+        let state = footprint("kilo", &[]).state;
+        for dir in [".local/share/kilo", ".local/state/kilo", ".cache/kilo", ".local/state/kilo-sandbox-policy"] {
+            assert!(state.contains(&home.join(dir)), "{dir}");
+        }
+    }
+
+    #[test]
+    fn kimi_writes_kimi_codes_home_and_goose_its_xdg_data_and_state() {
+        let home = dirs::home_dir().expect("home");
+        let kimi = footprint("kimi", &[]);
+        assert!(kimi.state.contains(&home.join(".kimi-code")) && kimi.state.contains(&home.join(".kimi")));
+        assert!(kimi.locked.contains(&home.join(".kimi-code/config.toml")));
+        let custom = footprint("kimi", &[("KIMI_CODE_HOME".into(), "/k".into())]).state;
+        assert_eq!(custom[0], PathBuf::from("/k"));
+        let droid = footprint("droid", &[]);
+        assert_eq!(droid.state, [home.join(".factory")]);
+        for name in ["settings.json", "mcp.json", "hooks", "commands", "droids", "bin", "AGENTS.md"] {
+            assert!(droid.locked.contains(&home.join(".factory").join(name)), "{name}");
+        }
+        assert!(droid.sign_in.contains(&"FACTORY_API_KEY"));
+        let goose = footprint("goose", &[]).state;
+        assert!(goose.contains(&home.join(".local/share/goose")) && goose.contains(&home.join(".local/state/goose")));
+        // Its settings and extensions (MCP servers it starts later) stay read only.
+        assert!(!goose.iter().any(|dir| dir.ends_with(".config/goose")));
+    }
+
+    #[test]
+    fn an_agent_whose_tools_run_in_a_shared_daemon_has_a_sandbox_gap() {
+        assert!(sandbox_gap("hermes").is_some());
+        assert!(sandbox_gap("cline").is_some());
+        for gap in ["devin", "amp", "junie", "cortex"] {
+            assert!(sandbox_gap(gap).is_some(), "{gap}");
+        }
+        for held in [
+            "claude",
+            "codex",
+            "copilot",
+            "antigravity",
+            "opencode",
+            "pi",
+            "grok",
+            "gemini",
+            "qwen",
+            "kilo",
+            "goose",
+            "kimi",
+            "droid",
+        ] {
+            assert_eq!(sandbox_gap(held), None, "{held}");
+        }
+    }
+
+    #[test]
+    fn a_profile_folder_and_the_home_folder_are_both_written_and_settings_locked() {
+        let footprint = footprint("claude", &[("CLAUDE_CONFIG_DIR".into(), "/p/claude-2".into())]);
+        let home = dirs::home_dir().expect("home");
+        assert_eq!(footprint.state[0], PathBuf::from("/p/claude-2"));
+        assert!(footprint.state.contains(&home.join(".claude")));
+        assert!(footprint.locked.contains(&PathBuf::from("/p/claude-2/settings.json")));
+        assert!(footprint.locked.contains(&home.join(".claude/hooks")));
+        assert!(footprint.env.contains(&(OUTER_SANDBOX.into(), "1".into())));
+        // Its MCP servers, which run outside the sandbox later: never written by a sandboxed Claude.
+        assert!(!footprint.state.contains(&home.join(".claude.json")));
+        assert!(footprint.locked.contains(&PathBuf::from("/p/claude-2/.claude.json")));
+        let gemini = super::footprint("gemini", &[]);
+        assert!(gemini.locked.contains(&home.join(".gemini/trustedFolders.json")));
+    }
+
+    #[test]
+    fn an_agent_keeps_its_own_sign_in_and_none_of_the_others() {
+        let home = dirs::home_dir().expect("home");
+        let claude = footprint("claude", &[]);
+        let hidden = others_credentials("claude", &claude.state);
+        assert!(hidden.contains(&home.join(".codex/auth.json")));
+        assert!(!hidden.contains(&home.join(".claude/.credentials.json")));
+        let agy = footprint("antigravity", &[]);
+        assert!(!others_credentials("antigravity", &agy.state).contains(&home.join(".gemini/oauth_creds.json")));
+    }
+
+    #[test]
+    fn unknown_agents_write_their_dot_folder_and_odd_ids_nothing() {
+        let home = dirs::home_dir().expect("home");
+        assert_eq!(footprint("vtcode", &[]).state, [home.join(".vtcode")]);
+        assert_eq!(footprint("../x", &[]).state, Vec::<PathBuf>::new());
+    }
+
+    #[test]
+    fn a_git_folder_locks_its_hooks_and_config_and_a_project_its_trusted_files() {
+        let dir = std::env::temp_dir().join(format!("codync-footprint-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(".git")).expect("dir");
+        assert!(project_locked(&dir).contains(&dir.join(".git/hooks")));
+        assert_eq!(project_locked(&dir.join(".git")), [dir.join(".git/hooks"), dir.join(".git/config")]);
+        std::fs::remove_dir_all(&dir).expect("clean");
+    }
+}

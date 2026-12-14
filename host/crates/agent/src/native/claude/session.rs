@@ -149,7 +149,7 @@ impl Session {
         client: Arc<Client>,
         bin: &Path,
         id: &str,
-        start: Start,
+        start: Start<'_>,
         params: &Value,
         tasks: bool,
     ) -> Result<Arc<Self>, RpcError> {
@@ -415,7 +415,9 @@ impl Session {
         };
         if let Some(id) = own {
             let ended = if end.outcome == TurnOutcome::Failed { TaskEnd::Failed } else { TaskEnd::Completed };
-            self.task(id, TaskChange::Ended(ended)).await;
+            // Why it failed, as a prompt's answer says it: the host moves to another agent on it.
+            let error = answer(&end, result, false).err().map(|e| e.json());
+            self.report(Task { id, change: TaskChange::Ended(ended), error }).await;
         }
         if let Some(owed) = owed {
             if let Some(id) = owed.began {
@@ -453,7 +455,9 @@ impl Session {
             turn.own.take()
         };
         if let Some(id) = own {
-            self.task(id, TaskChange::Ended(TaskEnd::Failed)).await;
+            // Said, so a thread's own turn that ends with the process isn't read as one that failed without a reason.
+            let error = Some(json!({"code": -32603, "message": "Claude Code exited"}));
+            self.report(Task { id, change: TaskChange::Ended(TaskEnd::Failed), error }).await;
         }
         for id in reader.lose_running() {
             self.task(id, TaskChange::Ended(TaskEnd::Lost)).await;
@@ -461,10 +465,14 @@ impl Session {
     }
 
     async fn task(&self, id: String, change: TaskChange) {
+        self.report(Task { id, change, error: None }).await;
+    }
+
+    async fn report(&self, task: Task) {
         if !self.tasks {
             return;
         }
-        if let Some(update) = to_acp::update(&Event::Task(Task { id, change })) {
+        if let Some(update) = to_acp::update(&Event::Task(task)) {
             self.send(update).await;
         }
     }
@@ -653,10 +661,15 @@ fn bypass_allowed_for(root: bool, env: &[(String, String)], host_sandbox: Option
     !root || sandbox
 }
 
-/// Why a session didn't start: a resumed one Claude Code doesn't have is ACP's resource-not-found. Claude Code says
+/// Why a session didn't start: a resumed or forked one Claude Code doesn't have is ACP's resource-not-found. Claude Code says
 /// so in the `result` it writes before it exits (`startup_failure_reason`), or, older, on stderr.
-async fn start_error(start: Start, id: &str, e: &anyhow::Error, rx: &mut mpsc::UnboundedReceiver<Out>) -> RpcError {
-    if start == Start::Resume {
+async fn start_error(start: Start<'_>, id: &str, e: &anyhow::Error, rx: &mut mpsc::UnboundedReceiver<Out>) -> RpcError {
+    let reopened = match start {
+        Start::New => None,
+        Start::Resume => Some(id),
+        Start::Fork(source) => Some(source),
+    };
+    if let Some(wanted) = reopened {
         let said_missing = async {
             while let Some(out) = rx.recv().await {
                 match out {
@@ -668,7 +681,7 @@ async fn start_error(start: Start, id: &str, e: &anyhow::Error, rx: &mut mpsc::U
             false
         };
         if tokio::time::timeout(START_FAILURE_WAIT, said_missing).await.unwrap_or(false) {
-            return RpcError::new(RESOURCE_NOT_FOUND, format!("No Claude Code session {id}"));
+            return RpcError::new(RESOURCE_NOT_FOUND, format!("No Claude Code session {wanted}"));
         }
     }
     RpcError::new(INTERNAL_ERROR, format!("Claude Code didn't start: {e:#}"))

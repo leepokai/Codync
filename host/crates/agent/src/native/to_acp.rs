@@ -116,7 +116,7 @@ fn commands_update(commands: &[Command]) -> Value {
 }
 
 fn task_update(task: &Task) -> Value {
-    match &task.change {
+    let mut update = match &task.change {
         TaskChange::Started { kind, name, description, tool_call } => json!({
             "sessionUpdate": "async_task_spawned", "asyncTaskId": task.id, "taskType": task_type(*kind),
             "name": name, "description": description, "toolCallId": tool_call,
@@ -127,7 +127,11 @@ fn task_update(task: &Task) -> Value {
         TaskChange::Ended(end) => json!({
             "sessionUpdate": "async_task_state_update", "asyncTaskId": task.id, "state": end.as_str(),
         }),
+    };
+    if let Some(error) = &task.error {
+        update["error"] = error.clone();
     }
+    update
 }
 
 fn task_type(kind: TaskKind) -> &'static str {

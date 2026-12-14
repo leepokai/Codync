@@ -23,9 +23,14 @@ impl Hub {
         r
     }
 
-    /// Takes bot `id` out of every group it was in; what it said there stays. Each group is read again
-    /// under the lock, so an edit or a section rename since this scan isn't written back.
+    /// Takes bot `id` out of every group it was in; what it said there stays. Its conversations with one other side
+    /// go with it. Each group is read again under the lock, so an edit or a section rename since this scan isn't
+    /// written back.
     pub(super) fn leave_groups(&self, id: &str) -> Result<()> {
+        crate::chat::team::conversation::forget_bot(self, id);
+        for conversation in crate::chat::team::conversation::of(&self.store, id) {
+            self.delete_bot(&conversation)?;
+        }
         let groups: Vec<String> =
             self.store.bots()?.into_iter().filter(|r| !r.deleted && r.config.is_group()).map(|r| r.config.id).collect();
         for group in groups {

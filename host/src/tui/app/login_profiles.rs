@@ -4,7 +4,7 @@
 
 use serde_json::Value;
 
-use super::{App, FIELDS, Field, Form, cycle};
+use super::{App, FIELDS, Field, Form, Scope, cycle};
 use crate::tui::l10n::tr;
 
 impl App {
@@ -35,6 +35,7 @@ impl App {
         match field {
             Field::LoginProfile => self.login_profiles(&f.backend).is_some(),
             Field::MaxThreads => f.max_threads.is_some(),
+            Field::NotifyLevel => f.notify && self.notification_levels,
             Field::ThreadWorktrees => f.thread_worktrees.is_some(),
             Field::SlowNearLimit => f.slow_near_limit.is_some(),
             Field::PauseNearLimit => f.pause_near_limit.is_some(),
@@ -50,6 +51,9 @@ impl App {
             }
             Field::ThreadSettings => f.has_thread_settings,
             Field::ThreadAgent | Field::ThreadFallbacks => f.thread_agent.is_some(),
+            Field::Fast(Scope::Threads) | Field::Compaction(Scope::Threads) | Field::Permissions(Scope::Threads) => {
+                f.has_thread_options && f.thread_agent.is_some()
+            }
             _ => true,
         }
     }

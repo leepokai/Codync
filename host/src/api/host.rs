@@ -140,12 +140,20 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             });
             // `setThreadModel` also takes the thread's agent and login (`backend`, `loginProfile`). Set apart:
             // the object above is as long as `json!` takes.
+            // `registerDevice` takes `level`, `alert` events name the levels that sound, and a bot may set
+            // `notificationLevel`.
+            hello["notificationLevels"] = true.into();
             hello["threadAgent"] = true.into();
             // `exportBots` writes this computer's bots to a file Import bots… reads.
             hello["botExport"] = true.into();
             // The user may rename their threads (`renameWork`); a thread's work row carries how full its context is
             // (`context`) when its agent says. (Past `json!`'s recursion limit.)
             hello["renameThreads"] = true.into();
+            // A routine's run takes the user's messages like any thread: its row's `talk` false means only that its
+            // thread isn't there (yet), so a client says nothing about the routine (an older host's run takes none).
+            hello["routineRunsTalk"] = true.into();
+            // A bot's `maxThreads` may be any count up to this (`updateBot`); a host without it takes up to 6.
+            hello["maxThreadsLimit"] = crate::store::MAX_THREADS.into();
             // Plan threads (`chat::work::plan`): `/plan`, `readPlan`, plan rows on `work`.
             hello["planThreads"] = true.into();
             // Bots' agents run under shims, so an update (or any restart) doesn't stop their turns.
@@ -157,6 +165,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hello["autoResend"] = hub.auto_resend().into();
             hello["chatModel"] = true.into();
             hello["threadFollow"] = true.into();
+            // A thread's permissions, Fast mode and compaction change in its model panel (`setThreadOptions`), and
+            // Thread settings have their own (`threadMode`, `threadFastMode`, `threadCompaction`).
+            hello["threadOptions"] = true.into();
             hello
         }
         "refreshBackends" => {
@@ -258,7 +269,24 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "agentModels" => {
             use crate::agent::auth::ModelListWanted;
             let wanted = if b["refresh"] == true { ModelListWanted::New } else { ModelListWanted::Kept };
-            crate::agent::auth::shared_models(hub, str_arg(&b, "backend")?, login_profile_arg(&b)?, wanted).await?
+            let backend = str_arg(&b, "backend")?.to_owned();
+            let login_profile = login_profile_arg(&b)?.map(str::to_owned);
+            let bot_id = b["botId"].as_str().map(str::to_owned);
+            let mut catalog =
+                crate::agent::auth::shared_models(hub, &backend, login_profile.as_deref(), wanted).await?;
+            if backend == "antigravity"
+                && let Some(bot_id) = bot_id
+            {
+                let hub = hub.clone();
+                let allowed = tokio::task::spawn_blocking(move || {
+                    allow_turbo(&hub, &backend, login_profile.as_deref(), Some(&bot_id))
+                })
+                .await?;
+                if allowed {
+                    codync_agent::turbo::append_to(&mut catalog);
+                }
+            }
+            catalog
         }
         // What an agent brings on one login: the account's MCP servers and the shared ones, each with its state.
         "agentMcp" => {
@@ -405,6 +433,25 @@ pub(super) fn term_size(b: &Value) -> (u16, u16) {
     (dim("cols", 80), dim("rows", 24))
 }
 
+fn allow_turbo(hub: &Hub, backend: &str, login_profile: Option<&str>, bot_id: Option<&str>) -> bool {
+    if backend != "antigravity" {
+        return false;
+    }
+    let Some(row) = bot_id.and_then(|id| hub.store.bot(id).ok().flatten()).filter(|row| !row.deleted) else {
+        return false;
+    };
+    let own_command =
+        row.config.backend == backend && row.config.command.as_deref().is_some_and(|c| !c.trim().is_empty());
+    let thread_restricted =
+        row.config.is_thread() && crate::chat::work::access_of(hub, &row.config) != codync_network::Access::Allow;
+    !row.config.is_group()
+        && !row.config.plan
+        && !own_command
+        && !thread_restricted
+        && hub.ceilings.allows_automatic_approval(&row.config.id)
+        && crate::agent::bot::antigravity_cli_usable(&hub.store, login_profile)
+}
+
 fn login_profile_arg(b: &Value) -> Result<Option<&str>> {
     match &b["loginProfile"] {
         Value::Null => Ok(None),
@@ -424,5 +471,92 @@ mod tests {
         assert_eq!(login_profile_arg(&json!({"backend": "gemini", "loginProfile": ""})).unwrap(), None);
         assert_eq!(login_profile_arg(&json!({"backend": "gemini", "loginProfile": "prof-1"})).unwrap(), Some("prof-1"));
         assert!(login_profile_arg(&json!({"backend": "gemini", "loginProfile": 123})).is_err());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn allow_turbo_gates_on_bot_eligibility_and_resolved_server() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = std::env::temp_dir().join(format!("codync-allow-turbo-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let agy = dir.join("agy");
+        std::fs::write(&agy, "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 1.5.25; fi\n").expect("stub agy");
+        std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).expect("chmod stub");
+        let _search = backends::TestSearchPath::set(dir.clone());
+
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut bot = crate::chat::calls::context::tests::bot("b1", "Bot", "/tmp");
+        bot.backend = "antigravity".into();
+        hub.store.save_bot(&bot).expect("save bot");
+
+        assert!(!allow_turbo(&hub, "antigravity", None, None), "unscoped requests never get Turbo");
+        assert!(!allow_turbo(&hub, "claude", None, Some("b1")), "only Antigravity gets Turbo");
+        assert!(allow_turbo(&hub, "antigravity", None, Some("b1")), "eligible bot with CLI gets Turbo");
+
+        // A custom command on Antigravity disqualifies Turbo.
+        let mut custom = bot.clone();
+        custom.command = Some("my-agy acp".into());
+        hub.store.save_bot(&custom).expect("save custom");
+        assert!(!allow_turbo(&hub, "antigravity", None, Some("b1")));
+
+        // An owner bot on Claude whose Thread settings point at Antigravity is still eligible (`botId` checks owner).
+        let mut owner = crate::chat::calls::context::tests::bot("owner", "Owner", "/tmp");
+        owner.backend = "claude".into();
+        hub.store.save_bot(&owner).expect("save owner");
+        assert!(allow_turbo(&hub, "antigravity", None, Some("owner")));
+
+        // A plan thread or Ask/Auto ceiling or external-restricted thread never gets Turbo.
+        hub.store.save_bot(&bot).expect("restore bot");
+        hub.ceilings.set("b1", codync_network::Access::Ask);
+        assert!(!allow_turbo(&hub, "antigravity", None, Some("b1")));
+        hub.ceilings.set("b1", codync_network::Access::Allow);
+
+        let mut plan = bot.clone();
+        plan.id = "plan-th".into();
+        plan.thread_of = Some("b1".into());
+        plan.plan = true;
+        hub.store.save_bot(&plan).expect("save plan");
+        assert!(!allow_turbo(&hub, "antigravity", None, Some("plan-th")));
+
+        let mut ext = bot.clone();
+        ext.id = "ext-th".into();
+        ext.thread_of = Some("b1".into());
+        hub.store.save_bot(&ext).expect("save ext");
+        let task = json!({
+            "id": "t-ext", "title": "Ext", "brief": "x", "status": "working", "order": 0, "createdAt": 0,
+            "startedAt": 1, "thread": "ext-th", "startedBy": {"client": "external", "label": "App", "level": "auto"}
+        });
+        hub.store.kv_set("work.b1", &Value::Array(vec![task]).to_string()).expect("save work");
+        assert!(!allow_turbo(&hub, "antigravity", None, Some("ext-th")));
+
+        // A login profile signed in only through the registry build suppresses Turbo without spawning agy.
+        let profile =
+            crate::agent::login_profiles::add(&hub.store, "antigravity", crate::agent::login_profiles::Kind::Account)
+                .await
+                .expect("add profile");
+        let pid = profile["id"].as_str().expect("id").to_owned();
+        let slot = crate::service::data_dir().join("login-profiles/antigravity").join(&pid);
+        let server_dir = slot.join("antigravity-acp");
+        std::fs::create_dir_all(&server_dir).expect("slot");
+        std::fs::write(server_dir.join("acp_token.json"), "{}").expect("registry token");
+        assert!(!allow_turbo(&hub, "antigravity", Some(&pid), Some("b1")));
+        std::fs::write(server_dir.join("antigravity-oauth-token"), "tok").expect("agy token");
+        assert!(allow_turbo(&hub, "antigravity", Some(&pid), Some("b1")));
+
+        // An observed fallback to Registry on the default login also suppresses Turbo.
+        backends::antigravity::note_launch(
+            None,
+            Some(&backends::LaunchReport {
+                server: Some(backends::Server::Registry),
+                fallback: Some(backends::antigravity::Fallback::SignedInWithRegistry),
+            }),
+        );
+        assert!(!allow_turbo(&hub, "antigravity", None, Some("b1")));
+        backends::antigravity::forget_server(None);
+        assert!(allow_turbo(&hub, "antigravity", None, Some("b1")));
+
+        let _ = std::fs::remove_dir_all(&slot);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

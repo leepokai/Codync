@@ -4,13 +4,51 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
-use super::{After, App, Bot, BotWork, Dir, Entry, Focus, Kind, Msg, Overlay, Status, merge_toggles};
+use super::{After, App, Bot, BotWork, Dir, Entry, Focus, Kind, Msg, Overlay, merge_toggles};
 
 /// An entry the mirror doesn't hold, below the floor its bot's loaded chat had when this
 /// connection began: `seq` grows with insertion, so it predates the window and only arrived because
 /// its rev was bumped (a rewrite, a reaction). History paging brings it.
 fn outside_window(floor: Option<i64>, held: bool, e: &Entry) -> bool {
     !held && floor.is_some_and(|f| e.seq < f)
+}
+
+#[derive(PartialEq, Eq)]
+struct WorkScopeKey<'a> {
+    id: &'a str,
+    thread: Option<&'a str>,
+    is_plan: bool,
+    talk: bool,
+    started_by: Option<&'a str>,
+    permissions: Option<(&'a str, Option<&'a str>)>,
+}
+
+fn thread_agent_key(b: &Bot) -> Option<(&str, Option<&str>, Option<&str>)> {
+    b.thread_agent.as_ref().map(|a| (a.backend.as_str(), a.login_profile.as_deref(), a.command.as_deref()))
+}
+
+fn work_scope_keys(b: &Bot) -> impl Iterator<Item = WorkScopeKey<'_>> {
+    b.work.iter().map(|t| WorkScopeKey {
+        id: t.id.as_str(),
+        thread: t.thread.as_deref(),
+        is_plan: t.is_plan(),
+        talk: t.talk,
+        started_by: t.started_by.as_deref(),
+        permissions: t.permissions.as_ref().map(|p| (p.agent.as_str(), p.login_profile.as_deref())),
+    })
+}
+
+/// Whether a `"bot"` event changes something that gates bot- or thread-scoped permission modes (such as Turbo),
+/// so routine activity/status/unread updates never drop an already-loaded Turbo choice in an open editor.
+fn bot_scoped_eligibility_changed(old: &Bot, new: &Bot) -> bool {
+    old.backend != new.backend
+        || old.login_profile != new.login_profile
+        || old.group != new.group
+        || old.offered_to_network != new.offered_to_network
+        || old.reachable_by_assistants != new.reachable_by_assistants
+        || thread_agent_key(old) != thread_agent_key(new)
+        || old.work.len() != new.work.len()
+        || !work_scope_keys(old).eq(work_scope_keys(new))
 }
 
 impl App {
@@ -80,6 +118,8 @@ impl App {
             // Not a rev event. An open workflow page loads again; every other screen ignores it.
             Some("workflow") => self.on_workflow_event(v),
             Some("usage") => self.usage = v["usage"].clone(),
+            // Live only, as a desktop app gets it: what the host would push.
+            Some("alert") => self.on_alert(&v["alert"]),
             // Not a rev event: a model list the computer read again.
             Some("models") => {
                 if let Some(backend) = v["backend"].as_str() {
@@ -87,8 +127,16 @@ impl App {
                 }
             }
             Some("screen") => self.screen = v["screen"].clone(),
-            Some("network") => self.network_changed(&v["network"]),
-            Some("agentSetups") => self.setups_changed(&v["setups"], true),
+            Some("network") => {
+                self.scoped_modes.clear();
+                self.network_changed(&v["network"]);
+                self.refresh_open_scoped_modes(None);
+            }
+            Some("agentSetups") => {
+                self.scoped_modes.clear();
+                self.setups_changed(&v["setups"], true);
+                self.refresh_open_scoped_modes(None);
+            }
             Some("cloud") => self.cloud = v["cloud"].clone(),
             Some("name") => {
                 if let Some(name) = v["name"].as_str() {
@@ -150,6 +198,7 @@ impl App {
     fn upsert_bot(&mut self, v: &Value) {
         let Some(id) = v["id"].as_str() else { return };
         if v["deleted"].as_bool().unwrap_or(false) {
+            self.invalidate_scoped_modes_for(id);
             if let Some(gone) = self.bots.remove(id) {
                 self.threads_ended(&gone.work, &[]);
             }
@@ -183,22 +232,19 @@ impl App {
             }
         }
         let old = self.bots.insert(new.id.clone(), new.clone());
+        if old.as_ref().is_none_or(|old| bot_scoped_eligibility_changed(old, &new)) {
+            if let Some(old) = &old {
+                for thread in old.work.iter().filter_map(|t| t.thread.as_deref()) {
+                    self.scoped_modes.retain(|(id, ..), _| id != thread);
+                }
+            }
+            self.invalidate_scoped_modes_for(&new.id);
+            self.refresh_open_scoped_modes(Some(&new.id));
+        }
         let Some(old) = old else { return };
         self.threads_ended(&old.work, &new.work);
         self.follow_threads(&new.id);
         self.keep_details_cursor(&new.id, BotWork::of(Some(&old)));
-        let watching = self.selected.as_deref() == Some(new.id.as_str()) && self.chat_visible() && self.term_focused;
-        // A member's turn in a group is the group's: it alone says done / needs you.
-        if !new.notify || watching || old.away().is_some() || new.away().is_some() {
-            return;
-        }
-        if new.status == Status::NeedsYou && old.status != Status::NeedsYou {
-            self.toast(format!("{} needs you", new.name), true);
-        } else if old.status == Status::Working && new.status == Status::Idle {
-            self.toast(format!("{} is done", new.name), false);
-        } else if old.status != Status::Failed && new.status == Status::Failed {
-            self.toast(format!("{} hit an error", new.name), true);
-        }
     }
 
     fn on_reply(&mut self, after: After, r: Result<Value, String>) {
@@ -327,8 +373,11 @@ impl App {
                 self.projects = v["projects"].as_bool().unwrap_or(false);
                 self.worktree_fill = v["worktreeFill"] == true;
                 self.unlimited_threads = v["unlimitedThreads"] == true;
+                self.threads_limit = v["maxThreadsLimit"].as_u64().and_then(|n| u8::try_from(n).ok()).unwrap_or(6);
                 self.rename_threads = v["renameThreads"] == true;
                 self.plan_threads = v["planThreads"] == true;
+                self.notification_levels = v["notificationLevels"] == true;
+                self.thread_options = v["threadOptions"] == true;
                 self.keeps_work = v["keepsWork"] == true;
                 self.screen = v["screen"].clone();
                 // A thread's entries aren't in a connection's catch-up: the open transcripts ask for what they
@@ -486,6 +535,7 @@ impl App {
 mod tests {
     use super::super::{Editor, FIELDS, Field, PendingSend, test_app};
     use super::*;
+    use crate::analytics::reported::LevelPick;
 
     fn entry_event(seq: i64) -> Value {
         json!({"type": "entry", "entry": {"botId": "a", "id": format!("e{seq}"), "seq": seq, "turn": seq,
@@ -499,6 +549,19 @@ mod tests {
     fn connect(app: &mut App, since: i64) {
         app.on_msg(Msg::Connected { since });
         app.on_event(&json!({"type": "hello"}));
+    }
+
+    #[test]
+    fn an_alert_event_toasts_only_at_a_level_that_sounds_for_it() {
+        let mut app = test_app();
+        let alert = json!({"type": "alert", "alert": {"botId": "z", "kind": "done", "title": "Builder",
+            "body": "Done.", "rings": ["all", "important"]}});
+        app.notification_level = LevelPick::Needed;
+        app.on_event(&alert);
+        assert!(app.toasts.is_empty());
+        app.notification_level = LevelPick::All;
+        app.on_event(&alert);
+        assert_eq!(app.toasts.len(), 1);
     }
 
     #[test]
@@ -611,7 +674,7 @@ mod tests {
         let mut app = test_app();
         app.upsert_bot(&json!({"id":"b", "fastMode":true}));
         assert!(app.bots["b"].fast_mode);
-        assert!(FIELDS.contains(&Field::Fast));
+        assert!(FIELDS.contains(&Field::Fast(crate::tui::app::Scope::Chat)));
     }
 
     #[test]

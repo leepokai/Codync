@@ -2,7 +2,6 @@ package com.codync.android
 
 import android.content.Context
 import androidx.core.content.edit
-import com.codync.android.core.AppVersion
 import com.codync.android.core.Bot
 import com.codync.android.core.MergedBot
 import com.codync.android.core.mergedRoster
@@ -89,19 +88,13 @@ internal fun sectionNames(bots: List<Bot>): List<String> = bots.mapNotNull(Bot::
 /** The sections a row's "Move to section" offers: hidden bots' too, though the roster leaves those out (iOS `BotStore.sections`). */
 internal fun menuSections(bots: List<Bot>): List<String> = sectionNames(bots.filterNot(Bot::deleted))
 
-/** The first host version that keeps sections (`section` on bots, `renameSection`). */
-private const val SECTIONS_HOST = "2.32.0"
-
-/** Section controls show only for a host that keeps sections; before its `hello` (offline) they stay hidden. */
+/** Section controls (`section` on bots, `renameSection`) show on a computer that works with this app ([hostSupported]); offline they stay hidden. */
 internal val AppState.supportsSections: Boolean
-    get() = hello?.text("version")?.let { !AppVersion.isBelow(it, SECTIONS_HOST) } == true
+    get() = hostSupported
 
-/** The first host version where the user picks the lead (`setLead`) and may delete it. */
-private const val LEAD_CHOICE_HOST = "2.33.0"
-
-/** An older host refuses both, so "Make lead agent" and the lead's Delete wait for its `hello`. */
+/** "Make lead agent" (`setLead`) and the lead's Delete wait for a computer that works with this app ([hostSupported]). */
 internal val AppState.supportsLeadChoice: Boolean
-    get() = hello?.text("version")?.let { !AppVersion.isBelow(it, LEAD_CHOICE_HOST) } == true
+    get() = hostSupported
 
 /** `updateBot`'s section patch: null goes as JSON null, which clears it (a missing key keeps it). */
 internal fun sectionUpdate(id: String, section: String?): JsonObject = buildJsonObject { put("id", id); put("section", section) }

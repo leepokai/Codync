@@ -71,8 +71,9 @@ phones' card at 190 pt/dp, and they scroll, staying where they are with the olde
 that a message sent from that device scrolls to its new row. The terminal shows at most three rows and counts the rest.
 
 Each row has icon-only Edit (`pencil`), Send now (`arrow.turn.down.right`) and Remove (`trash`); the terminal has `S`
-(send the oldest now), `D` (take back the newest) and `Y` (edit the newest; `E` on a thread's page). A host older than
-2.39.0 has none of them, so the rows only show; one older than 2.59.1 has no Edit. Remove hides the message at once and
+(send the oldest now), `D` (take back the newest) and `Y` (edit the newest; `E` on a thread's page). On the terminal a host older than
+2.39.0 has none of them, so the rows only show (the desktop, iPhone and Android, whose `minHost` is 2.58.1, only wait for the host's
+`hello`); one older than 2.59.1 has no Edit, on every client. Remove hides the message at once and
 brings it back if the host refuses. While Send now waits on the agent (the entry's `steering`), the desktop, iPhone
 and Android grey all three on that row. What each does on the host: [turns](../features/context-and-memory.md#turns).
 
@@ -88,6 +89,10 @@ text stays marked pasted. The box's outline flashes once (`Motion.flash`, 0.7 s)
 holds what that ↑ left: the one before; once typed in, ↑ moves the caret). Android checks the box can
 hold the message (size, file count) before asking, and the terminal keeps a thread's recalled message for its page if
 it closed before the answer. The draft is this device's alone; other devices see the row leave.
+
+Right after a Stop, ↑ in the empty box of a bot's own chat with no queued message brings back the message the Stop
+interrupted (`recallStopped`, desktop and terminal): a [rewind](../features/rewind.md#up-after-a-stop) that answers
+like `recallQueued` and fills the box the same way.
 
 ## Draft lifetime
 

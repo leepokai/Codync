@@ -11,12 +11,18 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        ivy {
-            name = "VoskModels"
-            url = uri("https://alphacephei.com/vosk/models")
-            patternLayout { artifact("[artifact]-[revision].[ext]") }
-            metadataSources { artifact() }
-            content { includeGroup("com.alphacephei.models") }
+        // Only here: asked first, Maven Central answering CI's runners with HTTP 429 failed the build before Gradle
+        // got to this repository.
+        exclusiveContent {
+            forRepository {
+                ivy {
+                    name = "VoskModels"
+                    url = uri("https://alphacephei.com/vosk/models")
+                    patternLayout { artifact("[artifact]-[revision].[ext]") }
+                    metadataSources { artifact() }
+                }
+            }
+            filter { includeGroup("com.alphacephei.models") }
         }
     }
 }

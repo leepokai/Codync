@@ -57,7 +57,7 @@ struct CustomIconEditor: View {
         }
         .frame(maxWidth: .infinity)
         .disabled(editor.busy || account?.loading == true || store.connection != .online)
-        .codyncDialog("Sign in required", isPresented: $needsSignIn, message: "Sign in to use custom images.") {
+        .confirmation("Sign in required", isPresented: $needsSignIn, message: "Sign in to use custom images.") {
             [DialogAction("Continue with Apple") { account?.signIn(.apple) },
              DialogAction("Continue with Google") { account?.signIn(.google) },
              DialogAction("Continue with GitHub") { account?.signIn(.github) }]

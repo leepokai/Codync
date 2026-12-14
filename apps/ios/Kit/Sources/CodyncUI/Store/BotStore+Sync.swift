@@ -25,13 +25,14 @@ extension BotStore {
                 requestedSince = rev
                 // A page accepted later can be ahead of this stream's hello without a restore.
                 let knownHistoryRevision = chatHistoryRevision
+                let knownThreadRevision = max(threadHistoryRevision, threadEntries.values.lazy.flatMap { $0 }.map(\.rev).max() ?? 0)
                 windowFloors = [:]
                 var catchUpLeft = 0
                 for try await event in client.events(since: requestedSince, client: "ios") {
                     guard !Task.isCancelled, !retired else { return }
                     setConnection(.online)
                     backoff = 1
-                    apply(event, knownHistoryRevision: knownHistoryRevision)
+                    apply(event, knownHistoryRevision: knownHistoryRevision, knownThreadRevision: knownThreadRevision)
                     // An event that restarted the stream leaves the refetch to the new one.
                     guard !Task.isCancelled else { return }
                     if case let .hello(_, _, _, _, _, _, catchUp) = event {
@@ -125,12 +126,13 @@ extension BotStore {
         if new != hostVersion { Motion.animate { hostVersion = new } }
     }
 
-    private func apply(_ event: HostEvent, knownHistoryRevision: Int64) {
+    private func apply(_ event: HostEvent, knownHistoryRevision: Int64, knownThreadRevision: Int64) {
         switch event {
         case let .icons(icons, revision):
             applyIcons(icons, revision: revision)
         case let .hello(id, hostRev, newUsage, newScreen, newNetwork, setups, _):
             let historyRewound = hostId == id && hostRev < knownHistoryRevision
+            let threadHistoryRewound = hostId == id && hostRev < knownThreadRevision
             if let hostId, hostId != id {
                 // Different host database: start over.
                 resetMirror()
@@ -158,9 +160,7 @@ extension BotStore {
                 refetchAll()
             } else {
                 if artifacts.details.values.contains(where: { ($0.rev ?? 0) > hostRev }) { resetArtifacts() }
-                if threadHistoryRevision > hostRev || threadEntries.values.contains(where: { $0.contains { $0.rev > hostRev } }) {
-                    resetThreadHistory()
-                }
+                if threadHistoryRewound { resetThreadHistory() }
             }
             windowFloors = requestedSince > 0 && !hostRewound ? loadedFloors() : [:]
             catchUpRev = hostRev

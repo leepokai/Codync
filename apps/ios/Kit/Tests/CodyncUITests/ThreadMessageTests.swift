@@ -43,6 +43,33 @@ private enum ThreadReconnect: CaseIterable, Sendable {
     case unchanged, restoredWithoutReceipt, restoredWithHistory, restoredWithLiveReceipt
 }
 
+@MainActor @Test(arguments: [false, true])
+func anOpeningHelloChecksTheThreadHistoryHeldWhenSubscribing(restored: Bool) async throws {
+    let (store, fake, suite) = await threadStore()
+    defer { store.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let held = #"{"entries":[{"id":"held","seq":4,"botId":"thread-1","rev":4,"kind":"agent","turn":1,"data":{"text":"Held"},"createdAt":1,"updatedAt":1}]}"#
+    await fake.setThreadEntries(held)
+    _ = try await store.fetchThreadEntries(thread.botId, thread: thread.threadId)
+    let epoch = store.threadHistoryEpoch
+    let stream = try #require(store.historyStream)
+
+    await fake.set(.connecting)
+    try #require(await until { store.live == nil })
+    await fake.set(.ready(.direct))
+    try #require(await until { await fake.eventSubscriptionCount == 2 })
+
+    let newer = #"{"entries":[{"id":"newer","seq":7,"botId":"thread-1","rev":7,"kind":"agent","turn":1,"data":{"text":"Newer"},"createdAt":1,"updatedAt":1}]}"#
+    await fake.setThreadEntries(newer)
+    let page = try await store.fetchThreadEntries(thread.botId, thread: thread.threadId)
+    #expect(page.map(\.id) == ["newer"])
+    let hostRev = restored ? 3 : 5
+    await fake.emit(#"{"type":"hello","hostId":"h1","rev":\#(hostRev),"catchUp":0}"#)
+    try #require(await until { store.rosterIsCurrent && store.historyStream != stream })
+
+    #expect(store.threadHistoryEpoch == epoch + (restored ? 1 : 0))
+    #expect(store.threadHistoryRevision == (restored ? 0 : 7))
+}
+
 @MainActor @Test(arguments: ThreadReconnect.allCases)
 private func aLateThreadReplyCannotConfirmAnEntryLostToRestore(_ reconnect: ThreadReconnect) async throws {
     var events: [AnalyticsEvent] = []

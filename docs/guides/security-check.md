@@ -144,6 +144,16 @@ installs Node, Rust and the Linux app's libraries, and ends with `check`; about 
 time, under the lock folder `/private/tmp/claude-$(id -u)/lima-codync-untrusted.lock`; the daily cleanup stops it
 when nobody holds it. `setup --recreate` starts it over from nothing, for example after a PR that looked deliberate.
 
+**Its disk** (100 GiB). Each PR's copy is `/home/pr/work/<worktree folder name>`, and its `node_modules` and `target`
+stay between runs. `review-issue-pr` deletes a PR's copy once its review is over (merged, sent back, or replied to:
+`untrusted-vm.py remove pr-<N>`, which leaves the copy to `prune` and exits 3 while the VM is stopped). One it keeps
+for a rerun, or a PR closed before that, goes with `prune`: every `run` (keeping its own copy) and the daily cleanup
+(under the lock, before stopping the VM, which stops even when the prune fails) delete the copies not synced or run
+for 7 days (`prune --days N`, by the copy folder's time, which each sync and run sets) and empty a shared cache (npm,
+cargo, `~/.cache`) once it is past 10 GiB (`--cache-gib G`). `prune --dry-run` only lists what it would delete and
+how much. All of it runs in the VM as `pr`, and only a folder directly in `/home/pr/work` with a name
+`untrusted-vm.py` makes is deleted (a symlink there is never followed).
+
 **What is left.** Once the maintainer approves, the code runs on this Mac as before (tests still get an
 [empty home](test-stack.md#tests-never-see-the-real-home), which keeps them off `~` but not off an absolute path). In
 the VM, the code can still use the internet, so it could fetch more code or send out what is in the VM, which is

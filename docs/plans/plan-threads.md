@@ -201,7 +201,8 @@ thread.
 **On a computer with the OS sandbox** (macOS Seatbelt; Linux bubblewrap, else Landlock from ABI 3, Linux 6.2, which
 stops read-only files being truncated: stock Ubuntu 24.04 refuses bubblewrap, so Landlock is its sandbox; never for a
 home or project inside a temporary folder, which stays writable: `crate::sandbox::usable_in`),
-every agent but Hermes (whose tools run in its shared gateway, outside the sandbox: `footprint::sandbox_gap`) plans in
+every agent but Hermes and Cline (whose tools run in their shared gateway or hub, outside the sandbox:
+`footprint::sandbox_gap`) plans in
 the user's folder under `PlanReadOnly` ([codync-sandbox](codync-sandbox.md)): the kernel refuses
 every write outside temp folders and the agent's own state, and nothing else holds it. The agent starts and works as
 its bot's does, in the bot's mode (never its read-only or `plan` mode; a bot in Antigravity's Turbo plans in its

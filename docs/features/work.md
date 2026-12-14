@@ -783,20 +783,19 @@ these names (the chat's are unchanged):
 
 Every working thread of one bot takes part, whoever started it: the bot's chat (`add_task`), the user, or an outside
 app over [MCP](mcp-access.md) that picked this bot, or a routine's run. Not a plan thread (it only reads), another
-bot's threads (a thread reaches another bot through its chat, `ask_chat`), and never
+bot's threads (a thread the bot handed out reaches another bot through its chat, `ask_chat`; an outside app's
+thread can't call it: its ceiling holds it back, and its task isn't the chat's), and never
 threads without a bot, which don't talk to each other at all (`peer::takes_part`; refused as `excluded`).
 
-Each thread works at one access level, as a cap (`peer::level`), the same one an app's call sees it at
-(`external::level_of`, [MCP](mcp-access.md)): an app's thread at the level the user gave that app
-(`Task::started_by`), a routine's run at Allow (it runs as the bot, with its `routines` and `team` tools), any
-other by its setup, Allow in a mode picked for it and Ask in the agent's default mode. A
-thread reaches only threads at its own level or below: one above it isn't listed and refuses its message (`above`,
-without naming the thread), so an app's thread at Ask, or a thread at Ask it may write to, can't have a thread at
-Allow act for it. A message down can't ask for an answer (`one_way`): the thread below couldn't send one. These are
+Each thread works at one access level (`peer::level`, the same as `external::level_of`): an app's thread at its
+app's, any other at Allow. A thread reaches only threads at its own level or below (`above` otherwise, without naming
+the thread), and a message down can't ask for an answer (`one_way`). The levels and what runs at which:
+[permissions](../architecture/permissions.md#who-talks-to-whom). These are
 host checks, a boundary, not a brake: unlike the limit below they can't be turned off. So the ceiling an app's thread
 works under (`Ceilings`) doesn't hold a thread's own `tell_thread` and `work_status` (`api::bots`).
 **Limit messages between threads** (`limits.threadMessages`, off by default, 20 a task) refuses a task's messages
-past that many. Analytics: `thread_messaged`, `thread_wait_ended`.
+past that many. Analytics: `thread_messaged` (`fromApp`, `toApp`: an app's thread refused a thread without a ceiling
+shows as `above` with `fromApp` and not `toApp`), `thread_wait_ended`.
 
 When to talk is in the prompts: the chat queues two tasks that will change the same code (`after`), or says in each
 brief what the other is doing; a thread tells the others only when it changed something they must follow. Claude

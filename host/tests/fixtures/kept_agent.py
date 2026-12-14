@@ -1,6 +1,6 @@
-# An ACP agent that logs its PID, says "Started." and waits for the file `release`.
-# "... tool" then emits a tool call and waits for `finish_tool` before ending the turn.
-# "ask" asks a permission and waits for it.
+# An ACP agent whose turn waits on the test: it notes each start of its process in agent.pid (in its folder), says
+# "Started." and finishes only once the file `release` appears there ("... tool" runs a tool call first); "ask" first
+# asks a permission and waits for it.
 # A turn resumed after a restart (Codync's resume prompt) just says "Resumed.".
 # "... bg" starts `sleep 300` in a session of its own (its pid in bg.pid) and ends the turn; once the file `ping`
 # appears, the agent asks a permission outside any turn and notes the answer in `pinged`.
@@ -84,8 +84,6 @@ def turn(rid, text):
         if text.endswith("tool"):
             send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
                 "sessionUpdate": "tool_call", "toolCallId": "t2", "title": "Check", "kind": "read", "status": "completed"}}})
-            while not os.path.exists("finish_tool"):
-                time.sleep(0.05)
         if os.path.exists("limit"):
             return limited(rid)
         say("Finished.")

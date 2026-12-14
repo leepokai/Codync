@@ -73,8 +73,8 @@ Not built, on purpose: file locks, periodic syncs, broadcasting progress, a mode
 - Locks are the thing already seen failing (Cursor), so none.
 - Who may talk follows who started the thread (decided 2026-12): every working thread of one bot, the bot's, the
   user's or an app's, but a thread reaches only threads at its own access level or below, enforced by the host (the
-  level an app's MCP call sees it at: the app's for its threads, else the thread's setup, Allow in a mode picked for
-  it and Ask in the agent's default mode; `external::level_of`). A
+  level an app's MCP call sees it at: the app's for its threads, else Allow, since only an app's thread runs under a
+  per-turn ceiling; `external::level_of`, [permissions](../architecture/permissions.md)). A
   thread an app started at Ask telling a thread at Allow what to do would let the app act at Allow without an approval
   (a confused deputy). So the conflict notice goes to the higher of two levels (the notice names the other thread and
   its files, which the lower shouldn't learn), it may tell down once, and the lower decides on its own.

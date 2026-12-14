@@ -58,6 +58,11 @@ export const CHECKS = [
     message: 'Unstage the file: .env files, private keys, keystores, provisioning profiles and token files stay out of git (local secrets live in the git-ignored .env.<env>, docs/reference/secrets.md). A template is named .env.<env>.example.',
   },
   {
+    name: 'tool-test-git',
+    run: (src) => toolTestGit(src),
+    message: "A tool test's git runs in its scratch repository only: clear the GIT_* variables a git hook sets (GIT_DIR, GIT_INDEX_FILE, …) from the test's environment or pass git a cleared env, else `git -C <scratch>` still acts on the real repository; and give commits their identity with `-c user.name=… -c user.email=…` or GIT_AUTHOR_*/GIT_COMMITTER_*, never `git config user.*` (docs/guides/test-stack.md#tests-never-touch-the-real-repository).",
+  },
+  {
     name: 'build-number',
     staged: true,
     run: (src) => src.stagedDiff(['apps/project.yml', '*.pbxproj'])
@@ -184,6 +189,26 @@ const fixedSleep = (src) => {
   }
   return findings
 }
+
+/** The tool tests and fixtures: the ones that build scratch repositories. */
+const TOOL_TESTS = ['tools/**/*-test.mjs', 'tools/**/*-test.py', 'tools/**/*-fixture.mjs']
+const GIT_CALL = /(?:execFileSync|spawnSync|spawn|execFile)\(\s*['"]git['"]|\[\s*['"]git['"]/
+// The file deletes the GIT_* variables from its own environment (a filter that builds a copy clears nothing by itself).
+const CLEARS_GIT = /\bdelete process\.env\[|\bdel os\.environ\[|\bos\.environ\.pop\(/
+// An env that is the caller's own: `process.env`, a spread of it, or `os.environ`.
+const CALLER_ENV = /\benv\s*[:=]\s*(\{\s*\.\.\.process\.env\b|process\.env\b|(dict\()?os\.environ\b)/
+const IDENTITY_WRITE = /['"]config['"],\s*['"]user\.|git config (--\S+ )?user\./
+/** A git call with the caller's GIT_* variables (none cleared in the file, and no env of its own or the caller's), or a
+ * `config user.*` write. */
+const toolTestGit = (src) => src.list(TOOL_TESTS).flatMap((file) => {
+  const lines = src.read(file).split('\n')
+  const clears = lines.some((line) => CLEARS_GIT.test(line))
+  return lines.flatMap((line, i) => {
+    const call = lines.slice(i, i + 3).join(' ')
+    const inherits = !clears && GIT_CALL.test(line) && (!/\benv\s*[:=]/.test(call) || CALLER_ENV.test(call))
+    return inherits || IDENTITY_WRITE.test(line) ? [`${file}:${i + 1}:${line.trim()}`] : []
+  })
+})
 
 const tooLong = (src, files, limit) => src.files(files).flatMap((file) => {
   const lines = src.read(file).split('\n').length - 1

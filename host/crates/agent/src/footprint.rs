@@ -149,6 +149,8 @@ pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
     let mut state: Vec<PathBuf> = Vec::new();
     let mut out_env: Vec<(String, String)> = vec![(OUTER_SANDBOX.into(), "1".into())];
     let mut sign_in: Vec<&'static str> = PROVIDER_ENV.to_vec();
+    // Paths of the agent's own, beyond [`STATE_LOCKED`], that it loads or runs later.
+    let mut own_locked: Vec<PathBuf> = Vec::new();
     let set = |key: &str| var(key).is_some();
     match backend {
         "claude" => {
@@ -222,8 +224,14 @@ pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
             // pi-acp's own map of ACP sessions to pi's.
             state.push(home.join(".pi/pi-acp"));
         }
-        // Factory Droid keeps its sessions, settings and `host.json` in `~/.factory`.
-        "droid" => state.push(home.join(".factory")),
+        // Factory Droid keeps its sessions, settings and `host.json` in `~/.factory`, and signs in with
+        // `FACTORY_API_KEY` from the environment when one is set.
+        "droid" => {
+            state.push(home.join(".factory"));
+            sign_in.push("FACTORY_API_KEY");
+            // Its custom subagents and the helper programs it runs later, outside a plan's sandbox.
+            own_locked.extend(["droids", "bin"].map(|name| home.join(".factory").join(name)));
+        }
         other => {
             // Unknown agents: the folder most keep under the home, `~/.<id>`.
             if !other.is_empty() && other.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
@@ -231,7 +239,9 @@ pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
             }
         }
     }
-    let locked = state.iter().flat_map(|dir| STATE_LOCKED.iter().map(move |name| dir.join(name))).collect();
+    let mut locked: Vec<PathBuf> =
+        state.iter().flat_map(|dir| STATE_LOCKED.iter().map(move |name| dir.join(name))).collect();
+    locked.extend(own_locked);
     Footprint { state, locked, env: out_env, sign_in }
 }
 
@@ -302,7 +312,12 @@ mod tests {
         assert!(kimi.locked.contains(&home.join(".kimi-code/config.toml")));
         let custom = footprint("kimi", &[("KIMI_CODE_HOME".into(), "/k".into())]).state;
         assert_eq!(custom[0], PathBuf::from("/k"));
-        assert_eq!(footprint("droid", &[]).state, [home.join(".factory")]);
+        let droid = footprint("droid", &[]);
+        assert_eq!(droid.state, [home.join(".factory")]);
+        for name in ["settings.json", "mcp.json", "hooks", "commands", "droids", "bin", "AGENTS.md"] {
+            assert!(droid.locked.contains(&home.join(".factory").join(name)), "{name}");
+        }
+        assert!(droid.sign_in.contains(&"FACTORY_API_KEY"));
         let goose = footprint("goose", &[]).state;
         assert!(goose.contains(&home.join(".local/share/goose")) && goose.contains(&home.join(".local/state/goose")));
         // Its settings and extensions (MCP servers it starts later) stay read only.

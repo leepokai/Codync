@@ -326,6 +326,17 @@ mod tests {
         assert_eq!(&words[3..], ["--", "/bin/sh", "-c", "exec claude --x 'a b'"]);
     }
 
+    /// The helper starts through `cmd`: a policy longer than a `cmd` line (8191) still reaches it in the environment.
+    #[cfg(windows)]
+    #[test]
+    fn cmd_passes_on_a_variable_longer_than_its_line_limit() {
+        let shell = codync_agent::shell::line(
+            r#"powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable('CODYNC_LONG').Length""#,
+        );
+        let output = shell.std().env("CODYNC_LONG", "x".repeat(20_000)).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "20000");
+    }
+
     #[cfg(windows)]
     #[test]
     fn on_windows_the_policy_and_the_command_go_in_the_environment() {

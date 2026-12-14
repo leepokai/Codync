@@ -550,10 +550,10 @@ impl App {
             let Some(current) = self.bots.get(&bot).filter(|bot| bot.notify && !self.watching_chat(&bot.id)) else {
                 continue;
             };
-            if status != current.status {
-                self.track(Reported::TuiStaleToastSuppressed);
-            } else {
+            if status == current.status {
                 self.toast(text, status != Status::Idle);
+            } else {
+                self.track(Reported::TuiStaleToastSuppressed);
             }
         }
     }
@@ -1603,7 +1603,7 @@ mod tests {
         let retry = app.hello_retry.expect("the connection still needs its settings");
 
         app.on_reply(After::Hello, Ok(json!({"hostId": "previous", "version": "1.2.3", "analytics": true})));
-        assert!(app.host_version.is_empty());
+        assert_eq!(app.host_version, "");
         assert_eq!(app.analytics, None);
         assert_eq!(app.hello_retry, Some(retry));
 

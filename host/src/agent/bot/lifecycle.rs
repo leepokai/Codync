@@ -7,7 +7,7 @@
 //! whose sign-in was replaced or whose connector was edited ([`Actor::restart_stale`]).
 
 use super::background_work::{background_work, holds_restart};
-use super::{Actor, UnpreparedReopen};
+use super::{Actor, Conn, UnpreparedReopen};
 use crate::analytics::{IdleStop, IdleTimer, LockRestoreReason, Retired};
 use codync_agent::acp::{Incoming, Request};
 use codync_mem::compaction::CacheLife;
@@ -262,7 +262,7 @@ impl Actor {
         }
         // Settings the sandbox only puts back after a turn are taken as they are when the process starts: one that
         // lived on between turns could leave a change there the next baseline would keep.
-        if conn.locks.as_ref().is_some_and(|l| !l.is_empty()) {
+        if conn.has_lock_snapshot() {
             self.retire(Retired::SandboxTurnEnded).await;
             return;
         }
@@ -291,14 +291,12 @@ impl Actor {
     /// Closes an unprepared reopen, or retires its agent after any other work finishes.
     pub(super) async fn retire_unprepared_reopen(&mut self) -> bool {
         let Some(reopen) = self.conn.as_ref().and_then(|c| c.unprepared_reopen.as_ref()) else { return true };
-        let reason = match reopen {
+        let (reason, restore_if_held) = match reopen {
             UnpreparedReopen::Close(sid) => {
                 let sid = sid.clone();
                 let reason = match tokio::time::timeout(FAILED_REOPEN_CLOSE_TIMEOUT, self.close_session(&sid)).await {
                     Ok(true) => {
-                        // Finish recovery before dropping the reopen marker; the process can now stay idle.
-                        self.restore_locked(LockRestoreReason::FailedReopen).await;
-                        None
+                        self.conn.as_ref().is_some_and(Conn::has_lock_snapshot).then_some(Retired::SandboxReopenClosed)
                     }
                     Ok(false) => Some(Retired::SessionNotClosed),
                     Err(elapsed) => {
@@ -309,17 +307,29 @@ impl Actor {
                 if let Some(conn) = self.conn.as_mut() {
                     conn.unprepared_reopen = reason.map(|reason| UnpreparedReopen::Retire {
                         reason,
+                        locks_restored_after_close: false,
                         #[cfg(any(windows, test))]
                         server_deferral_reported: false,
                     });
                 }
-                reason
+                (reason, reason == Some(Retired::SandboxReopenClosed))
             }
-            UnpreparedReopen::Retire { reason, .. } => Some(*reason),
+            UnpreparedReopen::Retire { reason, locks_restored_after_close, .. } => {
+                (Some(*reason), *reason == Retired::SandboxReopenClosed && !locks_restored_after_close)
+            }
         };
         let Some(reason) = reason else { return true };
         let mut requests = Vec::new();
         if self.failed_reopen_has_work(&mut requests).await {
+            if restore_if_held {
+                // Recover now if work holds the process; otherwise stopping it also does the cleanup.
+                self.restore_locked(LockRestoreReason::FailedReopen).await;
+                if let Some(UnpreparedReopen::Retire { locks_restored_after_close, .. }) =
+                    self.conn.as_mut().and_then(|c| c.unprepared_reopen.as_mut())
+                {
+                    *locks_restored_after_close = true;
+                }
+            }
             for request in requests {
                 self.answer_outside_turn(request).await;
             }
@@ -398,7 +408,9 @@ impl Actor {
     pub(super) async fn agent_exited(&mut self) {
         let repair = self.conn.take().and_then(|conn| {
             let locks = conn.locks?;
-            let reason = if conn.unprepared_reopen.is_some() {
+            let reason = if conn.unprepared_reopen.is_some_and(|reopen| {
+                !matches!(reopen, UnpreparedReopen::Retire { locks_restored_after_close: true, .. })
+            }) {
                 LockRestoreReason::FailedReopen
             } else if self.turn.is_some() || conn.opening || self.runs_in_background() {
                 LockRestoreReason::AgentExit
@@ -490,7 +502,10 @@ mod tests {
     use super::super::test_support::{SID, TurboFixture, turbo_cfg, turbo_test_actor};
     use super::*;
     #[cfg(unix)]
-    use std::{fs, path::PathBuf};
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+    };
 
     #[cfg(unix)]
     const SAVED_SETTINGS: &str = r#"{"theme":"system"}"#;
@@ -503,8 +518,11 @@ mod tests {
     fn a_server_deferral_is_counted_once_for_a_failed_reopen() {
         let hub = crate::chat::calls::context::tests::hub();
         report_server_deferral(&hub, &mut UnpreparedReopen::Close("not retired".into()));
-        let mut reopen =
-            UnpreparedReopen::Retire { reason: Retired::SessionNotClosed, server_deferral_reported: false };
+        let mut reopen = UnpreparedReopen::Retire {
+            reason: Retired::SessionNotClosed,
+            locks_restored_after_close: false,
+            server_deferral_reported: false,
+        };
         report_server_deferral(&hub, &mut reopen);
         report_server_deferral(&hub, &mut reopen);
         let events = hub.analytics.take_events();
@@ -514,19 +532,26 @@ mod tests {
 
     #[cfg(unix)]
     async fn locked_settings() -> (TurboFixture, PathBuf) {
-        use crate::chat::calls::context::tests::hub;
-        use codync_network::Access;
-
         crate::agent::init_runtime();
         let temp = std::env::temp_dir().join(format!("codync-test-locks-{}", uuid::Uuid::new_v4()));
-        let cfg = turbo_cfg("locked-settings", &temp, Some("owner"), true);
-        let mut fixture = turbo_test_actor(hub(), cfg, &temp, Access::Ask, Some(false)).await;
+        fs::create_dir_all(&temp).unwrap();
         let dir = dunce::canonicalize(&temp).unwrap();
         let locked = dir.join("settings.json");
         fs::write(&locked, SAVED_SETTINGS).unwrap();
-        fixture.actor.conn.as_mut().unwrap().locks =
-            Some(Arc::new(codync_sandbox::Snapshot::take(std::slice::from_ref(&locked), &[dir]).unwrap()));
-        (fixture, locked)
+        (start_with_locked_settings(&locked).await, locked)
+    }
+
+    #[cfg(unix)]
+    async fn start_with_locked_settings(locked: &Path) -> TurboFixture {
+        use crate::chat::calls::context::tests::hub;
+        use codync_network::Access;
+
+        let dir = locked.parent().unwrap();
+        let locks = codync_sandbox::Snapshot::take(&[locked.to_path_buf()], &[dir.to_path_buf()]).unwrap();
+        let cfg = turbo_cfg("locked-settings", dir, Some("owner"), true);
+        let mut fixture = turbo_test_actor(hub(), cfg, dir, Access::Ask, Some(false)).await;
+        fixture.actor.conn.as_mut().unwrap().locks = Some(Arc::new(locks));
+        fixture
     }
 
     #[cfg(unix)]
@@ -605,8 +630,11 @@ mod tests {
         let actor = &mut fixture.actor;
         let conn = actor.conn.as_mut().unwrap();
         fs::write(&locked, ACTIVE_SETTINGS).unwrap();
-        conn.unprepared_reopen =
-            Some(UnpreparedReopen::Retire { reason: Retired::SessionNotClosed, server_deferral_reported: false });
+        conn.unprepared_reopen = Some(UnpreparedReopen::Retire {
+            reason: Retired::SessionNotClosed,
+            locks_restored_after_close: false,
+            server_deferral_reported: false,
+        });
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         conn.rx = rx;
         tx.send(Incoming::Closed { stderr_tail: "exited during close".into() }).unwrap();
@@ -623,20 +651,123 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn closing_a_failed_reopen_repairs_settings_before_the_agent_goes_idle() {
+    async fn settings_edited_between_guarded_attempts_survive_the_next_cleanup() {
         let (mut fixture, locked) = locked_settings().await;
         let actor = &mut fixture.actor;
         actor.conn.as_mut().unwrap().unprepared_reopen = Some(UnpreparedReopen::Close(SID.into()));
         fs::write(&locked, ACTIVE_SETTINGS).unwrap();
 
         assert!(actor.retire_unprepared_reopen().await);
-        assert!(actor.conn.as_ref().unwrap().unprepared_reopen.is_none());
+        assert!(actor.conn.is_none(), "the repaired reopen must not leave a reusable guarded process");
+        assert_eq!(actor.session_id.as_deref(), Some(SID));
         assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
+        assert_lock_repair(actor, "failed_reopen");
+
         fs::write(&locked, USER_SETTINGS).unwrap();
-        actor.on_incoming(Some(Incoming::Closed { stderr_tail: String::new() })).await;
+        fixture.release_search_path();
+        let mut retry = start_with_locked_settings(&locked).await;
+        let actor = &mut retry.actor;
+        actor.conn.as_mut().unwrap().unprepared_reopen = Some(UnpreparedReopen::Close(SID.into()));
+        fs::write(&locked, ACTIVE_SETTINGS).unwrap();
+        assert!(actor.retire_unprepared_reopen().await);
+        assert!(actor.conn.is_none());
         assert_eq!(fs::read_to_string(&locked).unwrap(), USER_SETTINGS);
         assert_lock_repair(actor, "failed_reopen");
         fs::remove_dir_all(locked.parent().unwrap()).unwrap();
+    }
+
+    #[cfg(unix)]
+    fn work_update(update: serde_json::Value) -> Incoming {
+        Incoming::Update(codync_agent::events::Update::parse(&json!({"sessionId": "loaded", "update": update})))
+    }
+
+    #[cfg(unix)]
+    fn work_started() -> Incoming {
+        work_update(json!({"sessionUpdate": "async_task_spawned", "asyncTaskId": "build", "taskType": "shell"}))
+    }
+
+    #[cfg(unix)]
+    fn work_completed() -> Incoming {
+        work_update(json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": "build", "state": "completed"}))
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_closed_guarded_reopen_waits_for_live_work_without_reopening_any_session() {
+        let (mut fixture, locked) = locked_settings().await;
+        let actor = &mut fixture.actor;
+        // The fixture models the launch snapshot without requiring a real OS sandbox.
+        actor.cfg.plan = false;
+        let conn = actor.conn.as_mut().unwrap();
+        conn.unprepared_reopen = Some(UnpreparedReopen::Close(SID.into()));
+        conn.loaded.insert("loaded".into(), Instant::now());
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        conn.rx = rx;
+        tx.send(work_started()).unwrap();
+        fs::write(&locked, ACTIVE_SETTINGS).unwrap();
+
+        assert!(!actor.retire_unprepared_reopen().await);
+        assert!(actor.runs_in_background());
+        assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS, "repair even when the process stays");
+        assert_lock_repair(actor, "failed_reopen");
+        actor.set_session(Some("other"), Some("not loaded"));
+        for slot in [None, Some("other")] {
+            let error = actor.ensure_turn_session(slot).await.unwrap_err();
+            assert_eq!(error.to_string(), REOPEN_BUSY);
+        }
+        actor.set_session(Some("open"), Some("loaded"));
+        actor.ensure_turn_session(Some("open")).await.unwrap();
+        assert_eq!(actor.turn_session.as_deref(), Some("loaded"), "loaded sessions still work");
+        let calls = fs::read_to_string(&fixture.log).unwrap();
+        assert_eq!(calls.matches("session/close").count(), 1);
+        assert!(!calls.contains("session/load") && !calls.contains("session/resume"));
+
+        fs::write(&locked, ACTIVE_SETTINGS).unwrap();
+        tx.send(work_completed()).unwrap();
+        assert!(actor.retire_unprepared_reopen().await);
+        assert!(actor.conn.is_none());
+        assert!(!actor.runs_in_background(), "the completion was applied before retirement");
+        assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
+        assert_lock_repair(actor, "failed_reopen");
+        fs::remove_dir_all(locked.parent().unwrap()).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_idle_exit_after_deferred_reopen_cleanup_does_not_restore_again() {
+        let (mut fixture, locked) = locked_settings().await;
+        let actor = &mut fixture.actor;
+        actor.conn.as_mut().unwrap().unprepared_reopen = Some(UnpreparedReopen::Close(SID.into()));
+        actor.on_incoming(Some(work_started())).await;
+        fs::write(&locked, ACTIVE_SETTINGS).unwrap();
+        assert!(!actor.retire_unprepared_reopen().await);
+        assert_lock_repair(actor, "failed_reopen");
+
+        actor.on_incoming(Some(work_completed())).await;
+        assert!(!actor.runs_in_background());
+        fs::write(&locked, USER_SETTINGS).unwrap();
+        actor.on_incoming(Some(Incoming::Closed { stderr_tail: String::new() })).await;
+        assert!(actor.conn.is_none());
+        assert_eq!(fs::read_to_string(&locked).unwrap(), USER_SETTINGS);
+        assert!(lock_repairs(actor).is_empty());
+        fs::remove_dir_all(locked.parent().unwrap()).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn closing_a_failed_reopen_without_saved_locks_keeps_the_agent_reusable() {
+        for locks in [None, Some(Arc::new(codync_sandbox::Snapshot::default()))] {
+            let (mut fixture, locked) = locked_settings().await;
+            let actor = &mut fixture.actor;
+            let conn = actor.conn.as_mut().unwrap();
+            conn.locks = locks;
+            conn.unprepared_reopen = Some(UnpreparedReopen::Close(SID.into()));
+
+            assert!(actor.retire_unprepared_reopen().await);
+            assert!(actor.conn.as_ref().unwrap().unprepared_reopen.is_none());
+            actor.kill_agent().await;
+            fs::remove_dir_all(locked.parent().unwrap()).unwrap();
+        }
     }
 
     #[test]

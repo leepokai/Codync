@@ -233,6 +233,7 @@ enum UnpreparedReopen {
     Close(String),
     Retire {
         reason: crate::analytics::Retired,
+        locks_restored_after_close: bool,
         #[cfg(any(windows, test))]
         server_deferral_reported: bool,
     },
@@ -261,7 +262,7 @@ pub(crate) struct Conn {
     /// A `session/new` or `session/load` is waiting for its answer. Still set when a time limit cut it short:
     /// the agent may then open that session, tools and all, under an id the host never learns (`drop_unanswered`).
     opening: bool,
-    /// An accepted reopen has not been prepared or closed.
+    /// An accepted reopen still needs cleanup, or its process must retire before any further reopen.
     unprepared_reopen: Option<UnpreparedReopen>,
     /// Each live session's Fast mode option, as the agent last listed it.
     fast_options: HashMap<String, Value>,
@@ -290,6 +291,10 @@ impl Conn {
     /// Whether the process started in the OS sandbox: an agent a shim kept from before may not have.
     pub(crate) fn sandboxed(&self) -> bool {
         self.locks.is_some()
+    }
+
+    fn has_lock_snapshot(&self) -> bool {
+        self.locks.as_ref().is_some_and(|locks| !locks.is_empty())
     }
 
     pub(crate) fn adapter(&self) -> Adapter {

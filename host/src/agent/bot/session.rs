@@ -292,6 +292,16 @@ impl Actor {
         if self.cfg.plan
             && self.conn.as_ref().is_some_and(|c| c.sandboxed() != (sandbox == crate::sandbox::Profile::PlanReadOnly))
         {
+            if reopen_still_held
+                && self.conn.as_ref().is_some_and(|c| {
+                    matches!(
+                        c.unprepared_reopen,
+                        Some(UnpreparedReopen::Retire { reason: Retired::SandboxReopenClosed, .. })
+                    )
+                })
+            {
+                bail!(super::lifecycle::REOPEN_BUSY);
+            }
             self.kill_agent().await;
         }
         let mut servers = self.mcp_servers()?;

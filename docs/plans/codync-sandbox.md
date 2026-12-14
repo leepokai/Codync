@@ -124,8 +124,12 @@ exec'ing into `bwrap`); CI runs it under bubblewrap. On Windows `sandbox-run` do
 starts the agent in the MXC container, waits and exits with its code, and must run in the signed-in user's session
 (the host does, from its sign-in Run entry); the host doesn't use it there yet. The host takes a `Snapshot` of
 locked paths before launch. It restores them after a turn, on a host-initiated stop or while cleaning up a failed
-reopen. An unexpected exit restores them only if a turn, session setup or tracked background work was still active, or a
-failed reopen still needed cleanup. An idle exit leaves the user's edits alone.
+reopen. Even if a failed reopen closes successfully, a process with a nonempty snapshot cannot attempt another reopen:
+it stops and restores the files. If background work holds it, it restores the files at close and waits to stop; retries
+to reopen wait for retirement. The next launch takes its own snapshot. An unexpected exit restores the files
+only if a turn, session setup or tracked background work was still active, or a failed reopen still needed cleanup.
+An idle exit leaves the user's edits alone. The snapshot cannot distinguish the user's edits from the agent's writes
+while that guarded process still runs.
 
 **`Profile`** (`host/src/sandbox/`): `Off`, or `PlanReadOnly` for a plan thread on a computer whose probe is usable.
 The policy:

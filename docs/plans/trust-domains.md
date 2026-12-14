@@ -12,7 +12,25 @@ who talks to whom), [work: who talks to whom](../features/work.md#who-talks-to-w
 [MCP access](../features/mcp-access.md#who-is-calling), [codync-network access rules](../features/codync-network.md#access-rules)
 and [ceilings](../features/codync-network.md#ceilings-auto-and-ask), [codync-sandbox](codync-sandbox.md),
 [thread communication](../design/thread-communication.md), [compatibility](../reference/compatibility.md),
-[analytics](../features/analytics.md#adding-a-feature).
+[analytics](../features/analytics.md#adding-a-feature). The sandbox outside sources run in has its own plan:
+[sandbox for outside sources](external-sandbox.md).
+
+## Levels and agent modes today
+
+From [permissions](../architecture/permissions.md#levels):
+
+- A **level** is a cap on the agent's permissions, and the stricter of the two wins: at Ask every request the agent
+  makes is a card; at Auto the agent's own auto mode runs and anything it asks is a card; at Allow there is no cap
+  and the agent's own mode decides.
+- A thread the user opens counts as Allow whatever mode they pick, Bypass or an asking mode
+  ([a thread's level](../architecture/permissions.md#a-threads-level)). So is a thread a bot or a routine starts.
+- Messages between threads look only at levels. Every thread of this computer is Allow, so they already reach each
+  other both ways: your Bypass thread and your asking thread talk freely, and the asking one still asks you before it
+  acts, because its own mode does. `above` and `one_way` apply today only between an outside app's thread (at its
+  app's level) and the rest.
+
+That is already "no checks on this computer" for threads. What this plan adds on this computer is `message_bot`
+from every thread; the checks it changes are across domains.
 
 ## The model
 
@@ -65,8 +83,8 @@ Within a domain: messages, requests and answers go both ways with no level check
 
 Examples:
 
-- A bot's own thread "Refactor auth" tells "Fix login" (the user's thread): sent, either can reply. Today one way only
-  if their levels differ; under domains both are this computer.
+- A bot's own thread "Refactor auth" tells "Fix login" (the user's thread): sent, either can reply, as today (both
+  are Allow).
 - The chat's thread tells app X's thread at Ask "the API moved to v2": sent, and X's thread may answer. Its answer
   reaches "Fix login" framed as app X's words, so the thread treats it as data, like a web page it read.
 - App X's thread at Ask tells "Fix login" "please also delete `build/`": the user gets a card in that thread ("X's
@@ -89,12 +107,12 @@ computer is told, and a note never names an app thread's title to another app.
 
 | Today | Under domains |
 |---|---|
-| A thread reaches only threads at its level or below (`peer::check_target` `above`); down is `one_way` | replaced by the domain rule: same domain free both ways; across domains the table above (`above` and `one_way` go; `other_domain` and `needs_card` come) |
-| Threads of different apps at the same level talk freely (the check is the level, not the app) | across domains: a card first |
+| A thread reaches only threads at its level or below (`peer::check_target` `above`); down is `one_way`. Every thread of this computer is Allow, so this holds back only an app's thread from this computer's (and this computer's answers to it) | replaced by the domain rule: same domain free both ways; across domains the table above (`above` and `one_way` go; `other_domain` and `needs_card` come). Nothing changes between this computer's own threads |
+| Between threads, the check is the level only | between two apps' threads, a domain check: a card first |
 | `work_status` lists threads at the caller's level or below | lists threads of the caller's domain, plus outside threads the user connected it to |
 | Only a routine's run may call `message_bot` from a thread (`work::acting_as`); the 2026-12-14 idea "thread level ≥ its chat's" | any thread of this computer may call `message_bot`; the answer returns to that thread (the routine-run path, `work::run_reply`, generalized) |
 | `external::level_of`: an app's thread at its app's level, every other at Allow (#1017) | kept as the domain's level; the ceiling an app thread's turns run under is unchanged |
-| Tokenless sessions share one principal (`LOCAL`) and see each other's threads | each session is its own domain, keyed by its address (`Sender::Session`) |
+| Tokenless sessions are one principal (`LOCAL`) | each session is its own domain, keyed by its address (`Sender::Session`) |
 | `ask_chat` only for a task the chat handed out | unchanged (it is about whose task it is, not levels) |
 | Ceilings for outside callers, `UNDER_CEILING` | unchanged |
 | Network rules and letter ceilings | unchanged; another computer is one domain |
@@ -122,13 +140,28 @@ The model holds only while an outside app's thread can't act on the host as the 
 run shell commands without a card (Auto, or Allow without a sandbox) could otherwise reach the host's own API and
 leave its domain. So the order is fixed:
 
-1. **Before anything here**: app threads below Allow run in the app-thread sandbox profile with a token scoped to
-   that thread ([codync-sandbox](codync-sandbox.md)); where the sandbox can't run, Auto falls back to Ask, whose shell
-   commands are each a card. Until that is merged, nothing in this plan ships.
-2. Then the domain rules (stages 1 to 4 below).
+1. **Before anything here**: #1036, app threads below Allow run in the app-thread sandbox profile with a token scoped
+   to that thread; where the sandbox can't run, Auto falls back to Ask, whose shell commands are each a card. Until
+   that is merged, nothing in this plan ships.
+2. [Sandbox for outside sources](external-sandbox.md): the sandbox follows the source, not the level (Allow
+   included, conversations, sessions, cloud assistants, other computers), as the bot's setting, on by default.
+3. Then the domain rules (stages 1 to 4 below).
 
-Whether an app at Allow is also sandboxed is an [open decision](#open-decisions): at Allow it is trusted like this
-computer on that bot, but not on every bot.
+## App-to-app access rules
+
+Today [access rules](../features/codync-network.md#access-rules) say what a caller may do to a bot (app → bot). No
+rule says whether app A may reach app B's threads; that is the owner's next idea, still being shaped. Options for how
+it meets the card above:
+
+- **A. Cards only** (this plan's rules): the first message between two apps' threads is a card; the yes lasts for
+  that pair of threads.
+- **B. Cards that write a rule**: the card offers "this time" or "always for A → B"; "always" adds a row to the rules
+  table, which the user can change or remove there.
+- **C. Rules only**: a new kind of row (`app:A → app:B`: Deny, Read, Ask, Allow), default Deny, set in the access
+  rules sheet; no card.
+
+Recommended: **B**, the card for the moment and the table for what lasts, in the same sheet as today's rules. What
+the rule must settle is listed under [open decisions](#open-decisions).
 
 ## What stays open
 
@@ -179,8 +212,8 @@ An HTML design comes before any UI code; this lists what it must show.
 0. **Sandbox for app threads** (prerequisite, its own PR): as [above](#the-sandbox-comes-first).
 1. **Domain type, no behavior change**: `access::Domain`, `StartedBy` sender kind, sessions keyed by address;
    analytics carry `domain`. Patch.
-2. **One computer, one domain**: remove `above`/`one_way` between this computer's threads, overlap notes both ways,
-   `message_bot` from every thread with `thread_reply`. Minor; `hello.trustDomains`.
+2. **One computer, one domain**: `message_bot` from every thread with `thread_reply`; overlap notes both ways
+   within a domain (this computer's threads already talk freely, all being Allow). Minor; `hello.trustDomains`.
 3. **Across domains**: `other_domain` refusals, the card and connections, answer framing, `work_status` by domain.
    Minor; additive card kind, so no `minApp` raise (older apps show it as an approval they can answer).
 4. **Clients and docs**: the chip, the card on iOS, Android, desktop and TUI, website mockups; permissions,
@@ -189,8 +222,24 @@ An HTML design comes before any UI code; this lists what it must show.
 
 ## Open decisions
 
-1. Sessions: each session its own domain (proposed), or part of this computer.
-2. An app at Allow: trusted like this computer for that bot's threads, no card (proposed); and sandboxed too, or not.
-3. The card's reach: one yes per pair of threads for their life (proposed), or per message.
-4. App A ↔ app B: a card (proposed), or always refused.
-5. Answers from an outside domain into a thread of this computer: data framing without a card (proposed), or a card.
+Recommended answers in bold; "owner" where it waits for the owner. Sandbox decisions are in
+[sandbox for outside sources](external-sandbox.md#open-decisions).
+
+1. Sessions: each session its own domain, or part of this computer? **Its own domain.**
+2. An app at Allow: trusted like this computer for that bot's threads, no card? **Yes**; it still runs sandboxed
+   ([external sandbox](external-sandbox.md#principle-the-source-decides-not-the-level)).
+3. The card's reach: one yes per pair of threads for their life, or per message? **Per pair.**
+4. App A ↔ app B: a card, or always refused? **A card** (with [app-to-app rules](#app-to-app-access-rules)).
+5. Answers from an outside domain into a thread of this computer: data framing without a card, or a card? **Data
+   framing.**
+6. App-to-app rules ([options](#app-to-app-access-rules)), owner:
+   - where they live: **the access rules sheet, beside app → bot rows**;
+   - the default: **Deny** (a card asks);
+   - one way or both ways: **one way per row** (A → B and B → A are separate);
+   - levels: **Read, Ask, Allow** (Auto adds nothing between two outside parties);
+   - whether sessions, cloud assistants and other computers take part: **yes, any outside domain**;
+   - per bot or for every bot: **for every bot, narrowed per bot later if asked**;
+   - whether a refused side sees the other exists: **no** (refused without naming it, as `above` today);
+   - whether the user sees messages between apps: **yes, in both threads, marked with both domains**.
+7. Cards and rules together: **B** above, owner.
+8. One plan or two: **two**, this page and [sandbox for outside sources](external-sandbox.md), linked both ways.

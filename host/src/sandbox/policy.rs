@@ -74,6 +74,9 @@ const SHELL_RC: &[&str] = &[
     ".bash_login",
     ".profile",
     ".config/fish",
+    // Where zsh users usually point `ZDOTDIR` (XDG): a host started by the service manager doesn't see a `ZDOTDIR` an
+    // rc file sets, so this one is hidden whatever the host's environment says.
+    ".config/zsh",
     // PowerShell's profiles (`$PROFILE`): the files only, its modules stay readable.
     "Documents/PowerShell/profile.ps1",
     "Documents/PowerShell/Microsoft.PowerShell_profile.ps1",
@@ -224,6 +227,7 @@ mod tests {
         let zdotdir = home.join(".config/zsh");
         let files = shell_rc(&home, Some(onedrive.clone()), Some(zdotdir.clone().into()));
         assert!(files.contains(&home.join(".zshrc")));
+        assert!(shell_rc(&home, None, None).contains(&home.join(".config/zsh")), "ZDOTDIR's usual place, unset");
         assert!(
             files.contains(&onedrive.join("PowerShell/Microsoft.PowerShell_profile.ps1")),
             "a redirected Documents"

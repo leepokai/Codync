@@ -149,7 +149,11 @@ The policy:
   works without writing `~/.claude.json`, which stays read only); git's global config, launchd/systemd/autostart
   entries (`footprint::HOME_LOCKED` less the shell rc files);
 - shell rc files are **hidden, not only locked** (`policy::SHELL_RC`: `.zshrc`, `.zprofile`, `.zshenv`, `.zlogin`,
-  `.bashrc`, `.bash_profile`, `.bash_login`, `.profile`, `.config/fish`, PowerShell's `profile.ps1` files). People
+  `.bashrc`, `.bash_profile`, `.bash_login`, `.profile`, `.config/fish`, `.config/zsh`, PowerShell's `profile.ps1`
+  files; zsh's also under `ZDOTDIR` when the host's environment has it, PowerShell's also under the real Documents
+  folder). A `ZDOTDIR` elsewhere that only an rc file sets isn't known to a host started by the service manager, so
+  its files stay readable (`~/.config/zsh`, the usual place, is hidden anyway; inside the sandbox zsh can't read
+  `~/.zshenv` to learn it). People
   keep API keys in them in plain text (a security audit found one in `~/.zshrc`), and with the network on a plan thread
   that can read a key can send it. Hiding them costs the agent's shell little: the host reads the login shell's `PATH`
   outside the sandbox when it starts (`backends::hydrate_path`) and every agent and shell inherits it, and an agent's

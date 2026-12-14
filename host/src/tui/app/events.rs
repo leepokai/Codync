@@ -109,6 +109,7 @@ impl App {
             Msg::Online => {
                 self.online = true;
                 self.error = None;
+                self.pending_legacy_toasts = Some(Vec::new());
                 // Every reconnect can reach a newer host or another one.
                 self.call("hello", json!({}), After::Hello);
             }
@@ -126,6 +127,7 @@ impl App {
                 // The next connection may reach another host: nothing goes by this one's version.
                 self.host_version.clear();
                 self.notification_levels = false;
+                self.pending_legacy_toasts = None;
                 for lookup in self.completion_lookups.values_mut() {
                     lookup.cancel();
                 }
@@ -135,6 +137,9 @@ impl App {
                 }
             }
             Msg::Rewind(send_receipts) => {
+                if let Some(pending) = &mut self.pending_legacy_toasts {
+                    pending.clear();
+                }
                 self.bots.clear();
                 self.entries.clear();
                 self.reading.clear();
@@ -243,7 +248,7 @@ impl App {
                 self.replay_rev = v["rev"].as_i64().unwrap_or_default();
                 self.catch_up_left = v["catchUp"].as_u64();
                 if v["notificationLevels"] == true {
-                    self.notification_levels = true;
+                    self.set_notification_support(true);
                 }
                 self.send_receipt_ready = true;
                 self.send_receipts.received_hello(self.send_receipt_connection);
@@ -454,7 +459,29 @@ impl App {
             (bot["name"].as_str().unwrap_or_default(), bot["notify"].as_bool().unwrap_or(true))
         };
         if notify {
-            self.toast(format!("{name} is done"), false);
+            self.toast_legacy(id, format!("{name} is done"), false);
+        }
+    }
+
+    pub(super) fn toast_legacy(&mut self, bot: &str, text: String, need: bool) {
+        if let Some(pending) = &mut self.pending_legacy_toasts {
+            pending.retain(|(id, queued, _)| id != bot || queued != &text);
+            pending.push((bot.to_owned(), text, need));
+        } else {
+            self.toast(text, need);
+        }
+    }
+
+    fn set_notification_support(&mut self, native: bool) {
+        self.notification_levels |= native;
+        let Some(pending) = self.pending_legacy_toasts.take() else { return };
+        if self.notification_levels || self.notification_level == LevelPick::Off {
+            return;
+        }
+        for (bot, text, need) in pending {
+            if self.bots.get(&bot).is_some_and(|bot| bot.notify) && !self.watching_chat(&bot) {
+                self.toast(text, need);
+            }
         }
     }
 
@@ -812,15 +839,15 @@ impl App {
             && old.status == Status::Working
             && self.legacy_turn_replied(old, new)
         {
-            self.toast(format!("{} is done", new.name), false);
+            self.toast_legacy(&new.id, format!("{} is done", new.name), false);
         }
         if away {
             return;
         }
         if new.status == Status::NeedsYou && old.status != Status::NeedsYou {
-            self.toast(format!("{} needs you", new.name), true);
+            self.toast_legacy(&new.id, format!("{} needs you", new.name), true);
         } else if old.status != Status::Failed && new.status == Status::Failed {
-            self.toast(format!("{} hit an error", new.name), true);
+            self.toast_legacy(&new.id, format!("{} hit an error", new.name), true);
         }
     }
 
@@ -1001,7 +1028,9 @@ impl App {
                 self.threads_limit = v["maxThreadsLimit"].as_u64().and_then(|n| u8::try_from(n).ok()).unwrap_or(6);
                 self.rename_threads = v["renameThreads"] == true;
                 self.plan_threads = v["planThreads"] == true;
-                self.notification_levels = v["notificationLevels"] == true;
+                if v["hostId"].as_str().zip(self.stream_host.as_deref()).is_none_or(|(reply, stream)| reply == stream) {
+                    self.set_notification_support(v["notificationLevels"] == true);
+                }
                 self.thread_options = v["threadOptions"] == true;
                 self.keeps_work = v["keepsWork"] == true;
                 self.screen = v["screen"].clone();
@@ -1380,6 +1409,25 @@ mod tests {
         app.on_event(&json!({"type": "alert", "alert": {"botId": "Alpha", "kind": "failed", "rings": ["all"]}}));
         assert_eq!(app.toasts.len(), 2);
         assert_eq!(app.toasts[1].text, "Alpha hit an error");
+    }
+
+    #[tokio::test]
+    async fn a_completion_waits_for_notification_support_when_the_stream_hello_omits_it() {
+        for native in [false, true] {
+            let mut app = test_app();
+            app.notification_level = LevelPick::All;
+            app.on_msg(Msg::Online);
+            app.on_event(&json!({"type": "hello", "catchUp": 0}));
+            app.on_msg(completion_event("Alpha", 10, "working", None));
+            app.on_msg(completion_event("Alpha", 11, "idle", Some("saved-reply")));
+            assert!(app.toasts.is_empty());
+
+            if native {
+                app.on_event(&json!({"type": "alert", "alert": {"botId": "Alpha", "kind": "done", "rings": ["all"]}}));
+            }
+            app.on_reply(After::Hello, Ok(json!({"notificationLevels": native})));
+            assert_eq!(app.toasts.iter().map(|toast| toast.text.as_str()).collect::<Vec<_>>(), ["Alpha is done"]);
+        }
     }
 
     #[test]
@@ -2087,6 +2135,16 @@ mod tests {
         .expect("the client receives the expected events");
     }
 
+    async fn read_notification_support(app: &mut App, messages: &mut UnboundedReceiver<Msg>) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while app.pending_legacy_toasts.is_some() {
+                app.on_msg(messages.recv().await.unwrap());
+            }
+        })
+        .await
+        .expect("the host reports notification support");
+    }
+
     struct HistoryTurn {
         app: App,
         events: UnboundedSender<Value>,
@@ -2125,6 +2183,7 @@ mod tests {
         }
         events.send(legacy_bot_event(working_rev, Some(200), last_at, "Saved reply")).unwrap();
         read_events(&mut app, &mut messages, 202).await;
+        read_notification_support(&mut app, &mut messages).await;
         assert_eq!(seqs(&app), (floor..working_rev).collect::<Vec<_>>());
         assert_eq!(app.bots["a"].status, Status::Working);
         assert!(pages.try_recv().is_err());
@@ -2154,6 +2213,7 @@ mod tests {
         events.send(json!({"type": "hello", "rev": 14, "hostId": "legacy"})).unwrap();
         events.send(legacy_bot_event(14, Some(200), 210, preview)).unwrap();
         read_events(&mut app, &mut messages, 2).await;
+        read_notification_support(&mut app, &mut messages).await;
         assert_eq!(app.bots["a"].status, Status::Working);
         assert_eq!(seqs(&app), [11]);
         let idle = legacy_bot_event(15, None, 210, preview);
@@ -3312,6 +3372,7 @@ mod tests {
         resumed.send(reply.clone()).unwrap();
         resumed.send(legacy_bot_event(213, Some(200), 240, "Same reply")).unwrap();
         read_events(&mut app, &mut messages, 3).await;
+        read_notification_support(&mut app, &mut messages).await;
         assert!(app.toasts.is_empty(), "the replayed final and Working stay quiet");
         assert_eq!(seqs(&app), window);
 
@@ -5220,6 +5281,7 @@ mod tests {
         restored.send(bot("b", "Beta", 22, "idle", Some("historical-reply"))).unwrap();
         restored.send(bot("a", "Alpha", 23, "idle", Some("fresh-reply"))).unwrap();
         read_events(&mut app, &mut messages, 2).await;
+        read_notification_support(&mut app, &mut messages).await;
         assert_eq!(app.toasts.len(), 1);
         assert_eq!(app.toasts[0].text, "Alpha is done");
         app.toasts.clear();

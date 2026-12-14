@@ -631,6 +631,30 @@ def prompt(request):
         running -= 1
 
 
+def break_next_prompt_write(request):
+    fd = sys.stdin.fileno()
+    if sys.platform != "linux":
+        os.close(fd)
+        prompt(request)
+        threading.Event().wait()
+        return
+
+    from array import array
+    import fcntl
+    import termios
+
+    # Bubblewrap's supervisors keep stdin open; exit with the oversized next write still blocked.
+    capacity = fcntl.fcntl(fd, fcntl.F_SETPIPE_SZ, 4096)
+    log("stdin.jsonl", {"capacity": capacity})
+    prompt(request)
+    buffered = array("i", [0])
+    while True:
+        fcntl.ioctl(fd, termios.FIONREAD, buffered)
+        if buffered[0] == capacity:
+            sys.exit(0)
+        time.sleep(0.01)
+
+
 def respond(request):
     session = request["params"]["sessionId"]
     text = check(request["params"]["prompt"][0]["text"])
@@ -705,11 +729,8 @@ for line in sys.stdin:
         cancel.clear()
         permission.clear()
         joined.clear()
-        if prompted == 1 and "close-stdin" in sys.argv:
-            # Finish this prompt, but fail the host's next write without sending an exit event first.
-            os.close(sys.stdin.fileno())
-            prompt(message)
-            threading.Event().wait()
+        if prompted == 1 and "break-prompt-write" in sys.argv:
+            break_next_prompt_write(message)
         threading.Thread(target=prompt, args=(message,), daemon=True).start()
     elif method == "_session/steering" and CAN_STEER:
         # The user's words, inside Codync's tags (their message's, and a thread's note after it).

@@ -3957,7 +3957,7 @@ async fn queued_plan_messages_after_restart(stale: bool) {
 
 #[cfg(unix)]
 async fn plan_feedback_after_failed_write(fallback_starts: bool) {
-    let Some(PlanDelivery { host, bot, scratch }) = plan_delivery("no-load close-stdin").await else { return };
+    let Some(PlanDelivery { host, bot, scratch }) = plan_delivery("no-load break-prompt-write").await else { return };
     host.call("updateBot", json!({"id": bot, "fallbacks": [{"backend": "codex", "command": relay_agent("standin")}]}))
         .await;
     let title = "Login PLAN:save PLAN:propose PLAN:wait PAUSE:oldplan";
@@ -3966,8 +3966,16 @@ async fn plan_feedback_after_failed_write(fallback_starts: bool) {
     let hold = scratch.project.join("standin.hold-init");
     std::fs::write(&hold, "").expect("hold the fallback's initialization");
     let words = "Keep the sign-in form on one page";
+    let feedback = if cfg!(target_os = "linux") {
+        let pipe = logged(&scratch.logs, "stdin.jsonl").pop().expect("the opening prompt logged its pipe capacity");
+        let capacity = usize::try_from(pipe["capacity"].as_u64().expect("pipe capacity is in bytes"))
+            .expect("pipe capacity fits in usize");
+        format!("{words}\n{}", "x".repeat(capacity))
+    } else {
+        words.to_owned()
+    };
     let send = json!({"botId": bot, "taskId": task["id"], "expectedThreadId": task["thread"],
-        "text": words, "clientNonce": "feedback"});
+        "text": feedback, "clientNonce": "feedback"});
     let first = host.call("send", send.clone()).await;
     assert_eq!(first["queued"], true, "the old agent is blocked after posting its card");
     std::fs::write(scratch.project.join("release-oldplan"), "").expect("finish the opening plan turn");

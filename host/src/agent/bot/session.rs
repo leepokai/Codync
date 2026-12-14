@@ -398,7 +398,7 @@ impl Actor {
             };
             let mut params = self.session_params(&servers, Some(&sid));
             if let Some(s) = &snapshot {
-                params["_meta"] = claude_meta(&self.cfg, &s.system);
+                params["_meta"] = claude_meta(&self.cfg, self.in_sandbox(), &s.system);
             }
             if instructions == Instructions::SystemPrompt {
                 params["systemPrompt"] = system_prompt(&self.snapshot(&sid).await?.system);
@@ -504,10 +504,15 @@ impl Actor {
         Ok(())
     }
 
+    /// Whether the agent's process runs in Codync's OS sandbox.
+    fn in_sandbox(&self) -> bool {
+        self.conn.as_ref().is_some_and(Conn::sandboxed)
+    }
+
     /// Puts the bot's instructions in a session request's `params`, for an agent that takes them there.
     fn instruct(&self, params: &mut Value, instructions: Instructions, system: &str) {
         match instructions {
-            Instructions::ClaudeMeta => params["_meta"] = claude_meta(&self.cfg, system),
+            Instructions::ClaudeMeta => params["_meta"] = claude_meta(&self.cfg, self.in_sandbox(), system),
             Instructions::SystemPrompt => params["systemPrompt"] = system_prompt(system),
             Instructions::FirstMessage => {}
         }

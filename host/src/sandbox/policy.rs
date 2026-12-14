@@ -149,15 +149,20 @@ pub(crate) fn build(profile: Profile, cfg: &BotConfig, env: &[(String, String)],
     policy.readable.push(PathBuf::from(&cfg.cwd));
     policy.readable.push(data.join("bots").join(cfg.owner()));
     policy.readable.push(crate::chat::memory::files::folder(None));
-    let common = git_common_dir(Path::new(&cfg.cwd));
-    policy.readable.extend(common.clone());
+    let cwd = PathBuf::from(&cfg.cwd);
+    let git = git_dir(&cwd);
+    policy.readable.extend(git.clone());
     if profile == Profile::AppThread {
-        // Its folder, and the common `.git` its commits go to; what git, editors and agents run from them stays
-        // locked.
-        for root in std::iter::once(PathBuf::from(&cfg.cwd)).chain(common) {
-            policy.locked.extend(footprint::project_locked(&root));
-            policy.writable.push(root);
+        // Its folder, and the `.git` its commits go to (a worktree's is a file, its common one elsewhere); what git,
+        // editors and agents run from them stays locked, each submodule's hooks and config (`modules`) too.
+        let dot_git = cwd.join(".git");
+        policy.locked.extend(footprint::project_locked(&cwd).into_iter().filter(|p| !p.starts_with(&dot_git)));
+        if let Some(git) = git {
+            policy.locked.extend(footprint::project_locked(&git));
+            policy.locked.push(git.join("modules"));
+            policy.writable.push(git);
         }
+        policy.writable.push(cwd);
     }
     policy
 }
@@ -176,12 +181,17 @@ pub(crate) fn npm_cache() -> PathBuf {
     dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("codync-sandbox-npm")
 }
 
-/// The common `.git` of the worktree at `dir`, where its commits and index go: `dir/.git` is then a file
-/// (`gitdir: <common>/worktrees/<name>`). None for a main checkout, whose `.git` is inside it.
-fn git_common_dir(dir: &Path) -> Option<PathBuf> {
-    let text = std::fs::read_to_string(dir.join(".git")).ok()?;
+/// The git folder of the repository `dir` is in, where its commits, index and hooks go: the `.git` folder in `dir` or
+/// the nearest folder above it that has one, or for a worktree (its `.git` a file, `gitdir: <common>/worktrees/<name>`)
+/// the common one.
+fn git_dir(dir: &Path) -> Option<PathBuf> {
+    let (top, dot_git) = dir.ancestors().map(|a| (a, a.join(".git"))).find(|(_, git)| git.exists())?;
+    if dot_git.is_dir() {
+        return dot_git.canonicalize().ok();
+    }
+    let text = std::fs::read_to_string(&dot_git).ok()?;
     let gitdir = PathBuf::from(text.strip_prefix("gitdir:")?.trim());
-    let gitdir = if gitdir.is_absolute() { gitdir } else { dir.join(gitdir) };
+    let gitdir = if gitdir.is_absolute() { gitdir } else { top.join(gitdir) };
     // `<common>/worktrees/<name>`, or what its `commondir` file names.
     let common = std::fs::read_to_string(gitdir.join("commondir"))
         .map(|c| gitdir.join(c.trim()))
@@ -246,10 +256,14 @@ mod tests {
         let policy = build(Profile::AppThread, &cfg, &[], None);
         assert!(policy.writable.contains(&worktree), "its folder");
         assert!(policy.writable.contains(&common), "where its commits go");
-        assert!(
-            policy.locked.contains(&worktree.join(".git/hooks")) && policy.locked.contains(&worktree.join(".claude"))
-        );
+        assert!(policy.locked.contains(&worktree.join(".claude")));
+        assert!(!policy.locked.iter().any(|p| p.starts_with(worktree.join(".git"))), "its `.git` is a file");
         assert!(policy.locked.contains(&common.join("hooks")) && policy.locked.contains(&common.join("config")));
+        assert!(policy.locked.contains(&common.join("modules")), "a submodule's own hooks");
+        // Where the kernel can't keep them read only (Landlock, Windows), the project's locks are copied before the
+        // agent starts.
+        let project: Vec<_> = policy.locked.iter().filter(|l| l.starts_with(&root)).cloned().collect();
+        codync_sandbox::Snapshot::take(&project, &policy.writable).expect("its locks can be copied");
         assert!(policy.hidden.contains(&crate::service::data_dir()), "the host's token stays out of reach");
         let plan = build(Profile::PlanReadOnly, &cfg, &[], None);
         assert!(!plan.writable.contains(&worktree), "a plan thread's stays read only");
@@ -286,8 +300,25 @@ mod tests {
         let tree = root.join("t1");
         std::fs::create_dir_all(&tree).unwrap();
         std::fs::write(tree.join(".git"), format!("gitdir: {}\n", common.join("worktrees/t1").display())).unwrap();
-        assert_eq!(git_common_dir(&tree), Some(common.canonicalize().unwrap()));
-        assert_eq!(git_common_dir(&root.join("repo")), None);
+        assert_eq!(git_dir(&tree), Some(common.canonicalize().unwrap()));
+        assert_eq!(git_dir(&root.join("repo")), Some(common.canonicalize().unwrap()), "a main checkout's own");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn an_apps_thread_in_a_subfolder_commits_to_its_repository() {
+        let root = scratch("subfolder");
+        let git = root.join(".git");
+        std::fs::create_dir_all(&git).unwrap();
+        std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        let folder = root.join("packages/app");
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", &folder.to_string_lossy());
+        cfg.backend = "claude".into();
+        let policy = build(Profile::AppThread, &cfg, &[], None);
+        assert!(policy.writable.contains(&git), "the repository's `.git`, above its folder");
+        assert!(policy.locked.contains(&git.join("hooks")) && policy.locked.contains(&git.join("config")));
+        assert!(!policy.writable.contains(&root), "nothing else of the repository");
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

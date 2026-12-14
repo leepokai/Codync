@@ -61,7 +61,9 @@ impl Profile {
     /// [`Profile::of_in`] once whether `cfg` is an outside app's thread below Allow (`held`) is known.
     pub(crate) fn with_app(cfg: &BotConfig, held: bool) -> Self {
         match Self::of(cfg) {
-            Self::Off if held && !cfg.plan && usable_for(&cfg.backend, Path::new(&cfg.cwd)) => Self::AppThread,
+            Self::Off if held && !cfg.plan && usable_for(&cfg.backend, Path::new(&cfg.cwd)) && locks_copied(cfg) => {
+                Self::AppThread
+            }
             profile => profile,
         }
     }
@@ -75,6 +77,15 @@ impl Profile {
             Self::AppThread => "app",
         }
     }
+}
+
+/// Whether the locked paths an outside app's thread `cfg` runs with can be copied before its agent starts, where the
+/// kernel can't keep them read only (Landlock, Windows: `codync_sandbox::snapshot_locked`). One too large to copy (a
+/// big `.idea`) leaves the thread outside the sandbox, at Ask, instead of its agent never starting.
+fn locks_copied(cfg: &BotConfig) -> bool {
+    // ponytail: copies them on each check (16 MiB at most, nothing on macOS or under bubblewrap); a size-only walk if
+    // that ever shows.
+    codync_sandbox::snapshot_locked(&build(Profile::AppThread, cfg, &[], None)).is_ok()
 }
 
 /// A sandboxed start, readied ([`ready`]): the policy the agent's command runs under, and the locked paths its

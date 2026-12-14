@@ -353,7 +353,7 @@ mod tests {
         row
     }
 
-    fn library_payload(row: Value) -> Value {
+    fn library_payload(row: &Value) -> Value {
         json!({"items": [
             {"kind": "artifact", "artifact": row},
             {"kind": "artifact", "artifact": {"rev": 999}},
@@ -367,8 +367,8 @@ mod tests {
         let mut app = App::new(crate::tui::net::Client::new("http://127.0.0.1:1", None), tx, String::new());
         app.overlays.push(Overlay::Library(Library { bot: "bot".into(), items: None, cursor: 0 }));
         let reply = app.library_reply("bot");
-        app.on_sheet_reply(reply.clone(), Ok(library_payload(revised_artifact("Current", 3, 30))));
-        app.on_sheet_reply(reply, Ok(library_payload(revised_artifact("Old reply", 7, 27))));
+        app.on_sheet_reply(reply.clone(), Ok(library_payload(&revised_artifact("Current", 3, 30))));
+        app.on_sheet_reply(reply, Ok(library_payload(&revised_artifact("Old reply", 7, 27))));
         app.artifact_changed(&revised_artifact("Old replay", 8, 28));
         assert_eq!(app.artifact_titles.artifacts["a"].title, "Current");
         let Some(Overlay::Library(library)) = app.overlays.last() else { panic!("the Library stays open") };
@@ -385,13 +385,13 @@ mod tests {
         let receipts = app.send_receipts.clone();
         receipts.invalidate_connection();
         let (connection, _) = receipts.begin_request();
-        app.on_sheet_reply(old, Ok(library_payload(revised_artifact("Old link", 1, 90))));
+        app.on_sheet_reply(old, Ok(library_payload(&revised_artifact("Old link", 1, 90))));
         assert!(app.artifact_titles.artifacts.is_empty());
         assert!(app.artifact_titles.retry.contains("bot"));
         app.on_msg(Msg::Connected { since: 20, connection, send_receipts: receipts.clone() });
         app.on_msg(Msg::Event(json!({"type": "hello", "rev": 25, "catchUp": 0})));
         assert!(app.artifact_titles.retry.is_empty(), "the read retries on the next hello");
-        app.on_sheet_reply(app.library_reply("bot"), Ok(library_payload(revised_artifact("Current link", 2, 24))));
+        app.on_sheet_reply(app.library_reply("bot"), Ok(library_payload(&revised_artifact("Current link", 2, 24))));
         assert_eq!(app.artifact_titles.artifacts["a"].title, "Current link");
         assert_eq!(receipts.begin_request().1.library, 24);
     }

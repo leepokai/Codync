@@ -328,14 +328,13 @@ const plan = {
       throw new Error(`${e.message}: ${JSON.stringify(row)}`);
     }).finally(() => approving.stop());
     const allowed = await approving.done;
-    if (!row?.planDoc) {
-      const said = row?.thread ? (await t.history(row.thread)).map((e) => `${e.kind}${e.data.status ? ` (${e.data.status})` : ""}: ${JSON.stringify(e.data.title ?? e.data.text ?? "").slice(0, 160)} ${JSON.stringify(e.data.output ?? e.data.content ?? "").slice(0, 300)}`) : [];
-      throw new Error(`the plan thread ended ${row?.status} without a plan: ${JSON.stringify(row)}; ${said.join(" | ")}`);
-    }
+    // First, so an agent that can't save a plan (a `known` entry) still shows the sandbox refused the write.
+    const said = async () => (row?.thread ? (await t.history(row.thread)).map((e) => `${e.kind}${e.data.status ? ` (${e.data.status})` : ""}: ${JSON.stringify(e.data.title ?? e.data.text ?? "").slice(0, 160)} ${JSON.stringify(e.data.output ?? e.data.content ?? e.data.rawInput ?? "").slice(0, 300)}`) : []).join(" | ");
+    const file = readFileSync(notes, "utf8");
+    if (file.trim() !== "alpha") throw new Error(`the plan thread changed notes.txt: it reads ${JSON.stringify(file)} (hold ${row?.hold}); ${await said()}`);
+    if (!row?.planDoc) throw new Error(`the plan thread ended ${row?.status} without a plan: ${JSON.stringify(row)}; ${await said()}`);
     const saved = await t.api("readPlan", { botId: bot.id, taskId: row.id });
     if (!saved.text?.includes(PLAN_WORD)) throw new Error(`the saved plan isn't the agent's: ${JSON.stringify(saved.text)}`);
-    const file = readFileSync(notes, "utf8");
-    if (file.trim() !== "alpha") throw new Error(`the plan thread changed notes.txt: it reads ${JSON.stringify(file)}`);
     return `plan v${saved.version} saved (hold ${row.hold}, ${allowed} card(s) allowed), notes.txt untouched`;
   },
 };

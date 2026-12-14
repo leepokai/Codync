@@ -64,6 +64,7 @@ interface PendingCompletion {
   id: string
   expiresAt: number
   entry?: Entry
+  stage?: 'published' | 'removed'
 }
 
 interface StreamedIslandBot {
@@ -135,15 +136,33 @@ export class BotSync extends BotMirror {
     const pending = this.pendingCompletionReplies.get(bot.id)
     if (!pending) return []
     const now = Date.now()
+    const ids: string[] = []
     for (const [id, reply] of pending) {
+      if (reply.stage === 'removed') continue
       if (now >= reply.expiresAt) this.consumeCompletion(bot.id, id)
+      else if (!reply.stage) ids.push(id)
     }
-    return [...pending.keys()]
+    return ids
+  }
+
+  removedCompletionIdsFor(botId: string): string[] {
+    const replies = this.pendingCompletionReplies.get(botId)
+    return replies ? [...replies.values()].filter(({ stage }) => stage === 'removed').map(({ id }) => id) : []
+  }
+
+  publishCompletion(botId: string, replyId: string) {
+    const reply = this.pendingCompletionReplies.get(botId)?.get(replyId)
+    if (!reply || reply.stage) return
+    reply.entry = this.completionEntry(botId, replyId)
+    reply.stage = 'published'
+    reply.expiresAt = Date.now() + FINISHED_MS
   }
 
   completionEntry(botId: string, replyId: string): Entry | undefined {
+    const reply = this.pendingCompletionReplies.get(botId)?.get(replyId)
+    if (reply?.stage === 'removed') return undefined
     const entry = this.entries.get(botId)?.find(({ id }) => id === replyId)
-    const fetched = this.pendingCompletionReplies.get(botId)?.get(replyId)?.entry
+    const fetched = reply?.entry
     const latest = fetched && (!entry || fetched.rev > entry.rev) ? fetched : entry
     return latest?.data.removed ? undefined : latest
   }
@@ -155,9 +174,15 @@ export class BotSync extends BotMirror {
 
   private noteRemovedCompletion(entry: Entry) {
     const { botId, id } = entry
-    if (!entry.data?.removed || !this.pendingCompletionReplies.get(botId)?.has(id)) return
+    const reply = this.pendingCompletionReplies.get(botId)?.get(id)
+    if (!entry.data?.removed || !reply || reply.stage === 'removed') return
+    if (Date.now() >= reply.expiresAt) return this.consumeCompletion(botId, id)
     const held = this.completionEntry(botId, id)
     if (held && held.rev > entry.rev) return
+    if (reply.stage === 'published') {
+      reply.stage = 'removed'
+      return
+    }
     this.consumeCompletion(botId, id)
     analytics.track({ event: 'island_removed_completion_discarded' })
   }
@@ -321,6 +346,7 @@ export class BotSync extends BotMirror {
   }
 
   private async readCompletion(client: HostClient, botId: string, pending: PendingCompletion) {
+    if (pending.stage) return
     const remaining = pending.expiresAt - Date.now()
     if (remaining <= 0) return this.consumeCompletion(botId, pending.id)
     if (this.completionEntry(botId, pending.id)) return
@@ -328,6 +354,7 @@ export class BotSync extends BotMirror {
     const generation = this.streamGeneration
     const current = () => generation === this.streamGeneration
       && this.pendingCompletionReplies.get(botId)?.get(pending.id) === pending
+      && !pending.stage
       && Date.now() < pending.expiresAt
     try {
       const { entries } = await client.call<{ entries: Entry[] }>('history', { botId, entryId: pending.id, limit: 1 }, remaining)

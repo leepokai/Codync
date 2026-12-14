@@ -83,7 +83,7 @@ test('one summary retains a direct reply and a room error in order of revision',
   const before = nextTurnStates(null, [bot('host/member', 'idle')])
   const roomFailure = { id: 'error', roomRef: 'host/room', text: 'Room error', rev: 10 }
   const room = { kind: 'failed', ref: 'host/member', roomRef: 'host/room', text: 'Room error' }
-  const own = { kind: 'finished', ref: 'host/member', text: 'Own reply' }
+  const own = { kind: 'finished', ref: 'host/member', replyId: 'reply', text: 'Own reply' }
   for (const rev of [9, 11]) {
     const after = [bot('host/member', 'idle', false, { roomFailures: [roomFailure], completions: [{ id: 'reply', text: 'Own reply', rev }] })]
     assert.deepEqual(transitions(before, after), rev < roomFailure.rev ? [own, room] : [room, own])
@@ -114,7 +114,7 @@ test('a stopped turn stays quiet even after sending a reply, and the next succes
   states = nextTurnStates(states, stopped)
 
   const finished = [bot('a', 'idle', false, { completions: [{ id: 'e2', text: 'New reply' }] })]
-  assert.deepEqual(transitions(states, finished), [{ kind: 'finished', ref: 'a', text: 'New reply' }])
+  assert.deepEqual(transitions(states, finished), [{ kind: 'finished', ref: 'a', replyId: 'e2', text: 'New reply' }])
 })
 
 test('a queued turn failing in the same summary supersedes the earlier completion', () => {
@@ -128,7 +128,8 @@ test('a queued turn failing in the same summary supersedes the earlier completio
     const working = [bot('a', 'working', false, { completions: [completion], errorId: 'err-new' })]
     assert.deepEqual(transitions(failedStates, working), [], 'the superseded reply stays quiet')
     const next = [bot('a', 'idle', false, { completions: [{ id: 'e2', text: 'New reply' }] })]
-    assert.deepEqual(transitions(nextTurnStates(failedStates, working), next), [{ kind: 'finished', ref: 'a', text: 'New reply' }])
+    assert.deepEqual(transitions(nextTurnStates(failedStates, working), next),
+      [{ kind: 'finished', ref: 'a', replyId: 'e2', text: 'New reply' }])
   }
 })
 
@@ -144,7 +145,8 @@ test('coalescing adjacent own-chat and delegated turns uses the latest turn outc
   const fresh = entry('e2', 'agent', { final: true, text: 'Just completed' })
   const unrelated = entry('e3', 'agent', { final: true, text: 'Later background message' })
   const completed = [bot('a', 'idle', false, { completions: [islandReply([fresh, unrelated], undefined, 'e2')!] })]
-  assert.deepEqual(transitions(awayWorking, completed), [{ kind: 'finished', ref: 'a', text: 'Just completed' }])
+  assert.deepEqual(transitions(awayWorking, completed),
+    [{ kind: 'finished', ref: 'a', replyId: 'e2', text: 'Just completed' }])
   assert.deepEqual(transitions(nextTurnStates(awayWorking, completed), completed), [])
   assert.equal(islandReply([unrelated], undefined, 'e2'), null)
 })

@@ -30,7 +30,7 @@ red from 90 %, like the menu bar). A bot can be messaged from the island, and �
 | Nothing running | Opened with no bot working | "Nothing running right now." and Message a bot |
 | Approval | A permission card is pending | The command and the card's options in the agent's own words (as on the card), deny left and allow once right (⌥N / ⌥Y from any app while it shows) |
 | Choice | A choice card (`request_decision`) with 1 to 4 options is pending | "Asks you to choose", the question and one button per option (no ⌥Y / ⌥N); a card with more options is answered in the chat window |
-| Finished | A bot successfully finishes a turn with a new reply in its own chat, including a routine's report | "*Bot* is done" with that reply, Open conversation / OK, for 5.2 s, even if the next queued turn has started. Removing the reply discards its pending notice. |
+| Finished | A bot successfully finishes a turn with a new reply in its own chat, including a routine's report | "*Bot* is done" with that reply, Open conversation / OK, for 5.2 s, even if the next queued turn has started. Removing the reply clears its pending, queued or visible notice. |
 | Failed | A bot stops on an error | "*Bot* stopped." with the error in red, until OK |
 | Message a bot | The header's bubble, or the [voice input shortcut](voice-call.md#voice-input-shortcut) | The bot chip (click for the next bot) and a field with the mic (macOS); Enter sends, Esc closes. Until the shortcut is first used, a tip under the field says how to talk from any app |
 | Usage | The header's gauge or the usage meter | Claude and Codex limits side by side: each window's bar, percent and reset |

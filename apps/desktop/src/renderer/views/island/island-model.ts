@@ -211,8 +211,13 @@ export class IslandModel extends Observable {
   private available(notice: IslandNotice) {
     const bot = this.bot(notice.ref)
     if (!bot) return false
+    if (this.completionRemoved(notice)) return false
     if (notice.roomRef) return this.summary.roomRefs?.includes(notice.roomRef) ?? bot.roomFailures?.some((failure) => failure.roomRef === notice.roomRef) ?? false
     return notice.kind === 'finished' || notice.entryId != null || !inTurn(bot.chat)
+  }
+
+  private completionRemoved(notice: IslandNotice) {
+    return notice.replyId !== undefined && this.bot(notice.ref)?.removedCompletionIds?.includes(notice.replyId)
   }
 
   close() {
@@ -268,9 +273,18 @@ export class IslandModel extends Observable {
       const expiresAt = Date.now() + FINISHED_MS
       const incoming: QueuedNotice[] = changes.reverse().filter((notice) => this.available(notice))
         .map((notice) => ({ notice, expiresAt: notice.kind === 'finished' ? expiresAt : undefined }))
-      const stillAvailable = (notice: IslandNotice) => !fromReset(notice.ref) && this.available(notice)
+      const stillAvailable = (notice: IslandNotice, deadline?: number) => {
+        if (fromReset(notice.ref)) return false
+        if (this.completionRemoved(notice)) {
+          if (deadline === undefined || deadline > Date.now()) {
+            window.codync.island.track({ event: 'island_removed_completion_discarded' })
+          }
+          return false
+        }
+        return this.available(notice)
+      }
       const active = this.notice && stillAvailable(this.notice) ? this.notice : null
-      const pending = this.pendingNotices.filter(({ notice }) => stillAvailable(notice))
+      const pending = this.pendingNotices.filter(({ notice, expiresAt }) => stillAvailable(notice, expiresAt))
       if (incoming.length && (active?.roomRef || active?.entryId)) pending.unshift({ notice: active })
       this.pendingNotices = [...incoming, ...pending]
       if (incoming.length || !active) this.showNextNotice()

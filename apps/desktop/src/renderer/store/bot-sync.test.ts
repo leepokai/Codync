@@ -3057,7 +3057,7 @@ test('the Island reports a blocked stale away preview while keeping another botâ
   completeForIsland(view, 'b', 'Fresh direct reply', 103)
   publish()
   const banner = notice()
-  assert.deepEqual(banner, { kind: 'finished', ref: 'stream/b', text: 'Fresh direct reply' })
+  assert.deepEqual(banner, { kind: 'finished', ref: 'stream/b', replyId: 'Fresh direct reply', text: 'Fresh direct reply' })
   assert.deepEqual(tracked, [])
   t.mock.timers.tick(FINISHED_MS - 1)
 
@@ -3521,7 +3521,7 @@ test('an ahead-of-stream settings reply does not take the revision or text of an
   assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', entryId: 'Alpha direct error', text: 'Alpha direct error' })
   assert.equal(island.summary.bots.find(({ ref }) => ref === 'stream/alpha')?.errorRev, 103)
   island.dismissNotice()
-  assert.deepEqual(notice(), { kind: 'finished', ref: 'stream/beta', text: 'Beta reply' })
+  assert.deepEqual(notice(), { kind: 'finished', ref: 'stream/beta', replyId: 'Beta reply', text: 'Beta reply' })
   island.dismissNotice()
   assert.equal(notice(), null)
 })
@@ -3605,7 +3605,9 @@ for (const counted of [true, false]) {
     }
     publish()
 
-    assert.deepEqual(notice(), { kind: 'finished', ref: 'stream/beta', text: 'Beta reply' })
+    assert.deepEqual(notice(), {
+      kind: 'finished', ref: 'stream/beta', ...(counted ? { replyId: 'Beta reply' } : {}), text: 'Beta reply',
+    })
     island.dismissNotice()
     assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', entryId: 'Alpha direct error', text: 'Alpha direct error' })
     assert.equal(island.summary.bots.find(({ ref }) => ref === 'stream/alpha')?.errorRev, 101)
@@ -3681,7 +3683,7 @@ test('a later /side error in the same transcript turn cannot replace or reorder 
 
   assert.deepEqual(store.allEntries('alpha'), [direct, side], 'the Host notices both belong to the same stored turn')
   publish()
-  assert.deepEqual(notice(), { kind: 'finished', ref: 'stream/beta', text: 'Beta reply' })
+  assert.deepEqual(notice(), { kind: 'finished', ref: 'stream/beta', replyId: 'Beta reply', text: 'Beta reply' })
   island.dismissNotice()
   assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', entryId: 'direct', text: directText })
   island.dismissNotice()
@@ -4139,6 +4141,54 @@ test('a late completion history response cannot revive a removed reply', { timeo
   await nextTurn()
   assert.equal(store.completionEntry('a', reply.id), undefined)
   assert.equal(lastCompletion(store, store.bots.get('a')!), null)
+})
+
+for (const queued of [true, false]) {
+  test(`the Island revokes a ${queued ? 'queued' : 'visible'} completion after rewind`, { timeout: 5000 }, async (t) => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+    const stream = storeWithStream(t)
+    const { store, connect, send } = stream
+    const { island, notice, tracked, publish } = await islandWithStores(t, store)
+    await connect(100, 2)
+    send({ type: 'bot', bot: { id: 'member', rev: 99, status: 'idle', completionReplyId: null } })
+    send({ type: 'bot', bot: { id: 'room', rev: 100, kind: 'group', members: ['member'] } })
+    publish()
+    completeForIsland(stream, 'member', 'removed-report', 101)
+    if (queued) sendIslandError(stream, 'member', 'room', 'room-error', 103)
+    publish()
+    assert.equal(notice()?.text, queued ? 'room-error' : 'removed-report')
+
+    send({ type: 'entry', entry: {
+      ...restoredEntry('removed-report', 104, ''), botId: 'member', data: { removed: true },
+    } })
+    publish()
+    if (queued) {
+      assert.equal(notice()?.text, 'room-error')
+      island.dismissNotice()
+    }
+    assert.equal(notice(), null)
+    assert.deepEqual(tracked, [{ event: 'island_removed_completion_discarded' }])
+  })
+}
+
+test('rewinding an expired completion does not increment the removed-reply counter', { timeout: 5000 }, async (t) => {
+  const { FINISHED_MS } = await import('@shared/island')
+  const { analytics } = await import('./analytics.ts')
+  t.mock.timers.enable({ apis: ['Date'] })
+  const counter = t.mock.method(analytics, 'track', () => {})
+  const { store, connect, send, update } = storeWithStream(t, async (method) =>
+    method === 'history' ? { entries: [] } : hostHello,
+  )
+  t.after(() => storage.clear())
+  await connect(203, 1)
+  update('a', 203, 'working', null)
+  update('a', 204, 'idle', 'expired-reply')
+  await nextTurn()
+
+  t.mock.timers.tick(FINISHED_MS)
+  send({ type: 'entry', entry: { ...restoredEntry('expired-reply', 205, ''), data: { removed: true } } })
+  assert.equal(lastCompletion(store, store.bots.get('a')!), null)
+  assert.equal(counter.mock.callCount(), 0)
 })
 
 test('paging back to a missed reply cannot show a late completion notice', { timeout: 5000 }, async (t) => {

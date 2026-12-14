@@ -49,6 +49,7 @@ export interface IslandBot {
   staleAwayPreview?: { fromRev: number; expiresAt: number }
   /** Live replies since the last summary. Older hosts use the transcript fallback. */
   completions?: IslandReply[]
+  removedCompletionIds?: string[]
   directFailures?: IslandFailure[]
   roomFailures?: IslandRoomFailure[]
   /** The newest final reply on a host that doesn't report completions. */
@@ -131,6 +132,7 @@ export interface IslandNotice {
   ref: string
   roomRef?: string
   entryId?: string
+  replyId?: string
   /** The fresh reply or failure text from the turn that just ended; never a stale chat preview. */
   text?: string | null
 }
@@ -285,8 +287,13 @@ function noticesForBot(prev: BotTurnState | undefined, bot: IslandBot): TurnNoti
     return notices
   }
   if (bot.completions === undefined && ownTurn && bot.chat === 'idle' && bot.legacyStreamRev === prev.legacyStreamRev
-    && bot.reply && bot.reply.id !== prev.baselineReplyId) replies.push(bot.reply)
-  for (const reply of replies) notices.push({ rev: reply.rev ?? 0, notice: { kind: 'finished', ref: bot.ref, text: reply.text || null } })
+    && bot.reply && bot.reply.id !== prev.baselineReplyId) {
+    notices.push({ rev: bot.reply.rev ?? 0, notice: { kind: 'finished', ref: bot.ref, text: bot.reply.text || null } })
+  }
+  for (const reply of replies) {
+    const notice: IslandNotice = { kind: 'finished', ref: bot.ref, replyId: reply.id, text: reply.text || null }
+    notices.push({ rev: reply.rev ?? 0, notice })
+  }
   return notices
 }
 

@@ -252,6 +252,9 @@ pub fn sandbox_gap(backend: &str) -> Option<&'static str> {
         "hermes" => Some("Hermes runs its tools in its gateway, a background process the sandbox can't hold"),
         // Its ACP server connects to the hub daemon any earlier Cline run left running and runs the session there.
         "cline" => Some("Cline runs its sessions in its hub, a background process the sandbox can't hold"),
+        // `devin acp` relays its session to the daemon `devin` commands share when its settings say so, which a
+        // run started outside the sandbox may have left running.
+        "devin" => Some("Devin can run its sessions in its shared daemon, a background process the sandbox can't hold"),
         _ => None,
     }
 }
@@ -299,6 +302,7 @@ mod tests {
     fn an_agent_whose_tools_run_in_a_shared_daemon_has_a_sandbox_gap() {
         assert!(sandbox_gap("hermes").is_some());
         assert!(sandbox_gap("cline").is_some());
+        assert!(sandbox_gap("devin").is_some());
         for held in [
             "claude",
             "codex",

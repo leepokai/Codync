@@ -29,6 +29,7 @@ qwen-code 0.26.5.
 | pi (pi-acp) | [pi-acp.md](pi-acp.md) |
 | Cursor | [cursor.md](cursor.md) |
 | Cline | [cline.md](cline.md) |
+| Devin CLI | [devin.md](devin.md) |
 | CodeBuddy and WorkBuddy | [codebuddy-workbuddy.md](codebuddy-workbuddy.md) |
 | Antigravity | [antigravity.md](antigravity.md) |
 | DeepSeek Harness | [deepseek-harness.md](deepseek-harness.md) |

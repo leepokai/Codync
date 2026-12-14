@@ -83,6 +83,7 @@ impl Actor {
                     .is_some_and(|c| c.independent_turns.remove(&(session.map(str::to_owned), id.clone())))
                 {
                     self.idle_from_now();
+                    self.sync_independent_reply();
                     true
                 } else {
                     self.background_ended(&id, end)
@@ -99,6 +100,20 @@ impl Actor {
             || !self.hub.runtime(&self.cfg.id).background.is_empty()
     }
 
+    pub(super) fn sync_independent_reply(&self) {
+        let active = self.conn.as_ref().is_some_and(|c| !c.independent_turns.is_empty());
+        if active == self.hub.runtime(&self.cfg.id).independent_reply {
+            return;
+        }
+        self.hub.set_runtime(&self.cfg.id, |r| r.independent_reply = active);
+        if !active
+            && self.turn.is_none()
+            && let Some(owner) = self.cfg.thread_of.as_deref().filter(|_| self.cfg.in_box())
+        {
+            work::dispatch(&self.hub, owner);
+        }
+    }
+
     /// Whether a turn that ends now leaves its task waiting on what the agent reports running: on anything but a
     /// command, or on commands while nothing it runs listens. A server left listening is meant to stay, as one left
     /// detached is ([`left_detached`](super::background_work)).
@@ -113,57 +128,68 @@ impl Actor {
     }
 
     fn background_ended(&mut self, id: &str, end: TaskEnd) -> bool {
+        let now = Instant::now();
+        let report = if self.turn.is_none()
+            && matches!(self.hub.runtime(&self.cfg.id).background.as_slice(), [task] if task.id == id)
+        {
+            let (why, due) = if matches!(end, TaskEnd::Stopped | TaskEnd::Lost) && !self.held() {
+                (SettleWhy::BackgroundStopped, now)
+            } else {
+                (SettleWhy::BackgroundEnded, now + own_turn_wait())
+            };
+            work::pending_report(&self.hub.store, &self.cfg, why, due)
+        } else {
+            None
+        };
         let mut ended = None;
         self.hub.set_runtime(&self.cfg.id, |r| {
             if let Some(at) = r.background.iter().position(|t| t.id == id) {
                 ended = Some(r.background.remove(at));
+                if r.background.is_empty() && self.turn.is_none() {
+                    r.pending_report = report;
+                }
             }
         });
         // An end the adapter reports twice (with its output file the second time) is one.
         let Some(task) = ended else { return false };
         self.capture(task.kind, end.as_str());
         self.idle_from_now();
-        if self.turn.is_some() || self.runs_in_background() {
-            return true;
-        }
-        // The agent hears nothing of a stop, or of work it lost track of, so no turn of its own follows: the thread is
-        // asked for its report now. Otherwise the agent begins a turn by itself about what the work said, whose end is
-        // the report; if it doesn't within `own_turn_wait`, the host asks (`tend_background`).
-        if matches!(end, TaskEnd::Stopped | TaskEnd::Lost) && !self.held() {
-            work::settle(&self.hub, &self.cfg, SettleWhy::BackgroundStopped);
-        } else {
-            self.own_turn_due = Some(Instant::now() + own_turn_wait());
-        }
+        self.tend_own_turn();
         true
     }
 
-    /// On the actor's tick, for a thread between turns: the agent never began its own turn after its background work
-    /// ended, so nothing runs any more and the thread is asked for its report (`work::settle`), once it waits on no one.
-    pub(super) fn tend_own_turn(&mut self) {
-        if !self.cfg.is_thread() || self.turn.is_some() || self.held() {
+    /// Ask through the normal scheduler, leaving the request pending while other work or a reply still runs.
+    pub(super) fn tend_own_turn(&self) {
+        let Some(report) = self.hub.runtime(&self.cfg.id).pending_report.filter(|report| report.due <= Instant::now())
+        else {
+            return;
+        };
+        if self.turn.is_some() || !self.queue.is_empty() || self.runs_in_background() || self.held() {
             return;
         }
-        if self.own_turn_due.is_some_and(|due| Instant::now() >= due) {
-            self.own_turn_due = None;
-            if !self.runs_in_background() {
-                work::settle(&self.hub, &self.cfg, SettleWhy::BackgroundEnded);
-            }
-        }
+        work::settle_pending(&self.hub, &self.cfg, &report);
+        self.hub.set_runtime(&self.cfg.id, |r| r.pending_report = None);
     }
 
     /// The agent began a turn by itself (to answer what its background work said as it ended): while no turn of the
     /// thread runs, it is one, so what it does shows and asks as a turn's does, and its end ends it as one.
     fn agent_turn_began(&mut self, id: String, session: Option<&str>) -> bool {
         let Some(conn) = &mut self.conn else { return false };
-        let current = session
-            .filter(|sid| self.cfg.is_thread() && (self.turn.is_none() || Some(*sid) == self.turn_session.as_deref()));
+        let expected = if self.turn.is_some() { &self.turn_session } else { &self.session_id };
+        let key = (session.map(str::to_owned), id.clone());
+        if conn.independent_turns.contains(&key) {
+            return false;
+        }
+        let current = session.filter(|sid| self.cfg.is_thread() && Some(*sid) == expected.as_deref());
         let Some(current) = current else {
-            return conn.independent_turns.insert((session.map(str::to_owned), id));
+            let added = conn.independent_turns.insert(key);
+            self.sync_independent_reply();
+            return added;
         };
         if self.agent_turn.as_ref().is_some_and(|turn| turn.matches(session, &id)) {
             return false;
         }
-        self.own_turn_due = None;
+        self.hub.set_runtime(&self.cfg.id, |r| r.pending_report = None);
         if self.turn.is_some() {
             self.agent_turn = Some(AgentTurn::Joined { session: current.to_owned(), id });
             return true;
@@ -241,7 +267,10 @@ impl Actor {
         if self.hub.runtime(&self.cfg.id).background.is_empty() {
             return;
         }
-        self.hub.set_runtime(&self.cfg.id, |r| r.background.clear());
+        self.hub.set_runtime(&self.cfg.id, |r| {
+            r.background.clear();
+            r.pending_report = None;
+        });
         if self.turn.is_none() {
             let why = "its agent stopped while its background work still ran".to_owned();
             self.turn_over(work::Outcome::Failed(work::Failure::Agent, why));
@@ -283,5 +312,267 @@ mod tests {
         assert_eq!(joined_end(ok(), None).unwrap()["stopReason"], "end_turn");
         let prompt_failed = joined_end(Err(anyhow::anyhow!("prompt")), Some(anyhow::anyhow!("joined")));
         assert_eq!(prompt_failed.unwrap_err().to_string(), "prompt", "the prompt's own failure stays");
+    }
+
+    #[cfg(unix)]
+    mod lifecycle {
+        use super::*;
+        use crate::agent::bot::Cmd;
+        use crate::agent::bot::test_support::{SID, TurboFixture, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::{bot, hub};
+        use codync_agent::acp::Incoming;
+        use codync_agent::events::Update;
+        use codync_network::Access;
+        use serde_json::Value;
+        use std::path::PathBuf;
+        use tokio::sync::mpsc;
+
+        const OWNER: &str = "owner";
+        const THREAD: &str = "thread-report";
+
+        async fn thread() -> (TurboFixture, PathBuf, mpsc::UnboundedReceiver<Cmd>) {
+            crate::agent::init_runtime();
+            let dir = std::env::temp_dir().join(format!("codync-report-{}", uuid::Uuid::new_v4()));
+            let hub = hub();
+            hub.store.save_bot(&bot(OWNER, "Owner", "/tmp")).unwrap();
+            let mut cfg = turbo_cfg(THREAD, &dir, Some(OWNER), false);
+            cfg.mode = None;
+            cfg.plain = true;
+            hub.store.save_bot(&cfg).unwrap();
+            work::put_working_for_test(&hub.store, OWNER, THREAD);
+            let mut fixture = turbo_test_actor(hub, cfg, &dir, Access::Allow, Some(false)).await;
+            let actor = &mut fixture.actor;
+            let conn = actor.conn.as_mut().unwrap();
+            conn.loaded.insert(SID.into(), Instant::now());
+            conn.sessions.tasks = true;
+            let rx = actor.hub.attach_bot_for_test(THREAD);
+            (fixture, dir, rx)
+        }
+
+        fn row(actor: &Actor, id: &str) -> Value {
+            let owner = actor.hub.store.bot(OWNER).unwrap().unwrap().config;
+            work::wire(&actor.hub, &owner).as_array().unwrap().iter().find(|row| row["id"] == id).unwrap().clone()
+        }
+
+        fn report_requests(actor: &Actor) -> usize {
+            actor
+                .hub
+                .store
+                .history(THREAD, i64::MAX, 20)
+                .unwrap()
+                .iter()
+                .filter(|e| {
+                    e.data["from"] == "host"
+                        && e.data["text"].as_str().is_some_and(|t| t.contains("waiting for your report"))
+                })
+                .count()
+        }
+
+        async fn update(actor: &mut Actor, session: &str, event: Value) {
+            let update = Update::parse(&json!({"sessionId": session, "update": event}));
+            actor.on_incoming(Some(Incoming::Update(update))).await;
+        }
+
+        async fn started(actor: &mut Actor, session: &str, id: &str, kind: &str) {
+            update(
+                actor,
+                session,
+                json!({
+                    "sessionUpdate": "async_task_spawned", "asyncTaskId": id, "taskType": kind, "name": id,
+                }),
+            )
+            .await;
+        }
+
+        async fn ended(actor: &mut Actor, session: &str, id: &str, state: &str) {
+            update(
+                actor,
+                session,
+                json!({
+                    "sessionUpdate": "async_task_state_update", "asyncTaskId": id, "state": state,
+                }),
+            )
+            .await;
+        }
+
+        async fn text(actor: &mut Actor, session: &str, words: &str) {
+            update(
+                actor,
+                session,
+                json!({
+                    "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": words},
+                }),
+            )
+            .await;
+        }
+
+        fn begin_primary(actor: &mut Actor) {
+            actor.begin_task_source();
+            actor.turn = Some(1);
+            actor.hub.set_runtime(THREAD, |rt| rt.status = BotStatus::Working);
+        }
+
+        async fn finish_primary(actor: &mut Actor, words: &str) {
+            let session = actor.turn_session.clone().expect("the primary turn has a session");
+            text(actor, &session, words).await;
+            actor.turn_ended(Ok(json!({"stopReason": "end_turn"})), &mpsc::unbounded_channel().0).await;
+            work::dispatch(&actor.hub, OWNER);
+        }
+
+        async fn waits_after_background_turn(actor: &mut Actor) {
+            begin_primary(actor);
+            started(actor, SID, "build", "workflow").await;
+            finish_primary(actor, "Build started.").await;
+            assert_eq!(row(actor, "i1")["phase"], "background");
+        }
+
+        #[tokio::test]
+        async fn the_dispatcher_keeps_a_sibling_reply_until_the_last_one_ends() {
+            let (mut fixture, dir, mut rx) = thread().await;
+            let actor = &mut fixture.actor;
+            begin_primary(actor);
+            actor.turn_session = Some("workflow".into());
+            started(actor, SID, "reply", "turn").await;
+            started(actor, "sibling-b", "reply", "turn").await;
+            finish_primary(actor, "The primary result.").await;
+            assert_eq!(row(actor, "i1")["result"], "The primary result.");
+            assert!(actor.hub.has_actor(THREAD), "dispatch must not shut down the sibling replies");
+            assert!(matches!(rx.try_recv(), Ok(Cmd::TaskOver)));
+
+            started(actor, SID, "reply", "turn").await;
+            assert!(actor.turn.is_none(), "a repeated sibling start between turns cannot become an own turn");
+            ended(actor, SID, "reply", "failed").await;
+            assert!(actor.hub.has_actor(THREAD), "one sibling is still replying");
+            assert!(actor.joined_failure.is_none());
+            ended(actor, "sibling-b", "reply", "completed").await;
+            assert!(!actor.hub.has_actor(THREAD), "ordinary cleanup after the last independent reply");
+            assert!(matches!(rx.try_recv(), Ok(Cmd::Shutdown)));
+            actor.kill_agent().await;
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+
+        #[tokio::test]
+        async fn the_dispatcher_still_stops_an_empty_thread_without_a_sibling_reply() {
+            let (mut fixture, dir, mut rx) = thread().await;
+            let actor = &mut fixture.actor;
+            begin_primary(actor);
+            finish_primary(actor, "The result.").await;
+            assert!(!actor.hub.has_actor(THREAD));
+            assert!(matches!(rx.try_recv(), Ok(Cmd::TaskOver)));
+            assert!(matches!(rx.try_recv(), Ok(Cmd::Shutdown)));
+            actor.kill_agent().await;
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+
+        #[tokio::test]
+        async fn the_dispatcher_hands_following_work_to_a_thread_with_a_sibling_reply() {
+            let (mut fixture, dir, mut rx) = thread().await;
+            let actor = &mut fixture.actor;
+            let key = format!("work.{OWNER}");
+            let mut tasks: Value = serde_json::from_str(&actor.hub.store.kv_get(&key).unwrap()).unwrap();
+            tasks.as_array_mut().unwrap().push(json!({
+                "id": "next", "title": "Follow the first task", "brief": "Do the next task", "order": 2,
+                "status": "waiting", "after": "i1", "createdAt": 2,
+            }));
+            actor.hub.store.kv_set(&key, &tasks.to_string()).unwrap();
+            begin_primary(actor);
+            started(actor, "sibling", "reply", "turn").await;
+            finish_primary(actor, "The first result.").await;
+            assert_eq!(row(actor, "next")["thread"], THREAD);
+            ended(actor, "sibling", "reply", "failed").await;
+            assert_eq!(row(actor, "next")["status"], "working");
+            assert!(matches!(rx.try_recv(), Ok(Cmd::TaskOver)));
+            assert!(matches!(rx.try_recv(), Ok(Cmd::Send { .. })));
+            assert!(rx.try_recv().is_err(), "no shutdown or sibling-generated prompt");
+            actor.kill_agent().await;
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+
+        #[tokio::test]
+        async fn a_deferred_report_runs_once_with_its_result_after_the_last_independent_reply() {
+            let (mut fixture, dir, mut rx) = thread().await;
+            let actor = &mut fixture.actor;
+            begin_primary(actor);
+            started(actor, "sibling", "reply", "turn").await;
+            started(actor, SID, "build", "workflow").await;
+            finish_primary(actor, "Build started.").await;
+            ended(actor, SID, "build", "stopped").await;
+            actor.tend_own_turn();
+            assert_eq!(report_requests(actor), 0);
+            assert_eq!(row(actor, "i1")["status"], "working");
+            assert!(actor.turn.is_none(), "the sibling hasn't joined the work");
+            ended(actor, "sibling", "reply", "failed").await;
+            actor.tend_own_turn();
+            ended(actor, SID, "build", "stopped").await;
+            actor.tend_own_turn();
+            assert_eq!(report_requests(actor), 1);
+            assert_eq!(row(actor, "i1")["phase"], "settling");
+            assert_eq!(row(actor, "i1")["status"], "working", "only the real report ends the task");
+
+            let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+            let report = rx.try_recv().expect("the normal scheduler posted a prompt");
+            assert!(matches!(report, Cmd::Send { .. }));
+            assert!(actor.on_cmd(report, &done_tx).await);
+            let done = tokio::time::timeout(Duration::from_secs(5), done_rx.recv()).await.unwrap().unwrap();
+            actor.turn_ended(done, &done_tx).await;
+            assert_eq!(row(actor, "i1")["result"], "Build started.\n\ndone");
+            assert_eq!(row(actor, "i1")["status"], "done");
+            assert_eq!(report_requests(actor), 1);
+            let events = actor.hub.analytics.take_events();
+            let count = |name: &str, key: &str, value: &str| {
+                events.iter().filter(|event| event["event"] == name && event["properties"][key] == value).count()
+            };
+            assert_eq!(count("thread_background", "outcome", "stopped"), 1);
+            assert_eq!(count("thread_settled", "action", "asked"), 1);
+            assert_eq!(count("thread_settled", "action", "reported"), 1);
+            actor.kill_agent().await;
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+
+        #[tokio::test]
+        async fn a_lost_reported_job_does_not_ask_a_replacement_round_for_the_previous_report() {
+            let (mut fixture, dir, _) = thread().await;
+            let actor = &mut fixture.actor;
+            waits_after_background_turn(actor).await;
+            started(actor, "sibling", "reply", "turn").await;
+            ended(actor, SID, "build", "lost").await;
+            assert_eq!(report_requests(actor), 0);
+            let key = format!("work.{OWNER}");
+            let mut tasks: Value = serde_json::from_str(&actor.hub.store.kv_get(&key).unwrap()).unwrap();
+            tasks[0]["startedAt"] = 2.into();
+            actor.hub.store.kv_set(&key, &tasks.to_string()).unwrap();
+            ended(actor, "sibling", "reply", "completed").await;
+            actor.tend_own_turn();
+            assert_eq!(report_requests(actor), 0);
+            assert_eq!(row(actor, "i1")["status"], "working");
+            actor.kill_agent().await;
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+
+        #[tokio::test]
+        async fn a_matching_own_reply_takes_the_report_and_keeps_its_failure() {
+            let (mut fixture, dir, mut rx) = thread().await;
+            let actor = &mut fixture.actor;
+            let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+            actor.done_tx = Some(done_tx.clone());
+            waits_after_background_turn(actor).await;
+            started(actor, "sibling", "reply", "turn").await;
+            ended(actor, SID, "build", "completed").await;
+            started(actor, SID, "reply", "turn").await;
+            ended(actor, "sibling", "reply", "completed").await;
+            assert!(done_rx.try_recv().is_err(), "the sibling end cannot finish the matching own turn");
+            ended(actor, SID, "reply", "failed").await;
+            let done = done_rx.try_recv().expect("the matching own turn has ended");
+            assert!(done.is_err());
+            actor.turn_ended(done, &done_tx).await;
+            work::dispatch(&actor.hub, OWNER);
+            actor.tend_own_turn();
+            assert_eq!(row(actor, "i1")["status"], "failed");
+            assert_eq!(report_requests(actor), 0);
+            assert!(matches!(rx.try_recv(), Ok(Cmd::TaskOver)));
+            assert!(matches!(rx.try_recv(), Ok(Cmd::Shutdown)));
+            actor.kill_agent().await;
+            std::fs::remove_dir_all(dir).unwrap();
+        }
     }
 }

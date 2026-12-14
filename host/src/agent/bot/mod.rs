@@ -192,7 +192,6 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         restart_after_turn: false,
         fast_support,
         idle_checked: Instant::now(),
-        own_turn_due: None,
         detached_checked: Instant::now(),
         relay: fallback::Relay::default(),
         prompt_id: None,
@@ -504,9 +503,6 @@ struct Actor {
     fast_support: FastModeSupport,
     /// When idle sessions and agents were last looked for.
     idle_checked: Instant,
-    /// Work its agent reported running in the background ended with nothing else left: when the thread is asked for its
-    /// report unless the agent begins a turn by itself first (`background_tasks::own_turn_wait`).
-    own_turn_due: Option<Instant>,
     /// When what a thread left running detached was last looked for (`background_work::tend_detached`).
     detached_checked: Instant,
     /// The running turn's place in the fallback chain (see `fallback`).
@@ -932,7 +928,6 @@ for line in sys.stdin:
             restart_after_turn: false,
             fast_support: codync_agent::config::FastModeSupport::default(),
             idle_checked: std::time::Instant::now(),
-            own_turn_due: None,
             detached_checked: std::time::Instant::now(),
             relay: super::fallback::Relay::default(),
             prompt_id: None,

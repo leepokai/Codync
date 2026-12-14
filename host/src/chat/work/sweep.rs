@@ -54,8 +54,7 @@ pub(super) fn sweep(hub: &Arc<Hub>, bot: &str) {
         let threads: Vec<String> = tasks
             .iter()
             .filter(|i| i.status == Status::Working && i.settling.is_none())
-            .filter_map(|i| i.thread.clone())
-            .filter(|thread| is_lost(hub, thread))
+            .filter_map(|task| task.thread.as_ref().filter(|thread| is_lost(hub, task, thread)).cloned())
             .collect();
         let failed = threads
             .iter()
@@ -87,8 +86,9 @@ pub(super) fn sweep(hub: &Arc<Hub>, bot: &str) {
 /// Whether nothing of `thread` runs: no turn of its (however long and quiet a running one is), none its actor is
 /// about to resume, none about to start for what the user wrote to its thread (a task they just reopened), and it
 /// waits for no answer (its chat's, another thread's).
-fn is_lost(hub: &Hub, thread: &str) -> bool {
+fn is_lost(hub: &Hub, task: &tasks::Task, thread: &str) -> bool {
     !matches!(dispatch::thread_state(hub, thread, None), ThreadState::Busy)
+        && !(hub.has_actor(thread) && hub.runtime(thread).pending_report.is_some_and(|report| report.matches(task)))
         && !crate::agent::bot::resumable(&hub.store, thread)
         && !super::thread::unheard(&hub.store, thread)
         && !super::ask_chat::waits(hub, thread)

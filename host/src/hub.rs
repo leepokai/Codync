@@ -68,6 +68,9 @@ pub struct Runtime {
     /// What a thread's agent runs apart from its turn, oldest first (`agent::bot::background_tasks`): its task waits
     /// on it.
     pub background: Vec<BackgroundTask>,
+    pub(crate) pending_report: Option<crate::chat::work::PendingReport>,
+    /// Keeps the actor alive without giving the reply a workflow seat or turn.
+    pub(crate) independent_reply: bool,
 }
 
 impl Runtime {
@@ -505,6 +508,7 @@ impl Hub {
             || before.fast_mode != after.fast_mode
             || before.agent_step != after.agent_step
             || before.background != after.background
+            || before.pending_report != after.pending_report
         {
             self.emit_bot(id);
             // A group shows what its busy member is doing.

@@ -175,6 +175,10 @@ fn turn_runs(hub: &Hub, id: &str, over: Option<&str>) -> bool {
         && (hub.thread_turn(id).is_some() || matches!(hub.runtime(id).status, BotStatus::Working | BotStatus::NeedsYou))
 }
 
+fn can_end(hub: &Hub, id: &str, over: Option<&str>) -> bool {
+    !turn_runs(hub, id, over) && !hub.runtime(id).independent_reply
+}
+
 /// A thread busy with its agent's background work is busy with its task, which waits on it (`Outcome::Waiting`); one
 /// with no task ends with that work all the same.
 pub(super) fn thread_state(hub: &Hub, thread: &str, over: Option<&str>) -> ThreadState {
@@ -318,7 +322,7 @@ pub(super) fn run<'a>(hub: &Arc<Hub>, bot: &str, over: impl Fn() -> Option<&'a s
         let _g = hub.work.boxes.locked();
         if !tasks::thread_works(&hub.store, bot, &thread)
             && !thread::unheard(&hub.store, &thread)
-            && !turn_runs(hub, &thread, over())
+            && can_end(hub, &thread, over())
         {
             hub.stop_actor(&thread);
         }
@@ -327,7 +331,7 @@ pub(super) fn run<'a>(hub: &Arc<Hub>, bot: &str, over: impl Fn() -> Option<&'a s
         let _g = hub.work.boxes.locked();
         let named = tasks::load(&hub.store, bot).iter().any(|i| i.thread.as_deref() == Some(&thread));
         if !named
-            && !turn_runs(hub, &thread, over())
+            && can_end(hub, &thread, over())
             && hub.store.bot(&thread).is_ok_and(|row| row.is_some_and(|row| !row.deleted))
             && let Err(error) = hub.delete_bot(&thread)
         {
@@ -474,7 +478,7 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
     plan.settle = worktree::over(tasks, |thread| turn_runs(hub, thread, over));
     for thread in of(&hub.store, &cfg.id) {
         if tasks::of_thread(tasks, &thread.id).is_some()
-            || turn_runs(hub, &thread.id, over)
+            || !can_end(hub, &thread.id, over)
             || followed_in(tasks, &thread.id)
         {
             continue;

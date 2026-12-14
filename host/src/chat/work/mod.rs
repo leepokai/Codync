@@ -84,6 +84,7 @@ use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, Store, now_ms};
 use anyhow::{Result, anyhow};
+pub(crate) use phase::PendingReport;
 pub use phase::SettleWhy;
 use phase::Settling;
 use serde::{Deserialize, Serialize};
@@ -421,6 +422,16 @@ fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     tasks::of_thread(&tasks::load(store, cfg.thread_of.as_deref()?), &cfg.id).cloned()
 }
 
+pub(crate) fn pending_report(
+    store: &Store,
+    cfg: &BotConfig,
+    why: SettleWhy,
+    due: std::time::Instant,
+) -> Option<PendingReport> {
+    let task = task_of(store, cfg)?;
+    Some(PendingReport::new(&task, why, due))
+}
+
 /// The project folder the task of thread `cfg` was set to work in, when it names one.
 pub fn task_folder(store: &Store, cfg: &BotConfig) -> Option<String> {
     task_of(store, cfg)?.setup.cwd
@@ -585,10 +596,21 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome, turn: Option<
 /// once ([`phase::Phase::Settling`]); its task fails if none comes by [`phase::SETTLE_DEADLINE_MS`]. Once only: a
 /// thread asked already isn't asked again.
 pub fn settle(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) {
+    settle_report(hub, cfg, why, None);
+}
+
+pub(crate) fn settle_pending(hub: &Arc<Hub>, cfg: &BotConfig, report: &PendingReport) {
+    settle_report(hub, cfg, report.why, Some(report));
+}
+
+fn settle_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy, pending: Option<&PendingReport>) {
     let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return };
     let asked = tasks::change(hub, bot, |tasks| {
         let task = tasks::of_thread_mut(tasks, &cfg.id);
         let Some(task) = task.filter(|task| task.settling.is_none()) else { return Ok(false) };
+        if pending.is_some_and(|report| !report.matches(task) || thread::unheard(&hub.store, &cfg.id)) {
+            return Ok(false);
+        }
         if !ask_for_report(hub, cfg, why) {
             return Ok(false);
         }

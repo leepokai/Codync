@@ -10,6 +10,7 @@ use crate::LockExt;
 use crate::hub::{BotStatus, Hub};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::time::Instant;
 
 /// What a working task's thread is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,6 +75,24 @@ pub enum SettleWhy {
     DetachedEnded,
     /// Its agent came to its idle stop with no other phase: a bug, settled rather than left working.
     Invalid,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PendingReport {
+    task: String,
+    started_at: Option<i64>,
+    pub(crate) due: Instant,
+    pub(crate) why: SettleWhy,
+}
+
+impl PendingReport {
+    pub(super) fn new(task: &Task, why: SettleWhy, due: Instant) -> Self {
+        Self { task: task.id.clone(), started_at: task.started_at, due, why }
+    }
+
+    pub(super) fn matches(&self, task: &Task) -> bool {
+        self.task == task.id && self.started_at == task.started_at
+    }
 }
 
 /// The host asked a task's thread for its report at `at` (Unix ms), for `why`.
@@ -171,7 +190,7 @@ pub(super) fn of(hub: &Hub, task: &Task) -> Option<Phase> {
         resend: crate::agent::fallback::resend::waits(&hub.store, thread),
         // A message waiting for its turn (the user's, the host's request) starts one next.
         turn: rt.status == BotStatus::Working || super::thread::unheard(&hub.store, thread),
-        background: !rt.background.is_empty(),
+        background: !rt.background.is_empty() || rt.pending_report.is_some_and(|report| report.matches(task)),
     })
 }
 

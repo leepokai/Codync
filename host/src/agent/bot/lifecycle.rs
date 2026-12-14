@@ -148,6 +148,9 @@ impl Actor {
         if !self.queue.is_empty() {
             return;
         }
+        if self.hub.runtime(&self.cfg.id).pending_report.is_some() && !self.held() {
+            return;
+        }
         let Some(conn) = &self.conn else { return };
         if conn.sessions.reopen().is_none() {
             return;
@@ -444,6 +447,7 @@ impl Actor {
         if let Some((locks, reason)) = repair {
             sandbox::restore(&self.hub, &self.cfg.id, locks, Ran::Thread(reason)).await;
         }
+        self.sync_independent_reply();
     }
 
     /// Whether this plan thread's agent runs in the OS sandbox, which alone holds it: it keeps the bot's mode and its
@@ -483,6 +487,7 @@ impl Actor {
                 conn.mode_set.remove(sid);
                 conn.usage.remove(sid);
                 conn.renamed.remove(sid);
+                self.sync_independent_reply();
                 true
             }
             Err(error) => {

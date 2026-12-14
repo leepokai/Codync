@@ -260,6 +260,7 @@ impl Actor {
             acp.kill().await;
             self.background_lost();
             self.conn = None;
+            self.sync_independent_reply();
         }
     }
 

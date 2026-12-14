@@ -57,9 +57,10 @@ No client lists a thread bot. `Store::bots()` leaves them out, `emit_bot` for on
 entries leave as `threadEntry` events, not `entry`.
 
 A thread works one task per turn. When the turn ends the task is done and reported (unless a message of the user's
-waits in its [thread](#talking-to-a-thread): that message's turn is the task's end); a thread with no task left ends (its
-actor and agent process stop; its transcript stays for its tasks' details, and a message to one of them starts it again). A thread bot no task names any more is
-deleted with its transcript; one whose tasks went to the [archive](#older-threads) is parked there instead.
+waits in its [thread](#talking-to-a-thread): that message's turn is the task's end); a thread with no task or independent
+reply left ends (its actor and agent process stop; its transcript stays, and a message to one of its tasks starts it
+again). A thread bot no task names any more is deleted with its transcript; one whose tasks went to the
+[archive](#older-threads) is parked there instead.
 
 ## The dispatcher
 
@@ -526,15 +527,16 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   isn't ended. `work_status` names what runs (`inBackground`). Commands alone don't hold it while the agent runs a
   server left listening ([dev servers](dev-servers.md), `DevServers::agent_serves`): that is meant to stay, as a
   detached one is, so the task ends with the turn's last message; a command can't be told from the server, so a
-  build beside one doesn't hold it either. A thread whose task ended doesn't stay for what still runs.
-- **The agent's own turn.** When the work ends, Claude begins a turn by itself (`taskType: turn`). With no turn of
-  the thread's running it becomes one (`background_tasks.rs`, `AgentTurn::Own`): the thread shows working, its
+  build beside one doesn't hold it either. An independent automatic reply can keep the process alive even after the task ends.
+- **The agent's own turn.** When the work ends, Claude begins a turn by itself (`taskType: turn`). An automatic reply
+  in the thread's idle session becomes its turn (`background_tasks.rs`, `AgentTurn::Own`): the thread shows working, its
   steps and approvals show as a turn's, and its end ends the task's round as a prompt's does, so its last message
   is the report when nothing else still runs. One that begins in the same session while a turn runs, or just as it
   ends (reported before the prompt's answer), joins it (`AgentTurn::Joined`): that turn ends once both have, and fails
   when the joined one failed (`joined_failure`, whichever ended first), the prompt's own error kept when it failed too.
-  A reply from another session, or with no session ID, can keep the agent running but doesn't join the turn or
-  affect its result. The host matches an automatic reply's end by session and task ID, not task ID alone.
+  A reply from another session, or with no session ID, keeps the agent running but doesn't join the turn, take a seat,
+  or affect its result. Work can still follow in the thread. If no work follows, the dispatcher checks again when the
+  last independent reply ends. The host matches an automatic reply's end by session and task ID, not task ID alone.
   Codync's adapter puts why an own turn failed on its end (`error` on `async_task_state_update`), so a usage limit
   there moves a bot with fallbacks on: the next agent is asked to check what was left and report
   ([agent fallbacks](agent-fallback.md)).
@@ -547,8 +549,9 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   said. Before this, the host took that line as the report and stopped the agent as its own turn began.
 - **Its idle stop.** Nothing is idle-stopped while something in the list runs (`Actor::at_rest`), and once the last of
   it ends the idle stop counts from that end (`idle_from_now`), not from the thread's last turn, which may be hours
-  past. If the agent doesn't begin its own turn within a minute of that end (`own_turn_wait`, `tend_background`), the
-  host asks for the report (`settling`, `background_ended`). A thread that still reaches its idle stop with its task
+  past. If the agent doesn't begin its own turn within a minute of that end (`own_turn_wait`, `tend_own_turn`), the
+  host asks for the report (`settling`, `background_ended`). A pending request stays with that round of the task while
+  competing work or an independent reply still runs. A thread that still reaches its idle stop with its task
   working and in no phase is a bug (`thread_phase_invalid` `found_by: idle`): it is asked for its report
   (`settling`, `invalid`) rather than stopped; one that waits on something else (a usage limit's reset, the network,
   a sign-in) stops as before.

@@ -1811,7 +1811,7 @@ mod tests {
         app.on_msg(Msg::Reply(recall, Err("Edit reply lost".into())));
         assert_eq!(sheet(&app).draft.text, "newer send");
         assert_eq!(sheet(&app).sending.as_ref().unwrap().request, newer);
-        assert!(sheet(&app).uploaded.is_empty());
+        assert_eq!(sheet(&app).uploaded, [] as [Value; 0]);
 
         app.open_thread("a", &original);
         assert_eq!(sheet(&app).thread, "thread-1");

@@ -297,6 +297,7 @@ impl App {
                 }
                 self.snapshot_floors();
                 self.resume_history_replies();
+                self.resume_library_replies();
                 self.check_saved_bots();
                 self.check_pending_bot_deletions();
                 self.network = v["network"].clone();
@@ -3770,6 +3771,84 @@ mod tests {
         events.send(entry_at_rev(entry_event(11), 20)).unwrap();
         read_events(&mut app, &mut messages, 3).await;
         (RestoredStream { app, requests, messages, events }, pages)
+    }
+
+    #[tokio::test]
+    async fn a_restore_between_the_cursor_and_a_library_rename_reloads_the_title() {
+        let (library, mut reads) = unbounded_channel();
+        let (track, mut tracked) = unbounded_channel();
+        let routes = axum::Router::new()
+            .route(
+                "/api/library",
+                axum::routing::post(move || {
+                    let (send, read) = oneshot::channel::<Value>();
+                    library.send(send).unwrap();
+                    async move { axum::Json(read.await.unwrap()) }
+                }),
+            )
+            .route(
+                "/api/track",
+                axum::routing::post(move |axum::Json(body): axum::Json<Value>| {
+                    if body["event"] == "tui_library_restore_detected" {
+                        track.send(body).unwrap();
+                    }
+                    async { axum::Json(json!({})) }
+                }),
+            );
+        let (RestoredStream { mut app, mut requests, mut messages, events }, _) = starting_at_revision(routes).await;
+        let reply = |title, rev| {
+            json!({"items": [{"kind": "artifact", "artifact": {
+                "id": "report", "botId": "a", "title": title, "size": 1, "sha256": "hash",
+                "createdAt": 1, "updatedAt": rev, "rev": rev
+            }}]})
+        };
+        app.selected = Some("a".into());
+        app.open_library();
+        answer_library(&mut app, &mut messages, &mut reads, reply("Discarded rename", 30)).await;
+        assert_eq!(library_title(&app), "Discarded rename");
+        drop(events);
+
+        let reconnect = expect_stream(&mut requests, 20).await;
+        reconnect.send(restore_hello(25, 0)).unwrap();
+        let replay = expect_stream(&mut requests, 0).await;
+        replay.send(restore_hello(25, 2)).unwrap();
+        replay.send(restored_bot("a", "Alpha", 15)).unwrap();
+        replay.send(restored_bot("b", "Unrelated replay", 24)).unwrap();
+        finish_recovery(&mut app, &mut messages).await;
+        answer_library(&mut app, &mut messages, &mut reads, reply("Backup title", 12)).await;
+        assert_eq!(library_title(&app), "Backup title");
+        assert_eq!(app.bots["b"].name, "Unrelated replay");
+        let event = tokio::time::timeout(Duration::from_secs(2), tracked.recv()).await.unwrap().unwrap();
+        assert_eq!(event, json!({"event": "tui_library_restore_detected", "app": "tui"}));
+    }
+
+    async fn answer_library(
+        app: &mut App,
+        messages: &mut UnboundedReceiver<Msg>,
+        reads: &mut UnboundedReceiver<oneshot::Sender<Value>>,
+        reply: Value,
+    ) {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            reads.recv().await.unwrap().send(reply).unwrap();
+            loop {
+                let msg = messages.recv().await.unwrap();
+                let loaded = matches!(msg, Msg::Reply(After::Sheet(crate::tui::manage::Reply::Library { .. }), Ok(_)));
+                app.on_msg(msg);
+                if loaded {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("the Library request completes");
+    }
+
+    fn library_title(app: &App) -> &str {
+        let Some(Overlay::Library(library)) = app.overlays.last() else { panic!("the Library stays open") };
+        let Some([crate::tui::manage::LibraryItem::Artifact(artifact)]) = library.items.as_deref() else {
+            panic!("the Library shows one artifact");
+        };
+        &artifact.title
     }
 
     #[tokio::test]

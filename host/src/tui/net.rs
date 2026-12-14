@@ -482,8 +482,9 @@ impl Client {
             'connect: loop {
                 let since = c.rev.load(Ordering::Relaxed);
                 // This request can only judge RPC revisions accepted before it began.
-                let (connection, rpc_rev) = send_receipts.begin_request();
-                let before_request = since.max(mirror_rev).max(rpc_rev);
+                let (connection, rpc_revs) = send_receipts.begin_request();
+                let without_library = since.max(mirror_rev).max(rpc_revs.other);
+                let before_request = without_library.max(rpc_revs.library);
                 let url = format!("{}/events?since={since}&client=tui", c.base);
                 if let Some(token) = c.token()
                     && let Ok(res) = crate::http().get(url).bearer_auth(token).send().await
@@ -526,6 +527,10 @@ impl Client {
                                     mirror_rev = 0;
                                 }
                                 if restored || replaced {
+                                    if restored && rev.is_some_and(|rev| rev >= without_library) {
+                                        let body = Track::body(Reporter::Tui, Reported::TuiLibraryRestoreDetected);
+                                        c.spawn_call("track", body, After::Tracked, tx.clone());
+                                    }
                                     // This hello preceded the next full snapshot, so it can bound a later resume.
                                     let resume_after = if since > 0 { rev.unwrap_or_default() } else { 0 };
                                     if !rewind(

@@ -20,6 +20,7 @@ pub enum Event {
     TuiCatchUpToastSuppressed,
     TuiNotificationHelloRetried,
     TuiStaleToastSuppressed,
+    TuiLibraryRestoreDetected,
     /// The desktop kept a thread send the caught-up event cursor could not confirm.
     ThreadSendRetainedAfterCursor,
     /// The desktop kept a retry copy after a live removal superseded a thread send reply.
@@ -650,6 +651,7 @@ impl Event {
             Self::TuiCatchUpToastSuppressed => "tui_catch_up_toast_suppressed",
             Self::TuiNotificationHelloRetried => "tui_notification_hello_retried",
             Self::TuiStaleToastSuppressed => "tui_stale_toast_suppressed",
+            Self::TuiLibraryRestoreDetected => "tui_library_restore_detected",
             Self::ThreadSendRetainedAfterCursor => "thread_send_retained_after_cursor",
             Self::ThreadSendReplySupersededByRemoval => "thread_send_reply_superseded_by_removal",
             Self::ThreadRecallSettledPendingSend => "thread_recall_settled_pending_send",

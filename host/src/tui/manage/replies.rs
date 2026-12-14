@@ -123,7 +123,7 @@ impl App {
                 }
             }
             Reply::OlderThreads(bot, asked) => self.older_threads(&bot, asked, Some(&v)),
-            Reply::Library { bot, .. } => self.library_loaded(&bot, v["items"].as_array().map_or(&[], Vec::as_slice)),
+            Reply::Library { bot, connection, .. } => self.library_loaded(&bot, connection, &v),
             Reply::Gear(backend) => {
                 let lists = super::gear::GearLists {
                     skills: super::gear::items(&v["skills"]),
@@ -524,8 +524,7 @@ impl App {
                     calls.push(("routines", json!({"botId": l.bot}), After::Sheet(Reply::Routines(l.bot.clone()))));
                 }
                 Overlay::Library(l) => {
-                    let reply = Reply::Library { bot: l.bot.clone(), epoch: self.mirror_epoch() };
-                    calls.push(("library", json!({"botId": l.bot}), After::Sheet(reply)));
+                    calls.push(("library", json!({"botId": l.bot}), After::Sheet(self.library_reply(&l.bot))));
                 }
                 Overlay::Gear(gear) => gear_ids.push(gear.backend.clone()),
                 Overlay::Market(_) | Overlay::Form(_) => {

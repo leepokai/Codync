@@ -111,6 +111,7 @@ pub enum Reply {
     Library {
         bot: String,
         epoch: u64,
+        connection: Option<u64>,
     },
     /// What an agent brings on its own (`agentGear`), for its sign-in sheet.
     Gear(String),

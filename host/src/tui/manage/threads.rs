@@ -2480,7 +2480,11 @@ mod tests {
             }
             app.on_msg(Msg::Reply(reply, Ok(entry.clone())));
             if !reconnecting {
-                assert_eq!(receipts.begin_request().1, 1, "the reconnect tests this receipt against the restored host");
+                assert_eq!(
+                    receipts.begin_request().1.other,
+                    1,
+                    "the reconnect tests this receipt against the restored host"
+                );
                 assert_eq!(sheet(&app).draft.text, "keep this draft");
                 app.on_msg(Msg::Connected { since: 1, connection: connection + 1, send_receipts: receipts.clone() });
                 hello(&mut app);
@@ -2520,7 +2524,8 @@ mod tests {
         app.thread_fetched("a", "thread-1", offline, Ok(&rows));
         assert_eq!(texts(&app), ["edited offline", "added offline"]);
         assert_eq!(app.client.rev.load(Ordering::Relaxed), 30);
-        let (connection, sampled) = receipts.begin_request();
+        let (connection, revisions) = receipts.begin_request();
+        let sampled = revisions.other;
         assert_eq!(sampled, 32);
 
         app.on_msg(Msg::Connected { since, connection, send_receipts: receipts.clone() });
@@ -2535,7 +2540,7 @@ mod tests {
         app.thread_fetched("a", "thread-1", connection, Ok(&current));
         assert_eq!(texts(&app), ["edited offline", "added offline", "current read"]);
         assert_eq!(app.client.rev.load(Ordering::Relaxed), 32);
-        assert_eq!(receipts.begin_request().1, 33);
+        assert_eq!(receipts.begin_request().1.other, 33);
     }
 
     #[tokio::test]

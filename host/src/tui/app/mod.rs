@@ -494,7 +494,7 @@ impl App {
         epoch == self.mirror_epoch && !self.send_receipts.rewound()
     }
 
-    fn rpc_mirror_connection(&self) -> Option<u64> {
+    pub(in crate::tui) fn rpc_mirror_connection(&self) -> Option<u64> {
         self.send_receipts.thread_read_connection().filter(|&current| current == self.send_receipt_connection)
     }
 

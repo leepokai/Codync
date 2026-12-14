@@ -61,6 +61,7 @@ pub enum Reported {
         notification_support_known: bool,
     },
     TuiStaleToastSuppressed,
+    TuiLibraryRestoreDetected,
     ThreadSendRetainedAfterCursor,
     ThreadSendReplySupersededByRemoval,
     ThreadRecallSettledPendingSend,
@@ -1150,6 +1151,13 @@ mod tests {
         let body = json!({"event": "thread_recall_settled_pending_send", "app": "tui",
             "text": "draft", "attachments": ["local file"], "threadId": "thread"});
         assert_eq!(read_json(&body), Some((Event::ThreadRecallSettledPendingSend, json!({"app": "tui"}))));
+    }
+
+    #[test]
+    fn library_restore_reports_no_artifact_data() {
+        let body = json!({"event": "tui_library_restore_detected", "app": "tui",
+            "title": "Artifact", "rev": 30, "botId": "bot"});
+        assert_eq!(read_json(&body), Some((Event::TuiLibraryRestoreDetected, json!({"app": "tui"}))));
     }
 
     #[test]

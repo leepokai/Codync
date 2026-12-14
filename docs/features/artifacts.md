@@ -5,6 +5,8 @@ a plan, a comparison, a tracker, a dashboard (Grok Bot's Pages, on the user's ow
 the host keeps it; every app shows it as a card in the chat and opens it full size. A chat's **Library** (Grok Bot's)
 holds everything made or shared there: its artifacts, the files and images the bot shared, and the ones the user sent.
 Asked to change an artifact, the bot publishes it again under the same id, and every open copy shows the new one.
+When the terminal reconnects after a backup restore, it reloads the open Library, even if it saw a
+discarded rename only in a Library reply and not yet in the event stream.
 
 ## Bots
 

@@ -30,11 +30,24 @@ pub enum LibraryItem {
     },
 }
 
-/// The newest title of each artifact (artifact id → title), and the bots whose Library was read for them.
+/// The newest artifact details for the cards, and the bots whose Library was requested for them.
 #[derive(Default)]
 pub struct ArtifactTitles {
-    titles: HashMap<String, String>,
+    artifacts: HashMap<String, Artifact>,
     asked: HashSet<String>,
+    retry: HashSet<String>,
+}
+
+impl ArtifactTitles {
+    fn newer_than(&self, artifact: &Artifact) -> Option<&Artifact> {
+        self.artifacts.get(&artifact.id).filter(|known| {
+            if known.rev > 0 && artifact.rev > 0 {
+                known.rev > artifact.rev
+            } else {
+                known.updated_at > artifact.updated_at
+            }
+        })
+    }
 }
 
 impl LibraryItem {
@@ -79,11 +92,19 @@ impl App {
     }
 
     fn ask_library(&self, bot: &str) {
-        self.sheet(
-            "library",
-            json!({"botId": bot}),
-            Reply::Library { bot: bot.to_owned(), epoch: self.mirror_epoch() },
-        );
+        self.sheet("library", json!({"botId": bot}), self.library_reply(bot));
+    }
+
+    pub(super) fn library_reply(&self, bot: &str) -> Reply {
+        Reply::Library { bot: bot.to_owned(), epoch: self.mirror_epoch(), connection: self.rpc_mirror_connection() }
+    }
+
+    pub(in crate::tui) fn resume_library_replies(&mut self) {
+        if self.rpc_mirror_connection().is_some() {
+            for bot in std::mem::take(&mut self.artifact_titles.retry) {
+                self.ask_library(&bot);
+            }
+        }
     }
 
     pub(in crate::tui) fn rewind_library(&mut self) {
@@ -160,9 +181,9 @@ impl App {
         let id = card["id"].as_str()?;
         let title = self
             .artifact_titles
-            .titles
+            .artifacts
             .get(id)
-            .map_or_else(|| card["title"].as_str().unwrap_or_default(), String::as_str);
+            .map_or_else(|| card["title"].as_str().unwrap_or_default(), |artifact| artifact.title.as_str());
         Some(title.to_owned())
     }
 
@@ -179,13 +200,31 @@ impl App {
     }
 
     /// A fetched Library: shown, and its artifacts' titles kept for their cards.
-    pub(in crate::tui) fn library_loaded(&mut self, bot: &str, items: &[Value]) {
-        let items: Vec<LibraryItem> = items.iter().filter_map(LibraryItem::parse).collect();
-        for item in &items {
+    pub(super) fn library_loaded(&mut self, bot: &str, connection: Option<u64>, value: &Value) {
+        let mut rev = 0;
+        let mut items: Vec<_> =
+            value["items"].as_array().into_iter().flatten().filter_map(LibraryItem::parse).collect();
+        for item in &mut items {
             if let LibraryItem::Artifact(a) = item {
-                self.artifact_titles.titles.insert(a.id.clone(), a.title.clone());
+                if let Some(newer) = self.artifact_titles.newer_than(a) {
+                    *a = newer.clone();
+                } else {
+                    rev = rev.max(a.rev);
+                }
             }
         }
+        if !connection.is_some_and(|connection| self.send_receipts.accept_library_revision(connection, rev)) {
+            self.artifact_titles.retry.insert(bot.to_owned());
+            self.resume_library_replies();
+            return;
+        }
+        self.artifact_titles.retry.remove(bot);
+        for item in &items {
+            if let LibraryItem::Artifact(a) = item {
+                self.artifact_titles.artifacts.insert(a.id.clone(), a.clone());
+            }
+        }
+        items.sort_by_key(|item| std::cmp::Reverse(item.at()));
         for o in &mut self.overlays {
             if let Overlay::Library(l) = o
                 && l.bot == bot
@@ -199,7 +238,10 @@ impl App {
     /// An `artifact` event (a publish or a rename): its cards' title, and the open Library lists it first.
     pub(in crate::tui) fn artifact_changed(&mut self, v: &Value) {
         let Ok(artifact) = serde_json::from_value::<Artifact>(v.clone()) else { return };
-        self.artifact_titles.titles.insert(artifact.id.clone(), artifact.title.clone());
+        if self.artifact_titles.newer_than(&artifact).is_some() {
+            return;
+        }
+        self.artifact_titles.artifacts.insert(artifact.id.clone(), artifact.clone());
         for o in &mut self.overlays {
             let Overlay::Library(l) = o else { continue };
             let Some(items) = l.items.as_mut().filter(|_| l.bot == artifact.bot_id) else { continue };
@@ -280,12 +322,13 @@ mod tests {
         let file = json!({"id": "x", "name": "a.csv", "size": 9, "sha256": "0".repeat(64)});
         app.library_loaded(
             "bot",
-            &[
-                json!({"kind": "file", "at": 3, "entryId": "f", "file": file}),
-                json!({"kind": "attachment", "at": 2, "entryId": "u", "file": {"id": "y", "name": "b.png", "size": 4}}),
-                json!({"kind": "artifact", "at": 1, "artifact": artifact("a", "Old", 1)}),
-                json!({"kind": "unknown", "at": 0}),
-            ],
+            app.rpc_mirror_connection(),
+            &json!({"items": [
+                {"kind": "file", "at": 3, "entryId": "f", "file": file},
+                {"kind": "attachment", "at": 2, "entryId": "u", "file": {"id": "y", "name": "b.png", "size": 4}},
+                {"kind": "artifact", "at": 1, "artifact": artifact("a", "Old", 1)},
+                {"kind": "unknown", "at": 0},
+            ]}),
         );
         app.on_msg(Msg::Event(json!({"type": "artifact", "artifact": artifact("a", "New", 9)})));
         assert_eq!(app.artifact_title(&card).as_deref(), Some("New"), "the newest title");
@@ -301,6 +344,56 @@ mod tests {
             })
             .collect();
         assert_eq!(rows, ["artifact New", "file a.csv", "attachment b.png"]);
+        assert_eq!(app.send_receipts.begin_request().1.library, 0, "legacy rows carry no revision evidence");
+    }
+
+    fn revised_artifact(title: &str, at: i64, rev: i64) -> Value {
+        let mut row = artifact("a", title, at);
+        row["rev"] = rev.into();
+        row
+    }
+
+    fn library_payload(row: Value) -> Value {
+        json!({"items": [
+            {"kind": "artifact", "artifact": row},
+            {"kind": "artifact", "artifact": {"rev": 999}},
+            {"kind": "unknown", "artifact": revised_artifact("Ignored", 999, 999)},
+        ]})
+    }
+
+    #[test]
+    fn older_rows_cannot_overwrite_current_library_or_card_titles() {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(crate::tui::net::Client::new("http://127.0.0.1:1", None), tx, String::new());
+        app.overlays.push(Overlay::Library(Library { bot: "bot".into(), items: None, cursor: 0 }));
+        let reply = app.library_reply("bot");
+        app.on_sheet_reply(reply.clone(), Ok(library_payload(revised_artifact("Current", 3, 30))));
+        app.on_sheet_reply(reply, Ok(library_payload(revised_artifact("Old reply", 7, 27))));
+        app.artifact_changed(&revised_artifact("Old replay", 8, 28));
+        assert_eq!(app.artifact_titles.artifacts["a"].title, "Current");
+        let Some(Overlay::Library(library)) = app.overlays.last() else { panic!("the Library stays open") };
+        let Some([LibraryItem::Artifact(row)]) = library.items.as_deref() else { panic!("only the valid row shows") };
+        assert_eq!(row.title, "Current");
+        assert_eq!(app.send_receipts.begin_request().1.library, 30, "invalid rows are not restore evidence");
+    }
+
+    #[tokio::test]
+    async fn an_old_link_library_reply_cannot_update_titles_or_restore_evidence() {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(crate::tui::net::Client::new("http://127.0.0.1:1", None), tx, String::new());
+        let old = app.library_reply("bot");
+        let receipts = app.send_receipts.clone();
+        receipts.invalidate_connection();
+        let (connection, _) = receipts.begin_request();
+        app.on_sheet_reply(old, Ok(library_payload(revised_artifact("Old link", 1, 90))));
+        assert!(app.artifact_titles.artifacts.is_empty());
+        assert!(app.artifact_titles.retry.contains("bot"));
+        app.on_msg(Msg::Connected { since: 20, connection, send_receipts: receipts.clone() });
+        app.on_msg(Msg::Event(json!({"type": "hello", "rev": 25, "catchUp": 0})));
+        assert!(app.artifact_titles.retry.is_empty(), "the read retries on the next hello");
+        app.on_sheet_reply(app.library_reply("bot"), Ok(library_payload(revised_artifact("Current link", 2, 24))));
+        assert_eq!(app.artifact_titles.artifacts["a"].title, "Current link");
+        assert_eq!(receipts.begin_request().1.library, 24);
     }
 
     #[tokio::test]
@@ -324,13 +417,13 @@ mod tests {
         let client = crate::tui::net::Client::new(&format!("http://{address}"), Some("fixture"));
         let mut app = App::new(client, tx, String::new());
         app.overlays.push(Overlay::Library(Library { bot: "bot".into(), items: None, cursor: 0 }));
-        let before = Reply::Library { bot: "bot".into(), epoch: app.mirror_epoch() };
+        let before = app.library_reply("bot");
         app.on_sheet_reply(before.clone(), Ok(old.clone()));
-        assert_eq!(app.artifact_titles.titles.get("a").map(String::as_str), Some("Edited"));
+        assert_eq!(app.artifact_titles.artifacts["a"].title, "Edited");
 
         app.on_msg(Msg::Rewind(SendReceipts::default()));
         app.on_msg(Msg::Reply(After::Sheet(before), Ok(old)));
-        assert!(app.artifact_titles.titles.is_empty());
+        assert!(app.artifact_titles.artifacts.is_empty());
         assert!(matches!(app.overlays.last(), Some(Overlay::Library(library)) if library.items.is_none()));
 
         app.on_msg(Msg::ReplayComplete);
@@ -346,7 +439,7 @@ mod tests {
         };
         assert_eq!(restored.title, "From backup");
         assert_eq!(restored.updated_at, 1);
-        assert!(!app.artifact_titles.titles.contains_key("b"));
+        assert!(!app.artifact_titles.artifacts.contains_key("b"));
         host.abort();
     }
 }

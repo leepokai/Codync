@@ -57,7 +57,18 @@ struct SendReceiptState {
     rewound: bool,
     // RPC revisions can invalidate a mirror, but never advance the stream cursor.
     presentation_rev: i64,
+    library_rev: i64,
     rows: HashMap<String, HashMap<i64, SendReceipt>>,
+}
+
+pub(in crate::tui) struct RpcRevisions {
+    pub other: i64,
+    pub library: i64,
+}
+
+enum RpcRevision {
+    Other(i64),
+    Library(i64),
 }
 
 impl SendReceiptState {
@@ -76,12 +87,12 @@ impl SendReceipts {
         Self(Arc::new(Mutex::new(SendReceiptState { connection, awaiting_hello: true, ..SendReceiptState::default() })))
     }
 
-    pub(in crate::tui) fn begin_request(&self) -> (u64, i64) {
+    pub(in crate::tui) fn begin_request(&self) -> (u64, RpcRevisions) {
         let mut state = self.0.locked();
         state.connection += 1;
         state.awaiting_hello = true;
         let rev = state.rows.values().flat_map(HashMap::values).filter_map(|r| r.rev).max().unwrap_or_default();
-        (state.connection, rev.max(state.presentation_rev))
+        (state.connection, RpcRevisions { other: rev.max(state.presentation_rev), library: state.library_rev })
     }
 
     pub(in crate::tui) fn invalidate_connection(&self) {
@@ -112,11 +123,22 @@ impl SendReceipts {
 
     /// The next request samples this revision under the same lock that accepts the rows.
     pub(in crate::tui) fn accept_rpc_revision(&self, connection: u64, rev: i64) -> bool {
+        self.accept_revision(connection, RpcRevision::Other(rev))
+    }
+
+    pub(in crate::tui) fn accept_library_revision(&self, connection: u64, rev: i64) -> bool {
+        self.accept_revision(connection, RpcRevision::Library(rev))
+    }
+
+    fn accept_revision(&self, connection: u64, revision: RpcRevision) -> bool {
         let mut state = self.0.locked();
         if state.thread_read_connection() != Some(connection) {
             return false;
         }
-        state.presentation_rev = state.presentation_rev.max(rev);
+        match revision {
+            RpcRevision::Other(rev) => state.presentation_rev = state.presentation_rev.max(rev),
+            RpcRevision::Library(rev) => state.library_rev = state.library_rev.max(rev),
+        }
         true
     }
 

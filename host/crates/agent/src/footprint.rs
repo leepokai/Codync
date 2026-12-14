@@ -201,16 +201,12 @@ pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
                 state.push(state_home.join("kilo-sandbox-policy"));
             }
         }
-        "cline" => {
-            state.push(home.join(".cline"));
-            // Cline's ACP server signs in with its own key from the environment when one is set.
-            sign_in.push("CLINE_API_KEY");
-        }
         "kimi" => {
             // Kimi Code (its installer's CLI, `kimi`) keeps its sessions and settings in `~/.kimi-code`; Kimi CLI, the
             // registry's `kimi`, in `~/.kimi`.
             state.extend(var("KIMI_CODE_HOME"));
             state.push(home.join(".kimi-code"));
+            state.extend(var("KIMI_SHARE_DIR"));
             state.push(home.join(".kimi"));
         }
         "goose" => {

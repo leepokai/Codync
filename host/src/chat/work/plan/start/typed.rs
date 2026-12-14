@@ -6,11 +6,12 @@ use super::{
 };
 use crate::LockExt;
 use crate::agent::bot::NoticeStyle;
+use crate::agent::{bot, shim};
 use crate::analytics::{self, Event};
 use crate::chat::decision;
 use crate::chat::work::{Kind, Status};
 use crate::hub::Hub;
-use crate::store::{BotConfig, Entry, EntryKind, Lane, Plan};
+use crate::store::{BotConfig, Entry, EntryKind, Lane, Plan, Store, now_ms};
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -156,9 +157,10 @@ fn commit(hub: &Hub, id: &str, when: When) -> Result<(Entry, Settlement)> {
     let mut entry = hub.store.read_entry(id)?.context("the Start Work reply is gone")?;
     if !entry.pending_plan_start_choice() {
         if when == When::Restart && entry.data["status"] == "queued" {
-            entry.data["status"] =
-                if entry.data["planStartChoice"]["outcome"] == "applied" { "sent" } else { "failed" }.into();
-            entry = write_receipt(hub, entry, None, &[], &[])?;
+            let applied = entry.data["planStartChoice"]["outcome"] == "applied";
+            let box_row = if applied { finish_saved_plan(hub, &entry)? } else { None };
+            entry.data["status"] = if applied { "sent" } else { "failed" }.into();
+            entry = write_receipt(hub, entry, None, box_row.as_slice(), &[])?;
         }
         return Ok((entry, Settlement::ReceiptOnly));
     }
@@ -176,7 +178,11 @@ fn commit(hub: &Hub, id: &str, when: When) -> Result<(Entry, Settlement)> {
                     let ids = queue_work(&mut all, &intent.task_id, &intent.folder, &plan, &parts)?;
                     Some(Box::new(Started { owner, task, plan, ids }))
                 };
-                tasks::find(&mut all, &intent.task_id)?.start_card = None;
+                let task = tasks::find(&mut all, &intent.task_id)?;
+                task.start_card = None;
+                if when == When::Restart && work.is_some() {
+                    finish_interrupted_plan(&hub.store, task, &entry.bot_id);
+                }
                 decision::mark_answered(&mut open.data, &intent.choice, None);
                 card = Some(open);
                 box_row.push((tasks::key(&intent.bot_id), serde_json::to_string(&all)?));
@@ -202,6 +208,40 @@ fn commit(hub: &Hub, id: &str, when: When) -> Result<(Entry, Settlement)> {
         Vec::new()
     };
     Ok((write_receipt(hub, entry, card, &box_row, &notices)?, settled))
+}
+
+fn finish_saved_plan(hub: &Hub, entry: &Entry) -> Result<Option<(String, String)>> {
+    let Ok(intent) = serde_json::from_value::<Intent>(entry.data["planStartChoice"].clone()) else { return Ok(None) };
+    if intent.choice == NOT_YET
+        || hub.store.plan(&entry.bot_id, None)?.is_none_or(|plan| plan.version != intent.version)
+    {
+        return Ok(None);
+    }
+    let mut all = tasks::read(&hub.store, &intent.bot_id)?;
+    let Some(task) = all.iter_mut().find(|task| {
+        task.id == intent.task_id
+            && task.kind == Kind::Plan
+            && task.thread.as_deref() == Some(entry.bot_id.as_str())
+            && task.start_card.is_none()
+            && !task.started.is_empty()
+    }) else {
+        return Ok(None);
+    };
+    if !finish_interrupted_plan(&hub.store, task, &entry.bot_id) {
+        return Ok(None);
+    }
+    Ok(Some((tasks::key(&intent.bot_id), serde_json::to_string(&all)?)))
+}
+
+fn finish_interrupted_plan(store: &Store, task: &mut tasks::Task, thread: &str) -> bool {
+    if task.status != Status::Working || bot::resumable(store, thread) || shim::left_running(store, thread) {
+        return false;
+    }
+    // The approved work replaces restarting the draft, whose original thread still holds its receipt and links.
+    task.status = Status::Done;
+    task.ended_at = Some(now_ms());
+    task.settling = None;
+    true
 }
 
 struct Target {
@@ -322,6 +362,7 @@ fn report_unapplied(hub: &Hub, entry: &Entry, reason: Unapplied) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chat::work::Source;
     use crate::chat::work::plan::plan_task;
     use crate::chat::work::plan::tests::{durable_plan_fixture, plan_with_start_card, save_unsettled_choice};
 
@@ -333,6 +374,13 @@ mod tests {
         let mut owner = hub.store.bot("b1").unwrap().unwrap().config;
         owner.max_threads = Some(0);
         hub.store.save_bot(&owner).unwrap();
+        tasks::change(&hub, "b1", |all| {
+            let task = tasks::find(all, "p1")?;
+            task.status = Status::Working;
+            task.source = Source::Bot;
+            Ok(())
+        })
+        .unwrap();
         let saved = save_unsettled_choice(&hub, &thread, &card);
         let db = rusqlite::Connection::open(dir.join("test.db")).unwrap();
         db.execute_batch(
@@ -377,7 +425,10 @@ mod tests {
             )));
             next.start().unwrap();
             assert_eq!(next.store.entry(&saved.id).unwrap().data["status"], "sent");
-            assert_eq!(plan_task(&next.store, "b1", "p1").unwrap().started, started);
+            let plan = plan_task(&next.store, "b1", "p1").unwrap();
+            assert_eq!(plan.started, started);
+            assert_eq!(plan.status, Status::Done);
+            assert_eq!(plan.thread.as_deref(), Some(thread.id.as_str()));
             assert!(!crate::chat::messages::left_queued(&next).iter().any(|e| e.id == saved.id));
             let owner_notices = reports(&next, "b1", owner_text);
             let plan_notices = reports(&next, &thread.id, plan_text);

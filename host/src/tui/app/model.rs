@@ -66,6 +66,7 @@ pub(in crate::tui) struct RpcRevisions {
     pub library: i64,
 }
 
+#[derive(Clone, Copy)]
 enum RpcRevision {
     Other(i64),
     Library(i64),

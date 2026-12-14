@@ -60,6 +60,12 @@ struct SendReceiptState {
     rows: HashMap<String, HashMap<i64, SendReceipt>>,
 }
 
+impl SendReceiptState {
+    fn thread_read_connection(&self) -> Option<u64> {
+        (!self.awaiting_hello && !self.rewound).then_some(self.connection)
+    }
+}
+
 struct SendReceipt {
     id: String,
     rev: Option<i64>,
@@ -92,14 +98,22 @@ impl SendReceipts {
     }
 
     pub(in crate::tui) fn thread_read_connection(&self) -> Option<u64> {
+        self.0.locked().thread_read_connection()
+    }
+
+    pub(in crate::tui) fn start_thread_write(&self, connection: u64, mark_attempt: impl FnOnce()) -> bool {
         let state = self.0.locked();
-        (!state.awaiting_hello && !state.rewound).then_some(state.connection)
+        if state.thread_read_connection() != Some(connection) {
+            return false;
+        }
+        mark_attempt();
+        true
     }
 
     /// The next request samples this revision under the same lock that accepts the rows.
     pub(in crate::tui) fn accept_rpc_revision(&self, connection: u64, rev: i64) -> bool {
         let mut state = self.0.locked();
-        if state.connection != connection || state.awaiting_hello || state.rewound {
+        if state.thread_read_connection() != Some(connection) {
             return false;
         }
         state.presentation_rev = state.presentation_rev.max(rev);

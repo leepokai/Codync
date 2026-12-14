@@ -8,8 +8,8 @@ pub mod old_host;
 use futures::StreamExt;
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -44,12 +44,12 @@ impl FreshThreadNonce {
         self.sent().is_none().then_some(self.connection)
     }
 
-    fn start(&self) -> Option<&str> {
-        if self.receipts.thread_read_connection() != Some(self.connection) {
-            return None;
-        }
-        self.used.store(true, Ordering::Relaxed);
-        Some(&self.nonce)
+    fn mark_attempt(&self) -> bool {
+        self.receipts.start_thread_write(self.connection, || self.used.store(true, Ordering::Relaxed))
+    }
+
+    fn mark_not_dispatched(&self) {
+        self.used.store(false, Ordering::Relaxed);
     }
 }
 
@@ -150,6 +150,10 @@ impl Client {
         };
         let token = self.token().ok_or(NOT_INSTALLED)?;
         let res = self.post(method, &token, body).await?;
+        self.read_reply(method, token, res).await
+    }
+
+    async fn read_reply(&self, method: &str, token: String, res: reqwest::Response) -> Result<Value, String> {
         let status = res.status();
         if status == reqwest::StatusCode::UNAUTHORIZED && self.token.is_none() {
             return Err(token_refused());
@@ -169,13 +173,7 @@ impl Client {
     async fn post(&self, method: &str, token: &str, body: &Value) -> Result<reqwest::Response, String> {
         let started = std::time::Instant::now();
         loop {
-            let sent = crate::http()
-                .post(format!("{}/api/{method}", self.base))
-                .bearer_auth(token)
-                .json(body)
-                .timeout(Duration::from_secs(if SLOW.contains(&method) { 11 * 60 } else { 60 }))
-                .send()
-                .await;
+            let sent = self.request(crate::http(), method, token, body).send().await;
             match sent {
                 Ok(res) => return Ok(res),
                 // Nothing was sent, so any command is safe to repeat while the host comes back.
@@ -183,9 +181,52 @@ impl Client {
                 Err(e) if e.is_connect() && method != "hello" && started.elapsed() < PATIENCE => {
                     tokio::time::sleep(Duration::from_millis(500)).await;
                 }
-                Err(e) if e.is_timeout() => return Err("The host took too long to answer.".to_owned()),
-                Err(_) => return Err(format!("Can't reach codync-host at {}. Is it running?", self.base)),
+                Err(e) => return Err(self.post_error(&e)),
             }
+        }
+    }
+
+    async fn send_thread_replacement(&self, mut body: Value, fresh: &FreshThreadNonce) -> Result<Value, String> {
+        // No layer may replay a fresh nonce after the connection that justified it goes away.
+        static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
+            reqwest::Client::builder()
+                .retry(reqwest::retry::never())
+                .redirect(reqwest::redirect::Policy::none())
+                .pool_max_idle_per_host(0)
+                .build()
+                .expect("TLS setup failed: install the ca-certificates package")
+        });
+        let method = SEND_TO_EXPECTED_THREAD;
+        let token = self.token().ok_or(NOT_INSTALLED)?;
+        let original_nonce = std::mem::replace(&mut body["clientNonce"], fresh.nonce.as_str().into());
+        let request = self.request(&HTTP, method, &token, &body).build().map_err(|e| self.post_error(&e))?;
+        let res = if fresh.mark_attempt() {
+            let sent = HTTP.execute(request).await;
+            if sent.as_ref().is_err_and(reqwest::Error::is_connect) {
+                // A connect failure on a single attempt did not dispatch the nonce.
+                fresh.mark_not_dispatched();
+            }
+            sent.map_err(|e| self.post_error(&e))?
+        } else {
+            // The proof expired before the nonce was promoted.
+            body["clientNonce"] = original_nonce;
+            self.post(method, &token, &body).await?
+        };
+        self.read_reply(method, token, res).await
+    }
+
+    fn request(&self, http: &reqwest::Client, method: &str, token: &str, body: &Value) -> reqwest::RequestBuilder {
+        http.post(format!("{}/api/{method}", self.base))
+            .bearer_auth(token)
+            .json(body)
+            .timeout(Duration::from_secs(if SLOW.contains(&method) { 11 * 60 } else { 60 }))
+    }
+
+    fn post_error(&self, error: &reqwest::Error) -> String {
+        if error.is_timeout() {
+            "The host took too long to answer.".to_owned()
+        } else {
+            format!("Can't reach codync-host at {}. Is it running?", self.base)
         }
     }
 
@@ -334,12 +375,11 @@ impl Client {
                 if !all.is_empty() {
                     body["attachments"] = all.into();
                 }
-                if let SendMode::ThreadRetry(Some(fresh)) = &mode
-                    && let Some(nonce) = fresh.start()
-                {
-                    body["clientNonce"] = nonce.into();
+                if let SendMode::ThreadRetry(Some(fresh)) = &mode {
+                    c.send_thread_replacement(body, fresh).await
+                } else {
+                    c.call(send_method, &body).await
                 }
-                c.call(send_method, &body).await
             };
             let _ = tx.send(Msg::Reply(after, upload.await));
         })
@@ -665,6 +705,93 @@ mod tests {
         let _ = socket.read(&mut [0; 4096]).await.unwrap();
         socket.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}").await.unwrap();
         assert_eq!(call.await.unwrap(), Ok(serde_json::json!({})));
+    }
+
+    #[tokio::test]
+    async fn a_fresh_thread_retry_does_not_replay_on_a_replacement_connection() {
+        use super::{After, Client, FreshThreadNonce, Msg, SendMode, SendReceipts, json};
+        use std::time::Duration;
+        use tokio::{net::TcpSocket, sync::mpsc, time::timeout};
+
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap(); // Bound, but not listening yet.
+        let client = Client::new(&format!("http://{}", socket.local_addr().unwrap()), Some("t"));
+        let receipts = SendReceipts::default();
+        let connection = receipts.thread_read_connection().unwrap();
+        let fresh = FreshThreadNonce::new(connection, receipts.clone());
+        let original = json!({"botId": "bot", "taskId": "task", "expectedThreadId": "thread",
+                              "text": "retry this", "clientNonce": "original", "attachments": ["saved-file"]});
+        let (tx, mut replies) = mpsc::unbounded_channel();
+        client.spawn_send(
+            SendMode::ThreadRetry(Some(fresh.clone())),
+            original.clone(),
+            vec![],
+            After::Nothing,
+            tx.clone(),
+        );
+
+        let first = timeout(Duration::from_secs(3), replies.recv()).await;
+        receipts.invalidate_mirror();
+        let listener = socket.listen(16).unwrap();
+        let (seen, mut requests) = mpsc::unbounded_channel();
+        let router = axum::Router::new().route(
+            "/api/sendToExpectedThread",
+            axum::routing::post(move |axum::Json(body): axum::Json<serde_json::Value>| async move {
+                seen.send(body).unwrap();
+                axum::Json(json!({}))
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        // The old retry loop reaches the replacement host and replies with success here.
+        let reply = match first {
+            Ok(reply) => reply,
+            Err(_) => timeout(Duration::from_secs(3), replies.recv()).await.unwrap(),
+        };
+        assert!(matches!(reply, Some(Msg::Reply(After::Nothing, Err(error))) if error.starts_with("Can't reach")));
+        assert!(fresh.sent().is_none(), "a refused connection did not dispatch the fresh nonce");
+        assert!(matches!(requests.try_recv(), Err(mpsc::error::TryRecvError::Empty)));
+
+        client.spawn_send(SendMode::ThreadRetry(None), original.clone(), vec![], After::Nothing, tx);
+        assert_eq!(timeout(Duration::from_secs(3), requests.recv()).await.unwrap(), Some(original));
+        assert!(matches!(
+            timeout(Duration::from_secs(3), replies.recv()).await.unwrap(),
+            Some(Msg::Reply(After::Nothing, Ok(_)))
+        ));
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_thread_retry_keeps_its_possibly_dispatched_nonce() {
+        use super::{After, Client, FreshThreadNonce, SendMode, SendReceipts, json};
+        use std::time::Duration;
+        use tokio::{net::TcpListener, sync::mpsc, time::timeout};
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = Client::new(&format!("http://{}", listener.local_addr().unwrap()), Some("t"));
+        let (seen, mut requests) = mpsc::unbounded_channel();
+        let router = axum::Router::new().route(
+            "/api/sendToExpectedThread",
+            axum::routing::post(move |axum::Json(body): axum::Json<serde_json::Value>| async move {
+                seen.send(body).unwrap();
+                std::future::pending::<axum::Json<serde_json::Value>>().await
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        let receipts = SendReceipts::default();
+        let fresh = FreshThreadNonce::new(receipts.thread_read_connection().unwrap(), receipts.clone());
+        let mut body = json!({"botId": "bot", "taskId": "task", "expectedThreadId": "thread",
+                              "text": "retry this", "clientNonce": "original", "attachments": ["saved-file"]});
+        let (tx, mut replies) = mpsc::unbounded_channel();
+        let task =
+            client.spawn_send(SendMode::ThreadRetry(Some(fresh.clone())), body.clone(), vec![], After::Nothing, tx);
+        body["clientNonce"] = fresh.nonce.as_str().into();
+        assert_eq!(timeout(Duration::from_secs(3), requests.recv()).await.unwrap(), Some(body));
+
+        receipts.invalidate_mirror();
+        task.abort();
+        assert!(timeout(Duration::from_secs(3), replies.recv()).await.unwrap().is_none());
+        assert_eq!(fresh.sent(), Some(fresh.nonce.as_str()));
     }
 
     #[tokio::test]

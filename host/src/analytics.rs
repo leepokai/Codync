@@ -114,6 +114,8 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
 pub enum QueuedRestore {
     /// Handed to its bot's actor, in its place in the queue.
     Sent,
+    /// An older message handed on before its plan's feedback, after reopening a stale plan turn.
+    PlanOrderRecovered,
     /// Its chat is gone (a deleted bot, a group) or its actor doesn't run: marked failed.
     NoBot,
     /// A thread whose task ended since: nothing to answer it in, marked failed.
@@ -124,6 +126,7 @@ pub enum QueuedRestore {
 pub fn queued_message_restored(hub: &Hub, outcome: QueuedRestore) {
     let (outcome, reason) = match outcome {
         QueuedRestore::Sent => ("sent", None),
+        QueuedRestore::PlanOrderRecovered => ("sent", Some("plan_order_recovered")),
         QueuedRestore::NoBot => ("failed", Some("no_bot")),
         QueuedRestore::TaskEnded => ("failed", Some("task_ended")),
     };

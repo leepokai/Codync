@@ -66,11 +66,11 @@ pub use tasks::{
 };
 pub use tasks::{rewrite_approvals, task_title, thread_of_task, thread_works};
 pub use tell::{Passed, tell_choice};
-pub(super) use thread::restore_plan_feedback;
 pub use thread::{
     Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, upload_root, users_words,
     wake, went_on, written,
 };
+pub(super) use thread::{reopen_plan_for_queue, restore_plan_feedback};
 pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as set_thread_model, switch_back};
 pub use thread_options::{Options as ThreadOptions, set_options as set_thread_options};
 pub use tools::{TOOLS, acting_as, call, chat_owner, refuse_chat_only, thread_may, tools};

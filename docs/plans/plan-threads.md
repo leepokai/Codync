@@ -382,6 +382,8 @@ theirs (`users`).
   original entry again only while it is still waiting for delivery, and host startup offers those entries again
   even when the client has gone. The actor queues each entry once; an in-memory queue or mailbox send does not
   settle the durable record. Neither retry path reinterprets the text as an answer to a newer card.
+- If startup cuts off a stale plan turn but that thread has both older queued messages and later saved feedback,
+  it reopens the same plan before handing on the older message. The actor receives both in their saved order.
 - The host records an attempt before writing the feedback's prompt (or sending it into a running turn). A restart
   at that boundary cannot prove whether the agent received it. The original entry is marked failed and is not
   automatically replayed or resent by the same nonce; an interrupted turn can still resume in its original session.

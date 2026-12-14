@@ -3744,6 +3744,15 @@ async fn plan_feedback_waiting_at_restart_reaches_the_plan_agent_once() {
 
 #[tokio::test]
 async fn restart_delivers_queued_plan_messages_in_entry_order() {
+    queued_plan_messages_after_restart(false).await;
+}
+
+#[tokio::test]
+async fn restart_delivers_queued_plan_messages_when_the_previous_turn_is_stale() {
+    queued_plan_messages_after_restart(true).await;
+}
+
+async fn queued_plan_messages_after_restart(stale: bool) {
     let mut host = Host::start().await;
     let bot = bot_with(&host, 1).await;
     let title = "Login PLAN:save PLAN:gate PLAN:propose PLAN:wait GATE:before PAUSE:after";
@@ -3769,7 +3778,20 @@ async fn restart_delivers_queued_plan_messages_in_entry_order() {
     assert_eq!(second["entry"]["data"]["planFeedback"]["taskId"], plan["id"]);
 
     host.crash();
-    host.restart(|_| {}).await;
+    host.restart(|home| {
+        if stale {
+            let db = rusqlite::Connection::open(home.join("codync.db")).expect("test database");
+            let key = format!("turn.inflight.{}", plan["thread"].as_str().unwrap());
+            assert_eq!(db.execute("UPDATE kv SET v = '1' WHERE k = ?1", [key]).unwrap(), 1);
+            let key = format!("work.{bot}");
+            assert_eq!(
+                db.execute("UPDATE kv SET v = json_set(v, '$[0].restarted', json('true')) WHERE k = ?1", [key])
+                    .unwrap(),
+                1
+            );
+        }
+    })
+    .await;
     let finished = result(&host, &bot, title, "Thread ").await;
     assert_eq!(finished["thread"], plan["thread"]);
     let wanted = [id(&first["entry"]), id(&second["entry"])];

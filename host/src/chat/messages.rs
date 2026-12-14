@@ -7,6 +7,7 @@ use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, Lane};
 use anyhow::{Context, Result};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Posts `data` (the message's text and what it carries) as the user's newest message in `cfg`'s chat and hands it
@@ -114,13 +115,27 @@ pub fn left_queued(hub: &Hub) -> Vec<Entry> {
 /// each behind whatever its bot takes over or resumes. Saved plan feedback uses its own handoff; an ordinary message
 /// with no chat to run in (its bot gone, a thread whose task ended) is marked failed.
 pub fn hand_on_queued(hub: &Arc<Hub>, queued: Vec<Entry>) {
-    for e in queued {
+    let mut feedback_by_thread = HashMap::<&str, Vec<&Entry>>::new();
+    for entry in queued.iter().filter(|e| e.pending_plan_feedback().is_some()) {
+        feedback_by_thread.entry(&entry.bot_id).or_default().push(entry);
+    }
+    for e in &queued {
         if e.is_plan_feedback() {
-            crate::chat::work::restore_plan_feedback(hub, &e);
+            crate::chat::work::restore_plan_feedback(hub, e);
             continue;
         }
-        let outcome = hand_on_again(hub, &e);
-        if !matches!(outcome, analytics::QueuedRestore::Sent) {
+        let mut outcome = hand_on_again(hub, e);
+        if matches!(outcome, analytics::QueuedRestore::TaskEnded)
+            && feedback_by_thread.get(e.bot_id.as_str()).is_some_and(|feedback| {
+                feedback.iter().any(|later| later.seq > e.seq && crate::chat::work::reopen_plan_for_queue(hub, later))
+            })
+        {
+            outcome = match hand_on_again(hub, e) {
+                analytics::QueuedRestore::Sent => analytics::QueuedRestore::PlanOrderRecovered,
+                failed => failed,
+            };
+        }
+        if !matches!(outcome, analytics::QueuedRestore::Sent | analytics::QueuedRestore::PlanOrderRecovered) {
             let mut data = e.data.clone();
             data["status"] = "failed".into();
             hub.set_entry(&e.id, &data);

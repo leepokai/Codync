@@ -1,6 +1,7 @@
 use super::*;
 use crate::agent::bot::Cmd;
 use crate::chat::calls::context::tests::{bot, hub};
+use crate::chat::messages::{hand_on_queued, left_queued};
 use crate::remote::identity::Identity;
 
 #[test]
@@ -323,6 +324,64 @@ async fn restart_does_not_replay_feedback_with_an_uncertain_agent_write() {
     assert_eq!(retry["entry"]["id"], first["entry"]["id"]);
     assert_eq!(retry["entry"]["data"]["status"], "failed");
     assert!(actor.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn restart_reopens_a_plan_before_its_earlier_queued_message() {
+    let hub = hub();
+    let (thread, _) = plan_with_start_card(&hub);
+    tasks::change(&hub, "b1", |tasks| {
+        let task = tasks::find(tasks, "p1")?;
+        task.status = Status::Failed;
+        task.failure = Some(crate::chat::work::Failure::Restart);
+        task.restarted = true;
+        Ok(())
+    })
+    .unwrap();
+    let lane = Lane::main(&thread.id);
+    let earlier = hub
+        .store
+        .insert_entry(
+            &lane,
+            EntryKind::User,
+            1,
+            &json!({
+                "text": "Allow guest login", "status": "queued"
+            }),
+        )
+        .unwrap();
+    let feedback = hub
+        .store
+        .insert_entry(
+            &lane,
+            EntryKind::User,
+            2,
+            &json!({
+                "text": "Keep guest login disabled", "status": "queued",
+                "planFeedback": {"botId": "b1", "taskId": "p1"}
+            }),
+        )
+        .unwrap();
+    let mut actor = hub.attach_bot_for_test(&thread.id);
+    hub.store.expire_pending().unwrap();
+    hand_on_queued(&hub, left_queued(&hub));
+
+    assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().status, Status::Working);
+    let handed_on = |cmd| match cmd {
+        Cmd::Send { entry_id, .. } => entry_id,
+        _ => panic!("expected a queued message"),
+    };
+    assert_eq!(handed_on(actor.try_recv().unwrap()), earlier.id);
+    assert_eq!(handed_on(actor.try_recv().unwrap()), feedback.id);
+    assert!(actor.try_recv().is_err());
+    assert_eq!(hub.store.entry(&earlier.id).unwrap().data["status"], "queued");
+    let diagnostics = analytics::tests::drained(&hub);
+    let restored = diagnostics.iter().find(|e| e["event"] == "queued_message_restored").unwrap();
+    assert_eq!(restored["properties"]["reason"], "plan_order_recovered");
+    assert_eq!(restored["properties"]["outcome"], "sent");
+    for key in ["text", "botId", "taskId", "entryId"] {
+        assert!(restored["properties"].get(key).is_none());
+    }
 }
 
 #[test]

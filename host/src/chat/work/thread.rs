@@ -5,7 +5,7 @@
 //! user wrote while it ran is noted in the run's result, and once that result is posted a reopened run answers in
 //! its thread alone (`sources::deliver`). The bot's chat talks to a thread in `tell`, with the pieces here.
 
-use super::tasks::{self, Source, Status, Task};
+use super::tasks::{self, Kind, Source, Status, Task};
 use super::{prompts, worktree};
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, Entry, Store, now_ms};
@@ -335,6 +335,43 @@ pub(in crate::chat) fn restore_plan_feedback(hub: &Arc<Hub>, entry: &Entry) {
     if let Err(error) = send(hub, bot, task, "", "", saved, |_, _| Ok(())) {
         tracing::warn!(bot, task, entry = %entry.id, error = format!("{error:#}"), "couldn't recover plan feedback");
     }
+}
+
+/// Reopens a plan cut off on restart before its earlier queued message is handed on, without sending feedback early.
+pub(in crate::chat) fn reopen_plan_for_queue(hub: &Arc<Hub>, feedback: &Entry) -> bool {
+    match reopen_interrupted_plan(hub, feedback) {
+        Ok(Some(thread)) => {
+            hub.forget_closed_actor(&thread.id);
+            ready_to_post(hub, &thread);
+            true
+        }
+        Ok(None) => false,
+        Err(error) => {
+            tracing::warn!(thread = %feedback.bot_id, error = format!("{error:#}"), "couldn't reopen a plan's queue");
+            false
+        }
+    }
+}
+
+fn reopen_interrupted_plan(hub: &Hub, feedback: &Entry) -> Result<Option<BotConfig>> {
+    let Some(entry) = hub.store.read_entry(&feedback.id)? else { return Ok(None) };
+    let Some((bot, id)) = entry.pending_plan_feedback() else { return Ok(None) };
+    let Some(owner) = hub.store.bot(bot)?.filter(|row| !row.deleted).map(|row| row.config) else { return Ok(None) };
+    tasks::change(hub, bot, |tasks| {
+        if tasks::of_thread(tasks, &entry.bot_id).is_some() {
+            return Ok(None);
+        }
+        let task = tasks::find(tasks, id)?;
+        if task.kind != Kind::Plan || task.failure != Some(super::Failure::Restart) || task.status != Status::Failed {
+            return Ok(None);
+        }
+        let mut thread = resolve_thread(&hub.store, task, Some(&entry.bot_id))?;
+        if !thread.plan || thread.thread_of.as_deref() != Some(bot) {
+            return Ok(None);
+        }
+        reopen(hub, &owner, task, &mut thread)?;
+        Ok(Some(thread))
+    })
 }
 
 /// Posts `data` to `thread`'s chat as a message, its actor started again if it ended. Answers the entry, and whether

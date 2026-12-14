@@ -85,9 +85,11 @@ actor FakeRemote: RemoteTransport {
     private var heldThreadSend: CheckedContinuation<Data, Never>?
     var hasHeldThreadSend: Bool { heldThreadSend != nil }
     private var threadEntries = #"{"entries":[]}"#
+    private var recallAnswer = "{}"
 
     func holdNextThreadSend() { holdsThreadSend = true }
     func setThreadEntries(_ json: String) { threadEntries = json }
+    func setRecallAnswer(_ json: String) { recallAnswer = json }
     func answerThreadSend(_ json: String) {
         heldThreadSend?.resume(returning: Data(json.utf8))
         heldThreadSend = nil
@@ -203,6 +205,8 @@ actor FakeRemote: RemoteTransport {
             return Data(#"{"entries":[]}"#.utf8)
         case "threadEntries":
             return Data(threadEntries.utf8)
+        case "recallQueued":
+            return Data(recallAnswer.utf8)
         case "markRead":
             readAttempts += 1
             if failReadReceipts { throw HostError.unreachable }

@@ -148,7 +148,7 @@ private func aLateThreadReplyCannotConfirmAnEntryLostToRestore(_ reconnect: Thre
 }
 
 private enum LiveThreadRemoval: CaseIterable, Sendable {
-    case sameEntry, withoutNonceAfterPrune, stale, staleAfterPrune, otherEntry, otherThread, wrongOwner
+    case sameEntry, withoutNonceAfterPrune, stale, staleAfterPrune, recalledAtSameRevision, otherEntry, otherThread, wrongOwner
 }
 
 @MainActor @Test(arguments: [false, true])
@@ -267,8 +267,22 @@ private func aThreadSendKeepsItsRetryCopyWhenItsLiveReceiptIsRemoved(_ removal: 
     let eventThread = removal == .otherThread ? "thread-2" : thread.threadId
     let owner = removal == .wrongOwner ? "thread-2" : eventThread
     let id = removal == .otherEntry ? "unrelated" : "accepted"
-    let rev = removal == .stale || removal == .staleAfterPrune ? 4 : 7
-    let data = removal == .withoutNonceAfterPrune ? #"{"removed":true}"# : #"{"removed":true,"clientNonce":"original"}"#
+    let rev: Int
+    let data: String
+    switch removal {
+    case .recalledAtSameRevision:
+        rev = 5
+        data = #"{"removed":true,"recalled":1710000000000,"clientNonce":"original"}"#
+    case .stale, .staleAfterPrune:
+        rev = 4
+        data = #"{"removed":true,"clientNonce":"original"}"#
+    case .withoutNonceAfterPrune:
+        rev = 7
+        data = #"{"removed":true}"#
+    default:
+        rev = 7
+        data = #"{"removed":true,"clientNonce":"original"}"#
+    }
     await fake.emit(#"{"type":"threadEntry","thread":"\#(eventThread)","entry":{"id":"\#(id)","seq":2,"botId":"\#(owner)","rev":\#(rev),"kind":"user","turn":1,"data":\#(data),"createdAt":1,"updatedAt":2}}"#)
     await fake.emit(#"{"type":"threadEntry","thread":"marker","entry":{"id":"marker","seq":1,"botId":"marker","rev":8,"kind":"agent","turn":1,"data":{},"createdAt":1,"updatedAt":1}}"#)
     try #require(await until { store.rev == 8 })
@@ -339,6 +353,98 @@ private func aThreadSendKeepsItsRetryCopyWhenItsLiveReceiptIsRemoved(_ removal: 
         #expect(store.lastError == nil)
         #expect(events.isEmpty)
     }
+}
+
+private enum QueuedRecall: CaseIterable, Sendable {
+    case event, eventWithoutNonceAfterPrune, sendReply
+}
+
+@MainActor @Test(arguments: QueuedRecall.allCases)
+private func editingALiveQueuedThreadMessageDoesNotLeaveAResend(_ recall: QueuedRecall) async throws {
+    var events: [AnalyticsEvent] = []
+    let (store, fake, suite) = await threadStore { events.append($0) }
+    defer { store.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let nonce = "original"
+    let file = OutgoingFile(name: "report.bin", data: Data([1, 2, 3]))
+    let draftFile = OutgoingFile(name: "draft.txt", data: Data([4]))
+    await fake.holdNextThreadSend()
+    store.send("Original", to: thread, files: [file], nonce: nonce)
+    try #require(await until { await fake.hasHeldThreadSend })
+    let send = try #require(await fake.rawBodies["send"])
+    let body = try #require(JSONSerialization.jsonObject(with: send) as? [String: Any])
+    let uploadId = try #require((body["attachments"] as? [String])?.first)
+    let recalledFileId = try #require(UUID(uuidString: uploadId))
+    let attachment = #"{"id":"\#(uploadId)","name":"report.bin","size":3}"#
+    let queued = #"{"id":"accepted","seq":2,"botId":"thread-1","rev":5,"kind":"user","turn":1,"data":{"text":"Original","status":"queued","clientNonce":"original","attachments":[\#(attachment)]},"createdAt":1,"updatedAt":1}"#
+    await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(queued)}"#)
+    try #require(await until { store.rev == 5 })
+
+    let row = try #require(store.threadEntries[thread.threadId]?.mergingThreadEntries([]).threadTranscript.queue(working: true).first)
+    #expect(row.id == "accepted")
+    #expect(store.outgoingFiles[nonce]?.first?.data == file.data)
+
+    store.setComposerDraft("New draft", for: thread.draftKey)
+    store.addComposerFiles([draftFile], for: thread.draftKey)
+    await fake.setRecallAnswer(#"{"text":"Original","attachments":[\#(attachment)]}"#)
+    store.recallQueued(row, in: thread)
+    try #require(await until { store.lastRecall?.draftKey == thread.draftKey && store.answering[row.id] == nil })
+    let request = try #require(await fake.rawBodies["recallQueued"])
+    let recallBody = try #require(JSONSerialization.jsonObject(with: request) as? [String: Any])
+    #expect(recallBody["entryId"] as? String == row.id)
+    #expect(recallBody["botId"] as? String == thread.botId)
+    #expect(recallBody["taskId"] as? String == thread.taskId)
+    #expect(recallBody["draftMerged"] as? Bool == true)
+
+    var tombstone = #"{"id":"accepted","seq":2,"botId":"thread-1","rev":8,"kind":"user","turn":1,"data":{"removed":true,"recalled":1710000000000,"clientNonce":"original"},"createdAt":1,"updatedAt":2}"#
+    if recall == .eventWithoutNonceAfterPrune {
+        await fake.emit(#"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":7,"work":[]}}"#)
+        try #require(await until { store.threadEntries[thread.threadId]?.map(\.id) == [Entry.localId(nonce)] })
+        tombstone = tombstone.replacingOccurrences(of: #","clientNonce":"original""#, with: "")
+    }
+    if recall == .sendReply {
+        await fake.answerThreadSend(#"{"entry":\#(tombstone)}"#)
+    } else {
+        await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(tombstone)}"#)
+        try #require(await until { store.rev == 8 })
+        await fake.answerThreadSend(#"{"entry":\#(queued)}"#)
+    }
+    try #require(await until { store.outgoingFiles[nonce] == nil })
+    #expect(store.threadEntries[thread.threadId]?.map(\.id) == [row.id])
+    #expect(store.threadEntries[thread.threadId]?.threadTranscript.rest.isEmpty == true)
+    #expect(store.composerDraft(for: thread.draftKey) == "Original\n\nNew draft")
+    let files = store.composerFiles(for: thread.draftKey)
+    #expect(files.map(\.id) == [recalledFileId, draftFile.id])
+    #expect(files.map(\.data) == [file.data, draftFile.data])
+    #expect(files.map(\.uploaded) == [true, false])
+    #expect(events.isEmpty)
+}
+
+@MainActor @Test(arguments: [false, true])
+func aThreadRecallWithoutMatchingLiveEvidenceKeepsTheRetryCopy(historyOnly: Bool) async throws {
+    let (store, fake, suite) = await threadStore()
+    defer { store.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let nonce = "original"
+    let file = OutgoingFile(name: "report.bin", data: Data([1, 2, 3]))
+    let accepted = #"{"id":"accepted","seq":2,"botId":"thread-1","rev":5,"kind":"user","turn":1,"data":{"text":"Original","clientNonce":"original"},"createdAt":1,"updatedAt":1}"#
+    await fake.holdNextThreadSend()
+    store.send("Original", to: thread, files: [file], nonce: nonce)
+    try #require(await until { await fake.hasHeldThreadSend })
+    if historyOnly {
+        await fake.setThreadEntries(#"{"entries":[\#(accepted)]}"#)
+        _ = try await store.fetchThreadEntries(thread.botId, thread: thread.threadId)
+    } else {
+        await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(accepted)}"#)
+        try #require(await until { store.rev == 5 })
+    }
+
+    let recallNonce = historyOnly ? nonce : "unrelated"
+    let tombstone = #"{"id":"accepted","seq":2,"botId":"thread-1","rev":8,"kind":"user","turn":1,"data":{"removed":true,"recalled":1710000000000,"clientNonce":"\#(recallNonce)"},"createdAt":1,"updatedAt":2}"#
+    await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(tombstone)}"#)
+    try #require(await until { store.rev == 8 })
+    await fake.answerThreadSend(#"{"entry":\#(accepted)}"#)
+    try #require(await until { store.threadEntries[thread.threadId]?.last?.data.status == "failed" })
+    #expect(store.threadEntries[thread.threadId]?.threadTranscript.rest.map(\.id) == [Entry.localId(nonce)])
+    #expect(store.outgoingFiles[nonce]?.first?.data == file.data)
 }
 
 @MainActor @Test(arguments: [false, true])

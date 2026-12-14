@@ -202,6 +202,7 @@ pub struct TestSearchPath {
 impl TestSearchPath {
     pub fn set(dir: PathBuf) -> Self {
         let lock = TEST_LOCK.locked();
+        super::antigravity::clear_observed_servers();
         TEST_OVERRIDE.store(true, std::sync::atomic::Ordering::Release);
         *SEARCH_PATH.locked() = vec![dir];
         Self { _lock: lock }
@@ -213,6 +214,7 @@ impl Drop for TestSearchPath {
     fn drop(&mut self) {
         SEARCH_PATH.locked().clear();
         TEST_OVERRIDE.store(false, std::sync::atomic::Ordering::Release);
+        super::antigravity::clear_observed_servers();
     }
 }
 

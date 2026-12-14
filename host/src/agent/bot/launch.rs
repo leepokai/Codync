@@ -40,8 +40,12 @@ fn claude_options(cfg: &BotConfig) -> Value {
     if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
         acp::claude::set_compact_window(&mut settings, tokens);
     }
-    // A plan thread: no writing tools, every command asked about (`chat::work::plan`).
-    if cfg.plan {
+    // A plan thread in Codync's sandbox keeps the bot's own permission profile, with none of Claude Code's own
+    // sandbox (Seatbelt can't run inside Seatbelt); without it, no writing tools and every command asked about
+    // (`chat::work::plan`).
+    if crate::chat::work::plan::sandboxed(cfg) {
+        codync_agent::footprint::claude_sandbox_off(&mut settings);
+    } else if cfg.plan {
         codync_agent::readonly::claude_settings(&mut settings);
     }
     // Threads talk through Codync's `tell_thread`, which the user sees and which reaches any agent, never behind its
@@ -56,7 +60,8 @@ fn claude_options(cfg: &BotConfig) -> Value {
 /// and the size the user set, where Codex compacts on its own.
 pub(super) fn codex_config(cfg: &BotConfig) -> Value {
     let mut config = json!({"compact_prompt": codync_mem::compaction::KEEP});
-    if cfg.plan {
+    // Codex's read-only sandbox holds a plan thread only where Codync's can't (it can't run inside it).
+    if cfg.plan && crate::sandbox::Profile::of(cfg) == crate::sandbox::Profile::Off {
         codync_agent::readonly::codex_config(&mut config);
     }
     if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
@@ -207,7 +212,11 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
                 if let Some(old) = superseded {
                     old.acp.kill().await;
                 }
-                crate::analytics::agent_server_started(hub, &cfg.backend, trail.started(server));
+                let report = trail.started(server);
+                if cfg.backend == "antigravity" {
+                    backends::antigravity::note_launch(cfg.login_profile.as_deref(), report.as_ref());
+                }
+                crate::analytics::agent_server_started(hub, &cfg.backend, report);
                 return Ok(conn);
             }
             Err(e) => {
@@ -301,7 +310,8 @@ pub(crate) async fn start_agent(
 }
 
 impl Conn {
-    /// The agent `acp` runs as `command`, which answered `initialize` with `init`.
+    /// The agent `acp` runs as `command`, which answered `initialize` with `init`. `turbo` records the actual
+    /// launch flag, so a later mode or ceiling change knows this process must be retired.
     pub(crate) fn new(acp: Arc<Acp>, rx: mpsc::UnboundedReceiver<Incoming>, init: Value, command: &str) -> Self {
         let sessions = Capabilities::from_initialize(&init);
         Self {
@@ -309,10 +319,12 @@ impl Conn {
             rx,
             init,
             command: command.to_owned(),
+            turbo: command.split_whitespace().any(|part| part == codync_agent::turbo::SKIP_PERMISSIONS),
             servers: if sessions.drops_servers() { ServerWatch::Unseen } else { ServerWatch::Off },
             sessions,
             loaded: HashMap::new(),
             spent: false,
+            idle_held: false,
             started: Instant::now(),
             opening: false,
             fast_options: HashMap::new(),
@@ -324,6 +336,7 @@ impl Conn {
             renamed: HashMap::new(),
             on_profile: None,
             codex_home: None,
+            locks: None,
         }
     }
 }

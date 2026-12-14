@@ -67,11 +67,8 @@ pub(crate) fn profile(policy: &Policy) -> (String, Vec<(String, PathBuf)>) {
         sections.push("(allow system-socket (socket-domain AF_UNIX))".to_string());
         sections.push("(deny network-outbound (remote unix-socket))".to_string());
         sections.push(DNS.to_string());
-        for root in &policy.writable {
-            let key = param("SOCKET", root);
-            sections.push(format!("(allow network-outbound (remote unix-socket (subpath (param \"{key}\"))))"));
-        }
     }
+    let sockets = policy.network == Network::On;
 
     let mut rules: Vec<(&Path, Rule)> = policy
         .readable
@@ -86,9 +83,30 @@ pub(crate) fn profile(policy: &Policy) -> (String, Vec<(String, PathBuf)>) {
         let key = param("PATH", path);
         sections.push(match rule {
             Rule::Read => format!("(allow file-read* (subpath (param \"{key}\")))"),
+            // Its sockets go with it, in the same order, so a writable folder inside a hidden one keeps them.
+            Rule::Write if sockets => format!(
+                "(allow file-read* file-write* (subpath (param \"{key}\")))\n\
+                 (allow network-outbound (remote unix-socket (subpath (param \"{key}\"))))"
+            ),
             Rule::Write => format!("(allow file-read* file-write* (subpath (param \"{key}\")))"),
-            Rule::Hide => format!("(deny file-read* file-write* (subpath (param \"{key}\")))"),
+            // A hidden socket can't be connected to either (a Docker socket inside a writable folder).
+            Rule::Hide => format!(
+                "(deny file-read* file-write* (subpath (param \"{key}\")))\n\
+                 (deny network-outbound (remote unix-socket (subpath (param \"{key}\"))))"
+            ),
         });
+    }
+    // The folders between a hidden path and a path revealed inside it can be looked up (stat, realpath), never listed
+    // or read: a program resolving its own folder walks them (Node's realpath fails on the first it can't stat).
+    let revealed = policy.readable.iter().chain(&policy.writable);
+    for (hidden, inside) in policy.hidden.iter().flat_map(|h| revealed.clone().map(move |p| (h, p))) {
+        if inside == hidden || !inside.starts_with(hidden) {
+            continue;
+        }
+        for ancestor in inside.ancestors().skip(1).take_while(|a| a.starts_with(hidden)) {
+            let key = param("ABOVE", ancestor);
+            sections.push(format!("(allow file-read-metadata (literal (param \"{key}\")))"));
+        }
     }
     for root in &policy.writable {
         // A writable root can't be renamed away and replaced while the next sandbox is built from its path.
@@ -174,6 +192,23 @@ mod tests {
     }
 
     #[test]
+    fn a_writable_folder_inside_a_hidden_one_keeps_its_sockets() {
+        let policy = Policy::default().hide("/data").write("/data/bot");
+        let (profile, params) = profile(&policy);
+        let key_of = |path: &str| params.iter().find(|(_, p)| p == Path::new(path)).unwrap().0.clone();
+        let deny = profile
+            .find(&format!("(deny network-outbound (remote unix-socket (subpath (param \"{}\"))))", key_of("/data")))
+            .unwrap();
+        let allow = profile
+            .find(&format!(
+                "(allow network-outbound (remote unix-socket (subpath (param \"{}\"))))",
+                key_of("/data/bot")
+            ))
+            .unwrap();
+        assert!(allow > deny);
+    }
+
+    #[test]
     fn network_off_leaves_out_every_network_rule() {
         let (profile, _) = profile(&Policy::default().network(Network::Off));
         assert!(!profile.contains("network-outbound") && !profile.contains("com.apple.SecurityServer"));
@@ -190,6 +225,6 @@ mod tests {
     fn paths_are_parameters_not_profile_text() {
         let (profile, params) = profile(&Policy::default().write("/tmp/a\") (allow default) (\""));
         assert!(!profile.contains("allow default"));
-        assert_eq!(params.len(), 3);
+        assert_eq!(params.len(), 2);
     }
 }

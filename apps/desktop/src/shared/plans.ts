@@ -8,8 +8,8 @@ import type { WorkTask } from './work.ts'
 type Translate = (text: string) => string
 
 /** What keeps a plan thread from changing anything: the agent's own read-only mode with Codync's check, Codync
- * answering every request, or a throwaway copy of the folder. */
-export type PlanHold = 'mode' | 'gate' | 'copy'
+ * answering every request, a throwaway copy of the folder, or the OS sandbox (the agent in its usual mode). */
+export type PlanHold = 'mode' | 'gate' | 'copy' | 'sandbox'
 
 /** A saved version of a plan: its number, first heading and when it was saved. */
 export interface PlanVersion {
@@ -30,13 +30,15 @@ export interface PlanFields {
   fromPlan?: { task: string; version: number }
   /** On a plan: what keeps it read only. */
   hold?: PlanHold
+  /** On a plan: why the OS sandbox doesn't hold it on this computer (the host's words, with a fix where there is one). */
+  sandboxReason?: string
   /** On a plan: its start card is open (its status reads `needsYou` then). */
   startCard?: boolean
   /** On a plan: its turn ended but no work started from it yet, so it is still open, never done (the host's word). */
   planOpen?: boolean
 }
 
-const HOLDS: readonly string[] = ['mode', 'gate', 'copy'] satisfies PlanHold[]
+const HOLDS: readonly string[] = ['mode', 'gate', 'copy', 'sandbox'] satisfies PlanHold[]
 
 const versionOf = (raw: unknown): PlanVersion | null => {
   const v = raw as Partial<PlanVersion> | null | undefined
@@ -54,6 +56,7 @@ export function planFieldsOf(row: Record<string, unknown>): PlanFields {
     ...(started.length ? { started } : {}),
     ...(typeof from?.task === 'string' && typeof from.version === 'number' ? { fromPlan: { task: from.task, version: from.version } } : {}),
     ...(typeof row.hold === 'string' && HOLDS.includes(row.hold) ? { hold: row.hold as PlanHold } : {}),
+    ...(typeof row.sandboxReason === 'string' && row.sandboxReason ? { sandboxReason: row.sandboxReason } : {}),
     ...(row.startCard === true ? { startCard: true } : {}),
     ...(row.planOpen === true ? { planOpen: true } : {}),
   }
@@ -77,9 +80,16 @@ export function holdText(hold: PlanHold | undefined): string {
       return 'Codync answers every request it makes: only reading and read-only commands go through.'
     case 'copy':
       return "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes reaches your files."
+    case 'sandbox':
+      return 'The OS sandbox keeps it from changing your files, and the agent works in its usual mode.'
     default:
       return "The agent's read-only mode and Codync's check keep it from changing anything."
   }
+}
+
+/** The line a plan thread adds where the OS sandbox doesn't hold it on this computer: why, translated around the host's reason. */
+export function unisolatedText(task: Pick<PlanFields, 'sandboxReason'>, tr: Translate): string | null {
+  return task.sandboxReason ? fill(tr("Plan threads aren't isolated by the OS sandbox on this computer: {reason}"), { reason: task.sandboxReason }) : null
 }
 
 /** One line under a thread's title that opens another thread: a plan's working thread, or a working thread's plan. */

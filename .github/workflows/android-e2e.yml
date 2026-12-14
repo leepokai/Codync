@@ -83,6 +83,7 @@ jobs:
         # A retry refreshes dependencies: Gradle caches the failed lookup, so a plain retry failed again in 3 s.
         run: |
           tasks=(--stacktrace :app:assembleDebug :app:assembleDebugAndroidTest)
+          # sleep-ok: the back-off before retrying a dependency download that failed, which no event signals.
           ./gradlew "${tasks[@]}" || { sleep 60; ./gradlew --refresh-dependencies "${tasks[@]}"; } || { sleep 120; ./gradlew --refresh-dependencies "${tasks[@]}"; }
       - uses: actions/upload-artifact@v4
         with:

@@ -4,7 +4,7 @@ use super::background_work::Left;
 use super::fallback::History;
 use super::held::Held;
 use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Seg, SegKind};
-use crate::analytics::{self, TurnEnd, TurnOutcome, TurnSource};
+use crate::analytics::{self, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::memory;
 use crate::chat::work::{self, Failure, Outcome, Source};
@@ -148,6 +148,9 @@ impl Actor {
         done_tx: &mpsc::UnboundedSender<Done>,
     ) -> Result<()> {
         self.begin_task_source();
+        // A thread's own ceiling is only known now; retire a privileged process before any of its setup or prompt.
+        // The queue also checks before group turns and bot replies, where the ceiling comes with the queued item.
+        self.enforce_turn_turbo_boundary().await;
         let turn = entry_ids.last().and_then(|id| self.hub.store.entry(id)).map_or_else(
             // A resumed turn (hidden) carries on in the one that was cut off.
             || self.hub.store.max_turn(&lane.chat) + i64::from(!hidden && self.source() != TurnSource::User),
@@ -212,13 +215,14 @@ impl Actor {
         let rebuilt = self.room_prompt_for_new_session();
         let text = rebuilt.as_deref().unwrap_or(text);
         self.note_detached().await;
-        let written = self.written_to_thread(entry_ids);
+        let (written, users) = self.written_to_thread(entry_ids);
         // A question of its bot's among them: the thread's next message answers it.
         work::reply::heard(&self.hub, &self.cfg, entry_ids);
         let session = self.turn_session.clone();
         self.hub.set_runtime(&self.id(), |r| r.session.clone_from(&session));
         if let Some(sid) = session {
             self.sync_mode(&sid).await?;
+            self.turn_turbo = self.conn.as_ref().is_some_and(|c| c.turbo);
             self.sync_fast_mode(&sid).await;
         }
         if hidden && self.session_fresh {
@@ -271,7 +275,7 @@ impl Actor {
         } else {
             History::Untold
         };
-        let picked_up = self.hear_thread(&written, history);
+        let picked_up = self.hear_thread(&written, &users, history);
         let fresh_thread =
             written.is_empty() && self.session_fresh && self.cfg.is_thread() && history == History::Untold;
         // What its chat passed on reopened its task (`tell_thread`), in a session that isn't the one that did it.
@@ -328,14 +332,17 @@ impl Actor {
         Ok(())
     }
 
-    /// The user's own messages among `entry_ids`, when this is a thread: what they wrote to its thread. Not what
-    /// the host wrote there (a task, as the thread is told it).
-    fn written_to_thread(&self, entry_ids: &[String]) -> Vec<String> {
+    /// What was written to this thread among `entry_ids`, when it is a thread: the user's or an outside app's (not
+    /// what the host wrote there, a task as the thread is told it), then the user's own of those (`work::users_words`),
+    /// which alone its task's report quotes.
+    fn written_to_thread(&self, entry_ids: &[String]) -> (Vec<String>, Vec<String>) {
         if !self.cfg.is_thread() {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
-        let entries = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).filter(|e| e.data["from"] != "host");
-        entries.map(|e| work::written(&e.data)).collect()
+        let entries: Vec<Entry> = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).collect();
+        let written = entries.iter().filter(|e| e.data["from"] != "host").map(|e| work::written(&e.data)).collect();
+        let users = entries.iter().filter(|e| work::users_words(&e.data)).map(|e| work::written(&e.data)).collect();
+        (written, users)
     }
 
     /// How many of its task's kept words `entry_ids` are, of what the bot's chat passed on (`tell_thread`, not a
@@ -349,15 +356,15 @@ impl Actor {
     /// report (once per turn, not again on a fallback retry). What goes before the message: the work itself, when the
     /// session that did it couldn't be picked up and this one is new — unless `carry_in` already carried the thread's
     /// history (`history`) or a rewind recap is owed.
-    fn hear_thread(&mut self, written: &[String], history: History) -> Option<String> {
+    fn hear_thread(&mut self, written: &[String], users: &[String], history: History) -> Option<String> {
         if written.is_empty() {
             return None;
         }
         let fresh = self.session_fresh && !self.rewind_owed() && history == History::Untold;
         let picked_up =
             fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::User { written })).flatten();
-        if !self.relay.retrying_turn() {
-            work::heard(&self.hub, &self.cfg, written);
+        if !self.relay.retrying_turn() && !users.is_empty() {
+            work::heard(&self.hub, &self.cfg, users);
         }
         picked_up
     }
@@ -413,6 +420,7 @@ impl Actor {
     /// Clears what the last turn left for the one beginning: everything its end reads that no prompt sets.
     pub(super) fn reset_turn_state(&mut self) {
         self.prompt_id = None;
+        self.turn_turbo = false;
         self.turn_memory_revision.clear();
         self.told = None;
         self.turn_reminders = 0;
@@ -752,6 +760,16 @@ impl Actor {
         let (context_bytes, reminders) = (self.turn_context_bytes, self.turn_reminders);
         let refusal_mentions_limit = self.refusal_mentions_limit;
         let adapter = self.adapter_name();
+        let turbo = if self.turn_turbo {
+            TurboTurn::Active
+        } else if !self.cfg.plan
+            && codync_agent::turbo::is_mode(&self.cfg.backend, self.cfg.mode.as_deref())
+            && self.cfg.command.as_deref().is_none_or(|c| c.trim().is_empty())
+        {
+            TurboTurn::Requested
+        } else {
+            TurboTurn::Off
+        };
         let end = TurnEnd {
             outcome,
             stop_reason,
@@ -763,6 +781,7 @@ impl Actor {
             reminders,
             refusal_mentions_limit,
             adapter,
+            turbo,
         };
         analytics::turn_finished(&self.hub, &self.cfg, end);
     }
@@ -791,7 +810,7 @@ impl Actor {
     }
 
     /// In a group chat's room turn, what the user wrote in the room that the turn answers.
-    fn room_words(&self) -> Option<String> {
+    pub(super) fn room_words(&self) -> Option<String> {
         let turn = self.active_group.as_ref().filter(|_| self.cfg.is_group_chat())?;
         let words: Vec<String> = turn
             .answers

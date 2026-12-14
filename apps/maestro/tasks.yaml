@@ -5,7 +5,7 @@
 # one out, and Cut in asks which working task gives way: that one returns to the event box. Stop on the capsule asks
 # once. A thread's approval card is in the chat and says which task it comes from (`Work · <title>`); its row on the
 # Threads tab opens the thread, where the card is answered, and its report comes back as the bot's message. A routine's
-# run opens read only, with Stop. The sign-in card of an agent the thread needs signing in to is in the chat too, its
+# run takes a message, as any thread. The sign-in card of an agent the thread needs signing in to is in the chat too, its
 # row in the details names the agent and opens its thread, which shows the card, and the task goes on once a turn of
 # that agent ends well (it is signed in). A stopped task is tried again from Recent, and Threads at once in Settings moves the ceiling. A row
 # reads as one element on iPhone
@@ -350,7 +350,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Relayed: Thread A: same session.*"
     timeout: 20000
-# A routine's run is read only: its thread has no composer, says why, and Stop (asking first) ends the run.
+# A routine's run is a thread like any other: it takes the user's message, and Stop (asking first) ends the run.
 - runScript:
     file: tasks.js
     env:
@@ -366,10 +366,16 @@ onFlowComplete:
     text: "Today .*"
     below: ".*Digest.*"
 - extendedWaitUntil:
-    visible: "Read only: a routine.s run"
+    visible: "Message this thread"
     timeout: 10000
-- assertNotVisible: "Message this thread"
-- takeScreenshot: tasks-read-only
+- assertNotVisible: "Read only: a routine.s run"
+- tapOn: "Message this thread"
+- inputText: "skip staging"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "skip staging"
+    timeout: 10000
+- takeScreenshot: tasks-routine-run
 - tapOn: "Stop"
 - tapOn:
     text: "Stop"

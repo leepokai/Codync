@@ -55,9 +55,9 @@ The same rows govern the messaging tools (`list_bots`, `message_bot`, `check_inb
 its row and its bots, never the session's: an app given some bots lists and writes to no other computer, session
 or cloud assistant, and writes to a cloud assistant or answers another computer only at `ask` or more for it.
 
-A thread keeps the level it was started at (`Task::started_by`): `work::access_of` turns it into the thread's
-per-turn ceiling, so a restart doesn't widen it. An app may act only on threads at or below its level. A thread the
-user started in a mode picked for it counts as Allow, one in its bot's as Ask. **Approval cards are never answered through MCP**:
+A thread keeps the level it was started at, which is also the ceiling its turns run under; an app may act only on
+threads at or below its level, and every thread that isn't an app's counts as Allow. How each level is reached and
+what runs at which level, with examples: [permissions](../architecture/permissions.md). **Approval cards are never answered through MCP**:
 `thread_pending` lists them so the app can tell the user, but only choice cards (`decision`) can be answered.
 
 ## Tools

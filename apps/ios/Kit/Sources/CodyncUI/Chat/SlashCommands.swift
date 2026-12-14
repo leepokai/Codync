@@ -34,6 +34,13 @@ struct SlashCommand: Identifiable, Equatable {
     }
 }
 
+/// A piece of a sent message's text (`SlashCommands.sentPieces`): its words, or a command word drawn as its capsule,
+/// showing `label`, starting at character `start`.
+enum SentPiece: Equatable {
+    case text(String)
+    case capsule(SlashCommand, label: String, start: Int)
+}
+
 extension AgentCommand.Source {
     /// The symbol an agent's command of this source shows; none for the agent's own commands and skills, which show its
     /// logo (docs/design/visual-language.md, "Slash commands").
@@ -135,28 +142,48 @@ enum SlashCommands {
         return builtIn(bot, plans: plans).first { $0.name == name }
     }
 
-    /// `/<name> rest` (or just `/<name>`) for one of `commands`: drawn as one capsule leading a sent bubble, while the
-    /// text itself stays as typed.
-    static func leading(_ text: String, commands: [SlashCommand]) -> (command: SlashCommand, rest: String)? {
-        guard text.hasPrefix("/") else { return nil }
-        let body = text.dropFirst()
-        let name = body.prefix { !$0.isWhitespace }
-        let after = body[name.endIndex...]
-        guard !name.isEmpty, after.isEmpty || after.hasPrefix(" "),
-              let command = commands.first(where: { $0.name == name }) else { return nil }
-        return (command, String(after.dropFirst()))
+    /// A sent message's text as its bubble draws it, in one run so the words wrap under a leading capsule: the words, and
+    /// each command word of `marks` (`capsuleWords`) as its capsule with what it shows, the title leading the text and the
+    /// name later on (desktop `sentPieces`). A title's spaces don't break, so a line never ends inside the capsule.
+    static func sentPieces(_ text: String, marks: [Range<Int>], commands: [SlashCommand]) -> [SentPiece] {
+        let chars = Array(text)
+        var pieces: [SentPiece] = [], done = 0
+        for mark in marks {
+            let name = String(chars[mark].dropFirst())
+            guard let command = commands.first(where: { $0.name == name }) else { continue }
+            if done < mark.lowerBound { pieces.append(.text(String(chars[done..<mark.lowerBound]))) }
+            let label = mark.lowerBound == 0 ? command.title.replacingOccurrences(of: " ", with: "\u{00A0}") : name
+            pieces.append(.capsule(command, label: label, start: mark.lowerBound))
+            done = mark.upperBound
+        }
+        if done < chars.count { pieces.append(.text(String(chars[done...]))) }
+        return pieces
     }
 
     /// Backspace at the end of a word drawn as a capsule (`capsuleWords`) takes the whole word, as the desktop's capsule
-    /// goes: `new` is `old` less that word's last character. The text without the word, and where the caret goes (in
-    /// characters).
-    static func wholeCommandDeleted(old: String, new: String, commands: [SlashCommand], later: Bool) -> (text: String, caret: Int)? {
+    /// goes: `new` is `old` less one run of characters that takes that word's last character but not its start. Two
+    /// backspaces the field reports as one change (a busy main thread, a hardware keyboard's quick presses: the capsule's
+    /// space and its end) count too. `caret` is where the field put the caret after the change (in characters of `new`):
+    /// the text alone can't tell which run went (`/pdf f` less `f ` or less ` f`, `/pdf /pdf` less either word), so the run
+    /// must start there; nil (no caret known) takes the first run that fits. The text without the word or that run, and
+    /// where the caret goes (in characters).
+    static func wholeCommandDeleted(old: String, new: String, caret: Int?, commands: [SlashCommand], later: Bool) -> (text: String, caret: Int)? {
         let before = Array(old), after = Array(new)
-        guard after.count == before.count - 1 else { return nil }
-        let cut = zip(before, after).enumerated().first { $1.0 != $1.1 }?.offset ?? after.count
-        guard Array(before[..<cut] + before[(cut + 1)...]) == after,
-              let word = capsuleWords(old, commands: commands, later: later).first(where: { $0.upperBound - 1 == cut }) else { return nil }
-        return (String(before[..<word.lowerBound] + before[word.upperBound...]), word.lowerBound)
+        let count = before.count - after.count
+        guard count > 0 else { return nil }
+        // Where the run may start: from the end both share back to their first difference (`/pdf foo` less `f ` or
+        // less ` f` both read `/pdfoo`), so a run that ends a capsule is found even when it isn't the leftmost one.
+        let first = zip(before, after).prefix { $0 == $1 }.count
+        let last = after.count - zip(before.reversed(), after.reversed()).prefix { $0 == $1 }.count
+        guard last <= first else { return nil }
+        for word in capsuleWords(old, commands: commands, later: later) {
+            let earliest = max(last, word.lowerBound + 1, word.upperBound - count)
+            let cut = caret ?? earliest
+            if earliest <= cut, cut <= min(first, word.upperBound - 1) {
+                return (String(before[..<word.lowerBound] + after[cut...]), word.lowerBound)
+            }
+        }
+        return nil
     }
 
     /// The `/<name>` words of `text` drawn as capsules, as character offsets (the desktop's `draftPieces`, the host's

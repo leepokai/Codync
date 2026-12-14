@@ -7,6 +7,7 @@ use super::{Actor, Done};
 use crate::analytics::{self, Event as Analytics};
 use crate::chat::work::{self, SettleWhy};
 use crate::hub::{BackgroundKind, BackgroundTask, BotStatus};
+use codync_agent::acp::RpcError;
 use codync_agent::events::{Task, TaskChange, TaskEnd, TaskKind};
 use serde_json::json;
 use std::time::{Duration, Instant};
@@ -42,6 +43,7 @@ impl AgentTurn {
 impl Actor {
     /// A report about the agent's background work, from session `session`.
     pub(super) fn on_task(&mut self, task: Task, session: Option<&str>) {
+        let failure = task.failure();
         let Task { id, change, .. } = task;
         match change {
             TaskChange::Started { kind: TaskKind::Turn, .. } => self.agent_turn_began(id, session),
@@ -58,7 +60,7 @@ impl Actor {
                 }
             }),
             TaskChange::Ended(end) if self.agent_turn.as_ref().is_some_and(|t| t.id() == id) => {
-                self.agent_turn_ended(end);
+                self.agent_turn_ended(end, failure);
             }
             TaskChange::Ended(end) => self.background_ended(&id, end),
             _ => {}
@@ -142,6 +144,8 @@ impl Actor {
         self.turn_entries.clear();
         self.turn_call = None;
         self.reset_turn_state();
+        self.turn_turbo = self.conn.as_ref().is_some_and(|c| c.turbo);
+        self.relay_own_turn();
         let (lane, session) = (self.lane.clone(), self.turn_session.clone());
         self.hub.set_runtime(&self.cfg.id, |r| {
             r.status = BotStatus::Working;
@@ -161,10 +165,19 @@ impl Actor {
 
     /// The turn the agent began by itself ended: the thread's turn ends as a prompt's does (`turn_ended`), with how
     /// the prompt it joined ended, if it did. A stop the user asked for still reads as one there (`stop_requested`).
-    fn agent_turn_ended(&mut self, end: TaskEnd) {
+    fn agent_turn_ended(&mut self, end: TaskEnd, failure: Option<RpcError>) {
         self.end_agent_turn(match end {
             TaskEnd::Completed | TaskEnd::Stopped => Ok(json!({"stopReason": "end_turn"})),
-            TaskEnd::Failed | TaskEnd::Lost => Err(anyhow::anyhow!("its agent's turn failed")),
+            TaskEnd::Failed | TaskEnd::Lost => Err(failure.map_or_else(
+                || {
+                    // Nothing to tell the chain by: it can't move on.
+                    if !self.base.fallbacks.is_empty() {
+                        analytics::fallback_missed(&self.hub, &self.cfg.backend, analytics::Missed::OwnTurnNoReason);
+                    }
+                    anyhow::anyhow!("its agent's turn failed")
+                },
+                anyhow::Error::from,
+            )),
         });
     }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { holdText, isNoPlanYet, normalizePlanText, planLinks } from './plans.ts'
+import { holdText, isNoPlanYet, normalizePlanText, planLinks, unisolatedText } from './plans.ts'
 import { groupParts, normalizeWork, taskLine, threadSections, workSections, type ThreadGrouping, type WorkStatus, type WorkTask } from './work.ts'
 
 const same = (text: string) => text
@@ -12,8 +12,8 @@ test('a plan row reads its kind, latest plan, links, hold and start card; a part
   const working = row('w1', { fromPlan: { task: 'p', version: 2 } })
   assert.deepEqual([working.kind, working.fromPlan], [undefined, { task: 'p', version: 2 }])
   // An older host's row, and a kind or hold this app doesn't know, read as ordinary work.
-  const odd = row('o', { kind: 'routine', hold: 'sandbox', planDoc: { title: 'no version' }, started: 'w1', fromPlan: { task: 'p' }, startCard: 'yes' })
-  for (const key of ['kind', 'hold', 'planDoc', 'started', 'fromPlan', 'startCard']) assert.equal(key in odd, false, key)
+  const odd = row('o', { kind: 'routine', hold: 'vault', planDoc: { title: 'no version' }, sandboxReason: 7, started: 'w1', fromPlan: { task: 'p' }, startCard: 'yes' })
+  for (const key of ['kind', 'hold', 'planDoc', 'started', 'fromPlan', 'startCard', 'sandboxReason']) assert.equal(key in odd, false, key)
   assert.equal('kind' in row('plain'), false)
 })
 
@@ -84,4 +84,12 @@ test('a plan not started yet stays open: in Threads on the Details, never in Rec
   const roster = [{ ref: 'code', bot: { name: 'Code', cwd: '/w/code', work } }]
   const groups = threadSections(roster, 'status', (of) => of.ref).byStatus
   assert.deepEqual(groups.map((g) => [g.group, g.rows.map((r) => r.task.id)]), [['waiting', ['o']], ['rest', ['r']]], 'by status: an open plan is never done')
+})
+
+test('a plan the OS sandbox holds says so; one it cannot hold here says why', () => {
+  const held = row('s', { kind: 'plan', hold: 'sandbox' })
+  assert.match(holdText(held.hold), /OS sandbox/)
+  assert.equal(unisolatedText(held, same), null)
+  const bare = row('b', { kind: 'plan', hold: 'gate', sandboxReason: 'bubblewrap isn\'t installed (`sudo apt install bubblewrap`)' })
+  assert.equal(unisolatedText(bare, same), "Plan threads aren't isolated by the OS sandbox on this computer: bubblewrap isn't installed (`sudo apt install bubblewrap`)")
 })

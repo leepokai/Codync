@@ -667,10 +667,11 @@ mod tests {
         assert_eq!(category(gone), Some("gone"));
         let stopped = call_now(&hub, "b1", TELL, &json!({"thread": "i4", "text": "go on"})).expect_err("stopped");
         assert_eq!(category(stopped), Some("stopped"));
-        let run = call_now(&hub, "b1", TELL, &json!({"thread": "i3", "text": "skip staging"})).expect_err("a run");
-        assert_eq!(run.to_string(), "\"Morning\" is a routine's run: it can be read and stopped, not written to");
-        assert_eq!(category(run), Some("read_only"));
-        assert!(tasks::load(&hub.store, "b1")[2].relayed.is_empty(), "nothing it would never read");
+        call_now(&hub, "b1", TELL, &json!({"thread": "i3", "text": "skip staging"})).expect("a run takes words too");
+        let run = tasks::load(&hub.store, "b1").remove(2);
+        assert_eq!(run.relayed, ["skip staging"], "its thread reads them after its routine's prompt");
+        let told = super::super::prompts::run_prompt(&run).expect("passed on");
+        assert!(told.starts_with(&run.brief) && told.contains("skip staging"), "{told}");
         let empty = call_now(&hub, "b1", TELL, &json!({"thread": "i1"})).expect_err("nothing to pass on");
         assert_eq!(category(empty), Some("invalid"));
         let unnamed = call_now(&hub, "b1", TELL, &json!({"task": "i1", "text": "x"})).expect_err("no thread named");

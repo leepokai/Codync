@@ -31,8 +31,12 @@ internal val CommandSource.symbol: String? get() = when (this) {
     CommandSource.Mcp -> "point.3.connected.trianglepath.dotted"
 }
 
-/** A command that starts a sent message, shown as its capsule, and the words after it and its space. */
-internal data class LeadingCommand(val command: SlashCommand, val rest: String)
+/** A piece of a sent message's text ([SlashCommands.sentPieces]): its words, or a command word drawn as its capsule (iOS `SentPiece`). */
+internal sealed interface SentPiece {
+    data class Words(val text: String) : SentPiece
+    /** [label] is what the capsule shows; [start], where its `/` is in the text. */
+    data class Capsule(val command: SlashCommand, val label: String, val start: Int) : SentPiece
+}
 
 /**
  * Where a `/` list may show (iOS `SlashTrigger.Place`): a draft that is just `/partial` lists everything; mid-text only skills,
@@ -111,13 +115,21 @@ internal object SlashCommands {
         }
 
     /**
-     * `/<name> rest` (or just `/<name>`) for one of [commands]: drawn as one capsule leading a sent bubble, while the text itself
-     * stays as typed (iOS `SlashCommands.leading`).
+     * A sent message's text as its bubble draws it, in one run so the words wrap under a leading capsule: the words, and each of [marks]
+     * as its capsule with what it shows, the title leading the text and the name later on (iOS `sentPieces`, desktop `sentPieces`). A
+     * title's spaces don't break, so a line never ends inside the capsule.
      */
-    fun leading(text: String, commands: List<SlashCommand>): LeadingCommand? {
-        val match = LEADING.find(text) ?: return null
-        val command = commands.firstOrNull { it.name == match.groupValues[1] } ?: return null
-        return LeadingCommand(command, text.substring(match.value.length))
+    fun sentPieces(text: String, marks: List<CommandMark>): List<SentPiece> {
+        val pieces = mutableListOf<SentPiece>()
+        var done = 0
+        marks.forEach { (range, command) ->
+            if (done < range.first) pieces += SentPiece.Words(text.substring(done, range.first))
+            val label = if (range.first == 0) command.title.replace(' ', '\u00A0') else text.substring(range.first + 1, range.last + 1)
+            pieces += SentPiece.Capsule(command, label, range.first)
+            done = range.last + 1
+        }
+        if (done < text.length) pieces += SentPiece.Words(text.substring(done))
+        return pieces
     }
 
     /** Every command that can start a message to [bot] (its `/` list, unfiltered; [inThread], its threads'): what a capsule may stand
@@ -159,18 +171,27 @@ internal object SlashCommands {
 
     /**
      * Backspace at the end of a capsule ([capsuleWords] of [old], with [later] as there) takes the whole word, as the desktop's
-     * capsule goes (iOS `wholeCommandDeleted`): [new] is [old] less that word's last character. The text without the word, and where
-     * the caret goes.
+     * capsule goes (iOS `wholeCommandDeleted`): [new] is [old] less one run of characters that takes that word's last character
+     * but not its start. Two backspaces the field reports as one change (a busy main thread, a hardware keyboard's quick presses:
+     * the capsule's space and its end) count too. [caret] is where the field put the caret after the change: the text alone
+     * can't tell which run went (`/pdf f` less `f ` or less ` f`, `/pdf /pdf` less either word), so the run must start there;
+     * null (no caret known) takes the first run that fits. The text without the word or that run, and where the caret goes.
      */
-    fun wholeCommandDeleted(old: String, new: String, commands: List<SlashCommand>, later: Boolean): Pair<String, Int>? {
-        if (new.length != old.length - 1) return null
-        val cut = old.indices.firstOrNull { it >= new.length || old[it] != new[it] } ?: return null
-        if (old.removeRange(cut, cut + 1) != new) return null
-        val word = capsuleWords(old, commands, later).firstOrNull { it.last == cut } ?: return null
-        return old.removeRange(word) to word.first
+    fun wholeCommandDeleted(old: String, new: String, caret: Int?, commands: List<SlashCommand>, later: Boolean): Pair<String, Int>? {
+        val count = old.length - new.length
+        if (count <= 0) return null
+        // Where the run may start: from the end both share back to their first difference (`/pdf foo` less `f ` or
+        // less ` f` both read `/pdfoo`), so a run that ends a capsule is found even when it isn't the leftmost one.
+        val first = old.zip(new).takeWhile { (a, b) -> a == b }.size
+        val last = new.length - old.reversed().zip(new.reversed()).takeWhile { (a, b) -> a == b }.size
+        if (last > first) return null
+        for (word in capsuleWords(old, commands, later)) {
+            val earliest = maxOf(last, word.first + 1, word.last + 1 - count)
+            val cut = caret ?: earliest
+            if (cut in earliest..minOf(first, word.last)) return old.substring(0, word.first) + new.substring(cut) to word.first
+        }
+        return null
     }
-
-    private val LEADING = Regex("^/(\\S+)(?: |$)")
 
     /** A draft that is just a built-in command (`/new`): sending it runs the command. */
     fun builtIn(bot: Bot, draft: String, planThreads: Boolean = false): SlashCommand? =

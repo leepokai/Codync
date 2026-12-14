@@ -303,9 +303,8 @@ sandbox could stop the write:
   folder its location when a folder above it is denied, though, even one revealed for reading: it starts in `C:\`,
   and relative paths miss (`cmd` and the process's own folder are fine). So on Windows the sandbox doesn't hold a plan
   working inside Codync's data folder (a bot's own folder; `sandbox::unavailable_for`), and such a plan gets the answer
-  it gets without the sandbox: "give it a project folder to plan in" (measured). Side questions run in the bot's own
-  folder, so on Windows they say the sandbox can't hold that folder (`sideUnavailable`, `Folder`), as before Windows
-  had the sandbox (not measured in the VM).
+  it gets without the sandbox: "give it a project folder to plan in" (measured). Side questions aren't walked in the
+  Windows sandbox yet, so on Windows they stay unavailable (`chat::side::profile`, `sideUnavailable`), as before.
 - **No links inside the sandbox**: hard links, symlinks and junctions can't be made, even in writable folders, so
   tools that link (pnpm, `npm link`, a package manager's junctioned `node_modules`) fail under a sandboxed bot. The
   Sandbox section says so on Windows, from the probe's gaps (part 3).

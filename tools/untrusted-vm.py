@@ -47,6 +47,7 @@ WORK = "/home/pr/work"
 SAFE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
 PRUNE_DAYS = 7
 CACHE_GIB = 10
+KIB_PER_GIB = 1 << 20
 # The caches every copy shares, with what is deleted once one is past CACHE_GIB (each refills on the next install).
 CACHES = {
     "npm": ("/home/pr/.npm", "/home/pr/.npm/_cacache"),
@@ -229,7 +230,7 @@ def delete_copies(names, dry_run=False):
     out = subprocess.run(as_pr(script), capture_output=True, text=True, check=True).stdout
     freed = {name: int(kb) for name, _, kb in (line.partition("\t") for line in out.splitlines()) if kb.isdigit()}
     for name, kb in freed.items():
-        print(f"{'would delete' if dry_run else 'deleted'} {WORK}/{name} ({kb / 1048576:.2f} GiB)")
+        print(f"{'would delete' if dry_run else 'deleted'} {WORK}/{name} ({kb / KIB_PER_GIB:.2f} GiB)")
     return freed
 
 
@@ -243,12 +244,12 @@ def prune(days, cache_gib, dry_run=False, keep=None):
         out = subprocess.run(as_pr(f"du -sck {measure} 2>/dev/null | tail -1 | cut -f1"),
                              capture_output=True, text=True, check=False).stdout.strip()
         kb = int(out) if out.isdigit() else 0
-        if kb > cache_gib * 1048576:
-            print(f"{'would empty' if dry_run else 'emptied'} the {cache} cache ({kb / 1048576:.2f} GiB)")
+        if kb > cache_gib * KIB_PER_GIB:
+            print(f"{'would empty' if dry_run else 'emptied'} the {cache} cache ({kb / KIB_PER_GIB:.2f} GiB)")
             if not dry_run:
                 subprocess.run(as_pr(f"rm -rf -- {clear}"), check=True)
             freed += kb
-    print(f"{'would free' if dry_run else 'freed'} {freed / 1048576:.2f} GiB in {VM}")
+    print(f"{'would free' if dry_run else 'freed'} {freed / KIB_PER_GIB:.2f} GiB in {VM}")
     return freed
 
 

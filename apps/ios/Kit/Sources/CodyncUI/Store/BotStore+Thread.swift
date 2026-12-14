@@ -3,11 +3,6 @@ import Foundation
 
 /// Writing to a task's thread: its messages are entries of the thread's transcript (`threadEntries`), never a chat's.
 extension BotStore {
-    private enum ThreadDelivery {
-        case new
-        case resend(unwritten: WorkThread?)
-    }
-
     /// A thread's entry as it came in. The computer's copy of a message sent from here replaces the one shown at once.
     func putThreadEntry(_ e: Entry, thread: String) {
         // ponytail: re-sorts the thread's transcript on every entry; insert in place if threads grow past hundreds.
@@ -21,48 +16,49 @@ extension BotStore {
     /// A message for a task's thread, with its files as in the chat: in its transcript at once, then as the computer
     /// holds it (waiting behind the thread's turn, or starting one). A refusal leaves it failed and says why.
     func send(_ text: String, to thread: WorkThread, files: [OutgoingFile] = [], nonce: String = UUID().uuidString) {
-        deliver(text, to: thread, files: files, nonce: nonce, delivery: .new)
-    }
-
-    private func deliver(_ text: String, to thread: WorkThread, files: [OutgoingFile], nonce: String, delivery: ThreadDelivery) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !files.isEmpty, !retired else { return }
-        lastSentNonce = nonce
-        var data = EntryData(text: trimmed, status: "sending", clientNonce: nonce)
+        var data = EntryData(text: trimmed, clientNonce: nonce)
         if !files.isEmpty {
             data.attachments = files.map { Attachment(id: $0.id.uuidString, name: $0.name, size: $0.byteCount) }
             outgoingFiles[nonce] = files
         }
-        var local = Entry(id: Entry.localId(nonce), seq: .max, botId: thread.threadId, rev: 0, kind: "user", turn: 0,
+        let local = Entry(id: Entry.localId(nonce), seq: .max, botId: thread.threadId, rev: 0, kind: "user", turn: 0,
                           data: data, createdAt: Int64(Date.now.timeIntervalSince1970 * 1000), updatedAt: 0)
+        deliver(local, to: thread, nonce: nonce, retry: false)
+    }
+
+    private func deliver(_ entry: Entry, to thread: WorkThread, nonce: String, retry: Bool) {
+        lastSentNonce = nonce
+        var local = entry
+        local.data.status = "sending"
         putThreadEntry(local, thread: thread.threadId)
         Task {
-            var unwritten: WorkThread? = switch delivery {
-            case .new: thread
-            case .resend(let original): original
-            }
             do {
+                var guardNextAttempt = retry
                 let e = try await withLink(replay: true) { client in
-                    let guarded = switch delivery {
-                    case .new: unwritten == nil
-                    case .resend: unwritten != thread || !self.confirmsThreadDestination(thread, for: local.id)
-                    }
-                    unwritten = nil
+                    let guarded = guardNextAttempt
+                    guardNextAttempt = true
                     let ids = try await self.uploadOutgoing(nonce, botId: thread.botId, taskId: thread.taskId,
                                                             expectedThreadId: thread.threadId, guarded: guarded, with: client)
-                    return try await client.send(botId: thread.botId, text: trimmed, clientNonce: nonce, attachments: ids,
+                    return try await client.send(botId: thread.botId, text: entry.data.text ?? "", clientNonce: nonce, attachments: ids,
                                                  taskId: thread.taskId, expectedThreadId: thread.threadId, guarded: guarded)
                 }
                 outgoingFiles[nonce] = nil
                 putThreadEntry(e, thread: thread.threadId)
             } catch {
-                // A dropped link: the message's own "Failed to send" and Resend say enough.
-                if (error as? HostError)?.isTransient != true { lastError = error.localizedDescription }
                 // Unless the computer's copy came in on the events stream after all.
                 guard threadEntries[thread.threadId]?.contains(where: { $0.id == local.id }) == true else { return }
                 local.data.status = "failed"
-                local.unwrittenThread = unwritten
                 putThreadEntry(local, thread: thread.threadId)
+                switch error as? HostError {
+                case .http(404, "unknown method"):
+                    Analytics.shared.capture(.threadResendUnsupported)
+                    let help = L10n.tr(UpdateNeededText.how(os: hello?.os, cloud: cloudHosting != nil))
+                    lastError = "\(L10n.tr("This computer can't safely resend this message.")) \(help)"
+                case let error? where error.isTransient: break
+                default: lastError = error.localizedDescription
+                }
             }
         }
     }
@@ -70,22 +66,14 @@ extension BotStore {
     /// Resend on a message that failed here, with the `files` this app still holds for it; one the computer failed (a
     /// restart) goes again as a new message.
     func resend(_ entry: Entry, to thread: WorkThread, files: [OutgoingFile]) {
-        let text = entry.data.text ?? ""
         guard let nonce = entry.data.clientNonce, Entry.localId(nonce) == entry.id else {
-            return send(text, to: thread, files: files)
+            return send(entry.data.text ?? "", to: thread, files: files)
         }
+        guard !retired,
+              let held = threadEntries[entry.botId]?.first(where: { $0.id == entry.id && $0.data.status == "failed" }) else { return }
         var destination = thread
         destination.threadId = entry.botId
-        let unwritten = threadEntries[entry.botId]?.first { $0.id == entry.id && $0.data.status == "failed" }?.unwrittenThread
-        dropThreadEntry(entry.id, thread: entry.botId)
-        deliver(text, to: destination, files: files, nonce: nonce, delivery: .resend(unwritten: unwritten == thread ? unwritten : nil))
-    }
-
-    private func confirmsThreadDestination(_ thread: WorkThread, for localId: String) -> Bool {
-        guard rosterIsCurrent,
-              threadEntries[thread.threadId]?.contains(where: { $0.id == localId }) == true,
-              let task = bots[thread.botId]?.work.first(where: { $0.id == thread.taskId }) else { return false }
-        return task.talk && task.thread == thread.threadId
+        deliver(held, to: destination, nonce: nonce, retry: true)
     }
 
     /// Whether this computer starts a thread the user asks for; false before hello or on older hosts.

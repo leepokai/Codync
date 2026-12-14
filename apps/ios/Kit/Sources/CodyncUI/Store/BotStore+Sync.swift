@@ -324,11 +324,14 @@ extension BotStore {
         return e.seq < floor
     }
 
-    /// A thread no task names any more is gone from the computer too; its transcript goes with it.
+    /// Drop synced entries for threads the roster no longer names, not messages held only on this device.
     private func dropEndedThreads() {
         guard !threadEntries.isEmpty else { return }
         let named = Set(bots.values.flatMap(\.work).compactMap(\.thread))
-        threadEntries = threadEntries.filter { named.contains($0.key) }
+        threadEntries = threadEntries.reduce(into: [:]) { kept, row in
+            let entries = named.contains(row.key) ? row.value : row.value.filter { $0.id.hasPrefix("local-") }
+            if !entries.isEmpty { kept[row.key] = entries }
+        }
     }
 
     func upsert(_ e: Entry) {

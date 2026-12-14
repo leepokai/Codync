@@ -89,6 +89,8 @@ import Testing
     #expect(try json(.draftFilesRestoreFailed(files: 2)) == #"{"files":2}"#)
     #expect(AnalyticsEvent.chatPageRestoreReset.name == "chat_page_restore_reset")
     #expect(try json(.chatPageRestoreReset) == "{}")
+    #expect(AnalyticsEvent.chatStreamRestoreRestart.name == "chat_stream_restore_restart")
+    #expect(try json(.chatStreamRestoreRestart) == "{}")
     #expect(AnalyticsEvent.channelVersionRefused(needs: .host).name == "channel_version_refused")
     #expect(try json(.channelVersionRefused(needs: .init(.updateHost(version: nil, minimum: "2.58.1")))) == #"{"needs":"host"}"#)
     #expect(try json(.channelVersionRefused(needs: .init(.updateApp(minimum: "3.0.0")))) == #"{"needs":"app"}"#)

@@ -137,14 +137,19 @@ extension BotStore {
         case let .hello(id, hostRev, newUsage, newScreen, newNetwork, setups, _):
             let sameHost = hostId == id
             let historyRewound = sameHost && hostRev < knownHistoryRevision
+            let streamRewound = hostRev < requestedSince
             let threadHistoryRewound = sameHost && hostRev < knownThreadRevision
             if let hostId, hostId != id {
                 // Different host database: start over.
                 resetMirror()
             }
             hostId = id
-            if historyRewound {
-                if hostRev >= rev && refetched == nil { captureAnalytics(.chatPageRestoreReset) }
+            if historyRewound || streamRewound {
+                if historyRewound {
+                    if !streamRewound && refetched == nil { captureAnalytics(.chatPageRestoreReset) }
+                } else {
+                    captureAnalytics(.chatStreamRestoreRestart)
+                }
                 dropSyncedChatEntries()
                 refetchAll()
                 if requestedSince != 0 {
@@ -160,10 +165,7 @@ extension BotStore {
             // A run that ended while this app was away is no news: only changes seen live are.
             resyncAgentSetups(setups ?? [])
             runsSetups = setups != nil
-            let hostRewound = hostRev < rev
-            if hostRewound {
-                refetchAll()
-            } else {
+            if !historyRewound {
                 if artifacts.details.values.contains(where: { ($0.rev ?? 0) > hostRev }) { resetArtifacts() }
                 if threadHistoryRewound {
                     resetThreadHistory()
@@ -171,7 +173,7 @@ extension BotStore {
                     captureAnalytics(.threadHistoryAheadOfHello)
                 }
             }
-            windowFloors = requestedSince > 0 && !hostRewound ? loadedFloors() : [:]
+            windowFloors = requestedSince > 0 ? loadedFloors() : [:]
             catchUpRev = hostRev
             bump(rev)
         case .bot(let received):

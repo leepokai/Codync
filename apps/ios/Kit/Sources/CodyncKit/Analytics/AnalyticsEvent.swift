@@ -131,6 +131,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case needsYouOpened(NeedsYouTarget)
     case chatHistoryPageDiscardedAfterReset
     case chatPageRestoreReset
+    case chatStreamRestoreRestart
     case threadSendHistoryObservationReset
     case threadSendReplyDiscardedAfterReset
     case threadSendReceiptRevoked
@@ -450,6 +451,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .needsYouOpened: "needs_you_opened"
         case .chatHistoryPageDiscardedAfterReset: "chat_history_page_discarded_after_reset"
         case .chatPageRestoreReset: "chat_page_restore_reset"
+        case .chatStreamRestoreRestart: "chat_stream_restore_restart"
         case .threadSendHistoryObservationReset: "thread_send_history_observation_reset"
         case .threadSendReplyDiscardedAfterReset: "thread_send_reply_discarded_after_reset"
         case .threadSendReceiptRevoked: "thread_send_receipt_revoked"
@@ -486,7 +488,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .memoryBothOnAnswered(confirmed): return ["confirmed": .bool(confirmed)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .needsYouOpened(target): return ["target": .string(target.rawValue)]
-        case .chatHistoryPageDiscardedAfterReset, .chatPageRestoreReset, .threadSendHistoryObservationReset,
+        case .chatHistoryPageDiscardedAfterReset, .chatPageRestoreReset, .chatStreamRestoreRestart, .threadSendHistoryObservationReset,
              .threadSendReplyDiscardedAfterReset, .threadSendReceiptRevoked, .threadHistoryAheadOfHello,
              .threadResendUnsupported: return [:]
         case let .planViewed(version): return ["version": .int(version)]

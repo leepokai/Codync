@@ -95,6 +95,7 @@ host answers and sends it once the host is up.
 | `stale_bot_removed_after_deletion` | host `track` (desktop) | Desktop confirmed an older deletion against the connected host after a newer cached bot row had masked it. | — |
 | `chat_history_page_discarded_after_reset` | Android, iOS | A history page arrived after a conversation mirror reset, so its rows and completion marker were discarded. | — |
 | `chat_page_restore_reset` | Android, iOS | A cached history page revealed a backup restore that the live stream cursor missed. The app rebuilt chat history. | Standard properties only. In *Bug fixes*, count production users per day by `app_version`. |
+| `chat_stream_restore_restart` | iOS | A saved stream cursor was ahead of the restored host. The app resubscribed from the start to load the chats from the backup. | Standard properties only. In *Bug fixes*, count production users per day by `app_version`. |
 | `message_copied` | host `track` (desktop) | A message's Copy (right-click menu or hover button) put text on the clipboard: the text selected in the message when its menu opened, or the whole message (#758: Copy ignored the selection and always copied the whole message; fixed in 2.57.3, where `selection` first shows: a fixed version with no `selection` at all means the bug is back) | `part` (`selection` \| `whole`) |
 | `panel_split` | host `track` (desktop) | The details panel was split into two panes, or joined back | `on` |
 | `panel_maximized` | host `track` (desktop) | The details panel took the conversation's place, or was restored | `on` |

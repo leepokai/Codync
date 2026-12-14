@@ -97,6 +97,29 @@ import Testing
     #expect(await remote.historyRequests == [201, 201])
 }
 
+@MainActor @Test func anOldCursorResubscribesAndLoadsTheRestoredChat() async throws {
+    var reported: [AnalyticsEvent] = []
+    let rig = ApprovalHistoryRig(captureAnalytics: { reported.append($0) })
+    let store = rig.store
+    defer { store.retire() }
+    try await rig.start()
+    #expect(store.chatHistoryRevision == 0)
+    store.upsert(Entry(id: "backup", seq: 49, botId: "b", rev: 200, kind: "agent", turn: 1,
+                       data: EntryData(text: "Edited later"), createdAt: 1, updatedAt: 1))
+    store.upsert(Entry(id: "local-unsent", seq: .max, botId: "b", rev: 0, kind: "user", turn: 0,
+                       data: EntryData(text: "Unsent", status: "failed"), createdAt: 1, updatedAt: 1))
+
+    try await rig.reconnect(restoredRev: 50, count: 2)
+    #expect(store.chat("b").map(\.id) == ["local-unsent"])
+    await rig.entry("backup", seq: 49)
+    await rig.bot(rev: 50)
+    try #require(await until { store.rosterIsCurrent })
+    #expect(store.chat("b").map(\.id) == ["backup", "local-unsent"])
+    #expect(store.chat("b").first?.data.text == "Reply")
+    #expect(store.rev == 50)
+    #expect(reported == [.chatStreamRestoreRestart])
+}
+
 @MainActor @Test func aNeedsYouJumpKeepsItsRequestedCardAcrossAHistoryReset() async throws {
     let rig = ApprovalHistoryRig()
     let store = rig.store
@@ -113,13 +136,13 @@ import Testing
     let scrolling = Task { await store.loadOlder("b") }
     try #require(await until { await remote.historyRequests == [201, 201] })
 
-    try await rig.reconnect(rev: 50, count: 1)
+    try await rig.reconnect(restoredRev: 50, count: 1)
     #expect(store.threadHistoryEpoch != before.epoch)
-    #expect(store.chat("b").map(\.id) == ["recent"], "the refetch keeps displaying old rows during catch-up")
+    #expect(store.chat("b").isEmpty, "the old rows belong to the retired database revision")
     #expect(store.cardRequestLookup(for: "b") == nil)
     #expect(store.cardRequest?.id == before.requestId)
 
-    // The old cursor is ahead of the host: its catch-up carries no chat rows.
+    // This backup has no recent chat rows in its catch-up.
     await remote.emit(#"{"type":"icons","icons":{},"iconsRevision":0}"#)
     await rig.bot(rev: 51, card: "another-approval")
     try #require(await until { store.rosterIsCurrent && store.rev == 51 })
@@ -209,14 +232,30 @@ private final class ApprovalHistoryRig {
         try #require(await until { store.rosterIsCurrent })
     }
 
+    func reconnect(restoredRev: Int, count: Int) async throws {
+        let subscriptions = await remote.eventSubscriptionCount
+        try await subscribeAgain()
+        #expect(store.requestedSince > Int64(restoredRev))
+        await hello(rev: restoredRev, count: 0)
+        try #require(await until { await remote.eventSubscriptionCount == subscriptions + 2 })
+        #expect(store.requestedSince == 0)
+        #expect(!store.rosterIsCurrent)
+        await hello(rev: restoredRev, count: count)
+        try #require(await until { store.catchUpRev == Int64(restoredRev) })
+    }
+
     func reconnect(rev: Int, count: Int) async throws {
+        try await subscribeAgain()
+        await hello(rev: rev, count: count)
+        try #require(await until { store.catchUpRev == Int64(rev) })
+    }
+
+    private func subscribeAgain() async throws {
         let subscriptions = await remote.eventSubscriptionCount
         await remote.set(.connecting)
         try #require(await until { !store.rosterIsCurrent })
         await remote.set(.ready(.direct))
         try #require(await until { await remote.eventSubscriptionCount > subscriptions })
-        await hello(rev: rev, count: count)
-        try #require(await until { store.catchUpRev == Int64(rev) })
     }
 
     private func hello(rev: Int, count: Int) async {

@@ -604,34 +604,44 @@ pub fn settle(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) {
     settle_report(hub, cfg, why, None);
 }
 
-pub(crate) fn settle_pending(hub: &Arc<Hub>, cfg: &BotConfig, report: &PendingReport) {
-    settle_report(hub, cfg, report.why, Some(report));
+pub(crate) fn settle_pending(hub: &Arc<Hub>, cfg: &BotConfig, report: &PendingReport) -> bool {
+    settle_report(hub, cfg, report.why, Some(report))
 }
 
-fn settle_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy, pending: Option<&PendingReport>) {
-    let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return };
+enum ReportAttempt {
+    Obsolete,
+    Retry,
+    Queued,
+}
+
+fn settle_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy, pending: Option<&PendingReport>) -> bool {
+    let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return true };
     let asked = tasks::change(hub, bot, |tasks| {
         let task = tasks::of_thread_mut(tasks, &cfg.id);
-        let Some(task) = task.filter(|task| task.settling.is_none()) else { return Ok(false) };
+        let Some(task) = task.filter(|task| task.settling.is_none()) else { return Ok(ReportAttempt::Obsolete) };
         if pending.is_some_and(|report| !report.matches(task) || thread::unheard(&hub.store, &cfg.id)) {
-            return Ok(false);
+            return Ok(ReportAttempt::Obsolete);
         }
         if !ask_for_report(hub, cfg, why) {
-            return Ok(false);
+            return Ok(ReportAttempt::Retry);
         }
         task.settling = Some(Settling::now(why));
-        Ok(true)
+        Ok(ReportAttempt::Queued)
     });
     match asked {
-        Ok(true) => {
+        Ok(ReportAttempt::Queued) => {
             settled_event(hub, cfg, why, "asked");
             if pending.is_some_and(|report| report.deferred_by_workflow) {
                 analytics::capture(hub, Event::ThreadBackgroundWorkflowReportRecovered, serde_json::Map::new());
             }
+            true
         }
-        Ok(false) => {}
-        Err(error) => host_error!(hub, "couldn't ask a thread for its report", thread = %cfg.id,
-            error = format!("{error:#}")),
+        Ok(ReportAttempt::Obsolete) => true,
+        Ok(ReportAttempt::Retry) => false,
+        Err(error) => {
+            host_error!(hub, "couldn't ask a thread for its report", thread = %cfg.id, error = format!("{error:#}"));
+            false
+        }
     }
 }
 
@@ -1263,6 +1273,47 @@ mod tests {
         let failed = task();
         assert_eq!((failed.status, failed.failure), (Status::Failed, Some(Failure::NoReport)));
         assert!(failed.result.is_some_and(|r| r.contains(&said)));
+    }
+
+    #[tokio::test]
+    async fn a_report_request_can_retry_when_its_message_could_not_be_saved() {
+        use crate::chat::calls::context::tests::bot;
+        use crate::remote::identity::Identity;
+        use std::time::Instant;
+
+        let dir = std::env::temp_dir().join(format!("codync-report-save-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("test.db");
+        let hub =
+            Hub::new(Store::open(&db).unwrap(), "h".into(), Identity::load_or_create(&dir).unwrap(), "t".into(), 0);
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).unwrap();
+        hub.store.save_bot(&thread).unwrap();
+        put_working_for_test(&hub.store, "b1", &thread.id);
+        let mut receiver = hub.attach_bot_for_test(&thread.id);
+        let report = pending_report(&hub.store, &thread, SettleWhy::BackgroundEnded, Instant::now(), true).unwrap();
+        let connection = rusqlite::Connection::open(&db).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TRIGGER reject_report BEFORE INSERT ON entries
+             WHEN NEW.bot_id = 'thread-1' AND NEW.kind = 'user'
+             BEGIN SELECT RAISE(ABORT, 'fixture rejected an entry'); END;",
+            )
+            .unwrap();
+
+        assert!(!settle_pending(&hub, &thread, &report));
+        assert!(tasks::load(&hub.store, "b1")[0].settling.is_none());
+        assert!(receiver.try_recv().is_err());
+        connection.execute_batch("DROP TRIGGER reject_report;").unwrap();
+
+        assert!(settle_pending(&hub, &thread, &report));
+        assert!(settle_pending(&hub, &thread, &report));
+        assert!(matches!(receiver.try_recv(), Ok(Cmd::Send { .. })));
+        assert!(receiver.try_recv().is_err());
+        assert!(tasks::load(&hub.store, "b1")[0].settling.is_some());
+        drop(connection);
+        drop(hub);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]

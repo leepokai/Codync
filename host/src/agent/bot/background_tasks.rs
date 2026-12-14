@@ -192,8 +192,13 @@ impl Actor {
         if self.turn.is_some() || !self.queue.is_empty() || self.runs_in_background() || self.held() {
             return;
         }
-        work::settle_pending(&self.hub, &self.cfg, &report);
-        self.hub.set_runtime(&self.cfg.id, |r| r.pending_report = None);
+        if work::settle_pending(&self.hub, &self.cfg, &report) {
+            self.hub.set_runtime(&self.cfg.id, |runtime| {
+                if runtime.pending_report.as_ref() == Some(&report) {
+                    runtime.pending_report = None;
+                }
+            });
+        }
     }
 
     /// The agent began a turn by itself (to answer what its background work said as it ended): while no turn of the

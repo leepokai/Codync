@@ -137,6 +137,8 @@ pub struct WorkTask {
     pub from_plan: Option<FromPlan>,
     /// What keeps a plan's agent from changing anything (`hold`).
     pub hold: Option<Hold>,
+    /// Why the OS sandbox doesn't hold a plan's agent on this computer (`sandboxReason`).
+    pub sandbox_reason: Option<String>,
     /// A plan's start card waits for the user (`startCard`).
     pub start_card: bool,
     /// A plan whose turn ended with no work started from it yet: still open, never done (`planOpen`).
@@ -192,7 +194,12 @@ pub enum Hold {
     Gate,
     /// The agent can't be held: it works on a throwaway copy of the folder.
     Copy,
+    /// The OS sandbox: the agent keeps its usual mode, and nothing it runs can change the folder.
+    Sandbox,
 }
+
+/// The line a plan thread shows where the OS sandbox doesn't hold it (a catalog phrase).
+pub const UNISOLATED: &str = "Plan threads aren't isolated by the OS sandbox on this computer: {reason}";
 
 impl Hold {
     /// What holds it, as the apps explain the read-only line (a catalog phrase).
@@ -204,6 +211,7 @@ impl Hold {
                 "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes \
                  reaches your files."
             }
+            Self::Sandbox => "The OS sandbox keeps it from changing your files, and the agent works in its usual mode.",
         }
     }
 }
@@ -330,6 +338,7 @@ impl WorkTask {
                 .collect(),
             from_plan: FromPlan::deserialize(&v["fromPlan"]).ok(),
             hold: Hold::deserialize(&v["hold"]).ok(),
+            sandbox_reason: v["sandboxReason"].as_str().filter(|r| !r.is_empty()).map(str::to_owned),
             start_card: v["startCard"] == true,
             plan_open: v["planOpen"] == true,
             card: TaskCard::deserialize(&v["card"]).ok(),
@@ -344,12 +353,6 @@ impl WorkTask {
     /// The share of its thread's context window in use, 0 to 100, when its agent says.
     pub fn context_percent(&self) -> Option<u64> {
         self.context.map(|(used, size)| crate::chat::work::context_use::percent(used, size))
-    }
-
-    /// The user may rename it (`renameWork`): the bot's own work and the user's threads, not a routine's run or another
-    /// bot's request, whose owner named it.
-    pub fn can_rename(&self) -> bool {
-        self.source.is_none()
     }
 
     /// When it goes out again by itself, while it waits for a usage limit to reset (`wait.kind` `limitReset`).

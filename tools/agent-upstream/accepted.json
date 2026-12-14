@@ -32,6 +32,10 @@
         "mcp": {
           "reason": "Codync's MCP tools sit behind Grok's own search_tool / use_tool, not in the model's tool list by name, a row of docs/upstream-agents/grok-build.md",
           "match": "no /read_memory\\$/u tool among"
+        },
+        "plan": {
+          "reason": "the sandbox refuses the write (Read-only file system), but save_plan sits behind Grok's own search_tool / use_tool like every Codync MCP tool, so the scripted model can't call it by name, a row of docs/upstream-agents/grok-build.md",
+          "match": "^the plan thread ended \\w+ without a plan: .*no /save_plan\\$/u tool among"
         }
       }
     },
@@ -62,8 +66,8 @@
       "mode": "default",
       "known": {
         "mcp": {
-          "reason": "Codync's MCP tools sit behind Antigravity's own call_mcp_tool, not in the model's tool list by name, a row of docs/upstream-agents/antigravity.md",
-          "match": "no /read_memory\\$/u tool among"
+          "reason": "the check calls Codync's MCP tools through Antigravity's own call_mcp_tool, whose result Antigravity sends back in a model turn the mock reads as empty, so the memory never reaches the scripted model, a row of docs/upstream-agents/antigravity.md",
+          "match": "the call didn.t bring the memory back: done without the memory: *(\\n|$)"
         },
         "stop-subagent": {
           "reason": "the registry build is agy itself since 1.5.29, and agy acp never runs the subagent's command, so the stop has nothing to stop, a row of docs/upstream-agents/antigravity.md",

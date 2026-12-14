@@ -7,6 +7,20 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.63.0
+### zh-Hant
+- 在 Mac 和 Linux 上，計畫 thread 由作業系統沙箱保持唯讀，Antigravity 的計畫也能存下了；無法用沙箱時會說明原因。
+- 例行任務的執行現在跟一般 thread 一樣：可以寫訊息給它、改名、換模型或權限。
+- Antigravity 新增 Turbo（agy 官方的 --dangerously-skip-permissions）。Codync 不再代它按「允許」：Bypass permissions 的 bot 改用 Turbo，不能用的改回預設模式。
+- Codex bot 設成「問我」時照 Codex 自己的模式開始；Codex 的選擇題和使用工具前的詢問會出現成卡片。
+- 修正：以 / 指令開頭的訊息換行後縮排錯位。
+### en-US
+- On a Mac and Linux, plan threads are held read only by the OS sandbox, and Antigravity's plans save again.
+- A routine's run is now a thread: write to it, rename it, change its model or permissions.
+- Antigravity gets Turbo (agy's own --dangerously-skip-permissions); Codync no longer approves its requests.
+- Codex bots on Ask me start in Codex's own mode; its questions and tool approvals wait on a card.
+- Fixed: wrapped lines of a / command message indented beside its tag.
+
 ## 2.62.0
 ### zh-Hant
 - Bot 分享的 PDF 和文字檔（含程式碼、Markdown）點一下就能在 App 裡預覽，不用先下載。
@@ -27,6 +41,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 返回清單時保留搜尋；鍵盤的搜尋鍵會收起鍵盤；選好模型後按一次返回就關閉面板。
 - TalkBack 會分開朗讀面板、對話框與顏色選單裡的每個項目；送出的訊息會平順地滑上去。
 - 模型面板上方的備援提示縮成一行：被代替的登入用它的圖示表示，只寫原因與重置時間，旁邊直接「切回」，不再重複寫出 email。
+- 在「連接器與技能」點一下已安裝的連接器，就能看到它的來源、登入方式、工具和最近的錯誤；金鑰被拒或登入結束時會顯示「重新連線」，不再看起來正常。
 
 ### en-US
 - Tap a PDF or text file a bot shared (code and Markdown too) to preview it in the app, without downloading it first.
@@ -47,6 +62,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Lists keep their search on Back.
 - TalkBack reads sheets and dialogs item by item.
 - The fallback note at the top of the model panel is now one line: the login it stands in for shows as its icon, with the reason, its reset time and Switch back, without repeating the email.
+- Tap an installed connector in Connectors & skills to see where it came from, how it signs in, its tools and its last error. A connector whose key was refused or whose sign-in ended now shows Reconnect instead of looking fine.
 
 ## 2.60.0
 ### zh-Hant

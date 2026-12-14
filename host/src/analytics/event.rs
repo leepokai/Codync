@@ -115,6 +115,12 @@ pub enum Event {
     SideAsked,
     /// A `/side` question ended: the throwaway agent answered, the harness can't run without tools, or it failed.
     SideAnswered,
+    /// A plan thread's agent started in the OS sandbox (`sandbox`): its kind (`plan`), backend and support.
+    SandboxStarted,
+    /// An agent's sandbox couldn't be set up, so its turn didn't start: the kind and the failure's category.
+    SandboxStartFailed,
+    /// Locked paths a sandboxed agent changed were put back after its turn (Linux): how many.
+    SandboxLockRestored,
     /// A dreaming run failed (`chat::memory::dream`): its category and how many runs in a row have (#772).
     DreamFailed,
     /// A dreaming run ended (`chat::memory::dream`): its outcome, what it wrote, how long it took.
@@ -128,6 +134,9 @@ pub enum Event {
     MemoryImported,
     /// A bot's new Codex session was put in Codex's own Codync section, or wasn't (`agent::bot::codex_section`).
     CodexSessionFiled,
+    /// A bot's Codex session opened, in the mode Codex's own config gave it (`agent::bot::modes`): a Codync-picked
+    /// preset there would be the bug where every Codex session opened in Auto review.
+    CodexSessionOpened,
     QueuedMessageRemoved,
     /// Edit on a queued message (`recallQueued`): back to the message box, or too late.
     QueuedMessageRecalled,
@@ -165,7 +174,7 @@ pub enum Event {
     /// A bot's agent stopped to give back what it held (`agent::bot::lifecycle`).
     AgentRetired,
     /// A bot's idle agent stayed because something it started runs detached (`agent::bot::lifecycle`), once per
-    /// process; Claude Code's git watcher counted as that until 2.62.1.
+    /// process; Claude Code's git watcher counted as that until 2.63.0.
     AgentIdleHeld,
     /// The registry OpenCode standing in for an installed 1.x was told to import `auth.json`'s logins again, or
     /// couldn't be (`agent::bot::opencode_logins`, fixed in 2.57.3): `outcome`.
@@ -183,6 +192,13 @@ pub enum Event {
     /// (`cli`/`registry`, `none` when no candidate started for a bot or one-shot) and, unless on the CLI, `fallback`
     /// (why not the CLI: [`Fallback`](codync_agent::backends::antigravity::Fallback)). Usage readings aren't counted.
     AgentServerStarted,
+    /// A Turbo-mode Antigravity launch started, failed, or was refused before prompt dispatch
+    /// (`outcome`: `started`/`failed`/`refused`; `error` or `reason`, never content or paths).
+    TurboLaunch,
+    /// Once, on the first start of a host without Codync's former Antigravity Bypass permissions
+    /// (`agent::bypass_to_turbo`): how many saved bots (and their threads' setting) went on as Turbo (`turbo`) and how
+    /// many bots moved to Antigravity's Default mode because Turbo can't run for them (`default`). Counts only.
+    BypassMigrated,
     /// Memory's revision moved since a session last heard it (`chat::memory::change_notice`): `outcome` `sent` (one
     /// line naming the files) or `unchanged` (nothing it sees changed, nothing said); `held` when a session taken
     /// up again kept what it heard over its older instructions (`chat::memory::reopened`, fixed in 2.57.1).
@@ -303,6 +319,10 @@ pub enum Event {
     /// (`connector`: catalog name or `custom`; `reason`: `no_refresh_token` | `revoked` | `unregistered` | `keeper`;
     /// `market::oauth::end`). `no_refresh_token` on a server that offers `offline_access` was fixed in 2.62.0.
     ConnectorSignInEnded,
+    /// What a remote connector's server answered changed (`market::health`): `state` `ok` | `rejected` | `failed`,
+    /// `from` the state before (null: nothing recorded), `status` the HTTP status, `connector` catalog name or
+    /// `custom`. `from` `rejected` to `ok` is a server taking the same credential back (a Reconnect clears the record first).
+    ConnectorHealthChanged,
     /// A task's turn couldn't go on until the user signs in to its agent, so it waits for them (`agent`, `source`).
     WorkNeedsSignIn,
     /// A new bot's agent said it isn't signed in, so its chat asks to sign in before the first message (`agent`;
@@ -452,6 +472,9 @@ pub enum Event {
     ConnectorRemoved,
     ConnectorUpdated,
     ConnectorSigninStarted,
+    /// An installed connector's page opened (`connectorDetails`): `source`, `signIn`, `needsReconnect`, `tools`
+    /// (whether its fresh start listed them).
+    ConnectorDetailsOpened,
     SkillInstalled,
     SkillRemoved,
     SkillWritten,
@@ -625,6 +648,8 @@ impl Event {
             Self::NeedsYouOpened => "needs_you_opened",
             Self::BotCreated => "bot_created",
             Self::BotUpdated => "bot_updated",
+            Self::TurboLaunch => "turbo_launch",
+            Self::BypassMigrated => "bypass_migrated",
             Self::BotsReordered => "bots_reordered",
             Self::SectionRenamed => "section_renamed",
             Self::ComputerRenamed => "computer_renamed",
@@ -647,12 +672,16 @@ impl Event {
             Self::PlanWorkStarted => "plan_work_started",
             Self::SideAsked => "side_asked",
             Self::SideAnswered => "side_answered",
+            Self::SandboxStarted => "sandbox_started",
+            Self::SandboxStartFailed => "sandbox_start_failed",
+            Self::SandboxLockRestored => "sandbox_lock_restored",
             Self::DreamFailed => "dream_failed",
             Self::DreamRan => "dream_ran",
             Self::MemoryTool => "memory_tool",
             Self::MemoryEdited => "memory_edited",
             Self::MemoryImported => "memory_imported",
             Self::CodexSessionFiled => "codex_session_filed",
+            Self::CodexSessionOpened => "codex_session_opened",
             Self::QueuedMessageRemoved => "queued_message_removed",
             Self::QueuedMessageRecalled => "queued_message_recalled",
             Self::TurnStopped => "turn_stopped",
@@ -732,6 +761,7 @@ impl Event {
             Self::ProjectMcpFailed => "project_mcp_failed",
             Self::ConnectorUnavailable => "connector_unavailable",
             Self::ConnectorSignInEnded => "connector_sign_in_ended",
+            Self::ConnectorHealthChanged => "connector_health_changed",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::SignInAskedBeforeFirst => "sign_in_asked_before_first",
             Self::ConnectionRequestExpired => "connection_request_expired",
@@ -801,6 +831,7 @@ impl Event {
             Self::ConnectorRemoved => "connector_removed",
             Self::ConnectorUpdated => "connector_updated",
             Self::ConnectorSigninStarted => "connector_signin_started",
+            Self::ConnectorDetailsOpened => "connector_details_opened",
             Self::SkillInstalled => "skill_installed",
             Self::SkillRemoved => "skill_removed",
             Self::SkillWritten => "skill_written",

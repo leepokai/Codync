@@ -988,13 +988,13 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     #expect([75.0, 75.5, 99.9, 100].map(PlanRing.Level.init(percent:)) == [.low, .near, .near, .exhausted])
 }
 
-@Test func aThreadsHeaderOffersTryAgainAfterAFailureAndOnlyRoutinesAndRequestsKeepTheirNames() {
+@Test func aThreadsHeaderOffersTryAgainAfterAFailureAndOnlyRequestsKeepTheirNames() {
     let failed = task("a", .failed)
     #expect(WorkSections([failed]).quickAction(for: failed, maxThreads: nil) == .retry)
     let working = task("b", .working)
     #expect(WorkSections([working]).quickAction(for: working, maxThreads: nil) == nil, "Stop is the composer's")
     #expect(failed.canRename)
-    #expect(!task("c", .failed, source: WorkTask.Source(.routine, id: "r")).canRename)
+    #expect(task("c", .failed, source: WorkTask.Source(.routine, id: "r")).canRename, "a routine's run, as any thread")
 }
 
 @Test func aBoxHeldForUsageSaysSo() {

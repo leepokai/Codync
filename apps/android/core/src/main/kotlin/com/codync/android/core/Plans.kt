@@ -52,19 +52,24 @@ data class FromPlan(val task: String, val version: Int) {
 
 /**
  * What keeps a plan thread read only (its row's `hold`), and the words a tap on its read-only line explains it with:
- * the agent's own read-only mode with Codync's check, Codync answering every request, or a throwaway copy of the folder.
+ * the agent's own read-only mode with Codync's check, Codync answering every request, a throwaway copy of the folder, or
+ * the OS sandbox (the agent in its usual mode).
  */
 @Serializable
 enum class PlanHold(val wire: String, val explanation: String) {
     @SerialName("mode") Mode("mode", "The agent's read-only mode and Codync's check keep it from changing anything."),
     @SerialName("gate") Gate("gate", "Codync answers every request it makes: only reading and read-only commands go through."),
     @SerialName("copy") Copy("copy",
-        "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes reaches your files.");
+        "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes reaches your files."),
+    @SerialName("sandbox") Sandbox("sandbox", "The OS sandbox keeps it from changing your files, and the agent works in its usual mode.");
 
     companion object {
         fun of(wire: String?): PlanHold? = entries.firstOrNull { it.wire == wire }
     }
 }
+
+/** The line a plan adds where the OS sandbox doesn't hold it on this computer (a phrase to look up; `{reason}`: the host's words). */
+const val PLAN_UNISOLATED = "Plan threads aren't isolated by the OS sandbox on this computer: {reason}"
 
 /** A plan's text as `readPlan` answers it: the [version] asked for (the latest by default), and every version, newest first. */
 @Serializable

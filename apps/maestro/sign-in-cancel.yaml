@@ -19,6 +19,13 @@ tags:
       - launchApp:
           appId: com.pokai.Codync.android.dev
           clearState: true
+# The sign-in buttons stay disabled until the sign-in service has loaded (`AccountSession.isReady`), over the network:
+# a tap before that does nothing, and the system's question never comes (CI, "Cancel" not found).
+- extendedWaitUntil:
+    visible:
+      text: "Continue with Google"
+      enabled: true
+    timeout: 60000
 - tapOn: "Continue with Google"
 - runFlow:
     when:

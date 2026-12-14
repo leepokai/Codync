@@ -86,7 +86,7 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
   const backend = setup.backend ?? bot?.backend ?? ready.find((b) => b.id === 'claude')?.id ?? ready[0]?.id ?? ''
   // Another agent than the bot's starts on its default login.
   const loginProfile = setup.loginProfile !== undefined ? setup.loginProfile || null : backend === bot?.backend ? bot.loginProfile ?? null : null
-  const models = useAgentModels(backend, loginProfile)
+  const models = useAgentModels(backend, loginProfile, bot?.id ?? null)
   // A host that can't start a thread on a login is sent none: each agent stays on its default login, the bot's on its own.
   const logins = store.startsThreadsOnLogins
   const seats = readySeats({

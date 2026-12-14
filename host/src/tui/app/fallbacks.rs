@@ -100,8 +100,10 @@ impl App {
                 ..Fallback::default()
             });
             f.thread_fallbacks.clone_from(&f.fallbacks);
+            self.want_scoped_modes(&f.bot_id, &f.backend, f.login_profile.as_deref());
         } else if let Some(backend) = self.step_agents().into_iter().next() {
             self.want_models(&backend, None);
+            self.want_scoped_modes(&f.bot_id, &backend, None);
             f.thread_agent = Some(Fallback { backend, ..Fallback::default() });
         }
         let same = f.agent_of(Scope::Threads).0 == f.backend;
@@ -120,6 +122,7 @@ impl App {
         let head = Fallback { backend: backend.clone(), ..Fallback::default() };
         f.thread_fallbacks = crate::agent::fallback::chain::behind_step(std::mem::take(&mut f.thread_fallbacks), &head);
         self.want_models(&backend, None);
+        self.want_scoped_modes(&f.bot_id, &backend, None);
         f.thread_agent = Some(Fallback { backend, ..Fallback::default() });
     }
 
@@ -143,6 +146,7 @@ impl App {
         let head = agent.clone();
         f.thread_fallbacks = crate::agent::fallback::chain::behind_step(std::mem::take(&mut f.thread_fallbacks), &head);
         self.want_models(&head.backend, head.login_profile.as_deref());
+        self.want_scoped_modes(&f.bot_id, &head.backend, head.login_profile.as_deref());
     }
 
     /// The step "+ add" adds, on the agent's default model: the chain's own agent on a login the chain doesn't have

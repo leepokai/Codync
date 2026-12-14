@@ -72,9 +72,21 @@ class ModeChoiceTest {
             ModeChoice.choices("auto", claude).first.map { it.icon })
         assertEquals(listOf("hand.raised", "checkmark.shield"), ModeChoice.choices(null, plain).first.map { it.icon })
         assertEquals("eye", selected("read-only", codex).icon)
+        // Antigravity's Turbo (its launch flag, offered under the id of a mode that never asks) warns the same way.
+        val agy = AgentModels(emptyList(), modes = listOf(AgentMode("auto", "Auto"), AgentMode("bypassPermissions", "Turbo")))
+        assertEquals("exclamationmark.shield", ModeChoice.choices("bypassPermissions", agy).second.icon)
     }
 
-    @Test fun anotherAgentKeepsThePickedMode() {
+    @Test fun aBotsPermissionMenuIsTheLiveListWithItsTurboAdded() {
+        val scoped = AgentModels(emptyList(), modes = listOf(AgentMode("auto", "Auto"), AgentMode("bypassPermissions", "Turbo")))
+        val refreshed = AgentModels(emptyList(), modes = listOf(AgentMode("auto", "Auto"), AgentMode("plan", "Plan")))
+        assertEquals(listOf("auto", "plan", "bypassPermissions"), refreshed.withTurbo(scoped).modes?.map { it.id })
+        assertEquals("no Turbo offered: the list as it is", refreshed, refreshed.withTurbo(null))
+        val claude = AgentModels(emptyList(), modes = listOf(AgentMode("bypassPermissions", "Bypass permissions")))
+        assertEquals("an agent's own mode by that id stays", claude, claude.withTurbo(scoped))
+    }
+
+        @Test fun anotherAgentKeepsThePickedMode() {
         // One that lacks it runs its stand-in, never Auto for it.
         assertEquals("plan", BotDraft(name = "Bot", mode = "plan").withAgent(Login("codex")).mode)
         assertEquals(null, BotDraft(name = "Bot", mode = null).withAgent(Login("codex")).mode)

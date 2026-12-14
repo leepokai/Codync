@@ -214,7 +214,9 @@ fn mounts(policy: &Policy) -> Result<Vec<OsString>, Error> {
 fn masks(policy: &Policy) -> Result<Vec<PathBuf>, Error> {
     let mut out: Vec<PathBuf> = Vec::new();
     for hidden in &policy.hidden {
-        if std::fs::symlink_metadata(hidden).is_ok() {
+        // Only a path that doesn't exist needs its folder covered: one this user can't even look at (a root-only
+        // `/run/podman`) is out of the tree's reach as it is, and its folder can't be listed to cover it.
+        if !std::fs::symlink_metadata(hidden).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
             continue;
         }
         let Some(parent) = hidden.ancestors().skip(1).find(|a| std::fs::symlink_metadata(a).is_ok()) else {
@@ -261,6 +263,19 @@ fn mask(policy: &Policy, path: &Path, meta: &std::fs::Metadata) -> Result<Vec<Os
         out.extend([if writable { "--bind" } else { "--ro-bind" }.into(), child.clone().into(), child.into()]);
     }
     Ok(out)
+}
+
+/// Whether locked `path` (resolved) gets its own read-only mount that no rename inside the tree can move: it exists,
+/// isn't a symlink, and sits straight inside a writable root that is itself a mount no rename can move (not inside
+/// another writable root, or straight inside one: a plain folder between them would move both mounts with it).
+pub(crate) fn mounts_read_only(path: &Path, policy: &Policy) -> bool {
+    let fixed = |root: &Path| {
+        policy.writable.iter().all(|outer| !root.starts_with(outer) || outer == root || root.parent() == Some(outer))
+    };
+    nearest(path, policy) == Some(Rule::Write)
+        && path.parent().is_some_and(|parent| policy.writable.iter().any(|w| w == parent) && fixed(parent))
+        && std::fs::symlink_metadata(path).is_ok_and(|m| !m.file_type().is_symlink())
+        && !crosses_writable_symlink(path, &policy.writable)
 }
 
 fn under(path: &Path, roots: &[PathBuf]) -> bool {

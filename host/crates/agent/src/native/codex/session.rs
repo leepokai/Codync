@@ -3,8 +3,9 @@
 //! as requests.
 
 use super::Reader;
-use super::config::{self, Config, Preset};
+use super::config::{self, Config};
 use super::input;
+use super::question;
 use crate::acp::{AUTH_REQUIRED, Acp, Incoming, Request};
 use crate::events::{Event, ToolCall, ToolContent, TurnEnd, TurnOutcome};
 use crate::native::serve::{Client, INTERNAL_ERROR, INVALID_PARAMS, RpcError};
@@ -71,7 +72,8 @@ pub struct Session {
 /// Settings the client changed since the last turn.
 #[derive(Default)]
 struct Changes {
-    mode: Option<Preset>,
+    /// What puts the thread in the mode the client picked (`Config::switch`).
+    mode: Option<Value>,
     model: Option<String>,
     effort: Option<String>,
 }
@@ -79,7 +81,7 @@ struct Changes {
 impl Changes {
     /// Takes back `unsent` changes for the next turn, where the client hasn't made newer ones meanwhile.
     fn keep_newer(&mut self, unsent: Self) {
-        self.mode = self.mode.or(unsent.mode);
+        self.mode = self.mode.take().or(unsent.mode);
         self.model = self.model.take().or(unsent.model);
         self.effort = self.effort.take().or(unsent.effort);
     }
@@ -230,10 +232,8 @@ impl Session {
     /// `turn/start`'s params, with what the client `changed` since the last turn (Codex keeps it for later turns).
     fn turn_params(&self, prompt: &Value, changed: &Changes) -> Value {
         let mut params = json!({"threadId": self.id, "input": input::user_input(prompt)});
-        if let Some(preset) = changed.mode {
-            params["approvalPolicy"] = preset.approval.into();
-            params["approvalsReviewer"] = preset.reviewer.into();
-            params["sandboxPolicy"] = preset.sandbox_policy();
+        for (key, value) in changed.mode.as_ref().and_then(Value::as_object).into_iter().flatten() {
+            params[key] = value.clone();
         }
         if let Some(model) = &changed.model {
             params["model"] = model.as_str().into();
@@ -321,9 +321,9 @@ impl Session {
     }
 
     pub async fn set_mode(&self, mode: &str) -> Result<(), RpcError> {
-        let preset = Preset::by_id(mode).ok_or_else(|| RpcError::new(INVALID_PARAMS, format!("no mode {mode}")))?;
-        self.config.lock().await.mode = preset;
-        self.changed.lock().await.mode = Some(preset);
+        let params = self.config.lock().await.switch(mode);
+        let params = params.ok_or_else(|| RpcError::new(INVALID_PARAMS, format!("no mode {mode}")))?;
+        self.changed.lock().await.mode = Some(params);
         self.client.update(&self.id, json!({"sessionUpdate": "current_mode_update", "currentModeId": mode})).await?;
         Ok(())
     }
@@ -468,7 +468,7 @@ impl Session {
                 }
             }
             "mcpServer/elicitation/request" => self.elicitation(&params).await,
-            "item/tool/requestUserInput" => json!({"answers": {}}),
+            "item/tool/requestUserInput" => self.user_input(&params).await,
             _ => return,
         };
         if let Err(e) = request.respond(answer).await {
@@ -484,14 +484,35 @@ impl Session {
                 raw.insert(key.to_owned(), params[key].clone());
             }
         }
-        let tool_call = json!({"toolCallId": params["itemId"], "title": title.as_str().unwrap_or(kind),
-            "kind": kind, "status": "pending", "rawInput": raw});
+        self.ask_permission(&params["itemId"], kind, title.as_str().unwrap_or(kind), Value::Object(raw), true).await
+    }
+
+    /// Codex's approval of an MCP tool call (an empty form marked `codex_approval_kind: mcp_tool_call`) as
+    /// `session/request_permission`, its answer as Codex's elicitation reply: once, for the session where Codex offers
+    /// it, refused, or cancelled.
+    async fn tool_approval(&self, params: &Value) -> Value {
+        static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let meta = &params["_meta"];
+        // Titled as other agents title an MCP call, so a plan thread's gate knows Codync's own tools.
+        let tool = meta["tool_name"].as_str().unwrap_or("a tool");
+        let title = format!("{tool} ({} MCP Server)", params["serverName"].as_str().unwrap_or("an"));
+        let id = format!("codex-mcp-approval-{}", ASKED.fetch_add(1, Ordering::Relaxed));
+        let raw = json!({"server": params["serverName"], "tool": meta["tool_name"], "arguments": meta["tool_params"],
+            "message": params["message"]});
+        let picked = self.ask_permission(&id.into(), "other", &title, raw, offers_session(meta)).await;
+        tool_approval_reply(picked.as_deref(), meta)
+    }
+
+    /// Asks the client about one tool call, with "for this session" where `session` offers it: the option picked, `None`
+    /// if cancelled.
+    async fn ask_permission(&self, id: &Value, kind: &str, title: &str, raw: Value, session: bool) -> Option<String> {
+        let tool_call = json!({"toolCallId": id, "title": title, "kind": kind, "status": "pending", "rawInput": raw});
         let option = |id: &str, name: &str, kind: &str| json!({"optionId": id, "name": name, "kind": kind});
-        let options = [
-            option("allow-once", "Yes", "allow_once"),
-            option("allow-always", "Yes, for this session", "allow_always"),
-            option("reject", "No", "reject_once"),
-        ];
+        let mut options = vec![option("allow-once", "Yes", "allow_once")];
+        if session {
+            options.push(option("allow-always", "Yes, for this session", "allow_always"));
+        }
+        options.push(option("reject", "No", "reject_once"));
         let ask = json!({"sessionId": self.id, "toolCall": tool_call, "options": options});
         match self.client.request("session/request_permission", ask).await {
             Ok(answer) if answer["outcome"]["outcome"] == "selected" => {
@@ -501,17 +522,58 @@ impl Session {
         }
     }
 
-    /// An MCP server's form as `elicitation/create`; any other kind is declined.
+    /// An MCP server's form as `elicitation/create`, Codex's approval of an MCP tool call as a permission card; any
+    /// other kind is declined.
     async fn elicitation(&self, params: &Value) -> Value {
         if params["mode"] != "form" || !params["requestedSchema"].is_object() {
             return json!({"action": "decline"});
         }
-        let ask = json!({"sessionId": self.id, "mode": "form", "message": params["message"],
-            "requestedSchema": params["requestedSchema"]});
+        if is_tool_approval(params) {
+            return self.tool_approval(params).await;
+        }
+        self.form(&params["message"], &params["requestedSchema"]).await
+    }
+
+    /// Asks the client to fill a form (`elicitation/create`): its `{action, content}`, `cancel` when it can't.
+    async fn form(&self, message: &Value, schema: &Value) -> Value {
+        let ask = json!({"sessionId": self.id, "mode": "form", "message": message, "requestedSchema": schema});
         match self.client.request("elicitation/create", ask).await {
             Ok(answer) => json!({"action": answer["action"], "content": answer["content"]}),
-            Err(_) => json!({"action": "cancel"}),
+            Err(e) => {
+                tracing::debug!(target: "agent", error = format!("{e:#}"), "asking the client to fill a form");
+                json!({"action": "cancel"})
+            }
         }
+    }
+
+    /// Codex's own questions (`request_user_input`), each put to the user as a form (`question::answers`).
+    async fn user_input(&self, params: &Value) -> Value {
+        question::answers(params, |message, schema| async move { self.form(&message, &schema).await }).await
+    }
+}
+
+/// Whether an MCP elicitation is Codex's own approval of a tool call: marked so, with nothing to fill in.
+fn is_tool_approval(params: &Value) -> bool {
+    params["_meta"]["codex_approval_kind"] == "mcp_tool_call"
+        && params["requestedSchema"]["properties"].as_object().is_none_or(Map::is_empty)
+}
+
+/// Whether Codex's MCP tool approval offers to remember the answer for the session (its `persist`).
+fn offers_session(meta: &Value) -> bool {
+    let persist = &meta["persist"];
+    persist == "session" || persist.as_array().is_some_and(|p| p.iter().any(|m| m == "session"))
+}
+
+/// Codex's reply to its MCP tool approval for the option picked: "for this session" only where its `persist` offers
+/// it (else once); a refusal declines, a cancelled card cancels.
+fn tool_approval_reply(picked: Option<&str>, meta: &Value) -> Value {
+    match picked {
+        Some("allow-always") if offers_session(meta) => {
+            json!({"action": "accept", "content": null, "_meta": {"persist": "session"}})
+        }
+        Some("allow-once" | "allow-always") => json!({"action": "accept", "content": null, "_meta": null}),
+        Some(_) => json!({"action": "decline", "content": null, "_meta": null}),
+        None => json!({"action": "cancel", "content": null, "_meta": null}),
     }
 }
 
@@ -525,19 +587,18 @@ fn decision(picked: Option<&str>) -> &'static str {
     }
 }
 
-/// `thread/start`, `thread/resume` or `thread/fork`'s params: the folder, Codync's MCP servers and `CODEX_CONFIG` as
-/// config, and the preset (Auto review unless the config sets a sandbox, as a plan thread's does).
+/// `thread/start`, `thread/resume` or `thread/fork`'s params: the folder, and Codync's MCP servers and `CODEX_CONFIG`
+/// (a plan thread's read-only sandbox) as config. No approval preset: the thread opens in the one Codex's own config
+/// gives it, and the client switches it to the mode it wants (`session/set_mode`).
 fn thread_params(start: Start<'_>, params: &Value, history: bool) -> Value {
     let mut config = codex_config();
     for (name, server) in input::mcp_servers(&params["mcpServers"]) {
         config.insert(format!("mcp_servers.{name}"), server);
     }
     let mut out = json!({"cwd": params["cwd"], "config": config});
-    if !config.contains_key("sandbox_mode") {
-        let preset = config::PRESETS[1];
-        out["approvalPolicy"] = preset.approval.into();
-        out["approvalsReviewer"] = preset.reviewer.into();
-        out["sandbox"] = preset.sandbox.into();
+    // Inside the app's sandbox Codex runs none of its own (Seatbelt can't nest).
+    if crate::footprint::outer_sandbox() && !config.contains_key("sandbox_mode") {
+        out["sandbox"] = "danger-full-access".into();
     }
     match start {
         Start::New => {}
@@ -604,7 +665,6 @@ fn turn_usage(before: &Value, after: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::native::codex::config::PRESETS;
 
     #[test]
     fn a_turns_usage_is_what_the_threads_totals_grew_by() {
@@ -621,16 +681,38 @@ mod tests {
     }
 
     #[test]
-    fn a_thread_gets_codyncs_servers_and_auto_review_unless_its_config_sets_a_sandbox() {
+    fn a_thread_gets_codyncs_servers_and_opens_in_codexs_own_preset() {
         let params = json!({"cwd": "/w", "mcpServers": [{"name": "chat", "command": "/bin/codync", "args": ["mcp"], "env": []}]});
-        let new = thread_params(Start::New, &params, false);
-        assert_eq!(new["config"]["mcp_servers.chat"]["command"], "/bin/codync");
-        assert_eq!(
-            (new["sandbox"].as_str(), new["approvalsReviewer"].as_str()),
-            (Some("workspace-write"), Some("auto_review"))
-        );
+        for start in [Start::New, Start::Resume("t1"), Start::Fork("t1")] {
+            let opened = thread_params(start, &params, true);
+            assert_eq!(opened["config"]["mcp_servers.chat"]["command"], "/bin/codync");
+            for picked_by_codync in ["approvalPolicy", "approvalsReviewer", "sandbox"] {
+                assert!(opened.get(picked_by_codync).is_none(), "{start:?} sets {picked_by_codync}");
+            }
+        }
         let resumed = thread_params(Start::Resume("t1"), &params, true);
         assert_eq!((resumed["threadId"].as_str(), resumed["excludeTurns"].as_bool()), (Some("t1"), Some(false)));
+    }
+
+    #[test]
+    fn codexs_mcp_tool_approval_is_a_permission_card_and_only_its_offered_session_grant_is_kept() {
+        let approval = json!({"mode": "form", "serverName": "chat", "message": "Allow save_plan?",
+            "requestedSchema": {"type": "object", "properties": {}},
+            "_meta": {"codex_approval_kind": "mcp_tool_call", "tool_name": "save_plan", "persist": ["session", "always"]}});
+        assert!(is_tool_approval(&approval));
+        let mut form = approval.clone();
+        form["requestedSchema"]["properties"] = json!({"name": {"type": "string"}});
+        assert!(!is_tool_approval(&form), "a form with a field is the server's own question");
+        assert!(!is_tool_approval(&json!({"mode": "form", "requestedSchema": {"properties": {}}})));
+
+        let meta = &approval["_meta"];
+        assert_eq!(tool_approval_reply(Some("allow-once"), meta)["action"], "accept");
+        assert_eq!(tool_approval_reply(Some("allow-always"), meta)["_meta"], json!({"persist": "session"}));
+        assert_eq!(tool_approval_reply(Some("allow-always"), &json!({}))["_meta"], Value::Null, "not offered: once");
+        assert!(offers_session(meta) && offers_session(&json!({"persist": "session"})));
+        assert!(!offers_session(&json!({"persist": "always"})), "no card option it would quietly drop");
+        assert_eq!(tool_approval_reply(Some("reject"), meta)["action"], "decline");
+        assert_eq!(tool_approval_reply(None, meta)["action"], "cancel");
     }
 
     #[test]
@@ -642,10 +724,14 @@ mod tests {
 
     #[test]
     fn a_turn_codex_refused_keeps_its_changes_for_the_next_unless_newer_ones_came() {
-        let unsent = Changes { mode: Some(PRESETS[0]), model: Some("gpt-a".into()), effort: Some("low".into()) };
+        let unsent = Changes {
+            mode: Some(json!({"approvalPolicy": "never"})),
+            model: Some("gpt-a".into()),
+            effort: Some("low".into()),
+        };
         let mut since = Changes { model: Some("gpt-b".into()), ..Changes::default() };
         since.keep_newer(unsent);
-        assert_eq!(since.mode, Some(PRESETS[0]));
+        assert_eq!(since.mode, Some(json!({"approvalPolicy": "never"})));
         assert_eq!(since.model.as_deref(), Some("gpt-b"), "the newer choice wins");
         assert_eq!(since.effort.as_deref(), Some("low"));
     }

@@ -75,13 +75,7 @@ pub fn target(hub: &Hub, bot: &str, id: &str) -> Option<Target> {
 
 /// What `task` of bot `cfg` is to an app's call.
 fn target_of(hub: &Hub, cfg: &BotConfig, task: &Task) -> Target {
-    let level = task.started_by.as_ref().map_or_else(
-        || {
-            let run = task.setup.over(&crate::agent::fallback::threads(cfg));
-            Level::of_setup(run.mode.as_deref())
-        },
-        |by| by.level,
-    );
+    let level = level_of(cfg, task);
     Target {
         title: task.title.clone(),
         status: if tasks::asks_user(hub, task) { Status::NeedsYou } else { task.status },
@@ -93,6 +87,23 @@ fn target_of(hub: &Hub, cfg: &BotConfig, task: &Task) -> Target {
         ended_at: task.ended_at,
         own: task.source.own(),
     }
+}
+
+/// The level `task` of bot `cfg` works at: an app's thread, its app's; a routine's run, the bot's own (Allow: it runs
+/// as the bot, with its `routines` and `team` tools); another, what its setup lets it do (`Level::of_setup`). The one
+/// rule for what an app may act on and for which threads one may message (`peer::level`), so neither an app nor a
+/// thread below Allow can have a run act for it.
+pub(super) fn level_of(cfg: &BotConfig, task: &Task) -> Level {
+    if task.source.is_routine() {
+        return Level::Allow;
+    }
+    task.started_by.as_ref().map_or_else(
+        || {
+            let run = task.setup.over(&crate::agent::fallback::threads(cfg));
+            Level::of_setup(run.mode.as_deref())
+        },
+        |by| by.level,
+    )
 }
 
 /// How many of the threads `client` started are not over yet, on the whole computer.

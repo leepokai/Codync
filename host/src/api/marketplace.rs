@@ -37,6 +37,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 }
                 Ok(remote && changed)
             })?;
+            // A new key starts over: the check below (or the next message) says how it goes.
+            market::health::clear(&hub.store, id);
             let ready = market::verify::verify(&hub.store, id, hub.port).await;
             // A new revision already stopped the bots' running proxies, even when the check fails.
             if ready.is_ok() || rotated {
@@ -89,6 +91,29 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "connectorInfo" => market::connector_info(&hub.store, str_arg(&b, "registryName")?).await?,
         "connectorRequestFinish" => market::requests::finish(hub, &b).await?,
+        "connectorDetails" => market::details::details(&hub.store, str_arg(&b, "id")?, hub.port).await?,
+        // `codync-host mcp remote` telling what the server answered, when that differs from what's recorded.
+        "connectorHealth" => {
+            let state = serde_json::from_value(b["state"].clone())
+                .map_err(|_| anyhow!("`state` is `ok`, `rejected` or `failed`"))?;
+            let status = b["status"].as_u64().and_then(|s| u16::try_from(s).ok());
+            let id = str_arg(&b, "id")?;
+            let change = market::health::record_in(
+                &hub.store,
+                id,
+                str_arg(&b, "authRevision")?,
+                b["epoch"].as_u64(),
+                state,
+                status,
+            )?;
+            // Analytics names a catalog connector, `custom` for one added by hand: never its URL.
+            let connector = market::connectors(&hub.store)?
+                .into_iter()
+                .find(|c| c.id == id)
+                .and_then(|c| c.registry_name)
+                .unwrap_or_else(|| "custom".into());
+            json!({"changed": change.is_some(), "from": change.and_then(|c| c.from), "state": state, "status": status, "connector": connector})
+        }
         "connectorVerify" => market::verify::verify(&hub.store, str_arg(&b, "id")?, hub.port).await?,
         "composioCall" => {
             json!({"result": market::composio::call(&hub.store, str_arg(&b, "botId")?, str_arg(&b, "name")?, &b["arguments"]).await?})

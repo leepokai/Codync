@@ -47,6 +47,13 @@ struct BotDetailsView: View {
     @State private var memorySection: MemoryCard.Section = .bot
     /// The task whose thread chat is pushed over the pages.
     @State private var thread: WorkTask?
+    /// Where the pages' one scroll is, and the height of the avatar and name above the tabs: scrolled past it, the tabs
+    /// are pinned and the page has scrolled under them.
+    @State private var scroll = ScrollPosition(edge: .top)
+    @State private var identityHeight: CGFloat = 0
+    @State private var underTabs = false
+    /// Counts a blank sheet once it has stayed a moment (`detailsPageOutOfView`).
+    @State private var outOfView: Task<Void, Never>?
 
     init(botId: String, request: DetailsRequest, openCard: ((WorkTask) -> Void)? = nil, openArtifact: @escaping (ArtifactTarget) -> Void) {
         self.botId = botId
@@ -78,18 +85,37 @@ struct BotDetailsView: View {
     private var pages: some View {
         ScrollView {
             LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
-                if let bot { identity(bot) }
+                if let bot {
+                    identity(bot).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { identityHeight = $0 }
+                }
                 Section {
                     page.padding(.top, 12)
                         .environment(\.cardStyle, .outlined)
                         .environment(\.noteLines, 2)
                 } header: {
-                    tabs
+                    // The tabs are pinned, so out of view the sheet is blank: its scroll sits past the page's end. The
+                    // frame between picking a page and the scroll back is blank too, so only one that stays counts.
+                    tabs.onScrollVisibilityChange(threshold: 0.01) { shown in
+                        outOfView?.cancel()
+                        guard !shown else { return }
+                        outOfView = Task {
+                            try? await Task.sleep(for: .seconds(1))
+                            if !Task.isCancelled { Analytics.shared.capture(.detailsPageOutOfView) }
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 24)
         }
+        .scrollPosition($scroll)
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > identityHeight } action: {
+            underTabs = $1
+        }
+        // The pages share one scroll: a page (or memory section) picked while the last one was scrolled far down
+        // starts at its own top, under the pinned tabs, not at the old offset past its end (a blank sheet until scrolled).
+        .onChange(of: tab) { toPageTop() }
+        .onChange(of: memorySection) { toPageTop() }
         .scrollDismissesKeyboard(.interactively)
         .background(Palette.background)
         .tracked(.screenViewed(.botDetails))
@@ -102,6 +128,10 @@ struct BotDetailsView: View {
         .onAppear { presence.shown = true }
         .onDisappear { presence.shown = false }
         .codyncSheet(item: $template) { BotTemplateView(draft: $0.draft) }
+    }
+
+    private func toPageTop() {
+        if underTabs { scroll.scrollTo(y: identityHeight) }
     }
 
     /// The pages' tabs (and the memory page's own), pinned under the corner buttons while the page scrolls.

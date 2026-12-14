@@ -96,6 +96,18 @@ pub(crate) fn profile(policy: &Policy) -> (String, Vec<(String, PathBuf)>) {
             ),
         });
     }
+    // The folders between a hidden path and a path revealed inside it can be looked up (stat, realpath), never listed
+    // or read: a program resolving its own folder walks them (Node's realpath fails on the first it can't stat).
+    let revealed = policy.readable.iter().chain(&policy.writable);
+    for (hidden, inside) in policy.hidden.iter().flat_map(|h| revealed.clone().map(move |p| (h, p))) {
+        if inside == hidden || !inside.starts_with(hidden) {
+            continue;
+        }
+        for ancestor in inside.ancestors().skip(1).take_while(|a| a.starts_with(hidden)) {
+            let key = param("ABOVE", ancestor);
+            sections.push(format!("(allow file-read-metadata (literal (param \"{key}\")))"));
+        }
+    }
     for root in &policy.writable {
         // A writable root can't be renamed away and replaced while the next sandbox is built from its path.
         let key = param("ROOT", root);

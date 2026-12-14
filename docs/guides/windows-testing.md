@@ -228,6 +228,15 @@ none), and the VM reaches every IPv4 address of the Mac. Run the standalone daem
 `RUST_LOG` needs a `tracing-subscriber` the daemon doesn't have: add one in a scratch worktree when a connection
 has to be traced (`iroh=debug,noq_proto=trace` shows each packet and why it was dropped).
 
+## The sandbox's escape tests
+
+`codync-sandbox`'s Windows backend (MXC) runs only on Windows 11 24H2/25H2 with the August 2026 update or later; the
+VM (26H2, build 26300.9974 on 2026-12-13) has it. Cross-build the tests on the Mac (`cargo test -p codync-sandbox
+--target x86_64-pc-windows-gnu --no-run`, with the toolchain and `CC_x86_64_pc_windows_gnu` above), copy
+`escapes_windows-*.exe` in, and start it with `schtasks /it` with `CODYNC_TEST_MXC=1`, not over SSH: SSH runs in
+session 0, where PowerShell and x64 programs (the test binary itself, under Prism) can't start in the container.
+What they cover and what was measured: [Codync sandbox, part 4](../plans/codync-sandbox.md#4-windows-built).
+
 ## Reproducing Windows conditions on the Mac
 
 When the VM can't run a check, reproduce the Windows condition in the worktree's desktop sandbox

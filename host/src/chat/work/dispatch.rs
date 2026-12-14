@@ -426,7 +426,7 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
             plan.join.push((thread, task.clone()));
         } else {
             let mut thread = thread_bot(cfg, task);
-            super::plan::prepare_thread(&mut thread, task);
+            super::plan::prepare_thread(&hub.store, &mut thread, task);
             task.began = false;
             // One it has from before (it gave way, or is tried again) is where its work is.
             task.worktree.take_if(|w| !worktree::usable(w));

@@ -28,7 +28,6 @@ pub mod process;
 pub mod project_config;
 pub mod project_mcp;
 pub mod proxy;
-pub mod readonly;
 pub mod registry;
 mod setup;
 pub mod shell;

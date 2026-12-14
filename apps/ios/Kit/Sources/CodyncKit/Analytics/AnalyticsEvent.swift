@@ -139,6 +139,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// plan), and whether it opened over the thread the link is on, so Back returns there (Android opened it in that
     /// thread's place until 2.58.1).
     case planLinkOpened(PlanLink, stacked: Bool)
+    /// A Plan item (+ → Plan, or `/plan` in the list) chosen where the bot's chat opens no plan thread: why (the host's
+    /// `planUnavailable.reason`) and where. The host's own `plan_unavailable` counts its refusals (`at`: open, turn, switch).
+    case planUnavailable(reason: String, at: PlanUnavailableAt)
     /// A tap on a computer's heading in the bot list: what it did (fold its bots, or open its Workflows or Extensions).
     case computerHeadingTapped(ComputerHeadingTarget)
     /// The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not.
@@ -250,6 +253,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum ComputerHeadingTarget: String, Sendable { case fold, workflows, extensions, reconnect }
     public enum OutsideThread: String, Sendable { case thread, reply }
     public enum PlanLink: String, Sendable { case working, plan }
+    /// `menu`: the + menu's Plan; `command`: `/plan` picked from the list, or sent bare.
+    public enum PlanUnavailableAt: String, Sendable { case menu, command }
     public enum NeedsYouTarget: String, Sendable { case thread, card, noCard = "no_card" }
     public enum UnhideSource: String, Sendable { case list }
     public enum VoiceEngine: String, Sendable { case onDevice = "on_device", openai, gemini, cloud }
@@ -448,6 +453,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .outsideThreadOpened: "outside_thread_opened"
         case .planLinkOpened: "plan_link_opened"
         case .planViewed: "plan_viewed"
+        case .planUnavailable: "plan_unavailable"
         case .computerHeadingTapped: "computer_heading_tapped"
         case .memoryBothOnAnswered: "memory_both_on_answered"
         case .shareSent: "share_sent"
@@ -477,6 +483,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .needsYouOpened(target): return ["target": .string(target.rawValue)]
         case let .planViewed(version): return ["version": .int(version)]
+        case let .planUnavailable(reason, at): return ["reason": .string(reason), "at": .string(at.rawValue)]
         case let .routineNoticeOpened(count): return ["count": .int(count)]
         case let .routineRunsShown(on): return ["on": .bool(on)]
         case let .fallbackReordered(via): return ["via": .string(via.rawValue)]

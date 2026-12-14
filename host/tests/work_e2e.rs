@@ -3342,27 +3342,126 @@ async fn a_group_or_a_message_not_in_the_chat_is_not_rewound() {
     assert!(unknown.contains("isn't in this chat"), "{unknown}");
 }
 
-/// The first line a plan thread is opened with, which names it.
-const PLAN_TOPIC: &str = "Login PLAN:write PLAN:ls PLAN:rm PLAN:memory PLAN:add PLAN:save PLAN:propose";
+/// A test host whose agents run in the OS sandbox where the computer has one (the test host's own default is off),
+/// with a home outside the temporary folders (the build's own), which the sandbox needs.
+async fn sandboxed_host() -> Host {
+    let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("home-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&home).expect("create the test home");
+    // A plan's copies outside the temporary folders too, as in the user's cache folder: the sandbox leaves those
+    // writable, so it holds no agent there.
+    let copies = home.join("plan-copies");
+    Host::start_with(&[
+        ("CODYNC_SANDBOX", OsStr::new("on")),
+        ("HOME", home.as_os_str()),
+        ("CODYNC_PLAN_COPIES", copies.as_os_str()),
+    ])
+    .await
+}
+
+/// A bot like [`bot_with`]'s whose project is outside the temporary folders (the build's own), and that folder: a plan
+/// there runs in place.
+async fn plan_bot(host: &Host) -> (String, PathBuf) {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("plan-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).expect("create the test project");
+    let bot = bot_with(host, 1).await;
+    host.call("updateBot", json!({"id": bot, "cwd": dir})).await;
+    (bot, dir)
+}
+
+/// Why the bot's chat offers no plan mode on this computer, if it doesn't (`planUnavailable`).
+async fn plan_unavailable(host: &Host, bot: &str) -> Option<Value> {
+    Some(row(host, bot).await["planUnavailable"].clone()).filter(|u| !u.is_null())
+}
 
 #[tokio::test]
-async fn a_plan_thread_only_reads_keeps_its_plan_and_starts_work_only_on_the_users_yes() {
+async fn plan_mode_is_unavailable_where_the_os_sandbox_cant_hold_its_agent() {
+    // The test host runs no agent in the sandbox: plan mode is unavailable, for the computer.
     let host = Host::start().await;
-    let bot = bot_with(&host, 2).await;
+    let bot = bot_with(&host, 1).await;
+    let unavailable = plan_unavailable(&host, &bot).await.expect("unavailable without the sandbox");
+    assert_eq!(unavailable["reason"], "computer");
+    assert!(unavailable["text"].as_str().is_some_and(|t| t.starts_with("Plan mode isn't available here")));
+    host.call("send", json!({"botId": bot, "text": "/plan Tidy the docs PLAN:save", "clientNonce": "p1"})).await;
+    let refused = wait("the refusal", async || {
+        history(&host, &bot).await.into_iter().find(|e| {
+            e["data"]["text"].as_str().is_some_and(|t| t.starts_with("The plan thread didn't open: Plan mode isn't"))
+        })
+    })
+    .await;
+    assert_eq!(refused["data"]["style"], "error");
+    assert!(!work(&host, &bot).await.iter().any(|r| r["kind"] == "plan"), "no plan thread opened");
+    // A bare `/plan` says why too, not what to write after it.
+    host.call("send", json!({"botId": bot, "text": "/plan", "clientNonce": "p2"})).await;
+    wait("the bare /plan's refusal", async || {
+        let refusals = history(&host, &bot).await.into_iter().filter(|e| {
+            e["data"]["text"].as_str().is_some_and(|t| t.starts_with("The plan thread didn't open: Plan mode isn't"))
+        });
+        (refusals.count() == 2).then_some(())
+    })
+    .await;
+    assert!(
+        !history(&host, &bot).await.iter().any(|e| e["data"]["text"] == "Write what to plan after `/plan`."),
+        "the reason, not the usage"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_folder_in_a_temporary_folder_plans_on_a_copy_but_takes_no_side_question_in_place() {
+    // The sandbox leaves temporary folders writable: a new plan there works on a copy, a side question would not.
+    let host = sandboxed_host().await;
+    let dir = Path::new("/tmp").join(format!("codync-side-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).expect("create the project in a temporary folder");
+    let bot = bot_with(&host, 1).await;
+    host.call("updateBot", json!({"id": bot, "cwd": dir})).await;
+    let plan = plan_unavailable(&host, &bot).await;
+    if plan.as_ref().is_some_and(|u| u["reason"] == "computer") {
+        eprintln!("skipped: no sandbox on this computer: {plan:?}");
+        return;
+    }
+    // Where the sandbox can hide the original from its copy (Seatbelt, bubblewrap) a plan opens; Landlock can't.
+    assert!(plan.is_none_or(|u| u["reason"] == "temp_folder"), "a new plan only waits on the copy");
+    let side = row(&host, &bot).await["sideUnavailable"].clone();
+    assert!(side.as_str().is_some_and(|t| t.contains("temporary folder")), "side runs in place: {side}");
+    if plan_unavailable(&host, &bot).await.is_none() {
+        // The plan opens on a copy and runs in the sandbox there: saved, the original never touched.
+        host.call("send", json!({"botId": bot, "text": format!("/plan {PLAN_TOPIC}"), "clientNonce": "t0"})).await;
+        let done = result(&host, &bot, PLAN_TOPIC, "Plan:").await;
+        let said = done["result"].as_str().unwrap();
+        assert!(said.contains("touch refused"), "the sandbox holds the copy read only too: {said}");
+        assert!(said.contains("Saved: {\"version\":1}"), "{said}");
+        assert_eq!((&done["planDoc"]["version"], &done["hold"]), (&json!(1), &json!("sandbox")));
+        assert!(!dir.join("made.txt").exists(), "the original folder is untouched");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The first line a plan thread is opened with, which names it.
+const PLAN_TOPIC: &str = "Login PLAN:touch PLAN:memory PLAN:add PLAN:save PLAN:propose";
+
+#[tokio::test]
+async fn a_plan_thread_runs_in_the_os_sandbox_keeps_its_plan_and_starts_work_only_on_the_users_yes() {
+    let host = sandboxed_host().await;
+    let (bot, project) = plan_bot(&host).await;
+    if let Some(unavailable) = plan_unavailable(&host, &bot).await {
+        eprintln!("skipped: no plan mode on this computer: {unavailable}");
+        return;
+    }
     host.call("send", json!({"botId": bot, "text": format!("/plan {PLAN_TOPIC}"), "clientNonce": "p0"})).await;
     let started = wait_for_row(&host, &bot, PLAN_TOPIC, |r| r["kind"] == "plan").await;
 
-    // Every request is the host's to answer, with no card: writes and commands off the list refused, reads let through.
+    // The sandbox refuses its write; its memory and box tools are read only.
     let done = result(&host, &bot, PLAN_TOPIC, "Plan:").await;
     let said = done["result"].as_str().unwrap();
-    assert!(said.contains("write reject") && said.contains("ls allow") && said.contains("rm reject"), "{said}");
+    assert!(said.contains("touch refused"), "{said}");
     assert!(said.contains("Refused: edit_memory isn't available"), "memory is read only: {said}");
     assert!(said.contains("add_task isn't available in a plan thread"), "{said}");
     assert!(said.contains("Saved: {\"version\":1}") && said.contains("Proposed: "), "{said}");
-    assert!(!host.workspace(&bot).join("made.txt").exists());
-    assert_eq!((&done["kind"], &done["planDoc"]["version"]), (&json!("plan"), &json!(1)));
-    // The test agent is none Codync checked, so it plans on a throwaway copy, while its row names the user's folder.
-    assert_eq!(done["hold"], "copy");
+    assert!(!project.join("made.txt").exists());
+    assert_eq!(
+        (&done["kind"], &done["planDoc"]["version"], &done["hold"]),
+        (&json!("plan"), &json!(1), &json!("sandbox"))
+    );
     assert_eq!(done["seat"], false, "a plan takes no seat");
     let start_card = wait_for_row(&host, &bot, PLAN_TOPIC, |r| r["status"] == "needsYou").await;
     assert_eq!(start_card["startCard"], true);
@@ -3390,15 +3489,20 @@ async fn a_plan_thread_only_reads_keeps_its_plan_and_starts_work_only_on_the_use
     })
     .await;
     result(&host, &bot, "Fix the login", "Report Fix the login").await;
+    let _ = std::fs::remove_dir_all(project);
 }
 
 #[tokio::test]
 async fn plan_tools_are_a_plan_threads_alone_and_plan_opens_from_the_chat() {
-    let host = Host::start().await;
-    let bot = bot_with(&host, 1).await;
+    let host = sandboxed_host().await;
+    let (bot, project) = plan_bot(&host).await;
     host.call("startThread", json!({"botId": bot, "text": "Not a plan PLAN:save"})).await;
     let done = result(&host, &bot, "Not a plan PLAN:save", "Plan:").await;
     assert!(done["result"].as_str().unwrap().contains("save_plan works only in a plan thread"), "{done}");
+    if let Some(unavailable) = plan_unavailable(&host, &bot).await {
+        eprintln!("skipped: no plan mode on this computer: {unavailable}");
+        return;
+    }
 
     // `/plan <topic>` in the chat opens one, never a turn of the bot's own, with a notice that opens it.
     host.call("send", json!({"botId": bot, "text": "/plan Tidy the docs PLAN:save", "clientNonce": "p1"})).await;
@@ -3415,4 +3519,5 @@ async fn plan_tools_are_a_plan_threads_alone_and_plan_opens_from_the_chat() {
         entries[0]["data"]["planContext"].as_str().is_some_and(|c| c.contains("/plan Tidy the docs")),
         "{entries:?}"
     );
+    let _ = std::fs::remove_dir_all(project);
 }

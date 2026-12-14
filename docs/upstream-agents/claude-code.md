@@ -109,12 +109,3 @@ session that starts with a copy of the original's history. The original stays un
 the fork knew everything said up to then, saw that call as interrupted (and said so when asked what was unfinished),
 and the command and the source's turn finished as usual. The fork's first turn read 42,054 of 42,381 input tokens from
 the cache through Codync's adapter. A source Claude Code doesn't have fails with `No conversation found`.
-
-## Read only (plan threads)
-
-Checked 2026-12-05 through claude-agent-acp 0.114.0 (Claude Code behavior, not the adapter's) for [plan threads](../plans/plan-threads.md#what-each-agent-gets) (`hold: mode`).
-Plan mode stops edits, but runs read-only commands (`ls`, `git status`) and any command an `allow` rule covers without
-asking, in Plan and Manual alike. A session `_meta.settings` with `permissions.ask: ["Bash"]` makes every command ask
-(an `ask` rule beats an `allow` from the same settings), and `permissions.deny` for `Edit`/`Write` removes those tools.
-Leaving Plan (ExitPlanMode) asks as a permission request of kind `switch_mode`, titled "Approve Plan" (the native adapter keeps both, `native/claude.rs`); refusing it ends
-the turn with `stopReason: cancelled`. A project's `.claude` settings are ignored in a folder Claude Code doesn't trust.

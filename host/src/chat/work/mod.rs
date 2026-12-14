@@ -319,6 +319,7 @@ pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
     let chain = crate::agent::fallback::threads(cfg);
     for thread in &mut threads {
         crate::agent::fallback::chain::follow(thread, &chain);
+        plan::hold_fallbacks(&hub.store, thread);
         follow(cfg, &tasks, thread);
     }
     if let Err(error) = hub.store.save_bots(&threads) {

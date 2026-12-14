@@ -193,14 +193,25 @@ pub fn launch_reads_vault(store: &Store, backend: &str, login_profile: Option<&s
 
 /// Whether [`launch_env`] sets variable `name`, answered from the saved names alone (no vault, no grant).
 pub fn launch_sets(store: &Store, backend: &str, login_profile: Option<&str>, name: &str) -> bool {
-    let saved = || saved_env(store, backend).unwrap_or_default().iter().any(|k| k == name);
-    match crate::agent::login_profiles::vars(store, backend, login_profile) {
-        Some(own) => {
-            own.iter().any(|k| k == name)
-                || (!crate::agent::login_profiles::login_keys(backend).contains(&name) && saved())
-        }
-        None => saved(),
-    }
+    !launch_sets_of(store, backend, login_profile, &[name]).is_empty()
+}
+
+/// Which of `names` [`launch_env`] sets, as [`launch_sets`] answers for each, the saved names read once.
+pub fn launch_sets_of<'a>(
+    store: &Store,
+    backend: &str,
+    login_profile: Option<&str>,
+    names: &[&'a str],
+) -> Vec<&'a str> {
+    let saved = saved_env(store, backend).unwrap_or_default();
+    let in_saved = |name: &str| saved.iter().any(|k| k == name);
+    let own = crate::agent::login_profiles::vars(store, backend, login_profile);
+    let login_keys = crate::agent::login_profiles::login_keys(backend);
+    let sets = |name: &str| match &own {
+        Some(own) => own.iter().any(|k| k == name) || (!login_keys.contains(&name) && in_saved(name)),
+        None => in_saved(name),
+    };
+    names.iter().copied().filter(|name| sets(name)).collect()
 }
 
 /// Names of the variables saved in `slot` (values never leave the host), proxied ones too.

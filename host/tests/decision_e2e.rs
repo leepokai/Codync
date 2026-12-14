@@ -388,7 +388,11 @@ async fn answering_a_choice_keeps_an_unanswered_permission_in_needs_input() {
 
 /// The alert kinds a message's turn sent, the bot's lead status set first for `open_plan`.
 async fn alerts_of(ask: &str) -> Vec<String> {
-    let host = common::host::Host::start().await;
+    alerts_on(&common::host::Host::start().await, ask).await.1
+}
+
+/// [`alerts_of`] on `host`, with the bot's row as the turn ended.
+async fn alerts_on(host: &common::host::Host, ask: &str) -> (Value, Vec<String>) {
     let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
     let new = json!({"name": "Ada", "backend": "custom", "command": common::python_agent(&agent)});
     let bot = host.call("createBot", new).await["bot"]["id"].as_str().expect("id is a string").to_owned();
@@ -407,13 +411,31 @@ async fn alerts_of(ask: &str) -> Vec<String> {
         }
     }
     assert!(replied, "the turn never replied to {ask}");
-    kinds
+    (common::bot(&host.snapshot().await, &bot).clone(), kinds)
+}
+
+#[tokio::test]
+async fn an_open_plan_card_alerts_that_it_needs_the_user_where_plan_mode_runs() {
+    // Plan mode needs the OS sandbox: a host with it on, its home outside the temporary folders.
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("home-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&home).expect("create the test home");
+    let host =
+        common::host::Host::start_with(&[("CODYNC_SANDBOX", std::ffi::OsStr::new("on")), ("HOME", home.as_os_str())])
+            .await;
+    let (bot, kinds) = alerts_on(&host, r#"CHAT open_plan {"title": "Ship", "brief": "Plan the release"}"#).await;
+    if !bot["planUnavailable"].is_null() {
+        eprintln!("skipped: no plan mode on this computer: {}", bot["planUnavailable"]);
+        return;
+    }
+    assert_eq!(kinds, ["needsInput"], "the card asking to open the plan waits on the user");
 }
 
 #[tokio::test]
 async fn a_turn_that_left_a_card_open_alerts_only_that_it_needs_the_user() {
     assert_eq!(alerts_of("ASK Ship now or wait?|Ship now|Wait").await, ["needsInput"]);
-    assert_eq!(alerts_of(r#"CHAT open_plan {"title": "Ship", "brief": "Plan the release"}"#).await, ["needsInput"]);
+    // The test host runs no OS sandbox: `open_plan` is refused before any card asks the user.
+    let open_plan = r#"CHAT open_plan {"title": "Ship", "brief": "Plan the release"}"#;
+    assert_eq!(alerts_of(open_plan).await, ["done"], "no card asks to open a plan that can't open");
     // A login card sends no alert of its own, so the turn that raised it says the user is needed.
     let login = r#"CONNECTORS request_login {"site": "example.com", "reason": "To read the board"}"#;
     assert_eq!(alerts_of(login).await, ["needsInput"]);

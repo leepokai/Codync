@@ -1547,6 +1547,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_legacy_saved_reply_toasts_after_a_settings_error_on_the_same_stream() {
+        let mut app = test_app();
+        app.notification_level = LevelPick::All;
+        app.on_msg(Msg::Online);
+        app.on_event(&json!({"type": "hello", "hostId": "legacy", "rev": 10, "catchUp": 1}));
+        app.on_event(&legacy_bot_event(10, Some(200), 190, "You: Message"));
+        app.on_reply(After::Hello, Err("temporary failure".into()));
+
+        app.on_event(&entry_at_rev(final_reply_event(1, 210, "Saved reply"), 11));
+        let idle = legacy_bot_event(12, None, 210, "Saved reply");
+        app.on_event(&idle);
+        assert!(app.online && app.error.is_none());
+        assert!(app.hello_retry.is_some());
+        assert!(app.toasts.is_empty());
+        assert!(app.completion_lookups.is_empty());
+        assert_eq!(app.pending_legacy_toasts.as_ref().map(Vec::len), Some(1));
+
+        app.on_reply(After::Hello, Ok(json!({"hostId": "legacy", "version": "2.53.0"})));
+        assert!(app.pending_legacy_toasts.is_none());
+        assert_eq!(
+            app.toasts.iter().map(|toast| (toast.text.as_str(), toast.need)).collect::<Vec<_>>(),
+            [("Alpha is done", false)]
+        );
+        app.toasts.clear();
+        app.on_event(&idle);
+        assert!(app.toasts.is_empty());
+    }
+
+    #[tokio::test]
     async fn legacy_alerts_resolved_while_waiting_for_hello_do_not_toast() {
         for (status, reply) in [("needsYou", None), ("failed", None), ("idle", Some("saved-reply"))] {
             let mut app = test_app();
@@ -2409,6 +2438,12 @@ mod tests {
         .expect("the host reports notification support");
     }
 
+    async fn read_legacy_replay(app: &mut App, messages: &mut UnboundedReceiver<Msg>, count: usize) {
+        read_events(app, messages, count).await;
+        read_notification_support(app, messages).await;
+        assert!(!app.notification_levels, "the fixture host uses fallback toasts");
+    }
+
     struct HistoryTurn {
         app: App,
         events: UnboundedSender<Value>,
@@ -2549,13 +2584,14 @@ mod tests {
         let (client, mut requests, pages) = stream_and_history_host("2.53.0").await;
         let (tx, mut messages) = unbounded_channel();
         let mut app = App::new(client.clone(), tx.clone(), String::new());
+        app.notification_level = LevelPick::All;
         client.spawn_stream(tx);
 
         let initial = expect_stream(&mut requests, 0).await;
         let mut snapshot: Vec<_> = (11..=210).map(history_tool).collect();
         snapshot.push(legacy_bot_event(211, Some(200), 190, "You: First message"));
         send_counted_replay(&initial, 211, snapshot);
-        read_events(&mut app, &mut messages, 203).await;
+        read_legacy_replay(&mut app, &mut messages, 203).await;
         assert_eq!(seqs(&app), (11..=210).collect::<Vec<_>>());
         let idle = legacy_bot_event(214, None, 220, "Finished reply");
         let mut turn = HistoryTurn { app, events: initial, messages, pages, idle };
@@ -2576,7 +2612,7 @@ mod tests {
         let events = expect_stream(requests, 211).await;
         let count = snapshot.len() + 2;
         send_counted_replay(&events, rev, snapshot);
-        read_events(&mut app, &mut messages, count).await;
+        read_legacy_replay(&mut app, &mut messages, count).await;
         HistoryTurn { app, events, messages, pages, idle }
     }
 
@@ -2883,6 +2919,7 @@ mod tests {
         let (client, mut requests, pages) = stream_and_history_host("2.53.0").await;
         let (tx, mut messages) = unbounded_channel();
         let mut app = App::new(client.clone(), tx.clone(), String::new());
+        app.notification_level = LevelPick::All;
         client.spawn_stream(tx);
         let initial = expect_stream(&mut requests, 0).await;
 
@@ -2895,7 +2932,7 @@ mod tests {
             initial.send(json!({"type": "hello", "rev": 8, "catchUp": 2})).unwrap();
             initial.send(json!({"type": "icons", "icons": {}})).unwrap();
             initial.send(legacy_bot_event(8, None, 0, "")).unwrap();
-            read_events(&mut app, &mut messages, 3).await;
+            read_legacy_replay(&mut app, &mut messages, 3).await;
 
             // The RPC receipt sets the floor before the stream confirms this send.
             app.drafts.insert("a".into(), Editor::with("Another message"));
@@ -2951,7 +2988,7 @@ mod tests {
         for event in replay {
             events.send(event).unwrap();
         }
-        read_events(&mut app, &mut messages, count + 1).await;
+        read_legacy_replay(&mut app, &mut messages, count + 1).await;
         let window = if outside { vec![late_seq] } else { (1..late_seq).collect() };
         assert_eq!(seqs(&app), window);
         assert_eq!(app.bots["a"].rev, Some(10));
@@ -3093,6 +3130,7 @@ mod tests {
         let (client, mut requests, pages) = stream_and_history_host("2.53.0").await;
         let (tx, mut messages) = unbounded_channel();
         let mut app = App::new(client.clone(), tx.clone(), String::new());
+        app.notification_level = LevelPick::All;
         client.spawn_stream(tx);
         let saw_original = update != ReplyUpdate::UnseenReaction;
 
@@ -3106,7 +3144,7 @@ mod tests {
         if saw_original {
             initial.send(reply.clone()).unwrap();
         }
-        read_events(&mut app, &mut messages, 4 + usize::from(saw_original)).await;
+        read_legacy_replay(&mut app, &mut messages, 4 + usize::from(saw_original)).await;
         assert_eq!(app.entries["a"].get(&2).and_then(|entry| entry.rev), saw_original.then_some(9));
         assert_eq!(app.bots["a"].status, Status::Working);
         assert!(app.toasts.is_empty());
@@ -3122,7 +3160,7 @@ mod tests {
         };
         let events = expect_stream(&mut requests, if saw_original { 9 } else { 8 }).await;
         send_counted_replay(&events, 11, vec![latest.clone()]);
-        read_events(&mut app, &mut messages, 3).await;
+        read_legacy_replay(&mut app, &mut messages, 3).await;
         assert_eq!(app.entries["a"][&2].rev, Some(11));
         assert_eq!(app.entries["a"][&2].data, latest["entry"]["data"]);
         assert!(app.toasts.is_empty(), "the rewrite is replayed while the buffered Idle waits");
@@ -3174,12 +3212,13 @@ mod tests {
             let (client, mut requests, pages) = stream_and_history_host("2.53.0").await;
             let (tx, mut messages) = unbounded_channel();
             let mut app = App::new(client.clone(), tx.clone(), String::new());
+            app.notification_level = LevelPick::All;
             client.spawn_stream(tx);
             let initial = expect_stream(&mut requests, 0).await;
             let mut snapshot: Vec<_> = (11..=210).map(history_tool).collect();
             snapshot.push(legacy_bot_event(211, Some(200), 210, "Saved reply"));
             send_counted_replay(&initial, 211, snapshot);
-            read_events(&mut app, &mut messages, 203).await;
+            read_legacy_replay(&mut app, &mut messages, 203).await;
             drop(initial);
 
             let reply = final_reply_event(10, 210, "Saved reply");
@@ -3187,7 +3226,7 @@ mod tests {
             if saw_earlier {
                 let mid = expect_stream(&mut requests, 211).await;
                 send_counted_replay(&mid, 212, vec![react_to_reply(reply.clone(), 212)]);
-                read_events(&mut app, &mut messages, 3).await;
+                read_legacy_replay(&mut app, &mut messages, 3).await;
                 assert_eq!(seqs(&app), window);
                 assert!(app.toasts.is_empty());
                 drop(mid);
@@ -3197,7 +3236,7 @@ mod tests {
             latest["entry"]["data"]["reactions"] = json!(["👍", "🎉"]);
             let events = expect_stream(&mut requests, if saw_earlier { 212 } else { 211 }).await;
             send_counted_replay(&events, 214, vec![latest.clone()]);
-            read_events(&mut app, &mut messages, 3).await;
+            read_legacy_replay(&mut app, &mut messages, 3).await;
             assert_eq!(seqs(&app), window);
             let idle = legacy_bot_event(213, None, 210, "Saved reply");
             let mut turn = HistoryTurn { app, events, messages, pages, idle };

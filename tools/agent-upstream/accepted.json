@@ -91,6 +91,42 @@
     "hermes": {
       "backend": "hermes",
       "registry": false
+    },
+    "gemini": {
+      "backend": "gemini",
+      "version": "0.73.0",
+      "mode": "default"
+    },
+    "qwen-code": {
+      "backend": "qwen",
+      "version": "0.29.10",
+      "mode": "default"
+    },
+    "kilo": {
+      "backend": "kilo",
+      "version": "7.8.32"
+    },
+    "goose": {
+      "backend": "goose",
+      "version": "1.63.0"
+    },
+    "kimi-code": {
+      "backend": "kimi",
+      "registry": false
+    },
+    "cline": {
+      "backend": "cline",
+      "version": "3.0.76",
+      "known": {
+        "mcp": {
+          "reason": "Codync's MCP tools never reach the model's tool list in Cline's ACP sessions (run in its hub), a row of docs/upstream-agents/cline.md",
+          "match": "no /read_memory\\$/u tool among"
+        },
+        "plan": {
+          "reason": "Cline is a sandbox_gap (its sessions run in its hub), so the plan thread keeps its throwaway copy, which refuses the write; save_plan isn't in its tool list like every Codync MCP tool, a row of docs/upstream-agents/cline.md",
+          "match": "^the plan thread ended \\w+ without a plan: .*\"hold\":\"copy\".*no /save_plan\\$/u tool among"
+        }
+      }
     }
   }
 }

@@ -85,6 +85,10 @@ Every bug fix leaves a way to see in PostHog whether the bug still happens in th
   commit in its description. The bug is gone when the fixed versions stop showing it; if they don't,
   reopen the issue.
 
+For the Claude chat and user-started thread skill withdrawal repair, the proposed insight is daily
+unique users of `claude_profile_skill_resend_needed` with `env = main`, broken down by `app_version`.
+It counts recovery attempts, not proof that the summary lost the removal or that the attempt succeeded.
+
 ## Where events come from
 
 - **Host** (`host/src/analytics.rs`, `analytics/`): `api::dispatch` maps successful API calls to

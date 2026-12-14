@@ -4,6 +4,7 @@ use super::{SKILLS_REPO, Skill, TIMEOUT, UA, save, skills, skills_dir, slug, uni
 use crate::LockExt;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::fmt;
 use std::io::Write;
 use std::path::Path;
@@ -578,16 +579,23 @@ fn adopt_thread_skills_with(
     Ok(write_failed)
 }
 
-/// The skills block of a bot's profile: what each is for and where to read it.
-pub fn skills_brief(store: &crate::store::Store, enabled: &[String]) -> Option<String> {
-    let lines: Vec<String> = skills(store)
-        .iter()
+/// The skills block of a bot's profile alongside the IDs it actually lists.
+pub fn skills_brief(store: &crate::store::Store, enabled: &[String]) -> (String, BTreeSet<String>) {
+    let (lines, ids): (Vec<_>, _) = skills(store)
+        .into_iter()
         .filter(|s| enabled.contains(&s.id))
         .map(|s| {
-            format!("- {}: {} (read {} before using it)", s.name, s.description, s.dir().join("SKILL.md").display())
+            let line = format!(
+                "- {}: {} (read {} before using it)",
+                s.name,
+                s.description,
+                s.dir().join("SKILL.md").display()
+            );
+            (line, s.id)
         })
-        .collect();
-    (!lines.is_empty()).then(|| format!("{SKILLS_BRIEF_HEADING}{}", lines.join("\n")))
+        .unzip();
+    let brief = if lines.is_empty() { String::new() } else { format!("{SKILLS_BRIEF_HEADING}{}", lines.join("\n")) };
+    (brief, ids)
 }
 
 pub(crate) const SKILLS_BRIEF_HEADING: &str = "Skills you can use when they fit the request:\n";

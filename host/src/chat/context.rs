@@ -22,6 +22,7 @@ use anyhow::{Result, ensure};
 use rusqlite::{Connection, OptionalExtension as _};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Identity {
@@ -30,6 +31,8 @@ pub struct Identity {
     /// The skills block the agent is told (`market::skills_brief`), so a skill renamed or redescribed counts too.
     #[serde(default)]
     pub skills_brief: String,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub skill_ids: BTreeSet<String>,
     /// Whether it's the user's lead bot (`chat::lead`), a role the user moves. None in a snapshot from before it
     /// could move (`parse` reads it from the instructions).
     #[serde(default)]
@@ -44,10 +47,12 @@ pub struct Identity {
 
 impl Identity {
     pub fn of(store: &Store, cfg: &BotConfig) -> Self {
+        let (skills_brief, skill_ids) = current_skills(store, cfg);
         Self {
             name: cfg.name.trim().to_owned(),
             description: cfg.description.trim().to_owned(),
-            skills_brief: current_skills(store, cfg),
+            skills_brief,
+            skill_ids,
             lead: Some(cfg.lead),
             projects: cfg.projects.clone(),
             project_settings: crate::agent::project_settings::linked(cfg).is_some(),
@@ -59,8 +64,8 @@ impl Identity {
     }
 }
 
-fn current_skills(store: &Store, cfg: &BotConfig) -> String {
-    crate::market::skills_brief(store, &enabled_skills(store, cfg)).unwrap_or_default()
+fn current_skills(store: &Store, cfg: &BotConfig) -> (String, BTreeSet<String>) {
+    crate::market::skills_brief(store, &enabled_skills(store, cfg))
 }
 
 /// Standalone sessions use an empty skill list. Bot-backed sessions use their owner's saved list or `cfg.skills`.
@@ -99,9 +104,15 @@ pub struct Snapshot {
     /// Whether a nonempty skill list has ever reached the agent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     had_announced_skills: bool,
-    /// Whether the last confirmed list withdrew skills, independent of the compaction reset.
+    /// Whether the last confirmed list cleared all skills, including for snapshots without skill IDs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     confirmed_skill_withdrawal: Option<bool>,
+    /// Acknowledged removals that have not been re-enabled.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    withdrawn_skill_ids: BTreeSet<String>,
+    /// The last acknowledged skill IDs before compaction restored `announced` to the opening.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pre_compaction_skill_ids: Option<BTreeSet<String>>,
     /// The prompt update still awaiting a receipt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pending_announcement: Option<PendingAnnouncement>,
@@ -140,6 +151,10 @@ pub struct Snapshot {
 struct PendingAnnouncement {
     receipt: String,
     may_have_led: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    epoch: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    reported_withdrawal: bool,
 }
 
 impl Snapshot {
@@ -149,11 +164,18 @@ impl Snapshot {
 
     /// A summary can drop a withdrawal even when the current list matches the opening.
     pub fn recheck_compacted_profile_skills(&mut self) {
-        self.skills_uncertain |= self.needs_resend() && self.has_confirmed_skill_withdrawal();
+        self.skills_uncertain |=
+            self.needs_resend() && (self.has_confirmed_empty_withdrawal() || !self.withdrawn_skill_ids.is_empty());
     }
 
-    fn has_confirmed_skill_withdrawal(&self) -> bool {
+    fn has_confirmed_empty_withdrawal(&self) -> bool {
         self.confirmed_skill_withdrawal == Some(true)
+    }
+
+    fn repeats_withdrawal(&self, identity: &Identity, as_bot: bool) -> bool {
+        self.needs_resend()
+            && ((identity.skills_brief.is_empty() && self.has_confirmed_empty_withdrawal())
+                || (as_bot && !self.withdrawn_skill_ids.is_subset(&identity.skill_ids)))
     }
 
     fn pending_lead(&self) -> bool {
@@ -226,6 +248,13 @@ fn parse(raw: &str) -> Option<Snapshot> {
             s.had_announced_skills && s.announced.skills_brief.is_empty() && (!s.needs_resend() || !s.skills_uncertain),
         );
     }
+    if let Some(pending) = &mut s.pending_announcement
+        && pending.epoch.is_none()
+    {
+        // An older pending resend may already have been counted in the saved epoch.
+        pending.epoch = Some(s.epoch);
+        pending.reported_withdrawal = true;
+    }
     Some(s)
 }
 
@@ -282,6 +311,8 @@ pub fn resolve(store: &Store, cfg: &BotConfig, session: &str, opening_in_prompt:
                 announced_epoch: None,
                 had_announced_skills: false,
                 confirmed_skill_withdrawal: Some(false),
+                withdrawn_skill_ids: BTreeSet::new(),
+                pre_compaction_skill_ids: None,
                 pending_announcement: None,
                 confirmed_opening_skills: None,
                 pending_reopen_skills: None,
@@ -301,6 +332,9 @@ fn keep_opening(tx: &Connection, key: &str, mut s: Snapshot, epoch: u32) -> Resu
     if s.epoch < epoch {
         s.announced_epoch = s.announced_epoch.or(Some(s.epoch));
         s.skills_uncertain |= s.announced.skills_brief != s.system_identity.skills_brief;
+        if s.pre_compaction_skill_ids.is_none() {
+            s.pre_compaction_skill_ids = Some(std::mem::take(&mut s.announced.skill_ids));
+        }
         s.epoch = epoch;
         s.announced = s.system_identity.clone();
         s.told.clear();
@@ -345,6 +379,8 @@ pub fn adopt(
         announced_epoch: None,
         had_announced_skills,
         confirmed_skill_withdrawal: Some(false),
+        withdrawn_skill_ids: BTreeSet::new(),
+        pre_compaction_skill_ids: None,
         pending_announcement: None,
         confirmed_opening_skills,
         pending_reopen_skills: None,
@@ -462,7 +498,7 @@ pub fn standard_reopen_prompt<'a>(
     let Some((before, opening, after)) = parts else {
         return (Cow::Borrowed(system), None);
     };
-    let skills = current_skills(store, cfg);
+    let (skills, _) = current_skills(store, cfg);
     if !has_unlisted_skills(opening, &skills) {
         return (Cow::Borrowed(system), Some(opening.to_owned()));
     }
@@ -761,7 +797,14 @@ pub fn profile_update(
     let heard = &snapshot.announced;
     let resend_profile = resend || snapshot.pending_announcement.is_some();
     let resend_skills = resend_profile || snapshot.skills_uncertain || snapshot.pending_reopen_skills.is_some();
-    if !resend_skills && identity == *heard {
+    if !resend_skills
+        && identity.name == heard.name
+        && identity.description == heard.description
+        && identity.skills_brief == heard.skills_brief
+        && identity.lead == heard.lead
+        && identity.projects == heard.projects
+        && identity.project_settings == heard.project_settings
+    {
         return None;
     }
     let or_none = |s: &str, none: &str| if s.is_empty() { none.to_owned() } else { s.to_owned() };
@@ -811,7 +854,6 @@ pub fn profile_update(
 pub struct TaskSkillsUpdate {
     pub text: String,
     pub identity: Identity,
-    pub repeated_withdrawal: bool,
 }
 
 /// Replaces the skill list a handed-out task last heard.
@@ -821,7 +863,7 @@ pub fn task_skills_update(
     cfg: &BotConfig,
     resend: bool,
 ) -> Option<TaskSkillsUpdate> {
-    let skills_brief = current_skills(store, cfg);
+    let (skills_brief, skill_ids) = current_skills(store, cfg);
     let resend_only = snapshot.pending_announcement.is_none()
         && !snapshot.skills_uncertain
         && snapshot.pending_reopen_skills.is_none()
@@ -829,16 +871,12 @@ pub fn task_skills_update(
     if resend_only && !resend {
         return None;
     }
-    let repeated_withdrawal = resend
-        && snapshot.pending_announcement.is_none()
-        && skills_brief.is_empty()
-        && snapshot.has_confirmed_skill_withdrawal();
-    let identity = Identity { skills_brief, ..snapshot.announced.clone() };
+    let identity = Identity { skills_brief, skill_ids, ..snapshot.announced.clone() };
     let text = Element::new(Tag::SkillsUpdate)
         .ours("Use this list in place of all earlier skill lists for this task.")
         .data(identity.skills_or_none())
         .to_string();
-    Some(TaskSkillsUpdate { text, identity, repeated_withdrawal })
+    Some(TaskSkillsUpdate { text, identity })
 }
 
 #[derive(Clone, Copy)]
@@ -910,32 +948,44 @@ pub fn system_skills_reopened(
         current.confirmed_opening_skills = Some(skills.to_owned());
         if !deferred && differs_from_announced {
             skills.clone_into(&mut current.announced.skills_brief);
+            current.announced.skill_ids.clone_from(&sent.system_identity.skill_ids);
         }
         Ok(true)
     })
     .map(drop)
 }
 
+/// Saves the attempt and returns whether to report a Claude withdrawal recovery.
 pub(crate) fn mark_announcement_pending(
     store: &Store,
     bot_id: &str,
     sent: &mut Snapshot,
     identity: &Identity,
     as_bot: bool,
-) -> Result<()> {
+    claude: bool,
+) -> Result<bool> {
     let mut pending = PendingAnnouncement {
         receipt: uuid::Uuid::new_v4().to_string(),
         may_have_led: as_bot && identity.lead == Some(true),
+        epoch: Some(sent.epoch),
+        reported_withdrawal: false,
     };
+    let mut report = false;
     let saved = update_if_current(store, bot_id, sent, |_, current| {
         pending.may_have_led |= current.pending_lead();
+        let reported = current
+            .pending_announcement
+            .as_ref()
+            .is_some_and(|previous| previous.epoch == pending.epoch && previous.reported_withdrawal);
+        report = claude && !reported && current.repeats_withdrawal(identity, as_bot);
+        pending.reported_withdrawal = reported || report;
         current.pending_announcement = Some(pending.clone());
         current.skills_uncertain |= !as_bot;
         Ok(true)
     })?;
     ensure!(saved, "session context changed before sending its update");
     sent.pending_announcement = Some(pending);
-    Ok(())
+    Ok(report)
 }
 
 pub(crate) fn acknowledge_announcement(store: &Store, bot_id: &str, sent: &Snapshot, identity: Identity) -> Result<()> {
@@ -951,6 +1001,10 @@ pub(crate) fn acknowledge_announcement(store: &Store, bot_id: &str, sent: &Snaps
         }
         current.pending_announcement = None;
         current.skills_uncertain = false;
+        let previous =
+            current.pre_compaction_skill_ids.take().unwrap_or_else(|| std::mem::take(&mut current.announced.skill_ids));
+        current.withdrawn_skill_ids.extend(previous);
+        current.withdrawn_skill_ids.retain(|id| !identity.skill_ids.contains(id));
         let empty = identity.skills_brief.is_empty();
         record_announced(current, sent, identity);
         current.confirmed_skill_withdrawal = Some(empty && current.had_announced_skills);
@@ -994,6 +1048,7 @@ pub fn mark_applied(store: &Store, bot_id: &str, sent: &Snapshot) -> Result<()> 
         if !current.applied {
             let mut identity = sent.system_identity.clone();
             identity.skills_brief.clone_from(&current.announced.skills_brief);
+            identity.skill_ids.clone_from(&current.announced.skill_ids);
             record_announced(current, sent, identity);
             current.applied = true;
         }
@@ -1463,23 +1518,23 @@ mod tests {
         let first = adopt(&store, &bot, "task", "Opening without skills".into(), empty.clone(), String::new())
             .expect("save opening");
         let never_enabled = task_skills_update(&store, &first, &bot, true).expect("repeat the empty list");
-        assert!(!never_enabled.repeated_withdrawal);
+        assert!(!first.repeats_withdrawal(&never_enabled.identity, false));
 
         let with_skills = Identity { skills_brief: "Release steps".into(), ..empty.clone() };
         confirm_task_skills(&store, &bot, first, with_skills);
         let enabled = resolve(&store, &bot, "task", false).expect("read enabled skills");
         let clearing = task_skills_update(&store, &enabled, &bot, false).expect("withdraw the skills");
-        assert!(!clearing.repeated_withdrawal);
+        assert!(!enabled.repeats_withdrawal(&clearing.identity, false));
         confirm_task_skills(&store, &bot, enabled, empty);
         bump_epoch(&store, &bot.id, "task", "compaction").expect("compact");
         let compacted = resolve(&store, &bot, "task", false).expect("read compacted snapshot");
         let withdrawn = task_skills_update(&store, &compacted, &bot, true).expect("repeat the withdrawal");
-        assert!(withdrawn.repeated_withdrawal);
+        assert!(compacted.repeats_withdrawal(&withdrawn.identity, false));
         assert_eq!(withdrawn.text, never_enabled.text);
     }
 
     fn confirm_task_skills(store: &Store, bot: &BotConfig, mut sent: Snapshot, identity: Identity) {
-        mark_announcement_pending(store, bot.owner(), &mut sent, &identity, false).expect("send skills");
+        mark_announcement_pending(store, bot.owner(), &mut sent, &identity, false, true).expect("send skills");
         acknowledge_announcement(store, bot.owner(), &sent, identity).expect("the agent confirmed the list");
     }
 
@@ -1494,8 +1549,9 @@ mod tests {
             let mut sent = adopt(&store, &bot, sid, "Opening with skills".into(), opening.clone(), String::new())
                 .expect("save opening");
             let first = task_skills_update(&store, &sent, &bot, false).expect("withdraw the opening skill");
-            assert!(!first.repeated_withdrawal);
-            mark_announcement_pending(&store, bot.owner(), &mut sent, &first.identity, false).expect("send withdrawal");
+            let report = mark_announcement_pending(&store, bot.owner(), &mut sent, &first.identity, false, true)
+                .expect("send withdrawal");
+            assert!(!report);
             if confirmed {
                 acknowledge_announcement(&store, bot.owner(), &sent, first.identity).expect("confirm withdrawal");
             }
@@ -1513,14 +1569,77 @@ mod tests {
             let mut restored = resolve(&store, &bot, sid, false).expect("read the saved reset from disk");
             let resent = task_skills_update(&store, &restored, &bot, true).expect("repeat the empty list");
             assert_eq!(resent.text, first.text);
-            assert_eq!(resent.repeated_withdrawal, confirmed, "{sid}");
-            mark_announcement_pending(&store, bot.owner(), &mut restored, &resent.identity, false)
+            let report = mark_announcement_pending(&store, bot.owner(), &mut restored, &resent.identity, false, true)
                 .expect("send the empty list but leave it pending");
-            let pending = resolve(&store, &bot, sid, false).expect("read pending resend");
+            assert_eq!(report, confirmed, "{sid}");
+            if sid == "legacy-confirmed" {
+                let snapshot_key = key(bot.owner(), sid);
+                let mut saved: serde_json::Value = serde_json::from_str(&store.kv_get(&snapshot_key).unwrap()).unwrap();
+                let pending = saved["pendingAnnouncement"].as_object_mut().unwrap();
+                pending.remove("epoch");
+                pending.remove("reportedWithdrawal");
+                store.kv_set(&snapshot_key, &saved.to_string()).expect("save legacy pending resend");
+            }
+            let mut pending = resolve(&store, &bot, sid, false).expect("read pending resend");
             let retry = task_skills_update(&store, &pending, &bot, true).expect("retry the pending update");
             assert_eq!(retry.text, resent.text);
-            assert!(!retry.repeated_withdrawal, "a retry should not count the same compaction again");
+            let report = mark_announcement_pending(&store, bot.owner(), &mut pending, &retry.identity, false, true)
+                .expect("retry the same update but leave it pending");
+            assert!(!report, "a retry should not count the same compaction again");
+
+            bump_epoch(&store, bot.owner(), sid, "another compaction").expect("compact with a resend still pending");
+            let mut compacted_again = resolve(&store, &bot, sid, false).expect("read the new epoch");
+            let retry =
+                task_skills_update(&store, &compacted_again, &bot, true).expect("retry after another compaction");
+            let report =
+                mark_announcement_pending(&store, bot.owner(), &mut compacted_again, &retry.identity, false, true)
+                    .expect("send the new epoch's repair");
+            assert_eq!(report, confirmed, "a pending resend belongs to the previous epoch: {sid}");
         }
+    }
+
+    #[test]
+    fn a_partial_profile_withdrawal_is_reported_until_the_skill_is_reenabled() {
+        let store = store();
+        let mut bot = cfg("Fixer", "");
+        store
+            .kv_set(
+                "skills",
+                r#"[{"id":"a","name":"A","description":"Plan."},{"id":"b","name":"B","description":"Release."}]"#,
+            )
+            .expect("save skills");
+        bot.skills = vec!["a".into(), "b".into()];
+        let (system, identity) = render_with_identity(&store, &bot);
+        let mut sent = adopt(&store, &bot, "chat", system, identity, String::new()).expect("save opening");
+        let send = |mut snapshot, identity: Identity, expected| {
+            let report = mark_announcement_pending(&store, bot.owner(), &mut snapshot, &identity, true, true)
+                .expect("send profile update");
+            assert_eq!(report, expected, "epoch {}", snapshot.epoch);
+            acknowledge_announcement(&store, bot.owner(), &snapshot, identity).expect("acknowledge profile update");
+        };
+
+        let mut a_only = bot.clone();
+        a_only.skills.pop();
+        let (_, a) = profile_update(&store, &sent, &a_only, false).expect("withdraw B");
+        send(sent, a, false);
+        for summary in ["first summary", "second summary"] {
+            bump_epoch(&store, bot.owner(), "chat", summary).expect("compact");
+            sent = resolve(&store, &bot, "chat", false).expect("read new epoch");
+            sent.recheck_compacted_profile_skills();
+            let (text, a) = profile_update(&store, &sent, &a_only, false).expect("reassert A without B");
+            assert!(text.unwrap().contains("- A:"));
+            send(sent, a, true);
+        }
+
+        bump_epoch(&store, bot.owner(), "chat", "summary before re-enabling").expect("compact");
+        sent = resolve(&store, &bot, "chat", false).expect("read new epoch");
+        sent.recheck_compacted_profile_skills();
+        let (_, both) = profile_update(&store, &sent, &bot, false).expect("re-enable B");
+        send(sent, both, false);
+        bump_epoch(&store, bot.owner(), "chat", "summary after re-enabling").expect("compact");
+        sent = resolve(&store, &bot, "chat", false).expect("read new epoch");
+        sent.recheck_compacted_profile_skills();
+        assert!(profile_update(&store, &sent, &bot, false).is_none(), "no withdrawal remains to reassert");
     }
 
     #[test]
@@ -1601,7 +1720,7 @@ mod tests {
         let notice = notice.expect("confirm the skill list");
         assert!(!notice.contains("Current name") && !notice.contains("Current description"));
         assert!(notice.contains("\nSkills: none.\n"));
-        mark_announcement_pending(&store, &bot.id, &mut sent, &identity, true).expect("send update");
+        mark_announcement_pending(&store, &bot.id, &mut sent, &identity, true, true).expect("send update");
         acknowledge_announcement(&store, &bot.id, &sent, identity).expect("confirm delivery");
         mark_applied(&store, &bot.id, &snapshot()).expect("reopen again");
         assert!(profile_update(&store, &snapshot(), &bot, false).is_none());
@@ -1704,7 +1823,7 @@ mod tests {
         let mut sent = resolve(&store, &bot, "s1", false).expect("snapshot");
         let updated = cfg("Fixer", "Fix bugs and write tests");
         let (_, identity) = profile_update(&store, &sent, &updated, false).expect("profile update");
-        mark_announcement_pending(&store, &bot.id, &mut sent, &identity, true).expect("record the update");
+        mark_announcement_pending(&store, &bot.id, &mut sent, &identity, true, true).expect("record the update");
         let snapshot_key = key(&bot.id, &sent.session);
         let pending = store.kv_get(&snapshot_key).expect("pending snapshot");
 
@@ -1724,13 +1843,13 @@ mod tests {
         let mut grant = resolve(&store, &bot, sid, true).expect("snapshot");
         let lead = BotConfig { lead: true, ..bot.clone() };
         let (_, granted) = profile_update(&store, &grant, &lead, false).expect("grant the role");
-        mark_announcement_pending(&store, &bot.id, &mut grant, &granted, true).expect("record the grant");
+        mark_announcement_pending(&store, &bot.id, &mut grant, &granted, true, true).expect("record the grant");
 
         let mut revoke = resolve(&store, &bot, sid, true).expect("snapshot with the pending grant");
         let (text, revoked) = profile_update(&store, &revoke, &bot, false).expect("revoke the role");
         let text = text.expect("something to say");
         assert!(text.contains(NOT_LEAD), "{text}");
-        mark_announcement_pending(&store, &bot.id, &mut revoke, &revoked, true).expect("record the revocation");
+        mark_announcement_pending(&store, &bot.id, &mut revoke, &revoked, true, true).expect("record the revocation");
         acknowledge_announcement(&store, &bot.id, &grant, granted).expect("late receipt");
         let pending = resolve(&store, &bot, sid, true).expect("snapshot after the late receipt");
         assert_eq!(pending.pending_announcement, revoke.pending_announcement);

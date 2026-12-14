@@ -94,6 +94,7 @@ impl Actor {
                 let opening_skills = &snapshot.system_identity.skills_brief;
                 resend_skills = opening_skills.is_empty() && (resend || !snapshot.announced.skills_brief.is_empty());
                 snapshot.announced.skills_brief.clone_from(opening_skills);
+                snapshot.announced.skill_ids.clone_from(&snapshot.system_identity.skill_ids);
                 TASK_AGAIN
             };
             if resend || snapshot.announced != previously_announced {
@@ -115,16 +116,8 @@ impl Actor {
             }
             context::profile_update(&self.hub.store, &snapshot, &self.cfg, resend_system_update)
         } else {
-            context::task_skills_update(&self.hub.store, &snapshot, &self.cfg, resend_skills).map(|update| {
-                if resend_claude_task_skills && update.repeated_withdrawal {
-                    analytics::capture(
-                        &self.hub,
-                        analytics::Event::ClaudeTaskSkillResendNeeded,
-                        serde_json::Map::new(),
-                    );
-                }
-                (Some(update.text), update.identity)
-            })
+            context::task_skills_update(&self.hub.store, &snapshot, &self.cfg, resend_skills)
+                .map(|update| (Some(update.text), update.identity))
         };
         if let Some((update, identity)) = update {
             if let Some(update) = update {
@@ -338,7 +331,9 @@ impl Actor {
         };
         self.turn_context_bytes = prompt.len().saturating_sub(text.len());
         self.hub.set_runtime(&self.id(), |r| r.activity = "Thinking…".into());
-        let acp = self.conn.as_ref().ok_or_else(|| anyhow!("agent not running"))?.acp.clone();
+        let conn = self.conn.as_ref().ok_or_else(|| anyhow!("agent not running"))?;
+        let claude = conn.instructions() == Instructions::ClaudeMeta;
+        let acp = conn.acp.clone();
         let prompt = json!([{"type": "text", "text": prompt}]);
         // The bot's own folder is saved as it is, so what this turn changes there is a version of its own.
         if let Some(version) = self.versions.before(&self.hub, &self.cfg, text).await {
@@ -351,7 +346,21 @@ impl Actor {
         memory::turns::begin_turn(&self.cfg, &sid, asked);
         if let Some((snapshot, identity)) = &mut self.announce {
             let as_bot = context::as_bot(&self.cfg, &self.task_source);
-            context::mark_announcement_pending(&self.hub.store, self.cfg.owner(), snapshot, identity, as_bot)?;
+            if context::mark_announcement_pending(
+                &self.hub.store,
+                self.cfg.owner(),
+                snapshot,
+                identity,
+                as_bot,
+                claude,
+            )? {
+                let event = if as_bot {
+                    analytics::Event::ClaudeProfileSkillResendNeeded
+                } else {
+                    analytics::Event::ClaudeTaskSkillResendNeeded
+                };
+                analytics::capture(&self.hub, event, serde_json::Map::new());
+            }
         }
         // Written before this returns, so a Stop right after is sent after the prompt.
         let answer = acp.session(&sid).prompt(prompt).await?;

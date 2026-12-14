@@ -60,9 +60,10 @@ its own context and compacts it itself.
   Claude taking a session up again after its agent stopped while idle gets the same frozen prompt back, so what it
   heard since stands. After an explicit memory migration, the first application of the re-rendered prompt can update
   the profile. If the skill list the session last heard is uncertain, the next message restates it,
-  including an empty list. After Claude compacts a chat or a user-started thread that acknowledged a skill
-  withdrawal, the host refreshes the current list without resending unchanged profile fields, even if the
-  opening had no skills.
+  including an empty list. After Claude compacts a chat or a user-started thread, the host reasserts
+  acknowledged skill removals without resending unchanged profile fields, even if other skills remain
+  enabled and the current list matches the opening. Re-enabling a skill clears its recorded removal once
+  the agent acknowledges the new list.
   A task handed out by a bot receives changed skills in a `<skills_update>` block. After a Claude compaction,
   the host restates the task's list even when the frozen opening and current list are both empty.
   The host records delivery before publishing the task result. After a stopped or failed prompt, the next ordinary

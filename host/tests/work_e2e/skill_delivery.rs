@@ -326,16 +326,28 @@ async fn profile_turn(host: &Host, bot: &str, thread: &mut Option<Value>, messag
     prompt(host, bot, message).await
 }
 
-async fn claude_profile_reasserts_a_withdrawal(in_thread: bool) {
+async fn claude_profile_reasserts_a_withdrawal(in_thread: bool, keep_a: bool) {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "claude report-compaction track-skills").await;
+    let remaining = if keep_a {
+        host.call(
+            "chatCall",
+            json!({"botId": bot, "name": "save_skill",
+                "arguments": {"name": "A", "description": "Planning steps.", "instructions": "1. Check."}}),
+        )
+        .await;
+        row(&host, &bot).await["skills"].clone()
+    } else {
+        json!([])
+    };
+    let a = "- A: Planning steps.";
     let mut thread = None;
     let first = if in_thread {
         host.call("startThread", json!({"botId": bot, "text": TITLE})).await;
         thread = Some(result(&host, &bot, TITLE, "Thread Ship it:").await);
         prompt(&host, &bot, TITLE).await
     } else {
-        profile_turn(&host, &bot, &mut thread, "open the chat without skills").await
+        profile_turn(&host, &bot, &mut thread, "open the chat").await
     };
     let session = &first["session"];
 
@@ -343,7 +355,7 @@ async fn claude_profile_reasserts_a_withdrawal(in_thread: bool) {
     let learned = profile_turn(&host, &bot, &mut thread, "learn B").await;
     assert_eq!(&learned["session"], session);
     assert!(text(&learned).contains("<agent_profile_update>") && text(&learned).contains(SKILL), "{learned}");
-    disable_skills(&host, &bot).await;
+    assert_eq!(host.call("updateBot", json!({"id": bot, "skills": remaining})).await["bot"]["skills"], remaining);
 
     let mut withdrawals = Vec::new();
     for message in [
@@ -358,31 +370,50 @@ async fn claude_profile_reasserts_a_withdrawal(in_thread: bool) {
         assert!(!text.contains("<bot_profile>") && !text.contains("<skills_update>"), "{received}");
         if let Some((_, update)) = text.split_once("<agent_profile_update>") {
             let (body, _) = update.split_once("</agent_profile_update>").unwrap();
-            assert_eq!(body.lines().skip(2).collect::<Vec<_>>(), ["Skills: none."], "{received}");
+            if keep_a {
+                assert!(body.contains(a) && !body.contains(SKILL), "{received}");
+                assert_eq!(body.lines().filter(|line| line.starts_with("- ")).count(), 1, "{received}");
+            } else {
+                assert_eq!(body.lines().skip(2).collect::<Vec<_>>(), ["Skills: none."], "{received}");
+            }
         }
-        withdrawals.push(text.matches("\nSkills: none.\n</agent_profile_update>").count());
+        withdrawals.push(text.matches("<agent_profile_update>").count());
     }
     let [dropped] = host.log(&bot, "compacted_skills.jsonl").try_into().unwrap();
     assert_eq!(&dropped["session"], session);
-    assert!(dropped["dropped"].as_str().unwrap().ends_with("\nSkills: none."), "{dropped}");
+    let dropped_list = dropped["dropped"].as_str().unwrap();
+    assert!(dropped_list.contains(if keep_a { a } else { "Skills: none." }), "{dropped}");
+    assert!(!dropped_list.contains(SKILL), "{dropped}");
     let sessions: Vec<_> =
         host.log(&bot, "claude_sessions.jsonl").into_iter().filter(|event| &event["session"] == session).collect();
     let (opening, reopens) = sessions.split_first().expect("the session has a Claude system prompt");
     assert_eq!(opening["pid"], first["pid"], "the opening belongs to the session under test");
     let system = &opening["system"];
-    assert!(!system.as_str().unwrap().contains("<bot_skills>"));
+    assert_eq!(system.as_str().unwrap().contains("<bot_skills>"), keep_a);
+    assert_eq!(system.as_str().unwrap().contains(a), keep_a);
+    assert!(!system.as_str().unwrap().contains(SKILL));
     assert!(reopens.iter().all(|event| &event["system"] == system), "don't rewrite the opening: {sessions:?}");
     assert_eq!(withdrawals, [1, 0, 1, 0], "reassert the withdrawn list once after compaction");
 }
 
 #[tokio::test]
 async fn a_compacted_claude_chat_reasserts_a_withdrawal_from_an_empty_opening() {
-    claude_profile_reasserts_a_withdrawal(false).await;
+    claude_profile_reasserts_a_withdrawal(false, false).await;
 }
 
 #[tokio::test]
 async fn a_compacted_claude_user_thread_reasserts_a_withdrawal_from_an_empty_opening() {
-    claude_profile_reasserts_a_withdrawal(true).await;
+    claude_profile_reasserts_a_withdrawal(true, false).await;
+}
+
+#[tokio::test]
+async fn a_compacted_claude_chat_reasserts_a_partial_withdrawal() {
+    claude_profile_reasserts_a_withdrawal(false, true).await;
+}
+
+#[tokio::test]
+async fn a_compacted_claude_user_thread_reasserts_a_partial_withdrawal() {
+    claude_profile_reasserts_a_withdrawal(true, true).await;
 }
 
 #[tokio::test]

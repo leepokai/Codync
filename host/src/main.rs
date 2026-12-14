@@ -625,8 +625,11 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     hub.start()?;
     network::start(&hub).await;
     analytics::host_started(&hub, service::started_by_service(), bind.is_loopback());
-    if hub.store.repaired_device_account {
-        analytics::device_account_missing(&hub);
+    // `install` may already have added the column and dropped that store. The marker is what this host reports.
+    match hub.store.take_device_account_repair() {
+        Ok(true) => analytics::device_account_missing(&hub),
+        Ok(false) => {}
+        Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't take the pending devices.account repair"),
     }
     analytics::login_path_checked(&hub, login_path, analytics::PathStage::Startup);
     if watchdog::restarted(&service::data_dir()) {

@@ -189,18 +189,38 @@ fn migrate_7(c: &Connection) -> Result<()> {
 }
 
 /// `devices.account` (schema 7). Returns whether this call added it.
-///
-/// A database whose version is already past 7 can still lack the column: the workflow branch numbered its own
-/// tables 8–12 and skipped this migration, and a later open that found `schema` already current never ran it
-/// again. Listing devices then failed (`no such column: account`).
 fn ensure_account(c: &Connection) -> Result<bool> {
-    let has: bool =
-        c.query_row("SELECT count(*) > 0 FROM pragma_table_info('devices') WHERE name = 'account'", [], |r| r.get(0))?;
-    if has {
+    if has_account_column(c)? {
         return Ok(false);
     }
     c.execute_batch("ALTER TABLE devices ADD COLUMN account TEXT;")?;
     Ok(true)
+}
+
+/// Left in `kv` when `devices.account` was added on a database already past schema 7, until the running host
+/// reports it ([`Store::take_device_account_repair`]).
+const DEVICE_ACCOUNT_REPAIR: &str = "device_account_repair";
+
+fn has_account_column(c: &Connection) -> Result<bool> {
+    Ok(c.query_row("SELECT count(*) > 0 FROM pragma_table_info('devices') WHERE name = 'account'", [], |r| r.get(0))?)
+}
+
+/// Adds `devices.account` when the schema number is already past 7 and the column was skipped, and leaves
+/// [`DEVICE_ACCOUNT_REPAIR`] in the same transaction.
+///
+/// A database whose version is already past 7 can still lack the column: the workflow branch numbered its own
+/// tables 8–12 and skipped this migration, and a later open that found `schema` already current never ran it
+/// again. Listing devices then failed (`no such column: account`). `install` opens the database and drops the
+/// store before the service starts, so a flag on that first store never reaches `device_account_missing`.
+fn repair_skipped_account(c: &Connection) -> Result<()> {
+    if has_account_column(c)? {
+        return Ok(());
+    }
+    let tx = c.unchecked_transaction()?;
+    tx.execute_batch("ALTER TABLE devices ADD COLUMN account TEXT;")?;
+    tx.execute("INSERT INTO kv(k, v) VALUES(?1, '1') ON CONFLICT(k) DO NOTHING", [DEVICE_ACCOUNT_REPAIR])?;
+    tx.commit()?;
+    Ok(())
 }
 
 /// A bot's room thread in a group (`thread-room-`) became its group chat there (`chat::group::chats`), under a new id: the old rows go, with
@@ -442,8 +462,10 @@ impl Store {
             .unwrap_or(0);
         migrate(&c)?;
         // Past schema 7, a missing `account` is the skipped migration, not a database this open is migrating
-        // through 7 for the first time.
-        let repaired_device_account = if version_before >= 7 { ensure_account(&c)? } else { false };
+        // through 7 for the first time. The marker outlives this store so the running host can report it.
+        if version_before >= 7 {
+            repair_skipped_account(&c)?;
+        }
         ensure_no_account(&c)?;
         drop_room_threads(&c)?;
         ensure_ticket_level(&c)?;
@@ -461,8 +483,17 @@ impl Store {
             connector_lock: Mutex::new(()),
             secret_key: Mutex::new(secret_key),
             vault_unlock: std::sync::Arc::default(),
-            repaired_device_account,
         })
+    }
+
+    /// Whether `devices.account` was added on a database already past schema 7 and not yet reported.
+    /// Clears the marker, so a later start does not report it again.
+    pub(crate) fn take_device_account_repair(&self) -> Result<bool> {
+        if self.kv_read(DEVICE_ACCOUNT_REPAIR)?.is_none() {
+            return Ok(false);
+        }
+        self.kv_delete(DEVICE_ACCOUNT_REPAIR)?;
+        Ok(true)
     }
 }
 
@@ -526,9 +557,19 @@ mod tests {
         assert_eq!(devices.len(), 1);
         assert_eq!(devices[0].key, "phone");
         assert_eq!(devices[0].account, DeviceAccount::Unrecorded);
+        assert_eq!(s.kv_get(DEVICE_ACCOUNT_REPAIR).as_deref(), Some("1"), "the repair waits for the running host");
         drop(s);
+        // `install` drops that store. The service's next open still has the marker.
         let s = Store::open(&db).unwrap();
         assert_eq!(s.devices().unwrap().len(), 1, "the column stays");
+        assert!(s.take_device_account_repair().unwrap(), "the running host still sees the repair");
+        assert!(!s.take_device_account_repair().unwrap(), "taking it once consumes the marker");
+    }
+
+    #[test]
+    fn a_new_database_has_no_device_account_repair_to_report() {
+        let s = Store::open(&temp_db()).unwrap();
+        assert!(!s.take_device_account_repair().unwrap());
     }
 
     #[test]

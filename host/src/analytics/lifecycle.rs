@@ -64,7 +64,9 @@ pub enum PathStage {
     Refresh,
 }
 
-/// `device_account_missing`: this open added `devices.account` on a database whose schema was already past 7.
+/// `device_account_missing`: `devices.account` was added on a database whose schema was already past 7.
+/// The open that adds it leaves a marker; the running host consumes that marker and reports it. `install`
+/// opens the database and drops the store before the service starts, so the service's open is what reports.
 pub fn device_account_missing(hub: &Hub) {
     tracing::warn!("devices.account was missing; added it");
     capture(hub, Event::DeviceAccountMissing, Map::new());

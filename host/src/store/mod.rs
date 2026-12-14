@@ -41,8 +41,6 @@ pub struct Store {
     pub(crate) secret_key: Mutex<Option<zeroize::Zeroizing<Vec<u8>>>>,
     /// Held by the one keyring read in flight (`market::vault::unlock`).
     pub(crate) vault_unlock: std::sync::Arc<tokio::sync::Mutex<()>>,
-    /// This open added `devices.account` on a database whose schema was already past 7.
-    pub(crate) repaired_device_account: bool,
 }
 
 pub fn now_ms() -> i64 {

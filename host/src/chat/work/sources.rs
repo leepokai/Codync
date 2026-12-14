@@ -34,6 +34,10 @@ pub fn access_of(hub: &Hub, cfg: &BotConfig) -> Access {
 pub fn ceiling_of(hub: &Hub, cfg: &BotConfig) -> (Access, bool) {
     let Some(by) = super::external::of_thread(&hub.store, cfg) else { return (Access::Allow, false) };
     let given = by.level.ceiling();
+    if given != Access::Auto {
+        // Only Auto depends on the sandbox: the folder and agent checks behind the profile are skipped.
+        return (given, false);
+    }
     let held = by.level < crate::access::Level::Allow;
     let ceiling = unsandboxed(given, crate::sandbox::Profile::with_app(cfg, held));
     (ceiling, ceiling != given)

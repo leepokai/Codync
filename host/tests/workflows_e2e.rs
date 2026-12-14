@@ -310,7 +310,7 @@ fn workflow_session(db: &rusqlite::Connection, bot: &str, step: &str) -> Option<
     use rusqlite::OptionalExtension as _;
     db.query_row("SELECT v FROM kv WHERE k = ?1", [format!("lane.session.{bot}@{bot}/workflow-{step}")], |r| r.get(0))
         .optional()
-        .unwrap()
+        .expect("read the workflow step's session")
 }
 
 async fn send_after_workflow(host: &common::host::Host, bot: &str) {

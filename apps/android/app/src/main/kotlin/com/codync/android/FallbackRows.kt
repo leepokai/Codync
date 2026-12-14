@@ -144,7 +144,7 @@ private fun taken(own: Login, list: List<Fallback>, but: Int): List<Login> = lis
                     Box(Modifier.onPlaced { positions[id] = it.positionInParent().y }.onSizeChanged { reorder.heights[id] = it.height }
                         .then(if (lifted) Modifier.zIndex(1f) else Modifier.makingWay())
                         .holdToDrag(list.size > 1) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); reorder.handle(id) }
-                        .semantics(mergeDescendants = true) { if (list.size > 1) customActions = moveActions(translate) { by -> step(ids, list, id, by, ::reorderTo) } }) {
+                        .semantics(mergeDescendants = true) { if (list.size > 1) customActions = moveActions(translate) { by -> shift(ids, list, id, by, ::reorderTo) } }) {
                         // Lifted by its shadow alone: scaled up, the card around the list would clip its place number.
                         Box(Modifier.graphicsLayer { translationY = reorder.translation(id) }.then(if (lifted) Modifier.shadow(6.dp, RoundedRectangle(14.dp)).background(Palette.surface, RoundedRectangle(14.dp)) else Modifier)) {
                             FallbackRow(state, store, place + 1, fallback, own, taken(own, list, index), bot, running?.sameStep(fallback) == true, added == id,
@@ -167,7 +167,7 @@ private fun taken(own: Login, list: List<Fallback>, but: Int): List<Login> = lis
 }
 
 /** TalkBack's Move up / Move down: row [id] one place ([by]). */
-private fun step(ids: List<String>, list: List<Fallback>, id: String, by: Int, reorder: (List<String>, ReorderVia) -> Unit) {
+private fun shift(ids: List<String>, list: List<Fallback>, id: String, by: Int, reorder: (List<String>, ReorderVia) -> Unit) {
     val at = ids.indexOf(id)
     if (at + by !in ids.indices || list.size != ids.size) return
     reorder(ids.toMutableList().apply { add(at + by, removeAt(at)) }, ReorderVia.Accessibility)

@@ -347,8 +347,9 @@ internal interface CatalogValue { val wire: String }
 /** What a tap on a computer's heading did (`computer_heading_tapped`'s `target`). */
 internal enum class ComputerHeadingTarget(override val wire: String) : CatalogValue { Fold("fold"), Extensions("extensions"), Reconnect("reconnect") }
 
-/** Which row outside the thread limit was opened (`outside_thread_opened`'s `kind`). */
+/** How a bot's fallbacks were put in another order (`fallback_reordered`'s `via`). */
 internal enum class ReorderVia(override val wire: String) : CatalogValue { Drag("drag"), Accessibility("accessibility") }
+/** Which row outside the thread limit was opened (`outside_thread_opened`'s `kind`). */
 internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply") }
 internal enum class PlanLink(override val wire: String) : CatalogValue { Working("working"), Plan("plan") }
 /** Why the Threads list moved on open (`thread_list_moved_on_open`'s `cause`). */

@@ -211,8 +211,8 @@ struct FallbackList: View {
                         .transaction { if held { $0.animation = nil } }
                         .gesture(LongPressDrag(enabled: fallbacks.count > 1, lift: { lift(id) }, move: { moveHeld(to: $0) }, end: { drop($0) }))
                         .accessibilityActions {
-                            if place > 0 { Button(L10n.tr("Move up")) { step(id, by: -1) } }
-                            if place < shown.count - 1 { Button(L10n.tr("Move down")) { step(id, by: 1) } }
+                            if place > 0 { Button(L10n.tr("Move up")) { shift(id, by: -1) } }
+                            if place < shown.count - 1 { Button(L10n.tr("Move down")) { shift(id, by: 1) } }
                         }
                         .transition(.opacity)
                 }
@@ -238,7 +238,7 @@ struct FallbackList: View {
     }
 
     /// VoiceOver's Move up / Move down: one place.
-    private func step(_ id: UUID, by offset: Int) {
+    private func shift(_ id: UUID, by offset: Int) {
         guard let at = ids.firstIndex(of: id), ids.indices.contains(at + offset) else { return }
         var next = ids
         next.swapAt(at, at + offset)

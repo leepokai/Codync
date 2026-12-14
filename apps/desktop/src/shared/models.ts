@@ -668,7 +668,6 @@ export interface EntryData {
   style?: string
   /** notice: a background /side answer, not an outcome of the bot's turn. */
   side?: boolean
-  stopReason?: string
   author?: string
   /** user: the message this one replies to. */
   replyTo?: ReplyQuote

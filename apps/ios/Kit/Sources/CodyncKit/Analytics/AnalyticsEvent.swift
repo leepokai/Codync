@@ -127,6 +127,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case routineNoticeOpened(count: Int)
     /// Settings › Chat › Show routine runs was switched on this device.
     case routineRunsShown(on: Bool)
+    /// A bot's fallbacks (or its threads') were put in another order in its settings form: dragged, or with VoiceOver.
+    case fallbackReordered(via: ReorderVia)
     /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
     case needsYouOpened(NeedsYouTarget)
     case chatHistoryPageDiscardedAfterReset
@@ -159,6 +161,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
 
     public enum Notifications: String, Sendable { case allowed, denied, notAsked = "not_asked" }
     public enum OnboardingStep: String, Sendable { case welcome, choose, install, scan, cloud }
+    public enum ReorderVia: String, Sendable { case drag, accessibility }
     public enum OnboardingVia: String, Sendable { case paired, account, cloud, skipped }
     public enum SignInProvider: String, Sendable { case apple, google, github }
     public enum SignInFailure: String, Sendable { case cancelled, verification, error }
@@ -448,6 +451,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .groupTaskOpened: "group_task_opened"
         case .routineNoticeOpened: "routine_notice_opened"
         case .routineRunsShown: "routine_runs_shown"
+        case .fallbackReordered: "fallback_reordered"
         case .needsYouOpened: "needs_you_opened"
         case .chatHistoryPageDiscardedAfterReset: "chat_history_page_discarded_after_reset"
         case .chatPageRestoreReset: "chat_page_restore_reset"
@@ -494,6 +498,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .planViewed(version): return ["version": .int(version)]
         case let .routineNoticeOpened(count): return ["count": .int(count)]
         case let .routineRunsShown(on): return ["on": .bool(on)]
+        case let .fallbackReordered(via): return ["via": .string(via.rawValue)]
         case let .planLinkOpened(to, stacked): return ["to": .string(to.rawValue), "stacked": .bool(stacked)]
         case let .addToAccountFailed(reason): return ["reason": .string(reason.rawValue)]
         case let .imagePreviewAction(action, from, outcome):

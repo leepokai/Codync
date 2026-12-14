@@ -198,7 +198,8 @@ thread is told the plan alone, so it must stand on its own.
 Every layer follows from `BotConfig::plan`, never from the bot's mode, so the bot's approvals never loosen a plan
 thread.
 
-**On a computer with the OS sandbox** (macOS Seatbelt; Linux bubblewrap, else Landlock from ABI 3, Linux 6.2, which
+**On a computer with the OS sandbox** (macOS Seatbelt; Windows MXC, with the host in the signed-in session and the
+folder outside Codync's data folder; Linux bubblewrap, else Landlock from ABI 3, Linux 6.2, which
 stops read-only files being truncated: stock Ubuntu 24.04 refuses bubblewrap, so Landlock is its sandbox; never for a
 home or project inside a temporary folder, which stays writable: `crate::sandbox::usable_in`),
 every agent but Hermes and Cline (whose tools run in their shared gateway or hub, outside the sandbox:
@@ -210,10 +211,11 @@ Default stand-in, as the launch flag is never given to a plan thread: `turbo_pro
 (1), no mode switch (2), and its permission requests reach the user as any thread's do, never answered by the gate (3)
 (`plan::sandboxed`; the owner's rule that Codync never answers an agent's requests for it). The hold is `sandbox` on
 the wire. A project inside a temporary folder can't be held there, so its plan works on a throwaway copy (4) in the
-cache folder, under `PlanReadOnly` too, with the user's folder hidden from the agent (`plan::copied_from`); on Linux
-Landlock, which can't hide a folder inside a writable temporary one, that copy runs unsandboxed with the layers below.
-The layers below are what holds it where the sandbox can't run (Windows, Linux
-with neither), and there the plan's row carries `sandboxReason`, which every client shows under the read-only line.
+cache folder, under `PlanReadOnly` too, with the user's folder hidden from the agent (`plan::copied_from`); under Linux
+Landlock, which can't hide a folder inside a writable temporary one, and on Windows, whose MXC refuses to, that copy
+runs unsandboxed with the layers below.
+The layers below are what holds it where the sandbox can't run (older Windows, a Windows host without a signed-in
+desktop, Linux with neither), and there the plan's row carries `sandboxReason`, which every client shows under the read-only line.
 
 **1. The agent's config at session start** (`codync_agent::readonly`):
 

@@ -20,11 +20,9 @@ test('a fallback row is picked in place and keeps its place in the chain', async
 
     await page.locator('.roster-row', { hasText: name }).click()
     const panel = await openDetails(page, 'Settings')
-    // The menu moves and removes; editing is the row itself.
-    await panel.locator('.fallback-menu').first().click()
-    await expect(page.getByRole('menuitem', { name: 'Move down' })).toBeVisible()
-    await expect(page.getByRole('menuitem', { name: 'Edit' })).toHaveCount(0)
-    await page.keyboard.press('Escape')
+    // No menu: each row has its trash (rows are dragged into another place: fallback-reorder.spec.ts); editing is the row itself.
+    await expect(panel.locator('.fallback-row').first().getByRole('button', { name: 'Remove' })).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'More' })).toHaveCount(0)
 
     // The first step's row opens its model panel: its own agent and model.
     const rows = panel.locator('.fallback-number').locator('..')

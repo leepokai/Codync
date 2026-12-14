@@ -9,21 +9,23 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.63.0
 ### zh-Hant
-- 電腦從備份還原後，Android 會顯示備份中的已編輯訊息和核准卡片。
-- 在 Mac 和 Linux 上，計畫 thread 和 /side 問題由作業系統沙箱保持唯讀，照 Bot 的權限工作，要求會成為卡片。Antigravity 的計畫也能存下了。無法用沙箱時會說明原因。
-- 例行任務的執行現在跟一般 thread 一樣：可以寫訊息給它、改名、換模型或權限。
+- 備用 agent 可按住拖曳排序，每列有刪除按鈕，「使用中」會跟著 agent 移動。
+- 從備份還原電腦後，Android 會顯示已編輯的訊息和核准卡片。
+- 在 Mac 和 Linux 上，計畫 thread 和 /side 由作業系統沙箱保持唯讀，照 Bot 權限工作，請求會成為卡片。Antigravity 的計畫也能儲存。無法用沙箱時會說明原因。
+- 例行任務可像一般 thread 一樣傳訊息、改名、換模型或權限。
 - Antigravity 新增 Turbo（agy 官方的 --dangerously-skip-permissions）。Codync 不再代它按「允許」：Bypass permissions 的 bot 改用 Turbo，不能用的改回預設模式。
 - Codex bot 設成「問我」時照 Codex 自己的模式開始；Codex 的選擇題和使用工具前的詢問會出現成卡片。
-- Artifact 頁面頂部的關閉和分享改成玻璃按鈕。
-- 修正：以 / 指令開頭的訊息換行後縮排錯位。
+- Artifact 的關閉和分享改為玻璃按鈕。
+- 修正 / 指令訊息換行縮排錯位。
 - 備份還原或需要更新 Host 時，App 會保留未確認的 thread 訊息和附件。
 ### en-US
-- Restores show saved edits and approvals. Unconfirmed sends keep text and files after restore or when a Host needs updating.
-- Sandboxed plans and /side run read-only on Mac and Linux and show request cards. Antigravity plans save.
-- Message or rename routine runs, or change model or permissions.
-- Antigravity adds Turbo. Codync ends auto-approvals.
-- Codex Ask me uses its own mode with question and approval cards.
-- Glass Close and Share in artifact viewer.
+- Hold and drag fallbacks. Delete per row. In use follows the agent.
+- Restores show edits and approvals. Pending text and files survive restore or Host update.
+- On Mac/Linux, sandboxed read-only plans and /side show request cards. Antigravity plans save.
+- Message or rename routine runs. Change model or permissions.
+- Antigravity adds Turbo. Auto-approval ends.
+- Codex Ask me uses native mode with question and approval cards.
+- Glass Close/Share in artifacts.
 - Fix wrapped / command indents.
 
 ## 2.62.0

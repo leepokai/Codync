@@ -358,6 +358,10 @@ pub enum Reported {
     RoutineRunsShown {
         on: bool,
     },
+    /// A bot's fallbacks (or its threads') were put in another order in its settings form: how.
+    FallbackReordered {
+        via: ReorderVia,
+    },
 }
 
 // Value lists. A value a newer client adds arrives as `other` instead of being refused.
@@ -417,6 +421,18 @@ pub enum UnhideSource {
 pub enum ChipPlace {
     Start,
     Text,
+    #[serde(other)]
+    Other,
+}
+
+/// How a list was put in another order (`Reported::FallbackReordered`): a row dragged, stepped with the keyboard, or
+/// moved with a screen reader's action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReorderVia {
+    Drag,
+    Keyboard,
+    Accessibility,
     #[serde(other)]
     Other,
 }
@@ -1310,6 +1326,7 @@ mod tests {
                 Event::DesktopNotificationOpened,
             ),
             (json!({"event": "routine_runs_shown", "app": "tui", "on": false}), Event::RoutineRunsShown),
+            (json!({"event": "fallback_reordered", "app": "desktop", "via": "keyboard"}), Event::FallbackReordered),
             (
                 json!({"event": "join_offer_answered", "app": "desktop", "outcome": "kept_out"}),
                 Event::JoinOfferAnswered,

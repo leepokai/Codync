@@ -433,6 +433,8 @@
   "Loading…": "正在加载…",
   "Switch back": "换回来",
   "No fallbacks yet.": "还没有备用 agent。",
+  "Drag to reorder.": "拖动可调整顺序。",
+  "Touch and hold to reorder.": "按住可调整顺序。",
   "Own folder": "专属文件夹",
   "Fast mode": "快速模式",
   "Faster replies for more usage, on models that offer it.": "回复更快，用量也更高。仅部分模型支持。",

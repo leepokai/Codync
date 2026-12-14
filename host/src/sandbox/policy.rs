@@ -7,7 +7,9 @@ use codync_sandbox::{EnvFilter, Network, Policy};
 use std::path::{Path, PathBuf};
 
 /// Container daemons' sockets: reaching one runs anything as the daemon (root), outside the sandbox. Hiding them
-/// keeps them out of reach on macOS and with bubblewrap; Landlock can't (`codync_sandbox` says so).
+/// keeps them out of reach on macOS and with bubblewrap; Landlock can't (`codync_sandbox` says so). Unix only: Docker on
+/// Windows listens on a named pipe, which MXC doesn't limit by path.
+#[cfg(unix)]
 const DAEMON_SOCKETS: &[&str] =
     &["/var/run/docker.sock", "/run/docker.sock", "/run/containerd/containerd.sock", "/run/podman/podman.sock"];
 
@@ -46,7 +48,56 @@ const CREDENTIALS: &[&str] = &[
     ".config/chromium",
     ".config/BraveSoftware",
     ".mozilla",
+    "AppData/Local/Google/Chrome/User Data",
+    "AppData/Local/Microsoft/Edge/User Data",
+    "AppData/Local/BraveSoftware",
+    "AppData/Roaming/Mozilla/Firefox",
+    // Windows' GitHub CLI.
+    "AppData/Roaming/GitHub CLI",
 ];
+
+/// Shell startup files, under the home: hidden, not only locked. They often hold API keys in plain text (a security
+/// audit found one in `~/.zshrc`), and the agent never needs them to start: the host reads the login shell's `PATH`
+/// outside the sandbox (`codync_agent::backends::hydrate_path`) and every agent inherits it, and an agent's sign-in is
+/// in its launch environment. A shell that can't read one starts without it: zsh silently, bash with one line
+/// ("Operation not permitted" under Seatbelt, "Permission denied" under Landlock), PowerShell without its profile;
+/// bubblewrap shows it empty. Measured with `zsh -lic` and `bash -lic`: the user's tools resolve the same. A hidden
+/// path can't be written either, so they stay as locked as before. What the agent loses: the user's aliases and
+/// functions, and variables only an rc file sets.
+const SHELL_RC: &[&str] = &[
+    ".zshrc",
+    ".zprofile",
+    ".zshenv",
+    ".zlogin",
+    ".bashrc",
+    ".bash_profile",
+    ".bash_login",
+    ".profile",
+    ".config/fish",
+    // Where zsh users usually point `ZDOTDIR` (XDG): a host started by the service manager doesn't see a `ZDOTDIR` an
+    // rc file sets, so this one is hidden whatever the host's environment says.
+    ".config/zsh",
+    // PowerShell's profiles (`$PROFILE`): the files only, its modules stay readable.
+    "Documents/PowerShell/profile.ps1",
+    "Documents/PowerShell/Microsoft.PowerShell_profile.ps1",
+    "Documents/WindowsPowerShell/profile.ps1",
+    "Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1",
+];
+
+/// Where `SHELL_RC` is: under `home`, PowerShell's profiles also under the real Documents folder `documents` (`OneDrive`
+/// can move it out of the home), zsh's files also under `zdotdir` (`ZDOTDIR`) when set.
+fn shell_rc(home: &Path, documents: Option<PathBuf>, zdotdir: Option<std::ffi::OsString>) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = SHELL_RC.iter().map(|p| home.join(p)).collect();
+    if let Some(documents) = documents {
+        files.extend(SHELL_RC.iter().filter_map(|p| p.strip_prefix("Documents/")).map(|p| documents.join(p)));
+    }
+    if let Some(zdotdir) = zdotdir.map(PathBuf::from).filter(|dir| dir.is_absolute()) {
+        files.extend(SHELL_RC.iter().filter(|p| p.starts_with(".z")).map(|p| zdotdir.join(p)));
+    }
+    files.sort();
+    files.dedup();
+    files
+}
 
 /// In `.ssh`: what `ssh` and `git` read to check a host, never a key.
 const SSH_READABLE: &[&str] = &[".ssh/known_hosts", ".ssh/config"];
@@ -71,13 +122,16 @@ pub(crate) fn build(cfg: &BotConfig, env: &[(String, String)], original: Option<
 
     policy.writable.extend(writable_roots(&cfg.backend, env));
     policy.locked.extend(agent.locked);
-    policy.locked.extend(footprint::HOME_LOCKED.iter().map(|p| home.join(p)));
+    // A shell rc file is hidden instead (`SHELL_RC`).
+    policy.locked.extend(footprint::HOME_LOCKED.iter().filter(|p| !SHELL_RC.contains(p)).map(|p| home.join(p)));
 
     policy.hidden.push(data.clone());
     policy.hidden.extend(original.map(Path::to_path_buf));
     policy.hidden.extend(CREDENTIALS.iter().map(|p| home.join(p)));
+    policy.hidden.extend(shell_rc(&home, dirs::document_dir(), std::env::var_os("ZDOTDIR")));
     // Other agents' logins: a plan thread on one agent never reads another's.
     policy.hidden.extend(footprint::others_credentials(&cfg.backend, &agent.state));
+    #[cfg(unix)]
     policy.hidden.extend(DAEMON_SOCKETS.iter().map(PathBuf::from));
     policy.hidden.extend(HOME_DAEMON_SOCKETS.iter().map(|p| home.join(p)));
     if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(PathBuf::from) {
@@ -140,8 +194,9 @@ mod tests {
         let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", "/Users/me/project");
         cfg.backend = "claude".into();
         cfg.plan = true;
-        let policy = build(&cfg, &[("ANTHROPIC_API_KEY".into(), "sk".into())], Some(Path::new("/tmp/original")));
-        assert!(policy.hidden.contains(&PathBuf::from("/tmp/original")), "a copy's original stays out of reach");
+        let original = std::env::temp_dir().join("original");
+        let policy = build(&cfg, &[("ANTHROPIC_API_KEY".into(), "sk".into())], Some(&original));
+        assert!(policy.hidden.contains(&original), "a copy's original stays out of reach");
         let npm = npm_cache();
         assert!(policy.writable.contains(&npm), "npx starts inside, on a cache of its own");
         assert!(!npm.ends_with(".npm"), "never the user's npm cache");
@@ -149,13 +204,41 @@ mod tests {
         assert!(!policy.writable.contains(&PathBuf::from("/Users/me/project")));
         assert!(policy.writable.contains(&home.join(".claude")));
         assert!(policy.locked.contains(&home.join(".claude/settings.json")));
+        assert!(policy.hidden.contains(&home.join(".zshrc")), "rc files often hold API keys in plain text");
+        assert!(!policy.locked.contains(&home.join(".zshrc")), "a lock would bind it back readable under bubblewrap");
+        assert!(policy.locked.contains(&home.join(".gitconfig")), "git reads it: locked, not hidden");
+        let relative: Vec<_> =
+            policy.hidden.iter().chain(&policy.locked).chain(&policy.writable).filter(|p| !p.is_absolute()).collect();
+        assert!(relative.is_empty(), "{relative:?}");
         assert!(policy.hidden.contains(&crate::service::data_dir()));
         assert!(policy.hidden.contains(&home.join(".ssh")));
         assert!(policy.hidden.contains(&home.join(".codex/auth.json")), "another agent's login");
         assert!(!policy.hidden.contains(&home.join(".claude/.credentials.json")), "its own");
+        #[cfg(unix)]
         assert!(policy.hidden.contains(&PathBuf::from("/var/run/docker.sock")), "a container daemon is root");
         assert!(!policy.env.drops("ANTHROPIC_API_KEY".as_ref()), "its own sign-in stays");
         assert!(policy.env.drops("GITHUB_TOKEN".as_ref()));
+    }
+
+    #[test]
+    fn shell_rc_files_are_hidden_where_the_shell_really_reads_them() {
+        let home = std::env::temp_dir().join("home");
+        let onedrive = home.join("OneDrive/Documents");
+        let zdotdir = home.join(".config/zsh");
+        let files = shell_rc(&home, Some(onedrive.clone()), Some(zdotdir.clone().into()));
+        assert!(files.contains(&home.join(".zshrc")));
+        assert!(shell_rc(&home, None, None).contains(&home.join(".config/zsh")), "ZDOTDIR's usual place, unset");
+        assert!(
+            files.contains(&onedrive.join("PowerShell/Microsoft.PowerShell_profile.ps1")),
+            "a redirected Documents"
+        );
+        assert!(files.contains(&zdotdir.join(".zshrc")), "zsh reads its rc files from ZDOTDIR");
+        assert!(!files.contains(&zdotdir.join(".bashrc")), "only zsh's");
+        assert_eq!(
+            shell_rc(&home, None, Some("relative".into())).len(),
+            SHELL_RC.len(),
+            "a relative ZDOTDIR is ignored"
+        );
     }
 
     #[test]

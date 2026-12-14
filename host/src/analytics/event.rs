@@ -593,6 +593,8 @@ pub enum Event {
     DesktopNotificationOpened,
     /// Show routine runs (Settings → Chat) was switched on this device.
     RoutineRunsShown,
+    /// A bot's fallbacks (or its threads') were put in another order in its settings form (`via`).
+    FallbackReordered,
     /// A Codync Cloud computer's host started: how its keeper stood, and whether its agents could still use sudo.
     CloudKeeperChecked,
     /// A Codync Cloud computer's host, idle long enough, asked the cloud to put it to sleep (`remote::managed`).
@@ -929,6 +931,7 @@ impl Event {
             Self::NotificationLevelSet => "notification_level_set",
             Self::DesktopNotificationOpened => "desktop_notification_opened",
             Self::RoutineRunsShown => "routine_runs_shown",
+            Self::FallbackReordered => "fallback_reordered",
             Self::CloudKeeperChecked => "cloud_keeper_checked",
             Self::CloudSleepAsked => "cloud_sleep_asked",
             Self::JoinFromPhoneAnswered => "join_from_phone_answered",

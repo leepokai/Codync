@@ -94,7 +94,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
             crate::agent::own_memory::turn_off(&cfg.backend, workspace, &mut env, &mut command).await;
         }
         if let Some(policy) = policy {
-            command[0] = crate::sandbox::wrap_command(&std::env::current_exe()?, &command[0], policy)?;
+            command[0] = crate::sandbox::wrap_command(&std::env::current_exe()?, &command[0], policy, &mut env)?;
         }
         crate::agent::bot::start_agent(
             &cfg.backend,

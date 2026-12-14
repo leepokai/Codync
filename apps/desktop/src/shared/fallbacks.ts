@@ -211,14 +211,6 @@ export function resendPhrase(resend: Resend, now: number): FallbackPhrase {
 export const modelFallbackPhrase = (change: ModelFallback): FallbackPhrase =>
   ({ key: '{from} reached its weekly limit; {to} carries on', values: { from: change.from, to: change.to } })
 
-/** The list with the fallback at `index` moved `by` places (clamped to the ends). */
-export function moveFallback(list: Fallback[], index: number, by: number): Fallback[] {
-  const next = [...list]
-  const [moved] = next.splice(index, 1)
-  if (moved) next.splice(Math.max(0, Math.min(next.length, index + by)), 0, moved)
-  return next
-}
-
 /** Thread settings on: its threads start on the bot's own agent, model and fallbacks, and in its mode, Fast mode (on its
  * own agent only) and compaction, for the user to change (on a custom command, which the threads' picker doesn't offer,
  * on the first agent that is installed); off: none (the host clears the threads' mode, Fast mode and compaction). */

@@ -278,6 +278,21 @@ async fn a_pressed_side_card_is_answered_at_once_and_a_second_press_changes_noth
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// A side agent that exits while its card waits ends the question: the card expires (it never reached the agent),
+/// and a press after that changes nothing.
+#[tokio::test]
+async fn a_side_card_expires_when_its_agent_exits() {
+    let (hub, dir) = side_on("--no-claude --modes --exit-asking", None).await;
+    let card = side_card(&hub).await;
+    let notice = side_notice(&hub, "a").await;
+    assert!(notice.data["text"].as_str().unwrap().contains("failed"), "{}", notice.data["text"]);
+    assert_eq!(hub.store.entry(&card.id).unwrap().data["status"], "expired");
+    assert!(press(&hub, &card, Some("allow")).await.is_err(), "the question ended");
+    assert_eq!(hub.store.entry(&card.id).unwrap().data["status"], "expired");
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// Dismissing the card tells the agent `cancelled`, and the question still gets its answer.
 #[tokio::test]
 async fn a_dismissed_side_card_cancels_the_request() {

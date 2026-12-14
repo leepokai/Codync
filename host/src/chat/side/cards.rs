@@ -43,8 +43,9 @@ pub fn press(hub: &Hub, card: &Entry, option: Option<String>) -> Result<()> {
 /// once. A second press on a card already answered changes nothing; a card no side question waits on any more (it
 /// ended, or the host restarted) is marked expired.
 fn answer(hub: &Hub, entry_id: &str, option: Option<&str>) -> Result<()> {
-    let waiting = hub.side_cards.0.locked().remove(entry_id);
-    match waiting {
+    // Held until the card is marked, so a second press (another device, a voice call) sees it answered.
+    let mut cards = hub.side_cards.0.locked();
+    match cards.remove(entry_id) {
         Some(tx) if tx.send((entry_id.to_owned(), option.map(str::to_owned))).is_ok() => {
             let settled = if option.is_some() { Settled::Answered } else { Settled::Cancelled };
             settle(hub, entry_id, settled, option.map(str::to_owned));
@@ -85,13 +86,18 @@ impl Settled {
 
 /// Marks card `entry_id` as `settled`, with the option picked, unless it was settled already.
 fn settle(hub: &Hub, entry_id: &str, settled: Settled, option: Option<String>) {
-    let Some(mut e) = hub.store.entry(entry_id) else { return };
+    let Some(e) = hub.store.entry(entry_id) else { return };
     if e.data["status"] != "pending" {
         return;
     }
+    mark(hub, e, settled, option);
+}
+
+/// Marks card `e` as `settled`, with the option picked.
+fn mark(hub: &Hub, mut e: Entry, settled: Settled, option: Option<String>) {
     e.data["status"] = settled.status().into();
     e.data["selected"] = option.into();
-    hub.set_entry(entry_id, &e.data);
+    hub.set_entry(&e.id, &e.data);
 }
 
 /// What became of the card a side question waited on next.
@@ -186,11 +192,15 @@ impl Waiting {
         }
     }
 
-    /// Expires open card `id` (its request dropped, which tells the agent `cancelled`) and returns its title.
+    /// Expires open card `id` (its request dropped, which tells the agent `cancelled`) and returns its title. A
+    /// card still open never reached the agent, even one a press already marked (it was queued as the question
+    /// ended): it shows expired, not an answer the agent never got.
     fn expire(&mut self, id: &str) -> Option<String> {
         let open = self.open.remove(id)?;
         self.hub.side_cards.0.locked().remove(id);
-        settle(&self.hub, id, Settled::Expired, None);
+        if let Some(e) = self.hub.store.entry(id) {
+            mark(&self.hub, e, Settled::Expired, None);
+        }
         Some(open.title)
     }
 }

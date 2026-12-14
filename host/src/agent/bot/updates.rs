@@ -184,8 +184,9 @@ impl Actor {
     }
 
     pub(super) async fn on_permission(&mut self, request: Request, permission: Permission) {
-        // A plan thread's requests are the host's to answer, never a card (`chat::work::plan::gate`).
-        if self.cfg.plan {
+        // A plan thread's requests are the host's to answer, never a card (`chat::work::plan::gate`), where no OS
+        // sandbox holds it; one the sandbox holds asks the user as any thread does.
+        if self.cfg.plan && !self.plan_sandboxed() {
             self.hold_plan_mode().await;
             let verdict = gate::judge(&permission);
             self.answer_plan_request(request, &permission, verdict).await;
@@ -239,7 +240,7 @@ impl Actor {
         let browser = permission.command.as_deref().is_some_and(gate::is_browser);
         let properties = json!({
             "kind": permission.tool.kind.as_deref().unwrap_or("other"), "verdict": verdict_name, "reason": reason,
-            "browser": browser,
+            "browser": browser, "agent": codync_agent::backends::agent_id(&self.cfg.backend),
         });
         crate::analytics::capture(
             &self.hub,

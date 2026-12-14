@@ -115,6 +115,12 @@ pub enum Event {
     SideAsked,
     /// A `/side` question ended: the throwaway agent answered, the harness can't run without tools, or it failed.
     SideAnswered,
+    /// A plan thread's agent started in the OS sandbox (`sandbox`): its kind (`plan`), backend and support.
+    SandboxStarted,
+    /// An agent's sandbox couldn't be set up, so its turn didn't start: the kind and the failure's category.
+    SandboxStartFailed,
+    /// Locked paths a sandboxed agent changed were put back after its turn (Linux): how many.
+    SandboxLockRestored,
     /// A dreaming run failed (`chat::memory::dream`): its category and how many runs in a row have (#772).
     DreamFailed,
     /// A dreaming run ended (`chat::memory::dream`): its outcome, what it wrote, how long it took.
@@ -168,7 +174,7 @@ pub enum Event {
     /// A bot's agent stopped to give back what it held (`agent::bot::lifecycle`).
     AgentRetired,
     /// A bot's idle agent stayed because something it started runs detached (`agent::bot::lifecycle`), once per
-    /// process; Claude Code's git watcher counted as that until 2.62.1.
+    /// process; Claude Code's git watcher counted as that until 2.63.0.
     AgentIdleHeld,
     /// The registry OpenCode standing in for an installed 1.x was told to import `auth.json`'s logins again, or
     /// couldn't be (`agent::bot::opencode_logins`, fixed in 2.57.3): `outcome`.
@@ -666,6 +672,9 @@ impl Event {
             Self::PlanWorkStarted => "plan_work_started",
             Self::SideAsked => "side_asked",
             Self::SideAnswered => "side_answered",
+            Self::SandboxStarted => "sandbox_started",
+            Self::SandboxStartFailed => "sandbox_start_failed",
+            Self::SandboxLockRestored => "sandbox_lock_restored",
             Self::DreamFailed => "dream_failed",
             Self::DreamRan => "dream_ran",
             Self::MemoryTool => "memory_tool",

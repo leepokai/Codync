@@ -28,6 +28,7 @@ mod pair_cli;
 mod prompt;
 mod remote;
 mod routines;
+mod sandbox;
 mod screen;
 mod send_cli;
 mod service;
@@ -410,6 +411,11 @@ fn main() -> Result<()> {
     // One workflow script, spawned by the host. It caps its address space, so it runs before any runtime threads exist.
     if std::env::args_os().nth(1).is_some_and(|arg| arg == workflows::SCRIPT_WORKER_ARG) {
         return workflows::script_worker();
+    }
+    // `sandbox-run <policy> -- <program…>`, which the host puts in front of a sandboxed agent's command line: it
+    // becomes the program, so it runs before any runtime threads exist.
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == sandbox::RUN_ARG) {
+        sandbox::run_args(&std::env::args_os().skip(2).collect::<Vec<_>>());
     }
     host_main()
 }

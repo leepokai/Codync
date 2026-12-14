@@ -60,6 +60,7 @@ logged to `modes.jsonl` (with whether a turn was running), and in `bypassPermiss
 nothing (its report says `bypassed`), as Claude Code doesn't.
 """
 
+import hashlib
 import json
 import os
 import pathlib
@@ -68,6 +69,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -127,7 +129,14 @@ def send(value):
 
 
 def log(name, value):
-    with open(name, "a", encoding="utf-8") as f:
+    # A plan thread in the OS sandbox can't write its folder: the log goes to a temp folder of its own then.
+    try:
+        f = open(name, "a", encoding="utf-8")
+    except OSError:
+        folder = pathlib.Path(tempfile.gettempdir(), "codync-work-agent", hashlib.sha256(os.getcwd().encode()).hexdigest()[:16])
+        folder.mkdir(parents=True, exist_ok=True)
+        f = open(folder / name, "a", encoding="utf-8")
+    with f:
         f.write(json.dumps(value) + "\n")
 
 
@@ -146,8 +155,10 @@ def server_tool(name, tool, arguments):
     if server is None:
         # A thread isn't given that server at all.
         return {"isError": True, "content": [{"type": "text", "text": f"no {name} server"}]}
+    # The server's own variables, as an agent passes them (a sandboxed thread's token is one).
+    env = {**os.environ, **{e["name"]: e["value"] for e in server.get("env") or []}}
     with subprocess.Popen([server["command"], *server["args"]], stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, encoding="utf-8") as mcp:
+                          stdout=subprocess.PIPE, encoding="utf-8", env=env) as mcp:
         def rpc(identifier, method, params):
             mcp.stdin.write(json.dumps({"jsonrpc": "2.0", "id": identifier, "method": method, "params": params}) + "\n")
             mcp.stdin.flush()

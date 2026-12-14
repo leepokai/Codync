@@ -42,7 +42,7 @@ mod linux;
 mod macos;
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub use env::EnvFilter;
@@ -107,6 +107,13 @@ pub fn backend() -> Backend {
     return if windows::probe().is_usable() { Backend::Mxc } else { Backend::None };
     #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     return Backend::None;
+}
+
+/// Linux: the kernel's Landlock ABI version, 0 when it has none or it is turned off. Version 3 (Linux 6.2) is the first
+/// that keeps a read-only file from being truncated.
+#[cfg(target_os = "linux")]
+pub fn landlock_abi() -> i64 {
+    linux::abi()
 }
 
 /// What this computer can enforce. Cached after the first call (macOS runs `sandbox-exec` once).
@@ -208,7 +215,7 @@ impl Guard {
 /// Spawn it from a thread that outlives the tree (an async runtime's worker, a process's main thread), never one
 /// that may end first (`spawn_blocking`'s, which the runtime retires when idle): bubblewrap's `--die-with-parent`
 /// is Linux's parent-death signal, which follows the thread that spawned `bwrap`, so the whole tree is killed when
-/// that thread ends.
+/// that thread ends. [`exec`], through a helper process, has no such limit.
 pub fn wrap(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
     if argv.is_empty() {
         return Err(Error::EmptyCommand);
@@ -238,6 +245,14 @@ pub fn exec(policy: &Policy, argv: &[OsString]) -> Error {
     }
 }
 
+/// Runs `argv` under `policy` in place of this process (for a helper the app puts in front of a command line):
+/// Seatbelt and Landlock apply to this process, which becomes the program. Returns only on failure.
+///
+/// Under bubblewrap this process stays as the tree's parent instead: it spawns `bwrap` from its own main thread and
+/// exits with the tree's status once it ends. `bwrap`'s `--die-with-parent` follows the thread that spawned it, so
+/// exec'ing into `bwrap` would tie the tree to whichever thread of the app spawned this helper (an async runtime's
+/// blocking-pool thread ends when idle, and takes the tree with it). Kept as the parent, the helper ties it to
+/// itself: a signal that ends the helper still ends the whole tree.
 #[cfg(unix)]
 pub fn exec(policy: &Policy, argv: &[OsString]) -> Error {
     use std::os::unix::process::CommandExt;
@@ -249,7 +264,21 @@ pub fn exec(policy: &Policy, argv: &[OsString]) -> Error {
     command.args(&wrapped.argv[1..]);
     wrapped.guard.configure(&mut command);
     let program = PathBuf::from(&wrapped.argv[0]);
+    #[cfg(target_os = "linux")]
+    if backend() == Backend::Bubblewrap {
+        return match command.status() {
+            Ok(status) => std::process::exit(exit_code(status)),
+            Err(e) => Error::Io(program, e),
+        };
+    }
     Error::Io(program, command.exec())
+}
+
+/// The status a parent that waited on a tree exits with: the tree's code, or a shell's 128 + its signal.
+#[cfg(target_os = "linux")]
+fn exit_code(status: std::process::ExitStatus) -> i32 {
+    use std::os::unix::process::ExitStatusExt;
+    status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0))
 }
 
 /// Copies the locked paths the kernel can't block writes to (Linux: those inside writable roots), so the caller
@@ -262,8 +291,27 @@ pub fn snapshot_locked(policy: &Policy) -> Result<Snapshot, Error> {
     Snapshot::take(&at_risk(&policy), &policy.writable)
 }
 
+/// The locked paths inside a writable root that the kernel doesn't keep read-only itself. Bubblewrap mounts an existing
+/// one straight inside a writable root read-only (that root is a mount too, so neither can be renamed away): copying
+/// it would only put back over the user's own later edits, and a big folder would fail the start.
 fn at_risk(policy: &Policy) -> Vec<PathBuf> {
-    policy.locked.iter().filter(|l| policy.writable.iter().any(|w| l.starts_with(w))).cloned().collect()
+    policy
+        .locked
+        .iter()
+        .filter(|l| policy.writable.iter().any(|w| l.starts_with(w)))
+        .filter(|l| !mounted_read_only(l, policy))
+        .cloned()
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn mounted_read_only(path: &Path, policy: &Policy) -> bool {
+    backend() == Backend::Bubblewrap && bwrap::mounts_read_only(path, policy)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn mounted_read_only(_path: &Path, _policy: &Policy) -> bool {
+    false
 }
 
 #[cfg(target_os = "macos")]

@@ -181,7 +181,9 @@ impl Actor {
                 crate::analytics::turbo_launch(&self.hub, crate::analytics::TurboLaunch::Refused("cli_unavailable"));
             }
         }
-        if self.cfg.plan {
+        // The OS sandbox holds a plan thread there: it works in the bot's mode, as any thread does (Turbo's flag
+        // aside, above: its stand-in).
+        if self.cfg.plan && !self.plan_sandboxed() {
             self.plan_mode_left = false;
             return self.sync_plan_mode(sid).await;
         }

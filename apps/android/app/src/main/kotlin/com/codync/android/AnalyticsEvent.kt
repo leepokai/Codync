@@ -275,10 +275,11 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("source" to JsonPrimitive("list"))
     }
     /** The message box took a command out whole: Backspace at the end of its capsule, a skill's or any command leading the box
-     *  (iOS `skillChipRemoved`). [leading]: it led the box (`place: start`), else it stood later in the text (`text`). Never which
-     *  command. */
-    data class SkillChipRemoved(val leading: Boolean) : AnalyticsEvent("skill_chip_removed") {
-        override val properties get() = mapOf("place" to JsonPrimitive(if (leading) "start" else "text"))
+     *  (iOS `skillChipRemoved`). [leading]: it led the box (`place: start`), else it stood later in the text (`text`). [several]:
+     *  the field reported more than one character gone at once (`deleted: several`, two quick Backspaces). Never which command. */
+    data class SkillChipRemoved(val leading: Boolean, val several: Boolean) : AnalyticsEvent("skill_chip_removed") {
+        override val properties get() = mapOf("place" to JsonPrimitive(if (leading) "start" else "text"),
+            "deleted" to JsonPrimitive(if (several) "several" else "one"))
     }
     /** A sent message in a chat starting with a `/command` found no bot to read its commands from, so its bubble drew them as
      *  text (iOS `commandBubbleUnresolved`). Always `where: chat`: a thread's row is drawn with its bot ([PlainMessageRow]). */

@@ -18,7 +18,11 @@ public actor ChannelTransport: RemoteTransport {
     /// Pairing mode (§4.1): the only request allowed is `pair`; the host then closes with 4100.
     let pairingCode: String?
     let dial: Dialer
+    /// How long the direct addresses get before the relay is tried.
     let directBudget: Duration
+    /// How long they get with no relay to try after them (no cloud, or direct only), as on Android: a slow handshake
+    /// (a busy computer, a weak network) is still the only way in, and cutting it at `directBudget` failed pairings.
+    static let directOnlyBudget: Duration = .seconds(15)
     private let watchesNetwork: Bool
 
     /// The screen follows the active signaling route; direct-only connections never request TURN.

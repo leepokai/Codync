@@ -64,6 +64,10 @@ fn plan_heading(task: &WorkTask, links: &[PlanLink], picked: Option<usize>) -> V
             line.push(Span::styled(format!(" · {}", tr(hold.explained())), t.dim.patch(t.panel)));
         }
         out.push(Line::from(line));
+        if let Some(reason) = &task.sandbox_reason {
+            let text = fill(super::super::app::UNISOLATED, &[("reason", reason)]);
+            out.push(Line::from(Span::styled(format!("  {}", tr(&text)), t.dim.patch(t.panel))));
+        }
     }
     for (i, link) in links.iter().enumerate() {
         let on = picked == Some(i);

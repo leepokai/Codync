@@ -484,14 +484,35 @@ impl Session {
                 raw.insert(key.to_owned(), params[key].clone());
             }
         }
-        let tool_call = json!({"toolCallId": params["itemId"], "title": title.as_str().unwrap_or(kind),
-            "kind": kind, "status": "pending", "rawInput": raw});
+        self.ask_permission(&params["itemId"], kind, title.as_str().unwrap_or(kind), Value::Object(raw), true).await
+    }
+
+    /// Codex's approval of an MCP tool call (an empty form marked `codex_approval_kind: mcp_tool_call`) as
+    /// `session/request_permission`, its answer as Codex's elicitation reply: once, for the session where Codex offers
+    /// it, refused, or cancelled.
+    async fn tool_approval(&self, params: &Value) -> Value {
+        static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let meta = &params["_meta"];
+        // Titled as other agents title an MCP call, so a plan thread's gate knows Codync's own tools.
+        let tool = meta["tool_name"].as_str().unwrap_or("a tool");
+        let title = format!("{tool} ({} MCP Server)", params["serverName"].as_str().unwrap_or("an"));
+        let id = format!("codex-mcp-approval-{}", ASKED.fetch_add(1, Ordering::Relaxed));
+        let raw = json!({"server": params["serverName"], "tool": meta["tool_name"], "arguments": meta["tool_params"],
+            "message": params["message"]});
+        let picked = self.ask_permission(&id.into(), "other", &title, raw, offers_session(meta)).await;
+        tool_approval_reply(picked.as_deref(), meta)
+    }
+
+    /// Asks the client about one tool call, with "for this session" where `session` offers it: the option picked, `None`
+    /// if cancelled.
+    async fn ask_permission(&self, id: &Value, kind: &str, title: &str, raw: Value, session: bool) -> Option<String> {
+        let tool_call = json!({"toolCallId": id, "title": title, "kind": kind, "status": "pending", "rawInput": raw});
         let option = |id: &str, name: &str, kind: &str| json!({"optionId": id, "name": name, "kind": kind});
-        let options = [
-            option("allow-once", "Yes", "allow_once"),
-            option("allow-always", "Yes, for this session", "allow_always"),
-            option("reject", "No", "reject_once"),
-        ];
+        let mut options = vec![option("allow-once", "Yes", "allow_once")];
+        if session {
+            options.push(option("allow-always", "Yes, for this session", "allow_always"));
+        }
+        options.push(option("reject", "No", "reject_once"));
         let ask = json!({"sessionId": self.id, "toolCall": tool_call, "options": options});
         match self.client.request("session/request_permission", ask).await {
             Ok(answer) if answer["outcome"]["outcome"] == "selected" => {
@@ -501,10 +522,14 @@ impl Session {
         }
     }
 
-    /// An MCP server's form as `elicitation/create`; any other kind is declined.
+    /// An MCP server's form as `elicitation/create`, Codex's approval of an MCP tool call as a permission card; any
+    /// other kind is declined.
     async fn elicitation(&self, params: &Value) -> Value {
         if params["mode"] != "form" || !params["requestedSchema"].is_object() {
             return json!({"action": "decline"});
+        }
+        if is_tool_approval(params) {
+            return self.tool_approval(params).await;
         }
         self.form(&params["message"], &params["requestedSchema"]).await
     }
@@ -527,6 +552,31 @@ impl Session {
     }
 }
 
+/// Whether an MCP elicitation is Codex's own approval of a tool call: marked so, with nothing to fill in.
+fn is_tool_approval(params: &Value) -> bool {
+    params["_meta"]["codex_approval_kind"] == "mcp_tool_call"
+        && params["requestedSchema"]["properties"].as_object().is_none_or(Map::is_empty)
+}
+
+/// Whether Codex's MCP tool approval offers to remember the answer for the session (its `persist`).
+fn offers_session(meta: &Value) -> bool {
+    let persist = &meta["persist"];
+    persist == "session" || persist.as_array().is_some_and(|p| p.iter().any(|m| m == "session"))
+}
+
+/// Codex's reply to its MCP tool approval for the option picked: "for this session" only where its `persist` offers
+/// it (else once); a refusal declines, a cancelled card cancels.
+fn tool_approval_reply(picked: Option<&str>, meta: &Value) -> Value {
+    match picked {
+        Some("allow-always") if offers_session(meta) => {
+            json!({"action": "accept", "content": null, "_meta": {"persist": "session"}})
+        }
+        Some("allow-once" | "allow-always") => json!({"action": "accept", "content": null, "_meta": null}),
+        Some(_) => json!({"action": "decline", "content": null, "_meta": null}),
+        None => json!({"action": "cancel", "content": null, "_meta": null}),
+    }
+}
+
 /// Codex's decision for the option picked: a refusal goes on with the turn, a cancelled card ends it.
 fn decision(picked: Option<&str>) -> &'static str {
     match picked {
@@ -546,6 +596,10 @@ fn thread_params(start: Start<'_>, params: &Value, history: bool) -> Value {
         config.insert(format!("mcp_servers.{name}"), server);
     }
     let mut out = json!({"cwd": params["cwd"], "config": config});
+    // Inside the app's sandbox Codex runs none of its own (Seatbelt can't nest).
+    if crate::footprint::outer_sandbox() && !config.contains_key("sandbox_mode") {
+        out["sandbox"] = "danger-full-access".into();
+    }
     match start {
         Start::New => {}
         Start::Resume(id) => {
@@ -638,6 +692,27 @@ mod tests {
         }
         let resumed = thread_params(Start::Resume("t1"), &params, true);
         assert_eq!((resumed["threadId"].as_str(), resumed["excludeTurns"].as_bool()), (Some("t1"), Some(false)));
+    }
+
+    #[test]
+    fn codexs_mcp_tool_approval_is_a_permission_card_and_only_its_offered_session_grant_is_kept() {
+        let approval = json!({"mode": "form", "serverName": "chat", "message": "Allow save_plan?",
+            "requestedSchema": {"type": "object", "properties": {}},
+            "_meta": {"codex_approval_kind": "mcp_tool_call", "tool_name": "save_plan", "persist": ["session", "always"]}});
+        assert!(is_tool_approval(&approval));
+        let mut form = approval.clone();
+        form["requestedSchema"]["properties"] = json!({"name": {"type": "string"}});
+        assert!(!is_tool_approval(&form), "a form with a field is the server's own question");
+        assert!(!is_tool_approval(&json!({"mode": "form", "requestedSchema": {"properties": {}}})));
+
+        let meta = &approval["_meta"];
+        assert_eq!(tool_approval_reply(Some("allow-once"), meta)["action"], "accept");
+        assert_eq!(tool_approval_reply(Some("allow-always"), meta)["_meta"], json!({"persist": "session"}));
+        assert_eq!(tool_approval_reply(Some("allow-always"), &json!({}))["_meta"], Value::Null, "not offered: once");
+        assert!(offers_session(meta) && offers_session(&json!({"persist": "session"})));
+        assert!(!offers_session(&json!({"persist": "always"})), "no card option it would quietly drop");
+        assert_eq!(tool_approval_reply(Some("reject"), meta)["action"], "decline");
+        assert_eq!(tool_approval_reply(None, meta)["action"], "cancel");
     }
 
     #[test]

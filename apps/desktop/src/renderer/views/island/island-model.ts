@@ -276,9 +276,8 @@ export class IslandModel extends Observable {
       const stillAvailable = (notice: IslandNotice, deadline?: number) => {
         if (fromReset(notice.ref)) return false
         if (this.completionRemoved(notice)) {
-          if (deadline === undefined || deadline > Date.now()) {
-            window.codync.island.track({ event: 'island_removed_completion_discarded' })
-          }
+          const expired = deadline !== undefined && deadline <= Date.now()
+          window.codync.island.track({ event: expired ? 'island_queued_reply_expired' : 'island_removed_completion_discarded' })
           return false
         }
         return this.available(notice)

@@ -2984,6 +2984,7 @@ async function islandWithStores(t: TestContext, ...stores: InstanceType<typeof B
   const tracked: AnalyticsEvent[] = []
   let receiveSummary: (summary: IslandSummary) => void
   let latest: IslandSummary = { bots: [], permissions: [], usage: [] }
+  let delivery: 'immediate' | 'held' = 'immediate'
   const oldWindow = globalThis.window
   Object.assign(globalThis, { window: { addEventListener: () => {}, innerWidth: 720, codync: {
     platform: 'darwin',
@@ -2994,7 +2995,10 @@ async function islandWithStores(t: TestContext, ...stores: InstanceType<typeof B
       track: (event: AnalyticsEvent) => tracked.push(event),
       onSummary: (cb: typeof receiveSummary) => { receiveSummary = cb },
       state: async () => ({ screen: { notch: null }, summary: latest }),
-      setSummary: (summary: IslandSummary) => { latest = summary; receiveSummary(summary) },
+      setSummary: (summary: IslandSummary) => {
+        latest = summary
+        if (delivery === 'immediate') receiveSummary(summary)
+      },
     },
   } } })
   t.after(() => {
@@ -3003,7 +3007,13 @@ async function islandWithStores(t: TestContext, ...stores: InstanceType<typeof B
   })
   const island = new IslandModel()
   island.start()
-  return { app, island, notice: () => island.notice, opened, tracked, publish: () => publishIslandSummary(app) }
+  const publish = (when: typeof delivery = 'immediate') => {
+    delivery = when
+    publishIslandSummary(app)
+    return latest
+  }
+  const deliver = (summary: IslandSummary) => receiveSummary(summary)
+  return { app, island, notice: () => island.notice, opened, tracked, publish, deliver }
 }
 
 type IslandTestStream = ReturnType<typeof storeWithStream>
@@ -4143,31 +4153,55 @@ test('a late completion history response cannot revive a removed reply', { timeo
   assert.equal(lastCompletion(store, store.bots.get('a')!), null)
 })
 
-for (const queued of [true, false]) {
-  test(`the Island revokes a ${queued ? 'queued' : 'visible'} completion after rewind`, { timeout: 5000 }, async (t) => {
+for (const [placement, delivery] of [
+  ['queued', 'before expiry'],
+  ['queued', 'after expiry'],
+  ['visible', 'before expiry'],
+  ['visible', 'after expiry'],
+] as const) {
+  test(`Island rewind delivery ${delivery} for a ${placement} completion`, { timeout: 5000 }, async (t) => {
+    const { FINISHED_MS } = await import('@shared/island')
     t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+    const queued = placement === 'queued'
+    const expired = delivery === 'after expiry'
     const stream = storeWithStream(t)
     const { store, connect, send } = stream
-    const { island, notice, tracked, publish } = await islandWithStores(t, store)
+    const { island, notice, tracked, publish, deliver } = await islandWithStores(t, store)
     await connect(100, 2)
     send({ type: 'bot', bot: { id: 'member', rev: 99, status: 'idle', completionReplyId: null } })
     send({ type: 'bot', bot: { id: 'room', rev: 100, kind: 'group', members: ['member'] } })
     publish()
-    completeForIsland(stream, 'member', 'removed-report', 101)
-    if (queued) sendIslandError(stream, 'member', 'room', 'room-error', 103)
+    sendIslandError(stream, 'member', 'room', 'older-room-error', 101)
+    completeForIsland(stream, 'member', 'removed-report', 102)
+    if (queued) sendIslandError(stream, 'member', 'room', 'newer-room-error', 104)
     publish()
-    assert.equal(notice()?.text, queued ? 'room-error' : 'removed-report')
+    assert.equal(notice()?.text, queued ? 'newer-room-error' : 'removed-report')
 
+    t.mock.timers.tick(FINISHED_MS - 1)
     send({ type: 'entry', entry: {
-      ...restoredEntry('removed-report', 104, ''), botId: 'member', data: { removed: true },
+      ...restoredEntry('removed-report', 105, ''), botId: 'member', data: { removed: true },
     } })
-    publish()
+    const rewind = publish('held')
+    assert.deepEqual(rewind.bots[0]?.removedCompletionIds, ['removed-report'])
+    assert.deepEqual(store.removedCompletionIdsFor('member'), [], 'the publisher has sent the rewind')
+    assert.equal(island.summary.bots[0]?.removedCompletionIds, undefined, 'the Island has not received it yet')
+    if (expired) t.mock.timers.tick(2)
+    assert.equal(notice()?.text, queued ? 'newer-room-error' : expired ? 'older-room-error' : 'removed-report')
+    assert.deepEqual(tracked, [], 'a visible expiry does not count as a queued expiry')
+
+    deliver(rewind)
+    const expected = !expired ? [{ event: 'island_removed_completion_discarded' }]
+      : queued ? [{ event: 'island_queued_reply_expired' }] : []
+    assert.deepEqual(tracked, expected)
+    deliver(rewind)
     if (queued) {
-      assert.equal(notice()?.text, 'room-error')
+      assert.equal(notice()?.text, 'newer-room-error')
       island.dismissNotice()
     }
+    assert.equal(notice()?.text, 'older-room-error')
+    island.dismissNotice()
     assert.equal(notice(), null)
-    assert.deepEqual(tracked, [{ event: 'island_removed_completion_discarded' }])
+    assert.deepEqual(tracked, expected, 'repeating the summary or draining the queue does not count it again')
   })
 }
 

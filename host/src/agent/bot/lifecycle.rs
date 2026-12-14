@@ -344,16 +344,8 @@ impl Actor {
         let Some(reason) = reason else { return true };
         let mut requests = Vec::new();
         if self.failed_reopen_has_work(&mut requests).await {
-            if restore_if_held
-                && let Some(conn) = self.conn.as_mut()
-                && let Some(locks) = conn.locks.clone()
-                && let Some(UnpreparedReopen::Retire { deferred_lock_retry, .. }) = conn.unprepared_reopen.as_mut()
-            {
-                // Recover now and keep only unresolved files for when the idle agent stops.
-                *deferred_lock_retry = Some(
-                    sandbox::restore(&self.hub, &self.cfg.id, locks, Ran::Thread(LockRestoreReason::FailedReopen))
-                        .await,
-                );
+            if restore_if_held {
+                self.restore_deferred_reopen_locks().await;
             }
             for request in requests {
                 self.answer_outside_turn(request).await;
@@ -390,7 +382,7 @@ impl Actor {
             // No prompt is running: apply session updates, but answer requests only if the agent stays.
             match inc {
                 Incoming::Update(update) => {
-                    self.on_session_wide(&update);
+                    self.on_live_session_wide(&update).await;
                 }
                 Incoming::Request(request) => requests.push(request),
                 inc => self.on_incoming(Some(inc)).await,
@@ -401,6 +393,29 @@ impl Actor {
                 &self.hub,
                 crate::analytics::Event::SessionReopenBackgroundWorkPreserved,
                 serde_json::Map::new(),
+            );
+        }
+    }
+
+    pub(super) fn tracks_deferred_background_repair(&self) -> bool {
+        !(self.turn.is_some() && self.prompt_id.is_some())
+            && self.agent_turn.is_none()
+            && self.conn.as_ref().is_some_and(|conn| {
+                !conn.opening
+                    && matches!(
+                        conn.unprepared_reopen,
+                        Some(UnpreparedReopen::Retire { deferred_lock_retry: Some(_), .. })
+                    )
+            })
+    }
+
+    pub(super) async fn restore_deferred_reopen_locks(&mut self) {
+        if let Some(conn) = self.conn.as_mut()
+            && let Some(locks) = conn.locks.clone()
+            && let Some(UnpreparedReopen::Retire { deferred_lock_retry, .. }) = conn.unprepared_reopen.as_mut()
+        {
+            *deferred_lock_retry = Some(
+                sandbox::restore(&self.hub, &self.cfg.id, locks, Ran::Thread(LockRestoreReason::FailedReopen)).await,
             );
         }
     }
@@ -430,6 +445,7 @@ impl Actor {
             (Some(UnpreparedReopen::Retire { deferred_lock_retry: Some(retry), .. }), _)
                 if retirement == Some(Retired::SandboxReopenClosed) =>
             {
+                // A process-only poll cannot distinguish a late agent write from a user's idle edit.
                 deferred_repair(retry)
             }
             (Some(_), locks) => locks.map(|locks| (locks, LockRestoreReason::FailedReopen)),
@@ -439,16 +455,23 @@ impl Actor {
     }
 
     pub(super) async fn agent_exited(&mut self) {
+        let background = self.runs_in_background();
+        let selected_turn = self.turn.is_some() && self.turn_session.is_some();
         let repair = self.conn.take().and_then(|conn| {
             let locks = conn.locks?;
-            let active = self.turn.is_some() || conn.opening || self.runs_in_background();
+            let active = conn.opening || background;
             match conn.unprepared_reopen {
-                Some(UnpreparedReopen::Retire { deferred_lock_retry: Some(retry), .. }) if !active => {
+                Some(UnpreparedReopen::Retire { deferred_lock_retry: Some(retry), .. })
+                    if !active && !selected_turn =>
+                {
                     deferred_repair(retry)
                 }
-                Some(UnpreparedReopen::Retire { deferred_lock_retry: Some(_), .. }) | None => {
+                Some(UnpreparedReopen::Retire { deferred_lock_retry: Some(_), .. }) => {
+                    Some((locks, LockRestoreReason::AgentExit))
+                }
+                None => {
                     // A launch snapshot cannot tell a user's idle edit from an agent write.
-                    active.then_some((locks, LockRestoreReason::AgentExit))
+                    (active || self.turn.is_some()).then_some((locks, LockRestoreReason::AgentExit))
                 }
                 Some(_) => Some((locks, LockRestoreReason::FailedReopen)),
             }
@@ -717,6 +740,16 @@ mod tests {
     }
 
     #[cfg(unix)]
+    fn reply_started() -> Incoming {
+        work_update(&json!({"sessionUpdate": "async_task_spawned", "asyncTaskId": "reply", "taskType": "turn"}))
+    }
+
+    #[cfg(unix)]
+    fn reply_completed() -> Incoming {
+        work_update(&json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": "reply", "state": "completed"}))
+    }
+
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_closed_guarded_reopen_waits_for_live_work_without_reopening_any_session() {
         let (mut fixture, locked) = locked_settings().await;
@@ -746,12 +779,14 @@ mod tests {
         assert_eq!(calls.matches("session/close").count(), 1);
         assert!(!calls.contains("session/load") && !calls.contains("session/resume"));
 
+        fs::write(&locked, ACTIVE_SETTINGS).unwrap();
+        actor.turn = Some(1); // The actor can drain the inbox during setup, before sending a prompt.
         tx.send(work_completed()).unwrap();
         assert!(actor.retire_unprepared_reopen().await);
         assert!(actor.conn.is_none());
         assert!(!actor.runs_in_background(), "the completion was applied before retirement");
         assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
-        assert_lock_repairs(actor, "failed_reopen", &[(1, 0)]);
+        assert_lock_repairs(actor, "failed_reopen", &[(1, 0), (1, 0)]);
         fs::remove_dir_all(locked.parent().unwrap()).unwrap();
     }
 
@@ -820,8 +855,16 @@ mod tests {
         assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
         assert_lock_repairs(actor, "failed_reopen", &[(1, 0)]);
 
+        actor.on_incoming(Some(reply_started())).await;
+        fs::write(&locked, ACTIVE_SETTINGS).unwrap();
         actor.on_incoming(Some(work_completed())).await;
+        assert!(actor.runs_in_background(), "the sibling reply is still working");
+        assert_eq!(fs::read_to_string(&locked).unwrap(), ACTIVE_SETTINGS);
+        actor.on_incoming(Some(reply_completed())).await;
         assert!(!actor.runs_in_background());
+        assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
+        assert_lock_repairs(actor, "failed_reopen", &[(1, 0)]);
+
         fs::write(&locked, USER_SETTINGS).unwrap();
         check_idle_retirement(actor).await;
 
@@ -842,13 +885,39 @@ mod tests {
         let actor = &mut fixture.actor;
         defer_reopen_with_work(actor, &locked).await;
 
+        fs::write(&locked, ACTIVE_SETTINGS).unwrap();
         actor.on_incoming(Some(work_completed())).await;
         assert!(!actor.runs_in_background());
+        assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
         fs::write(&locked, USER_SETTINGS).unwrap();
+        actor.turn = Some(1); // Setup hasn't selected a session or sent a prompt.
+        actor.turn_session = None;
         actor.on_incoming(Some(Incoming::Closed { stderr_tail: String::new() })).await;
         assert!(actor.conn.is_none());
         assert_eq!(fs::read_to_string(&locked).unwrap(), USER_SETTINGS);
+        assert_lock_repairs(actor, "failed_reopen", &[(1, 0), (1, 0)]);
+        fs::remove_dir_all(locked.parent().unwrap()).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn exiting_during_an_independent_reply_after_deferred_cleanup_restores_settings() {
+        let (mut fixture, locked) = locked_settings().await;
+        let actor = &mut fixture.actor;
+        actor.conn.as_mut().unwrap().unprepared_reopen = Some(UnpreparedReopen::Close(SID.into()));
+        actor.on_incoming(Some(reply_started())).await;
+        fs::write(&locked, ACTIVE_SETTINGS).unwrap();
+        assert!(!actor.retire_unprepared_reopen().await);
+        assert!(actor.hub.runtime(&actor.cfg.id).independent_reply);
+        assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
         assert_lock_repairs(actor, "failed_reopen", &[(1, 0)]);
+
+        fs::write(&locked, ACTIVE_SETTINGS).unwrap();
+        actor.on_incoming(Some(Incoming::Closed { stderr_tail: String::new() })).await;
+        assert!(actor.conn.is_none());
+        assert!(!actor.runs_in_background());
+        assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
+        assert_lock_repairs(actor, "agent_exit", &[(1, 0)]);
         fs::remove_dir_all(locked.parent().unwrap()).unwrap();
     }
 
@@ -898,13 +967,13 @@ mod tests {
         fs::set_permissions(&appearance_folder, fs::Permissions::from_mode(0o500)).unwrap();
 
         let retired = actor.retire_unprepared_reopen().await;
+        actor.on_incoming(Some(work_completed())).await;
         fs::set_permissions(&appearance_folder, mode).unwrap();
         assert!(!retired);
         assert_eq!(fs::read_to_string(&settings).unwrap(), SAVED_SETTINGS);
         assert_eq!(fs::read_to_string(&appearance).unwrap(), ACTIVE_SETTINGS);
         assert_eq!(fs::read_to_string(&repaired).unwrap(), ACTIVE_SETTINGS);
 
-        actor.on_incoming(Some(work_completed())).await;
         assert!(!actor.runs_in_background());
         fs::write(&settings, USER_SETTINGS).unwrap();
         fs::write(&repaired, USER_SETTINGS).unwrap();
@@ -916,7 +985,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&settings).unwrap(), USER_SETTINGS);
         assert_eq!(fs::read_to_string(&appearance).unwrap(), SAVED_SETTINGS);
         assert_eq!(fs::read_to_string(&repaired).unwrap(), USER_SETTINGS);
-        assert_lock_repairs(actor, "failed_reopen", &[(1, 2), (1, 0)]);
+        assert_lock_repairs(actor, "failed_reopen", &[(1, 2), (0, 2), (1, 0)]);
         fs::remove_dir_all(root).unwrap();
     }
 

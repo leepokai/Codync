@@ -290,7 +290,7 @@ impl Actor {
             match inc {
                 Incoming::Request(request) => self.answer_outside_turn(request).await,
                 Incoming::Update(update) => {
-                    self.on_session_wide(&update);
+                    self.on_live_session_wide(&update).await;
                 }
                 _ => {}
             }

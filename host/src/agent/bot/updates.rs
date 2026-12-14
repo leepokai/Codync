@@ -8,7 +8,7 @@ use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use codync_agent::acp::{ELICITATION, Incoming, Permission, Request};
-use codync_agent::events::{Event, Update};
+use codync_agent::events::{Event, Task, TaskChange, Update};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
@@ -55,7 +55,7 @@ impl Actor {
                 self.agent_exited().await;
             }
             Some(Incoming::Update(update)) => {
-                if !self.on_session_wide(&update)
+                if !self.on_live_session_wide(&update).await
                     && update.session.as_deref() == self.turn_session.as_deref()
                     && self.turn.is_some()
                 {
@@ -71,6 +71,18 @@ impl Actor {
             },
             Some(Incoming::Request(request)) => self.answer_outside_turn(request).await,
         }
+    }
+
+    pub(super) async fn on_live_session_wide(&mut self, update: &Update) -> bool {
+        let was_working = matches!(update.event, Event::Task(Task { change: TaskChange::Ended(_), .. }))
+            && self.tracks_deferred_background_repair()
+            && self.runs_in_background();
+        let handled = self.on_session_wide(update);
+        if was_working && !self.runs_in_background() {
+            // Repair at the observed completion, not at a later idle check.
+            self.restore_deferred_reopen_locks().await;
+        }
+        handled
     }
 
     /// Any session's update, turn or not, about the agent rather than a reply: an option or mode the agent changed

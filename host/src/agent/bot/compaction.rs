@@ -542,6 +542,53 @@ fn compacted_by_usage(before: Option<u64>, used: u64) -> bool {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_compaction_skipped_in_a_fresh_session_reports_why() {
+        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use codync_agent::acp::Capabilities;
+        use codync_network::Access;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-compaction-fresh-{}", uuid::Uuid::new_v4()));
+        let mut cfg = turbo_cfg("compaction-fresh", &dir, None, false);
+        cfg.backend = "codex".into();
+        cfg.mode = None;
+        cfg.model = None;
+        cfg.plain = true;
+        cfg.compaction = Threshold::Early;
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        actor.hub.store.save_bot(&actor.cfg).unwrap();
+        let conn = actor.conn.as_mut().unwrap();
+        conn.sessions = Capabilities::from_initialize(&json!({"agentInfo": {"name": "codync-codex"}}));
+        actor.set_session(None, Some("saved-session"));
+        actor.save_conversation(
+            "saved-session",
+            &Conversation { used: 160_000, size: 200_000, ..Conversation::default() },
+        );
+        let (done_tx, _done_rx) = tokio::sync::mpsc::unbounded_channel();
+
+        actor.start_compaction(false, &done_tx).await;
+        assert_eq!(actor.session_id.as_deref(), Some(SID), "a fresh session was opened");
+        assert!(actor.prompt_id.is_none(), "the new session did not get the compact command");
+        assert!(actor.compacting.is_none());
+
+        actor.set_session(None, Some("another-saved-session"));
+        actor.start_turn(actor.lane.clone(), &[], "resume a stopped turn", true, &done_tx).await.unwrap();
+        assert_eq!(actor.session_id.as_deref(), Some(SID));
+        let events = actor.hub.analytics.take_events();
+        assert!(
+            events.iter().any(|event| event["event"] == "context_compacted" && event["properties"]["how"] == "command")
+        );
+        let failures: Vec<_> = events.iter().filter(|event| event["event"] == "context_compaction_failed").collect();
+        assert_eq!(failures.len(), 1, "only the skipped compaction is counted");
+        assert_eq!(failures[0]["properties"]["reason"], "fresh_session");
+        actor.kill_agent().await;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn a_halved_context_reads_as_a_compaction() {
         assert!(compacted_by_usage(Some(90_000), 12_000));

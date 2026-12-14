@@ -518,6 +518,8 @@ pub fn context_compacted(
 pub enum CompactionFailure {
     /// The Host could not start the compaction command.
     StartFailed,
+    /// A fresh session replaced the saved one, so the command was not sent.
+    FreshSession,
     /// The command's turn ended in an error.
     TurnFailed,
     /// The turn ended, but the agent neither reported a compaction nor its context use falling: counted as one anyway.

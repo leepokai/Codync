@@ -256,7 +256,13 @@ impl Actor {
         }
         if hidden && self.session_fresh {
             // A new session must never silently repeat an interrupted turn, and has nothing to compact.
-            self.compacting = None;
+            if self.compacting.take().is_some() {
+                analytics::context_compaction_failed(
+                    &self.hub,
+                    &self.cfg.backend,
+                    analytics::CompactionFailure::FreshSession,
+                );
+            }
             self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
             self.turn = None;
             self.end_host_turn(false);

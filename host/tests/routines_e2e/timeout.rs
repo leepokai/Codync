@@ -115,10 +115,13 @@ async fn resume_setup_failure(stage: &str) {
     let failed = host.wait_status(&bot, &id, "failed").await;
     let elapsed = recovery.elapsed();
     let retired = stage == "close";
-    let events = host.agent_events(name);
     let close_event = if retired { "close_waiting" } else { "closed" };
-    let close = events.iter().find(|e| e["event"] == close_event && e["session"] == session);
-    let close = close.expect("the failed routine attempts to close its reopened session");
+    // The routine watchdog can publish failure before the actor closes the session.
+    let close = host
+        .wait_matching_event(name, &format!("{close_event} for session {session}"), |e| {
+            e["event"] == close_event && e["session"] == session
+        })
+        .await;
     assert_eq!(close["pid"], resumed["pid"]);
     assert_eq!(close["held"], if retired { json!([session]) } else { json!([]) });
     assert_eq!(failed["id"], running["id"]);

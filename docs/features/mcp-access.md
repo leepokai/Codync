@@ -56,14 +56,14 @@ its row and its bots, never the session's: an app given some bots lists and writ
 or cloud assistant, and writes to a cloud assistant or answers another computer only at `ask` or more for it.
 
 **The sandbox.** A thread an app starts below Allow runs in the OS sandbox ([Codync sandbox](../plans/codync-sandbox.md),
-`sandbox::Profile::AppThread`): its folder (and its repository's `.git`, where its commits go) writable, what git, editors and
-agents run later locked in it, Codync's data folder and the user's credentials hidden. Its Codync servers (`chat`,
+`sandbox::Profile::AppThread`): its folder (and its repository's `.git`, where its commits go) writable, what git,
+editors and agents run later locked in it, Codync's data folder and the user's credentials hidden. Its Codync servers (`chat`,
 `memory`, `computer`, `workflows`; no connectors, `composio`, `manage`, `team` or `routines`) call the host with a
 token of their own (`CODYNC_TOKEN`, kind `app`), which the host takes only for those servers' methods and always as
 that thread (`api::http`, `scoped`), so the thread's ceiling holds every call it makes. Where the sandbox can't hold
-it (`sandbox::unavailable_for`: no sandbox on this computer, a folder it can't hold, an agent with a `sandbox_gap`; on Landlock or
-Windows, locked folders too large to copy), an Auto thread's turns run at Ask (`work::ceiling_of`; `app_thread_ask_without_sandbox`), where the user approves
-each request.
+it (`sandbox::unavailable_in`: no sandbox on this computer, a folder it can't hold, an agent with a `sandbox_gap`; on
+Landlock or Windows, locked folders too large to copy), an Auto thread's turns run at Ask (`work::ceiling_of`;
+`app_thread_ask_without_sandbox`), where the user approves each request.
 
 A thread keeps the level it was started at, which is also the ceiling its turns run under; an app may act only on
 threads at or below its level, and every thread that isn't an app's counts as Allow. How each level is reached and

@@ -3428,6 +3428,7 @@ async fn a_folder_in_a_temporary_folder_plans_on_a_copy_but_takes_no_side_questi
         host.call("send", json!({"botId": bot, "text": format!("/plan {PLAN_TOPIC}"), "clientNonce": "t0"})).await;
         let done = result(&host, &bot, PLAN_TOPIC, "Plan:").await;
         let said = done["result"].as_str().unwrap();
+        assert!(said.contains("touch refused"), "the sandbox holds the copy read only too: {said}");
         assert!(said.contains("Saved: {\"version\":1}"), "{said}");
         assert_eq!((&done["planDoc"]["version"], &done["hold"]), (&json!(1), &json!("sandbox")));
         assert!(!dir.join("made.txt").exists(), "the original folder is untouched");

@@ -299,6 +299,10 @@ mod tests {
     #[test]
     fn a_path_that_cant_be_put_back_is_reported_failed_not_put_back() {
         use std::os::unix::fs::PermissionsExt;
+        // SAFETY: geteuid takes nothing and can't fail.
+        if unsafe { libc::geteuid() } == 0 {
+            return; // root writes through the read-only modes that make this restore fail
+        }
         let dir = scratch("failed");
         let folder = dir.join("locked-folder");
         fs::create_dir(&folder).unwrap();

@@ -106,8 +106,9 @@ Every bug fix leaves a way to see in PostHog whether the bug still happens in th
 - **Desktop and terminal UI** report app-level events (opening, onboarding, sign-in, screens,
   the star ask, links) through the loopback-only `track` method, which accepts only the
   catalog's events and properties. `codync-host` commands report theirs the same way with `app` =
-  `cli`, not counted when the host isn't running. The desktop app queues them until the host answers; when it
-  can't get a working host at all, its main process reports `host_setup_failed` straight to
+  `cli`, not counted when the host isn't running. The desktop app queues chat-window events and buffered Island
+  hide discards in memory and retries them through the local host. Other main-process `track` reports are best effort.
+  When the app can't get a working host at all, its main process reports `host_setup_failed` straight to
   PostHog, only while the host's last answer said sharing is on (or on a first install, before
   the host stored any setting). It turns sharing on or off with `setAnalytics`; `hello` carries
   `analytics: true | false`.

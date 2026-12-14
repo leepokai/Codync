@@ -1,4 +1,4 @@
-import type { AnalyticsEvent } from '@shared/analytics'
+import type { AnalyticsEvent } from './analytics'
 
 /** Sends one event; rejects when the host can't be reached, so the event waits for the next try. */
 export type AnalyticsSender = (event: AnalyticsEvent) => Promise<void>
@@ -11,6 +11,7 @@ export class AnalyticsQueue {
   private pending: AnalyticsEvent[] = []
   private sender: AnalyticsSender | null = null
   private sending = false
+  private connection = 0
   private readonly limit: number
 
   constructor(limit = 100) {
@@ -26,6 +27,7 @@ export class AnalyticsQueue {
   /** The host answered (how to reach it), or is gone (null). */
   connect(sender: AnalyticsSender | null) {
     this.sender = sender
+    this.connection++
     void this.flush()
   }
 
@@ -34,12 +36,17 @@ export class AnalyticsQueue {
     this.sending = true
     try {
       for (let next = this.pending[0]; next && this.sender; next = this.pending[0]) {
-        await this.sender(next)
+        const connection = this.connection
+        try {
+          await this.sender(next)
+        } catch {
+          // Keep the event; if recovery arrived during the failed call, use it now.
+          if (this.connection === connection) break
+          continue
+        }
         // Unless the limit already dropped it while it was on its way.
         if (this.pending[0] === next) this.pending.shift()
       }
-    // eslint-disable-next-line no-restricted-syntax -- the host can't be reached: the event stays first in line for the next connect or event
-    } catch {
     } finally {
       this.sending = false
     }

@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
 import { maySendSetupFailure, trackBody, type AnalyticsEvent } from '../shared/analytics'
+import { AnalyticsQueue } from '../shared/analytics-queue'
 import { identity } from './environment'
 import { baseURL, dataDir, prefs, type HostController } from './host-controller'
 
@@ -73,8 +74,24 @@ function installId() {
   return id
 }
 
-/** Sends an event through the host, best effort: the host may be down or restarting. */
+const bufferedHideReports = new WeakMap<HostController, AnalyticsQueue>()
+
+function bufferedHideQueue(host: HostController) {
+  const existing = bufferedHideReports.get(host)
+  if (existing) return existing
+  const queue = new AnalyticsQueue()
+  const send = async (event: AnalyticsEvent) => { await host.call('track', trackBody(event)) }
+  const connect = () => queue.connect(host.state.kind === 'running' && host.local ? send : null)
+  // Healthy polls emit change even when this host's token and identity haven't changed.
+  host.on('change', connect)
+  connect()
+  bufferedHideReports.set(host, queue)
+  return queue
+}
+
+/** Buffered hide discards retry through the local host; other main-process events are best effort. */
 export function track(host: HostController, event: AnalyticsEvent) {
+  if (event.event === 'island_buffered_hide_completion_discarded') return bufferedHideQueue(host).track(event)
   // eslint-disable-next-line no-restricted-syntax -- best effort: a host that is down or restarting drops the event
   host.call('track', trackBody(event)).catch(() => {})
 }

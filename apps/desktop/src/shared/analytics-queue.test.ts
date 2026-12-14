@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { trackBody, type AnalyticsEvent } from '../../shared/analytics.ts'
+import { trackBody, type AnalyticsEvent } from './analytics.ts'
 import { AnalyticsQueue } from './analytics-queue.ts'
 
 const settle = () => new Promise((r) => setImmediate(r))

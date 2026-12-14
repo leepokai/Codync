@@ -29,8 +29,8 @@ carry `client`: `local` (desktop app, terminal UI, CLI) or `remote` (a phone), a
 `POST /api/track` (loopback only) takes `{"event": "<name>", ...properties}`. The host accepts
 only the events and properties below (`analytics::Reported`, a typed enum) and drops anything
 else, so a client can't send content by mistake. Every reported event carries `app`
-(`desktop`/`tui`/`cli`, `desktop` when missing). The desktop app keeps what it reports before the
-host answers and sends it once the host is up.
+(`desktop`/`tui`/`cli`, `desktop` when missing). Desktop chat-window events and buffered Island
+hide discard reports can wait in memory for the local host to answer.
 
 ## Onboarding and conversion
 

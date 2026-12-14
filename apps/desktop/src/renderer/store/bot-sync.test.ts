@@ -14,6 +14,10 @@ import type { OutgoingFile } from './outgoing-files'
 
 registerHooks({ resolve(specifier, context, nextResolve) {
   if (specifier.startsWith('@shared/')) return nextResolve(new URL(`../../shared/${specifier.slice(8)}.ts`, import.meta.url).href, context)
+  if (specifier === 'electron' && context.parentURL?.includes('/main/')) return nextResolve('data:text/javascript,export const app = {}, ipcMain = {}', context)
+  if (specifier === './environment' && context.parentURL?.includes('/main/')) {
+    return nextResolve("data:text/javascript,export const identity = { environment: 'main', port: 19222, dataFolder: '.codync' }", context)
+  }
   if (specifier.startsWith('.') && context.parentURL && !/\.[a-z]+$/.test(specifier)) {
     const url = new URL(`${specifier}.ts`, context.parentURL)
     if (existsSync(url)) return nextResolve(url.href, context)
@@ -3524,9 +3528,51 @@ test('an ordinary live Island hide releases only the omitted bot’s forwarded c
   assert.deepEqual(track.mock.calls, [], 'an ordinary live hide is not a stale buffered hide')
 })
 
+async function islandAnalyticsDuringRestart(t: TestContext, tracked: AnalyticsEvent[], reconnectInFlight: boolean) {
+  const { HostController } = await import('../../main/host-controller.ts')
+  const { track } = await import('../../main/analytics.ts')
+  const host = new HostController()
+  host.state = { kind: 'running' }
+  host.local = { computerId: 'local', baseURL: 'http://127.0.0.1:19222', token: 'local-token' }
+  let reachable = false
+  let rejectCall!: (error: Error) => void
+  const received: unknown[] = []
+  const rpc = t.mock.method(globalThis, 'fetch', async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (!reachable) return new Promise<Response>((_resolve, reject) => { rejectCall = reject })
+    received.push([url, JSON.parse(String(init?.body)), new Headers(init?.headers).get('Authorization')])
+    return Response.json({})
+  })
+  t.mock.method(window.codync.island, 'track', (event: AnalyticsEvent) => {
+    tracked.push(event)
+    track(host, event)
+  })
+  const recover = () => {
+    reachable = true
+    host.emit('change')
+  }
+  return async () => {
+    assert.equal(rpc.mock.callCount(), 1, 'the old local host has one outstanding request')
+    if (reconnectInFlight) {
+      recover()
+      assert.equal(rpc.mock.callCount(), 1, 'the recovery poll does not start a concurrent request')
+    }
+    rejectCall(new Error('local Host restarted'))
+    await nextTurn()
+    if (!reconnectInFlight) {
+      assert.deepEqual(received, [])
+      recover()
+      await nextTurn()
+    }
+    assert.deepEqual(received, [[
+      `${host.local?.baseURL}/api/track`, { event: 'island_buffered_hide_completion_discarded', app: 'desktop' }, 'Bearer local-token',
+    ]], 'the local host receives the content-free report on recovery without a second Island event')
+  }
+}
+
 for (const [delivery, senderCount, islandCount] of [
   ['pending', 1, 0],
   ['already forwarded', 0, 1],
+  ['reconnect before RPC rejects', 0, 1],
   ['dismissed', 0, 0],
   ['expired', 0, 0],
   ['mixed', 1, 0],
@@ -3545,6 +3591,8 @@ for (const [delivery, senderCount, islandCount] of [
     const { store, connect, send } = storeWithStream(t)
     const other = storeWithStream(t, undefined, 'other')
     const { island, notice, publish, deliver, tracked } = await islandWithStores(t, store, other.store)
+    const retry = delivery === 'already forwarded' || delivery === 'reconnect before RPC rejects'
+    const recover = retry ? await islandAnalyticsDuringRestart(t, tracked, delivery === 'reconnect before RPC rejects') : null
     const row = (rev: number, completionReplyId: string | null, completionPublished = false, hidden = false, id = 'a') =>
       ({ type: 'bot', completionPublished, bot: { id, rev, completionReplyId, hidden, name: `At ${rev}` } })
     const reply = (id: string, rev: number, botId = 'a') =>
@@ -3575,7 +3623,7 @@ for (const [delivery, senderCount, islandCount] of [
     const completed = row(102, first, true)
     const hidden = row(106, null, false, true)
     const forwardFirst = delivery === 'mixed' || delivery === 'replaced'
-    const forwardBoth = delivery === 'already forwarded' || delivery === 'dismissed' || delivery === 'two hides'
+    const forwardBoth = retry || delivery === 'dismissed' || delivery === 'two hides'
       || delivery === 'queued' || delivery === 'expired queued'
     send(completed)
     if (forwardFirst) {
@@ -3625,6 +3673,7 @@ for (const [delivery, senderCount, islandCount] of [
     assert.equal(notice()?.ref, delivery === 'pending' || newerActive ? 'other/a' : undefined)
     const countedByIsland = Array.from({ length: islandCount }, () => discardEvent)
     assert.deepEqual(hiddenEvents(tracked), countedByIsland, 'one content-free event per effective retraction, even for two notices')
+    await recover?.()
     deliver(summary)
     island.dismissNotice()
     assert.equal(notice(), null, 'the hidden replies cannot return from the queue')

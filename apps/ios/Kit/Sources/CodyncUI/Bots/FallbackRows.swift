@@ -199,6 +199,8 @@ struct FallbackList: View {
                     let held = drag?.held == id
                     FallbackRow(fallback: step(i), number: place + 1, taken: taken(but: i), bot: bot,
                                 inUse: running.map(fallbacks[i].sameStep) ?? false, expanded: added == id) { remove(id) }
+                        // Held, the row's picker and trash are off: the finger lifting at the drop is not their tap.
+                        .disabled(drag != nil)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[id] = $0 }
                         .background(held ? Palette.surface : .clear, in: RoundedRectangle(cornerRadius: 12))
                         .scaleEffect(held ? 1.03 : 1)

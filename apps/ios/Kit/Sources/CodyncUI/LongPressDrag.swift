@@ -2,8 +2,9 @@ import SwiftUI
 import UIKit
 
 /// Touch and hold, then drag: a row of a custom list moved to another place, outside the system `List`. UIKit's long press
-/// rather than SwiftUI's: once it holds it cancels the touches of the buttons under the finger (no tap fires on release),
-/// and moving more than `allowableMovement` before then fails it, so the scroll view scrolls instead.
+/// rather than SwiftUI's: moving more than `allowableMovement` before it holds fails it, so the scroll view scrolls
+/// instead. It runs beside the gestures of the buttons under the finger (or a button's press would keep it from ever
+/// holding), so the row turns its controls off while held (`.disabled`): the release isn't their tap.
 struct LongPressDrag: UIGestureRecognizerRepresentable {
     var enabled = true
     /// Held: the drag begins.
@@ -17,6 +18,7 @@ struct LongPressDrag: UIGestureRecognizerRepresentable {
         let press = UILongPressGestureRecognizer()
         press.minimumPressDuration = 0.35
         press.allowableMovement = 10
+        press.delegate = context.coordinator
         return press
     }
 
@@ -43,8 +45,14 @@ struct LongPressDrag: UIGestureRecognizerRepresentable {
         }
     }
 
-    final class Coordinator {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var start: CGFloat = 0
         var lifted = false
+
+        /// Beside a button's press, never beside the scroll view's pan: held, the finger moves the row, not the page.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            !(other.view is UIScrollView)
+        }
     }
 }

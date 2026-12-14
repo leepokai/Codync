@@ -213,8 +213,16 @@ private suspend fun AppStore.applyEventBatch(batch: List<MirrorEvent>, knownHist
     return rewound
 }
 
-internal suspend fun AppStore.applyMirrorBatch(batch: List<MirrorEvent>, knownHistoryRevision: Long? = null): Boolean = commitMirrorUpdate {
-    val (rewound, startedOver) = withContext(Dispatchers.IO) { requireNotNull(database).run { apply(batch, knownHistoryRevision) to tookReset() } }
+internal suspend fun AppStore.applyMirrorBatch(
+    batch: List<MirrorEvent>,
+    knownHistoryRevision: Long? = null,
+    capture: (AnalyticsEvent) -> Unit = { Analytics.capture(it) },
+): Boolean = commitMirrorUpdate {
+    val (reset, startedOver) = withContext(Dispatchers.IO) {
+        requireNotNull(database).run { apply(batch, knownHistoryRevision) to tookReset() }
+    }
+    val rewound = reset != MirrorReset.None
+    if (reset == MirrorReset.ChatPageRestore) capture(AnalyticsEvent.ChatPageRestoreReset)
     if (startedOver) mutableState.update { it.forgettingOlderThreads() }
     val hello = batch.filterIsInstance<MirrorEvent.Hello>().lastOrNull()
     if (rewound || hello != null && state.value.artifacts.details.values.any { it.rev > hello.rev }) resetArtifacts()

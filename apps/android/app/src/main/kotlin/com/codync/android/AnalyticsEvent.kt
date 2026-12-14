@@ -57,6 +57,7 @@ internal sealed class AnalyticsEvent(val name: String) {
     data object ContinuedWithoutAccount : AnalyticsEvent("continued_without_account")
     data object ComputerFoundOnNetwork : AnalyticsEvent("computer_found_on_network")
     data object ChatHistoryPageDiscardedAfterReset : AnalyticsEvent("chat_history_page_discarded_after_reset")
+    data object ChatPageRestoreReset : AnalyticsEvent("chat_page_restore_reset")
     /** A computer turned this app's channel version away (iOS `channelVersionRefused`): which side has to update. */
     data class ChannelVersionRefused(val needs: UpdateSide) : AnalyticsEvent("channel_version_refused") {
         override val properties get() = mapOf("needs" to needs.json)

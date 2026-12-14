@@ -45,22 +45,31 @@ class RestoredHistoryTest {
         val original = row(219).copy(data = buildJsonObject { put("text", "Before the edit") })
         val edited = original.copy(rev = 380, data = buildJsonObject { put("text", "Edited later") })
         val cursors = mutableListOf<Long>()
+        val reported = mutableListOf<AnalyticsEvent>()
         withStore(query = {
             cursors += it.before()
             page(if (cursors.size == 1) edited else original)
         }) {
-            assertFalse(applyMirrorBatch(listOf(hello(390))))
+            suspend fun applyHello(rev: Long): Boolean {
+                val checkpoint = withContext(Dispatchers.IO) { requireNotNull(database).checkpoint() }
+                return applyMirrorBatch(listOf(hello(rev)), checkpoint.historyRevision) { reported += it }
+            }
+
+            assertFalse(applyHello(390))
             loadHistory()
             requireNotNull(actions[historyKey(BOT)]).join()
             assertEquals(300L, state.value.mirrorRevision)
             assertTrue(edited in state.value.entries)
             assertEquals(HistoryEnd.Complete, state.value.historyEnd[BOT])
-            assertFalse(applyMirrorBatch(listOf(hello(380))))
+            assertFalse(applyHello(380))
+            assertTrue(reported.isEmpty())
 
-            assertTrue(applyMirrorBatch(listOf(hello(350))))
+            assertTrue(applyHello(350))
+            assertEquals(listOf(AnalyticsEvent.ChatPageRestoreReset), reported)
             assertEquals(0L, withContext(Dispatchers.IO) { requireNotNull(database).revision() })
             assertNull(state.value.historyEnd[BOT])
-            assertFalse(applyMirrorBatch(listOf(hello(350))))
+            assertFalse(applyHello(350))
+            assertEquals(listOf(AnalyticsEvent.ChatPageRestoreReset), reported)
             applyMirrorBatch(listOf(MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 1)), MirrorEvent.EntryChanged(row(300))))
             refresh()
             assertEquals(listOf(300L) to false, mirrorHistory())
@@ -70,6 +79,9 @@ class RestoredHistoryTest {
             assertEquals(listOf(300L, 300L), cursors)
             assertTrue(original in state.value.entries)
             assertEquals(300L, state.value.mirrorRevision)
+
+            assertTrue(applyHello(200))
+            assertEquals(listOf(AnalyticsEvent.ChatPageRestoreReset), reported)
         }
     }
 

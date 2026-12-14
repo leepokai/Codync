@@ -66,7 +66,7 @@ class MirrorDatabaseTest {
         assertFalse(mirror.apply(hello))
         mirror.apply(MirrorEvent.EntryChanged(entry(20)))
 
-        assertTrue(mirror.apply(listOf(hello.copy(rev = 7), MirrorEvent.EntryChanged(entry(7, "from backup")))))
+        assertEquals(MirrorReset.Other, mirror.apply(listOf(hello.copy(rev = 7), MirrorEvent.EntryChanged(entry(7, "from backup")))))
         assertEquals("from backup", mirror.snapshot().entries.single().text)
         assertFalse(mirror.apply(hello.copy(rev = 7)))
     }
@@ -77,14 +77,14 @@ class MirrorDatabaseTest {
         mirror.apply(MirrorEvent.BotChanged(Bot("bot", "Bot", rev = 50)))
         val beforePage = mirror.checkpoint()
         mirror.receiveHistory("bot", listOf(entry(91)), complete = true)
-        assertFalse("an older hello from a healthy stream does not rewind a newer page",
+        assertEquals("an older hello from a healthy stream does not rewind a newer page", MirrorReset.None,
             mirror.apply(listOf(hello), beforePage.historyRevision))
         mirror.close()
         mirror = MirrorDatabase(context, directory, computer)
         assertEquals(50L, mirror.revision())
         assertTrue(mirror.historyComplete("bot"))
         mirror.save(PendingSend("unsent", "bot", text = "message", createdAt = 1))
-        assertTrue(mirror.apply(hello))
+        assertEquals(MirrorReset.ChatPageRestore, mirror.apply(listOf(hello)))
         val restored = mirror.snapshot()
         assertEquals(0L, restored.rev)
         assertTrue(restored.entries.isEmpty())

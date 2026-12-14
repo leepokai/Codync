@@ -170,6 +170,7 @@ public final class BotStore {
     public let storage: SharedStore.Context
     /// Opens a channel to the computer as it is now: its route, and the addresses and keys merged since.
     let makeTransport: @MainActor (Computer) async throws -> any HostTransport
+    let captureAnalytics: @MainActor (AnalyticsEvent) -> Void
     var transport: (any HostTransport)?
     var retired = false
     /// Files of messages not delivered yet (by client nonce), kept for a retry.
@@ -230,10 +231,12 @@ public final class BotStore {
 
     init(computer: Computer, storage: SharedStore.Context,
          appVersion: String = AppVersion.current,
+         captureAnalytics: @escaping @MainActor (AnalyticsEvent) -> Void = { Analytics.shared.capture($0) },
          transport: @escaping @MainActor (Computer) async throws -> any HostTransport) {
         self.appVersion = appVersion
         self.computer = computer
         self.storage = storage
+        self.captureAnalytics = captureAnalytics
         makeTransport = transport
         usage = storage.usage[computer.id] ?? Usage()
         composerDrafts = Self.chatDrafts(storage.composerDrafts[computer.id] ?? [:])

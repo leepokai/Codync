@@ -21,6 +21,7 @@ import kotlinx.serialization.json.jsonObject
 data class ThreadListCopy(val botThreadStatus: Boolean?, val olderThreads: OlderThreads?)
 
 internal data class MirrorCheckpoint(val since: Long, val historyRevision: Long)
+internal enum class MirrorReset { None, Other, ChatPageRestore }
 
 /** All entity writes, send reconciliation and the event cursor commit together. */
 class MirrorDatabase(context: Context, directory: File, computerId: String) :
@@ -163,9 +164,9 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         otherHost || otherStamp
     }
 
-    @Synchronized fun apply(event: MirrorEvent) = apply(listOf(event))
-    @Synchronized internal fun apply(events: List<MirrorEvent>, knownHistoryRevision: Long? = null): Boolean = transaction { db ->
-        var rewound = false
+    @Synchronized fun apply(event: MirrorEvent): Boolean = apply(listOf(event)) != MirrorReset.None
+    @Synchronized internal fun apply(events: List<MirrorEvent>, knownHistoryRevision: Long? = null): MirrorReset = transaction { db ->
+        var result = MirrorReset.None
         for (event in events) when (event) {
             is MirrorEvent.Icons -> if (event.revision >= (meta(db, "iconsRevision")?.toLong() ?: -1)) {
                 setMeta(db, "icons", WireJson.encodeToString(event.icons))
@@ -173,11 +174,13 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
                 decodedIcons = null
             }
             is MirrorEvent.Hello -> {
-                val otherHost = meta(db, "hostId")?.let { it != event.hostId } == true
-                val restoreFloor = maxOf(meta(db, "rev")?.toLong() ?: 0, knownHistoryRevision ?: historyRevision(db))
-                if (otherHost || event.rev < restoreFloor) {
+                val hostId = meta(db, "hostId")
+                val cursor = meta(db, "rev")?.toLong() ?: 0
+                val pageRevision = knownHistoryRevision ?: historyRevision(db)
+                val otherHost = hostId != null && hostId != event.hostId
+                if (otherHost || event.rev < maxOf(cursor, pageRevision)) {
+                    result = if (hostId == event.hostId && event.rev >= cursor) MirrorReset.ChatPageRestore else MirrorReset.Other
                     reset(db)
-                    rewound = true
                 }
                 setMeta(db, "hostId", event.hostId)
                 streamFloors = floorsAtCursor(db)
@@ -198,7 +201,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
             // Model lists live in memory (`AppStore.receiveModels`) and carry no rev.
             is MirrorEvent.Models -> Unit
         }
-        rewound
+        result
     }
 
     // RPC replies and history may arrive ahead of live events; they must not advance the event cursor.

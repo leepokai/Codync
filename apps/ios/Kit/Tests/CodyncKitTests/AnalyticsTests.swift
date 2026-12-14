@@ -87,6 +87,8 @@ import Testing
     #expect(AnalyticsEvent.composerFilesPasted(.field, files: 1).name == "composer_files_pasted")
     #expect(AnalyticsEvent.draftFilesRestoreFailed(files: 2).name == "draft_files_restore_failed")
     #expect(try json(.draftFilesRestoreFailed(files: 2)) == #"{"files":2}"#)
+    #expect(AnalyticsEvent.chatPageRestoreReset.name == "chat_page_restore_reset")
+    #expect(try json(.chatPageRestoreReset) == "{}")
     #expect(AnalyticsEvent.channelVersionRefused(needs: .host).name == "channel_version_refused")
     #expect(try json(.channelVersionRefused(needs: .init(.updateHost(version: nil, minimum: "2.58.1")))) == #"{"needs":"host"}"#)
     #expect(try json(.channelVersionRefused(needs: .init(.updateApp(minimum: "3.0.0")))) == #"{"needs":"app"}"#)

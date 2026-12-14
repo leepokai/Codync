@@ -137,6 +137,7 @@ extension BotStore {
             }
             hostId = id
             if historyRewound {
+                if hostRev >= rev && refetched == nil { captureAnalytics(.chatPageRestoreReset) }
                 dropSyncedChatEntries()
                 refetchAll()
                 if requestedSince != 0 {

@@ -130,6 +130,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
     case needsYouOpened(NeedsYouTarget)
     case chatHistoryPageDiscardedAfterReset
+    case chatPageRestoreReset
     case threadResendUnsupported
     /// A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat.
     case outsideThreadOpened(OutsideThread)
@@ -444,6 +445,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .routineRunsShown: "routine_runs_shown"
         case .needsYouOpened: "needs_you_opened"
         case .chatHistoryPageDiscardedAfterReset: "chat_history_page_discarded_after_reset"
+        case .chatPageRestoreReset: "chat_page_restore_reset"
         case .threadResendUnsupported: "thread_resend_unsupported"
         case .outsideThreadOpened: "outside_thread_opened"
         case .planLinkOpened: "plan_link_opened"
@@ -476,7 +478,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .memoryBothOnAnswered(confirmed): return ["confirmed": .bool(confirmed)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .needsYouOpened(target): return ["target": .string(target.rawValue)]
-        case .chatHistoryPageDiscardedAfterReset, .threadResendUnsupported: return [:]
+        case .chatHistoryPageDiscardedAfterReset, .chatPageRestoreReset, .threadResendUnsupported: return [:]
         case let .planViewed(version): return ["version": .int(version)]
         case let .routineNoticeOpened(count): return ["count": .int(count)]
         case let .routineRunsShown(on): return ["on": .bool(on)]

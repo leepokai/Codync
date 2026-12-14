@@ -16,12 +16,12 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Codex bot 設成「問我」時照 Codex 自己的模式開始；Codex 的選擇題和使用工具前的詢問會出現成卡片。
 - 修正：以 / 指令開頭的訊息換行後縮排錯位。
 ### en-US
-- If a backup restore interrupts a jump to an approval, Android looks for the card again in the restored chat.
-- On a Mac and Linux, plan threads are held read only by the OS sandbox, and Antigravity's plans save again.
-- A routine's run is now a thread: write to it, rename it, change its model or permissions.
-- Antigravity gets Turbo (agy's own --dangerously-skip-permissions); Codync no longer approves its requests.
-- Codex bots on Ask me start in Codex's own mode; its questions and tool approvals wait on a card.
-- Fixed: wrapped lines of a / command message indented beside its tag.
+- Android finds approval cards again after a backup restore.
+- macOS and Linux plans are read-only in the OS sandbox; Antigravity plans save again.
+- Write to or rename a routine's run, or change its model or permissions.
+- Antigravity has Turbo; Codync no longer auto-approves its requests.
+- Codex Ask me uses Codex's own mode; questions and tool approvals appear as cards.
+- Fixed indentation for wrapped / commands.
 
 ## 2.62.0
 ### zh-Hant

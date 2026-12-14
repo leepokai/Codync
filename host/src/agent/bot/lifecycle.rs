@@ -9,6 +9,7 @@
 use super::background_work::{background_work, holds_restart};
 use super::{Actor, UnpreparedReopen};
 use crate::analytics::{IdleStop, IdleTimer, Retired};
+use codync_agent::acp::{Incoming, Request};
 use codync_mem::compaction::CacheLife;
 use serde_json::json;
 use std::collections::HashMap;
@@ -311,19 +312,49 @@ impl Actor {
             }
             UnpreparedReopen::Retire { reason, .. } => Some(*reason),
         };
-        let (Some(reason), Some(conn)) = (reason, &self.conn) else { return true };
-        if self.runs_in_background() || holds_restart(&conn.acp).await {
+        let Some(reason) = reason else { return true };
+        let mut requests = Vec::new();
+        if self.failed_reopen_has_work(&mut requests).await {
+            for request in requests {
+                self.answer_outside_turn(request).await;
+            }
             return false;
+        }
+        self.retire(reason).await;
+        true
+    }
+
+    async fn failed_reopen_has_work(&mut self, requests: &mut Vec<Request>) -> bool {
+        self.drain_failed_reopen_inbox(requests).await;
+        let Some(conn) = &self.conn else { return false };
+        if self.runs_in_background() || holds_restart(&conn.acp).await {
+            return true;
         }
         #[cfg(windows)]
         if crate::dev_servers::agent_blocks_reopen(&conn.acp, &self.cfg.backend, &conn.command).await {
             if let Some(reopen) = self.conn.as_mut().and_then(|conn| conn.unprepared_reopen.as_mut()) {
                 report_server_deferral(&self.hub, reopen);
             }
-            return false;
+            return true;
         }
-        self.retire(reason).await;
-        true
+        // The process checks can yield while more live updates reach the inbox.
+        self.drain_failed_reopen_inbox(requests).await;
+        self.runs_in_background()
+    }
+
+    async fn drain_failed_reopen_inbox(&mut self, requests: &mut Vec<Request>) {
+        let queued = self.conn.as_ref().map_or(0, |conn| conn.rx.len());
+        for _ in 0..queued {
+            let Some(inc) = self.conn.as_mut().and_then(|conn| conn.rx.try_recv().ok()) else { break };
+            // No prompt is running: apply session updates, but answer requests only if the agent stays.
+            match inc {
+                Incoming::Update(update) => {
+                    self.on_session_wide(&update);
+                }
+                Incoming::Request(request) => requests.push(request),
+                inc => self.on_incoming(Some(inc)).await,
+            }
+        }
     }
 
     /// Stops the agent with everything it started, to give that back; the next turn starts it again and reopens its

@@ -156,6 +156,61 @@ async fn a_failed_load_with_only_the_agents_own_listener_can_switch_agents() {
     assert!(host.log(&bot, "calls.jsonl").iter().any(|call| call["method"] == "session/new"));
 }
 
+#[tokio::test]
+async fn a_failed_reopen_keeps_a_shell_job_reported_during_mode_setup() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = Host::start_with(&[("CODYNC_IDLE_STOP_SECS", "1".as_ref())]).await;
+    let bot = host.fixture_bot("Resumes", "resume_agent.py", "report-on-mode").await;
+    host.call("updateBot", json!({"id": bot, "mode": "plan"})).await;
+    host.reply(&bot, "before restart").await;
+    let original = host.requests(&bot, "session/prompt")[0]["params"]["sessionId"].clone();
+
+    let workspace = host.workspace(&bot);
+    let refused = workspace.join("mode.refused");
+    std::fs::write(&refused, "").unwrap();
+    std::fs::write(workspace.join("close.refused"), "").unwrap();
+    host.restart(|_| {}).await;
+    let history_contains = async |text: &str| {
+        let history = host.call("history", json!({"botId": bot})).await;
+        history["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["data"]["text"].as_str().is_some_and(|entry| entry.contains(text)))
+    };
+    host.call("send", json!({"botId": bot, "text": "reopen with a mode refusal"})).await;
+    common::eventually("reopened session setup to fail", Duration::from_secs(15), async || {
+        history_contains("Fixture rejected the reopen mode").await
+    })
+    .await;
+    let [close]: [Value; 1] = host.requests(&bot, "session/close").try_into().unwrap();
+    assert_eq!(close["params"]["sessionId"], original);
+    assert!(workspace.join("background.ready").exists());
+
+    std::fs::remove_file(refused).unwrap();
+    host.call("send", json!({"botId": bot, "text": "retry while the job is running"})).await;
+    common::eventually("the retry to defer or reach another agent", Duration::from_secs(10), async || {
+        history_contains("Try again after its background work finishes").await
+            || host.requests(&bot, "session/resume").len() > 1
+    })
+    .await;
+    assert_eq!(host.requests(&bot, "session/resume").len(), 1, "the live job holds its agent");
+    assert_eq!(host.requests(&bot, "session/prompt").len(), 1, "the failed session can't take a prompt");
+
+    std::fs::write(workspace.join("background.release"), "").unwrap();
+    common::eventually("the job to complete and the old agent to retire", Duration::from_secs(10), async || {
+        workspace.join("background.finished").exists()
+            && host.requests(&bot, "exit").iter().any(|exit| exit["pid"] == close["pid"])
+    })
+    .await;
+    host.reply(&bot, "retry after the job finishes").await;
+    let [_, retry]: [Value; 2] = host.requests(&bot, "session/prompt").try_into().unwrap();
+    assert_eq!(retry["params"]["sessionId"], original);
+    assert_ne!(retry["pid"], close["pid"]);
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn a_failed_workflow_start_leaves_the_chat_ready_to_retry() {

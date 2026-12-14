@@ -25,8 +25,8 @@ def listen_for_background_work():
     raise RuntimeError("no available port in the dev server range")
 
 
-if "background-worker" in sys.argv:
-    server = listen_for_background_work() if os.name == "nt" else None
+if "background-worker" in sys.argv or "reported-worker" in sys.argv:
+    server = listen_for_background_work() if os.name == "nt" and "background-worker" in sys.argv else None
     identity = f"{os.getpid()} {os.getppid()}"
     pathlib.Path("background.ready").write_text(identity, encoding="utf-8")
     deadline = time.monotonic() + 30
@@ -41,6 +41,9 @@ CAN_CLOSE = "without-close" not in sys.argv
 agent_listener = listen_for_background_work() if "own-listener" in sys.argv else None
 MODELS = {"configOptions": [{"id": "model", "category": "model", "type": "select", "currentValue": "fixture",
                              "options": [{"value": "fixture", "name": "Fixture"}]}]}
+MODES = {"modes": {"currentModeId": "default", "availableModes": [
+    {"id": "default", "name": "Default"}, {"id": "plan", "name": "Plan"},
+]}} if "report-on-mode" in sys.argv else {}
 
 holding = set()
 blocked_prompt = None
@@ -56,9 +59,33 @@ def log_request(method, params):
                               "at": time.monotonic()}) + "\n")
 
 
-def finish_background(child):
-    if child.wait() == 0:
+def report_background(session, **update):
+    send({"method": "session/update", "params": {"sessionId": session, "update": {"asyncTaskId": "build", **update}}})
+
+
+def finish_background(child, reporting_session):
+    completed = child.wait() == 0
+    if completed:
         pathlib.Path("background.finished").write_text("", encoding="utf-8")
+    if reporting_session is not None:
+        report_background(reporting_session, sessionUpdate="async_task_state_update",
+                          state="completed" if completed else "failed")
+
+
+def start_background(reporting_session=None):
+    reported = reporting_session is not None
+    child = subprocess.Popen(
+        [sys.executable, __file__, "reported-worker" if reported else "background-worker"],
+        start_new_session=os.name == "posix" and not reported,
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    ready = pathlib.Path("background.ready")
+    deadline = time.monotonic() + 3
+    while not ready.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    if reported:
+        report_background(reporting_session, sessionUpdate="async_task_spawned", taskType="shell", name="build")
+    threading.Thread(target=finish_background, args=(child, reporting_session), daemon=True).start()
 
 
 for line in sys.stdin:
@@ -77,7 +104,7 @@ for line in sys.stdin:
     elif method == "session/new":
         sid = str(uuid.uuid4())
         holding.add(sid)
-        send({"id": rid, "result": {"sessionId": sid, **MODELS}})
+        send({"id": rid, "result": {"sessionId": sid, **MODELS, **MODES}})
     elif method == ("session/load" if LOAD else "session/resume"):
         if params["sessionId"] in holding:
             send({"id": rid, "error": {"code": -32602, "message": "session is already active"}})
@@ -86,16 +113,14 @@ for line in sys.stdin:
             background = pathlib.Path("background.start")
             if background.exists():
                 background.unlink()
-                child = subprocess.Popen(
-                    [sys.executable, __file__, "background-worker"], start_new_session=os.name == "posix",
-                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                )
-                threading.Thread(target=finish_background, args=(child,), daemon=True).start()
-                ready = pathlib.Path("background.ready")
-                deadline = time.monotonic() + 3
-                while not ready.exists() and time.monotonic() < deadline:
-                    time.sleep(0.02)
-            send({"id": rid, "result": MODELS})
+                start_background()
+            send({"id": rid, "result": {**MODELS, **MODES}})
+    elif method == "session/set_mode" and MODES:
+        if os.path.exists("mode.refused"):
+            start_background(params["sessionId"])
+            send({"id": rid, "error": {"code": -32603, "message": "Fixture rejected the reopen mode"}})
+        else:
+            send({"id": rid, "result": {}})
     elif method == "session/set_config_option" and os.path.exists("model.refused"):
         send({"id": rid, "error": {"code": -32602, "message": "unknown model option"}})
     elif method == "session/set_config_option":

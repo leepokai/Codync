@@ -1,12 +1,12 @@
 //! One assistant step is a turn in that bot's chat, in a session of its own.
 
 use super::limits::STEP_TIMEOUT;
-use super::model::{NodeKind, field_str};
+use super::model::{NodeKind, StepStatus, field_str};
 use super::run;
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
 use crate::store::{EntryKind, Lane, now_ms};
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use rusqlite::OptionalExtension;
 use rusqlite::params;
 use serde_json::json;
@@ -170,26 +170,27 @@ pub fn mark_started(hub: &Hub, step_id: &str) -> Result<()> {
     Ok(())
 }
 
-pub struct Settled {
-    pub keep: bool,
+pub enum Settled {
+    Complete,
+    Followup,
     /// A script replay. The caller runs it after dropping the workflow gate.
-    pub replay: Option<String>,
+    Replay(String),
 }
 
 /// The actor finished. Only a step that is still running changes.
 pub fn settle(hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str>, stopped: bool) -> Result<Settled> {
     let status = if stopped {
-        "stopped"
+        StepStatus::Stopped
     } else if error.is_some() {
-        "failed"
+        StepStatus::Failed
     } else {
-        "done"
+        StepStatus::Done
     };
     let now = now_ms();
     let placed: Option<(Option<String>, String)> = hub.store.with_immediate(|tx| {
         tx.execute(
             "UPDATE workflow_steps SET status = ?2, output = ?3, error = ?4, ended_at = ?5, updated_at = ?5 WHERE id = ?1 AND status = 'running'",
-            params![step_id, status, output, error, now],
+            params![step_id, status.as_str(), output, error, now],
         )?;
         Ok(tx
             .query_row("SELECT run_id, workflow_id FROM workflow_steps WHERE id = ?1", [step_id], |r| {
@@ -197,27 +198,40 @@ pub fn settle(hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str
             })
             .optional()?)
     })?;
-    let Some((run, workflow)) = placed else { return Ok(Settled { keep: false, replay: None }) };
-    let mut keep = false;
-    let mut replay = None;
-    if let Some(run_id) = run.as_deref() {
-        if super::script_run::is_script_run(&hub.store, run_id) {
-            if status == "done"
-                && let Some(retry) = schema_followup(hub, step_id, output)?
-            {
-                let _ = hub.send_cmd(&retry, crate::agent::bot::Cmd::WorkflowStep { step_id: step_id.to_owned() });
-                keep = true;
-            } else {
-                replay = Some(run_id.to_owned());
-            }
-        } else {
-            let effects = run::advance(hub, run_id)?;
-            run::dispatch_agents(hub, &effects);
-            run::dispatch_pushes(hub, &effects);
+    let Some((run, workflow)) = placed else { return Ok(Settled::Complete) };
+    let next =
+        run.as_deref().map_or(Ok(Settled::Complete), |run_id| continue_run(hub, run_id, step_id, status, output));
+    match next {
+        Ok(next) => {
+            run::emit_step(hub, &workflow, run.as_deref(), step_id);
+            Ok(next)
+        }
+        Err(error) => {
+            crate::analytics::errors::host_error!(
+                hub,
+                "couldn't continue a workflow after saving an agent step",
+                step = step_id,
+                error = format!("{error:#}")
+            );
+            Ok(Settled::Complete)
         }
     }
-    run::emit_step(hub, &workflow, run.as_deref(), step_id);
-    Ok(Settled { keep, replay })
+}
+
+fn continue_run(hub: &Hub, run_id: &str, step_id: &str, status: StepStatus, output: Option<&str>) -> Result<Settled> {
+    if super::script_run::is_script_run(&hub.store, run_id) {
+        if status == StepStatus::Done
+            && let Some(bot) = schema_followup(hub, step_id, output).context("couldn't save a schema follow-up")?
+        {
+            let _ = hub.send_cmd(&bot, crate::agent::bot::Cmd::WorkflowStep { step_id: step_id.to_owned() });
+            return Ok(Settled::Followup);
+        }
+        return Ok(Settled::Replay(run_id.to_owned()));
+    }
+    let effects = run::advance(hub, run_id).context("couldn't advance the graph")?;
+    run::dispatch_agents(hub, &effects);
+    run::dispatch_pushes(hub, &effects);
+    Ok(Settled::Complete)
 }
 
 fn schema_followup(hub: &Hub, step_id: &str, output: Option<&str>) -> Result<Option<String>> {
@@ -271,7 +285,56 @@ fn refuses_other_bot(owner: &str, bot: &str) -> bool {
 mod tests {
     use super::{frame_prompt, refuses_other_bot};
     use crate::chat::calls::context::tests::{bot, hub};
+    use crate::hub::Hub;
     use crate::prompt::{Element, Tag};
+
+    fn script_step(hub: &Hub) {
+        let workflow = super::super::store::create(&hub.store, "Repair", None, None, None).unwrap();
+        hub.store.with_immediate(|tx| {
+            tx.execute(
+                "INSERT INTO workflow_runs(id, workflow_id, number, source, idempotency_key, revision, graph_json, status, started_at, updated_at, exec)
+                 VALUES('run', ?1, 1, 'manual', 'request', 1, '{\"nodes\":[],\"edges\":[]}', 'running', 1, 1, 'script')",
+                [&workflow],
+            )?;
+            tx.execute(
+                "INSERT INTO workflow_steps(id, workflow_id, run_id, node_id, attempt, request_id, kind, bot_id, status, schema_json, started_at, created_at, updated_at)
+                 VALUES('step', ?1, 'run', 'call-1', 1, 'step', 'agent', 'offline', 'running', '{\"type\":\"object\"}', 1, 1, 1)",
+                [&workflow],
+            )?;
+            Ok(())
+        }).unwrap();
+    }
+
+    #[test]
+    fn a_committed_schema_repair_keeps_the_session_even_if_dispatch_fails() {
+        let hub = hub();
+        script_step(&hub);
+        assert!(hub.workflows.finish(&hub, "step", Some("not json"), None, false));
+        let step = hub.workflows.step(&hub, "step").unwrap();
+        assert_eq!(step["step"]["status"], "running");
+        assert_eq!(step["step"]["passes"], 2);
+    }
+
+    #[test]
+    fn a_rejected_schema_repair_does_not_keep_the_saved_steps_session() {
+        let hub = hub();
+        script_step(&hub);
+        hub.store
+            .with_immediate(|tx| {
+                tx.execute_batch(
+                    "CREATE TRIGGER reject_schema_repair BEFORE UPDATE OF status ON workflow_steps
+                     WHEN OLD.status = 'done' AND NEW.status = 'running'
+                     BEGIN SELECT RAISE(FAIL, 'fixture refused to reopen the step'); END;",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        assert!(!hub.workflows.finish(&hub, "step", Some("not json"), None, false));
+        let step = hub.workflows.step(&hub, "step").unwrap();
+        assert_eq!(step["step"]["status"], "done");
+        assert_eq!(step["step"]["output"], "not json");
+        assert_eq!(step["step"]["passes"], 1);
+    }
 
     #[test]
     fn a_steps_prompt_keeps_its_task_and_trigger_apart() {

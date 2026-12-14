@@ -252,13 +252,13 @@ impl Workflows {
             agent::settle(hub, step_id, output, error, stopped)
         };
         match settled {
-            Ok(settled) => {
-                if let Some(run_id) = settled.replay
-                    && let Err(error) = super::script_run::replay(hub, &run_id)
-                {
+            Ok(agent::Settled::Complete) => false,
+            Ok(agent::Settled::Followup) => true,
+            Ok(agent::Settled::Replay(run_id)) => {
+                if let Err(error) = super::script_run::replay(hub, &run_id) {
                     tracing::warn!(step = step_id, error = format!("{error:#}"), "couldn't replay a workflow script");
                 }
-                settled.keep
+                false
             }
             Err(error) => {
                 tracing::warn!(step = step_id, error = format!("{error:#}"), "couldn't settle a workflow step");
@@ -420,9 +420,7 @@ fn resume_open(hub: &Hub, run_id: Option<&str>, started: &[(String, String)]) ->
         let slot = agent::session_slot(&step);
         let key = crate::store::run_session_key(&bot, &slot);
         if began.is_some() && hub.store.kv_get(&key).is_none() {
-            if let Ok(settled) = agent::settle(hub, &step, None, Some("interrupted"), false)
-                && let Some(run_id) = settled.replay
-            {
+            if let Ok(agent::Settled::Replay(run_id)) = agent::settle(hub, &step, None, Some("interrupted"), false) {
                 replay.push(run_id);
             }
         } else if let Err(error) = hub.send_cmd(&bot, crate::agent::bot::Cmd::WorkflowStep { step_id: step }) {

@@ -222,7 +222,9 @@ The prompt depends on who owns the workflow:
 
 A schema miss on a script agent asks for JSON only, up to the pass cap. An empty bot or an empty task fails the step with `Choose a bot for this step` or `This step needs instructions`.
 
-`agent::settle` records the output. A graph run walks under the gate. A script run returns the run id so the caller can replay after dropping the gate. A schema follow-up sends another `WorkflowStep` and does not replay yet.
+`agent::settle` commits the step result before continuing the run. A graph run walks under the gate. A script run returns the run id so the caller can replay after dropping the gate. A schema follow-up commits the step as running before sending another `WorkflowStep` and does not replay yet.
+
+The actor keeps the session if the result write failed or a schema follow-up is running. If graph advance, schema follow-up preparation, or script replay fails after the result is saved, the failure is logged but the finished step releases its session. Startup uses saved results to advance the run and only resumes agent sessions for running steps.
 
 ## Schedule, webhook, notification
 

@@ -224,7 +224,7 @@ async fn a_step_recovers_its_session_when_saving_the_result_fails() {
     host.call("saveWorkflowGraph", json!({"id": id, "baseRevision": 1, "graph": graph})).await;
     let started = host.call("runWorkflowStep", json!({"id": id, "nodeId": "agent", "requestId": "recover-step"})).await;
     let step = &started["step"]["id"];
-    host.reply(&bot, "ordinary chat after the result could not be saved").await;
+    send_after_workflow(&host, &bot).await;
     let state = host.call("workflowStep", json!({"stepId": step})).await;
     assert_eq!(state["step"]["status"], "running", "{state}");
     assert!(state["step"]["startedAt"].is_number(), "{state}");
@@ -239,6 +239,8 @@ async fn a_step_recovers_its_session_when_saving_the_result_fails() {
     assert_eq!(sessions.len(), 1, "{sessions:?}");
     let session = &sessions[0];
     assert!(session.is_string());
+    assert_eq!(state["step"]["output"], "", "{state}");
+    assert_eq!(workflow_session(&db, &bot, step.as_str().unwrap()).as_deref(), session.as_str());
 
     host.crash();
     db.execute_batch("DROP TRIGGER reject_workflow_result;").unwrap();
@@ -253,6 +255,73 @@ async fn a_step_recovers_its_session_when_saving_the_result_fails() {
     assert_eq!(workflow_sessions(&host), [session.clone(), session.clone()]);
     let loads = host.requests(&bot, "session/load");
     assert!(loads.iter().any(|request| &request["params"]["sessionId"] == session), "{loads:?}");
+}
+
+#[tokio::test]
+async fn a_saved_step_forgets_its_session_when_advancing_the_run_fails() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = common::host::Host::start().await;
+    let bot = host.fixture_bot("Workflow", "resume_agent.py", "load").await;
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER reject_next_step BEFORE INSERT ON workflow_steps
+         WHEN NEW.kind = 'approval'
+         BEGIN SELECT RAISE(FAIL, 'fixture refused to record the next step'); END;",
+    )
+    .unwrap();
+
+    let graph = json!({
+        "nodes": [
+            {"id": "agent", "kind": "agent", "at": {"x": 80, "y": 80},
+                "fields": {"botId": bot, "task": "Finish the workflow step"}},
+            {"id": "review", "kind": "approval", "at": {"x": 480, "y": 80},
+                "fields": {"question": "Continue?"}}
+        ],
+        "edges": [{"id": "agent>review:text", "from": "agent", "to": "review", "type": "text"}]
+    });
+    let workflow = host.call("createWorkflow", json!({"title": "Recover the run", "graph": graph})).await;
+    let run =
+        host.call("startWorkflowRun", json!({"id": workflow["workflow"]["id"], "requestId": "recover-run"})).await;
+    let run_id = run["run"]["id"].as_str().unwrap();
+    let step_id = run["run"]["steps"][0]["id"].as_str().unwrap();
+    send_after_workflow(&host, &bot).await;
+    let stalled = host.call("workflowRun", json!({"runId": run_id})).await;
+    assert_eq!(stalled["run"]["status"], "running", "{stalled}");
+    assert_eq!(stalled["run"]["steps"].as_array().unwrap().len(), 1, "{stalled}");
+    let saved = host.call("workflowStep", json!({"stepId": step_id})).await;
+    assert_eq!(saved["step"]["status"], "done", "{saved}");
+    assert_eq!(saved["step"]["output"], "ok", "{saved}");
+    let before_restart = workflow_session(&db, &bot, step_id);
+
+    host.restart(|_| db.execute_batch("DROP TRIGGER reject_next_step;").unwrap()).await;
+    let waiting = wait_status(&host, run_id, "approval").await;
+    assert!(waiting["run"]["steps"].as_array().unwrap().iter().any(|step| step["status"] == "approval"), "{waiting}");
+    assert_eq!(
+        (before_restart, workflow_session(&db, &bot, step_id)),
+        (None, None),
+        "the saved step's session should be gone before restart, without waiting for the run to close"
+    );
+}
+
+fn workflow_session(db: &rusqlite::Connection, bot: &str, step: &str) -> Option<String> {
+    use rusqlite::OptionalExtension as _;
+    db.query_row("SELECT v FROM kv WHERE k = ?1", [format!("lane.session.{bot}@{bot}/workflow-{step}")], |r| r.get(0))
+        .optional()
+        .unwrap()
+}
+
+async fn send_after_workflow(host: &common::host::Host, bot: &str) {
+    let text = "Ordinary chat after the workflow turn";
+    host.call("send", json!({"botId": bot, "text": text, "clientNonce": "after-workflow"})).await;
+    common::eventually(
+        "the bot to start ordinary chat after settling the workflow",
+        Duration::from_secs(10),
+        async || host.prompts(bot).iter().any(|prompt| prompt.contains(text)),
+    )
+    .await;
 }
 
 #[tokio::test]

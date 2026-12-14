@@ -171,7 +171,7 @@ Later, a domain allow list through a proxy, as Codex and Claude Code do it:
 
 The floor drops what `SECRET_PATTERNS` in `env.rs` matches today: `*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*CREDENTIAL*`,
 `*_API_KEY`, `AWS_*`, `AZURE_*`, `GOOGLE_APPLICATION_CREDENTIALS`, `SSH_AUTH_SOCK`, `GPG_AGENT_INFO`, `DOCKER_HOST`,
-`KUBECONFIG` and the rest. The `Outside` profile also drops every `CODYNC_*` the host sets for itself. It then puts back:
+`KUBECONFIG` and the rest. The `Outside` profile also drops every `CODYNC_*` the host sets for itself, except the two below. It then puts back:
 
 - `CODYNC_TOKEN`, a token scoped to this thread (`sbx1.<kind>.<id>.<hmac>`, `host/src/sandbox/token.rs`), only in
   Codync's own MCP servers' environment. Its grant lets the thread answer its peer and use the host tools its level
@@ -179,7 +179,8 @@ The floor drops what `SECRET_PATTERNS` in `env.rs` matches today: `*TOKEN*`, `*S
 - The agent's own sign-in and provider variables (`PROVIDER_ENV`, footprint `env.keep`), only for the login the bot
   runs on. Bedrock or Vertex keys come back only when the bot's login uses them.
 - `PATH`, `HOME`, `USER`, `SHELL`, `LANG`/`LC_*`, `TERM`, the private `TMPDIR`, the private cache variables above,
-  `OUTER_SANDBOX=1`, and the proxy variables once there is a proxy.
+  `CODYNC_AGENT_OUTER_SANDBOX=1` (`footprint::OUTER_SANDBOX`: the agent's own sandbox stays off, since Seatbelt can't
+  nest), and the proxy variables once there is a proxy.
 
 Example: the user exported `GITHUB_TOKEN` for their own scripts. An outside Claude Code thread doesn't see it. A
 Copilot thread sees it only because Copilot signs in with it (`footprint` keeps it for Copilot alone).

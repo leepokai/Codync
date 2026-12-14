@@ -562,6 +562,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_routines_run_is_looked_at_too_at_the_bots_level() {
+        // `a` is a run, at Allow as the bot; `b`, an app's thread at Ask: the run hears.
+        let root = std::env::temp_dir().join(format!("codync-overlap-{}", uuid::Uuid::new_v4()));
+        let (hub, owner) = setup_with(&root, false, |task| {
+            if task["id"] == "a" {
+                task["source"] = json!({"kind": "routine", "id": "n", "run": "n1"});
+            } else {
+                task["source"] = json!({"kind": "user"});
+                task["startedBy"] = json!({"client": "c", "label": "App", "level": "ask"});
+            }
+        });
+        clash(&root, &root.join("a"));
+        look(&hub, &owner, &tasks::load(&hub.store, "b1"));
+        let told = notices(&hub, "thread-a");
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("Capsule") && told[0].contains("lower access level"), "{told:?}");
+        assert_eq!(notices(&hub, "thread-b"), Vec::<String>::new(), "the lower one isn't told");
+        std::fs::remove_dir_all(&root).expect("removed");
+    }
+
+    #[tokio::test]
     async fn a_thread_in_the_projects_own_folder_is_looked_at_too() {
         // Side by side, the first thread works in the folder itself: its uncommitted changes count.
         let root = std::env::temp_dir().join(format!("codync-overlap-{}", uuid::Uuid::new_v4()));

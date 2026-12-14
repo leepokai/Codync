@@ -186,7 +186,7 @@ impl Actor {
         }
         if self.cfg.is_thread() {
             // The task's next report and a session that picks it up again no longer quote what was taken back.
-            let user = removed.iter().filter(|e| e.kind == EntryKind::User.as_str() && e.data["from"] != "host");
+            let user = removed.iter().filter(|e| e.kind == EntryKind::User.as_str() && work::users_words(&e.data));
             work::unhear(&self.hub, &self.cfg, &user.map(|e| work::written(&e.data)).collect::<Vec<_>>());
         }
         self.drop_open_card_if(|card| gone.contains(&card));

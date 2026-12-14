@@ -8,6 +8,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.63.0
 ### zh-Hant
+- 例行任務的執行現在跟一般 thread 一樣：可以直接寫訊息給它、改名、換模型或權限。執行中寫的話會附在它的結果裡。
 - Google Antigravity 新增 Turbo 權限：用 agy 官方的 --dangerously-skip-permissions 啟動，不再詢問。Codync 不再代 Antigravity 按「允許」：原本設成 Bypass permissions 的 bot 能用 Turbo 就改用 Turbo，不能用的改回 Antigravity 的預設模式，聊天裡會說明。
 - Permissions 設成「問我」或「自動核准」的 Codex bot，現在照 Codex 自己的設定開始（例如 Default 或 Read-only），不再被 Codync 設成 Auto review；選了 Codex 模式或 Auto 的照舊。新增 Codex 的 Default 模式可選。Codex 問你的選擇題現在會出現成卡片等你回答，不再被自動略過。
 - 修正：以 / 指令或技能開頭的訊息，文字換行後會整段縮排在標籤右邊；現在換行會回到泡泡左邊。
@@ -34,6 +35,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 模型面板上方的備援提示縮成一行：被代替的登入用它的圖示表示，只寫原因與重置時間，旁邊直接「切回」，不再重複寫出 email。
 - 在「連接器與技能」點一下已安裝的連接器，就能看到它的來源、登入方式、工具和最近的錯誤；金鑰被拒或登入結束時會顯示「重新連線」，不再看起來正常。
 ### en-US
+- A routine's run is now a thread like any other: you can write to it, rename it, or change its model or permissions. What you write while it runs is quoted in its result.
 - Google Antigravity gets Turbo: Codync starts agy with its own --dangerously-skip-permissions, so it doesn't ask. Codync no longer approves Antigravity's requests for it: bots set to Bypass permissions move to Turbo where it can run, else to Antigravity's Default mode, and the chat says so.
 - Codex bots set to Ask me or Approve automatically now start in the mode Codex's own config gives them (such as Default or Read-only), not in an Auto review Codync picked; bots set to Auto or a Codex mode work as before. Codex's Default mode can now be picked. Questions Codex asks you now wait on a card for your answer instead of being skipped.
 - Fixed: opening a bot's chat right after its agent was changed could make the model chip save the old agent back.

@@ -2514,16 +2514,16 @@ async fn a_message_to_an_ended_task_reopens_it_and_it_reports_again() {
 }
 
 #[tokio::test]
-async fn a_routines_run_takes_no_message_and_a_message_in_a_thread_answers_its_card() {
+async fn a_routines_run_takes_a_message_and_a_message_in_a_thread_answers_its_card() {
     let host = Host::start().await;
     let bot = bot_with(&host, 2).await;
     host.reply(&bot, "hello").await;
     let digest = routine(&host, &bot, "Digest", "HOLD:digest").await;
     host.call("runRoutine", json!({"botId": bot, "id": digest})).await;
     let run = task(&host, &bot, "Digest", "working").await;
-    assert_eq!(run["talk"], false, "its result has an owner already");
-    let refused = host.refused("send", json!({"botId": bot, "taskId": run["id"], "text": "hi"})).await;
-    assert_eq!(refused, "\"Digest\" is a routine's run: it can be read and stopped, not written to");
+    assert_eq!(run["talk"], true, "a routine's run is a thread like any other");
+    let sent = tell(&host, &bot, &run, "skip staging").await;
+    assert!(sent["entry"]["id"].is_string(), "{sent}");
     release(&host, &bot, "digest");
 
     // A thread that waits on a card: the asking turn ended, so the user's message in the thread runs at once and

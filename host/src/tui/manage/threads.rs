@@ -526,7 +526,7 @@ impl App {
             }
             KeyCode::Char('T') => s.full = !s.full,
             // `R`: a new name for it, the phones' Rename (`N` denies a card).
-            KeyCode::Char('R') if task.as_ref().is_some_and(|t| self.renames(t)) => {
+            KeyCode::Char('R') if task.is_some() && self.renames() => {
                 let fields = rename_fields(s.bot.clone(), task.as_ref().expect("checked above"));
                 self.overlays.push(Overlay::Thread(s));
                 self.overlays.push(Overlay::Fields(Box::new(fields)));
@@ -586,9 +586,9 @@ impl App {
 
 /// `R` on a thread: its title in a field of its own.
 impl App {
-    /// The user may rename `task` here: the host takes `renameWork` (`hello.renameThreads`) and the task is theirs to name.
-    pub(in crate::tui) fn renames(&self, task: &WorkTask) -> bool {
-        self.rename_threads && task.can_rename()
+    /// The user may rename a thread here (any, a routine's run too): the host takes `renameWork` (`hello.renameThreads`).
+    pub(in crate::tui) fn renames(&self) -> bool {
+        self.rename_threads
     }
 
     /// `bot`'s task `task` took the name `title`: an older thread on its Details page, which no `work` brings again,

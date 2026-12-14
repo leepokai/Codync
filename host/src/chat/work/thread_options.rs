@@ -13,7 +13,7 @@
 //! `Cmd::Reconfigure`, as a change of the bot's reaches it: a running turn from its next tool call where the agent can).
 
 use super::tasks::{self, Kind, MAX_MODEL_TEXT, Setup, Task};
-use super::thread::{Refused, writable};
+use super::thread::Refused;
 use super::{archive, follow};
 use crate::LockExt;
 use crate::agent::bot::Cmd;
@@ -110,9 +110,8 @@ pub fn set_options(hub: &Arc<Hub>, bot: &str, id: &str, options: &Options) -> Re
     Ok(applied)
 }
 
-/// Refused: work the user can't write to (`writable`), and a plan thread, whose permissions are Read only.
+/// Refused: a plan thread, whose permissions are Read only.
 fn check(task: &Task) -> Result<()> {
-    writable(task)?;
     if task.kind == Kind::Plan {
         return Err(Refused::error("read_only", "a plan thread is read only"));
     }

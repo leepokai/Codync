@@ -100,6 +100,9 @@ extension BotStore {
     /// Whether a thread can be renamed here (`renameWork`); false before hello or on older hosts.
     public var renamesThreads: Bool { hello?.renameThreads == true }
 
+    /// Whether a routine's run takes messages here like any thread (`hello.routineRunsTalk`).
+    public var routineRunsTalk: Bool { hello?.routineRunsTalk == true }
+
     /// Names `botId`'s task `taskId` `title`; sync brings a recent row with it, and an older thread's is named here.
     public func renameWork(botId: String, taskId: String, title: String) async throws {
         try await withLink { try await $0.renameWork(botId: botId, taskId: taskId, title: title) }

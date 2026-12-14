@@ -6,12 +6,12 @@
 //! (docs/architecture/conversation-runtime.md): with `reply` the call returns at once too, and the asker's task then
 //! waits (`ask_chat`'s wait, [`On::Thread`]) until the other thread sends it a message or its task ends. A thread
 //! that already waits on another can't be asked, so two never wait on each other. Every working thread of one bot
-//! takes part, whoever started it (the bot, the user, an outside app over MCP); never a plan thread, a routine's run,
+//! takes part, whoever started it (the bot, the user, an outside app over MCP, a routine's run); never a plan thread,
 //! another bot's thread or a thread without a bot ([`takes_part`]). A thread reaches only threads at its own access
 //! level or below ([`level`]), so one an app started at Ask can't have a thread at Allow act for it.
 
 use super::ask_chat::{On, Waiting, counted};
-use super::tasks::{self, Kind, Source, Status, Task};
+use super::tasks::{self, Kind, Status, Task};
 use super::tell;
 use super::thread::{Refused, post_to, thread_of};
 use super::{MAX_BRIEF, overlap, tools::TELL};
@@ -83,15 +83,15 @@ pub async fn call(hub: &Arc<Hub>, thread: &str, name: &str, args: &Value) -> Res
     .await?
 }
 
-/// Whether `task`, in the box of bot `owner`, takes part: work, whoever started it, but not a plan thread (it only
-/// reads), a routine's run (its result has an owner elsewhere) or a thread without a bot (`owner.plain`).
+/// Whether `task`, in the box of bot `owner`, takes part: work, whoever started it (a routine's run too), but not a
+/// plan thread (it only reads) or a thread without a bot (`owner.plain`).
 pub(super) fn takes_part(owner: &BotConfig, task: &Task) -> bool {
     !owner.plain && talks(task)
 }
 
-/// Whether `task`'s kind and source let its thread talk to the others: work, and not a routine's run.
+/// Whether `task`'s kind lets its thread talk to the others: work (a routine's run too), not a plan thread.
 pub(super) fn talks(task: &Task) -> bool {
-    task.kind == Kind::Work && !matches!(task.source, Source::Routine { .. })
+    task.kind == Kind::Work
 }
 
 /// The access level `task`, in the box of bot `owner`, works at, as a cap: the one an app's call sees it at
@@ -103,8 +103,7 @@ pub(super) fn level(owner: &BotConfig, task: &Task) -> Level {
 /// The task thread `me` works, when it may talk to its siblings.
 fn mine<'a>(owner: &BotConfig, tasks: &'a [Task], me: &str) -> Result<&'a Task> {
     tasks::of_thread(tasks, me).filter(|task| takes_part(owner, task)).ok_or_else(|| {
-        let why = "only a working thread of a bot talks to other threads: not a plan, a routine's run or a thread \
-                   without a bot";
+        let why = "only a working thread of a bot talks to other threads: not a plan or a thread without a bot";
         Refused::error("excluded", why.to_owned())
     })
 }
@@ -449,7 +448,7 @@ mod tests {
     async fn a_message_reaches_only_a_working_thread_of_the_same_bot() {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
         let listed = status(&hub, &config(&hub, "thread-1")).expect("listed");
-        assert_eq!(listed["working"], "b · Refactor auth\nc · Docs\nu · Mine\ne · App");
+        assert_eq!(listed["working"], "b · Refactor auth\nc · Docs\nu · Mine\ne · App\nr · Nightly");
 
         say(&hub, "thread-1", "b", false).expect("sent");
         let got = hub.store.history("thread-2", i64::MAX, 10).expect("its transcript");
@@ -459,19 +458,13 @@ mod tests {
         let opening = format!(r#"<{} thread="a" title="OAuth">"#, Tag::ThreadMessage.name());
         assert!(heard.contains(&opening) && heard.contains("tell_thread"), "{heard}");
 
-        for (to, why) in [
-            ("a", "self"),
-            ("d", "ended"),
-            ("w", "not_started"),
-            ("r", "excluded"),
-            ("p", "excluded"),
-            ("x", "unknown"),
-        ] {
+        for (to, why) in [("a", "self"), ("d", "ended"), ("w", "not_started"), ("p", "excluded"), ("x", "unknown")] {
             assert_eq!(refusal(say(&hub, "thread-1", to, false)), why, "{to}");
         }
         say(&hub, "thread-u", "a", false).expect("the user's thread talks too");
         say(&hub, "thread-1", "u", false).expect("and is talked to");
-        assert_eq!(refusal(say(&hub, "thread-r", "a", false)), "excluded", "a routine's run sends none");
+        say(&hub, "thread-r", "a", false).expect("a routine's run talks too");
+        say(&hub, "thread-1", "r", false).expect("and is talked to");
         assert!(hub.store.history("thread-4", i64::MAX, 10).expect("read").is_empty(), "nothing is left for later");
 
         // Another bot's thread isn't in this box: its id is unknown here.
@@ -494,6 +487,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_routines_run_works_at_the_bots_level_whatever_its_threads_mode() {
+        // Threads in the agent's default mode (none picked) work at Ask; the run, as the bot, at Allow.
+        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("no mode picked");
+        assert_eq!(
+            refusal(say(&hub, "thread-1", "r", false)),
+            "above",
+            "a thread at Ask can't have the run act for it"
+        );
+        say(&hub, "thread-r", "a", false).expect("the run tells down");
+    }
+
+    #[tokio::test]
     async fn a_thread_reaches_only_threads_at_its_level_or_below() {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
         // The app's thread, at Ask, sees and reaches no thread above it.
@@ -510,6 +516,10 @@ mod tests {
         let data = &got.iter().find(|e| from_thread(&e.data)).expect("posted").data;
         let heard = framed(data, &crate::chat::prompt::Asked::said("hi")).expect("framed");
         assert!(heard.contains("can't send it anything") && !heard.contains("Answer with"), "{heard}");
+
+        // A routine's run works as the bot does: a thread below it can't have it act for it, though it tells down.
+        assert_eq!(refusal(say(&hub, "thread-e", "r", false)), "above");
+        say(&hub, "thread-r", "e", false).expect("told down");
 
         // At one level both ways.
         say(&hub, "thread-u", "a", true).expect("same level");

@@ -149,6 +149,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // The user may rename their threads (`renameWork`); a thread's work row carries how full its context is
             // (`context`) when its agent says. (Past `json!`'s recursion limit.)
             hello["renameThreads"] = true.into();
+            // A routine's run takes the user's messages like any thread: its row's `talk` false means only that its
+            // thread isn't there (yet), so a client says nothing about the routine (an older host's run takes none).
+            hello["routineRunsTalk"] = true.into();
             // A bot's `maxThreads` may be any count up to this (`updateBot`); a host without it takes up to 6.
             hello["maxThreadsLimit"] = crate::store::MAX_THREADS.into();
             // Plan threads (`chat::work::plan`): `/plan`, `readPlan`, plan rows on `work`.

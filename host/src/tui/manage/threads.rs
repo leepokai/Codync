@@ -1508,16 +1508,19 @@ mod tests {
         let (seen, mut requests) = tokio::sync::mpsc::unbounded_channel();
         let router = Router::new().route(
             "/api/{method}",
-            post(move |axum::extract::Path(method): axum::extract::Path<String>| {
-                seen.send(method).unwrap();
-                async { (StatusCode::NOT_FOUND, Json(json!({"error": "unknown method"}))) }
+            post(move |axum::extract::Path(method): axum::extract::Path<String>, Json(body): Json<Value>| {
+                let status = if method == "track" { StatusCode::BAD_REQUEST } else { StatusCode::NOT_FOUND };
+                seen.send(format!("{method}\n{body}")).unwrap();
+                async move { (status, Json(json!({"error": "unknown method"}))) }
             }),
         );
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
 
         let file = std::env::temp_dir().join(format!("codync-thread-{}.txt", Uuid::new_v4()));
         tokio::fs::write(&file, b"draft file").await.unwrap();
-        for (files, method) in [(vec![], "sendToExpectedThread"), (vec![file.clone()], "uploadToExpectedThread")] {
+        for (files, method, stage) in
+            [(vec![], "sendToExpectedThread", "send"), (vec![file.clone()], "uploadToExpectedThread", "upload")]
+        {
             let (tx, mut messages) = tokio::sync::mpsc::unbounded_channel();
             let mut app = App::new(test_app().client, tx, url.clone());
             hello(&mut app);
@@ -1530,9 +1533,17 @@ mod tests {
             app.client = crate::tui::net::Client::new(&url, Some("test"));
             // The sheet still shows the old thread, so its snapshot proves nothing about the host's target.
             app.on_key(KeyEvent::from(KeyCode::Enter));
-            assert_eq!(next_request(&mut requests).await, method);
+            let request = next_request(&mut requests).await;
+            assert_eq!(request.split_once('\n').unwrap().0, method);
             let refused = tokio::time::timeout(Duration::from_secs(5), messages.recv()).await.unwrap().unwrap();
             app.on_msg(refused);
+            let report = next_request(&mut requests).await;
+            let (method, body) = report.split_once('\n').unwrap();
+            assert_eq!(method, "track");
+            assert_eq!(
+                serde_json::from_str::<Value>(body).unwrap(),
+                json!({"event": "thread_retry_blocked", "app": "tui", "stage": stage, "reason": "unsupported_host"})
+            );
             assert!(requests.try_recv().is_err(), "never fall back to an unguarded method");
             assert_eq!(app.hint.as_ref().unwrap().0, "Update the host to retry safely. Your draft was kept.");
             assert_eq!(sheet(&app).draft.text, "sent text");

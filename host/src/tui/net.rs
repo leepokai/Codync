@@ -15,12 +15,27 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use super::app::{After, Msg, SendReceipts};
 use super::manage::Reply;
+use crate::analytics::reported::{App as Reporter, Reported, ThreadRetryBlock, ThreadRetryStage, Track};
 use crate::api::{SEND_TO_EXPECTED_THREAD, UPLOAD_TO_EXPECTED_THREAD};
 
 #[derive(Clone, Copy)]
 pub(in crate::tui) enum SendMode {
     Normal,
     ThreadRetry,
+}
+
+fn retry_block(method: &str, status: reqwest::StatusCode) -> Option<(ThreadRetryStage, ThreadRetryBlock)> {
+    let stage = match method {
+        SEND_TO_EXPECTED_THREAD => ThreadRetryStage::Send,
+        UPLOAD_TO_EXPECTED_THREAD => ThreadRetryStage::Upload,
+        _ => return None,
+    };
+    let reason = match status {
+        reqwest::StatusCode::NOT_FOUND => ThreadRetryBlock::UnsupportedHost,
+        reqwest::StatusCode::BAD_REQUEST => ThreadRetryBlock::Refused,
+        _ => return None,
+    };
+    Some((stage, reason))
 }
 
 /// Methods that start an agent or download something: they can take minutes.
@@ -105,17 +120,35 @@ impl Client {
             body
         };
         let token = self.token().ok_or(NOT_INSTALLED)?;
+        let res = self.post(method, &token, body).await?;
+        let status = res.status();
+        if status == reqwest::StatusCode::UNAUTHORIZED && self.token.is_none() {
+            return Err(token_refused());
+        }
+        if let Some((stage, reason)) = retry_block(method, status) {
+            self.report_retry_block(token, stage, reason);
+            if reason == ThreadRetryBlock::UnsupportedHost {
+                tracing::warn!(reason = "unsupported_host", "thread retry refused");
+                return Err("Update the host to retry safely. Your draft was kept.".into());
+            }
+        }
+        let ok = status.is_success();
+        let v: Value = res.json().await.unwrap_or(Value::Null);
+        if ok { Ok(v) } else { Err(v["error"].as_str().unwrap_or("The host refused that.").to_owned()) }
+    }
+
+    async fn post(&self, method: &str, token: &str, body: &Value) -> Result<reqwest::Response, String> {
         let started = std::time::Instant::now();
-        let res = loop {
+        loop {
             let sent = crate::http()
                 .post(format!("{}/api/{method}", self.base))
-                .bearer_auth(&token)
+                .bearer_auth(token)
                 .json(body)
                 .timeout(Duration::from_secs(if SLOW.contains(&method) { 11 * 60 } else { 60 }))
                 .send()
                 .await;
             match sent {
-                Ok(res) => break res,
+                Ok(res) => return Ok(res),
                 // Nothing was sent, so any command is safe to repeat while the host comes back.
                 // `hello` is the probe that says why it can't be reached, so it answers at once.
                 Err(e) if e.is_connect() && method != "hello" && started.elapsed() < PATIENCE => {
@@ -124,20 +157,19 @@ impl Client {
                 Err(e) if e.is_timeout() => return Err("The host took too long to answer.".to_owned()),
                 Err(_) => return Err(format!("Can't reach codync-host at {}. Is it running?", self.base)),
             }
-        };
-        let status = res.status();
-        if status == reqwest::StatusCode::UNAUTHORIZED && self.token.is_none() {
-            return Err(token_refused());
         }
-        if status == reqwest::StatusCode::NOT_FOUND
-            && matches!(method, SEND_TO_EXPECTED_THREAD | UPLOAD_TO_EXPECTED_THREAD)
-        {
-            tracing::warn!(reason = "unsupported_host", "thread retry refused");
-            return Err("Update the host to retry safely. Your draft was kept.".into());
-        }
-        let ok = status.is_success();
-        let v: Value = res.json().await.unwrap_or(Value::Null);
-        if ok { Ok(v) } else { Err(v["error"].as_str().unwrap_or("The host refused that.").to_owned()) }
+    }
+
+    fn report_retry_block(&self, token: String, stage: ThreadRetryStage, reason: ThreadRetryBlock) {
+        let client = self.clone();
+        let body = Track::body(Reporter::Tui, Reported::ThreadRetryBlocked { stage, reason });
+        tokio::spawn(async move {
+            match client.post("track", &token, &body).await {
+                Ok(res) if res.status().is_success() => {}
+                Ok(res) => tracing::debug!(status = %res.status(), "host declined thread retry analytics"),
+                Err(_) => tracing::debug!("couldn't reach the host for thread retry analytics"),
+            }
+        });
     }
 
     /// Sends a panic of this terminal UI to the host (`reportError`) before the process ends:
@@ -571,6 +603,20 @@ fn free_path(dir: &std::path::Path, name: &str) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_thread_retry_block_is_distinct_from_an_unrelated_write_failure() {
+        use super::{ThreadRetryBlock, ThreadRetryStage, retry_block};
+        use reqwest::StatusCode;
+
+        assert_eq!(
+            retry_block(super::UPLOAD_TO_EXPECTED_THREAD, StatusCode::BAD_REQUEST),
+            Some((ThreadRetryStage::Upload, ThreadRetryBlock::Refused))
+        );
+        assert_eq!(retry_block("upload", StatusCode::BAD_REQUEST), None);
+        assert_eq!(retry_block(super::UPLOAD_TO_EXPECTED_THREAD, StatusCode::UNAUTHORIZED), None);
+        assert_eq!(retry_block(super::SEND_TO_EXPECTED_THREAD, StatusCode::INTERNAL_SERVER_ERROR), None);
+    }
+
     #[tokio::test]
     async fn call_waits_for_a_restarting_host() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};

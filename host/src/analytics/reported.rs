@@ -51,6 +51,10 @@ pub enum Reported {
         /// How many of its files were left out (0: the whole store of kept files couldn't be read).
         files: u32,
     },
+    ThreadRetryBlocked {
+        stage: ThreadRetryStage,
+        reason: ThreadRetryBlock,
+    },
     OnboardingCompleted {
         #[serde(skip_serializing_if = "Option::is_none")]
         signed_in: Option<bool>,
@@ -346,6 +350,24 @@ pub enum Reported {
 }
 
 // Value lists. A value a newer client adds arrives as `other` instead of being refused.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadRetryStage {
+    Upload,
+    Send,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadRetryBlock {
+    UnsupportedHost,
+    Refused,
+    #[serde(other)]
+    Other,
+}
 
 /// Which alert a desktop notification showed (`remote::push::AlertKind`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1013,6 +1035,21 @@ mod tests {
 
     fn read_json(b: &Value) -> Option<(Event, Value)> {
         read(b).ok().map(|(e, p)| (e, Value::Object(p)))
+    }
+
+    #[test]
+    fn a_blocked_thread_retry_reports_only_its_stage_and_reason() {
+        let b = json!({"event": "thread_retry_blocked", "app": "tui", "stage": "upload", "reason": "refused",
+            "text": "draft text", "name": "draft file", "expectedThreadId": "thread"});
+        assert_eq!(
+            read_json(&b),
+            Some((Event::ThreadRetryBlocked, json!({"app": "tui", "stage": "upload", "reason": "refused"})))
+        );
+        let events = crate::analytics::tests::queued(|hub| {
+            hub.analytics.set_enabled(&hub.store, false).unwrap();
+            track(hub, &b).unwrap();
+        });
+        assert!(events.is_empty());
     }
 
     #[test]

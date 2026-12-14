@@ -8,6 +8,11 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+/** What a flow never waits for: notices that show for a moment (iOS `ImageViewer`'s `Copied`, the copy buttons' label). */
+const MAESTRO_TRANSIENT = ['Copied', "Couldn't copy image"]
+/** The shortest `extendedWaitUntil` for something to show. */
+const MAESTRO_MIN_WAIT_MS = 10000
+
 /** The checks. `grep` ones list `path:line:text` matches of `pattern` in `paths`; `run` ones return findings. */
 export const CHECKS = [
   {
@@ -16,6 +21,19 @@ export const CHECKS = [
     pattern: String.raw`(^|[^A-Za-z_])(error|err|e) = (%|\?[A-Za-z_])|[(,]\s*[%?](e|err|error)\s*[,)]`,
     paths: ['host/*.rs'],
     message: 'Log an error as `error = format!("{e:#}")`: `%e` / `?e` drop anyhow\'s context chain (AGENTS.md, language & style; docs/guides/logging.md).',
+  },
+  {
+    name: 'maestro-transient-text',
+    // POSIX classes: git grep's -E has no `\s`.
+    // Quoted or not, alone or in a regex (`".*Copied.*"`), with a trailing comment or none.
+    pattern: `^[[:space:]]*(-[[:space:]]*)?(assertVisible|visible|text|tapOn):[[:space:]]*["']?(\\.\\*)?(${MAESTRO_TRANSIENT.join('|').replaceAll("'", '.')})(\\.\\*)?["']?[[:space:]]*(#.*)?$`,
+    paths: ['apps/maestro/*.yaml'],
+    message: 'A Maestro flow never waits for a notice that shows for a moment ("Copied" lasts 1.5 s, less than one screen read on a busy CI phone): check what the action did instead, such as pasting what was copied (docs/guides/test-stack.md#flaky-specs).',
+  },
+  {
+    name: 'maestro-short-wait',
+    run: (src) => maestroShortWaits(src),
+    message: `A Maestro \`extendedWaitUntil\` for something to show gives it at least ${MAESTRO_MIN_WAIT_MS} ms: it returns as soon as it shows, and a CI phone takes several times longer than this Mac. A probe that may find nothing is \`optional: true\`; a shorter wait the flow needs says why on a \`wait-ok: <reason>\` comment in its block or the line above (docs/guides/test-stack.md#flaky-specs).`,
   },
   {
     name: 'suppress-reason',
@@ -189,6 +207,28 @@ const fixedSleep = (src) => {
   }
   return findings
 }
+
+/** An `extendedWaitUntil` that waits for something to show (`visible:`) for less than `MAESTRO_MIN_WAIT_MS`, not
+ * `optional`, with no `wait-ok:` reason in its block or on the line above. */
+const maestroShortWaits = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap((file) => {
+  const lines = src.read(file).split('\n')
+  const indent = (line) => line.length - line.trimStart().length
+  return lines.flatMap((line, i) => {
+    const start = line.match(/^(\s*)(-\s+)?extendedWaitUntil:\s*(#.*)?$/)
+    if (!start) return []
+    const own = start[1].length + (start[2]?.length ?? 0)
+    const block = []
+    for (const next of lines.slice(i + 1)) {
+      if (next.trim() && indent(next) <= own) break
+      block.push(next)
+    }
+    const timeout = block.map((b) => b.match(/^\s*timeout:\s*(\d+)/)).find(Boolean)
+    const short = timeout && Number(timeout[1]) < MAESTRO_MIN_WAIT_MS
+    const shows = block.some((b) => /^\s*visible:/.test(b))
+    const excused = block.some((b) => /^\s*optional:\s*true/.test(b) || b.includes('wait-ok:')) || [line, lines[i - 1] ?? ''].some((l) => l.includes('wait-ok:'))
+    return short && shows && !excused ? [`${file}:${i + 1}:timeout ${timeout[1]}`] : []
+  })
+})
 
 /** The tool tests and fixtures: the ones that build scratch repositories. */
 const TOOL_TESTS = ['tools/**/*-test.mjs', 'tools/**/*-test.py', 'tools/**/*-fixture.mjs']

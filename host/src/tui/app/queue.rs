@@ -4,6 +4,7 @@
 //! (`recallStopped`).
 
 use super::{After, App, Entry, Kind, ThreadRecall};
+use crate::analytics::reported::Reported;
 use serde_json::{Value, json};
 
 /// What `S` and `D` do to a waiting message.
@@ -182,8 +183,11 @@ impl App {
         let Some(bot) = to["botId"].as_str() else { return };
         if let Some(task) = to["taskId"].as_str() {
             if let (Some(recall), Some(entry)) = (thread, entry) {
-                self.thread_recalled(bot, task, &recall, text, files);
-                self.thread_recall_answered(&recall, entry, true);
+                let settled_by_reply = self.thread_recalled(bot, task, &recall, text, files);
+                let settled_by_stream = self.thread_recall_answered(&recall, entry, true);
+                if settled_by_reply || settled_by_stream {
+                    self.track(Reported::ThreadRecallSettledPendingSend);
+                }
             }
         } else {
             let draft = self.drafts.get(bot).map(|d| d.text.clone()).unwrap_or_default();

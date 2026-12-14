@@ -980,19 +980,27 @@ impl App {
         }
     }
 
-    pub(in crate::tui) fn thread_recall_answered(&mut self, recall: &ThreadRecall, entry: &str, definitive: bool) {
+    pub(in crate::tui) fn thread_recall_answered(
+        &mut self,
+        recall: &ThreadRecall,
+        entry: &str,
+        definitive: bool,
+    ) -> bool {
         let key = (recall.epoch, recall.thread.clone(), entry.to_owned());
-        if let Some(edit) = self.thread_edits.get_mut(&key)
-            && edit.request == recall.request
-        {
-            if definitive {
-                self.thread_edits.remove(&key);
-            } else if matches!(edit.state, EditState::Removed) {
-                self.recover_thread_edit(&key);
-            } else {
-                edit.state = EditState::Uncertain;
-            }
+        let Some(edit) = self.thread_edits.get_mut(&key).filter(|edit| edit.request == recall.request) else {
+            return false;
+        };
+        let removed = matches!(edit.state, EditState::Removed);
+        if definitive {
+            self.thread_edits.remove(&key);
+            return removed;
         }
+        if removed {
+            self.recover_thread_edit(&key);
+        } else {
+            edit.state = EditState::Uncertain;
+        }
+        false
     }
 
     fn recover_thread_edit(&mut self, key: &(u64, String, String)) {
@@ -1019,7 +1027,7 @@ impl App {
         recall: &ThreadRecall,
         text: &str,
         files: Vec<Value>,
-    ) {
+    ) -> bool {
         let open = self
             .overlays
             .iter_mut()
@@ -1030,13 +1038,15 @@ impl App {
             .min_by_key(|s| s.sheet_id != recall.sheet);
         match open {
             Some(s) => {
-                if s.sheet_id == recall.sheet
-                    && let Some(request) = recall.send_request
-                    && s.sending.as_ref().is_some_and(|sent| sent.request == request)
-                {
+                let settled = s.sheet_id == recall.sheet
+                    && recall
+                        .send_request
+                        .is_some_and(|request| s.sending.as_ref().is_some_and(|sent| sent.request == request));
+                if settled {
                     s.finish_send();
                 }
                 refill(s, text, files);
+                settled
             }
             None => {
                 self.thread_recalls.entry((recall.epoch, recall.thread.clone())).or_default().prepend(ThreadDraft {
@@ -1045,6 +1055,7 @@ impl App {
                     recalled: true,
                     ..ThreadDraft::default()
                 });
+                false
             }
         }
     }
@@ -1720,6 +1731,14 @@ mod tests {
                 let answer = json!({"text": "sent text", "attachments": [reused, uploaded]});
                 app.on_msg(Msg::Reply(recall.clone(), Ok(answer.clone())));
                 app.on_msg(Msg::Reply(recall, Ok(answer)));
+                let report = next_request(&mut requests).await;
+                let (headers, body) = report.split_once("\r\n\r\n").unwrap();
+                assert!(headers.starts_with("POST /api/track "));
+                assert_eq!(
+                    serde_json::from_str::<Value>(body).unwrap(),
+                    json!({"event": "thread_recall_settled_pending_send", "app": "tui"})
+                );
+                assert!(requests.try_recv().is_err(), "the duplicate Edit answer does not track twice");
                 assert!(sheet(&app).sending.is_none(), "success settles the pending send without waiting for SSE");
                 if !tombstone_first {
                     app.on_msg(writable_task());

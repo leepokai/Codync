@@ -258,7 +258,10 @@ extension BotStore {
             // Before the files already in the box, as its words go before the draft.
             self.addComposerFiles(files, for: key, first: true)
             Motion.animate { self.lastRecall = Recall(draftKey: key, reply: thread == nil ? back.replyTo : nil) }
-            if let local, let nonce { self.settleThreadRecall(local, nonce: nonce, entryId: entry.id) }
+            if let local, let nonce {
+                self.settleThreadRecall(local, nonce: nonce, entryId: entry.id)
+                Analytics.shared.capture(.threadRecallSettledPendingSend)
+            }
         }
     }
 

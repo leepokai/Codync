@@ -14,7 +14,8 @@
 //   (`-e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"`): one Maestro `-e` holds one value for every flow of a
 //   run, so flows naming the same variable for different scripts (FIXTURE_AGENT) go in runs of their own.
 // - Flows that clear the app's state (`clearState: true`: welcome, continue-without-account, sign-in-cancel, …) sign the
-//   phone out and unpair it, which every other flow needs: they run last, in a run of their own.
+//   phone out and unpair it, which every other flow needs: they run last, in a run of their own, after the iPhone
+//   simulators' Keychain is emptied (clearing the app keeps its Keychain on iOS, and with it the sign-in).
 // - Flows whose header says `# maestro-run: alone` (they read state of the host's that the other phone's flows change,
 //   such as Claude Code's usage) run on one phone at a time, with nothing beside them, after the shared runs.
 // - A flow whose header names a setup script (`# maestro-run: setup chain-continue-setup.mjs`, beside the flow) gets a
@@ -35,6 +36,8 @@ import { avdName, emulators, serialOf } from './android-emulator.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const flowsDir = join(root, 'apps/maestro')
+/** The iPhone app the flows drive (`appId` in their headers). */
+const IOS_APP = 'com.pokai.Codync.ios.dev'
 
 /**
  * A flow's tags, the `-e` variables its header names (KEY → value, null when a person must give it), whether it clears
@@ -135,14 +138,33 @@ function maestro(args, files, retries, results) {
   }
 }
 
+/** The iPhone simulators among Maestro's `ids` (none off a Mac; an Android serial isn't one). */
+function simulators(ids) {
+  if (process.platform !== 'darwin') return []
+  const known = Object.values(JSON.parse(output('xcrun', ['simctl', 'list', 'devices', '-j'])).devices).flat()
+  return ids.filter((id) => known.some((d) => d.udid === id))
+}
+
 /** The iPhone simulators among Maestro's `ids`, which are booted again (an Android serial is left as it is). */
 function rebootSimulators(ids) {
-  if (process.platform !== 'darwin') return
-  const known = Object.values(JSON.parse(output('xcrun', ['simctl', 'list', 'devices', '-j'])).devices).flat()
-  for (const id of ids.filter((id) => known.some((d) => d.udid === id))) {
+  for (const id of simulators(ids)) {
     console.log(`\n== Maestro's driver is gone: booting simulator ${id} again`)
     spawnSync('xcrun', ['simctl', 'shutdown', id], { stdio: 'inherit' })
     spawnSync('xcrun', ['simctl', 'bootstatus', id, '-b'], { stdio: 'inherit' })
+  }
+}
+
+/**
+ * Empties the Keychain of the iPhone simulators among `ids`. Clearing an app's state reinstalls it, and iOS keeps an
+ * app's Keychain across a reinstall, so a simulator signed in before came back signed in ("Connect a computer" in
+ * place of the welcome); Android's clear takes the sign-in with it. The app is stopped first (status ignored: it may not
+ * be running), so a running one can't write its session back.
+ */
+function resetKeychains(ids) {
+  for (const id of simulators(ids)) {
+    console.log(`\n== Emptying simulator ${id}'s Keychain, so the cleared app starts signed out`)
+    spawnSync('xcrun', ['simctl', 'terminate', id, IOS_APP], { stdio: 'ignore' })
+    execFileSync('xcrun', ['simctl', 'keychain', id, 'reset'], { stdio: 'inherit' })
   }
 }
 
@@ -336,6 +358,7 @@ async function main() {
         for (const args of commands) {
           console.log(`maestro ${[...args, ...files].map((a) => (a.startsWith('HOST_TOKEN=') ? 'HOST_TOKEN=…' : a)).join(' ')}`)
           if (values['dry-run']) continue
+          if (run.clearsState) resetKeychains(ids)
           if (!maestro(args, files, retries, values.results)) failed += 1
         }
       } finally {

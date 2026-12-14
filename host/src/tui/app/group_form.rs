@@ -38,6 +38,10 @@ impl App {
         v.extend(
             self.bots.values().filter(|b| b.hidden && !b.group && members.contains(&b.id)).map(GroupCandidate::Local),
         );
+        // An older host has no shared spaces. Offering remote bots here would save a local group and drop them.
+        if !self.shared_spaces {
+            return v;
+        }
         let mut seen = HashSet::new();
         if let Some(networks) = self.network["networks"].as_array() {
             let several = networks.len() > 1;
@@ -168,19 +172,21 @@ impl App {
         if g.saving {
             return;
         }
-        if g.members.is_empty() && g.remote_members.is_empty() {
+        let remotes = if self.shared_spaces { g.remote_members.clone() } else { Vec::new() };
+        if g.members.is_empty() && remotes.is_empty() {
             g.error = Some("Pick at least one bot.".into());
             return;
         }
         let typed = g.name.text.trim();
-        let name =
-            if typed.is_empty() { self.group_default_name(&g.members, &g.remote_members) } else { typed.to_owned() };
+        let name = if typed.is_empty() { self.group_default_name(&g.members, &remotes) } else { typed.to_owned() };
         let mut body = json!({
             "name": name,
             "members": g.members,
-            "remoteMembers": g.remote_members,
             "description": g.about.text.trim(),
         });
+        if self.shared_spaces {
+            body["remoteMembers"] = json!(remotes);
+        }
         g.saving = true;
         g.error = None;
         if let Some(id) = &g.group_id {
@@ -266,6 +272,27 @@ mod tests {
             g.limits[&crate::store::LimitKey::GroupRounds],
             crate::store::Limit { on: true, at: 10 },
             "stops at the top"
+        );
+    }
+
+    #[test]
+    fn an_older_host_does_not_offer_remote_bots() {
+        let mut app = test_app();
+        app.bots.insert("a".into(), Bot::parse(&json!({"id": "a", "name": "Ada"})).expect("a bot"));
+        app.network = json!({"networks": [{"name": "home", "computers": [
+            {"name": "desk", "me": true, "online": true, "agents": []},
+            {"name": "laptop", "me": false, "online": true, "agents": [
+                {"id": "lead", "name": "Lead", "kind": "codync"}
+            ]}
+        ]}]});
+        assert!(
+            app.group_candidates(&[], &[]).iter().all(|c| matches!(c, GroupCandidate::Local(_))),
+            "no sharedSpaces in hello"
+        );
+        app.shared_spaces = true;
+        assert!(
+            app.group_candidates(&[], &[]).iter().any(|c| matches!(c, GroupCandidate::Remote { .. })),
+            "this host offers peer bots"
         );
     }
 }

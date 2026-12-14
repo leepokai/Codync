@@ -255,6 +255,9 @@ pub struct App {
     pub routine_folder: bool,
     /// `hello.projects`: bots have a list of projects and a worktree mode, and `cwd` is always the bot's home.
     pub projects: bool,
+    /// `hello.sharedSpaces`: a group may include bots on other computers. Absent on older hosts, which
+    /// ignore `remoteMembers` and would create a local group without them.
+    pub shared_spaces: bool,
     /// `hello.worktreeFill`: a git project's shared folders are linked into each new worktree (`sharedFolders`).
     pub worktree_fill: bool,
     /// `hello.unlimitedThreads`: a bot's threads at once may be Unlimited (`maxThreads` null).
@@ -364,6 +367,7 @@ impl App {
             credentials_reset: false,
             routine_folder: false,
             projects: false,
+            shared_spaces: false,
             worktree_fill: false,
             unlimited_threads: false,
             threads_limit: 6,

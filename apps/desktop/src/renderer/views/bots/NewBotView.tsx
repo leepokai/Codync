@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { isGroup, remoteMemberAsBot, type Bot, type RemoteMember } from '@shared/models'
-import { remoteBotGroups } from '@shared/network'
+import { remoteBotsForGroup } from '@shared/network'
 import { BotAvatar, CharacterAvatar, GroupAvatar } from '../../components/Avatar'
 import { Button, ChoicePicker, Spinner } from '../../components/Controls'
 import { ModalHeader, useDismiss } from '../../components/Overlay'
@@ -55,7 +55,7 @@ export function NewGroupView({ computer }: { computer: ComputerChoice | null }) 
   const [members, setMembers] = useState<string[]>([])
   const [remoteMembers, setRemoteMembers] = useState<RemoteMember[]>([])
   const bots = store.roster.filter((b) => !isGroup(b))
-  const remoteGroups = remoteBotGroups(store.network)
+  const remoteGroups = remoteBotsForGroup(store.hello?.sharedSpaces, store.network)
   const pickedLocal = members.map((id) => store.bots.get(id)).filter((b): b is Bot => !!b)
   const picked = [...pickedLocal, ...remoteMembers.map(remoteMemberAsBot)]
   // "Alice, Bob" when no name is typed.
@@ -70,7 +70,8 @@ export function NewGroupView({ computer }: { computer: ComputerChoice | null }) 
         : [...list, member],
     )
   const create = async () => {
-    await store.createGroup(name.trim() || defaultName, '', members, remoteMembers)
+    const remotes = store.sharedSpaces ? remoteMembers : []
+    await store.createGroup(name.trim() || defaultName, '', members, remotes)
   }
 
   return (

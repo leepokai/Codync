@@ -54,7 +54,7 @@ import com.codync.android.design.*
         draft.remoteMembers.map { AvatarFace(it.avatarShape, it.avatarColor, "idle") }
     val q = query.trim()
     val candidates = roster(state.bots).filter { it.kind != "group" && it.id !in draft.members && it.name.contains(q, ignoreCase = true) }
-    val remoteCandidates = state.network.remoteBotGroups(draft.remoteMembers).flatMap { it.bots }.filter { remote ->
+    val remoteCandidates = state.network.remoteBotGroups(state.sharedSpaces, draft.remoteMembers).flatMap { it.bots }.filter { remote ->
         draft.remoteMembers.none { it.address.equals(remote.address, ignoreCase = true) } &&
             (q.isEmpty() || remote.name.contains(q, ignoreCase = true) || remote.computer.contains(q, ignoreCase = true))
     }

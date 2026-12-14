@@ -152,6 +152,8 @@ pub struct Hub {
     pub group_remote: crate::chat::group::remote::RemoteGroups,
     /// Shared-space letters that arrived in parts, or before the space they belong to.
     pub space_pending: Mutex<crate::chat::group::space::Pending>,
+    /// Outbound shared-space letters, one queue per peer computer so they leave in order.
+    pub space_outbox: crate::chat::group::space::Outbox,
     /// Held while a conversation of two bots is looked up or made (`chat::team::conversation`): one per pair.
     pub(crate) conversations: Mutex<()>,
     /// The user's other computers (codync-network), once this one is in a network.
@@ -255,6 +257,7 @@ impl Hub {
             groups: crate::chat::group::Rooms::default(),
             group_remote: crate::chat::group::remote::RemoteGroups::default(),
             space_pending: Mutex::default(),
+            space_outbox: crate::chat::group::space::Outbox::default(),
             conversations: Mutex::new(()),
             network: crate::network::Network::default(),
             waiting: crate::chat::team::remote::Waiting::default(),
@@ -645,9 +648,22 @@ impl Hub {
         turn: i64,
         data: &Value,
     ) -> Result<(Entry, bool)> {
+        self.add_entry_once_at(id, lane, kind, turn, data, None)
+    }
+
+    /// [`Self::add_entry_once`] that keeps `created_at` when the line was written on another computer.
+    pub(crate) fn add_entry_once_at(
+        &self,
+        id: &str,
+        lane: &Lane,
+        kind: EntryKind,
+        turn: i64,
+        data: &Value,
+        created_at: Option<i64>,
+    ) -> Result<(Entry, bool)> {
         let (entry, added) = {
             let _guard = self.emit_lock.locked();
-            let (entry, added) = self.store.insert_entry_once(id, lane, kind, turn, data)?;
+            let (entry, added) = self.store.insert_entry_once(id, lane, kind, turn, data, created_at)?;
             if added {
                 let _ = self.events.send(entry_event(&entry));
             }

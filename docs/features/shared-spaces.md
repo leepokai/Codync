@@ -69,7 +69,11 @@ stays under the 16 KiB limit.
 
 An inbound `sync` for a space this computer already has is applied only when it arrived on that
 space's network, the sender is still a participant, and `origin` is unchanged. A new space is
-accepted only from its origin, on the network the letter names. A space that was deleted is not
+accepted only from its origin, on the network the letter names. A participant that is not the
+origin can still edit the roster, but a computer that was not in the space yet ignores that
+letter. The origin, once it has saved the edit, sends that computer the definition. With the
+definition it sends the transcript already in the room, oldest first, so the new computer is not
+left with an empty copy. A space that was deleted is not
 created again. The roster must be non-empty and at most 32. An update that clears this computer's
 local members still applies: that is how a computer leaves. A sync that would create a space on a
 computer that has none of the roster's bots is dropped (`no_local_member`). Creating or editing a
@@ -89,6 +93,11 @@ than the whole room. A `post` or `entry` from a computer that is not the origin 
 roster is ignored. An `entry` that arrives before its `sync` is kept (up to 32) and applied when
 the space is saved.
 
+Letters to one computer leave on a single queue, in the order they were queued. A reply cannot
+pass the user message it answers, and a transcript sent with a new computer's definition follows
+that definition. The receiver stores `createdAt` from the origin, so the line's time is when it
+was written there.
+
 When the letter's access is a [ceiling](codync-network.md#ceilings-auto-and-ask), the receiver
 holds the conversation (`conversation::hold`) before saving the line, so a later turn cannot read
 those words at Allow. `Access::Deny` drops the letter. The post itself is admitted for one anchor
@@ -99,7 +108,9 @@ sending computer and agent. Deny skips that member. A ceiling holds that member 
 
 The origin runs the room as any [group](groups-and-replies.md#how-a-group-answers-hostsrcchatgrouprs-grok-bots-design)
 does. A local member answers in its chat in the group. A remote member is asked with a waking
-`codyncGroup` letter (`kind: "turn"`: the group's id, name and about, and the room prompt). That
+`codyncGroup` letter (`kind: "turn"`: the group's id, name and about, and the room prompt). A turn
+letter that does not wake (`wake: false`, including one marked `sync`) is ignored and does not
+start the side chat: that would spend the notice budget on agent work. The waking letter's
 computer runs the bot in a hidden side row,
 `groupchat-rgroup-<origin>-space-<spaceId>.<bot>` (`TurnKind::RemoteRoom`), under its own access
 rules. A ceiling is written into the prompt as the
@@ -146,8 +157,10 @@ Files are not sent across computers. A shared space refuses a user attachment an
 
 ## In the apps
 
-Creating or editing a group lists peer bots under their computer. With any remote member the title
-is **Shared space** (a new one: **New shared space**), and the note says the room syncs over
+Creating or editing a group lists peer bots under their computer only when `hello.sharedSpaces` is
+true. An older host omits that field. The picker then stays a local group and does not send
+`remoteMembers`, because that host would ignore the field and create the group without those bots.
+With any remote member the title is **Shared space** (a new one: **New shared space**), and the note says the room syncs over
 codync-network. A remote author's name is shown as "Name · computer".
 
 - Desktop: `apps/desktop/src/renderer/views/bots/NewBotView.tsx`, `GroupEditorView.tsx`,
@@ -164,7 +177,7 @@ The phrases are in the shared catalogs (`apps/ios/Kit/Sources/CodyncKit/Resource
 ## Analytics
 
 `group_remote_turn` (`outcome`: `replied`, `pass`, `refused`, `offline`, `failed`, `cancelled`,
-`timeout`; `round`) and `shared_space_synced` (`kind`: `sync`, `entry`, `post`, `stop`, `unknown`;
+`timeout`, `passive`; `round`) and `shared_space_synced` (`kind`: `sync`, `entry`, `post`, `stop`, `unknown`;
 `direction`: `outbound` or `inbound`; `outcome` as in
 [analytics events](../reference/analytics-events.md)). No message text.
 

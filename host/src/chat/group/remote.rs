@@ -564,6 +564,14 @@ pub(crate) fn take_inbound(
             }
             Ok(())
         }
+        // A passive letter (`wake: false`, often `sync: true`) uses the notice budget. It must not
+        // start an agent: that work is what the waking budget is for.
+        GroupMeta::Turn { .. } if !group_turn_may_start(m) => {
+            tracing::warn!(from = %m.from, "ignored a group turn sent as a passive letter");
+            let properties = json!({"outcome": "passive"});
+            analytics::capture(hub, Event::GroupRemoteTurn, properties.as_object().cloned().unwrap_or_default());
+            Ok(())
+        }
         GroupMeta::Turn { group_id, group_name, group_about } => {
             let back = ReturnAddr {
                 network: network.to_owned(),
@@ -713,6 +721,12 @@ fn send_cancel(hub: &Hub, target: &Target, turn_id: &str) {
     });
 }
 
+/// A group turn starts paid agent work, so the letter has to wake the receiver. A notice
+/// (`wake: false`) stays on the passive budget and is not a turn.
+fn group_turn_may_start(m: &Message) -> bool {
+    m.wake
+}
+
 fn parse_meta(m: &Message) -> Option<GroupMeta> {
     let value = m.meta.as_ref()?.get("codyncGroup")?.clone();
     serde_json::from_value(value).ok()
@@ -810,6 +824,31 @@ mod tests {
         assert!(reply.len() <= max);
         assert!(reply.ends_with('…'));
         assert_eq!(super::fit_body(&"b".repeat(max), false).len(), max);
+    }
+
+    #[test]
+    fn a_passive_letter_does_not_start_a_group_turn() {
+        let meta =
+            serde_json::json!({"sync": true, "codyncGroup": {"kind": "turn", "groupId": "g", "groupName": "Room"}});
+        let passive = letter(false, meta.clone());
+        let waking = letter(true, meta);
+        assert!(super::parse_meta(&passive).is_some(), "the passive letter is still a turn");
+        assert!(!super::group_turn_may_start(&passive));
+        assert!(super::group_turn_may_start(&waking));
+    }
+
+    fn letter(wake: bool, meta: serde_json::Value) -> codync_network::Message {
+        codync_network::Message {
+            id: "1".into(),
+            from: codync_network::Address { agent: "a".into(), computer: "desk".into() },
+            to: "bot".into(),
+            body: "work".into(),
+            wake,
+            reply_to: None,
+            hops: 0,
+            meta: Some(meta),
+            access: codync_network::Access::Allow,
+        }
     }
 
     #[test]

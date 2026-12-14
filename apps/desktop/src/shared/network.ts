@@ -81,6 +81,16 @@ export interface RemoteBotGroup {
   bots: import('./models').RemoteMember[]
 }
 
+/** Peer bots a group picker may offer. An older host has no shared spaces, so the picker stays local. */
+export function remoteBotsForGroup(
+  sharedSpaces: boolean | undefined,
+  network: NetworkView | null,
+  existing: import('./models').RemoteMember[] = [],
+): RemoteBotGroup[] {
+  if (sharedSpaces !== true) return []
+  return remoteBotGroups(network, existing)
+}
+
 /** Extracts peer computers' offered Codync bots from `NetworkView`, grouped by computer. */
 export function remoteBotGroups(network: NetworkView | null, existing: import('./models').RemoteMember[] = []): RemoteBotGroup[] {
   const byComputer = new Map<string, RemoteBotGroup>()

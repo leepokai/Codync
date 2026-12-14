@@ -176,8 +176,9 @@ data class NetworkAgent(
 /** A peer computer's offered Codync bots available to pull into a Shared Space. */
 data class RemoteBotGroup(val computer: String, val online: Boolean, val bots: List<RemoteMember>)
 
-/** Extracts peer computers' offered Codync bots grouped by computer. */
-fun NetworkView?.remoteBotGroups(existing: List<RemoteMember> = emptyList()): List<RemoteBotGroup> {
+/** Peer bots a group picker may offer. An older host has no shared spaces, so `offered` is false and this is empty. */
+fun NetworkView?.remoteBotGroups(offered: Boolean, existing: List<RemoteMember> = emptyList()): List<RemoteBotGroup> {
+    if (!offered) return emptyList()
     val order = mutableListOf<String>()
     val byComputer = linkedMapOf<String, MutableList<RemoteMember>>()
     val onlineMap = mutableMapOf<String, Boolean>()

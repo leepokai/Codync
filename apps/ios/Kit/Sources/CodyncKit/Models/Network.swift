@@ -214,8 +214,9 @@ public struct NetworkView: Codable, Hashable, Sendable {
         public var id: String { computer }
     }
 
-    /// Extracts peer computers' offered Codync bots grouped by computer.
-    public func remoteBotGroups(including existing: [Bot.RemoteMember] = []) -> [RemoteBotGroup] {
+    /// Peer bots a group picker may offer. An older host has no shared spaces, so `offered` is false and this is empty.
+    public func remoteBotGroups(offered: Bool, including existing: [Bot.RemoteMember] = []) -> [RemoteBotGroup] {
+        guard offered else { return [] }
         var order: [String] = []
         var byComputer: [String: RemoteBotGroup] = [:]
         var seen: Set<String> = []

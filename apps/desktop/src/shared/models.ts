@@ -1027,6 +1027,9 @@ export interface Hello {
   /** A routine's run takes messages like any thread (`talk` false only before its thread is there). Absent from
    *  older hosts, whose runs take none. */
   routineRunsTalk?: boolean
+  /** A group may include bots on other computers (`remoteMembers`). Absent on older hosts, which ignore that
+   *  field and would create a local group without the bots that were picked. */
+  sharedSpaces?: boolean
   /** A bot whose every agent rests sends its turn again once the first resets (`setAutoResend`; on by default).
    *  Absent from older hosts. */
   autoResend?: boolean

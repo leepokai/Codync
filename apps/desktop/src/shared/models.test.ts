@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { loginProfileChoices, draftOf, groupMemberCount, isChat, isReplyable, isSharedSpace, normalizeBot, remoteMemberAsBot, botStatus, quoteOf, voiceNoteOf, type Backend, type Entry, type SharedFile } from './models.ts'
-import { remoteBotGroups, type NetworkView } from './network.ts'
+import { remoteBotGroups, remoteBotsForGroup, type NetworkView } from './network.ts'
 
 test('a bot keeps its login profile through the settings draft, and picks among the signed-in ones', () => {
   assert.equal(draftOf(normalizeBot({ id: 'b', backend: 'claude', loginProfile: 'a2' })).loginProfile, 'a2')
@@ -136,6 +136,9 @@ test('shared spaces preserve remoteMembers, sharedSpace metadata, and remote bot
   } as unknown as NetworkView
   const groups = remoteBotGroups(net)
   assert.equal(groups.length, 1)
+  assert.equal(remoteBotsForGroup(undefined, net).length, 0, 'an older host omits sharedSpaces')
+  assert.equal(remoteBotsForGroup(false, net).length, 0)
+  assert.equal(remoteBotsForGroup(true, net).length, 1)
   assert.equal(groups[0].computer, 'mac-b')
   assert.equal(groups[0].bots.length, 1)
   assert.equal(groups[0].bots[0].address, 'agent-b@mac-b')

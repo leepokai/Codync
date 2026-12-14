@@ -225,6 +225,8 @@ data class AppState(
     internal val renamesThreads: Boolean get() = hello?.get("renameThreads")?.jsonPrimitive?.booleanOrNull == true
     /** Whether a routine's run takes messages here like any thread (`hello.routineRunsTalk`). */
     internal val routineRunsTalk: Boolean get() = hello?.get("routineRunsTalk")?.jsonPrimitive?.booleanOrNull == true
+    /** A group may include bots on other computers (`hello.sharedSpaces`). Absent on older hosts. */
+    internal val sharedSpaces: Boolean get() = hello?.get("sharedSpaces")?.jsonPrimitive?.booleanOrNull == true
     internal val home: String get() = hello?.get("home")?.jsonPrimitive?.contentOrNull.orEmpty()
 
     /** Connection alone cannot make a cached roster current before event catch-up. */

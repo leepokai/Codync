@@ -21,7 +21,8 @@ use anyhow::{Result, anyhow, bail};
 use codync_network::{Access, Address, Letter, Message, Sent};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use tokio::sync::mpsc;
 
 /// Metadata key carrying Shared Space sync envelopes over `codync-network`.
 pub const META_KEY: &str = "codyncSpace";
@@ -50,6 +51,23 @@ struct EarlyEntry {
     computer: String,
     access: Access,
     payload: Value,
+}
+
+/// One letter waiting to leave for a peer computer.
+struct LetterJob {
+    node: Arc<codync_network::Node>,
+    computer: String,
+    agent: String,
+    control: Value,
+    body: String,
+    kind: &'static str,
+}
+
+/// Letters for one peer computer leave on a single task, in the order they were queued, so a reply
+/// cannot pass the message it answers.
+#[derive(Default)]
+pub struct Outbox {
+    lanes: Mutex<HashMap<String, mpsc::UnboundedSender<LetterJob>>>,
 }
 
 /// `incoming` is newer than the saved `(version, editor)`. Equal versions keep the editor name
@@ -283,8 +301,72 @@ pub fn canonical_roster(hub: &Hub, cfg: &BotConfig, slot: &Slot) -> Vec<RemoteMe
     roster
 }
 
+/// Computers on `current` that were not on `previous`.
+fn joining_computers(current: &[RemoteMember], previous: &[RemoteMember]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut joined = Vec::new();
+    for member in current {
+        if member.computer.is_empty() || previous.iter().any(|old| old.computer.eq_ignore_ascii_case(&member.computer))
+        {
+            continue;
+        }
+        if seen.insert(member.computer.to_ascii_lowercase()) {
+            joined.push(member.computer.clone());
+        }
+    }
+    joined
+}
+
+/// A computer hears a space for the first time only from its origin. Anyone else skips that peer;
+/// the origin sends the definition.
+fn sends_definition(origin_here: bool, joining: bool) -> bool {
+    !joining || origin_here
+}
+
+/// The origin sends the transcript already in the room when a computer first joins.
+fn sends_transcript(origin_here: bool, joining: bool, deleted: bool) -> bool {
+    origin_here && joining && !deleted
+}
+
+/// Finished lines a peer should already have, oldest first.
+fn shareable_history(hub: &Hub, bot_id: &str) -> Vec<Entry> {
+    const PAGE: i64 = 200;
+    let mut before = i64::MAX;
+    let mut pages = Vec::new();
+    loop {
+        let Ok(page) = hub.store.history(bot_id, before, PAGE) else { break };
+        let Some(oldest) = page.first() else { break };
+        let oldest_seq = oldest.seq;
+        let more = i64::try_from(page.len()).is_ok_and(|n| n == PAGE);
+        pages.push(page);
+        if !more {
+            break;
+        }
+        before = oldest_seq;
+    }
+    pages.into_iter().rev().flatten().filter(shareable_line).collect()
+}
+
+fn shareable_line(entry: &Entry) -> bool {
+    match entry.kind.as_str() {
+        "user" | "notice" => true,
+        "agent" => entry.data["final"] == true,
+        _ => false,
+    }
+}
+
 /// Broadcasts Shared Space metadata (create, edit, or delete) to every participating peer computer.
 pub fn sync_to_peers(hub: &Arc<Hub>, cfg: &BotConfig, previous_remotes: &[RemoteMember], deleted: bool) {
+    fanout(hub, cfg, previous_remotes, deleted, false);
+}
+
+/// The origin tells computers that were not in the space yet. Existing peers already applied the
+/// editor's copy of this version.
+fn introduce_computers(hub: &Arc<Hub>, cfg: &BotConfig, previous_remotes: &[RemoteMember]) {
+    fanout(hub, cfg, previous_remotes, false, true);
+}
+
+fn fanout(hub: &Arc<Hub>, cfg: &BotConfig, previous_remotes: &[RemoteMember], deleted: bool, only_new: bool) {
     let Some(space) = cfg.shared_space.clone() else {
         return;
     };
@@ -294,6 +376,8 @@ pub fn sync_to_peers(hub: &Arc<Hub>, cfg: &BotConfig, previous_remotes: &[Remote
         return;
     };
     let my_name = slot.node.name().unwrap_or_default();
+    let origin_here = my_name.eq_ignore_ascii_case(&space.origin);
+    let joined = joining_computers(&cfg.remote_members, previous_remotes);
     let roster = canonical_roster(hub, cfg, &slot);
     let peers = peer_targets(&slot, &my_name, &space.origin, &cfg.remote_members, previous_remotes);
     if peers.is_empty() {
@@ -312,9 +396,77 @@ pub fn sync_to_peers(hub: &Arc<Hub>, cfg: &BotConfig, previous_remotes: &[Remote
     // Name, description and roster ride in the body. Meta is capped at 16 KiB, and a full roster
     // plus a long description does not fit there.
     let body = json!({"name": cfg.name, "description": cfg.description, "roster": roster}).to_string();
+    let backfill = if origin_here && !deleted && peers.iter().any(|(computer, _)| is_joined(&joined, computer)) {
+        shareable_history(hub, &cfg.id)
+    } else {
+        Vec::new()
+    };
     for (computer, agent) in peers {
-        spawn_space(hub.clone(), slot.node.clone(), computer, agent, control.clone(), body.clone(), "sync");
+        let joining = is_joined(&joined, &computer);
+        if only_new && !joining {
+            continue;
+        }
+        if !sends_definition(origin_here, joining) {
+            continue;
+        }
+        let mut jobs = vec![LetterJob {
+            node: slot.node.clone(),
+            computer: computer.clone(),
+            agent: agent.clone(),
+            control: control.clone(),
+            body: body.clone(),
+            kind: "sync",
+        }];
+        if sends_transcript(origin_here, joining, deleted) {
+            for entry in &backfill {
+                let (entry_control, text) = entry_wire(hub, &space.space_id, entry, &my_name);
+                jobs.push(LetterJob {
+                    node: slot.node.clone(),
+                    computer: computer.clone(),
+                    agent: agent.clone(),
+                    control: entry_control,
+                    body: text,
+                    kind: "entry",
+                });
+            }
+        }
+        enqueue_many(hub, jobs);
     }
+}
+
+fn is_joined(joined: &[String], computer: &str) -> bool {
+    joined.iter().any(|name| name.eq_ignore_ascii_case(computer))
+}
+
+/// The wire form of one finished line. `createdAt` is the origin's clock, so a peer stores that
+/// time instead of the moment the letter arrived.
+fn entry_wire(hub: &Hub, space_id: &str, entry: &Entry, my_name: &str) -> (Value, String) {
+    let author = entry.data["author"].as_str().map(|raw| canonical_author(hub, my_name, raw));
+    let sender_computer = if entry.kind == "user" {
+        Some(
+            entry.data["senderComputer"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map_or_else(|| my_name.to_owned(), str::to_owned),
+        )
+    } else {
+        None
+    };
+    let text = entry.data["text"].as_str().unwrap_or_default();
+    let control = json!({
+        "kind": "entry",
+        "spaceId": space_id,
+        "entryId": entry.id,
+        "entryKind": entry.kind,
+        "author": author,
+        "senderComputer": sender_computer,
+        "senderAgent": entry.data["senderAgent"].as_str().filter(|s| !s.is_empty()),
+        "replyTo": quote_for_wire(hub, my_name, entry.data.get("replyTo")),
+        "level": entry.data.get("level").cloned().unwrap_or(Value::Null),
+        "createdAt": entry.created_at,
+        "emptyText": text.is_empty(),
+    });
+    (control, text.to_owned())
 }
 
 /// Broadcasts a finalized transcript entry (`user`, `agent`, or `notice`) from a Shared Space to
@@ -337,37 +489,13 @@ pub fn broadcast_entry(hub: &Arc<Hub>, group: &BotConfig, entry: &Entry, skip_co
     if peers.is_empty() {
         return;
     }
-    let author = entry.data["author"].as_str().map(|raw| canonical_author(hub, &my_name, raw));
-    let sender_computer = if entry.kind == "user" {
-        Some(
-            entry.data["senderComputer"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .map_or_else(|| my_name.clone(), str::to_owned),
-        )
-    } else {
-        None
-    };
     let _ = hub.network.send_as(HANDLE);
-    let text = entry.data["text"].as_str().unwrap_or_default();
-    let control = json!({
-        "kind": "entry",
-        "spaceId": space.space_id,
-        "entryId": entry.id,
-        "entryKind": entry.kind,
-        "author": author,
-        "senderComputer": sender_computer,
-        "senderAgent": entry.data["senderAgent"].as_str().filter(|s| !s.is_empty()),
-        "replyTo": quote_for_wire(hub, &my_name, entry.data.get("replyTo")),
-        "level": entry.data.get("level").cloned().unwrap_or(Value::Null),
-        "createdAt": entry.created_at,
-        "emptyText": text.is_empty(),
-    });
+    let (control, text) = entry_wire(hub, &space.space_id, entry, &my_name);
     for (computer, agent) in peers {
         if skip_computer.is_some_and(|s| s.eq_ignore_ascii_case(&computer)) {
             continue;
         }
-        spawn_space(hub.clone(), slot.node.clone(), computer, agent, control.clone(), text.to_owned(), "entry");
+        spawn_space(hub, slot.node.clone(), computer, agent, control.clone(), text.clone(), "entry");
     }
 }
 
@@ -557,6 +685,7 @@ fn handle_sync(hub: &Arc<Hub>, network: &str, m: &Message, payload: &Value) {
     };
 
     let existing = find_by_space_id(hub, space_id);
+    let previous_remotes = existing.as_ref().map(|cfg| cfg.remote_members.clone()).unwrap_or_default();
     let editor = payload["editor"].as_str().unwrap_or("").trim().to_owned();
     if let Some(prev) = existing.as_ref()
         && let Some(saved) = prev.shared_space.as_ref()
@@ -697,6 +826,14 @@ fn handle_sync(hub: &Arc<Hub>, network: &str, m: &Message, payload: &Value) {
         return;
     }
     hub.emit_bot(&cfg.id);
+    // A peer added a computer this one did not have. Only the origin's letter is accepted there,
+    // so this computer sends the definition and the transcript so far.
+    if !m.from.computer.eq_ignore_ascii_case(&my_name)
+        && is_origin(hub, &cfg)
+        && !joining_computers(&cfg.remote_members, &previous_remotes).is_empty()
+    {
+        introduce_computers(hub, &cfg, &previous_remotes);
+    }
     capture(hub, "sync", "inbound", "applied");
     flush_early(hub, space_id);
 }
@@ -779,7 +916,9 @@ fn handle_entry(hub: &Arc<Hub>, network: &str, m: &Message, payload: &Value, buf
 
     let lane = Lane::main(&space.id);
     let turn = hub.store.max_turn(&space.id).max(1);
-    match hub.add_entry_once(entry_id, &lane, kind, turn, &data) {
+    // The origin's clock, so this copy sorts and reads as it did there when letters arrive in order.
+    let created_at = payload["createdAt"].as_i64().filter(|at| *at > 0);
+    match hub.add_entry_once_at(entry_id, &lane, kind, turn, &data, created_at) {
         Ok((_, added)) => capture(hub, "entry", "inbound", if added { "applied" } else { "duplicate" }),
         Err(error) => {
             tracing::warn!(error = format!("{error:#}"), space = %space_id, "couldn't save synced space entry");
@@ -890,7 +1029,7 @@ pub fn announce_activity(hub: &Hub, id: &str) {
         "startedAt": rt.started_at,
     });
     for (computer, agent) in peers {
-        spawn_space(hub.clone(), slot.node.clone(), computer, agent, control.clone(), " ".to_owned(), "activity");
+        spawn_space(&hub, slot.node.clone(), computer, agent, control.clone(), " ".to_owned(), "activity");
     }
 }
 
@@ -1192,7 +1331,7 @@ fn flush_early(hub: &Arc<Hub>, space_id: &str) {
 }
 
 fn spawn_space(
-    hub: Arc<Hub>,
+    hub: &Arc<Hub>,
     node: Arc<codync_network::Node>,
     computer: String,
     agent: String,
@@ -1200,12 +1339,37 @@ fn spawn_space(
     body: String,
     kind: &'static str,
 ) {
+    enqueue_many(hub, vec![LetterJob { node, computer, agent, control, body, kind }]);
+}
+
+/// Queues `jobs` for one computer as a contiguous batch. A later letter cannot pass an earlier one
+/// on that computer, including a reply sent just after the user message it answers.
+fn enqueue_many(hub: &Arc<Hub>, jobs: Vec<LetterJob>) {
+    let Some(first) = jobs.first() else { return };
+    let key = first.computer.to_ascii_lowercase();
+    let mut lanes = hub.space_outbox.lanes.locked();
+    let start = if lanes.contains_key(&key) {
+        None
+    } else {
+        let (tx, rx) = mpsc::unbounded_channel();
+        lanes.insert(key.clone(), tx);
+        Some(rx)
+    };
+    let tx = lanes.get(&key).cloned().expect("the computer's lane is inserted before it is used");
+    for job in jobs {
+        let _ = tx.send(job);
+    }
+    drop(lanes);
+    let Some(mut rx) = start else { return };
+    let worker = hub.clone();
     tokio::spawn(async move {
-        let outcome = send_parts(&node, &computer, &agent, &control, &body).await;
-        if outcome == "failed" {
-            tracing::warn!(peer = %computer, kind, "shared space letter failed");
+        while let Some(job) = rx.recv().await {
+            let outcome = send_parts(&job.node, &job.computer, &job.agent, &job.control, &job.body).await;
+            if outcome == "failed" {
+                tracing::warn!(peer = %job.computer, kind = job.kind, "shared space letter failed");
+            }
+            capture(&worker, job.kind, "outbound", outcome);
         }
-        capture(&hub, kind, "outbound", outcome);
     });
 }
 
@@ -1308,6 +1472,36 @@ mod tests {
         assert!(super::part_count_ok(super::MAX_PARTS));
         assert!(!super::part_count_ok(super::MAX_PARTS + 1));
         assert!(!super::part_count_ok(1_000_000_000));
+    }
+
+    #[test]
+    fn a_computer_joins_when_it_was_not_already_on_the_roster() {
+        let desk = remote("a@desk", "desk");
+        let laptop = remote("b@laptop", "laptop");
+        assert_eq!(
+            super::joining_computers(&[desk.clone(), laptop], std::slice::from_ref(&desk)),
+            vec!["laptop".to_owned()]
+        );
+        assert_eq!(
+            super::joining_computers(std::slice::from_ref(&desk), std::slice::from_ref(&desk)),
+            Vec::<String>::new()
+        );
+        assert!(!super::sends_definition(false, true), "a peer cannot introduce a new computer");
+        assert!(super::sends_definition(true, true), "the origin can");
+        assert!(super::sends_definition(false, false), "an existing peer still hears an edit");
+        assert!(super::sends_transcript(true, true, false));
+        assert!(!super::sends_transcript(true, true, true), "a deletion carries no transcript");
+        assert!(!super::sends_transcript(false, true, false));
+    }
+
+    fn remote(address: &str, computer: &str) -> crate::store::RemoteMember {
+        crate::store::RemoteMember {
+            address: address.to_owned(),
+            name: String::new(),
+            computer: computer.to_owned(),
+            avatar_color: String::new(),
+            avatar_shape: String::new(),
+        }
     }
 
     #[test]

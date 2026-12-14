@@ -104,6 +104,8 @@ impl Store {
     }
 
     /// Deterministic IDs make routine transcript publication retryable after a crash.
+    /// Inserts the entry once. `created_at` is the origin computer's clock when the line was written
+    /// there; `None` stamps it now.
     pub fn insert_entry_once(
         &self,
         id: &str,
@@ -111,6 +113,7 @@ impl Store {
         kind: EntryKind,
         turn: i64,
         data: &Value,
+        created_at: Option<i64>,
     ) -> Result<(Entry, bool)> {
         let mut c = self.db.locked();
         let tx = c.transaction()?;
@@ -121,8 +124,9 @@ impl Store {
         }
         let rev = next_rev(&tx)?;
         let now = now_ms();
-        let added = tx.execute(&format!("INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at) SELECT ?1, ?2, ?3, ?4, ?7, ?5, ?6, ?6 {LIVE_CHAT}"),
-            params![id, lane.chat, rev, kind.as_str(), data.to_string(), now, turn])?;
+        let created_at = created_at.filter(|at| *at > 0).unwrap_or(now);
+        let added = tx.execute(&format!("INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at) SELECT ?1, ?2, ?3, ?4, ?7, ?5, ?6, ?8 {LIVE_CHAT}"),
+            params![id, lane.chat, rev, kind.as_str(), data.to_string(), created_at, turn, now])?;
         ensure!(added == 1, "the chat was deleted");
         let entry = tx.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?"), [id], row_entry)?;
         tx.commit()?;

@@ -452,6 +452,9 @@ public struct Hello: Codable, Sendable {
     /// Plan threads (`/plan`, `readPlan`, plan rows on `work`). Missing on older hosts: no
     /// way in shows.
     public var planThreads: Bool?
+    /// A group may include bots on other computers (`remoteMembers`). Missing on older hosts, which ignore that
+    /// field and would create a local group without the bots that were picked.
+    public var sharedSpaces: Bool?
 }
 
 public struct RecentWorkspace: Codable, Sendable, Identifiable {

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Limit } from '@shared/limits'
 import { isGroup, isSharedSpace, remoteMemberAsBot, type Bot, type RemoteMember } from '@shared/models'
-import { remoteBotGroups } from '@shared/network'
+import { remoteBotsForGroup } from '@shared/network'
 import { BotAvatar, CharacterAvatar, GroupAvatar } from '../../components/Avatar'
 import { IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -42,7 +42,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
   // Bots that can still join, filtered by the search.
   const q = query.trim().toLowerCase()
   const candidates = store.roster.filter((b) => !isGroup(b) && !members.includes(b.id) && (!q || b.name.toLowerCase().includes(q)))
-  const remoteCandidates = remoteBotGroups(store.network, remoteMembers)
+  const remoteCandidates = remoteBotsForGroup(store.hello?.sharedSpaces, store.network, remoteMembers)
     .flatMap((g) => g.bots)
     .filter(
       (r) =>

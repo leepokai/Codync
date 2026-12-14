@@ -95,7 +95,7 @@ public struct NewGroupView: View {
     private var defaultName: String { picked.map(\.name).joined(separator: ", ") }
     private var shared: Bool { !remoteMembers.isEmpty }
     private var remoteGroups: [NetworkView.RemoteBotGroup] {
-        model.network?.remoteBotGroups() ?? []
+        model.network?.remoteBotGroups(offered: model.hello?.sharedSpaces == true) ?? []
     }
 
     public var body: some View {
@@ -204,7 +204,8 @@ public struct NewGroupView: View {
         let name = typed.isEmpty ? defaultName : typed
         Task {
             do {
-                _ = try await model.createGroup(name: name, members: members, remoteMembers: remoteMembers)
+                let remotes = model.hello?.sharedSpaces == true ? remoteMembers : []
+                _ = try await model.createGroup(name: name, members: members, remoteMembers: remotes)
                 dismiss()
             } catch {
                 withAnimation(Motion.fade) { self.error = error.localizedDescription }

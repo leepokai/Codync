@@ -385,6 +385,11 @@ export class BotStore extends BotSync {
     return this.hello?.routineRunsTalk === true
   }
 
+  /** A group may include bots on other computers (`hello.sharedSpaces`). Absent on older hosts. */
+  get sharedSpaces() {
+    return this.hello?.sharedSpaces === true
+  }
+
   /** A routine can name the folder its runs work in here (`saveRoutine` with `folder`). */
   get routinesHaveFolders() {
     return this.hello?.routineFolder === true

@@ -71,7 +71,7 @@ import com.codync.android.design.*
         remoteMembers.map { AvatarFace(it.avatarShape, it.avatarColor, "idle") }
     val defaultName = (pickedLocal.map(Bot::name) + remoteMembers.map(RemoteMember::name)).joinToString(", ")
     val shared = remoteMembers.isNotEmpty()
-    val remoteGroups = state.network.remoteBotGroups()
+    val remoteGroups = state.network.remoteBotGroups(state.sharedSpaces)
     CreateLayout(
         state,
         if (shared) "New shared space" else "New group chat",
@@ -79,7 +79,7 @@ import com.codync.android.design.*
         { name = it },
         defaultName.ifEmpty { if (shared) "Name your shared space" else "Name your group" },
         pickedLocal.isNotEmpty() || remoteMembers.isNotEmpty(),
-        { store.saveGroup(GroupDraft(name = name, members = pickedLocal.map(Bot::id), remoteMembers = remoteMembers)) { dismiss() } },
+        { store.saveGroup(GroupDraft(name = name, members = pickedLocal.map(Bot::id), remoteMembers = if (state.sharedSpaces) remoteMembers else emptyList())) { dismiss() } },
         { GroupAvatar(pickedFaces, 96.dp) },
     ) {
         if (bots.isEmpty() && remoteGroups.isEmpty()) {

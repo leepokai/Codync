@@ -53,8 +53,9 @@ class ManagementTest {
                 ),
             ),
         )
-        val groups = network.remoteBotGroups()
+        val groups = network.remoteBotGroups(true)
         assertEquals(1, groups.size)
+        assertEquals(0, network.remoteBotGroups(false).size)
         assertEquals("mac-b", groups[0].computer)
         assertEquals(listOf("agent-b@mac-b"), groups[0].bots.map(RemoteMember::address))
     }

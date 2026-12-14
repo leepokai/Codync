@@ -40,7 +40,7 @@ public struct GroupEditorView: View {
     }
     private var remoteCandidates: [Bot.RemoteMember] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        let groups = model.network?.remoteBotGroups(including: remoteMembers) ?? []
+        let groups = model.network?.remoteBotGroups(offered: model.hello?.sharedSpaces == true, including: remoteMembers) ?? []
         return groups.flatMap(\.bots).filter { remote in
             !remoteMembers.contains { $0.address.caseInsensitiveCompare(remote.address) == .orderedSame }
                 && (q.isEmpty || remote.name.localizedCaseInsensitiveContains(q) || remote.computer.localizedCaseInsensitiveContains(q))

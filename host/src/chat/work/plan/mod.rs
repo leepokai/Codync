@@ -262,9 +262,10 @@ pub(super) fn prepare_thread(thread: &mut BotConfig, task: &Task) {
 
 /// What holds agent `backend` read only in a plan thread on this computer: the OS sandbox where it works (every agent
 /// in the user's folder, in its usual mode and permission requests), else the agent's own layer with the gate
-/// (`codync_agent::readonly`). Not in a `folder` inside a temporary folder: the sandbox leaves those writable.
+/// (`codync_agent::readonly`). Not in a `folder` inside a temporary folder (the sandbox leaves those writable), nor for
+/// an agent whose tools run outside its process (`codync_agent::footprint::sandbox_gap`).
 pub fn hold_of(backend: &str, folder: &str) -> Hold {
-    if crate::sandbox::usable_in(Path::new(folder)) { Hold::Sandbox } else { readonly::hold(backend) }
+    if crate::sandbox::usable_for(backend, Path::new(folder)) { Hold::Sandbox } else { readonly::hold(backend) }
 }
 
 /// Whether a plan held by `hold` in `folder` couldn't read its own files: the gate denies every path in Codync's data
@@ -327,8 +328,8 @@ pub(super) fn row_fields(store: &Store, task: &Task, status: Status) -> Map<Stri
             row.insert("hold".into(), json!(hold_of(&cfg.backend, &cfg.cwd)));
         }
         // Why the OS sandbox doesn't hold it here, so every client can say so (and how to fix it, on Linux).
-        let folder = thread_cfg.map(|cfg| cfg.cwd).unwrap_or_default();
-        if let Some(reason) = crate::sandbox::unavailable_in(Path::new(&folder)) {
+        let (backend, folder) = thread_cfg.map(|cfg| (cfg.backend, cfg.cwd)).unwrap_or_default();
+        if let Some(reason) = crate::sandbox::unavailable_for(&backend, Path::new(&folder)) {
             row.insert("sandboxReason".into(), reason.into());
         }
         if let Ok(Some(plan)) = store.plan(thread, None) {

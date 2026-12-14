@@ -223,6 +223,15 @@ pub fn claude_sandbox_off(settings: &mut serde_json::Value) {
     settings["sandbox"] = serde_json::json!({"enabled": false});
 }
 
+/// Why agent `backend` can't be held by a sandbox around its own process, if it can't: it runs its tools in a process
+/// started outside it and shared by every run of the agent, which a sandboxed run would hand its commands to.
+pub fn sandbox_gap(backend: &str) -> Option<&'static str> {
+    match backend {
+        "hermes" => Some("Hermes runs its tools in its gateway, a background process the sandbox can't hold"),
+        _ => None,
+    }
+}
+
 /// Whether this process runs inside an app's sandbox ([`OUTER_SANDBOX`]).
 pub fn outer_sandbox() -> bool {
     std::env::var(OUTER_SANDBOX).is_ok_and(|v| v == "1")
@@ -231,6 +240,14 @@ pub fn outer_sandbox() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_agent_whose_tools_run_in_a_shared_daemon_has_a_sandbox_gap() {
+        assert!(sandbox_gap("hermes").is_some());
+        for held in ["claude", "codex", "copilot", "antigravity", "opencode", "pi", "grok"] {
+            assert_eq!(sandbox_gap(held), None, "{held}");
+        }
+    }
 
     #[test]
     fn a_profile_folder_and_the_home_folder_are_both_written_and_settings_locked() {

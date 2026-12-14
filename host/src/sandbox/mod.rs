@@ -36,7 +36,7 @@ impl Profile {
         let copy = crate::chat::work::plan::copy::is_copy(&cfg.cwd);
         let hides_inside_temp =
             !cfg!(target_os = "linux") || codync_sandbox::backend() != codync_sandbox::Backend::Landlock;
-        if cfg.plan && (!copy || hides_inside_temp) && usable_in(Path::new(&cfg.cwd)) {
+        if cfg.plan && (!copy || hides_inside_temp) && usable_for(&cfg.backend, Path::new(&cfg.cwd)) {
             Self::PlanReadOnly
         } else {
             Self::Off
@@ -140,18 +140,22 @@ pub(crate) fn usable() -> bool {
     support().is_usable()
 }
 
-/// Why the sandbox can't hold a plan thread working in `folder` read only on this computer, if it can't.
-pub(crate) fn unavailable_in(folder: &Path) -> Option<String> {
+/// Why the sandbox can't hold a plan thread of agent `backend` working in `folder` read only on this computer, if it
+/// can't.
+pub(crate) fn unavailable_for(backend: &str, folder: &Path) -> Option<String> {
     if let Support::Unsupported(reason) = support() {
         return Some(reason);
+    }
+    if let Some(gap) = codync_agent::footprint::sandbox_gap(backend) {
+        return Some(gap.to_owned());
     }
     in_temp(folder)
         .then(|| format!("{} is inside a temporary folder, which the sandbox leaves writable", folder.display()))
 }
 
-/// Whether the sandbox holds a plan thread working in `folder` read only.
-pub(crate) fn usable_in(folder: &Path) -> bool {
-    unavailable_in(folder).is_none()
+/// Whether the sandbox holds a plan thread of agent `backend` working in `folder` read only.
+pub(crate) fn usable_for(backend: &str, folder: &Path) -> bool {
+    unavailable_for(backend, folder).is_none()
 }
 
 /// Whether `path` lies in a temporary folder every sandboxed agent may write (`Policy::read_only`).
@@ -199,8 +203,8 @@ mod tests {
         std::fs::create_dir_all(&temp).unwrap();
         assert!(in_temp(&temp));
         assert!(in_temp(Path::new("/tmp/project")));
-        assert!(!usable_in(&temp));
-        assert!(unavailable_in(&temp).is_some());
+        assert!(!usable_for("claude", &temp));
+        assert!(unavailable_for("claude", &temp).is_some());
         assert!(!in_temp(&dirs::home_dir().unwrap()) || !usable());
         std::fs::remove_dir_all(&temp).unwrap();
     }

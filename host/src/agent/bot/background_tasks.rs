@@ -143,14 +143,15 @@ impl Actor {
     fn background_ended(&mut self, session: Option<&str>, id: &str, end: TaskEnd) -> bool {
         let now = Instant::now();
         let background = self.hub.runtime(&self.cfg.id).background;
-        let needs_report = self.turn.is_none() || self.is_separate_workflow();
+        let deferred_by_workflow = self.turn.is_some() && self.is_separate_workflow();
+        let needs_report = self.turn.is_none() || deferred_by_workflow;
         let report = if needs_report && background.len() == 1 && ended_job(&background, session, id).is_some() {
             let (why, due) = if matches!(end, TaskEnd::Stopped | TaskEnd::Lost) && !self.held() {
                 (SettleWhy::BackgroundStopped, now)
             } else {
                 (SettleWhy::BackgroundEnded, now + own_turn_wait())
             };
-            work::pending_report(&self.hub.store, &self.cfg, why, due)
+            work::pending_report(&self.hub.store, &self.cfg, why, due, deferred_by_workflow)
         } else {
             None
         };
@@ -165,15 +166,18 @@ impl Actor {
                         legacy.completed_sessions.insert(session.to_owned());
                     }
                 }
-                ended = Some(job.task);
+                ended = Some(job);
                 if r.background.is_empty() && needs_report {
                     r.pending_report = report;
                 }
             }
         });
         // An end the adapter reports twice (with its output file the second time) is one.
-        let Some(task) = ended else { return false };
-        self.capture(task.kind, end.as_str());
+        let Some(job) = ended else { return false };
+        self.capture(job.task.kind, end.as_str());
+        if session.is_some() && job.origin == BackgroundOrigin::Legacy {
+            analytics::capture(&self.hub, Analytics::ThreadBackgroundLegacyEndRecovered, serde_json::Map::new());
+        }
         self.idle_from_now();
         self.tend_own_turn();
         true
@@ -379,6 +383,7 @@ mod tests {
 
         const OWNER: &str = "owner";
         const THREAD: &str = "thread-report";
+        const WORKFLOW_REPORT_RECOVERED: &str = "thread_background_workflow_report_recovered";
 
         async fn thread() -> (TurboFixture, PathBuf, mpsc::UnboundedReceiver<Cmd>) {
             crate::agent::init_runtime();
@@ -579,6 +584,7 @@ mod tests {
             assert_eq!(count("thread_background", "outcome", "stopped"), 1);
             assert_eq!(count("thread_settled", "action", "asked"), 1);
             assert_eq!(count("thread_settled", "action", "reported"), 1);
+            assert!(events.iter().all(|event| event["event"] != WORKFLOW_REPORT_RECOVERED));
             actor.kill_agent().await;
             std::fs::remove_dir_all(dir).unwrap();
         }
@@ -615,6 +621,16 @@ mod tests {
             assert_eq!(report_requests(actor), 1);
             assert!(matches!(rx.try_recv(), Ok(Cmd::Send { .. })));
             assert!(rx.try_recv().is_err(), "no duplicate request");
+            let events = actor.hub.analytics.take_events();
+            let mut reports = events.iter().filter(|event| {
+                event["event"] == WORKFLOW_REPORT_RECOVERED
+                    || event["event"] == "thread_settled" && event["properties"]["action"] == "asked"
+            });
+            assert_eq!(reports.next().expect("the report was asked for")["event"], "thread_settled");
+            let event = reports.next().expect("the workflow recovery was counted");
+            assert_eq!(event["event"], WORKFLOW_REPORT_RECOVERED);
+            analytics::assert_event_properties(event, &json!({}));
+            assert!(reports.next().is_none());
             actor.kill_agent().await;
             std::fs::remove_dir_all(dir).unwrap();
         }
@@ -650,6 +666,33 @@ mod tests {
             actor.tend_own_turn();
             assert_eq!(report_requests(actor), 0);
             assert_eq!(row(actor, "i1")["status"], "working");
+            actor.kill_agent().await;
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+
+        #[tokio::test]
+        async fn a_stale_workflow_deferred_report_is_not_asked_for_or_counted() {
+            let (mut fixture, dir, mut rx) = thread().await;
+            let actor = &mut fixture.actor;
+            waits_after_background_turn(actor).await;
+            begin_primary(actor);
+            actor.active_workflow = Some("separate-step".into());
+            actor.turn_session = None;
+            ended(actor, SID, "build", "lost").await;
+            assert_eq!(report_requests(actor), 0);
+            assert!(actor.hub.runtime(THREAD).pending_report.is_some());
+            let key = format!("work.{OWNER}");
+            let mut tasks: Value = serde_json::from_str(&actor.hub.store.kv_get(&key).unwrap()).unwrap();
+            tasks[0]["startedAt"] = 2.into();
+            actor.hub.store.kv_set(&key, &tasks.to_string()).unwrap();
+            actor.start_failed(&anyhow::anyhow!("workflow reopen setup failed"));
+            actor.active_workflow = None;
+            actor.tend_own_turn();
+            assert_eq!(report_requests(actor), 0);
+            assert!(rx.try_recv().is_err());
+            assert_eq!(row(actor, "i1")["status"], "working");
+            assert!(actor.hub.runtime(THREAD).pending_report.is_none());
+            assert!(actor.hub.analytics.take_events().iter().all(|event| event["event"] != WORKFLOW_REPORT_RECOVERED));
             actor.kill_agent().await;
             std::fs::remove_dir_all(dir).unwrap();
         }

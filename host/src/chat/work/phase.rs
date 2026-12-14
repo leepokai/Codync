@@ -83,11 +83,12 @@ pub(crate) struct PendingReport {
     started_at: Option<i64>,
     pub(crate) due: Instant,
     pub(crate) why: SettleWhy,
+    pub(super) deferred_by_workflow: bool,
 }
 
 impl PendingReport {
-    pub(super) fn new(task: &Task, why: SettleWhy, due: Instant) -> Self {
-        Self { task: task.id.clone(), started_at: task.started_at, due, why }
+    pub(super) fn new(task: &Task, why: SettleWhy, due: Instant, deferred_by_workflow: bool) -> Self {
+        Self { task: task.id.clone(), started_at: task.started_at, due, why, deferred_by_workflow }
     }
 
     pub(super) fn matches(&self, task: &Task) -> bool {

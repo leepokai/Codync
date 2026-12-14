@@ -453,6 +453,7 @@ mod tests {
                 {"id": "build", "kind": "shell", "name": "main", "startedAt": 2, "origin": {"session": SID}},
                 {"id": "build", "kind": "shell", "name": "sibling", "startedAt": 3, "origin": {"session": "sibling-session"}},
                 {"id": "detached", "kind": "other", "name": "detached", "startedAt": 4},
+                {"id": "unscoped", "kind": "shell", "name": "unscoped", "startedAt": 5},
             ],
         });
         let kept: Kept = serde_json::from_value(saved.clone()).unwrap();
@@ -471,7 +472,9 @@ mod tests {
         let names = |actor: &Actor| {
             actor.hub.runtime(&actor.cfg.id).background.into_iter().map(|job| job.task.name).collect::<Vec<_>>()
         };
+        actor.on_incoming(end(None, "unscoped")).await;
         actor.on_incoming(end(Some("old-session"), "build")).await;
+        actor.on_incoming(end(Some("old-session"), "unrelated")).await;
         assert_eq!(names(actor), ["legacy", "main", "sibling", "detached"]);
         actor.on_incoming(end(Some("sibling-session"), "build")).await;
         assert_eq!(names(actor), ["legacy", "main", "detached"]);
@@ -490,8 +493,23 @@ mod tests {
             .await;
         assert_eq!(actor.hub.runtime(&actor.cfg.id).background[0].task.activity, None);
         actor.on_incoming(end(Some("old-session"), "build")).await;
+        actor.on_incoming(end(Some("old-session"), "build")).await;
         actor.on_incoming(end(Some("old-session"), "detached")).await;
         assert_eq!(names(actor), ["detached"]);
+
+        let events = actor.hub.analytics.take_events();
+        let recovery = "thread_background_legacy_end_recovered";
+        let mut ends =
+            events.iter().filter(|event| event["event"] == "thread_background" || event["event"] == recovery);
+        for _ in 0..4 {
+            let event = ends.next().expect("an ordinary completion event");
+            assert_eq!(event["event"], "thread_background");
+            assert_eq!(event["properties"]["outcome"], "completed");
+        }
+        let event = ends.next().expect("the legacy fallback emits its own event");
+        assert_eq!(event["event"], recovery);
+        crate::analytics::assert_event_properties(event, &json!({}));
+        assert!(ends.next().is_none());
 
         actor.kill_agent().await;
         std::fs::remove_dir_all(dir).unwrap();

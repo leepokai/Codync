@@ -526,6 +526,16 @@ fn event_json(hub: &Hub, event: &str, distinct_id: &str, mut properties: Map<Str
     })
 }
 
+#[cfg(test)]
+#[track_caller]
+pub(crate) fn assert_event_properties(event: &Value, properties: &Value) {
+    let mut actual = event["properties"].as_object().unwrap().clone();
+    for key in ["$lib", "app_version", "env", "$os", "arch", "computer", "$session_id", "$process_person_profile"] {
+        assert!(actual.remove(key).is_some(), "missing {key}");
+    }
+    assert_eq!(&Value::Object(actual), properties);
+}
+
 /// A computer's analytics key: a hash of its id, so a phone's `computer_paired` joins the
 /// computer's events without revealing the id the relay knows it by.
 pub fn computer_tag(computer_id: &str) -> String {
@@ -744,16 +754,10 @@ pub(crate) mod tests {
             args
         };
         let mut expect_event = |name: &str, properties: Value| {
-            let Msg::Event(mut event) = queue.try_recv().unwrap() else { panic!("expected a queued event") };
+            let Msg::Event(event) = queue.try_recv().unwrap() else { panic!("expected a queued event") };
             assert_eq!(event["event"], name);
             assert_eq!(event["distinct_id"], "skill-events-test");
-            let actual = event["properties"].as_object_mut().unwrap();
-            for key in
-                ["$lib", "app_version", "env", "$os", "arch", "computer", "$session_id", "$process_person_profile"]
-            {
-                assert!(actual.remove(key).is_some(), "missing {key}");
-            }
-            assert_eq!(event["properties"], properties);
+            assert_event_properties(&event, &properties);
             assert!(queue.is_empty());
         };
 

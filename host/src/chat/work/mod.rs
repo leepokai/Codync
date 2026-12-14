@@ -427,9 +427,10 @@ pub(crate) fn pending_report(
     cfg: &BotConfig,
     why: SettleWhy,
     due: std::time::Instant,
+    deferred_by_workflow: bool,
 ) -> Option<PendingReport> {
     let task = task_of(store, cfg)?;
-    Some(PendingReport::new(&task, why, due))
+    Some(PendingReport::new(&task, why, due, deferred_by_workflow))
 }
 
 /// The project folder the task of thread `cfg` was set to work in, when it names one.
@@ -618,7 +619,12 @@ fn settle_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy, pending: Optio
         Ok(true)
     });
     match asked {
-        Ok(true) => settled_event(hub, cfg, why, "asked"),
+        Ok(true) => {
+            settled_event(hub, cfg, why, "asked");
+            if pending.is_some_and(|report| report.deferred_by_workflow) {
+                analytics::capture(hub, Event::ThreadBackgroundWorkflowReportRecovered, serde_json::Map::new());
+            }
+        }
         Ok(false) => {}
         Err(error) => host_error!(hub, "couldn't ask a thread for its report", thread = %cfg.id,
             error = format!("{error:#}")),

@@ -89,10 +89,10 @@ Older hosts ignore the field and can write to the task's current thread even whe
 one. Desktop, iPhone, Android and the terminal retry unconfirmed thread messages with `sendToExpectedThread`
 and `uploadToExpectedThread` for every file chunk. These methods require the field and use the same caller and
 write checks as `send` and `upload`, over loopback or authenticated device RPC. A host that doesn't know the
-methods refuses the retry before writing anything. The app keeps the text and files without falling back to an
-ordinary or queued send. New and edited sends still use the original methods. There is no compatibility floor change.
-On iPhone, Resend can use the original methods if no upload or send was ever attempted and the synced task still
-names the same thread.
+methods refuses the retry before writing anything, and the app keeps the text and files. On Desktop, iPhone, and
+Android, Resend can use the original methods when the previous attempt failed before any upload or send and the
+current roster confirms that the task still points to the original thread. New and edited sends still use the
+original methods. This raises no compatibility floor.
 
 Apps older than 2.39.0 don't read `removed`: a queued message taken back on a newer client (`unqueue`) stays in their
 chat as *Not sent — stopped*. Nothing breaks and the message never went out, so it raises no floor.

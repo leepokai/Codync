@@ -17,6 +17,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 修正：剛換掉機器人的 agent 時打開它的聊天，輸入框旁的模型選項有時會把舊的 agent 存回去。
 - 修正：在機器人詳細資料往下捲很遠後切換分頁，頁面有時一片空白。
 - 重送 thread 訊息時，舊版 Host 若無法確認原本的 thread，App 會保留訊息和附件並提示你更新。
+- 電腦從備份還原後，聊天會顯示備份中的已編輯訊息。
 ### en-US
 - On a Mac and on Linux, plan threads are now held read only by the OS sandbox: the agent works with the bot's own permissions and still can't change your files, and Antigravity's plan threads save their plan again. Tap "Planning · read only" to see what holds it; where the computer can't run the sandbox, it says why.
 - A routine's run is now a thread like any other: you can write to it, rename it, or change its model or permissions. What you write while it runs is quoted in its result.
@@ -27,6 +28,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Fixed: a message starting with a / command or skill indented every wrapped line beside its tag; lines now wrap back to the bubble's left edge.
 - Fixed: switching tabs in a bot's details after scrolling far down could leave the page blank.
 - If an older Host can't verify the original thread during a resend, the app keeps the message and its files and shows how to update.
+- After a backup restore, chats show the saved versions of edited messages.
 
 ## 2.62.0
 ### zh-Hant

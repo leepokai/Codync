@@ -5,9 +5,11 @@
 //! Nothing here follows a symlink: a locked path, or a folder above it, that the tree swapped for a link is
 //! removed, not written through ([`crate::restore`]), and a FIFO swapped in is removed, never read.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 /// The most a snapshot holds; a bigger locked tree makes [`crate::wrap`] fail rather than go unguarded.
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
@@ -29,7 +31,22 @@ pub(crate) enum Entry {
     },
 }
 
-/// Launch contents of locked paths, optionally guarded by their state after a failed restore.
+/// The baseline of every locked path some live [`Snapshot`] holds, and how many hold it. Runs that overlap (two plan
+/// threads, say) share one: a run that starts while another may have written a locked path takes the first run's
+/// baseline, never that write, so neither restore ever puts it back.
+static BASELINES: LazyLock<Mutex<HashMap<PathBuf, Baseline>>> = LazyLock::new(Mutex::default);
+
+/// One locked path's shared baseline: its contents, what copying them cost (counted again by every run reusing it,
+/// so overlapping runs stay within the same limits), and how many live snapshots hold it.
+#[derive(Debug)]
+struct Baseline {
+    entry: Entry,
+    bytes: u64,
+    entries: usize,
+    holders: usize,
+}
+
+/// Shared launch contents of locked paths, with an optional guard for a failed restore.
 #[derive(Debug, Default)]
 pub struct Snapshot {
     paths: Vec<LockedPath>,
@@ -63,15 +80,37 @@ struct Budget {
     entries: usize,
 }
 
+impl Budget {
+    /// Counts a baseline taken over from a live snapshot as if it had been copied again.
+    fn charge(&mut self, path: &Path, bytes: u64, entries: usize) -> Result<(), crate::Error> {
+        self.bytes += bytes;
+        self.entries += entries;
+        if self.bytes > MAX_BYTES || self.entries > MAX_ENTRIES {
+            return Err(crate::Error::LockedTooLarge(path.to_path_buf()));
+        }
+        Ok(())
+    }
+}
+
 impl Snapshot {
-    /// Copies `paths` (missing ones too, as missing). Each is restored within the deepest of `writable` holding
-    /// it, else within its own folder.
+    /// Copies `paths` (missing ones too, as missing), or takes the baseline a live snapshot already holds for one.
+    /// Each is restored within the deepest of `writable` holding it, else within its own folder.
     pub fn take(paths: &[PathBuf], writable: &[PathBuf]) -> Result<Self, crate::Error> {
         let mut budget = Budget::default();
+        let mut baselines = BASELINES.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = Vec::new();
         let paths = paths
             .iter()
             .map(|path| {
-                let entry = copy(path, &mut budget)?;
+                let (bytes, entries) = (budget.bytes, budget.entries);
+                let entry = match baselines.get(path) {
+                    Some(baseline) => {
+                        budget.charge(path, baseline.bytes, baseline.entries)?;
+                        baseline.entry.clone()
+                    }
+                    None => copy(path, &mut budget)?,
+                };
+                held.push((path.clone(), entry.clone(), budget.bytes - bytes, budget.entries - entries));
                 let root = writable
                     .iter()
                     .filter(|w| path.starts_with(w) && *w != path)
@@ -81,6 +120,9 @@ impl Snapshot {
                 Ok(LockedPath { root, path: path.clone(), saved: entry, retry_if: None })
             })
             .collect::<Result<Vec<_>, crate::Error>>()?;
+        for (path, entry, bytes, entries) in held {
+            baselines.entry(path).or_insert(Baseline { entry, bytes, entries, holders: 0 }).holders += 1;
+        }
         Ok(Self { paths })
     }
 
@@ -112,6 +154,12 @@ impl Snapshot {
                         && let Some(expected) = observe(path, &mut retry_budget)
                         && unrestorable(&expected).is_none()
                     {
+                        BASELINES
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .get_mut(path)
+                            .expect("the live snapshot holds this baseline")
+                            .holders += 1;
                         retry.paths.push(LockedPath {
                             root: root.clone(),
                             path: path.clone(),
@@ -137,6 +185,21 @@ fn observe(path: &Path, budget: &mut Budget) -> Option<Entry> {
         Ancestors::Intact => read(path, budget).ok(),
         Ancestors::Missing => Some(Entry::Missing),
         Ancestors::Swapped => None,
+    }
+}
+
+impl Drop for Snapshot {
+    /// Lets go of its baselines; the last holder of one drops it, so the next run copies the path afresh.
+    fn drop(&mut self) {
+        let mut baselines = BASELINES.lock().unwrap_or_else(PoisonError::into_inner);
+        for LockedPath { path, .. } in &self.paths {
+            if let Some(baseline) = baselines.get_mut(path) {
+                baseline.holders -= 1;
+                if baseline.holders == 0 {
+                    baselines.remove(path);
+                }
+            }
+        }
     }
 }
 
@@ -356,10 +419,17 @@ mod tests {
         assert_eq!(unverifiable.restore(), Restored::default());
         assert!(!retry.is_empty(), "the readable file qualified for a retry");
 
+        drop(snapshot);
+        let overlapping = Snapshot::take(std::slice::from_ref(&config), std::slice::from_ref(&dir)).unwrap();
         fs::set_permissions(&config, fs::Permissions::from_mode(0o644)).unwrap();
         fs::write(&config, "model = \"z\"").unwrap();
         assert_eq!(retry.restore(), Restored::default());
         assert_eq!(fs::read_to_string(&config).unwrap(), "model = \"z\"");
+        drop(retry);
+
+        assert_eq!(overlapping.restore().put_back, vec![config.clone()]);
+        assert_eq!(fs::read_to_string(&config).unwrap(), "model = \"x\"");
+        drop(overlapping);
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -399,7 +469,11 @@ mod tests {
         let c_path = std::ffi::CString::new(config.as_os_str().as_encoded_bytes()).unwrap();
         // SAFETY: a NUL-terminated path.
         assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
-        assert!(Snapshot::take(std::slice::from_ref(&config), &[]).is_err(), "a snapshot refuses special files");
+        let fifo = dir.join("fifo");
+        let c_fifo = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: a NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        assert!(Snapshot::take(&[fifo], &[]).is_err(), "a snapshot refuses special files");
         assert_eq!(snapshot.restore().put_back, vec![config.clone()]);
         assert_eq!(fs::read_to_string(&config).unwrap(), "[core]");
         fs::remove_dir_all(&dir).unwrap();

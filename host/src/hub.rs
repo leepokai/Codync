@@ -12,7 +12,7 @@ use crate::usage::Usage;
 use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -93,6 +93,9 @@ pub struct TrackedBackgroundTask {
     pub task: BackgroundTask,
     #[serde(default, skip_serializing_if = "BackgroundOrigin::is_legacy")]
     pub origin: BackgroundOrigin,
+    /// Sessions whose same-ID job ended while this legacy job was still tracked.
+    #[serde(default, rename = "completedSessions", skip_serializing_if = "BTreeSet::is_empty")]
+    pub completed_sessions: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +116,10 @@ impl BackgroundOrigin {
 
 impl TrackedBackgroundTask {
     pub const DETACHED_ID: &str = "detached";
+
+    pub fn new(task: BackgroundTask, origin: BackgroundOrigin) -> Self {
+        Self { task, origin, completed_sessions: BTreeSet::new() }
+    }
 
     pub fn is_detached(&self) -> bool {
         self.origin == BackgroundOrigin::Detached || self.origin.is_legacy() && self.task.id == Self::DETACHED_ID

@@ -189,7 +189,7 @@ impl Actor {
         self.capture(task.kind, "started");
         self.hub.set_runtime(&self.cfg.id, |r| {
             r.background.retain(|t| !t.is_detached());
-            r.background.push(TrackedBackgroundTask { task, origin: BackgroundOrigin::Detached });
+            r.background.push(TrackedBackgroundTask::new(task, BackgroundOrigin::Detached));
         });
     }
 

@@ -599,8 +599,12 @@ impl Actor {
         }
     }
 
+    pub(super) fn is_separate_workflow(&self) -> bool {
+        self.cfg.is_thread() && self.active_workflow.is_some()
+    }
+
     pub(super) fn start_failed(&mut self, e: &anyhow::Error) {
-        let separate_workflow = self.cfg.is_thread() && self.active_workflow.is_some();
+        let separate_workflow = self.is_separate_workflow();
         if self.turn.is_some() {
             self.report_turn(false, Some(e), "start_failed");
         }

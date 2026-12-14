@@ -427,7 +427,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn an_adopted_agent_keeps_background_job_scope_without_guessing_old_records() {
+    async fn an_adopted_agent_only_ends_a_legacy_job_without_a_competing_id() {
         use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
         use crate::chat::calls::context::tests::hub;
         use codync_agent::acp::Incoming;
@@ -439,7 +439,6 @@ mod tests {
         let cfg = turbo_cfg("adopt-jobs", &dir, Some("owner"), false);
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
         let actor = &mut fixture.actor;
-        let old = json!({"id": "old", "kind": "shell", "name": "legacy", "startedAt": 1});
         let saved = json!({
             "socket": "/tmp/shim.sock",
             "ack": 3,
@@ -450,9 +449,10 @@ mod tests {
             "tools": {},
             "sent": [],
             "background": [
+                {"id": "build", "kind": "shell", "name": "legacy", "startedAt": 1},
                 {"id": "build", "kind": "shell", "name": "main", "startedAt": 2, "origin": {"session": SID}},
                 {"id": "build", "kind": "shell", "name": "sibling", "startedAt": 3, "origin": {"session": "sibling-session"}},
-                old,
+                {"id": "detached", "kind": "other", "name": "detached", "startedAt": 4},
             ],
         });
         let kept: Kept = serde_json::from_value(saved.clone()).unwrap();
@@ -468,13 +468,30 @@ mod tests {
                 "update": {"sessionUpdate": "async_task_state_update", "asyncTaskId": id, "state": "completed"},
             }))))
         };
+        let names = |actor: &Actor| {
+            actor.hub.runtime(&actor.cfg.id).background.into_iter().map(|job| job.task.name).collect::<Vec<_>>()
+        };
+        actor.on_incoming(end(Some("old-session"), "build")).await;
+        assert_eq!(names(actor), ["legacy", "main", "sibling", "detached"]);
         actor.on_incoming(end(Some("sibling-session"), "build")).await;
-        actor.on_incoming(end(Some(SID), "old")).await;
-        let jobs = actor.hub.runtime(&actor.cfg.id).background;
-        assert_eq!(jobs.iter().map(|t| t.task.name.as_str()).collect::<Vec<_>>(), ["main", "legacy"]);
+        assert_eq!(names(actor), ["legacy", "main", "detached"]);
         actor.on_incoming(end(Some(SID), "build")).await;
-        actor.on_incoming(end(None, "old")).await;
-        assert!(!actor.runs_in_background());
+        assert_eq!(names(actor), ["legacy", "detached"]);
+        let saved = serde_json::to_value(actor.hub.runtime(&actor.cfg.id).background).unwrap();
+        actor.hub.set_runtime(&actor.cfg.id, |r| r.background = serde_json::from_value(saved).unwrap());
+        actor.on_incoming(end(Some(SID), "build")).await;
+        actor.on_incoming(end(Some("sibling-session"), "build")).await;
+        assert_eq!(names(actor), ["legacy", "detached"], "repeated ends stay scoped after adoption");
+        actor
+            .on_incoming(Some(Incoming::Update(Update::parse(&json!({
+                "sessionId": "old-session",
+                "update": {"sessionUpdate": "async_task_progress", "asyncTaskId": "build", "description": "running"},
+            })))))
+            .await;
+        assert_eq!(actor.hub.runtime(&actor.cfg.id).background[0].task.activity, None);
+        actor.on_incoming(end(Some("old-session"), "build")).await;
+        actor.on_incoming(end(Some("old-session"), "detached")).await;
+        assert_eq!(names(actor), ["detached"]);
 
         actor.kill_agent().await;
         std::fs::remove_dir_all(dir).unwrap();

@@ -519,8 +519,9 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 - **The list.** The thread's `runtime.background` holds what runs. Its task's wire row (`background`) shows each
   job's `hub::BackgroundTask`: id, kind, name, activity and start time. A workflow's progress updates its activity
   (`Count: two`). The host matches a job by session and task ID; a report without a session can update only an
-  unscoped job with no competing ID. The session ID is not part of the wire row. Every client shows the work
-  as a capsule over the thread's composer (`Background · <name> · <activity>`,
+  unscoped job with no competing ID. A job restored from a record saved before the host kept session IDs can
+  accept an end with a session ID only when no other reported job has that task ID. The session ID is not part
+  of the wire row. Every client shows the work as a capsule over the thread's composer (`Background · <name> · <activity>`,
   or the names of several, with the time). Background subagents aren't in the list: the adapter holds the turn
   that launched them open until they finish, so their steps nest in that turn's as before.
 - **The task waits.** A turn that ends while something in the list runs ends `Outcome::Waiting`
@@ -553,8 +554,9 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   it ends the idle stop counts from that end (`idle_from_now`), not from the thread's last turn, which may be hours
   past. If the agent doesn't begin its own turn within a minute of that end (`own_turn_wait`, `tend_own_turn`), the
   host asks for the report (`settling`, `background_ended`). A pending request stays with that round of the task while
-  competing work or an independent reply still runs. A thread that still reaches its idle stop with its task
-  working and in no phase is a bug (`thread_phase_invalid` `found_by: idle`): it is asked for its report
+  competing work or an independent reply still runs. If the last job ends while a separate workflow step is
+  reopening its session, the request stays pending even if the step can't start. A thread that still reaches
+  its idle stop with its task working and in no phase is a bug (`thread_phase_invalid` `found_by: idle`): it is asked for its report
   (`settling`, `invalid`) rather than stopped; one that waits on something else (a usage limit's reset, the network,
   a sign-in) stops as before.
 - **A host restart** leaves the agent running in its shim while its task still works, the list with it, and the next

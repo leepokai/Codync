@@ -572,10 +572,7 @@ mod tests {
         };
         hub.set_runtime("thread-1", |rt| {
             rt.status = BotStatus::Idle;
-            rt.background.push(crate::hub::TrackedBackgroundTask {
-                task: build,
-                origin: crate::hub::BackgroundOrigin::Unscoped,
-            });
+            rt.background.push(crate::hub::TrackedBackgroundTask::new(build, crate::hub::BackgroundOrigin::Unscoped));
         });
         look(&hub, 0);
         let memory = hub.work.watch.locked();

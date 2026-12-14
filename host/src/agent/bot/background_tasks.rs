@@ -65,7 +65,7 @@ impl Actor {
                     }
                     let origin =
                         session.map_or(BackgroundOrigin::Unscoped, |sid| BackgroundOrigin::Session(sid.to_owned()));
-                    r.background.push(TrackedBackgroundTask { task, origin });
+                    r.background.push(TrackedBackgroundTask::new(task, origin));
                     started = true;
                 });
                 if started {
@@ -143,8 +143,8 @@ impl Actor {
     fn background_ended(&mut self, session: Option<&str>, id: &str, end: TaskEnd) -> bool {
         let now = Instant::now();
         let background = self.hub.runtime(&self.cfg.id).background;
-        let report = if self.turn.is_none() && background.len() == 1 && reported_job(&background, session, id).is_some()
-        {
+        let needs_report = self.turn.is_none() || self.is_separate_workflow();
+        let report = if needs_report && background.len() == 1 && ended_job(&background, session, id).is_some() {
             let (why, due) = if matches!(end, TaskEnd::Stopped | TaskEnd::Lost) && !self.held() {
                 (SettleWhy::BackgroundStopped, now)
             } else {
@@ -156,9 +156,17 @@ impl Actor {
         };
         let mut ended = None;
         self.hub.set_runtime(&self.cfg.id, |r| {
-            if let Some(at) = reported_job(&r.background, session, id) {
-                ended = Some(r.background.remove(at).task);
-                if r.background.is_empty() && self.turn.is_none() {
+            if let Some(at) = ended_job(&r.background, session, id) {
+                let job = r.background.remove(at);
+                if let Some(session) = job.session() {
+                    for legacy in r.background.iter_mut().filter(|other| {
+                        other.task.id == id && other.origin == BackgroundOrigin::Legacy && !other.is_detached()
+                    }) {
+                        legacy.completed_sessions.insert(session.to_owned());
+                    }
+                }
+                ended = Some(job.task);
+                if r.background.is_empty() && needs_report {
                     r.pending_report = report;
                 }
             }
@@ -296,14 +304,33 @@ impl Actor {
     }
 }
 
+fn jobs_with_id<'a>(
+    background: &'a [TrackedBackgroundTask],
+    id: &'a str,
+) -> impl Iterator<Item = (usize, &'a TrackedBackgroundTask)> {
+    background.iter().enumerate().filter(move |(_, t)| !t.is_detached() && t.task.id == id)
+}
+
 fn reported_job(background: &[TrackedBackgroundTask], session: Option<&str>, id: &str) -> Option<usize> {
-    let mut same_id = background.iter().enumerate().filter(|(_, t)| !t.is_detached() && t.task.id == id);
+    let mut same_id = jobs_with_id(background, id);
     if session.is_some() {
         return same_id.find(|(_, t)| t.session() == session).map(|(at, _)| at);
     }
     let (at, job) = same_id.next()?;
     // An unscoped report can only speak for an unscoped job with no competitor.
     (job.session().is_none() && same_id.next().is_none()).then_some(at)
+}
+
+fn ended_job(background: &[TrackedBackgroundTask], session: Option<&str>, id: &str) -> Option<usize> {
+    reported_job(background, session, id).or_else(|| {
+        let session = session?;
+        let mut same_id = jobs_with_id(background, id);
+        let (at, job) = same_id.next()?;
+        (job.origin == BackgroundOrigin::Legacy
+            && same_id.next().is_none()
+            && !job.completed_sessions.contains(session))
+        .then_some(at)
+    })
 }
 
 /// How a prompt that a turn of the agent's own joined ended: failed when either did.
@@ -552,6 +579,57 @@ mod tests {
             assert_eq!(count("thread_background", "outcome", "stopped"), 1);
             assert_eq!(count("thread_settled", "action", "asked"), 1);
             assert_eq!(count("thread_settled", "action", "reported"), 1);
+            actor.kill_agent().await;
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+
+        #[tokio::test]
+        async fn a_report_waits_for_a_separate_workflow_reopen_failure_to_clear_the_turn() {
+            let (mut fixture, dir, mut rx) = thread().await;
+            let actor = &mut fixture.actor;
+            waits_after_background_turn(actor).await;
+
+            begin_primary(actor);
+            actor.active_workflow = Some("separate-step".into());
+            actor.turn_session = None;
+            ended(actor, SID, "build", "stopped").await;
+            assert_eq!(actor.hub.runtime(THREAD).background, Vec::<TrackedBackgroundTask>::new());
+            assert_eq!(
+                actor.hub.runtime(THREAD).pending_report.map(|report| report.why),
+                Some(SettleWhy::BackgroundStopped)
+            );
+            actor.tend_own_turn();
+            assert_eq!(report_requests(actor), 0, "the workflow still holds the turn");
+            assert!(rx.try_recv().is_err());
+
+            actor.start_failed(&anyhow::anyhow!("workflow reopen setup failed"));
+            actor.active_workflow = None;
+            assert!(actor.turn.is_none());
+            assert_eq!(row(actor, "i1")["status"], "working");
+            assert_eq!(report_requests(actor), 0, "the next scheduler tick sends the report request");
+
+            actor.tend_own_turn();
+            ended(actor, SID, "build", "stopped").await;
+            actor.tend_own_turn();
+            assert_eq!(row(actor, "i1")["phase"], "settling");
+            assert_eq!(report_requests(actor), 1);
+            assert!(matches!(rx.try_recv(), Ok(Cmd::Send { .. })));
+            assert!(rx.try_recv().is_err(), "no duplicate request");
+            actor.kill_agent().await;
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+
+        #[tokio::test]
+        async fn the_task_turn_itself_reports_when_its_last_job_ends_mid_turn() {
+            let (mut fixture, dir, _) = thread().await;
+            let actor = &mut fixture.actor;
+            begin_primary(actor);
+            started(actor, SID, "build", "workflow").await;
+            ended(actor, SID, "build", "stopped").await;
+            assert!(actor.hub.runtime(THREAD).pending_report.is_none());
+            finish_primary(actor, "The build stopped.").await;
+            assert_eq!(row(actor, "i1")["result"], "The build stopped.");
+            assert_eq!(report_requests(actor), 0);
             actor.kill_agent().await;
             std::fs::remove_dir_all(dir).unwrap();
         }

@@ -97,8 +97,10 @@ deadline) ([phases](../features/work.md#phases-and-whose-move-it-is)). A thread 
 still runs has not finished: its task waits on that work, and once it ends the thread reports. Claude's adapter
 reports such work itself; when it ends, the agent's own turn becomes the thread's turn
 (`AgentTurn::Own`) or joins the one running (`AgentTurn::Joined`), and its end ends the task's round
-([background work](../features/work.md#background-work-left-running)). "Joined" elsewhere means a steered
-message taken into the running turn (`Steer::Joined`, [context and memory](../features/context-and-memory.md)).
+([background work](../features/work.md#background-work-left-running)). If the last reported job ends during a
+separate workflow step that fails to reopen, the task stays working and its report request waits for that turn
+to clear. "Joined" elsewhere means a steered message taken into the running turn
+(`Steer::Joined`, [context and memory](../features/context-and-memory.md)).
 
 **Talking to a thread.** The user writes to a thread of their own or of the bot's own task as to a chat: queued
 while its turn runs, Send now, and a message to an ended task reopens it. They can also switch the model, agent or login it

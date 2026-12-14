@@ -1666,10 +1666,10 @@ mod tests {
             started_at: 5,
         };
         hub.set_runtime("thread-bg", |r| {
-            r.background = vec![crate::hub::TrackedBackgroundTask {
-                task: workflow,
-                origin: crate::hub::BackgroundOrigin::Session("private".into()),
-            }];
+            r.background = vec![crate::hub::TrackedBackgroundTask::new(
+                workflow,
+                crate::hub::BackgroundOrigin::Session("private".into()),
+            )];
         });
         let row = wire(&hub, &cfg)[0].clone();
         assert_eq!(row["background"], json!([{"id": "w1", "kind": "workflow", "name": "code-change", "startedAt": 5}]));

@@ -5,9 +5,11 @@
 //! Nothing here follows a symlink: a locked path, or a folder above it, that the tree swapped for a link is
 //! removed, not written through ([`crate::restore`]), and a FIFO swapped in is removed, never read.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 /// The most a snapshot holds; a bigger locked tree makes [`crate::wrap`] fail rather than go unguarded.
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
@@ -29,7 +31,12 @@ pub(crate) enum Entry {
     },
 }
 
-/// What every locked path held when the tree started.
+/// The baseline of every locked path some live [`Snapshot`] holds, and how many hold it. Runs that overlap (two plan
+/// threads, say) share one: a run that starts while another may have written a locked path takes the first run's
+/// baseline, never that write, so neither restore ever puts it back.
+static BASELINES: LazyLock<Mutex<HashMap<PathBuf, (Entry, usize)>>> = LazyLock::new(Mutex::default);
+
+/// What every locked path held when the first of the live trees holding it started.
 #[derive(Debug, Default)]
 pub struct Snapshot {
     /// Each locked path, the writable root it is in (folders between them may be recreated), and its contents.
@@ -56,14 +63,20 @@ struct Budget {
 }
 
 impl Snapshot {
-    /// Copies `paths` (missing ones too, as missing). Each is restored within the deepest of `writable` holding
-    /// it, else within its own folder.
+    /// Copies `paths` (missing ones too, as missing), or takes the baseline a live snapshot already holds for one.
+    /// Each is restored within the deepest of `writable` holding it, else within its own folder.
     pub fn take(paths: &[PathBuf], writable: &[PathBuf]) -> Result<Self, crate::Error> {
         let mut budget = Budget { bytes: 0, entries: 0 };
+        let mut baselines = BASELINES.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = Vec::new();
         let roots = paths
             .iter()
             .map(|path| {
-                let entry = copy(path, &mut budget)?;
+                let entry = match baselines.get(path) {
+                    Some((entry, _)) => entry.clone(),
+                    None => copy(path, &mut budget)?,
+                };
+                held.push((path.clone(), entry.clone()));
                 let root = writable
                     .iter()
                     .filter(|w| path.starts_with(w) && *w != path)
@@ -73,6 +86,9 @@ impl Snapshot {
                 Ok((root, path.clone(), entry))
             })
             .collect::<Result<Vec<_>, crate::Error>>()?;
+        for (path, entry) in held {
+            baselines.entry(path).or_insert((entry, 0)).1 += 1;
+        }
         Ok(Self { roots })
     }
 
@@ -103,6 +119,21 @@ impl Snapshot {
 
     pub fn is_empty(&self) -> bool {
         self.roots.is_empty()
+    }
+}
+
+impl Drop for Snapshot {
+    /// Lets go of its baselines; the last holder of one drops it, so the next run copies the path afresh.
+    fn drop(&mut self) {
+        let mut baselines = BASELINES.lock().unwrap_or_else(PoisonError::into_inner);
+        for (_, path, _) in &self.roots {
+            if let Some((_, holders)) = baselines.get_mut(path) {
+                *holders -= 1;
+                if *holders == 0 {
+                    baselines.remove(path);
+                }
+            }
+        }
     }
 }
 
@@ -269,6 +300,35 @@ mod tests {
     }
 
     #[test]
+    fn overlapping_runs_share_one_baseline_so_neither_restore_puts_a_write_back() {
+        let dir = scratch("overlap");
+        let settings = dir.join("settings.json");
+        fs::write(&settings, "user").unwrap();
+        let paths = [settings.clone()];
+        for first_ends_first in [true, false] {
+            let first = Snapshot::take(&paths, std::slice::from_ref(&dir)).unwrap();
+            fs::write(&settings, "planted").unwrap();
+            // A second run starts while the first's write is there: it must not take that write as its baseline.
+            let second = Snapshot::take(&paths, std::slice::from_ref(&dir)).unwrap();
+            let (a, b) = if first_ends_first { (first, second) } else { (second, first) };
+            assert_eq!(a.restore(), vec![settings.clone()]);
+            drop(a);
+            assert_eq!(fs::read_to_string(&settings).unwrap(), "user");
+            assert_eq!(b.restore(), Vec::<PathBuf>::new(), "the other run finds nothing to put back");
+            assert_eq!(fs::read_to_string(&settings).unwrap(), "user");
+            drop(b);
+        }
+        // Once no run holds it, the next run copies the path as it is then.
+        fs::write(&settings, "edited between runs").unwrap();
+        let later = Snapshot::take(&paths, std::slice::from_ref(&dir)).unwrap();
+        fs::write(&settings, "planted").unwrap();
+        later.restore();
+        assert_eq!(fs::read_to_string(&settings).unwrap(), "edited between runs");
+        drop(later);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn restore_recreates_a_deleted_parent_and_replaces_a_symlinked_one() {
         let dir = scratch("parent");
         let git = dir.join(".git");
@@ -355,7 +415,11 @@ mod tests {
         let c_path = std::ffi::CString::new(config.as_os_str().as_encoded_bytes()).unwrap();
         // SAFETY: a NUL-terminated path.
         assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
-        assert!(Snapshot::take(std::slice::from_ref(&config), &[]).is_err(), "a snapshot refuses special files");
+        let fifo = dir.join("fifo");
+        let c_fifo = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: a NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        assert!(Snapshot::take(&[fifo], &[]).is_err(), "a snapshot refuses special files");
         assert_eq!(snapshot.restore().put_back, vec![config.clone()]);
         assert_eq!(fs::read_to_string(&config).unwrap(), "[core]");
         fs::remove_dir_all(&dir).unwrap();

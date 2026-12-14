@@ -228,7 +228,9 @@ To clean up on its own, each computer has **Delete old threads** (in the desktop
 - **Terminal UI:** press Esc to leave typing, then `s`.
 - **Esc twice (desktop and terminal UI):** press Esc twice quickly while the bot works, in its chat or, on the desktop, in a task's thread. A single Esc keeps doing what it did (closing a menu, a quote or the message box); in a thread, Esc twice stops the task without asking.
 
-Stop ends the running turn and drops the messages still queued for it, which then read **Not sent — stopped**. The chat shows "Stopped." and no notification is sent. The bot's [work](#work) keeps going: it has its own **Stop**, in the bot's **Details**. Only **Stop** in the desktop menu and stopping the bot from a [voice call](/docs/voice) stop it too. A task the bot added in the turn you stopped is dropped.
+Stop ends the running turn and drops the messages still queued for it, which then read **Not sent — stopped**. The chat shows "Stopped." and no notification is sent.
+
+**Bring the stopped message back (desktop and terminal UI):** right after a Stop, press the Up arrow in the bot's empty message box to bring back the message you stopped, with its files and the messages Stop dropped, to change and send again. It works while "Stopped." is still the last thing in the chat: once anything else comes, such as a new message, it doesn't, and a message the bot answered in full never comes back. A waiting message comes back first, as before. It takes the stopped message, the bot's partial reply and its steps out of the chat, as a [rewind](#rewinding-the-chat) does, and the bot starts a new session. **Files the bot already changed before you stopped it stay changed**: only the chat goes back, not the folder. It works in a bot's own chat, not in a thread. The bot's [work](#work) keeps going: it has its own **Stop**, in the bot's **Details**. Only **Stop** in the desktop menu and stopping the bot from a [voice call](/docs/voice) stop it too. A task the bot added in the turn you stopped is dropped.
 
 ## Rewinding the chat
 

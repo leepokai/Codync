@@ -2943,6 +2943,7 @@
   "Already handed to the bot, too late to edit.": "すでに bot に渡したため、編集できません。",
   "Handing it to the bot. Try again in a moment.": "bot に渡しています。少し待ってからもう一度お試しください。",
   "That message isn't waiting anymore.": "このメッセージはもう待機中ではありません。",
+  "Nothing stopped to bring back.": "戻せる停止したメッセージはありません。",
   "Back in the message box to edit": "入力欄に戻しました。編集できます",
   "Y edits": "Y 編集",
   "E edits": "E 編集",

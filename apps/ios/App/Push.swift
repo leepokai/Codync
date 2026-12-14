@@ -196,7 +196,9 @@ final class LiveActivities {
     func end(_ ref: BotReference) {
         let scope = SharedStore.Context(accountID: ref.accountId).id
         let ids = Set(Activity<BotActivityAttributes>.activities.lazy.filter {
-            $0.attributes.computerId == ref.computerId && $0.attributes.botId == ref.botId && $0.attributes.iconContext == scope
+            let attributes = $0.attributes
+            return attributes.computerId == ref.computerId && attributes.botId == ref.botId
+                && (attributes.customIconContext ?? scope) == scope
         }.map(\.id))
         for id in ids { requests.removeValue(forKey: id)?.cancel() }
         dismiss(ids)

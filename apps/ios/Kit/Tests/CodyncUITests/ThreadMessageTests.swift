@@ -423,9 +423,86 @@ private func editingALiveQueuedThreadMessageDoesNotLeaveAResend(_ recall: Queued
     #expect(events.isEmpty)
 }
 
+private enum RecallReconnect: CaseIterable, Sendable {
+    case sameHost, restored, replaced
+}
+
+@MainActor @Test(arguments: RecallReconnect.allCases)
+private func confirmedQueuedSendKeepsItsRecalledDraftOnlyOnTheSameMirror(_ reconnect: RecallReconnect) async throws {
+    var reports: [AnalyticsEvent] = []
+    let (store, fake, suite) = await threadStore { reports.append($0) }
+    defer { store.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let file = OutgoingFile(name: "report.bin", data: Data([1, 2, 3]))
+    let draftFile = OutgoingFile(name: "notes.txt", data: Data([4]))
+    await fake.holdNextThreadSend()
+    store.send("Original", to: thread, files: [file], nonce: "confirmed")
+    try #require(await until { await fake.hasHeldThreadSend })
+    let request = try #require(await fake.rawBodies["send"])
+    let body = try #require(JSONSerialization.jsonObject(with: request) as? [String: Any])
+    let upload = try #require((body["attachments"] as? [String])?.first)
+    let uploadId = try #require(UUID(uuidString: upload))
+    let attachment = #"{"id":"\#(upload)","name":"report.bin","size":3}"#
+    let queued = #"{"id":"accepted","seq":2,"botId":"thread-1","rev":5,"kind":"user","turn":1,"data":{"text":"Original","status":"queued","clientNonce":"confirmed","attachments":[\#(attachment)]},"createdAt":1,"updatedAt":1}"#
+    await fake.answerThreadSend(#"{"entry":\#(queued)}"#)
+    try #require(await until { store.threadEntries[thread.threadId]?.map(\.id) == ["accepted"] })
+    #expect(store.outgoingFiles["confirmed"] == nil)
+    await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(queued)}"#)
+    try #require(await until { store.rev == 5 })
+    let row = try #require(store.threadEntries[thread.threadId]?.first)
+    let stream = try #require(store.historyStream)
+    let epoch = store.threadHistoryEpoch
+
+    await fake.holdNextRecall()
+    store.recallQueued(row, in: thread)
+    try #require(await until { await fake.hasHeldRecall })
+    store.setComposerDraft("Keep typing", for: thread.draftKey)
+    store.addComposerFiles([draftFile], for: thread.draftKey)
+    await fake.set(.connecting)
+    try #require(await until { store.live == nil })
+    await fake.set(.ready(.direct))
+    try #require(await until { await fake.eventSubscriptionCount == 2 })
+    await fake.answerRecall(.success(#"{"text":"Original","attachments":[\#(attachment)]}"#))
+    try #require(await until { store.waiting > 0 })
+    #expect(store.answering[row.id] != nil)
+    #expect(store.lastRecall == nil)
+    #expect(store.composerDraft(for: thread.draftKey) == "Keep typing")
+
+    if reconnect == .restored {
+        await fake.emit(#"{"type":"hello","hostId":"h1","rev":4,"catchUp":0}"#)
+        try #require(await until { await fake.eventSubscriptionCount == 3 })
+    }
+    let host = reconnect == .replaced ? "h2" : "h1"
+    let head = reconnect == .restored ? 4 : 7
+    await fake.emit(#"{"type":"hello","hostId":"\#(host)","rev":\#(head),"catchUp":1}"#)
+    if reconnect == .sameHost {
+        let removed = #"{"id":"accepted","seq":2,"botId":"thread-1","rev":7,"kind":"user","turn":1,"data":{"removed":true,"recalled":1710000000000},"createdAt":1,"updatedAt":2}"#
+        await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(removed)}"#)
+    } else {
+        await fake.emit(#"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":\#(head),"work":[{"id":"i1","title":"Fix login","status":"working","thread":"thread-1","talk":true}]}}"#)
+    }
+    try #require(await until { store.rosterIsCurrent && store.historyStream != stream && store.answering[row.id] == nil })
+    #expect(await fake.calls.filter { $0 == "recallQueued" }.count == 1)
+    if reconnect == .sameHost {
+        #expect(store.threadHistoryEpoch == epoch)
+        #expect(store.lastError == nil)
+        #expect(store.lastRecall?.draftKey == thread.draftKey)
+        #expect(store.composerDraft(for: thread.draftKey) == "Original\n\nKeep typing")
+        #expect(store.composerFiles(for: thread.draftKey).map(\.id) == [uploadId, draftFile.id])
+        #expect(store.composerFiles(for: thread.draftKey).map(\.uploaded) == [true, false])
+        #expect(reports == [.threadRecallRecoveredAfterReconnect])
+    } else {
+        #expect(store.threadHistoryEpoch > epoch)
+        #expect(store.lastError != nil)
+        #expect(store.lastRecall == nil)
+        #expect(store.composerDraft(for: thread.draftKey) == (reconnect == .restored ? "Keep typing" : ""))
+        #expect(!store.composerFiles(for: thread.draftKey).contains { $0.uploaded })
+        #expect(!reports.contains(.threadRecallRecoveredAfterReconnect))
+    }
+}
+
 private enum ThreadEditRace: CaseIterable, Sendable {
     case eventBeforeSuccess, eventBeforeError, errorBeforeEvent, sendReplyBeforeEvent
-    case plainUnqueue, competingRecall, staleEvent, obsoleteReply, obsoleteTask, incompleteReply
+    case plainUnqueue, competingRecall, staleEvent, restoredMirror, obsoleteTask, incompleteReply
 }
 
 @MainActor @Test(arguments: ThreadEditRace.allCases)
@@ -461,14 +538,18 @@ private func onlyAConfirmedThreadEditReplacesThePendingSend(_ race: ThreadEditRa
         try #require(await until {
             store.threadEntries[thread.threadId]?.last?.data.status == "failed" || store.outgoingFiles[nonce] == nil
         })
-    } else if race == .obsoleteReply {
+    } else if race == .restoredMirror {
+        await fake.setThreadEntries(#"{"entries":[{"id":"held","seq":6,"botId":"thread-1","rev":6,"kind":"agent","turn":1,"data":{},"createdAt":1,"updatedAt":1}]}"#)
+        _ = try await store.fetchThreadEntries(thread.botId, thread: thread.threadId)
         let stream = store.historyStream
+        let epoch = store.threadHistoryEpoch
         await fake.set(.connecting)
         try #require(await until { store.live == nil })
         await fake.set(.ready(.direct))
         try #require(await until { await fake.eventSubscriptionCount == 2 })
         await fake.emit(#"{"type":"hello","hostId":"h1","rev":5,"catchUp":0}"#)
         try #require(await until { store.rosterIsCurrent && store.historyStream != stream })
+        #expect(store.threadHistoryEpoch == epoch + 1)
     } else if race == .obsoleteTask {
         await fake.emit(#"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":6,"work":[{"id":"i1","title":"Fix login","status":"working","thread":"new-thread","talk":true}]}}"#)
         try #require(await until { store.rev == 6 })
@@ -490,7 +571,7 @@ private func onlyAConfirmedThreadEditReplacesThePendingSend(_ race: ThreadEditRa
 
     let success = #"{"text":"Original","attachments":[\#(attachment)]}"#
     switch race {
-    case .eventBeforeSuccess, .obsoleteReply, .obsoleteTask: await fake.answerRecall(.success(success))
+    case .eventBeforeSuccess, .restoredMirror, .obsoleteTask: await fake.answerRecall(.success(success))
     case .incompleteReply: await fake.answerRecall(.success(#"{"text":"Original"}"#))
     case .competingRecall: await fake.answerRecall(.success(#"{"refused":"gone"}"#))
     case .errorBeforeEvent: break

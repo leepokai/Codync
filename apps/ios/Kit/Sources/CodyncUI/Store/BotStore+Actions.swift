@@ -221,25 +221,36 @@ extension BotStore {
         let hold = thread == nil ? nil : holdThreadSendForRecall(entry)
         let nonce = hold?.nonce
         let epoch = threadHistoryEpoch
+        let originHost = hostId
         // Never replayed after a reconnect: the host took it out once, and a second ask answers `gone`.
         answer(entry, "edit", replay: false) { client in
-            let events = self.eventsTask
-            let stream = self.historyStream
-            let generation = thread == nil ? nil : try await client.threadWriteGeneration()
-            @MainActor func currentThreadLink() -> Bool {
-                guard self.live != nil, self.threadHistoryEpoch == epoch, self.eventsTask == events,
-                      stream == nil || self.historyStream == stream else { return false }
-                if let thread, let task = self.bots[thread.botId]?.work.first(where: { $0.id == thread.taskId }) {
-                    return task.thread == thread.threadId
+            let back: RecallAnswer
+            let reconnected: Bool
+            if let thread {
+                @MainActor func checkMirror() throws {
+                    guard !self.retired, originHost != nil, self.hostId == originHost,
+                          self.threadHistoryEpoch == epoch else { throw HostError.unreachable }
                 }
-                return true
-            }
-            if thread != nil, !currentThreadLink() { throw HostError.unreachable }
-            let back = try await client.recallQueued(botId: thread?.botId ?? entry.botId, entryId: entry.id,
-                                                     taskId: thread?.taskId, draftMerged: merged)
-            if thread != nil {
-                let currentGeneration = try await client.threadWriteGeneration()
-                guard generation == currentGeneration, currentThreadLink() else { throw HostError.unreachable }
+                @MainActor func checkTarget() throws {
+                    guard self.bots[thread.botId] != nil else { throw HostError.unreachable }
+                    if let task = self.task(thread.taskId, of: thread.botId), task.thread != thread.threadId {
+                        throw HostError.unreachable
+                    }
+                }
+                let link = try await self.readyForThreadWrite()
+                try checkMirror()
+                try checkTarget()
+                back = try await link.client.recallQueued(botId: thread.botId, entryId: entry.id, taskId: thread.taskId,
+                                                          draftMerged: merged, threadWriteLink: link.generation)
+                try checkMirror()
+                // A new stream may confirm the same mirror; its generation is not the reply's identity.
+                let current = try await self.readyForThreadWrite()
+                try checkMirror()
+                try checkTarget()
+                reconnected = current.stream != link.stream
+            } else {
+                back = try await client.recallQueued(botId: entry.botId, entryId: entry.id, draftMerged: merged)
+                reconnected = false
             }
             guard !self.retired else { return }
             let local = nonce.flatMap { self.localThreadSend($0, thread: entry.botId) }
@@ -264,6 +275,7 @@ extension BotStore {
                 self.settleThreadRecall(local, nonce: nonce, entryId: entry.id)
                 Analytics.shared.capture(.threadRecallSettledPendingSend)
             }
+            if reconnected { self.captureAnalytics(.threadRecallRecoveredAfterReconnect) }
         }
     }
 

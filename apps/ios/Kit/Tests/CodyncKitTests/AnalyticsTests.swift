@@ -103,6 +103,8 @@ import Testing
     #expect(try json(.threadSendReplySupersededByRemoval) == "{}")
     #expect(AnalyticsEvent.threadRecallSettledPendingSend.name == "thread_recall_settled_pending_send")
     #expect(try json(.threadRecallSettledPendingSend) == "{}")
+    #expect(AnalyticsEvent.threadRecallRecoveredAfterReconnect.name == "thread_recall_recovered_after_reconnect")
+    #expect(try json(.threadRecallRecoveredAfterReconnect) == "{}")
     #expect(AnalyticsEvent.threadResendAfterRemoval.name == "thread_resend_after_removal")
     #expect(try json(.threadResendAfterRemoval) == "{}")
     #expect(AnalyticsEvent.channelVersionRefused(needs: .host).name == "channel_version_refused")

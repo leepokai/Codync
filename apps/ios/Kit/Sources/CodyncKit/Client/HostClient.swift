@@ -633,9 +633,11 @@ public extension HostClient {
 
     /// Edit on a queued message: back for the message box with its files still on the computer, unless the agent has
     /// it (`refused`) (host 2.59.1). `via` and `draftMerged` are for analytics only.
-    func recallQueued(botId: String, entryId: String, taskId: String? = nil, draftMerged: Bool) async throws -> RecallAnswer {
+    func recallQueued(botId: String, entryId: String, taskId: String? = nil, draftMerged: Bool,
+                      threadWriteLink: Int? = nil) async throws -> RecallAnswer {
         struct Body: Encodable { var botId, entryId: String; var taskId: String?; var via = "button"; var draftMerged: Bool }
-        return try await call("recallQueued", Body(botId: botId, entryId: entryId, taskId: taskId, draftMerged: draftMerged))
+        return try await threadWrite("recallQueued", Body(botId: botId, entryId: entryId, taskId: taskId, draftMerged: draftMerged),
+                                     link: threadWriteLink)
     }
 
     private struct QueuedMessage: Encodable {

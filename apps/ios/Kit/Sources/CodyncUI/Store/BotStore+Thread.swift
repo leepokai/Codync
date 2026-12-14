@@ -12,7 +12,7 @@ struct ThreadRecallSend {
     var deferredConfirmationEpoch: Int?
 }
 
-private struct ThreadRetryLink {
+struct ThreadWriteLink {
     let client: HostClient
     let stream: UUID
     let epoch: Int
@@ -153,7 +153,7 @@ extension BotStore {
             do {
                 let e: Entry
                 if delivery == .checkRemoval {
-                    let link = try await readyForThreadRetry()
+                    let link = try await readyForThreadWrite()
                     epoch = link.epoch
                     let ids = try await uploadOutgoing(nonce, botId: thread.botId, taskId: thread.taskId,
                                                        expectedThreadId: thread.threadId, guarded: true,
@@ -211,12 +211,19 @@ extension BotStore {
         }
     }
 
-    private func readyForThreadRetry() async throws -> ThreadRetryLink {
+    func readyForThreadWrite() async throws -> ThreadWriteLink {
         let deadline = ContinuousClock.now + Self.actionPatience
         while ContinuousClock.now < deadline {
             _ = try await ready(until: deadline)
-            if let client = live, let historyStream {
-                return ThreadRetryLink(client: client, stream: historyStream, epoch: threadHistoryEpoch, generation: historyLinkGeneration)
+            if let client = live, let stream = historyStream {
+                do {
+                    let generation = try await client.threadWriteGeneration()
+                    if live != nil, historyStream == stream, historyLinkGeneration == generation {
+                        return ThreadWriteLink(client: client, stream: stream, epoch: threadHistoryEpoch, generation: generation)
+                    }
+                } catch is ThreadWriteLinkChanged {
+                    // The transport dropped before the store saw the stream end.
+                }
             }
             try await Task.sleep(for: .milliseconds(100))
         }

@@ -214,6 +214,89 @@ class RestoredHistoryTest {
         }
     }
 
+    private enum class RecallReconnect { SameHost, Restored, Replaced }
+
+    @Test fun aConfirmedQueuedSendKeepsItsRecalledDraftOnlyOnTheSameMirror() {
+        for (reconnect in RecallReconnect.entries) withStore(query = { page() }, chatOpen = false) {
+            coroutineScope {
+                val thread = "thread-1"
+                val task = WorkTask("task-1", "Fix login", WorkStatus.Working, thread = thread)
+                val key = threadDraftKey(BOT, task.id)
+                val send = PendingSend("confirmed", BOT, "Original", 40, status = SendStatus.Sending, expectedThreadId = thread)
+                val upload = UUID.randomUUID().toString()
+                val queueData = WireJson.parseToJsonElement(
+                    """{"text":"Original","status":"queued","clientNonce":"confirmed","attachments":[{"id":"$upload","name":"report.bin","size":3}]}""",
+                ) as JsonObject
+                val queued = row(301).copy(botId = thread, data = queueData)
+                val removed = queued.copy(rev = 302, data = buildJsonObject {
+                    put("status", "cancelled"); put("removed", true); put("recalled", 1710000000000L)
+                })
+                val localFile = withContext(Dispatchers.IO) {
+                    File(AttachmentFiles.outgoingFolder(local.directory), "notes").apply { writeText("notes") }
+                }
+                val draftFile = OutgoingFile(localFile.path, "notes.txt", 5)
+                val draft = ComposerDraft(key, "Keep typing", listOf(draftFile))
+                val asked = CompletableDeferred<Unit>()
+                val reply = CompletableDeferred<Recalled>()
+                val result = CompletableDeferred<Result<Unit>>()
+                val editScope = this
+                applyMirrorBatch(listOf(MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 301, work = listOf(task)))))
+                watchThread(thread)
+                mutableState.update { it.copy(threadEntries = mapOf(thread to emptyList())).holdingThreadSend(task.id, send) }
+                val epoch = state.value.threadHistoryEpoch
+
+                withHistoryStream(301, 0) {
+                    state.first { it.historyStream != null }
+                    updateThreadReceipts { it.finishingThreadSend(task.id, send.nonce, epoch, ThreadSendOutcome.Sent(queued)) }
+                    assertNull(state.value.threadSends[task.id])
+                    assertEquals(listOf(queued), state.value.threadEntries[thread])
+                    editScope.launch {
+                        result.complete(runCatching {
+                            recallThreadQueued(queued, key, BOT, task.id) { _, checkTarget ->
+                                checkTarget(state.value)
+                                asked.complete(Unit)
+                                reply.await()
+                            }
+                        })
+                    }
+                    asked.await()
+                    updateDraft(draft)
+                }
+                assertNull(state.value.historyStream)
+
+                val head = if (reconnect == RecallReconnect.Restored) 300L else 302L
+                val host = if (reconnect == RecallReconnect.Replaced) "new-host" else "same-host"
+                val allowHello = CompletableDeferred<Unit>()
+                withHistoryStream(head, 1, onSubscribe = { allowHello.await() }, hostId = host) { events ->
+                    reply.complete(recalled(queueData))
+                    yield()
+                    assertFalse(result.isCompleted)
+                    assertEquals(draft, state.value.drafts[key])
+                    assertNull(state.value.lastRecall)
+                    allowHello.complete(Unit)
+                    events.send(buildJsonObject {
+                        put("type", "threadEntry"); put("thread", thread); put("entry", WireJson.encodeToJsonElement(removed))
+                    })
+                    val completed = result.await()
+                    if (reconnect == RecallReconnect.SameHost) {
+                        completed.getOrThrow()
+                        val draftAfter = state.value.drafts.getValue(key)
+                        assertEquals(epoch, state.value.threadHistoryEpoch)
+                        assertEquals(key, state.value.lastRecall?.draftKey)
+                        assertEquals("Original\n\nKeep typing", draftAfter.text)
+                        assertEquals(listOf(OutgoingFile("", "report.bin", 3, upload = upload), draftFile), draftAfter.files)
+                        assertEquals(listOf(removed), state.value.threadEntries[thread])
+                    } else {
+                        assertTrue(completed.exceptionOrNull() is IOException)
+                        assertTrue(state.value.threadHistoryEpoch > epoch)
+                        assertEquals(draft, state.value.drafts[key])
+                        assertNull(state.value.lastRecall)
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun aThreadPageDuringSubscribeDoesNotLookLikeARestoreUntilTheNextStream() {
         for (closed in listOf(false, true)) withStore(query = { page() }) {
             val thread = "thread-1"
@@ -695,14 +778,15 @@ class RestoredHistoryTest {
     }
 
     private suspend fun <T> AppStore.withHistoryStream(
-        head: Long, count: Int, onSubscribe: suspend (Long) -> Unit = {}, test: suspend (Channel<JsonObject>) -> T,
+        head: Long, count: Int, onSubscribe: suspend (Long) -> Unit = {}, hostId: String = "same-host",
+        test: suspend (Channel<JsonObject>) -> T,
     ): T = coroutineScope {
         val events = Channel<JsonObject>(Channel.UNLIMITED)
         val stream = launch {
             consumeEvents { since -> flow { onSubscribe(since); emitAll(events.receiveAsFlow()) } }
         }
         try {
-            events.send(buildJsonObject { put("type", "hello"); put("hostId", "same-host"); put("rev", head); put("catchUp", count) })
+            events.send(buildJsonObject { put("type", "hello"); put("hostId", hostId); put("rev", head); put("catchUp", count) })
             test(events)
         } finally {
             stream.cancelAndJoin()

@@ -142,6 +142,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case threadSendReceiptRevoked
     case threadSendReplySupersededByRemoval
     case threadRecallSettledPendingSend
+    case threadRecallRecoveredAfterReconnect
     case threadResendAfterRemoval
     case threadHistoryAheadOfHello
     case threadResendUnsupported
@@ -475,6 +476,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .threadSendReceiptRevoked: "thread_send_receipt_revoked"
         case .threadSendReplySupersededByRemoval: "thread_send_reply_superseded_by_removal"
         case .threadRecallSettledPendingSend: "thread_recall_settled_pending_send"
+        case .threadRecallRecoveredAfterReconnect: "thread_recall_recovered_after_reconnect"
         case .threadResendAfterRemoval: "thread_resend_after_removal"
         case .threadHistoryAheadOfHello: "thread_history_ahead_of_hello"
         case .threadResendUnsupported: "thread_resend_unsupported"
@@ -513,7 +515,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .chatHistoryPageDiscardedAfterReset, .chatPageRestoreReset, .chatStreamRestoreRestart, .botRosterPrunedAfterRestore,
              .botLiveActivityEndDeferredForRestore, .threadSendHistoryObservationReset,
              .threadSendReplyDiscardedAfterReset, .threadSendReceiptRevoked,
-             .threadSendReplySupersededByRemoval, .threadRecallSettledPendingSend,
+             .threadSendReplySupersededByRemoval, .threadRecallSettledPendingSend, .threadRecallRecoveredAfterReconnect,
              .threadResendAfterRemoval, .threadHistoryAheadOfHello,
              .threadResendUnsupported: return [:]
         case let .planViewed(version): return ["version": .int(version)]

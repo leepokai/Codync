@@ -9,7 +9,10 @@ import com.codync.android.core.SendStatus
 import com.codync.android.core.WireJson
 import com.codync.android.core.threadDraftKey
 import java.io.IOException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -80,36 +83,62 @@ internal fun AppStore.recallQueued(entry: Entry, draftKey: String, botId: String
             put("via", "button"); put("draftMerged", merged)
         }
         if (taskId == null) applyQueuedEdit(draftKey, recalled(hostCall("recallQueued", request) as JsonObject))
-        else recallThreadQueued(entry, draftKey, botId, taskId, request)
+        else {
+            val active = channel ?: throw waitedTooLong(null)
+            val link = active.state.value as? LinkState.Ready ?: throw waitedTooLong(active.state.value)
+            if (historyLink !== link) throw recallConnectionChanged()
+            recallThreadQueued(entry, draftKey, botId, taskId) { sync, checkTarget ->
+                recalled(active.callOnLink("recallQueued", link, 240_000) {
+                    val now = state.value
+                    if (channel !== active || historyLink !== link || now.threadRetrySync() != sync) throw recallConnectionChanged()
+                    checkTarget(now)
+                    request
+                } as JsonObject)
+            }
+        }
     }
 
-private suspend fun AppStore.recallThreadQueued(entry: Entry, draftKey: String, botId: String, taskId: String, request: JsonObject) {
+private fun recallConnectionChanged() = IOException("The connection changed before Edit finished.")
+
+internal suspend fun AppStore.recallThreadQueued(
+    entry: Entry,
+    draftKey: String,
+    botId: String,
+    taskId: String,
+    dispatch: suspend (ThreadRetrySync, (AppState) -> Unit) -> Recalled,
+) {
     val before = state.value
-    val active = channel ?: throw waitedTooLong(null)
-    val link = active.state.value as? LinkState.Ready ?: throw waitedTooLong(active.state.value)
-    val sync = before.threadRetrySync()
-    fun requireCurrent() {
-        val now = state.value
-        if (channel !== active || active.state.value !== link || historyLink !== link || sync == null || now.threadRetrySync() != sync) {
-            throw IOException("The connection changed before Edit finished.")
-        }
+    val sync = before.threadRetrySync() ?: throw recallConnectionChanged()
+    fun currentSync(now: AppState) = now.threadRetrySync()?.takeIf { historyLink === channel?.state?.value }
+    fun checkTarget(now: AppState) {
         val bot = now.bots.firstOrNull { it.id == botId && !it.deleted }
         check(bot != null && now.withOlder(bot).work.firstOrNull { it.id == taskId }?.thread == entry.botId &&
             draftKey == threadDraftKey(botId, taskId)) { refusalText(RecallRefused.Gone) }
     }
-    requireCurrent()
+    checkTarget(before)
     check(before.threadEntries[entry.botId].orEmpty().any { it == entry && it.isQueued && !it.isRemoved }) {
         refusalText(RecallRefused.Gone)
     }
     val nonce = before.threadEditNonce(taskId, botId, entry)
     if (nonce != null) mutableState.update { it.protectingThreadEdit(nonce, entry) }
     try {
-        val back = recalled(active.callOnLink("recallQueued", link, 240_000) {
-            requireCurrent()
-            request
-        } as JsonObject)
-        requireCurrent()
-        applyQueuedEdit(draftKey, back, taskId, nonce)
+        val back = dispatch(sync, ::checkTarget)
+        // Wait for the current stream, but keep the reply across stream changes within the same mirror epoch.
+        withTimeoutOrNull(20_000) {
+            var applied = false
+            while (!applied) {
+                state.first { it.threadHistoryEpoch != sync.epoch || currentSync(it) != null }
+                applied = historyChanges.withLock {
+                    val now = state.value
+                    if (now.threadHistoryEpoch != sync.epoch) throw recallConnectionChanged()
+                    val current = currentSync(now) ?: return@withLock false
+                    checkTarget(now)
+                    applyQueuedEdit(draftKey, back, taskId, nonce)
+                    if (current.stream != sync.stream) Analytics.capture(AnalyticsEvent.ThreadRecallRecoveredAfterReconnect)
+                    true
+                }
+            }
+        } ?: throw recallConnectionChanged()
     } catch (error: Exception) {
         if (nonce != null) mutableState.update { it.recoveringThreadEdit(taskId, nonce, error.message) }
         throw error

@@ -217,9 +217,8 @@ pub enum After {
     Analytics,
     /// The host rewound this bot's chat (`rewind`): its message goes back to the box.
     Rewound(String),
-    /// A queued message came back for the box (`recallQueued`): the `botId` and, for a thread's, `taskId` it was
-    /// asked with.
-    Recalled(Value),
+    /// A message came back for the box; a thread recall also remembers the sheet and its matching pending send.
+    Recalled(Value, Option<ThreadRecall>),
     AutoOrder,
     AutoResend,
     ThreadKeep,
@@ -255,6 +254,12 @@ pub enum After {
         bot: String,
         before: super::project_settings::Answer,
     },
+}
+
+#[derive(Clone, Copy)]
+pub struct ThreadRecall {
+    pub sheet: uuid::Uuid,
+    pub send_request: Option<uuid::Uuid>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

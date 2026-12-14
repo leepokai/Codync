@@ -3,7 +3,7 @@
 //! (`recallQueued`). Right after a Stop, ↑ in the empty box brings back the message the Stop interrupted
 //! (`recallStopped`).
 
-use super::{After, App, Entry, Kind};
+use super::{After, App, Entry, Kind, ThreadRecall};
 use serde_json::{Value, json};
 
 /// What `S` and `D` do to a waiting message.
@@ -95,7 +95,7 @@ impl App {
         let Some(bot) = self.selected.clone() else { return };
         let draft = self.has_draft(&bot);
         let to = json!({"botId": bot});
-        self.call("recallStopped", json!({"botId": bot, "draftMerged": draft}), After::Recalled(to));
+        self.call("recallStopped", json!({"botId": bot, "draftMerged": draft}), After::Recalled(to, None));
     }
 
     /// `Y` or ↑: the last queued message comes back to the box; again, the one before it.
@@ -103,7 +103,7 @@ impl App {
         let Some(bot) = self.selected.clone() else { return };
         let last = self.queued(&bot).last().map(|e| e.id.clone());
         let draft = self.has_draft(&bot);
-        self.recall(json!({"botId": bot}), last, draft);
+        self.recall(json!({"botId": bot}), last, draft, None);
     }
 
     /// `bot`'s box holds a draft: words or files.
@@ -115,7 +115,13 @@ impl App {
 
     /// Asks the host for the queued message `id` of the chat or thread `to` names; its words fill the box once it
     /// answers (`recalled`). `draft`: the box already holds one (for analytics).
-    pub(in crate::tui) fn recall(&mut self, mut to: Value, id: Option<String>, draft: bool) {
+    pub(in crate::tui) fn recall(
+        &mut self,
+        mut to: Value,
+        id: Option<String>,
+        draft: bool,
+        thread: Option<ThreadRecall>,
+    ) {
         let Some(id) = id else {
             self.flash("No message waiting");
             return;
@@ -127,12 +133,12 @@ impl App {
             to["entryId"] = id.into();
             to["via"] = "key".into();
             to["draftMerged"] = draft.into();
-            self.call("recallQueued", to.clone(), After::Recalled(to));
+            self.call("recallQueued", to.clone(), After::Recalled(to, thread));
         }
     }
 
     /// The host's answer to a recall: too late, or the message for the box of the chat or thread it waited in.
-    pub(super) fn recalled(&mut self, to: &Value, v: &Value) {
+    pub(super) fn recalled(&mut self, to: &Value, thread: Option<ThreadRecall>, v: &Value) {
         if let Some(id) = to["entryId"].as_str() {
             self.answering.remove(id);
         }
@@ -147,7 +153,7 @@ impl App {
         let files = v["attachments"].as_array().cloned().unwrap_or_default();
         let Some(bot) = to["botId"].as_str() else { return };
         if let Some(task) = to["taskId"].as_str() {
-            self.thread_recalled(task, text, files);
+            self.thread_recalled(bot, task, thread, text, files);
         } else {
             let draft = self.drafts.get(bot).map(|d| d.text.clone()).unwrap_or_default();
             let filled = refilled(text, &draft);
@@ -285,11 +291,11 @@ mod tests {
         let to = json!({"botId": "a", "entryId": "q2", "via": "key"});
         let back = json!({"text": "two", "attachments": [{"id": "u1", "name": "a.png", "size": 3}]});
         app.drafts.insert("a".into(), super::super::Editor::with("draft"));
-        app.on_msg(Msg::Reply(After::Recalled(to.clone()), Ok(back)));
+        app.on_msg(Msg::Reply(After::Recalled(to.clone(), None), Ok(back)));
         assert_eq!(app.drafts["a"].text, "two\n\ndraft", "the recalled words go first, the draft after");
         assert_eq!(upload_ids(app.uploaded.get("a")), [json!("u1")], "its file goes again by id");
         assert!(app.answering.is_empty());
-        app.on_msg(Msg::Reply(After::Recalled(to), Ok(json!({"refused": "sent"}))));
+        app.on_msg(Msg::Reply(After::Recalled(to, None), Ok(json!({"refused": "sent"}))));
         assert_eq!(app.hint.take().map(|(t, _)| t).unwrap_or_default(), "Already handed to the bot, too late to edit.");
         assert_eq!(app.drafts["a"].text, "two\n\ndraft", "a refusal leaves the box as it was");
         // ↑ in a box the last recall filled asks for the one before; once typed in, it moves the caret again.
@@ -320,9 +326,9 @@ mod tests {
         assert!(!app.recalls_stopped("a"), "an older host keeps ↑ for scrolling");
         app.host_version = "2.63.0".into();
         assert!(app.recalls_stopped("a"));
-        app.on_msg(Msg::Reply(After::Recalled(json!({"botId": "a"})), Ok(json!({"text": "two\n\nthree"}))));
+        app.on_msg(Msg::Reply(After::Recalled(json!({"botId": "a"}), None), Ok(json!({"text": "two\n\nthree"}))));
         assert_eq!(app.drafts["a"].text, "two\n\nthree");
-        app.on_msg(Msg::Reply(After::Recalled(json!({"botId": "a"})), Ok(json!({"refused": "gone"}))));
+        app.on_msg(Msg::Reply(After::Recalled(json!({"botId": "a"}), None), Ok(json!({"refused": "gone"}))));
         assert_eq!(app.hint.take().map(|(t, _)| t).unwrap_or_default(), "Nothing stopped to bring back.");
         entry(&mut app, "m2", 4, &json!({"text": "four", "status": "sent"}));
         assert!(!app.recalls_stopped("a"), "a message after the Stop ends the moment");

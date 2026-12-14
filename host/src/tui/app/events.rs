@@ -1068,7 +1068,7 @@ impl App {
                             self.error = Some(e);
                         }
                     }
-                    After::Recalled(to) => {
+                    After::Recalled(to, _) => {
                         if let Some(id) = to["entryId"].as_str() {
                             self.answering.remove(id);
                         }
@@ -1092,7 +1092,7 @@ impl App {
         match after {
             After::ThreadPr { thread, asked } => self.thread_pr_answered(&thread, asked, &v),
             After::Rewound(bot) => self.rewound(&bot, &v),
-            After::Recalled(to) => self.recalled(&to, &v),
+            After::Recalled(to, thread) => self.recalled(&to, thread, &v),
             After::Nothing
             | After::Read(_)
             | After::Queued(_)

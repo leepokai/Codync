@@ -52,7 +52,7 @@ pub use editor::Editor;
 pub use find::{Find, match_ranges};
 pub use kofi::KofiSheet;
 pub(in crate::tui) use kofi::URL as KOFI_URL;
-pub use model::{After, Entry, Kind, Mark, Msg, SendReceipts, Status};
+pub use model::{After, Entry, Kind, Mark, Msg, SendReceipts, Status, ThreadRecall};
 pub(super) use notify_level::bot_level_name;
 pub use permissions::parse_modes;
 pub use project_files::{ProjectFilesSheet, Row as ProjectFilesRow};

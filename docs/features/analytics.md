@@ -109,9 +109,9 @@ It counts the handled case, not a title that remained stale after recovery.
 For the Library reconnect correction, name the *Bug fixes* insight
 **Fixed in 2.63.0: Library kept a title from the previous connection**. Count daily unique
 users (UTC) of `library_title_revision_regressed` for `env = main`, broken down by `app` and
-`app_version`. A Library read or stream update counts when it first replaces an earlier connection's
+`app_version`. Reconnect catch-up or a fresh read counts when it first replaces an earlier connection's
 cached title with a different title at a lower, nonzero artifact revision.
-[Review in #606](https://github.com/leepokai/Codync/pull/606#discussion_r4920433595).
+[Review in #606](https://github.com/leepokai/Codync/pull/606#discussion_r4920831719).
 
 ## Where events come from
 

@@ -6,8 +6,9 @@ the host keeps it; every app shows it as a card in the chat and opens it full si
 holds everything made or shared there: its artifacts, the files and images the bot shared, and the ones the user sent.
 Asked to change an artifact, the bot publishes it again under the same id, and every open copy shows the new one.
 When the terminal detects a backup restore on reconnect, it reloads the open Library, even if it saw a
-discarded rename only in a Library reply and not yet in the event stream. If the restore isn't detected,
-reopening the Library still updates its rows and cards from the connected host.
+discarded rename only in a Library reply and not yet in the event stream. On the terminal, desktop,
+iPhone, and Android, reconnect catch-up or a fresh Library read can refresh artifact titles and their
+cards when the restored host's event cursor has already caught up.
 
 ## Bots
 

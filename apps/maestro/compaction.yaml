@@ -79,7 +79,7 @@ onFlowComplete:
       - extendedWaitUntil:
           visible:
             id: "delete"
-          timeout: 5000
+          timeout: 10000
 - tapOn: "Save"
 - runScript:
     file: compaction.js

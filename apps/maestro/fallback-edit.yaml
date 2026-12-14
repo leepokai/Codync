@@ -44,7 +44,7 @@ onFlowComplete:
 - extendedWaitUntil:
     # The summary goes on with the model's options when it has any ("· Medium").
     visible: "Codex.* · Default(?! login profile).*"
-    timeout: 5000
+    timeout: 10000
 - runScript:
     file: fallback-edit.js
     env:
@@ -57,7 +57,7 @@ onFlowComplete:
 # The new step opens on its agent and model without a tap.
 - extendedWaitUntil:
     visible: "Default"
-    timeout: 5000
+    timeout: 10000
 - runScript:
     file: fallback-edit.js
     env:

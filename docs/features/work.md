@@ -282,6 +282,10 @@ chat's own queue: nothing here is a second copy of it.
   `botId` and `taskId`. The host refuses a mismatch before looking up a prior send by nonce, resolving its
   files, or restoring an archived task. Each accepted upload chunk uses the root of the thread it checked.
   Omitting the field targets the thread the task has when the host handles the write. Older hosts ignore the field.
+  When the terminal retries an unconfirmed send without changing the draft or files, it keeps both the original
+  thread and nonce, even if the page now shows the task's new thread. It uses the
+  [strict loopback methods](../reference/compatibility.md) for the send and every upload chunk. If the task moved
+  or the host doesn't support safe retries, the draft and files stay in the composer. An edited draft is a new send.
 - **While the thread's turn runs** the entry is `status: queued`, as in a chat, and leaves as `threadEntry` events like
   the rest of the transcript. **`steer {botId, taskId, entryId}`** sends it now: into the running turn where the
   agent can (`_session/steering`), else the turn is stopped for it. **`unqueue {botId, taskId, entryId}`** takes it

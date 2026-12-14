@@ -86,7 +86,10 @@ drop or paste) in a thread's box; an app from before it never attaches there. It
 Task writes can carry an optional `expectedThreadId` on `send` and `upload`. A host that supports it checks the
 task's thread before writing, including for archived tasks. Clients that omit it continue to write by task ID.
 Older hosts ignore the field and can write to the task's current thread even when the client supplied a different
-one. This addition raises no compatibility floor.
+one. The terminal retries unconfirmed thread messages via the loopback methods `sendToExpectedThread` and
+`uploadToExpectedThread`, which require the field and use the same write checks. A host that doesn't know the
+methods refuses the retry before writing anything; the terminal keeps the draft and files without falling back.
+New sends still use the original methods. There is no compatibility floor change.
 
 Apps older than 2.39.0 don't read `removed`: a queued message taken back on a newer client (`unqueue`) stays in their
 chat as *Not sent — stopped*. Nothing breaks and the message never went out, so it raises no floor.

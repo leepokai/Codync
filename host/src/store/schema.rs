@@ -497,16 +497,47 @@ impl Store {
     }
 }
 
+// The marker tests live beside this file, not in `tests` below. The prove check keeps only the
+// trailing test module and puts the rest of the file back, so a test there can use only what `dev`
+// already has. `take_device_account_repair` is new, and a test that names it does not compile there.
+#[cfg(test)]
+#[path = "account_repair_tests.rs"]
+mod account_repair_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::LockExt;
     use crate::store::{DeviceAccount, WorktreeMode};
 
-    fn temp_db() -> std::path::PathBuf {
+    pub(super) fn temp_db() -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("codync-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("t.db")
+    }
+
+    /// A database whose schema number is already current, with `devices.account` removed.
+    pub(super) fn database_missing_account() -> std::path::PathBuf {
+        let db = temp_db();
+        let c = Connection::open(&db).unwrap();
+        Store::open(&db).unwrap();
+        // Schema is already current. Drop `account` the way a workflow-branch database never had it.
+        c.execute_batch(
+            "CREATE TABLE devices_next(
+                key TEXT PRIMARY KEY, name TEXT NOT NULL, platform TEXT NOT NULL,
+                source TEXT NOT NULL, grant_id TEXT, scopes TEXT NOT NULL,
+                lease_until INTEGER, created_at INTEGER NOT NULL, last_seen_at INTEGER,
+                no_account INTEGER NOT NULL DEFAULT 0);
+             INSERT INTO devices_next
+               SELECT key, name, platform, source, grant_id, scopes, lease_until, created_at, last_seen_at, no_account
+               FROM devices;
+             DROP TABLE devices;
+             ALTER TABLE devices_next RENAME TO devices;
+             INSERT INTO devices(key, name, platform, source, scopes, created_at, no_account)
+               VALUES('phone', 'iPhone', 'ios', 'local', '[]', 1, 0);",
+        )
+        .unwrap();
+        db
     }
 
     #[test]
@@ -531,45 +562,15 @@ mod tests {
 
     #[test]
     fn a_current_database_missing_account_can_list_its_devices() {
-        let db = temp_db();
-        {
-            let c = Connection::open(&db).unwrap();
-            Store::open(&db).unwrap();
-            // Schema is already current. Drop `account` the way a workflow-branch database never had it.
-            c.execute_batch(
-                "CREATE TABLE devices_next(
-                    key TEXT PRIMARY KEY, name TEXT NOT NULL, platform TEXT NOT NULL,
-                    source TEXT NOT NULL, grant_id TEXT, scopes TEXT NOT NULL,
-                    lease_until INTEGER, created_at INTEGER NOT NULL, last_seen_at INTEGER,
-                    no_account INTEGER NOT NULL DEFAULT 0);
-                 INSERT INTO devices_next
-                   SELECT key, name, platform, source, grant_id, scopes, lease_until, created_at, last_seen_at, no_account
-                   FROM devices;
-                 DROP TABLE devices;
-                 ALTER TABLE devices_next RENAME TO devices;
-                 INSERT INTO devices(key, name, platform, source, scopes, created_at, no_account)
-                   VALUES('phone', 'iPhone', 'ios', 'local', '[]', 1, 0);",
-            )
-            .unwrap();
-        }
+        let db = database_missing_account();
         let s = Store::open(&db).unwrap();
         let devices = s.devices().unwrap();
         assert_eq!(devices.len(), 1);
         assert_eq!(devices[0].key, "phone");
         assert_eq!(devices[0].account, DeviceAccount::Unrecorded);
-        assert_eq!(s.kv_get(DEVICE_ACCOUNT_REPAIR).as_deref(), Some("1"), "the repair waits for the running host");
         drop(s);
-        // `install` drops that store. The service's next open still has the marker.
         let s = Store::open(&db).unwrap();
         assert_eq!(s.devices().unwrap().len(), 1, "the column stays");
-        assert!(s.take_device_account_repair().unwrap(), "the running host still sees the repair");
-        assert!(!s.take_device_account_repair().unwrap(), "taking it once consumes the marker");
-    }
-
-    #[test]
-    fn a_new_database_has_no_device_account_repair_to_report() {
-        let s = Store::open(&temp_db()).unwrap();
-        assert!(!s.take_device_account_repair().unwrap());
     }
 
     #[test]

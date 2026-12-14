@@ -44,6 +44,10 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
     let recipient = visible_bot(hub, &record.to);
     let name = recipient.as_ref().map_or_else(|_| hub.bot_name(&record.to), |cfg| cfg.name.clone());
     hub.team.readmit(&record.from);
+    // A run that resumed still waits for its answer; one this ends at once is answered here and stops waiting.
+    if let Some(run) = &record.run {
+        crate::chat::work::run_reply::rewait(hub, &record.from, run, &record.id);
+    }
     let back = Back::Local { sender: record.from.clone(), origin: record.origin.clone(), run: record.run.clone() };
     let mut lifetime = MessageLifetime::new(hub, &record.id, text, back, &name, record.hops);
     lifetime.entry = Some(entry.id.clone());

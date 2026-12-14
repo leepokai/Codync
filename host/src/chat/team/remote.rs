@@ -345,13 +345,18 @@ async fn send(
     asking: Asking<'_>,
 ) -> Result<Value> {
     let Asking { turn, origin, run } = asking;
-    let from_run = run.is_some();
+    // A run waits only for a Codync bot, which always answers; an agent's session may never.
+    let waits = run.is_some() && offers_bot(hub, to);
     let (id, address, computer) = (letter.id.clone(), hub.network.address_text(to), letter.to.computer.clone());
     let peer = peer_name(hub, &to.network, &letter.to);
     expire(hub);
     let asked = Asked { source, id: &id, address: &address, peer: &peer, body: &letter.body, origin, run };
     let entry = open_request(hub, asked, None, letter.hops)?;
     hub.waiting.wait_until(&id, wait_until(hub, to));
+    // Before it goes out: an answer can come before the send returns.
+    if waits {
+        crate::chat::work::run_reply::sent(hub, turn, &id);
+    }
     let said = match node.send(letter).await {
         Ok(Sent::Delivered) => {
             super::conversation::started(hub, &entry);
@@ -360,12 +365,10 @@ async fn send(
         Ok(Sent::Queued) => format!("{computer} is away; it gets this when it's back (within a day)."),
         Err(error) => {
             crate::analytics::network_failed(hub, NetworkStage::Send);
+            crate::chat::work::run_reply::closed(hub, turn, &id);
             return Err(fail_request(hub, &id, &entry, error));
         }
     };
-    if from_run {
-        crate::chat::work::run_reply::sent(hub, turn);
-    }
     Ok(json!({
         "requestId": id, "botId": address, "name": peer, "status": RequestStatus::Queued,
         "note": format!("{said} The reply comes back to you as a new turn where you asked: don't wait or poll for it."),

@@ -210,8 +210,10 @@ reopens it as above. The answer is quoted in the thread as words passed on by Co
 never the user's. Its round counts toward **Limit bot-to-bot rounds** as a chat's reply turn does: a request the run
 sends after it is one more round. An answer a network rule holds to a ceiling, from another computer under `auto` or
 `ask`, still goes to the chat, whose turn works under that ceiling; the run is only told it went there. A run that was
-stopped, or whose thread is gone, leaves the answer to the chat. A request to a session or an assistant isn't waited
-on (it may never answer); its answer, when it comes, reaches the run too.
+stopped, or whose thread is gone, leaves the answer to the chat. A request to a session, an agent on another
+computer that isn't a Codync bot, or an assistant isn't waited on (it may never answer); its answer, when it comes,
+reaches the run too, and leaves the run waiting for the others (each wait is kept by its request's id). A host restart
+keeps the wait of a run that resumes for each request to a bot here still open.
 
 Each run has a timeout (default one hour, configurable from 1 to 86400 seconds).
 A hung agent is terminated so subsequent work can proceed (a run in the box: its thread is stopped, and its process

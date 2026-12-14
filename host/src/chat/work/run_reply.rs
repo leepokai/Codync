@@ -43,9 +43,18 @@ pub fn asking(hub: &Hub, turn: &str) -> Option<String> {
     task.source.is_routine().then_some(task.id)
 }
 
-/// `thread` sent a request that waits for its answer.
-pub fn sent(hub: &Hub, thread: &str) {
-    *hub.work.run_asks.locked().entry(thread.to_owned()).or_default() += 1;
+/// `thread` sent `request`, which it waits for the answer to. Called before the request can be answered, so an answer
+/// that comes at once still finds it.
+pub fn sent(hub: &Hub, thread: &str, request: &str) {
+    hub.work.run_asks.locked().entry(thread.to_owned()).or_default().insert(request.to_owned());
+}
+
+/// At host start: the run `task` of `bot` still waits for `request`, which the last process left open.
+pub fn rewait(hub: &Hub, bot: &str, task: &str, request: &str) {
+    let run = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == task && t.status == tasks::Status::Working);
+    if let Some(thread) = run.and_then(|t| t.thread) {
+        sent(hub, &thread, request);
+    }
 }
 
 /// Whether `thread` waits for an answer to a request it sent.
@@ -58,24 +67,25 @@ pub(super) fn forget(hub: &Hub, thread: &str) {
     hub.work.run_asks.locked().remove(thread);
 }
 
-/// One of `thread`'s requests was answered.
-fn closed(hub: &Hub, thread: &str) {
+/// `thread` waits no more for `request`: it was answered, or never went out. One it never waited for (a session's)
+/// leaves the others waiting.
+pub fn closed(hub: &Hub, thread: &str, request: &str) {
     let mut open = hub.work.run_asks.locked();
-    if let Some(count) = open.get_mut(thread) {
-        *count -= 1;
-        if *count == 0 {
+    if let Some(requests) = open.get_mut(thread) {
+        requests.remove(request);
+        if requests.is_empty() {
             open.remove(thread);
         }
     }
 }
 
-/// Hands `text`, another bot's answer `hops` into its chain, to the run `task` of `bot`; `held` when a network rule
-/// holds the answer to a ceiling, so `text` only says it went to the chat. False when the run can't take it (stopped,
-/// or gone): the caller sends it to the bot's chat instead.
-pub fn answer(hub: &Arc<Hub>, bot: &str, task: &str, text: &str, hops: u8, held: bool) -> bool {
+/// Hands `text`, another bot's answer to `request` `hops` into its chain, to the run `task` of `bot`; `held` when a
+/// network rule holds the answer to a ceiling, so `text` only says it went to the chat. False when the run can't take
+/// it (stopped, or gone): the caller sends it to the bot's chat instead.
+pub fn answer(hub: &Arc<Hub>, bot: &str, task: &str, request: &str, text: &str, hops: u8, held: bool) -> bool {
     let thread = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == task).and_then(|t| t.thread);
     if let Some(thread) = &thread {
-        closed(hub, thread);
+        closed(hub, thread, request);
     }
     let went = match tell::tell(hub, bot, task, text, true, Passed::Replied, Ended::Reopen) {
         Ok(told) => {
@@ -141,17 +151,16 @@ mod tests {
     #[tokio::test]
     async fn a_working_run_takes_its_answer_and_stops_waiting() {
         let hub = boxed("working");
-        sent(&hub, "thread-r");
-        sent(&hub, "thread-r");
+        sent(&hub, "thread-r", "q1");
+        sent(&hub, "thread-r", "q2");
         assert!(super::super::ask_chat::waits(&hub, "thread-r"), "its task waits for the answer");
-        assert!(answer(&hub, "b1", "r", "Rev replied to your message_bot request q1 (\"look\"):\n\nfine", 3, false));
+        let fine = "Rev replied to your message_bot request q1 (\"look\"):\n\nfine";
+        assert!(answer(&hub, "b1", "r", "q1", fine, 3, false));
         assert!(waits(&hub, "thread-r"), "one more answer to come");
-        assert_eq!(
-            posted(&hub, "thread-r")[0]["text"],
-            "Rev replied to your message_bot request q1 (\"look\"):\n\nfine"
-        );
+        assert_eq!(posted(&hub, "thread-r")[0]["text"], fine);
         assert_eq!(hub.work.hops("thread-r"), 3, "a request it sends next is one more round");
-        assert!(answer(&hub, "b1", "r", "Ana couldn't finish your message_bot request q2 (\"x\"): gone", 1, false));
+        let gone = "Ana couldn't finish your message_bot request q2 (\"x\"): gone";
+        assert!(answer(&hub, "b1", "r", "q2", gone, 1, false));
         assert!(!waits(&hub, "thread-r"));
         assert_eq!(hub.work.hops("thread-r"), 3, "the chain's count never goes back");
     }
@@ -159,14 +168,34 @@ mod tests {
     #[tokio::test]
     async fn an_ended_run_is_reopened_and_a_stopped_one_leaves_it_to_the_chat() {
         let hub = boxed("failed");
-        assert!(answer(&hub, "b1", "r", "Rev replied", 1, false));
+        assert!(answer(&hub, "b1", "r", "q1", "Rev replied", 1, false));
         let run = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "r").expect("the run");
         assert_eq!((run.status, run.restarted), (tasks::Status::Working, true), "it goes on in its session");
         assert_eq!(posted(&hub, "thread-r").len(), 1);
 
         let hub = boxed("stopped");
-        assert!(!answer(&hub, "b1", "r", "Rev replied", 1, false), "the chat takes it");
+        assert!(!answer(&hub, "b1", "r", "q1", "Rev replied", 1, false), "the chat takes it");
         assert_eq!(posted(&hub, "thread-r").len(), 0);
+    }
+
+    #[tokio::test]
+    async fn an_answer_it_never_waited_for_leaves_the_others_waiting() {
+        let hub = boxed("working");
+        sent(&hub, "thread-r", "bot");
+        assert!(answer(&hub, "b1", "r", "session", "A session replied", 1, false));
+        assert!(waits(&hub, "thread-r"), "the bot's answer is still to come");
+        assert!(answer(&hub, "b1", "r", "bot", "Rev replied", 1, false));
+        assert!(!waits(&hub, "thread-r"));
+    }
+
+    #[test]
+    fn a_working_run_waits_again_after_a_restart_and_an_ended_one_doesnt() {
+        let hub = boxed("working");
+        rewait(&hub, "b1", "r", "q1");
+        assert!(waits(&hub, "thread-r"));
+        let hub = boxed("failed");
+        rewait(&hub, "b1", "r", "q1");
+        assert!(!waits(&hub, "thread-r"), "its answer reopens it");
     }
 
     #[test]

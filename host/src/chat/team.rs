@@ -159,7 +159,7 @@ pub struct BotReply {
 
 impl BotReply {
     /// Builds a reply with the ceiling its sender holds for this computer; tests use it to drive the real queue path.
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     pub(crate) fn with_access(access: Access) -> Self {
         Self {
             request_id: "request".into(),
@@ -225,7 +225,8 @@ fn send_reply(hub: &Hub, sender: &str, origin: Option<&str>, run: Option<&str>, 
     {
         let held = reply.access.is_ceiling();
         let words = if held { reply.withheld() } else { reply.words() };
-        if crate::chat::work::run_reply::answer(&me, sender, run, &words, reply.hops, held) && !held {
+        let taken = crate::chat::work::run_reply::answer(&me, sender, run, &reply.request_id, &words, reply.hops, held);
+        if taken && !held {
             // In the run's thread now, which keeps it: a restart doesn't send it again.
             relayed(hub, &[reply], &[]);
             return;
@@ -697,12 +698,13 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
         run: run.as_deref(),
     };
     lifetime.entry = Some(conversation::open(hub, &conversation.id, &new)?);
+    // Before it can be answered; one that fails to go out ends its lifetime, whose reply closes the wait.
+    if run.is_some() {
+        crate::chat::work::run_reply::sent(hub, turn, &id);
+    }
     let who = format!("Another Codync bot, {},", source.name);
     let prompt = request_prompt(&who, &source.name, &source.id, &id, Access::Allow, message);
     lifetime.deliver(&target.id, &conversation.id, Access::Allow, prompt)?;
-    if run.is_some() {
-        crate::chat::work::run_reply::sent(hub, turn);
-    }
     Ok(json!({
         "requestId": id, "botId": target.id, "name": target.name, "status": RequestStatus::Queued,
         "note": "Queued. The reply comes back to you as a new turn where you asked: don't wait or poll for it.",

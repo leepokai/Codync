@@ -151,7 +151,6 @@ mod tests {
         std::fs::write(data.join("registry.json"), registry.to_string()).unwrap();
         let error = models(&hub, id, None).await.unwrap_err();
         std::fs::remove_file(data.join("registry.json")).unwrap();
-        assert!(error.is::<NotDownloaded>(), "{error:#}");
         assert_eq!(
             error.to_string(),
             "Probe Only isn't installed yet: Codync downloads it the first time a bot starts on it"

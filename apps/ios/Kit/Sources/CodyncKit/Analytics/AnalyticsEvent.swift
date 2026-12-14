@@ -140,6 +140,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case threadSendReplyDiscardedAfterReset
     case threadSendReceiptRevoked
     case threadSendReplySupersededByRemoval
+    case threadResendAfterRemoval
     case threadHistoryAheadOfHello
     case threadResendUnsupported
     /// A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat.
@@ -465,6 +466,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .threadSendReplyDiscardedAfterReset: "thread_send_reply_discarded_after_reset"
         case .threadSendReceiptRevoked: "thread_send_receipt_revoked"
         case .threadSendReplySupersededByRemoval: "thread_send_reply_superseded_by_removal"
+        case .threadResendAfterRemoval: "thread_resend_after_removal"
         case .threadHistoryAheadOfHello: "thread_history_ahead_of_hello"
         case .threadResendUnsupported: "thread_resend_unsupported"
         case .outsideThreadOpened: "outside_thread_opened"
@@ -501,7 +503,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .chatHistoryPageDiscardedAfterReset, .chatPageRestoreReset, .chatStreamRestoreRestart, .botRosterPrunedAfterRestore,
              .botLiveActivityEndDeferredForRestore, .threadSendHistoryObservationReset,
              .threadSendReplyDiscardedAfterReset, .threadSendReceiptRevoked,
-             .threadSendReplySupersededByRemoval, .threadHistoryAheadOfHello,
+             .threadSendReplySupersededByRemoval, .threadResendAfterRemoval, .threadHistoryAheadOfHello,
              .threadResendUnsupported: return [:]
         case let .planViewed(version): return ["version": .int(version)]
         case let .routineNoticeOpened(count): return ["count": .int(count)]

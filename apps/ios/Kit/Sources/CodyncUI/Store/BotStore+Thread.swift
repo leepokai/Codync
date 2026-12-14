@@ -4,6 +4,7 @@ import Foundation
 enum ThreadSendEvidence: Equatable {
     case history
     case live(thread: String, entryId: String, revision: Int64)
+    case removed
 }
 
 /// Writing to a task's thread: its messages are entries of the thread's transcript (`threadEntries`), never a chat's.
@@ -37,8 +38,9 @@ extension BotStore {
         if entry.data.removed == true {
             if threadEntries[thread]?.contains(where: { $0.id.hasPrefix("local-") }) == true {
                 threadSendRemovals[thread, default: [:]][entry.id] = entry.rev
+                threadHistoryRevision = max(threadHistoryRevision, entry.rev)
             }
-            revokeLiveThreadReceipt(for: entry)
+            recordThreadSendRemoval(entry)
             return
         }
         guard let nonce = entry.threadReceiptNonce,
@@ -52,14 +54,19 @@ extension BotStore {
         }
     }
 
-    private func revokeLiveThreadReceipt(for entry: Entry) {
+    private func recordThreadSendRemoval(_ entry: Entry) {
         // Removals can omit the nonce; the ledger keeps the identity even if the transcript was pruned.
-        guard let nonce = threadSendEvidence.first(where: { _, evidence in
+        if let nonce = threadSendEvidence.first(where: { _, evidence in
             guard case let .live(thread, id, revision) = evidence else { return false }
             return thread == entry.botId && id == entry.id && revision < entry.rev
-        })?.key else { return }
-        threadSendEvidence[nonce] = nil
-        captureAnalytics(.threadSendReceiptRevoked)
+        })?.key {
+            threadSendEvidence[nonce] = .removed
+            captureAnalytics(.threadSendReceiptRevoked)
+        } else if let nonce = entry.data.clientNonce, entry.matchesThreadSend(thread: entry.botId, nonce: nonce),
+                  threadEntries[entry.botId]?.contains(where: { $0.id == Entry.localId(nonce) }) == true {
+            if case .live = threadSendEvidence[nonce] { return }
+            threadSendEvidence[nonce] = .removed
+        }
     }
 
     func dropThreadEntry(_ id: String, thread: String) {
@@ -74,7 +81,8 @@ extension BotStore {
     }
 
     func threadEntryWasRemoved(_ entry: Entry) -> Bool {
-        if let revision = threadSendRemovals[entry.botId]?[entry.id], revision > entry.rev { return true }
+        if let revision = threadSendRemovals[entry.botId]?[entry.id],
+           revision > entry.rev || (revision == entry.rev && entry.data.removed != true) { return true }
         return threadEntries[entry.botId]?.contains {
             $0.id == entry.id && $0.botId == entry.botId && $0.data.removed == true && $0.rev > entry.rev
         } == true
@@ -116,16 +124,19 @@ extension BotStore {
                 }
                 guard holdsThreadSend(local) else { return }
                 let reset = epoch != threadHistoryEpoch
-                let removed = !reset && e.botId == local.botId && (e.data.removed == true || threadEntryWasRemoved(e))
-                if !reset && !removed {
+                let matches = e.matchesThreadSend(thread: local.botId, nonce: nonce)
+                let removed = !reset && matches && (e.data.removed == true || threadEntryWasRemoved(e))
+                if !reset && matches && !removed {
                     confirmThreadSend(local, nonce: nonce)
                     putThreadEntry(e, thread: thread.threadId)
                 } else {
                     if removed && e.data.removed == true { receiveLiveThreadEntry(e, thread: thread.threadId) }
                     if !confirmLiveThreadReceipt(local, nonce: nonce) {
+                        if removed { threadSendEvidence[nonce] = .removed }
                         local.data.status = "failed"
                         putThreadEntry(local, thread: thread.threadId)
-                        captureAnalytics(reset ? .threadSendReplyDiscardedAfterReset : .threadSendReplySupersededByRemoval)
+                        if reset { captureAnalytics(.threadSendReplyDiscardedAfterReset) }
+                        else if removed { captureAnalytics(.threadSendReplySupersededByRemoval) }
                     }
                 }
             } catch {
@@ -161,15 +172,27 @@ extension BotStore {
 
     /// Resend on a message that failed here, with the `files` this app still holds for it; one the computer failed (a
     /// restart) goes again as a new message.
-    func resend(_ entry: Entry, to thread: WorkThread, files: [OutgoingFile]) {
+    func resend(_ entry: Entry, to thread: WorkThread) {
+        guard !retired else { return }
         guard let nonce = entry.data.clientNonce, Entry.localId(nonce) == entry.id else {
+            guard let files = filesForRetry(entry) else { return }
             return send(entry.data.text ?? "", to: thread, files: files)
         }
-        guard !retired,
-              let held = threadEntries[entry.botId]?.first(where: { $0.id == entry.id && $0.data.status == "failed" }) else { return }
+        guard var held = threadEntries[entry.botId]?.first(where: { $0.id == entry.id && $0.data.status == "failed" }),
+              filesForRetry(held) != nil else { return }
         var destination = thread
-        destination.threadId = entry.botId
-        deliver(held, to: destination, nonce: nonce, retry: true)
+        destination.threadId = held.botId
+        if threadSendEvidence[nonce] == .removed {
+            let fresh = UUID().uuidString
+            outgoingFiles[fresh] = outgoingFiles.removeValue(forKey: nonce)
+            held.id = Entry.localId(fresh)
+            held.data.clientNonce = fresh
+            deliver(held, to: destination, nonce: fresh, retry: true)
+            dropThreadEntry(entry.id, thread: held.botId)
+            captureAnalytics(.threadResendAfterRemoval)
+        } else {
+            deliver(held, to: destination, nonce: nonce, retry: true)
+        }
     }
 
     /// Whether this computer starts a thread the user asks for; false before hello or on older hosts.
@@ -235,5 +258,11 @@ extension BotStore {
             guard (try? await Task.sleep(for: .milliseconds(250))) != nil else { return nil }
         }
         return nil
+    }
+}
+
+private extension Entry {
+    func matchesThreadSend(thread: String, nonce: String) -> Bool {
+        botId == thread && kind == "user" && !nonce.isEmpty && data.clientNonce == nonce && id != Self.localId(nonce)
     }
 }

@@ -199,16 +199,47 @@ private func aThreadSendKeepsItsRetryCopyWhenItsLiveReceiptIsRemoved(_ removal: 
         #expect(store.outgoingFiles[nonce]?.map(\.id) == [file.id])
         #expect(store.outgoingFiles[nonce]?.map(\.data) == [file.data])
         #expect(events == (successfulReply ? [.threadSendReceiptRevoked, .threadSendReplySupersededByRemoval] : [.threadSendReceiptRevoked]))
-        if successfulReply {
-            await fake.holdNextThreadSend()
-            store.retry(failed, in: thread)
-            try #require(await until { await fake.hasHeldThreadSend })
-            let fresh = accepted.replacingOccurrences(of: #""rev":5"#, with: #""rev":10"#)
-            await fake.answerThreadSend(#"{"entry":\#(fresh)}"#)
-            try #require(await until { store.outgoingFiles[nonce] == nil })
-            #expect(store.threadEntries[thread.threadId]?.mergingThreadEntries([]).threadTranscript.rest.map(\.id) == ["accepted"])
-            #expect(await fake.bodies["sendToExpectedThread"]?["clientNonce"] == nonce)
-        }
+        let refreshed = WorkThread(botId: thread.botId, taskId: thread.taskId, threadId: "replacement")
+        await fake.holdNextThreadSend()
+        store.retry(failed, in: refreshed)
+        store.retry(failed, in: refreshed)
+        try #require(await until { await fake.hasHeldThreadSend })
+        let freshNonce = try #require(store.lastSentNonce)
+        #expect(freshNonce != nonce)
+        #expect(store.outgoingFiles[nonce] == nil)
+        #expect(store.outgoingFiles[freshNonce]?.map(\.id) == [file.id])
+        let send = try #require(await fake.rawBodies["sendToExpectedThread"])
+        let body = try #require(JSONSerialization.jsonObject(with: send) as? [String: Any])
+        #expect(body["clientNonce"] as? String == freshNonce)
+        #expect(body["expectedThreadId"] as? String == thread.threadId)
+        #expect(body["taskId"] as? String == thread.taskId)
+        #expect(body["botId"] as? String == thread.botId)
+        #expect(body["text"] as? String == "Original")
+        #expect((body["attachments"] as? [String])?.count == 1)
+        let upload = try #require(await fake.rawBodies["uploadToExpectedThread"])
+        let chunk = try #require(JSONSerialization.jsonObject(with: upload) as? [String: Any])
+        #expect(chunk["expectedThreadId"] as? String == thread.threadId)
+        #expect(chunk["data"] as? String == file.data.base64EncodedString())
+        #expect(await threadWrites(fake) == ["upload", "send", "uploadToExpectedThread", "sendToExpectedThread"])
+        let recovery = events.filter { $0 == .threadResendAfterRemoval }
+        #expect(recovery.map(\.name) == ["thread_resend_after_removal"])
+        #expect(recovery.allSatisfy { $0.properties.isEmpty })
+
+        // Even if a reply carries the removed attempt or its stale accepted copy, it cannot settle the new nonce.
+        await fake.answerThreadSend(#"{"entry":\#(accepted)}"#)
+        try #require(await until { store.threadEntries[thread.threadId]?.last?.data.status == "failed" })
+        let replacement = try #require(store.threadEntries[thread.threadId]?.last)
+        #expect(replacement.id == Entry.localId(freshNonce))
+        #expect(store.outgoingFiles[freshNonce]?.map(\.id) == [file.id])
+        #expect(store.threadEntries[refreshed.threadId] == nil)
+        #expect(events.last == .threadResendAfterRemoval)
+
+        let fresh = accepted.replacingOccurrences(of: "accepted", with: "fresh")
+            .replacingOccurrences(of: #""rev":5"#, with: #""rev":10"#)
+            .replacingOccurrences(of: #""clientNonce":"original""#, with: #""clientNonce":"\#(freshNonce)""#)
+        await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(fresh)}"#)
+        try #require(await until { store.outgoingFiles[freshNonce] == nil })
+        #expect(store.threadEntries[thread.threadId]?.mergingThreadEntries([]).threadTranscript.rest.map(\.id) == ["fresh"])
     } else {
         try #require(await until { store.outgoingFiles[nonce] == nil })
         let shown = store.threadEntries[thread.threadId]?.mergingThreadEntries([]).threadTranscript.rest
@@ -217,6 +248,48 @@ private func aThreadSendKeepsItsRetryCopyWhenItsLiveReceiptIsRemoved(_ removal: 
         #expect(store.lastError == nil)
         #expect(events.isEmpty)
     }
+}
+
+@MainActor @Test(arguments: [false, true])
+func aRemovedThreadReplyStartsOneGuardedReplacementUnlessHistoryReset(restored: Bool) async throws {
+    let (store, fake, suite) = await threadStore()
+    defer { store.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let nonce = "original"
+    let file = OutgoingFile(name: "report.bin", data: Data([1, 2, 3]))
+    await fake.holdNextThreadSend()
+    store.send("Original", to: thread, files: [file], nonce: nonce)
+    try #require(await until { await fake.hasHeldThreadSend })
+    if restored {
+        let epoch = store.threadHistoryEpoch
+        await fake.set(.connecting)
+        try #require(await until { store.live == nil })
+        await fake.set(.ready(.direct))
+        try #require(await until { await fake.eventSubscriptionCount == 2 })
+        await fake.emit(#"{"type":"hello","hostId":"h1","rev":0,"catchUp":0}"#)
+        try #require(await until { await fake.eventSubscriptionCount == 3 })
+        await fake.emit(#"{"type":"hello","hostId":"h1","rev":0,"catchUp":0}"#)
+        try #require(await until { store.threadHistoryEpoch > epoch && store.rosterIsCurrent })
+    }
+    await fake.answerThreadSend(#"{"entry":{"id":"taken","seq":2,"botId":"thread-1","rev":5,"kind":"user","turn":1,"data":{"clientNonce":"original","removed":true},"createdAt":1,"updatedAt":2}}"#)
+    try #require(await until { store.threadEntries[thread.threadId]?.last?.data.status == "failed" })
+    let failed = try #require(store.threadEntries[thread.threadId]?.last)
+
+    await fake.refuse("uploadToExpectedThread", "unknown method", status: 404)
+    store.retry(failed, in: thread)
+    let next = try #require(store.lastSentNonce)
+    #expect((next == nonce) == restored)
+    try #require(await until { store.lastError != nil && store.threadEntries[thread.threadId]?.last?.data.status == "failed" })
+    #expect(await threadWrites(fake) == ["upload", "send", "uploadToExpectedThread"])
+    #expect(store.outgoingFiles[next]?.map(\.id) == [file.id])
+    let retained = try #require(store.threadEntries[thread.threadId]?.last)
+
+    await fake.refuse("uploadToExpectedThread", nil)
+    store.retry(retained, in: thread)
+    try #require(await until { store.outgoingFiles[next] == nil })
+    let request = try #require(await fake.rawBodies["sendToExpectedThread"])
+    let body = try #require(JSONSerialization.jsonObject(with: request) as? [String: Any])
+    #expect(body["clientNonce"] as? String == next)
+    #expect(body["expectedThreadId"] as? String == thread.threadId)
 }
 
 @MainActor @Test(arguments: [false, true])

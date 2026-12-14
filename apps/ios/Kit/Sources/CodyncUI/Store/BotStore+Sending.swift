@@ -281,14 +281,17 @@ extension BotStore {
         entry.data.attachments?.isEmpty == false && entry.data.clientNonce.flatMap { outgoingFiles[$0] } == nil
     }
 
-    public func retry(_ entry: Entry, in thread: WorkThread? = nil) {
+    func filesForRetry(_ entry: Entry) -> [OutgoingFile]? {
         guard !filesGone(entry) else {
             lastError = "This message's files aren't on this device anymore. Delete it and attach them again."
-            return
+            return nil
         }
-        let files = entry.data.clientNonce.flatMap { outgoingFiles[$0] } ?? []
-        if let thread { return resend(entry, to: thread, files: files) }
-        guard let text = entry.data.text, !text.isEmpty || !files.isEmpty else { return }
+        return entry.data.clientNonce.flatMap { outgoingFiles[$0] } ?? []
+    }
+
+    public func retry(_ entry: Entry, in thread: WorkThread? = nil) {
+        if let thread { return resend(entry, to: thread) }
+        guard let files = filesForRetry(entry), let text = entry.data.text, !text.isEmpty || !files.isEmpty else { return }
         entries[entry.botId]?.removeAll { $0.id == entry.id }
         // The same clientNonce: if the computer got it after all, it won't run twice (the host
         // skips a nonce it has). Every seal still takes a fresh encapsulation (§6.4).

@@ -13,6 +13,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ThreadChatItemsTest {
@@ -95,7 +96,8 @@ class ThreadChatItemsTest {
         val restored = paged.resetConversationHistory(124)
         assertEquals(listOf(failed), restored.threadSends["task-1"])
         assertEquals(emptyList<Entry>(), restored.threadEntries["thread-1"])
-        val retry = restored.holdingThreadSend("task-1", failed.copy(status = SendStatus.Sending))
+        val retry = restored.retryingThreadSend("task-1", send.nonce, "not-used")
+        assertEquals(listOf(send), retry.threadSends["task-1"])
         val confirmed = retry.finishingThreadSend("task-1", send.nonce, restored.threadHistoryEpoch, ThreadSendOutcome.Sent(receipt))
         assertEquals(emptyMap<String, List<PendingSend>>(), confirmed.threadSends)
         assertEquals(listOf(receipt), confirmed.threadEntries["thread-1"])
@@ -112,7 +114,7 @@ class ThreadChatItemsTest {
         assertEquals(open, open.receivingThreadEvents(listOf(event)))
         val batched = state.receivingThreadEvents(listOf(event, MirrorEvent.ThreadEntryChanged("thread-1", removed)))
         assertEquals(state.threadSends, batched.threadSends)
-        assertEquals(state.threadSendEvidence, batched.threadSendEvidence)
+        assertEquals("fresh", batched.retryingThreadSend("task-1", send.nonce, "fresh").threadSends["task-1"]?.single()?.nonce)
     }
 
     @Test fun `removing an in flight receipt before a failed reply keeps its text and files`() {
@@ -139,6 +141,8 @@ class ThreadChatItemsTest {
 
             val revoked = stillConfirmed.receivingThreadEvents(listOf(MirrorEvent.ThreadEntryChanged(thread, removed)))
             assertEquals(listOf(failed), finish(revoked))
+            val awaitingRetry = revoked.finishingThreadSend(task, send.nonce, state.threadHistoryEpoch, ThreadSendOutcome.Failed(failed))
+            assertEquals(listOf(send.copy(nonce = "fresh")), awaitingRetry.retryingThreadSend(task, send.nonce, "fresh").threadSends[task])
             val confirmedAgain = revoked.receivingThreadEvents(listOf(MirrorEvent.ThreadEntryChanged(thread, receipt.copy(rev = 127))))
             assertEquals(emptyList<PendingSend>(), finish(confirmedAgain))
         }
@@ -170,9 +174,23 @@ class ThreadChatItemsTest {
             val failed = finish(current)
             assertEquals(listOf(send.copy(status = SendStatus.Failed)), failed.threadSends[task])
             assertEquals(current.threadEntries, failed.threadEntries)
-            val retry = failed.holdingThreadSend(task, send)
-            assertEquals(failed, finish(retry, removed))
-            val fresh = finish(retry, receipt.copy(rev = 127))
+            val retry = failed.retryingThreadSend(task, send.nonce, "fresh")
+            assertEquals(listOf(send.copy(nonce = "fresh")), retry.threadSends[task])
+            assertEquals(retry, retry.retryingThreadSend(task, send.nonce, "extra-tap"))
+            assertEquals(retry, finish(retry, removed))
+            assertEquals(retry, finish(retry, receipt))
+
+            val staleReply = retry.finishingThreadSend(task, "fresh", state.threadHistoryEpoch, ThreadSendOutcome.Sent(receipt))
+            val wrongOwner = retry.finishingThreadSend(task, "fresh", state.threadHistoryEpoch, ThreadSendOutcome.Sent(receipt.copy(botId = "thread-2",
+                data = buildJsonObject { put("clientNonce", "fresh") })))
+            assertEquals(staleReply, wrongOwner)
+            assertEquals(current.threadEntries, staleReply.threadEntries)
+            assertEquals(listOf(send.copy(nonce = "fresh", status = SendStatus.Failed)), staleReply.threadSends[task])
+            val stillFresh = staleReply.retryingThreadSend(task, "fresh", "not-used")
+            assertEquals(retry, stillFresh)
+            val newReceipt = receipt.copy(id = "new-row", rev = 127, data = buildJsonObject { put("clientNonce", "fresh") })
+            val fresh = stillFresh.receivingThreadEvents(listOf(MirrorEvent.ThreadEntryChanged(thread, newReceipt)))
+                .finishingThreadSend(task, "fresh", state.threadHistoryEpoch, ThreadSendOutcome.Sent(receipt))
             assertEquals(emptyMap<String, List<PendingSend>>(), fresh.threadSends)
             assertEquals(emptyMap<String, Map<String, Long>>(), fresh.threadSendRemovals)
         }
@@ -181,10 +199,31 @@ class ThreadChatItemsTest {
         assertEquals(emptyMap<String, List<PendingSend>>(), finish(freshLive).threadSends)
         val restored = revoked.resetConversationHistory(100)
         assertEquals(emptyMap<String, Map<String, Long>>(), restored.threadSendRemovals)
-        val retryAfterReset = finish(restored).holdingThreadSend(task, send)
+        val retryAfterReset = finish(restored).retryingThreadSend(task, send.nonce, "not-used")
+        assertEquals(listOf(send), retryAfterReset.threadSends[task])
         assertEquals(emptyMap<String, List<PendingSend>>(),
             retryAfterReset.finishingThreadSend(task, send.nonce, restored.threadHistoryEpoch,
                 ThreadSendOutcome.Sent(receipt.copy(rev = 99))).threadSends)
+    }
+
+    @Test fun `only a current matching removed reply makes resend use a fresh nonce`() {
+        val task = "task-1"
+        val send = PendingSend("original", "b", "Original", 40, expectedThreadId = "thread-1",
+            files = listOf(OutgoingFile("report-path", "report.bin", 3)))
+        val removed = entry("saved", 40, "user", data = buildJsonObject { put("clientNonce", send.nonce); put("removed", true) }).copy(rev = 125)
+        val state = AppState(Computer("fixture", "Studio", "fixture")).holdingThreadSend(task, send)
+        val reply = ThreadSendOutcome.Sent(removed)
+
+        val failed = state.finishingThreadSend(task, send.nonce, state.threadHistoryEpoch, reply)
+        assertEquals(listOf(send.copy(nonce = "fresh")), failed.retryingThreadSend(task, send.nonce, "fresh").threadSends[task])
+        for (retry in listOf(
+            failed.resetConversationHistory(),
+            state.resetConversationHistory().finishingThreadSend(task, send.nonce, state.threadHistoryEpoch, reply),
+            state.finishingThreadSend(task, send.nonce, state.threadHistoryEpoch, ThreadSendOutcome.Sent(removed.copy(botId = "other"))),
+        )) {
+            assertEquals(listOf(send), retry.retryingThreadSend(task, send.nonce, "not-used").threadSends[task])
+            assertNull(retry.threadSendEvidence[send.nonce])
+        }
     }
 
     @Test fun `a chat already at its start can page past the restored catch-up`() = runBlocking {

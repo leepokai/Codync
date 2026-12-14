@@ -49,6 +49,8 @@ class AnalyticsTest {
         assertEquals("{}", json(AnalyticsEvent.ChatPageRestoreReset))
         assertEquals("thread_send_reply_superseded_by_removal", AnalyticsEvent.ThreadSendReplySupersededByRemoval.name)
         assertEquals("{}", json(AnalyticsEvent.ThreadSendReplySupersededByRemoval))
+        assertEquals("thread_resend_after_removal", AnalyticsEvent.ThreadResendAfterRemoval.name)
+        assertEquals("{}", json(AnalyticsEvent.ThreadResendAfterRemoval))
         assertEquals("review_requested", AnalyticsEvent.ReviewRequested(5).name)
         assertEquals("""{"prompts":5,"policy":"v2"}""", json(AnalyticsEvent.ReviewRequested(5)))
         assertEquals("review_request_failed", AnalyticsEvent.ReviewRequestFailed(ReviewFailure.NoPlayStore).name)

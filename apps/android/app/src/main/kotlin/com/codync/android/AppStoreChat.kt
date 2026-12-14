@@ -426,7 +426,7 @@ internal suspend fun AppStore.uploadFiles(connection: EncryptedChannel, send: Pe
     return send.files.map { file ->
         // A recalled message's file is on the computer already.
         file.upload ?: UUID.randomUUID().toString().also { id ->
-            HostFiles(connection).upload(send.botId, id, file, taskId) { offset -> progress(completed + offset) }
+            HostFiles(connection).upload(send.botId, id, file, taskId, send.expectedThreadId) { offset -> progress(completed + offset) }
             completed += file.size
             withContext(Dispatchers.IO) { attachments.cache(id, file) }
         }

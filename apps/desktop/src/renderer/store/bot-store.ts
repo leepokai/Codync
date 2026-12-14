@@ -22,7 +22,7 @@ import { localEntryId, unsentEntries } from '@shared/threads'
 import { OLD_MAX_THREADS, pendingCards, type ThreadModel, type ThreadOptions, type ThreadSetup } from '@shared/work'
 import { normalizePlanText, type PlanText } from '@shared/plans'
 import type { Login } from '@shared/fallbacks'
-import { HostError, type HostClient } from '../client/host-client'
+import { HostError, type HostClient, type ThreadUploadTarget } from '../client/host-client'
 import { readSharedFile } from '../../shared/files.ts'
 import { errorText } from '../lib/error-text'
 import { latestOnly } from '../lib/latest-only'
@@ -900,15 +900,16 @@ export class BotStore extends BotSync {
     }
     this.mergeThread(threadId, [local])
     this.changed()
+    const target = { taskId: thread.taskId, expectedThreadId: threadId }
     // Safe to repeat: the computer answers a nonce it already has with the same entry.
     void this.withLink(async (c) => {
       this.checkMirror(epoch)
       const pending = this.outgoingFiles.get(nonce)
-      const attachments = pending ? await uploadFiles(c, thread.botId, pending, thread.taskId) : undefined
+      const attachments = pending ? await uploadFiles(c, thread.botId, pending, target) : undefined
       this.checkMirror(epoch)
       const stream = this.currentEventStream
       if (stream?.client !== c) throw HostError.unreachable()
-      const { entry } = await c.call<{ entry: Entry }>('send', { ...thread, text: trimmed, clientNonce: nonce, ...(attachments ? { attachments } : {}) })
+      const { entry } = await c.call<{ entry: Entry }>('send', { botId: thread.botId, ...target, text: trimmed, clientNonce: nonce, ...(attachments ? { attachments } : {}) })
       return { entry, stream }
     }, true).then(
       ({ entry, stream }) => {
@@ -1520,7 +1521,7 @@ export class BotStore extends BotSync {
 // ponytail: in-memory attachment cache; a disk cache (main process) if relaunches refetching hurts.
 const attachmentCache = new Map<string, Uint8Array>()
 /** Uploads `files` for one message (to the thread of `taskId` when given), each cached as sent; their upload ids. */
-async function uploadFiles(client: HostClient, botId: string, files: OutgoingFile[], taskId?: string, checkActive?: () => void): Promise<string[]> {
+async function uploadFiles(client: HostClient, botId: string, files: OutgoingFile[], thread?: ThreadUploadTarget, checkActive?: () => void): Promise<string[]> {
   const ids: string[] = []
   for (const file of files) {
     checkActive?.()
@@ -1530,7 +1531,7 @@ async function uploadFiles(client: HostClient, botId: string, files: OutgoingFil
       continue
     }
     const id = crypto.randomUUID()
-    await client.upload(botId, id, file.name, file.data, taskId, checkActive)
+    await client.upload(botId, id, file.name, file.data, thread, checkActive)
     cacheAttachment(id, file.data)
     ids.push(id)
   }

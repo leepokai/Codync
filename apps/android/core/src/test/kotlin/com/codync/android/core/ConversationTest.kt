@@ -79,6 +79,17 @@ class ConversationTest {
         assertEquals(buildJsonArray { add("Shared") }, send.copy(pasted = listOf("Shared")).body()["pasted"])
     }
 
+    @Test fun `a pending thread send keeps its displayed thread and nonce on retry`() {
+        val send = PendingSend("n", "b", "Ship it", 1, expectedThreadId = "thread-1")
+        val expected = buildJsonObject {
+            put("botId", "b"); put("taskId", "t1"); put("expectedThreadId", "thread-1")
+            put("text", "Ship it"); put("clientNonce", "n")
+        }
+        assertEquals(expected, send.body(taskId = "t1"))
+        val retry = send.copy(status = SendStatus.Failed, error = "Couldn't send.").copy(status = SendStatus.Sending, error = null)
+        assertEquals(expected, retry.body(taskId = "t1"))
+    }
+
     @Test fun `chat shows final replies permissions notices and users without narration`() {
         assertTrue(entry("user").isChat)
         assertTrue(entry("permission").isChat)

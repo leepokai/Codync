@@ -211,7 +211,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             Modifier.onSizeChanged { headerHeight = it.height }.padding(top = top), showPlan = { planShown = PlanOpen(null) }, openThread = openThread)
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }
             .then(if (inDetails) Modifier else Modifier.imePadding().navigationBarsPadding())) {
-            ThreadFooter(bot, task, state, store, talks, queued, online) { confirming = true }
+            ThreadFooter(bot, task, state, store, threadId, queued, online) { confirming = true }
         }
     }) {
             // In the thread's own chat, the "Work · <title>" line under its cards says nothing new (iOS `WorkThreadLine`).
@@ -261,25 +261,28 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
 }
 
 /**
- * Under the thread: what its agent runs in the background, then the chat's composer writing to it ([talks]), with the
+ * Under the thread: what its agent runs in the background, then the chat's composer writing to it, with the
  * agent it runs on and where it works; else, for a routine's run or another bot's request, why it is read only, and Stop
  * while it runs. [stop] asks first.
  */
-@Composable private fun ThreadFooter(bot: Bot, task: WorkTask, state: AppState, store: AppStore, talks: Boolean, queued: List<Entry>,
+@Composable private fun ThreadFooter(bot: Bot, task: WorkTask, state: AppState, store: AppStore, threadId: String?, queued: List<Entry>,
     online: Boolean, stop: () -> Unit) = Column {
     BackgroundCapsule(task)
-    ThreadBox(bot, task, state, store, talks, queued, online, stop)
+    ThreadBox(bot, task, state, store, threadId, queued, online, stop)
 }
 
-@Composable private fun ThreadBox(bot: Bot, task: WorkTask, state: AppState, store: AppStore, talks: Boolean, queued: List<Entry>,
+@Composable private fun ThreadBox(bot: Bot, task: WorkTask, state: AppState, store: AppStore, threadId: String?, queued: List<Entry>,
     online: Boolean, stop: () -> Unit) {
     val live = task.status.live
     val readOnly = readOnlyLine(task, state.routineRunsTalk)
     val draftKey = threadDraftKey(bot.id, task.id)
-    if (talks) ThreadComposer(state, store, draftKey, task.talkFiles, queued, steer = { store.steerThread(bot.id, task.id, it) },
+    if (task.talk && threadId != null) ThreadComposer(state, store, draftKey, task.talkFiles, queued, steer = { store.steerThread(bot.id, task.id, it) },
         remove = { store.unqueueThread(bot.id, task.id, it) }, edit = { store.recallQueued(it, draftKey, bot.id, task.id) },
         working = live, stop = stop,
-        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state, store) } }, bot = bot) { message, clear -> store.sendToThread(bot.id, task.id, draftKey, message); clear() }
+        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state, store) } }, bot = bot) { message, clear ->
+        store.sendToThread(bot.id, task.id, threadId, draftKey, message)
+        clear()
+    }
     else if (readOnly != null) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
         Text(tr(readOnly), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.tertiary, textAlign = TextAlign.Center)

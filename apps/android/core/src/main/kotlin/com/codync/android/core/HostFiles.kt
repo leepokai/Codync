@@ -14,7 +14,8 @@ class HostFiles(private val call: suspend (String, JsonObject, Long) -> JsonElem
     constructor(channel: EncryptedChannel) : this({ method, body, timeout -> channel.call(method, body, timeout) })
 
     /** [file] in chunks for a later `send`: to [botId]'s chat, or with [taskId] to the thread of that task of the bot's. */
-    suspend fun upload(botId: String, id: String, file: OutgoingFile, taskId: String? = null, progress: (Long) -> Unit = {}) = withContext(Dispatchers.IO) {
+    suspend fun upload(botId: String, id: String, file: OutgoingFile, taskId: String? = null, expectedThreadId: String? = null,
+        progress: (Long) -> Unit = {}) = withContext(Dispatchers.IO) {
         val source = File(file.path)
         require(file.size in 0..MAX_FILE_BYTES && source.length() == file.size && source.isFile) { "The selected file is no longer available. Choose it again." }
         source.inputStream().use { input ->
@@ -33,6 +34,7 @@ class HostFiles(private val call: suspend (String, JsonObject, Long) -> JsonElem
                 require(done || chunk.isNotEmpty()) { "The selected file changed during upload." }
                 call("upload", buildJsonObject {
                     put("botId", botId); taskId?.let { put("taskId", it) }; put("uploadId", id); put("name", file.name)
+                    if (taskId != null) expectedThreadId?.let { put("expectedThreadId", it) }
                     put("offset", offset); put("data", Base64.getEncoder().encodeToString(chunk)); put("done", done)
                 }, 60_000)
                 offset += chunk.size

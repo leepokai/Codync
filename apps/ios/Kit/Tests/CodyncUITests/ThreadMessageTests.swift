@@ -28,7 +28,9 @@ private let thread = WorkThread(botId: "b1", taskId: "i1", threadId: "thread-1")
     #expect(store.threadEntries["thread-1"]?.first?.data.status == "sending")
     // The computer's copy takes its place.
     #expect(await until { store.threadEntries["thread-1"]?.map(\.id) == ["e1"] })
-    #expect(await fake.bodies["send"] == ["botId": "b1", "taskId": "i1", "text": "Also the docs", "clientNonce": "n1"])
+    #expect(await fake.bodies["send"] == [
+        "botId": "b1", "taskId": "i1", "expectedThreadId": "thread-1", "text": "Also the docs", "clientNonce": "n1"
+    ])
     #expect(store.entries.isEmpty)
 }
 
@@ -67,12 +69,16 @@ private let thread = WorkThread(botId: "b1", taskId: "i1", threadId: "thread-1")
     #expect(await until { store.threadEntries["thread-1"]?.first?.data.status == "failed" })
     #expect(store.lastError == refusal)
     let failed = try #require(store.threadEntries["thread-1"]?.first)
+    let first = await fake.bodies["send"]
+    #expect(first?["expectedThreadId"] == "thread-1")
 
-    // Resend goes with the same nonce.
+    // Resend keeps the failed message's thread even if the task now shows another thread.
     await fake.refuse("send", nil)
-    store.retry(failed, in: thread)
+    let refreshed = WorkThread(botId: thread.botId, taskId: thread.taskId, threadId: "thread-2")
+    store.retry(failed, in: refreshed)
     #expect(await until { store.threadEntries["thread-1"]?.map(\.id) == ["e1"] })
-    #expect(await fake.bodies["send"]?["clientNonce"] == "n2")
+    #expect(first?["clientNonce"] == "n2")
+    #expect(await fake.bodies["send"] == first)
 
     await fake.refuse("send", refusal)
     store.send("And again", to: thread, nonce: "n3")
@@ -92,13 +98,23 @@ private let thread = WorkThread(botId: "b1", taskId: "i1", threadId: "thread-1")
         return try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
     }
 
-    store.send("", to: thread, files: [OutgoingFile(name: "shot.png", data: Data([1]))], nonce: "n4")
+    let image = OutgoingFile(name: "shot.png", data: Data(repeating: 1, count: HostClient.uploadChunk + 1))
+    store.send("", to: thread, files: [image], nonce: "n4")
     #expect(store.threadEntries["thread-1"]?.first?.data.attachments?.map(\.name) == ["shot.png"])
     #expect(await until { await fake.calls.contains("send") })
-    let upload = try await json("upload")
-    #expect(upload["botId"] as? String == "b1" && upload["taskId"] as? String == "i1")
+    let uploadBodies = await fake.uploadBodies
+    let uploads = try uploadBodies.map { data in
+        try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+    #expect(uploads.map { $0["offset"] as? Int } == [0, HostClient.uploadChunk])
+    for upload in uploads {
+        #expect(upload["botId"] as? String == "b1")
+        #expect(upload["taskId"] as? String == "i1")
+        #expect(upload["expectedThreadId"] as? String == "thread-1")
+    }
     let send = try await json("send")
     #expect(send["taskId"] as? String == "i1" && send["itemId"] == nil)
+    #expect(send["expectedThreadId"] as? String == "thread-1")
     #expect((send["attachments"] as? [String])?.count == 1)
     #expect(await until { store.outgoingFiles["n4"] == nil })
 
@@ -109,6 +125,20 @@ private let thread = WorkThread(botId: "b1", taskId: "i1", threadId: "thread-1")
     store.outgoingFiles["n5"] = nil
     store.retry(failed, in: thread)
     #expect(store.lastError == "This message's files aren't on this device anymore. Delete it and attach them again.")
+}
+
+@Test func ordinaryChatWritesOmitThreadFields() async throws {
+    let fake = FakeRemote(.ready(.direct))
+    let client = HostClient(transport: fake)
+    let ids = try await client.upload(botId: "b1", files: [OutgoingFile(name: "log.txt", data: Data([1]))])
+    _ = try await client.send(botId: "b1", text: "See the log", clientNonce: "n1", attachments: ids)
+    let bodies = await fake.rawBodies
+    for method in ["send", "upload"] {
+        let data = try #require(bodies[method])
+        let body = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(body["taskId"] == nil)
+        #expect(body["expectedThreadId"] == nil)
+    }
 }
 
 /// A task and a thread go out under their own names only (`minHost` is past the hosts that said `item` and `task`).

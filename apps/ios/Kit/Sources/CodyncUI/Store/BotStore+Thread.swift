@@ -31,9 +31,10 @@ extension BotStore {
             do {
                 // Safe to repeat: the computer answers a nonce it already has with the same entry.
                 let e = try await withLink(replay: true) { client in
-                    let ids = try await self.uploadOutgoing(nonce, botId: thread.botId, taskId: thread.taskId, with: client)
+                    let ids = try await self.uploadOutgoing(nonce, botId: thread.botId, taskId: thread.taskId,
+                                                            expectedThreadId: thread.threadId, with: client)
                     return try await client.send(botId: thread.botId, text: trimmed, clientNonce: nonce, attachments: ids,
-                                                 taskId: thread.taskId)
+                                                 taskId: thread.taskId, expectedThreadId: thread.threadId)
                 }
                 outgoingFiles[nonce] = nil
                 putThreadEntry(e, thread: thread.threadId)
@@ -52,8 +53,12 @@ extension BotStore {
     /// restart) goes again as a new message.
     func resend(_ entry: Entry, to thread: WorkThread, files: [OutgoingFile]) {
         let local = entry.data.clientNonce.map(Entry.localId) == entry.id
-        if local { dropThreadEntry(entry.id, thread: thread.threadId) }
-        send(entry.data.text ?? "", to: thread, files: files, nonce: (local ? entry.data.clientNonce : nil) ?? UUID().uuidString)
+        var destination = thread
+        if local {
+            destination.threadId = entry.botId
+            dropThreadEntry(entry.id, thread: destination.threadId)
+        }
+        send(entry.data.text ?? "", to: destination, files: files, nonce: (local ? entry.data.clientNonce : nil) ?? UUID().uuidString)
     }
 
     /// Whether this computer starts a thread the user asks for; false before hello or on older hosts.

@@ -1046,10 +1046,9 @@ test('restoring a thread drops old history and late replies but keeps the unsent
   assert.deepEqual(await restoredRead, [retained])
   store.resendToThread(thread, pending()!)
   await nextTurn()
-  assert.equal(sends.length, 2)
-  assert.equal(sends[1]!.body.clientNonce, reportNonce)
+  assert.deepEqual(sends.map(({ body }) => [body.expectedThreadId, body.clientNonce]), [[threadId, reportNonce], [threadId, reportNonce]])
   assert.equal(sends[1]!.body.text, reportText)
-  assert.equal(uploads.length, 2)
+  assert.deepEqual(uploads.map(({ expectedThreadId }) => expectedThreadId), [threadId, threadId])
   assert.equal(uploads[1]!.data, uploads[0]!.data)
   sends[1]!.reply({ entry: { ...local, id: 'restored-send', seq: 22, rev: 25, data: { ...local.data, status: 'sent' } } })
   await nextTurn()
@@ -1830,6 +1829,7 @@ test('a transient send failure does not replay on a closed stream before restore
 interface UploadRequest {
   botId?: string
   taskId?: string
+  expectedThreadId?: string
   uploadId: string
   name: string
   data: string
@@ -1894,7 +1894,7 @@ function storeWithDeferredUpload(t: TestContext) {
   return { ...stream, open, reopen, uploads, messages, writes, firstUpload: () => first, confirmedCount: () => prefs.promptsSent.get() - promptsBefore }
 }
 
-function assertUploadedFiles(uploads: UploadRequest[], files: OutgoingFile[], target: Pick<UploadRequest, 'botId' | 'taskId'>) {
+function assertUploadedFiles(uploads: UploadRequest[], files: OutgoingFile[], target: Pick<UploadRequest, 'botId' | 'taskId' | 'expectedThreadId'>) {
   const ids = [...new Set(uploads.map(({ uploadId }) => uploadId))]
   assert.equal(ids.length, files.length)
   let next = 0
@@ -2064,8 +2064,9 @@ test('an existing thread finishes its attachments after an event stream reconnec
   firstUpload().reply({})
   await nextTurn()
 
-  const ids = assertUploadedFiles(uploads, files, thread)
-  assert.deepEqual(messages, [{ method: 'send', body: { ...thread, text: reportText, clientNonce: reportNonce, attachments: ids } }])
+  const target = { ...thread, expectedThreadId: 'thread' }
+  const ids = assertUploadedFiles(uploads, files, target)
+  assert.deepEqual(messages, [{ method: 'send', body: { ...target, text: reportText, clientNonce: reportNonce, attachments: ids } }])
   assert.deepEqual(store.threadEntriesOf('thread').map(({ id }) => id), ['sent-report'])
 })
 

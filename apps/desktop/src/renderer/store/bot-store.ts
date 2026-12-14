@@ -995,10 +995,12 @@ export class BotStore extends BotSync {
     this.threadTranscripts.keepLocal(local)
     this.changed()
     const target = { taskId: thread.taskId, expectedThreadId: threadId }
+    let replacementStream: Readonly<EventStream> | undefined
     void this.withLink(async (c) => {
       const checkActive = () => {
         this.checkMirror(epoch)
         if (!this.holdsThreadSend(local)) throw new Error(trNow('Try again'))
+        if (replacementStream && this.currentEventStream !== replacementStream) throw new Error(trNow('Try again'))
       }
       checkActive()
       const guarded = guardNextAttempt
@@ -1015,6 +1017,7 @@ export class BotStore extends BotSync {
         if (pending) this.outgoingFiles.set(fresh, pending)
         this.forgetThreadSend(nonce)
         nonce = fresh
+        replacementStream = stream
         this.threadTranscripts.keepLocal(local, old.id)
         this.changed()
       }

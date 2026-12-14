@@ -1142,8 +1142,9 @@ test('a thread send receipt arriving before a restore hello preserves the draft'
   assert.equal(store.lastError, null)
 })
 
-for (const source of ['reply', 'stream', 'old stream'] as const) {
+for (const source of ['reply', 'stream', 'old stream', 'interrupted resend'] as const) {
   test(`thread Resend keeps the payload and checks removal on the current link (${source})`, async (t) => {
+    if (source === 'interrupted resend') t.mock.timers.enable({ apis: ['setTimeout'] })
     const writes: { method: string; body: Record<string, unknown> }[] = []
     const replies: DeferredCall<{ entry: Entry }>[] = []
     let history: Entry[] = []
@@ -1201,6 +1202,20 @@ for (const source of ['reply', 'stream', 'old stream'] as const) {
     const nonce = retry.body.clientNonce
     assert.equal(nonce === reportNonce, source === 'old stream')
     if (source === 'old stream') return
+    if (source === 'interrupted resend') {
+      const attempt = writes.slice()
+      await connect(133, 0)
+      retry.reject(new HostError(0, 'Send connection closed'))
+      await nextTurn()
+      t.mock.timers.tick(500)
+      await nextTurn()
+      assert.deepEqual(writes, attempt, 'the replacement cannot replay on a different stream')
+      const pending = store.threadEntriesOf(threadId).at(-1)
+      assert.equal(pending?.data.status, 'failed')
+      assert.equal(pending?.data.clientNonce, nonce, 'an uncertain write keeps its nonce for an explicit retry')
+      assert.deepEqual(pending?.data.attachments, [reportAttachment])
+      return
+    }
 
     send({ type: 'threadEntry', thread: threadId, entry: { ...live, rev: 133 } })
     assert.equal(store.threadEntriesOf(threadId).at(-1)?.data.clientNonce, nonce, 'the old row cannot settle the replacement')

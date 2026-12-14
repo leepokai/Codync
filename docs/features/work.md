@@ -284,7 +284,7 @@ chat's own queue: nothing here is a second copy of it.
   Omitting the field targets the thread the task has when the host handles the write. Older hosts ignore the field.
   All clients retry an unconfirmed send in its original thread and keep its nonce while delivery is uncertain.
   An explicit retry uses a new nonce when the current, caught-up connection still confirms the original entry
-  was removed. A cached removal from an earlier connection cannot authorize that new nonce.
+  was removed. After a reconnect, a remembered removal needs confirmation from current history.
   They use the [strict methods](../reference/compatibility.md) for the send and every upload chunk. If the task moved
   or the host doesn't support safe retries, the text and files stay with the failed message (in the terminal, in the
   composer). An edited draft is a new send.

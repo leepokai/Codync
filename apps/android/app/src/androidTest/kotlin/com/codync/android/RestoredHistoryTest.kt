@@ -57,23 +57,68 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RestoredHistoryTest {
-    @Test fun sharingUsesRetainedHtmlAfterTheEventStreamDrops() = withStore(query = { page() }) {
+    @Test fun sharingTheMatchingCardUsesRetainedHtmlAfterTheEventStreamDrops() = withStore(query = { page() }) {
         val content = "<p>Offline report</p>"
         val report = Artifact("report", BOT, "Offline report", size = content.length.toLong(), sha256 = "cached", updatedAt = 20, rev = 20)
-        withHistoryStream(head = 300, count = 0) {
-            state.first { it.historyStream != null }
-            mutableState.update { it.copy(artifacts = it.artifacts.store(report, content, it.connectionEpoch)) }
-        }
-        assertNull(state.value.historyStream)
-        val shared = CompletableDeferred<File>()
-        assertTrue(shareArtifact(BOT, report.id, report.title) { shared.complete(it) })
-        val file = withTimeout(5_000) { shared.await() }
+        val target = artifactCardAfterDrop(report, content, ArtifactCard(report.id, report.title, report.updatedAt))
+        val reports = mutableListOf<AnalyticsEvent>()
+        val key = state.value.artifactScope().actionKey("share-artifact:${report.id}")
+        var shared: File? = null
+        assertTrue(shareArtifact(BOT, target, { reports += it }) { shared = it })
+        actions[key]?.join()
+        val file = requireNotNull(shared)
         try {
             assertEquals("Offline report.html", file.name)
             assertEquals(content, withContext(Dispatchers.IO) { file.readText() })
+            assertEquals(listOf(AnalyticsEvent.ArtifactOfflineExportUsed), reports)
         } finally {
             withContext(Dispatchers.IO) { file.parentFile?.deleteRecursively() }
         }
+        var failed: File? = null
+        try {
+            assertTrue(shareArtifact(BOT, target, { reports += it }) { failed = it; throw IOException("No share sheet") })
+            actions[key]?.join()
+            assertEquals("No share sheet", state.value.error)
+            assertEquals(listOf(AnalyticsEvent.ArtifactOfflineExportUsed), reports)
+        } finally {
+            withContext(Dispatchers.IO) { failed?.parentFile?.deleteRecursively() }
+        }
+    }
+
+    @Test fun sharingANewerCardDoesNotExportTheEarlierHtmlOffline() = withStore(query = { page() }) {
+        val content = "<p>Earlier report</p>"
+        val report = Artifact("report", BOT, "Earlier report", size = content.length.toLong(), sha256 = "cached", updatedAt = 20, rev = 20)
+        val target = artifactCardAfterDrop(report, content, ArtifactCard(report.id, "Newer report", 21))
+        var shared: File? = null
+        val reports = mutableListOf<AnalyticsEvent>()
+        try {
+            assertEquals(report, state.value.artifacts.details[report.id])
+            assertEquals(content, state.value.artifacts.html[report.id]?.text)
+            assertTrue(shareArtifact(BOT, target, { reports += it }) { shared = it })
+            actions[state.value.artifactScope().actionKey("share-artifact:${report.id}")]?.join()
+            assertNull(shared)
+            assertTrue(reports.isEmpty())
+            assertEquals("Connect to this computer to open the artifact", state.value.error)
+        } finally {
+            withContext(Dispatchers.IO) { shared?.parentFile?.deleteRecursively() }
+        }
+    }
+
+    private suspend fun AppStore.artifactCardAfterDrop(report: Artifact, html: String, card: ArtifactCard): OpenArtifact {
+        val target = withHistoryStream(head = 300, count = 0) { events ->
+            state.first { it.historyStream != null }
+            mutableState.update { it.copy(artifacts = it.artifacts.store(report, html, it.connectionEpoch)) }
+            val entry = row(301).copy(kind = "agent", data = buildJsonObject {
+                put("final", true)
+                put("artifact", WireJson.encodeToJsonElement(card))
+            })
+            events.send(buildJsonObject { put("type", "entry"); put("entry", WireJson.encodeToJsonElement(entry)) })
+            val mirrored = state.first { it.entries.any { row -> row.id == entry.id } }
+            val shown = mirrored.entries.first { it.id == entry.id }
+            OpenArtifact(shown.botId, requireNotNull(shown.artifact), shown.id, mirrored.artifactEpoch)
+        }
+        assertNull(state.value.historyStream)
+        return target
     }
 
     @Test fun aLibraryReadRefreshesCardsAfterReconnectWithoutRewinding() = withStore(query = { page() }) {

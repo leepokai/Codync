@@ -55,9 +55,10 @@ import com.kyant.shapes.RoundedRectangle
                             when (item) {
                                 is LibraryItem.ArtifactItem -> {
                                     val artifact = item.artifact
-                                    ArtifactRow(artifact, { open(OpenArtifact(bot.id, artifact.id, artifact.title, artifact.entryId)) },
+                                    val target = OpenArtifact(artifact, epoch)
+                                    ArtifactRow(artifact, { open(target) },
                                         { naming = Naming("Rename artifact", artifact.title) { store.renameArtifact(bot.id, artifact.id, it) } }) {
-                                        store.shareArtifact(bot.id, artifact.id, artifact.title)
+                                        store.shareArtifact(bot.id, target)
                                     }
                                 }
                                 is LibraryItem.FileItem -> FileRow(item, bot.id, state, store) { preview = PreviewTarget(item.entryId, item.file) }

@@ -59,6 +59,7 @@ internal sealed class AnalyticsEvent(val name: String) {
     data object ChatHistoryPageDiscardedAfterReset : AnalyticsEvent("chat_history_page_discarded_after_reset")
     data object ChatPageRestoreReset : AnalyticsEvent("chat_page_restore_reset")
     data object LibraryTitleRevisionRegressed : AnalyticsEvent("library_title_revision_regressed")
+    data object ArtifactOfflineExportUsed : AnalyticsEvent("artifact_offline_export_used")
     data object ThreadSendHistoryObservationReset : AnalyticsEvent("thread_send_history_observation_reset")
     data object ThreadSendReplyDiscardedAfterReset : AnalyticsEvent("thread_send_reply_discarded_after_reset")
     data object ThreadSendReceiptRevoked : AnalyticsEvent("thread_send_receipt_revoked")

@@ -913,6 +913,8 @@ function recordArtifactOpens(t: TestContext) {
 
 test('artifact exports use matching HTML offline and recheck it after reconnect', { timeout: 5000 }, async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
+  const track = t.mock.method(analytics, 'track', (_event: AnalyticsEvent) => {})
+  const exportsReported = () => track.mock.calls.map(({ arguments: [event] }) => event).filter((event) => event.event === 'artifact_offline_export_used')
   const original = artifactVersion('Offline report', 20, 20)
   const updated = artifactVersion('Updated while away', 21, 21)
   const latest = artifactVersion('Published just before disconnect', 22, 22)
@@ -934,6 +936,7 @@ test('artifact exports use matching HTML offline and recheck it after reconnect'
   })
   await connect(20, 0)
   await store.artifacts.openInBrowser(store.client, original.artifact)
+  assert.deepEqual(exportsReported(), [])
   drop()
   await nextTurn()
   assert.equal(store.artifacts.connection, null)
@@ -944,6 +947,19 @@ test('artifact exports use matching HTML offline and recheck it after reconnect'
     file: { id: original.artifact.id, name: 'Offline report.html', size: original.size, sha256: original.artifact.sha256 },
     html: '<p>Offline report</p>',
   }])
+  const offlineReports = [{ event: 'artifact_offline_export_used' }, { event: 'artifact_offline_export_used' }]
+  assert.deepEqual(exportsReported(), offlineReports)
+
+  const cancelSave = t.mock.method(window.codync.files, 'begin', async () => null)
+  await store.artifacts.save(store.client, original.artifact)
+  cancelSave.mock.restore()
+  const failSave = t.mock.method(window.codync.files, 'finish', async () => { throw new Error('Write failed') })
+  await assert.rejects(store.artifacts.save(store.client, original.artifact), /Write failed/)
+  failSave.mock.restore()
+  const failOpen = t.mock.method(window.codync.artifacts, 'openInBrowser', async () => { throw new Error('Browser unavailable') })
+  await assert.rejects(store.artifacts.openInBrowser(store.client, original.artifact), /Browser unavailable/)
+  failOpen.mock.restore()
+  assert.deepEqual(exportsReported(), offlineReports)
 
   reply = updated
   const reconnected = nextStream()
@@ -962,6 +978,7 @@ test('artifact exports use matching HTML offline and recheck it after reconnect'
   assert.equal(reads, 2)
   assert.equal(saved.length, 1)
   assert.equal(opened.length, 3)
+  assert.deepEqual(exportsReported(), offlineReports)
 })
 
 test('a rewind shows an older artifact title and reads its HTML again', { timeout: 5000 }, async (t) => {

@@ -125,7 +125,7 @@ export class Artifacts {
   /** Saves the artifact's newest HTML where the user picks (the native Save dialog). */
   async save(client: HostClient | null, artifact: Artifact) {
     const epoch = this.epoch
-    const html = await this.newest(client, artifact)
+    const { html, offline } = await this.newest(client, artifact)
     this.checkExport(artifact.id, html, epoch)
     const title = this.byId.get(artifact.id)?.title ?? artifact.title
     const name = `${title.replace(/[/\\\x00-\x1f\x7f]/g, '-').slice(0, 190)}.html`
@@ -138,6 +138,7 @@ export class Artifacts {
       }
       this.checkExport(artifact.id, html, epoch)
       await window.codync.files.finish(handle)
+      if (offline) analytics.track({ event: 'artifact_offline_export_used' })
     } finally {
       await window.codync.files.cancel(handle).catch(console.error)
     }
@@ -146,17 +147,18 @@ export class Artifacts {
   /** Opens the artifact's newest HTML in this computer's browser. */
   async openInBrowser(client: HostClient | null, artifact: Artifact) {
     const epoch = this.epoch
-    const html = await this.newest(client, artifact)
+    const { html, offline } = await this.newest(client, artifact)
     this.checkExport(artifact.id, html, epoch)
     await window.codync.artifacts.openInBrowser(artifact.id, html.bytes)
+    if (offline) analytics.track({ event: 'artifact_offline_export_used' })
   }
 
   /** The artifact's newest HTML, read when it isn't here yet. */
-  private async newest(client: HostClient | null, artifact: Artifact): Promise<ArtifactHTML> {
+  private async newest(client: HostClient | null, artifact: Artifact): Promise<{ html: ArtifactHTML; offline: boolean }> {
     const cached = this.html.get(artifact.id)
-    if (cached && this.canExport(artifact.id, cached)) return cached
+    if (cached && this.canExport(artifact.id, cached)) return { html: cached, offline: this.client === null }
     if (!client || client !== this.client) throw new Error(trNow('Connect to this computer to open the artifact'))
-    return this.fetch(client, artifact.botId, artifact.id)
+    return { html: await this.fetch(client, artifact.botId, artifact.id), offline: false }
   }
 
   private current(id: string, updatedAt = 0) {

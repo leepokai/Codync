@@ -29,16 +29,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.codync.android.core.Artifact
+import com.codync.android.core.ArtifactCard
 import com.codync.android.core.Bot
 import com.codync.android.core.artifactDraftKey
 import com.codync.android.core.artifactQuote
 import com.codync.android.design.*
 
-/**
- * The artifact a viewer shows, with what's known before its details arrive: a title, and the card to reply to. `botId`: the
- * bot that owns it, not always the chat's (a group member's Library, from the group).
- */
-internal data class OpenArtifact(val botId: String, val id: String, val title: String, val entryId: String?)
+/** The card or Library row that opened the viewer, scoped to the mirror it came from. */
+internal data class OpenArtifact(val botId: String, val card: ArtifactCard, val entryId: String?, val epoch: Int) {
+    constructor(artifact: Artifact, epoch: Int) : this(
+        artifact.botId, ArtifactCard(artifact.id, artifact.title, artifact.updatedAt), artifact.entryId, epoch,
+    )
+    val id get() = card.id
+}
 
 /**
  * `content` over everything while `open` is set, sliding up like a full-screen cover; it keeps its artifact while it slides
@@ -64,13 +68,15 @@ internal data class OpenArtifact(val botId: String, val id: String, val title: S
 @Composable internal fun ArtifactViewer(open: OpenArtifact, bot: Bot, state: AppState, store: AppStore, close: () -> Unit) {
     val artifacts = state.artifacts
     val artifact = artifacts.details[open.id]
-    val title = artifact?.title ?: open.title
-    val newest = artifacts.newest(open.id)
     val epoch = state.artifactEpoch
+    val target = if (open.epoch == epoch) open else artifact?.let { OpenArtifact(it, epoch) }
+    val announced = target?.card?.updatedAt ?: 0
+    val title = target?.card?.let(artifacts::title).orEmpty()
+    val newest = artifacts.newest(open.id, announced)
     val connected = state.historyStream != null
-    val needsRead = artifacts.needsRead(open.id, connection = state.connectionEpoch)
+    val needsRead = artifacts.needsRead(open.id, announced, state.connectionEpoch)
     LaunchedEffect(open.id, newest, needsRead, state.artifactScope(), connected) {
-        if (connected && needsRead) store.loadArtifact(bot.id, open.id)
+        if (connected && needsRead) store.loadArtifact(bot.id, open.id, announced)
     }
     var naming by remember(open.id, epoch) { mutableStateOf<Naming?>(null) }
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Artifact))
@@ -84,7 +90,7 @@ internal data class OpenArtifact(val botId: String, val id: String, val title: S
                 naming = Naming("Rename artifact", title) { store.renameArtifact(bot.id, open.id, it) }
             }, style = Type.body.semibold,
                 color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }, { HeaderButton("square.and.arrow.up", "Share artifact") { store.shareArtifact(bot.id, open.id, title) } })
+        }, { HeaderButton("square.and.arrow.up", "Share artifact") { target?.let { store.shareArtifact(bot.id, it) } } })
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             val html = artifacts.html[open.id]?.text
             val failure = artifacts.failures[open.id]
@@ -98,7 +104,7 @@ internal data class OpenArtifact(val botId: String, val id: String, val title: S
         }
         // No card (another bot's request published it): nothing a message could reply to. A card in another chat of the
         // bot's (its own, or a group's) still takes a message from this one (`chat::replies`).
-        val quote = (artifact?.entryId ?: open.entryId)?.let { artifactQuote(it, bot.id, open.id, title) }
+        val quote = (artifact?.entryId ?: target?.entryId)?.let { artifactQuote(it, bot.id, open.id, title) }
         if (quote != null) MessageComposer(bot, state, store, onCall = null, replyTo = quote, about = title, draftKey = artifactDraftKey(bot.id, open.id))
     }
     NameDialog(naming, "Artifact title", { naming = null })

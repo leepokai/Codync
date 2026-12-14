@@ -15,6 +15,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Antigravity 新增 Turbo（agy 官方的 --dangerously-skip-permissions）。Codync 不再代它按「允許」：Bypass permissions 的 bot 改用 Turbo，不能用的改回預設模式。
 - Codex bot 設成「問我」時照 Codex 自己的模式開始；Codex 的選擇題和使用工具前的詢問會出現成卡片。
 - 修正：以 / 指令開頭的訊息換行後縮排錯位。
+- 重送 thread 訊息時，舊版 Host 若無法確認原本的 thread，App 會保留訊息和附件並提示你更新。
 ### en-US
 - Android finds approval cards again after a backup restore.
 - macOS and Linux plans are read-only in the OS sandbox; Antigravity plans save again.
@@ -22,6 +23,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Antigravity has Turbo; Codync no longer auto-approves its requests.
 - Codex Ask me uses Codex's own mode; questions and tool approvals appear as cards.
 - Fixed indentation for wrapped / commands.
+- Thread resends keep your message and files if the computer needs an update.
 
 ## 2.62.0
 ### zh-Hant

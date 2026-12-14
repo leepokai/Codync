@@ -88,47 +88,75 @@ pub(crate) enum Ran {
 }
 
 /// Puts back `locks` (from [`ready`]), reports what the agent of bot `bot` had changed (count only), and tells the
-/// user in `bot`'s chat which files went back. Only where the kernel can't block those writes (Linux): a change the
-/// user or another agent made to one of them meanwhile is undone too, which the notice says.
+/// user in `bot`'s chat which files went back, and which couldn't. Only where the kernel can't block those writes
+/// (Linux): a change the user or another agent made to one of them meanwhile is undone too, which the notice says.
 pub(crate) async fn restore(hub: &Hub, bot: &str, locks: Arc<Snapshot>, ran: Ran) {
     if locks.is_empty() {
         return;
     }
-    let changed = tokio::task::spawn_blocking(move || locks.restore()).await.unwrap_or_default();
-    if changed.is_empty() {
+    let restored = tokio::task::spawn_blocking(move || locks.restore()).await.unwrap_or_default();
+    if restored.is_empty() {
         return;
     }
-    tracing::warn!(bot, count = changed.len(), "a sandboxed agent changed locked files; they were put back");
-    crate::analytics::sandbox_lock_restored(hub, changed.len());
-    let text = put_back(&changed, dirs::home_dir().as_deref());
-    let mut data = serde_json::json!({"text": text, "style": crate::agent::bot::NoticeStyle::Info});
-    if ran == Ran::Side {
-        data["side"] = true.into();
+    tracing::warn!(
+        bot,
+        put_back = restored.put_back.len(),
+        failed = restored.failed.len(),
+        "a sandboxed agent changed locked files"
+    );
+    crate::analytics::sandbox_lock_restored(hub, restored.put_back.len() + restored.failed.len());
+    for data in notices(&restored, dirs::home_dir().as_deref(), ran) {
+        hub.add_entry(&crate::store::Lane::main(bot), crate::store::EntryKind::Notice, hub.store.live_turn(bot), &data);
     }
-    let lane = crate::store::Lane::main(bot);
-    hub.add_entry(&lane, crate::store::EntryKind::Notice, hub.store.live_turn(bot), &data);
 }
 
-/// Files [`restore`] names at most; the rest are counted.
+/// Files a notice of [`restore`] names at most; the rest are counted.
 const NAMED: usize = 5;
 
-/// The notice for locked files put back after a sandboxed agent changed them: which ones (under `home` as `~`), and
-/// that a change made to them meanwhile from outside the sandbox was undone too.
-fn put_back(changed: &[std::path::PathBuf], home: Option<&Path>) -> String {
+/// The chat notices for what [`restore`] found: the files put back (info), and those it couldn't put back (error),
+/// each named under `home` as `~`. A side question's (`ran`) stay out of every session (`side: true`).
+fn notices(restored: &codync_sandbox::Restored, home: Option<&Path>, ran: Ran) -> Vec<serde_json::Value> {
+    use crate::agent::bot::NoticeStyle;
+    let back = (!restored.put_back.is_empty()).then(|| {
+        let files = if restored.put_back.len() == 1 { "a settings file" } else { "settings files" };
+        let text = format!(
+            "The sandbox put back {files} the agent changed, which runs outside the sandbox later: {}. A change you \
+             or another agent made to them while it ran was undone too.",
+            named(&restored.put_back, home)
+        );
+        (text, NoticeStyle::Info)
+    });
+    let failed = (!restored.failed.is_empty()).then(|| {
+        let text = format!(
+            "The sandbox couldn't put back what the agent changed in {}, which runs outside the sandbox later. Check \
+             them before the agent or another program reads them.",
+            named(&restored.failed, home)
+        );
+        (text, NoticeStyle::Error)
+    });
+    back.into_iter()
+        .chain(failed)
+        .map(|(text, style)| {
+            let mut data = serde_json::json!({"text": text, "style": style});
+            if ran == Ran::Side {
+                data["side"] = true.into();
+            }
+            data
+        })
+        .collect()
+}
+
+/// `paths` joined, under `home` as `~`, at most [`NAMED`] of them and then a count of the rest.
+fn named(paths: &[std::path::PathBuf], home: Option<&Path>) -> String {
     let name = |p: &std::path::PathBuf| match home.and_then(|h| p.strip_prefix(h).ok()) {
         Some(rest) => format!("~/{}", rest.display()),
         None => p.display().to_string(),
     };
-    let mut names: Vec<String> = changed.iter().take(NAMED).map(name).collect();
-    if changed.len() > NAMED {
-        names.push(format!("{} more", changed.len() - NAMED));
+    let mut names: Vec<String> = paths.iter().take(NAMED).map(name).collect();
+    if paths.len() > NAMED {
+        names.push(format!("{} more", paths.len() - NAMED));
     }
-    let files = if changed.len() == 1 { "a settings file" } else { "settings files" };
-    format!(
-        "The sandbox put back {files} the agent changed, which runs outside the sandbox later: {}. A change you or \
-         another agent made to them while it ran was undone too.",
-        names.join(", ")
-    )
+    names.join(", ")
 }
 
 /// Readies a sandboxed start of `cfg`'s agent: adds to its launch environment `env` what turns its own sandbox off,
@@ -346,13 +374,31 @@ mod tests {
     #[test]
     fn the_put_back_notice_names_the_files_under_the_home_and_counts_the_rest() {
         let home = Path::new("/home/u");
-        let one = put_back(&[home.join(".claude/settings.json")], Some(home));
-        assert!(one.starts_with("The sandbox put back a settings file"), "{one}");
-        assert!(one.contains("~/.claude/settings.json") && one.contains("undone too"), "{one}");
+        let one = codync_sandbox::Restored { put_back: vec![home.join(".claude/settings.json")], failed: vec![] };
+        let [notice] = &notices(&one, Some(home), Ran::Thread)[..] else { panic!("one notice") };
+        let text = notice["text"].as_str().unwrap();
+        assert!(text.starts_with("The sandbox put back a settings file"), "{text}");
+        assert!(text.contains("~/.claude/settings.json") && text.contains("undone too"), "{text}");
+        assert_eq!(notice["style"], "info");
+        assert!(notice.get("side").is_none(), "a thread's notice is in its session");
         let many: Vec<_> = (0..7).map(|i| PathBuf::from(format!("/etc/x{i}"))).collect();
-        let text = put_back(&many, Some(home));
-        assert!(text.contains("settings files") && text.contains("/etc/x4, 2 more"), "{text}");
-        assert!(!text.contains("/etc/x5"), "{text}");
+        let text = named(&many, Some(home));
+        assert!(text.ends_with("/etc/x4, 2 more") && !text.contains("/etc/x5"), "{text}");
+    }
+
+    #[test]
+    fn a_file_the_sandbox_couldnt_put_back_is_an_error_not_named_as_put_back() {
+        let home = Path::new("/home/u");
+        let restored = codync_sandbox::Restored {
+            put_back: vec![home.join(".claude/settings.json")],
+            failed: vec![home.join(".codex/config.toml")],
+        };
+        let [back, failed] = &notices(&restored, Some(home), Ran::Side)[..] else { panic!("two notices") };
+        assert!(!back["text"].as_str().unwrap().contains("config.toml"), "{back}");
+        let text = failed["text"].as_str().unwrap();
+        assert!(text.starts_with("The sandbox couldn't put back") && text.contains("~/.codex/config.toml"), "{text}");
+        assert_eq!(failed["style"], "error");
+        assert!(back["side"] == true && failed["side"] == true, "a side question's notices stay out of sessions");
     }
 
     #[cfg(unix)]

@@ -124,7 +124,7 @@ exec'ing into `bwrap`); CI runs it under bubblewrap. On Windows `sandbox-run` do
 starts the agent in the MXC container, waits and exits with its code, and must run in the signed-in user's session
 (the host does, from its sign-in Run entry); the host doesn't use it there yet. The host keeps the `Snapshot` of the
 locked paths and restores them after each turn and when the agent exits (Linux), and then says so in the chat
-(`sandbox::restore`: a notice naming the files, `side: true` for a side question's). Known limit, accepted by the
+(`sandbox::restore`: a notice naming the files, and an error notice naming any it couldn't put back; `side: true` for a side question's). Known limit, accepted by the
 owner (2026-12-14): the restore compares with the snapshot, not who wrote, so a change the user or another agent made
 to one of those files while the sandboxed agent ran (a plan thread's turn, a side question waiting on a card) is undone
 too; the notice says so. macOS (Seatbelt refuses those writes) never restores.

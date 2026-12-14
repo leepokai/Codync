@@ -51,7 +51,7 @@ and the same mechanism per OS. Where it differs:
 
 | Setting | Default | Example |
 |---|---|---|
-| **Sandbox for outside sources** (switch) | on, where this computer supports it | turned off: app X can no longer make this bot act, only list and read |
+| **Outside sources** (one choice of three): **Sandboxed**, **Not isolated**, **Off** | Sandboxed, where this computer supports it | Off: app X can no longer make this bot act, only list and read. Not isolated: app X's threads run as today, outside the sandbox |
 | **Also on this computer** (outside only / everything) | outside only | everything: your own chat and threads may change only the listed folders too |
 | **Writable folders** | the bot's project and its own folder (listed, not removable); more can be added | add `~/notes` so the bot can keep notes |
 | Locked (not settable) | git hooks and config, agent settings, editor tasks, login items; for an outside turn also the bot's memory and instruction files | an app's thread can't change `.git/hooks/pre-commit` or the bot's `MEMORY.md` |
@@ -61,7 +61,7 @@ and the same mechanism per OS. Where it differs:
 
 ## By source
 
-| Source → where it enters | Policy | The bot's sandbox is off |
+| Source → where it enters | Policy (Sandboxed) | Off |
 |---|---|---|
 | An app (Ask, Auto or Allow) → `thread_launch` | the outside profile: the thread's folder and its `.git` writable, plus the user's folders; a token scoped to the thread | refused (`sandbox_off`); Read still works |
 | An app → `message_bot` | the whole two-bot conversation (`groupchat-*`, its own process) runs the outside profile | refused |
@@ -98,23 +98,27 @@ Stated in the docs and in the setting's disclosure:
   text makes the bot's agent do.
 - **Loopback and local daemons stay open** ([decided](codync-sandbox.md#decided)).
 
-## Turning it off
+## Off and Not isolated
 
-The user may turn the sandbox off for outside sources. The plan's defaults, each an [open decision](#open-decisions):
+The setting has three choices. **Sandboxed** runs outside work as above. **Off** is the gate: outside sources can't
+make the bot act (refused `sandbox_off`, Read still works), and nothing runs unsandboxed. **Not isolated** lets the
+user run outside work without the sandbox, as today, after a plain statement of the risk. The plan's defaults for
+Not isolated, each an [open decision](#open-decisions):
 
-- The switch shows what turning off allows, in concrete words: "An outside app's thread will run with your full
+- Choosing it shows what it allows, in concrete words: "An outside app's thread will run with your full
   account: it can read and change any file you can, including other projects and keys, and run any command."
-- Turning it off asks once more (a system confirmation).
-- While off, the bot and every outside thread on it show "Not isolated".
-- Turning it off doesn't widen anything by itself: outside calls at Auto or Ask keep their ceilings.
+- Choosing it asks once more (a system confirmation).
+- While chosen, the bot and every outside thread on it show "Not isolated".
+- It doesn't widen anything else: outside calls at Auto or Ask keep their ceilings.
+- An unsupported computer offers Off and Not isolated only.
 
 ## What the MCP API says
 
 Proposed: every call that starts or reaches a turn (`thread_launch`, `thread_send`, `message_bot`) returns
-`sandbox: {state: "full" | "partial" | "off" | "unsupported", reason?}` and the `level` the call acts at. Not the
+`sandbox: {state: "full" | "partial" | "notIsolated" | "unsupported", reason?}` (a bot set to Off refuses the call) and the `level` the call acts at. Not the
 writable or hidden paths: the list is itself information an outside caller doesn't need. `bot_list` carries the same
 `sandbox` per bot, so a caller can check before it asks. The tool descriptions say outside work runs sandboxed. A call
-on a bot whose sandbox is off returns a `warning` saying so.
+on a bot set to Not isolated returns a `warning` saying so.
 
 ## Order
 
@@ -133,10 +137,11 @@ on a bot whose sandbox is off returns a `warning` saying so.
 
 Recommended answers in bold; "owner" where it waits for the owner.
 
-1. The switch is a gate (off: outside sources can't make the bot act)? On or off by default? **A gate, on by
-   default**: off by default would stop every app at Auto today.
+1. The setting's choices and default: Sandboxed / Not isolated / Off? **All three, Sandboxed by default**: Off by
+   default would stop every app at Auto today; Not isolated is the owner's "turn it off with the risk stated".
 2. Does Allow run sandboxed too? **Yes**: Allow on one bot isn't Allow on the whole computer.
-3. Unsupported: refuse, fall back to Ask, or let the user choose? **Refuse, Read still works**. Cost: Windows service
+3. Unsupported: refuse, fall back to Ask, or let the user choose? **Refuse by default (Off), with Not isolated
+   offered**; Read still works. Cost: Windows service
    mode and agents like Hermes take no outside work.
 4. Your own other computers (network rule `allow`) too? **Yes, one rule**; with the default on, little changes.
 5. An "also on this computer" choice? **Yes, default outside only.**
@@ -145,13 +150,13 @@ Recommended answers in bold; "owner" where it waits for the owner.
 8. User-added hidden paths (`.env`) in v1? **Not yet; with the network allow list.**
 9. Unverified agents (Cursor, custom commands)? **Allowed, marked unverified.**
 10. #1036 as it is, or changed to refuse first? **As it is; part 3 changes it to refuse.**
-11. Where is it turned off: per bot, per app, or per app × bot? **Per bot** (owner): one switch where the agent runs;
-    per app is [app-to-app rules](trust-domains.md#app-to-app-access-rules)' job.
-12. The disclosure: how concrete, a second confirmation, a lasting "Not isolated" mark, and lowering outside levels
-    when off? **Concrete examples, a second confirmation, the lasting mark; no automatic lowering** (owner).
+11. Where Not isolated or Off is set: per bot, per app, or per app × bot? **Per bot** (owner): one setting where the
+    agent runs; per app × bot would be a column on today's app → bot access rows, if asked later.
+12. Not isolated's disclosure: how concrete, a second confirmation, a lasting "Not isolated" mark, and lowering outside
+    levels while chosen? **Concrete examples, a second confirmation, the lasting mark; no automatic lowering** (owner).
 13. Which sources: app threads only, or also `message_bot` conversations, other computers and cloud assistants?
     **All outside sources; this computer stays out by default.**
 14. What the API returns: a boolean, or full / partial / off / unsupported with a reason? Writable and hidden paths
     (more detail is itself a leak)? The tools it may use? Checkable before a call? In the tool descriptions? A warning
     when off? **The state with a reason, the level, no paths, no tool list (the level implies it), `bot_list` before a
-    call, a line in the descriptions, a warning when off.**
+    call, a line in the descriptions, a warning when Not isolated.**

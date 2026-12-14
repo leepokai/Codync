@@ -182,8 +182,8 @@ pub(crate) fn npm_cache() -> PathBuf {
 }
 
 /// The git folder of the repository `dir` is in, where its commits, index and hooks go: the `.git` folder in `dir` or
-/// the nearest folder above it that has one, or for a worktree (its `.git` a file, `gitdir: <common>/worktrees/<name>`)
-/// the common one.
+/// the nearest folder above it that has one, or where that `.git` is a file (`gitdir: <dir>`) the folder it names: a
+/// submodule's own (`<parent>/.git/modules/<name>`), or a worktree's common one (named by `<dir>/commondir`).
 fn git_dir(dir: &Path) -> Option<PathBuf> {
     let (top, dot_git) = dir.ancestors().map(|a| (a, a.join(".git"))).find(|(_, git)| git.exists())?;
     if dot_git.is_dir() {
@@ -192,11 +192,7 @@ fn git_dir(dir: &Path) -> Option<PathBuf> {
     let text = std::fs::read_to_string(&dot_git).ok()?;
     let gitdir = PathBuf::from(text.strip_prefix("gitdir:")?.trim());
     let gitdir = if gitdir.is_absolute() { gitdir } else { top.join(gitdir) };
-    // `<common>/worktrees/<name>`, or what its `commondir` file names.
-    let common = std::fs::read_to_string(gitdir.join("commondir"))
-        .map(|c| gitdir.join(c.trim()))
-        .ok()
-        .or_else(|| gitdir.parent()?.parent().map(Path::to_path_buf))?;
+    let common = std::fs::read_to_string(gitdir.join("commondir")).map_or(gitdir.clone(), |c| gitdir.join(c.trim()));
     common.canonicalize().ok()
 }
 
@@ -247,6 +243,7 @@ mod tests {
         let root = scratch("app-thread");
         let common = root.join("repo/.git");
         std::fs::create_dir_all(common.join("worktrees/t1")).unwrap();
+        std::fs::write(common.join("worktrees/t1/commondir"), "../..\n").unwrap();
         std::fs::write(common.join("HEAD"), "ref: refs/heads/main\n").unwrap();
         let worktree = root.join("t1");
         std::fs::create_dir_all(&worktree).unwrap();
@@ -302,6 +299,24 @@ mod tests {
         std::fs::write(tree.join(".git"), format!("gitdir: {}\n", common.join("worktrees/t1").display())).unwrap();
         assert_eq!(git_dir(&tree), Some(common.canonicalize().unwrap()));
         assert_eq!(git_dir(&root.join("repo")), Some(common.canonicalize().unwrap()), "a main checkout's own");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_submodules_own_git_folder_is_where_its_commits_go() {
+        let root = scratch("submodule");
+        let module = root.join("repo/.git/modules/lib");
+        std::fs::create_dir_all(&module).unwrap();
+        std::fs::write(module.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        let tree = root.join("repo/lib");
+        std::fs::create_dir_all(&tree).unwrap();
+        std::fs::write(tree.join(".git"), "gitdir: ../.git/modules/lib\n").unwrap();
+        assert_eq!(git_dir(&tree), Some(module.clone()), "not the parent's `.git`, whose `modules` is locked");
+        let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", &tree.to_string_lossy());
+        cfg.backend = "claude".into();
+        let policy = build(Profile::AppThread, &cfg, &[], None);
+        assert!(policy.writable.contains(&module));
+        assert!(policy.locked.contains(&module.join("hooks")) && policy.locked.contains(&module.join("config")));
         std::fs::remove_dir_all(&root).unwrap();
     }
 

@@ -777,13 +777,10 @@ bot's threads (a thread the bot handed out reaches another bot through its chat,
 thread can't call it: its ceiling holds it back, and its task isn't the chat's), and never
 threads without a bot, which don't talk to each other at all (`peer::takes_part`; refused as `excluded`).
 
-Each thread works at one access level, as a cap (`peer::level`), the same one an app's call sees it at
-(`external::level_of`, [MCP](mcp-access.md)): an app's thread at the level the user gave that app
-(`Task::started_by`), any other at Allow, whatever its agent's mode: it runs under no ceiling (`access_of`), so it
-may call what an app's thread may not (`ask_chat`, `edit_memory`, a routine's run its `routines` and `team` tools). A
-thread reaches only threads at its own level or below: one above it isn't listed and refuses its message (`above`,
-without naming the thread), so an app's thread can't have a thread at a higher level, or one without a ceiling, act
-for it. A message down can't ask for an answer (`one_way`): the thread below couldn't send one. These are
+Each thread works at one access level (`peer::level`, the same as `external::level_of`): an app's thread at its
+app's, any other at Allow. A thread reaches only threads at its own level or below (`above` otherwise, without naming
+the thread), and a message down can't ask for an answer (`one_way`). The levels and what runs at which:
+[permissions](../architecture/permissions.md#who-talks-to-whom). These are
 host checks, a boundary, not a brake: unlike the limit below they can't be turned off. So the ceiling an app's thread
 works under (`Ceilings`) doesn't hold a thread's own `tell_thread` and `work_status` (`api::bots`).
 **Limit messages between threads** (`limits.threadMessages`, off by default, 20 a task) refuses a task's messages

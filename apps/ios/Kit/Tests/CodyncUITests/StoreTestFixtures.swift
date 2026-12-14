@@ -86,10 +86,19 @@ actor FakeRemote: RemoteTransport {
     var hasHeldThreadSend: Bool { heldThreadSend != nil }
     private var threadEntries = #"{"entries":[]}"#
     private var recallAnswer = "{}"
+    private var holdsRecall = false
+    private var heldRecall: CheckedContinuation<Data, Error>?
+    var hasHeldRecall: Bool { heldRecall != nil }
 
     func holdNextThreadSend() { holdsThreadSend = true }
     func setThreadEntries(_ json: String) { threadEntries = json }
     func setRecallAnswer(_ json: String) { recallAnswer = json }
+    func holdNextRecall() { holdsRecall = true }
+    func answerRecall(_ result: Result<String, HostError>) {
+        let reply = heldRecall
+        heldRecall = nil
+        reply?.resume(with: result.map { Data($0.utf8) }.mapError { $0 as Error })
+    }
     func answerThreadSend(_ json: String) {
         heldThreadSend?.resume(returning: Data(json.utf8))
         heldThreadSend = nil
@@ -100,6 +109,13 @@ actor FakeRemote: RemoteTransport {
         guard holdsThreadSend else { return reply }
         holdsThreadSend = false
         return await withCheckedContinuation { heldThreadSend = $0 }
+    }
+
+    private func recallMessage(_ body: Data) async throws -> Data {
+        let reply = try respond("recallQueued", body)
+        guard holdsRecall else { return reply }
+        holdsRecall = false
+        return try await withCheckedThrowingContinuation { heldRecall = $0 }
     }
 
     private var holdsThreadUpload = false
@@ -248,6 +264,7 @@ actor FakeRemote: RemoteTransport {
         if method == "setUsageOrder" { await receiveUsageOrder(body) }
         if method == "mcpClients" { return try await readMcpApps(body) }
         if method == "history" { return try await readHistory(body) }
+        if method == "recallQueued" { return try await recallMessage(body) }
         if method == "send" || method == "sendToExpectedThread" { return try await sendMessage(method, body) }
         if method == "uploadToExpectedThread" { return try await uploadToThread(body) }
         return try await respond(method, body)

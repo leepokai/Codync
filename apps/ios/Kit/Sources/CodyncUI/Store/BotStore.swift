@@ -88,6 +88,7 @@ public final class BotStore {
     var threadHistoryEpoch = 0
     @ObservationIgnored var threadHistoryRevision: Int64 = 0
     @ObservationIgnored var threadSendEvidence: [String: ThreadSendEvidence] = [:]
+    @ObservationIgnored var threadRecallSends: [String: ThreadRecallSend] = [:]
     // Thread removals outlive the transcript while there are sends to settle.
     @ObservationIgnored var threadSendRemovals: [String: [String: Int64]] = [:]
     /// Ended threads older than the bots' `work` carries, as far as the Threads list paged them (`BotStore+OlderThreads`).

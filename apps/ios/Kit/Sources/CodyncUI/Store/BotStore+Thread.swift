@@ -7,6 +7,11 @@ enum ThreadSendEvidence: Equatable {
     case removed
 }
 
+struct ThreadRecallSend {
+    let entryId: String
+    var deferredConfirmationEpoch: Int?
+}
+
 private struct ThreadRetryLink {
     let client: HostClient
     let stream: UUID
@@ -51,9 +56,9 @@ extension BotStore {
             return
         }
         guard putThreadEntry(entry, thread: thread), let nonce = entry.threadReceiptNonce,
-              let local = threadEntries[thread]?.first(where: { $0.id == Entry.localId(nonce) && $0.botId == thread }) else { return }
+              let local = localThreadSend(nonce, thread: thread) else { return }
         if case let .live(owner, _, revision) = threadSendEvidence[nonce], owner == thread, revision > entry.rev { return }
-        if local.data.status == "sending" {
+        if local.data.status == "sending" || threadRecallSends[nonce] != nil {
             // Keep the retry copy if a reset overtakes the outstanding send reply.
             threadSendEvidence[nonce] = .live(thread: thread, entryId: entry.id, revision: entry.rev)
         } else {
@@ -61,13 +66,17 @@ extension BotStore {
         }
     }
 
+    private func liveThreadReceipt(for entry: Entry) -> (nonce: String, revision: Int64)? {
+        threadSendEvidence.lazy.compactMap { nonce, evidence -> (nonce: String, revision: Int64)? in
+            guard case let .live(owner, id, revision) = evidence, owner == entry.botId, id == entry.id else { return nil }
+            return (nonce, revision)
+        }.first
+    }
+
     private func recordThreadSendRemoval(_ entry: Entry) {
         // Removals can omit the nonce; the ledger keeps the identity even if the transcript was pruned.
         let thread = entry.botId
-        let receipt = threadSendEvidence.lazy.compactMap { nonce, evidence -> (nonce: String, revision: Int64)? in
-            guard case let .live(owner, id, revision) = evidence, owner == thread, id == entry.id else { return nil }
-            return (nonce, revision)
-        }.first
+        let receipt = liveThreadReceipt(for: entry)
         if entry.isThreadRecall, let receipt, receipt.revision >= entry.rev { return }
         guard putThreadEntry(entry, thread: thread) else { return }
         if threadEntries[thread]?.contains(where: { $0.id.hasPrefix("local-") }) == true {
@@ -77,8 +86,14 @@ extension BotStore {
         if let receipt, receipt.revision < entry.rev {
             let nonce = receipt.nonce
             if entry.isThreadRecall, entry.data.clientNonce == nil || entry.data.clientNonce == nonce,
-               let local = threadEntries[thread]?.first(where: { $0.id == Entry.localId(nonce) && $0.botId == thread }) {
-                confirmThreadSend(local, nonce: nonce)
+               let local = localThreadSend(nonce, thread: thread) {
+                if threadRecallSends[nonce] == nil {
+                    confirmThreadSend(local, nonce: nonce)
+                } else {
+                    // The tombstone can't say which device recalled it. Only our reply can replace the draft.
+                    threadSendEvidence[nonce] = .removed
+                    failThreadSend(local)
+                }
                 return
             }
             threadSendEvidence[nonce] = .removed
@@ -95,6 +110,7 @@ extension BotStore {
         threadEntries[thread]?.removeAll { $0.id == id }
         if let nonce = local, id == Entry.localId(nonce) {
             threadSendEvidence[nonce] = nil
+            threadRecallSends[nonce] = nil
             if threadEntries[thread]?.contains(where: { $0.id.hasPrefix("local-") }) != true {
                 threadSendRemovals[thread] = nil
             }
@@ -162,14 +178,13 @@ extension BotStore {
                 let matches = e.matchesThreadSend(thread: local.botId, nonce: nonce)
                 let removed = !reset && matches && (e.data.removed == true || threadEntryWasRemoved(e))
                 if !reset && matches && !removed {
-                    confirmThreadSend(local, nonce: nonce)
+                    if !confirmThreadSend(local, nonce: nonce) { failThreadSend(local) }
                     putThreadEntry(e, thread: thread.threadId)
                 } else {
                     if removed && e.data.removed == true { receiveLiveThreadEntry(e, thread: thread.threadId) }
                     guard holdsThreadSend(local), !confirmLiveThreadReceipt(local, nonce: nonce) else { return }
                     if removed { threadSendEvidence[nonce] = .removed }
-                    local.data.status = "failed"
-                    putThreadEntry(local, thread: thread.threadId)
+                    failThreadSend(local)
                     if reset { captureAnalytics(.threadSendReplyDiscardedAfterReset) }
                     else if removed { captureAnalytics(.threadSendReplySupersededByRemoval) }
                 }
@@ -182,9 +197,8 @@ extension BotStore {
                     }
                 }
                 guard holdsThreadSend(local), !confirmLiveThreadReceipt(local, nonce: nonce) else { return }
-                local.data.status = "failed"
-                putThreadEntry(local, thread: thread.threadId)
-                guard epoch == threadHistoryEpoch else { return }
+                failThreadSend(local)
+                guard epoch == threadHistoryEpoch, threadRecallSends[nonce] == nil else { return }
                 if error is ThreadWriteLinkChanged { return }
                 switch error as? HostError {
                 case .http(404, "unknown method"):
@@ -212,12 +226,16 @@ extension BotStore {
     private func sendThreadEntry(_ entry: Entry, to thread: WorkThread, nonce: String, epoch: Int, retry: Bool) async throws -> Entry {
         var guardNextAttempt = retry
         return try await withLink(replay: true) { client in
-            guard epoch == self.threadHistoryEpoch, self.holdsThreadSend(entry) else { throw CancellationError() }
+            guard epoch == self.threadHistoryEpoch, self.holdsThreadSend(entry), self.threadRecallSends[nonce] == nil else {
+                throw CancellationError()
+            }
             let guarded = guardNextAttempt
             guardNextAttempt = true
             let ids = try await self.uploadOutgoing(nonce, botId: thread.botId, taskId: thread.taskId,
                                                     expectedThreadId: thread.threadId, guarded: guarded, with: client)
-            guard epoch == self.threadHistoryEpoch, self.holdsThreadSend(entry) else { throw CancellationError() }
+            guard epoch == self.threadHistoryEpoch, self.holdsThreadSend(entry), self.threadRecallSends[nonce] == nil else {
+                throw CancellationError()
+            }
             return try await client.send(botId: thread.botId, text: entry.data.text ?? "", clientNonce: nonce, attachments: ids,
                                          taskId: thread.taskId, expectedThreadId: thread.threadId, guarded: guarded)
         }
@@ -238,15 +256,57 @@ extension BotStore {
         !retired && threadEntries[local.botId]?.contains(where: { $0.id == local.id && $0.data.status == "sending" }) == true
     }
 
+    func localThreadSend(_ nonce: String, thread: String) -> Entry? {
+        threadEntries[thread]?.first { $0.id == Entry.localId(nonce) && $0.botId == thread }
+    }
+
+    private func failThreadSend(_ entry: Entry) {
+        var failed = entry
+        failed.data.status = "failed"
+        putThreadEntry(failed, thread: failed.botId)
+    }
+
     private func confirmLiveThreadReceipt(_ local: Entry, nonce: String) -> Bool {
         guard case let .live(thread, _, _) = threadSendEvidence[nonce], thread == local.botId else { return false }
-        confirmThreadSend(local, nonce: nonce)
+        return confirmThreadSend(local, nonce: nonce)
+    }
+
+    @discardableResult
+    private func confirmThreadSend(_ local: Entry, nonce: String) -> Bool {
+        if threadRecallSends[nonce] != nil {
+            threadRecallSends[nonce]?.deferredConfirmationEpoch = threadHistoryEpoch
+            return false
+        }
+        outgoingFiles[nonce] = nil
+        dropThreadEntry(local.id, thread: local.botId)
         return true
     }
 
-    private func confirmThreadSend(_ local: Entry, nonce: String) {
-        outgoingFiles[nonce] = nil
-        dropThreadEntry(local.id, thread: local.botId)
+    func holdThreadSendForRecall(_ entry: Entry) -> (nonce: String, previouslyHeld: Bool)? {
+        let nonce = entry.data.clientNonce == nil ? liveThreadReceipt(for: entry)?.nonce : entry.threadReceiptNonce
+        guard let nonce, localThreadSend(nonce, thread: entry.botId) != nil else { return nil }
+        let previouslyHeld = threadRecallSends[nonce] != nil
+        if !previouslyHeld { threadRecallSends[nonce] = ThreadRecallSend(entryId: entry.id) }
+        return (nonce, previouslyHeld)
+    }
+
+    func releaseRefusedThreadRecall(_ local: Entry, nonce: String) {
+        let held = threadRecallSends.removeValue(forKey: nonce)
+        guard threadSendEvidence[nonce] != .removed else { return }
+        if held?.deferredConfirmationEpoch == threadHistoryEpoch {
+            confirmThreadSend(local, nonce: nonce)
+        } else if local.data.status == "failed" {
+            _ = confirmLiveThreadReceipt(local, nonce: nonce)
+        }
+    }
+
+    func settleThreadRecall(_ local: Entry, nonce: String, entryId: String) {
+        if var queued = threadEntries[local.botId]?.first(where: { $0.id == entryId }), queued.isQueued, queued.data.removed != true {
+            queued.data.removed = true
+            putThreadEntry(queued, thread: local.botId)
+        }
+        threadRecallSends[nonce] = nil
+        confirmThreadSend(local, nonce: nonce)
     }
 
     /// Resend on a message that failed here, with the `files` this app still holds for it; one the computer failed (a
@@ -259,6 +319,10 @@ extension BotStore {
         }
         guard let held = threadEntries[entry.botId]?.first(where: { $0.id == entry.id && $0.data.status == "failed" }),
               filesForRetry(held) != nil else { return }
+        if let recall = threadRecallSends[nonce] {
+            guard answering[recall.entryId] == nil else { return }
+            threadRecallSends[nonce] = nil
+        }
         var destination = thread
         destination.threadId = held.botId
         deliver(held, to: destination, nonce: nonce, delivery: threadSendEvidence[nonce] == .removed ? .checkRemoval : .retry)

@@ -212,24 +212,65 @@ extension BotStore {
     /// quote back to the chat's box (`lastRecall`). Too late or gone, the box stays and the reason shows. Its row's
     /// buttons wait meanwhile. Only this device's box gets it.
     public func recallQueued(_ entry: Entry, in thread: WorkThread? = nil) {
+        guard !retired, answering[entry.id] == nil else { return }
+        if let thread, entry.botId != thread.threadId { return }
         let key = thread?.draftKey ?? entry.botId
         let merged = !composerDraft(for: key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !composerFiles(for: key).isEmpty
+        let hold = thread == nil ? nil : holdThreadSendForRecall(entry)
+        let nonce = hold?.nonce
+        let epoch = threadHistoryEpoch
         // Never replayed after a reconnect: the host took it out once, and a second ask answers `gone`.
         answer(entry, "edit", replay: false) { client in
+            let events = self.eventsTask
+            let stream = self.historyStream
+            let generation = thread == nil ? nil : try await client.threadWriteGeneration()
+            @MainActor func currentThreadLink() -> Bool {
+                guard self.live != nil, self.threadHistoryEpoch == epoch, self.eventsTask == events,
+                      stream == nil || self.historyStream == stream else { return false }
+                if let thread, let task = self.bots[thread.botId]?.work.first(where: { $0.id == thread.taskId }) {
+                    return task.thread == thread.threadId
+                }
+                return true
+            }
+            if thread != nil, !currentThreadLink() { throw HostError.unreachable }
             let back = try await client.recallQueued(botId: thread?.botId ?? entry.botId, entryId: entry.id,
                                                      taskId: thread?.taskId, draftMerged: merged)
+            if thread != nil {
+                let currentGeneration = try await client.threadWriteGeneration()
+                guard generation == currentGeneration, currentThreadLink() else { throw HostError.unreachable }
+            }
+            guard !self.retired else { return }
+            let local = nonce.flatMap { self.localThreadSend($0, thread: entry.botId) }
+            if let nonce, self.threadRecallSends[nonce]?.entryId != entry.id || local == nil { return }
             if let refused = back.refused {
+                if let local, let hold, !hold.previouslyHeld { self.releaseRefusedThreadRecall(local, nonce: hold.nonce) }
                 self.lastError = refused.message
                 return
+            }
+            var files = back.files(cached: Self.cachedAttachment)
+            if let local, let nonce {
+                files = try self.threadRecallFiles(files, text: back.text, local: local, nonce: nonce)
             }
             // What was pasted stays marked; the recalled words themselves are the user's own.
             let pasted = self.composerPasted[key] ?? []
             self.setComposerDraft(refill(back.text, keeping: self.composerDraft(for: key)), for: key)
             self.composerPasted[key] = pasted + back.pasted
-            let files = back.files(cached: Self.cachedAttachment)
             // Before the files already in the box, as its words go before the draft.
             self.addComposerFiles(files, for: key, first: true)
             Motion.animate { self.lastRecall = Recall(draftKey: key, reply: thread == nil ? back.replyTo : nil) }
+            if let local, let nonce { self.settleThreadRecall(local, nonce: nonce, entryId: entry.id) }
+        }
+    }
+
+    private func threadRecallFiles(_ files: [OutgoingFile], text: String, local: Entry, nonce: String) throws -> [OutgoingFile] {
+        guard files.count == (local.data.attachments?.count ?? 0),
+              local.data.text?.isEmpty != false || !text.isEmpty else {
+            throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Incomplete recalled draft"))
+        }
+        let originals = outgoingFiles[nonce] ?? []
+        return files.enumerated().map { index, file in
+            guard file.data.isEmpty, originals.indices.contains(index) else { return file }
+            return OutgoingFile(id: file.id, name: file.name, data: originals[index].data, uploaded: true, size: file.size)
         }
     }
 

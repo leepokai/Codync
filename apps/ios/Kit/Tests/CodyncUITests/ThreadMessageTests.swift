@@ -4,9 +4,10 @@ import Testing
 @testable import CodyncUI
 
 /// A store on a computer whose bot `b1` has the task `i1`, worked by `thread-1`.
-@MainActor private func threadStore(captureAnalytics: @escaping @MainActor (AnalyticsEvent) -> Void = { _ in }) async -> (BotStore, FakeRemote, String) {
+@MainActor private func threadStore(hostVersion: String = "3.0.0", captureAnalytics: @escaping @MainActor (AnalyticsEvent) -> Void = { _ in }) async -> (BotStore, FakeRemote, String) {
     let (storage, suite) = context()
     let fake = FakeRemote(.ready(.direct))
+    await fake.setHello(#"{"hostId":"h1","name":"Mac","version":"\#(hostVersion)","os":"macos","backends":[],"rev":0}"#)
     let store = BotStore(computer: randomComputer("Mac"), storage: storage, captureAnalytics: captureAnalytics) { _ in fake }
     store.setActive(true)
     #expect(await until { await fake.subscribed })
@@ -386,8 +387,13 @@ private func editingALiveQueuedThreadMessageDoesNotLeaveAResend(_ recall: Queued
     store.setComposerDraft("New draft", for: thread.draftKey)
     store.addComposerFiles([draftFile], for: thread.draftKey)
     await fake.setRecallAnswer(#"{"text":"Original","attachments":[\#(attachment)]}"#)
+    if recall == .eventWithoutNonceAfterPrune {
+        await fake.emit(#"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":7,"work":[]}}"#)
+        try #require(await until { store.threadEntries[thread.threadId]?.map(\.id) == [Entry.localId(nonce)] })
+    }
     store.recallQueued(row, in: thread)
     try #require(await until { store.lastRecall?.draftKey == thread.draftKey && store.answering[row.id] == nil })
+    #expect(store.outgoingFiles[nonce] == nil)
     let request = try #require(await fake.rawBodies["recallQueued"])
     let recallBody = try #require(JSONSerialization.jsonObject(with: request) as? [String: Any])
     #expect(recallBody["entryId"] as? String == row.id)
@@ -397,8 +403,6 @@ private func editingALiveQueuedThreadMessageDoesNotLeaveAResend(_ recall: Queued
 
     var tombstone = #"{"id":"accepted","seq":2,"botId":"thread-1","rev":8,"kind":"user","turn":1,"data":{"removed":true,"recalled":1710000000000,"clientNonce":"original"},"createdAt":1,"updatedAt":2}"#
     if recall == .eventWithoutNonceAfterPrune {
-        await fake.emit(#"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":7,"work":[]}}"#)
-        try #require(await until { store.threadEntries[thread.threadId]?.map(\.id) == [Entry.localId(nonce)] })
         tombstone = tombstone.replacingOccurrences(of: #","clientNonce":"original""#, with: "")
     }
     if recall == .sendReply {
@@ -417,6 +421,102 @@ private func editingALiveQueuedThreadMessageDoesNotLeaveAResend(_ recall: Queued
     #expect(files.map(\.data) == [file.data, draftFile.data])
     #expect(files.map(\.uploaded) == [true, false])
     #expect(events.isEmpty)
+}
+
+private enum ThreadEditRace: CaseIterable, Sendable {
+    case eventBeforeSuccess, eventBeforeError, errorBeforeEvent, sendReplyBeforeEvent
+    case plainUnqueue, competingRecall, staleEvent, obsoleteReply, obsoleteTask, incompleteReply
+}
+
+@MainActor @Test(arguments: ThreadEditRace.allCases)
+private func onlyAConfirmedThreadEditReplacesThePendingSend(_ race: ThreadEditRace) async throws {
+    let (store, fake, suite) = await threadStore(hostVersion: recallHost)
+    defer { store.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    #expect(store.supportsRecall)
+    let nonce = "original"
+    let file = OutgoingFile(name: "report.bin", data: Data([1, 2, 3]))
+    let draftFile = OutgoingFile(name: "new.txt", data: Data([4]))
+    await fake.holdNextThreadSend()
+    store.send("Original", to: thread, files: [file], nonce: nonce)
+    try #require(await until { await fake.hasHeldThreadSend })
+    let send = try #require(await fake.rawBodies["send"])
+    let body = try #require(JSONSerialization.jsonObject(with: send) as? [String: Any])
+    let uploadId = try #require((body["attachments"] as? [String])?.first)
+    let attachment = #"{"id":"\#(uploadId)","name":"report.bin","size":3}"#
+    let queued = #"{"id":"accepted","seq":2,"botId":"thread-1","rev":5,"kind":"user","turn":1,"data":{"text":"Original","status":"queued","clientNonce":"original","attachments":[\#(attachment)]},"createdAt":1,"updatedAt":1}"#
+    await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(queued)}"#)
+    try #require(await until { store.rev == 5 })
+    let row = try #require(store.threadEntries[thread.threadId]?.first)
+    await fake.holdNextRecall()
+    store.recallQueued(row, in: thread)
+    try #require(await until { await fake.hasHeldRecall })
+    store.setComposerDraft("Newer draft", for: thread.draftKey)
+    store.addComposerFiles([draftFile], for: thread.draftKey)
+
+    if race == .errorBeforeEvent {
+        await fake.answerRecall(.failure(.unreachable))
+        try #require(await until { store.lastError != nil && store.answering[row.id] == nil })
+    } else if race == .sendReplyBeforeEvent {
+        await fake.answerThreadSend(#"{"entry":\#(queued)}"#)
+        try #require(await until {
+            store.threadEntries[thread.threadId]?.last?.data.status == "failed" || store.outgoingFiles[nonce] == nil
+        })
+    } else if race == .obsoleteReply {
+        let stream = store.historyStream
+        await fake.set(.connecting)
+        try #require(await until { store.live == nil })
+        await fake.set(.ready(.direct))
+        try #require(await until { await fake.eventSubscriptionCount == 2 })
+        await fake.emit(#"{"type":"hello","hostId":"h1","rev":5,"catchUp":0}"#)
+        try #require(await until { store.rosterIsCurrent && store.historyStream != stream })
+    } else if race == .obsoleteTask {
+        await fake.emit(#"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":6,"work":[{"id":"i1","title":"Fix login","status":"working","thread":"new-thread","talk":true}]}}"#)
+        try #require(await until { store.rev == 6 })
+    }
+
+    let recalled = race == .plainUnqueue ? "" : #","recalled":1710000000000"#
+    let removalNonce = race == .eventBeforeSuccess ? "" : #","clientNonce":"original""#
+    let removalRev = race == .staleEvent ? 5 : 8
+    let tombstone = #"{"id":"accepted","seq":2,"botId":"thread-1","rev":\#(removalRev),"kind":"user","turn":1,"data":{"removed":true\#(removalNonce)\#(recalled)},"createdAt":1,"updatedAt":2}"#
+    await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(tombstone)}"#)
+    await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":{"id":"barrier","seq":3,"botId":"thread-1","rev":9,"kind":"agent","turn":2,"data":{},"createdAt":1,"updatedAt":1}}"#)
+    try #require(await until { store.rev == 9 })
+    let localId = Entry.localId(nonce)
+    #expect(store.threadEntries[thread.threadId]?.first(where: { $0.id == localId })?.data.text == "Original")
+    #expect(store.outgoingFiles[nonce]?.first?.data == file.data)
+    #expect(store.composerDraft(for: thread.draftKey) == "Newer draft")
+    #expect(store.composerFiles(for: thread.draftKey).map(\.id) == [draftFile.id])
+    #expect(store.lastRecall == nil)
+
+    let success = #"{"text":"Original","attachments":[\#(attachment)]}"#
+    switch race {
+    case .eventBeforeSuccess, .obsoleteReply, .obsoleteTask: await fake.answerRecall(.success(success))
+    case .incompleteReply: await fake.answerRecall(.success(#"{"text":"Original"}"#))
+    case .competingRecall: await fake.answerRecall(.success(#"{"refused":"gone"}"#))
+    case .errorBeforeEvent: break
+    default: await fake.answerRecall(.failure(.unreachable))
+    }
+    try #require(await until { store.answering[row.id] == nil })
+    await fake.answerThreadSend(#"{"entry":\#(queued)}"#)
+
+    if race == .eventBeforeSuccess {
+        let recall = try #require(store.lastRecall)
+        await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(tombstone)}"#)
+        await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(tombstone.replacingOccurrences(of: #""rev":8"#, with: #""rev":10"#))}"#)
+        try #require(await until { store.rev == 10 })
+        #expect(store.lastRecall == recall)
+        #expect(store.threadEntries[thread.threadId]?.contains { $0.id == localId } == false)
+        #expect(store.outgoingFiles[nonce] == nil)
+        #expect(store.composerDraft(for: thread.draftKey) == "Original\n\nNewer draft")
+        #expect(store.composerFiles(for: thread.draftKey).map(\.data) == [file.data, draftFile.data])
+    } else {
+        try #require(await until { store.threadEntries[thread.threadId]?.last?.data.status == "failed" })
+        #expect(store.lastRecall == nil)
+        #expect(store.composerDraft(for: thread.draftKey) == "Newer draft")
+        #expect(store.composerFiles(for: thread.draftKey).map(\.id) == [draftFile.id])
+        #expect(store.outgoingFiles[nonce]?.first?.data == file.data)
+        #expect(store.threadEntries[thread.threadId]?.last?.data.text == "Original")
+    }
 }
 
 @MainActor @Test(arguments: [false, true])

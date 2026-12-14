@@ -283,7 +283,7 @@ extension BotStore {
         bots = [:]
         dropSyncedChatEntries()
         threadEntries = [:]
-        threadSendEvidence.removeAll()
+        threadRecallSends.removeAll()
         resetThreadHistory()
         resetOlderThreads(forget: true)
         selection = nil

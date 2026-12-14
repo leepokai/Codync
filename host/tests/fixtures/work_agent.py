@@ -82,6 +82,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 if pathlib.Path("no-start").exists():
     sys.exit(1)
 
+LOG_DIR = os.getenv("CODYNC_TEST_PLAN_LOG_DIR", ".")
 CAN_LOAD = "no-load" not in sys.argv
 CAN_STEER = "steer" in sys.argv
 # Like Claude's adapter, it reports its background work to a host that asks (`asyncTasks`).
@@ -132,7 +133,7 @@ def send(value):
 def log(name, value):
     # A plan thread in the OS sandbox can't write its folder: the log goes to a temp folder of its own then.
     try:
-        f = open(name, "a", encoding="utf-8")
+        f = open(pathlib.Path(LOG_DIR, name), "a", encoding="utf-8")
     except OSError:
         folder = pathlib.Path(tempfile.gettempdir(), "codync-work-agent", hashlib.sha256(os.getcwd().encode()).hexdigest()[:16])
         folder.mkdir(parents=True, exist_ok=True)

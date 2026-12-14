@@ -869,7 +869,7 @@ mod turbo_tests {
     }
 
     #[tokio::test]
-    async fn only_a_live_applied_plan_start_choice_reaches_the_agent() {
+    async fn only_a_live_applied_plan_start_choice_joins_the_next_turn() {
         use crate::store::EntryKind;
         use tokio::sync::oneshot;
 
@@ -879,7 +879,7 @@ mod turbo_tests {
         cfg.mode = None;
         let hub = hub();
         hub.store.save_bot(&cfg).unwrap();
-        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, Some(false)).await;
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
         let actor = &mut fixture.actor;
         let lane = actor.lane.clone();
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
@@ -911,21 +911,21 @@ mod turbo_tests {
         let ordinary = save(json!({"text": "ordinary-message", "status": "queued"}));
         let cmd = Cmd::Send { lane, entry_id: ordinary.id.clone(), text: "ordinary-message".into() };
         assert!(actor.on_cmd(cmd, &done_tx).await);
-        assert_eq!(actor.queue.len(), 2);
+        let queued: Vec<_> = actor
+            .queue
+            .iter()
+            .map(|item| match item {
+                Queued::User { entry_id, text, .. } => (entry_id.as_str(), text.as_str()),
+                _ => panic!("only user messages were sent"),
+            })
+            .collect();
+        let accepted = accepted.unwrap();
+        assert_eq!(queued, [(accepted.as_str(), "accepted-choice"), (ordinary.id.as_str(), "ordinary-message")]);
 
+        // The sandboxed integration test checks actual delivery; the unit binary can only select the batch.
         actor.turn = None;
         actor.next_in_queue(&done_tx).await;
-        assert_eq!(actor.turn_entries, [accepted.unwrap(), ordinary.id]);
-        let log = wait_for_prompts(&fixture.log, 1, "typed plan start").await;
-        let prompts: Vec<_> = log.iter().filter(|c| c["method"] == "session/prompt").collect();
-        assert_eq!(prompts.len(), 1);
-        let prompt = prompts[0]["params"]["prompt"].to_string();
-        assert_eq!(prompt.matches("accepted-choice").count(), 1);
-        assert_eq!(prompt.matches("ordinary-message").count(), 1);
-        for text in ["stale-choice", "pending-choice", "unreleased-choice", "old-choice"] {
-            assert!(!prompt.contains(text), "{text} reached the agent");
-        }
-        fixture.actor.kill_agent().await;
+        assert_eq!(actor.turn_entries, [accepted, ordinary.id]);
     }
 
     fn reply(access: Access) -> crate::chat::team::BotReply {

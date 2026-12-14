@@ -3575,17 +3575,22 @@ async fn a_group_or_a_message_not_in_the_chat_is_not_rewound() {
 /// A test host whose agents run in the OS sandbox where the computer has one (the test host's own default is off),
 /// with a home outside the temporary folders (the build's own), which the sandbox needs.
 async fn sandboxed_host() -> Host {
+    sandboxed_host_with(&[]).await
+}
+
+async fn sandboxed_host_with(env: &[(&str, &OsStr)]) -> Host {
     let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("home-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&home).expect("create the test home");
     // A plan's copies outside the temporary folders too, as in the user's cache folder: the sandbox leaves those
     // writable, so it holds no agent there.
     let copies = home.join("plan-copies");
-    Host::start_with(&[
+    let mut settings = vec![
         ("CODYNC_SANDBOX", OsStr::new("on")),
         ("HOME", home.as_os_str()),
         ("CODYNC_PLAN_COPIES", copies.as_os_str()),
-    ])
-    .await
+    ];
+    settings.extend_from_slice(env);
+    Host::start_with(&settings).await
 }
 
 /// A bot like [`bot_with`]'s whose project is outside the temporary folders (the build's own), and that folder: a plan
@@ -3727,10 +3732,46 @@ async fn a_plan_thread_runs_in_the_os_sandbox_keeps_its_plan_and_starts_work_onl
     let _ = std::fs::remove_dir_all(project);
 }
 
+struct PlanDelivery {
+    host: Host,
+    bot: String,
+    scratch: PlanDeliveryScratch,
+}
+
+struct PlanDeliveryScratch {
+    project: PathBuf,
+    logs: PathBuf,
+}
+
+impl Drop for PlanDeliveryScratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.project);
+        let _ = std::fs::remove_dir_all(&self.logs);
+    }
+}
+
+async fn plan_delivery(args: &str) -> Option<PlanDelivery> {
+    let id = uuid::Uuid::new_v4();
+    let scratch = PlanDeliveryScratch {
+        project: Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("plan-delivery-{id}")),
+        logs: std::env::temp_dir().join(format!("codync-plan-logs-{id}")),
+    };
+    std::fs::create_dir_all(&scratch.project).expect("create the read-only plan project");
+    std::fs::create_dir(&scratch.logs).expect("create the writable fixture log folder");
+    let host = sandboxed_host_with(&[("CODYNC_TEST_PLAN_LOG_DIR", scratch.logs.as_os_str())]).await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", args).await;
+    host.call("updateBot", json!({"id": bot, "maxThreads": 1, "cwd": scratch.project})).await;
+    if let Some(unavailable) = plan_unavailable(&host, &bot).await {
+        assert_eq!(unavailable["reason"], "computer", "invalid test project or agent: {unavailable}");
+        eprintln!("skipped: no plan mode on this computer: {unavailable}");
+        return None;
+    }
+    Some(PlanDelivery { host, bot, scratch })
+}
+
 #[tokio::test]
 async fn a_typed_plan_start_reaches_the_plan_agent_and_dispatches_linked_work() {
-    let host = Host::start().await;
-    let bot = bot_with(&host, 1).await;
+    let Some(PlanDelivery { host, bot, scratch: _scratch }) = plan_delivery("").await else { return };
     let title = "Login PLAN:save PLAN:propose";
     host.call("send", json!({"botId": bot, "text": format!("/plan {title}"), "clientNonce": "open"})).await;
     let plan = result(&host, &bot, title, "Plan: Saved").await;
@@ -3750,8 +3791,7 @@ async fn a_typed_plan_start_reaches_the_plan_agent_and_dispatches_linked_work() 
 
 #[tokio::test]
 async fn a_typed_plan_choice_stays_unapplied_if_reopening_fails_after_handoff() {
-    let host = Host::start().await;
-    let bot = bot_with(&host, 1).await;
+    let Some(PlanDelivery { host, bot, scratch: _scratch }) = plan_delivery("").await else { return };
     let title = "Login PLAN:save PLAN:propose";
     host.call("send", json!({"botId": bot, "text": format!("/plan {title}"), "clientNonce": "open"})).await;
     let plan = result(&host, &bot, title, "Plan: Saved").await;
@@ -3797,8 +3837,7 @@ async fn a_typed_plan_choice_stays_unapplied_if_reopening_fails_after_handoff() 
 
 #[tokio::test]
 async fn retrying_a_plan_message_keeps_the_start_card_it_produced() {
-    let host = Host::start().await;
-    let bot = bot_with(&host, 1).await;
+    let Some(PlanDelivery { host, bot, scratch: _scratch }) = plan_delivery("").await else { return };
     let title = "Login PLAN:save";
     host.call("send", json!({"botId": bot, "text": format!("/plan {title}"), "clientNonce": "open"})).await;
     let task = result(&host, &bot, title, "Plan: Saved").await;
@@ -3813,8 +3852,7 @@ async fn retrying_a_plan_message_keeps_the_start_card_it_produced() {
 
 #[tokio::test]
 async fn plan_feedback_waiting_at_restart_reaches_the_plan_agent_once() {
-    let mut host = Host::start().await;
-    let bot = bot_with(&host, 1).await;
+    let Some(PlanDelivery { mut host, bot, scratch: _scratch }) = plan_delivery("").await else { return };
     let title = "Login PLAN:save PLAN:propose PLAN:wait PAUSE:old-plan";
     host.call("send", json!({"botId": bot, "text": format!("/plan {title}"), "clientNonce": "open"})).await;
     let task = wait_for_row(&host, &bot, title, |row| row["startCard"] == true).await;
@@ -3865,14 +3903,12 @@ async fn restart_delivers_queued_plan_messages_when_the_previous_turn_is_stale()
 }
 
 async fn queued_plan_messages_after_restart(stale: bool) {
-    let mut host = Host::start().await;
-    let bot = bot_with(&host, 1).await;
+    let Some(PlanDelivery { mut host, bot, scratch }) = plan_delivery("").await else { return };
     let title = "Login PLAN:save PLAN:gate PLAN:propose PLAN:wait GATE:before PAUSE:after";
     host.call("send", json!({"botId": bot, "text": format!("/plan {title}")})).await;
     let plan = task(&host, &bot, title, "working").await;
-    let copy = host.home.join("plan-copies").join(id(&plan));
     wait("the plan agent to start before proposing", async || {
-        (!logged(&copy, "prompts.jsonl").is_empty()).then_some(())
+        (!logged(&scratch.logs, "prompts.jsonl").is_empty()).then_some(())
     })
     .await;
     let send = |text, nonce| {
@@ -3883,7 +3919,7 @@ async fn queued_plan_messages_after_restart(stale: bool) {
     assert_eq!(first["queued"], true);
     assert!(first["entry"]["data"]["planFeedback"].is_null());
 
-    std::fs::write(copy.join("release-before"), "").expect("release the plan fixture");
+    std::fs::write(scratch.project.join("release-before"), "").expect("release the plan fixture");
     wait_for_row(&host, &bot, title, |row| row["startCard"] == true).await;
     let second = host.call("send", send("Keep guest login disabled instead", "feedback")).await;
     assert_eq!(second["queued"], true);
@@ -3909,7 +3945,7 @@ async fn queued_plan_messages_after_restart(stale: bool) {
     let wanted = [id(&first["entry"]), id(&second["entry"])];
     let entries = transcript(&host, &bot, &plan).await;
     assert!(wanted.iter().all(|id| entries.iter().any(|e| e["id"] == *id && e["data"]["status"] == "sent")));
-    let prompts = logged(&copy, "prompts.jsonl");
+    let prompts = logged(&scratch.logs, "prompts.jsonl");
     let received: Vec<_> = prompts
         .iter()
         .flat_map(|prompt| prompt["text"].as_str().expect("logged prompt text").split("<user_message id=\"").skip(1))
@@ -3921,24 +3957,22 @@ async fn queued_plan_messages_after_restart(stale: bool) {
 
 #[cfg(unix)]
 async fn plan_feedback_after_failed_write(fallback_starts: bool) {
-    let host = Host::start().await;
-    let bot = host.fixture_bot("Mika", "work_agent.py", "no-load close-stdin").await;
+    let Some(PlanDelivery { host, bot, scratch }) = plan_delivery("no-load close-stdin").await else { return };
     host.call("updateBot", json!({"id": bot, "fallbacks": [{"backend": "codex", "command": relay_agent("standin")}]}))
         .await;
     let title = "Login PLAN:save PLAN:propose PLAN:wait PAUSE:oldplan";
     host.call("send", json!({"botId": bot, "text": format!("/plan {title}"), "clientNonce": "open"})).await;
     let task = wait_for_row(&host, &bot, title, |row| row["startCard"] == true).await;
-    let copy = host.home.join("plan-copies").join(id(&task));
-    let hold = copy.join("standin.hold-init");
+    let hold = scratch.project.join("standin.hold-init");
     std::fs::write(&hold, "").expect("hold the fallback's initialization");
     let words = "Keep the sign-in form on one page";
     let send = json!({"botId": bot, "taskId": task["id"], "expectedThreadId": task["thread"],
         "text": words, "clientNonce": "feedback"});
     let first = host.call("send", send.clone()).await;
     assert_eq!(first["queued"], true, "the old agent is blocked after posting its card");
-    std::fs::write(copy.join("release-oldplan"), "").expect("finish the opening plan turn");
+    std::fs::write(scratch.project.join("release-oldplan"), "").expect("finish the opening plan turn");
 
-    let requests = || logged(&copy, "standin.jsonl");
+    let requests = || logged(&scratch.logs, "standin.jsonl");
     wait("the fallback's blocked initialize request", async || {
         requests().iter().any(|r| r["method"] == "initialize").then_some(())
     })
@@ -3949,7 +3983,8 @@ async fn plan_feedback_after_failed_write(fallback_starts: bool) {
     assert!(retry["queued"].is_null() && retry["reopened"].is_null());
     assert!(!requests().iter().any(|r| r["method"] == "session/prompt"));
     if !fallback_starts {
-        std::fs::write(copy.join("standin.fail-init"), "").expect("make the fallback fail during initialization");
+        std::fs::write(scratch.project.join("standin.fail-init"), "")
+            .expect("make the fallback fail during initialization");
     }
     std::fs::remove_file(hold).expect("release the fallback's initialization");
 

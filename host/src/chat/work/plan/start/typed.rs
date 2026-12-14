@@ -402,7 +402,7 @@ mod tests {
         assert!(format!("{error:#}").contains("fixture plan notice failure"));
         assert!(hub.store.entry(&saved.id).unwrap().pending_plan_start_choice());
         assert!(hub.store.entry(&card).unwrap().waits_on_user());
-        assert!(plan_task(&hub.store, "b1", "p1").unwrap().started.is_empty());
+        assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().started, [] as [String; 0]);
         assert!(reports(&hub, "b1", owner_text).is_empty());
         db.execute_batch("DROP TRIGGER refuse_notice;").unwrap();
         drop(db);

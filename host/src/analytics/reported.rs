@@ -1049,7 +1049,7 @@ mod tests {
             hub.analytics.set_enabled(&hub.store, false).unwrap();
             track(hub, &b).unwrap();
         });
-        assert!(events.is_empty());
+        assert_eq!(events, [] as [Value; 0]);
     }
 
     #[test]

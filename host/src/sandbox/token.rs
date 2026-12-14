@@ -10,47 +10,73 @@ use hmac::{KeyInit as _, Mac as _};
 pub(crate) const ENV: &str = "CODYNC_TOKEN";
 
 const PREFIX: &str = "sbx1";
-/// The one kind of token there is yet: a plan thread's.
-const KIND: &str = "plan";
 
-/// What a token allows: a plan thread's servers' calls, as that thread. The host refuses a plan thread the writes
+/// Whose servers a token is for, which decides the host methods it may call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// A plan thread's or a side question's: the read-only sessions.
+    Plan,
+    /// An outside app's thread below Allow (`Profile::AppThread`).
+    App,
+}
+
+impl Kind {
+    fn word(self) -> &'static str {
+        match self {
+            Self::Plan => "plan",
+            Self::App => "app",
+        }
+    }
+
+    fn of_word(word: &str) -> Option<Self> {
+        [Self::Plan, Self::App].into_iter().find(|kind| kind.word() == word)
+    }
+}
+
+/// What a token allows: its session's servers' calls, as that session. The host refuses a plan thread the writes
 /// among them on its own (`edit_memory`, the computer's actions); `chat::work` keeps its `chat` tools to the plan
-/// tools.
+/// tools. An app's thread runs under a ceiling (`Ceilings::check_tool`), which holds its `chat` and `memory` calls.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Grant {
     pub(crate) bot: String,
+    pub(crate) kind: Kind,
 }
 
 impl Grant {
-    /// Whether it may call host method `method`.
-    pub(crate) fn allows(method: &str) -> bool {
-        matches!(method, "chatCall" | "memoryCall" | "computerCall" | "computerTools")
+    /// Whether it may call host method `method`: only those of the servers its session gets
+    /// (`Actor::mcp_servers`), never another bot's or the user's own (`updateBot`, `agentCall`, `teamCall`).
+    pub(crate) fn allows(&self, method: &str) -> bool {
+        let servers = matches!(method, "chatCall" | "memoryCall" | "computerCall" | "computerTools");
+        match self.kind {
+            Kind::Plan => servers,
+            Kind::App => servers || method == "workflowCall",
+        }
     }
 }
 
 /// The token for `grant`, made from the host's `secret`.
 pub(crate) fn token_for(secret: &str, grant: &Grant) -> String {
-    format!("{PREFIX}.{KIND}.{}.{}", grant.bot, sign(secret, grant))
+    format!("{PREFIX}.{}.{}.{}", grant.kind.word(), grant.bot, sign(secret, grant))
 }
 
 /// The grant `given` carries, when it is a token [`token_for`] made from `secret`.
 pub(crate) fn check(secret: &str, given: &str) -> Option<Grant> {
     let mut parts = given.splitn(4, '.');
-    let (Some(PREFIX), Some(KIND), Some(bot), Some(mac)) = (parts.next(), parts.next(), parts.next(), parts.next())
+    let (Some(PREFIX), Some(kind), Some(bot), Some(mac)) = (parts.next(), parts.next(), parts.next(), parts.next())
     else {
         return None;
     };
     if bot.is_empty() || secret.is_empty() {
         return None;
     }
-    let grant = Grant { bot: bot.to_owned() };
+    let grant = Grant { bot: bot.to_owned(), kind: Kind::of_word(kind)? };
     crate::remote::crypto::ct_eq(sign(secret, &grant).as_bytes(), mac.as_bytes()).then_some(grant)
 }
 
 fn sign(secret: &str, grant: &Grant) -> String {
     let mut mac =
         hmac::Hmac::<sha2::Sha256>::new_from_slice(secret.as_bytes()).expect("HMAC takes a key of any length");
-    mac.update(format!("codync-sandbox\0{KIND}\0{}", grant.bot).as_bytes());
+    mac.update(format!("codync-sandbox\0{}\0{}", grant.kind.word(), grant.bot).as_bytes());
     crate::chat::files::digest_hex(&mac.finalize().into_bytes())
 }
 
@@ -60,14 +86,28 @@ mod tests {
 
     #[test]
     fn a_token_names_its_grant_and_nothing_else_passes() {
-        let plan = Grant { bot: "thread-1".into() };
+        let plan = Grant { bot: "thread-1".into(), kind: Kind::Plan };
         let token = token_for("secret", &plan);
         assert_eq!(check("secret", &token), Some(plan.clone()));
         assert_eq!(check("other", &token), None, "another host's");
         assert_eq!(check("secret", &token.replace("plan", "bot")), None, "another kind");
         assert_eq!(check("secret", &token.replace("thread-1", "b1")), None, "nor its bot changed");
         assert_eq!(check("secret", "secret"), None);
-        assert!(Grant::allows("chatCall") && Grant::allows("memoryCall"));
-        assert!(!Grant::allows("updateBot") && !Grant::allows("teamCall") && !Grant::allows("connectorCall"));
+        assert!(plan.allows("chatCall") && plan.allows("memoryCall"));
+        assert!(!plan.allows("updateBot") && !plan.allows("teamCall") && !plan.allows("connectorCall"));
+        assert!(!plan.allows("workflowCall"));
+    }
+
+    #[test]
+    fn an_app_threads_token_calls_only_its_own_servers() {
+        let app = Grant { bot: "thread-2".into(), kind: Kind::App };
+        let token = token_for("secret", &app);
+        assert_eq!(check("secret", &token), Some(app.clone()));
+        let as_plan = token.replacen(".app.", ".plan.", 1);
+        assert_eq!(check("secret", &as_plan), None, "its kind is signed");
+        assert!(app.allows("chatCall") && app.allows("workflowCall"));
+        for method in ["agentCall", "networkHook", "teamCall", "manageCall", "updateBot", "setAccessRules"] {
+            assert!(!app.allows(method), "{method}");
+        }
     }
 }

@@ -10,7 +10,7 @@ mod run;
 mod token;
 
 use crate::hub::Hub;
-use crate::store::BotConfig;
+use crate::store::{BotConfig, Store};
 use anyhow::{Result, bail};
 use codync_sandbox::{Policy, Snapshot, Support};
 use std::path::Path;
@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 pub(crate) use policy::build;
 pub(crate) use run::{RUN_ARG, run_args};
-pub(crate) use token::{ENV as TOKEN_ENV, Grant, check as check_token, token_for};
+pub(crate) use token::{ENV as TOKEN_ENV, Grant, Kind as GrantKind, check as check_token, token_for};
 
 /// Which sandbox a session runs under.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +29,10 @@ pub(crate) enum Profile {
     PlanReadOnly,
     /// A side question (`chat::side`): the same read-only policy, in the bot's own folder.
     SideReadOnly,
+    /// An outside app's thread below Allow (one with a ceiling): its folder writable, but Codync's data folder (its
+    /// token among it) and the user's credentials out of sight, so its agent reaches the host only through its own
+    /// servers, as that thread.
+    AppThread,
 }
 
 impl Profile {
@@ -45,12 +49,30 @@ impl Profile {
         }
     }
 
+    /// The profile thread `cfg`'s agent runs under: [`Profile::of`], or for an outside app's thread below Allow
+    /// [`Profile::AppThread`] where the sandbox can hold it. `Off` for such a thread means its ceiling can't be Auto
+    /// (`work::access_of`).
+    pub(crate) fn of_in(store: &Store, cfg: &BotConfig) -> Self {
+        let held =
+            crate::chat::work::external::of_thread(store, cfg).is_some_and(|by| by.level < crate::access::Level::Allow);
+        Self::with_app(cfg, held)
+    }
+
+    /// [`Profile::of_in`] once whether `cfg` is an outside app's thread below Allow (`held`) is known.
+    pub(crate) fn with_app(cfg: &BotConfig, held: bool) -> Self {
+        match Self::of(cfg) {
+            Self::Off if held && !cfg.plan && usable_for(&cfg.backend, Path::new(&cfg.cwd)) => Self::AppThread,
+            profile => profile,
+        }
+    }
+
     /// The `kind` its analytics events carry.
     pub(crate) fn kind(self) -> &'static str {
         match self {
             Self::Off => "off",
             Self::PlanReadOnly => "plan",
             Self::SideReadOnly => "side",
+            Self::AppThread => "app",
         }
     }
 }
@@ -71,7 +93,7 @@ pub(crate) fn ready(
     env: &mut Vec<(String, String)>,
     original: Option<&Path>,
 ) -> Result<Ready> {
-    let ready = prepare(cfg, env, original).and_then(|policy| {
+    let ready = prepare(profile, cfg, env, original).and_then(|policy| {
         let locks = codync_sandbox::snapshot_locked(&policy).map_err(anyhow::Error::from)?;
         Ok(Ready { policy, locks: Arc::new(locks) })
     });
@@ -159,11 +181,16 @@ fn named(paths: &[std::path::PathBuf], home: Option<&Path>) -> String {
     names.join(", ")
 }
 
-/// Readies a sandboxed start of `cfg`'s agent: adds to its launch environment `env` what turns its own sandbox off,
-/// and returns the policy. Fails, so the agent doesn't start, where the sandbox can't run.
-pub(crate) fn prepare(cfg: &BotConfig, env: &mut Vec<(String, String)>, original: Option<&Path>) -> Result<Policy> {
+/// Readies a sandboxed start of `cfg`'s agent under `profile`: adds to its launch environment `env` what turns its own
+/// sandbox off, and returns the policy. Fails, so the agent doesn't start, where the sandbox can't run.
+pub(crate) fn prepare(
+    profile: Profile,
+    cfg: &BotConfig,
+    env: &mut Vec<(String, String)>,
+    original: Option<&Path>,
+) -> Result<Policy> {
     if let Support::Unsupported(reason) = support() {
-        bail!("This computer can't run the sandbox that holds the agent read only ({reason}), so it didn't start.");
+        bail!("This computer can't run the sandbox that holds the agent ({reason}), so it didn't start.");
     }
     let npm = policy::npm_cache();
     if let Err(e) = std::fs::create_dir_all(&npm) {
@@ -174,7 +201,7 @@ pub(crate) fn prepare(cfg: &BotConfig, env: &mut Vec<(String, String)>, original
         env.retain(|(k, _)| *k != key);
         env.push((key, value));
     }
-    let policy = build(cfg, env, original);
+    let policy = build(profile, cfg, env, original);
     // The Linux sandboxes skip a writable folder that doesn't exist, so one the agent makes on its first run (pi-acp's
     // `~/.pi/pi-acp`) is made now, where the folder above it is there.
     for dir in policy.writable.iter().filter(|d| !d.exists() && d.parent().is_some_and(Path::exists)) {
@@ -183,8 +210,8 @@ pub(crate) fn prepare(cfg: &BotConfig, env: &mut Vec<(String, String)>, original
         }
     }
     // A login profile's folders (its `CODEX_HOME`) aren't known before its launch environment: checked again here.
-    if let Some(reason) = inside_writable(Path::new(&cfg.cwd), &policy.writable) {
-        bail!("The sandbox can't hold the agent read only here ({reason}), so it didn't start.");
+    if let Some(reason) = inside_writable(Path::new(&cfg.cwd), &policy::writable_roots(&cfg.backend, env)) {
+        bail!("The sandbox can't hold the agent here ({reason}), so it didn't start.");
     }
     Ok(policy)
 }
@@ -192,10 +219,12 @@ pub(crate) fn prepare(cfg: &BotConfig, env: &mut Vec<(String, String)>, original
 /// Gives `servers` (a session's MCP servers) that are Codync's own, run by `exe`, the token for `cfg` under `profile`:
 /// the data folder's token is hidden in the sandbox.
 pub(crate) fn give_token(secret: &str, profile: Profile, cfg: &BotConfig, exe: &Path, servers: &mut serde_json::Value) {
-    if profile == Profile::Off {
-        return;
-    }
-    let grant = Grant { bot: cfg.id.clone() };
+    let kind = match profile {
+        Profile::Off => return,
+        Profile::PlanReadOnly | Profile::SideReadOnly => GrantKind::Plan,
+        Profile::AppThread => GrantKind::App,
+    };
+    let grant = Grant { bot: cfg.id.clone(), kind };
     let token = token_for(secret, &grant);
     let exe = exe.to_string_lossy();
     for server in servers.as_array_mut().into_iter().flatten() {
@@ -214,11 +243,11 @@ pub(crate) fn give_token(secret: &str, profile: Profile, cfg: &BotConfig, exe: &
 
 /// The policy whose reads a trusted tool checks for `cfg` before acting on a path its agent named (`send_file`,
 /// `publish_artifact`): none when its agent isn't sandboxed.
-pub(crate) fn reader(cfg: &BotConfig) -> Option<Policy> {
-    match Profile::of(cfg) {
+pub(crate) fn reader(store: &Store, cfg: &BotConfig) -> Option<Policy> {
+    match Profile::of_in(store, cfg) {
         Profile::Off => None,
         // A copy's original holds the same files as the copy, so the host may read it for the thread.
-        Profile::PlanReadOnly | Profile::SideReadOnly => Some(build(cfg, &[], None)),
+        profile => Some(build(profile, cfg, &[], None)),
     }
 }
 

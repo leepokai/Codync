@@ -1,6 +1,8 @@
-//! The policy a plan thread's agent runs under: nothing of the user's writable, the agent's own footprint
-//! (`codync_agent::footprint`), and Codync's lock and hide lists.
+//! The policy a sandboxed agent runs under: for a plan thread or a side question nothing of the user's writable, for
+//! an outside app's thread its own folder; the agent's own footprint (`codync_agent::footprint`), and Codync's lock and
+//! hide lists.
 
+use super::Profile;
 use crate::store::BotConfig;
 use codync_agent::footprint;
 use codync_sandbox::{EnvFilter, Network, Policy};
@@ -106,11 +108,12 @@ const SSH_READABLE: &[&str] = &[".ssh/known_hosts", ".ssh/config"];
 /// shims and skills, `/side`'s folder). The token, the database and other bots' folders stay hidden.
 const DATA_READABLE: &[&str] = &["agents", "node", "opencode", "shims", "skills", "pi", "background"];
 
-/// The read-only policy plan thread `cfg`'s agent runs under, started with launch environment `env` (the
-/// variables Codync sets for it, which are kept even when they look like secrets: they are its sign-in).
+/// The policy `cfg`'s agent runs under with `profile`, started with launch environment `env` (the variables Codync
+/// sets for it, which are kept even when they look like secrets: they are its sign-in). Read only but for the agent's
+/// own state, and for an outside app's thread its folder (with what runs later locked in it).
 /// `original`: the user's folder a throwaway copy was made from, hidden: the agent works on the copy, and the
 /// original is in a temporary folder the sandbox leaves writable.
-pub(crate) fn build(cfg: &BotConfig, env: &[(String, String)], original: Option<&Path>) -> Policy {
+pub(crate) fn build(profile: Profile, cfg: &BotConfig, env: &[(String, String)], original: Option<&Path>) -> Policy {
     let data = crate::service::data_dir();
     let home = dirs::home_dir().unwrap_or_default();
     let agent = footprint::footprint(&cfg.backend, env);
@@ -146,7 +149,16 @@ pub(crate) fn build(cfg: &BotConfig, env: &[(String, String)], original: Option<
     policy.readable.push(PathBuf::from(&cfg.cwd));
     policy.readable.push(data.join("bots").join(cfg.owner()));
     policy.readable.push(crate::chat::memory::files::folder(None));
-    policy.readable.extend(git_common_dir(Path::new(&cfg.cwd)));
+    let common = git_common_dir(Path::new(&cfg.cwd));
+    policy.readable.extend(common.clone());
+    if profile == Profile::AppThread {
+        // Its folder, and the common `.git` its commits go to; what git, editors and agents run from them stays
+        // locked.
+        for root in std::iter::once(PathBuf::from(&cfg.cwd)).chain(common) {
+            policy.locked.extend(footprint::project_locked(&root));
+            policy.writable.push(root);
+        }
+    }
     policy
 }
 
@@ -195,7 +207,7 @@ mod tests {
         cfg.backend = "claude".into();
         cfg.plan = true;
         let original = std::env::temp_dir().join("original");
-        let policy = build(&cfg, &[("ANTHROPIC_API_KEY".into(), "sk".into())], Some(&original));
+        let policy = build(Profile::PlanReadOnly, &cfg, &[("ANTHROPIC_API_KEY".into(), "sk".into())], Some(&original));
         assert!(policy.hidden.contains(&original), "a copy's original stays out of reach");
         let npm = npm_cache();
         assert!(policy.writable.contains(&npm), "npx starts inside, on a cache of its own");
@@ -218,6 +230,30 @@ mod tests {
         assert!(policy.hidden.contains(&PathBuf::from("/var/run/docker.sock")), "a container daemon is root");
         assert!(!policy.env.drops("ANTHROPIC_API_KEY".as_ref()), "its own sign-in stays");
         assert!(policy.env.drops("GITHUB_TOKEN".as_ref()));
+    }
+
+    #[test]
+    fn an_apps_thread_writes_its_own_folder_and_never_reads_codyncs_data() {
+        let root = scratch("app-thread");
+        let common = root.join("repo/.git");
+        std::fs::create_dir_all(common.join("worktrees/t1")).unwrap();
+        std::fs::write(common.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        let worktree = root.join("t1");
+        std::fs::create_dir_all(&worktree).unwrap();
+        std::fs::write(worktree.join(".git"), format!("gitdir: {}\n", common.join("worktrees/t1").display())).unwrap();
+        let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", &worktree.to_string_lossy());
+        cfg.backend = "claude".into();
+        let policy = build(Profile::AppThread, &cfg, &[], None);
+        assert!(policy.writable.contains(&worktree), "its folder");
+        assert!(policy.writable.contains(&common), "where its commits go");
+        assert!(
+            policy.locked.contains(&worktree.join(".git/hooks")) && policy.locked.contains(&worktree.join(".claude"))
+        );
+        assert!(policy.locked.contains(&common.join("hooks")) && policy.locked.contains(&common.join("config")));
+        assert!(policy.hidden.contains(&crate::service::data_dir()), "the host's token stays out of reach");
+        let plan = build(Profile::PlanReadOnly, &cfg, &[], None);
+        assert!(!plan.writable.contains(&worktree), "a plan thread's stays read only");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

@@ -131,9 +131,12 @@ impl Actor {
         if self.cfg.plain {
             return Ok(json!([crate::mcp::acp_server("workflows", &exe, &["workflows", "--bot", &self.cfg.id], port)]));
         }
+        // An outside app's sandboxed thread gets only the servers its token can call (`sandbox::Grant::allows`).
+        let app = crate::sandbox::Profile::of_in(&self.hub.store, &self.cfg) == crate::sandbox::Profile::AppThread;
         let mut servers: Vec<Value> =
-            // A plan thread gets none of the user's connectors: their tools may write elsewhere.
-            (if self.cfg.connectors.is_empty() || self.cfg.plan { Vec::new() } else { crate::market::connectors(&self.hub.store)? })
+            // A plan thread gets none of the user's connectors: their tools may write elsewhere. Nor does an app's
+            // sandboxed thread: their secrets stay outside its sandbox.
+            (if self.cfg.connectors.is_empty() || self.cfg.plan || app { Vec::new() } else { crate::market::connectors(&self.hub.store)? })
                 .iter()
                 .filter(|c| self.cfg.connectors.contains(&c.id))
                 .filter(|c| !crate::market::unavailable::left_out(&self.hub, &self.cfg.id, c))
@@ -148,7 +151,7 @@ impl Actor {
         // Off beside the harness's own memory, Codync's tools would be a second memory. Read off the bot as saved, as
         // the tools and dreaming are: a fallback agent without that switch changes nothing.
         let memory = || memory::on(&self.base);
-        let gets = |name: &str| gets_server(name, &self.cfg, bots_own, composio, memory);
+        let gets = |name: &str| gets_server(name, &self.cfg, bots_own, composio, memory) && (!app || app_server(name));
         for name in crate::mcp::BUILTIN_SERVERS.into_iter().filter(|name| gets(name)) {
             // A thread's `memory` server is the thread's too: it reads and writes its bot's memory (`memory::tool_call`),
             // and what it writes is its own turn's.
@@ -280,12 +283,11 @@ impl Actor {
                 self.kill_agent().await;
             }
         }
-        // A plan thread's agent runs in the OS sandbox exactly when this computer has one: one that started otherwise
-        // (kept by its shim through an update, or before the sandbox could run) starts again.
-        let sandbox = crate::sandbox::Profile::of(&self.cfg);
-        if self.cfg.plan
-            && self.conn.as_ref().is_some_and(|c| c.sandboxed() != (sandbox == crate::sandbox::Profile::PlanReadOnly))
-        {
+        // A plan thread's agent, and an outside app's thread's below Allow, run in the OS sandbox exactly when this
+        // computer has one: one that started otherwise (kept by its shim through an update, or before the sandbox could
+        // run) starts again.
+        let sandbox = crate::sandbox::Profile::of_in(&self.hub.store, &self.cfg);
+        if self.conn.as_ref().is_some_and(|c| c.sandboxed() != (sandbox != crate::sandbox::Profile::Off)) {
             self.kill_agent().await;
         }
         let mut servers = self.mcp_servers()?;
@@ -604,6 +606,12 @@ fn gets_server(name: &str, cfg: &BotConfig, bots_own: bool, composio: bool, memo
         "memory" => memory(),
         _ => true,
     }
+}
+
+/// Whether an outside app's sandboxed thread gets Codync's server `name`: one its token may call
+/// (`sandbox::Grant::allows`), never one that reaches the user's connectors or other bots.
+fn app_server(name: &str) -> bool {
+    matches!(name, "chat" | "memory" | "computer" | "workflows")
 }
 
 /// Marks Codync's MCP servers seen once a session opened with them shows them under the agent (`ServerWatch`).

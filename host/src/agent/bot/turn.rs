@@ -127,7 +127,11 @@ impl Actor {
             // An app's thread is held to its ceiling. A group chat's ceiling is its room turn's (another computer's
             // request), set as the queue took the turn: not to be overwritten here.
             if !self.cfg.is_group_chat() {
-                self.hub.ceilings.set(&self.cfg.id, work::access_of(&self.hub, &self.cfg));
+                let (access, held_to_ask) = work::ceiling_of(&self.hub, &self.cfg);
+                if held_to_ask {
+                    analytics::app_thread_held_to_ask(&self.hub, &self.cfg.backend);
+                }
+                self.hub.ceilings.set(&self.cfg.id, access);
             }
             // A run worked as a thread: its session's setup ends by the routine's time limit too, where the box's
             // timer (`work::sources::watch`) only reaches a turn that began. Any other task has none.

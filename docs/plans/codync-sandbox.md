@@ -1,7 +1,7 @@
 # Codync sandbox
 
 **Status: in progress** (2026-12-14). Part 1 (the `codync-sandbox` crate) is built for macOS, Linux and Windows
-(part 4's crate backend), and part 2 for plan threads on macOS, Linux and Windows; part 3 (the Bot profile, its
+(part 4's crate backend), and part 2 for plan threads and outside apps' threads on macOS, Linux and Windows; part 3 (the Bot profile, its
 switch and its UI) is next.
 
 The owner asked for one OS sandbox that holds plan threads read only for every agent, and a per-bot Sandbox
@@ -199,6 +199,14 @@ survives a restart and nothing is stored), bound to that thread and allowed only
 `computerCall` and `computerTools`, always as that thread (`api::http`, `scoped`). The host refuses a plan thread the
 writes among them itself (its `chat` tools are the plan tools, `edit_memory`, the computer's actions). With it an
 agent can't call `updateBot` or act as another bot.
+
+**Outside apps' threads** (built 2026-12-15): a thread an app starts below Allow runs under `Profile::AppThread`, the
+plan policy with its folder and its common `.git` writable and `footprint::project_locked` locked in both. It is host
+policy, not a setting: no API field or UI. Its token is of kind `app` (`sandbox::Grant`, signed with its kind), which
+also takes `workflowCall`; it gets no connectors, `composio`, `manage`, `team` or `routines` server. Where
+`unavailable_for` names a reason, the thread runs unsandboxed and an Auto thread's turns run at Ask
+(`work::ceiling_of`, `app_thread_ask_without_sandbox`). Walked on macOS (Seatbelt): the data folder and its token
+can't be read or listed, the project is writable, `.git/hooks` and paths outside it aren't.
 
 **Host hardening** (the host is the trusted program outside): every git the host runs gets
 `-c core.hooksPath=/dev/null -c core.fsmonitor=false` (`host/src/git.rs`, and the bot-folder versions, whose

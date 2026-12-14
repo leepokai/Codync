@@ -60,6 +60,10 @@ pub(crate) struct Kept {
     /// What the agent reported running in the background (a command, a monitor), which it still runs.
     #[serde(default)]
     pub background: Vec<crate::hub::TrackedBackgroundTask>,
+    #[serde(default)]
+    pub independent_turns: HashSet<(Option<String>, String)>,
+    #[serde(default)]
+    pub pending_report: Option<crate::chat::work::PendingReport>,
     /// The session's modes as the agent listed them, whether the bot's mode was set on it, and its Fast mode option:
     /// the agent lists them only as a session opens, so the next host holds them as this one did. A record without
     /// them (an older host's) leaves the session's modes unread (`Conn::modes_unread`).
@@ -329,6 +333,8 @@ mod tests {
             message: None,
             renamed: None,
             background: Vec::new(),
+            independent_turns: HashSet::new(),
+            pending_report: None,
             modes: None,
             mode_set: false,
             bot_mode: None,
@@ -356,9 +362,13 @@ mod tests {
     #[test]
     fn a_turn_record_from_before_idle_agents_still_reads() {
         let mut saved = serde_json::to_value(kept(None)).unwrap();
-        saved.as_object_mut().unwrap().remove("background");
+        for field in ["background", "independent_turns", "pending_report"] {
+            saved.as_object_mut().unwrap().remove(field);
+        }
         let read: Kept = serde_json::from_value(saved).unwrap();
         assert_eq!((read.prompt, read.turn), (Some(7), Some(2)));
         assert_eq!(read.background, Vec::new());
+        assert!(read.independent_turns.is_empty());
+        assert!(read.pending_report.is_none());
     }
 }

@@ -1273,6 +1273,41 @@ async fn a_thread_still_waiting_beside_its_server_keeps_its_agent_across_a_host_
     common::eventually("its agent to stop", Duration::from_secs(10), async || !common::alive(&agent)).await;
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_kept_thread_waits_for_its_independent_reply_then_asks_for_the_pending_report_once() {
+    let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new("on"))]).await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    host.reply(&bot, "ADD Review|WORKFLOW:review STOP SIBLING:reply").await;
+    let thread = task(&host, &bot, "Review", "working").await["thread"].clone();
+    thread_turn_ended(&host, &bot, &thread).await;
+    let agent = task_prompts(&host, &bot, "Review")[0]["pid"].to_string();
+    let pending = |row: &Value| row["phase"] == "background" && row.get("background").is_none();
+    release(&host, &bot, "review");
+    wait_for_row(&host, &bot, "Review", pending).await;
+
+    host.restart(|_| {}).await;
+    wait_for_row(&host, &bot, "Review", pending).await;
+    // Give the scheduler a tick with the report already due but the reply still live.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let row = task(&host, &bot, "Review", "working").await;
+    assert!(pending(&row), "the live reply still holds the pending report: {row}");
+    assert!(common::alive(&agent), "the shim kept the live reply in the same agent");
+
+    release(&host, &bot, "reply");
+    let done = task(&host, &bot, "Review", "done").await;
+    assert!(
+        done["result"].as_str().is_some_and(|text| text.ends_with("\n\nReport after the stop")),
+        "the original report reason reached the thread: {done}"
+    );
+    let details = host.call("threadEntries", json!({"botId": bot, "threadId": thread})).await;
+    let requests = details["entries"].as_array().into_iter().flatten().filter(|e| {
+        e["data"]["from"] == "host"
+            && e["data"]["text"].as_str().is_some_and(|text| text.contains("waiting for your report"))
+    });
+    assert_eq!(requests.count(), 1);
+}
+
 /// A thread whose agent's background work ended, with no turn of its own coming after it, isn't left working with
 /// nothing behind it (which the hourly look would then fail as lost): the thread is asked for its report, in the same
 /// agent, without waiting for its idle stop.

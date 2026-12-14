@@ -77,13 +77,35 @@ pub enum SettleWhy {
     Invalid,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct PendingReport {
     task: String,
     started_at: Option<i64>,
+    #[serde(with = "deadline")]
     pub(crate) due: Instant,
     pub(crate) why: SettleWhy,
     pub(super) deferred_by_workflow: bool,
+}
+
+// Keep the live timer monotonic, but record its deadline as Unix milliseconds for the next host.
+mod deadline {
+    use crate::store::now_ms;
+    use serde::{Deserialize, Deserializer, Serializer};
+    use std::time::{Duration, Instant};
+
+    pub(super) fn serialize<S: Serializer>(due: &Instant, serializer: S) -> Result<S::Ok, S::Error> {
+        let now = Instant::now();
+        let millis = |duration: Duration| i64::try_from(duration.as_millis()).unwrap_or(i64::MAX);
+        let offset = if *due >= now { millis(*due - now) } else { -millis(now - *due) };
+        serializer.serialize_i64(now_ms().saturating_add(offset))
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Instant, D::Error> {
+        let offset = i64::deserialize(deserializer)?.saturating_sub(now_ms());
+        let duration = Duration::from_millis(offset.unsigned_abs());
+        let now = Instant::now();
+        Ok(if offset < 0 { now.checked_sub(duration) } else { now.checked_add(duration) }.unwrap_or(now))
+    }
 }
 
 impl PendingReport {
@@ -212,6 +234,29 @@ pub(super) fn invalid(hub: &Hub, thread: &str, found_by: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::now_ms;
+    use std::time::Duration;
+
+    #[test]
+    fn a_pending_report_keeps_its_round_and_deadline_across_a_restart() {
+        let now = Instant::now();
+        let report = PendingReport {
+            task: "i1".into(),
+            started_at: Some(42),
+            due: now + Duration::from_secs(60),
+            why: SettleWhy::BackgroundEnded,
+            deferred_by_workflow: true,
+        };
+        let mut saved = serde_json::to_value(&report).unwrap();
+        let restored: PendingReport = serde_json::from_value(saved.clone()).unwrap();
+        let (before, after) = (report.due, restored.due);
+        assert!(before.max(after) - before.min(after) < Duration::from_secs(1));
+        assert_eq!(PendingReport { due: report.due, ..restored }, report);
+
+        saved["due"] = (now_ms() - 1_000).into();
+        let restored: PendingReport = serde_json::from_value(saved).unwrap();
+        assert!(restored.due <= Instant::now(), "time spent stopped counts towards the deadline");
+    }
 
     #[test]
     fn the_first_fact_that_holds_is_the_phase() {

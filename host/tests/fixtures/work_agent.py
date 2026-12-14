@@ -17,7 +17,8 @@ asks for it, or (`MUTE`) says nothing again. `WORKFLOW:<name>` (to a host that a
 ends its turn; once `release-<name>` is there the workflow ends and the agent begins a turn by itself that reports
 (`AFTER:<seconds>` in the brief: it ends after that long; `GAP:<seconds>`: the agent's own turn begins that long
 after the workflow's end, as Claude's does once it has read the notice; `STOP`: the workflow is stopped instead, and no such turn
-follows; `LOST`: the same, the workflow lost (gone without an end); `JOIN`: the workflow ends as its
+follows; `LOST`: the same, the workflow lost (gone without an end); `SIBLING:<name>`: an independent reply starts
+before the workflow ends and finishes on `release-<name>`; `JOIN`: the workflow ends as its
 turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`; with `TURNLIMIT` and no `JOIN`, the own turn fails out of usage). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command. `LOOP` makes the same tool call six
 times, `COMMAND` starts a shell command with a long title (`LONG_COMMAND`), which the task shows as what it does.
 `CONTEXT:<used>/<size>` reports that much of its context in use (`usage_update`), as Claude's adapter does.
@@ -345,10 +346,11 @@ def work(text, session):
         else:
             after = re.search(r"AFTER:(\d+)", brief)
             gap = re.search(r"GAP:(\d+)", brief)
+            sibling = re.search(r"SIBLING:(\w+)", brief)
             state = "lost" if "LOST" in brief else "stopped" if "STOP" in brief else "completed"
             threading.Thread(target=run_workflow, daemon=True, args=(
                 session, workflow.group(1), title, state, int(after.group(1)) if after else None,
-                int(gap.group(1)) if gap else 0, "TURNLIMIT" in brief)).start()
+                int(gap.group(1)) if gap else 0, "TURNLIMIT" in brief, sibling.group(1) if sibling else None)).start()
         notes.append("started the workflow, waiting for it to finish")
     serve = re.search(r"SERVE:(\d+)", brief)
     if serve and reports_tasks:
@@ -416,15 +418,24 @@ def listens(port):
         return False
 
 
-def run_workflow(session, name, title, state, after, gap, limited):
+def run_workflow(session, name, title, state, after, gap, limited, sibling):
     """The workflow `WORKFLOW:<name>` started: it ends once `release-<name>` is there, or `after` seconds; the
     agent's own turn begins `gap` seconds after its end."""
     ends = time.monotonic() + after if after else None
     while not pathlib.Path("release-" + name).exists() and not (ends and time.monotonic() > ends):
         time.sleep(0.05)
+    sibling_session = session + "-sibling"
+    if sibling:
+        send_updates(sibling_session, [{"sessionUpdate": "async_task_spawned", "asyncTaskId": "reply",
+                                        "taskType": "turn", "name": "Sibling reply"}])
     ended = workflow_end(title, state, limited, LIMIT_ERROR if limited else None)
     send_updates(session, ended[:1])
     send_updates(session, ended[1:], gap)
+    if sibling:
+        while not pathlib.Path("release-" + sibling).exists():
+            time.sleep(0.05)
+        send_updates(sibling_session, [{"sessionUpdate": "async_task_state_update", "asyncTaskId": "reply",
+                                        "state": "completed"}])
 
 
 LIMIT_ERROR = {"code": -32603, "message": "You've hit your weekly limit", "data": {"errorKind": "rate_limit"}}

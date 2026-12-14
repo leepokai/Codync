@@ -98,11 +98,16 @@ impl Actor {
         hold_session_options(&mut conn, kept, self.cfg.mode.as_deref());
         // Its login profile isn't removed under it while it runs, as when this host starts one.
         conn.on_profile = kept.profile.as_deref().map(crate::agent::login_profiles::Running::on);
+        conn.independent_turns.clone_from(&kept.independent_turns);
+        let independent_reply = !conn.independent_turns.is_empty();
         self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &kept.command);
         self.conn = Some(conn);
         self.restart_when_free = true;
-        let background = kept.background.clone();
-        self.hub.set_runtime(&self.id(), |r| r.background = background);
+        self.hub.set_runtime(&self.cfg.id, |r| {
+            r.background.clone_from(&kept.background);
+            r.pending_report.clone_from(&kept.pending_report);
+            r.independent_reply = independent_reply;
+        });
     }
 
     /// The turn as the last host left it, for what the agent says next to land on it.
@@ -270,6 +275,7 @@ impl Actor {
         let Some((socket, ack)) = conn.acp.detach(&mut conn.rx, prompt).await else {
             return Err(Unkept::Tied(Tie::Detach));
         };
+        let runtime = self.hub.runtime(&self.cfg.id);
         let kept = Kept {
             socket,
             ack,
@@ -286,9 +292,11 @@ impl Actor {
             turn_notes: self.turn_notes.clone(),
             agent_text: self.agent_text.clone(),
             seg,
-            message: self.hub.runtime(&self.cfg.id).message,
+            message: runtime.message,
             renamed: conn.renamed.get(&session).cloned(),
-            background: self.hub.runtime(&self.cfg.id).background,
+            background: runtime.background,
+            independent_turns: conn.independent_turns.clone(),
+            pending_report: runtime.pending_report,
             modes: conn.modes.get(&session).cloned(),
             mode_set: conn.mode_set.contains(&session),
             bot_mode: self.cfg.mode.clone(),

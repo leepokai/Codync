@@ -99,7 +99,9 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   as cut off. The next host starts that thread's actor for it (`work::pick_up`), and no other idle thread.
 - The record carries what the agent reported running in the background (`runtime.background`), with each job's
   session when known, so the next host can still match its reports. An older row with no session stays unscoped:
-  the kept agent's turn session need not be the job's.
+  the kept agent's turn session need not be the job's. It also carries live independent replies by session and id,
+  and a pending report request even if the last job already ended. The new host waits for the replies to finish
+  and uses the report's original deadline and task round.
 - It also carries the session's modes as the agent listed them, whether the bot's mode was set on it, and its Fast
   mode option (`Kept::modes`, `mode_set`, `fast_option`): the agent lists them only as a session opens, and a taken-over
   session isn't opened again. `bot_mode` names the bot's mode `mode_set` was true of: the next host counts it as set

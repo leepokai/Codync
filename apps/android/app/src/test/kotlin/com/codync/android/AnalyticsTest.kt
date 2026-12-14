@@ -49,6 +49,8 @@ class AnalyticsTest {
         assertEquals("""{"files":2}""", json(AnalyticsEvent.DraftFilesRestoreFailed(2)))
         assertEquals("chat_page_restore_reset", AnalyticsEvent.ChatPageRestoreReset.name)
         assertEquals("{}", json(AnalyticsEvent.ChatPageRestoreReset))
+        assertEquals("library_title_revision_regressed", AnalyticsEvent.LibraryTitleRevisionRegressed.name)
+        assertEquals("{}", json(AnalyticsEvent.LibraryTitleRevisionRegressed))
         assertEquals("thread_send_reply_superseded_by_removal", AnalyticsEvent.ThreadSendReplySupersededByRemoval.name)
         assertEquals("{}", json(AnalyticsEvent.ThreadSendReplySupersededByRemoval))
         assertEquals("thread_recall_settled_pending_send", AnalyticsEvent.ThreadRecallSettledPendingSend.name)

@@ -114,6 +114,7 @@ data class AppState(
     val hello: JsonObject? = null,
     val connection: LinkState = LinkState.Connecting,
     val actualConnection: LinkState = LinkState.Connecting,
+    internal val connectionEpoch: Long = 0,
     /** The chat open on this computer; at most one computer has one (`AccountStore.openBot`). */
     val selectedBot: String? = null,
     /** The chat a conversation between bots was opened from: where back goes. */

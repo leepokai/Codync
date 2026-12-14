@@ -30,7 +30,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
-import com.codync.android.core.LinkState
 import com.codync.android.core.artifactDraftKey
 import com.codync.android.core.artifactQuote
 import com.codync.android.design.*
@@ -67,9 +66,12 @@ internal data class OpenArtifact(val botId: String, val id: String, val title: S
     val artifact = artifacts.details[open.id]
     val title = artifact?.title ?: open.title
     val newest = artifacts.newest(open.id)
-    val online = state.actualConnection is LinkState.Ready
     val epoch = state.artifactEpoch
-    LaunchedEffect(open.id, newest, online, epoch) { store.loadArtifact(bot.id, open.id) }
+    val connected = state.historyStream != null
+    val needsRead = artifacts.needsRead(open.id, connection = state.connectionEpoch)
+    LaunchedEffect(open.id, newest, needsRead, state.artifactScope(), connected) {
+        if (connected && needsRead) store.loadArtifact(bot.id, open.id)
+    }
     var naming by remember(open.id, epoch) { mutableStateOf<Naming?>(null) }
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Artifact))
     // The artifact crashed its renderer: this view is done; opening the artifact again starts a new one.

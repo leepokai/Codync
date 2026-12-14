@@ -27,7 +27,6 @@ import com.codync.android.core.Attachment
 import com.codync.android.core.Bot
 import com.codync.android.core.LibraryItem
 import com.codync.android.core.LibraryPeriod
-import com.codync.android.core.LinkState
 import com.codync.android.core.Artifact
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
@@ -37,10 +36,10 @@ import com.kyant.shapes.RoundedRectangle
  * in it, newest first by day. Each opens as it does in the chat.
  */
 @Composable internal fun LibraryView(bot: Bot, state: AppState, store: AppStore, open: (OpenArtifact) -> Unit) {
-    val online = state.actualConnection is LinkState.Ready
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Library))
     val epoch = state.artifactEpoch
-    LaunchedEffect(bot.id, online, epoch) { if (online) store.loadLibrary(bot.id) }
+    val connected = state.historyStream != null
+    LaunchedEffect(bot.id, state.artifactScope(), connected) { if (connected) store.loadLibrary(bot.id) }
     val items = state.artifacts.library(bot.id, state.library[bot.id].orEmpty())
     var naming by remember(epoch) { mutableStateOf<Naming?>(null) }
     var image by remember(epoch) { mutableStateOf<Attachment?>(null) }
@@ -68,7 +67,7 @@ import com.kyant.shapes.RoundedRectangle
                     }
                 }
             }
-            "library:${bot.id}:$epoch" in state.busy -> Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) { Spinner(20.dp) }
+            state.artifactScope().actionKey("library:${bot.id}") in state.busy -> Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) { Spinner(20.dp) }
             else -> EmptyLibrary(bot.name)
         }
     }

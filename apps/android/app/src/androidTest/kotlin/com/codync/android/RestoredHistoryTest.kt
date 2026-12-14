@@ -2,9 +2,12 @@ package com.codync.android
 
 import android.app.Application
 import androidx.test.platform.app.InstrumentationRegistry
+import com.codync.android.core.Artifact
+import com.codync.android.core.ArtifactCard
 import com.codync.android.core.Bot
 import com.codync.android.core.Computer
 import com.codync.android.core.Entry
+import com.codync.android.core.LibraryItem
 import com.codync.android.core.MirrorEvent
 import com.codync.android.core.OutgoingFile
 import com.codync.android.core.PendingSend
@@ -37,6 +40,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.encodeToJsonElement
@@ -52,6 +56,67 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RestoredHistoryTest {
+    @Test fun aLibraryReadRefreshesCardsAfterReconnectWithoutRewinding() = withStore(query = { page() }) {
+        val reports = mutableListOf<AnalyticsEvent>()
+        val discarded = Artifact("a", BOT, "Discarded rename", size = 0, updatedAt = 30, rev = 310)
+        val restored = discarded.copy(title = "Restored title", updatedAt = 20, rev = 220)
+        val card = ArtifactCard(discarded.id, discarded.title, discarded.updatedAt)
+        suspend fun reconnect() {
+            val connection = withContext(Dispatchers.IO) { requireNotNull(database).beginIconConnection() }
+            mutableState.update { it.copy(connectionEpoch = connection) }
+        }
+        fun read(row: Artifact, scope: ArtifactScope = state.value.artifactScope()) {
+            val response = buildJsonObject {
+                put("items", buildJsonArray {
+                    add(buildJsonObject { put("kind", "artifact"); put("at", row.updatedAt); put("artifact", WireJson.encodeToJsonElement(row)) })
+                })
+            }
+            receiveLibrary(BOT, scope, response) { reports += it }
+        }
+        fun assertTitles(title: String) {
+            val current = state.value
+            val row = current.artifacts.library(BOT, current.library.getValue(BOT)).single() as LibraryItem.ArtifactItem
+            assertEquals(title, row.artifact.title)
+            assertEquals(title, current.artifacts.title(card))
+        }
+
+        reconnect()
+        val old = state.value.artifactScope()
+        read(discarded)
+        mutableState.update { it.copy(artifacts = it.artifacts.store(discarded, "Old HTML", old.connection)) }
+        assertTitles(discarded.title)
+
+        reconnect()
+        withHistoryStream(head = 350, count = 1, onSubscribe = { since -> assertEquals(300L, since) }) { events ->
+            events.send(buildJsonObject {
+                put("type", "bot"); put("bot", WireJson.encodeToJsonElement(Bot("other", "Other bot", rev = 350)))
+            })
+            val caughtUp = state.first { it.historyStream != null }
+            assertEquals(old.epoch, state.value.artifactEpoch)
+            assertEquals(350L, caughtUp.mirrorRevision)
+            read(restored)
+            read(restored)
+            read(discarded, old)
+            assertTitles(restored.title)
+            assertNull(state.value.artifacts.html[card.id])
+            assertEquals(20L, state.value.artifacts.newest(card.id, card.updatedAt))
+
+            val current = restored.copy(title = "Current rename", rev = 351)
+            events.send(buildJsonObject { put("type", "artifact"); put("rev", current.rev); put("artifact", WireJson.encodeToJsonElement(current)) })
+            state.first { it.artifacts.details[card.id] == current }
+            read(restored.copy(updatedAt = 40))
+            read(restored.copy(rev = 0))
+            assertTitles(current.title)
+            assertEquals(listOf(AnalyticsEvent.LibraryTitleRevisionRegressed), reports)
+            assertEquals(350L, state.value.mirrorRevision)
+        }
+        val beforeRestore = state.value.artifactScope()
+        assertTrue(applyMirrorBatch(listOf(hello(200))))
+        read(discarded, beforeRestore)
+        assertTrue(state.value.artifacts.details.isEmpty())
+        assertTrue(state.value.library.isEmpty())
+    }
+
     @Test fun aThreadPageKeepsTheRetryFileUntilLiveDeliveryEvenAcrossAClosedThreadAndRestore() = withStore(query = { page() }) {
         val thread = "thread-1"
         val task = "task-1"
@@ -611,11 +676,11 @@ class RestoredHistoryTest {
     }
 
     private suspend fun <T> AppStore.withHistoryStream(
-        head: Long, count: Int, onSubscribe: suspend () -> Unit = {}, test: suspend (Channel<JsonObject>) -> T,
+        head: Long, count: Int, onSubscribe: suspend (Long) -> Unit = {}, test: suspend (Channel<JsonObject>) -> T,
     ): T = coroutineScope {
         val events = Channel<JsonObject>(Channel.UNLIMITED)
         val stream = launch {
-            consumeEvents { flow { onSubscribe(); emitAll(events.receiveAsFlow()) } }
+            consumeEvents { since -> flow { onSubscribe(since); emitAll(events.receiveAsFlow()) } }
         }
         try {
             events.send(buildJsonObject { put("type", "hello"); put("hostId", "same-host"); put("rev", head); put("catchUp", count) })

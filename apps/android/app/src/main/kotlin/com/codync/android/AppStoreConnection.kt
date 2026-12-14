@@ -94,10 +94,10 @@ fun AppStore.connect() {
                     }
                     launch {
                         active.state.collectLatest { link ->
-                            val iconEpoch = if (link is LinkState.Ready) {
+                            val connectionEpoch = if (link is LinkState.Ready) {
                                 withContext(Dispatchers.IO) { requireNotNull(database).beginIconConnection() }
                             } else null
-                            showConnection(link)
+                            showConnection(link, connectionEpoch)
                             if (link is LinkState.ComputerOffline) {
                                 reconcileMailbox(active)
                             }
@@ -107,7 +107,7 @@ fun AppStore.connect() {
                                 val hello = active.call("hello").jsonObject
                                 // This phone's picks (color, route, push) may have changed during those calls.
                                 changeComputer { current -> if (current.id == fromHost.id) fromHost.keepingDevicePicks(current) else current }
-                                adoptHello(active, hello, requireNotNull(iconEpoch))
+                                adoptHello(active, hello, requireNotNull(connectionEpoch))
                                 refresh()
                                 backoff = 1_000
                                 reconcileMailbox(active)
@@ -199,7 +199,7 @@ private suspend fun AppStore.applyEventBatch(batch: List<MirrorEvent>, knownHist
     forgetSeenThreads(batch)
     // A reset emptied the roster. Check whether the open chat still exists before publishing it.
     if (rewound && state.value.selectedBot != null) loadRoster() else refresh()
-    receiveArtifacts(batch)
+    receiveArtifacts(batch, capture = if (state.value.historyStream == null) Analytics::capture else null)
     receiveNetwork(batch)
     receiveSetups(batch)
     receiveModels(batch)
@@ -348,8 +348,8 @@ internal fun canJoinAccount(hello: JsonObject?): Boolean = hello?.get("canJoinAc
 internal fun canAddToAccount(signedIn: Boolean, state: AppState): Boolean =
     signedIn && state.connection is LinkState.Ready && canJoinAccount(state.hello)
 
-private fun AppStore.showConnection(link: LinkState) {
-    mutableState.update { it.copy(actualConnection = link) }
+private fun AppStore.showConnection(link: LinkState, connectionEpoch: Long? = null) {
+    mutableState.update { it.copy(actualConnection = link, connectionEpoch = connectionEpoch ?: it.connectionEpoch) }
     val immediate = link is LinkState.Ready || link is LinkState.Failed && link.isTerminal
     if (immediate) {
         graceJob?.cancel()

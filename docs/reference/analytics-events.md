@@ -32,6 +32,14 @@ else, so a client can't send content by mistake. Every reported event carries `a
 (`desktop`/`tui`/`cli`, `desktop` when missing). Desktop chat-window events and buffered Island
 hide discard reports can wait in memory for the local host to answer.
 
+Buffered Island hide discards send an optional `report` object with a UUID and RFC 3339 occurrence
+timestamp that stay fixed across retries. A supporting host reads this object for the desktop hide
+event and puts its UUID and timestamp in the event metadata. PostHog eventually deduplicates
+events when their name, UUID, UTC date and distinct ID match. The desktop drops waiting reports
+when it detects a replacement computer. The host chooses the account or anonymous install
+identity on each attempt, so an account switch can count the report again.
+[PostHog event deduplication](https://posthog.com/docs/data/events#event-deduplication)
+
 ## Onboarding and conversion
 
 | Event | Sent by | When | Properties |

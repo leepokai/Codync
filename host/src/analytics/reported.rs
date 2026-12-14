@@ -2,7 +2,7 @@
 //! events and values get through (docs/reference/analytics-events.md): the host reads the body
 //! into these types and builds the properties from them, so no client text can slip in.
 
-use super::{Event, capture};
+use super::{Event, EventStamp, prepare_with_stamp};
 use crate::hub::Hub;
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
@@ -1043,8 +1043,31 @@ impl Track {
 /// `track`: an event the computer's own app reports (app opened, signed in, …).
 pub fn track(hub: &Hub, b: &Value) -> Result<()> {
     let (event, properties) = read(b)?;
-    capture(hub, event, properties);
+    let stamp = if event == Event::IslandBufferedHideCompletionDiscarded
+        && properties.get("app").and_then(Value::as_str) == Some("desktop")
+    {
+        b.get("report").map(read_stamp).transpose()?
+    } else {
+        None
+    };
+    if let Some(pending) = prepare_with_stamp(hub, event, properties, stamp) {
+        pending.send();
+    }
     Ok(())
+}
+
+#[derive(Deserialize)]
+struct ReportMetadata {
+    uuid: String,
+    timestamp: String,
+}
+
+fn read_stamp(b: &Value) -> Result<EventStamp> {
+    let report = ReportMetadata::deserialize(b).context("invalid report metadata")?;
+    let uuid = uuid::Uuid::parse_str(&report.uuid).context("invalid report UUID")?;
+    let timestamp =
+        chrono::DateTime::parse_from_rfc3339(&report.timestamp).context("invalid report timestamp")?.to_utc();
+    Ok(EventStamp { uuid, timestamp })
 }
 
 /// The event and its properties, rebuilt from the typed body.
@@ -1088,6 +1111,63 @@ mod tests {
             track(hub, &body).unwrap();
         });
         assert_eq!(events, Vec::<Value>::new());
+    }
+
+    #[test]
+    fn an_island_retry_preserves_report_metadata_outside_properties() {
+        let body = json!({
+            "event": "island_buffered_hide_completion_discarded",
+            "app": "desktop",
+            "report": {
+                "uuid": "36ad250e-3df9-48fd-939e-46c5b1b2f328",
+                "timestamp": "2026-12-14T23:59:59.123Z",
+                "text": "not a property",
+            },
+        });
+        assert_eq!(read_json(&body), Some((Event::IslandBufferedHideCompletionDiscarded, json!({"app": "desktop"}))));
+        let events = crate::analytics::tests::queued(|hub| {
+            track(hub, &body).unwrap();
+            track(hub, &body).unwrap();
+            hub.analytics.set_enabled(&hub.store, false).unwrap();
+            track(hub, &body).unwrap();
+        });
+        assert_eq!(events.len(), 2, "the opted-out report did not reach the host queue");
+        for event in events {
+            assert_eq!(event["event"], body["event"]);
+            assert_eq!(event["distinct_id"], "h");
+            assert_eq!(event["uuid"], body["report"]["uuid"]);
+            assert_eq!(event["timestamp"], body["report"]["timestamp"]);
+            for key in ["report", "uuid", "timestamp", "text"] {
+                assert!(event["properties"].get(key).is_none(), "{key} is not an event property");
+            }
+        }
+    }
+
+    #[test]
+    fn malformed_report_metadata_is_refused_instead_of_getting_a_new_stamp() {
+        let events = crate::analytics::tests::queued(|hub| {
+            for report in [
+                json!({"uuid": 123, "timestamp": "2026-12-14T23:59:59.123Z"}),
+                json!({"uuid": "not a UUID", "timestamp": "2026-12-14T23:59:59.123Z"}),
+                json!({"uuid": "36ad250e-3df9-48fd-939e-46c5b1b2f328", "timestamp": "not a date"}),
+                json!({"uuid": "36ad250e-3df9-48fd-939e-46c5b1b2f328"}),
+            ] {
+                assert!(
+                    track(hub, &json!({"event": "island_buffered_hide_completion_discarded", "report": report}))
+                        .is_err()
+                );
+            }
+        });
+        assert_eq!(events, Vec::<Value>::new());
+    }
+
+    #[test]
+    fn other_events_ignore_supplied_report_metadata() {
+        let body = json!({"event": "window_opened", "app": "desktop", "report": "unexpected text"});
+        let events = crate::analytics::tests::queued(|hub| track(hub, &body).unwrap());
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["event"], body["event"]);
+        assert!(events[0]["properties"].get("report").is_none());
     }
 
     #[test]

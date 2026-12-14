@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { app } from 'electron'
 import { maySendSetupFailure, trackBody, type AnalyticsEvent } from '../shared/analytics'
 import { AnalyticsQueue } from '../shared/analytics-queue'
+import type { CallError } from '../shared/ipc'
 import { identity } from './environment'
 import { baseURL, dataDir, prefs, type HostController } from './host-controller'
 
@@ -25,14 +26,17 @@ const INSTALL_ID = 'analyticsInstallId'
 const reported = new Set<HostSetupStage>()
 
 /** The computer owner's choice, as its host last answered it (`hello`, `setAnalytics`); unknown until then. */
-export function noteAnalyticsSetting(url: string, method: string, value: unknown) {
+export function noteAnalyticsSetting(host: HostController, url: string, method: string, value: unknown) {
   // Not an SSH computer's host: those reach the window through loopback tunnels too.
   if (url !== baseURL) return
   const answer = value as { analytics?: unknown; enabled?: unknown } | null
   let on: unknown
   if (method === 'hello') on = answer?.analytics
   else if (method === 'setAnalytics') on = answer?.enabled
-  if (typeof on === 'boolean' && prefs.get(ENABLED) !== on) prefs.set(ENABLED, on)
+  if (typeof on !== 'boolean') return
+  const changed = prefs.get(ENABLED) !== on
+  if (changed) prefs.set(ENABLED, on)
+  if (changed || !on) bufferedHideReports.get(host)?.sync()
 }
 
 /** Once per stage per launch; never from a development run, nor when the owner may have turned analytics off. */
@@ -74,24 +78,48 @@ function installId() {
   return id
 }
 
-const bufferedHideReports = new WeakMap<HostController, AnalyticsQueue>()
+type HideEvent = Extract<AnalyticsEvent, { event: 'island_buffered_hide_completion_discarded' }>
+type HideReport = ReturnType<typeof hideReport>
+
+function hideReport(event: HideEvent) {
+  return { ...trackBody(event), report: { uuid: randomUUID(), timestamp: new Date().toISOString() } }
+}
+
+const bufferedHideReports = new WeakMap<HostController, { queue: AnalyticsQueue<HideReport>; sync: () => void }>()
 
 function bufferedHideQueue(host: HostController) {
   const existing = bufferedHideReports.get(host)
-  if (existing) return existing
-  const queue = new AnalyticsQueue()
-  const send = async (event: AnalyticsEvent) => { await host.call('track', trackBody(event)) }
-  const connect = () => queue.connect(host.state.kind === 'running' && host.local ? send : null)
-  // Healthy polls emit change even when this host's token and identity haven't changed.
-  host.on('change', connect)
-  connect()
-  bufferedHideReports.set(host, queue)
+  if (existing) return existing.queue
+  const queue = new AnalyticsQueue<HideReport>()
+  const send = async (report: HideReport, signal: AbortSignal) => {
+    try {
+      await host.call('track', report, undefined, signal)
+    } catch (error) {
+      const status = (error as Partial<CallError> | null)?.status
+      // Authentication can recover after a token refresh; timeouts and rate limits can clear.
+      if (status === undefined || status < 400 || status >= 500 || [401, 408, 425, 429].includes(status)) throw error
+    }
+  }
+  let computerId = host.local?.computerId
+  const sync = () => {
+    const local = host.local
+    const enabled = prefs.get(ENABLED) !== false
+    if (!enabled || (local && computerId && local.computerId !== computerId)) queue.clear()
+    computerId = local?.computerId ?? computerId
+    queue.connect(enabled && host.state.kind === 'running' && local ? send : null)
+  }
+  host.on('change', sync)
+  bufferedHideReports.set(host, { queue, sync })
+  sync()
   return queue
 }
 
 /** Buffered hide discards retry through the local host; other main-process events are best effort. */
 export function track(host: HostController, event: AnalyticsEvent) {
-  if (event.event === 'island_buffered_hide_completion_discarded') return bufferedHideQueue(host).track(event)
+  if (event.event === 'island_buffered_hide_completion_discarded') {
+    if (prefs.get(ENABLED) !== false) bufferedHideQueue(host).track(hideReport(event))
+    return
+  }
   // eslint-disable-next-line no-restricted-syntax -- best effort: a host that is down or restarting drops the event
   host.call('track', trackBody(event)).catch(() => {})
 }

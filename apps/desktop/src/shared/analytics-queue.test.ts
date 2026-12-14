@@ -44,6 +44,26 @@ test('only the newest events wait past the limit', async () => {
   assert.deepEqual(sent, ['issues', 'privacy'])
 })
 
+test('clearing aborts the attempt and a late reply cannot dequeue a new report', async () => {
+  const queue = new AnalyticsQueue()
+  const event = { event: 'window_opened' } as const
+  const signals: AbortSignal[] = []
+  let reply!: () => void
+  queue.connect(async (_event, signal) => {
+    signals.push(signal)
+    if (signals.length === 1) await new Promise<void>((resolve) => { reply = resolve })
+  })
+  queue.track(event)
+  queue.clear()
+  queue.track(event)
+  assert.equal(signals.length, 1)
+  assert.equal(signals[0]?.aborted, true)
+  reply()
+  await settle()
+  assert.equal(signals.length, 2)
+  assert.equal(signals[1]?.aborted, false)
+})
+
 test('track sends the event name and its properties, from the desktop app', () => {
   assert.deepEqual(trackBody({ event: 'sign_in_failed', provider: 'google', reason: 'timeout' }), {
     event: 'sign_in_failed', provider: 'google', reason: 'timeout', app: 'desktop',

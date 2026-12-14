@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, promises as fs, readFileSync, realpathSync, rmSy
 import { homedir, platform, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { app } from 'electron'
-import type { HostState, LocalHost } from '../shared/ipc'
+import type { CallError, HostState, LocalHost } from '../shared/ipc'
 import { unregisterScreenAgent } from './screen'
 import { identity } from './environment'
 import { hostEnvironmentError } from '../shared/environment'
@@ -222,16 +222,17 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
   }
 
   /** One loopback API call from the main process; throws when the host isn't running. */
-  async call<T>(method: string, params: object = {}, timeoutMs = 5000): Promise<T> {
+  async call<T>(method: string, params: object = {}, timeoutMs = 5000, signal?: AbortSignal): Promise<T> {
     const local = this.local
     if (!local) throw new Error('The host isn’t running')
+    const timeout = AbortSignal.timeout(timeoutMs)
     const res = await fetch(`${local.baseURL}/api/${method}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${local.token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     })
-    if (!res.ok) throw new Error(`${method}: HTTP ${res.status}`)
+    if (!res.ok) throw Object.assign(new Error(`${method}: HTTP ${res.status}`), { status: res.status } satisfies Pick<CallError, 'status'>)
     return (await res.json()) as T
   }
 

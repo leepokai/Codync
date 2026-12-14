@@ -107,7 +107,11 @@ Every bug fix leaves a way to see in PostHog whether the bug still happens in th
   the star ask, links) through the loopback-only `track` method, which accepts only the
   catalog's events and properties. `codync-host` commands report theirs the same way with `app` =
   `cli`, not counted when the host isn't running. The desktop app queues chat-window events and buffered Island
-  hide discards in memory and retries them through the local host. Other main-process `track` reports are best effort.
+  hide discards in memory and retries them through the local host. The Island queue stops collecting at a known
+  opt-out, clears pending reports and cancels its outstanding request when the local host says sharing is off.
+  A request the host has already received is still subject to the host's own setting. Temporary failures retry
+  on recovery; refused events (for example, an event an older host doesn't know) are dropped. Other main-process
+  `track` reports are best effort.
   When the app can't get a working host at all, its main process reports `host_setup_failed` straight to
   PostHog, only while the host's last answer said sharing is on (or on a first install, before
   the host stored any setting). It turns sharing on or off with `setAnalytics`; `hello` carries

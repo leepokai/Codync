@@ -3563,9 +3563,12 @@ async function islandAnalyticsDuringRestart(t: TestContext, tracked: AnalyticsEv
       recover()
       await nextTurn()
     }
+    const body = JSON.parse(String(rpc.mock.calls[0]?.arguments[1]?.body))
     assert.deepEqual(received, [[
-      `${host.local?.baseURL}/api/track`, { event: 'island_buffered_hide_completion_discarded', app: 'desktop' }, 'Bearer local-token',
-    ]], 'the local host receives the content-free report on recovery without a second Island event')
+      `${host.local?.baseURL}/api/track`, {
+        event: 'island_buffered_hide_completion_discarded', app: 'desktop', report: body.report,
+      }, 'Bearer local-token',
+    ]], 'the local host receives the same content-free report on recovery without a second Island event')
   }
 }
 

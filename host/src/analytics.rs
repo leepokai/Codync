@@ -484,7 +484,21 @@ impl Pending {
 }
 
 /// `capture`, held back: `None` when the owner turned analytics off.
-pub fn prepare(hub: &Hub, event: Event, mut properties: Map<String, Value>) -> Option<Pending> {
+pub fn prepare(hub: &Hub, event: Event, properties: Map<String, Value>) -> Option<Pending> {
+    prepare_with_stamp(hub, event, properties, None)
+}
+
+struct EventStamp {
+    uuid: uuid::Uuid,
+    timestamp: chrono::DateTime<chrono::Utc>,
+}
+
+fn prepare_with_stamp(
+    hub: &Hub,
+    event: Event,
+    mut properties: Map<String, Value>,
+    stamp: Option<EventStamp>,
+) -> Option<Pending> {
     if !hub.analytics.state() {
         return None;
     }
@@ -500,15 +514,21 @@ pub fn prepare(hub: &Hub, event: Event, mut properties: Map<String, Value>) -> O
         }
     }
     properties.insert("$process_person_profile".into(), true.into());
-    let event = event_json(hub, event.name(), account.as_deref().unwrap_or(&hub.host_id), properties);
+    let event = event_json(hub, event.name(), account.as_deref().unwrap_or(&hub.host_id), properties, stamp);
     Some(Pending { tx: hub.analytics.tx.clone(), event })
 }
 
 fn queue(hub: &Hub, event: &str, distinct_id: &str, properties: Map<String, Value>) {
-    let _ = hub.analytics.tx.send(Msg::Event(event_json(hub, event, distinct_id, properties)));
+    let _ = hub.analytics.tx.send(Msg::Event(event_json(hub, event, distinct_id, properties, None)));
 }
 
-fn event_json(hub: &Hub, event: &str, distinct_id: &str, mut properties: Map<String, Value>) -> Value {
+fn event_json(
+    hub: &Hub,
+    event: &str,
+    distinct_id: &str,
+    mut properties: Map<String, Value>,
+    stamp: Option<EventStamp>,
+) -> Value {
     properties.extend([
         ("$lib".into(), "codync-host".into()),
         ("app_version".into(), env!("CARGO_PKG_VERSION").into()),
@@ -519,12 +539,16 @@ fn event_json(hub: &Hub, event: &str, distinct_id: &str, mut properties: Map<Str
         ("computer".into(), computer_tag(&hub.identity.computer_id()).into()),
         ("$session_id".into(), hub.analytics.session.locked().id(SystemTime::now()).to_string().into()),
     ]);
+    let (uuid, timestamp) = stamp.map_or_else(
+        || (uuid::Uuid::new_v4(), chrono::Utc::now().to_rfc3339()),
+        |stamp| (stamp.uuid, stamp.timestamp.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true)),
+    );
     json!({
         "event": event,
         "distinct_id": distinct_id,
         // When it happened, not when its batch left; the uuid makes a resent batch count once.
-        "timestamp": chrono::Utc::now().to_rfc3339(),
-        "uuid": uuid::Uuid::new_v4().to_string(),
+        "timestamp": timestamp,
+        "uuid": uuid.to_string(),
         "properties": properties,
     })
 }

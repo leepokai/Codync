@@ -382,8 +382,9 @@ theirs (`users`).
   which hands them to `plan::start::answer`.
 - A typed option is saved with the exact Start Work card, plan version, owner and work target. One transaction
   settles the receipt, answers the card, and saves any linked work and both chat notices. Only a live choice
-  that applied is queued for the agent. A restart or nonce retry can settle an untouched choice only for that
-  same valid card; it does not queue the saved text again.
+  that applied is queued for the agent. A nonce retry that settles the choice first releases the original
+  live handoff, without queuing it again. When no live handoff exists, a restart or retry can settle an
+  untouched choice for that same valid card without sending the saved text to the agent.
   An already recorded answer is kept. An expired card, changed target, or uncertain settlement leaves a failed
   receipt and a notice, not new work. Older entries without a choice receipt keep their existing behavior.
 - Feedback that ends a start card saves the message, expires that exact card, and clears the plan's pointer in one
@@ -457,6 +458,7 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 | `plan_work_proposal_refused` | `reason` (`card_open`: ordinary or unclassified refusal; `stale_card_after_feedback`: the pending Start Work card predates this active turn's sent, marked feedback for the plan) |
 | `plan_work_answered` | `outcome` (`started`, `not_yet`, `changes`, `superseded`, `stopped`, `restart`) |
 | `plan_start_choice_unapplied` | `reason` (`card_expired`, `target_changed`, `ambiguous`, `handoff_failed`); no text or IDs |
+| `plan_start_choice_handoff` | `outcome` (`retry_released`, `actor_closed`); no text or IDs |
 | `plan_work_started` | `via` (`card`, `command`), `threads`, `version` |
 | `plan_viewed` (iOS, Android, desktop) | `version` |
 | `plan_link_opened` (iOS, Android) | `to` (`working`, `plan`), `stacked` |

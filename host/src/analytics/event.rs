@@ -117,10 +117,13 @@ pub enum Event {
     PlanWorkProposed,
     /// A plan thread's proposal was refused (`reason`).
     PlanWorkProposalRefused,
-    /// A start card ended (`outcome`).
+    /// A saved typed choice could not be safely applied (`reason`).
     PlanStartChoiceUnapplied,
     /// Startup couldn't settle a saved Start Work choice and kept it for another attempt.
     PlanStartChoiceRecoveryDeferred,
+    /// A nonce retry released a live Start Work handoff, or the actor closed before release (`outcome`).
+    PlanStartChoiceHandoff,
+    /// A start card ended (`outcome`).
     PlanWorkAnswered,
     /// Work started from a plan (`via`, `threads`, `version`).
     PlanWorkStarted,
@@ -701,6 +704,7 @@ impl Event {
             Self::PlanWorkProposalRefused => "plan_work_proposal_refused",
             Self::PlanStartChoiceUnapplied => "plan_start_choice_unapplied",
             Self::PlanStartChoiceRecoveryDeferred => "plan_start_choice_recovery_deferred",
+            Self::PlanStartChoiceHandoff => "plan_start_choice_handoff",
             Self::PlanWorkAnswered => "plan_work_answered",
             Self::PlanWorkStarted => "plan_work_started",
             Self::SideAsked => "side_asked",

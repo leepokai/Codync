@@ -211,6 +211,8 @@ pub struct Work {
     added: Mutex<HashMap<String, Vec<String>>>,
     /// Held across each change to a box (`tasks::change`).
     boxes: Mutex<()>,
+    /// Saved typed choices whose Plan actors accepted a gated send; changed under `boxes`.
+    start_choice_handoffs: Mutex<HashMap<String, tokio::sync::oneshot::Sender<()>>>,
     /// Bot → its box's next hourly look (`sweep`), while the box holds work.
     sweeps: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
     /// What the watchdog remembers of the threads it looks at (`watch`).

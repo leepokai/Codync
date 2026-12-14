@@ -136,6 +136,82 @@ pub(super) fn durable_plan_fixture(test: impl AsyncFnOnce(&Path, &dyn Fn() -> Ar
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+fn refuse_work_starts(db: &rusqlite::Connection) {
+    db.execute_batch(
+        "CREATE TRIGGER refuse_work BEFORE UPDATE ON kv WHEN OLD.k = 'work.b1' AND json_array_length(NEW.v) > 1
+         BEGIN SELECT RAISE(ABORT, 'fixture choice settlement failure'); END;",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_nonce_retry_releases_the_original_typed_choice_handoff_once() {
+    durable_plan_fixture(check_nonce_retry_releases_handoff);
+}
+
+async fn check_nonce_retry_releases_handoff(dir: &Path, open: &dyn Fn() -> Arc<Hub>) {
+    use tokio::sync::oneshot::error::TryRecvError;
+
+    let hub = open();
+    let (thread, card) = plan_with_start_card(&hub);
+    let mut owner = hub.store.bot("b1").unwrap().unwrap().config;
+    owner.max_threads = Some(0);
+    hub.store.save_bot(&owner).unwrap();
+    tasks::change(&hub, "b1", |all| {
+        tasks::find(all, "p1")?.status = Status::Working;
+        Ok(())
+    })
+    .unwrap();
+    let mut actor = hub.attach_bot_for_test(&thread.id);
+    let saved = {
+        let _box = hub.work.boxes.locked();
+        let saved = save_unsettled_choice(&hub, &thread, &card);
+        start::queue_typed_choice(&hub, &thread, &saved).unwrap();
+        saved
+    };
+    let Cmd::SendWhen { entry_id, text, mut ready, .. } = actor.try_recv().unwrap() else {
+        panic!("expected a gated send to the plan actor");
+    };
+    assert_eq!(entry_id, saved.id);
+    assert_eq!(text, crate::chat::prompt::of_entry(&hub, &thread, &saved));
+    assert_eq!(ready.try_recv(), Err(TryRecvError::Empty));
+
+    let db = rusqlite::Connection::open(dir.join("test.db")).unwrap();
+    refuse_work_starts(&db);
+    let retry = || super::super::thread::message(&hub, "b1", "p1", Some(&thread.id), "Not yet", &[], "choice");
+    assert!(format!("{:#}", retry().unwrap_err()).contains("fixture choice settlement failure"));
+    assert!(hub.store.entry(&saved.id).unwrap().pending_plan_start_choice());
+    assert!(plan_task(&hub.store, "b1", "p1").unwrap().started.is_empty());
+    assert_eq!(ready.try_recv(), Err(TryRecvError::Empty));
+    db.execute_batch("DROP TRIGGER refuse_work;").unwrap();
+
+    let duplicate = retry().unwrap();
+    assert_eq!(duplicate["entry"]["id"], saved.id);
+    assert_eq!(duplicate["entry"]["data"]["text"], "1");
+    assert_eq!(duplicate["entry"]["data"]["status"], "queued");
+    assert_eq!(duplicate["entry"]["data"]["planStartChoice"]["outcome"], "applied");
+    assert_eq!(hub.store.entry(&card).unwrap().data["selected"], "Start working");
+    assert_eq!(ready.try_recv(), Ok(()));
+
+    let started = plan_task(&hub.store, "b1", "p1").unwrap().started;
+    assert_eq!(started.len(), 1);
+    let original = start::apply_typed_choice(&hub, &saved, start::ChoiceAttempt::Original).unwrap();
+    assert_eq!(json!(original), duplicate["entry"]);
+    assert_eq!(retry().unwrap()["entry"], duplicate["entry"]);
+    assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().started, started);
+    assert!(actor.try_recv().is_err());
+    let events = hub.analytics.take_events();
+    let mut handoffs = events.iter().filter(|event| event["event"] == "plan_start_choice_handoff");
+    let properties = &handoffs.next().unwrap()["properties"];
+    assert_eq!(properties["outcome"], "retry_released");
+    assert!(handoffs.next().is_none());
+    for key in ["text", "choice", "entryId", "threadId", "cardId", "botId", "taskId", "clientNonce", "folder"] {
+        assert!(properties.get(key).is_none(), "{key} was captured");
+    }
+    assert_eq!(events.iter().filter(|event| event["event"] == "plan_work_started").count(), 1);
+    hub.shutdown().await;
+}
+
 #[test]
 fn a_settlement_write_failure_defers_only_that_choice_until_the_next_host_start() {
     durable_plan_fixture(check_settlement_write_failure);
@@ -169,11 +245,19 @@ async fn check_settlement_write_failure(dir: &Path, open: &dyn Fn() -> Arc<Hub>)
         )
         .unwrap();
     let db = rusqlite::Connection::open(dir.join("test.db")).unwrap();
-    db.execute_batch(
-        "CREATE TRIGGER refuse_work BEFORE UPDATE ON kv WHEN OLD.k = 'work.b1' AND json_array_length(NEW.v) > 1
-         BEGIN SELECT RAISE(ABORT, 'fixture choice settlement failure'); END;",
-    )
-    .unwrap();
+    refuse_work_starts(&db);
+
+    let mut actor = hub.attach_bot_for_test(&thread.id);
+    {
+        let _box = hub.work.boxes.locked();
+        start::queue_typed_choice(&hub, &thread, &saved).unwrap();
+    }
+    let Cmd::SendWhen { mut ready, .. } = actor.try_recv().unwrap() else {
+        panic!("expected a gated send to the plan actor");
+    };
+    let error = start::apply_typed_choice(&hub, &saved, start::ChoiceAttempt::Original).unwrap_err();
+    assert!(format!("{error:#}").contains("fixture choice settlement failure"));
+    assert_eq!(ready.try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Closed));
 
     drop(hub);
     let first = open();

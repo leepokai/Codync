@@ -6,7 +6,9 @@
 mod typed;
 
 pub(crate) use typed::restore_typed_choices;
-pub(in crate::chat::work) use typed::{apply_typed_choice, choice_belongs_to, reject_typed_choice};
+pub(in crate::chat::work) use typed::{
+    ChoiceAttempt, apply_typed_choice, choice_belongs_to, queue_typed_choice, reject_typed_choice,
+};
 
 use super::super::tasks::FromPlan;
 use super::{Opening, Setup, Task, Via, tasks};

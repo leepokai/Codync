@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::sync::Arc;
+use tokio::sync::oneshot;
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -87,11 +88,18 @@ pub(in crate::chat::work) fn choice_belongs_to(entry: &Entry, bot: &str, task: &
     intent["botId"] == bot && intent["taskId"] == task
 }
 
+pub(in crate::chat::work) fn queue_typed_choice(hub: &Arc<Hub>, thread: &BotConfig, entry: &Entry) -> Result<()> {
+    let (release, ready) = oneshot::channel();
+    messages::hand_on_when(hub, thread, entry, Some(ready))?;
+    hub.work.start_choice_handoffs.locked().insert(entry.id.clone(), release);
+    Ok(())
+}
+
 pub(crate) fn restore_typed_choices(hub: &Arc<Hub>) -> Result<HashSet<String>> {
     let mut deferred_cards = HashSet::new();
     // Do not expire an untouched authorization before checking whether its exact choice was saved.
     for entry in hub.store.unrestored_plan_start_choices()? {
-        if let Err(error) = settle(hub, &entry.id, When::Restart) {
+        if let Err(error) = settle(hub, &entry.id, ChoiceAttempt::Restart) {
             tracing::warn!(entry = %entry.id, thread = %entry.bot_id, error = format!("{error:#}"), "couldn't recover a saved Start Work choice");
             if entry.pending_plan_start_choice()
                 && entry.data["status"] == "queued"
@@ -106,15 +114,26 @@ pub(crate) fn restore_typed_choices(hub: &Arc<Hub>) -> Result<HashSet<String>> {
     Ok(deferred_cards)
 }
 
-pub(in crate::chat::work) fn apply_typed_choice(hub: &Arc<Hub>, entry: &Entry, echo: bool) -> Result<Entry> {
-    settle(hub, &entry.id, if echo { When::Live } else { When::Retry })
+pub(in crate::chat::work) fn apply_typed_choice(
+    hub: &Arc<Hub>,
+    entry: &Entry,
+    attempt: ChoiceAttempt,
+) -> Result<Entry> {
+    settle(hub, &entry.id, attempt)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum When {
-    Live,
+pub(in crate::chat::work) enum ChoiceAttempt {
+    Original,
     Retry,
     Restart,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum HandoffOutcome {
+    RetryReleased,
+    ActorClosed,
 }
 
 struct Started {
@@ -130,15 +149,41 @@ enum Settlement {
     Unapplied(Unapplied),
 }
 
-fn settle(hub: &Arc<Hub>, id: &str, when: When) -> Result<Entry> {
-    let (entry, settled) = commit(hub, id, when)?;
+fn settle(hub: &Arc<Hub>, id: &str, attempt: ChoiceAttempt) -> Result<Entry> {
+    let (result, release) = {
+        let _box = hub.work.boxes.locked();
+        let mut handoffs = hub.work.start_choice_handoffs.locked();
+        let live = attempt != ChoiceAttempt::Restart && handoffs.contains_key(id);
+        let result = commit_locked(hub, id, attempt, live);
+        // A retry's failed write must not cancel the original send's gate.
+        let release =
+            if live && (result.is_ok() || attempt == ChoiceAttempt::Original) { handoffs.remove(id) } else { None };
+        (result, release)
+    };
+    let (entry, settled) = result?;
+    if let Some(release) = release
+        && entry.queued_applied_plan_start_choice()
+    {
+        let outcome = if release.send(()).is_err() {
+            Some(HandoffOutcome::ActorClosed)
+        } else {
+            (attempt == ChoiceAttempt::Retry).then_some(HandoffOutcome::RetryReleased)
+        };
+        if let Some(outcome) = outcome {
+            analytics::capture(
+                hub,
+                Event::PlanStartChoiceHandoff,
+                Map::from_iter([("outcome".into(), json!(outcome))]),
+            );
+        }
+    }
     match settled {
         Settlement::Answered(work) => {
             hub.emit_bot(&entry.bot_id);
             if let Some(work) = work {
                 captured_work_started(hub, work.plan.version, work.ids.len(), StartedBy::Card);
                 captured(hub, Answer::Started);
-                if when != When::Restart {
+                if attempt != ChoiceAttempt::Restart {
                     crate::chat::work::dispatch(hub, &work.owner.id);
                 }
             } else {
@@ -151,13 +196,12 @@ fn settle(hub: &Arc<Hub>, id: &str, when: When) -> Result<Entry> {
     Ok(entry)
 }
 
-fn commit(hub: &Hub, id: &str, when: When) -> Result<(Entry, Settlement)> {
-    let _box = hub.work.boxes.locked();
+fn commit_locked(hub: &Hub, id: &str, attempt: ChoiceAttempt, live: bool) -> Result<(Entry, Settlement)> {
     // Freeze the card (including rewind), latest save, and live bot configs until the transaction commits.
     let _emit = hub.emit_lock.locked();
     let mut entry = hub.store.read_entry(id)?.context("the Start Work reply is gone")?;
     if !entry.pending_plan_start_choice() {
-        if when == When::Restart && entry.data["status"] == "queued" {
+        if attempt == ChoiceAttempt::Restart && entry.data["status"] == "queued" {
             let applied = entry.data["planStartChoice"]["outcome"] == "applied";
             let box_row = if applied { finish_saved_plan(hub, &entry)? } else { None };
             entry.data["status"] = if applied { "sent" } else { "failed" }.into();
@@ -181,7 +225,7 @@ fn commit(hub: &Hub, id: &str, when: When) -> Result<(Entry, Settlement)> {
                 };
                 let task = tasks::find(&mut all, &intent.task_id)?;
                 task.start_card = None;
-                if when == When::Restart && work.is_some() {
+                if attempt == ChoiceAttempt::Restart && work.is_some() {
                     finish_interrupted_plan(&hub.store, task, &entry.bot_id);
                 }
                 decision::mark_answered(&mut open.data, &intent.choice, None);
@@ -199,7 +243,7 @@ fn commit(hub: &Hub, id: &str, when: When) -> Result<(Entry, Settlement)> {
         mark_unapplied(&mut entry, reason);
     } else {
         entry.data["planStartChoice"]["outcome"] = json!(Outcome::Applied);
-        if when != When::Live || matches!(settled, Settlement::ReceiptOnly) {
+        if !live || matches!(settled, Settlement::ReceiptOnly) {
             entry.data["status"] = "sent".into();
         }
     }
@@ -334,6 +378,7 @@ fn mark_unapplied(entry: &mut Entry, reason: Unapplied) {
 }
 
 pub(in crate::chat::work) fn reject_typed_choice(hub: &Hub, entry: &Entry) {
+    hub.work.start_choice_handoffs.locked().remove(&entry.id);
     let reason = Unapplied::HandoffFailed;
     let rejected = hub.edit_entry(&entry.id, |current| {
         if !current.pending_plan_start_choice() {
@@ -402,7 +447,11 @@ mod tests {
         };
         let owner_text = "Working from plan · Login";
         let plan_text = "Working · Login started";
-        let Err(error) = commit(&hub, &saved.id, When::Live) else { panic!("expected the notice insert to fail") };
+        let commit_live = || {
+            let _box = hub.work.boxes.locked();
+            commit_locked(&hub, &saved.id, ChoiceAttempt::Original, true)
+        };
+        let Err(error) = commit_live() else { panic!("expected the notice insert to fail") };
         assert!(format!("{error:#}").contains("fixture plan notice failure"));
         assert!(hub.store.entry(&saved.id).unwrap().pending_plan_start_choice());
         assert!(hub.store.entry(&card).unwrap().waits_on_user());
@@ -412,7 +461,7 @@ mod tests {
         drop(db);
 
         // Stop at the commit, before dispatch, the actor release or analytics capture.
-        let (receipt, _) = commit(&hub, &saved.id, When::Live).unwrap();
+        let (receipt, _) = commit_live().unwrap();
         assert_eq!(receipt.data["status"], "queued");
         let started = plan_task(&hub.store, "b1", "p1").unwrap().started;
         assert_eq!(started.len(), 1);

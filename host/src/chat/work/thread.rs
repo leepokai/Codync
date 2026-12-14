@@ -6,7 +6,7 @@
 //! its thread alone (`sources::deliver`). The bot's chat talks to a thread in `tell`, with the pieces here.
 
 use super::tasks::{self, Kind, Source, Status, Task};
-use super::{prompts, worktree};
+use super::{plan::start, prompts, worktree};
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, Entry, Store, now_ms};
 use crate::{LockExt, chat::messages};
@@ -14,7 +14,6 @@ use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tokio::sync::oneshot;
 
 /// What a task keeps of the user's words for its next report at most.
 const TOLD_KEPT: usize = 20;
@@ -216,7 +215,6 @@ pub(super) fn send(
     // Hold the box lock through mailbox acceptance so the dispatcher can't end the thread mid-send.
     let guard = hub.work.boxes.locked();
     let mut saved_choice = None;
-    let mut release_choice = None;
     let result = tasks::change_locked(hub, bot, |tasks| {
         let task = tasks::find(tasks, id)?;
         let mut thread = resolve_thread(&hub.store, task, expected)?;
@@ -257,7 +255,7 @@ pub(super) fn send(
         }
         let queued = ready_to_post(hub, &thread);
         let (entry, added, choice) = if let Author::User { start_card: Some(card), .. } = author {
-            super::plan::start::save_reply(hub, bot, tasks, id, &thread, card, data)?
+            start::save_reply(hub, bot, tasks, id, &thread, card, data)?
         } else {
             let (entry, added) = messages::save_once(hub, &thread, data)?;
             (entry, added, false)
@@ -267,9 +265,7 @@ pub(super) fn send(
         }
         if choice {
             saved_choice = Some(entry.clone());
-            let (release, ready) = oneshot::channel();
-            release_choice = Some(release);
-            messages::hand_on_when(hub, &thread, &entry, Some(ready))?;
+            start::queue_typed_choice(hub, &thread, &entry)?;
         } else {
             hand_on(hub, &thread, &entry)?;
         }
@@ -277,22 +273,18 @@ pub(super) fn send(
         Ok((entry, Some(reopened), Some(queued)))
     });
     if result.is_err()
-        && let Some(entry) = saved_choice
+        && let Some(entry) = &saved_choice
     {
-        super::plan::start::reject_typed_choice(hub, &entry);
+        start::reject_typed_choice(hub, entry);
     }
     drop(guard);
     let (mut entry, reopened, queued) = result?;
     if !matches!(author, Author::App(_))
         && entry.pending_plan_start_choice()
-        && super::plan::start::choice_belongs_to(&entry, bot, id)
+        && start::choice_belongs_to(&entry, bot, id)
     {
-        entry = super::plan::start::apply_typed_choice(hub, &entry, release_choice.is_some())?;
-    }
-    if let Some(release) = release_choice
-        && entry.queued_applied_plan_start_choice()
-    {
-        let _ = release.send(());
+        let attempt = if saved_choice.is_some() { start::ChoiceAttempt::Original } else { start::ChoiceAttempt::Retry };
+        entry = start::apply_typed_choice(hub, &entry, attempt)?;
     }
     if reopened == Some(true) {
         // It shows under Threads again, and what follows the bot from outside its chat counts it working.

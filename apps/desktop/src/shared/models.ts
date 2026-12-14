@@ -5,6 +5,7 @@ import { normalizeDevServer, type DevServer } from './dev-servers.ts'
 import { chatDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
 import { normalizeLimits, type Limit } from './limits.ts'
+import { planUnavailableOf, type PlanUnavailable } from './plans.ts'
 import { normalizeMaxThreads, normalizeOutside, normalizeGroupChats, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type GroupChat, type WorkTask } from './work.ts'
 
 // Wire types for codync-host (see host/src/api/). Field names match the
@@ -169,6 +170,9 @@ export interface Bot {
   sharedFolders: Record<string, string[]> | null
   /** Git is on the bot's computer; a host that doesn't say counts as having it. */
   gitInstalled: boolean
+  /** Why its chat offers no plan mode on this computer (its Plan item shows unavailable and says this); null where it
+   * does, and from a host before it. */
+  planUnavailable: PlanUnavailable | null
   /** How it stands outside its chat (`outsideStatus`); null from a host before it. `status` is the chat's alone. */
   outside: OutsideStatus | null
   unread: number
@@ -275,6 +279,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     worktreeMode: raw.worktreeMode ?? null,
     sharedFolders: raw.sharedFolders ?? null,
     gitInstalled: raw.gitInstalled ?? true,
+    planUnavailable: planUnavailableOf(raw.planUnavailable),
     outside: normalizeOutside(raw.outside),
     unread: raw.unread ?? 0,
     waiting: raw.waiting ?? 0,

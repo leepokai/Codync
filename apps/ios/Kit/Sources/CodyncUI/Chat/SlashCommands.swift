@@ -227,8 +227,9 @@ enum SlashCommands {
         all(for: botId(of: entry, in: thread), in: model, inThread: thread != nil)
     }
 
-    /// In a bot's own chat, a side question, a new session and, on a computer that has them (`plans`), a plan thread; a
-    /// group has none. Fast mode isn't one: the model panel and the bot's settings set it.
+    /// In a bot's own chat, a side question, a new session and, on a computer that has them (`plans`), a plan thread (held
+    /// back where its chat opens none, `planUnavailable`); a group has none. Fast mode isn't one: the model panel and the
+    /// bot's settings set it.
     private static func builtIn(_ bot: Bot, plans: Bool) -> [SlashCommand] {
         if bot.isGroup { return [] }
         // A host command: one read-only question from the chat so far, in the OS sandbox; a group has no single chat to
@@ -240,13 +241,17 @@ enum SlashCommands {
         let newSession = SlashCommand(name: "new", icon: "arrow.counterclockwise", title: "New session",
                                       detail: "Start over with a fresh context; the messages above stay in the chat", action: .newSession)
         // A host command too: a thread that plans with the user, read only, before any work starts.
-        return [side, newSession] + (plans ? [plan] : [])
+        return [side, newSession] + (plans ? [bot.planUnavailable == nil ? plan : heldBackPlan] : [])
     }
 
     /// `/plan <topic>`: a plan thread on the topic, opened with the chat's last messages.
     static let plan = SlashCommand(name: "plan", icon: "list.bullet.clipboard", title: "Plan",
                                    detail: "Plan it in a read-only thread before any work starts",
                                    action: .plan)
+
+    /// `/plan` where the bot's chat opens no plan thread: still listed, saying so; picking it shows why.
+    static let heldBackPlan = SlashCommand(name: plan.name, icon: plan.icon, title: plan.title, detail: PlanUnavailable.itemDetail,
+                                           action: .plan)
 }
 
 /// The `@partial` being typed at the end of a group's draft, if any. A member's full name and its space end it, so the

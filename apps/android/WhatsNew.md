@@ -10,20 +10,20 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ## 2.63.0
 ### zh-Hant
 - Bot 設定裡的備用 agent 改成按住整列拖曳排序，每列直接有垃圾桶可以刪除；「使用中」標記會跟著那個 agent 移動。
-- 在 Mac 和 Linux 上，計畫 thread 和 /side 問題由作業系統沙箱保持唯讀，照 Bot 的權限工作，要求會成為卡片；Antigravity 的計畫也能存下了。無法用沙箱時會說明原因。
+- 計畫 thread 和 /side 問題由作業系統沙箱保持唯讀，照 Bot 的權限工作，要求會成為卡片；Antigravity 的計畫也能存下了。沙箱保不住時（如 Hermes、Cline 等 agent）不提供計畫模式，並說明原因。
 - 例行任務的執行現在跟一般 thread 一樣：可以寫訊息給它、改名、換模型或權限。
 - Antigravity 新增 Turbo（agy 官方的 --dangerously-skip-permissions）。Codync 不再代它按「允許」：Bypass permissions 的 bot 改用 Turbo，不能用的改回預設模式。
 - Codex bot 設成「問我」時照 Codex 自己的模式開始；Codex 的選擇題和使用工具前的詢問會出現成卡片。
 - Artifact 頁面頂部的關閉和分享改成玻璃按鈕。
 - 修正：以 / 指令開頭的訊息換行後縮排錯位。
 ### en-US
-- Reorder a bot's fallbacks by touching and holding a row and dragging it; each row has its own trash button, and "In use" stays with its agent.
-- On a Mac and Linux, plan threads and /side run read only in the OS sandbox, asking on cards; Antigravity's plans save again.
-- A routine's run is now a thread: write to it, rename it, change its model or permissions.
-- Antigravity gets Turbo (agy's own --dangerously-skip-permissions); Codync no longer approves its requests.
-- Codex bots on Ask me start in Codex's own mode; its questions and tool approvals wait on a card.
-- The artifact viewer's Close and Share are now glass buttons.
-- Fixed: wrapped lines of a / command message indented beside its tag.
+- Hold and drag to reorder fallbacks.
+- Plan threads and /side run read only in the OS sandbox; Antigravity's plans save again. Elsewhere, Plan says why.
+- A routine's run is now a thread you can write to, rename or reconfigure.
+- Antigravity gets Turbo; Codync no longer approves its requests.
+- Codex bots on Ask me start in Codex's own mode; its questions wait on a card.
+- Glass Close and Share in the artifact viewer.
+- Fixed: / command messages wrapping beside their tag.
 
 ## 2.62.0
 ### zh-Hant

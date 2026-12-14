@@ -291,12 +291,6 @@ impl Actor {
         }
     }
 
-    /// Whether this plan thread's agent runs in the OS sandbox, which alone holds it: it keeps the bot's mode and its
-    /// requests reach the user. Read off the process, never the config: an agent started otherwise keeps the gate.
-    pub(super) fn plan_sandboxed(&self) -> bool {
-        self.cfg.plan && self.conn.as_ref().is_some_and(super::Conn::sandboxed)
-    }
-
     /// Puts back the locked paths the agent's sandbox couldn't block (Linux) after a turn.
     pub(super) async fn restore_locked(&self) {
         if let Some(locks) = self.conn.as_ref().and_then(|c| c.locks.clone()) {

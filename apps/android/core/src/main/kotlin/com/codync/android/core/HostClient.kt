@@ -169,6 +169,10 @@ data class Bot(
     val worktreeMode: String? = null,
     /** Git is on the computer; null from an older host, which is counted as having it ([gitState]). */
     val gitInstalled: Boolean? = null,
+    /** Why its chat opens no plan thread here (the OS sandbox can't hold its agent there): its Plan items show it instead.
+     *  Null where plans open, and from an older host. */
+    @Serializable(with = PlanUnavailableSerializer::class)
+    val planUnavailable: PlanUnavailable? = null,
     /** How it stands outside its chat ([Outside]); null from an older host. */
     @Serializable(with = OutsideSerializer::class)
     val outside: Outside? = null,

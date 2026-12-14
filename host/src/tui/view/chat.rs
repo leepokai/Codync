@@ -349,16 +349,26 @@ fn command_menu(buf: &mut Buffer, body: Rect, app: &App) {
         let y = body.bottom() - n + u(row);
         let bg = if i == sel { t.sel } else { t.panel };
         fill(buf, Rect::new(body.x, y, body.width, 1), bg);
-        let name = if i == sel { t.bold } else { t.text };
+        // One listed but unavailable here (Plan without plan mode) is dimmed; picking it says why.
+        let unavailable = app.unavailable(c);
+        let name = if unavailable {
+            t.dim
+        } else if i == sel {
+            t.bold
+        } else {
+            t.text
+        };
         let x = put(buf, body.x + 3, y, 26, &truncate(&format!("/{}", c.name), 26), name.patch(bg)) + 2;
         let hint = match (i == sel, c.action) {
             (false, _) => "",
+            (true, _) if unavailable => "↵ why",
             (true, SlashAction::Skill | SlashAction::Agent { .. }) => "tab fills in",
             (true, _) => "↵ runs",
         };
         let rx = rput(buf, body.right() - 1, y, hint, t.dim.patch(bg));
         let room = usize::from(rx.saturating_sub(x + 1));
-        put(buf, x, y, u(room), &truncate(&c.about(), room), t.secondary.patch(bg));
+        let about = if unavailable { t.dim } else { t.secondary };
+        put(buf, x, y, u(room), &truncate(&c.about(), room), about.patch(bg));
     }
 }
 

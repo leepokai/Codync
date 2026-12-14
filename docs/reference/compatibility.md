@@ -86,13 +86,11 @@ drop or paste) in a thread's box; an app from before it never attaches there. It
 Task writes can carry an optional `expectedThreadId` on `send` and `upload`. A host that supports it checks the
 task's thread before writing, including for archived tasks. Clients that omit it continue to write by task ID.
 Older hosts ignore the field and can write to the task's current thread even when the client supplied a different
-one. Desktop, iPhone, Android and the terminal retry unconfirmed thread messages with `sendToExpectedThread`
-and `uploadToExpectedThread` for every file chunk. These methods require the field and use the same caller and
-write checks as `send` and `upload`, over loopback or authenticated device RPC. A host that doesn't know the
-methods refuses the retry before writing anything, and the app keeps the text and files. On Desktop, iPhone, and
-Android, Resend can use the original methods when the previous attempt failed before any upload or send and the
-current roster confirms that the task still points to the original thread. New and edited sends still use the
-original methods. This raises no compatibility floor.
+one. Desktop, iPhone, Android and the terminal use `sendToExpectedThread` for Resend and
+`uploadToExpectedThread` for each file chunk. These methods enforce the original thread during the write and
+use the same caller permissions as `send` and `upload`. If the Host lacks those methods, the app keeps the
+text and any files it still holds. Update the Host to resend the message. New and edited sends use the original
+methods.
 
 Apps older than 2.39.0 don't read `removed`: a queued message taken back on a newer client (`unqueue`) stays in their
 chat as *Not sent — stopped*. Nothing breaks and the message never went out, so it raises no floor.

@@ -13,6 +13,7 @@ use codync_agent::acp::{Incoming, Request};
 use codync_mem::compaction::CacheLife;
 use serde_json::json;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// How long a thread's agent, or a bot's own agent whose cache life isn't known, sits unused before it stops. Coming
@@ -382,8 +383,17 @@ impl Actor {
     pub(super) async fn kill_agent(&mut self) {
         let Some(conn) = self.conn.take() else { return };
         conn.acp.kill().await;
+        self.agent_disconnected(conn.locks).await;
+    }
+
+    pub(super) async fn agent_exited(&mut self) {
+        let locks = self.conn.take().and_then(|conn| conn.locks);
+        self.agent_disconnected(locks).await;
+    }
+
+    async fn agent_disconnected(&mut self, locks: Option<Arc<codync_sandbox::Snapshot>>) {
         self.background_lost();
-        if let Some(locks) = conn.locks {
+        if let Some(locks) = locks {
             restore_locked(&self.hub, &self.cfg.id, locks).await;
         }
     }
@@ -439,7 +449,7 @@ impl Actor {
 }
 
 /// Restores `locks` and reports what the agent of bot `bot` had changed (count only).
-async fn restore_locked(hub: &crate::hub::Hub, bot: &str, locks: std::sync::Arc<codync_sandbox::Snapshot>) {
+async fn restore_locked(hub: &crate::hub::Hub, bot: &str, locks: Arc<codync_sandbox::Snapshot>) {
     if locks.is_empty() {
         return;
     }
@@ -465,6 +475,42 @@ mod tests {
         let events = hub.analytics.take_events();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0]["event"], "session_reopen_deferred_for_server");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_exit_queued_after_a_failed_reopen_restores_locked_files() {
+        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use codync_network::Access;
+        use std::fs;
+
+        crate::agent::init_runtime();
+        let temp = std::env::temp_dir().join(format!("codync-reopen-locks-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("reopen-locks", &temp, Some("owner"), true);
+        let mut fixture = turbo_test_actor(hub(), cfg, &temp, Access::Ask, Some(false)).await;
+        let actor = &mut fixture.actor;
+        let dir = dunce::canonicalize(&temp).unwrap();
+        let locked = dir.join("locked.txt");
+        fs::write(&locked, b"saved settings").unwrap();
+        let conn = actor.conn.as_mut().unwrap();
+        conn.locks = Some(Arc::new(codync_sandbox::Snapshot::take(std::slice::from_ref(&locked), &[dir]).unwrap()));
+        fs::write(&locked, b"changed settings").unwrap();
+        conn.unprepared_reopen =
+            Some(UnpreparedReopen::Retire { reason: Retired::SessionNotClosed, server_deferral_reported: false });
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        conn.rx = rx;
+        tx.send(Incoming::Closed { stderr_tail: "exited during close".into() }).unwrap();
+
+        assert!(actor.retire_unprepared_reopen().await, "the dead agent no longer holds the reopen");
+        assert!(actor.conn.is_none());
+        assert_eq!(actor.exit_tail.as_deref(), Some("exited during close"), "the drain handled Closed");
+        assert_eq!(actor.session_id.as_deref(), Some(SID), "the saved session remains available for a retry");
+        assert_eq!(fs::read(&locked).unwrap(), b"saved settings");
+        assert!(actor.retire_unprepared_reopen().await);
+        let events = actor.hub.analytics.take_events();
+        assert_eq!(events.iter().filter(|event| event["event"] == "sandbox_lock_restored").count(), 1);
+        fs::remove_dir_all(&temp).unwrap();
     }
 
     #[test]

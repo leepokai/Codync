@@ -30,10 +30,9 @@ impl Actor {
                     Some(Incoming::Closed { stderr_tail }) => stderr_tail,
                     _ => String::new(),
                 };
-                self.conn = None;
                 // The in-flight prompt request resolves with an error; finish_turn reports it with this output.
                 self.exit_tail = Some(tail);
-                self.background_lost();
+                self.agent_exited().await;
             }
             Some(Incoming::Update(update)) => {
                 if !self.on_session_wide(&update)

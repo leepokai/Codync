@@ -1142,6 +1142,76 @@ test('a thread send receipt arriving before a restore hello preserves the draft'
   assert.equal(store.lastError, null)
 })
 
+for (const source of ['reply', 'stream', 'old stream'] as const) {
+  test(`thread Resend keeps the payload and checks removal on the current link (${source})`, async (t) => {
+    const writes: { method: string; body: Record<string, unknown> }[] = []
+    const replies: DeferredCall<{ entry: Entry }>[] = []
+    let history: Entry[] = []
+    const { store, connect, send, update } = storeWithStream(t, async (method, params) => {
+      const body = params as Record<string, unknown>
+      if (method === 'threadEntries') return { entries: history }
+      if (method === 'upload' || method === 'uploadToExpectedThread') {
+        writes.push({ method, body })
+        return {}
+      }
+      if (method === 'send' || method === 'sendToExpectedThread') {
+        writes.push({ method, body })
+        return new Promise<{ entry: Entry }>((reply, reject) => replies.push({ body, reply, reject }))
+      }
+      return hostHello
+    })
+    const thread = { botId: 'a', taskId: 'task' }
+    const threadId = 'original'
+    await connect(130, 1)
+    update('a', 128, 'idle')
+    const close = store.watchThread(threadId)
+    store.sendToThread(thread, threadId, reportText, { files: [reportFile], nonce: reportNonce })
+    await nextTurn()
+    const local = store.threadEntriesOf(threadId).at(-1)!
+    const live = { ...restoredEntry('saved', 131, reportText, reportNonce), botId: threadId }
+    const removed = { ...live, rev: 132, data: { ...live.data, removed: true } }
+    if (source === 'reply') {
+      replies[0]!.reject(new HostError(400, 'Send not confirmed'))
+      await nextTurn()
+      store.resendToThread(thread, store.threadEntriesOf(threadId).at(-1)!)
+      await nextTurn()
+      assert.equal(replies[1]?.body.clientNonce, reportNonce, 'ambiguous failure keeps the nonce')
+      replies[1]!.reply({ entry: removed })
+    } else {
+      send({ type: 'threadEntry', thread: threadId, entry: removed })
+      replies[0]!.reply({ entry: live })
+    }
+    await nextTurn()
+    close()
+    const failed = { ...local, data: { ...local.data, status: 'failed' } }
+    assert.deepEqual(store.threadEntriesOf(threadId), [failed])
+    t.after(store.watchThread(threadId))
+    history = [live]
+    await store.loadThread(thread.botId, threadId)
+    assert.deepEqual(store.threadEntriesOf(threadId), [failed], 'an older page cannot settle the failed send')
+    if (source === 'old stream') await connect(133, 0)
+
+    store.resendToThread(thread, failed)
+    await nextTurn()
+    assert.deepEqual(writes.slice(-2).map(({ method }) => method), ['uploadToExpectedThread', 'sendToExpectedThread'])
+    assert.ok(writes.every(({ body }) => body.expectedThreadId === threadId && body.taskId === thread.taskId))
+    assert.equal(writes.at(-2)?.body.data, writes[0]!.body.data)
+    const retry = replies.at(-1)!
+    assert.equal(retry.body.text, reportText)
+    const nonce = retry.body.clientNonce
+    assert.equal(nonce === reportNonce, source === 'old stream')
+    if (source === 'old stream') return
+
+    send({ type: 'threadEntry', thread: threadId, entry: { ...live, rev: 133 } })
+    assert.equal(store.threadEntriesOf(threadId).at(-1)?.data.clientNonce, nonce, 'the old row cannot settle the replacement')
+    const resent = { ...restoredEntry('resent', 134, reportText, String(nonce)), botId: threadId, seq: 2 }
+    retry.reply({ entry: resent })
+    await nextTurn()
+    assert.equal(store.threadEntriesOf(threadId).at(-1)?.id, resent.id)
+    assert.equal(store.threadEntriesOf(threadId).some((entry) => entry.id === local.id && !entry.data.removed), false)
+  })
+}
+
 for (const acknowledgedBy of ['send reply', 'history first']) {
   test(`a restored task recovers an acknowledged thread send after closing the panel (${acknowledgedBy})`, { timeout: 5000 }, async (t) => {
     const uploads: Record<string, unknown>[] = []

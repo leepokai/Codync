@@ -34,8 +34,9 @@ export class ThreadTranscripts {
     if (held) this.hold(threadId, mergeThreadEntries(held, entries))
   }
 
-  keepLocal(entry: Entry) {
-    this.hold(entry.botId, mergeThreadEntries(this.of(entry.botId), [entry]))
+  keepLocal(entry: Entry, replaces?: string) {
+    const held = this.of(entry.botId)
+    this.hold(entry.botId, mergeThreadEntries(replaces ? held.filter((e) => e.id !== replaces) : held, [entry]))
   }
 
   latestHostRevision(): number {

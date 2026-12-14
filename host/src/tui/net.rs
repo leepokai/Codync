@@ -9,7 +9,7 @@ use futures::StreamExt;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -18,10 +18,39 @@ use super::manage::Reply;
 use crate::analytics::reported::{App as Reporter, Reported, ThreadRetryBlock, ThreadRetryStage, Track};
 use crate::api::{SEND_TO_EXPECTED_THREAD, UPLOAD_TO_EXPECTED_THREAD};
 
-#[derive(Clone, Copy)]
 pub(in crate::tui) enum SendMode {
     Normal,
-    ThreadRetry,
+    ThreadRetry(Option<FreshThreadNonce>),
+}
+
+#[derive(Clone)]
+pub(in crate::tui) struct FreshThreadNonce {
+    nonce: String,
+    connection: u64,
+    receipts: SendReceipts,
+    used: Arc<AtomicBool>,
+}
+
+impl FreshThreadNonce {
+    pub(in crate::tui) fn new(connection: u64, receipts: SendReceipts) -> Self {
+        Self { nonce: uuid::Uuid::new_v4().to_string(), connection, receipts, used: Arc::default() }
+    }
+
+    pub(in crate::tui) fn sent(&self) -> Option<&str> {
+        self.used.load(Ordering::Relaxed).then_some(&self.nonce)
+    }
+
+    pub(in crate::tui) fn unused_connection(&self) -> Option<u64> {
+        self.sent().is_none().then_some(self.connection)
+    }
+
+    fn start(&self) -> Option<&str> {
+        if self.receipts.thread_read_connection() != Some(self.connection) {
+            return None;
+        }
+        self.used.store(true, Ordering::Relaxed);
+        Some(&self.nonce)
+    }
 }
 
 fn retry_block(method: &str, status: reqwest::StatusCode) -> Option<(ThreadRetryStage, ThreadRetryBlock)> {
@@ -267,9 +296,9 @@ impl Client {
         const CHUNK: usize = 384 * 1024;
         const MAX: u64 = 100 * 1024 * 1024;
         let c = self.clone();
-        let (send_method, upload_method) = match mode {
+        let (send_method, upload_method) = match &mode {
             SendMode::Normal => ("send", "upload"),
-            SendMode::ThreadRetry => (SEND_TO_EXPECTED_THREAD, UPLOAD_TO_EXPECTED_THREAD),
+            SendMode::ThreadRetry(_) => (SEND_TO_EXPECTED_THREAD, UPLOAD_TO_EXPECTED_THREAD),
         };
         tokio::spawn(async move {
             let upload = async {
@@ -304,6 +333,11 @@ impl Client {
                 all.extend(ids.into_iter().map(Value::from));
                 if !all.is_empty() {
                     body["attachments"] = all.into();
+                }
+                if let SendMode::ThreadRetry(Some(fresh)) = &mode
+                    && let Some(nonce) = fresh.start()
+                {
+                    body["clientNonce"] = nonce.into();
                 }
                 c.call(send_method, &body).await
             };

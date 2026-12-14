@@ -101,6 +101,16 @@ interface ThreadSendReceipt {
   checkedOn?: Readonly<EventStream>
 }
 
+interface ThreadSendRemoval {
+  entry: Entry
+  stream: Readonly<EventStream>
+}
+
+function matchesThreadSend(entry: Entry, threadId: string, nonce: string) {
+  return entry.kind === 'user' && entry.botId === threadId && !!entry.id && entry.id !== localEntryId(nonce) &&
+    Number.isSafeInteger(entry.seq) && entry.seq > 0 && entry.data?.clientNonce === nonce
+}
+
 /**
  * One computer's mirror (bots, transcripts), kept by one events stream (catch-up since
  * `rev`, then live). Port of kit's `BotStore`.
@@ -114,6 +124,7 @@ export class BotStore extends BotSync {
   override retire() {
     this.pendingSends.clear()
     this.threadSendReceipts.clear()
+    this.threadSendRemovals.clear()
     this.unstreamedSends.clear()
     this.outgoingFiles.clear()
     this.fileDownloads.retire()
@@ -123,6 +134,7 @@ export class BotStore extends BotSync {
   private outgoingFiles = new Map<string, OutgoingFile[]>()
   private readonly pendingSends = new Map<string, PendingSend>()
   private readonly threadSendReceipts = new Map<string, ThreadSendReceipt>()
+  private readonly threadSendRemovals = new Map<string, ThreadSendRemoval>()
   private readonly unstreamedSends = new Map<string, UnstreamedSend>()
 
   private checkMirror(epoch: number) {
@@ -179,6 +191,7 @@ export class BotStore extends BotSync {
   protected override latestHostRevision(): number {
     let latest = super.latestHostRevision()
     for (const { rev } of this.unstreamedSends.values()) latest = Math.max(latest, rev)
+    for (const { entry } of this.threadSendRemovals.values()) latest = Math.max(latest, entry.rev)
     return latest
   }
 
@@ -203,9 +216,24 @@ export class BotStore extends BotSync {
   }
 
   protected override applyThreadEntry(threadId: string, entry: Entry) {
-    super.applyThreadEntry(threadId, entry)
     const nonce = entry.data.clientNonce
-    if (!nonce || entry.kind !== 'user' || entry.botId !== threadId) return
+    if (!nonce || !matchesThreadSend(entry, threadId, nonce)) {
+      super.applyThreadEntry(threadId, entry)
+      return
+    }
+    if (this.threadRowSuperseded(entry)) return
+    const local = this.threadEntriesOf(threadId).find((e) => e.id === localEntryId(nonce) && !e.data.removed)
+    const stream = this.currentEventStream
+    if (local && entry.data.removed && stream) {
+      this.threadSendRemovals.set(nonce, { entry, stream })
+      this.threadSendReceipts.delete(nonce)
+      this.markThreadSendFailed(local)
+    }
+    super.applyThreadEntry(threadId, entry)
+    if (local && !entry.data.removed) {
+      noteActiveDay()
+      this.forgetThreadSend(nonce)
+    }
     const held = this.unstreamedSends.get(nonce)
     if (held?.thread && held.local.botId === threadId && held.thread.entryId === entry.id &&
         held.thread.seq === entry.seq) this.unstreamedSends.delete(nonce)
@@ -249,6 +277,7 @@ export class BotStore extends BotSync {
     this.unstreamedSends.clear()
     this.pendingSends.clear()
     this.threadSendReceipts.clear()
+    this.threadSendRemovals.clear()
     super.clearSyncedChats()
   }
 
@@ -957,35 +986,48 @@ export class BotStore extends BotSync {
     this.deliverToThread(thread, local, files, nonce, false)
   }
 
-  private deliverToThread(thread: ThreadRef, local: Entry, files: OutgoingFile[], nonce: string, guardNextAttempt: boolean) {
+  private deliverToThread(thread: ThreadRef, local: Entry, files: OutgoingFile[], nonce: string, guardNextAttempt: boolean, removal?: ThreadSendRemoval) {
     if (this.retired) return
     const threadId = local.botId
     const epoch = this.mirrorEpoch
     this.threadSendReceipts.delete(nonce)
     if (files.length) this.outgoingFiles.set(nonce, files)
-    this.mergeThread(threadId, [local])
+    this.threadTranscripts.keepLocal(local)
     this.changed()
     const target = { taskId: thread.taskId, expectedThreadId: threadId }
     void this.withLink(async (c) => {
-      this.checkMirror(epoch)
+      const checkActive = () => {
+        this.checkMirror(epoch)
+        if (!this.holdsThreadSend(local)) throw new Error(trNow('Try again'))
+      }
+      checkActive()
       const guarded = guardNextAttempt
       guardNextAttempt = true
       const pending = this.outgoingFiles.get(nonce)
-      const attachments = pending ? await uploadFiles(c, thread.botId, pending, { ...target, guarded }) : undefined
-      this.checkMirror(epoch)
+      const attachments = pending ? await uploadFiles(c, thread.botId, pending, { ...target, guarded }, checkActive) : undefined
+      checkActive()
       const stream = this.currentEventStream
       if (stream?.client !== c) throw HostError.unreachable()
+      if (removal?.stream === stream && stream.caughtUp && this.threadSendRemovals.get(nonce) === removal) {
+        const old = local
+        const fresh = crypto.randomUUID()
+        local = { ...old, id: localEntryId(fresh), data: { ...old.data, clientNonce: fresh } }
+        if (pending) this.outgoingFiles.set(fresh, pending)
+        this.forgetThreadSend(nonce)
+        nonce = fresh
+        this.threadTranscripts.keepLocal(local, old.id)
+        this.changed()
+      }
+      removal = undefined
       const method = guarded ? 'sendToExpectedThread' : 'send'
       const { entry } = await c.call<{ entry: Entry }>(method, { botId: thread.botId, ...target, text: local.data.text, clientNonce: nonce, ...(attachments ? { attachments } : {}) })
       return { entry, stream }
     }, true).then(
       ({ entry, stream }) => {
-        if (epoch !== this.mirrorEpoch || this.retired) return
+        if (epoch !== this.mirrorEpoch || !this.holdsThreadSend(local)) return
+        if (!entry || !matchesThreadSend(entry, threadId, nonce)) return this.markThreadSendFailed(local)
         if (this.currentEventStream === stream) {
-          if (this.threadEntriesOf(threadId).some((entry) => entry.id === local.id && !entry.data.removed)) {
-            this.keepUnstreamedSend(entry, local, stream, thread.botId)
-          }
-          this.confirmThreadSend(threadId, nonce, entry)
+          this.finishThreadReceipt(thread.botId, local, nonce, entry, stream)
         } else {
           const receipt = { botId: thread.botId, local, entry, hostId: stream.hostId }
           this.threadSendReceipts.set(nonce, receipt)
@@ -993,7 +1035,7 @@ export class BotStore extends BotSync {
         }
       },
       (error: unknown) => {
-        if (epoch !== this.mirrorEpoch || this.retired) return
+        if (epoch !== this.mirrorEpoch || !this.holdsThreadSend(local)) return
         const message = error instanceof HostError && error.status === 404 && error.message === 'unknown method'
           ? trNow('Update Codync on that computer.') : errorText(error)
         this.markThreadSendFailed(local, message)
@@ -1011,46 +1053,64 @@ export class BotStore extends BotSync {
       : undefined
     if (this.currentEventStream !== stream || this.threadSendReceipts.get(nonce) !== receipt) return
     this.threadSendReceipts.delete(nonce)
-    const saved = res?.entries.find((e) => e.kind === 'user' && e.botId === entry.botId && e.id === entry.id &&
-      e.seq === entry.seq && e.data?.clientNonce === nonce && !e.data.removed)
-    if (saved) {
-      if (this.threadEntriesOf(local.botId).some((e) => e.id === local.id && !e.data.removed)) {
-        this.keepUnstreamedSend(saved, local, stream, botId)
-      }
-      this.confirmThreadSend(local.botId, nonce, saved)
-    } else {
-      this.markThreadSendFailed(local)
-    }
+    if (!this.holdsThreadSend(local)) return
+    const saved = res?.entries.find((e) => matchesThreadSend(e, local.botId, nonce) && e.id === entry.id && e.seq === entry.seq)
+    if (saved) this.finishThreadReceipt(botId, local, nonce, saved, stream)
+    else this.markThreadSendFailed(local)
   }
 
-  private confirmThreadSend(threadId: string, nonce: string, entry: Entry) {
-    noteActiveDay()
+  private threadRowSuperseded(entry: Entry) {
+    const removal = entry.data.clientNonce && this.threadSendRemovals.get(entry.data.clientNonce)?.entry
+    const held = this.threadEntriesOf(entry.botId).find(({ id }) => id === entry.id)
+    return [removal, held].some((row) => row && row.botId === entry.botId && row.id === entry.id && row.seq === entry.seq &&
+      (row.rev > entry.rev || (row.rev === entry.rev && row.data.removed && !entry.data.removed)))
+  }
+
+  private holdsThreadSend(local: Entry) {
+    return !this.retired && this.threadEntriesOf(local.botId).includes(local)
+  }
+
+  private forgetThreadSend(nonce: string) {
     this.outgoingFiles.delete(nonce)
-    this.mergeThread(threadId, [{ ...entry, data: entry.data ?? {} }])
+    this.threadSendReceipts.delete(nonce)
+    this.threadSendRemovals.delete(nonce)
+  }
+
+  private finishThreadReceipt(botId: string, local: Entry, nonce: string, entry: Entry, stream: Readonly<EventStream>) {
+    if (this.threadRowSuperseded(entry)) return this.markThreadSendFailed(local)
+    if (entry.data.removed) {
+      this.threadSendRemovals.set(nonce, { entry, stream })
+      this.mergeThread(local.botId, [entry])
+      return this.markThreadSendFailed(local)
+    }
+    this.keepUnstreamedSend(entry, local, stream, botId)
+    noteActiveDay()
+    this.forgetThreadSend(nonce)
+    this.mergeThread(local.botId, [entry])
     this.changed()
   }
 
   private markThreadSendFailed(local: Entry, message?: string) {
-    if (this.threadEntriesOf(local.botId).some((e) => e.id === local.id && !e.data.removed)) {
+    if (this.holdsThreadSend(local)) {
       this.mergeThread(local.botId, [{ ...local, data: { ...local.data, status: 'failed' } }])
     }
     if (message === undefined) this.changed()
     else this.setError(message)
   }
 
-  /** Resend a failed local message to its original thread, with the same nonce and files. */
+  /** Resend to the original thread and keep the nonce unless the current link confirms removal. */
   resendToThread(thread: ThreadRef, entry: Entry) {
     const held = this.threadEntriesOf(entry.botId).find((e) => e.id === entry.id && e.rev === 0 && e.data.status === 'failed' && !e.data.removed)
     const nonce = held?.data.clientNonce
     if (!held || !nonce) return
     const files = filesToResend(held, this.outgoingFiles)
     if (!files) return this.setError(trNow("This message's files aren't on this device anymore. Delete it and attach them again."))
-    this.deliverToThread(thread, { ...held, data: { ...held.data, status: 'sending' } }, files, nonce, true)
+    this.deliverToThread(thread, { ...held, data: { ...held.data, status: 'sending' } }, files, nonce, true, this.threadSendRemovals.get(nonce))
   }
 
   /** Takes a message that never reached the thread out of its transcript. */
   discardFromThread(entry: Entry) {
-    if (entry.data.clientNonce) this.outgoingFiles.delete(entry.data.clientNonce)
+    if (entry.data.clientNonce) this.forgetThreadSend(entry.data.clientNonce)
     this.mergeThread(entry.botId, [{ ...entry, data: { ...entry.data, removed: true } }])
     this.changed()
   }
@@ -1227,18 +1287,25 @@ export class BotStore extends BotSync {
     const client = await this.ready()
     this.checkMirror(epoch)
     const stream = this.currentEventStream
+    if (stream && stream.client !== client) throw new Error(trNow('Try again'))
     const res = await client.call<{ entries: Entry[] }>('threadEntries', { botId, threadId })
     this.checkMirror(epoch)
     if (this.currentEventStream !== stream) throw new Error(trNow('Try again'))
     const entries = res.entries.map((e) => ({ ...e, data: e.data ?? {} }))
+    const accepted = entries.filter((e) => !this.threadRowSuperseded(e))
     if (stream) {
       for (const local of unsentEntries(this.threadEntriesOf(threadId))) {
-        const saved = entries.find((entry) => entry.id !== local.id && entry.botId === threadId &&
-          entry.kind === 'user' && entry.data.clientNonce === local.data.clientNonce && !entry.data.removed)
-        if (saved) this.keepUnstreamedSend(saved, local, stream, botId)
+        const nonce = local.data.clientNonce
+        if (!nonce) continue
+        const saved = accepted.find((entry) => matchesThreadSend(entry, threadId, nonce) && !entry.data.removed)
+        if (saved) {
+          this.keepUnstreamedSend(saved, local, stream, botId)
+          noteActiveDay()
+          this.forgetThreadSend(nonce)
+        }
       }
     }
-    this.mergeThread(threadId, entries)
+    this.mergeThread(threadId, accepted)
     this.changed()
     return entries
   }

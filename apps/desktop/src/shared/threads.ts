@@ -20,11 +20,20 @@ export const unsentEntries = (entries: Entry[]) => entries.filter((e) => e.data.
 /** A thread's transcript with more of its entries, oldest first: each entry once, the higher `rev` kept, and a message
  * sent from here gone once the host's entry for it is in. */
 export function mergeThreadEntries(held: Entry[], incoming: Entry[]): Entry[] {
-  const arrived = new Set(incoming.flatMap((e) => (e.data.clientNonce && e.id !== localEntryId(e.data.clientNonce) ? [localEntryId(e.data.clientNonce)] : [])))
-  const byId = new Map(held.filter((e) => !arrived.has(e.id)).map((e) => [e.id, e]))
+  const byId = new Map(held.map((e) => [e.id, e]))
+  const updated = new Set<string>()
   for (const e of incoming) {
     const have = byId.get(e.id)
-    if (!have || e.rev >= have.rev) byId.set(e.id, e)
+    if (have && (e.rev < have.rev || (e.rev === have.rev && have.data.removed && !e.data.removed))) continue
+    byId.set(e.id, e)
+    updated.add(e.id)
+  }
+  for (const id of updated) {
+    const entry = byId.get(id)
+    const nonce = entry?.data.clientNonce
+    if (entry?.kind !== 'user' || !nonce || entry.data.removed || id === localEntryId(nonce)) continue
+    const local = byId.get(localEntryId(nonce))
+    if (local?.botId === entry.botId) byId.delete(local.id)
   }
   return [...byId.values()].sort((a, b) => a.seq - b.seq)
 }

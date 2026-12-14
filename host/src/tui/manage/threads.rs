@@ -19,7 +19,7 @@ use super::super::app::{
     is_shared,
 };
 use super::super::l10n::tr;
-use super::super::net::{SendMode, artifacts::ArtifactTo};
+use super::super::net::{FreshThreadNonce, SendMode, artifacts::ArtifactTo};
 use super::scroll::up_from_end;
 use super::{Fields, Input, Reply, Submit, ctrl, open_browser};
 use crate::analytics::reported::{Link, Reported};
@@ -34,9 +34,18 @@ impl ThreadEntries {
     fn keep(&mut self, thread: &str, e: Entry) {
         let rev = e.rev.unwrap_or(0);
         let held = self.0.entry(thread.to_owned()).or_default();
-        if held.get(&e.seq).is_none_or(|(known, _)| *known <= rev) {
+        if held.get(&e.seq).is_none_or(|(known, row)| {
+            *known < rev || (*known == rev && (row.data["removed"] != true || e.data["removed"] == true))
+        }) {
             held.insert(e.seq, (rev, e));
         }
+    }
+
+    fn accepts_removal(&self, thread: &str, row: &Entry) -> bool {
+        self.0.get(thread).and_then(|rows| rows.get(&row.seq)).is_none_or(|(rev, known)| {
+            *rev < row.rev.unwrap_or(0)
+                || (*rev == row.rev.unwrap_or(0) && known.id == row.id && known.data["removed"] == true)
+        })
     }
 
     fn agrees_with(&self, thread: &str, row: &Entry) -> bool {
@@ -118,27 +127,39 @@ pub(in crate::tui) struct ThreadSend {
     thread: String,
     request: Uuid,
     receipt: Option<ThreadReceipt>,
+    removed_on: Option<u64>,
+    fresh_nonce: Option<FreshThreadNonce>,
     task: Option<AbortHandle>,
 }
 
-fn send_row(row: &Entry) -> bool {
-    row.kind == Kind::User && !row.id.is_empty() && row.seq > 0 && row.data["removed"] != true
+fn user_send_row(row: &Entry) -> bool {
+    row.kind == Kind::User && !row.id.is_empty() && row.seq > 0
 }
 
 impl ThreadSend {
+    fn nonce(&self) -> &str {
+        self.fresh_nonce.as_ref().and_then(FreshThreadNonce::sent).unwrap_or(&self.nonce)
+    }
+
+    fn removal_connection(&self) -> Option<u64> {
+        self.removed_on.or_else(|| self.fresh_nonce.as_ref().and_then(FreshThreadNonce::unused_connection))
+    }
+
     fn confirmation_thread(&self) -> &str {
         self.receipt.as_ref().map_or(&self.thread, |receipt| &receipt.thread)
     }
 
     fn matches(&self, row: &Entry) -> bool {
+        user_send_row(row) && row.data["removed"] != true && self.matches_nonce(row)
+    }
+
+    fn matches_nonce(&self, row: &Entry) -> bool {
         let same_row = |receipt: &ThreadReceipt| row.seq == receipt.seq && row.id == receipt.id;
-        send_row(row)
-            && if row.data["clientNonce"].is_null() {
-                self.receipt.as_ref().is_some_and(same_row)
-            } else {
-                row.data["clientNonce"].as_str() == Some(self.nonce.as_str())
-                    && self.receipt.as_ref().is_none_or(same_row)
-            }
+        if row.data["clientNonce"].is_null() {
+            self.receipt.as_ref().is_some_and(same_row)
+        } else {
+            row.data["clientNonce"].as_str() == Some(self.nonce()) && self.receipt.as_ref().is_none_or(same_row)
+        }
     }
 }
 
@@ -167,7 +188,7 @@ pub struct ThreadSheet {
     pub uploaded: Vec<Value>,
     /// The draft's text as the last recall left it: ↑ there brings back the message before (`recallQueued`).
     pub recalled: Option<String>,
-    /// The send in flight or available to retry with the same nonce.
+    /// The send in flight or retained for retry.
     pub(in crate::tui) sending: Option<Box<ThreadSend>>,
     /// The line of what the thread put in the bot's chat that `↵` shows there (`tab` picks one): that entry's id.
     pub pick: Option<String>,
@@ -417,6 +438,9 @@ impl App {
                     s.restore_send_files();
                     if let Some(sent) = &mut s.sending {
                         sent.receipt = None;
+                        sent.nonce = sent.nonce().to_owned();
+                        sent.removed_on = None;
+                        sent.fresh_nonce = None;
                     }
                 }
                 _ => {}
@@ -586,11 +610,32 @@ impl App {
     pub(in crate::tui) fn thread_changed(&mut self, thread: Option<&str>, value: &Value) {
         let Some((owner, row)) = Entry::parse(value) else { return };
         let thread = thread.unwrap_or(&owner);
-        let confirmed = owner == thread
-            && self
-                .confirmed_thread_connection()
-                .is_some_and(|connection| self.send_receipts.accept_rpc_revision(connection, 0));
-        self.keep_thread_row(thread, row, confirmed, None);
+        let connection = self
+            .confirmed_thread_connection()
+            .filter(|&c| owner == thread && self.send_receipts.accept_rpc_revision(c, 0));
+        if let Some(connection) = connection
+            && row.data["removed"] == true
+        {
+            self.confirm_thread_removal(thread, &row, connection);
+        }
+        self.keep_thread_row(thread, row, connection.is_some(), None);
+    }
+
+    fn confirm_thread_removal(&mut self, thread: &str, row: &Entry, connection: u64) {
+        if !user_send_row(row) || !self.thread_entries.accepts_removal(thread, row) {
+            return;
+        }
+        for overlay in &mut self.overlays {
+            if let Overlay::Thread(s) = overlay
+                && s.sending.as_ref().is_some_and(|sent| sent.thread == thread && sent.matches_nonce(row))
+            {
+                s.restore_send_files();
+                if let Some(sent) = &mut s.sending {
+                    sent.receipt = None;
+                    sent.removed_on = Some(connection);
+                }
+            }
+        }
     }
 
     fn keep_thread_row(&mut self, thread: &str, row: Entry, confirmed: bool, read_connection: Option<u64>) {
@@ -663,10 +708,27 @@ impl App {
         }) else {
             return;
         };
-        let delivered = answer.as_ref().ok().and_then(|v| Entry::parse(&v["entry"])).filter(|(thread, row)| {
+        let row = answer.as_ref().ok().and_then(|v| Entry::parse(&v["entry"]));
+        if let Some((thread, row)) = &row
+            && row.data["removed"] == true
+            && user_send_row(row)
+            && thread == &sent.thread
+            && sent.matches_nonce(row)
+            && let Some(connection) = connection.filter(|&c| self.confirmed_thread_connection() == Some(c))
+            && self.send_receipts.accept_rpc_revision(connection, row.rev.unwrap_or_default())
+        {
+            self.confirm_thread_removal(thread, row, connection);
+            self.thread_entries.keep(thread, row.clone());
+            if let Overlay::Thread(s) = &mut self.overlays[index] {
+                s.restore_send_files();
+            }
+            return;
+        }
+        let delivered = row.filter(|(thread, row)| {
             (thread == &sent.thread || thread == &s.thread)
-                && send_row(row)
-                && (row.data["clientNonce"].is_null() || row.data["clientNonce"].as_str() == Some(&sent.nonce))
+                && user_send_row(row)
+                && row.data["removed"] != true
+                && (row.data["clientNonce"].is_null() || row.data["clientNonce"].as_str() == Some(sent.nonce()))
                 && self.thread_entries.agrees_with(thread, row)
         });
         let current = s.confirmed_connection(self);
@@ -733,8 +795,15 @@ impl App {
                 && sent.files == s.files
                 && sent.uploaded == s.uploaded
         });
+        let mut fresh_nonce = None;
         let (thread, nonce, mode) = match retry {
-            Some(sent) => (sent.thread.clone(), sent.nonce.clone(), SendMode::ThreadRetry),
+            Some(sent) => {
+                fresh_nonce = sent
+                    .removal_connection()
+                    .filter(|&c| self.confirmed_thread_connection() == Some(c))
+                    .map(|c| FreshThreadNonce::new(c, self.send_receipts.clone()));
+                (sent.thread.clone(), sent.nonce().to_owned(), SendMode::ThreadRetry(fresh_nonce.clone()))
+            }
             None => (s.thread.clone(), Uuid::new_v4().to_string(), SendMode::Normal),
         };
         let mut body =
@@ -755,6 +824,8 @@ impl App {
             thread,
             request,
             receipt: None,
+            removed_on: None,
+            fresh_nonce,
             task: Some(task),
         }));
         s.scroll.set(0);
@@ -1231,7 +1302,7 @@ mod tests {
     fn delivery(app: &App) -> Value {
         let sent = sheet(app).sending.as_ref().expect("send");
         json!({"entry": {"id": "sent", "botId": sent.thread, "seq": 1, "rev": 1, "kind": "user", "turn": 1,
-            "data": {"text": sent.text, "clientNonce": sent.nonce}}})
+            "data": {"text": sent.text, "clientNonce": sent.nonce()}}})
     }
 
     fn stream_thread_entry(app: &mut App, entry: &Value) {
@@ -1289,6 +1360,8 @@ mod tests {
             thread: thread.thread.clone(),
             request: Uuid::nil(),
             receipt: None,
+            removed_on: None,
+            fresh_nonce: None,
             task: Some(tokio::spawn(std::future::pending::<()>()).abort_handle()),
         }));
     }
@@ -1448,6 +1521,74 @@ mod tests {
         let body = serde_json::from_str::<Value>(body).unwrap();
         assert_eq!(body["expectedThreadId"], "thread-1");
         assert_eq!(body["clientNonce"], sent["entry"]["data"]["clientNonce"]);
+    }
+
+    #[tokio::test]
+    async fn a_retained_thread_draft_retries_with_a_fresh_nonce_only_on_its_removal_connection() {
+        let file = std::env::temp_dir().join(format!("codync-thread-{}.txt", Uuid::new_v4()));
+        tokio::fs::write(&file, b"draft file").await.unwrap();
+        for (streamed, reconnect) in [(false, false), (true, false), (true, true)] {
+            let mut app = test_app();
+            let receipts = SendReceipts::default();
+            let (connection, _) = receipts.begin_request();
+            app.on_msg(Msg::Connected { since: 0, connection, send_receipts: receipts.clone() });
+            hello(&mut app);
+            open_draft(&mut app, "retained text", file.clone());
+            app.on_key(KeyEvent::from(KeyCode::Enter));
+            let mut reply = send_reply(&app);
+            let live = delivery(&app);
+            let mut gone = live.clone();
+            gone["entry"]["data"]["removed"] = true.into();
+            gone["entry"]["rev"] = 2.into();
+            if streamed {
+                stream_thread_entry(&mut app, &gone["entry"]);
+                app.on_msg(Msg::Reply(reply.clone(), Ok(live.clone())));
+            } else {
+                app.on_msg(Msg::Reply(reply, Err("Send not confirmed".into())));
+                app.on_key(KeyEvent::from(KeyCode::Enter));
+                assert_eq!(delivery(&app)["entry"]["data"]["clientNonce"], live["entry"]["data"]["clientNonce"]);
+                reply = send_reply(&app);
+                app.on_msg(Msg::Reply(reply.clone(), Ok(gone)));
+            }
+            assert_eq!(sheet(&app).draft.text, "retained text");
+            assert_eq!(sheet(&app).files, std::slice::from_ref(&file));
+            assert!(!sheet(&app).send_in_flight());
+            assert_eq!(app.thread_entries.of("thread-1").count(), 0);
+
+            let (url, mut requests) = recording_host().await;
+            app.client = crate::tui::net::Client::new(&url, Some("test"));
+            app.on_key(KeyEvent::from(KeyCode::Enter));
+            if reconnect {
+                receipts.invalidate_connection();
+            }
+            let upload = next_request(&mut requests).await;
+            assert!(upload.starts_with("POST /api/uploadToExpectedThread "));
+            assert!(upload.contains(r#""expectedThreadId":"thread-1""#));
+            let send = next_request(&mut requests).await;
+            assert!(send.starts_with("POST /api/sendToExpectedThread "));
+            let (_, body) = send.split_once("\r\n\r\n").unwrap();
+            let body: Value = serde_json::from_str(body).unwrap();
+            assert_eq!(body["expectedThreadId"], "thread-1");
+            assert_eq!(body["text"], "retained text");
+            assert_eq!(body["attachments"].as_array().unwrap().len(), 1);
+            assert_eq!(body["clientNonce"] == live["entry"]["data"]["clientNonce"], reconnect);
+            if reconnect {
+                continue;
+            }
+            let mut restored = live.clone();
+            restored["entry"]["rev"] = 3.into();
+            stream_thread_entry(&mut app, &restored["entry"]);
+            app.on_msg(Msg::Reply(reply, Ok(live)));
+            assert_eq!(sheet(&app).draft.text, "retained text", "the old nonce or reply cannot settle the retry");
+            let mut sent = delivery(&app);
+            sent["entry"]["id"] = "replacement".into();
+            sent["entry"]["seq"] = 2.into();
+            sent["entry"]["rev"] = 4.into();
+            stream_thread_entry(&mut app, &sent["entry"]);
+            assert!(sheet(&app).sending.is_none());
+            assert!(sheet(&app).draft.text.is_empty() && sheet(&app).files.is_empty());
+        }
+        tokio::fs::remove_file(file).await.unwrap();
     }
 
     #[tokio::test]
@@ -1826,6 +1967,8 @@ mod tests {
                 thread: thread.thread.clone(),
                 request: Uuid::new_v4(),
                 receipt: None,
+                removed_on: None,
+                fresh_nonce: None,
                 task: Some(tokio::spawn(std::future::pending::<()>()).abort_handle()),
             }));
             app.overlays.push(Overlay::Thread(thread));

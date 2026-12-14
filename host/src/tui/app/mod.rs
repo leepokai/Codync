@@ -517,9 +517,9 @@ impl App {
         files: Vec<std::path::PathBuf>,
         after: After,
     ) -> tokio::task::AbortHandle {
-        let body = match mode {
+        let body = match &mode {
             SendMode::Normal => super::net::old_host::outgoing(&self.host_version, "send", body).1,
-            SendMode::ThreadRetry => body,
+            SendMode::ThreadRetry(_) => body,
         };
         self.client.spawn_send(mode, body, files, after, self.tx.clone())
     }

@@ -3356,7 +3356,7 @@ test('two live failures in different rooms reach the same member’s Island upda
 for (const roomState of ['visible', 'hidden', 'deleted'] as const) {
   test(`a later Island completion preempts an active room failure with a ${roomState} target`, async (t) => {
     const { FINISHED_MS } = await import('@shared/island')
-    t.mock.timers.enable({ apis: ['setTimeout'] })
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
     const stream = storeWithStream(t, undefined, roomState)
     const { store, connect, send } = stream
     const { island, notice, opened, publish } = await islandWithStores(t, store)

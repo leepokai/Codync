@@ -138,6 +138,7 @@ struct ThreadChatView: View {
     var body: some View {
         let task = current
         let live = task.status.isLive
+        let cardLookup = model.threadCardLookup(botId: botId, taskId: task.id)
         let loadKey = Load(attempt: attempt, thread: task.thread, live: live, online: model.connection == .online, epoch: model.threadHistoryEpoch)
         let entries = (fetched ?? []).mergingThreadEntries(task.thread.flatMap { model.threadEntries[$0] } ?? [])
         let transcript = entries.threadTranscript
@@ -164,7 +165,7 @@ struct ThreadChatView: View {
             .readsInstalledSkills()
             // The card it waits on is the bot's chat's, maybe further back than the pages loaded: read back to it. A
             // plan's start card is in its own transcript.
-            .task(id: task.status == .needsYou) { if task.status == .needsYou, !task.isPlan { _ = await model.card(for: task, in: botId) } }
+            .task(id: cardLookup) { if let cardLookup { await model.findThreadCard(cardLookup) } }
             .stopWorkDialog(isPresented: $confirmingStop) { model.stopWork(botId, task: task.id) }
             .workQuestion($question)
             .codyncSheet(isPresented: $showingUsage) { ThreadUsageSheet(botId: botId, task: task) }

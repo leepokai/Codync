@@ -30,9 +30,4 @@ import Testing
     // A usage-waiting row's way to its setting: the Settings page.
     store.requestDetails(of: "b1", on: .settings)
     #expect(store.takeDetailsRequest(for: "b1") == .settings)
-    // The same for the card a task waits on.
-    store.requestCard(of: "b1", task: WorkTask(id: "i1", title: "Fix login", status: .needsYou))
-    #expect(store.takeCardRequest(for: "b2") == nil)
-    #expect(store.takeCardRequest(for: "b1")?.id == "i1")
-    #expect(store.takeCardRequest(for: "b1") == nil)
 }

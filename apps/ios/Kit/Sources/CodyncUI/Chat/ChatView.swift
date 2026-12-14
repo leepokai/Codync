@@ -145,13 +145,19 @@ public struct ChatView: View {
     }
 
     var conversation: some View {
-        chrome(chat)
+        let lookup = model.cardRequestLookup(for: botId)
+        return chrome(chat)
             .readingConversation(botId)
             .onChange(of: model.detailsRequest?.botId, initial: true) { _, _ in
                 if let tab = model.takeDetailsRequest(for: botId) { details = DetailsRequest(tab: tab) }
             }
-            .onChange(of: model.cardRequest?.task.id, initial: true) { _, _ in
-                if let task = model.takeCardRequest(for: botId) { showCard(task) }
+            .task(id: lookup) {
+                guard let lookup else { return }
+                await model.resolveCardRequest(lookup, for: botId) { card in
+                    details = nil
+                    Analytics.shared.capture(.needsYouOpened(card == nil ? .noCard : .card))
+                    if let card { reveal(card.id) }
+                }
             }
             .onChange(of: model.voiceCallRequest, initial: true) { _, _ in
                 if model.takeVoiceCallRequest(for: botId) { startShortcutCall() }
@@ -196,11 +202,7 @@ public struct ChatView: View {
     /// when this device doesn't hold it. One that can't be found leaves the chat where it was.
     private func showCard(_ task: WorkTask) {
         details = nil
-        Task {
-            let card = await model.card(for: task, in: botId)
-            Analytics.shared.capture(.needsYouOpened(card == nil ? .noCard : .card))
-            if let card { reveal(card.id) }
-        }
+        model.requestCard(of: botId, task: task)
     }
 
     /// Brings the row `id` into view, once.

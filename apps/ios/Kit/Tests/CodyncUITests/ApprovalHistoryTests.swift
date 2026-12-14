@@ -1,0 +1,186 @@
+import Foundation
+import Testing
+@testable import CodyncKit
+@testable import CodyncUI
+
+@MainActor @Test func aMountedThreadRetriesItsOlderApprovalOnlyAfterTheNewStreamCatchesUp() async throws {
+    let rig = ApprovalHistoryRig()
+    let store = rig.store
+    let remote = rig.remote
+    defer { store.retire() }
+    await remote.holdHistory(2)
+    try await rig.start()
+    #expect(store.threadCardLookup(botId: "b", taskId: "plan") == nil)
+    let before = try #require(store.threadCardLookup(botId: "b", taskId: "t"))
+    let first = Task { await store.findThreadCard(before) }
+    try #require(await until { await remote.historyRequests == [201] })
+
+    try await rig.reconnect(rev: 202, count: 1)
+    #expect(store.connection == .online, "the header can stay online through the drop")
+    #expect(store.bots["b"]?.work.first?.status == .needsYou)
+    #expect(store.threadCardLookup(botId: "b", taskId: "t") == nil)
+    await rig.bot(rev: 202)
+    try #require(await until { store.rosterIsCurrent })
+    let after = try #require(store.threadCardLookup(botId: "b", taskId: "t"))
+    #expect(after != before)
+    let retry = Task { await store.findThreadCard(after) }
+    try #require(await until { await remote.historyRequests == [201, 201] })
+
+    await remote.answerHistory(0, with: approvalPage("Retired stream", rev: 180))
+    await first.value
+    #expect(store.chat("b").map(\.id) == ["recent"])
+    #expect(!store.historyComplete.contains("b"))
+
+    await remote.answerHistory(1, with: approvalPage("Current approval", rev: 2))
+    await retry.value
+    #expect(store.chat("b").map(\.id) == ["approval", "recent"])
+    await rig.bot(rev: 203)
+    try #require(await until { store.rev == 203 })
+    #expect(store.threadCardLookup(botId: "b", taskId: "t") == after)
+    #expect(await remote.historyRequests == [201, 201])
+}
+
+@MainActor @Test func aNeedsYouJumpKeepsItsRequestedCardAcrossAHistoryReset() async throws {
+    let rig = ApprovalHistoryRig()
+    let store = rig.store
+    let remote = rig.remote
+    defer { store.retire() }
+    await remote.holdHistory(3)
+    try await rig.start()
+    let task = try #require(store.bots["b"]?.work.first)
+    store.requestCard(of: "b", task: task)
+    let before = try #require(store.cardRequestLookup(for: "b"))
+    var results: [Entry?] = []
+    let first = Task { await store.resolveCardRequest(before, for: "b") { results.append($0) } }
+    try #require(await until { await remote.historyRequests == [201] })
+    let scrolling = Task { await store.loadOlder("b") }
+    try #require(await until { await remote.historyRequests == [201, 201] })
+
+    try await rig.reconnect(rev: 50, count: 1)
+    #expect(store.threadHistoryEpoch != before.epoch)
+    #expect(store.chat("b").map(\.id) == ["recent"], "the refetch keeps displaying old rows during catch-up")
+    #expect(store.cardRequestLookup(for: "b") == nil)
+    #expect(store.cardRequest?.id == before.requestId)
+
+    // The old cursor is ahead of the host: its catch-up carries no chat rows.
+    await remote.emit(#"{"type":"icons","icons":{},"iconsRevision":0}"#)
+    await rig.bot(rev: 51, card: "another-approval")
+    try #require(await until { store.rosterIsCurrent && store.rev == 51 })
+    #expect(store.chat("b").isEmpty)
+    #expect(store.bots["b"]?.work.first?.card?.id == "another-approval")
+    let after = try #require(store.cardRequestLookup(for: "b"))
+    #expect(after != before)
+    #expect(after.requestId == before.requestId)
+    let retry = Task { await store.resolveCardRequest(after, for: "b") { results.append($0) } }
+    try #require(await until { await remote.historyRequests == [201, 201, Int64.max] })
+
+    await remote.answerHistory(0, with: approvalPage("Before restore", rev: 180))
+    await remote.answerHistory(1, with: approvalPage("Old manual page", rev: 180))
+    await first.value
+    #expect(await scrolling.value == false)
+    #expect(results.isEmpty)
+    #expect(store.chat("b").isEmpty)
+    #expect(!store.historyComplete.contains("b"))
+    #expect(store.cardRequest?.id == before.requestId)
+
+    await remote.answerHistory(2, with: approvalPage("Restored approval", rev: 2))
+    await retry.value
+    #expect(results.count == 1)
+    #expect(results.compactMap { $0?.id } == ["approval"])
+    #expect(results.compactMap { $0?.data.title } == ["Restored approval"])
+    #expect(store.cardRequest == nil)
+}
+
+@MainActor @Test func onlyTheMatchingChatAndRequestCanConsumeAnApprovalJump() async throws {
+    let rig = ApprovalHistoryRig()
+    let store = rig.store
+    defer { store.retire() }
+    let entry = try JSONDecoder().decode(Entry.self, from: Data(approval("Already loaded", rev: 2).utf8))
+    store.upsert(entry)
+    var task = WorkTask(id: "t", title: "Work", status: .needsYou, card: .init(id: "approval"))
+    store.requestCard(of: "b", task: task)
+    let previous = try #require(store.cardRequestLookup(for: "b"))
+    #expect(store.cardRequestLookup(for: "wrong-bot") == nil)
+    await store.resolveCardRequest(previous, for: "wrong-bot") { _ in Issue.record("Wrong bot consumed the jump") }
+
+    store.requestCard(of: "b", task: task)
+    let current = try #require(store.cardRequestLookup(for: "b"))
+    #expect(current != previous, "even another tap on the same card supersedes the earlier request")
+    await store.resolveCardRequest(previous, for: "b") { _ in Issue.record("Obsolete lookup consumed the jump") }
+    var hits: [String] = []
+    await store.resolveCardRequest(current, for: "b") { if let id = $0?.id { hits.append(id) } }
+    await store.resolveCardRequest(current, for: "b") { _ in Issue.record("Jump completed twice") }
+    #expect(hits == ["approval"])
+    #expect(store.cardRequest == nil)
+    #expect(await rig.remote.historyRequests.isEmpty, "a held card is usable without a connection")
+
+    try await rig.start()
+    store.historyComplete.insert("b")
+    task.card = .init(id: "missing")
+    store.requestCard(of: "b", task: task)
+    let missing = try #require(store.cardRequestLookup(for: "b"))
+    var misses = 0
+    await store.resolveCardRequest(missing, for: "b") { card in
+        #expect(card == nil, "a different card cannot satisfy the request")
+        misses += 1
+    }
+    #expect(misses == 1)
+    #expect(store.cardRequest == nil)
+}
+
+@MainActor
+private final class ApprovalHistoryRig {
+    let remote = FakeRemote(.ready(.direct))
+    let store: BotStore
+    private let suite = "ApprovalHistoryTests.\(UUID().uuidString)"
+
+    init() {
+        let remote = remote
+        store = BotStore(computer: Computer(id: UUID().uuidString, name: "Mac", signKey: "test"),
+                         storage: SharedStore.Context(accountID: nil, suite: suite)) { _ in remote }
+    }
+
+    deinit { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+
+    func start() async throws {
+        store.setActive(true)
+        try #require(await until { await remote.subscribed })
+        await hello(rev: 201, count: 2)
+        await bot(rev: 200)
+        await entry("recent", seq: 201)
+        try #require(await until { store.rosterIsCurrent })
+    }
+
+    func reconnect(rev: Int, count: Int) async throws {
+        let subscriptions = await remote.eventSubscriptionCount
+        await remote.set(.connecting)
+        try #require(await until { !store.rosterIsCurrent })
+        await remote.set(.ready(.direct))
+        try #require(await until { await remote.eventSubscriptionCount > subscriptions })
+        await hello(rev: rev, count: count)
+        try #require(await until { store.catchUpRev == Int64(rev) })
+    }
+
+    private func hello(rev: Int, count: Int) async {
+        await remote.emit(#"{"type":"hello","hostId":"h1","rev":\#(rev),"catchUp":\#(count)}"#)
+    }
+
+    func bot(rev: Int, card: String = "approval") async {
+        let work = #"{"id":"t","title":"Work","status":"needsYou","thread":"th","card":{"id":"\#(card)"}}"#
+        let plan = #"{"id":"plan","title":"Plan","status":"needsYou","kind":"plan","thread":"p","card":{"id":"start"}}"#
+        await remote.emit(#"{"type":"bot","bot":{"id":"b","name":"Bot","rev":\#(rev),"work":[\#(work),\#(plan)]}}"#)
+    }
+
+    func entry(_ id: String, seq: Int) async {
+        let row = #"{"id":"\#(id)","botId":"b","seq":\#(seq),"rev":\#(seq),"kind":"agent","turn":1,"data":{"text":"Reply"},"createdAt":1,"updatedAt":1}"#
+        await remote.emit(#"{"type":"entry","entry":\#(row)}"#)
+    }
+}
+
+private func approval(_ title: String, rev: Int) -> String {
+    #"{"id":"approval","botId":"b","seq":1,"rev":\#(rev),"kind":"permission","turn":1,"data":{"task":"t","status":"pending","title":"\#(title)"},"createdAt":1,"updatedAt":1}"#
+}
+
+private func approvalPage(_ title: String, rev: Int) -> String {
+    #"{"entries":[\#(approval(title, rev: rev))]}"#
+}

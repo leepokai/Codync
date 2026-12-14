@@ -594,29 +594,6 @@ extension BotStore {
         return request.tab
     }
 
-    /// Has the bot's conversation show the card `task` waits on once it is on screen.
-    public func requestCard(of botId: String, task: WorkTask) { cardRequest = (botId, task) }
-
-    /// Consumed once, including when the conversation was already on screen.
-    func takeCardRequest(for botId: String) -> WorkTask? {
-        guard let request = cardRequest, request.botId == botId else { return nil }
-        cardRequest = nil
-        return request.task
-    }
-
-    /// The card in the bot's chat that `task` waits on, read from the computer when this device doesn't hold it
-    /// yet: up to five pages of earlier messages. Nil when it isn't there.
-    public func card(for task: WorkTask, in botId: String) async -> Entry? {
-        // None named (nothing waits in the chat, or an older host): no earlier page holds it.
-        guard task.card != nil else { return nil }
-        for _ in 0..<5 {
-            if let card = chat(botId).card(for: task) { return card }
-            guard canLoadOlder(botId) else { return nil }
-            await loadOlder(botId)
-        }
-        return chat(botId).card(for: task)
-    }
-
     /// Stops one working task of the bot's, or all of them (nil).
     public func stopWork(_ botId: String, task: String?) {
         perform(replay: true) { try await $0.stopWork(botId: botId, taskId: task) }
@@ -762,10 +739,20 @@ extension BotStore {
     /// failed).
     @discardableResult
     public func loadOlder(_ botId: String) async -> Bool {
+        await loadOlder(botId) { !Task.isCancelled }
+    }
+
+    func loadOlder(_ botId: String, whileCurrent: () -> Bool) async -> Bool {
         // Held while everything is fetched again, like `canLoadOlder`.
-        guard let client, refetched == nil, !historyComplete.contains(botId) else { return false }
+        guard whileCurrent(), !retired, let client, refetched == nil, !historyComplete.contains(botId) else { return false }
+        let epoch = threadHistoryEpoch
         let first = chat(botId).first { $0.seq > 0 && $0.seq != Int64.max }?.seq ?? Int64.max
         guard let older = try? await client.history(botId: botId, beforeSeq: first, limit: 100) else { return false }
+        guard epoch == threadHistoryEpoch else {
+            Analytics.shared.capture(.chatHistoryPageDiscardedAfterReset)
+            return false
+        }
+        guard whileCurrent(), !retired, refetched == nil else { return false }
         if older.count < 100 { historyComplete.insert(botId) }
         for e in older { upsert(e) }
         return !older.isEmpty

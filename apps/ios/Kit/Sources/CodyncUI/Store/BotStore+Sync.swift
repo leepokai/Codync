@@ -8,6 +8,7 @@ extension BotStore {
     /// Events (catch-up since `rev`, then live) for as long as the link stays ready.
     func runEvents(_ client: HostClient) async {
         var backoff: Double = 1
+        defer { if !Task.isCancelled { historyStream = nil } }
         while !Task.isCancelled {
             do {
                 try await refreshHello(client)
@@ -52,7 +53,7 @@ extension BotStore {
                 }
             }
             // Waiting for the next stream, the roster can fall behind. A cancelled task's stream is already replaced.
-            if !Task.isCancelled { streamCaughtUp = false }
+            if !Task.isCancelled { historyStream = nil }
             try? await Task.sleep(for: .seconds(backoff))
             backoff = min(backoff * 2, 20)
         }
@@ -299,7 +300,7 @@ extension BotStore {
     /// This stream's catch-up is over: what was cut short is dropped, and the roster matches the host.
     private func finishCatchUp() {
         finishRefetch()
-        streamCaughtUp = true
+        historyStream = UUID()
         // `rosterIsCurrent` turned true even if no bot changed.
         onRosterChanged?()
     }

@@ -61,6 +61,26 @@ actor FakeRemote: RemoteTransport {
     private var failures: [String: Int] = [:]
     /// The next `count` calls of `method` fail as if the link dropped under them.
     func fail(_ method: String, times count: Int) { failures[method] = count }
+    private var historyToHold = 0
+    private(set) var historyRequests: [Int64] = []
+    private var heldHistory: [Int: CheckedContinuation<Data, Never>] = [:]
+
+    func holdHistory(_ count: Int) { historyToHold = count }
+
+    func answerHistory(_ index: Int, with json: String) {
+        heldHistory.removeValue(forKey: index)?.resume(returning: Data(json.utf8))
+    }
+
+    private func readHistory(_ body: Data) async throws -> Data {
+        let reply = try respond("history", body)
+        let params = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+        let index = historyRequests.count
+        historyRequests.append(params?["beforeSeq"] as? Int64 ?? -1)
+        guard historyToHold > 0 else { return reply }
+        historyToHold -= 1
+        return await withCheckedContinuation { heldHistory[index] = $0 }
+    }
+
     private(set) var enqueued: [String] = []
     /// Each `setUsageOrder`'s ids, in order.
     private(set) var usageOrders: [[String]] = []
@@ -145,6 +165,8 @@ actor FakeRemote: RemoteTransport {
             return Data(agentModelsAnswer.utf8)
         case "hello":
             return Data(hello.utf8)
+        case "history":
+            return Data(#"{"entries":[]}"#.utf8)
         case "markRead":
             readAttempts += 1
             if failReadReceipts { throw HostError.unreachable }
@@ -185,6 +207,7 @@ actor FakeRemote: RemoteTransport {
     nonisolated func call(_ method: String, body: Data, timeout: TimeInterval) async throws -> Data {
         if method == "setUsageOrder" { await receiveUsageOrder(body) }
         if method == "mcpClients" { return try await readMcpApps(body) }
+        if method == "history" { return try await readHistory(body) }
         return try await respond(method, body)
     }
 
@@ -236,6 +259,8 @@ actor FakeRemote: RemoteTransport {
     func shutdown() async {
         shutdownCount += 1
         isShutdown = true
+        for index in Array(heldHistory.keys) { answerHistory(index, with: #"{"entries":[]}"#) }
+        historyToHold = 0
         for s in eventSinks { s.finish() }
         for s in stateSinks { s.finish() }
         eventSinks = []

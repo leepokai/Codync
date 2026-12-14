@@ -21,7 +21,7 @@ test('anything after the Stop, or another ending, means nothing comes back', () 
 })
 
 test('an older host brings nothing back', () => {
-  assert.equal(canRecallStopped('2.62.0'), false)
-  assert.equal(canRecallStopped('2.62.1'), true)
+  assert.equal(canRecallStopped('2.62.1'), false)
+  assert.equal(canRecallStopped('2.63.0'), true)
   assert.equal(canRecallStopped(undefined), false)
 })

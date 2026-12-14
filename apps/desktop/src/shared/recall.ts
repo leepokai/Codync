@@ -10,7 +10,7 @@ export function canRecall(hostVersion: string | undefined): boolean {
 }
 
 /** The first host that brings the message a Stop interrupted back to the message box (`recallStopped`). */
-const RECALL_STOPPED_HOST = '2.62.1'
+const RECALL_STOPPED_HOST = '2.63.0'
 
 /** Whether the computer's host brings a stopped message back; with an older one ↑ after a Stop does nothing. */
 export function canRecallStopped(hostVersion: string | undefined): boolean {

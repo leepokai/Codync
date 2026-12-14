@@ -22,7 +22,7 @@ const STEER_SINCE: &str = "2.39.0";
 const RECALL_SINCE: &str = "2.59.1";
 
 /// The first host that brings a stopped message back to the box (`recallStopped`).
-const RECALL_STOPPED_SINCE: &str = "2.62.1";
+const RECALL_STOPPED_SINCE: &str = "2.63.0";
 
 /// The upload ids of a draft's files already on the computer, for `send`'s `attachments`.
 pub(in crate::tui) fn upload_ids(uploaded: Option<&Vec<Value>>) -> Vec<Value> {
@@ -316,9 +316,9 @@ mod tests {
         let notice = json!({"id": "n1", "botId": "a", "seq": 3, "kind": "notice", "turn": 1,
             "data": {"text": "Stopped.", "stopReason": "cancelled"}});
         app.on_msg(Msg::Event(json!({"type": "entry", "entry": notice})));
-        app.host_version = "2.62.0".into();
-        assert!(!app.recalls_stopped("a"), "an older host keeps ↑ for scrolling");
         app.host_version = "2.62.1".into();
+        assert!(!app.recalls_stopped("a"), "an older host keeps ↑ for scrolling");
+        app.host_version = "2.63.0".into();
         assert!(app.recalls_stopped("a"));
         app.on_msg(Msg::Reply(After::Recalled(json!({"botId": "a"})), Ok(json!({"text": "two\n\nthree"}))));
         assert_eq!(app.drafts["a"].text, "two\n\nthree");

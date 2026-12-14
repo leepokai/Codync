@@ -89,7 +89,7 @@ chat as *Not sent — stopped*. Nothing breaks and the message never went out, s
 `recallQueued` (2.59.1) is a new method: clients show Edit on a queued message only on a host at 2.59.1 or newer, and
 the recalled entry is an `unqueue`'s tombstone (`removed`) with one more field, `recalled`. It raises no floor.
 
-`recallStopped` (2.62.1) is a new method: the desktop and terminal call it on ↑ after a Stop only on a host at 2.62.1
+`recallStopped` (2.63.0) is a new method: the desktop and terminal call it on ↑ after a Stop only on a host at 2.63.0
 or newer (older: ↑ keeps its old meaning). The entries it takes back are a rewind's. It raises no floor.
 
 ## Changing what crosses the wire

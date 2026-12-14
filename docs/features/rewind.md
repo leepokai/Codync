@@ -96,7 +96,7 @@ Right after a Stop, ↑ in the empty message box of a bot's own chat brings back
   **Rewind with folder** for that.
 - Clients: desktop (`store.recallStopped`, `stopNotice` in `shared/recall.ts`) and the terminal chat
   (`recalls_stopped` / `recall_stopped` in `tui/app/queue.rs`; otherwise ↑ in an empty box scrolls), both gated on a
-  2.62.1 host. Not in threads: a thread's Stop ends its task, so ↑ there only recalls queued messages. Not on the
+  2.63.0 host. Not in threads: a thread's Stop ends its task, so ↑ there only recalls queued messages. Not on the
   iPhone or Android, which have no ↑ key.
 - Analytics: `chat_rewound` with `via: up_after_stop`, `messages` (the user's messages taken back), `draftMerged`, and
   `reason: not_stopped` when nothing qualified.

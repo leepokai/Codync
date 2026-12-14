@@ -102,9 +102,10 @@ These measure handled cases, not remaining failures. Use the shipped version in 
 the [runtime fix commit](https://github.com/leepokai/Codync/commit/ddd92a7240ca284f613460d1f303534b5c59857f)
 in the descriptions when publishing the insights.
 
-Name the settings recovery insight **Fixed in 2.63.0: Settings changed again during deferred reopen**.
+Name the settings recovery insight **Fixed in 2.63.0: Settings restored after deferred work ended**.
 Count daily unique users (UTC) of `sandbox_lock_restored` by `app_version`, filtered to `env = main`,
-`reason = failed_reopen_work_ended` and `count > 0`. The description references the
+`reason = failed_reopen_work_ended` and `count > 0`. Restorations can include files
+that the initial recovery could not put back. The description references the
 [settings recovery fix](https://github.com/leepokai/Codync/commit/91223a94a8beffb5bf865f993b4b5ae41c0e23b5).
 
 ## Where events come from

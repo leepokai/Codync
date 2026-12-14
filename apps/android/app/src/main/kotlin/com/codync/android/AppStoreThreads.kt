@@ -1,6 +1,7 @@
 package com.codync.android
 
 import com.codync.android.core.*
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -147,27 +148,67 @@ internal fun AppStore.sendToThread(botId: String, taskId: String, threadId: Stri
 }
 
 internal fun AppStore.retryThreadSend(taskId: String, send: PendingSend) {
-    val freshNonce = UUID.randomUUID().toString()
-    val before = mutableState.getAndUpdate { it.retryingThreadSend(taskId, send.nonce, freshNonce) }
-    val retry = before.threadRetryAttempt(taskId, send.nonce, freshNonce) ?: return
-    if (retry.nonce != send.nonce) lastSentNonce = retry.nonce
-    deliverToThread(taskId, retry, ThreadDelivery.Retry, before.threadHistoryEpoch)
-    if (retry.nonce != send.nonce) Analytics.capture(AnalyticsEvent.ThreadResendAfterRemoval)
+    val before = mutableState.getAndUpdate { it.retryingThreadSend(taskId, send.nonce) }
+    val retry = before.threadRetryAttempt(taskId, send.nonce) ?: return
+    if (before.threadSendEvidence[retry.nonce] == ThreadSendEvidence.Removed) {
+        contextScope.launch { retryRemovedThreadSend(taskId, retry) }
+    } else {
+        deliverToThread(taskId, retry, ThreadDelivery.Retry, before.threadHistoryEpoch)
+    }
 }
 
 private fun AppStore.deliverToThread(taskId: String, send: PendingSend, delivery: ThreadDelivery, epoch: Int) {
     contextScope.launch {
-        val outcome = deliverThreadMessage(send, taskId, delivery, ::ready, attachments::cache)
-        historyChanges.withLock {
-            val before = state.value
-            val after = updateThreadReceipts { it.finishingThreadSend(taskId, send.nonce, epoch, outcome) }
-            if (outcome is ThreadSendOutcome.Sent && after != before &&
-                after.threadSends[taskId].orEmpty().any { it.nonce == send.nonce }) {
-                if (before.threadHistoryEpoch != epoch) Analytics.capture(AnalyticsEvent.ThreadSendReplyDiscardedAfterReset)
-                else if (before.supersededThreadReply(send, outcome.entry)) Analytics.capture(AnalyticsEvent.ThreadSendReplySupersededByRemoval)
-            }
+        finishThreadDelivery(taskId, deliverThreadMessage(send, taskId, delivery, ::ready, cache = attachments::cache), send.nonce, epoch)
+    }
+}
+
+private suspend fun AppStore.finishThreadDelivery(taskId: String, outcome: ThreadSendOutcome, nonce: String, epoch: Int) {
+    historyChanges.withLock {
+        val before = state.value
+        val send = before.threadSends[taskId].orEmpty().firstOrNull { it.nonce == nonce } ?: return
+        val after = updateThreadReceipts { it.finishingThreadSend(taskId, nonce, epoch, outcome) }
+        if (outcome is ThreadSendOutcome.Sent && after != before && after.threadSends[taskId].orEmpty().any { it.nonce == nonce }) {
+            if (before.threadHistoryEpoch != epoch) Analytics.capture(AnalyticsEvent.ThreadSendReplyDiscardedAfterReset)
+            else if (before.supersededThreadReply(send, outcome.entry)) Analytics.capture(AnalyticsEvent.ThreadSendReplySupersededByRemoval)
         }
     }
+}
+
+private data class ThreadRetryLink(val channel: EncryptedChannel, val ready: LinkState.Ready, val sync: ThreadRetrySync)
+
+private suspend fun AppStore.retryRemovedThreadSend(taskId: String, send: PendingSend) {
+    var epoch = state.value.threadHistoryEpoch
+    var attempt = send
+    lateinit var link: ThreadRetryLink
+    fun requireCurrent() {
+        if (state.value.threadRetrySync() != link.sync) throw waitedTooLong(link.channel.state.value)
+    }
+    val outcome = deliverThreadMessage(send, taskId, ThreadDelivery.Retry, ready = {
+        link = waitForReady { active, ready ->
+            state.value.threadRetrySync()?.takeIf { ready === historyLink }?.let { ThreadRetryLink(active, ready, it) }
+        }
+        epoch = link.sync.epoch
+        link.channel
+    }, write = { method, timeout, body ->
+        link.channel.callOnLink(method, link.ready, timeout) {
+            requireCurrent()
+            body()
+        }
+    }, beforeSend = {
+        // Promote only at the pinned write, after uploads that might be interrupted.
+        val fresh = UUID.randomUUID().toString()
+        val prepared = mutableState.updateAndGet { it.preparingThreadRetry(taskId, send.nonce, link.sync, fresh) }
+        attempt = prepared.threadAttempt(taskId, fresh) ?: prepared.threadAttempt(taskId, send.nonce) ?: throw IOException("Couldn't send.")
+        if (attempt.nonce != send.nonce) {
+            lastSentNonce = attempt.nonce
+            Analytics.capture(AnalyticsEvent.ThreadResendAfterRemoval)
+        }
+        attempt
+    }, cache = attachments::cache)
+    val settled = if (outcome is ThreadSendOutcome.Failed) outcome.copy(send = attempt.copy(status = SendStatus.Failed, error = outcome.send.error))
+        else outcome
+    finishThreadDelivery(taskId, settled, attempt.nonce, epoch)
 }
 
 /** Commit a receipt before releasing its local files. */
@@ -216,16 +257,26 @@ internal fun AppState.holdingThreadSend(taskId: String, send: PendingSend): AppS
     return copy(threadSends = threadSends + (taskId to next))
 }
 
-private fun AppState.threadRetryAttempt(taskId: String, nonce: String, freshNonce: String): PendingSend? =
+private fun AppState.threadRetryAttempt(taskId: String, nonce: String): PendingSend? =
     threadSends[taskId].orEmpty().firstOrNull { it.nonce == nonce && it.status == SendStatus.Failed }
-        ?.copy(nonce = if (threadSendEvidence[nonce] == ThreadSendEvidence.Removed) freshNonce else nonce,
-            status = SendStatus.Sending, error = null)
+        ?.copy(status = SendStatus.Sending, error = null)
 
-internal fun AppState.retryingThreadSend(taskId: String, nonce: String, freshNonce: String): AppState {
-    val retry = threadRetryAttempt(taskId, nonce, freshNonce) ?: return this
-    val sends = threadSends.getValue(taskId).map { if (it.nonce == nonce) retry else it }
-    val evidence = if (retry.nonce == nonce) threadSendEvidence else threadSendEvidence - nonce
-    return copy(threadSends = threadSends + (taskId to sends), threadSendEvidence = evidence)
+internal fun AppState.retryingThreadSend(taskId: String, nonce: String): AppState =
+    threadRetryAttempt(taskId, nonce)?.let { holdingThreadSend(taskId, it) } ?: this
+
+internal data class ThreadRetrySync(val stream: UUID, val epoch: Int)
+
+internal fun AppState.threadRetrySync(): ThreadRetrySync? =
+    historyStream?.takeIf { !loading && historySnapshotEpoch == threadHistoryEpoch }?.let { ThreadRetrySync(it, threadHistoryEpoch) }
+
+private fun AppState.threadAttempt(taskId: String, nonce: String): PendingSend? =
+    threadSends[taskId].orEmpty().firstOrNull { it.nonce == nonce && it.status == SendStatus.Sending }
+
+internal fun AppState.preparingThreadRetry(taskId: String, nonce: String, sync: ThreadRetrySync, freshNonce: String): AppState {
+    val held = threadAttempt(taskId, nonce) ?: return this
+    if (threadRetrySync() != sync || threadSendEvidence[nonce] != ThreadSendEvidence.Removed) return this
+    val sends = threadSends.getValue(taskId).map { if (it == held) held.copy(nonce = freshNonce) else it }
+    return copy(threadSends = threadSends + (taskId to sends), threadSendEvidence = threadSendEvidence - nonce)
 }
 
 internal fun AppState.withoutThreadSend(taskId: String, nonce: String): AppState {

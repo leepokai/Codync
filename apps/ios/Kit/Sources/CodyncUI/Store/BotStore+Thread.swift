@@ -7,6 +7,17 @@ enum ThreadSendEvidence: Equatable {
     case removed
 }
 
+private struct ThreadRetryLink {
+    let client: HostClient
+    let stream: UUID
+    let epoch: Int
+    let generation: Int?
+}
+
+private enum ThreadDelivery {
+    case new, retry, checkRemoval
+}
+
 /// Writing to a task's thread: its messages are entries of the thread's transcript (`threadEntries`), never a chat's.
 extension BotStore {
     @discardableResult
@@ -100,27 +111,41 @@ extension BotStore {
         }
         let local = Entry(id: Entry.localId(nonce), seq: .max, botId: thread.threadId, rev: 0, kind: "user", turn: 0,
                           data: data, createdAt: Int64(Date.now.timeIntervalSince1970 * 1000), updatedAt: 0)
-        deliver(local, to: thread, nonce: nonce, retry: false)
+        deliver(local, to: thread, nonce: nonce, delivery: .new)
     }
 
-    private func deliver(_ entry: Entry, to thread: WorkThread, nonce: String, retry: Bool) {
+    private func deliver(_ entry: Entry, to thread: WorkThread, nonce: String, delivery: ThreadDelivery) {
         lastSentNonce = nonce
-        let epoch = threadHistoryEpoch
+        let startingEpoch = threadHistoryEpoch
         var local = entry
         local.data.status = "sending"
         putThreadEntry(local, thread: thread.threadId)
         Task {
+            var nonce = nonce
+            var epoch = startingEpoch
+            var replaced: Entry?
             do {
-                var guardNextAttempt = retry
-                let e = try await withLink(replay: true) { client in
-                    guard epoch == self.threadHistoryEpoch else { throw CancellationError() }
-                    let guarded = guardNextAttempt
-                    guardNextAttempt = true
-                    let ids = try await self.uploadOutgoing(nonce, botId: thread.botId, taskId: thread.taskId,
-                                                            expectedThreadId: thread.threadId, guarded: guarded, with: client)
-                    guard epoch == self.threadHistoryEpoch else { throw CancellationError() }
-                    return try await client.send(botId: thread.botId, text: entry.data.text ?? "", clientNonce: nonce, attachments: ids,
-                                                 taskId: thread.taskId, expectedThreadId: thread.threadId, guarded: guarded)
+                let e: Entry
+                if delivery == .checkRemoval {
+                    let link = try await readyForThreadRetry()
+                    epoch = link.epoch
+                    let ids = try await uploadOutgoing(nonce, botId: thread.botId, taskId: thread.taskId,
+                                                       expectedThreadId: thread.threadId, guarded: true,
+                                                       threadWriteLink: link.generation, with: link.client)
+                    guard live != nil, historyStream == link.stream, threadHistoryEpoch == epoch,
+                          holdsThreadSend(local) else { throw HostError.unreachable }
+                    if threadSendEvidence[nonce] == .removed {
+                        replaced = local
+                        let fresh = UUID().uuidString
+                        local = replaceThreadNonce(local, with: fresh)
+                        nonce = fresh
+                        captureAnalytics(.threadResendAfterRemoval)
+                    }
+                    e = try await link.client.send(botId: thread.botId, text: entry.data.text ?? "", clientNonce: nonce,
+                                                   attachments: ids, taskId: thread.taskId, expectedThreadId: thread.threadId,
+                                                   guarded: true, threadWriteLink: link.generation)
+                } else {
+                    e = try await sendThreadEntry(entry, to: thread, nonce: nonce, epoch: epoch, retry: delivery == .retry)
                 }
                 guard holdsThreadSend(local) else { return }
                 let reset = epoch != threadHistoryEpoch
@@ -140,10 +165,18 @@ extension BotStore {
                     }
                 }
             } catch {
+                if error is ThreadWriteLinkChanged, let replaced, let oldNonce = replaced.data.clientNonce, holdsThreadSend(local) {
+                    local = replaceThreadNonce(local, with: oldNonce)
+                    nonce = oldNonce
+                    if threadHistoryEpoch == epoch, threadEntries[local.botId]?.contains(where: { $0.threadReceiptNonce == nonce }) != true {
+                        threadSendEvidence[nonce] = .removed
+                    }
+                }
                 guard holdsThreadSend(local), !confirmLiveThreadReceipt(local, nonce: nonce) else { return }
                 local.data.status = "failed"
                 putThreadEntry(local, thread: thread.threadId)
                 guard epoch == threadHistoryEpoch else { return }
+                if error is ThreadWriteLinkChanged { return }
                 switch error as? HostError {
                 case .http(404, "unknown method"):
                     Analytics.shared.capture(.threadResendUnsupported)
@@ -153,6 +186,43 @@ extension BotStore {
                 }
             }
         }
+    }
+
+    private func readyForThreadRetry() async throws -> ThreadRetryLink {
+        let deadline = ContinuousClock.now + Self.actionPatience
+        while ContinuousClock.now < deadline {
+            _ = try await ready(until: deadline)
+            if let client = live, let historyStream {
+                return ThreadRetryLink(client: client, stream: historyStream, epoch: threadHistoryEpoch, generation: historyLinkGeneration)
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw HostError.unreachable
+    }
+
+    private func sendThreadEntry(_ entry: Entry, to thread: WorkThread, nonce: String, epoch: Int, retry: Bool) async throws -> Entry {
+        var guardNextAttempt = retry
+        return try await withLink(replay: true) { client in
+            guard epoch == self.threadHistoryEpoch else { throw CancellationError() }
+            let guarded = guardNextAttempt
+            guardNextAttempt = true
+            let ids = try await self.uploadOutgoing(nonce, botId: thread.botId, taskId: thread.taskId,
+                                                    expectedThreadId: thread.threadId, guarded: guarded, with: client)
+            guard epoch == self.threadHistoryEpoch else { throw CancellationError() }
+            return try await client.send(botId: thread.botId, text: entry.data.text ?? "", clientNonce: nonce, attachments: ids,
+                                         taskId: thread.taskId, expectedThreadId: thread.threadId, guarded: guarded)
+        }
+    }
+
+    private func replaceThreadNonce(_ entry: Entry, with nonce: String) -> Entry {
+        var updated = entry
+        updated.id = Entry.localId(nonce)
+        updated.data.clientNonce = nonce
+        if let previous = entry.data.clientNonce { outgoingFiles[nonce] = outgoingFiles.removeValue(forKey: previous) }
+        putThreadEntry(updated, thread: entry.botId)
+        dropThreadEntry(entry.id, thread: entry.botId)
+        lastSentNonce = nonce
+        return updated
     }
 
     private func holdsThreadSend(_ local: Entry) -> Bool {
@@ -178,21 +248,11 @@ extension BotStore {
             guard let files = filesForRetry(entry) else { return }
             return send(entry.data.text ?? "", to: thread, files: files)
         }
-        guard var held = threadEntries[entry.botId]?.first(where: { $0.id == entry.id && $0.data.status == "failed" }),
+        guard let held = threadEntries[entry.botId]?.first(where: { $0.id == entry.id && $0.data.status == "failed" }),
               filesForRetry(held) != nil else { return }
         var destination = thread
         destination.threadId = held.botId
-        if threadSendEvidence[nonce] == .removed {
-            let fresh = UUID().uuidString
-            outgoingFiles[fresh] = outgoingFiles.removeValue(forKey: nonce)
-            held.id = Entry.localId(fresh)
-            held.data.clientNonce = fresh
-            deliver(held, to: destination, nonce: fresh, retry: true)
-            dropThreadEntry(entry.id, thread: held.botId)
-            captureAnalytics(.threadResendAfterRemoval)
-        } else {
-            deliver(held, to: destination, nonce: nonce, retry: true)
-        }
+        deliver(held, to: destination, nonce: nonce, delivery: threadSendEvidence[nonce] == .removed ? .checkRemoval : .retry)
     }
 
     /// Whether this computer starts a thread the user asks for; false before hello or on older hosts.

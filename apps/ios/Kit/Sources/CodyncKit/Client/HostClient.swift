@@ -85,6 +85,17 @@ public struct HostClient: Sendable {
         return try Self.decoder.decode(T.self, from: data)
     }
 
+    public func threadWriteGeneration() async throws -> Int? {
+        try await (transport as? ChannelTransport)?.threadWriteGeneration()
+    }
+
+    private func threadWrite<T: Decodable>(_ method: String, _ body: some Encodable, timeout: TimeInterval = 20,
+                                          link: Int?) async throws -> T {
+        guard let link, let channel = transport as? ChannelTransport else { return try await call(method, body, timeout: timeout) }
+        let data = try await channel.perform(method, body: try Self.encoder.encode(body), timeout: timeout, threadWriteLink: link)
+        return try Self.decoder.decode(T.self, from: data)
+    }
+
     /// Catch-up since `since`, then live updates.
     public func events(since: Int64, client: String) -> AsyncThrowingStream<HostEvent, Error> {
         // One this app has no use for still counts toward the catch-up `hello` announced.
@@ -423,7 +434,7 @@ public extension HostClient {
     /// transcript.
     func send(botId: String, text: String, clientNonce: String, replyTo: String? = nil, replyPart: String? = nil,
               attachments: [String]? = nil, pasted: [String]? = nil, call: String? = nil, taskId: String? = nil,
-              expectedThreadId: String? = nil, guarded: Bool = false) async throws -> Entry {
+              expectedThreadId: String? = nil, guarded: Bool = false, threadWriteLink: Int? = nil) async throws -> Entry {
         struct Body: Encodable {
             var botId: String; var text: String; var clientNonce: String; var replyTo: String?; var replyPart: String?
             var attachments: [String]?; var pasted: [String]?; var call: String?; var taskId: String?; var expectedThreadId: String?
@@ -431,7 +442,7 @@ public extension HostClient {
         struct Res: Decodable { var entry: Entry }
         let body = Body(botId: botId, text: text, clientNonce: clientNonce, replyTo: replyTo, replyPart: replyPart, attachments: attachments,
                         pasted: pasted?.isEmpty == false ? pasted : nil, call: call, taskId: taskId, expectedThreadId: expectedThreadId)
-        let res: Res = try await self.call(guarded ? "sendToExpectedThread" : "send", body)
+        let res: Res = try await threadWrite(guarded ? "sendToExpectedThread" : "send", body, link: threadWriteLink)
         return res.entry
     }
 
@@ -442,7 +453,7 @@ public extension HostClient {
     /// appends to a half-sent file. `sent` hears the bytes of all of them sent so far. `taskId`: for the thread of that
     /// task of the bot's instead of its chat.
     func upload(botId: String, taskId: String? = nil, expectedThreadId: String? = nil, files: [OutgoingFile], guarded: Bool = false,
-                sent: @Sendable (Int) -> Void = { _ in }) async throws -> [String] {
+                threadWriteLink: Int? = nil, sent: @Sendable (Int) -> Void = { _ in }) async throws -> [String] {
         var ids: [String] = []
         var done = 0
         for file in files {
@@ -454,7 +465,7 @@ public extension HostClient {
             let id = UUID().uuidString
             let before = done
             try await upload(botId: botId, taskId: taskId, expectedThreadId: expectedThreadId, id: id, name: file.name,
-                             data: file.data, guarded: guarded) { sent(before + $0) }
+                             data: file.data, guarded: guarded, threadWriteLink: threadWriteLink) { sent(before + $0) }
             done += file.data.count
             ids.append(id)
         }
@@ -463,7 +474,7 @@ public extension HostClient {
 
     /// Sends one file in chunks for a later `send`; `id` names the upload there. `sent` hears the bytes sent so far.
     private func upload(botId: String, taskId: String?, expectedThreadId: String?, id: String, name: String, data: Data, guarded: Bool,
-                        sent: @Sendable (Int) -> Void) async throws {
+                        threadWriteLink: Int?, sent: @Sendable (Int) -> Void) async throws {
         struct Body: Encodable {
             var botId: String; var taskId: String?; var expectedThreadId: String?; var uploadId, name, data: String; var offset: Int; var done: Bool
         }
@@ -473,7 +484,7 @@ public extension HostClient {
             let chunk = data.subdata(in: offset..<end).base64EncodedString()
             let body = Body(botId: botId, taskId: taskId, expectedThreadId: expectedThreadId, uploadId: id, name: name,
                             data: chunk, offset: offset, done: end == data.count)
-            let _: Empty = try await call(guarded ? "uploadToExpectedThread" : "upload", body, timeout: 60)
+            let _: Empty = try await threadWrite(guarded ? "uploadToExpectedThread" : "upload", body, timeout: 60, link: threadWriteLink)
             offset = end
             sent(offset)
         } while offset < data.count

@@ -164,6 +164,25 @@ class ChannelIntegrationTest {
         }))
     }
 
+    @Test fun `a thread retry cannot prepare a send on a different handshake`() = runBlocking {
+        val writes = CopyOnWriteArrayList<JsonObject>()
+        enqueueHost(threadWrite = { request -> writes.add(request); buildJsonObject { put("ok", buildJsonObject {}) } })
+        val channel = HostConnector.connect(computer(), identity())
+        try {
+            val ready = channel.state.value as LinkState.Ready
+            val pending = PendingSend("original", "bot", "Original draft", 1, expectedThreadId = "thread")
+            val outcome = deliverThreadMessage(pending, "task", ThreadDelivery.Retry, ready = { channel },
+                write = { method, timeout, body -> channel.callOnLink(method, ready.copy(), timeout, body) },
+                beforeSend = { error("The previous handshake must not be allowed to choose a nonce") },
+                cache = { _, _ -> })
+            assertTrue(outcome is ThreadSendOutcome.Failed)
+            assertEquals("The computer connection changed. Retry the action.", (outcome as ThreadSendOutcome.Failed).send.error)
+            assertTrue(writes.isEmpty())
+        } finally {
+            channel.close()
+        }
+    }
+
     @Test fun `unconfirmed thread writes never fall back when the host cannot retry`() = runBlocking {
         val supportsRetry = AtomicBoolean(false)
         val dropFirstReply = AtomicBoolean(true)

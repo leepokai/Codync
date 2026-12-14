@@ -5,6 +5,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
@@ -218,10 +219,16 @@ object HostClient {
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun sendThreadMessage(channel: EncryptedChannel, send: PendingSend, taskId: String, guarded: Boolean,
-        cache: (String, OutgoingFile) -> Unit): Entry {
-        val attachments = HostFiles(channel).uploadMessageFiles(send, cache, taskId, guarded)
+        cache: (String, OutgoingFile) -> Unit,
+        write: (suspend (String, Long, () -> JsonElement) -> JsonElement)? = null,
+        beforeSend: () -> PendingSend = { send },
+    ): Entry {
+        val call: suspend (String, Long, () -> JsonElement) -> JsonElement =
+            write ?: { method, timeout, body -> channel.call(method, body(), timeout) }
+        val files = HostFiles { method, body, timeout -> call(method, timeout) { body } }
+        val attachments = files.uploadMessageFiles(send, cache, taskId, guarded)
         val method = if (guarded) "sendToExpectedThread" else "send"
-        val reply = channel.call(method, send.body(attachments, taskId), 30_000)
+        val reply = call(method, 30_000) { beforeSend().body(attachments, taskId) }
         return Entry.decode(reply.jsonObject.getValue("entry").jsonObject)
     }
 

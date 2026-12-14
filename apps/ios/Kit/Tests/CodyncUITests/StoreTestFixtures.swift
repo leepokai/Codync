@@ -100,6 +100,21 @@ actor FakeRemote: RemoteTransport {
         return await withCheckedContinuation { heldThreadSend = $0 }
     }
 
+    private var holdsThreadUpload = false
+    private var heldThreadUpload: CheckedContinuation<Void, Never>?
+    var hasHeldThreadUpload: Bool { heldThreadUpload != nil }
+    func holdNextThreadUpload() { holdsThreadUpload = true }
+    func answerThreadUpload() { heldThreadUpload?.resume(); heldThreadUpload = nil }
+
+    private func uploadToThread(_ body: Data) async throws -> Data {
+        let reply = try respond("uploadToExpectedThread", body)
+        if holdsThreadUpload {
+            holdsThreadUpload = false
+            await withCheckedContinuation { heldThreadUpload = $0 }
+        }
+        return reply
+    }
+
     private(set) var enqueued: [String] = []
     /// Each `setUsageOrder`'s ids, in order.
     private(set) var usageOrders: [[String]] = []
@@ -230,6 +245,7 @@ actor FakeRemote: RemoteTransport {
         if method == "mcpClients" { return try await readMcpApps(body) }
         if method == "history" { return try await readHistory(body) }
         if method == "send" || method == "sendToExpectedThread" { return try await sendMessage(method, body) }
+        if method == "uploadToExpectedThread" { return try await uploadToThread(body) }
         return try await respond(method, body)
     }
 

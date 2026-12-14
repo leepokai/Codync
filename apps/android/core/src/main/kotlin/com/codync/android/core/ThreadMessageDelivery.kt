@@ -1,6 +1,7 @@
 package com.codync.android.core
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonElement
 
 enum class ThreadDelivery { New, Retry }
 
@@ -14,11 +15,13 @@ suspend fun deliverThreadMessage(
     taskId: String,
     delivery: ThreadDelivery,
     ready: suspend () -> EncryptedChannel,
+    write: (suspend (String, Long, () -> JsonElement) -> JsonElement)? = null,
+    beforeSend: () -> PendingSend = { send },
     cache: (String, OutgoingFile) -> Unit,
 ): ThreadSendOutcome {
     val guarded = delivery == ThreadDelivery.Retry
     return try {
-        ThreadSendOutcome.Sent(HostClient.sendThreadMessage(ready(), send, taskId, guarded, cache))
+        ThreadSendOutcome.Sent(HostClient.sendThreadMessage(ready(), send, taskId, guarded, cache, write, beforeSend))
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: Exception) {

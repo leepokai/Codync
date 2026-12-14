@@ -116,7 +116,7 @@ fun AppStore.connect() {
                                 while (isActive) {
                                     if (state.value.mismatch != null) { awaitUpdate(active); continue }
                                     try {
-                                        consumeEvents(active::events)
+                                        consumeEvents(link, active::events)
                                     } catch (_: Resync) { /* The cursor remains the last committed event. */ }
                                 }
                             }
@@ -178,16 +178,18 @@ private suspend fun AppStore.adoptHello(active: EncryptedChannel, hello: JsonObj
     mutableState.update { it.copy(rosterLoaded = true) }
 }
 
-internal suspend fun AppStore.consumeEvents(events: (Long) -> Flow<JsonObject>) {
+internal suspend fun AppStore.consumeEvents(link: LinkState.Ready? = null, events: (Long) -> Flow<JsonObject>) {
     // A history reply after subscribing can be newer than a healthy stream's opening hello.
     val checkpoint = withContext(Dispatchers.IO) { requireNotNull(database).checkpoint() }
     val knownThreadRevision = state.value.threadRevisionForHello
     try {
         collectMirrorEvents(events(checkpoint.since), ::decode, caughtUp = {
             val stream = UUID.randomUUID()
+            historyLink = link
             mutableState.update { it.copy(historyStream = stream) }
         }, apply = { applyEventBatch(it, checkpoint.historyRevision, knownThreadRevision) })
     } finally {
+        historyLink = null
         mutableState.update { it.copy(historyStream = null) }
     }
 }

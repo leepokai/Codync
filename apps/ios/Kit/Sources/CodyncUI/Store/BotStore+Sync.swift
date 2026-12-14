@@ -34,6 +34,7 @@ extension BotStore {
                 let knownThreadRevision = threadRevisionForHello
                 windowFloors = [:]
                 var catchUpLeft = 0
+                let link = try await client.threadWriteGeneration()
                 for try await event in client.events(since: requestedSince, client: "ios") {
                     guard !Task.isCancelled, !retired else { return }
                     setConnection(.online)
@@ -49,7 +50,7 @@ extension BotStore {
                     } else {
                         continue
                     }
-                    if catchUpLeft == 0 { finishCatchUp() }
+                    if catchUpLeft == 0 { finishCatchUp(link: link) }
                 }
             } catch is CancellationError {
                 return
@@ -362,7 +363,7 @@ extension BotStore {
     }
 
     /// This stream's catch-up is over: what was cut short is dropped, and the roster matches the host.
-    private func finishCatchUp() {
+    private func finishCatchUp(link: Int?) {
         finishRefetch()
         if let restoring = restoringRoster {
             restoringRoster = nil
@@ -371,6 +372,7 @@ extension BotStore {
             if !gone.isEmpty { captureAnalytics(.botRosterPrunedAfterRestore) }
             scheduleSave()
         }
+        historyLinkGeneration = link
         historyStream = UUID()
         // `rosterIsCurrent` turned true even if no bot changed.
         onRosterChanged?()

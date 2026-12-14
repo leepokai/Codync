@@ -52,6 +52,7 @@ class AppStore internal constructor(
     internal var connectionJob: Job? = null
     internal var graceJob: Job? = null
     internal var channel: EncryptedChannel? = null
+    internal var historyLink: LinkState.Ready? = null
     internal var foreground = false
     internal val foregroundState = MutableStateFlow(false)
     internal val setupTerminals = mutableMapOf<String, SetupTerminalSession>()
@@ -244,12 +245,14 @@ class AppStore internal constructor(
 
     /** The ready channel, waiting briefly for a reconnect or a cloud computer the relay is waking; a timeout is an error
      * the action shows. */
-    internal suspend fun ready(): EncryptedChannel = withTimeoutOrNull(20_000) {
+    internal suspend fun ready(): EncryptedChannel = waitForReady { channel, _ -> channel }
+
+    internal suspend fun <T : Any> waitForReady(accept: (EncryptedChannel, LinkState.Ready) -> T?): T = withTimeoutOrNull(20_000) {
         while (true) {
             val active = channel
             // The live link, not the shown one the drop grace holds back.
             val link = active?.state?.value
-            if (link is LinkState.Ready) return@withTimeoutOrNull active
+            if (active != null && link is LinkState.Ready) accept(active, link)?.let { return@withTimeoutOrNull it }
             cantWait(link)?.let { throw it }
             delay(100)
         }

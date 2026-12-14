@@ -45,6 +45,7 @@ public final class BotStore {
     var catchUpRev = Int64.max
     /// The stream that delivered its whole catch-up; nil while it is catching up or has stopped.
     var historyStream: UUID?
+    var historyLinkGeneration: Int?
     /// Online and caught up on this stream: the roster matches the host, so the icon badge stops using
     /// the computer's alert counts.
     var rosterIsCurrent: Bool { connection == .online && historyStream != nil }

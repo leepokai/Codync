@@ -107,10 +107,10 @@ sandboxed < plain + 200 ms.
 The crate isn't published (`publish = false`): only the host depends on it, and `codync-agent` stays free of it, so
 it doesn't have to be on crates.io first. It follows the agent crate's publishing pattern once its API settles.
 
-### 2. Host integration: plan threads (built)
+### 2. Host integration: plan threads and side questions (built)
 
-Built for plan threads only (2026-12-13); the `Bot` profile, its setting and its limits ship with the switch (part 3),
-so no API field ships without its UI.
+Built for plan threads (2026-12-13) and side questions (2026-12-14); the `Bot` profile, its setting and its limits ship
+with the switch (part 3), so no API field ships without its UI.
 
 **How a sandboxed agent starts.** The host prefixes the agent's command line with its own helper:
 `codync-host sandbox-run <policy JSON> -- /bin/sh -c 'exec <agent command>'`. `sandbox-run` drops the filtered
@@ -122,17 +122,26 @@ the helper, not to whichever thread of the host or shim started it (an idle `spa
 tree with it). Pinned by `a_tree_started_through_exec_outlives_the_thread_that_started_it` (fails with the helper
 exec'ing into `bwrap`); CI runs it under bubblewrap. On Windows `sandbox-run` doesn't replace itself either: it
 starts the agent in the MXC container, waits and exits with its code, and must run in the signed-in user's session
-(the host does, from its sign-in Run entry); the host doesn't use it there yet. The host takes a `Snapshot` of
-locked paths before launch. It restores them after a turn, on a host-initiated stop or while cleaning up a failed
-reopen. Even if a failed reopen closes successfully, a process with a nonempty snapshot cannot attempt another reopen:
-it stops and restores the files. If background work holds it, it restores the files at close and waits to stop; retries
-to reopen wait for retirement. The next launch takes its own snapshot. An unexpected exit restores the files
-only if a turn, session setup or tracked background work was still active, or a failed reopen still needed cleanup.
-An idle exit leaves the user's edits alone. The snapshot cannot distinguish the user's edits from the agent's writes
-while that guarded process still runs.
+(the host does, from its sign-in Run entry); the host doesn't use it there yet.
 
-**`Profile`** (`host/src/sandbox/`): `Off`, or `PlanReadOnly` for a plan thread on a computer whose probe is usable.
-The policy:
+On Linux the host takes a `Snapshot` of locked paths before launch. It restores them when a side question ends, or
+after a plan turn, on a host-initiated stop, or during failed-reopen cleanup. An unexpected exit only restores files
+if a turn, session setup or tracked background work was active, or a failed reopen still needed cleanup. An idle exit
+leaves the user's edits alone. Even after a successful close of a failed reopen, a process with a nonempty snapshot
+must retire before another reopen. If background work holds it, it restores the files at close and waits to stop;
+sessions already open can still be used. The next launch takes its own snapshot.
+
+`sandbox::restore` posts a notice naming the files put back and an error notice naming any it couldn't put back.
+A side question's notices stay out of sessions (`side: true`). The snapshot can't tell the agent's writes from changes
+the user or another agent made during guarded work, so those changes are put back too; the notice says so (limit
+accepted by the owner, 2026-12-14). macOS (Seatbelt refuses those writes) never restores.
+
+**`Profile`** (`host/src/sandbox/`): `Off`, `PlanReadOnly` for a plan thread on a computer whose probe is usable, or
+`SideReadOnly` for a [side question](../features/marketplace.md#commands): the same policy in the
+bot's own folder. A side question's agent starts through `chat::oneshot` with the same steps as a thread's
+(`sandbox::ready`: `prepare`, then the lock snapshot; `wrap_command`; `sandbox::restore` once it ends), in the bot's own
+permission mode, and its requests are approval cards the user answers (`chat/side/cards.rs`); where `unavailable_for`
+gives a reason, side questions don't run and the bot carries that reason (`sideUnavailable`). The policy:
 
 - writable: temp folders + the agent's state folders (from its footprint, or the login profile's folder when one is
   in use); nothing of the user's;
@@ -238,9 +247,9 @@ asks permission as `execute` with no command line, which the gate refused. In th
 mode and its `save_plan` goes through as in any thread; without the sandbox it still can't save (no stand-in
 answers): rows on [Antigravity](../upstream-agents/antigravity.md).
 
-**Analytics** ([events](../reference/analytics-events.md)): `sandbox_started` (`kind`: `plan`; `agent`, `backend`,
-`support`), `sandbox_start_failed` (`failure`), `sandbox_lock_restored` (`count`, `backend`, `reason`); the
-Antigravity `save_plan` bug: `plan_saved` by agent, and its *Bug fixes* insight.
+**Analytics** ([events](../reference/analytics-events.md)): `sandbox_started` (`kind`: `plan` or `side`; `agent`, `backend`,
+`support`), `sandbox_start_failed` (`failure`), `sandbox_lock_restored` (`count`, `failed`, `backend`, `reason`; Linux);
+the Antigravity `save_plan` bug: `plan_saved` by agent, and its *Bug fixes* insight.
 
 **Tests**: unit tests for the policy builder, the scoped token and which plan threads the sandbox holds; the crate's
 escape tests on macOS and both Ubuntu VMs; the `agent-upstream` `plan` scenario, which allows every card the agent

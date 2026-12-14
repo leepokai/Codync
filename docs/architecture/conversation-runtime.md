@@ -115,5 +115,6 @@ what its approval card showed, at the moment it is written)
 
 **Not threads.** A [follow-up](../features/follow-ups.md) is one later turn the bot sets for itself in its own chat
 (never to wait on its own tasks: their reports come by themselves). A [`/side` question](../features/marketplace.md#commands)
-is answered by a throwaway agent from a snapshot of the chat (`chat/side.rs`; tool-less on Claude Code, held read
-only on any other agent that can be), outside every session. A [group](../features/groups-and-replies.md) has no agent of its own.
+is answered by a throwaway agent from a snapshot of the chat (`chat/side.rs`: the bot's own permission mode, inside the
+OS sandbox read only, its requests on approval cards the user answers; none where no sandbox holds the agent), outside
+every session. A [group](../features/groups-and-replies.md) has no agent of its own.

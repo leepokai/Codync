@@ -127,6 +127,9 @@ impl Actor {
                 let _ = self.dreamer.send(memory::DreamEvent::Flush);
             }
             Cmd::Rewind { entry_id, folder, reply } => self.rewind(&entry_id, folder, reply).await,
+            Cmd::RecallStopped { ask, reply } => {
+                let _ = reply.send(self.recall_stopped(ask).await);
+            }
             Cmd::SwitchBack => self.switch_back().await,
             Cmd::Dream(turn) => {
                 let _ = self.dreamer.send(memory::DreamEvent::Turn(turn));

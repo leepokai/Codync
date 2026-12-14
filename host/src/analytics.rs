@@ -45,7 +45,7 @@ pub use observe::{answered, failed, observe_call};
 pub use refused::{Refused, category};
 pub use reported::track;
 pub use sandbox::{LockRestoreReason, sandbox_failed, sandbox_lock_restored, sandbox_started};
-pub use side::{SideEnd, side_answered, side_asked};
+pub use side::{SideCard, SideEnd, SideUnavailable, side_answered, side_asked, side_card, side_unavailable};
 pub use turns::{
     Carried, CompactBy, CompactionFailure, ConversationStart, IdleStop, IdleTimer, Missed, NetworkWait, Recall, Resend,
     Retired, Returned, Steer, StepKind, TurboLaunch, TurboTurn, TurnEnd, TurnOutcome, TurnSource, agent_command_sent,

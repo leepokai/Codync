@@ -76,6 +76,8 @@ impl Hub {
                 rt.agent(cfg),
                 &crate::chat::context::enabled_skills(&self.store, cfg)
             ));
+            // Why `/side` is unavailable to this bot; null where it runs.
+            v["sideUnavailable"] = crate::chat::side::unavailable(cfg).into();
             // How it stands to what shows it outside its chat (a Live Activity, an ongoing notification, a tray):
             // the chat's status with its work in the background, as the pushes say it.
             let (status, started_at) = crate::chat::work::outside(self, cfg, &rt);

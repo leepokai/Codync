@@ -120,6 +120,7 @@ impl App {
         let untouched =
             self.recalled_text.get(&key).is_some_and(|t| self.drafts.get(&key).is_some_and(|d| &d.text == t));
         let recalls = self.recalls(&key);
+        let recalls_stopped = !recalls && self.recalls_stopped(&key);
         let draft = self.drafts.entry(key.clone()).or_default();
         match k.code {
             KeyCode::Esc => self.typing = false,
@@ -184,6 +185,8 @@ impl App {
             }
             // ↑ in an empty box brings back the last queued message (again: the one before), else scrolls.
             KeyCode::Up if (draft.text.is_empty() || untouched) && recalls => self.recall_last(),
+            // Right after a Stop, ↑ in the empty box brings back the message it interrupted.
+            KeyCode::Up if draft.text.is_empty() && recalls_stopped => self.recall_stopped(),
             KeyCode::Up if draft.text.is_empty() => self.scroll_chat(1),
             KeyCode::Down if draft.text.is_empty() => self.scroll_chat(-1),
             KeyCode::PageUp => self.scroll_chat(page(self.chat_height)),

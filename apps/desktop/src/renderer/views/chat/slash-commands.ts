@@ -58,9 +58,11 @@ function sourceOf(command: AgentCommand): AgentCommandSource {
 /** The bot's built-in commands; a group has none. `planThreads`: the host's `hello.planThreads`. Fast mode isn't one:
  * it is set in the chat's run options and the bot's settings. */
 function builtIn(bot: Bot, planThreads: boolean): SlashCommand[] {
-  // `/side` is a host command: one read-only question from the chat so far. Only a bot's own chat, never a group.
+  // `/side` is a host command: one read-only question from the chat so far, in the OS sandbox. Only a bot's own chat,
+  // never a group. Where no sandbox holds the bot's agent, the row says why (the host's words, as on every client).
   const side = bot.kind !== 'group'
-  const sideCommand = side ? [{ name: 'side', icon: 'questionmark.circle', title: 'Side question', detail: 'Ask one question about the chat so far, without tools or a new turn', action: { kind: 'side' as const } }] : []
+  const sideDetail = bot.sideUnavailable ?? 'Ask one question about the chat so far, read only, without a new turn'
+  const sideCommand = side ? [{ name: 'side', icon: 'questionmark.circle', title: 'Side question', detail: sideDetail, action: { kind: 'side' as const } }] : []
   // `/new`: the bot menu's New session, typed. Only a bot's own chat, as the menu.
   const newSession = bot.kind !== 'group'
   const newCommand = newSession ? [{ name: 'new', icon: 'arrow.counterclockwise', title: 'New session', detail: 'Start over with a fresh context; the messages above stay in the chat', action: { kind: 'new' as const } }] : []

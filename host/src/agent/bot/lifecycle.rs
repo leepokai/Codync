@@ -9,6 +9,7 @@
 use super::background_work::{background_work, holds_restart};
 use super::{Actor, Conn, UnpreparedReopen};
 use crate::analytics::{IdleStop, IdleTimer, LockRestoreReason, Retired};
+use crate::sandbox::{self, Ran};
 use codync_agent::acp::{Incoming, Request};
 use codync_mem::compaction::CacheLife;
 use serde_json::json;
@@ -426,7 +427,7 @@ impl Actor {
     async fn agent_disconnected(&mut self, repair: Option<(Arc<codync_sandbox::Snapshot>, LockRestoreReason)>) {
         self.background_lost();
         if let Some((locks, reason)) = repair {
-            restore_locked(&self.hub, &self.cfg.id, locks, reason).await;
+            sandbox::restore(&self.hub, &self.cfg.id, locks, Ran::Thread(reason)).await;
         }
     }
 
@@ -439,7 +440,7 @@ impl Actor {
     /// Puts back the locked paths the agent's sandbox couldn't block.
     pub(super) async fn restore_locked(&self, reason: LockRestoreReason) {
         if let Some(locks) = self.conn.as_ref().and_then(|c| c.locks.clone()) {
-            restore_locked(&self.hub, &self.cfg.id, locks, reason).await;
+            sandbox::restore(&self.hub, &self.cfg.id, locks, Ran::Thread(reason)).await;
         }
     }
 
@@ -477,22 +478,6 @@ impl Actor {
                 false
             }
         }
-    }
-}
-
-async fn restore_locked(
-    hub: &crate::hub::Hub,
-    bot: &str,
-    locks: Arc<codync_sandbox::Snapshot>,
-    reason: LockRestoreReason,
-) {
-    if locks.is_empty() {
-        return;
-    }
-    let changed = tokio::task::spawn_blocking(move || locks.restore()).await.unwrap_or_default();
-    if !changed.is_empty() {
-        tracing::warn!(bot, count = changed.len(), "a sandboxed agent changed locked files; they were put back");
-        crate::analytics::sandbox_lock_restored(hub, changed.len(), reason);
     }
 }
 
@@ -570,6 +555,7 @@ mod tests {
         let events = lock_repairs(actor);
         assert_eq!(events.len(), 1);
         assert_eq!(events[0]["properties"]["count"], 1);
+        assert_eq!(events[0]["properties"]["failed"], 0);
         assert_eq!(events[0]["properties"]["backend"], codync_sandbox::backend().as_str());
         assert_eq!(events[0]["properties"]["reason"], reason);
     }
@@ -598,6 +584,18 @@ mod tests {
             assert!(actor.conn.is_none());
             assert_eq!(fs::read_to_string(&locked).unwrap(), USER_SETTINGS);
             assert_lock_repair(actor, "turn_ended");
+            let entries = actor.hub.store.history(&actor.cfg.id, i64::MAX, 10).unwrap();
+            let notices: Vec<_> = entries
+                .iter()
+                .filter(|e| {
+                    e.kind == "notice" && e.data["text"].as_str().is_some_and(|t| t.starts_with("The sandbox "))
+                })
+                .collect();
+            let [notice] = notices.as_slice() else { panic!("only turn cleanup posts a notice") };
+            assert_eq!(notice.data["style"], "info");
+            assert!(notice.data.get("side").is_none());
+            let text = notice.data["text"].as_str().unwrap();
+            assert!(text.contains("settings.json") && !text.contains(ACTIVE_SETTINGS));
             fs::remove_dir_all(locked.parent().unwrap()).unwrap();
         }
     }

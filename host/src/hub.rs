@@ -140,6 +140,8 @@ pub struct Hub {
     pub workflows: crate::workflows::Workflows,
     pub team: crate::chat::team::Requests,
     pub ceilings: crate::chat::team::Ceilings,
+    /// Side questions' approval cards (`chat::side::cards`).
+    pub side_cards: crate::chat::side::cards::Cards,
     /// The team lock: changes to the team through `manage`, one at a time.
     pub team_writes: crate::chat::manage::Writes,
     /// What outside apps' MCP calls keep while the host runs (`chat::team::control`).
@@ -242,6 +244,7 @@ impl Hub {
             workflows: crate::workflows::Workflows::default(),
             team: crate::chat::team::Requests::default(),
             ceilings: crate::chat::team::Ceilings::default(),
+            side_cards: crate::chat::side::cards::Cards::default(),
             team_writes: crate::chat::manage::Writes::default(),
             control: crate::chat::team::control::Control::default(),
             work: crate::chat::work::Work::default(),
@@ -699,12 +702,12 @@ impl Hub {
         }
     }
 
-    /// Takes back `bot`'s chat from entry `from_seq` on (`Store::rewind_entries`) and broadcasts each entry, so every
-    /// client drops them through the usual upsert. The entries taken back.
-    pub fn rewind_entries(&self, bot: &str, from_seq: i64) -> Result<Vec<Entry>> {
+    /// Takes back `bot`'s chat from entry `from_seq` of turn `from_turn` on (`Store::rewind_entries`) and broadcasts
+    /// each entry, so every client drops them through the usual upsert. The entries taken back.
+    pub fn rewind_entries(&self, bot: &str, from_seq: i64, from_turn: i64) -> Result<Vec<Entry>> {
         let rewound = {
             let _g = self.emit_lock.locked();
-            let rewound = self.store.rewind_entries(bot, from_seq)?;
+            let rewound = self.store.rewind_entries(bot, from_seq, from_turn)?;
             for e in &rewound {
                 let _ = self.events.send(entry_event(e));
             }

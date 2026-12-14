@@ -14,6 +14,27 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 
+/// An approval card's data for the agent's `permission`, titled `title`, asked by an agent working in `cwd`: pending,
+/// with the agent's own options (`chat::side` posts a side agent's this way too).
+pub(crate) fn permission_card(permission: &Permission, title: &str, cwd: &str) -> Value {
+    let tool = &permission.tool;
+    let mut detail = json!({"output": "", "diffs": []});
+    merge_tool_content(&mut detail, tool.content.as_deref());
+    json!({
+        "title": title,
+        // The call it asks for: once allowed, its tool entry holds what it returned.
+        "toolCallId": tool.id,
+        "toolKind": tool.kind.as_deref().unwrap_or("other"),
+        "command": permission.command,
+        "detail": detail["output"],
+        "diffs": detail["diffs"],
+        "cwd": cwd,
+        "options": permission.options.iter().map(|o| json!({"optionId": o.id, "name": o.name, "kind": o.kind})).collect::<Vec<_>>(),
+        "status": "pending",
+        "selected": Value::Null,
+    })
+}
+
 /// Who waits for an approval card's answer.
 pub(super) enum Answer {
     /// The agent's `session/request_permission`: dropped unanswered, it tells the agent `cancelled`.
@@ -207,21 +228,7 @@ impl Actor {
                 self.hub.store.entry(eid)?.data["title"].as_str().map(str::to_owned)
             })
             .unwrap_or_else(|| "Use a tool".into());
-        let mut detail = json!({"output": "", "diffs": []});
-        merge_tool_content(&mut detail, tool.content.as_deref());
-        let mut data = json!({
-            "title": title,
-            // The call it asks for: once allowed, its tool entry holds what it returned.
-            "toolCallId": tool.id,
-            "toolKind": tool.kind.as_deref().unwrap_or("other"),
-            "command": permission.command,
-            "detail": detail["output"],
-            "diffs": detail["diffs"],
-            "cwd": self.cfg.cwd,
-            "options": permission.options.iter().map(|o| json!({"optionId": o.id, "name": o.name, "kind": o.kind})).collect::<Vec<_>>(),
-            "status": "pending",
-            "selected": Value::Null,
-        });
+        let mut data = permission_card(&permission, &title, &self.cfg.cwd);
         // A call already on screen reported its label when it started.
         let report = !self.tools.contains_key(&tool.id);
         self.label_tool(&mut data, tool.input.as_ref(), report);

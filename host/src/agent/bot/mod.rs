@@ -63,8 +63,9 @@ pub(crate) use launch::{
 };
 pub(crate) use modes::{antigravity_cli_usable, mode_request};
 pub(crate) use recall::sweep_loop as recall_sweep_loop;
-pub use recall::{RecallAsk, RecallRefused, Recalled};
+pub use recall::{RecallAsk, RecallRefused, RecallVia, Recalled};
 pub use rewind::{Rewound, point as rewind_point};
+pub(crate) use updates::permission_card;
 
 use crate::agent::shim::{Kept, Unkept};
 use crate::chat::context::{Identity, Snapshot};

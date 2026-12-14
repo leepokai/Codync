@@ -43,7 +43,7 @@ whitespace just inside it, so `*.js and *.ts` keeps its stars.
 
 ## Markdown links
 
-Only a Markdown link to the web or to mail (`http:`, `https:`, `mailto:`, in any case) is a link
+Only a link to the web or to mail (`http:`, `https:`, `mailto:`, in any case) is a link
 in a bot reply; any other destination (a path on the computer, `file:`, `~`, `javascript:`) shows its
 label as plain text, since no client can open it and a link that does nothing reads as broken (#779).
 Codync never opens or previews a host file from a link: files reach a chat through `send_file`.
@@ -51,11 +51,29 @@ The check is `isWebLink` in `apps/desktop/src/shared/links.ts` (also the main pr
 `app:openExternal` filter), the scheme check in iOS `MarkdownText.inline`, `isWebLink` in
 Android's `MarkdownText.kt` and `is_web_link` in the terminal's `host/src/tui/md.rs`.
 
+A bare web address an agent returns as plain text is a link too (#1012), as agents do with a dev
+server: `http://localhost:18186`, `https://example.com/x?y=1`. The desktop's inline parser
+(`markdown-inline.ts`) and the terminal's (`host/src/tui/md.rs`) find it themselves, Android's
+`MarkdownText.kt` marks it in each text node, and the iPhone gets it from Foundation's
+`AttributedString(markdown:)`. A code span or a fenced block keeps an address as text, and the
+punctuation that ends the sentence (`.,;:!?`), a wrapping bracket it didn't open, and a trailing
+Markdown marker stay text.
+
 Links are underlined on desktop, iPhone and Android so they remain recognizable in both light
 and dark themes. Hovering a desktop link shows its destination URL; clicking opens it in the
-default browser. The phones open it with the system (`openURL`, `UriHandler`). Opening one
-reports `link_opened` with `link: markdown` on all three apps. The terminal underlines web and
+default browser. Right-clicking a link on the desktop offers **Open in Codync**, which shows the
+page in a Browser tab beside that bot's chat (`browserTabFor`), and **Open in external browser**.
+The phones open it with the system (`openURL`, `UriHandler`). Opening one externally
+reports `link_opened` with `link: markdown` on all three apps; Codync's own browser reports
+`preview_opened` with `from: link`. The terminal underlines web and
 mail link labels only; it has no pointer tooltip or link-opening action.
+
+The Browser tab can't tell a page that refuses to be framed from an address nothing answers at,
+so it always shows **Open in external browser** under the frame instead of waiting for a signal
+that never comes: a cross-origin frame fires no `error` on a refused connection (it fires `load`),
+and the renderer can't ask the address itself because the app's CSP allows `connect-src` to the
+app's own origin, `https:` and `wss:` only, never a plain-`http` dev server. Loosening that to
+probe every link's host isn't worth the widened permission.
 
 ## Messages are sent, not streamed
 

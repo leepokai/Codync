@@ -17,6 +17,7 @@ import { RoutinesView } from '../routines/RoutinesView'
 import { LibraryView } from '../library/LibraryView'
 import { DevServersSection } from './DevServersSection'
 import { closeTerminal } from './TerminalTab'
+import { browserTabFor } from './BrowserTab'
 import { ComputerTab } from './ComputerTab'
 import { MultiTab, multiTabViews, PanelPane, type PaneView } from './PanelPane'
 import { ThreadChat } from './ThreadChat'
@@ -35,11 +36,15 @@ export type DetailsTab = PanelView | 'chat' | 'plan' | ThreadTab | ConversationT
 /** The bot's own chat, a view only beside one of its threads. */
 const SIDE_CHAT = { id: 'chat', label: 'Side chat', icon: 'bubble.left.and.bubble.right', key: 'h' }
 
-/** Every view, and the threads' and plans' tabs (the panel itself knows which are this bot's). */
+/** Every view, and the threads', plans' and conversations' tabs (the panel itself knows which are this bot's). */
 const anyTab = (tab: string) => isThreadTab(tab) || isPlanTab(tab) || isConversationTab(tab) || tab === SIDE_CHAT.id || tab === PLAN_VIEW.id || PANEL_VIEWS.some((v) => v.id === tab)
 
 /** Shows `view` of the panel, in the pane that has its tab or as a new tab of the first. */
 export const showPanelView = (view: DetailsTab) => prefs.panelLayout.set(showView(panelLayout(prefs.panelLayout.get(), anyTab), view))
+
+/** Opens `address` in a new Browser tab beside `botId`'s chat (#1012): a reply's link, from its menu. */
+export const showAddress = (botId: string, address: string) =>
+  prefs.panelLayout.set(showView(panelLayout(prefs.panelLayout.get(), anyTab), browserTabFor(botId, address)))
 
 /** The bot's work that has a tab of its own in the panel: a task with a thread, but `except` (the thread the panel
  * sits beside). */

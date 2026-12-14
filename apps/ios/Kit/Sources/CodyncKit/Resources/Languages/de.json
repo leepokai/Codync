@@ -3013,5 +3013,8 @@
   "Each device's own setting": "Die Einstellung jedes Geräts",
   "No alerts on this computer": "Keine Mitteilungen auf diesem Computer",
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "Ein Telefon mit Codync bekommt dieselben Mitteilungen, daher ist dies anfangs aus. Bei offenem Chat erscheint nichts.",
-  "Quiet updates": "Stille Updates"
+  "Quiet updates": "Stille Updates",
+  "Open in Codync": "In Codync öffnen",
+  "Open in external browser": "Im externen Browser öffnen",
+  "If the page stays blank, some sites refuse to show inside Codync.": "Bleibt die Seite leer, lassen manche Websites keine Anzeige in Codync zu."
 }

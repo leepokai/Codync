@@ -24,7 +24,9 @@ import { buildChat, type ChatItem } from './chat-items'
 import { ChatSidePanel, useSidePanelWidth } from './ChatSidePanel'
 import { CONVERSATION_MIN } from './side-panel-width'
 import { SideChat } from './ChatView'
-import { DetailsPanel, OpenPanelPlan, showPanelView } from './DetailsPanel'
+import { DetailsPanel, OpenPanelPlan, showAddress, showPanelView } from './DetailsPanel'
+import { browserTabFor } from './BrowserTab'
+import { OpenPreview } from './open-preview'
 import { ChatLog, useDockHeight } from './ChatLog'
 import { BackgroundCapsule } from './BackgroundCapsule'
 import { AgentBubble, ChatRow, TimeSeparator } from './ChatRows'
@@ -160,6 +162,12 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
     setPanelFilled(false)
     if (!panel.beside) setPanelOpen(false)
   }
+  // A link in the thread opens beside it in a Browser tab of its own (#1012).
+  const openPreview = (address: string) => {
+    if (bot.plain) setPane((p) => showView([p], browserTabFor(bot.id, address))[0] ?? p)
+    else showAddress(bot.id, address)
+    setPanelOpen(true)
+  }
 
   const row = (it: ChatItem) => {
     if (it.kind === 'separator') return <TimeSeparator date={it.date} />
@@ -217,6 +225,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   </>
   const planPanel = plan ? <PlanPanel botId={bot.id} task={task} version={planVersion} pick={setPlanVersion} /> : null
   return (
+    <OpenPreview.Provider value={openPreview}>
     <InThread.Provider value>
     <div className="chat-view thread-chat" data-work-thread={task.id} ref={view}>
       {/* Covered by the panel, it leaves the keyboard's reach too. */}
@@ -335,5 +344,6 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
       <RewindDialog target={rewinding} onClose={() => setRewinding(null)} />
     </div>
     </InThread.Provider>
+    </OpenPreview.Provider>
   )
 }

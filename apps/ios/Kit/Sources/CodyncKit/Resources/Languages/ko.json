@@ -3013,5 +3013,8 @@
   "Each device's own setting": "각 휴대폰·컴퓨터의 설정을 따름",
   "No alerts on this computer": "이 컴퓨터에서는 알림을 띄우지 않음",
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "Codync가 있는 휴대폰에도 같은 알림이 가므로 기본값은 꺼짐입니다. 채팅이 열려 있을 때는 띄우지 않습니다.",
-  "Quiet updates": "조용한 업데이트"
+  "Quiet updates": "조용한 업데이트",
+  "Open in Codync": "Codync에서 열기",
+  "Open in external browser": "외부 브라우저에서 열기",
+  "If the page stays blank, some sites refuse to show inside Codync.": "페이지가 비어 있다면 Codync 안에서 표시되지 않는 사이트입니다."
 }

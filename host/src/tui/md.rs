@@ -130,6 +130,43 @@ fn is_web_link(dest: &str) -> bool {
     ["http:", "https:", "mailto:"].iter().any(|p| dest.get(..p.len()).is_some_and(|head| head.eq_ignore_ascii_case(p)))
 }
 
+/// Where a bare web address that starts at `start` ends, when one starts there (`http://localhost:18186`, #1012):
+/// up to the next whitespace or a character that can't be in it.
+fn bare_url_end(chars: &[char], start: usize) -> Option<usize> {
+    let head: String = chars[start..chars.len().min(start + 8)].iter().collect::<String>().to_ascii_lowercase();
+    if !(head.starts_with("http://") || head.starts_with("https://")) {
+        return None;
+    }
+    let mut end = start;
+    while end < chars.len() && !chars[end].is_whitespace() && !matches!(chars[end], '<' | '>' | '"' | '\'' | '`') {
+        end += 1;
+    }
+    Some(end)
+}
+
+/// Where a bare address ends: before punctuation that ends its sentence or wraps it, and a closing bracket only when
+/// more opened than closed inside it. A trailing Markdown marker (`*`, `_`, `~`) is not part of the address.
+fn trim_bare_url(raw: &str) -> &str {
+    let chars: Vec<char> = raw.chars().collect();
+    let mut end = chars.len();
+    while end > 0 {
+        let inside = &chars[..end];
+        let count = |ch: char| inside.iter().filter(|&&c| c == ch).count();
+        let trim = match inside[end - 1] {
+            '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '"' | '*' | '_' | '~' => true,
+            ')' => count('(') < count(')'),
+            ']' => count('[') < count(']'),
+            '}' => count('{') < count('}'),
+            _ => false,
+        };
+        if !trim {
+            break;
+        }
+        end -= 1;
+    }
+    &raw[..raw.char_indices().nth(end).map_or(raw.len(), |(at, _)| at)]
+}
+
 /// Inline Markdown: `code`, **bold**, *italic* / _italic_, [text](url).
 pub fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
     let t = theme();
@@ -173,6 +210,24 @@ pub fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
         let word_edge = |j: usize| j == 0 || !chars[j - 1].is_alphanumeric();
         // A `*` closes italic only with no space just before it, so `*.js and *.ts` stay as they are.
         let star_closes = |j: usize| j > 0 && !chars[j - 1].is_whitespace();
+        // A bare web address is a link too (#1012): underlined, as a Markdown link's label is.
+        if (c == 'h' || c == 'H')
+            && word_edge(i)
+            && let Some(end) = bare_url_end(&chars, i)
+        {
+            flush(&mut run, &mut out, style(bold, italic));
+            let raw: String = chars[i..end].iter().collect();
+            let url = trim_bare_url(&raw);
+            let scheme = url.find("://").map_or(0, |at| at + 3);
+            if url.len() > scheme {
+                out.push(Span::styled(url.to_owned(), style(bold, italic).add_modifier(Modifier::UNDERLINED)));
+                i += url.chars().count();
+            } else {
+                out.push(Span::styled(raw.clone(), style(bold, italic)));
+                i += raw.chars().count();
+            }
+            continue;
+        }
         let closes_later = if c == '*' {
             (i + 1..chars.len()).any(|j| chars[j] == '*' && star_closes(j))
         } else {
@@ -326,6 +381,34 @@ mod tests {
             .collect();
         assert_eq!(underlined, ["web", "mail"]);
         assert!(s.iter().any(|s| s.content == "report"));
+    }
+
+    #[test]
+    fn a_bare_web_address_is_underlined_without_the_punctuation_that_ended_it() {
+        let s = inline("preview at http://localhost:18186, then https://x.dev.", Style::default());
+        let parts: Vec<&str> = s.iter().map(|s| s.content.as_ref()).collect();
+        assert_eq!(parts, ["preview at ", "http://localhost:18186", ", then ", "https://x.dev", "."]);
+        let underlined: Vec<&str> = s
+            .iter()
+            .filter(|s| s.style.add_modifier.contains(Modifier::UNDERLINED))
+            .map(|s| s.content.as_ref())
+            .collect();
+        assert_eq!(underlined, ["http://localhost:18186", "https://x.dev"]);
+    }
+
+    #[test]
+    fn a_bare_address_in_code_stays_code() {
+        let s = inline("run `curl http://localhost:3000`", Style::default());
+        assert!(!s.iter().any(|s| s.style.add_modifier.contains(Modifier::UNDERLINED)));
+        assert!(s.iter().any(|s| s.content == "curl http://localhost:3000"));
+    }
+
+    #[test]
+    fn trims_only_the_punctuation_that_ended_a_bare_address() {
+        assert_eq!(trim_bare_url("https://x.dev."), "https://x.dev");
+        assert_eq!(trim_bare_url("http://x.dev/a(b)"), "http://x.dev/a(b)");
+        assert_eq!(trim_bare_url("http://x.dev/a(b))"), "http://x.dev/a(b)");
+        assert_eq!(trim_bare_url("https://x.dev**"), "https://x.dev");
     }
 
     #[test]

@@ -3013,5 +3013,8 @@
   "Each device's own setting": "按每台手机、电脑自己的设置",
   "No alerts on this computer": "这台电脑不弹通知",
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "手机上的 Codync 也会收到同样的通知，所以默认关闭。聊天打开时不弹。",
-  "Quiet updates": "静默更新"
+  "Quiet updates": "静默更新",
+  "Open in Codync": "在 Codync 中打开",
+  "Open in external browser": "在外部浏览器中打开",
+  "If the page stays blank, some sites refuse to show inside Codync.": "页面一直空白的话，有些网站无法在 Codync 内显示。"
 }

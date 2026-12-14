@@ -41,6 +41,51 @@ test('a `**` left beside a code span is noticed, other `**` are not', () => {
   assert.equal(boldMarkerBesideCode(['**', { kind: 'code', text: '.env' }, ' keys**']), true)
 })
 
-test('a code span in a link address leaves it text', () => {
-  assert.deepEqual(parseInline('[x](https://a.dev/`b`)'), ['[x](https://a.dev/', { kind: 'code', text: 'b' }, ')'])
+test('a code span in a link address leaves it text, and the bare address in it still opens', () => {
+  assert.deepEqual(parseInline('[x](https://a.dev/`b`)'), [
+    '[x](',
+    { kind: 'link', url: 'https://a.dev/', children: ['https://a.dev/'] },
+    { kind: 'code', text: 'b' },
+    ')',
+  ])
+})
+
+test('bare web addresses are links, without the punctuation that ended them', () => {
+  assert.deepEqual(parseInline('preview at http://localhost:18186 now'), [
+    'preview at ',
+    { kind: 'link', url: 'http://localhost:18186', children: ['http://localhost:18186'] },
+    ' now',
+  ])
+  assert.deepEqual(parseInline('see https://example.com/x?y=1.'), [
+    'see ',
+    { kind: 'link', url: 'https://example.com/x?y=1', children: ['https://example.com/x?y=1'] },
+    '.',
+  ])
+  // A closing bracket is the address's only when it opened one.
+  assert.deepEqual(parseInline('(http://x.dev/a(b))'), [
+    '(',
+    { kind: 'link', url: 'http://x.dev/a(b)', children: ['http://x.dev/a(b)'] },
+    ')',
+  ])
+})
+
+test('something that only looks like a bare address stays text', () => {
+  assert.deepEqual(parseInline('https:// alone'), ['https:// alone'])
+  assert.deepEqual(parseInline('`http://x.dev` in code'), [{ kind: 'code', text: 'http://x.dev' }, ' in code'])
+  assert.deepEqual(parseInline('ftp://x.dev stays'), ['ftp://x.dev stays'])
+})
+
+test('a bare address in a link label keeps the label’s own link', () => {
+  assert.deepEqual(parseInline('[see http://a.dev](https://b.dev)'), [
+    { kind: 'link', url: 'https://b.dev', children: ['see http://a.dev'] },
+  ])
+})
+
+test('a bare address keeps the emphasis around it', () => {
+  assert.deepEqual(parseInline('**https://x.dev**'), [
+    { kind: 'strong', children: [{ kind: 'link', url: 'https://x.dev', children: ['https://x.dev'] }] },
+  ])
+  assert.deepEqual(parseInline('*https://x.dev*'), [
+    { kind: 'em', children: [{ kind: 'link', url: 'https://x.dev', children: ['https://x.dev'] }] },
+  ])
 })

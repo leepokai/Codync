@@ -96,22 +96,25 @@ internal fun AppStore.sendToThread(botId: String, taskId: String, threadId: Stri
     lastSentNonce = send.nonce
     mutableState.update { it.copy(drafts = it.drafts - draftKey) }
     persistDrafts()
-    deliverToThread(taskId, send)
+    deliverToThread(taskId, send, ThreadDelivery.New)
 }
 
-internal fun AppStore.retryThreadSend(taskId: String, send: PendingSend) = deliverToThread(taskId, send, guarded = true)
+internal fun AppStore.retryThreadSend(taskId: String, send: PendingSend) {
+    val held = state.value.threadSends[taskId].orEmpty().firstOrNull { it.nonce == send.nonce && it.status == SendStatus.Failed } ?: return
+    deliverToThread(taskId, held, ThreadDelivery.Retry)
+}
 
-private fun AppStore.deliverToThread(taskId: String, send: PendingSend, guarded: Boolean = false) {
-    mutableState.update { it.holdingThreadSend(taskId, send.copy(status = SendStatus.Sending, error = null)) }
+private fun AppStore.deliverToThread(taskId: String, send: PendingSend, delivery: ThreadDelivery) {
+    mutableState.update { it.holdingThreadSend(taskId, send.copy(status = SendStatus.Sending, error = null, unwrittenThreadTaskId = null)) }
     contextScope.launch {
-        try {
-            val connection = ready()
-            val entry = HostClient.sendThreadMessage(connection, send, taskId, guarded, attachments::cache)
-            mutableState.update { it.withoutThreadSend(taskId, send.nonce).receivingThreadEntry(entry) }
-            withContext(Dispatchers.IO) { send.files.forEach(attachments::discard) }
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (error: Exception) {
-            mutableState.update { it.holdingThreadSend(taskId, send.copy(status = SendStatus.Failed, error = error.message ?: "Couldn't send.")) }
+        when (val outcome = deliverThreadMessage(send, taskId, delivery, ::ready, { channel === it }, attachments::cache)) {
+            is ThreadSendOutcome.Sent -> {
+                mutableState.update { it.withoutThreadSend(taskId, send.nonce).receivingThreadEntry(outcome.entry) }
+                try { withContext(Dispatchers.IO) { send.files.forEach(attachments::discard) } }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (error: Exception) { showError(error) }
+            }
+            is ThreadSendOutcome.Failed -> mutableState.update { it.holdingThreadSend(taskId, outcome.send) }
         }
     }
 }

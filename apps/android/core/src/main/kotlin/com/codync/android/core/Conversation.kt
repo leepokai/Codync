@@ -1,6 +1,7 @@
 package com.codync.android.core
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -194,6 +195,8 @@ data class PendingSend(
     /** What came from another app rather than the user (iOS `EntryData.pasted`), which memory never takes as their own words. */
     val pasted: List<String> = emptyList(),
     val expectedThreadId: String? = null,
+    /** In-memory proof that the connection failed before any upload or send began. */
+    @Transient val unwrittenThreadTaskId: String? = null,
 ) {
     /** The `send` request for it (the relay mailbox's too), with the ids of its uploaded files; with [taskId], to that task's thread. */
     fun body(attachments: List<String> = emptyList(), taskId: String? = null): JsonObject = buildJsonObject {

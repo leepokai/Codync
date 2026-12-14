@@ -275,6 +275,7 @@ pub enum Reported {
     IslandReplayedCompletionConfirmed,
     IslandQueuedReplyExpired,
     IslandRemovedCompletionDiscarded,
+    IslandBufferedHideCompletionDiscarded,
     IslandDirectFailureRetained,
     IslandRemovedDirectFailureDiscarded,
     StaleBotRemovedAfterDeletion,
@@ -1081,6 +1082,7 @@ mod tests {
             "island_queued_reply_expired",
             "island_replayed_completion_confirmed",
             "island_removed_completion_discarded",
+            "island_buffered_hide_completion_discarded",
             "island_direct_failure_retained",
             "island_removed_direct_failure_discarded",
         ];

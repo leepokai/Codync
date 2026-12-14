@@ -149,6 +149,7 @@ export type AnalyticsEvent =
   | { event: 'island_replayed_completion_confirmed' }
   | { event: 'island_queued_reply_expired' }
   | { event: 'island_removed_completion_discarded' }
+  | { event: 'island_buffered_hide_completion_discarded' }
   | { event: 'island_direct_failure_retained' }
   | { event: 'island_removed_direct_failure_discarded' }
   | { event: 'stale_bot_removed_after_deletion' }

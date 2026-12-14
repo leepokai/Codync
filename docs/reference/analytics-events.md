@@ -91,6 +91,7 @@ host answers and sends it once the host is up.
 | `island_replayed_completion_confirmed` | host `track` (desktop) | An explicitly published live reply matched the same bot and reply in the stream's catch-up, even if the bot row's revision changed. Counts when that reply is forwarded to the Island, whether or not its banner is shown. Older hosts without explicit publications still count when the live tail confirms the same row revision. | — |
 | `island_queued_reply_expired` | host `track` (desktop) | The Island dropped a queued reply at or after its original deadline, when advancing the queue or applying a rewind that removed the reply. | — |
 | `island_removed_completion_discarded` | host `track` (desktop) | Removing a reply canceled its completion before expiry. The notice was awaiting publication, queued or visible. | — |
+| `island_buffered_hide_completion_discarded` | host `track` (desktop) | A hide buffered in the live tail, older than the roster row already held, discarded or retracted at least one unexpired Island completion published before the hide. Counts once per effective hide, not per reply; ordinary live hides and no-ops do not count. | — |
 | `island_direct_failure_retained` | host `track` (desktop) | A live turn starts in the bot's own chat while the preceding direct failure is still waiting to be published to the Island. Counts the takeover once per pending direct failure. | — |
 | `island_removed_direct_failure_discarded` | host `track` (desktop) | A rewind removed a direct error that was awaiting Island publication, queued, or visible. | Standard desktop `track` properties. In *Bug fixes*, count users per UTC day for `env = main` by `app_version`. |
 | `stale_bot_removed_after_deletion` | host `track` (desktop) | Desktop confirmed an older deletion against the connected host after a newer cached bot row had masked it. | — |
@@ -132,6 +133,11 @@ host answers and sends it once the host is up.
 Suggested *Bug fixes* insight: in PostHog Trends, select `island_direct_failure_retained`,
 filter `env = main` and `app = desktop`, and count daily unique users by `app_version`.
 Nonzero counts show failures the fix preserved, not failures the Island still loses.
+
+Suggested *Bug fixes* insight: use `island_buffered_hide_completion_discarded` in Trends with
+`env = main` and `app = desktop`. Count daily unique users (UTC), broken down by `app_version`.
+Title it `Fixed in X.Y.Z: Island completion survived a buffered hide` and put the fix commit
+in the description. Nonzero counts show buffered hides that the fix handled.
 
 ## Using Codync
 

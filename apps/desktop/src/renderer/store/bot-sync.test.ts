@@ -3470,9 +3470,67 @@ test('published live completions keep their order behind a newer catch-up bot ro
   assert.deepEqual(ids(), [], 'repeated publications do not reopen delivered notices')
 })
 
-for (const delivery of ['pending', 'already forwarded'] as const) {
+test('an ordinary live Island hide releases only the omitted bot’s forwarded completion', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const track = t.mock.method(analytics, 'track', () => {})
+  const history: HostTransport['call'] = async (method, params) => {
+    if (method !== 'history') return hostHello
+    const { botId, entryId } = params as { botId: string; entryId: string }
+    return { entries: [{ ...restoredEntry(entryId, 90, entryId), botId, data: { final: true, text: entryId } }] }
+  }
+  const { store, connect, send } = storeWithStream(t, history)
+  const other = storeWithStream(t, history, 'other')
+  const { island, notice, publish, deliver } = await islandWithStores(t, store, other.store)
+  const row = (id: string, rev: number, completionReplyId: string | null, hidden = false) =>
+    ({ type: 'bot', completionPublished: !!completionReplyId, bot: { id, rev, completionReplyId, hidden } })
+  await connect(100, 2)
+  send(row('a', 99, null))
+  send(row('b', 100, null))
+  await other.connect(100, 1, 'other-host')
+  other.send(row('a', 100, null))
+  publish()
+
+  send(row('b', 101, 'another report'))
+  other.send(row('a', 101, 'report'))
+  await nextTurn()
+  publish()
+  island.dismissNotice()
+  island.dismissNotice()
+
+  send(row('a', 102, 'report'))
+  await nextTurn()
+  publish()
+  assert.equal(notice()?.ref, 'stream/a')
+  assert.equal(store.completionEntry('a', 'report')?.data.text, 'report')
+  assert.deepEqual(store.allEntries('a'), [], 'the reply bytes are held only for the banner')
+
+  send(row('a', 103, null, true))
+  const retracted = () => store.retractedCompletionIdsFor('a', 'hidden')
+  assert.deepEqual(retracted(), ['report'])
+  const unavailable = t.mock.method(window.codync.island, 'setSummary', () => { throw new Error('IPC unavailable') })
+  assert.throws(() => publish(), /IPC unavailable/)
+  assert.deepEqual(retracted(), ['report'], 'an unsuccessful send does not acknowledge the retraction')
+  assert.equal(notice()?.ref, 'stream/a')
+  unavailable.mock.restore()
+
+  const summary = publish('held')
+  assert.ok(!summary.bots.some(({ ref }) => ref === 'stream/a'), 'the hidden row is not forwarded')
+  assert.deepEqual(retracted(), [], 'forwarding the omission releases the retained completion')
+  assert.equal(notice()?.ref, 'stream/a', 'acknowledgement does not wait for the Island renderer')
+  assert.equal(store.completionEntry('b', 'another report')?.data.text, 'another report')
+  assert.equal(other.store.completionEntry('a', 'report')?.data.text, 'report', 'the same bot and reply on another host are untouched')
+  deliver(summary)
+  assert.equal(notice(), null, 'the omission dismisses the active banner without a replacement')
+  assert.deepEqual(track.mock.calls, [], 'an ordinary live hide is not a stale buffered hide')
+})
+
+for (const delivery of ['pending', 'already forwarded', 'expired'] as const) {
   test(`a buffered Island hide clears a pre-hide completion (${delivery}) without rewinding the roster`, async (t) => {
+    const { FINISHED_MS } = await import('@shared/island')
     t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+    const track = t.mock.method(analytics, 'track', (_event: AnalyticsEvent) => {})
+    const hiddenEvents = () => track.mock.calls.map(({ arguments: [event] }) => event)
+      .filter(({ event }) => event === 'island_buffered_hide_completion_discarded')
     const { store, connect, send } = storeWithStream(t)
     const other = storeWithStream(t, undefined, 'other')
     const { island, notice, publish } = await islandWithStores(t, store, other.store)
@@ -3488,43 +3546,55 @@ for (const delivery of ['pending', 'already forwarded'] as const) {
     other.send(reply('before hide', 201))
     other.send(row(202, 'before hide', true))
 
-    await connect(106, 3)
+    await connect(108, 4)
     send({ type: 'icons' })
     send(reply('before hide', 101))
-    const shown = row(106, 'before hide')
+    send(reply('also before hide', 103))
+    const shown = row(108, 'also before hide')
     send(shown)
     publish()
     assert.equal(notice()?.ref, 'other/a', 'catch-up alone does not announce the pre-hide reply')
 
+    send(row(101, null, false, true))
+    assert.deepEqual(hiddenEvents(), [], 'a buffered hide with no pending reply is not counted')
     const completed = row(102, 'before hide', true)
-    const hidden = row(104, null, false, true)
+    const hidden = row(106, null, false, true)
     send(completed)
-    assert.deepEqual(store.completionIdsFor(store.bots.get('a')!), ['before hide'])
+    send(row(104, 'also before hide', true))
+    assert.deepEqual(store.completionIdsFor(store.bots.get('a')!), ['before hide', 'also before hide'])
     if (delivery === 'already forwarded') {
       publish()
       assert.equal(notice()?.ref, 'stream/a')
     }
+    if (delivery === 'expired') t.mock.timers.tick(FINISHED_MS)
+    send(hidden)
     send(hidden)
     send(shown)
     send(completed)
-    assert.equal(store.bots.get('a')?.rev, 106)
+    assert.equal(store.bots.get('a')?.rev, 108)
     assert.equal(store.bots.get('a')?.hidden, false)
-    assert.equal(store.bots.get('a')?.name, 'At 106')
-    publish()
+    assert.equal(store.bots.get('a')?.name, 'At 108')
+    const summary = publish()
+    assert.deepEqual(summary.bots.find(({ ref }) => ref === 'stream/a')?.hiddenCompletionIds,
+      delivery === 'already forwarded' ? ['before hide', 'also before hide'] : undefined)
+    assert.deepEqual(store.retractedCompletionIdsFor('a', 'hidden'), [])
     if (delivery === 'pending') assert.equal(notice()?.ref, 'other/a', 'an older reply is not forwarded after hide')
     else assert.equal(notice(), null, 'an older reply cannot keep its already forwarded banner')
+    const counted = delivery === 'expired' ? [] : [{ event: 'island_buffered_hide_completion_discarded' }]
+    assert.deepEqual(hiddenEvents(), counted, 'one content-free event per effective hide, even for two replies')
     island.dismissNotice()
 
-    send(reply('after show', 107))
-    send(row(108, 'after show', true))
-    send(row(105, null, false, true))
+    send(reply('after show', 109))
+    send(row(110, 'after show', true))
+    send(row(107, null, false, true))
     publish()
     assert.equal(notice()?.replyId, 'after show', 'a stale hide cannot retract the newer post-show reply')
-    assert.equal(store.bots.get('a')?.rev, 108)
+    assert.equal(store.bots.get('a')?.rev, 110)
     island.dismissNotice()
-    send(row(109, 'after show'))
+    send(row(111, 'after show'))
     publish()
     assert.equal(notice(), null, 'later metadata does not reopen the banner')
+    assert.deepEqual(hiddenEvents(), counted, 'a stale hide with only a newer reply is not counted')
   })
 }
 

@@ -163,6 +163,15 @@ export class BotSync extends BotMirror {
     return replies ? [...replies.values()].filter(({ stage }) => stage === reason).map(({ id }) => id) : []
   }
 
+  acknowledgeOmittedCompletionRetractions(isEmitted: (botId: string) => boolean) {
+    for (const [botId, replies] of this.pendingCompletionReplies) {
+      if (isEmitted(botId)) continue
+      for (const { id, stage } of replies.values()) {
+        if (stage === 'hidden' || stage === 'removed') this.consumeCompletion(botId, id)
+      }
+    }
+  }
+
   publishCompletion(botId: string, replyId: string) {
     const reply = this.pendingCompletionReplies.get(botId)?.get(replyId)
     if (!reply || reply.stage) return
@@ -211,13 +220,17 @@ export class BotSync extends BotMirror {
   }
 
   private hideCompletionsBefore(botId: string, rev: number) {
-    if (rev <= (this.completionHiddenThrough.get(botId) ?? -1)) return
+    if (rev <= (this.completionHiddenThrough.get(botId) ?? -1)) return false
     this.completionHiddenThrough.set(botId, rev)
+    const now = Date.now()
+    let discarded = false
     for (const reply of this.pendingCompletionReplies.get(botId)?.values() ?? []) {
-      if (reply.rev >= rev) continue
+      if (reply.rev >= rev || reply.stage === 'removed' || reply.stage === 'hidden') continue
       if (reply.stage === 'published') reply.stage = 'hidden'
-      else if (!reply.stage) this.consumeCompletion(botId, reply.id)
+      else this.consumeCompletion(botId, reply.id)
+      if (now < reply.expiresAt) discarded = true
     }
+    return discarded
   }
 
   private clearCompletions() {
@@ -810,8 +823,9 @@ export class BotSync extends BotMirror {
         this.noteCompletion(bot, live ? 'live' : replaying ? 'catchUp' : 'legacyReplay', previous?.hidden === true, event.completionPublished)
         if ((catchUpLeft === 0 || recoveringReplay || deletionRev !== undefined) &&
           previousRev !== undefined && bot.rev <= previousRev) {
-          if (live && bot.hidden && event.completionPublished !== undefined && bot.rev > this.requestedSince) {
-            this.hideCompletionsBefore(bot.id, bot.rev)
+          if (live && bot.hidden && event.completionPublished !== undefined && bot.rev > this.requestedSince
+            && this.hideCompletionsBefore(bot.id, bot.rev)) {
+            analytics.track({ event: 'island_buffered_hide_completion_discarded' })
           }
           break
         }

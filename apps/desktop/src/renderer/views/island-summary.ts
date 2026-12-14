@@ -38,6 +38,10 @@ export function publishIslandSummary(app: AppModel) {
   if (json === sent) return
   window.codync.island.setSummary(summary)
   sent = json
+  const emitted = new Set(summary.bots.map(({ ref }) => ref))
+  for (const [computerId, store] of app.stores) {
+    store.acknowledgeOmittedCompletionRetractions((botId) => emitted.has(refKey({ computerId, botId })))
+  }
   for (const { ref, completions, removedCompletionIds, hiddenCompletionIds, directFailures, removedDirectFailureIds, roomFailures } of summary.bots) {
     if (!completions?.length && !removedCompletionIds?.length && !hiddenCompletionIds?.length && !directFailures?.length
       && !removedDirectFailureIds?.length && !roomFailures?.length) continue

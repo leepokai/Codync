@@ -10,8 +10,9 @@ import Testing
     let store = BotStore(computer: randomComputer("Mac"), storage: storage) { _ in fake }
     store.setActive(true)
     #expect(await until { await fake.subscribed })
+    await fake.emit(#"{"type":"hello","hostId":"h1","rev":1,"catchUp":1}"#)
     await fake.emit(#"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":1,"work":[{"id":"i1","title":"Fix login","status":"working","thread":"thread-1","talk":true}]}}"#)
-    #expect(await until { store.bots["b1"]?.work.first?.talk == true })
+    #expect(await until { store.rosterIsCurrent && store.bots["b1"]?.work.first?.talk == true })
     return (store, fake, suite)
 }
 
@@ -89,17 +90,94 @@ private let thread = WorkThread(botId: "b1", taskId: "i1", threadId: "thread-1")
     #expect(store.entries.isEmpty)
 }
 
+@MainActor @Test(arguments: [false, true], [false, true])
+func resendAfterAPreWriteLinkFailureOnAnOlderHost(withFiles: Bool, taskMoved: Bool) async throws {
+    let (storage, suite) = context()
+    let fake = FakeRemote(.hostOffline(lastSeen: nil))
+    let store = BotStore(computer: randomComputer("Mac"), storage: storage) { _ in fake }
+    defer { store.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    await fake.setHello(#"{"hostId":"h1","name":"Mac","version":"2.62.0","os":"macos","backends":[],"rev":1}"#)
+    await fake.refuse("sendToExpectedThread", "unknown method", status: 404)
+    await fake.refuse("uploadToExpectedThread", "unknown method", status: 404)
+    store.setActive(true)
+    try #require(await until { store.connection == .computerOffline(lastSeen: nil) })
+
+    let bytes = Data([0, 42, 255])
+    let files = withFiles ? [OutgoingFile(name: "report.bin", data: bytes)] : []
+    store.send("Original draft", to: thread, files: files, nonce: "original")
+    try #require(await until { store.threadEntries[thread.threadId]?.first?.data.status == "failed" })
+    let failed = try #require(store.threadEntries[thread.threadId]?.first)
+    let writes = ["upload", "uploadToExpectedThread", "send", "sendToExpectedThread"]
+    #expect(await fake.calls.filter { writes.contains($0) }.isEmpty)
+
+    await fake.set(.ready(.direct))
+    try #require(await until { await fake.subscribed })
+    await fake.emit(#"{"type":"hello","hostId":"h1","rev":1,"catchUp":1}"#)
+    let taskThread = taskMoved ? "thread-2" : thread.threadId
+    await fake.emit(#"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":1,"work":[{"id":"i1","title":"Fix login","status":"working","thread":"\#(taskThread)","talk":true,"talkFiles":true}]}}"#)
+    try #require(await until { store.rosterIsCurrent })
+    try #require(store.bots[thread.botId]?.work.first?.thread == taskThread)
+    // Keep the failed row to exercise a Resend already dispatched by a stale thread view.
+    if taskMoved { store.putThreadEntry(failed, thread: thread.threadId) }
+
+    store.retry(failed, in: thread)
+    if taskMoved {
+        #expect(await until { store.threadEntries[thread.threadId]?.first?.data.status == "failed" })
+        let method = withFiles ? "uploadToExpectedThread" : "sendToExpectedThread"
+        #expect(await fake.calls.filter { writes.contains($0) } == [method])
+        let request = try #require(await fake.rawBodies[method])
+        let body = try #require(JSONSerialization.jsonObject(with: request) as? [String: Any])
+        #expect(body["expectedThreadId"] as? String == thread.threadId)
+        #expect(await fake.enqueued.isEmpty)
+        return
+    }
+    #expect(await until { store.threadEntries[thread.threadId]?.map(\.id) == ["e1"] })
+    #expect(await fake.calls.filter { writes.contains($0) } == (withFiles ? ["upload", "send"] : ["send"]))
+    #expect(await fake.enqueued.isEmpty)
+    let send = try #require(await fake.rawBodies["send"])
+    let body = try #require(JSONSerialization.jsonObject(with: send) as? [String: Any])
+    #expect(body["botId"] as? String == thread.botId)
+    #expect(body["taskId"] as? String == thread.taskId)
+    #expect(body["expectedThreadId"] as? String == thread.threadId)
+    #expect(body["clientNonce"] as? String == "original")
+    #expect(body["text"] as? String == "Original draft")
+    if withFiles {
+        let upload = try #require(await fake.uploadBodies.first)
+        let file = try #require(JSONSerialization.jsonObject(with: upload) as? [String: Any])
+        let uploadId = try #require(file["uploadId"] as? String)
+        #expect(file["taskId"] as? String == thread.taskId)
+        #expect(file["expectedThreadId"] as? String == thread.threadId)
+        #expect(file["data"] as? String == bytes.base64EncodedString())
+        #expect(body["attachments"] as? [String] == [uploadId])
+    }
+}
+
+@MainActor @Test func aLocalThreadFailureWithoutDeliveryMetadataStaysGuarded() async throws {
+    let (store, fake, suite) = await threadStore()
+    defer { store.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let json = #"{"id":"local-old","seq":1,"botId":"thread-1","rev":0,"kind":"user","turn":0,"data":{"text":"Old draft","clientNonce":"old","status":"failed"},"createdAt":1,"updatedAt":0}"#
+    let failed = try JSONDecoder().decode(Entry.self, from: Data(json.utf8))
+    store.putThreadEntry(failed, thread: thread.threadId)
+
+    store.retry(failed, in: thread)
+    #expect(await until { store.threadEntries[thread.threadId]?.map(\.id) == ["e1"] })
+    #expect(!(await fake.calls.contains("send")))
+    #expect(await fake.bodies["sendToExpectedThread"]?["clientNonce"] == "old")
+    #expect(await fake.bodies["sendToExpectedThread"]?["expectedThreadId"] == thread.threadId)
+}
+
 @MainActor @Test(arguments: [false, true])
 func anOlderHostRefusesUnconfirmedThreadRetries(withFiles: Bool) async throws {
     let (store, fake, suite) = await threadStore()
     defer { store.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
     let files = withFiles ? [OutgoingFile(name: "report.bin", data: Data(repeating: 42, count: HostClient.uploadChunk + 1))] : []
     let strict = withFiles ? "uploadToExpectedThread" : "sendToExpectedThread"
-    let ordinary = withFiles ? ["upload", "upload", "send"] : ["send"]
+    let firstWrite = withFiles ? "upload" : "send"
+    let ordinary = [firstWrite]
     func writes() async -> [String] {
         await fake.calls.filter { ["upload", "uploadToExpectedThread", "send", "sendToExpectedThread"].contains($0) }
     }
-    await fake.fail("send", times: 1)
+    await fake.fail(firstWrite, times: 1)
     await fake.refuse(strict, "unknown method", status: 404)
     store.send("Original draft", to: thread, files: files, nonce: "original")
     #expect(await until { store.threadEntries[thread.threadId]?.first?.data.status == "failed" })
@@ -125,6 +203,7 @@ func anOlderHostRefusesUnconfirmedThreadRetries(withFiles: Bool) async throws {
     let body = try #require(JSONSerialization.jsonObject(with: send) as? [String: Any])
     #expect(body["clientNonce"] as? String == "original")
     #expect(body["expectedThreadId"] as? String == thread.threadId)
+    #expect(body["text"] as? String == "Original draft")
     if withFiles {
         let uploads = await fake.uploadBodies
         let chunks = try uploads.suffix(2).map { data in
@@ -132,6 +211,8 @@ func anOlderHostRefusesUnconfirmedThreadRetries(withFiles: Bool) async throws {
         }
         #expect(chunks.map { $0["offset"] as? Int } == [0, HostClient.uploadChunk])
         #expect(chunks.allSatisfy { $0["expectedThreadId"] as? String == thread.threadId && $0["taskId"] as? String == thread.taskId })
+        let bytes = chunks.compactMap { ($0["data"] as? String).flatMap { Data(base64Encoded: $0) } }
+        #expect(Data(bytes.joined()) == files.first?.data)
     }
 
     store.send("Edited draft", to: replacement)

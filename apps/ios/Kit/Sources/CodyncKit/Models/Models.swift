@@ -22,6 +22,12 @@ public struct Entry: Codable, Identifiable, Hashable, Sendable {
     public var data: EntryData
     public var createdAt: Int64
     public var updatedAt: Int64
+    /// Local thread failure before any upload or send; never accepted from the host.
+    public var unwrittenThread: WorkThread?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, seq, botId, rev, kind, turn, data, createdAt, updatedAt
+    }
 
     public init(id: String, seq: Int64, botId: String, rev: Int64, kind: String, turn: Int64, data: EntryData, createdAt: Int64, updatedAt: Int64) {
         self.id = id

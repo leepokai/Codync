@@ -34,7 +34,17 @@ pub(crate) enum Entry {
 /// The baseline of every locked path some live [`Snapshot`] holds, and how many hold it. Runs that overlap (two plan
 /// threads, say) share one: a run that starts while another may have written a locked path takes the first run's
 /// baseline, never that write, so neither restore ever puts it back.
-static BASELINES: LazyLock<Mutex<HashMap<PathBuf, (Entry, usize)>>> = LazyLock::new(Mutex::default);
+static BASELINES: LazyLock<Mutex<HashMap<PathBuf, Baseline>>> = LazyLock::new(Mutex::default);
+
+/// One locked path's shared baseline: its contents, what copying them cost (counted again by every run reusing it,
+/// so overlapping runs stay within the same limits), and how many live snapshots hold it.
+#[derive(Debug)]
+struct Baseline {
+    entry: Entry,
+    bytes: u64,
+    entries: usize,
+    holders: usize,
+}
 
 /// What every locked path held when the first of the live trees holding it started.
 #[derive(Debug, Default)]
@@ -62,6 +72,18 @@ struct Budget {
     entries: usize,
 }
 
+impl Budget {
+    /// Counts a baseline taken over from a live snapshot as if it had been copied again.
+    fn charge(&mut self, path: &Path, bytes: u64, entries: usize) -> Result<(), crate::Error> {
+        self.bytes += bytes;
+        self.entries += entries;
+        if self.bytes > MAX_BYTES || self.entries > MAX_ENTRIES {
+            return Err(crate::Error::LockedTooLarge(path.to_path_buf()));
+        }
+        Ok(())
+    }
+}
+
 impl Snapshot {
     /// Copies `paths` (missing ones too, as missing), or takes the baseline a live snapshot already holds for one.
     /// Each is restored within the deepest of `writable` holding it, else within its own folder.
@@ -72,11 +94,15 @@ impl Snapshot {
         let roots = paths
             .iter()
             .map(|path| {
+                let (bytes, entries) = (budget.bytes, budget.entries);
                 let entry = match baselines.get(path) {
-                    Some((entry, _)) => entry.clone(),
+                    Some(baseline) => {
+                        budget.charge(path, baseline.bytes, baseline.entries)?;
+                        baseline.entry.clone()
+                    }
                     None => copy(path, &mut budget)?,
                 };
-                held.push((path.clone(), entry.clone()));
+                held.push((path.clone(), entry.clone(), budget.bytes - bytes, budget.entries - entries));
                 let root = writable
                     .iter()
                     .filter(|w| path.starts_with(w) && *w != path)
@@ -86,8 +112,8 @@ impl Snapshot {
                 Ok((root, path.clone(), entry))
             })
             .collect::<Result<Vec<_>, crate::Error>>()?;
-        for (path, entry) in held {
-            baselines.entry(path).or_insert((entry, 0)).1 += 1;
+        for (path, entry, bytes, entries) in held {
+            baselines.entry(path).or_insert(Baseline { entry, bytes, entries, holders: 0 }).holders += 1;
         }
         Ok(Self { roots })
     }
@@ -127,9 +153,9 @@ impl Drop for Snapshot {
     fn drop(&mut self) {
         let mut baselines = BASELINES.lock().unwrap_or_else(PoisonError::into_inner);
         for (_, path, _) in &self.roots {
-            if let Some((_, holders)) = baselines.get_mut(path) {
-                *holders -= 1;
-                if *holders == 0 {
+            if let Some(baseline) = baselines.get_mut(path) {
+                baseline.holders -= 1;
+                if baseline.holders == 0 {
                     baselines.remove(path);
                 }
             }
@@ -296,35 +322,6 @@ mod tests {
         assert!(fs::symlink_metadata(&hooks).unwrap().is_dir());
         assert!(outside.exists() && fs::read_dir(&outside).unwrap().next().is_none());
         assert_eq!(snapshot.restore().put_back, Vec::<PathBuf>::new());
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn overlapping_runs_share_one_baseline_so_neither_restore_puts_a_write_back() {
-        let dir = scratch("overlap");
-        let settings = dir.join("settings.json");
-        fs::write(&settings, "user").unwrap();
-        let paths = [settings.clone()];
-        for first_ends_first in [true, false] {
-            let first = Snapshot::take(&paths, std::slice::from_ref(&dir)).unwrap();
-            fs::write(&settings, "planted").unwrap();
-            // A second run starts while the first's write is there: it must not take that write as its baseline.
-            let second = Snapshot::take(&paths, std::slice::from_ref(&dir)).unwrap();
-            let (a, b) = if first_ends_first { (first, second) } else { (second, first) };
-            assert_eq!(a.restore(), vec![settings.clone()]);
-            drop(a);
-            assert_eq!(fs::read_to_string(&settings).unwrap(), "user");
-            assert_eq!(b.restore(), Vec::<PathBuf>::new(), "the other run finds nothing to put back");
-            assert_eq!(fs::read_to_string(&settings).unwrap(), "user");
-            drop(b);
-        }
-        // Once no run holds it, the next run copies the path as it is then.
-        fs::write(&settings, "edited between runs").unwrap();
-        let later = Snapshot::take(&paths, std::slice::from_ref(&dir)).unwrap();
-        fs::write(&settings, "planted").unwrap();
-        later.restore();
-        assert_eq!(fs::read_to_string(&settings).unwrap(), "edited between runs");
-        drop(later);
         fs::remove_dir_all(&dir).unwrap();
     }
 

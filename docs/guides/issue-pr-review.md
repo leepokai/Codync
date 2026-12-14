@@ -191,6 +191,8 @@ while the PR's head is unchanged: after a push it would replay the old head's ch
 
 An outside PR's copy in the `codync-untrusted` VM is deleted once it ends `merged`, `changes` or `reply` (a reviewed
 PR is over): `python3 -I tools/untrusted-vm.py remove pr-<N>` ([its disk](security-check.md#running-outside-code)).
+Its result's `vmCopy` says `removed`, or why the copy was left (a stopped VM keeps it, exit 3), for `prune` to delete
+after a week; a copy left behind never fails the review.
 
 Fork CI runs are approved only for the head that was security-checked, or for a commit we pushed on top of it:
 `pr-gate.py --approve-ci <sha>` pins the gate to that commit, approves its waiting runs, and exits 4 for any other

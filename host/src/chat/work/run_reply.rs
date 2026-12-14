@@ -58,7 +58,7 @@ pub fn rewait(hub: &Hub, bot: &str, task: &str, request: &str) {
 }
 
 /// Whether `thread` waits for an answer to a request it sent.
-pub(super) fn waits(hub: &Hub, thread: &str) -> bool {
+pub(crate) fn waits(hub: &Hub, thread: &str) -> bool {
     hub.work.run_asks.locked().contains_key(thread)
 }
 

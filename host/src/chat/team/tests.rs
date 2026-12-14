@@ -764,6 +764,25 @@ async fn a_runs_answer_under_a_ceiling_goes_to_the_chat() {
     f.shutdown().await;
 }
 
+/// A routine run's request the recipient can't take (its actor has gone) is refused in the run's own tool call, and
+/// the run waits for no answer to it: nothing would ever come.
+#[tokio::test]
+async fn a_runs_refused_request_leaves_it_waiting_for_nothing() {
+    let f = Fixture::new();
+    let thread = BotConfig { thread_of: Some("a".into()), ..f.hub.store.bot("a").unwrap().unwrap().config };
+    let thread = BotConfig { id: "thread-r".into(), ..thread };
+    f.hub.store.save_bot(&thread).unwrap();
+    let run = json!([{"id": "r", "title": "Nightly", "brief": "x", "status": "working", "order": 1, "createdAt": 0,
+        "startedAt": 1, "thread": "thread-r", "source": {"kind": "routine", "id": "n", "run": "n1"}}]);
+    f.hub.store.kv_set("work.a", &run.to_string()).unwrap();
+    f.hub.team.start_turn("thread-r", 0);
+    f.hub.stop_actor("b");
+    let sent = call(&f.hub, "a", "thread-r", "message_bot", &json!({"botId": "b", "message": "ping"}));
+    assert!(sent.is_err_and(|e| e.to_string().contains("isn't running")));
+    assert!(!crate::chat::work::run_reply::waits(&f.hub, "thread-r"), "it waits for nothing");
+    f.shutdown().await;
+}
+
 /// A reply still waiting behind a long turn is kept to send again, however long the room waited for it: a restart
 /// would otherwise lose it.
 #[tokio::test]

@@ -698,13 +698,16 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
         run: run.as_deref(),
     };
     lifetime.entry = Some(conversation::open(hub, &conversation.id, &new)?);
-    // Before it can be answered; one that fails to go out ends its lifetime, whose reply closes the wait.
+    // Before it can be answered. One refused here gets no reply (its sender hears from this call): close the wait.
     if run.is_some() {
         crate::chat::work::run_reply::sent(hub, turn, &id);
     }
     let who = format!("Another Codync bot, {},", source.name);
     let prompt = request_prompt(&who, &source.name, &source.id, &id, Access::Allow, message);
-    lifetime.deliver(&target.id, &conversation.id, Access::Allow, prompt)?;
+    if let Err(error) = lifetime.deliver(&target.id, &conversation.id, Access::Allow, prompt) {
+        crate::chat::work::run_reply::closed(hub, turn, &id);
+        return Err(error);
+    }
     Ok(json!({
         "requestId": id, "botId": target.id, "name": target.name, "status": RequestStatus::Queued,
         "note": "Queued. The reply comes back to you as a new turn where you asked: don't wait or poll for it.",

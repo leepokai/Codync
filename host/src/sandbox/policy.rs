@@ -70,6 +70,7 @@ pub(crate) fn build(cfg: &BotConfig, env: &[(String, String)], original: Option<
         .keeping(agent.sign_in.iter().map(|name| (*name).to_owned()));
 
     policy.writable.extend(agent.state.iter().cloned());
+    policy.writable.push(npm_cache());
     policy.locked.extend(agent.locked);
     policy.locked.extend(footprint::HOME_LOCKED.iter().map(|p| home.join(p)));
 
@@ -94,6 +95,12 @@ pub(crate) fn build(cfg: &BotConfig, env: &[(String, String)], original: Option<
     policy.readable.push(crate::chat::memory::files::folder(None));
     policy.readable.extend(git_common_dir(Path::new(&cfg.cwd)));
     policy
+}
+
+/// The npm cache sandboxed agents use (`npm_config_cache`), so `npx` can start an agent or an MCP server inside: never
+/// the user's `~/.npm`, where a package planted from inside would run outside later.
+pub(crate) fn npm_cache() -> PathBuf {
+    dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("codync-sandbox-npm")
 }
 
 /// The common `.git` of the worktree at `dir`, where its commits and index go: `dir/.git` is then a file
@@ -128,6 +135,9 @@ mod tests {
         cfg.plan = true;
         let policy = build(&cfg, &[("ANTHROPIC_API_KEY".into(), "sk".into())], Some(Path::new("/tmp/original")));
         assert!(policy.hidden.contains(&PathBuf::from("/tmp/original")), "a copy's original stays out of reach");
+        let npm = npm_cache();
+        assert!(policy.writable.contains(&npm), "npx starts inside, on a cache of its own");
+        assert!(!npm.ends_with(".npm"), "never the user's npm cache");
         let home = dirs::home_dir().unwrap();
         assert!(!policy.writable.contains(&PathBuf::from("/Users/me/project")));
         assert!(policy.writable.contains(&home.join(".claude")));

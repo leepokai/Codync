@@ -52,7 +52,12 @@ pub(crate) fn prepare(cfg: &BotConfig, env: &mut Vec<(String, String)>, original
             "This computer can't run the sandbox that holds a plan thread read only ({reason}), so its turn didn't start."
         );
     }
-    for (key, value) in codync_agent::footprint::footprint(&cfg.backend, env).env {
+    let npm = policy::npm_cache();
+    if let Err(e) = std::fs::create_dir_all(&npm) {
+        tracing::warn!(error = format!("{e:#}"), "couldn't make the sandbox's npm cache");
+    }
+    let npm = ("npm_config_cache".to_owned(), npm.to_string_lossy().into_owned());
+    for (key, value) in codync_agent::footprint::footprint(&cfg.backend, env).env.into_iter().chain([npm]) {
         env.retain(|(k, _)| *k != key);
         env.push((key, value));
     }

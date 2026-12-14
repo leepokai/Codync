@@ -161,22 +161,6 @@ fn settle(hub: &Arc<Hub>, id: &str, attempt: ChoiceAttempt) -> Result<Entry> {
         (result, release)
     };
     let (entry, settled) = result?;
-    if let Some(release) = release
-        && entry.queued_applied_plan_start_choice()
-    {
-        let outcome = if release.send(()).is_err() {
-            Some(HandoffOutcome::ActorClosed)
-        } else {
-            (attempt == ChoiceAttempt::Retry).then_some(HandoffOutcome::RetryReleased)
-        };
-        if let Some(outcome) = outcome {
-            analytics::capture(
-                hub,
-                Event::PlanStartChoiceHandoff,
-                Map::from_iter([("outcome".into(), json!(outcome))]),
-            );
-        }
-    }
     match settled {
         Settlement::Answered(work) => {
             hub.emit_bot(&entry.bot_id);
@@ -192,6 +176,22 @@ fn settle(hub: &Arc<Hub>, id: &str, attempt: ChoiceAttempt) -> Result<Entry> {
         }
         Settlement::Unapplied(reason) => report_unapplied(hub, &entry, reason),
         Settlement::ReceiptOnly => {}
+    }
+    if let Some(release) = release
+        && entry.queued_applied_plan_start_choice()
+    {
+        let outcome = if release.send(()).is_err() {
+            Some(HandoffOutcome::ActorClosed)
+        } else {
+            (attempt == ChoiceAttempt::Retry).then_some(HandoffOutcome::RetryReleased)
+        };
+        if let Some(outcome) = outcome {
+            analytics::capture(
+                hub,
+                Event::PlanStartChoiceHandoff,
+                Map::from_iter([("outcome".into(), json!(outcome))]),
+            );
+        }
     }
     Ok(entry)
 }

@@ -117,6 +117,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Voice calls owned by the host](plans/voice-architecture.md) (shipped), with the [voice call transcripts](plans/voice-call-transcripts.md) it superseded and [CallKit](plans/callkit.md) (built, then taken out)
 - [Threads, kept for the team plan](plans/threads-for-teams.md) (reply threads removed in 2.20.1; what they were)
 - [UI and device access follow-up, 2026-10-22](plans/2026-10-22-ui-and-device-access.md) (a dated task ledger)
+- [Web client](plans/web-client.md) (Codync in a browser: the desktop renderer with a browser bridge, every computer over the relay's encrypted channel, at app.codync.dev; proposed)
 - [Cloud agent infra](plans/cloud-agent-infra.md) (the roadmap's cloud track: coding agents in the cloud as dependable as on the user's computer; proposed)
 - [Codync Cloud](plans/codync-cloud.md) (a cloud computer Codync runs on the user's own cloud provider account, Boat, InstaBox or E2B, bring your own cloud; phase 1 built), its [provider survey](plans/codync-cloud-providers.md), [Boat trial log](plans/codync-cloud-boat-trial.md) and a not-adopted alternative for [updates](plans/codync-cloud-updates.md)
 

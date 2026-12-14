@@ -71,6 +71,14 @@ impl std::fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
+/// Where a stopped batch of the user's own messages is rewound from: its earliest stored message, down to its lowest
+/// turn above 0. A message that joined the turn of a sign-in's go-on is stored with turn 0, which is no place in the
+/// chat's turns: with it as the floor the turn before's late reply would go too.
+fn batch_point(given: Vec<Entry>) -> Option<(Entry, i64)> {
+    let from_turn = given.iter().map(|e| e.turn).filter(|t| *t > 0).min().unwrap_or(0);
+    given.into_iter().min_by_key(|e| e.seq).map(|e| (e, from_turn))
+}
+
 /// One of the user's own messages (not one the host wrote for them).
 fn own_message(e: &Entry) -> bool {
     e.kind == EntryKind::User.as_str() && e.data["from"] != "host"
@@ -252,14 +260,8 @@ impl Actor {
             return None;
         }
         // Messages already taken back left with their own notice: an older Stop's notice under them brings none.
-        let given: Vec<Entry> = self
-            .turn_entries
-            .iter()
-            .filter_map(|id| self.hub.store.entry(id))
-            .filter(|e| e.data["removed"] != true && own_message(e))
-            .collect();
-        let from_turn = given.iter().map(|e| e.turn).min()?;
-        given.into_iter().min_by_key(|e| e.seq).map(|e| (e, from_turn))
+        let given = self.turn_entries.iter().filter_map(|id| self.hub.store.entry(id));
+        batch_point(given.filter(|e| e.data["removed"] != true && own_message(e)).collect())
     }
 
     async fn rewind_folder(&self, entry: &Entry) -> Folder {
@@ -285,5 +287,36 @@ impl Actor {
                 tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't keep the turn's version");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(seq: i64, turn: i64) -> Entry {
+        let data = json!({"text": format!("m{seq}")});
+        Entry {
+            id: format!("e{seq}"),
+            seq,
+            bot_id: "b".into(),
+            rev: seq,
+            kind: "user".into(),
+            turn,
+            data,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    #[test]
+    fn a_stopped_batch_goes_back_from_its_earliest_message_to_its_lowest_real_turn() {
+        // Queued during turn 4 (turn 5), then one Send now moved ahead (turn 6, stored later), and one that joined a
+        // sign-in's go-on (turn 0).
+        let (point, from_turn) = batch_point(vec![message(30, 6), message(12, 5), message(40, 0)]).unwrap();
+        assert_eq!((point.seq, from_turn), (12, 5), "turn 0 never lowers the floor");
+        let (point, from_turn) = batch_point(vec![message(40, 0)]).unwrap();
+        assert_eq!((point.seq, from_turn), (40, 0));
+        assert!(batch_point(Vec::new()).is_none());
     }
 }

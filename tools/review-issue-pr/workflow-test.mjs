@@ -41,7 +41,7 @@ const feature = { ...bug, kind: 'feature', excessive_reasons: ['feature'] }
 const real = { problem: 'real', evidence: 'e', test: 't', test_proves: false, greptile_ok: false, blocked: 'none', worktree: '/w', branch: 'pr-1' }
 const done = { pr: { merged: true }, blocked: null, next: 'merged' }
 const pr = { 'security:': clean, 'judge:': bug, 'confirm:': real, afterCodeChange: done, 'shortcut:': { status: 'merged', detail: '' } }
-const agents = ['plan', 'baseline', 'security:', 'judge:', 'confirm:', 'shortcut:']
+const agents = ['plan', 'baseline', 'security:', 'judge:', 'confirm:', 'shortcut:', 'vm-copy:']
 
 // A routine bug-fix PR without a test that proves it goes to after-code-change, which pushes to its branch and merges it.
 let x = await run('pr 1', pr)
@@ -54,6 +54,8 @@ check(passedTo.walk === true, 'after-code-change walks the reproduction even whe
 x = await run('pr 1', { ...pr, afterCodeChange: { ...done, pr: { merged: true, fixes: [{ replies: [{ thread: 'T1', text: 'fixed in abc' }] }] } } })
 check(x.results[0].drafts.some((d) => d.text === 'fixed in abc' && d.as.includes('T1')), `gate-fix replies to Greptile come back as drafts: ${JSON.stringify(x.results[0].drafts)}`)
 check(x.calls.every((c) => c.startsWith('workflow:') || agents.some((a) => c.startsWith(a))), `no fix, ship or draft agent: ${x.calls}`)
+// Its review over, the outside PR's copy in the codync-untrusted VM is deleted, by the name its worktree gives it.
+check(x.ran('vm-copy:pr#1') && x.prompts['vm-copy:pr#1'].includes('untrusted-vm.py remove pr-1`'), `the merged PR's VM copy is removed: ${x.calls}`)
 
 // The shortcut: every condition met merges the PR as it is, with no reviewer and no app.
 const proven = { ...pr, 'confirm:': { ...real, test_proves: true } }
@@ -143,6 +145,7 @@ x = await run('pr 7', { ...pr, 'confirm:': { ...real, blocked: 'head_moved' } })
 check(x.outcome === 'unfinished' && !x.results[0].drafts, `head moved: ${x.outcome}`)
 x = await run('pr 16', { ...pr, 'confirm:': { ...real, blocked: 'leftover_work', detail: 'uncommitted fixes' } })
 check(x.outcome === 'unfinished' && x.results[0].why === 'uncommitted fixes', `leftover work is kept: ${x.outcome}`)
+check(!x.ran('vm-copy:'), 'an unfinished review keeps its VM copy for the rerun')
 x = await run('pr 17', { ...pr, 'confirm:': { ...real, blocked: 'conflict' } })
 check(x.outcome === 'changes' && x.results[0].drafts[0].as === 'request_changes', `dev conflict asks for changes: ${x.outcome}`)
 x = await run('pr 1', { ...short, 'confirm:': { ...real, problem: 'not_reproduced', reply: 'could not see it' } })

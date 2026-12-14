@@ -137,6 +137,12 @@ with tempfile.TemporaryDirectory() as scratch:
     mod.with_lock("x.lock", lambda: done.append("stale"))
     assert done[-1] == "stale" and not list(P(scratch).iterdir()), "a stale one is taken over, nothing left aside"
 
+# The untrusted VM prunes old pull request copies, under the lock it already holds, before it stops; the Linux one only stops.
+assert mod.lima_commands("codync-linux") == [["limactl", "stop", "codync-linux"]]
+prune, stop = mod.lima_commands("codync-untrusted")
+assert prune[1:2] == ["-I"] and prune[2].endswith("/tools/untrusted-vm.py") and prune[3:] == ["prune", "--locked"], prune
+assert stop == ["limactl", "stop", "codync-untrusted"]
+
 # Devices: a worktree's AVD and a booted sandbox simulator only once its sandbox isn't running; your own AVD never.
 ports = {"up": 1, "down": 2, "off": 3}
 avds = {"emulator-5554": "codync_api36", "emulator-5556": "codync-up", "emulator-5558": "codync-down", "emulator-5560": "codync-none"}

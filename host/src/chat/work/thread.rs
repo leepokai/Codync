@@ -353,6 +353,41 @@ pub(in crate::chat) fn restore_plan_feedback(hub: &Arc<Hub>, entry: &Entry) {
     }
 }
 
+/// A recovered approval can finish an interrupted plan before its saved follow-up reaches the original thread.
+pub(in crate::chat) fn reopen_approved_plan_for_queue(hub: &Arc<Hub>, thread: &BotConfig) -> bool {
+    let Some(bot) = thread.thread_of.as_deref().filter(|_| thread.plan) else { return false };
+    let Ok(Some(owner)) = hub.store.bot(bot) else { return false };
+    let Ok(Some(plan)) = hub.store.plan(&thread.id, None) else { return false };
+    let mut thread = thread.clone();
+    let opened = tasks::change(hub, bot, |tasks| {
+        let Some(task) = tasks.iter_mut().find(|task| {
+            task.kind == Kind::Plan
+                && task.status == Status::Done
+                && task.thread.as_deref() == Some(thread.id.as_str())
+                && !task.started.is_empty()
+        }) else {
+            return Ok(false);
+        };
+        if !hub.store.applied_plan_start_choice(&thread.id, bot, &task.id, plan.version)? {
+            return Ok(false);
+        }
+        reopen(hub, &owner.config, task, &mut thread)?;
+        Ok(true)
+    });
+    match opened {
+        Ok(true) => {
+            hub.forget_closed_actor(&thread.id);
+            ready_to_post(hub, &thread);
+            true
+        }
+        Ok(false) => false,
+        Err(error) => {
+            tracing::warn!(thread = %thread.id, error = format!("{error:#}"), "couldn't restore an approved plan's queue");
+            false
+        }
+    }
+}
+
 /// Reopens a plan cut off on restart before its earlier queued message is handed on, without sending feedback early.
 pub(in crate::chat) fn reopen_plan_for_queue(hub: &Arc<Hub>, feedback: &Entry) -> bool {
     match reopen_interrupted_plan(hub, feedback) {

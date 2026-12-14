@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 const START: &str = "Start working";
 const AS_ONE: &str = "Start as one thread";
-const NOT_YET: &str = "Not yet";
+pub(crate) const NOT_YET: &str = "Not yet";
 const OPEN: &str = "Open plan thread";
 const NOT_NOW: &str = "Not now";
 

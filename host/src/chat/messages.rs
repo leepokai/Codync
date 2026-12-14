@@ -114,9 +114,9 @@ pub fn left_queued(hub: &Hub) -> Vec<Entry> {
 /// At host start, once the bots' actors run: the messages [`left_queued`] read go to their bots again, oldest first,
 /// each behind whatever its bot takes over or resumes. Saved plan feedback uses its own handoff; an ordinary message
 /// with no chat to run in (its bot gone, a thread whose task ended) is marked failed.
-pub fn hand_on_queued(hub: &Arc<Hub>, queued: &[Entry]) {
+pub fn hand_on_queued<'a>(hub: &Arc<Hub>, queued: impl Iterator<Item = &'a Entry> + Clone) {
     let mut feedback_by_thread = HashMap::<&str, Vec<&Entry>>::new();
-    for entry in queued.iter().filter(|e| e.pending_plan_feedback().is_some()) {
+    for entry in queued.clone().filter(|e| e.pending_plan_feedback().is_some()) {
         feedback_by_thread.entry(&entry.bot_id).or_default().push(entry);
     }
     for e in queued {
@@ -145,11 +145,14 @@ pub fn hand_on_queued(hub: &Arc<Hub>, queued: &[Entry]) {
 }
 
 /// [`hand_on_queued`] for one ordinary message.
-fn hand_on_again(hub: &Hub, e: &Entry) -> analytics::QueuedRestore {
+fn hand_on_again(hub: &Arc<Hub>, e: &Entry) -> analytics::QueuedRestore {
     let Some(cfg) = hub.store.bot(&e.bot_id).ok().flatten().filter(|row| !row.deleted).map(|row| row.config) else {
         return analytics::QueuedRestore::NoBot;
     };
-    if cfg.is_thread() && crate::chat::work::card_task(&hub.store, &cfg).is_none() {
+    if cfg.is_thread()
+        && crate::chat::work::card_task(&hub.store, &cfg).is_none()
+        && !crate::chat::work::reopen_approved_plan_for_queue(hub, &cfg)
+    {
         return analytics::QueuedRestore::TaskEnded;
     }
     let prompt = crate::chat::prompt::of_entry(hub, &cfg, e);
@@ -209,7 +212,7 @@ mod tests {
         };
         let ids = [queued("gone"), queued("thread-1"), queued("b1")];
 
-        hand_on_queued(&hub, &left_queued(&hub));
+        hand_on_queued(&hub, left_queued(&hub).iter());
         for id in &ids {
             assert_eq!(hub.store.entry(id).expect("still there").data["status"], "failed", "{id}");
         }
@@ -226,7 +229,7 @@ mod tests {
         let data = json!({"text": "opening", "status": "queued"});
         let id = hub.add_entry(&Lane::main("b1"), EntryKind::User, 1, &data).expect("added").id;
 
-        hand_on_queued(&hub, &left);
+        hand_on_queued(&hub, left.iter());
         assert_eq!(hub.store.entry(&id).expect("still there").data["status"], "queued");
     }
     #[tokio::test]

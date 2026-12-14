@@ -153,6 +153,14 @@ async fn a_settlement_write_failure_defers_only_that_choice_until_the_next_host_
     .unwrap();
     let saved = save_unsettled_choice(&hub, &thread, &card);
     let other = save_unsettled_choice(&hub, &other_thread, &other_card);
+    let followup = hub
+        .add_entry(
+            &Lane::main(&thread.id),
+            EntryKind::User,
+            saved.turn + 1,
+            &json!({"text": "Follow-up", "status": "queued"}),
+        )
+        .unwrap();
     let db = rusqlite::Connection::open(dir.join("test.db")).unwrap();
     db.execute_batch(
         "CREATE TRIGGER refuse_work BEFORE UPDATE ON kv WHEN OLD.k = 'work.b1' AND json_array_length(NEW.v) > 1
@@ -168,6 +176,8 @@ async fn a_settlement_write_failure_defers_only_that_choice_until_the_next_host_
     let other_work = plan_task(&first.store, "b2", "p1").unwrap().started;
     assert_eq!(other_work.len(), 1);
     assert_eq!(first.store.entry(&saved.id).unwrap().rev, saved.rev);
+    assert_eq!(first.store.entry(&followup.id).unwrap().rev, followup.rev);
+    assert!(!first.has_actor(&thread.id));
     assert_eq!(first.store.entry(&card).unwrap().data["status"], "pending");
     let deferred = plan_task(&first.store, "b1", "p1").unwrap();
     assert_eq!(deferred.status, Status::Working);
@@ -175,13 +185,38 @@ async fn a_settlement_write_failure_defers_only_that_choice_until_the_next_host_
     assert_eq!(deferred.started, [] as [String; 0]);
     first.shutdown().await;
 
+    let probe = open();
+    probe.analytics.set_enabled(&probe.store, true).unwrap();
+    assert!(start::restore_typed_choices(&probe).unwrap().contains(&card));
+    let events = probe.analytics.take_events();
+    probe.analytics.set_enabled(&probe.store, false).unwrap();
+    let deferred_events: Vec<_> =
+        events.iter().filter(|e| e["event"] == "plan_start_choice_recovery_deferred").collect();
+    assert_eq!(deferred_events.len(), 1);
+    let properties = deferred_events[0]["properties"].as_object().unwrap();
+    for key in ["text", "choice", "cardId", "botId", "taskId", "threadId", "entryId"] {
+        assert!(!properties.contains_key(key), "{key} was captured");
+    }
+    drop(probe);
+
     db.execute_batch("DROP TRIGGER refuse_work;").unwrap();
     let second = open();
+    let sends = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let observed = sends.clone();
+    let followup_id = followup.id.clone();
+    let thread_id = thread.id.clone();
+    second.observe_send_for_test(move |_, bot, cmd| {
+        if bot == thread_id && matches!(cmd, Cmd::Send { entry_id, .. } if entry_id == &followup_id) {
+            observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
     second.start().unwrap();
     assert_eq!(second.store.entry(&saved.id).unwrap().data["planStartChoice"]["outcome"], "applied");
     assert_eq!(second.store.entry(&card).unwrap().data["selected"], "Start working");
     assert_eq!(plan_task(&second.store, "b1", "p1").unwrap().started.len(), 1);
     assert_eq!(plan_task(&second.store, "b2", "p1").unwrap().started, other_work);
+    assert!(second.has_actor(&thread.id));
+    assert_eq!(sends.load(std::sync::atomic::Ordering::Relaxed), 1);
     second.shutdown().await;
     drop(db);
     drop(first);
@@ -252,7 +287,7 @@ async fn recovery_does_not_answer_a_new_card_or_start_an_older_plan_version() {
     let mut actor = hub.attach_bot_for_test(&thread.id);
 
     start::restore_typed_choices(&hub).unwrap();
-    hand_on_queued(&hub, &left_queued(&hub));
+    hand_on_queued(&hub, left_queued(&hub).iter());
     let response = super::super::thread::message(&hub, "b1", "p1", Some(&thread.id), "/start", &[], "choice").unwrap();
     assert_eq!(response["entry"]["id"], saved.id);
     assert_eq!(response["entry"]["data"]["status"], "failed");
@@ -614,7 +649,7 @@ async fn restart_reopens_a_plan_before_its_earlier_queued_message() {
         .unwrap();
     let mut actor = hub.attach_bot_for_test(&thread.id);
     hub.store.expire_pending().unwrap();
-    hand_on_queued(&hub, &left_queued(&hub));
+    hand_on_queued(&hub, left_queued(&hub).iter());
 
     assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().status, Status::Working);
     let handed_on = |cmd| match cmd {

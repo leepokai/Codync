@@ -99,6 +99,7 @@ pub(crate) fn restore_typed_choices(hub: &Arc<Hub>) -> Result<HashSet<String>> {
                 && let Some(card) = entry.data["planStartChoice"]["cardId"].as_str()
             {
                 deferred_cards.insert(card.to_owned());
+                analytics::capture(hub, Event::PlanStartChoiceRecoveryDeferred, Map::new());
             }
         }
     }

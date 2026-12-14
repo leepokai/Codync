@@ -759,6 +759,21 @@ impl Store {
         Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
+    pub(crate) fn applied_plan_start_choice(&self, thread: &str, bot: &str, task: &str, version: i64) -> Result<bool> {
+        Ok(self.db.locked().query_row(
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM entries WHERE bot_id = ?1 AND kind = 'user' AND {NOT_REMOVED}
+                 AND json_extract(data, '$.planStartChoice.botId') = ?2
+                 AND json_extract(data, '$.planStartChoice.taskId') = ?3
+                 AND json_extract(data, '$.planStartChoice.version') = ?4
+                 AND json_extract(data, '$.planStartChoice.outcome') = 'applied'
+                 AND json_extract(data, '$.planStartChoice.choice') <> ?5)"
+            ),
+            params![thread, bot, task, version, crate::chat::work::plan::start::NOT_YET],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Ordinary queued messages, oldest first; decisions and plan feedback recover separately.
     pub fn queued_at_start(&self) -> Result<Vec<Entry>> {
         let c = self.db.locked();

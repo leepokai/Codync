@@ -70,7 +70,7 @@ pub use thread::{
     Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, upload_root, users_words,
     wake, went_on, written,
 };
-pub(super) use thread::{reopen_plan_for_queue, restore_plan_feedback};
+pub(super) use thread::{reopen_approved_plan_for_queue, reopen_plan_for_queue, restore_plan_feedback};
 pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as set_thread_model, switch_back};
 pub use thread_options::{Options as ThreadOptions, set_options as set_thread_options};
 pub use tools::{TOOLS, acting_as, call, chat_owner, refuse_chat_only, thread_may, tools};
@@ -946,7 +946,10 @@ pub fn restore(hub: &Arc<Hub>, queued: &[Entry], deferred_cards: &HashSet<String
             host_error!(hub, "couldn't pick up a bot's work", bot, error = format!("{error:#}"));
         }
     }
-    crate::chat::messages::hand_on_queued(hub, queued);
+    let deferred_threads: HashSet<_> =
+        deferred_cards.iter().filter_map(|card| hub.store.entry(card).map(|entry| entry.bot_id)).collect();
+    let ready = queued.iter().filter(|entry| !deferred_threads.contains(&entry.bot_id) || hub.has_actor(&entry.bot_id));
+    crate::chat::messages::hand_on_queued(hub, ready);
     sources::settle_runs(hub);
     worktree::tidy(hub);
     archive::prune(hub);

@@ -13,6 +13,10 @@ import time
 
 sys.dont_write_bytecode = True
 
+# A git hook runs this with GIT_DIR and friends pointing at the real repository: clear them for the scratch ones.
+for name in [n for n in os.environ if n.startswith("GIT_")]:
+    del os.environ[name]
+
 spec = importlib.util.spec_from_file_location("vm", pathlib.Path(__file__).with_name("untrusted-vm.py"))
 vm = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(vm)

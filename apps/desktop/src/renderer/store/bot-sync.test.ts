@@ -1145,6 +1145,7 @@ test('a thread send receipt arriving before a restore hello preserves the draft'
 
 for (const source of ['reply', 'stream', 'reply then removal', 'reply then echo', 'old stream', 'interrupted resend'] as const) {
   test(`thread Resend keeps the payload and checks removal on the current link (${source})`, async (t) => {
+    const track = t.mock.method(analytics, 'track', () => {})
     if (source === 'interrupted resend') t.mock.timers.enable({ apis: ['setTimeout'] })
     const writes: { method: string; body: Record<string, unknown> }[] = []
     const replies: DeferredCall<{ entry: Entry }>[] = []
@@ -1201,6 +1202,9 @@ for (const source of ['reply', 'stream', 'reply then removal', 'reply then echo'
       assert.deepEqual(store.threadEntriesOf(threadId), [], 'the nonce alone cannot match a removal')
       emitEntry(removed)
       emitEntry(removed)
+      const reports = track.mock.calls.flatMap(({ arguments: args }) => args)
+        .filter(({ event }) => event === 'thread_send_reply_superseded_by_removal')
+      assert.deepEqual(reports, [{ event: 'thread_send_reply_superseded_by_removal' }])
     } else {
       emitEntry(removed)
       replies[0]!.reply({ entry: live })
@@ -1252,8 +1256,9 @@ for (const source of ['reply', 'stream', 'reply then removal', 'reply then echo'
   })
 }
 
-for (const tombstoneFirst of [false, true]) {
-  test(`editing a thread send before its live acknowledgement only refills the composer (recall ${tombstoneFirst ? 'event first' : 'reply first'})`, async (t) => {
+for (const timing of ['event first', 'reply first', 'catch-up'] as const) {
+  test(`editing a thread send before its live acknowledgement only refills the composer (recall ${timing})`, async (t) => {
+    const track = t.mock.method(analytics, 'track', () => {})
     const thread = { botId: 'a', taskId: 'task' }
     const threadId = 'original'
     const draftKey = `${thread.botId}/thread/${thread.taskId}`
@@ -1295,10 +1300,12 @@ for (const tombstoneFirst of [false, true]) {
     const emit = (entry: Entry) => send({ type: 'threadEntry', thread: threadId, entry })
     emit({ ...recalled, rev: queued.rev })
     assert.deepEqual(store.threadEntriesOf(threadId), [queued], 'a recall must be newer than the send reply')
-    if (tombstoneFirst) emit(recalled)
+    if (timing === 'event first') emit(recalled)
     recalls[0]!.reply({ text: reportText, attachments: [attachment] })
     await nextTurn()
-    if (!tombstoneFirst) emit(recalled)
+    if (timing === 'catch-up') await connect(recalled.rev, 1)
+    if (timing !== 'event first') emit(recalled)
+    assert.deepEqual(store.threadEntriesOf(threadId), [recalled], 'the first recall settles the old send')
     emit(recalled)
     emit(queued)
 
@@ -1309,6 +1316,8 @@ for (const tombstoneFirst of [false, true]) {
     assert.deepEqual(store.threadEntriesOf(threadId), [recalled], 'the old send must not acquire a Resend row')
     assert.equal(store.composerDrafts.get(thread.botId), '')
     assert.deepEqual(writes.map(({ method }) => method), ['upload', 'send', 'recallQueued'])
+    const tracked = track.mock.calls.flatMap(({ arguments: args }) => args)
+    assert.equal(tracked.some(({ event }) => event === 'thread_send_reply_superseded_by_removal'), false)
 
     await connect(130, 0)
     assert.deepEqual(store.threadEntriesOf(threadId), [], 'a restore cannot recover the recalled send as another draft')

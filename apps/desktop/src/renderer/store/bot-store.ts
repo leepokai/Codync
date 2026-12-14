@@ -226,21 +226,22 @@ export class BotStore extends BotSync {
     const held = backup?.local.botId === threadId && backup.thread?.entryId === entry.id && backup.thread.seq === entry.seq
       ? backup : undefined
     if (held && (entry.rev < held.rev || (entry.data.removed && entry.rev === held.rev))) return
-    if ((held && entry.data.removed && !stream?.caughtUp) || this.threadRowSuperseded(entry)) return
+    const recalled = typeof entry.data.recalled === 'number'
+    if ((held && entry.data.removed && !recalled && !stream?.caughtUp) || this.threadRowSuperseded(entry)) return
     const local = this.threadEntriesOf(threadId).find((e) => e.id === localEntryId(nonce) && !e.data.removed)
     super.applyThreadEntry(threadId, entry)
     if (held) this.unstreamedSends.delete(nonce)
     if (entry.data.removed && stream) {
       const failed = local ?? held?.local
       if (!failed) return
-      if (typeof entry.data.recalled === 'number') {
+      if (recalled) {
         if (local) this.discardFromThread(local)
         else this.forgetThreadSend(nonce)
         return
       }
       if (!local && held) {
         if (held.files) this.outgoingFiles.set(nonce, held.files)
-        this.trackThreadSendRetained(held)
+        analytics.track({ event: 'thread_send_reply_superseded_by_removal' })
       }
       this.threadSendRemovals.set(nonce, { entry, stream })
       this.threadSendReceipts.delete(nonce)

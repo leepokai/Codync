@@ -83,7 +83,12 @@ async fn fetch(
         keep(hub, backend, login_profile, &answer);
         let properties = json!({
             "agent": backend,
-            "outcome": if answer.is_ok() { "loaded" } else { "failed" },
+            "outcome": match &answer {
+                Ok(_) => "loaded",
+                // Handled: the agent isn't installed, so it wasn't started (it used to be downloaded and run here).
+                Err(error) if error.is::<super::models::NotDownloaded>() => "not_installed",
+                Err(_) => "failed",
+            },
             "background": background,
             "seconds": started.elapsed().as_secs(),
         });

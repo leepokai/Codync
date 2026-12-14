@@ -40,10 +40,29 @@ impl InFlight {
     }
 }
 
+/// The agent runs on a registry build that isn't on this computer yet: reading its models doesn't install it, a bot's
+/// first start on it does. A settings screen asks for every agent's models at once, which would otherwise download
+/// and start each one.
+#[derive(Debug)]
+pub struct NotDownloaded(String);
+
+impl std::fmt::Display for NotDownloaded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} isn't installed yet: Codync downloads it the first time a bot starts on it", self.0)
+    }
+}
+
+impl std::error::Error for NotDownloaded {}
+
 /// Discover the agent's advertised models in an isolated, prompt-free session.
 /// This uses the same credentials as actual bot sessions and never reads project files.
 pub async fn models(hub: &crate::hub::Hub, backend: &str, login_profile: Option<&str>) -> Result<Value> {
     let login_profile = login_profile.filter(|s| !s.is_empty());
+    let build = codync_agent::backends::install_info(backend).await;
+    if build["runs"] == "build" && build["build"]["downloaded"] == false {
+        let name = codync_agent::registry::agent(backend).and_then(|a| a["name"].as_str().map(str::to_owned));
+        return Err(NotDownloaded(name.unwrap_or_else(|| backend.to_owned())).into());
+    }
     let running = crate::agent::login_profiles::hold(&hub.store, backend, login_profile)?;
     let Started { acp, mut inbox, report, .. } = start_with(&hub.store, backend, login_profile, &[]).await?;
     crate::analytics::agent_server_started(hub, backend, report);
@@ -114,6 +133,30 @@ mod tests {
         };
         assert_eq!(ids(json!([])), ["ask", "approveAll"]);
         assert_eq!(ids(json!([{"id": "plan", "name": "Plan"}])), ["plan"], "its own modes stay its only ones");
+    }
+
+    /// A registry agent not downloaded yet stays so: its model list says it isn't installed, without fetching it.
+    #[tokio::test]
+    async fn reading_models_never_installs_an_agent() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let id = "probe-only-agent";
+        let platforms = ["darwin-aarch64", "darwin-x86_64", "linux-aarch64", "linux-x86_64", "windows-x86_64"];
+        // Nothing listens on port 9: a download would fail, never install.
+        let build = json!({"archive": "http://127.0.0.1:9/agent.tar.gz", "cmd": "./agent"});
+        let binary: serde_json::Map<String, Value> =
+            platforms.iter().map(|p| ((*p).to_owned(), build.clone())).collect();
+        let registry = json!({"agents": [{"id": id, "name": "Probe Only", "version": "1.0.0", "distribution": {"binary": binary}}]});
+        let data = crate::service::data_dir();
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("registry.json"), registry.to_string()).unwrap();
+        let error = models(&hub, id, None).await.unwrap_err();
+        std::fs::remove_file(data.join("registry.json")).unwrap();
+        assert!(error.is::<NotDownloaded>(), "{error:#}");
+        assert_eq!(
+            error.to_string(),
+            "Probe Only isn't installed yet: Codync downloads it the first time a bot starts on it"
+        );
+        assert!(!data.join("agents").join(id).exists(), "nothing was installed");
     }
 
     #[tokio::test]

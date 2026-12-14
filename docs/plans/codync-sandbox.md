@@ -129,7 +129,9 @@ after a plan turn, on a host-initiated stop, or during failed-reopen cleanup. An
 if a turn, session setup or tracked background work was active, or a failed reopen still needed cleanup. An idle exit
 leaves the user's edits alone. Even after a successful close of a failed reopen, a process with a nonempty snapshot
 must retire before another reopen. If background work holds it, it restores the files at close and waits to stop;
-sessions already open can still be used. The next launch takes its own snapshot.
+sessions already open can still be used. If that process later exits on its own while idle, it retries only failed
+files still in the state the failed restore left them in. It skips files whose state could not be checked. The next
+launch takes its own snapshot.
 
 `sandbox::restore` posts a notice naming the files put back and an error notice naming any it couldn't put back.
 A side question's notices stay out of sessions (`side: true`). The snapshot can't tell the agent's writes from changes

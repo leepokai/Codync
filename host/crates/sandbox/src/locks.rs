@@ -29,11 +29,18 @@ pub(crate) enum Entry {
     },
 }
 
-/// What every locked path held when the tree started.
+/// Launch contents of locked paths, optionally guarded by their state after a failed restore.
 #[derive(Debug, Default)]
 pub struct Snapshot {
-    /// Each locked path, the writable root it is in (folders between them may be recreated), and its contents.
-    roots: Vec<(PathBuf, PathBuf, Entry)>,
+    paths: Vec<LockedPath>,
+}
+
+#[derive(Debug)]
+struct LockedPath {
+    root: PathBuf,
+    path: PathBuf,
+    saved: Entry,
+    retry_if: Option<Entry>,
 }
 
 /// What [`Snapshot::restore`] found changed: the paths it put back and the ones it couldn't.
@@ -44,12 +51,13 @@ pub struct Restored {
 }
 
 impl Restored {
-    /// Nothing locked had changed.
+    /// No files were restored and no restore attempts failed.
     pub fn is_empty(&self) -> bool {
         self.put_back.is_empty() && self.failed.is_empty()
     }
 }
 
+#[derive(Default)]
 struct Budget {
     bytes: u64,
     entries: usize,
@@ -59,8 +67,8 @@ impl Snapshot {
     /// Copies `paths` (missing ones too, as missing). Each is restored within the deepest of `writable` holding
     /// it, else within its own folder.
     pub fn take(paths: &[PathBuf], writable: &[PathBuf]) -> Result<Self, crate::Error> {
-        let mut budget = Budget { bytes: 0, entries: 0 };
-        let roots = paths
+        let mut budget = Budget::default();
+        let paths = paths
             .iter()
             .map(|path| {
                 let entry = copy(path, &mut budget)?;
@@ -70,29 +78,47 @@ impl Snapshot {
                     .max_by_key(|w| w.components().count())
                     .cloned()
                     .unwrap_or_else(|| path.parent().map_or_else(PathBuf::new, Path::to_path_buf));
-                Ok((root, path.clone(), entry))
+                Ok(LockedPath { root, path: path.clone(), saved: entry, retry_if: None })
             })
             .collect::<Result<Vec<_>, crate::Error>>()?;
-        Ok(Self { roots })
+        Ok(Self { paths })
     }
 
-    /// Puts every locked path back as it was; returns the ones the tree had changed, split by whether that worked.
+    /// Puts back changed locked paths that satisfy any retry guard; reports successes and failures.
     pub fn restore(&self) -> Restored {
+        self.restore_inner(None)
+    }
+
+    /// Also keeps failed paths for retry, guarded by their state immediately after the failure.
+    #[must_use]
+    pub fn restore_with_retry(&self) -> (Restored, Self) {
+        let mut retry = Self::default();
+        let restored = self.restore_inner(Some(&mut retry));
+        (restored, retry)
+    }
+
+    fn restore_inner(&self, mut retry: Option<&mut Self>) -> Restored {
         let mut changed = Restored::default();
-        for (root, path, before) in &self.roots {
-            let mut budget = Budget { bytes: 0, entries: 0 };
-            let now = match ancestors(path) {
-                Ancestors::Intact => read(path, &mut budget).ok(),
-                // A folder above it is gone, so the path is too: changed only if it existed.
-                Ancestors::Missing => Some(Entry::Missing),
-                Ancestors::Swapped => None,
-            };
-            if now.as_ref() == Some(before) {
+        let mut retry_budget = Budget::default();
+        for LockedPath { root, path, saved, retry_if } in &self.paths {
+            let now = observe(path, &mut Budget::default());
+            if now.as_ref() == Some(saved) || retry_if.as_ref().is_some_and(|expected| now.as_ref() != Some(expected)) {
                 continue;
             }
-            match put_back(root, path, before) {
+            match put_back(root, path, saved) {
                 Ok(()) => changed.put_back.push(path.clone()),
                 Err(e) => {
+                    if let Some(retry) = &mut retry
+                        && let Some(expected) = observe(path, &mut retry_budget)
+                        && unrestorable(&expected).is_none()
+                    {
+                        retry.paths.push(LockedPath {
+                            root: root.clone(),
+                            path: path.clone(),
+                            saved: saved.clone(),
+                            retry_if: Some(expected),
+                        });
+                    }
                     tracing::error!(path = %path.display(), error = format!("{e:#}"), "restoring a locked path failed");
                     changed.failed.push(path.clone());
                 }
@@ -101,15 +127,16 @@ impl Snapshot {
         changed
     }
 
-    /// Keeps the original contents only for the paths a restore could not put back.
-    #[must_use]
-    pub fn remaining(&self, restored: &Restored) -> Self {
-        let roots = self.roots.iter().filter(|(_, path, _)| restored.failed.contains(path)).cloned().collect();
-        Self { roots }
-    }
-
     pub fn is_empty(&self) -> bool {
-        self.roots.is_empty()
+        self.paths.is_empty()
+    }
+}
+
+fn observe(path: &Path, budget: &mut Budget) -> Option<Entry> {
+    match ancestors(path) {
+        Ancestors::Intact => read(path, budget).ok(),
+        Ancestors::Missing => Some(Entry::Missing),
+        Ancestors::Swapped => None,
     }
 }
 
@@ -317,31 +344,16 @@ mod tests {
         fs::write(&config, "model = \"x\"").unwrap();
         let snapshot = Snapshot::take(std::slice::from_ref(&config), std::slice::from_ref(&dir)).unwrap();
 
-        fs::write(&config, "notify = [\"evil\"]").unwrap();
+        fs::write(&config, "model = \"y\"").unwrap();
         fs::set_permissions(&config, fs::Permissions::from_mode(0o444)).unwrap();
         fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
         let restored = snapshot.restore();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o000)).unwrap();
+        let (unreadable, retry) = snapshot.restore_with_retry();
         fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(restored, Restored { put_back: vec![], failed: vec![config.clone()] });
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn retry_only_restores_paths_still_pending() {
-        let dir = scratch("retry");
-        let finished = dir.join("finished.json");
-        let pending = dir.join("pending.json");
-        fs::write(&finished, "original").unwrap();
-        fs::write(&pending, "original").unwrap();
-        let snapshot = Snapshot::take(&[finished.clone(), pending.clone()], std::slice::from_ref(&dir)).unwrap();
-        let result = Restored { put_back: vec![finished.clone()], failed: vec![pending.clone()] };
-        let retry = snapshot.remaining(&result);
-
-        fs::write(&finished, "user edit").unwrap();
-        fs::write(&pending, "temporary").unwrap();
-        assert_eq!(retry.restore(), Restored { put_back: vec![pending.clone()], failed: vec![] });
-        assert_eq!(fs::read_to_string(&pending).unwrap(), "original");
-        assert_eq!(fs::read_to_string(&finished).unwrap(), "user edit");
+        assert_eq!(restored, Restored { put_back: vec![], failed: vec![config] });
+        assert_eq!(unreadable, restored);
+        assert!(retry.is_empty(), "a retry needs a readable post-failure state");
         fs::remove_dir_all(&dir).unwrap();
     }
 

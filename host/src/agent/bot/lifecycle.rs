@@ -755,7 +755,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn an_idle_exit_retries_only_settings_that_could_not_be_restored() {
+    async fn an_idle_exit_retries_failed_settings_without_undoing_user_repairs() {
         use std::os::unix::fs::PermissionsExt;
 
         // SAFETY: geteuid takes no arguments and cannot fail.
@@ -769,15 +769,21 @@ mod tests {
         let appearance_folder = root.join("appearance");
         fs::create_dir(&appearance_folder).unwrap();
         let appearance = appearance_folder.join("theme.json");
+        let repaired = appearance_folder.join("layout.json");
         fs::write(&appearance, SAVED_SETTINGS).unwrap();
-        let locks =
-            codync_sandbox::Snapshot::take(&[settings.clone(), appearance.clone()], &[root.to_path_buf()]).unwrap();
+        fs::write(&repaired, SAVED_SETTINGS).unwrap();
+        let locks = codync_sandbox::Snapshot::take(
+            &[settings.clone(), appearance.clone(), repaired.clone()],
+            &[root.to_path_buf()],
+        )
+        .unwrap();
         let conn = actor.conn.as_mut().unwrap();
         conn.locks = Some(Arc::new(locks));
         conn.unprepared_reopen = Some(UnpreparedReopen::Close(SID.into()));
         actor.on_incoming(Some(work_started())).await;
         fs::write(&settings, ACTIVE_SETTINGS).unwrap();
         fs::write(&appearance, ACTIVE_SETTINGS).unwrap();
+        fs::write(&repaired, ACTIVE_SETTINGS).unwrap();
         let mode = fs::metadata(&appearance_folder).unwrap().permissions();
         fs::set_permissions(&appearance_folder, fs::Permissions::from_mode(0o500)).unwrap();
 
@@ -786,17 +792,20 @@ mod tests {
         assert!(!retired);
         assert_eq!(fs::read_to_string(&settings).unwrap(), SAVED_SETTINGS);
         assert_eq!(fs::read_to_string(&appearance).unwrap(), ACTIVE_SETTINGS);
+        assert_eq!(fs::read_to_string(&repaired).unwrap(), ACTIVE_SETTINGS);
         let events = lock_repairs(actor);
         assert_eq!(events.len(), 1);
         assert_eq!(events[0]["properties"]["count"], 1);
-        assert_eq!(events[0]["properties"]["failed"], 1);
+        assert_eq!(events[0]["properties"]["failed"], 2);
 
         actor.on_incoming(Some(work_completed())).await;
         assert!(!actor.runs_in_background());
         fs::write(&settings, USER_SETTINGS).unwrap();
+        fs::write(&repaired, USER_SETTINGS).unwrap();
         actor.on_incoming(Some(Incoming::Closed { stderr_tail: String::new() })).await;
         assert_eq!(fs::read_to_string(&settings).unwrap(), USER_SETTINGS);
         assert_eq!(fs::read_to_string(&appearance).unwrap(), SAVED_SETTINGS);
+        assert_eq!(fs::read_to_string(&repaired).unwrap(), USER_SETTINGS);
         assert_lock_repair(actor, "failed_reopen");
         fs::remove_dir_all(root).unwrap();
     }

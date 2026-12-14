@@ -89,20 +89,17 @@ pub(crate) enum Ran {
 
 /// Puts back `locks` (from [`ready`]), reports what the agent of bot `bot` had changed (count only), and tells the
 /// user in `bot`'s chat which files went back, and which couldn't. Only where the kernel can't block those writes
-/// (Linux): a concurrent change can be undone too. Returns a snapshot containing only paths still needing repair.
+/// (Linux): a concurrent change can be undone too. Returns a retry snapshot guarded by the state after failure.
 pub(crate) async fn restore(hub: &Hub, bot: &str, locks: Arc<Snapshot>, ran: Ran) -> Arc<Snapshot> {
     if locks.is_empty() {
         return locks;
     }
-    let snapshot = locks.clone();
-    let Ok((restored, retry)) = tokio::task::spawn_blocking(move || {
-        let restored = snapshot.restore();
-        let retry = snapshot.remaining(&restored);
-        (restored, Arc::new(retry))
-    })
-    .await
-    else {
-        return locks;
+    let (restored, retry) = match tokio::task::spawn_blocking(move || locks.restore_with_retry()).await {
+        Ok((restored, retry)) => (restored, Arc::new(retry)),
+        Err(e) => {
+            tracing::error!(error = format!("{e:#}"), "locked settings recovery did not finish");
+            return Arc::default();
+        }
     };
     if restored.is_empty() {
         return retry;

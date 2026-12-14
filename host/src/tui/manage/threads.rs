@@ -1654,12 +1654,21 @@ mod tests {
     ) -> After {
         app.on_key(KeyEvent::from(KeyCode::Esc));
         key(app, 'E');
+        thread_recall_reply(replies, requests, entry, true).await
+    }
+
+    async fn thread_recall_reply(
+        replies: &mut UnboundedReceiver<Msg>,
+        requests: &mut UnboundedReceiver<String>,
+        entry: &str,
+        draft_merged: bool,
+    ) -> After {
         let request = next_request(requests).await;
         let (headers, body) = request.split_once("\r\n\r\n").unwrap();
         assert!(headers.starts_with("POST /api/recallQueued "));
         assert_eq!(
             serde_json::from_str::<Value>(body).unwrap(),
-            json!({"botId": "a", "taskId": "1", "entryId": entry, "via": "key", "draftMerged": true}),
+            json!({"botId": "a", "taskId": "1", "entryId": entry, "via": "key", "draftMerged": draft_merged}),
         );
         tokio::time::timeout(Duration::from_secs(5), async {
             while let Some(reply) = replies.recv().await {
@@ -2635,23 +2644,54 @@ mod tests {
 
     #[tokio::test]
     async fn a_recalled_thread_message_fills_its_page_box_even_once_the_page_closed() {
-        use super::super::super::app::After;
-        let mut app = test_app();
-        let work = json!([{"id": "i", "title": "Fix login", "status": "working", "thread": "thread-1", "talk": true}]);
-        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "work": work}})));
-        let own = app.bots["a"].work[0].clone();
-        app.open_thread("a", &own);
-        let to = json!({"botId": "a", "taskId": "i", "entryId": "q"});
-        let back = |text: &str, file: &str| Ok(json!({"text": text, "attachments": [{"id": file, "name": "a.png"}]}));
-        app.on_msg(Msg::Reply(After::Recalled(to.clone(), None), back("two", "u2")));
-        assert_eq!(sheet(&app).draft.text, "two");
-        assert_eq!(sheet(&app).recalled.as_deref(), Some("two"), "↑ again asks for the one before");
-        assert!(sheet(&app).typing);
-        app.overlays.clear();
-        app.on_msg(Msg::Reply(After::Recalled(to, None), back("one", "u1")));
-        app.open_thread("a", &own);
-        assert_eq!(sheet(&app).draft.text, "one", "kept for the page while it was closed");
-        assert_eq!(sheet(&app).uploaded, [json!({"id": "u1", "name": "a.png"})], "its file goes again by id");
+        for stream_hello in [false, true] {
+            for (text, file, close) in [("two", "u2", false), ("one", "u1", true)] {
+                let (url, mut requests) = recording_host().await;
+                let (tx, mut replies) = tokio::sync::mpsc::unbounded_channel();
+                let mut app = App::new(test_app().client, tx, url.clone());
+                app.on_msg(writable_task());
+                let task = app.bots["a"].work[0].clone();
+                let row = json!({
+                    "id": "q", "botId": "thread-1", "seq": 1, "rev": 1, "kind": "user", "turn": 1,
+                    "data": {"text": text, "status": "queued"}
+                });
+                stream_thread_entry(&mut app, &row);
+                let receipts = SendReceipts::default();
+                let (connection, _) = receipts.begin_request();
+                app.on_msg(Msg::Connected { since: 1, connection, send_receipts: receipts });
+                if stream_hello {
+                    hello(&mut app);
+                }
+                app.on_msg(Msg::Reply(After::Hello, Ok(json!({"version": "2.59.1"}))));
+                assert_eq!(app.confirmed_thread_connection(), stream_hello.then_some(connection));
+                app.open_thread("a", &task);
+                app.client = crate::tui::net::Client::new(&url, Some("test"));
+
+                if close {
+                    key(&mut app, 'i');
+                    app.on_key(KeyEvent::from(KeyCode::Up));
+                } else {
+                    key(&mut app, 'E');
+                }
+                let recall = thread_recall_reply(&mut replies, &mut requests, "q", false).await;
+                if close {
+                    app.on_key(KeyEvent::from(KeyCode::Esc));
+                    key(&mut app, 'q');
+                    assert!(app.overlays.is_empty(), "the page closed before the reply");
+                }
+                let upload = json!({"id": file, "name": "a.png"});
+                let answer = json!({"text": text, "attachments": [upload]});
+                app.on_msg(Msg::Reply(recall.clone(), Ok(answer.clone())));
+                app.on_msg(Msg::Reply(recall, Ok(answer)));
+                if close {
+                    app.open_thread("a", &task);
+                }
+                assert_eq!(sheet(&app).draft.text, text, "the words are restored only once");
+                assert_eq!(sheet(&app).recalled.as_deref(), Some(text), "↑ again asks for the one before");
+                assert!(sheet(&app).typing);
+                assert_eq!(sheet(&app).uploaded, [upload], "its file goes again by id, only once");
+            }
+        }
     }
 
     #[tokio::test]

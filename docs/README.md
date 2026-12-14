@@ -13,6 +13,7 @@ Source review, a passing build, local integration tests and production acceptanc
 | Understand clients, host, cloud and data ownership | [Architecture](architecture/overview.md), [conversation runtime](architecture/conversation-runtime.md) |
 | Add or change text the host puts in an agent's prompt (notes, briefs, reports, tags) | [Prompt format](architecture/prompt-format.md) |
 | Change who may reach a computer (sign-in, accounts, pairing) | [Connections and accounts](architecture/connections.md) |
+| Change what an outside app, a thread or another bot may make a bot do, and at which level it runs | [Permissions](architecture/permissions.md) |
 | Change how a bot's agent process survives a host restart | [Agent shim](architecture/agent-shim.md) |
 | Change how Claude Code or Codex is driven (stream-json, app-server, Codync's own ACP adapter) | [Native adapters](architecture/native-adapters.md) |
 | Understand how a bot's chat, threads, event box, seats, locks and reports fit together | [Bots, threads and work](architecture/conversation-runtime.md#bots-threads-and-work), then [work](features/work.md) |

@@ -272,6 +272,10 @@ async fn an_app_acts_only_on_threads_within_its_level_and_never_approves() {
     put_task(&hub, "b2", "inherits", "thread-i", None, json!({}));
     let inherits = json!({"botId": "b2", "taskId": "inherits", "how": "stop"});
     assert_eq!(refused(&hub, &auto, "thread_steer", inherits).await, Code::ModeEscalationDenied);
+    // And one in the agent's default mode: it runs under no ceiling, so it could act for the app above its level.
+    put_task(&hub, "b1", "default", "thread-d", None, json!({"approval": {"mode": null}}));
+    let default = json!({"botId": "b1", "taskId": "default", "message": "go on"});
+    assert_eq!(refused(&hub, &auto, "thread_send", default).await, Code::ModeEscalationDenied);
     // Only answering writes: any other action reads, and one it doesn't know is refused.
     let odd = json!({"botId": "b1", "taskId": "mine", "action": "Answer"});
     assert_eq!(refused(&hub, &auto, "thread_pending", odd).await, Code::InvalidRequest);

@@ -121,28 +121,56 @@ impl App {
         id: Option<String>,
         draft: bool,
         thread: Option<ThreadRecall>,
-    ) {
+    ) -> bool {
         let Some(id) = id else {
             self.flash("No message waiting");
-            return;
+            return false;
         };
         if self
             .host_supports(RECALL_SINCE, "Update Codync on {host}: editing a queued message needs {version} or newer.")
-            && self.answering.insert(id.clone(), "edit".into()).is_none()
+            && !self.answering.contains_key(&id)
         {
+            self.answering.insert(id.clone(), "edit".into());
             to["entryId"] = id.into();
             to["via"] = "key".into();
             to["draftMerged"] = draft.into();
             self.call("recallQueued", to.clone(), After::Recalled(to, thread));
+            true
+        } else {
+            false
         }
+    }
+
+    fn accepts_recall_reply(&self, thread: Option<&ThreadRecall>) -> bool {
+        thread.is_none_or(|recall| {
+            self.accepts_mirror_reply(recall.epoch) && self.send_receipts.is_current(recall.connection)
+        })
     }
 
     /// The host's answer to a recall: too late, or the message for the box of the chat or thread it waited in.
     pub(super) fn recalled(&mut self, to: &Value, thread: Option<ThreadRecall>, v: &Value) {
-        if let Some(id) = to["entryId"].as_str() {
-            self.answering.remove(id);
+        let current = self.accepts_recall_reply(thread.as_ref());
+        let entry = to["entryId"].as_str();
+        let refused = v["refused"].as_str();
+        if let Some(id) = entry {
+            let answering = self.answering.remove(id);
+            if let Some(recall) = &thread {
+                if answering.is_none() {
+                    return;
+                }
+                if !current {
+                    self.thread_recall_answered(recall, id, false);
+                    return;
+                }
+                if refused.is_some() {
+                    self.thread_recall_answered(recall, id, true);
+                } else if !v["text"].is_string() || !v["attachments"].is_array() {
+                    self.thread_recall_answered(recall, id, false);
+                    return self.flash("Couldn't read the recalled message.");
+                }
+            }
         }
-        match v["refused"].as_str() {
+        match refused {
             Some("sent") => return self.flash("Already handed to the bot, too late to edit."),
             Some("sending") => return self.flash("Handing it to the bot. Try again in a moment."),
             Some(_) if to["entryId"].is_null() => return self.flash("Nothing stopped to bring back."),
@@ -153,7 +181,10 @@ impl App {
         let files = v["attachments"].as_array().cloned().unwrap_or_default();
         let Some(bot) = to["botId"].as_str() else { return };
         if let Some(task) = to["taskId"].as_str() {
-            self.thread_recalled(bot, task, thread, text, files);
+            if let (Some(recall), Some(entry)) = (thread, entry) {
+                self.thread_recalled(bot, task, &recall, text, files);
+                self.thread_recall_answered(&recall, entry, true);
+            }
         } else {
             let draft = self.drafts.get(bot).map(|d| d.text.clone()).unwrap_or_default();
             let filled = refilled(text, &draft);

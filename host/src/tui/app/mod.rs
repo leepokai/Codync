@@ -213,8 +213,10 @@ pub struct App {
     pub uploaded: HashMap<String, Vec<Value>>,
     /// Each draft's text as the last recall left it: ↑ there brings back the message before (`recallQueued`).
     pub recalled_text: HashMap<String, String>,
-    /// A thread's recalled message whose page closed before the host answered, by task: its box gets it on opening.
-    pub thread_recalls: HashMap<String, (String, Vec<Value>)>,
+    /// Drafts parked for the exact thread when its composer can't take them.
+    pub(in crate::tui) thread_recalls: HashMap<(u64, String), super::manage::ThreadDraft>,
+    /// Copies of pending sends being edited, held independently of the RPC spinner.
+    pub(in crate::tui) thread_edits: HashMap<(u64, String, String), super::manage::ThreadEdit>,
     /// What was pasted into each draft, sent along so memory never takes it as the user's own words.
     pub pasted: HashMap<String, Vec<String>>,
     pub download: Option<super::net::files::Download>,
@@ -390,6 +392,7 @@ impl App {
             uploaded: HashMap::new(),
             recalled_text: HashMap::new(),
             thread_recalls: HashMap::new(),
+            thread_edits: HashMap::new(),
             pasted: HashMap::new(),
             sends: HashMap::new(),
             send_receipts: SendReceipts::default(),
@@ -481,6 +484,10 @@ impl App {
 
     pub(in crate::tui) fn mirror_epoch(&self) -> u64 {
         self.mirror_epoch
+    }
+
+    pub(in crate::tui) fn mirror_connection(&self) -> u64 {
+        self.send_receipt_connection
     }
 
     pub(in crate::tui) fn accepts_mirror_reply(&self, epoch: u64) -> bool {

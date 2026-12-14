@@ -121,6 +121,50 @@ struct ThreadReceipt {
     check_at: Instant,
 }
 
+pub(in crate::tui) struct ThreadEdit {
+    request: Uuid,
+    sheet: Uuid,
+    seq: i64,
+    rev: i64,
+    nonce: String,
+    receipt: bool,
+    draft: ThreadDraft,
+    state: EditState,
+}
+
+enum EditState {
+    Waiting,
+    Removed,
+    Uncertain,
+}
+
+#[derive(Default)]
+pub(in crate::tui) struct ThreadDraft {
+    text: String,
+    files: Vec<PathBuf>,
+    uploaded: Vec<Value>,
+    recalled: bool,
+}
+
+impl ThreadDraft {
+    fn apply(self, sheet: &mut ThreadSheet) {
+        sheet.files.splice(0..0, self.files);
+        if self.recalled {
+            refill(sheet, &self.text, self.uploaded);
+        } else {
+            sheet.draft = Editor::with(&crate::tui::app::refilled(&self.text, &sheet.draft.text));
+            sheet.uploaded.splice(0..0, self.uploaded);
+        }
+    }
+
+    fn prepend(&mut self, draft: Self) {
+        self.text = crate::tui::app::refilled(&draft.text, &self.text);
+        self.files.splice(0..0, draft.files);
+        self.uploaded.splice(0..0, draft.uploaded);
+        self.recalled |= draft.recalled;
+    }
+}
+
 pub(in crate::tui) struct ThreadSend {
     text: String,
     files: Vec<PathBuf>,
@@ -382,9 +426,9 @@ impl App {
             }
         }
         self.refresh_thread_pr(bot, &thread, task.pr.clone());
-        let mut sheet = ThreadSheet::new(bot.to_owned(), task.id.clone(), thread);
-        if let Some((text, files)) = self.thread_recalls.remove(&task.id) {
-            refill(&mut sheet, &text, files);
+        let mut sheet = ThreadSheet::new(bot.to_owned(), task.id.clone(), thread.clone());
+        if let Some(draft) = self.thread_recalls.remove(&(self.mirror_epoch(), thread)) {
+            draft.apply(&mut sheet);
         }
         self.overlays.push(Overlay::Thread(sheet));
     }
@@ -660,6 +704,7 @@ impl App {
                 }
             }
         }
+        self.observe_edit_removal(thread, row, recalled);
     }
 
     fn keep_thread_row(&mut self, thread: &str, row: Entry, confirmed: bool, read_connection: Option<u64>) {
@@ -875,9 +920,94 @@ impl App {
             .sending
             .as_ref()
             .filter(|sent| sent.confirmation_thread() == s.thread && last.is_some_and(|row| sent.matches(row)));
-        let recall = ThreadRecall { sheet: s.sheet_id, send_request: send.map(|sent| sent.request) };
+        let recall = ThreadRecall {
+            request: Uuid::new_v4(),
+            sheet: s.sheet_id,
+            send_request: send.map(|sent| sent.request),
+            thread: s.thread.clone(),
+            epoch: self.mirror_epoch(),
+            connection: self.mirror_connection(),
+        };
         let draft = !(s.draft.text.trim().is_empty() && s.files.is_empty() && s.uploaded.is_empty());
-        self.recall(json!({"botId": s.bot, "taskId": s.task}), last.map(|e| e.id.clone()), draft, Some(recall));
+        let edit = last.zip(send).map(|(row, sent)| ThreadEdit {
+            request: recall.request,
+            sheet: recall.sheet,
+            seq: row.seq,
+            rev: row.rev.unwrap_or_default().max(sent.receipt.as_ref().map_or(0, |r| r.rev)),
+            nonce: sent.nonce().to_owned(),
+            receipt: sent.receipt.is_some(),
+            draft: ThreadDraft {
+                text: sent.text.clone(),
+                files: sent.files.clone(),
+                uploaded: sent.uploaded.clone(),
+                recalled: false,
+            },
+            state: EditState::Waiting,
+        });
+        let entry = last.map(|row| row.id.clone());
+        if self.recall(json!({"botId": s.bot, "taskId": s.task}), entry.clone(), draft, Some(recall))
+            && let Some(edit) = edit
+            && let Some(entry) = entry
+        {
+            self.thread_edits.insert((self.mirror_epoch(), s.thread.clone(), entry), edit);
+        }
+    }
+
+    fn observe_edit_removal(&mut self, thread: &str, row: &Entry, recalled: bool) {
+        let key = (self.mirror_epoch(), thread.to_owned(), row.id.clone());
+        if let Some(edit) = self.thread_edits.get_mut(&key)
+            && row.seq == edit.seq
+            && row.rev.is_some_and(|rev| rev > edit.rev)
+            && (row.data["clientNonce"].as_str() == Some(edit.nonce.as_str())
+                || row.data["clientNonce"].is_null() && edit.receipt)
+        {
+            if !recalled && !matches!(edit.state, EditState::Removed) {
+                self.thread_edits.remove(&key);
+            } else if recalled {
+                if let Some(files) = row.data["attachments"].as_array()
+                    && files.len() == edit.draft.files.len() + edit.draft.uploaded.len()
+                    && files.iter().all(|file| file["id"].is_string())
+                {
+                    edit.draft.files.clear();
+                    edit.draft.uploaded.clone_from(files);
+                }
+                if matches!(edit.state, EditState::Uncertain) {
+                    self.recover_thread_edit(&key);
+                } else {
+                    edit.state = EditState::Removed;
+                }
+            }
+        }
+    }
+
+    pub(in crate::tui) fn thread_recall_answered(&mut self, recall: &ThreadRecall, entry: &str, definitive: bool) {
+        let key = (recall.epoch, recall.thread.clone(), entry.to_owned());
+        if let Some(edit) = self.thread_edits.get_mut(&key)
+            && edit.request == recall.request
+        {
+            if definitive {
+                self.thread_edits.remove(&key);
+            } else if matches!(edit.state, EditState::Removed) {
+                self.recover_thread_edit(&key);
+            } else {
+                edit.state = EditState::Uncertain;
+            }
+        }
+    }
+
+    fn recover_thread_edit(&mut self, key: &(u64, String, String)) {
+        let Some(edit) = self.thread_edits.remove(key) else { return };
+        let current = key.0 == self.mirror_epoch();
+        if let Some(s) = self.overlays.iter_mut().find_map(|overlay| match overlay {
+            Overlay::Thread(s) if current && s.sheet_id == edit.sheet && s.thread == key.1 && s.sending.is_none() => {
+                Some(s)
+            }
+            _ => None,
+        }) {
+            edit.draft.apply(s);
+        } else {
+            self.thread_recalls.entry((key.0, key.1.clone())).or_default().prepend(edit.draft);
+        }
     }
 
     /// A recalled message of `task`'s thread for its page's box. A page closed meanwhile gets it when it opens again
@@ -886,7 +1016,7 @@ impl App {
         &mut self,
         bot: &str,
         task: &str,
-        recall: Option<ThreadRecall>,
+        recall: &ThreadRecall,
         text: &str,
         files: Vec<Value>,
     ) {
@@ -894,13 +1024,14 @@ impl App {
             .overlays
             .iter_mut()
             .filter_map(|o| match o {
-                Overlay::Thread(s) if s.bot == bot && s.task == task => Some(s),
+                Overlay::Thread(s) if s.bot == bot && s.task == task && s.thread == recall.thread => Some(s),
                 _ => None,
             })
-            .min_by_key(|s| recall.is_some_and(|recall| s.sheet_id != recall.sheet));
+            .min_by_key(|s| s.sheet_id != recall.sheet);
         match open {
             Some(s) => {
-                if let Some(request) = recall.and_then(|recall| recall.send_request)
+                if s.sheet_id == recall.sheet
+                    && let Some(request) = recall.send_request
                     && s.sending.as_ref().is_some_and(|sent| sent.request == request)
                 {
                     s.finish_send();
@@ -908,7 +1039,12 @@ impl App {
                 refill(s, text, files);
             }
             None => {
-                self.thread_recalls.insert(task.to_owned(), (text.to_owned(), files));
+                self.thread_recalls.entry((recall.epoch, recall.thread.clone())).or_default().prepend(ThreadDraft {
+                    text: text.to_owned(),
+                    uploaded: files,
+                    recalled: true,
+                    ..ThreadDraft::default()
+                });
             }
         }
     }
@@ -1581,7 +1717,9 @@ mod tests {
                     assert!(sheet(&app).sending.is_none());
                     assert_eq!(sheet(&app).has_draft(), edited, "only the retained send copy is gone");
                 }
-                app.on_msg(Msg::Reply(recall, Ok(json!({"text": "sent text", "attachments": [reused, uploaded]}))));
+                let answer = json!({"text": "sent text", "attachments": [reused, uploaded]});
+                app.on_msg(Msg::Reply(recall.clone(), Ok(answer.clone())));
+                app.on_msg(Msg::Reply(recall, Ok(answer)));
                 assert!(sheet(&app).sending.is_none(), "success settles the pending send without waiting for SSE");
                 if !tombstone_first {
                     app.on_msg(writable_task());
@@ -1599,6 +1737,110 @@ mod tests {
                     assert_eq!(draft.files[0], file, "a newly attached file at the same path stays");
                 }
             }
+        }
+    }
+
+    async fn pending_thread_edit() -> (App, After, Value) {
+        let (url, mut requests) = recording_host().await;
+        let (tx, mut replies) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(test_app().client, tx, url.clone());
+        hello(&mut app);
+        app.on_msg(Msg::Reply(After::Hello, Ok(json!({"version": "2.59.1"}))));
+        open_draft(&mut app, "sent text", "original.txt".into());
+        let Some(Overlay::Thread(s)) = app.overlays.last_mut() else { panic!("thread is open") };
+        s.uploaded.push(json!({"id": "reused-upload"}));
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        let row = queued_delivery(&app);
+        app.on_msg(Msg::Reply(send_reply(&app), Ok(json!({"entry": row}))));
+        app.on_msg(Msg::Reply(read_reply(&app, "thread-1"), Ok(json!({"entries": [row]}))));
+        app.client = crate::tui::net::Client::new(&url, Some("test"));
+        let recall = edit_waiting_thread_message(&mut app, &mut replies, &mut requests, "sent").await;
+        (app, recall, row)
+    }
+
+    #[tokio::test]
+    async fn losing_the_thread_edit_reply_keeps_the_pending_send_recoverable() {
+        for removal_first in [true, false] {
+            let (mut app, recall, row) = pending_thread_edit().await;
+            let gone = recalled_tombstone(&row, 2);
+            if removal_first {
+                stream_thread_entry(&mut app, &gone);
+            }
+            app.on_msg(Msg::Reply(recall, Err("Edit reply lost".into())));
+            if !removal_first {
+                stream_thread_entry(&mut app, &gone);
+            }
+            assert!(app.thread_entries.queued("thread-1").is_empty());
+            let draft = sheet(&app);
+            assert_eq!(draft.draft.text, "sent text", "an unconfirmed Edit must not erase the local copy");
+            assert_eq!(draft.files, [PathBuf::from("original.txt")]);
+            assert_eq!(draft.uploaded, [json!({"id": "reused-upload"})]);
+            assert!(draft.recalled.is_none(), "keeping a copy does not confirm our Edit");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_lost_edit_with_a_newer_send_recovers_only_in_its_original_thread() {
+        let (mut app, recall, row) = pending_thread_edit().await;
+        let mut gone = recalled_tombstone(&row, 2);
+        let uploaded = json!([{"id": "reused-upload"}, {"id": "original-upload"}]);
+        gone["data"]["attachments"] = uploaded.clone();
+        stream_thread_entry(&mut app, &gone);
+        let original = app.bots["a"].work[0].clone();
+        move_task(&mut app);
+        key(&mut app, 'i');
+        app.on_paste("newer send");
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        let newer = sheet(&app).sending.as_ref().unwrap().request;
+        app.on_msg(Msg::Reply(recall, Err("Edit reply lost".into())));
+        assert_eq!(sheet(&app).draft.text, "newer send");
+        assert_eq!(sheet(&app).sending.as_ref().unwrap().request, newer);
+        assert!(sheet(&app).uploaded.is_empty());
+
+        app.open_thread("a", &original);
+        assert_eq!(sheet(&app).thread, "thread-1");
+        assert_eq!(sheet(&app).draft.text, "sent text");
+        assert_eq!(sheet(&app).uploaded, uploaded.as_array().unwrap().as_slice());
+        assert!(sheet(&app).recalled.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_refusal_after_a_competing_recall_does_not_refill_the_thread() {
+        let (mut app, recall, row) = pending_thread_edit().await;
+        stream_thread_entry(&mut app, &recalled_tombstone(&row, 2));
+        app.on_msg(Msg::Reply(recall, Ok(json!({"refused": "gone"}))));
+        assert!(!sheet(&app).has_draft());
+        assert!(app.thread_edits.is_empty());
+        assert!(app.thread_recalls.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_reply_from_an_old_connection_cannot_confirm_an_edit() {
+        let (mut app, recall, row) = pending_thread_edit().await;
+        stream_thread_entry(&mut app, &recalled_tombstone(&row, 2));
+        app.send_receipts.invalidate_connection();
+        app.on_msg(Msg::Reply(recall, Ok(json!({"text": "wrong connection", "attachments": []}))));
+        assert_eq!(sheet(&app).draft.text, "sent text");
+        assert!(sheet(&app).recalled.is_none());
+        assert!(!app.answering.contains_key("sent"));
+    }
+
+    #[tokio::test]
+    async fn unqueue_and_snapshot_removals_do_not_confirm_a_local_edit() {
+        for snapshot in [false, true] {
+            let (mut app, recall, row) = pending_thread_edit().await;
+            let mut gone = recalled_tombstone(&row, 2);
+            if snapshot {
+                app.on_msg(Msg::Reply(read_reply(&app, "thread-1"), Ok(json!({"entries": [gone]}))));
+            } else {
+                gone["data"].as_object_mut().unwrap().remove("recalled");
+                stream_thread_entry(&mut app, &gone);
+            }
+            app.on_msg(Msg::Reply(recall, Err("Edit reply lost".into())));
+            assert!(sheet(&app).sending.is_some());
+            assert_eq!(sheet(&app).draft.text, "sent text");
+            assert!(sheet(&app).recalled.is_none());
+            assert_eq!(app.thread_edits.len(), usize::from(snapshot));
         }
     }
 

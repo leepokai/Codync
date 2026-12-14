@@ -256,10 +256,14 @@ pub enum After {
     },
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct ThreadRecall {
+    pub request: uuid::Uuid,
     pub sheet: uuid::Uuid,
     pub send_request: Option<uuid::Uuid>,
+    pub thread: String,
+    pub epoch: u64,
+    pub connection: u64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -1068,11 +1068,16 @@ impl App {
                             self.error = Some(e);
                         }
                     }
-                    After::Recalled(to, _) => {
+                    After::Recalled(to, thread) => {
                         if let Some(id) = to["entryId"].as_str() {
                             self.answering.remove(id);
+                            if let Some(recall) = &thread {
+                                self.thread_recall_answered(recall, id, false);
+                            }
                         }
-                        self.flash(&e);
+                        if thread.as_ref().is_none_or(|recall| self.accepts_mirror_reply(recall.epoch)) {
+                            self.flash(&e);
+                        }
                     }
                     After::Tracked | After::ThreadPr { .. } => {}
                     After::Read(id) => self.read_failed(id),

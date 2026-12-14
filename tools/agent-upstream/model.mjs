@@ -33,7 +33,7 @@ export function toolResult(after) {
 export function shellCall(request, command, extra = {}) {
   const tool = (request.tools ?? []).find((t) => SHELL.test(t.function.name));
   if (!tool) return { content: `no shell tool among ${(request.tools ?? []).map((t) => t.function.name).join(", ")}` };
-  return call(tool, { ...shellArguments(tool.function.parameters, request, command), ...extra });
+  return call(tool, { ...shellArguments(tool.function, request, command), ...extra });
 }
 
 /** A call of the first offered tool whose name matches `name`, with `args`, or a reply saying there is none. */
@@ -92,11 +92,11 @@ const systemText = (request) => request.messages.filter((m) => m.role === "syste
 const call = (tool, args) => ({ toolCalls: [{ name: tool.function.name, arguments: JSON.stringify(args), ...(tool.namespace ? { namespace: tool.namespace } : {}) }] });
 
 /** The command in whatever argument the tool's schema names, asking to leave the sandbox where the tool can. */
-function shellArguments(schema, request, command) {
+function shellArguments({ name, parameters: schema }, request, command) {
   const props = schema?.properties ?? {};
   const key = ["command", "cmd", "commands", "CommandLine"].find((k) => k in props) ?? Object.keys(props)[0];
   // An array is one command line (Codex), except a list of commands (Cline's run_commands).
-  const array = key === "commands" ? [command] : ["bash", "-lc", command];
+  const array = name === "run_commands" ? [command] : ["bash", "-lc", command];
   const args = { ...ownFields(schema), [key]: props[key]?.type === "array" ? array : command };
   if ("description" in props) args.description = "Run the scenario's command";
   // Codex and DeepSeek Harness run commands in a sandbox where writing asks nothing: leaving it (Codex's

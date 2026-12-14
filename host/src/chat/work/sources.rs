@@ -38,8 +38,8 @@ pub fn ceiling_of(hub: &Hub, cfg: &BotConfig) -> (Access, bool) {
         // Only Auto depends on the sandbox: the folder and agent checks behind the profile are skipped.
         return (given, false);
     }
-    let held = by.level < crate::access::Level::Allow;
-    let ceiling = unsandboxed(given, crate::sandbox::Profile::with_app(&hub.store, cfg, held));
+    // Auto is below Allow: the thread is held.
+    let ceiling = unsandboxed(given, crate::sandbox::Profile::with_app(&hub.store, cfg, true));
     (ceiling, ceiling != given)
 }
 

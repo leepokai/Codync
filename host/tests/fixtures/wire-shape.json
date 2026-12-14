@@ -151,6 +151,7 @@
     "event:bot.bot.work": "array",
     "event:bot.bot.workingChat": "null",
     "event:bot.bot.worktreeMode": "string",
+    "event:bot.completionPublished": "bool",
     "event:bot.rev": "number",
     "event:bot.type": "string",
     "event:entry(agent)": "object",

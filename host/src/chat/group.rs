@@ -375,9 +375,9 @@ impl Reply {
     /// The "done" push for the reply in the group.
     fn alert(self, hub: &Hub, group_id: &str, lane: &Lane, epoch: u64, source: AlertSource) -> Result<()> {
         if let Some(id) = self.answer.completion_reply_id
-            && hub.groups.record_completion(lane, epoch, id)
+            && hub.groups.record_completion(lane, epoch, &id)
         {
-            hub.emit_bot(group_id);
+            hub.emit_bot_with_completion(group_id, Some(&id));
         }
         if let Some(group) = hub.store.bot(group_id)?.map(|r| r.config) {
             let title = format!("{} in {}", self.name, group.name);

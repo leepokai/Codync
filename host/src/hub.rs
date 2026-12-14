@@ -442,7 +442,7 @@ impl Hub {
         let _g = self.emit_lock.locked();
         self.store.mark_read(id)?;
         if let Some(v) = self.bot_value(id) {
-            let _ = self.events.send(json!({"type": "bot", "rev": v["rev"], "bot": v}));
+            let _ = self.events.send(Self::bot_event(&v, false));
         }
         Ok(())
     }
@@ -484,16 +484,24 @@ impl Hub {
     /// Bumps the bot's rev and broadcasts its current state. A thread bot isn't a bot to any client: its bot's state,
     /// which lists it, goes out instead.
     pub fn emit_bot(&self, id: &str) {
+        self.emit_bot_with_completion(id, None);
+    }
+
+    pub(crate) fn emit_bot_with_completion(&self, id: &str, expected_reply: Option<&str>) {
         let thread = crate::store::is_side_id(id);
         let owner = if thread { self.store.bot(id).ok().flatten().and_then(|b| b.config.thread_of) } else { None };
         let Some(id) = owner.as_deref().or((!thread).then_some(id)) else {
             return; // a thread bot that is gone
         };
         // A reading that lands while the bot goes out moves a ring it carries: it goes out again, at most twice more.
-        for _ in 0..3 {
+        for attempt in 0..3 {
             let g = self.emit_lock.locked();
             let Some(v) = self.store.touch_bot(id).ok().and_then(|_| self.bot_value(id)) else { return };
-            let _ = self.events.send(json!({"type": "bot", "rev": v["rev"], "bot": v}));
+            let published = attempt == 0
+                && !thread
+                && v["deleted"] == false
+                && expected_reply.is_some_and(|id| v["completionReplyId"].as_str() == Some(id));
+            let _ = self.events.send(Self::bot_event(&v, published));
             drop(g);
             if !crate::chat::work::plan_ring::broadcast(self, id, &v["work"]) {
                 return;
@@ -517,7 +525,11 @@ impl Hub {
             || before.agent_step != after.agent_step
             || before.background != after.background
         {
-            self.emit_bot(id);
+            let expected_reply = after
+                .completion_reply_id
+                .as_deref()
+                .filter(|_| before.completion_reply_id != after.completion_reply_id);
+            self.emit_bot_with_completion(id, expected_reply);
             // A group shows what its busy member is doing.
             for lane in [&before.lane, &after.lane].into_iter().flatten() {
                 if lane.chat != id {

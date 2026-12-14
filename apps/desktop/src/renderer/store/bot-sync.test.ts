@@ -3403,6 +3403,73 @@ test('the Island shows a completion repeated in the live tail after a full refet
   assert.deepEqual(track.mock.calls.map(({ arguments: args }) => args), [[{ event: 'island_replayed_completion_confirmed' }]])
 })
 
+for (const [live, name] of [
+  [true, 'a live Island completion can reuse a final reply already in the mirror'],
+  [false, 'a mark-read overlap must not announce an offline Island completion'],
+] as const) {
+  test(name, async (t) => {
+    t.mock.method(analytics, 'track', () => {})
+    const { store, connect, send, requests } = storeWithStream(t)
+    const { island, notice, publish } = await islandWithStores(t, store)
+    const reply = { ...restoredEntry('early-reply', 100, 'The report'), data: { final: true, text: 'The report' } }
+    await connect(100, 3)
+    send({ type: 'icons' })
+    send({ type: 'bot', bot: { id: 'a', rev: 99, status: 'working', completionReplyId: null, notify: false } })
+    send({ type: 'entry', entry: reply })
+    publish()
+
+    // At 101 the Host either marked the reply read (live finish) or finished (offline finish).
+    // At 102 the other action runs after subscribe; only the live publication marks the otherwise identical row.
+    await connect(102, 2)
+    assert.deepEqual(requests, [0, 100], 'the final reply was saved before this subscription')
+    send({ type: 'icons' })
+    const completed = { type: 'bot', completionPublished: false, bot: { id: 'a', rev: 102, status: 'idle', completionReplyId: reply.id, unread: 0, notify: false } }
+    send(completed)
+    publish()
+    assert.equal(notice(), null, 'catch-up alone is quiet')
+
+    send({ ...completed, completionPublished: live })
+    publish()
+    const announced = notice()?.replyId ?? null
+    island.dismissNotice()
+    send({ ...completed, completionPublished: live })
+    send({ ...completed, bot: { ...completed.bot, rev: 103 } })
+    publish()
+    assert.equal(notice(), null, 'the overlap and later metadata do not announce twice')
+    assert.equal(announced, live ? reply.id : null)
+  })
+}
+
+test('published live completions keep their order behind a newer catch-up bot row', async (t) => {
+  const { store, connect, send } = storeWithStream(t)
+  const bot = (rev: number, completionReplyId: string | null, completionPublished: boolean) =>
+    ({ type: 'bot', completionPublished, bot: { id: 'a', rev, status: 'idle', completionReplyId } })
+  const ids = () => store.completionIdsFor(store.bots.get('a')!)
+  await connect(100, 1)
+  send(bot(100, null, false))
+  await connect(106, 4)
+  send({ type: 'icons' })
+  for (const [id, rev] of [['first', 101], ['second', 103]] as const) {
+    send({ type: 'entry', entry: { ...restoredEntry(id, rev, id), data: { final: true, text: id } } })
+  }
+  const latest = bot(106, 'second', false)
+  send(latest)
+  assert.deepEqual(ids(), [])
+
+  const first = bot(102, 'first', true)
+  const second = bot(104, 'second', true)
+  send(first)
+  send(second)
+  send(latest)
+  assert.deepEqual(ids(), ['first', 'second'])
+  assert.equal(store.bots.get('a')!.rev, 106, 'the live notifications do not rewind the roster')
+  store.consumeCompletion('a', 'first')
+  store.consumeCompletion('a', 'second')
+  send(first)
+  send(second)
+  assert.deepEqual(ids(), [], 'repeated publications do not reopen delivered notices')
+})
+
 for (const result of ['interrupted', 'late'] as const) {
   test(`a live Island completion behind the cursor retries after catch-up if the lookup is ${result}`, { timeout: 5000 }, async (t) => {
     const { store, island, notice, publish, connect, update, reply, reads, lookup, reconnect, ids, tracked } = await islandWithPendingReply(t)

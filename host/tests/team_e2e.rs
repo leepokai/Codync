@@ -411,12 +411,14 @@ async fn completion_identifies_the_sent_reply_and_is_empty_for_the_adjacent_requ
     })
     .await;
     assert_eq!(direct["bot"]["completionReplyId"], sent["id"]);
+    assert_eq!(direct["completionPublished"], true);
     assert_eq!(common::bot(&host.snapshot().await, &recipient)["completionReplyId"], sent["id"]);
 
     let check_completion = |event: &Value, conversation: Option<&str>| {
         if event["type"] == "bot" {
             let bot = &event["bot"];
             if bot["id"] == recipient {
+                assert_eq!(event["completionPublished"], false, "the earlier reply isn't published again");
                 assert_eq!(
                     bot.get("completionReplyId"),
                     Some(&sent["id"]),
@@ -478,6 +480,35 @@ async fn completion_identifies_the_sent_reply_and_is_empty_for_the_adjacent_requ
     assert_eq!(idle["completionReplyId"], sent["id"]);
     let room = host.call("getBot", json!({"botId": conversation})).await;
     assert_eq!(room["bot"].get("completionReplyId"), Some(&Value::Null));
+}
+
+#[tokio::test]
+async fn a_room_publishes_its_reply_for_the_room_and_not_the_member() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let member = host.fixture_bot("Member", "team_agent.py", "").await;
+    let made =
+        host.call("createBot", json!({"name": "Room", "kind": "group", "members": [member], "notify": false})).await;
+    let group = made["bot"]["id"].as_str().unwrap();
+    let mut events = host.events().await;
+    host.call("send", json!({"botId": group, "text": "hello"})).await;
+    let reply = team_event(&mut events, "the group reply", |event| {
+        if event["type"] == "bot" {
+            assert_eq!(event["completionPublished"], false);
+        }
+        let entry = &event["entry"];
+        event["type"] == "entry"
+            && entry["botId"] == group
+            && entry["kind"] == "agent"
+            && entry["data"]["final"] == true
+    })
+    .await;
+    let publication =
+        team_event(&mut events, "the group completion publication", |e| e["completionPublished"] == true).await;
+    assert_eq!(publication["bot"]["id"], group);
+    assert_eq!(publication["bot"]["completionReplyId"], reply["entry"]["id"]);
 }
 
 #[tokio::test]

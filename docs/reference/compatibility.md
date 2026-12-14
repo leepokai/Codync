@@ -220,6 +220,10 @@ than the code (`backends`, `screen`, `urls`, `usage`, including asynchronous usa
 (replies, group chats, routines and other method responses), and what the host
 accepts in requests. Changes there still follow the rule by review.
 
+On a `bot` event, optional top-level `completionPublished` is true only when that live event
+publishes the reply named by `bot.completionReplyId`. Catch-up and metadata changes send false
+even when their bot row still names a reply. Older hosts omit the flag.
+
 ## Floor history
 
 Update this table in the release that changes a floor, with the reason.

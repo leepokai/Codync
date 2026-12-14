@@ -61,7 +61,7 @@ pub fn events_stream(
     let live = BroadcastStream::new(hub.events.subscribe());
     let mut catch_up: Vec<Value> = vec![];
     for bot in hub.bots_json(since)? {
-        catch_up.push(json!({"type": "bot", "rev": bot["rev"], "bot": bot}));
+        catch_up.push(Hub::bot_event(&bot, false));
     }
     for e in hub.store.entries_since(since, i64::from(CATCH_UP_PER_BOT))? {
         catch_up.push(json!({"type": "entry", "rev": e.rev, "entry": e}));

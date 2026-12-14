@@ -127,7 +127,7 @@ export type HostEvent =
   | { type: 'icons'; iconsRevision: number; icons: import('@shared/custom-icons').CustomIcons }
   /** `network` is null from hosts before the network view, `agentSetups` from hosts before background installs. `catchUp` events follow before the live ones (null from hosts before 2.32.0). `workflows` is absent on older hosts. */
   | { type: 'hello'; hostId: string; rev: number; usage: Usage; screen: ScreenState | null; network: NetworkView | null; agentSetups: AgentSetup[] | null; icons?: import('@shared/custom-icons').CustomIcons; catchUp: number | null; workflows?: boolean }
-  | { type: 'bot'; bot: Bot }
+  | { type: 'bot'; bot: Bot; completionPublished?: boolean }
   /** Live only: a bot is done, needs you or failed (never replayed in a catch-up). */
   | { type: 'alert'; alert: HostAlert }
   | { type: 'botDeleted'; id: string; rev: number }
@@ -195,7 +195,7 @@ export function parseEvent(line: string): HostEvent | null {
       const bot = raw.bot as (Bot & { deleted?: boolean }) | undefined
       if (!bot || typeof bot.id !== 'string') return { type: 'undecodable', kind: 'bot' }
       if (bot.deleted) return { type: 'botDeleted', id: bot.id, rev: bot.rev ?? 0 }
-      return { type, bot: normalizeBot(bot) }
+      return { type, bot: normalizeBot(bot), completionPublished: typeof raw.completionPublished === 'boolean' ? raw.completionPublished : undefined }
     }
     case 'entry': {
       const entry = raw.entry as Entry | undefined

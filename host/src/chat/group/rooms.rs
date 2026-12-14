@@ -158,13 +158,16 @@ impl Rooms {
         room.next()
     }
 
-    pub(super) fn record_completion(&self, lane: &Lane, epoch: u64, reply_id: String) -> bool {
+    pub(super) fn record_completion(&self, lane: &Lane, epoch: u64, reply_id: &str) -> bool {
         let mut rooms = self.rooms.locked();
         let Some(room) = rooms.get_mut(&lane.chat).filter(|room| room.epoch == epoch && room.running == Some(epoch))
         else {
             return false;
         };
-        room.completion_reply_id = Some(reply_id);
+        if room.completion_reply_id.as_deref() == Some(reply_id) {
+            return false;
+        }
+        room.completion_reply_id = Some(reply_id.to_owned());
         true
     }
 
@@ -215,11 +218,12 @@ mod tests {
         let first = first.expect("a new room turn");
         let (second, _) = rooms.start(&lane, false);
         let second = second.expect("a new room turn");
-        assert!(!rooms.record_completion(&lane, first.epoch, "superseded".into()));
+        assert!(!rooms.record_completion(&lane, first.epoch, "superseded"));
         assert_eq!(rooms.completion_reply_id("g"), None);
-        assert!(rooms.record_completion(&lane, second.epoch, "current".into()));
+        assert!(rooms.record_completion(&lane, second.epoch, "current"));
+        assert!(!rooms.record_completion(&lane, second.epoch, "current"));
         assert!(rooms.stop("g").is_some());
-        assert!(!rooms.record_completion(&lane, second.epoch, "stopped".into()));
+        assert!(!rooms.record_completion(&lane, second.epoch, "stopped"));
         assert_eq!(rooms.completion_reply_id("g").as_deref(), Some("current"));
     }
 

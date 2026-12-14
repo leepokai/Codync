@@ -7,6 +7,10 @@ use anyhow::Result;
 use serde_json::{Value, json};
 
 impl Hub {
+    pub(crate) fn bot_event(bot: &Value, completion_published: bool) -> Value {
+        json!({"type": "bot", "rev": bot["rev"], "bot": bot, "completionPublished": completion_published})
+    }
+
     pub fn bot_json(&self, row: &BotRow) -> Value {
         let cfg = &row.config;
         let mut v = serde_json::to_value(cfg).expect("BotConfig is plain data and always serializes");

@@ -3649,7 +3649,7 @@ async fn a_typed_plan_start_reaches_the_plan_agent_and_dispatches_linked_work() 
 }
 
 #[tokio::test]
-async fn a_typed_plan_reply_still_reaches_the_agent_if_reopening_fails_after_handoff() {
+async fn a_typed_plan_choice_stays_unapplied_if_reopening_fails_after_handoff() {
     let host = Host::start().await;
     let bot = bot_with(&host, 1).await;
     let title = "Login PLAN:save PLAN:propose";
@@ -3668,24 +3668,31 @@ async fn a_typed_plan_reply_still_reaches_the_agent_if_reopening_fails_after_han
     assert!(error.contains("fixture reopen failure"), "{error}");
     db.execute_batch("DROP TRIGGER reject_reopen;").unwrap();
 
-    let entries = wait("the plan agent to answer the accepted message", async || {
-        let entries = transcript(&host, &bot, &plan).await;
-        entries
-            .iter()
-            .any(|e| {
-                e["kind"] == "agent"
-                    && e["data"]["final"] == true
-                    && e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Thread Start working:"))
-            })
-            .then_some(entries)
-    })
-    .await;
+    let entries = transcript(&host, &bot, &plan).await;
     let card = entries.iter().find(|e| e["data"]["planStart"]["version"] == 1).unwrap();
     assert_eq!(card["data"]["status"], "pending");
     let saved = entries.iter().find(|e| e["data"]["clientNonce"] == "start").unwrap();
+    assert_eq!(saved["data"]["status"], "failed");
+    assert_eq!(saved["data"]["planStartChoice"]["outcome"], "unapplied");
+    assert_eq!(saved["data"]["planStartChoice"]["reason"], "handoff_failed");
     let duplicate = host.call("send", start).await;
     assert_eq!(duplicate["entry"]["id"], saved["id"]);
+    assert_eq!(duplicate["entry"]["data"]["status"], "failed");
     assert!(duplicate["reopened"].is_null() && duplicate["queued"].is_null());
+
+    host.call(
+        "send",
+        json!({"botId": bot, "taskId": plan["id"], "expectedThreadId": plan["thread"],
+        "text": "Review the form", "clientNonce": "feedback"}),
+    )
+    .await;
+    result(&host, &bot, title, "Thread Review the form:").await;
+    let entries = transcript(&host, &bot, &plan).await;
+    assert_eq!(entries.iter().filter(|e| e["data"]["clientNonce"] == "start").count(), 1);
+    assert!(!entries.iter().any(|e| {
+        e["kind"] == "agent" && e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Thread Start working:"))
+    }));
+    assert!(!work(&host, &bot).await.iter().any(|row| row["fromPlan"]["task"] == plan["id"]));
 }
 
 #[tokio::test]

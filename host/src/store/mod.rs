@@ -64,6 +64,10 @@ fn next_rev(c: &Connection) -> Result<i64> {
     )?)
 }
 
+pub(crate) fn read_kv(c: &Connection, k: &str) -> rusqlite::Result<Option<String>> {
+    c.query_row("SELECT v FROM kv WHERE k = ?", [k], |r| r.get(0)).optional()
+}
+
 pub(crate) fn write_kv(c: &Connection, k: &str, v: &str) -> Result<()> {
     c.execute("INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2", params![k, v])?;
     Ok(())
@@ -72,12 +76,11 @@ pub(crate) fn write_kv(c: &Connection, k: &str, v: &str) -> Result<()> {
 impl Store {
     /// Durable control state must distinguish a missing key from a failed read.
     pub fn kv_read(&self, k: &str) -> Result<Option<String>> {
-        Ok(self.db.locked().query_row("SELECT v FROM kv WHERE k = ?", [k], |r| r.get(0)).optional()?)
+        Ok(read_kv(&self.db.locked(), k)?)
     }
 
     pub fn kv_get(&self, k: &str) -> Option<String> {
-        let c = self.db.locked();
-        logged("kv", c.query_row("SELECT v FROM kv WHERE k = ?", [k], |r| r.get(0)).optional()).flatten()
+        logged("kv", read_kv(&self.db.locked(), k)).flatten()
     }
 
     pub fn kv_set(&self, k: &str, v: &str) -> Result<()> {

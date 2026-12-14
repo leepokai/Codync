@@ -17,9 +17,9 @@ pub use missing::Missing;
 
 use crate::chat::work::Source;
 use crate::prompt::{Element, Tag};
-use crate::store::{BotConfig, Store, write_kv};
+use crate::store::{BotConfig, Store, read_kv, write_kv};
 use anyhow::{Result, ensure};
-use rusqlite::{Connection, OptionalExtension as _};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -222,10 +222,6 @@ pub fn bump_epoch(store: &Store, bot_id: &str, session: &str, compaction_id: &st
     }
     store.kv_set(&epoch_key(bot_id, session), &format!("{session}\t{}\t{compaction_id}", n + 1))?;
     Ok(true)
-}
-
-fn read_kv(conn: &Connection, key: &str) -> Result<Option<String>> {
-    Ok(conn.query_row("SELECT v FROM kv WHERE k = ?1", [key], |row| row.get(0)).optional()?)
 }
 
 fn read_snapshot(conn: &Connection, key: &str) -> Result<Option<Snapshot>> {

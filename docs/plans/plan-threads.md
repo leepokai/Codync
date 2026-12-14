@@ -394,7 +394,8 @@ theirs (`users`).
 Additive; `hello.planThreads: true` on a host that has it.
 
 - `work[]` and `olderThreads` rows: `kind: "plan"` (absent for work), `planDoc: {version, title, savedAt}` (absent
-  until saved), `fromPlan: {task, version}` on a working task, `started: [task id]`, `hold: "mode" | "gate" | "copy"`,
+  until saved), `fromPlan: {task, version}` on a working task, `started: [task id]`,
+  `hold: "sandbox" | "mode" | "gate" | "copy"`, optional `sandboxReason` when OS isolation is unavailable,
   `folder` (the user's, on a copy), `startCard: true` (while its card is open) and `planOpen: true` (its turn ended
   and no work started from it yet, with no card open: a row reads `needsYou` or `planOpen`, never both; `plan::row_fields` leaves `planOpen` out when the row's status is `needsYou`) on a plan.
 - `readPlan {botId, taskId, version?}` → `{version, title, text, savedAt, versions: [{version, title, savedAt}]}`.

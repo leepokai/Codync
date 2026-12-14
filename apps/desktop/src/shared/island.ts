@@ -51,6 +51,7 @@ export interface IslandBot {
   completions?: IslandReply[]
   removedCompletionIds?: string[]
   directFailures?: IslandFailure[]
+  removedDirectFailureIds?: string[]
   roomFailures?: IslandRoomFailure[]
   /** The newest final reply on a host that doesn't report completions. */
   reply?: IslandReply | null

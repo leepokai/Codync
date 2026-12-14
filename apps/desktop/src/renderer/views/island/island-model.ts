@@ -211,13 +211,17 @@ export class IslandModel extends Observable {
   private available(notice: IslandNotice) {
     const bot = this.bot(notice.ref)
     if (!bot) return false
-    if (this.completionRemoved(notice)) return false
+    if (this.completionRemoved(notice) || this.directFailureRemoved(notice)) return false
     if (notice.roomRef) return this.summary.roomRefs?.includes(notice.roomRef) ?? bot.roomFailures?.some((failure) => failure.roomRef === notice.roomRef) ?? false
     return notice.kind === 'finished' || notice.entryId != null || !inTurn(bot.chat)
   }
 
   private completionRemoved(notice: IslandNotice) {
     return notice.replyId !== undefined && this.bot(notice.ref)?.removedCompletionIds?.includes(notice.replyId)
+  }
+
+  private directFailureRemoved(notice: IslandNotice) {
+    return notice.entryId !== undefined && this.bot(notice.ref)?.removedDirectFailureIds?.includes(notice.entryId)
   }
 
   close() {
@@ -278,6 +282,10 @@ export class IslandModel extends Observable {
         if (this.completionRemoved(notice)) {
           const expired = deadline !== undefined && deadline <= Date.now()
           window.codync.island.track({ event: expired ? 'island_queued_reply_expired' : 'island_removed_completion_discarded' })
+          return false
+        }
+        if (this.directFailureRemoved(notice)) {
+          window.codync.island.track({ event: 'island_removed_direct_failure_discarded' })
           return false
         }
         return this.available(notice)

@@ -38,14 +38,16 @@ export function publishIslandSummary(app: AppModel) {
   if (json === sent) return
   window.codync.island.setSummary(summary)
   sent = json
-  for (const { ref, completions, removedCompletionIds, directFailures, roomFailures } of summary.bots) {
-    if (!completions?.length && !removedCompletionIds?.length && !directFailures?.length && !roomFailures?.length) continue
+  for (const { ref, completions, removedCompletionIds, directFailures, removedDirectFailureIds, roomFailures } of summary.bots) {
+    if (!completions?.length && !removedCompletionIds?.length && !directFailures?.length
+      && !removedDirectFailureIds?.length && !roomFailures?.length) continue
     const bot = parseRef(ref)
     const store = bot && app.store(bot.computerId)
     if (!store) continue
     for (const reply of completions ?? []) store.publishCompletion(bot.botId, reply.id)
     for (const id of removedCompletionIds ?? []) store.consumeCompletion(bot.botId, id)
     for (const failure of directFailures ?? []) store.consumeDirectFailure(bot.botId, failure.id)
+    for (const id of removedDirectFailureIds ?? []) store.consumeRemovedDirectFailure(bot.botId, id)
     for (const failure of roomFailures ?? []) store.consumeRoomFailure(bot.botId, failure.id)
   }
 }
@@ -77,6 +79,7 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     return reply ? [reply] : []
   })
   const removedCompletionIds = store.removedCompletionIdsFor(bot.id)
+  const removedDirectFailureIds = store.removedDirectFailureIdsFor(bot.id)
   const folder = folderName(bot, trNow)
   return {
     ref,
@@ -102,6 +105,7 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     errorId: failure?.id ?? null,
     errorRev: failure?.rev,
     directFailures,
+    removedDirectFailureIds: removedDirectFailureIds.length ? removedDirectFailureIds : undefined,
     roomFailures,
   }
 }

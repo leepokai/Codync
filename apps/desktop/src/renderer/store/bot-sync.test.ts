@@ -3626,6 +3626,45 @@ test('an Island direct failure survives the next turn starting before publicatio
   assert.equal(track.mock.callCount(), 1, 'updates and publication do not count it again')
 })
 
+for (const placement of ['unpublished', 'visible', 'queued'] as const) {
+  test(`Island rewind drops ${placement} direct failures`, async (t) => {
+    const stream = storeWithStream(t)
+    const { store, connect, send } = stream
+    const { island, notice, publish, tracked } = await islandWithStores(t, store)
+    const track = t.mock.method(analytics, 'track', () => {})
+    await connect(100, 2)
+    send({ type: 'bot', bot: { id: 'beta', rev: 99, status: 'working', position: 1, completionReplyId: null } })
+    send({ type: 'bot', bot: { id: 'alpha', rev: 100, status: 'working', startedAt: 100, completionReplyId: null } })
+    publish()
+
+    sendIslandError(stream, 'alpha', 'alpha', 'rewound-error', 101)
+    send({ type: 'bot', bot: { id: 'alpha', rev: 102, status: 'failed', completionReplyId: null } })
+    if (placement === 'queued') completeForIsland(stream, 'beta', 'other-reply', 103, 1)
+    if (placement !== 'unpublished') {
+      publish()
+      assert.equal(notice()?.text, placement === 'queued' ? 'other-reply' : 'rewound-error')
+    }
+
+    const failure = store.allEntries('alpha').find(({ id }) => id === 'rewound-error')
+    assert.ok(failure)
+    send({ type: 'entry', entry: { ...failure, rev: 105, updatedAt: 105, data: { ...failure.data, removed: true, rewound: true } } })
+    send({ type: 'bot', bot: { id: 'alpha', rev: 106, status: 'working', startedAt: 106, completionReplyId: null } })
+    publish()
+    if (placement === 'queued') {
+      assert.equal(notice()?.text, 'other-reply')
+      island.dismissNotice()
+    }
+    assert.equal(notice(), null, 'the rewound failure must not appear again')
+    assert.deepEqual([...tracked, ...track.mock.calls.flatMap(({ arguments: args }) => args)],
+      [{ event: 'island_removed_direct_failure_discarded' }])
+
+    sendIslandError(stream, 'alpha', 'alpha', 'new-error', 107)
+    send({ type: 'bot', bot: { id: 'alpha', rev: 108, status: 'failed', completionReplyId: null } })
+    publish()
+    assert.equal(notice()?.text, 'new-error')
+  })
+}
+
 for (const scenario of ['published failure', 'catch-up start', 'room start', 'waiting state', 'room failure'] as const) {
   test(`the Island does not count a retained direct failure for a ${scenario}`, async (t) => {
     const stream = storeWithStream(t)

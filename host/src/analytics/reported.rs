@@ -268,6 +268,7 @@ pub enum Reported {
     IslandQueuedReplyExpired,
     IslandRemovedCompletionDiscarded,
     IslandDirectFailureRetained,
+    IslandRemovedDirectFailureDiscarded,
     StaleBotRemovedAfterDeletion,
     /// A message's right-click or hover Copy on the desktop copied the text selected in it or the whole message
     /// (`selection` is new in 2.57.3: before #758's fix, Copy ignored the selection).
@@ -1071,6 +1072,7 @@ mod tests {
             "island_queued_reply_expired",
             "island_removed_completion_discarded",
             "island_direct_failure_retained",
+            "island_removed_direct_failure_discarded",
         ];
         let events = crate::analytics::tests::queued(|hub| {
             for name in names {

@@ -553,6 +553,7 @@ pub enum Event {
     IslandQueuedReplyExpired,
     IslandRemovedCompletionDiscarded,
     IslandDirectFailureRetained,
+    IslandRemovedDirectFailureDiscarded,
     StaleBotRemovedAfterDeletion,
     /// A message's right-click or hover Copy on the desktop: the selected text or the whole message (#758).
     MessageCopied,
@@ -888,6 +889,7 @@ impl Event {
             Self::IslandQueuedReplyExpired => "island_queued_reply_expired",
             Self::IslandRemovedCompletionDiscarded => "island_removed_completion_discarded",
             Self::IslandDirectFailureRetained => "island_direct_failure_retained",
+            Self::IslandRemovedDirectFailureDiscarded => "island_removed_direct_failure_discarded",
             Self::StaleBotRemovedAfterDeletion => "stale_bot_removed_after_deletion",
             Self::MessageCopied => "message_copied",
             Self::PanelSplit => "panel_split",

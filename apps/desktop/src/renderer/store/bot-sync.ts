@@ -73,6 +73,12 @@ interface StreamedIslandBot {
   staleAwayPreview?: IslandBot['staleAwayPreview']
 }
 
+function isDirectFailure(entry: Entry): boolean {
+  const { author, call, side, stopReason, style } = entry.data
+  return entry.kind === 'notice' && style === 'error' && !side && !call
+    && (stopReason === 'error' || stopReason === 'start_failed') && (author == null || author === entry.botId)
+}
+
 /**
  * The link half of `BotStore`: the events stream (catch-up since `rev`, then live), connection
  * graces, waiting for the link before an action, and read acknowledgements.
@@ -108,6 +114,7 @@ export class BotSync extends BotMirror {
   private readonly liveLegacyBots = new Set<string>()
   private readonly pendingRoomFailures = new Map<string, Map<string, Entry>>()
   private readonly pendingDirectFailures = new Map<string, Map<string, Entry>>()
+  private readonly removedDirectFailures = new Map<string, Set<string>>()
   /** RPC snapshots can be ahead of the last turn state observed on the event stream. */
   private readonly streamedIslandBots = new Map<string, StreamedIslandBot>()
   private readonly directFailures = new Map<string, Entry>()
@@ -229,6 +236,7 @@ export class BotSync extends BotMirror {
   protected discardDirectFailure(botId: string) {
     this.directFailures.delete(botId)
     this.pendingDirectFailures.delete(botId)
+    this.removedDirectFailures.delete(botId)
   }
 
   directFailuresFor(botId: string): Entry[] {
@@ -238,6 +246,31 @@ export class BotSync extends BotMirror {
   consumeDirectFailure(botId: string, entryId: string) {
     const pending = this.pendingDirectFailures.get(botId)
     if (pending?.delete(entryId) && !pending.size) this.pendingDirectFailures.delete(botId)
+  }
+
+  removedDirectFailureIdsFor(botId: string): string[] {
+    return [...(this.removedDirectFailures.get(botId) ?? [])]
+  }
+
+  consumeRemovedDirectFailure(botId: string, entryId: string) {
+    const removed = this.removedDirectFailures.get(botId)
+    if (removed?.delete(entryId) && !removed.size) this.removedDirectFailures.delete(botId)
+  }
+
+  private noteRemovedDirectFailure(entry: Entry) {
+    if (!entry.data.removed || !isDirectFailure(entry)) return
+    const { botId, id } = entry
+    const latest = this.entries.get(botId)?.find((held) => held.id === id)
+    if (latest && latest.rev > entry.rev) return
+    const held = this.directFailures.get(botId)
+    if (held?.id === id) this.directFailures.delete(botId)
+    if (this.pendingDirectFailures.get(botId)?.has(id)) {
+      this.consumeDirectFailure(botId, id)
+      analytics.track({ event: 'island_removed_direct_failure_discarded' })
+    }
+    let removed = this.removedDirectFailures.get(botId)
+    if (!removed) this.removedDirectFailures.set(botId, removed = new Set())
+    removed.add(id)
   }
 
   private noteStreamedIslandBot(bot: Bot, live: boolean) {
@@ -279,9 +312,7 @@ export class BotSync extends BotMirror {
   }
 
   private noteDirectFailure(entry: Entry, live: boolean) {
-    const { author, call, removed, side, stopReason, style } = entry.data
-    if (entry.kind !== 'notice' || style !== 'error' || side || call || removed
-      || (stopReason !== 'error' && stopReason !== 'start_failed') || (author != null && author !== entry.botId)) return
+    if (entry.data.removed || !isDirectFailure(entry)) return
     const bot = this.streamedIslandBots.get(entry.botId)?.bot
     const pending = this.directFailures.get(entry.botId)
     if (!bot || bot.hidden || this.bots.get(bot.id)?.hidden !== false || !isWorkingIn(bot, bot.id) || entry.rev <= bot.rev
@@ -756,6 +787,7 @@ export class BotSync extends BotMirror {
       }
       case 'entry': {
         this.noteRemovedCompletion(event.entry)
+        this.noteRemovedDirectFailure(event.entry)
         // Old entries re-stamped by the host (new rev) belong to history paging, not the live window.
         if (!this.isBelowFloor(event.entry)) {
           const live = catchUpLeft === null ? event.entry.rev > this.replayRev : !replaying
@@ -986,6 +1018,7 @@ export class BotSync extends BotMirror {
     this.clearCompletions()
     this.pendingRoomFailures.clear()
     this.pendingDirectFailures.clear()
+    this.removedDirectFailures.clear()
     this.streamedIslandBots.clear()
     this.directFailures.clear()
     this.artifacts.reset()
@@ -1008,6 +1041,7 @@ export class BotSync extends BotMirror {
     this.streamedIslandBots.clear()
     this.directFailures.clear()
     this.pendingDirectFailures.clear()
+    this.removedDirectFailures.clear()
     this.replaySendReceipts.clear()
     this.deletedBotRevisions.clear()
     this.refetched = new Set()

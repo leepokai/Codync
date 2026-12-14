@@ -13,7 +13,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
@@ -295,6 +297,10 @@ internal fun Entry.confirmsThreadSend(threadId: String?, nonce: String): Boolean
 private fun Entry.matchesThreadSend(threadId: String?, nonce: String): Boolean =
     botId == threadId && kind == "user" && nonce.isNotEmpty() && clientNonce == nonce
 
+private val Entry.isQueueRecall: Boolean
+    get() = kind == "user" && isRemoved &&
+        (data["recalled"] as? JsonPrimitive)?.let { !it.isString && it.doubleOrNull?.isFinite() == true } == true
+
 private fun AppState.observingThreadSends(threadId: String, rows: List<Entry>, live: Boolean): AppState {
     if (threadSends.values.none { sends -> sends.any { it.expectedThreadId == threadId } }) return this
     val held = threadEntries[threadId].orEmpty().associateBy { it.id }
@@ -305,8 +311,10 @@ private fun AppState.observingThreadSends(threadId: String, rows: List<Entry>, l
         .groupBy { it.id }.mapValues { (_, copies) -> copies.maxOf { it.rev } }
     val recorded = if (newer.isEmpty()) this else copy(threadSendRemovals = threadSendRemovals + (threadId to (removals + newer)))
     val retained = threadSendEvidence.toMutableMap()
+    val witnessedIds = mutableSetOf<String>()
     for ((nonce, evidence) in threadSendEvidence) {
         if (evidence !is ThreadSendEvidence.Live || evidence.threadId != threadId) continue
+        witnessedIds += evidence.entryId
         val row = latest[evidence.entryId] ?: continue
         if (row.rev > evidence.rev && !row.confirmsThreadSend(threadId, nonce)) {
             if (row.isRemoved) retained[nonce] = ThreadSendEvidence.Removed else retained.remove(nonce)
@@ -319,24 +327,34 @@ private fun AppState.observingThreadSends(threadId: String, rows: List<Entry>, l
             ?.let { it to row }
     }.toMap()
     // The same batch can carry the receipt's nonce and a later removal without one.
-    val removedNonces = if (!live) emptySet() else rows.mapNotNull { row ->
+    val removedIds = if (!live) emptyMap() else rows.mapNotNull { row ->
         val removal = latest.getValue(row.id)
         row.clientNonce?.takeIf { row.matchesThreadSend(threadId, it) && removal.isRemoved &&
             (row.isRemoved || removal.rev > row.rev) }
-    }.toSet()
-    if (receipts.isEmpty() && removedNonces.isEmpty()) return state
+            ?.let { it to row.id }
+    }.toMap()
+    val recalls = if (!live) emptyMap() else batch.filter { it.isQueueRecall && it == latest[it.id] }.associateBy { it.id }
+    if (receipts.isEmpty() && removedIds.isEmpty() && recalls.isEmpty()) return state
     return threadSends.entries.fold(state) { current, (taskId, sends) ->
         sends.filter { it.expectedThreadId == threadId }.fold(current) { updated, send ->
             val evidence = receipts[send.nonce]?.let {
                 if (live) ThreadSendEvidence.Live(threadId, it.id, it.rev) else ThreadSendEvidence.History
             }
             val previous = updated.threadSendEvidence[send.nonce]
+            val witnessed = threadSendEvidence[send.nonce] as? ThreadSendEvidence.Live
+            val recall = if (witnessed != null) {
+                recalls[witnessed.entryId]?.takeIf { witnessed.threadId == threadId && it.rev > witnessed.rev }
+            } else if (evidence == null) {
+                removedIds[send.nonce]?.takeUnless { it in witnessedIds }?.let { recalls[it] }
+            } else null
             when {
+                recall != null && (recall.clientNonce == null || recall.clientNonce == send.nonce) ->
+                    updated.withoutThreadSend(taskId, send.nonce)
                 evidence is ThreadSendEvidence.Live && previous is ThreadSendEvidence.Live && evidence.rev < previous.rev -> updated
                 evidence is ThreadSendEvidence.Live && send.status == SendStatus.Failed -> updated.withoutThreadSend(taskId, send.nonce)
                 evidence != null && (evidence != ThreadSendEvidence.History || previous == null) ->
                     updated.copy(threadSendEvidence = updated.threadSendEvidence + (send.nonce to evidence))
-                send.nonce in removedNonces && previous !is ThreadSendEvidence.Live ->
+                send.nonce in removedIds && previous !is ThreadSendEvidence.Live ->
                     updated.copy(threadSendEvidence = updated.threadSendEvidence + (send.nonce to ThreadSendEvidence.Removed))
                 else -> updated
             }
@@ -367,6 +385,7 @@ private fun AppState.finishingThreadReply(taskId: String, send: PendingSend, ent
     val state = if (removed && entry.isRemoved) {
         receivingThreadEvents(listOf(MirrorEvent.ThreadEntryChanged(entry.botId, entry)))
     } else this
+    if (state.threadSends[taskId].orEmpty().none { it.nonce == nonce }) return state
     if (state.threadSendEvidence[nonce] is ThreadSendEvidence.Live) return state.withoutThreadSend(taskId, nonce)
     val failed = state.holdingThreadSend(taskId, send.copy(status = SendStatus.Failed))
     return if (removed) failed.copy(threadSendEvidence = failed.threadSendEvidence + (nonce to ThreadSendEvidence.Removed)) else failed

@@ -7,6 +7,8 @@ import com.codync.android.core.OutgoingFile
 import com.codync.android.core.PendingSend
 import com.codync.android.core.SendStatus
 import com.codync.android.core.ThreadSendOutcome
+import com.codync.android.core.queue
+import com.codync.android.core.threadTranscript
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
@@ -154,6 +156,88 @@ class ThreadChatItemsTest {
             assertEquals(listOf(send.copy(nonce = "fresh")), awaitingRetry.forSettledRetry(task, send.nonce).threadSends[task])
             val confirmedAgain = revoked.receivingThreadEvents(listOf(MirrorEvent.ThreadEntryChanged(thread, receipt.copy(rev = 127))))
             assertEquals(emptyList<PendingSend>(), finish(confirmedAgain))
+        }
+    }
+
+    @Test fun `editing an event-confirmed queued message before the send reply leaves no resend`() {
+        val thread = "thread-1"
+        val task = "task-1"
+        val send = PendingSend("n1", "b", "Original", 40, expectedThreadId = thread,
+            files = listOf(OutgoingFile("report-path", "report.bin", 3)))
+        val queued = entry("saved", 40, "user", data = buildJsonObject {
+            put("clientNonce", send.nonce); put("status", "queued"); put("text", send.text)
+        }).copy(rev = 125)
+        val state = AppState(Computer("fixture", "Studio", "fixture"), threadEntries = mapOf(thread to emptyList()))
+            .holdingThreadSend(task, send)
+        val queuedEvent = MirrorEvent.ThreadEntryChanged(thread, queued)
+        val observed = state.receivingThreadEvents(listOf(queuedEvent))
+        assertEquals(listOf(queued), threadTranscript(observed.threadEntries.getValue(thread)).queue(working = true))
+        assertEquals(listOf(send), observed.threadSends[task])
+
+        for (nonce in listOf(null, send.nonce)) {
+            val recalled = queued.copy(rev = 126, data = buildJsonObject {
+                nonce?.let { put("clientNonce", it) }; put("removed", true); put("recalled", 1710000000000L)
+            })
+            val recallEvent = MirrorEvent.ThreadEntryChanged(thread, recalled)
+            for (edited in listOf(
+                observed.receivingThreadEvents(listOf(recallEvent)),
+                observed.copy(threadEntries = emptyMap()).receivingThreadEvents(listOf(recallEvent)),
+                state.receivingThreadEvents(listOf(queuedEvent, recallEvent)),
+            )) {
+                for (reply in listOf(ThreadSendOutcome.Sent(queued), ThreadSendOutcome.Failed(send.copy(status = SendStatus.Failed)))) {
+                    val settled = edited.finishingThreadSend(task, send.nonce, state.threadHistoryEpoch, reply)
+                    assertNull("The old send must not come back as Resend (nonce=$nonce, reply=$reply)", settled.threadSends[task])
+                    assertEquals(emptyList<Entry>(), threadTranscript(settled.threadEntries[thread].orEmpty()).queue(working = true))
+                }
+            }
+            if (nonce != null) {
+                val settled = state.finishingThreadSend(task, nonce, state.threadHistoryEpoch, ThreadSendOutcome.Sent(recalled))
+                assertNull(settled.threadSends[task])
+                assertEquals(listOf(recalled), settled.threadEntries[thread])
+            }
+        }
+    }
+
+    @Test fun `a recall requires current evidence for its own row and send`() {
+        val thread = "thread-1"
+        val task = "task-1"
+        val send = PendingSend("n1", "b", "Original", 40, expectedThreadId = thread)
+        val other = send.copy(nonce = "n2", text = "Another send")
+        val queued = entry("saved", 40, "user", data = buildJsonObject { put("clientNonce", send.nonce) }).copy(rev = 125)
+        val recalled = queued.copy(rev = 126, data = buildJsonObject {
+            put("clientNonce", send.nonce); put("removed", true); put("recalled", 1710000000000L)
+        })
+        val state = AppState(Computer("fixture", "Studio", "fixture"), threadEntries = mapOf(thread to emptyList()))
+            .holdingThreadSend(task, send).holdingThreadSend(task, other)
+        val observed = state.receivingThreadEvents(listOf(MirrorEvent.ThreadEntryChanged(thread, queued)))
+        for (unrelated in listOf(
+            recalled.copy(rev = queued.rev),
+            recalled.copy(id = "other-row"),
+            recalled.copy(botId = "other-thread"),
+            recalled.copy(data = buildJsonObject {
+                put("clientNonce", other.nonce); put("removed", true); put("recalled", 1710000000000L)
+            }),
+        )) {
+            val current = observed.receivingThreadEvents(listOf(MirrorEvent.ThreadEntryChanged(unrelated.botId, unrelated)))
+            assertEquals(listOf(send, other), current.threadSends[task])
+        }
+
+        val history = state.receivingThreadHistory(thread, state.threadHistoryEpoch, listOf(queued))
+        val unconfirmed = recalled.copy(data = JsonObject(recalled.data - "clientNonce"))
+        val failed = send.copy(status = SendStatus.Failed)
+        val restored = state.resetConversationHistory()
+        val staleReply = restored.finishingThreadSend(task, send.nonce, state.threadHistoryEpoch, ThreadSendOutcome.Sent(recalled))
+        assertEquals(listOf(failed, other), staleReply.threadSends[task])
+        for (current in listOf(
+            history.receivingThreadEvents(listOf(MirrorEvent.ThreadEntryChanged(thread, unconfirmed))),
+            history.receivingThreadHistory(thread, state.threadHistoryEpoch, listOf(recalled)),
+            observed.receivingThreadEvents(listOf(MirrorEvent.ThreadEntryChanged(thread,
+                recalled.copy(data = buildJsonObject {
+                    put("clientNonce", send.nonce); put("removed", true); put("recalled", "1710000000000")
+                })))),
+        )) {
+            val settled = current.finishingThreadSend(task, send.nonce, state.threadHistoryEpoch, ThreadSendOutcome.Sent(queued))
+            assertEquals(listOf(failed, other), settled.threadSends[task])
         }
     }
 

@@ -13,6 +13,7 @@ import com.codync.android.core.TaskCard
 import com.codync.android.core.WireJson
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
+import com.codync.android.core.threadDraftKey
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -86,6 +87,47 @@ class RestoredHistoryTest {
         assertNull(state.value.threadSends[task])
         // sleep-ok: poll for attachment cleanup within the fixture timeout.
         withContext(Dispatchers.IO) { while (file.exists()) delay(10) }
+    }
+
+    @Test fun anEditedQueuedSendReleasesOnlyItsRetryFile() = withStore(query = { page() }) {
+        val thread = "thread-1"
+        val task = "task-1"
+        val key = threadDraftKey(BOT, task)
+        val (sent, editing) = withContext(Dispatchers.IO) {
+            val folder = AttachmentFiles.outgoingFolder(local.directory)
+            File(folder, "sent").apply { writeText("sent") } to File(folder, "editing").apply { writeText("editing") }
+        }
+        watchThread(thread)
+        mutableState.update { it.copy(threadEntries = mapOf(thread to emptyList())) }
+        updateDraft(ComposerDraft(key, "Original", listOf(OutgoingFile(sent.path, "report.bin", 4))))
+        sendToThread(BOT, task, thread, key, "Original")
+        val send = state.value.threadSends.getValue(task).single()
+        val queued = row(301).copy(botId = thread, data = buildJsonObject {
+            put("clientNonce", send.nonce); put("status", "queued"); put("text", send.text)
+        })
+        receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(thread, queued)))
+        assertEquals(listOf(queued), state.value.threadEntries[thread])
+        assertEquals(listOf(send), state.value.threadSends[task])
+
+        // Model the composer after a successful Edit, with the recalled upload and a new local file.
+        val draft = ComposerDraft(key, "Original\n\nKeep typing", listOf(
+            OutgoingFile("", "report.bin", 4, upload = UUID.randomUUID().toString()),
+            OutgoingFile(editing.path, "notes.txt", 7),
+        ))
+        updateDraft(draft)
+        val tombstone = queued.copy(rev = 302, data = buildJsonObject {
+            put("status", "cancelled"); put("removed", true); put("recalled", 1710000000000L)
+        })
+        receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(thread, tombstone)))
+        assertNull(state.value.threadSends[task])
+        assertEquals(draft, state.value.drafts[key])
+        draftWriter?.join()
+        withContext(Dispatchers.IO) {
+            assertEquals(listOf(draft), requireNotNull(draftBook).read())
+            // sleep-ok: poll for attachment cleanup within the fixture timeout.
+            while (sent.exists()) delay(10)
+            assertEquals("editing", editing.readText())
+        }
     }
 
     @Test fun aThreadPageDuringSubscribeDoesNotLookLikeARestoreUntilTheNextStream() {

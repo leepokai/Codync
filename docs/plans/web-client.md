@@ -231,7 +231,7 @@ The AGENTS.md line changes when the first phase lands, not with this plan.
 ## PostHog events
 
 The web client has no loopback host for `track`, so it sends app-level events straight to PostHog like the phones
-(no SDK, `fetch` to the website's `/e` path or PostHog directly), with `app: "web"`. The setting is per device as on
+(no SDK: `fetch` to the app Worker's own `/e` path, forwarded to PostHog as the website's is, so `connect-src` stays the app's origin, the cloud and Clerk), with `app: "web"`. The setting is per device as on
 the phones: on unless turned off in this browser's Settings (`localStorage`), turning it off drops the queue, and the
 same rules apply (feature use only, never content). Host-side events (`api::dispatch`) already cover what it does on a computer. New events:
 

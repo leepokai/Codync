@@ -85,6 +85,13 @@ Every bug fix leaves a way to see in PostHog whether the bug still happens in th
   commit in its description. The bug is gone when the fixed versions stop showing it; if they don't,
   reopen the issue.
 
+For the thread retries in #606, use two *Bug fixes* insights with `env = main` and daily unique users
+by `app_version`. Name them **Fixed in 2.63.0: Desktop retry copy lost after removal** for
+`thread_send_reply_superseded_by_removal` filtered to `app = desktop`, and
+**Fixed in 2.63.0: Terminal replay after a lost connection** for `thread_retry_blocked` filtered to
+`app = tui`, `stage = send` and `reason = connection_unavailable`. Reference the retry fix
+`20063e7cff0dabe1c0cfee74781d69c92a200135` in the insight descriptions.
+
 ## Where events come from
 
 - **Host** (`host/src/analytics.rs`, `analytics/`): `api::dispatch` maps successful API calls to

@@ -62,6 +62,7 @@ pub enum Reported {
     },
     TuiStaleToastSuppressed,
     ThreadSendRetainedAfterCursor,
+    ThreadSendReplySupersededByRemoval,
     OnboardingCompleted {
         #[serde(skip_serializing_if = "Option::is_none")]
         signed_in: Option<bool>,
@@ -386,6 +387,7 @@ pub enum ThreadRetryStage {
 pub enum ThreadRetryBlock {
     UnsupportedHost,
     Refused,
+    ConnectionUnavailable,
     #[serde(other)]
     Other,
 }
@@ -1126,6 +1128,15 @@ mod tests {
             read_json(&b),
             Some((Event::ThreadRetryBlocked, json!({"app": "tui", "stage": "upload", "reason": "refused"})))
         );
+        let disconnected = json!({"event": "thread_retry_blocked", "app": "tui", "stage": "send",
+            "reason": "connection_unavailable", "text": "draft text", "name": "draft file"});
+        assert_eq!(
+            read_json(&disconnected),
+            Some((
+                Event::ThreadRetryBlocked,
+                json!({"app": "tui", "stage": "send", "reason": "connection_unavailable"}),
+            ))
+        );
         let events = crate::analytics::tests::queued(|hub| {
             hub.analytics.set_enabled(&hub.store, false).unwrap();
             track(hub, &b).unwrap();
@@ -1205,6 +1216,7 @@ mod tests {
     fn desktop_restore_and_island_counters_reach_track_without_content() {
         let names = [
             "thread_send_retained_after_cursor",
+            "thread_send_reply_superseded_by_removal",
             "stale_bot_removed_after_deletion",
             "island_queued_reply_expired",
             "island_replayed_completion_confirmed",

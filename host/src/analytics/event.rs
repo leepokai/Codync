@@ -14,7 +14,7 @@ pub enum Event {
     ComposerPageupScrolledChat,
     /// A desktop or terminal UI draft came back without some of its files (`reported::Reported`).
     DraftFilesRestoreFailed,
-    /// A guarded terminal retry was refused during a thread write (`reported::Reported`).
+    /// A guarded terminal retry could not complete a thread write (`reported::Reported`).
     ThreadRetryBlocked,
     TuiLegacyToastSuppressed,
     TuiCatchUpToastSuppressed,
@@ -22,6 +22,8 @@ pub enum Event {
     TuiStaleToastSuppressed,
     /// The desktop kept a thread send the caught-up event cursor could not confirm.
     ThreadSendRetainedAfterCursor,
+    /// The desktop kept a retry copy after a live removal superseded a thread send reply.
+    ThreadSendReplySupersededByRemoval,
     HostStarted,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
@@ -645,6 +647,7 @@ impl Event {
             Self::TuiNotificationHelloRetried => "tui_notification_hello_retried",
             Self::TuiStaleToastSuppressed => "tui_stale_toast_suppressed",
             Self::ThreadSendRetainedAfterCursor => "thread_send_retained_after_cursor",
+            Self::ThreadSendReplySupersededByRemoval => "thread_send_reply_superseded_by_removal",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",
             Self::LocalTokenRejected => "local_token_rejected",

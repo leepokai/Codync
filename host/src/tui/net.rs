@@ -201,12 +201,17 @@ impl Client {
         let original_nonce = std::mem::replace(&mut body["clientNonce"], fresh.nonce.as_str().into());
         let request = self.request(&HTTP, method, &token, &body).build().map_err(|e| self.post_error(&e))?;
         let res = if fresh.mark_attempt() {
-            let sent = HTTP.execute(request).await;
-            if sent.as_ref().is_err_and(reqwest::Error::is_connect) {
-                // A connect failure on a single attempt did not dispatch the nonce.
-                fresh.mark_not_dispatched();
+            match HTTP.execute(request).await {
+                Ok(response) => response,
+                Err(error) => {
+                    if error.is_connect() {
+                        // A connect failure on a single attempt did not dispatch the nonce.
+                        fresh.mark_not_dispatched();
+                        self.report_retry_block(token, ThreadRetryStage::Send, ThreadRetryBlock::ConnectionUnavailable);
+                    }
+                    return Err(self.post_error(&error));
+                }
             }
-            sent.map_err(|e| self.post_error(&e))?
         } else {
             // The proof expired before the nonce was promoted.
             body["clientNonce"] = original_nonce;
@@ -734,13 +739,22 @@ mod tests {
         receipts.invalidate_mirror();
         let listener = socket.listen(16).unwrap();
         let (seen, mut requests) = mpsc::unbounded_channel();
-        let router = axum::Router::new().route(
-            "/api/sendToExpectedThread",
-            axum::routing::post(move |axum::Json(body): axum::Json<serde_json::Value>| async move {
-                seen.send(body).unwrap();
-                axum::Json(json!({}))
-            }),
-        );
+        let (recorded, mut reports) = mpsc::unbounded_channel();
+        let router = axum::Router::new()
+            .route(
+                "/api/sendToExpectedThread",
+                axum::routing::post(move |axum::Json(body): axum::Json<serde_json::Value>| async move {
+                    seen.send(body).unwrap();
+                    axum::Json(json!({}))
+                }),
+            )
+            .route(
+                "/api/track",
+                axum::routing::post(move |axum::Json(body): axum::Json<serde_json::Value>| async move {
+                    recorded.send(body).unwrap();
+                    axum::Json(json!({}))
+                }),
+            );
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
 
         // The old retry loop reaches the replacement host and replies with success here.
@@ -751,6 +765,12 @@ mod tests {
         assert!(matches!(reply, Some(Msg::Reply(After::Nothing, Err(error))) if error.starts_with("Can't reach")));
         assert!(fresh.sent().is_none(), "a refused connection did not dispatch the fresh nonce");
         assert!(matches!(requests.try_recv(), Err(mpsc::error::TryRecvError::Empty)));
+        assert_eq!(
+            timeout(Duration::from_secs(3), reports.recv()).await.unwrap(),
+            Some(
+                json!({"event": "thread_retry_blocked", "app": "tui", "stage": "send", "reason": "connection_unavailable"})
+            )
+        );
 
         client.spawn_send(SendMode::ThreadRetry(None), original.clone(), vec![], After::Nothing, tx);
         assert_eq!(timeout(Duration::from_secs(3), requests.recv()).await.unwrap(), Some(original));

@@ -82,9 +82,12 @@ test('fallbacks are dragged or moved with the keyboard into another place', asyn
     await expect(page.locator('.model-picker')).toHaveCount(0)
 
     // The list changing elsewhere while a row is held (another device took one out) keeps the rest when it's let go.
-    await page.mouse.move(box.x + 4, box.y + 4)
+    const number = held.locator('.fallback-number')
+    await number.hover({ position: { x: 4, y: 4 } })
+    const dragBox = await number.boundingBox()
+    if (!dragBox) throw new Error('row not laid out')
     await page.mouse.down()
-    await page.mouse.move(box.x + 4, box.y + 20, { steps: 4 })
+    await page.mouse.move(dragBox.x + 4, dragBox.y + 20, { steps: 4 })
     await expect(held).toHaveClass(/held/)
     // Another device's save: straight to the host, not through this window.
     const added = await fetch(`http://127.0.0.1:${sandbox().port}/api/updateBot`, {
@@ -94,7 +97,7 @@ test('fallbacks are dragged or moved with the keyboard into another place', asyn
     })
     expect(added.ok).toBe(true)
     await expect(rows).toHaveCount(2)
-    await page.mouse.move(box.x + 4, box.y + 120, { steps: 8 })
+    await page.mouse.move(dragBox.x + 4, dragBox.y + 120, { steps: 8 })
     await page.mouse.up()
     await expect(rows).toHaveCount(2)
     // eslint-disable-next-line no-restricted-syntax -- checks a save does NOT come: the form autosaves 600 ms after a change

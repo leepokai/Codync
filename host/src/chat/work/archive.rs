@@ -105,7 +105,11 @@ pub fn bring_back(hub: &Hub, bot: &str, id: &str) -> Result<()> {
                 unreadable_settings = skipped;
                 archived
                     .iter()
-                    .find_map(|data| read(data))
+                    .find_map(|data| {
+                        let task = read(data);
+                        unreadable_settings |= task.is_none();
+                        task
+                    })
                     .map(|last| tasks::own_of(std::slice::from_ref(&last), thread))
             };
             if let Some(own) = own {
@@ -812,35 +816,41 @@ mod tests {
 
     #[test]
     fn a_restored_task_uses_readable_settings_after_a_damaged_archive_row() {
-        let hub = ended_thread(12);
-        hub.store.set_session(THREAD, Some("s1")).expect("a session");
-        let mut latest = tasks::load(&hub.store, "b1").remove(0);
-        super::super::age(&hub, "b1");
-        latest.id = "readable-settings".into();
-        latest.ended_at = latest.ended_at.map(|at| at + 1);
-        latest.setup.fast_mode = Some(true);
-        put(&hub, "b1", &[latest], &[]).expect("archive");
-        hub.store
-            .with_immediate(|tx| {
-                tx.execute(
-                    "INSERT INTO thread_archive(bot, task, thread, ended_at, data)
-                     SELECT bot, 'damaged', thread, ended_at + 1, x'ff' FROM thread_archive WHERE task = 'readable-settings'",
-                    [],
-                )?;
-                Ok(())
-            })
-            .expect("unreadable settings row");
+        use rusqlite::types::Value;
 
-        hub.analytics.set_enabled(&hub.store, true).expect("enable test queue");
-        bring_back(&hub, "b1", "t1").expect("restore healthy task");
-        let events = analytics::tests::drained(&hub);
-        let matching: Vec<_> = events.iter().filter(|event| event["event"] == "thread_archive_read_failed").collect();
-        assert_eq!(matching.len(), 1);
-        assert_eq!(matching[0]["properties"]["stage"], "restore_settings");
-        let restored = tasks::load(&hub.store, "b1").into_iter().find(|task| task.id == "t1").expect("back");
-        assert_eq!(restored.setup.fast_mode, Some(true));
-        assert_eq!(hub.store.bot(THREAD).expect("read").expect("thread").session_id.as_deref(), Some("s1"));
-        assert!(hub.store.archived_task("b1", "t1").expect("read").is_none());
+        for damaged in [Value::Blob(vec![0xff]), Value::Text(r#"{"id":false}"#.into())] {
+            let hub = ended_thread(12);
+            hub.store.set_session(THREAD, Some("s1")).expect("a session");
+            let mut latest = tasks::load(&hub.store, "b1").remove(0);
+            super::super::age(&hub, "b1");
+            latest.id = "readable-settings".into();
+            latest.ended_at = latest.ended_at.map(|at| at + 1);
+            latest.setup.fast_mode = Some(true);
+            put(&hub, "b1", &[latest], &[]).expect("archive");
+            hub.store
+                .with_immediate(|tx| {
+                    tx.execute(
+                        "INSERT INTO thread_archive(bot, task, thread, ended_at, data)
+                         SELECT bot, 'damaged', thread, ended_at + 1, ?1
+                         FROM thread_archive WHERE task = 'readable-settings'",
+                        [damaged],
+                    )?;
+                    Ok(())
+                })
+                .expect("unreadable settings row");
+
+            hub.analytics.set_enabled(&hub.store, true).expect("enable test queue");
+            bring_back(&hub, "b1", "t1").expect("restore healthy task");
+            let events = analytics::tests::drained(&hub);
+            let matching: Vec<_> =
+                events.iter().filter(|event| event["event"] == "thread_archive_read_failed").collect();
+            assert_eq!(matching.len(), 1);
+            assert_eq!(matching[0]["properties"]["stage"], "restore_settings");
+            let restored = tasks::load(&hub.store, "b1").into_iter().find(|task| task.id == "t1").expect("back");
+            assert_eq!(restored.setup.fast_mode, Some(true));
+            assert_eq!(hub.store.bot(THREAD).expect("read").expect("thread").session_id.as_deref(), Some("s1"));
+            assert!(hub.store.archived_task("b1", "t1").expect("read").is_none());
+        }
     }
 
     #[test]

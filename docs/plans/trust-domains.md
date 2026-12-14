@@ -92,8 +92,11 @@ Examples:
   Allow, so the card is the boundary. No: X's thread is told it was declined.
 - App X's thread at Allow tells "Fix login": sent. The user gave X Allow on this bot, so X is trusted like this
   computer there.
-- App X's thread and app Y's thread, both at Ask, on the same bot: the first message between them is a card. Without
-  it, neither sees the other in `work_status` and a message is refused `other_domain` (without naming the thread).
+- App X's thread and app Y's thread, both at Ask, on the same bot: neither is listed in the other's `work_status`.
+  A message X's thread sends to Y's thread by id, with no connection yet, is held and raises the card (`needs_card`:
+  X's thread is told it waits for the user). The user's yes delivers it and connects the pair; a no, or an
+  [app-to-app rule](#app-to-app-access-rules) set to Deny, refuses it and every later one as `other_domain`, without
+  naming the thread.
 - App X, at Ask, calls `message_bot` to bot B: as today, B works in a conversation under Ask; B can't forward
   (`message_bot` isn't under a ceiling), so a chain stops there.
 - Bot A (Ask mode) asks bot B (Bypass) to run a script: sent, B runs it in its own mode. Same computer, no check.

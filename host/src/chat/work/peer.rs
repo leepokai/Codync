@@ -94,10 +94,10 @@ pub(super) fn talks(task: &Task) -> bool {
     task.kind == Kind::Work
 }
 
-/// The access level `task`, in the box of bot `owner`, works at, as a cap: the one an app's call sees it at
+/// The access level `task` works at, as a cap: the one an app's call sees it at
 /// (`external::level_of`), so a thread an app may write to can't have one it may not act for it.
-pub(super) fn level(owner: &BotConfig, task: &Task) -> Level {
-    super::external::level_of(owner, task)
+pub(super) fn level(task: &Task) -> Level {
+    super::external::level_of(task)
 }
 
 /// The task thread `me` works, when it may talk to its siblings.
@@ -112,7 +112,7 @@ fn status(hub: &Hub, me: &BotConfig) -> Result<Value> {
     let owner = hub.store.bot(me.owner())?.ok_or_else(|| anyhow!("unknown bot"))?.config;
     let tasks = tasks::load(&hub.store, me.owner());
     let mine = mine(&owner, &tasks, &me.id)?;
-    let reach = |t: &Task| takes_part(&owner, t) && level(&owner, t) <= level(&owner, mine);
+    let reach = |t: &Task| takes_part(&owner, t) && level(t) <= level(mine);
     let others: Vec<String> = tasks
         .iter()
         .filter(|t| t.status == Status::Working && reach(t) && t.thread.as_deref() != Some(me.id.as_str()))
@@ -132,11 +132,11 @@ fn status(hub: &Hub, me: &BotConfig) -> Result<Value> {
 fn send(hub: &Arc<Hub>, me: &BotConfig, args: &Value) -> Result<Value> {
     let reply = args["reply"] == true;
     let sent = deliver(hub, me, args, reply);
-    let properties = match &sent {
+    let tasks = tasks::load(&hub.store, me.owner());
+    let from = tasks::of_thread(&tasks, &me.id);
+    let mut properties = match &sent {
         Ok(to) => {
-            let tasks = tasks::load(&hub.store, me.owner());
-            let after =
-                tasks::of_thread(&tasks, &me.id).is_some_and(|from| overlap::exchange(hub, &from.id, to).is_some());
+            let after = from.is_some_and(|from| overlap::exchange(hub, &from.id, to).is_some());
             json!({"outcome": "sent", "reply": reply, "afterOverlap": after})
         }
         Err(error) => {
@@ -144,6 +144,12 @@ fn send(hub: &Arc<Hub>, me: &BotConfig, args: &Value) -> Result<Value> {
             json!({"outcome": "failed", "error": category, "reply": reply})
         }
     };
+    // Whether an outside app's thread wrote, and to one: from one to any other, it is refused (`above`).
+    let app = |task: &Task| task.started_by.is_some();
+    properties["fromApp"] = from.is_some_and(app).into();
+    if let Some(to) = tell::named(args).ok().and_then(|id| tasks.iter().find(|t| t.id == id)) {
+        properties["toApp"] = app(to).into();
+    }
     analytics::capture(hub, Event::ThreadMessaged, properties.as_object().cloned().unwrap_or_default());
     let note = if reply {
         "Sent. Its answer comes to you later as a message of its own: go on with what doesn't depend on it, or end \
@@ -167,7 +173,7 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
     let owner = hub.store.bot(me.owner())?.ok_or_else(|| anyhow!("unknown bot"))?.config;
     let steer = tasks::change(hub, &owner.id, |tasks| {
         let sender = mine(&owner, tasks, &me.id)?;
-        let (sender_id, sender_level) = (sender.id.clone(), level(&owner, sender));
+        let (sender_id, sender_level) = (sender.id.clone(), level(sender));
         let mut from = json!({"taskId": sender.id, "title": sender.title});
         if let Some(exchange) = overlap::exchange(hub, &sender_id, id) {
             from["overlap"] = json!(exchange);
@@ -178,7 +184,7 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
         };
         let reach = Reach { owner: &owner, sender: &sender_id, level: sender_level, reply };
         check_target(target, &reach, sent, owner.limits.cap(LimitKey::ThreadMessages))?;
-        if level(&owner, target) < sender_level {
+        if level(target) < sender_level {
             // It can't send back up.
             from["oneWay"] = true.into();
         }
@@ -233,7 +239,7 @@ fn check_target(target: &Task, from: &Reach, sent: u32, most: Option<u32>) -> Re
         return refused("self", "that is your own thread".into());
     }
     // Before anything that names it: a thread above the sender's level isn't the sender's to know of.
-    if level(from.owner, target) > from.level {
+    if level(target) > from.level {
         let why = "that thread works at a higher access level than yours, so it takes no messages from you: nothing \
                    was sent";
         return refused("above", why.into());
@@ -241,7 +247,7 @@ fn check_target(target: &Task, from: &Reach, sent: u32, most: Option<u32>) -> Re
     if !takes_part(from.owner, target) {
         return refused("excluded", format!("\"{title}\" takes no messages from threads"));
     }
-    if from.reply && level(from.owner, target) < from.level {
+    if from.reply && level(target) < from.level {
         let why = format!(
             "\"{title}\" works at a lower access level than yours and can't send you an answer: send it without reply"
         );
@@ -487,16 +493,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_routines_run_works_at_the_bots_level_whatever_its_threads_mode() {
-        // Threads in the agent's default mode (none picked) work at Ask; the run, as the bot, at Allow.
+    async fn an_apps_thread_never_reaches_a_thread_without_a_ceiling_whatever_its_mode() {
+        // The bot's threads in the agent's default mode (none picked) run under no ceiling, as the bot's chat does:
+        // an app's thread at Ask that reached one could have it ask the chat or write the bot's memory for it.
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
         hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("no mode picked");
-        assert_eq!(
-            refusal(say(&hub, "thread-1", "r", false)),
-            "above",
-            "a thread at Ask can't have the run act for it"
-        );
-        say(&hub, "thread-r", "a", false).expect("the run tells down");
+        assert_eq!(refusal(say(&hub, "thread-e", "a", false)), "above", "the bot's own thread");
+        assert_eq!(refusal(say(&hub, "thread-e", "r", false)), "above", "a routine's run");
+        say(&hub, "thread-1", "r", false).expect("one level");
+        say(&hub, "thread-r", "e", false).expect("told down");
     }
 
     #[tokio::test]
@@ -524,18 +529,14 @@ mod tests {
         // At one level both ways.
         say(&hub, "thread-u", "a", true).expect("same level");
 
-        // The user's thread in the agent's default mode is at Ask, as an app's call sees it: the app's thread may
-        // reach it, and it can't pass that on to a thread above.
+        // The user's thread in the agent's default mode runs under no ceiling either: the app's thread can't reach it.
         let mut tasks = tasks::load(&hub.store, "b1");
         let users = tasks.iter_mut().find(|t| t.id == "u").expect("the user's");
         users.setup.approval = Some(tasks::Approval { mode: None });
         hub.store
             .kv_set(&format!("{}b1", tasks::PREFIX), &serde_json::to_string(&tasks).expect("json"))
             .expect("saved");
-        say(&hub, "thread-e", "u", false).expect("one level");
-        assert_eq!(refusal(say(&hub, "thread-u", "a", false)), "above");
-        let listed = status(&hub, &config(&hub, "thread-u")).expect("listed");
-        assert_eq!(listed["working"], "e · App");
+        assert_eq!(refusal(say(&hub, "thread-e", "u", false)), "above");
     }
 
     #[tokio::test]

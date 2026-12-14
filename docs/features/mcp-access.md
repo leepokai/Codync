@@ -56,9 +56,10 @@ its row and its bots, never the session's: an app given some bots lists and writ
 or cloud assistant, and writes to a cloud assistant or answers another computer only at `ask` or more for it.
 
 A thread keeps the level it was started at (`Task::started_by`): `work::access_of` turns it into the thread's
-per-turn ceiling, so a restart doesn't widen it. An app may act only on threads at or below its level. A thread the
-user started in a mode picked for it counts as Allow, one in its bot's as Ask, and a routine's run as Allow (it runs
-as the bot, with its `routines` and `team` tools), so only an app at Allow may write to one. Among a bot's threads an app's thread
+per-turn ceiling, so a restart doesn't widen it. An app may act only on threads at or below its level. Any other
+thread (the user's, the bot's own, a routine's run) runs under no ceiling, whatever its agent's mode, so it counts as
+Allow (`external::level_of`): only an app at Allow may write to one, since one that ran an Ask app's words could call
+the host tools its ceiling holds back (`ask_chat` to its chat, `edit_memory`) for it. Among a bot's threads an app's thread
 talks only to threads at its level or below ([who talks to whom](work.md#who-talks-to-whom)), so it can't have a
 thread above it act for it. **Approval cards are never answered through MCP**:
 `thread_pending` lists them so the app can tell the user, but only choice cards (`decision`) can be answered.

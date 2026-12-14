@@ -3470,6 +3470,115 @@ test('published live completions keep their order behind a newer catch-up bot ro
   assert.deepEqual(ids(), [], 'repeated publications do not reopen delivered notices')
 })
 
+for (const delivery of ['pending', 'already forwarded'] as const) {
+  test(`a buffered Island hide clears a pre-hide completion (${delivery}) without rewinding the roster`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+    const { store, connect, send } = storeWithStream(t)
+    const other = storeWithStream(t, undefined, 'other')
+    const { island, notice, publish } = await islandWithStores(t, store, other.store)
+    const row = (rev: number, completionReplyId: string | null, completionPublished = false, hidden = false) =>
+      ({ type: 'bot', completionPublished, bot: { id: 'a', rev, completionReplyId, hidden, name: `At ${rev}` } })
+    const reply = (id: string, rev: number) =>
+      ({ type: 'entry', entry: { ...restoredEntry(id, rev, id), data: { final: true, text: id } } })
+    await other.connect(200, 1, 'other-host')
+    other.update('a', 200, 'working', null)
+    await connect(100, 1)
+    send(row(100, null))
+    publish()
+    other.send(reply('before hide', 201))
+    other.send(row(202, 'before hide', true))
+
+    await connect(106, 3)
+    send({ type: 'icons' })
+    send(reply('before hide', 101))
+    const shown = row(106, 'before hide')
+    send(shown)
+    publish()
+    assert.equal(notice()?.ref, 'other/a', 'catch-up alone does not announce the pre-hide reply')
+
+    const completed = row(102, 'before hide', true)
+    const hidden = row(104, null, false, true)
+    send(completed)
+    assert.deepEqual(store.completionIdsFor(store.bots.get('a')!), ['before hide'])
+    if (delivery === 'already forwarded') {
+      publish()
+      assert.equal(notice()?.ref, 'stream/a')
+    }
+    send(hidden)
+    send(shown)
+    send(completed)
+    assert.equal(store.bots.get('a')?.rev, 106)
+    assert.equal(store.bots.get('a')?.hidden, false)
+    assert.equal(store.bots.get('a')?.name, 'At 106')
+    publish()
+    if (delivery === 'pending') assert.equal(notice()?.ref, 'other/a', 'an older reply is not forwarded after hide')
+    else assert.equal(notice(), null, 'an older reply cannot keep its already forwarded banner')
+    island.dismissNotice()
+
+    send(reply('after show', 107))
+    send(row(108, 'after show', true))
+    send(row(105, null, false, true))
+    publish()
+    assert.equal(notice()?.replyId, 'after show', 'a stale hide cannot retract the newer post-show reply')
+    assert.equal(store.bots.get('a')?.rev, 108)
+    island.dismissNotice()
+    send(row(109, 'after show'))
+    publish()
+    assert.equal(notice(), null, 'later metadata does not reopen the banner')
+  })
+}
+
+for (const mode of ['confirmed', 'metadata only', 'replaced', 'removed', 'hidden', 'other bot', 'other host'] as const) {
+  test(`explicit Island replay analytics: ${mode}`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+    const tracked: AnalyticsEvent[] = []
+    t.mock.method(analytics, 'track', (event: AnalyticsEvent) => { tracked.push(event) })
+    const replayCount = () => tracked.filter(({ event }) => event === 'island_replayed_completion_confirmed').length
+    const stream = storeWithStream(t)
+    const { store, connect, send, requests } = stream
+    const other = storeWithStream(t, undefined, 'other')
+    const { island, notice, publish } = await islandWithStores(t, store, other.store)
+    const final = (id: string, rev: number, botId = 'a') =>
+      ({ type: 'entry', entry: { ...restoredEntry(id, rev, id), botId, data: { final: true, text: id } } })
+    const row = (rev: number, completionReplyId: string | null, completionPublished = false, id = 'a', hidden = false) =>
+      ({ type: 'bot', completionPublished, bot: { id, rev, completionReplyId, hidden, unread: 0, name: `At ${rev}` } })
+    await connect(100, 1)
+    send(row(100, null))
+    await other.connect(100, 1, 'other-host')
+    other.send(row(100, null))
+    publish()
+
+    const replay = final('report', 101, mode === 'other bot' ? 'b' : 'a')
+    const snapshot = row(106, mode === 'replaced' ? 'replacement' : 'report', false, replay.entry.botId)
+    await connect(106, 3)
+    assert.deepEqual(requests, [0, 100])
+    send({ type: 'icons' })
+    send(replay)
+    send(snapshot)
+    publish()
+    assert.equal(notice(), null)
+    assert.equal(replayCount(), 0, 'a catch-up snapshot is not a confirmation')
+
+    const live = row(102, 'report', mode !== 'metadata only')
+    const target = mode === 'other host' ? other : stream
+    if (mode === 'other bot' || mode === 'other host') target.send(final('report', 101))
+    target.send(live)
+    if (mode === 'removed') send({ ...replay, entry: { ...replay.entry, rev: 107, data: { removed: true } } })
+    if (mode === 'hidden') send(row(104, null, false, 'a', true))
+    publish()
+    const announced = mode !== 'metadata only' && mode !== 'removed' && mode !== 'hidden'
+    assert.equal(notice()?.replyId ?? null, announced ? 'report' : null)
+    if (mode === 'confirmed' || mode === 'hidden') assert.equal(store.bots.get('a')?.rev, 106)
+    assert.equal(replayCount(), mode === 'confirmed' ? 1 : 0)
+    island.dismissNotice()
+    target.send(live)
+    target.send(row(108, 'report'))
+    publish()
+    assert.equal(notice(), null)
+    assert.equal(replayCount(), mode === 'confirmed' ? 1 : 0, 'duplicate events and later settings cannot increment the count')
+  })
+}
+
 for (const result of ['interrupted', 'late'] as const) {
   test(`a live Island completion behind the cursor retries after catch-up if the lookup is ${result}`, { timeout: 5000 }, async (t) => {
     const { store, island, notice, publish, connect, update, reply, reads, lookup, reconnect, ids, tracked } = await islandWithPendingReply(t)
@@ -4530,7 +4639,7 @@ for (const [placement, delivery] of [
     } })
     const rewind = publish('held')
     assert.deepEqual(rewind.bots[0]?.removedCompletionIds, ['removed-report'])
-    assert.deepEqual(store.removedCompletionIdsFor('member'), [], 'the publisher has sent the rewind')
+    assert.deepEqual(store.retractedCompletionIdsFor('member', 'removed'), [], 'the publisher has sent the rewind')
     assert.equal(island.summary.bots[0]?.removedCompletionIds, undefined, 'the Island has not received it yet')
     if (expired) t.mock.timers.tick(2)
     assert.equal(notice()?.text, queued ? 'newer-room-error' : expired ? 'older-room-error' : 'removed-report')

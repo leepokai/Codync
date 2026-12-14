@@ -38,14 +38,15 @@ export function publishIslandSummary(app: AppModel) {
   if (json === sent) return
   window.codync.island.setSummary(summary)
   sent = json
-  for (const { ref, completions, removedCompletionIds, directFailures, removedDirectFailureIds, roomFailures } of summary.bots) {
-    if (!completions?.length && !removedCompletionIds?.length && !directFailures?.length
+  for (const { ref, completions, removedCompletionIds, hiddenCompletionIds, directFailures, removedDirectFailureIds, roomFailures } of summary.bots) {
+    if (!completions?.length && !removedCompletionIds?.length && !hiddenCompletionIds?.length && !directFailures?.length
       && !removedDirectFailureIds?.length && !roomFailures?.length) continue
     const bot = parseRef(ref)
     const store = bot && app.store(bot.computerId)
     if (!store) continue
     for (const reply of completions ?? []) store.publishCompletion(bot.botId, reply.id)
     for (const id of removedCompletionIds ?? []) store.consumeCompletion(bot.botId, id)
+    for (const id of hiddenCompletionIds ?? []) store.consumeCompletion(bot.botId, id)
     for (const failure of directFailures ?? []) store.consumeDirectFailure(bot.botId, failure.id)
     for (const id of removedDirectFailureIds ?? []) store.consumeRemovedDirectFailure(bot.botId, id)
     for (const failure of roomFailures ?? []) store.consumeRoomFailure(bot.botId, failure.id)
@@ -78,7 +79,8 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     const reply = entry && islandReply([entry], messagePreview)
     return reply ? [reply] : []
   })
-  const removedCompletionIds = store.removedCompletionIdsFor(bot.id)
+  const removedCompletionIds = store.retractedCompletionIdsFor(bot.id, 'removed')
+  const hiddenCompletionIds = store.retractedCompletionIdsFor(bot.id, 'hidden')
   const removedDirectFailureIds = store.removedDirectFailureIdsFor(bot.id)
   const folder = folderName(bot, trNow)
   return {
@@ -95,6 +97,7 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     staleAwayPreview: staleAwayPreview && !rosterLine(bot, trNow) ? staleAwayPreview : undefined,
     completions,
     removedCompletionIds: removedCompletionIds.length ? removedCompletionIds : undefined,
+    hiddenCompletionIds: hiddenCompletionIds.length ? hiddenCompletionIds : undefined,
     reply: bot.completionReplyId === undefined ? islandReply(entries, messagePreview) : undefined,
     legacyStreamRev: bot.completionReplyId === undefined ? store.replayedThrough : undefined,
     backend: store.backendName(bot.backend),

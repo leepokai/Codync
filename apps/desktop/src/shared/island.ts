@@ -50,6 +50,7 @@ export interface IslandBot {
   /** Live replies since the last summary. Older hosts use the transcript fallback. */
   completions?: IslandReply[]
   removedCompletionIds?: string[]
+  hiddenCompletionIds?: string[]
   directFailures?: IslandFailure[]
   removedDirectFailureIds?: string[]
   roomFailures?: IslandRoomFailure[]

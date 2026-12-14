@@ -158,6 +158,8 @@ data class AppState(
     val threadHistoryEpoch: Int = 0,
     internal val threadHistoryRevision: Long = 0,
     internal val threadSendEvidence: Map<String, ThreadSendEvidence> = emptyMap(),
+    // Thread removals outlive the transcript while there are sends to settle.
+    internal val threadSendRemovals: Map<String, Map<String, Long>> = emptyMap(),
     /** The user's messages to a thread awaiting delivery, by task id; in memory only, like the transcript. */
     val threadSends: Map<String, List<PendingSend>> = emptyMap(),
     /** The computer's ended threads past the day its bots' `work` keeps, as far as the Threads list has read them; null until it does. */

@@ -99,6 +99,7 @@ like `recallQueued` and fills the box the same way.
 Text is saved exactly, including leading/trailing whitespace, blank lines and emoji.
 Each chat has its own draft. Switching chats or reopening the client restores its
 text and its attached files. Deleting a bot removes its drafts, files included.
+On iPhone, replaying a confirmed backup restore is not a deletion request: drafts and attachments stay on the phone.
 
 Desktop stores text in a versioned localStorage record per account context and
 computer, independently of transcript caches. iOS uses its account-scoped

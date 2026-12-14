@@ -33,8 +33,11 @@ extension BotStore {
     }
 
     func receiveLiveThreadEntry(_ entry: Entry, thread: String) {
-        guard entry.botId == thread, putThreadEntry(entry, thread: thread) else { return }
+        guard entry.botId == thread, !threadEntryWasRemoved(entry), putThreadEntry(entry, thread: thread) else { return }
         if entry.data.removed == true {
+            if threadEntries[thread]?.contains(where: { $0.id.hasPrefix("local-") }) == true {
+                threadSendRemovals[thread, default: [:]][entry.id] = entry.rev
+            }
             revokeLiveThreadReceipt(for: entry)
             return
         }
@@ -53,17 +56,28 @@ extension BotStore {
         // Removals can omit the nonce; the ledger keeps the identity even if the transcript was pruned.
         guard let nonce = threadSendEvidence.first(where: { _, evidence in
             guard case let .live(thread, id, revision) = evidence else { return false }
-            return thread == entry.botId && id == entry.id && revision <= entry.rev
+            return thread == entry.botId && id == entry.id && revision < entry.rev
         })?.key else { return }
         threadSendEvidence[nonce] = nil
         captureAnalytics(.threadSendReceiptRevoked)
     }
 
     func dropThreadEntry(_ id: String, thread: String) {
-        if let nonce = threadEntries[thread]?.first(where: { $0.id == id })?.data.clientNonce, id == Entry.localId(nonce) {
-            threadSendEvidence[nonce] = nil
-        }
+        let local = threadEntries[thread]?.first(where: { $0.id == id })?.data.clientNonce
         threadEntries[thread]?.removeAll { $0.id == id }
+        if let nonce = local, id == Entry.localId(nonce) {
+            threadSendEvidence[nonce] = nil
+            if threadEntries[thread]?.contains(where: { $0.id.hasPrefix("local-") }) != true {
+                threadSendRemovals[thread] = nil
+            }
+        }
+    }
+
+    func threadEntryWasRemoved(_ entry: Entry) -> Bool {
+        if let revision = threadSendRemovals[entry.botId]?[entry.id], revision > entry.rev { return true }
+        return threadEntries[entry.botId]?.contains {
+            $0.id == entry.id && $0.botId == entry.botId && $0.data.removed == true && $0.rev > entry.rev
+        } == true
     }
 
     /// A message for a task's thread, with its files as in the chat: in its transcript at once, then as the computer
@@ -101,13 +115,18 @@ extension BotStore {
                                                  taskId: thread.taskId, expectedThreadId: thread.threadId, guarded: guarded)
                 }
                 guard holdsThreadSend(local) else { return }
-                if epoch == threadHistoryEpoch {
+                let reset = epoch != threadHistoryEpoch
+                let removed = !reset && e.botId == local.botId && (e.data.removed == true || threadEntryWasRemoved(e))
+                if !reset && !removed {
                     confirmThreadSend(local, nonce: nonce)
                     putThreadEntry(e, thread: thread.threadId)
-                } else if !confirmLiveThreadReceipt(local, nonce: nonce) {
-                    local.data.status = "failed"
-                    putThreadEntry(local, thread: thread.threadId)
-                    captureAnalytics(.threadSendReplyDiscardedAfterReset)
+                } else {
+                    if removed && e.data.removed == true { receiveLiveThreadEntry(e, thread: thread.threadId) }
+                    if !confirmLiveThreadReceipt(local, nonce: nonce) {
+                        local.data.status = "failed"
+                        putThreadEntry(local, thread: thread.threadId)
+                        captureAnalytics(reset ? .threadSendReplyDiscardedAfterReset : .threadSendReplySupersededByRemoval)
+                    }
                 }
             } catch {
                 guard holdsThreadSend(local), !confirmLiveThreadReceipt(local, nonce: nonce) else { return }

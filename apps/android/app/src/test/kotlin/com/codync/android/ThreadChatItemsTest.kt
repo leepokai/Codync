@@ -110,7 +110,9 @@ class ThreadChatItemsTest {
         val open = state.copy(threadEntries = mapOf("thread-1" to listOf(removed)))
 
         assertEquals(open, open.receivingThreadEvents(listOf(event)))
-        assertEquals(state, state.receivingThreadEvents(listOf(event, MirrorEvent.ThreadEntryChanged("thread-1", removed))))
+        val batched = state.receivingThreadEvents(listOf(event, MirrorEvent.ThreadEntryChanged("thread-1", removed)))
+        assertEquals(state.threadSends, batched.threadSends)
+        assertEquals(state.threadSendEvidence, batched.threadSendEvidence)
     }
 
     @Test fun `removing an in flight receipt before a failed reply keeps its text and files`() {
@@ -140,6 +142,49 @@ class ThreadChatItemsTest {
             val confirmedAgain = revoked.receivingThreadEvents(listOf(MirrorEvent.ThreadEntryChanged(thread, receipt.copy(rev = 127))))
             assertEquals(emptyList<PendingSend>(), finish(confirmedAgain))
         }
+    }
+
+    @Test fun `a successful reply cannot confirm a thread row removed at a higher revision`() {
+        val thread = "thread-1"
+        val task = "task-1"
+        val send = PendingSend("n1", "b", "Original", 40, expectedThreadId = thread,
+            files = listOf(OutgoingFile("report-path", "report.bin", 3)))
+        val receipt = entry("saved", 40, "user", data = buildJsonObject { put("clientNonce", send.nonce) }).copy(rev = 125)
+        val removed = receipt.copy(rev = 126, data = buildJsonObject { put("removed", true) })
+        val state = AppState(Computer("fixture", "Studio", "fixture"), threadEntries = mapOf(thread to emptyList()))
+            .holdingThreadSend(task, send)
+        val observed = state.receivingThreadEvents(listOf(MirrorEvent.ThreadEntryChanged(thread, receipt)))
+        val unrelated = observed.receivingThreadEvents(listOf(
+            MirrorEvent.ThreadEntryChanged(thread, removed.copy(rev = 124)),
+            MirrorEvent.ThreadEntryChanged(thread, removed.copy(id = "another-row")),
+            MirrorEvent.ThreadEntryChanged("another-thread", removed.copy(botId = "another-thread")),
+            MirrorEvent.ThreadEntryChanged(thread, removed.copy(botId = "wrong-owner")),
+        ))
+        fun finish(current: AppState, reply: Entry = receipt) =
+            current.finishingThreadSend(task, send.nonce, state.threadHistoryEpoch, ThreadSendOutcome.Sent(reply))
+
+        assertEquals(emptyMap<String, List<PendingSend>>(), finish(unrelated).threadSends)
+        val removal = listOf(MirrorEvent.ThreadEntryChanged(thread, removed))
+        val revoked = observed.receivingThreadEvents(removal)
+        for (current in listOf(revoked, revoked.copy(threadEntries = emptyMap()), state.receivingThreadEvents(removal))) {
+            val failed = finish(current)
+            assertEquals(listOf(send.copy(status = SendStatus.Failed)), failed.threadSends[task])
+            assertEquals(current.threadEntries, failed.threadEntries)
+            val retry = failed.holdingThreadSend(task, send)
+            assertEquals(failed, finish(retry, removed))
+            val fresh = finish(retry, receipt.copy(rev = 127))
+            assertEquals(emptyMap<String, List<PendingSend>>(), fresh.threadSends)
+            assertEquals(emptyMap<String, Map<String, Long>>(), fresh.threadSendRemovals)
+        }
+
+        val freshLive = revoked.receivingThreadEvents(listOf(MirrorEvent.ThreadEntryChanged(thread, receipt.copy(rev = 127))))
+        assertEquals(emptyMap<String, List<PendingSend>>(), finish(freshLive).threadSends)
+        val restored = revoked.resetConversationHistory(100)
+        assertEquals(emptyMap<String, Map<String, Long>>(), restored.threadSendRemovals)
+        val retryAfterReset = finish(restored).holdingThreadSend(task, send)
+        assertEquals(emptyMap<String, List<PendingSend>>(),
+            retryAfterReset.finishingThreadSend(task, send.nonce, restored.threadHistoryEpoch,
+                ThreadSendOutcome.Sent(receipt.copy(rev = 99))).threadSends)
     }
 
     @Test fun `a chat already at its start can page past the restored catch-up`() = runBlocking {

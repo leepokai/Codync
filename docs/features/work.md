@@ -286,10 +286,13 @@ chat's own queue: nothing here is a second copy of it.
   They use the [strict methods](../reference/compatibility.md) for the send and every upload chunk. If the task moved
   or the host doesn't support safe retries, the text and files stay with the failed message (in the terminal, in the
   composer). An edited draft is a new send.
+  On iPhone and Android, the app keeps the retry text and attachments when a newer removal supersedes a send reply.
+  The app remembers the removal of the same thread entry, even after unloading the transcript, until the send settles
+  or thread history resets.
 - **Starting work from a plan.** The host handles `/start` without sending it to the agent. Under the box lock it
   uses the plan task's current thread, checks any `expectedThreadId`, and picks that thread's latest plan and the
-  task's working folder. If the expected thread no longer matches, it saves no command and queues no work. A Start
-  Work card answer is tied to the card's own thread; starting from the card uses the version it names.
+  task's working folder. A changed thread returns an error before the host saves the command or queues work. A
+  Start Work card answer stays tied to the card's thread and saved plan version.
 - **While the thread's turn runs** the entry is `status: queued`, as in a chat, and leaves as `threadEntry` events like
   the rest of the transcript. **`steer {botId, taskId, entryId}`** sends it now: into the running turn where the
   agent can (`_session/steering`), else the turn is stopped for it. **`unqueue {botId, taskId, entryId}`** takes it

@@ -17,12 +17,12 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Codex bot 設成「問我」時照 Codex 自己的模式開始；Codex 的選擇題和使用工具前的詢問會出現成卡片。
 - Artifact 的關閉和分享改為玻璃按鈕。
 - 修正 / 指令訊息換行縮排錯位。
-- 備份還原或需要更新 Host 時，App 會保留未確認的 thread 訊息和附件。
+- 移除未確認的 thread 訊息、還原備份或需更新 Host 時，App 會保留訊息和附件。
 ### en-US
 - Hold and drag fallbacks. Delete per row. In use follows the agent.
-- Restores show edits and approvals. Pending text and files survive restore or Host update.
-- On Mac/Linux, sandboxed read-only plans and /side show request cards. Antigravity plans save.
-- Message or rename routine runs. Change model or permissions.
+- Restores show edits and approvals. Pending text/files survive removal, restore or Host updates.
+- Sandboxed read-only plans and /side show cards on Mac/Linux. Antigravity plans save.
+- Message or rename routine runs, or change model or permissions.
 - Antigravity adds Turbo. Auto-approval ends.
 - Codex Ask me uses native mode with question and approval cards.
 - Glass Close/Share in artifacts.

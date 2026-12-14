@@ -8,6 +8,7 @@ extension BotStore {
         var hostId: String?
         var rev: Int64
         var chatHistoryRevision: Int64?
+        var restoringRoster: Set<String>?
         var bots: [Bot]
         var entries: [Entry]
         var icons: [String: CustomIcon]?
@@ -42,6 +43,8 @@ extension BotStore {
         hostId = cache.hostId
         rev = cache.rev
         chatHistoryRevision = cache.chatHistoryRevision ?? 0
+        restoringRoster = cache.restoringRoster
+        if restoringRoster != nil { refetched = [] }
         bots = Dictionary(cache.bots.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         entries = Dictionary(grouping: cache.entries.map(Self.afterRelaunch), by: \.botId)
         applyIcons(cache.icons ?? [:])
@@ -78,7 +81,7 @@ extension BotStore {
         let cachedBots = bots.values.map { bot in var bot = bot; bot.customIcon = nil; return bot }
         // Saved partway through a refetch, the cache says so: the next launch begins it again.
         let stamp = refetched == nil ? cacheStamp ?? "" : ""
-        let cache = Cache(stamp: stamp, hostId: hostId, rev: rev, chatHistoryRevision: chatHistoryRevision,
+        let cache = Cache(stamp: stamp, hostId: hostId, rev: rev, chatHistoryRevision: chatHistoryRevision, restoringRoster: restoringRoster,
                           bots: cachedBots, entries: kept, icons: icons,
                           botThreadStatus: knownBotThreadStatus, olderThreads: olderThreads.shown)
         if let data = try? JSONEncoder().encode(cache) {

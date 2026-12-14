@@ -14,6 +14,8 @@ import Testing
     }
     await rig.remote.holdHistory(1)
     try await rig.start()
+    await rig.remote.emit(botEvent("only-later", name: "Not in the backup", rev: 199))
+    try #require(await until { store.bots["only-later"] != nil })
     let page = Task { await store.loadOlder("b") }
     try #require(await until { await rig.remote.historyRequests == [201] })
     await rig.remote.answerHistory(0, with: approvalPage("Edited later", rev: 290))
@@ -40,24 +42,29 @@ import Testing
     reopened.requestCard(of: "b", task: task)
     let request = reopened.cardRequest?.id
 
-    let expected: [AnalyticsEvent] = restoredRev >= 201 ? [.chatPageRestoreReset] : []
-    let hello = #"{"type":"hello","hostId":"h1","rev":\#(restoredRev),"catchUp":1}"#
+    let expected: [AnalyticsEvent] = restoredRev >= 201 ? [.chatPageRestoreReset] : [.chatStreamRestoreRestart]
+    let hello = #"{"type":"hello","hostId":"h1","rev":\#(restoredRev),"catchUp":2}"#
     await remote.emit(hello)
     try #require(await until { await remote.eventSubscriptionCount == 2 })
     #expect(reported == expected)
     #expect(reopened.requestedSince == 0)
+    #expect(reopened.bots.isEmpty)
     #expect(reopened.chat("b").map(\.id) == ["local-unsent"])
     #expect(reopened.cardRequestLookup(for: "b") == nil)
     #expect(reopened.cardRequest?.id == request)
     #expect(reopened.selection == "b")
     await remote.emit(hello)
     await remote.emit(#"{"type":"entry","entry":\#(approval("Before the edit", rev: 2))}"#)
+    await remote.emit(#"{"type":"bot","bot":{"id":"b","name":"Saved bot","rev":3,"work":[{"id":"t","title":"Work","status":"needsYou","thread":"th","card":{"id":"approval"}}]}}"#)
     try #require(await until { reopened.rosterIsCurrent })
+    #expect(reopened.bots.keys.sorted() == ["b"])
+    #expect(reopened.bots["b"]?.name == "Saved bot")
+    #expect(reopened.selection == "b")
     #expect(reopened.chat("b").map(\.id) == ["approval", "local-unsent"])
     #expect(reopened.chat("b").first?.data.title == "Before the edit")
-    #expect(reopened.rev == 2)
+    #expect(reopened.rev == 3)
     #expect(reopened.cardRequestLookup(for: "b") != nil)
-    #expect(reported == expected)
+    #expect(reported == expected + [.botRosterPrunedAfterRestore])
 }
 
 @MainActor @Test func aMountedThreadRetriesItsOlderApprovalOnlyAfterTheNewStreamCatchesUp() async throws {
@@ -97,27 +104,74 @@ import Testing
     #expect(await remote.historyRequests == [201, 201])
 }
 
-@MainActor @Test func anOldCursorResubscribesAndLoadsTheRestoredChat() async throws {
+@MainActor @Test func anOldCursorResubscribesAndRebuildsTheRosterWithoutDroppingLocalWork() async throws {
     var reported: [AnalyticsEvent] = []
-    let rig = ApprovalHistoryRig(captureAnalytics: { reported.append($0) })
+    let rig = ApprovalHistoryRig(accountID: UUID().uuidString, captureAnalytics: { reported.append($0) })
     let store = rig.store
-    defer { store.retire() }
+    defer { store.retire(); store.storage.erase() }
     try await rig.start()
     #expect(store.chatHistoryRevision == 0)
     store.upsert(Entry(id: "backup", seq: 49, botId: "b", rev: 200, kind: "agent", turn: 1,
                        data: EntryData(text: "Edited later"), createdAt: 1, updatedAt: 1))
     store.upsert(Entry(id: "local-unsent", seq: .max, botId: "b", rev: 0, kind: "user", turn: 0,
                        data: EntryData(text: "Unsent", status: "failed"), createdAt: 1, updatedAt: 1))
+    await rig.remote.emit(botEvent("gone", name: "Not in the backup", rev: 202))
+    try #require(await until { store.bots["gone"] != nil })
+    store.selection = "gone"
+    store.setComposerDraft("Unsent draft", for: "gone")
+    let file = OutgoingFile(name: "draft.bin", data: Data([1, 2, 3]))
+    store.addComposerFiles([file], for: "gone")
+    let fileURL = store.storage.draftFilesFolder(store.computer.id).appending(path: file.id.uuidString)
+    try #require(await until { FileManager.default.fileExists(atPath: fileURL.path()) })
+    let local = Entry(id: "local-retry", seq: .max, botId: "gone", rev: 0, kind: "user", turn: 0,
+                      data: EntryData(text: "Retry this", status: "failed", clientNonce: "retry"), createdAt: 1, updatedAt: 1)
+    store.upsert(local)
+    store.outgoingFiles["retry"] = [file]
+    var rosterWasCleared = false
+    var removed: [String] = []
+    store.onRosterChanged = { rosterWasCleared = rosterWasCleared || store.bots.isEmpty }
+    store.onBotDeleted = { id, elsewhere in
+        #expect(!elsewhere)
+        removed.append(id)
+    }
 
-    try await rig.reconnect(restoredRev: 50, count: 2)
+    try await rig.reconnect(restoredRev: 50, count: 4)
     #expect(store.chat("b").map(\.id) == ["local-unsent"])
+    #expect(rosterWasCleared)
+    #expect(store.selection == "gone", "wait until the replacement roster is known")
+    do {
+        let partial = BotStore(computer: store.computer, storage: store.storage) { _ in rig.remote }
+        defer { partial.retire() }
+        #expect(partial.bots.isEmpty)
+        #expect(partial.rev == 0)
+        #expect(partial.restoringRoster == Set(["b", "gone"]))
+        #expect(partial.chat("gone") == [local])
+    }
+    await rig.remote.emit(#"{"type":"entry","entry":{"id":"removed-message","botId":"b","seq":47,"rev":47,"kind":"user","turn":1,"data":{"clientNonce":"unsent","removed":true},"createdAt":1,"updatedAt":1}}"#)
+    await rig.remote.emit(#"{"type":"bot","bot":{"id":"gone","deleted":true,"rev":48}}"#)
     await rig.entry("backup", seq: 49)
     await rig.bot(rev: 50)
     try #require(await until { store.rosterIsCurrent })
     #expect(store.chat("b").map(\.id) == ["backup", "local-unsent"])
     #expect(store.chat("b").first?.data.text == "Reply")
+    #expect(store.bots.keys.sorted() == ["b"])
+    #expect(store.selection == nil)
+    #expect(removed == ["gone"])
+    #expect(store.chat("gone") == [local])
+    #expect(store.outgoingFiles["retry"]?.first?.data == file.data)
+    #expect(store.composerDraft(for: "gone") == "Unsent draft")
+    #expect(store.composerFiles(for: "gone").first?.data == file.data)
     #expect(store.rev == 50)
-    #expect(reported == [.chatStreamRestoreRestart])
+    #expect(reported == [.chatStreamRestoreRestart, .botRosterPrunedAfterRestore])
+
+    store.saveCache()
+    let reopened = BotStore(computer: store.computer, storage: store.storage) { _ in rig.remote }
+    defer { reopened.retire() }
+    #expect(reopened.bots.keys.sorted() == ["b"])
+    #expect(reopened.chat("gone") == [local])
+    #expect(reopened.composerDraft(for: "gone") == "Unsent draft")
+    #expect(reopened.composerFiles(for: "gone").first?.data == file.data)
+    #expect(try Data(contentsOf: fileURL) == file.data)
 }
 
 @MainActor @Test func aReplacementHostReplaysFromZeroWithoutReportingARestore() async throws {
@@ -153,7 +207,7 @@ import Testing
     let scrolling = Task { await store.loadOlder("b") }
     try #require(await until { await remote.historyRequests == [201, 201] })
 
-    try await rig.reconnect(restoredRev: 50, count: 1)
+    try await rig.reconnect(restoredRev: 50, count: 2)
     #expect(store.threadHistoryEpoch != before.epoch)
     #expect(store.chat("b").isEmpty, "the old rows belong to the retired database revision")
     #expect(store.cardRequestLookup(for: "b") == nil)

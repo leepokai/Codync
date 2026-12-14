@@ -15,6 +15,7 @@ extension BotStore {
         defer { if !Task.isCancelled { historyStream = nil } }
         while !Task.isCancelled {
             do {
+                let knownCursor = rev
                 try await refreshHello(client)
                 guard !Task.isCancelled, !retired else { return }
                 if mismatch != nil {
@@ -25,6 +26,7 @@ extension BotStore {
                     continue
                 }
                 // A refetch the link cut short starts over: only one whole catch-up says what the computer still has.
+                if restoringRoster != nil { clearRestoredMirror() }
                 if refetched != nil { refetchAll() }
                 requestedSince = rev
                 // A page accepted later can be ahead of this stream's hello without a restore.
@@ -36,7 +38,7 @@ extension BotStore {
                     guard !Task.isCancelled, !retired else { return }
                     setConnection(.online)
                     backoff = 1
-                    apply(event, knownHistoryRevision: knownHistoryRevision, knownThreadRevision: knownThreadRevision)
+                    apply(event, knownCursor: knownCursor, knownHistoryRevision: knownHistoryRevision, knownThreadRevision: knownThreadRevision)
                     // An event that restarted the stream leaves the refetch to the new one.
                     guard !Task.isCancelled else { return }
                     if case let .hello(_, _, _, _, _, _, catchUp) = event {
@@ -130,7 +132,7 @@ extension BotStore {
         if new != hostVersion { Motion.animate { hostVersion = new } }
     }
 
-    private func apply(_ event: HostEvent, knownHistoryRevision: Int64, knownThreadRevision: Int64) {
+    private func apply(_ event: HostEvent, knownCursor: Int64, knownHistoryRevision: Int64, knownThreadRevision: Int64) {
         switch event {
         case let .icons(icons, revision):
             applyIcons(icons, revision: revision)
@@ -138,20 +140,26 @@ extension BotStore {
             let sameHost = hostId == id
             let historyRewound = sameHost && hostRev < knownHistoryRevision
             let streamRewound = hostRev < requestedSince
+            let cursorRewound = sameHost && hostRev < max(knownCursor, requestedSince)
+            let restored = historyRewound || cursorRewound
             let threadHistoryRewound = sameHost && hostRev < knownThreadRevision
             if let hostId, hostId != id {
                 // Different host database: start over.
                 resetMirror()
             }
             hostId = id
-            if historyRewound || streamRewound {
-                if historyRewound {
-                    if !streamRewound && refetched == nil { captureAnalytics(.chatPageRestoreReset) }
-                } else if sameHost {
-                    captureAnalytics(.chatStreamRestoreRestart)
+            if restored || streamRewound {
+                if restored {
+                    if restoringRoster == nil {
+                        captureAnalytics(cursorRewound ? .chatStreamRestoreRestart : .chatPageRestoreReset)
+                        restoringRoster = Set(bots.keys)
+                    }
+                    clearRestoredMirror()
+                } else {
+                    dropSyncedChatEntries()
                 }
-                dropSyncedChatEntries()
                 refetchAll()
+                if restored { saveCache() }
                 if requestedSince != 0 {
                     // The current catch-up won't replay pre-cursor rows from the backup.
                     scheduleSave()
@@ -165,7 +173,7 @@ extension BotStore {
             // A run that ended while this app was away is no news: only changes seen live are.
             resyncAgentSetups(setups ?? [])
             runsSetups = setups != nil
-            if !historyRewound {
+            if !restored {
                 if artifacts.details.values.contains(where: { ($0.rev ?? 0) > hostRev }) { resetArtifacts() }
                 if threadHistoryRewound {
                     resetThreadHistory()
@@ -185,15 +193,20 @@ extension BotStore {
             if bot.unseen > 0 { acknowledgeVisibleConversations(bot.id) }
             acknowledgeVisibleThreads(of: bot)
         case let .botDeleted(id, r):
-            let elsewhere = deletedHere.remove(id) == nil
-            removeComposerDrafts(for: id)
             bots[id] = nil
-            entries[id] = nil
+            let elsewhere = deletedHere.remove(id) == nil
+            let restoring = restoringRoster != nil
+            if restoring {
+                // This deletion is part of the backup, not a request to discard this phone's work.
+                entries[id] = entries[id]?.filter { $0.id.hasPrefix("local-") }
+            } else {
+                removeComposerDrafts(for: id)
+                entries[id] = nil
+            }
             dropEndedThreads()
             windowFloors[id] = nil
             bump(r)
-            if selection == id { selection = nil }
-            onBotDeleted?(id, elsewhere)
+            if !restoring { botWentAway(id, elsewhere: elsewhere) }
             onRosterChanged?()
         case let .entry(e):
             if Self.isOutsideLoadedWindow(e, floor: windowFloors[e.botId], held: entries[e.botId]?.contains { $0.id == e.id } == true) {
@@ -280,9 +293,25 @@ extension BotStore {
         windowFloors = [:]
         screen = nil
         refetched = nil
+        restoringRoster = nil
         workflows = []
         deletedWorkflows = []
         saveCache()
+    }
+
+    private func clearRestoredMirror() {
+        historyStream = nil
+        dropSyncedChatEntries()
+        resetOlderThreads(forget: true)
+        if !bots.isEmpty {
+            bots = [:]
+            onRosterChanged?()
+        }
+    }
+
+    private func botWentAway(_ id: String, elsewhere: Bool) {
+        if selection == id { selection = nil }
+        onBotDeleted?(id, elsewhere)
     }
 
     private func dropSyncedChatEntries() {
@@ -303,6 +332,7 @@ extension BotStore {
     private func resetThreadHistory() {
         if threadSendEvidence.values.contains(.history) { captureAnalytics(.threadSendHistoryObservationReset) }
         threadSendEvidence.removeAll()
+        threadSendRemovals.removeAll()
         threadHistoryRevision = 0
         threadHistoryEpoch += 1
         threadEntries = threadEntries.mapValues { $0.filter { $0.id.hasPrefix("local-") } }.filter { !$0.value.isEmpty }
@@ -334,6 +364,13 @@ extension BotStore {
     /// This stream's catch-up is over: what was cut short is dropped, and the roster matches the host.
     private func finishCatchUp() {
         finishRefetch()
+        if let restoring = restoringRoster {
+            restoringRoster = nil
+            let gone = restoring.subtracting(bots.keys)
+            for id in gone { botWentAway(id, elsewhere: false) }
+            if !gone.isEmpty { captureAnalytics(.botRosterPrunedAfterRestore) }
+            scheduleSave()
+        }
         historyStream = UUID()
         // `rosterIsCurrent` turned true even if no bot changed.
         onRosterChanged?()
@@ -377,7 +414,7 @@ extension BotStore {
             list[i] = e
         } else {
             // Replace the optimistic copy of a message we sent.
-            if e.kind == "user", let nonce = e.data.clientNonce, !nonce.isEmpty {
+            if e.kind == "user", e.data.removed != true || restoringRoster == nil, let nonce = e.data.clientNonce, !nonce.isEmpty {
                 list.removeAll { $0.id == "local-\(nonce)" }
             }
             if let last = list.last, last.seq > e.seq, e.seq > 0 {

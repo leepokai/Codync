@@ -87,6 +87,8 @@ public final class BotStore {
     var threadHistoryEpoch = 0
     @ObservationIgnored var threadHistoryRevision: Int64 = 0
     @ObservationIgnored var threadSendEvidence: [String: ThreadSendEvidence] = [:]
+    // Thread removals outlive the transcript while there are sends to settle.
+    @ObservationIgnored var threadSendRemovals: [String: [String: Int64]] = [:]
     /// Ended threads older than the bots' `work` carries, as far as the Threads list paged them (`BotStore+OlderThreads`).
     public internal(set) var olderThreads = OlderThreadList()
     /// Moved on when the older threads start over (a new `hello`, another keep choice): a page asked before is dropped.
@@ -203,6 +205,8 @@ public final class BotStore {
     var rewound = false
     /// While everything is fetched again (`refetchAll`): the entries the computer has sent since it began.
     var refetched: Set<String>?
+    /// Before a confirmed restore: bot ids to reconcile after a complete replay from zero.
+    var restoringRoster: Set<String>?
     /// Events stayed undecodable after the rewind.
     var unreadable = false
     /// This app's marketing version, compared with the host's `minApp`.

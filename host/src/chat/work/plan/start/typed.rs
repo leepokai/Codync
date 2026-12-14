@@ -367,9 +367,12 @@ mod tests {
     use crate::chat::work::plan::plan_task;
     use crate::chat::work::plan::tests::{durable_plan_fixture, plan_with_start_card, save_unsettled_choice};
 
-    #[tokio::test]
-    async fn work_notices_survive_a_crash_at_typed_choice_commit_without_replay() {
-        let (dir, open) = durable_plan_fixture();
+    #[test]
+    fn work_notices_survive_a_crash_at_typed_choice_commit_without_replay() {
+        durable_plan_fixture(check_work_notices_after_typed_choice_commit);
+    }
+
+    async fn check_work_notices_after_typed_choice_commit(dir: &std::path::Path, open: &dyn Fn() -> Arc<Hub>) {
         let hub = open();
         let (thread, card) = plan_with_start_card(&hub);
         let mut owner = hub.store.bot("b1").unwrap().unwrap().config;
@@ -444,6 +447,5 @@ mod tests {
             assert_eq!(*first_reports.get_or_insert_with(|| observed.clone()), observed);
             next.shutdown().await;
         }
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }

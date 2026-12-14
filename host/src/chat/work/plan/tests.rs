@@ -122,19 +122,26 @@ async fn a_nonce_retry_settles_the_saved_choice_not_the_replacement_text() {
     assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().started.len(), 1);
 }
 
-pub(super) fn durable_plan_fixture() -> (std::path::PathBuf, impl Fn() -> Arc<Hub>) {
+pub(super) fn durable_plan_fixture(test: impl AsyncFnOnce(&std::path::Path, &dyn Fn() -> Arc<Hub>)) {
     let dir = std::env::temp_dir().join(format!("codync-plan-choice-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
-    let fixture = dir.clone();
-    (dir, move || {
-        let identity = Identity::load_or_create(&fixture).unwrap();
-        Hub::new(Store::open(&fixture.join("test.db")).unwrap(), "test".into(), identity, "token".into(), 0)
-    })
+    let open = || {
+        let identity = Identity::load_or_create(&dir).unwrap();
+        Hub::new(Store::open(&dir.join("test.db")).unwrap(), "test".into(), identity, "token".into(), 0)
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(test(&dir, &open));
+    // Startup watchers hold the store until the test runtime stops.
+    drop(runtime);
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
-#[tokio::test]
-async fn a_settlement_write_failure_defers_only_that_choice_until_the_next_host_start() {
-    let (dir, open) = durable_plan_fixture();
+#[test]
+fn a_settlement_write_failure_defers_only_that_choice_until_the_next_host_start() {
+    durable_plan_fixture(check_settlement_write_failure);
+}
+
+async fn check_settlement_write_failure(dir: &std::path::Path, open: &dyn Fn() -> Arc<Hub>) {
     let hub = open();
     hub.analytics.set_enabled(&hub.store, false).unwrap();
     let (thread, card) = plan_with_start_card(&hub);
@@ -218,10 +225,6 @@ async fn a_settlement_write_failure_defers_only_that_choice_until_the_next_host_
     assert!(second.has_actor(&thread.id));
     assert_eq!(sends.load(std::sync::atomic::Ordering::Relaxed), 1);
     second.shutdown().await;
-    drop(db);
-    drop(first);
-    drop(second);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[tokio::test]

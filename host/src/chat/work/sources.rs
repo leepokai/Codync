@@ -311,18 +311,20 @@ fn routine_result(hub: &Hub, bot: &str, task: &Task, run: &str) -> Result<()> {
         let turn = line.map_or_else(|| hub.store.max_turn(bot), |line| line.turn);
         let data = json!({"text": text, "final": true, "author": bot});
         // Once: a host restart between this and the run's saved outcome sends the result again.
-        let (reply, _) =
+        let (reply, inserted) =
             hub.add_entry_once(&routines::reply_id(run), &Lane::main(bot), EntryKind::Agent, turn, &data)?;
-        Some(reply.id)
+        Some((reply.id, inserted))
     } else {
         None
     };
     let ran = routines::Ran { timed_out: task.failure == Some(Failure::TimedOut), thread: task.thread.as_deref() };
     let saved_status = hub.routines.complete(hub, run, status, detail, text, &ran)?;
-    if saved_status == Run::Succeeded
-        && let Some(reply) = reply
-    {
-        hub.set_runtime(bot, |runtime| runtime.completion_reply_id = Some(reply));
+    if let Some((reply, inserted)) = reply {
+        if saved_status == Run::Succeeded {
+            hub.set_runtime(bot, |runtime| runtime.completion_reply_id = Some(reply));
+        } else if inserted {
+            analytics::capture(hub, Event::RoutineCompletionPreviewSuppressed, serde_json::Map::new());
+        }
     }
     Ok(())
 }
@@ -473,6 +475,9 @@ mod tests {
             assert_eq!(json!(hub.routines.run(run).unwrap()), saved, "replay keeps the saved outcome");
             assert_eq!(hub.bot_value_for_test("b1")["completionReplyId"], routines::reply_id("success"), "{run}");
         }
+        let events = hub.analytics.take_events();
+        let suppressed = events.iter().filter(|event| event["event"] == "routine_completion_preview_suppressed");
+        assert_eq!(suppressed.count(), 1, "only the first conflicting reply counts");
 
         routines::start(&hub);
         let failure = tokio::time::timeout(Duration::from_secs(5), async {

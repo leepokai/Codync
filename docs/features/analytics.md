@@ -109,6 +109,11 @@ parked thread draft**. Count daily unique users (UTC) of `tui_parked_thread_draf
 in `env = main` and `app = tui`, broken down by `app_version`. The event counts a confirmed restore
 that kept at least one parked draft available.
 
+For #606's routine preview, name the insight **Fixed in 2.63.0: Routine preview showed after an
+unsuccessful run**. Count daily unique production users (UTC) of `routine_completion_preview_suppressed`
+by `app_version`. For typed Start Work choices, use **Fixed in 2.63.0: Typed Start Work choice went
+unapplied** with `plan_start_choice_unapplied` and break the same count down by `reason`.
+
 For [the terminal Library restore in #606](https://github.com/leepokai/Codync/pull/606#discussion_r4918531046),
 name the *Bug fixes* insight **Fixed in 2.63.0: Terminal Library kept a discarded title**. Count daily
 unique users (UTC) of `tui_library_restore_detected` filtered to `env = main` and `app = tui`, broken

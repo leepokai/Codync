@@ -264,6 +264,7 @@ pub enum Event {
     RoutineToggled,
     RoutineDeleted,
     RoutineRun,
+    RoutineCompletionPreviewSuppressed,
     RoutineRetried,
     /// A matching webhook delivery `enqueue` refused (`reason`: `Refused::code`, `queued`: runs waiting).
     RoutineWebhookRefused,
@@ -784,6 +785,7 @@ impl Event {
             Self::RoutineToggled => "routine_toggled",
             Self::RoutineDeleted => "routine_deleted",
             Self::RoutineRun => "routine_run",
+            Self::RoutineCompletionPreviewSuppressed => "routine_completion_preview_suppressed",
             Self::RoutineRetried => "routine_retried",
             Self::RoutineWebhookRefused => "routine_webhook_refused",
             Self::WorkflowScriptFailed => "workflow_script_failed",

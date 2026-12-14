@@ -189,7 +189,10 @@ settings inside its own writable state folder, so the host puts them back: the a
 are when it starts, the host puts back only those that changed after each turn, and then stops the process
 (`release_spent`, `Retired::SandboxTurnEnded`), so the next turn's new process takes them as they are then: the
 user's own edits between turns stay, and nothing the agent left running can change them between turns. An agent that
-can't reopen its session keeps running and keeps the first baseline. Older kernels without bubblewrap keep the gate.
+can't reopen its session keeps running and keeps the first baseline. Runs that overlap (several plan threads at
+once, on one bot or bots sharing an agent's folder) share one baseline per locked path, the first live run's
+(`codync_sandbox::Snapshot`), dropped when the last of them ends: a run never takes another run's changes as its own.
+Older kernels without bubblewrap keep the gate.
 
 **Where it can't run** (Windows, until the host's Windows wiring; Linux with neither bubblewrap nor Landlock ABI 3;
 `CODYNC_SANDBOX=off`; a project inside a folder the agent writes, such as a `CODEX_HOME` above it, checked again

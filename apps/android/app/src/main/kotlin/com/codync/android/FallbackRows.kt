@@ -46,7 +46,6 @@ import com.codync.android.core.Login
 import com.codync.android.core.MAX_FALLBACKS
 import com.codync.android.core.fill
 import com.codync.android.core.login
-import com.codync.android.core.moved
 import com.codync.android.core.restOf
 import com.codync.android.core.stepBannerPhrase
 import com.codync.android.core.stepLogins

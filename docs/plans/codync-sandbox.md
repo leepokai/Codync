@@ -125,8 +125,12 @@ starts the agent in the MXC container, waits and exits with its code, and must r
 (the host does, from its sign-in Run entry); the host doesn't use it there yet. The host keeps the `Snapshot` of the
 locked paths and restores them after each turn and when the agent exits (Linux).
 
-**`Profile`** (`host/src/sandbox/`): `Off`, or `PlanReadOnly` for a plan thread on a computer whose probe is usable.
-The policy:
+**`Profile`** (`host/src/sandbox/`): `Off`, `PlanReadOnly` for a plan thread on a computer whose probe is usable, or
+`SideReadOnly` (`Profile::side`) for a [side question](../features/marketplace.md#commands): the same policy in the
+bot's own folder. A side question's agent starts through `chat::oneshot` with the same steps as a thread's
+(`sandbox::ready`: `prepare`, then the lock snapshot; `wrap_command`; `sandbox::restore` once it ends), in the bot's own
+permission mode, and its requests are approval cards the user answers (`chat/side/cards.rs`); where `unavailable_for`
+gives a reason, side questions don't run and the bot carries that reason (`sideUnavailable`). The policy:
 
 - writable: temp folders + the agent's state folders (from its footprint, or the login profile's folder when one is
   in use); nothing of the user's;

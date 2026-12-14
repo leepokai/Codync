@@ -600,15 +600,16 @@ impl Actor {
     }
 
     pub(super) fn start_failed(&mut self, e: &anyhow::Error) {
+        let separate_workflow = self.cfg.is_thread() && self.active_workflow.is_some();
         if self.turn.is_some() {
             self.report_turn(false, Some(e), "start_failed");
         }
         self.complete_group(Err(anyhow!("couldn't start: {e:#}")));
-        if !self.invite_sign_in(e) {
+        if !separate_workflow && !self.invite_sign_in(e) {
             // `{:#}` keeps the reason ("starting `npx …`: EACCES"), not just "agent process exited".
             self.failure_notice(e, &format!("Couldn't start the agent: {e:#}"), "start_failed");
         }
-        let goes_on = self.end_task(|| Outcome::start_failed(e));
+        let goes_on = if separate_workflow { None } else { self.end_task(|| Outcome::start_failed(e)) };
         self.forget_tried();
         // What the chain carried in (a recap, a takeover) was this turn's; the user's handoff waits for the next.
         self.relay.carried = None;
@@ -617,10 +618,18 @@ impl Actor {
         self.end_host_turn(false);
         memory::turns::drop_turn(&self.cfg.id);
         self.set_inflight(false);
-        let needs = self.needs_after(goes_on.as_ref());
+        let held = if separate_workflow { self.relay.held.as_ref() } else { goes_on.as_ref() };
+        let needs = self.needs_after(held);
         self.hub.set_runtime(&self.id(), |r| {
-            r.status = if needs.is_some() { BotStatus::NeedsYou } else { BotStatus::Failed };
-            r.activity = needs.unwrap_or_else(|| "Couldn't start".into());
+            r.status = if needs.is_some() {
+                BotStatus::NeedsYou
+            } else if separate_workflow {
+                BotStatus::Idle
+            } else {
+                BotStatus::Failed
+            };
+            r.activity =
+                needs.unwrap_or_else(|| if separate_workflow { String::new() } else { "Couldn't start".into() });
             r.started_at = None;
             r.lane = None;
             r.message = None;

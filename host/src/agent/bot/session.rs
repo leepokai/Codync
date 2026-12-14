@@ -799,6 +799,64 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    async fn a_workflow_reopen_failure_leaves_the_threads_background_task_running() {
+        use super::super::lifecycle::REOPEN_BUSY;
+        use super::super::test_support::SID;
+        use crate::agent::bot::Cmd;
+        use crate::chat::calls::context::tests::bot;
+        use crate::chat::work;
+
+        let (mut fixture, dir, _updates) = thread_with_agent().await;
+        let actor = &mut fixture.actor;
+        let hub = actor.hub.clone();
+        let thread = actor.cfg.id.clone();
+        let owner = actor.cfg.thread_of.clone().unwrap();
+        hub.store.save_bot(&bot(&owner, "Owner", dir.to_str().unwrap())).unwrap();
+        hub.store.save_bot(&actor.cfg).unwrap();
+        work::put_working_for_test(&hub.store, &owner, &thread);
+        let mut commands = hub.attach_bot_for_test(&thread);
+        let conn = actor.conn.as_mut().unwrap();
+        conn.sessions.tasks = true;
+        conn.unprepared_reopen = Some(UnpreparedReopen::Close(SID.into()));
+        actor.on_session_wide(&task_update(
+            Some(SID),
+            "async_task_spawned",
+            "render",
+            json!({"taskType": "workflow", "name": "Render"}),
+        ));
+        assert!(actor.runs_in_background());
+
+        let graph = serde_json::from_value(json!({
+            "nodes": [{"id": "check", "kind": "agent", "at": {"x": 0.0, "y": 0.0},
+                "fields": {"botId": thread, "task": "Check the result."}}],
+            "edges": [],
+        }))
+        .unwrap();
+        let workflow = hub.workflows.create(&hub, "Inspect the result", Some(graph), None, None, None).unwrap();
+        let workflow_id = workflow["workflow"]["id"].as_str().unwrap();
+        let step = hub.workflows.run_step(&hub, workflow_id, "check", "other-work").unwrap();
+        let step_id = step["step"]["id"].as_str().unwrap();
+        let cmd = commands.try_recv().unwrap();
+        assert!(matches!(&cmd, Cmd::WorkflowStep { step_id: queued } if queued == step_id));
+
+        let (ready, _done) = tokio::sync::mpsc::unbounded_channel();
+        actor.on_cmd(cmd, &ready).await;
+
+        let failed = hub.workflows.step(&hub, step_id).unwrap();
+        assert_eq!(failed["step"]["status"], "failed");
+        assert_eq!(failed["step"]["error"], REOPEN_BUSY);
+        assert!(work::thread_works(&hub.store, &owner, &thread));
+        assert!(actor.turn.is_none());
+        assert!(actor.active_workflow.is_none());
+        assert!(actor.routine_deadline.is_none());
+        assert!(actor.runs_in_background());
+        assert!(hub.runtime(&thread).started_at.is_none());
+        actor.kill_agent().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     async fn a_reopen_counts_only_updates_that_change_tracked_sibling_work() {
         use super::super::test_support::SID;
 

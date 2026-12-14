@@ -9,6 +9,8 @@ When the terminal detects a backup restore on reconnect, it reloads the open Lib
 discarded rename only in a Library reply and not yet in the event stream. On the terminal, desktop,
 iPhone, and Android, reconnect catch-up or a fresh Library read can refresh artifact titles and their
 cards when the restored host's event cursor has already caught up.
+Desktop and Android can export a loaded copy while offline when its content matches the last known
+artifact. Reconnecting refreshes artifact details before the app exports a newer version.
 
 ## Bots
 

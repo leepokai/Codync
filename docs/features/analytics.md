@@ -99,10 +99,15 @@ restored one draft and settled the matching unconfirmed send.
 The description links the [Android](https://github.com/leepokai/Codync/commit/9dadda00373697d561df7e3d6142e735a09e86d8) and
 [iPhone and terminal](https://github.com/leepokai/Codync/commit/2c47a3d48020ed119ae68edf7c2127b41a880679) fixes.
 
-For the phones' queued edit reconnect in #606, use **Fixed in 2.63.0: Queued thread edit lost on
+For queued edits across reconnects in #606, use **Fixed in 2.63.0: Queued thread edit lost on
 reconnect** in *Bug fixes*. Count daily unique users (UTC) of `thread_recall_recovered_after_reconnect`
-in `env = main`, broken down by `app` and `app_version`. This counts the handled case only: the
-phone applied a successful reply after the new stream confirmed the same host and mirror.
+in `env = main`, broken down by `app` and `app_version`. The phones and terminal count a successful
+reply they applied or saved to its original thread after confirming the same host and mirror.
+
+For #606's parked terminal drafts, name the insight **Fixed in 2.63.0: Restoring a backup hid a
+parked thread draft**. Count daily unique users (UTC) of `tui_parked_thread_draft_retained_after_restore`
+in `env = main` and `app = tui`, broken down by `app_version`. The event counts a confirmed restore
+that kept at least one parked draft available.
 
 For [the terminal Library restore in #606](https://github.com/leepokai/Codync/pull/606#discussion_r4918531046),
 name the *Bug fixes* insight **Fixed in 2.63.0: Terminal Library kept a discarded title**. Count daily

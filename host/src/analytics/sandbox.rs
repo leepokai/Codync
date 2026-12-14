@@ -30,6 +30,7 @@ pub enum LockRestoreReason {
     AgentStopped,
     AgentExit,
     FailedReopen,
+    FailedReopenWorkEnded,
     SideEnded,
 }
 
@@ -40,6 +41,7 @@ pub fn sandbox_lock_restored(hub: &Hub, count: usize, failed: usize, reason: Loc
         LockRestoreReason::AgentStopped => "agent_stopped",
         LockRestoreReason::AgentExit => "agent_exit",
         LockRestoreReason::FailedReopen => "failed_reopen",
+        LockRestoreReason::FailedReopenWorkEnded => "failed_reopen_work_ended",
         LockRestoreReason::SideEnded => "side_ended",
     };
     let p = json!({"count": count, "failed": failed, "backend": codync_sandbox::backend().as_str(), "reason": reason});

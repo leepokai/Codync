@@ -4,6 +4,7 @@ use super::fast_mode::Listing;
 use super::tool_entry::{HubNames, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content};
 use super::{Actor, Adapter, Reacted, Seg, SegKind};
 use crate::agent::elicitation::Declined;
+use crate::analytics::LockRestoreReason;
 use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
@@ -80,7 +81,7 @@ impl Actor {
         let handled = self.on_session_wide(update);
         if was_working && !self.runs_in_background() {
             // Repair at the observed completion, not at a later idle check.
-            self.restore_deferred_reopen_locks().await;
+            self.restore_deferred_reopen_locks(LockRestoreReason::FailedReopenWorkEnded).await;
         }
         handled
     }

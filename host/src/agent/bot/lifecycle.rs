@@ -345,7 +345,7 @@ impl Actor {
         let mut requests = Vec::new();
         if self.failed_reopen_has_work(&mut requests).await {
             if restore_if_held {
-                self.restore_deferred_reopen_locks().await;
+                self.restore_deferred_reopen_locks(LockRestoreReason::FailedReopen).await;
             }
             for request in requests {
                 self.answer_outside_turn(request).await;
@@ -409,14 +409,12 @@ impl Actor {
             })
     }
 
-    pub(super) async fn restore_deferred_reopen_locks(&mut self) {
+    pub(super) async fn restore_deferred_reopen_locks(&mut self, reason: LockRestoreReason) {
         if let Some(conn) = self.conn.as_mut()
             && let Some(locks) = conn.locks.clone()
             && let Some(UnpreparedReopen::Retire { deferred_lock_retry, .. }) = conn.unprepared_reopen.as_mut()
         {
-            *deferred_lock_retry = Some(
-                sandbox::restore(&self.hub, &self.cfg.id, locks, Ran::Thread(LockRestoreReason::FailedReopen)).await,
-            );
+            *deferred_lock_retry = Some(sandbox::restore(&self.hub, &self.cfg.id, locks, Ran::Thread(reason)).await);
         }
     }
 
@@ -775,6 +773,7 @@ mod tests {
         actor.set_session(Some("open"), Some("loaded"));
         actor.ensure_turn_session(Some("open")).await.unwrap();
         assert_eq!(actor.turn_session.as_deref(), Some("loaded"), "loaded sessions still work");
+        assert_lock_repairs(actor, "failed_reopen", &[(1, 0)]);
         let calls = fs::read_to_string(&fixture.log).unwrap();
         assert_eq!(calls.matches("session/close").count(), 1);
         assert!(!calls.contains("session/load") && !calls.contains("session/resume"));
@@ -786,7 +785,7 @@ mod tests {
         assert!(actor.conn.is_none());
         assert!(!actor.runs_in_background(), "the completion was applied before retirement");
         assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
-        assert_lock_repairs(actor, "failed_reopen", &[(1, 0), (1, 0)]);
+        assert_lock_repairs(actor, "failed_reopen_work_ended", &[(1, 0)]);
         fs::remove_dir_all(locked.parent().unwrap()).unwrap();
     }
 
@@ -863,7 +862,7 @@ mod tests {
         actor.on_incoming(Some(reply_completed())).await;
         assert!(!actor.runs_in_background());
         assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
-        assert_lock_repairs(actor, "failed_reopen", &[(1, 0)]);
+        assert_lock_repairs(actor, "failed_reopen_work_ended", &[(1, 0)]);
 
         fs::write(&locked, USER_SETTINGS).unwrap();
         check_idle_retirement(actor).await;
@@ -884,6 +883,7 @@ mod tests {
         let (mut fixture, locked) = locked_settings().await;
         let actor = &mut fixture.actor;
         defer_reopen_with_work(actor, &locked).await;
+        assert_lock_repairs(actor, "failed_reopen", &[(1, 0)]);
 
         fs::write(&locked, ACTIVE_SETTINGS).unwrap();
         actor.on_incoming(Some(work_completed())).await;
@@ -895,7 +895,7 @@ mod tests {
         actor.on_incoming(Some(Incoming::Closed { stderr_tail: String::new() })).await;
         assert!(actor.conn.is_none());
         assert_eq!(fs::read_to_string(&locked).unwrap(), USER_SETTINGS);
-        assert_lock_repairs(actor, "failed_reopen", &[(1, 0), (1, 0)]);
+        assert_lock_repairs(actor, "failed_reopen_work_ended", &[(1, 0)]);
         fs::remove_dir_all(locked.parent().unwrap()).unwrap();
     }
 
@@ -967,8 +967,10 @@ mod tests {
         fs::set_permissions(&appearance_folder, fs::Permissions::from_mode(0o500)).unwrap();
 
         let retired = actor.retire_unprepared_reopen().await;
+        assert_lock_repairs(actor, "failed_reopen", &[(1, 2)]);
         actor.on_incoming(Some(work_completed())).await;
         fs::set_permissions(&appearance_folder, mode).unwrap();
+        assert_lock_repairs(actor, "failed_reopen_work_ended", &[(0, 2)]);
         assert!(!retired);
         assert_eq!(fs::read_to_string(&settings).unwrap(), SAVED_SETTINGS);
         assert_eq!(fs::read_to_string(&appearance).unwrap(), ACTIVE_SETTINGS);
@@ -985,7 +987,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&settings).unwrap(), USER_SETTINGS);
         assert_eq!(fs::read_to_string(&appearance).unwrap(), SAVED_SETTINGS);
         assert_eq!(fs::read_to_string(&repaired).unwrap(), USER_SETTINGS);
-        assert_lock_repairs(actor, "failed_reopen", &[(1, 2), (0, 2), (1, 0)]);
+        assert_lock_repairs(actor, "failed_reopen", &[(1, 0)]);
         fs::remove_dir_all(root).unwrap();
     }
 

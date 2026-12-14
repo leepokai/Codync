@@ -101,6 +101,13 @@ impl Snapshot {
         changed
     }
 
+    /// Keeps the original contents only for the paths a restore could not put back.
+    #[must_use]
+    pub fn remaining(&self, restored: &Restored) -> Self {
+        let roots = self.roots.iter().filter(|(_, path, _)| restored.failed.contains(path)).cloned().collect();
+        Self { roots }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.roots.is_empty()
     }
@@ -316,6 +323,25 @@ mod tests {
         let restored = snapshot.restore();
         fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(restored, Restored { put_back: vec![], failed: vec![config.clone()] });
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn retry_only_restores_paths_still_pending() {
+        let dir = scratch("retry");
+        let finished = dir.join("finished.json");
+        let pending = dir.join("pending.json");
+        fs::write(&finished, "original").unwrap();
+        fs::write(&pending, "original").unwrap();
+        let snapshot = Snapshot::take(&[finished.clone(), pending.clone()], std::slice::from_ref(&dir)).unwrap();
+        let result = Restored { put_back: vec![finished.clone()], failed: vec![pending.clone()] };
+        let retry = snapshot.remaining(&result);
+
+        fs::write(&finished, "user edit").unwrap();
+        fs::write(&pending, "temporary").unwrap();
+        assert_eq!(retry.restore(), Restored { put_back: vec![pending.clone()], failed: vec![] });
+        assert_eq!(fs::read_to_string(&pending).unwrap(), "original");
+        assert_eq!(fs::read_to_string(&finished).unwrap(), "user edit");
         fs::remove_dir_all(&dir).unwrap();
     }
 

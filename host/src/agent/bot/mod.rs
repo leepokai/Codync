@@ -234,7 +234,7 @@ enum UnpreparedReopen {
     Close(String),
     Retire {
         reason: crate::analytics::Retired,
-        locks_restored_after_close: bool,
+        deferred_lock_retry: Option<Arc<codync_sandbox::Snapshot>>,
         #[cfg(any(windows, test))]
         server_deferral_reported: bool,
     },

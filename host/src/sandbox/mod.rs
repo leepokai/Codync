@@ -89,14 +89,23 @@ pub(crate) enum Ran {
 
 /// Puts back `locks` (from [`ready`]), reports what the agent of bot `bot` had changed (count only), and tells the
 /// user in `bot`'s chat which files went back, and which couldn't. Only where the kernel can't block those writes
-/// (Linux): a change the user or another agent made to one of them meanwhile is undone too, which the notice says.
-pub(crate) async fn restore(hub: &Hub, bot: &str, locks: Arc<Snapshot>, ran: Ran) {
+/// (Linux): a concurrent change can be undone too. Returns a snapshot containing only paths still needing repair.
+pub(crate) async fn restore(hub: &Hub, bot: &str, locks: Arc<Snapshot>, ran: Ran) -> Arc<Snapshot> {
     if locks.is_empty() {
-        return;
+        return locks;
     }
-    let restored = tokio::task::spawn_blocking(move || locks.restore()).await.unwrap_or_default();
+    let snapshot = locks.clone();
+    let Ok((restored, retry)) = tokio::task::spawn_blocking(move || {
+        let restored = snapshot.restore();
+        let retry = snapshot.remaining(&restored);
+        (restored, Arc::new(retry))
+    })
+    .await
+    else {
+        return locks;
+    };
     if restored.is_empty() {
-        return;
+        return retry;
     }
     tracing::warn!(
         bot,
@@ -112,6 +121,7 @@ pub(crate) async fn restore(hub: &Hub, bot: &str, locks: Arc<Snapshot>, ran: Ran
     for data in notices(&restored, dirs::home_dir().as_deref(), ran) {
         hub.add_entry(&crate::store::Lane::main(bot), crate::store::EntryKind::Notice, hub.store.live_turn(bot), &data);
     }
+    retry
 }
 
 /// Files a notice of [`restore`] names at most; the rest are counted.

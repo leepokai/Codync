@@ -308,28 +308,30 @@ impl Actor {
                 if let Some(conn) = self.conn.as_mut() {
                     conn.unprepared_reopen = reason.map(|reason| UnpreparedReopen::Retire {
                         reason,
-                        locks_restored_after_close: false,
+                        deferred_lock_retry: None,
                         #[cfg(any(windows, test))]
                         server_deferral_reported: false,
                     });
                 }
                 (reason, reason == Some(Retired::SandboxReopenClosed))
             }
-            UnpreparedReopen::Retire { reason, locks_restored_after_close, .. } => {
-                (Some(*reason), *reason == Retired::SandboxReopenClosed && !locks_restored_after_close)
+            UnpreparedReopen::Retire { reason, deferred_lock_retry, .. } => {
+                (Some(*reason), *reason == Retired::SandboxReopenClosed && deferred_lock_retry.is_none())
             }
         };
         let Some(reason) = reason else { return true };
         let mut requests = Vec::new();
         if self.failed_reopen_has_work(&mut requests).await {
-            if restore_if_held {
-                // Recover now if work holds the process; otherwise stopping it also does the cleanup.
-                self.restore_locked(LockRestoreReason::FailedReopen).await;
-                if let Some(UnpreparedReopen::Retire { locks_restored_after_close, .. }) =
-                    self.conn.as_mut().and_then(|c| c.unprepared_reopen.as_mut())
-                {
-                    *locks_restored_after_close = true;
-                }
+            if restore_if_held
+                && let Some(conn) = self.conn.as_mut()
+                && let Some(locks) = conn.locks.clone()
+                && let Some(UnpreparedReopen::Retire { deferred_lock_retry, .. }) = conn.unprepared_reopen.as_mut()
+            {
+                // Recover now and keep only unresolved files for a later idle exit.
+                *deferred_lock_retry = Some(
+                    sandbox::restore(&self.hub, &self.cfg.id, locks, Ran::Thread(LockRestoreReason::FailedReopen))
+                        .await,
+                );
             }
             for request in requests {
                 self.answer_outside_turn(request).await;
@@ -409,17 +411,17 @@ impl Actor {
     pub(super) async fn agent_exited(&mut self) {
         let repair = self.conn.take().and_then(|conn| {
             let locks = conn.locks?;
-            let reason = if conn.unprepared_reopen.is_some_and(|reopen| {
-                !matches!(reopen, UnpreparedReopen::Retire { locks_restored_after_close: true, .. })
-            }) {
-                LockRestoreReason::FailedReopen
-            } else if self.turn.is_some() || conn.opening || self.runs_in_background() {
-                LockRestoreReason::AgentExit
-            } else {
-                // A launch snapshot cannot tell a user's idle edit from an agent write.
-                return None;
-            };
-            Some((locks, reason))
+            let active = self.turn.is_some() || conn.opening || self.runs_in_background();
+            match conn.unprepared_reopen {
+                Some(UnpreparedReopen::Retire { deferred_lock_retry: Some(retry), .. }) if !active => {
+                    (!retry.is_empty()).then_some((retry, LockRestoreReason::FailedReopen))
+                }
+                Some(UnpreparedReopen::Retire { deferred_lock_retry: Some(_), .. }) | None => {
+                    // A launch snapshot cannot tell a user's idle edit from an agent write.
+                    active.then_some((locks, LockRestoreReason::AgentExit))
+                }
+                Some(_) => Some((locks, LockRestoreReason::FailedReopen)),
+            }
         });
         self.agent_disconnected(repair).await;
     }
@@ -505,7 +507,7 @@ mod tests {
         report_server_deferral(&hub, &mut UnpreparedReopen::Close("not retired".into()));
         let mut reopen = UnpreparedReopen::Retire {
             reason: Retired::SessionNotClosed,
-            locks_restored_after_close: false,
+            deferred_lock_retry: None,
             server_deferral_reported: false,
         };
         report_server_deferral(&hub, &mut reopen);
@@ -630,7 +632,7 @@ mod tests {
         fs::write(&locked, ACTIVE_SETTINGS).unwrap();
         conn.unprepared_reopen = Some(UnpreparedReopen::Retire {
             reason: Retired::SessionNotClosed,
-            locks_restored_after_close: false,
+            deferred_lock_retry: None,
             server_deferral_reported: false,
         });
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
@@ -749,6 +751,54 @@ mod tests {
         assert_eq!(fs::read_to_string(&locked).unwrap(), USER_SETTINGS);
         assert_eq!(lock_repairs(actor), [] as [serde_json::Value; 0]);
         fs::remove_dir_all(locked.parent().unwrap()).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_idle_exit_retries_only_settings_that_could_not_be_restored() {
+        use std::os::unix::fs::PermissionsExt;
+
+        // SAFETY: geteuid takes no arguments and cannot fail.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+
+        let (mut fixture, settings) = locked_settings().await;
+        let actor = &mut fixture.actor;
+        let root = settings.parent().unwrap();
+        let appearance_folder = root.join("appearance");
+        fs::create_dir(&appearance_folder).unwrap();
+        let appearance = appearance_folder.join("theme.json");
+        fs::write(&appearance, SAVED_SETTINGS).unwrap();
+        let locks =
+            codync_sandbox::Snapshot::take(&[settings.clone(), appearance.clone()], &[root.to_path_buf()]).unwrap();
+        let conn = actor.conn.as_mut().unwrap();
+        conn.locks = Some(Arc::new(locks));
+        conn.unprepared_reopen = Some(UnpreparedReopen::Close(SID.into()));
+        actor.on_incoming(Some(work_started())).await;
+        fs::write(&settings, ACTIVE_SETTINGS).unwrap();
+        fs::write(&appearance, ACTIVE_SETTINGS).unwrap();
+        let mode = fs::metadata(&appearance_folder).unwrap().permissions();
+        fs::set_permissions(&appearance_folder, fs::Permissions::from_mode(0o500)).unwrap();
+
+        let retired = actor.retire_unprepared_reopen().await;
+        fs::set_permissions(&appearance_folder, mode).unwrap();
+        assert!(!retired);
+        assert_eq!(fs::read_to_string(&settings).unwrap(), SAVED_SETTINGS);
+        assert_eq!(fs::read_to_string(&appearance).unwrap(), ACTIVE_SETTINGS);
+        let events = lock_repairs(actor);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["properties"]["count"], 1);
+        assert_eq!(events[0]["properties"]["failed"], 1);
+
+        actor.on_incoming(Some(work_completed())).await;
+        assert!(!actor.runs_in_background());
+        fs::write(&settings, USER_SETTINGS).unwrap();
+        actor.on_incoming(Some(Incoming::Closed { stderr_tail: String::new() })).await;
+        assert_eq!(fs::read_to_string(&settings).unwrap(), USER_SETTINGS);
+        assert_eq!(fs::read_to_string(&appearance).unwrap(), SAVED_SETTINGS);
+        assert_lock_repair(actor, "failed_reopen");
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(unix)]

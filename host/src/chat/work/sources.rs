@@ -513,6 +513,11 @@ mod tests {
         let posted = hub.store.entry(&routines::reply_id("run")).expect("its result in the chat");
         let text = posted.data["text"].as_str().unwrap_or_default();
         assert!(text.ends_with("Three new issues.") && text.contains("> skip staging"), "{text}");
+        let stored: serde_json::Value =
+            serde_json::from_str(&hub.store.kv_read("routines.v1").expect("read").expect("state")).expect("json");
+        assert_eq!(stored["runs"][0]["status"], "succeeded");
+        assert_eq!(stored["runs"][0]["result"], text, "the notification keeps the same result until publication");
+        assert_eq!(stored["runs"][0]["reportPending"], true);
     }
 
     #[test]

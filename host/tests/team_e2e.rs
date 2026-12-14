@@ -230,15 +230,20 @@ async fn a_routines_run_gets_its_answer_and_writes_its_result_from_it() {
     let routine = json!({"botId": lead, "name": "Ask reviewer", "instruction": format!("RUN_ASK {reviewer} ANSWER two findings"),
         "triggers": [{"type": "webhook"}], "timeoutSeconds": 60});
     let id = host.call("saveRoutine", routine).await["routine"]["id"].as_str().expect("an id").to_owned();
-    host.call("runRoutine", json!({"botId": lead, "id": id})).await;
-    let result = host.wait_for(&lead, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    let queued = host.call("runRoutine", json!({"botId": lead, "id": id})).await;
+    let run = queued["run"]["id"].as_str().expect("the run id");
+    let reply = format!("routine-reply-{run}");
+    // The scheduler clears the notification payload; the reply in the chat is the run's durable result.
+    let result = host.wait_for(&lead, |e| e["id"] == reply && e["kind"] == "agent" && e["data"]["final"] == true).await;
     assert_eq!(result["data"]["text"], "Result: two findings", "the run's result is written from the answer");
+    common::eventually("the run to succeed", FLOW, async || {
+        let runs = host.call("routines", json!({"botId": lead})).await;
+        runs["runs"].as_array().expect("runs").iter().any(|r| r["id"] == run && r["status"] == "succeeded")
+    })
+    .await;
+    host.wait_finished().await;
     let lead_history = host.call("history", json!({"botId": lead})).await;
     assert_eq!(finals(&lead_history), ["Result: two findings"], "no reply turn in the lead's chat");
-    let runs = host.call("routines", json!({"botId": lead})).await;
-    let run =
-        runs["runs"].as_array().expect("runs").iter().find(|r| r["routineId"] == id.as_str()).expect("the run").clone();
-    assert_eq!((&run["status"], &run["result"]), (&json!("succeeded"), &json!("Result: two findings")), "{run}");
 }
 
 /// A routine run's request a restart cut off still answers the run, not the bot's chat: the request keeps which run

@@ -354,7 +354,9 @@ fn add_custom_skill_with(
     let mut file = match std::fs::File::create_new(&path) {
         Ok(file) => file,
         Err(error) => {
-            let _ = std::fs::remove_dir(&dir);
+            if let Err(cleanup_error) = std::fs::remove_dir(&dir) {
+                tracing::warn!(skill = %skill.id, error = format!("{cleanup_error:#}"), "couldn't clean up a skill that failed to save");
+            }
             return Err(error.into());
         }
     };

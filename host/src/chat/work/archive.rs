@@ -833,7 +833,7 @@ mod tests {
 
         hub.analytics.set_enabled(&hub.store, true).expect("enable test queue");
         bring_back(&hub, "b1", "t1").expect("restore healthy task");
-        let events = crate::analytics::tests::drained(&hub);
+        let events = analytics::tests::drained(&hub);
         let matching: Vec<_> = events.iter().filter(|event| event["event"] == "thread_archive_read_failed").collect();
         assert_eq!(matching.len(), 1);
         assert_eq!(matching[0]["properties"]["stage"], "restore_settings");

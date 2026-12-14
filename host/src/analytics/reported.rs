@@ -62,7 +62,7 @@ pub enum Reported {
     },
     TuiStaleToastSuppressed,
     TuiLibraryRestoreDetected,
-    TuiLibraryTitleRevisionRegressed,
+    LibraryTitleRevisionRegressed,
     ThreadSendRetainedAfterCursor,
     ThreadSendReplySupersededByRemoval,
     ThreadRecallSettledPendingSend,
@@ -1156,12 +1156,13 @@ mod tests {
 
     #[test]
     fn library_recovery_reports_no_artifact_data() {
-        for (name, event) in [
-            ("tui_library_restore_detected", Event::TuiLibraryRestoreDetected),
-            ("tui_library_title_revision_regressed", Event::TuiLibraryTitleRevisionRegressed),
+        for (name, event, app) in [
+            ("tui_library_restore_detected", Event::TuiLibraryRestoreDetected, "tui"),
+            ("library_title_revision_regressed", Event::LibraryTitleRevisionRegressed, "tui"),
+            ("library_title_revision_regressed", Event::LibraryTitleRevisionRegressed, "desktop"),
         ] {
-            let body = json!({"event": name, "app": "tui", "title": "Artifact", "rev": 30, "botId": "bot"});
-            assert_eq!(read_json(&body), Some((event, json!({"app": "tui"}))));
+            let body = json!({"event": name, "app": app, "title": "Artifact", "rev": 30, "botId": "bot"});
+            assert_eq!(read_json(&body), Some((event, json!({"app": app}))));
         }
     }
 

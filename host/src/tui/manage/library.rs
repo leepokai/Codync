@@ -248,7 +248,7 @@ impl App {
             }
         }
         if title_revision_regressed {
-            self.track(Reported::TuiLibraryTitleRevisionRegressed);
+            self.track(Reported::LibraryTitleRevisionRegressed);
         }
         items.sort_by_key(|item| std::cmp::Reverse(item.at()));
         for o in &mut self.overlays {
@@ -269,7 +269,11 @@ impl App {
         if known.is_some_and(|known| known.is_newer_than(&artifact, connection)) {
             return;
         }
+        let title_revision_regressed = known.is_some_and(|known| known.title_revision_regressed(&artifact, connection));
         self.artifact_titles.remember(&artifact, connection);
+        if title_revision_regressed {
+            self.track(Reported::LibraryTitleRevisionRegressed);
+        }
         for o in &mut self.overlays {
             let Overlay::Library(l) = o else { continue };
             let Some(items) = l.items.as_mut().filter(|_| l.bot == artifact.bot_id) else { continue };
@@ -446,6 +450,36 @@ mod tests {
         let Some([LibraryItem::Artifact(row)]) = library.items.as_deref() else { panic!("only the valid row shows") };
         assert_eq!(row.title, expected, "Library row");
         assert_eq!(app.artifact_title(card).as_deref(), Some(expected), "artifact card");
+    }
+
+    #[tokio::test]
+    async fn catch_up_reports_the_title_correction_before_the_next_library_read() {
+        use crate::tui::app::{next_request, recording_host};
+
+        let (url, mut requests) = recording_host().await;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let client = crate::tui::net::Client::new(&url, Some("test"));
+        let mut app = App::new(client, tx, url);
+        app.artifact_changed(&revised_artifact("Discarded rename", 30, 30));
+
+        let receipts = app.send_receipts.clone();
+        let (connection, _) = receipts.begin_request();
+        app.on_msg(Msg::Connected { since: 20, connection, send_receipts: receipts });
+        app.on_msg(Msg::Event(json!({"type": "hello", "hostId": "host", "rev": 35, "catchUp": 1})));
+        let restored = revised_artifact("Restored title", 25, 25);
+        app.on_msg(Msg::Event(json!({"type": "artifact", "rev": 25, "artifact": restored})));
+
+        let request = next_request(&mut requests).await;
+        let (headers, body) = request.split_once("\r\n\r\n").expect("an HTTP request");
+        assert!(headers.starts_with("POST /api/track "));
+        assert_eq!(
+            serde_json::from_str::<Value>(body).expect("the event body"),
+            json!({"event": "library_title_revision_regressed", "app": "tui"})
+        );
+        let known = &app.artifact_titles.artifacts["a"];
+        assert_eq!(known.artifact.title, "Restored title");
+        let next_read = serde_json::from_value(restored).expect("a Library artifact");
+        assert!(!known.title_revision_regressed(&next_read, connection));
     }
 
     #[test]

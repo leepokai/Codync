@@ -29,7 +29,7 @@ if [ "$(uname)" = Linux ] && [ -n "${CI:-}" ]; then
     available=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo)
     if [ "$available" -lt 2048 ]; then
       echo "Memory low: ${available} MB available. Biggest processes (RSS KB, pid, parent, command):"
-      ps -eo rss=,pid=,ppid=,args= --sort=-rss | head -5 | cut -c1-200
+      ps -eo rss=,pid=,ppid=,args= --sort=-rss | awk 'NR <= 5 {print substr($0, 1, 200)}'
     fi
   done &
   # Ended with the script: still running, it would hold the step open until the job times out.

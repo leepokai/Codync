@@ -302,7 +302,8 @@ async fn npm_cache() -> Result<&'static Path> {
 /// cache. `None`: it isn't known (a uvx build, whose cache isn't read, or no npm to ask where its cache is).
 pub(crate) async fn downloaded(agent: &Value) -> Option<bool> {
     match launch_kind(agent)? {
-        Launch::Download => Some(binary_dir(agent).is_ok_and(|dir| dir.is_dir())),
+        // Its installer's own completion mark: a download cut short leaves the folder without it.
+        Launch::Download => Some(binary_dir(agent).is_ok_and(|dir| dir.join(".installed").is_file())),
         Launch::Npx => {
             let package = agent["distribution"]["npx"]["package"].as_str()?;
             let cache = npm_cache().await.ok()?;
@@ -519,6 +520,21 @@ mod tests {
         STARTED_FROM.locked().remove(&started);
         let _ = std::fs::remove_dir_all(&root);
         assert!(kept, "the running agent's next session needs the claude beside it");
+    }
+
+    /// A download cut short (the host stopped while it unpacked) leaves the build's folder without `.installed`: it
+    /// isn't downloaded, so reading the agent's models doesn't start it, nor its download again.
+    #[tokio::test]
+    async fn a_download_cut_short_is_not_downloaded() {
+        let id = format!("test-{}", uuid::Uuid::new_v4());
+        let agent = json!({"id": id, "version": "1.0.0", "distribution": {"binary": {platform().unwrap(): {"archive": "x", "cmd": "./x"}}}});
+        let dir = crate::setup::get().data_dir.join("agents").join(&id).join("1.0.0");
+        std::fs::create_dir_all(&dir).unwrap();
+        let cut_short = downloaded(&agent).await;
+        std::fs::write(dir.join(".installed"), "").unwrap();
+        let finished = downloaded(&agent).await;
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+        assert_eq!((cut_short, finished), (Some(false), Some(true)));
     }
 
     #[cfg(unix)]

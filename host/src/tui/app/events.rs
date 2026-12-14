@@ -1339,6 +1339,7 @@ mod tests {
         let mut app = test_app();
         app.notification_level = LevelPick::All;
         app.on_event(&json!({"type": "hello", "catchUp": 0}));
+        app.on_event(&legacy_bot_event(1, None, 0, ""));
         for kind in ["done", "needsInput", "failed"] {
             app.on_event(&json!({"type": "alert", "alert": {"botId": "a", "kind": kind, "title": "Alpha"}}));
         }
@@ -1347,6 +1348,12 @@ mod tests {
         let workflow = json!({"type": "alert", "alert": {"botId": "a", "kind": "done", "title": "Nightly",
             "body": "Build complete", "workflowId": "w1"}});
         app.on_event(&workflow);
+        assert_eq!(app.toasts.len(), 1);
+        assert_eq!(app.toasts[0].text, "Nightly is done");
+        app.toasts.clear();
+        let mut with_levels = workflow.clone();
+        with_levels["alert"]["rings"] = json!(["all"]);
+        app.on_event(&with_levels);
         assert_eq!(app.toasts.len(), 1);
         assert_eq!(app.toasts[0].text, "Nightly is done");
         app.toasts.clear();

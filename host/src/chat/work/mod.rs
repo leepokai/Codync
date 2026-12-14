@@ -633,6 +633,7 @@ fn settle_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy, pending: Optio
         }
         Ok(false) => true,
         Err(error) => {
+            settled_event(hub, cfg, why, "request_save_failed");
             host_error!(hub, "couldn't ask a thread for its report", thread = %cfg.id, error = format!("{error:#}"));
             false
         }

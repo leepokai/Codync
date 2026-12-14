@@ -99,7 +99,7 @@ pub(crate) struct Hello {
     pub pending: Vec<i64>,
     /// Every line after `ack` is still held (none was dropped to bound memory).
     pub complete: bool,
-    /// The shim delimits the replay with ReplayEnd.
+    /// The shim delimits the replay with `ReplayEnd`.
     #[serde(default)]
     pub replay_boundary: bool,
 }

@@ -100,6 +100,8 @@ impl Actor {
         conn.on_profile = kept.profile.as_deref().map(crate::agent::login_profiles::Running::on);
         conn.independent_turns.clone_from(&kept.independent_turns);
         let independent_reply = !conn.independent_turns.is_empty();
+        let due_report_awaits_replay = kept.pending_report.as_ref().is_some_and(|report| report.due <= Instant::now())
+            && conn.acp.replaying(&conn.rx);
         self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &kept.command);
         self.conn = Some(conn);
         self.restart_when_free = true;
@@ -112,7 +114,7 @@ impl Actor {
             crate::analytics::capture(
                 &self.hub,
                 crate::analytics::Event::ThreadBackgroundStateRestored,
-                serde_json::Map::new(),
+                json!({"due_report_awaits_replay": due_report_awaits_replay}).as_object().cloned().unwrap_or_default(),
             );
         }
     }

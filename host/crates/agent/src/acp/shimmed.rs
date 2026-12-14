@@ -61,7 +61,7 @@ struct Numbers {
     /// One per inbox message, oldest first: its line's number, or `None` for one sent again (an agent's request
     /// the app before this one never answered, which the shim sends to every app until one does).
     queued: VecDeque<Option<u64>>,
-    /// Inbox messages queued since ReplayEnd (or Hello if the shim doesn't send a boundary).
+    /// Inbox messages queued since `ReplayEnd` or the last `Hello` of a legacy shim.
     live: usize,
 }
 

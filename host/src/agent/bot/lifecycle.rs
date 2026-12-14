@@ -34,6 +34,12 @@ const FAILED_REOPEN_CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 pub(super) const REOPEN_BUSY: &str =
     "The agent couldn't prepare its session. Try again after its background work finishes.";
 
+type LockRepair = (Arc<codync_sandbox::Snapshot>, LockRestoreReason);
+
+fn deferred_repair(retry: Arc<codync_sandbox::Snapshot>) -> Option<LockRepair> {
+    (!retry.is_empty()).then_some((retry, LockRestoreReason::FailedReopen))
+}
+
 #[cfg(any(windows, test))]
 fn report_server_deferral(hub: &crate::hub::Hub, reopen: &mut UnpreparedReopen) {
     if let UnpreparedReopen::Retire { server_deferral_reported, .. } = reopen
@@ -343,7 +349,7 @@ impl Actor {
                 && let Some(locks) = conn.locks.clone()
                 && let Some(UnpreparedReopen::Retire { deferred_lock_retry, .. }) = conn.unprepared_reopen.as_mut()
             {
-                // Recover now and keep only unresolved files for a later idle exit.
+                // Recover now and keep only unresolved files for when the idle agent stops.
                 *deferred_lock_retry = Some(
                     sandbox::restore(&self.hub, &self.cfg.id, locks, Ran::Thread(LockRestoreReason::FailedReopen))
                         .await,
@@ -409,19 +415,27 @@ impl Actor {
         let waited = idle.map(|stop| stop.after.as_secs() / 60);
         tracing::info!(bot = %self.cfg.id, ?reason, idle_minutes = ?waited, "stopping the agent");
         crate::analytics::agent_retired(&self.hub, &self.cfg.backend, reason, idle);
-        self.kill_agent().await;
+        self.stop_agent(Some(reason)).await;
     }
 
     /// Stops the agent's process: what it ran in the background goes with it (`background_lost`).
     pub(super) async fn kill_agent(&mut self) {
+        self.stop_agent(None).await;
+    }
+
+    async fn stop_agent(&mut self, retirement: Option<Retired>) {
         let Some(conn) = self.conn.take() else { return };
-        let reason = if conn.unprepared_reopen.is_some() {
-            LockRestoreReason::FailedReopen
-        } else {
-            LockRestoreReason::AgentStopped
-        };
         conn.acp.kill().await;
-        self.agent_disconnected(conn.locks.map(|locks| (locks, reason))).await;
+        let repair = match (conn.unprepared_reopen, conn.locks) {
+            (Some(UnpreparedReopen::Retire { deferred_lock_retry: Some(retry), .. }), _)
+                if retirement == Some(Retired::SandboxReopenClosed) =>
+            {
+                deferred_repair(retry)
+            }
+            (Some(_), locks) => locks.map(|locks| (locks, LockRestoreReason::FailedReopen)),
+            (None, locks) => locks.map(|locks| (locks, LockRestoreReason::AgentStopped)),
+        };
+        self.agent_disconnected(repair).await;
     }
 
     pub(super) async fn agent_exited(&mut self) {
@@ -430,7 +444,7 @@ impl Actor {
             let active = self.turn.is_some() || conn.opening || self.runs_in_background();
             match conn.unprepared_reopen {
                 Some(UnpreparedReopen::Retire { deferred_lock_retry: Some(retry), .. }) if !active => {
-                    (!retry.is_empty()).then_some((retry, LockRestoreReason::FailedReopen))
+                    deferred_repair(retry)
                 }
                 Some(UnpreparedReopen::Retire { deferred_lock_retry: Some(_), .. }) | None => {
                     // A launch snapshot cannot tell a user's idle edit from an agent write.
@@ -442,7 +456,7 @@ impl Actor {
         self.agent_disconnected(repair).await;
     }
 
-    async fn agent_disconnected(&mut self, repair: Option<(Arc<codync_sandbox::Snapshot>, LockRestoreReason)>) {
+    async fn agent_disconnected(&mut self, repair: Option<LockRepair>) {
         self.background_lost();
         if let Some((locks, reason)) = repair {
             sandbox::restore(&self.hub, &self.cfg.id, locks, Ran::Thread(reason)).await;
@@ -732,13 +746,92 @@ mod tests {
         assert_eq!(calls.matches("session/close").count(), 1);
         assert!(!calls.contains("session/load") && !calls.contains("session/resume"));
 
-        fs::write(&locked, ACTIVE_SETTINGS).unwrap();
         tx.send(work_completed()).unwrap();
         assert!(actor.retire_unprepared_reopen().await);
         assert!(actor.conn.is_none());
         assert!(!actor.runs_in_background(), "the completion was applied before retirement");
         assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
-        assert_lock_repairs(actor, "failed_reopen", &[(1, 0), (1, 0)]);
+        assert_lock_repairs(actor, "failed_reopen", &[(1, 0)]);
+        fs::remove_dir_all(locked.parent().unwrap()).unwrap();
+    }
+
+    #[cfg(unix)]
+    async fn defer_reopen_with_work(actor: &mut Actor, locked: &Path) {
+        actor.conn.as_mut().unwrap().unprepared_reopen = Some(UnpreparedReopen::Close(SID.into()));
+        actor.on_incoming(Some(work_started())).await;
+        fs::write(locked, ACTIVE_SETTINGS).unwrap();
+        assert!(!actor.retire_unprepared_reopen().await);
+        assert_eq!(fs::read_to_string(locked).unwrap(), SAVED_SETTINGS);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stopping_live_work_after_deferred_reopen_cleanup_still_restores_settings() {
+        for force in [false, true] {
+            let (mut fixture, locked) = locked_settings().await;
+            let actor = &mut fixture.actor;
+            defer_reopen_with_work(actor, &locked).await;
+            assert!(actor.runs_in_background());
+            fs::write(&locked, ACTIVE_SETTINGS).unwrap();
+            if force {
+                actor.kill_agent().await;
+            } else {
+                actor.stop().await;
+            }
+
+            assert!(actor.conn.is_none());
+            assert!(!actor.runs_in_background());
+            assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
+            assert_lock_repairs(actor, "failed_reopen", &[(1, 0), (1, 0)]);
+            fs::remove_dir_all(locked.parent().unwrap()).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    async fn check_idle_retirement(actor: &mut Actor) {
+        actor.idle_checked = Instant::now().checked_sub(check_every()).unwrap();
+        actor.release_idle().await;
+        assert!(actor.conn.is_none(), "the idle check retired the agent");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn idle_retirement_after_a_failed_reopen_preserves_the_users_edit() {
+        let (mut fixture, locked) = locked_settings().await;
+        let actor = &mut fixture.actor;
+        // The fixture supplies the launch snapshot in place of an OS sandbox.
+        actor.cfg.plan = false;
+        actor.cfg.plain = true;
+        actor.cfg.mode = Some("unlisted-mode".into());
+        let conn = actor.conn.as_mut().unwrap();
+        let reopen = conn.sessions.reopen().unwrap().method();
+        conn.loaded.insert("loaded".into(), Instant::now());
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        conn.rx = rx;
+        tx.send(work_started()).unwrap();
+        fs::write(&locked, ACTIVE_SETTINGS).unwrap();
+
+        let error = actor.ensure_turn_session(None).await.unwrap_err();
+        assert!(error.to_string().contains("no mode careful enough"));
+        let calls = fs::read_to_string(&fixture.log).unwrap();
+        assert_eq!(calls.matches(reopen).count(), 1);
+        assert_eq!(calls.matches("session/close").count(), 1);
+        assert!(actor.conn.is_some() && actor.runs_in_background(), "the sibling job still holds the agent");
+        assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
+        assert_lock_repairs(actor, "failed_reopen", &[(1, 0)]);
+
+        actor.on_incoming(Some(work_completed())).await;
+        assert!(!actor.runs_in_background());
+        fs::write(&locked, USER_SETTINGS).unwrap();
+        check_idle_retirement(actor).await;
+
+        assert_eq!(actor.session_id.as_deref(), Some(SID));
+        assert_eq!(fs::read_to_string(&locked).unwrap(), USER_SETTINGS);
+        let events = actor.hub.analytics.take_events();
+        assert!(events.iter().all(|event| event["event"] != "sandbox_lock_restored"));
+        let retired: Vec<_> = events.iter().filter(|event| event["event"] == "agent_retired").collect();
+        assert_eq!(retired.len(), 1);
+        assert_eq!(retired[0]["properties"]["reason"], "sandbox_reopen_closed");
         fs::remove_dir_all(locked.parent().unwrap()).unwrap();
     }
 
@@ -747,10 +840,7 @@ mod tests {
     async fn an_idle_exit_after_deferred_reopen_cleanup_does_not_restore_again() {
         let (mut fixture, locked) = locked_settings().await;
         let actor = &mut fixture.actor;
-        actor.conn.as_mut().unwrap().unprepared_reopen = Some(UnpreparedReopen::Close(SID.into()));
-        actor.on_incoming(Some(work_started())).await;
-        fs::write(&locked, ACTIVE_SETTINGS).unwrap();
-        assert!(!actor.retire_unprepared_reopen().await);
+        defer_reopen_with_work(actor, &locked).await;
 
         actor.on_incoming(Some(work_completed())).await;
         assert!(!actor.runs_in_background());
@@ -765,6 +855,17 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn an_idle_exit_retries_failed_settings_without_undoing_user_repairs() {
+        idle_cleanup_retries_failed_settings(false).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn idle_retirement_retries_failed_settings_without_undoing_user_repairs() {
+        idle_cleanup_retries_failed_settings(true).await;
+    }
+
+    #[cfg(unix)]
+    async fn idle_cleanup_retries_failed_settings(proactive: bool) {
         use std::os::unix::fs::PermissionsExt;
 
         // SAFETY: geteuid takes no arguments and cannot fail.
@@ -807,7 +908,11 @@ mod tests {
         assert!(!actor.runs_in_background());
         fs::write(&settings, USER_SETTINGS).unwrap();
         fs::write(&repaired, USER_SETTINGS).unwrap();
-        actor.on_incoming(Some(Incoming::Closed { stderr_tail: String::new() })).await;
+        if proactive {
+            check_idle_retirement(actor).await;
+        } else {
+            actor.on_incoming(Some(Incoming::Closed { stderr_tail: String::new() })).await;
+        }
         assert_eq!(fs::read_to_string(&settings).unwrap(), USER_SETTINGS);
         assert_eq!(fs::read_to_string(&appearance).unwrap(), SAVED_SETTINGS);
         assert_eq!(fs::read_to_string(&repaired).unwrap(), USER_SETTINGS);

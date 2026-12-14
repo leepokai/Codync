@@ -5,8 +5,31 @@ import Foundation
 extension BotStore {
     /// A thread's entry as it came in. The computer's copy of a message sent from here replaces the one shown at once.
     func putThreadEntry(_ e: Entry, thread: String) {
-        // ponytail: re-sorts the thread's transcript on every entry; insert in place if threads grow past hundreds.
-        threadEntries[thread] = (threadEntries[thread] ?? []).mergingThreadEntries([e])
+        mergeThreadRows([e], thread: thread)
+    }
+
+    /// Keep only the fetched rows that can confirm a local send; the view holds the rest of the page.
+    func receiveThreadReceipts(_ rows: [Entry], thread: String) {
+        let local = Set((threadEntries[thread] ?? []).filter { $0.id.hasPrefix("local-") }.map(\.id))
+        let receipts = rows.filter { row in
+            row.botId == thread && row.threadReceiptNonce.map { local.contains(Entry.localId($0)) } == true
+        }
+        if !receipts.isEmpty { mergeThreadRows(receipts, thread: thread) }
+    }
+
+    private func mergeThreadRows(_ rows: [Entry], thread: String) {
+        let held = threadEntries[thread] ?? []
+        let local = held.filter { $0.id.hasPrefix("local-") }
+        var merged = held.mergingThreadEntries(rows)
+        if !local.isEmpty {
+            let kept = Set(merged.map(\.id))
+            for entry in local where !kept.contains(entry.id) {
+                // The view hides this copy, but a reset can still need it while its request is in flight.
+                if entry.data.status == "sending" { merged.append(entry) }
+                else if let nonce = entry.data.clientNonce { outgoingFiles[nonce] = nil }
+            }
+        }
+        threadEntries[thread] = merged
     }
 
     func dropThreadEntry(_ id: String, thread: String) {
@@ -30,6 +53,7 @@ extension BotStore {
 
     private func deliver(_ entry: Entry, to thread: WorkThread, nonce: String, retry: Bool) {
         lastSentNonce = nonce
+        let epoch = threadHistoryEpoch
         var local = entry
         local.data.status = "sending"
         putThreadEntry(local, thread: thread.threadId)
@@ -37,20 +61,29 @@ extension BotStore {
             do {
                 var guardNextAttempt = retry
                 let e = try await withLink(replay: true) { client in
+                    guard epoch == self.threadHistoryEpoch else { throw CancellationError() }
                     let guarded = guardNextAttempt
                     guardNextAttempt = true
                     let ids = try await self.uploadOutgoing(nonce, botId: thread.botId, taskId: thread.taskId,
                                                             expectedThreadId: thread.threadId, guarded: guarded, with: client)
+                    guard epoch == self.threadHistoryEpoch else { throw CancellationError() }
                     return try await client.send(botId: thread.botId, text: entry.data.text ?? "", clientNonce: nonce, attachments: ids,
                                                  taskId: thread.taskId, expectedThreadId: thread.threadId, guarded: guarded)
                 }
-                outgoingFiles[nonce] = nil
-                putThreadEntry(e, thread: thread.threadId)
+                guard holdsThreadSend(local) else { return }
+                if epoch == threadHistoryEpoch {
+                    confirmThreadSend(local, nonce: nonce)
+                    putThreadEntry(e, thread: thread.threadId)
+                } else if !confirmThreadReceipt(local, nonce: nonce) {
+                    local.data.status = "failed"
+                    putThreadEntry(local, thread: thread.threadId)
+                    captureAnalytics(.threadSendReplyDiscardedAfterReset)
+                }
             } catch {
-                // Unless the computer's copy came in on the events stream after all.
-                guard threadEntries[thread.threadId]?.contains(where: { $0.id == local.id }) == true else { return }
+                guard holdsThreadSend(local), !confirmThreadReceipt(local, nonce: nonce) else { return }
                 local.data.status = "failed"
                 putThreadEntry(local, thread: thread.threadId)
+                guard epoch == threadHistoryEpoch else { return }
                 switch error as? HostError {
                 case .http(404, "unknown method"):
                     Analytics.shared.capture(.threadResendUnsupported)
@@ -60,6 +93,21 @@ extension BotStore {
                 }
             }
         }
+    }
+
+    private func holdsThreadSend(_ local: Entry) -> Bool {
+        !retired && threadEntries[local.botId]?.contains(where: { $0.id == local.id && $0.data.status == "sending" }) == true
+    }
+
+    private func confirmThreadReceipt(_ local: Entry, nonce: String) -> Bool {
+        guard threadEntries[local.botId]?.contains(where: { $0.botId == local.botId && $0.threadReceiptNonce == nonce }) == true else { return false }
+        confirmThreadSend(local, nonce: nonce)
+        return true
+    }
+
+    private func confirmThreadSend(_ local: Entry, nonce: String) {
+        outgoingFiles[nonce] = nil
+        dropThreadEntry(local.id, thread: local.botId)
     }
 
     /// Resend on a message that failed here, with the `files` this app still holds for it; one the computer failed (a

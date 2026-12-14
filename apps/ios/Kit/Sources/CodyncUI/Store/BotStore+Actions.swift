@@ -581,6 +581,7 @@ extension BotStore {
         try Task.checkCancellation()
         guard !retired, epoch == threadHistoryEpoch else { throw CancellationError() }
         threadHistoryRevision = max(threadHistoryRevision, rows.map(\.rev).max() ?? 0)
+        receiveThreadReceipts(rows, thread: thread)
         return rows
     }
 

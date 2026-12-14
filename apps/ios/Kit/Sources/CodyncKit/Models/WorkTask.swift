@@ -905,8 +905,8 @@ public extension Array where Element == Entry {
     func mergingThreadEntries(_ incoming: [Entry]) -> [Entry] {
         var byId = Dictionary(map { ($0.id, $0) }, uniquingKeysWith: { a, b in b.rev >= a.rev ? b : a })
         for e in incoming where e.rev >= (byId[e.id]?.rev ?? .min) { byId[e.id] = e }
-        for e in byId.values where e.kind == "user" {
-            guard let nonce = e.data.clientNonce, !nonce.isEmpty, e.id != Entry.localId(nonce) else { continue }
+        for e in byId.values {
+            guard let nonce = e.threadReceiptNonce, byId[Entry.localId(nonce)]?.botId == e.botId else { continue }
             byId[Entry.localId(nonce)] = nil
         }
         return byId.values.sorted { ($0.seq, $0.id) < ($1.seq, $1.id) }

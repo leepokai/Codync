@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
@@ -26,10 +27,10 @@ internal suspend fun AppStore.loadThread(botId: String, threadId: String) {
     mutableState.update { it.copy(threadEntries = it.threadEntries + (threadId to it.threadEntries[threadId].orEmpty())) }
     val epoch = state.value.threadHistoryEpoch
     val entries = entriesOf(hostCall("threadEntries", body("botId" to botId, "threadId" to threadId), 20_000))
-    mutableState.update { state ->
+    updateThreadReceipts { state ->
         if (state.threadHistoryEpoch != epoch) throw CancellationException("Thread history was reset")
-        val held = state.threadEntries[threadId] ?: return@update state
-        state.copy(threadEntries = state.threadEntries + (threadId to mergeThreadEntries(held, entries)))
+        val held = state.threadEntries[threadId] ?: return@updateThreadReceipts state
+        state.copy(threadEntries = state.threadEntries + (threadId to mergeThreadEntries(held, entries))).settlingFailedThreadSends()
     }
 }
 
@@ -78,9 +79,9 @@ internal fun AppStore.showThread(threadId: String) {
 /** A thread chat of [threadId] left the screen (its tab hid, or it closed): what comes now stays unread. */
 internal fun AppStore.hideThread(threadId: String) = threadViews.hide(threadId)
 
-internal fun AppStore.receiveThreads(events: List<MirrorEvent>) = mutableState.update { state ->
+internal fun AppStore.receiveThreads(events: List<MirrorEvent>) = updateThreadReceipts { state ->
     val received = state.threadEntries.receivingThreads(events)
-    if (received === state.threadEntries) state else state.copy(threadEntries = received)
+    if (received === state.threadEntries) state else state.copy(threadEntries = received).settlingFailedThreadSends()
 }
 
 /**
@@ -105,18 +106,36 @@ internal fun AppStore.retryThreadSend(taskId: String, send: PendingSend) {
 }
 
 private fun AppStore.deliverToThread(taskId: String, send: PendingSend, delivery: ThreadDelivery) {
+    val epoch = state.value.threadHistoryEpoch
     mutableState.update { it.holdingThreadSend(taskId, send.copy(status = SendStatus.Sending, error = null)) }
     contextScope.launch {
-        when (val outcome = deliverThreadMessage(send, taskId, delivery, ::ready, attachments::cache)) {
-            is ThreadSendOutcome.Sent -> {
-                mutableState.update { it.withoutThreadSend(taskId, send.nonce).receivingThreadEntry(outcome.entry) }
-                try { withContext(Dispatchers.IO) { send.files.forEach(attachments::discard) } }
-                catch (cancelled: CancellationException) { throw cancelled }
-                catch (error: Exception) { showError(error) }
+        val outcome = deliverThreadMessage(send, taskId, delivery, ::ready, attachments::cache)
+        historyChanges.withLock {
+            val before = state.value
+            val after = updateThreadReceipts { it.finishingThreadSend(taskId, send.nonce, epoch, outcome) }
+            if (outcome is ThreadSendOutcome.Sent && before.threadHistoryEpoch != epoch && after != before &&
+                after.threadSends[taskId].orEmpty().any { it.nonce == send.nonce }) {
+                Analytics.capture(AnalyticsEvent.ThreadSendReplyDiscardedAfterReset)
             }
-            is ThreadSendOutcome.Failed -> mutableState.update { it.holdingThreadSend(taskId, outcome.send) }
         }
     }
+}
+
+/** Commit a receipt before releasing its local files. */
+private fun AppStore.updateThreadReceipts(update: (AppState) -> AppState): AppState {
+    val before = state.value
+    val after = mutableState.updateAndGet(update)
+    if (before.threadSends === after.threadSends) return after
+    val confirmed = before.threadSends.flatMap { (taskId, sends) ->
+        sends.filter { send -> after.threadSends[taskId].orEmpty().none { it.nonce == send.nonce } }
+    }
+    val files = confirmed.flatMap { it.files }
+    if (files.isNotEmpty()) contextScope.launch {
+        try { withContext(Dispatchers.IO) { files.forEach(attachments::discard) } }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) { showError(error) }
+    }
+    return after
 }
 
 /** A message to [taskId]'s thread that didn't go is dropped. */
@@ -145,6 +164,31 @@ internal fun AppState.holdingThreadSend(taskId: String, send: PendingSend): AppS
 internal fun AppState.withoutThreadSend(taskId: String, nonce: String): AppState {
     val rest = threadSends[taskId].orEmpty().filterNot { it.nonce == nonce }
     return copy(threadSends = if (rest.isEmpty()) threadSends - taskId else threadSends + (taskId to rest))
+}
+
+internal fun Entry.confirmsThreadSend(threadId: String?, nonce: String): Boolean =
+    botId == threadId && kind == "user" && !isRemoved && clientNonce == nonce
+
+private fun AppState.hasThreadReceipt(send: PendingSend): Boolean =
+    threadEntries[send.expectedThreadId].orEmpty().any { it.confirmsThreadSend(send.expectedThreadId, send.nonce) }
+
+internal fun AppState.settlingFailedThreadSends(): AppState =
+    threadSends.entries.fold(this) { state, (taskId, sends) ->
+        sends.filter { it.status == SendStatus.Failed && hasThreadReceipt(it) }
+            .fold(state) { updated, send -> updated.withoutThreadSend(taskId, send.nonce) }
+    }
+
+internal fun AppState.finishingThreadSend(taskId: String, nonce: String, epoch: Int, outcome: ThreadSendOutcome): AppState {
+    val send = threadSends[taskId].orEmpty().firstOrNull { it.nonce == nonce && it.status == SendStatus.Sending } ?: return this
+    if (threadHistoryEpoch != epoch) {
+        return if (hasThreadReceipt(send)) withoutThreadSend(taskId, nonce)
+        else holdingThreadSend(taskId, send.copy(status = SendStatus.Failed))
+    }
+    return when (outcome) {
+        is ThreadSendOutcome.Sent -> withoutThreadSend(taskId, nonce).receivingThreadEntry(outcome.entry)
+        is ThreadSendOutcome.Failed -> if (hasThreadReceipt(send)) withoutThreadSend(taskId, nonce)
+            else holdingThreadSend(taskId, outcome.send)
+    }
 }
 
 /** A message to a thread as `send` answered it, in that thread's transcript (the entry's `botId`) when that is open: there before its event. */

@@ -2,7 +2,10 @@ package com.codync.android
 
 import com.codync.android.core.Computer
 import com.codync.android.core.Entry
+import com.codync.android.core.OutgoingFile
 import com.codync.android.core.PendingSend
+import com.codync.android.core.SendStatus
+import com.codync.android.core.ThreadSendOutcome
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -36,6 +39,38 @@ class ThreadChatItemsTest {
         assertEquals(mapOf("thread-1" to emptyList<Entry>()), restored.threadEntries)
         assertEquals(state.threadSends, restored.threadSends)
         assertEquals(state.threadHistoryEpoch + 1, restored.threadHistoryEpoch)
+    }
+
+    @Test fun `an old thread reply cannot replace a restored transcript or erase its retry copy`() {
+        val send = PendingSend("n1", "b", "Original", 40, expectedThreadId = "thread-1",
+            files = listOf(OutgoingFile("report-path", "report.bin", 3)))
+        val receipt = entry("old-ack", 40, "user", data = buildJsonObject { put("clientNonce", send.nonce) }).copy(rev = 125)
+        val state = AppState(Computer("fixture", "Studio", "fixture"),
+            threadEntries = mapOf("thread-1" to listOf(receipt)), threadSends = mapOf("task-1" to listOf(send)))
+        val reply = ThreadSendOutcome.Sent(receipt)
+
+        // An ordinary same-host hello doesn't invalidate the reply.
+        val reconnected = state.resetConversationHistory(125).finishingThreadSend("task-1", send.nonce, state.threadHistoryEpoch, reply)
+        assertEquals(emptyMap<String, List<PendingSend>>(), reconnected.threadSends)
+        assertEquals(listOf(receipt), reconnected.threadEntries["thread-1"])
+
+        val restored = state.resetConversationHistory(24)
+        val unrelated = receipt.copy(id = "unrelated", rev = 20, data = buildJsonObject { put("clientNonce", "n2") })
+        val otherThread = receipt.copy(id = "other-thread", rev = 21, botId = "thread-2")
+        val removed = receipt.copy(id = "removed", rev = 21, data = buildJsonObject { put("clientNonce", send.nonce); put("removed", true) })
+        val reloaded = restored.copy(threadEntries = mapOf("thread-1" to listOf(unrelated, removed), "thread-2" to listOf(otherThread)))
+        val failed = reloaded.finishingThreadSend("task-1", send.nonce, state.threadHistoryEpoch, reply)
+        assertEquals(listOf(send.copy(status = SendStatus.Failed)), failed.threadSends["task-1"])
+        assertEquals(reloaded.threadEntries, failed.threadEntries)
+        assertEquals(listOf("unrelated", send.nonce),
+            rows(threadChatItems(failed.threadEntries.getValue("thread-1"), emptyList(), "thread-1", failed.threadSends.getValue("task-1"), live = true)))
+
+        val savedInBackup = receipt.copy(rev = 22)
+        val current = reloaded.receivingThreadEntry(savedInBackup)
+        val confirmed = current.finishingThreadSend("task-1", send.nonce, state.threadHistoryEpoch, reply)
+        assertEquals(emptyMap<String, List<PendingSend>>(), confirmed.threadSends)
+        assertEquals(current.threadEntries, confirmed.threadEntries)
+        assertEquals(confirmed, failed.receivingThreadEntry(savedInBackup).settlingFailedThreadSends())
     }
 
     @Test fun `a chat already at its start can page past the restored catch-up`() = runBlocking {

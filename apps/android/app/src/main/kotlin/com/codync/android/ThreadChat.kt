@@ -334,7 +334,9 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
     val own = listOfNotNull(thread.told) + thread.hidingQueue(live)
     val shown = if (threadId == null) own else sharing(own, chat.filterNot { it.isRemoved }, threadId)
     // A send whose message arrived shows as that message, wherever it is (waiting above the composer too).
-    return chatItems(shown.filter { it.isChat }, sends.filter { send -> entries.none { it.clientNonce == send.nonce } })
+    return chatItems(shown.filter { it.isChat }, sends.filter { send ->
+        entries.none { it.confirmsThreadSend(send.expectedThreadId ?: threadId, send.nonce) }
+    })
 }
 
 /**

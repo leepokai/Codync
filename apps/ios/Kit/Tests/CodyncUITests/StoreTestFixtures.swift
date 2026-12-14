@@ -81,6 +81,25 @@ actor FakeRemote: RemoteTransport {
         return await withCheckedContinuation { heldHistory[index] = $0 }
     }
 
+    private var holdsThreadSend = false
+    private var heldThreadSend: CheckedContinuation<Data, Never>?
+    var hasHeldThreadSend: Bool { heldThreadSend != nil }
+    private var threadEntries = #"{"entries":[]}"#
+
+    func holdNextThreadSend() { holdsThreadSend = true }
+    func setThreadEntries(_ json: String) { threadEntries = json }
+    func answerThreadSend(_ json: String) {
+        heldThreadSend?.resume(returning: Data(json.utf8))
+        heldThreadSend = nil
+    }
+
+    private func sendMessage(_ method: String, _ body: Data) async throws -> Data {
+        let reply = try respond(method, body)
+        guard holdsThreadSend else { return reply }
+        holdsThreadSend = false
+        return await withCheckedContinuation { heldThreadSend = $0 }
+    }
+
     private(set) var enqueued: [String] = []
     /// Each `setUsageOrder`'s ids, in order.
     private(set) var usageOrders: [[String]] = []
@@ -167,6 +186,8 @@ actor FakeRemote: RemoteTransport {
             return Data(hello.utf8)
         case "history":
             return Data(#"{"entries":[]}"#.utf8)
+        case "threadEntries":
+            return Data(threadEntries.utf8)
         case "markRead":
             readAttempts += 1
             if failReadReceipts { throw HostError.unreachable }
@@ -177,7 +198,7 @@ actor FakeRemote: RemoteTransport {
             sent.append(b["text"] ?? "")
             replyTos.append(b["replyTo"])
             replyParts.append(b["replyPart"])
-            let entry = #"{"id":"e\#(sent.count)","seq":\#(sent.count),"botId":"\#(b["botId"] ?? "")","rev":\#(sent.count),"kind":"user","turn":1,"data":{"text":"\#(b["text"] ?? "")","clientNonce":"\#(b["clientNonce"] ?? "")"},"createdAt":1,"updatedAt":1}"#
+            let entry = #"{"id":"e\#(sent.count)","seq":\#(sent.count),"botId":"\#(b["expectedThreadId"] ?? b["botId"] ?? "")","rev":\#(sent.count),"kind":"user","turn":1,"data":{"text":"\#(b["text"] ?? "")","clientNonce":"\#(b["clientNonce"] ?? "")"},"createdAt":1,"updatedAt":1}"#
             return Data(#"{"entry":\#(entry)}"#.utf8)
         case "startCall":
             // A fresh credential per provider session, so a test can tell a replaced session from the first.
@@ -208,6 +229,7 @@ actor FakeRemote: RemoteTransport {
         if method == "setUsageOrder" { await receiveUsageOrder(body) }
         if method == "mcpClients" { return try await readMcpApps(body) }
         if method == "history" { return try await readHistory(body) }
+        if method == "send" || method == "sendToExpectedThread" { return try await sendMessage(method, body) }
         return try await respond(method, body)
     }
 
@@ -261,6 +283,7 @@ actor FakeRemote: RemoteTransport {
         isShutdown = true
         for index in Array(heldHistory.keys) { answerHistory(index, with: #"{"entries":[]}"#) }
         historyToHold = 0
+        answerThreadSend("{}")
         for s in eventSinks { s.finish() }
         for s in stateSinks { s.finish() }
         eventSinks = []

@@ -4,10 +4,10 @@ import Testing
 @testable import CodyncUI
 
 /// A store on a computer whose bot `b1` has the task `i1`, worked by `thread-1`.
-@MainActor private func threadStore() async -> (BotStore, FakeRemote, String) {
+@MainActor private func threadStore(captureAnalytics: @escaping @MainActor (AnalyticsEvent) -> Void = { _ in }) async -> (BotStore, FakeRemote, String) {
     let (storage, suite) = context()
     let fake = FakeRemote(.ready(.direct))
-    let store = BotStore(computer: randomComputer("Mac"), storage: storage) { _ in fake }
+    let store = BotStore(computer: randomComputer("Mac"), storage: storage, captureAnalytics: captureAnalytics) { _ in fake }
     store.setActive(true)
     #expect(await until { await fake.subscribed })
     await fake.emit(#"{"type":"hello","hostId":"h1","rev":1,"catchUp":1}"#)
@@ -37,6 +37,75 @@ private func threadWrites(_ fake: FakeRemote) async -> [String] {
         "botId": "b1", "taskId": "i1", "expectedThreadId": "thread-1", "text": "Also the docs", "clientNonce": "n1"
     ])
     #expect(store.entries.isEmpty)
+}
+
+private enum ThreadReconnect: CaseIterable, Sendable {
+    case unchanged, restoredWithoutReceipt, restoredWithReceipt
+}
+
+@MainActor @Test(arguments: ThreadReconnect.allCases)
+private func aLateThreadReplyCannotConfirmAnEntryLostToRestore(_ reconnect: ThreadReconnect) async throws {
+    var events: [AnalyticsEvent] = []
+    let (store, fake, suite) = await threadStore { events.append($0) }
+    defer { store.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let file = OutgoingFile(name: "report.bin", data: Data([1, 2, 3]))
+    let nonce = "original"
+    let epoch = store.threadHistoryEpoch
+    let stream = try #require(store.historyStream)
+    let old = #"{"id":"old-ack","seq":5,"botId":"thread-1","rev":5,"kind":"user","turn":1,"data":{"text":"Original","clientNonce":"original"},"createdAt":1,"updatedAt":1}"#
+    await fake.holdNextThreadSend()
+    store.send("Original", to: thread, files: [file], nonce: nonce)
+    store.setComposerDraft("New draft", for: thread.draftKey)
+    try #require(await until { await fake.hasHeldThreadSend })
+    // The old stream could already have shown the accepted message without finishing the RPC.
+    await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(old)}"#)
+    try #require(await until { store.rev == 5 })
+    #expect(store.threadEntries[thread.threadId]?.mergingThreadEntries([]).map(\.id) == ["old-ack"])
+
+    await fake.set(.connecting)
+    try #require(await until { store.live == nil })
+    await fake.set(.ready(.direct))
+    try #require(await until { await fake.eventSubscriptionCount == 2 })
+    let hostRev = reconnect == .unchanged ? 5 : 4
+    await fake.emit(#"{"type":"hello","hostId":"h1","rev":\#(hostRev),"catchUp":0}"#)
+    try #require(await until { store.rosterIsCurrent && store.historyStream != stream })
+    if reconnect == .unchanged {
+        await fake.answerThreadSend(#"{"entry":\#(old)}"#)
+        try #require(await until { store.outgoingFiles[nonce] == nil })
+        #expect(store.threadHistoryEpoch == epoch)
+        #expect(store.threadEntries[thread.threadId]?.map(\.id) == ["old-ack"])
+        #expect(events.isEmpty)
+        return
+    }
+    #expect(store.threadHistoryEpoch != epoch)
+
+    let hasReceipt = reconnect == .restoredWithReceipt
+    let savedId = hasReceipt ? "old-ack" : "unrelated"
+    let savedNonce = hasReceipt ? nonce : "unrelated"
+    let saved = #"{"id":"\#(savedId)","seq":5,"botId":"thread-1","rev":3,"kind":"user","turn":1,"data":{"text":"Original","clientNonce":"\#(savedNonce)"},"createdAt":1,"updatedAt":1}"#
+    await fake.setThreadEntries(#"{"entries":[\#(saved)]}"#)
+    let reloaded = try await store.fetchThreadEntries(thread.botId, thread: thread.threadId)
+    #expect(reloaded.map(\.id) == [savedId])
+    await fake.answerThreadSend(#"{"entry":\#(old)}"#)
+    if hasReceipt {
+        try #require(await until { store.outgoingFiles[nonce] == nil })
+        #expect(store.threadEntries[thread.threadId] == reloaded)
+        #expect(events.isEmpty)
+    } else {
+        try #require(await until { store.threadEntries[thread.threadId]?.first?.data.status == "failed" })
+        let failed = try #require(store.threadEntries[thread.threadId]?.first)
+        #expect(store.threadEntries[thread.threadId]?.map(\.id) == [Entry.localId(nonce)])
+        #expect(failed.data.text == "Original")
+        #expect(failed.data.clientNonce == nonce)
+        #expect(store.outgoingFiles[nonce]?.first?.data == file.data)
+        #expect(events == [.threadSendReplyDiscardedAfterReset])
+        store.retry(failed, in: thread)
+        try #require(await until { store.threadEntries[thread.threadId]?.map(\.id) == ["e2"] })
+        #expect(await fake.bodies["sendToExpectedThread"]?["clientNonce"] == nonce)
+        #expect(await fake.bodies["sendToExpectedThread"]?["expectedThreadId"] == thread.threadId)
+        #expect(await threadWrites(fake) == ["upload", "send", "uploadToExpectedThread", "sendToExpectedThread"])
+    }
+    #expect(store.composerDraft(for: thread.draftKey) == "New draft")
 }
 
 /// Send now and Remove on a message waiting in a thread name the task too; Remove takes it out at once.

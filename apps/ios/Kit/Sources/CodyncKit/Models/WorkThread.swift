@@ -98,6 +98,11 @@ public extension Entry {
 
     /// The id of a message shown before the computer has it, by the nonce it was sent with.
     static func localId(_ nonce: String) -> String { "local-\(nonce)" }
+
+    var threadReceiptNonce: String? {
+        guard kind == "user", data.removed != true, let nonce = data.clientNonce, !nonce.isEmpty, id != Self.localId(nonce) else { return nil }
+        return nonce
+    }
 }
 
 /// A thread's transcript in two parts: what the host first told it (folded on top), and everything else in

@@ -116,6 +116,13 @@ pub fn landlock_abi() -> i64 {
     linux::abi()
 }
 
+/// Windows: whether this process runs without a signed-in desktop (session 0: a service, SSH), where programs that
+/// need one (PowerShell, x64 programs on ARM64) can't start in the container.
+#[cfg(windows)]
+pub fn without_desktop() -> bool {
+    windows::in_session_zero()
+}
+
 /// What this computer can enforce. Cached after the first call (macOS runs `sandbox-exec` once).
 pub fn probe() -> Support {
     #[cfg(target_os = "macos")]

@@ -7,7 +7,9 @@ use codync_sandbox::{EnvFilter, Network, Policy};
 use std::path::{Path, PathBuf};
 
 /// Container daemons' sockets: reaching one runs anything as the daemon (root), outside the sandbox. Hiding them
-/// keeps them out of reach on macOS and with bubblewrap; Landlock can't (`codync_sandbox` says so).
+/// keeps them out of reach on macOS and with bubblewrap; Landlock can't (`codync_sandbox` says so). Unix only: Docker on
+/// Windows listens on a named pipe, which MXC doesn't limit by path.
+#[cfg(unix)]
 const DAEMON_SOCKETS: &[&str] =
     &["/var/run/docker.sock", "/run/docker.sock", "/run/containerd/containerd.sock", "/run/podman/podman.sock"];
 
@@ -46,6 +48,37 @@ const CREDENTIALS: &[&str] = &[
     ".config/chromium",
     ".config/BraveSoftware",
     ".mozilla",
+    "AppData/Local/Google/Chrome/User Data",
+    "AppData/Local/Microsoft/Edge/User Data",
+    "AppData/Local/BraveSoftware",
+    "AppData/Roaming/Mozilla/Firefox",
+    // Windows' GitHub CLI.
+    "AppData/Roaming/GitHub CLI",
+];
+
+/// Shell startup files, under the home: hidden, not only locked. They often hold API keys in plain text (a security
+/// audit found one in `~/.zshrc`), and the agent never needs them to start: the host reads the login shell's `PATH`
+/// outside the sandbox (`codync_agent::backends::hydrate_path`) and every agent inherits it, and an agent's sign-in is
+/// in its launch environment. A shell that can't read one starts without it: zsh silently, bash with one line
+/// ("Operation not permitted" under Seatbelt, "Permission denied" under Landlock), PowerShell without its profile;
+/// bubblewrap shows it empty. Measured with `zsh -lic` and `bash -lic`: the user's tools resolve the same. A hidden
+/// path can't be written either, so they stay as locked as before. What the agent loses: the user's aliases and
+/// functions, and variables only an rc file sets.
+const SHELL_RC: &[&str] = &[
+    ".zshrc",
+    ".zprofile",
+    ".zshenv",
+    ".zlogin",
+    ".bashrc",
+    ".bash_profile",
+    ".bash_login",
+    ".profile",
+    ".config/fish",
+    // PowerShell's profiles (`$PROFILE`): the files only, its modules stay readable.
+    "Documents/PowerShell/profile.ps1",
+    "Documents/PowerShell/Microsoft.PowerShell_profile.ps1",
+    "Documents/WindowsPowerShell/profile.ps1",
+    "Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1",
 ];
 
 /// In `.ssh`: what `ssh` and `git` read to check a host, never a key.
@@ -71,13 +104,15 @@ pub(crate) fn build(cfg: &BotConfig, env: &[(String, String)], original: Option<
 
     policy.writable.extend(writable_roots(&cfg.backend, env));
     policy.locked.extend(agent.locked);
-    policy.locked.extend(footprint::HOME_LOCKED.iter().map(|p| home.join(p)));
+    // A shell rc file is hidden instead (`SHELL_RC`).
+    policy.locked.extend(footprint::HOME_LOCKED.iter().filter(|p| !SHELL_RC.contains(p)).map(|p| home.join(p)));
 
     policy.hidden.push(data.clone());
     policy.hidden.extend(original.map(Path::to_path_buf));
-    policy.hidden.extend(CREDENTIALS.iter().map(|p| home.join(p)));
+    policy.hidden.extend(CREDENTIALS.iter().chain(SHELL_RC).map(|p| home.join(p)));
     // Other agents' logins: a plan thread on one agent never reads another's.
     policy.hidden.extend(footprint::others_credentials(&cfg.backend, &agent.state));
+    #[cfg(unix)]
     policy.hidden.extend(DAEMON_SOCKETS.iter().map(PathBuf::from));
     policy.hidden.extend(HOME_DAEMON_SOCKETS.iter().map(|p| home.join(p)));
     if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(PathBuf::from) {
@@ -149,10 +184,15 @@ mod tests {
         assert!(!policy.writable.contains(&PathBuf::from("/Users/me/project")));
         assert!(policy.writable.contains(&home.join(".claude")));
         assert!(policy.locked.contains(&home.join(".claude/settings.json")));
+        assert!(policy.hidden.contains(&home.join(".zshrc")), "rc files often hold API keys in plain text");
+        assert!(!policy.locked.contains(&home.join(".zshrc")), "a lock would bind it back readable under bubblewrap");
+        assert!(policy.locked.contains(&home.join(".gitconfig")), "git reads it: locked, not hidden");
+        assert!(policy.hidden.iter().chain(&policy.locked).chain(&policy.writable).all(|p| p.is_absolute()));
         assert!(policy.hidden.contains(&crate::service::data_dir()));
         assert!(policy.hidden.contains(&home.join(".ssh")));
         assert!(policy.hidden.contains(&home.join(".codex/auth.json")), "another agent's login");
         assert!(!policy.hidden.contains(&home.join(".claude/.credentials.json")), "its own");
+        #[cfg(unix)]
         assert!(policy.hidden.contains(&PathBuf::from("/var/run/docker.sock")), "a container daemon is root");
         assert!(!policy.env.drops("ANTHROPIC_API_KEY".as_ref()), "its own sign-in stays");
         assert!(policy.env.drops("GITHUB_TOKEN".as_ref()));

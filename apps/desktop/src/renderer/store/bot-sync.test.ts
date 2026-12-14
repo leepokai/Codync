@@ -10,6 +10,7 @@ import type { ArtifactChunk } from '@shared/artifacts'
 import type { IslandSummary } from '@shared/island'
 import type { HostEvent, HostTransport } from '../client/host-client'
 import type { Bot, Entry } from '@shared/models'
+import type { RecallAnswer } from '@shared/recall'
 import type { OutgoingFile } from './outgoing-files'
 
 registerHooks({ resolve(specifier, context, nextResolve) {
@@ -1248,6 +1249,95 @@ for (const source of ['reply', 'stream', 'reply then removal', 'reply then echo'
     await nextTurn()
     assert.equal(store.threadEntriesOf(threadId).at(-1)?.id, resent.id)
     assert.equal(store.threadEntriesOf(threadId).some((entry) => entry.id === local.id && !entry.data.removed), false)
+  })
+}
+
+for (const tombstoneFirst of [false, true]) {
+  test(`editing a thread send before its live acknowledgement only refills the composer (recall ${tombstoneFirst ? 'event first' : 'reply first'})`, async (t) => {
+    const thread = { botId: 'a', taskId: 'task' }
+    const threadId = 'original'
+    const draftKey = `${thread.botId}/thread/${thread.taskId}`
+    const writes: { method: string; body: Record<string, unknown> }[] = []
+    const sends: DeferredCall<{ entry: Entry }>[] = []
+    const recalls: DeferredCall<RecallAnswer>[] = []
+    const { store, connect, send } = storeWithStream(t, async (method, params) => {
+      const body = params as Record<string, unknown>
+      if (method === 'upload' || method === 'send' || method === 'recallQueued') writes.push({ method, body })
+      if (method === 'send') return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
+      if (method === 'recallQueued') return new Promise<RecallAnswer>((reply, reject) => recalls.push({ body, reply, reject }))
+      return { ...hostHello, version: '2.59.1' }
+    })
+    await connect(130, 0)
+    t.after(store.watchThread(threadId))
+    store.sendToThread(thread, threadId, reportText, { files: [reportFile], nonce: reportNonce })
+    await nextTurn()
+    const id = writes[0]?.body.uploadId
+    assert.ok(typeof id === 'string')
+    const attachment = { ...reportAttachment, id }
+    assert.deepEqual(sends[0]?.body, { ...thread, expectedThreadId: threadId, text: reportText, clientNonce: reportNonce, attachments: [id] })
+    const queued: Entry = {
+      ...restoredEntry('saved', 131, reportText, reportNonce), botId: threadId,
+      data: { text: reportText, clientNonce: reportNonce, status: 'queued', attachments: [attachment] },
+    }
+    sends[0]!.reply({ entry: queued })
+    await nextTurn()
+    const [row] = store.threadEntriesOf(threadId)
+    assert.deepEqual(row, queued, 'the send reply makes Edit available without a threadEntry acknowledgement')
+
+    const draft = 'More notes'
+    const draftFile = { ...reportFile, id: 'draft-file' }
+    store.composerDrafts.set(draftKey, draft)
+    store.draftFiles.set(draftKey, [draftFile])
+    store.recallQueued(row!, { thread, draftKey })
+    await nextTurn()
+    assert.deepEqual(recalls[0]?.body, { ...thread, entryId: queued.id, via: 'button', draftMerged: true })
+    const recalled: Entry = { ...queued, rev: 132, data: { ...queued.data, status: 'cancelled', removed: true, recalled: 1710000000000 } }
+    const emit = (entry: Entry) => send({ type: 'threadEntry', thread: threadId, entry })
+    emit({ ...recalled, rev: queued.rev })
+    assert.deepEqual(store.threadEntriesOf(threadId), [queued], 'a recall must be newer than the send reply')
+    if (tombstoneFirst) emit(recalled)
+    recalls[0]!.reply({ text: reportText, attachments: [attachment] })
+    await nextTurn()
+    if (!tombstoneFirst) emit(recalled)
+    emit(recalled)
+    emit(queued)
+
+    const edited = `${reportText}\n\n${draft}`
+    assert.equal(store.composerDrafts.get(draftKey), edited)
+    const files = store.draftFiles.get(draftKey)
+    assert.deepEqual(files, [{ ...attachment, uploaded: true, data: reportFile.data }, draftFile])
+    assert.deepEqual(store.threadEntriesOf(threadId), [recalled], 'the old send must not acquire a Resend row')
+    assert.equal(store.composerDrafts.get(thread.botId), '')
+    assert.deepEqual(writes.map(({ method }) => method), ['upload', 'send', 'recallQueued'])
+
+    await connect(130, 0)
+    assert.deepEqual(store.threadEntriesOf(threadId), [], 'a restore cannot recover the recalled send as another draft')
+    assert.equal(store.composerDrafts.get(draftKey), edited)
+    assert.deepEqual(store.draftFiles.get(draftKey), files)
+  })
+}
+
+for (const source of ['event', 'send reply']) {
+  test(`a recalled tombstone settles the matching pending thread send (${source})`, async (t) => {
+    let reply!: DeferredCall<{ entry: Entry }>['reply']
+    const { store, connect, send } = storeWithStream(t, async (method) => {
+      if (method === 'send') return new Promise<{ entry: Entry }>((resolve) => { reply = resolve })
+      return hostHello
+    })
+    const threadId = 'original'
+    await connect(130, 0)
+    t.after(store.watchThread(threadId))
+    store.sendToThread({ botId: 'a', taskId: 'task' }, threadId, reportText, { nonce: reportNonce })
+    await nextTurn()
+    assert.equal(store.threadEntriesOf(threadId)[0]?.data.status, 'sending')
+
+    const queued = { ...restoredEntry('saved', 131, reportText, reportNonce), botId: threadId }
+    const tombstone = { ...queued, rev: 132, data: { ...queued.data, removed: true, recalled: 1710000000000 } }
+    if (source === 'event') send({ type: 'threadEntry', thread: threadId, entry: tombstone })
+    reply({ entry: source === 'event' ? queued : tombstone })
+    await nextTurn()
+
+    assert.deepEqual(store.threadEntriesOf(threadId).filter((row) => !row.data.removed), [], 'neither the tombstone nor a late send reply leaves a retry row')
   })
 }
 

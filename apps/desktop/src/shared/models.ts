@@ -630,6 +630,8 @@ export interface EntryData {
   status?: string
   /** user: taken back from the queue before it went out (`unqueue`); no view reads it (`withoutRemoved`). */
   removed?: boolean
+  /** When a queued message came back to the composer (`recallQueued`), in milliseconds. */
+  recalled?: number
   /** A queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait. */
   steering?: boolean
   clientNonce?: string

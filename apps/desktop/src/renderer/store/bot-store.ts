@@ -233,6 +233,11 @@ export class BotStore extends BotSync {
     if (entry.data.removed && stream) {
       const failed = local ?? held?.local
       if (!failed) return
+      if (typeof entry.data.recalled === 'number') {
+        if (local) this.discardFromThread(local)
+        else this.forgetThreadSend(nonce)
+        return
+      }
       if (!local && held) {
         if (held.files) this.outgoingFiles.set(nonce, held.files)
         this.trackThreadSendRetained(held)
@@ -1089,8 +1094,9 @@ export class BotStore extends BotSync {
   private finishThreadReceipt(botId: string, local: Entry, nonce: string, entry: Entry, stream: Readonly<EventStream>) {
     if (this.threadRowSuperseded(entry)) return this.markThreadSendFailed(local)
     if (entry.data.removed) {
-      this.threadSendRemovals.set(nonce, { entry, stream })
       this.mergeThread(local.botId, [entry])
+      if (typeof entry.data.recalled === 'number') return this.discardFromThread(local)
+      this.threadSendRemovals.set(nonce, { entry, stream })
       return this.markThreadSendFailed(local)
     }
     this.keepUnstreamedSend(entry, local, stream, botId)

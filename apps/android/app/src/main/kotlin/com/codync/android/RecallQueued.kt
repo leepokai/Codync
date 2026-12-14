@@ -120,7 +120,11 @@ private fun AppStore.applyQueuedEdit(draftKey: String, back: Recalled, taskId: S
     back.refused?.let { throw IOException(refusalText(it)) }
     if (nonce != null) check(back.text.isNotBlank() || back.files.isNotEmpty()) { "The computer returned an empty message." }
     updateDraft(state.value.withRecalled(draftKey, back))
-    if (taskId != null && nonce != null) updateThreadReceipts { it.withoutThreadSend(taskId, nonce) }
+    if (taskId != null && nonce != null) {
+        val pending = state.value.threadSends[taskId].orEmpty().any { it.nonce == nonce }
+        updateThreadReceipts { it.withoutThreadSend(taskId, nonce) }
+        if (pending) Analytics.capture(AnalyticsEvent.ThreadRecallSettledPendingSend)
+    }
     mutableState.update { it.copy(lastRecall = Recall(draftKey, back.reply.takeIf { taskId == null })) }
 }
 

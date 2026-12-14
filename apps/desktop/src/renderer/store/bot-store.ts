@@ -221,22 +221,29 @@ export class BotStore extends BotSync {
       super.applyThreadEntry(threadId, entry)
       return
     }
-    if (this.threadRowSuperseded(entry)) return
-    const local = this.threadEntriesOf(threadId).find((e) => e.id === localEntryId(nonce) && !e.data.removed)
     const stream = this.currentEventStream
-    if (local && entry.data.removed && stream) {
+    const backup = this.unstreamedSends.get(nonce)
+    const held = backup?.local.botId === threadId && backup.thread?.entryId === entry.id && backup.thread.seq === entry.seq
+      ? backup : undefined
+    if (held && (entry.rev < held.rev || (entry.data.removed && entry.rev === held.rev))) return
+    if ((entry.data.removed && !stream?.caughtUp) || this.threadRowSuperseded(entry)) return
+    const local = this.threadEntriesOf(threadId).find((e) => e.id === localEntryId(nonce) && !e.data.removed)
+    super.applyThreadEntry(threadId, entry)
+    if (held) this.unstreamedSends.delete(nonce)
+    if (entry.data.removed && stream) {
+      const failed = local ?? held?.local
+      if (!failed) return
+      if (!local && held) {
+        if (held.files) this.outgoingFiles.set(nonce, held.files)
+        this.trackThreadSendRetained(held)
+      }
       this.threadSendRemovals.set(nonce, { entry, stream })
       this.threadSendReceipts.delete(nonce)
-      this.markThreadSendFailed(local)
-    }
-    super.applyThreadEntry(threadId, entry)
-    if (local && !entry.data.removed) {
+      this.markThreadSendFailed(failed)
+    } else if (local) {
       noteActiveDay()
       this.forgetThreadSend(nonce)
     }
-    const held = this.unstreamedSends.get(nonce)
-    if (held?.thread && held.local.botId === threadId && held.thread.entryId === entry.id &&
-        held.thread.seq === entry.seq) this.unstreamedSends.delete(nonce)
   }
 
   private keepUnstreamedSend(entry: Entry, local: Entry, stream: Readonly<EventStream>, ownerBotId?: string) {
@@ -1094,9 +1101,7 @@ export class BotStore extends BotSync {
   }
 
   private markThreadSendFailed(local: Entry, message?: string) {
-    if (this.holdsThreadSend(local)) {
-      this.mergeThread(local.botId, [{ ...local, data: { ...local.data, status: 'failed' } }])
-    }
+    this.threadTranscripts.keepLocal({ ...local, data: { ...local.data, status: 'failed' } })
     if (message === undefined) this.changed()
     else this.setError(message)
   }

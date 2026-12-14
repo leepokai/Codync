@@ -1142,7 +1142,7 @@ test('a thread send receipt arriving before a restore hello preserves the draft'
   assert.equal(store.lastError, null)
 })
 
-for (const source of ['reply', 'stream', 'old stream', 'interrupted resend'] as const) {
+for (const source of ['reply', 'stream', 'reply then removal', 'reply then echo', 'old stream', 'interrupted resend'] as const) {
   test(`thread Resend keeps the payload and checks removal on the current link (${source})`, async (t) => {
     if (source === 'interrupted resend') t.mock.timers.enable({ apis: ['setTimeout'] })
     const writes: { method: string; body: Record<string, unknown> }[] = []
@@ -1163,7 +1163,7 @@ for (const source of ['reply', 'stream', 'old stream', 'interrupted resend'] as 
     })
     const thread = { botId: 'a', taskId: 'task' }
     const threadId = 'original'
-    await connect(130, 1)
+    await connect(130, source === 'reply then echo' ? 2 : 1)
     update('a', 128, 'idle')
     const close = store.watchThread(threadId)
     store.sendToThread(thread, threadId, reportText, { files: [reportFile], nonce: reportNonce })
@@ -1171,6 +1171,7 @@ for (const source of ['reply', 'stream', 'old stream', 'interrupted resend'] as 
     const local = store.threadEntriesOf(threadId).at(-1)!
     const live = { ...restoredEntry('saved', 131, reportText, reportNonce), botId: threadId }
     const removed = { ...live, rev: 132, data: { ...live.data, removed: true } }
+    const emitEntry = (entry: Entry) => send({ type: 'threadEntry', thread: threadId, entry })
     if (source === 'reply') {
       replies[0]!.reject(new HostError(400, 'Send not confirmed'))
       await nextTurn()
@@ -1178,12 +1179,33 @@ for (const source of ['reply', 'stream', 'old stream', 'interrupted resend'] as 
       await nextTurn()
       assert.equal(replies[1]?.body.clientNonce, reportNonce, 'ambiguous failure keeps the nonce')
       replies[1]!.reply({ entry: removed })
+    } else if (source === 'reply then removal' || source === 'reply then echo') {
+      replies[0]!.reply({ entry: live })
+      await nextTurn()
+      assert.deepEqual(store.threadEntriesOf(threadId), [live], 'the reply already replaced the local row')
+      if (source === 'reply then echo') {
+        emitEntry(removed)
+        assert.deepEqual(store.threadEntriesOf(threadId), [live], 'a tombstone during catch-up cannot revoke the reply')
+        emitEntry({ ...removed, rev: live.rev })
+        assert.deepEqual(store.threadEntriesOf(threadId), [live], 'a tombstone must be newer than the reply')
+        emitEntry(live)
+        emitEntry(removed)
+        assert.deepEqual(store.threadEntriesOf(threadId), [removed], 'a streamed send is not offered for Resend after deletion')
+        close()
+        return
+      }
+      close()
+      emitEntry({ ...removed, id: 'other-send' })
+      emitEntry({ ...removed, seq: 2 })
+      assert.deepEqual(store.threadEntriesOf(threadId), [], 'the nonce alone cannot match a removal')
+      emitEntry(removed)
+      emitEntry(removed)
     } else {
-      send({ type: 'threadEntry', thread: threadId, entry: removed })
+      emitEntry(removed)
       replies[0]!.reply({ entry: live })
     }
     await nextTurn()
-    close()
+    if (source !== 'reply then removal') close()
     const failed = { ...local, data: { ...local.data, status: 'failed' } }
     assert.deepEqual(store.threadEntriesOf(threadId), [failed])
     t.after(store.watchThread(threadId))
@@ -1195,10 +1217,12 @@ for (const source of ['reply', 'stream', 'old stream', 'interrupted resend'] as 
     store.resendToThread(thread, failed)
     await nextTurn()
     assert.deepEqual(writes.slice(-2).map(({ method }) => method), ['uploadToExpectedThread', 'sendToExpectedThread'])
-    assert.ok(writes.every(({ body }) => body.expectedThreadId === threadId && body.taskId === thread.taskId))
+    assert.ok(writes.every(({ body }) => body.expectedThreadId === threadId && body.taskId === thread.taskId && body.botId === thread.botId))
     assert.equal(writes.at(-2)?.body.data, writes[0]!.body.data)
     const retry = replies.at(-1)!
     assert.equal(retry.body.text, reportText)
+    assert.notEqual(writes.at(-2)?.body.uploadId, writes[0]!.body.uploadId)
+    assert.deepEqual(retry.body.attachments, [writes.at(-2)?.body.uploadId])
     const nonce = retry.body.clientNonce
     assert.equal(nonce === reportNonce, source === 'old stream')
     if (source === 'old stream') return

@@ -211,7 +211,7 @@ command can't be checked: the host knows nothing of what they write or start.
 | WorkBuddy, Doubao | Unverified: WorkBuddy ships only inside its desktop app; Doubao isn't in the upstream check ([doubao.md](../upstream-agents/doubao.md)) | — |
 | Auggie, Mistral Vibe, Kiro, Qoder, CodeBuddy, MiniMax Code, Poolside | Unverified, no turn run (no sign-in): their source or bundle runs ACP tools in the agent's own process tree. Poolside with its own sandbox on runs commands in a Docker container through the host's daemon | Read 2026-12-14 (macOS process runs to `session/new` where they got that far) |
 | Amp, Junie, Cortex Code | Gap, never sandboxed (the owner's call: these can hand work to a process outside the sandbox in common setups): Amp's `create_thread` on an Amp runner the user started (through ampcode.com); Junie's link to a running JetBrains IDE (`connectToIde`, on by default, paired in the IDE); Cortex Code's notebooks on a Jupyter server already running | Read 2026-12-14 (bundles, bytecode, docs); `sandbox_gap` |
-| Factory Droid | Unverified: not looked at (its launch is `exec --output-format acp-daemon`) | — |
+| Factory Droid | Gap until checked: its launch is `exec --output-format acp-daemon`, which may hand work to a daemon outside the sandbox | `sandbox_gap` (2026-12-14) |
 | Any custom-command agent | Unverified: can't be checked | — |
 
 **What the sandbox doesn't hold, for every agent.** It limits files, not what a plan's agent can reach on the

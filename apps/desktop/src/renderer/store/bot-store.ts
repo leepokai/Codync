@@ -226,7 +226,7 @@ export class BotStore extends BotSync {
     const held = backup?.local.botId === threadId && backup.thread?.entryId === entry.id && backup.thread.seq === entry.seq
       ? backup : undefined
     if (held && (entry.rev < held.rev || (entry.data.removed && entry.rev === held.rev))) return
-    if ((entry.data.removed && !stream?.caughtUp) || this.threadRowSuperseded(entry)) return
+    if ((held && entry.data.removed && !stream?.caughtUp) || this.threadRowSuperseded(entry)) return
     const local = this.threadEntriesOf(threadId).find((e) => e.id === localEntryId(nonce) && !e.data.removed)
     super.applyThreadEntry(threadId, entry)
     if (held) this.unstreamedSends.delete(nonce)

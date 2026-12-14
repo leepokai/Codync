@@ -275,7 +275,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
 @Composable private fun ThreadBox(bot: Bot, task: WorkTask, state: AppState, store: AppStore, talks: Boolean, queued: List<Entry>,
     online: Boolean, stop: () -> Unit) {
     val live = task.status.live
-    val readOnly = readOnlyLine(task)
+    val readOnly = readOnlyLine(task, state.routineRunsTalk)
     val draftKey = threadDraftKey(bot.id, task.id)
     if (talks) ThreadComposer(state, store, draftKey, task.talkFiles, queued, steer = { store.steerThread(bot.id, task.id, it) },
         remove = { store.unqueueThread(bot.id, task.id, it) }, edit = { store.recallQueued(it, draftKey, bot.id, task.id) },

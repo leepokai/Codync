@@ -705,7 +705,8 @@ class WorkTest {
         val working = task("b", WorkStatus.Working)
         assertNull("Stop is the composer's", quickAction(working, listOf(working), null))
         assertTrue(failed.canRename)
-        assertFalse(failed.copy(source = WorkSource(SourceKind.Routine, "r")).canRename)
+        assertTrue("a routine's run, as any thread", failed.copy(source = WorkSource(SourceKind.Routine, "r")).canRename)
+        assertFalse(failed.copy(source = WorkSource(SourceKind.Request)).canRename)
     }
 
     @Test fun `a box held for usage says so`() {

@@ -346,12 +346,6 @@ impl WorkTask {
         self.context.map(|(used, size)| crate::chat::work::context_use::percent(used, size))
     }
 
-    /// The user may rename it (`renameWork`): the bot's own work and the user's threads, not a routine's run or another
-    /// bot's request, whose owner named it.
-    pub fn can_rename(&self) -> bool {
-        self.source.is_none()
-    }
-
     /// When it goes out again by itself, while it waits for a usage limit to reset (`wait.kind` `limitReset`).
     pub fn limit_reset(&self) -> Option<i64> {
         match self.wait {

@@ -75,12 +75,13 @@ internal data class OpenArtifact(val botId: String, val id: String, val title: S
     var gone by remember(open.id) { mutableStateOf(false) }
     BackHandler(onBack = close)
     Column(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
-        ScreenHeader({ IconButton("Close artifact", "xmark", action = close) }, {
+        // The iPhone's sheet bar: Close and share as glass buttons at the corners, the title (tap to rename) between them.
+        ScreenHeader({ HeaderButton("xmark", "Close artifact", action = close) }, {
             Text(title, Modifier.padding(horizontal = 56.dp).plainButton {
                 naming = Naming("Rename artifact", title) { store.renameArtifact(bot.id, open.id, it) }
             }, style = Type.body.semibold,
                 color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }, { IconButton("Share artifact", "square.and.arrow.up") { store.shareArtifact(bot.id, open.id, title) } })
+        }, { HeaderButton("square.and.arrow.up", "Share artifact") { store.shareArtifact(bot.id, open.id, title) } })
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             val html = artifacts.html[open.id]?.text
             val failure = artifacts.failures[open.id]

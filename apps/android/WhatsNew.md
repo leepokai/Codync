@@ -13,12 +13,14 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 例行任務的執行現在跟一般 thread 一樣：可以寫訊息給它、改名、換模型或權限。
 - Antigravity 新增 Turbo（agy 官方的 --dangerously-skip-permissions）。Codync 不再代它按「允許」：Bypass permissions 的 bot 改用 Turbo，不能用的改回預設模式。
 - Codex bot 設成「問我」時照 Codex 自己的模式開始；Codex 的選擇題和使用工具前的詢問會出現成卡片。
+- Artifact 頁面頂部的關閉和分享改成玻璃按鈕。
 - 修正：以 / 指令開頭的訊息換行後縮排錯位。
 ### en-US
 - On a Mac and Linux, plan threads are held read only by the OS sandbox, and Antigravity's plans save again.
 - A routine's run is now a thread: write to it, rename it, change its model or permissions.
 - Antigravity gets Turbo (agy's own --dangerously-skip-permissions); Codync no longer approves its requests.
 - Codex bots on Ask me start in Codex's own mode; its questions and tool approvals wait on a card.
+- The artifact viewer's Close and Share are now glass buttons.
 - Fixed: wrapped lines of a / command message indented beside its tag.
 
 ## 2.62.0

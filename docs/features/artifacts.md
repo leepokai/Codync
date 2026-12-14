@@ -78,7 +78,8 @@ All four clients show the same things; layout follows each platform.
   touchscreen tap in the artifact never reaches the main process, so it opens nothing).
   - Header: close (`xmark`, "Close artifact"), the title in the middle (tapping it renames the artifact: "Rename
     artifact", "Artifact title"), and a share action: desktop "Save as HTML" and "Open in browser"; iPhone and Android
-    the system share sheet with `<title>.html`.
+    the system share sheet with `<title>.html`. On the iPhone these sit in the sheet's system bar (`ModalHeader`: the
+    system Close, share as a system glass button); Android draws them as glass buttons at the same corners.
   - Desktop: the viewer takes focus when it opens, so `Tab` reaches its close key and `Escape` closes it back to the
     chat. A field (the title being renamed, the message box) and the share menu keep `Escape` for themselves: there it
     only cancels that, and the artifact stays open.

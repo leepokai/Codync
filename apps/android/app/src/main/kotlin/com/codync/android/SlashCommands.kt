@@ -173,9 +173,11 @@ internal object SlashCommands {
      * Backspace at the end of a capsule ([capsuleWords] of [old], with [later] as there) takes the whole word, as the desktop's
      * capsule goes (iOS `wholeCommandDeleted`): [new] is [old] less one run of characters that takes that word's last character
      * but not its start. Two backspaces the field reports as one change (a busy main thread, a hardware keyboard's quick presses:
-     * the capsule's space and its end) count too. The text without the word or that run, and where the caret goes.
+     * the capsule's space and its end) count too. [caret] is where the field put the caret after the change: the text alone
+     * can't tell which run went (`/pdf f` less `f ` or less ` f`, `/pdf /pdf` less either word), so the run must start there;
+     * null (no caret known) takes the first run that fits. The text without the word or that run, and where the caret goes.
      */
-    fun wholeCommandDeleted(old: String, new: String, commands: List<SlashCommand>, later: Boolean): Pair<String, Int>? {
+    fun wholeCommandDeleted(old: String, new: String, caret: Int?, commands: List<SlashCommand>, later: Boolean): Pair<String, Int>? {
         val count = old.length - new.length
         if (count <= 0) return null
         // Where the run may start: from the end both share back to their first difference (`/pdf foo` less `f ` or
@@ -184,8 +186,9 @@ internal object SlashCommands {
         val last = new.length - old.reversed().zip(new.reversed()).takeWhile { (a, b) -> a == b }.size
         if (last > first) return null
         for (word in capsuleWords(old, commands, later)) {
-            val cut = maxOf(last, word.first + 1, word.last + 1 - count)
-            if (cut <= minOf(first, word.last)) return old.substring(0, word.first) + new.substring(cut) to word.first
+            val earliest = maxOf(last, word.first + 1, word.last + 1 - count)
+            val cut = caret ?: earliest
+            if (cut in earliest..minOf(first, word.last)) return old.substring(0, word.first) + new.substring(cut) to word.first
         }
         return null
     }

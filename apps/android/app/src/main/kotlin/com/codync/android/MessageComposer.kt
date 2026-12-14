@@ -329,9 +329,11 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
     val editNow by rememberUpdatedState(edit)
     LaunchedEffect(text, draftKey) {
         var before = text.text.toString()
-        snapshotFlow { text.text.toString() }.collect { value ->
+        // The text and its caret from the same snapshot: the caret tells which run a change took out.
+        snapshotFlow { text.text.toString() to text.selection }.collect { (value, selection) ->
             val old = before.also { before = value }
-            SlashCommands.wholeCommandDeleted(old, value, commandsNow, later = true)?.let { (rest, caret) ->
+            val editCaret = selection.start.takeIf { selection.collapsed }
+            SlashCommands.wholeCommandDeleted(old, value, editCaret, commandsNow, later = true)?.let { (rest, caret) ->
                 text.edit { replace(0, length, rest); placeCursorBeforeCharAt(caret) }
                 Analytics.capture(AnalyticsEvent.SkillChipRemoved(leading = caret == 0, several = old.length - value.length > 1))
                 return@collect

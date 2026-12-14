@@ -104,11 +104,11 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     #expect(all.map(\.name) == ["side", "new", "pdf", "tidy", "review", "compact"], "at the start, every command as before")
     #expect(SlashCommands.capsuleWords("fix /tidy now", commands: all, later: true) == [4..<9], "the agent's skill is a capsule anywhere")
     #expect(SlashCommands.capsuleWords("fix /compact now", commands: all, later: true).isEmpty, "its other commands only leading")
-    #expect(SlashCommands.wholeCommandDeleted(old: "fix /tidy now", new: "fix /tid now", commands: all, later: true)! == ("fix  now", 4))
+    #expect(SlashCommands.wholeCommandDeleted(old: "fix /tidy now", new: "fix /tid now", caret: 8, commands: all, later: true)! == ("fix  now", 4))
     #expect(SlashCommands.capsuleWords("/tidy this with /pdf", commands: all, later: true) == [0..<5],
             "starting it, the agent's skill is a capsule that goes as typed, so nothing after it asks")
     #expect(SlashCommands.capsuleWords("/tidy", commands: all, later: false) == [0..<5], "typed in full")
-    #expect(SlashCommands.wholeCommandDeleted(old: "/tidy", new: "/tid", commands: all, later: true)! == ("", 0))
+    #expect(SlashCommands.wholeCommandDeleted(old: "/tidy", new: "/tid", caret: 4, commands: all, later: true)! == ("", 0))
     #expect(SlashCommands.sentPieces("/tidy this", marks: [0..<5], commands: all).last == .text(" this"), "it leads its bubble as a capsule")
     let plugin = try bot(#"{"id":"b","backend":"claude","agentCommands":[{"name":"eli5:eli5","skill":true,"source":"plugin"}]}"#)
     let withPlugin = SlashCommands.list(for: plugin, query: "", skills: installed)
@@ -261,7 +261,12 @@ private func trigger(_ marked: String) -> SlashTrigger? {
 
 @Test func backspaceAtTheEndOfASkillLaterInTheTextTakesTheWord() {
     let commands = [skill("pdf")]
-    let deleted = { (old: String, new: String, later: Bool) in SlashCommands.wholeCommandDeleted(old: old, new: new, commands: commands, later: later) }
+    let deleted = { (old: String, new: String, later: Bool) in
+        SlashCommands.wholeCommandDeleted(old: old, new: new, caret: nil, commands: commands, later: later)
+    }
+    let at = { (old: String, new: String, caret: Int) in
+        SlashCommands.wholeCommandDeleted(old: old, new: new, caret: caret, commands: commands, later: true)
+    }
     #expect(deleted("merge /pdf now", "merge /pd now", true)! == ("merge  now", 6))
     #expect(deleted("merge /pdf", "merge /pd", true)! == ("merge ", 6))
     #expect(deleted("a/pdf", "a/pd", true) == nil, "inside a word")
@@ -275,6 +280,22 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     #expect(deleted("merge /pdf now", "merge now", true) == nil, "the whole word already gone")
     #expect(deleted("/pdf foo", "/pdfoo", true)! == ("foo", 0), "the next word starting with its last character")
     #expect(deleted("merge /pdf fix", "merge /pdfix", true)! == ("merge fix", 6))
+    #expect(at("/pdf ", "/pd", 3)! == ("", 0), "the caret where the run started")
+    #expect(at("/pdf foo", "/pdfoo", 3)! == ("foo", 0))
+    #expect(at("/pdf f", "/pdf", 4) == nil, "the word after it backspaced: the capsule stays")
+    #expect(at("/pdf foo", "/pdfoo", 4) == nil, "` f` backspaced after the capsule, not its end")
+    #expect(at("/pdf /pdf", "/pdf", 4) == nil, "the second one selected and deleted: the first stays")
+}
+
+@MainActor @Test func theFieldsCaretSaysWhichRunWent() {
+    var input = ComposerText(text: "/pdf")
+    input.selection = TextSelection(insertionPoint: input.text.endIndex)
+    #expect(input.edited(from: "/pdf f", commands: [skill("pdf")]) == nil, "two backspaces of the next word")
+    #expect(input.text == "/pdf")
+    input = ComposerText(text: "/pd")
+    input.selection = TextSelection(insertionPoint: input.text.endIndex)
+    #expect(input.edited(from: "/pdf ", commands: [skill("pdf")]) == .start)
+    #expect(input.text.isEmpty)
 }
 
 @Test func aSentMessageMarksTheCommandsWhereTheyAct() throws {

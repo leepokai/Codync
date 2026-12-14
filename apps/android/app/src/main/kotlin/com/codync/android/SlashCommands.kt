@@ -171,15 +171,18 @@ internal object SlashCommands {
 
     /**
      * Backspace at the end of a capsule ([capsuleWords] of [old], with [later] as there) takes the whole word, as the desktop's
-     * capsule goes (iOS `wholeCommandDeleted`): [new] is [old] less that word's last character. The text without the word, and where
-     * the caret goes.
+     * capsule goes (iOS `wholeCommandDeleted`): [new] is [old] less one run of characters that takes that word's last character
+     * but not its start. Two backspaces the field reports as one change (a busy main thread, a hardware keyboard's quick presses:
+     * the capsule's space and its end) count too. The text without the word or that run, and where the caret goes.
      */
     fun wholeCommandDeleted(old: String, new: String, commands: List<SlashCommand>, later: Boolean): Pair<String, Int>? {
-        if (new.length != old.length - 1) return null
+        val count = old.length - new.length
+        if (count <= 0) return null
         val cut = old.indices.firstOrNull { it >= new.length || old[it] != new[it] } ?: return null
-        if (old.removeRange(cut, cut + 1) != new) return null
-        val word = capsuleWords(old, commands, later).firstOrNull { it.last == cut } ?: return null
-        return old.removeRange(word) to word.first
+        val end = cut + count
+        if (old.removeRange(cut, end) != new) return null
+        val word = capsuleWords(old, commands, later).firstOrNull { it.first < cut && cut <= it.last && it.last < end } ?: return null
+        return old.removeRange(word.first, end) to word.first
     }
 
     /** A draft that is just a built-in command (`/new`): sending it runs the command. */

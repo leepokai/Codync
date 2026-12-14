@@ -270,6 +270,9 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     #expect(deleted("/pdf", "/pdfx", true) == nil, "typing")
     #expect(deleted("merge /pdf", "merge /pd", false) == nil, "a host that reads only a leading one draws no capsule there")
     #expect(deleted("/compact keep /pdf", "/compact keep /pd", true) == nil, "after the agent's own command, no capsule")
+    #expect(deleted("/pdf ", "/pd", true)! == ("", 0), "its space and its end in one change: two quick backspaces")
+    #expect(deleted("merge /pdf now", "merge /pdnow", true)! == ("merge now", 6))
+    #expect(deleted("merge /pdf now", "merge now", true) == nil, "the whole word already gone")
 }
 
 @Test func aSentMessageMarksTheCommandsWhereTheyAct() throws {

@@ -193,6 +193,9 @@ class SlashCommandsTest {
         assertNull("after an unknown command, no capsule", deleted("/compact /pdf", "/compact /pd"))
         assertNull("an older host: only a leading one", deleted("x /pdf", "x /pd", later = false))
         assertEquals(" x" to 0, deleted("/pdf x", "/pd x", later = false))
+        assertEquals("its space and its end in one change: two quick backspaces", "" to 0, deleted("/pdf ", "/pd"))
+        assertEquals("merge now" to 6, deleted("merge /pdf now", "merge /pdnow"))
+        assertNull("the whole word already gone", deleted("merge /pdf now", "merge now"))
     }
 
     @Test fun `mid-text lists the agent's own skills under its heading, never its other commands`() {

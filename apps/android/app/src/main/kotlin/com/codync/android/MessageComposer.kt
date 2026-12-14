@@ -333,7 +333,7 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
             val old = before.also { before = value }
             SlashCommands.wholeCommandDeleted(old, value, commandsNow, later = true)?.let { (rest, caret) ->
                 text.edit { replace(0, length, rest); placeCursorBeforeCharAt(caret) }
-                Analytics.capture(AnalyticsEvent.SkillChipRemoved(leading = caret == 0))
+                Analytics.capture(AnalyticsEvent.SkillChipRemoved(leading = caret == 0, several = old.length - value.length > 1))
                 return@collect
             }
             editNow(value)

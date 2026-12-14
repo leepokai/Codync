@@ -318,8 +318,9 @@ struct Composer: View {
             dictation.stop()
             draft = model.composerDraft(for: draftKey)
         }
-        .onChange(of: input.text) { old, _ in
-            if let place = input.edited(from: old, commands: capsuleCommands) { Analytics.shared.capture(.skillChipRemoved(place)) }
+        .onChange(of: input.text) { old, new in
+            let deleted: AnalyticsEvent.ChipDeletion = old.count - new.count > 1 ? .several : .one
+            if let place = input.edited(from: old, commands: capsuleCommands) { Analytics.shared.capture(.skillChipRemoved(place, deleted)) }
         }
         // Another chat in the same view never inherits the reply.
         .onChange(of: botId) { replyingTo = nil }

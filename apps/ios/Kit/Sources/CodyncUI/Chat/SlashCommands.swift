@@ -161,15 +161,19 @@ enum SlashCommands {
     }
 
     /// Backspace at the end of a word drawn as a capsule (`capsuleWords`) takes the whole word, as the desktop's capsule
-    /// goes: `new` is `old` less that word's last character. The text without the word, and where the caret goes (in
-    /// characters).
+    /// goes: `new` is `old` less one run of characters that takes that word's last character but not its start. Two
+    /// backspaces the field reports as one change (a busy main thread, a hardware keyboard's quick presses: the capsule's
+    /// space and its end) count too. The text without the word or that run, and where the caret goes (in characters).
     static func wholeCommandDeleted(old: String, new: String, commands: [SlashCommand], later: Bool) -> (text: String, caret: Int)? {
         let before = Array(old), after = Array(new)
-        guard after.count == before.count - 1 else { return nil }
+        let count = before.count - after.count
+        guard count > 0 else { return nil }
         let cut = zip(before, after).enumerated().first { $1.0 != $1.1 }?.offset ?? after.count
-        guard Array(before[..<cut] + before[(cut + 1)...]) == after,
-              let word = capsuleWords(old, commands: commands, later: later).first(where: { $0.upperBound - 1 == cut }) else { return nil }
-        return (String(before[..<word.lowerBound] + before[word.upperBound...]), word.lowerBound)
+        let end = cut + count
+        guard Array(before[..<cut] + before[end...]) == after,
+              let word = capsuleWords(old, commands: commands, later: later)
+                  .first(where: { $0.lowerBound < cut && cut < $0.upperBound && $0.upperBound <= end }) else { return nil }
+        return (String(before[..<word.lowerBound] + before[end...]), word.lowerBound)
     }
 
     /// The `/<name>` words of `text` drawn as capsules, as character offsets (the desktop's `draftPieces`, the host's

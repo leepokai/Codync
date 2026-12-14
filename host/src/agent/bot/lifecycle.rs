@@ -585,7 +585,9 @@ mod tests {
         let locks = codync_sandbox::Snapshot::take(&[locked.to_path_buf()], &[dir.to_path_buf()]).unwrap();
         let cfg = turbo_cfg("locked-settings", dir, Some("owner"), true);
         let mut fixture = turbo_test_actor(hub(), cfg, dir, Access::Ask, Some(false)).await;
-        fixture.actor.conn.as_mut().unwrap().locks = Some(Arc::new(locks));
+        let conn = fixture.actor.conn.as_mut().unwrap();
+        conn.locks = Some(Arc::new(locks));
+        conn.fixture_lock_snapshot = true;
         fixture
     }
 
@@ -836,6 +838,19 @@ mod tests {
         actor.cfg.plan = false;
         actor.cfg.plain = true;
         actor.cfg.mode = Some("unlisted-mode".into());
+        actor
+            .hub
+            .store
+            .kv_set_json(
+                "work.owner",
+                &json!([{
+                    "id": "prior", "title": "Prior task", "brief": "Prior task", "status": "stopped",
+                    "order": 1, "createdAt": 1, "startedAt": 2, "thread": actor.cfg.id, "source": {"kind": "user"},
+                    "startedBy": {"client": "test-app", "label": "Test app", "level": "ask"},
+                }]),
+            )
+            .unwrap();
+        assert_eq!(crate::chat::work::access_of(&actor.hub, &actor.cfg), codync_network::Access::Ask);
         let conn = actor.conn.as_mut().unwrap();
         let reopen = conn.sessions.reopen().unwrap().method();
         conn.loaded.insert("loaded".into(), Instant::now());

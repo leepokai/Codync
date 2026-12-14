@@ -285,11 +285,17 @@ pub(crate) struct Conn {
     codex_home: Option<String>,
     /// Launch snapshot for guarded cleanup; present exactly when this process started in the OS sandbox.
     locks: Option<Arc<codync_sandbox::Snapshot>>,
+    #[cfg(test)]
+    fixture_lock_snapshot: bool,
 }
 
 impl Conn {
     /// Whether the process started in the OS sandbox: an agent a shim kept from before may not have.
     pub(crate) fn sandboxed(&self) -> bool {
+        #[cfg(test)]
+        if self.fixture_lock_snapshot {
+            return false;
+        }
         self.locks.is_some()
     }
 

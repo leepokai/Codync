@@ -333,6 +333,8 @@ impl Conn {
             on_profile: None,
             codex_home: None,
             locks: None,
+            #[cfg(test)]
+            fixture_lock_snapshot: false,
         }
     }
 }

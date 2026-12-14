@@ -425,6 +425,61 @@ fn await_answer(answer: Option<Answer>, done_tx: &mpsc::UnboundedSender<Done>) {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_adopted_agent_keeps_background_job_scope_without_guessing_old_records() {
+        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use codync_agent::acp::Incoming;
+        use codync_agent::events::Update;
+        use codync_network::Access;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-adopt-jobs-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("adopt-jobs", &dir, Some("owner"), false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        let old = json!({"id": "old", "kind": "shell", "name": "legacy", "startedAt": 1});
+        let saved = json!({
+            "socket": "/tmp/shim.sock",
+            "ack": 3,
+            "session": SID,
+            "backend": actor.cfg.backend,
+            "command": actor.conn.as_ref().unwrap().command,
+            "init": {},
+            "tools": {},
+            "sent": [],
+            "background": [
+                {"id": "build", "kind": "shell", "name": "main", "startedAt": 2, "origin": {"session": SID}},
+                {"id": "build", "kind": "shell", "name": "sibling", "startedAt": 3, "origin": {"session": "sibling-session"}},
+                old,
+            ],
+        });
+        let kept: Kept = serde_json::from_value(saved.clone()).unwrap();
+        let serialized = serde_json::to_value(&kept).unwrap();
+        assert_eq!(serialized["background"], saved["background"], "keep each scope and the old record shape");
+        let kept = serde_json::from_value(serialized).unwrap();
+        let conn = actor.conn.take().unwrap();
+        actor.restore_conn(conn, &kept);
+
+        let end = |session, id| {
+            Some(Incoming::Update(Update::parse(&json!({
+                "sessionId": session,
+                "update": {"sessionUpdate": "async_task_state_update", "asyncTaskId": id, "state": "completed"},
+            }))))
+        };
+        actor.on_incoming(end(Some("sibling-session"), "build")).await;
+        actor.on_incoming(end(Some(SID), "old")).await;
+        let jobs = actor.hub.runtime(&actor.cfg.id).background;
+        assert_eq!(jobs.iter().map(|t| t.task.name.as_str()).collect::<Vec<_>>(), ["main", "legacy"]);
+        actor.on_incoming(end(Some(SID), "build")).await;
+        actor.on_incoming(end(None, "old")).await;
+        assert!(!actor.runs_in_background());
+
+        actor.kill_agent().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn an_adopted_agent_is_idle_since_its_last_turn() {
         let now = Instant::now();

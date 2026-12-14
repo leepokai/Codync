@@ -431,7 +431,7 @@ impl Actor {
             };
             // Work still listed as running means this load ends it: the bug `reloaded` tracks.
             for task in self.hub.runtime(&self.cfg.id).background {
-                self.capture(task.kind, "reloaded");
+                self.capture(task.task.kind, "reloaded");
             }
             self.hub.set_runtime(&self.cfg.id, |r| r.activity = "Resuming session…".into());
             let snapshot = match instructions {
@@ -862,18 +862,30 @@ mod tests {
 
         let (mut fixture, dir, tx) = thread_with_agent().await;
         let actor = &mut fixture.actor;
-        actor.on_session_wide(&task_update(
-            Some(SID),
-            "async_task_spawned",
-            "build",
-            json!({"taskType": "shell", "description": "working"}),
-        ));
-        let progress =
-            |id, description| task_update(Some(SID), "async_task_progress", id, json!({"description": description}));
+        let start = || {
+            task_update(
+                Some(SID),
+                "async_task_spawned",
+                "build",
+                json!({"taskType": "shell", "description": "working"}),
+            )
+        };
+        actor.on_session_wide(&start());
+        let progress = |session, id, description| {
+            task_update(session, "async_task_progress", id, json!({"description": description}))
+        };
 
         for (slot, updates) in [
-            ("no-change", [progress("missing", "working"), progress("build", "working")]),
-            ("changed", [progress("build", "testing"), progress("build", "linking")]),
+            (
+                "no-change",
+                vec![
+                    progress(Some(SID), "missing", "working"),
+                    progress(Some("unrelated"), "build", "wrong"),
+                    progress(Some(SID), "build", "working"),
+                    start(),
+                ],
+            ),
+            ("changed", vec![progress(Some(SID), "build", "testing"), progress(Some(SID), "build", "linking")]),
         ] {
             actor.set_session(Some(slot), Some(slot));
             for update in updates {
@@ -883,12 +895,105 @@ mod tests {
         }
 
         let background = actor.hub.runtime(&actor.cfg.id).background;
-        assert_eq!(background[0].activity.as_deref(), Some("linking"));
+        assert_eq!(background.len(), 1);
+        assert_eq!(background[0].task.activity.as_deref(), Some("linking"));
         let events = actor.hub.analytics.take_events();
         assert_eq!(
             events.iter().filter(|event| event["event"] == "session_reopen_other_session_work_preserved").count(),
             1,
         );
+
+        actor.kill_agent().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_reopen_keeps_same_id_background_jobs_in_their_own_sessions() {
+        use super::super::test_support::SID;
+
+        let (mut fixture, dir, tx) = thread_with_agent().await;
+        let actor = &mut fixture.actor;
+        let start =
+            |sid, name| task_update(sid, "async_task_spawned", "build", json!({"taskType": "shell", "name": name}));
+        let progress =
+            |sid, description| task_update(sid, "async_task_progress", "build", json!({"description": description}));
+        let end = |sid| task_update(sid, "async_task_state_update", "build", json!({"state": "completed"}));
+        let background = |actor: &Actor| actor.hub.runtime(&actor.cfg.id).background;
+
+        actor.on_incoming(Some(Incoming::Update(start(Some("reopened"), "first")))).await;
+        actor.on_incoming(Some(Incoming::Update(start(Some(SID), "second")))).await;
+        actor.set_session(Some("step"), Some("reopened"));
+        for update in [progress(Some(SID), "testing"), progress(Some("reopened"), "replayed")] {
+            tx.send(Incoming::Update(update)).unwrap();
+        }
+        actor.ensure_turn_session(Some("step")).await.unwrap();
+        let jobs = background(actor);
+        assert_eq!(jobs.len(), 2);
+        assert_eq!(jobs[0].task.activity, None, "sibling progress must not touch the first job");
+        assert_eq!(jobs[1].task.activity.as_deref(), Some("testing"));
+
+        assert!(actor.close_session(SID).await);
+        for update in [
+            start(Some(""), "unscoped retry"),
+            progress(None, "unknown"),
+            end(Some("")),
+            end(Some("unrelated")),
+            end(Some(SID)),
+            end(Some(SID)),
+            progress(Some(""), "still unknown"),
+            end(None),
+        ] {
+            actor.on_incoming(Some(Incoming::Update(update))).await;
+        }
+        let jobs = background(actor);
+        assert_eq!(jobs.len(), 1, "only the sibling's actual end is applied");
+        assert_eq!(jobs[0].task.name, "first");
+        assert_eq!(jobs[0].task.activity, None);
+        assert!(actor.runs_in_background());
+        assert!(actor.own_turn_due.is_none(), "the last real job has not ended");
+        actor.on_incoming(Some(Incoming::Update(end(Some("reopened"))))).await;
+        assert!(!actor.runs_in_background());
+        assert!(actor.own_turn_due.is_some());
+
+        actor.kill_agent().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn background_reports_without_a_session_can_only_update_unscoped_work() {
+        let (mut fixture, dir, _) = thread_with_agent().await;
+        let actor = &mut fixture.actor;
+        let start =
+            |sid, name| task_update(sid, "async_task_spawned", "build", json!({"taskType": "shell", "name": name}));
+        let progress =
+            |sid, description| task_update(sid, "async_task_progress", "build", json!({"description": description}));
+        let end = |sid| task_update(sid, "async_task_state_update", "build", json!({"state": "completed"}));
+        let background = |actor: &Actor| actor.hub.runtime(&actor.cfg.id).background;
+        for update in [
+            start(None, "unscoped"),
+            start(Some(""), "unscoped retry"),
+            progress(Some(""), "working"),
+            end(Some("unrelated")),
+        ] {
+            actor.on_incoming(Some(Incoming::Update(update))).await;
+        }
+        let jobs = background(actor);
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].task.name, "unscoped");
+        assert_eq!(jobs[0].task.activity.as_deref(), Some("working"));
+
+        for update in [start(Some("sibling"), "scoped"), progress(None, "unknown"), end(Some(""))] {
+            actor.on_incoming(Some(Incoming::Update(update))).await;
+        }
+        let jobs = background(actor);
+        assert_eq!(jobs.len(), 2, "the report's origin is ambiguous");
+        assert_eq!(jobs[0].task.activity.as_deref(), Some("working"));
+        assert_eq!(jobs[1].task.activity, None);
+        actor.on_incoming(Some(Incoming::Update(end(Some("sibling"))))).await;
+        actor.on_incoming(Some(Incoming::Update(end(None)))).await;
+        assert!(!actor.runs_in_background(), "a consistently unscoped job can still end");
 
         actor.kill_agent().await;
         std::fs::remove_dir_all(dir).unwrap();

@@ -67,7 +67,7 @@ pub struct Runtime {
     pub agent_step: Option<AgentStep>,
     /// What a thread's agent runs apart from its turn, oldest first (`agent::bot::background_tasks`): its task waits
     /// on it.
-    pub background: Vec<BackgroundTask>,
+    pub background: Vec<TrackedBackgroundTask>,
     pub(crate) pending_report: Option<crate::chat::work::PendingReport>,
     /// Keeps the actor alive without giving the reply a workflow seat or turn.
     pub(crate) independent_reply: bool,
@@ -86,7 +86,47 @@ impl Runtime {
     }
 }
 
-/// A piece of work a thread's agent reports running in the background: a command, a workflow, a monitor.
+/// A live background job, with its ACP session stored only on the host (including in kept-agent records).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackedBackgroundTask {
+    #[serde(flatten)]
+    pub task: BackgroundTask,
+    #[serde(default, skip_serializing_if = "BackgroundOrigin::is_legacy")]
+    pub origin: BackgroundOrigin,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BackgroundOrigin {
+    #[default]
+    Legacy,
+    Unscoped,
+    Session(String),
+    Detached,
+}
+
+impl BackgroundOrigin {
+    fn is_legacy(&self) -> bool {
+        *self == Self::Legacy
+    }
+}
+
+impl TrackedBackgroundTask {
+    pub const DETACHED_ID: &str = "detached";
+
+    pub fn is_detached(&self) -> bool {
+        self.origin == BackgroundOrigin::Detached || self.origin.is_legacy() && self.task.id == Self::DETACHED_ID
+    }
+
+    pub fn session(&self) -> Option<&str> {
+        match &self.origin {
+            BackgroundOrigin::Session(id) => Some(id),
+            _ => None,
+        }
+    }
+}
+
+/// A piece of background work as shown to clients.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundTask {

@@ -861,9 +861,10 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
 /// What a working task's thread does (`rt`: its runtime): its turn's activity, else between turns what its agent runs
 /// in the background, which then is the task's work; and that work.
 fn now_doing(rt: crate::hub::Runtime) -> (String, Vec<crate::hub::BackgroundTask>) {
-    let between = || rt.background.first().map(|t| t.activity.clone().unwrap_or_else(|| t.name.clone()));
-    let activity = Some(rt.activity.clone()).filter(|a| !a.is_empty()).or_else(between).unwrap_or_default();
-    (activity, rt.background)
+    let background: Vec<_> = rt.background.into_iter().map(|t| t.task).collect();
+    let between = || background.first().map(|t| t.activity.clone().unwrap_or_else(|| t.name.clone()));
+    let activity = Some(rt.activity).filter(|a| !a.is_empty()).or_else(between).unwrap_or_default();
+    (activity, background)
 }
 
 /// What the bot sees of its box: [`shown`] without the threads the user started, which are theirs
@@ -1664,12 +1665,31 @@ mod tests {
             activity: None,
             started_at: 5,
         };
-        hub.set_runtime("thread-bg", |r| r.background = vec![workflow.clone()]);
+        hub.set_runtime("thread-bg", |r| {
+            r.background = vec![crate::hub::TrackedBackgroundTask {
+                task: workflow,
+                origin: crate::hub::BackgroundOrigin::Session("private".into()),
+            }];
+        });
         let row = wire(&hub, &cfg)[0].clone();
         assert_eq!(row["background"], json!([{"id": "w1", "kind": "workflow", "name": "code-change", "startedAt": 5}]));
         assert_eq!(row["activity"], "code-change", "no turn runs: the workflow is what it does");
-        hub.set_runtime("thread-bg", |r| r.background[0].activity = Some("Review: diff".into()));
-        assert_eq!(wire(&hub, &cfg)[0]["activity"], "Review: diff");
+        hub.set_runtime("thread-bg", |r| {
+            r.background[0].task.activity = Some("Review: diff".into());
+            let mut sibling = r.background[0].clone();
+            sibling.task.name = "sibling".into();
+            sibling.origin = crate::hub::BackgroundOrigin::Session("another-private-id".into());
+            r.background.push(sibling);
+        });
+        let row = &wire(&hub, &cfg)[0];
+        assert_eq!(row["activity"], "Review: diff");
+        assert_eq!(
+            row["background"],
+            json!([
+                {"id": "w1", "kind": "workflow", "name": "code-change", "activity": "Review: diff", "startedAt": 5},
+                {"id": "w1", "kind": "workflow", "name": "sibling", "activity": "Review: diff", "startedAt": 5},
+            ]),
+        );
         // A turn's own activity comes first.
         hub.set_runtime("thread-bg", |r| {
             r.status = BotStatus::Working;

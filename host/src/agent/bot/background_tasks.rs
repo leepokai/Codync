@@ -7,7 +7,7 @@ use super::{Actor, Done};
 use crate::LockExt;
 use crate::analytics::{self, Event as Analytics};
 use crate::chat::work::{self, SettleWhy};
-use crate::hub::{BackgroundKind, BackgroundTask, BotStatus};
+use crate::hub::{BackgroundKind, BackgroundOrigin, BackgroundTask, BotStatus, TrackedBackgroundTask};
 use codync_agent::acp::RpcError;
 use codync_agent::events::{Task, TaskChange, TaskEnd, TaskKind};
 use serde_json::json;
@@ -56,14 +56,27 @@ impl Actor {
                 let kind = kind_of(kind);
                 let activity = description.filter(|d| *d != name);
                 let task = BackgroundTask { id, kind, name, activity, started_at: crate::store::now_ms() };
-                self.capture(kind, "started");
-                self.hub.set_runtime(&self.cfg.id, |r| r.background.push(task));
-                true
+                let mut started = false;
+                self.hub.set_runtime(&self.cfg.id, |r| {
+                    if r.background.iter().any(|t| {
+                        !t.is_detached() && t.task.id == task.id && (session.is_none() || t.session() == session)
+                    }) {
+                        return;
+                    }
+                    let origin =
+                        session.map_or(BackgroundOrigin::Unscoped, |sid| BackgroundOrigin::Session(sid.to_owned()));
+                    r.background.push(TrackedBackgroundTask { task, origin });
+                    started = true;
+                });
+                if started {
+                    self.capture(kind, "started");
+                }
+                started
             }
             TaskChange::Progress { activity: Some(activity) } => {
                 let mut changed = false;
                 self.hub.set_runtime(&self.cfg.id, |r| {
-                    if let Some(task) = r.background.iter_mut().find(|t| t.id == id)
+                    if let Some(task) = reported_job(&r.background, session, &id).map(|at| &mut r.background[at].task)
                         && task.activity.as_ref() != Some(&activity)
                     {
                         task.activity = Some(activity);
@@ -86,7 +99,7 @@ impl Actor {
                     self.sync_independent_reply();
                     true
                 } else {
-                    self.background_ended(&id, end)
+                    self.background_ended(session, &id, end)
                 }
             }
             _ => false,
@@ -121,16 +134,16 @@ impl Actor {
     // the task; map each command to its processes if a build beside a dev server must hold it.
     pub(super) async fn waits_on_background(&self) -> bool {
         let background = self.hub.runtime(&self.cfg.id).background;
-        if background.iter().any(|t| t.kind != BackgroundKind::Shell) {
+        if background.iter().any(|t| t.task.kind != BackgroundKind::Shell) {
             return true;
         }
         !background.is_empty() && !self.hub.dev_servers.agent_serves(&self.cfg.id).await
     }
 
-    fn background_ended(&mut self, id: &str, end: TaskEnd) -> bool {
+    fn background_ended(&mut self, session: Option<&str>, id: &str, end: TaskEnd) -> bool {
         let now = Instant::now();
-        let report = if self.turn.is_none()
-            && matches!(self.hub.runtime(&self.cfg.id).background.as_slice(), [task] if task.id == id)
+        let background = self.hub.runtime(&self.cfg.id).background;
+        let report = if self.turn.is_none() && background.len() == 1 && reported_job(&background, session, id).is_some()
         {
             let (why, due) = if matches!(end, TaskEnd::Stopped | TaskEnd::Lost) && !self.held() {
                 (SettleWhy::BackgroundStopped, now)
@@ -143,8 +156,8 @@ impl Actor {
         };
         let mut ended = None;
         self.hub.set_runtime(&self.cfg.id, |r| {
-            if let Some(at) = r.background.iter().position(|t| t.id == id) {
-                ended = Some(r.background.remove(at));
+            if let Some(at) = reported_job(&r.background, session, id) {
+                ended = Some(r.background.remove(at).task);
                 if r.background.is_empty() && self.turn.is_none() {
                     r.pending_report = report;
                 }
@@ -281,6 +294,16 @@ impl Actor {
         let properties = json!({"agent": self.cfg.backend, "kind": kind, "outcome": outcome});
         analytics::capture(&self.hub, Analytics::ThreadBackground, properties.as_object().cloned().unwrap_or_default());
     }
+}
+
+fn reported_job(background: &[TrackedBackgroundTask], session: Option<&str>, id: &str) -> Option<usize> {
+    let mut same_id = background.iter().enumerate().filter(|(_, t)| !t.is_detached() && t.task.id == id);
+    if session.is_some() {
+        return same_id.find(|(_, t)| t.session() == session).map(|(at, _)| at);
+    }
+    let (at, job) = same_id.next()?;
+    // An unscoped report can only speak for an unscoped job with no competitor.
+    (job.session().is_none() && same_id.next().is_none()).then_some(at)
 }
 
 /// How a prompt that a turn of the agent's own joined ended: failed when either did.
@@ -495,8 +518,12 @@ mod tests {
             begin_primary(actor);
             started(actor, "sibling", "reply", "turn").await;
             started(actor, SID, "build", "workflow").await;
+            started(actor, "sibling", "build", "workflow").await;
             finish_primary(actor, "Build started.").await;
-            ended(actor, SID, "build", "stopped").await;
+            ended(actor, SID, "build", "completed").await;
+            assert_eq!(actor.hub.runtime(THREAD).background.len(), 1);
+            assert!(actor.hub.runtime(THREAD).pending_report.is_none());
+            ended(actor, "sibling", "build", "stopped").await;
             actor.tend_own_turn();
             assert_eq!(report_requests(actor), 0);
             assert_eq!(row(actor, "i1")["status"], "working");

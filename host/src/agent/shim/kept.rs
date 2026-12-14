@@ -59,7 +59,7 @@ pub(crate) struct Kept {
     pub renamed: Option<codync_agent::mcp_names::Renamed>,
     /// What the agent reported running in the background (a command, a monitor), which it still runs.
     #[serde(default)]
-    pub background: Vec<crate::hub::BackgroundTask>,
+    pub background: Vec<crate::hub::TrackedBackgroundTask>,
     /// The session's modes as the agent listed them, whether the bot's mode was set on it, and its Fast mode option:
     /// the agent lists them only as a session opens, so the next host holds them as this one did. A record without
     /// them (an older host's) leaves the session's modes unread (`Conn::modes_unread`).

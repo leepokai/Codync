@@ -516,9 +516,11 @@ monitor, and a turn the agent begins by itself to answer what such work said as 
 leaves out what a tool call's later updates said before (`_meta.claudeCode`) and a permission request's kind and
 diff; the crate puts them back (`acp/calls.rs`), so every event reads as from any other client.
 
-- **The list.** What runs shows in the thread's `runtime.background` (`hub::BackgroundTask`: id, kind, name,
-  activity, since when) and on its task's wire row (`background`); a workflow's progress updates its activity
-  (`Count: two`). Every client shows it as a capsule over the thread's composer (`Background · <name> · <activity>`,
+- **The list.** The thread's `runtime.background` holds what runs. Its task's wire row (`background`) shows each
+  job's `hub::BackgroundTask`: id, kind, name, activity and start time. A workflow's progress updates its activity
+  (`Count: two`). The host matches a job by session and task ID; a report without a session can update only an
+  unscoped job with no competing ID. The session ID is not part of the wire row. Every client shows the work
+  as a capsule over the thread's composer (`Background · <name> · <activity>`,
   or the names of several, with the time). Background subagents aren't in the list: the adapter holds the turn
   that launched them open until they finish, so their steps nest in that turn's as before.
 - **The task waits.** A turn that ends while something in the list runs ends `Outcome::Waiting`

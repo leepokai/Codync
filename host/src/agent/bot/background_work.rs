@@ -3,7 +3,7 @@
 
 use super::{Actor, Done};
 use crate::chat::work::{self, SettleWhy};
-use crate::hub::{BackgroundKind, BackgroundTask};
+use crate::hub::{BackgroundKind, BackgroundOrigin, BackgroundTask, TrackedBackgroundTask};
 use crate::store::now_ms;
 use codync_agent::acp::{Acp, StopReason};
 use codync_agent::process::{self, JobProcess};
@@ -179,7 +179,7 @@ impl Actor {
     /// running until it ends ([`Self::tend_detached`]).
     pub(super) fn note_left_detached(&mut self, running: String) {
         let task = BackgroundTask {
-            id: DETACHED.into(),
+            id: TrackedBackgroundTask::DETACHED_ID.into(),
             kind: BackgroundKind::Other,
             name: running,
             activity: None,
@@ -188,8 +188,8 @@ impl Actor {
         self.detached_checked = Instant::now();
         self.capture(task.kind, "started");
         self.hub.set_runtime(&self.cfg.id, |r| {
-            r.background.retain(|t| t.id != DETACHED);
-            r.background.push(task);
+            r.background.retain(|t| !t.is_detached());
+            r.background.push(TrackedBackgroundTask { task, origin: BackgroundOrigin::Detached });
         });
     }
 
@@ -200,7 +200,8 @@ impl Actor {
         if !self.cfg.is_thread() || self.turn.is_some() {
             return;
         }
-        let since = self.hub.runtime(&self.cfg.id).background.iter().find(|t| t.id == DETACHED).map(|t| t.started_at);
+        let since =
+            self.hub.runtime(&self.cfg.id).background.iter().find(|t| t.is_detached()).map(|t| t.task.started_at);
         let Some(since) = since.filter(|_| self.detached_checked.elapsed() >= DETACHED_EVERY) else { return };
         self.detached_checked = Instant::now();
         if now_ms() - since >= DETACHED_MAX {
@@ -212,7 +213,7 @@ impl Actor {
         } else if self.still_detached().await != Some(false) {
             return;
         }
-        self.hub.set_runtime(&self.cfg.id, |r| r.background.retain(|t| t.id != DETACHED));
+        self.hub.set_runtime(&self.cfg.id, |r| r.background.retain(|t| !t.is_detached()));
         self.capture(BackgroundKind::Other, "completed");
         if !self.runs_in_background() && !self.held() {
             work::settle(&self.hub, &self.cfg, SettleWhy::DetachedEnded);
@@ -224,8 +225,6 @@ impl Actor {
 const DETACHED_EVERY: Duration = Duration::from_secs(15);
 /// How long a thread's task waits on what its turn left running detached before it is asked for its report anyway.
 const DETACHED_MAX: i64 = 4 * 60 * 60 * 1000;
-/// The id of the entry in `runtime.background` that stands for what a thread's turn left running detached.
-const DETACHED: &str = "detached";
 
 /// What a thread's turn left running that its task waits on ([`Actor::left_running`]).
 pub(super) enum Left {

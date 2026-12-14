@@ -93,8 +93,9 @@ with the host (`unshimmed`).
   task (`waits_on_background`, which lets a server alone end it) doesn't decide this: on 2026-12-03 a thread whose list
   held a command beside a dev server after its workflow dropped off it stopped with the host there, and its task failed
   as cut off. The next host starts that thread's actor for it (`work::pick_up`), and no other idle thread.
-- The record carries what the agent reported running in the background (`runtime.background`), so the next host shows
-  it and a thread's task still waits on it.
+- The record carries what the agent reported running in the background (`runtime.background`), with each job's
+  session when known, so the next host can still match its reports. An older row with no session stays unscoped:
+  the kept agent's turn session need not be the job's.
 - It also carries the session's modes as the agent listed them, whether the bot's mode was set on it, and its Fast
   mode option (`Kept::modes`, `mode_set`, `fast_option`): the agent lists them only as a session opens, and a taken-over
   session isn't opened again. `bot_mode` names the bot's mode `mode_set` was true of: the next host counts it as set

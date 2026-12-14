@@ -32,8 +32,8 @@ pub(super) const REOPEN_BUSY: &str =
     "The agent couldn't prepare its session. Try again after its background work finishes.";
 
 #[cfg(any(windows, test))]
-fn report_server_deferral(hub: &crate::hub::Hub, reopen: Option<&mut UnpreparedReopen>) {
-    if let Some(UnpreparedReopen::Retire { server_deferral_reported, .. }) = reopen
+fn report_server_deferral(hub: &crate::hub::Hub, reopen: &mut UnpreparedReopen) {
+    if let UnpreparedReopen::Retire { server_deferral_reported, .. } = reopen
         && !std::mem::replace(server_deferral_reported, true)
     {
         crate::analytics::capture(hub, crate::analytics::Event::SessionReopenDeferredForServer, serde_json::Map::new());
@@ -317,7 +317,9 @@ impl Actor {
         }
         #[cfg(windows)]
         if crate::dev_servers::agent_blocks_reopen(&conn.acp, &self.cfg.backend, &conn.command).await {
-            report_server_deferral(&self.hub, self.conn.as_mut().and_then(|conn| conn.unprepared_reopen.as_mut()));
+            if let Some(reopen) = self.conn.as_mut().and_then(|conn| conn.unprepared_reopen.as_mut()) {
+                report_server_deferral(&self.hub, reopen);
+            }
             return false;
         }
         self.retire(reason).await;
@@ -416,11 +418,11 @@ mod tests {
     #[test]
     fn a_server_deferral_is_counted_once_for_a_failed_reopen() {
         let hub = crate::chat::calls::context::tests::hub();
-        report_server_deferral(&hub, Some(&mut UnpreparedReopen::Close("not retired".into())));
+        report_server_deferral(&hub, &mut UnpreparedReopen::Close("not retired".into()));
         let mut reopen =
             UnpreparedReopen::Retire { reason: Retired::SessionNotClosed, server_deferral_reported: false };
-        report_server_deferral(&hub, Some(&mut reopen));
-        report_server_deferral(&hub, Some(&mut reopen));
+        report_server_deferral(&hub, &mut reopen);
+        report_server_deferral(&hub, &mut reopen);
         let events = hub.analytics.take_events();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0]["event"], "session_reopen_deferred_for_server");

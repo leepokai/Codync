@@ -469,7 +469,7 @@ async fn a_typed_reply_does_not_start_work_from_a_rewound_card() {
     owner.max_threads = Some(0);
     hub.store.save_bot(&owner).unwrap();
     let card = hub.store.entry(&card).unwrap();
-    hub.rewind_entries(&thread.id, card.seq).unwrap();
+    hub.rewind_entries(&thread.id, card.seq, card.turn).unwrap();
     let task = plan_task(&hub.store, "b1", "p1").unwrap();
     assert_eq!(task.start_card.as_deref(), Some(card.id.as_str()));
     assert!(open_start_card(&hub.store, &task).is_none());

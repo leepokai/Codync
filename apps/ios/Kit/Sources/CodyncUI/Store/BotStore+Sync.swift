@@ -147,7 +147,7 @@ extension BotStore {
             if historyRewound || streamRewound {
                 if historyRewound {
                     if !streamRewound && refetched == nil { captureAnalytics(.chatPageRestoreReset) }
-                } else {
+                } else if sameHost {
                     captureAnalytics(.chatStreamRestoreRestart)
                 }
                 dropSyncedChatEntries()

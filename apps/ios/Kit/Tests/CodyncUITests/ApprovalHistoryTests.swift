@@ -120,6 +120,23 @@ import Testing
     #expect(reported == [.chatStreamRestoreRestart])
 }
 
+@MainActor @Test func aReplacementHostReplaysFromZeroWithoutReportingARestore() async throws {
+    var reported: [AnalyticsEvent] = []
+    let rig = ApprovalHistoryRig(captureAnalytics: { reported.append($0) })
+    let store = rig.store
+    defer { store.retire() }
+    try await rig.start()
+    await rig.remote.setHello(#"{"hostId":"replacement","name":"Mac","version":"3.0.0","os":"macos","backends":[],"rev":50}"#)
+
+    try await rig.reconnect(restoredRev: 50, count: 2, hostID: "replacement")
+    await rig.entry("replacement-message", seq: 49)
+    await rig.bot(rev: 50)
+    try #require(await until { store.rosterIsCurrent })
+    #expect(store.hostId == "replacement")
+    #expect(store.chat("b").map(\.id) == ["replacement-message"])
+    #expect(!reported.contains(.chatStreamRestoreRestart))
+}
+
 @MainActor @Test func aNeedsYouJumpKeepsItsRequestedCardAcrossAHistoryReset() async throws {
     let rig = ApprovalHistoryRig()
     let store = rig.store
@@ -232,15 +249,15 @@ private final class ApprovalHistoryRig {
         try #require(await until { store.rosterIsCurrent })
     }
 
-    func reconnect(restoredRev: Int, count: Int) async throws {
+    func reconnect(restoredRev: Int, count: Int, hostID: String = "h1") async throws {
         let subscriptions = await remote.eventSubscriptionCount
         try await subscribeAgain()
         #expect(store.requestedSince > Int64(restoredRev))
-        await hello(rev: restoredRev, count: 0)
+        await hello(rev: restoredRev, count: 0, hostID: hostID)
         try #require(await until { await remote.eventSubscriptionCount == subscriptions + 2 })
         #expect(store.requestedSince == 0)
         #expect(!store.rosterIsCurrent)
-        await hello(rev: restoredRev, count: count)
+        await hello(rev: restoredRev, count: count, hostID: hostID)
         try #require(await until { store.catchUpRev == Int64(restoredRev) })
     }
 
@@ -258,8 +275,8 @@ private final class ApprovalHistoryRig {
         try #require(await until { await remote.eventSubscriptionCount > subscriptions })
     }
 
-    private func hello(rev: Int, count: Int) async {
-        await remote.emit(#"{"type":"hello","hostId":"h1","rev":\#(rev),"catchUp":\#(count)}"#)
+    private func hello(rev: Int, count: Int, hostID: String = "h1") async {
+        await remote.emit(#"{"type":"hello","hostId":"\#(hostID)","rev":\#(rev),"catchUp":\#(count)}"#)
     }
 
     func bot(rev: Int, card: String = "approval") async {

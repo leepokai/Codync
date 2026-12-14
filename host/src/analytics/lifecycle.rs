@@ -64,6 +64,12 @@ pub enum PathStage {
     Refresh,
 }
 
+/// `device_account_missing`: this open added `devices.account` on a database whose schema was already past 7.
+pub fn device_account_missing(hub: &Hub) {
+    tracing::warn!("devices.account was missing; added it");
+    capture(hub, Event::DeviceAccountMissing, Map::new());
+}
+
 /// `login_path_unreadable` (and a warning) when `state` says the login shell's PATH couldn't be read.
 pub fn login_path_checked(hub: &Hub, state: codync_agent::backends::LoginPath, stage: PathStage) {
     if state == codync_agent::backends::LoginPath::Read {

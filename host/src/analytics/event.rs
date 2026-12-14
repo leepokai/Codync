@@ -28,6 +28,10 @@ pub enum Event {
     TurnKept,
     /// A live bot (not a thread) had no actor when a change reached it, so it got one then (`Hub::reconfigure`).
     BotActorMissing,
+    /// Opening the database found `devices.account` missing after schema 7, and added the column. A workflow-branch
+    /// database numbered its tables 8–12 and skipped that migration; once `schema` was current, later opens never
+    /// ran it, and listing devices failed.
+    DeviceAccountMissing,
     /// A client's bot form save put a bot's agent back on the one it left less than ten seconds before (`agent`: the
     /// one it is on again): the client saved an old copy of the bot over the change (`hub::agent_flip`).
     BotAgentReverted,
@@ -619,6 +623,7 @@ impl Event {
             Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",
             Self::BotActorMissing => "bot_actor_missing",
+            Self::DeviceAccountMissing => "device_account_missing",
             Self::BotAgentReverted => "bot_agent_reverted",
             Self::OnboardingCompleted => "onboarding_completed",
             Self::ComputerAccessFinished => "computer_access_finished",

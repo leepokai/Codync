@@ -625,6 +625,9 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     hub.start()?;
     network::start(&hub).await;
     analytics::host_started(&hub, service::started_by_service(), bind.is_loopback());
+    if hub.store.repaired_device_account {
+        analytics::device_account_missing(&hub);
+    }
     analytics::login_path_checked(&hub, login_path, analytics::PathStage::Startup);
     if watchdog::restarted(&service::data_dir()) {
         analytics::capture(&hub, analytics::Event::HostRestartedStuck, serde_json::Map::new());

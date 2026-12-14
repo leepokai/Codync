@@ -50,8 +50,10 @@ fn migrate(c: &Connection) -> Result<()> {
     if version < 7 {
         migrate_7(c)?;
     }
-    // A database built on the workflow branch used 8–12 for workflow tables, never added `no_account` and never
-    // renamed tasks to threads. Each step below checks for itself, so repeating one is cheap and safe.
+    // A database built on the workflow branch used 8–12 for workflow tables, never added `account` or
+    // `no_account` and never renamed tasks to threads. Each step below checks for itself, so repeating one is
+    // cheap and safe. `account` is added in [`Store::open`], including when this function returns at once
+    // because `schema` is already current.
     ensure_no_account(c)?;
     rename_threads(c)?;
     if version < 10 {
@@ -181,13 +183,24 @@ fn migrate_6(c: &Connection) -> Result<()> {
 }
 
 fn migrate_7(c: &Connection) -> Result<()> {
-    let has: bool =
-        c.query_row("SELECT count(*) > 0 FROM pragma_table_info('devices') WHERE name = 'account'", [], |r| r.get(0))?;
-    if !has {
-        c.execute_batch("ALTER TABLE devices ADD COLUMN account TEXT;")?;
-    }
+    ensure_account(c)?;
     c.execute_batch("INSERT INTO kv(k, v) VALUES('schema', '7') ON CONFLICT(k) DO UPDATE SET v = '7';")?;
     Ok(())
+}
+
+/// `devices.account` (schema 7). Returns whether this call added it.
+///
+/// A database whose version is already past 7 can still lack the column: the workflow branch numbered its own
+/// tables 8–12 and skipped this migration, and a later open that found `schema` already current never ran it
+/// again. Listing devices then failed (`no such column: account`).
+fn ensure_account(c: &Connection) -> Result<bool> {
+    let has: bool =
+        c.query_row("SELECT count(*) > 0 FROM pragma_table_info('devices') WHERE name = 'account'", [], |r| r.get(0))?;
+    if has {
+        return Ok(false);
+    }
+    c.execute_batch("ALTER TABLE devices ADD COLUMN account TEXT;")?;
+    Ok(true)
 }
 
 /// A bot's room thread in a group (`thread-room-`) became its group chat there (`chat::group::chats`), under a new id: the old rows go, with
@@ -423,7 +436,15 @@ impl Store {
         ))?;
         c.execute_batch(super::archive::TABLES)?;
         c.execute_batch(super::plans::TABLES)?;
+        let version_before: i64 = c
+            .query_row("SELECT CAST(v AS INTEGER) FROM kv WHERE k = 'schema'", [], |r| r.get(0))
+            .optional()?
+            .unwrap_or(0);
         migrate(&c)?;
+        // Past schema 7, a missing `account` is the skipped migration, not a database this open is migrating
+        // through 7 for the first time.
+        let repaired_device_account = if version_before >= 7 { ensure_account(&c)? } else { false };
+        ensure_no_account(&c)?;
         drop_room_threads(&c)?;
         ensure_ticket_level(&c)?;
         codync_mem::schema::migrate(&c)?;
@@ -440,6 +461,7 @@ impl Store {
             connector_lock: Mutex::new(()),
             secret_key: Mutex::new(secret_key),
             vault_unlock: std::sync::Arc::default(),
+            repaired_device_account,
         })
     }
 }
@@ -448,7 +470,7 @@ impl Store {
 mod tests {
     use super::*;
     use crate::LockExt;
-    use crate::store::WorktreeMode;
+    use crate::store::{DeviceAccount, WorktreeMode};
 
     fn temp_db() -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("codync-test-{}", uuid::Uuid::new_v4()));
@@ -474,6 +496,39 @@ mod tests {
         drop(s);
         let s = Store::open(&db).unwrap();
         assert!(s.devices().unwrap().is_empty(), "reopening keeps the new table");
+    }
+
+    #[test]
+    fn a_current_database_missing_account_can_list_its_devices() {
+        let db = temp_db();
+        {
+            let c = Connection::open(&db).unwrap();
+            Store::open(&db).unwrap();
+            // Schema is already current. Drop `account` the way a workflow-branch database never had it.
+            c.execute_batch(
+                "CREATE TABLE devices_next(
+                    key TEXT PRIMARY KEY, name TEXT NOT NULL, platform TEXT NOT NULL,
+                    source TEXT NOT NULL, grant_id TEXT, scopes TEXT NOT NULL,
+                    lease_until INTEGER, created_at INTEGER NOT NULL, last_seen_at INTEGER,
+                    no_account INTEGER NOT NULL DEFAULT 0);
+                 INSERT INTO devices_next
+                   SELECT key, name, platform, source, grant_id, scopes, lease_until, created_at, last_seen_at, no_account
+                   FROM devices;
+                 DROP TABLE devices;
+                 ALTER TABLE devices_next RENAME TO devices;
+                 INSERT INTO devices(key, name, platform, source, scopes, created_at, no_account)
+                   VALUES('phone', 'iPhone', 'ios', 'local', '[]', 1, 0);",
+            )
+            .unwrap();
+        }
+        let s = Store::open(&db).unwrap();
+        let devices = s.devices().unwrap();
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].key, "phone");
+        assert_eq!(devices[0].account, DeviceAccount::Unrecorded);
+        drop(s);
+        let s = Store::open(&db).unwrap();
+        assert_eq!(s.devices().unwrap().len(), 1, "the column stays");
     }
 
     #[test]

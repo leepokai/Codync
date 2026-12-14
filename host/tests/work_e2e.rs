@@ -3771,7 +3771,7 @@ async fn queued_plan_messages_after_restart(stale: bool) {
     assert_eq!(first["queued"], true);
     assert!(first["entry"]["data"]["planFeedback"].is_null());
 
-    std::fs::write(copy.join("release-before"), "").unwrap();
+    std::fs::write(copy.join("release-before"), "").expect("release the plan fixture");
     wait_for_row(&host, &bot, title, |row| row["startCard"] == true).await;
     let second = host.call("send", send("Keep guest login disabled instead", "feedback")).await;
     assert_eq!(second["queued"], true);
@@ -3781,12 +3781,12 @@ async fn queued_plan_messages_after_restart(stale: bool) {
     host.restart(|home| {
         if stale {
             let db = rusqlite::Connection::open(home.join("codync.db")).expect("test database");
-            let key = format!("turn.inflight.{}", plan["thread"].as_str().unwrap());
-            assert_eq!(db.execute("UPDATE kv SET v = '1' WHERE k = ?1", [key]).unwrap(), 1);
+            let key = format!("turn.inflight.{}", plan["thread"].as_str().expect("the plan thread ID"));
+            assert_eq!(db.execute("UPDATE kv SET v = '1' WHERE k = ?1", [key]).expect("age the previous turn"), 1);
             let key = format!("work.{bot}");
             assert_eq!(
                 db.execute("UPDATE kv SET v = json_set(v, '$[0].restarted', json('true')) WHERE k = ?1", [key])
-                    .unwrap(),
+                    .expect("mark the plan as reopened"),
                 1
             );
         }
@@ -3800,7 +3800,7 @@ async fn queued_plan_messages_after_restart(stale: bool) {
     let prompts = logged(&copy, "prompts.jsonl");
     let received: Vec<_> = prompts
         .iter()
-        .flat_map(|prompt| prompt["text"].as_str().unwrap().split("<user_message id=\"").skip(1))
+        .flat_map(|prompt| prompt["text"].as_str().expect("logged prompt text").split("<user_message id=\"").skip(1))
         .filter_map(|user| user.split_once('"').map(|(id, _)| id))
         .filter(|id| wanted.contains(id))
         .collect();

@@ -31,8 +31,12 @@ internal val CommandSource.symbol: String? get() = when (this) {
     CommandSource.Mcp -> "point.3.connected.trianglepath.dotted"
 }
 
-/** A command that starts a sent message, shown as its capsule, and the words after it and its space. */
-internal data class LeadingCommand(val command: SlashCommand, val rest: String)
+/** A piece of a sent message's text ([SlashCommands.sentPieces]): its words, or a command word drawn as its capsule (iOS `SentPiece`). */
+internal sealed interface SentPiece {
+    data class Words(val text: String) : SentPiece
+    /** [label] is what the capsule shows; [start], where its `/` is in the text. */
+    data class Capsule(val command: SlashCommand, val label: String, val start: Int) : SentPiece
+}
 
 /**
  * Where a `/` list may show (iOS `SlashTrigger.Place`): a draft that is just `/partial` lists everything; mid-text only skills,
@@ -111,13 +115,21 @@ internal object SlashCommands {
         }
 
     /**
-     * `/<name> rest` (or just `/<name>`) for one of [commands]: drawn as one capsule leading a sent bubble, while the text itself
-     * stays as typed (iOS `SlashCommands.leading`).
+     * A sent message's text as its bubble draws it, in one run so the words wrap under a leading capsule: the words, and each of [marks]
+     * as its capsule with what it shows, the title leading the text and the name later on (iOS `sentPieces`, desktop `sentPieces`). A
+     * title's spaces don't break, so a line never ends inside the capsule.
      */
-    fun leading(text: String, commands: List<SlashCommand>): LeadingCommand? {
-        val match = LEADING.find(text) ?: return null
-        val command = commands.firstOrNull { it.name == match.groupValues[1] } ?: return null
-        return LeadingCommand(command, text.substring(match.value.length))
+    fun sentPieces(text: String, marks: List<CommandMark>): List<SentPiece> {
+        val pieces = mutableListOf<SentPiece>()
+        var done = 0
+        marks.forEach { (range, command) ->
+            if (done < range.first) pieces += SentPiece.Words(text.substring(done, range.first))
+            val label = if (range.first == 0) command.title.replace(' ', '\u00A0') else text.substring(range.first + 1, range.last + 1)
+            pieces += SentPiece.Capsule(command, label, range.first)
+            done = range.last + 1
+        }
+        if (done < text.length) pieces += SentPiece.Words(text.substring(done))
+        return pieces
     }
 
     /** Every command that can start a message to [bot] (its `/` list, unfiltered; [inThread], its threads'): what a capsule may stand
@@ -169,8 +181,6 @@ internal object SlashCommands {
         val word = capsuleWords(old, commands, later).firstOrNull { it.last == cut } ?: return null
         return old.removeRange(word) to word.first
     }
-
-    private val LEADING = Regex("^/(\\S+)(?: |$)")
 
     /** A draft that is just a built-in command (`/new`): sending it runs the command. */
     fun builtIn(bot: Bot, draft: String, planThreads: Boolean = false): SlashCommand? =

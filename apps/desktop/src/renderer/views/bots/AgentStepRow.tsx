@@ -32,7 +32,7 @@ export function AgentStepRow({ title, agent, bot, set, pick, footer }: {
 }) {
   const tr = useTr()
   const store = useStore()
-  const models = useAgentModels(agent.backend, agent.loginProfile)
+  const models = useAgentModels(agent.backend, agent.loginProfile, footer ? bot.id : null)
   const modes = useModeMenu(footer?.mode ?? null, models, (mode) => footer?.setMode(mode))
   const seats = loginSeats({ backends: store.hello?.backends ?? [], on: agent, tr, pick: (b, loginProfile) => pick(b.id, loginProfile) })
   const rest = restOf(bot, agent, Date.now())

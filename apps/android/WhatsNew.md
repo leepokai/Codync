@@ -7,11 +7,19 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.62.1
+## 2.63.0
 ### zh-Hant
-- 在 Mac 和 Linux 上，計畫 thread 改由作業系統沙箱保持唯讀：agent 照 Bot 自己的權限工作，仍無法更改你的檔案，Antigravity 的計畫 thread 也能存下計畫了。點「規劃中 · 唯讀」可以看到是什麼保持它唯讀；電腦無法使用沙箱時會說明原因。
+- 在 Mac 和 Linux 上，計畫 thread 由作業系統沙箱保持唯讀，Antigravity 的計畫也能存下了；無法用沙箱時會說明原因。
+- 例行任務的執行現在跟一般 thread 一樣：可以寫訊息給它、改名、換模型或權限。
+- Antigravity 新增 Turbo（agy 官方的 --dangerously-skip-permissions）。Codync 不再代它按「允許」：Bypass permissions 的 bot 改用 Turbo，不能用的改回預設模式。
+- Codex bot 設成「問我」時照 Codex 自己的模式開始；Codex 的選擇題會出現成卡片。
+- 修正：以 / 指令開頭的訊息換行後縮排錯位。
 ### en-US
-- On a Mac and on Linux, plan threads are now held read only by the OS sandbox: the agent works with the bot's own permissions and still can't change your files, and Antigravity's plan threads save their plan again. Tap "Planning · read only" to see what holds it; where the computer can't run the sandbox, it says why.
+- On a Mac and Linux, plan threads are held read only by the OS sandbox, and Antigravity's plans save again.
+- A routine's run is now a thread: write to it, rename it, change its model or permissions.
+- Antigravity gets Turbo (agy's own --dangerously-skip-permissions); Codync no longer approves its requests.
+- Codex bots on Ask me start in Codex's own mode; its questions wait on a card.
+- Fixed: wrapped lines of a / command message indented beside its tag.
 
 ## 2.62.0
 ### zh-Hant

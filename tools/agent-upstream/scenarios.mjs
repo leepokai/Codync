@@ -6,7 +6,7 @@
 // `agents` limits a scenario to the agents it applies to (by backend); without it every agent runs it, and an agent
 // known not to pass it says so in accepted.json (`known`). They run in SCENARIOS' order.
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CLAUDE_HOOK_RAN, CLAUDE_SKILL } from "./agents.mjs";
 import { completed } from "./driver.mjs";
@@ -405,6 +405,60 @@ const mode = {
   },
 };
 
+/** Codex's own question (`request_user_input`) waits on a choice card; the option the user presses is what the model
+ * gets back, never an answer Codync made up. */
+const question = {
+  name: "question",
+  agents: ["codex"],
+  model: (request, { after }) => {
+    const result = toolResult(after);
+    if (result) return { content: `answered: ${textOf(result.content).trim().slice(0, 200)}` };
+    return toolCall(request, /^request_user_input$/u, { questions: [{ id: "db", header: "Database", question: "Which database?",
+      options: [{ label: "Postgres", description: "A server" }, { label: "SQLite", description: "A file" }] }] });
+  },
+  async run(t, mark) {
+    const bot = await t.bot();
+    const sent = t.send(bot.id, `${mark}: ask me which database to use`);
+    let card;
+    await t.until(async () => (card = (await t.history(bot.id)).find((e) => e.kind === "notice" && e.data.decision && e.data.status === "pending")), "the question's card");
+    const choices = ["Postgres: A server", "SQLite: A file"];
+    if (JSON.stringify(card.data.choices) !== JSON.stringify(choices)) throw new Error(`the card offers ${JSON.stringify(card.data.choices)}`);
+    await t.api("respondDecision", { entryId: card.id, option: choices[1] });
+    const answer = await sent.done;
+    completed(answer, await t.history(bot.id));
+    if (!/SQLite/u.test(answer.reply ?? "")) throw new Error(`the model didn't get the pick back: ${answer.reply}`);
+    return "the card's pick reached Codex";
+  },
+};
+
+/** A Codex bot that asks opens in Codex's own mode (Read-only in a folder Codex doesn't trust, its Default in one it
+ * does), and one on Auto runs in Auto review: what Codex tells the model of its sandbox and reviewer says which. The
+ * Permissions list has Codex's Default. */
+const openingMode = {
+  name: "opening-mode",
+  agents: ["codex"],
+  model: (request, { mark }) => {
+    const told = JSON.stringify(request.messages);
+    const sandbox = /`sandbox_mode` is `([a-z-]+)`/u.exec(told)?.[1];
+    return { content: `${mark}: ${sandbox} ${/auto_review/u.test(told) ? "auto_review" : "user"}` };
+  },
+  async run(t, mark) {
+    const { modes } = await t.api("agentModels", { backend: "codex", refresh: true });
+    if (!modes.some((m) => m.id === "workspace" && m.name === "Default")) throw new Error(`no Default among ${JSON.stringify(modes)}`);
+    const opened = async (mode, kind, trusted = false) => {
+      const bot = await t.bot({ mode });
+      if (trusted) appendFileSync(path.join(t.home, ".codex/config.toml"), `\n[projects.${JSON.stringify(bot.cwd)}]\ntrust_level = "trusted"\n`);
+      const answer = await t.send(bot.id, `${mark}-${kind}: hello`).done;
+      completed(answer);
+      return answer.reply?.split(": ").at(-1);
+    };
+    const runs = { ask: await opened("ask", "ASK"), trusted: await opened("ask", "TRUSTED", true), auto: await opened("auto", "AUTO") };
+    const wanted = { ask: "read-only user", trusted: "workspace-write user", auto: "workspace-write auto_review" };
+    if (JSON.stringify(runs) !== JSON.stringify(wanted)) throw new Error(`opened in ${JSON.stringify(runs)}, not ${JSON.stringify(wanted)}`);
+    return "Codex's own mode on Ask me, Auto review on Auto";
+  },
+};
+
 /** `/compact`: Claude Code summarizes the conversation (`compact_boundary`), the chat says so, and the session goes
  * on in the same process, its system prompt unchanged (a row of claude-code.md). */
 const compaction = {
@@ -477,5 +531,5 @@ const limit = {
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
-export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, model, mode, compaction, background, commands, resume, limit]
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, plan, model, mode, question, openingMode, compaction, background, commands, resume, limit]
   .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

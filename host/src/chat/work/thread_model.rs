@@ -12,7 +12,7 @@
 
 use super::archive;
 use super::tasks::{self, Model, Setup, Task};
-use super::thread::{Refused, writable};
+use super::thread::Refused;
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::agent::fallback::login;
@@ -99,7 +99,6 @@ fn set_on(hub: &Hub, bot: &str, id: &str, pick: &Pick, agents: &[Value]) -> Resu
     // reaches either that row or the actor it started.
     let switched = tasks::change(hub, bot, |tasks| {
         let task = tasks::find(tasks, id)?;
-        writable(task)?;
         let thread = task.thread.as_deref().and_then(|t| hub.store.bot(t).ok().flatten()).filter(|row| !row.deleted);
         // What it runs on now: on a fallback, that step.
         let running = thread.as_ref().map(|row| running(hub, &row.config));

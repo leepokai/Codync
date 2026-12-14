@@ -256,6 +256,9 @@ impl App {
                 }
             }
             Reply::Models(key) => self.keep_models(key, &v),
+            Reply::ScopedModes(key) => {
+                self.scoped_modes.insert(key, Some(crate::tui::app::parse_modes(&v)));
+            }
             Reply::Downloaded => {
                 let paths: Vec<String> =
                     v["paths"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(str::to_owned)).collect();
@@ -330,6 +333,9 @@ impl App {
             Reply::OlderThreads(bot, asked) => self.older_threads(bot, *asked, None),
             Reply::Models(key) => {
                 self.models.insert(key.clone(), Some(vec![]));
+            }
+            Reply::ScopedModes(key) => {
+                self.scoped_modes.remove(key);
             }
             Reply::RoutineSaved => {
                 if let Some(Overlay::Routine(f)) = self.overlays.last_mut() {

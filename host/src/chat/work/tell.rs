@@ -4,7 +4,7 @@
 //! that did the work. What the chat posts to a thread is marked as its own ([`Passed`]).
 
 use super::tasks::{self, Kind, Status, Task};
-use super::thread::{Refused, bots_own, note, post_to, reopen, thread_of, writable};
+use super::thread::{Refused, bots_own, note, post_to, reopen, thread_of};
 use crate::agent::bot::Cmd;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry};
@@ -134,7 +134,6 @@ fn out_of_archive(hub: &Hub, owner: &BotConfig, id: &str) -> Result<String> {
 /// Whether the bot may have its ended `task` go on: its own work, which wasn't stopped.
 fn may_go_on(task: &Task) -> Result<()> {
     bots_own(task)?;
-    writable(task)?;
     if task.status == Status::Stopped {
         return Err(stopped(task));
     }
@@ -161,7 +160,6 @@ fn room_to_reopen(hub: &Hub, owner: &BotConfig, tasks: &[Task], seated: bool) ->
 /// thread when it ended, else `id` itself.
 fn goes_to(tasks: &[Task], id: &str, ended: Ended) -> Result<String> {
     let task = tasks.iter().find(|i| i.id == id).ok_or_else(|| anyhow!("no such task"))?;
-    writable(task)?;
     let next = match ended {
         Ended::Reopen => followed_by(tasks, task),
         Ended::Refuse => None,

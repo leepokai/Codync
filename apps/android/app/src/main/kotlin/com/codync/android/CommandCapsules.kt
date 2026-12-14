@@ -132,8 +132,9 @@ private fun DrawScope.capsuleFill(result: TextLayoutResult, range: IntRange, scr
 }
 
 /**
- * A sent message's words, each command it names later on ([marks]) drawn inline as its capsule: its symbol in place of the `/`, then
- * its name, on the fill (iOS `CapsuleWords`). The text still wraps around it, and reads as typed.
+ * A sent message's words, each command it names ([marks]) drawn inline as its capsule: its symbol in place of the `/`, then its title
+ * leading the text or its name later on, on the fill (iOS `CapsuleWords`). One run, so the text wraps around it and its lines go back
+ * to the bubble's edge, under a leading one too; it reads as typed.
  */
 @Composable internal fun CapsuleWords(text: String, marks: List<CommandMark>, agentRegistry: (String) -> String, modifier: Modifier = Modifier) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -143,24 +144,26 @@ private fun DrawScope.capsuleFill(result: TextLayoutResult, range: IntRange, scr
     // Where each capsule stands in the drawn text.
     val drawn = mutableListOf<IntRange>()
     val styled = buildAnnotatedString {
-        var done = 0
-        marks.forEach { (range, command) ->
-            append(text.substring(done, range.first))
-            val start = length
-            // The word joiner keeps the symbol and the name on one line.
-            appendInlineContent(command.name, "/\u2060")
-            pushStyle(SpanStyle(fontWeight = FontWeight.Medium))
-            append(text.substring(range.first + 1, range.last + 1))
-            pop()
-            drawn += start until length
-            done = range.last + 1
-            // The space after it makes room for the right padding.
-            if (done < text.length && text[done] == ' ') {
-                withStyle(SpanStyle(letterSpacing = padding)) { append(' ') }
-                done++
+        var afterCapsule = false
+        SlashCommands.sentPieces(text, marks).forEach { piece ->
+            when (piece) {
+                is SentPiece.Words -> {
+                    // The space after a capsule makes room for its right padding.
+                    if (afterCapsule && piece.text.startsWith(' ')) {
+                        withStyle(SpanStyle(letterSpacing = padding)) { append(' ') }
+                        append(piece.text.substring(1))
+                    } else append(piece.text)
+                }
+                is SentPiece.Capsule -> {
+                    val start = length
+                    // The word joiner keeps the symbol and the label on one line.
+                    appendInlineContent(piece.command.name, "/\u2060")
+                    withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(piece.label) }
+                    drawn += start until length
+                }
             }
+            afterCapsule = piece is SentPiece.Capsule
         }
-        append(text.substring(done))
     }
     val inline = marks.associate { (_, command) ->
         command.name to InlineTextContent(Placeholder(slot, icon, PlaceholderVerticalAlign.TextCenter)) {

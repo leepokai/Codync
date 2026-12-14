@@ -74,9 +74,13 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
     }
     // A turn a network rule holds to a ceiling calls only the host's tools that read or answer the user. `botId`
     // is whoever's turn calls, a thread included. The computer and connector servers are the agent's own tools, which
-    // its mode holds.
+    // its mode holds. A thread's own `tell_thread` and `work_status` reach only threads at its level or below
+    // (`work::peer::level`), the level its ceiling comes from, so a ceiling doesn't hold them.
     if BOT_TOOL_CALLS.contains(&method) {
-        hub.ceilings.check_tool(str_arg(&b, "botId")?, str_arg(&b, "name")?)?;
+        let (bot, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
+        if !(method == "chatCall" && work::peer::takes(hub, bot, name)?) {
+            hub.ceilings.check_tool(bot, name)?;
+        }
     }
     Ok(ControlFlow::Break(match method {
         "routineSchedule" => crate::routines::schedule_preview(&b, crate::store::now_ms())?,

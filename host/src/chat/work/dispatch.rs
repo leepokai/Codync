@@ -524,7 +524,14 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
                 }
                 message
             }),
-            Source::Routine { .. } => Ok(json!({"text": task.brief, "from": "host"})),
+            // Its routine's prompt; what the chat passed on while it waited, its agent hears after it.
+            Source::Routine { .. } => {
+                let mut message = json!({"text": task.brief, "from": "host"});
+                if let Some(told) = prompts::run_prompt(task) {
+                    message[crate::chat::prompt::TOLD] = told.into();
+                }
+                Ok(message)
+            }
         };
         message.and_then(|message| crate::chat::messages::post(hub, thread, message))
     };

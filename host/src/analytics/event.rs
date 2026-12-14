@@ -134,6 +134,9 @@ pub enum Event {
     MemoryImported,
     /// A bot's new Codex session was put in Codex's own Codync section, or wasn't (`agent::bot::codex_section`).
     CodexSessionFiled,
+    /// A bot's Codex session opened, in the mode Codex's own config gave it (`agent::bot::modes`): a Codync-picked
+    /// preset there would be the bug where every Codex session opened in Auto review.
+    CodexSessionOpened,
     QueuedMessageRemoved,
     /// Edit on a queued message (`recallQueued`): back to the message box, or too late.
     QueuedMessageRecalled,
@@ -171,7 +174,7 @@ pub enum Event {
     /// A bot's agent stopped to give back what it held (`agent::bot::lifecycle`).
     AgentRetired,
     /// A bot's idle agent stayed because something it started runs detached (`agent::bot::lifecycle`), once per
-    /// process; Claude Code's git watcher counted as that until 2.62.1.
+    /// process; Claude Code's git watcher counted as that until 2.63.0.
     AgentIdleHeld,
     /// The registry OpenCode standing in for an installed 1.x was told to import `auth.json`'s logins again, or
     /// couldn't be (`agent::bot::opencode_logins`, fixed in 2.57.3): `outcome`.
@@ -189,6 +192,13 @@ pub enum Event {
     /// (`cli`/`registry`, `none` when no candidate started for a bot or one-shot) and, unless on the CLI, `fallback`
     /// (why not the CLI: [`Fallback`](codync_agent::backends::antigravity::Fallback)). Usage readings aren't counted.
     AgentServerStarted,
+    /// A Turbo-mode Antigravity launch started, failed, or was refused before prompt dispatch
+    /// (`outcome`: `started`/`failed`/`refused`; `error` or `reason`, never content or paths).
+    TurboLaunch,
+    /// Once, on the first start of a host without Codync's former Antigravity Bypass permissions
+    /// (`agent::bypass_to_turbo`): how many saved bots (and their threads' setting) went on as Turbo (`turbo`) and how
+    /// many bots moved to Antigravity's Default mode because Turbo can't run for them (`default`). Counts only.
+    BypassMigrated,
     /// Memory's revision moved since a session last heard it (`chat::memory::change_notice`): `outcome` `sent` (one
     /// line naming the files) or `unchanged` (nothing it sees changed, nothing said); `held` when a session taken
     /// up again kept what it heard over its older instructions (`chat::memory::reopened`, fixed in 2.57.1).
@@ -638,6 +648,8 @@ impl Event {
             Self::NeedsYouOpened => "needs_you_opened",
             Self::BotCreated => "bot_created",
             Self::BotUpdated => "bot_updated",
+            Self::TurboLaunch => "turbo_launch",
+            Self::BypassMigrated => "bypass_migrated",
             Self::BotsReordered => "bots_reordered",
             Self::SectionRenamed => "section_renamed",
             Self::ComputerRenamed => "computer_renamed",
@@ -669,6 +681,7 @@ impl Event {
             Self::MemoryEdited => "memory_edited",
             Self::MemoryImported => "memory_imported",
             Self::CodexSessionFiled => "codex_session_filed",
+            Self::CodexSessionOpened => "codex_session_opened",
             Self::QueuedMessageRemoved => "queued_message_removed",
             Self::QueuedMessageRecalled => "queued_message_recalled",
             Self::TurnStopped => "turn_stopped",

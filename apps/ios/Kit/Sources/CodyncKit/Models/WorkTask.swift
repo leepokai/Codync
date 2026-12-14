@@ -519,9 +519,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         return (text, first.startedAt)
     }
 
-    /// The user may rename it: the bot's own work and the threads the user started, not a routine's run or another
-    /// bot's request, whose owner named it.
-    public var canRename: Bool { source == nil }
+    /// The user may rename it: any thread, a routine's run too; not another bot's request, whose owner named it.
+    public var canRename: Bool { source?.kind != .request }
 
     /// It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card.
     public var asksInChat: Bool { status == .needsYou && wait?.kind != .limitReset }

@@ -60,6 +60,8 @@ const AGENTS = {
     put(home, ".codex/config.toml", [
       'model = "gpt-5.1"', 'model_provider = "aimock"', 'preferred_auth_method = "apikey"', "",
       "[model_providers.aimock]", 'name = "aimock"', `base_url = "${url}/v1"`, 'env_key = "OPENAI_API_KEY"', 'wire_api = "responses"', "",
+      // Codex offers request_user_input outside Plan mode only with this feature: the `question` scenario needs it.
+      "[features]", "default_mode_request_user_input = true", "",
     ].join("\n"));
     return { CODEX_HOME: path.join(home, ".codex"), OPENAI_API_KEY: "aimock" };
   },

@@ -49,6 +49,15 @@ public struct AgentModels: Decodable, Sendable {
 }
 
 public extension AgentModels {
+    /// This list with `scoped`'s Turbo (Antigravity's launch flag, offered per bot under the id of a mode that never
+    /// asks) where it lacks it: what a bot's permission menu lists, the agent's own modes as current as this list.
+    func addingTurbo(from scoped: AgentModels?) -> AgentModels {
+        guard let turbo = scoped?.modes?.first(where: { $0.id == "bypassPermissions" }),
+              modes?.contains(where: { $0.id == turbo.id }) != true else { return self }
+        return AgentModels(models: models, currentModelId: currentModelId, fastMode: fastMode,
+                           defaultModelOptions: defaultModelOptions, modes: (modes ?? []) + [turbo])
+    }
+
     /// The agent's own "Default (recommended)" entry: the same choice as leaving the model unset.
     var agentDefault: Model? { models.first { $0.name.lowercased().hasPrefix("default") } }
 

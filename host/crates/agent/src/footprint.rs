@@ -222,6 +222,8 @@ pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
             // pi-acp's own map of ACP sessions to pi's.
             state.push(home.join(".pi/pi-acp"));
         }
+        // Factory Droid keeps its sessions, settings and `host.json` in `~/.factory`.
+        "droid" => state.push(home.join(".factory")),
         other => {
             // Unknown agents: the folder most keep under the home, `~/.<id>`.
             if !other.is_empty() && other.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
@@ -259,8 +261,6 @@ pub fn sandbox_gap(backend: &str) -> Option<&'static str> {
         "amp" => Some("Amp can start threads on an Amp runner, a background process the sandbox can't hold"),
         // `connectToIde` (on by default) runs builds, tests and renames in a running JetBrains IDE.
         "junie" => Some("Junie can work through a running JetBrains IDE, which the sandbox can't hold"),
-        // Its ACP launch is `droid exec --output-format acp-daemon`: until checked, it may hand work to a daemon.
-        "droid" => Some("Factory Droid starts as a daemon, which hasn't been checked to stay inside the sandbox"),
         // Its notebook tools run cells on any Jupyter server already running.
         "cortex" => {
             Some("Cortex Code runs notebooks on a Jupyter server already running, which the sandbox can't hold")
@@ -302,6 +302,7 @@ mod tests {
         assert!(kimi.locked.contains(&home.join(".kimi-code/config.toml")));
         let custom = footprint("kimi", &[("KIMI_CODE_HOME".into(), "/k".into())]).state;
         assert_eq!(custom[0], PathBuf::from("/k"));
+        assert_eq!(footprint("droid", &[]).state, [home.join(".factory")]);
         let goose = footprint("goose", &[]).state;
         assert!(goose.contains(&home.join(".local/share/goose")) && goose.contains(&home.join(".local/state/goose")));
         // Its settings and extensions (MCP servers it starts later) stay read only.
@@ -312,7 +313,7 @@ mod tests {
     fn an_agent_whose_tools_run_in_a_shared_daemon_has_a_sandbox_gap() {
         assert!(sandbox_gap("hermes").is_some());
         assert!(sandbox_gap("cline").is_some());
-        for gap in ["devin", "amp", "junie", "cortex", "droid"] {
+        for gap in ["devin", "amp", "junie", "cortex"] {
             assert!(sandbox_gap(gap).is_some(), "{gap}");
         }
         for held in [
@@ -328,6 +329,7 @@ mod tests {
             "kilo",
             "goose",
             "kimi",
+            "droid",
         ] {
             assert_eq!(sandbox_gap(held), None, "{held}");
         }

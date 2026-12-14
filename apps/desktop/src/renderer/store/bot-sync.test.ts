@@ -1175,59 +1175,78 @@ for (const acknowledgedBy of ['send reply', 'history first']) {
   })
 }
 
-test('a thread receipt confirmed after reconnect retains files until its event is replayed', { timeout: 5000 }, async (t) => {
-  const reads: DeferredCall<{ entries: Entry[] }>[] = []
-  const sends: DeferredCall<{ entry: Entry }>[] = []
-  const uploads: Record<string, unknown>[] = []
-  const { store, connect, drop, requests, send, update } = storeWithStream(t, async (method, params) => {
-    const body = params as Record<string, unknown>
-    if (method === 'upload' || method === 'uploadToExpectedThread') uploads.push(body)
-    if (method === 'threadEntries') return new Promise<{ entries: Entry[] }>((reply, reject) => reads.push({ body, reply, reject }))
-    if (method === 'send' || method === 'sendToExpectedThread') return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
-    return hostHello
+for (const activity of ['bot update during lookup', 'bot update after lookup', 'matching thread entry'] as const) {
+  test(`recovery of a thread send confirmed after reconnect (${activity})`, { timeout: 5000 }, async (t) => {
+    const reads: DeferredCall<{ entries: Entry[] }>[] = []
+    const writes: { method: string; body: Record<string, unknown> }[] = []
+    const sends: DeferredCall<{ entry: Entry }>[] = []
+    const { store, connect, drop, requests, send, update } = storeWithStream(t, async (method, params) => {
+      const body = params as Record<string, unknown>
+      if (method === 'threadEntries') return new Promise<{ entries: Entry[] }>((reply, reject) => reads.push({ body, reply, reject }))
+      if (method === 'upload' || method === 'uploadToExpectedThread') writes.push({ method, body })
+      if (method === 'send' || method === 'sendToExpectedThread') {
+        writes.push({ method, body })
+        return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
+      }
+      return hostHello
+    })
+    const thread = { botId: 'a', taskId: 'task' }
+    const threadId = 'thread'
+    await connect(130, 1)
+    update('a', 128, 'idle')
+    const closePanel = store.watchThread(threadId)
+    store.sendToThread(thread, threadId, reportText, { files: [reportFile], nonce: reportNonce })
+    await nextTurn()
+    const [local] = store.threadEntriesOf(threadId)
+    assert.ok(local)
+    const entry: Entry = { ...local, id: 'saved', seq: 3, rev: 131, data: { ...local.data, status: 'sent' } }
+    drop()
+    sends[0]!.reply({ entry })
+    await nextTurn()
+    assert.deepEqual(store.threadEntriesOf(threadId), [local])
+    assert.equal(reads.length, 0)
+
+    await connect(131, 1)
+    assert.equal(reads.length, 0)
+    update('a', 130, 'idle')
+    await nextTurn()
+    assert.deepEqual(reads[0]?.body, { botId: thread.botId, threadId })
+    if (activity === 'bot update during lookup') update('unrelated', 133, 'idle')
+    reads[0]!.reply({ entries: [entry] })
+    await nextTurn()
+    assert.deepEqual(store.threadEntriesOf(threadId), [entry])
+    assert.deepEqual(writes.map(({ method }) => method), ['upload', 'send'])
+    closePanel()
+
+    if (activity === 'bot update after lookup') {
+      update('unrelated', 132, 'idle')
+      send({ type: 'threadEntry', thread: 'other-thread', entry: { ...entry, id: 'other-send', botId: 'other-thread', rev: 133 } })
+    } else if (activity === 'matching thread entry') {
+      send({ type: 'threadEntry', thread: threadId, entry: { ...entry, rev: 132 } })
+      update('unrelated', 133, 'idle')
+    }
+
+    await connect(129, 0)
+    await nextTurn()
+    assert.deepEqual(requests, [0, 128, 133, 0])
+    send({ type: 'hello', hostId: 'host', rev: 129, catchUp: 1 })
+    update('a', 128, 'idle')
+    t.after(store.watchThread(threadId))
+    if (activity === 'matching thread entry') {
+      assert.deepEqual(store.threadEntriesOf(threadId), [], 'a streamed send is not restored as a draft')
+      return
+    }
+    const [recovered] = store.threadEntriesOf(threadId)
+    assert.deepEqual(recovered, { ...local, data: { ...local.data, status: 'failed' } })
+
+    store.resendToThread(thread, recovered!)
+    await nextTurn()
+    assert.deepEqual(writes.map(({ method }) => method), ['upload', 'send', 'uploadToExpectedThread', 'sendToExpectedThread'])
+    const uploadId = writes[2]?.body.uploadId
+    assert.deepEqual(writes[2]?.body, { ...writes[0]!.body, uploadId })
+    assert.deepEqual(writes[3]?.body, { ...sends[0]!.body, attachments: [uploadId] })
   })
-  const thread = { botId: 'a', taskId: 'task' }
-  const threadId = 'thread'
-  await connect(130, 1)
-  update('a', 128, 'idle')
-  t.after(store.watchThread(threadId))
-  store.sendToThread(thread, threadId, reportText, { files: [reportFile], nonce: reportNonce })
-  await nextTurn()
-  const [local] = store.threadEntriesOf(threadId)
-  assert.ok(local)
-  const entry: Entry = { ...local, id: 'saved', seq: 3, rev: 131, data: { ...local.data, status: 'sent' } }
-  drop()
-  sends[0]!.reply({ entry })
-  await nextTurn()
-  assert.deepEqual(store.threadEntriesOf(threadId), [local])
-  assert.equal(reads.length, 0)
-
-  await connect(131, 1)
-  assert.equal(reads.length, 0)
-  update('a', 130, 'idle')
-  await nextTurn()
-  assert.deepEqual(reads[0]?.body, { botId: thread.botId, threadId })
-  reads[0]!.reply({ entries: [entry] })
-  await nextTurn()
-  assert.deepEqual(store.threadEntriesOf(threadId), [entry])
-  assert.equal(sends.length, 1)
-
-  await connect(129, 0)
-  await nextTurn()
-  assert.deepEqual(requests, [0, 128, 130, 0])
-  send({ type: 'hello', hostId: 'host', rev: 129, catchUp: 1 })
-  update('a', 128, 'idle')
-  const [recovered] = store.threadEntriesOf(threadId)
-  assert.deepEqual(recovered, { ...local, data: { ...local.data, status: 'failed' } })
-
-  store.resendToThread(thread, recovered!)
-  await nextTurn()
-  assert.equal(uploads.length, 2)
-  assert.equal(sends.length, 2)
-  const uploadId = uploads[1]?.uploadId
-  assert.deepEqual(uploads[1], { ...uploads[0], uploadId })
-  assert.deepEqual(sends[1]?.body, { ...sends[0]!.body, attachments: [uploadId] })
-})
+}
 
 test('a second zero-cursor fetch discards the first partial replay', { timeout: 5000 }, async (t) => {
   const { store, send, connect, update, requests, nextStream, drop } = storeWithStream(t)

@@ -88,7 +88,7 @@ interface UnstreamedSend {
   readonly rev: number
   readonly local: Entry
   readonly files?: OutgoingFile[]
-  readonly threadBotId?: string
+  readonly thread?: { ownerBotId: string; entryId: string; seq: number }
 }
 
 interface ThreadSendReceipt {
@@ -182,23 +182,34 @@ export class BotStore extends BotSync {
 
   protected override bump(rev: number) {
     super.bump(rev)
-    if (this.currentEventStream?.caughtUp) this.releaseStreamedSends()
+    if (this.currentEventStream?.caughtUp) this.releaseStreamedChatSends()
   }
 
-  private releaseStreamedSends() {
-    for (const [nonce, { rev }] of this.unstreamedSends) {
-      if (rev <= this.rev) this.unstreamedSends.delete(nonce)
+  private releaseStreamedChatSends() {
+    for (const [nonce, { rev, thread }] of this.unstreamedSends) {
+      if (!thread && rev <= this.rev) this.unstreamedSends.delete(nonce)
     }
   }
 
-  private keepUnstreamedSend(entry: Entry, local: Entry, stream: Readonly<EventStream>, threadBotId?: string) {
+  protected override applyThreadEntry(threadId: string, entry: Entry) {
+    super.applyThreadEntry(threadId, entry)
+    const nonce = entry.data.clientNonce
+    if (!nonce || entry.kind !== 'user' || entry.botId !== threadId) return
+    const held = this.unstreamedSends.get(nonce)
+    if (held?.thread && held.local.botId === threadId && held.thread.entryId === entry.id &&
+        held.thread.seq === entry.seq) this.unstreamedSends.delete(nonce)
+  }
+
+  private keepUnstreamedSend(entry: Entry, local: Entry, stream: Readonly<EventStream>, ownerBotId?: string) {
     const nonce = local.data.clientNonce
-    if (!nonce || (stream.caughtUp && entry.rev <= this.rev)) return
-    this.unstreamedSends.set(nonce, { rev: entry.rev, local, files: this.outgoingFiles.get(nonce), threadBotId })
+    // Catch-up skips thread entries, so the cursor cannot confirm them.
+    if (!nonce || (ownerBotId === undefined && stream.caughtUp && entry.rev <= this.rev)) return
+    const thread = ownerBotId === undefined ? undefined : { ownerBotId, entryId: entry.id, seq: entry.seq }
+    this.unstreamedSends.set(nonce, { rev: entry.rev, local, files: this.outgoingFiles.get(nonce), thread })
   }
 
   protected override afterEventCatchUp() {
-    this.releaseStreamedSends()
+    this.releaseStreamedChatSends()
     const stream = this.currentEventStream
     for (const [nonce, pending] of this.pendingSends) {
       const { paged } = pending
@@ -211,10 +222,10 @@ export class BotStore extends BotSync {
 
   protected override clearSyncedChats(restoredThrough?: number) {
     if (restoredThrough !== undefined) {
-      for (const [nonce, { rev, local, files, threadBotId }] of this.unstreamedSends) {
+      for (const [nonce, { rev, local, files, thread }] of this.unstreamedSends) {
         if (rev <= restoredThrough) continue
         if (files) this.outgoingFiles.set(nonce, files)
-        if (threadBotId) this.threadTranscripts.keepLocal(local)
+        if (thread) this.threadTranscripts.keepLocal(local)
         else super.upsert(local)
       }
     }
@@ -225,8 +236,8 @@ export class BotStore extends BotSync {
   }
 
   protected override clearDeletedBot(id: string) {
-    for (const [nonce, { local, threadBotId }] of this.unstreamedSends) {
-      if ((threadBotId ?? local.botId) === id) this.unstreamedSends.delete(nonce)
+    for (const [nonce, { local, thread }] of this.unstreamedSends) {
+      if ((thread?.ownerBotId ?? local.botId) === id) this.unstreamedSends.delete(nonce)
     }
     for (const entry of this.entries.get(id) ?? []) {
       if (entry.id.startsWith('local-') && entry.data.clientNonce) this.forgetPendingSend(entry.data.clientNonce)

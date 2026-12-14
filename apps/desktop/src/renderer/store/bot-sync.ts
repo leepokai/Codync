@@ -800,7 +800,7 @@ export class BotSync extends BotMirror {
         break
       }
       case 'threadEntry':
-        this.mergeThread(event.thread, [event.entry])
+        this.applyThreadEntry(event.thread, event.entry)
         this.bump(event.entry.rev)
         this.acknowledgeVisible(event.thread, event.entry)
         break
@@ -883,6 +883,10 @@ export class BotSync extends BotMirror {
     this.scheduleSave()
     if (this.catchUpLeft === null) return this.restoring ? this.rev > this.replayRev : event.type === 'hello'
     return (event.type === 'hello' || replaying) && this.catchUpLeft === 0
+  }
+
+  protected applyThreadEntry(threadId: string, entry: Entry) {
+    this.mergeThread(threadId, [entry])
   }
 
   private applyEntry(entry: Entry) {

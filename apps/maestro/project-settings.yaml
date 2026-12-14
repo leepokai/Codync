@@ -72,6 +72,18 @@ onFlowComplete:
     element: "Filter files"
     direction: UP
     centerElement: true
+# "Filter files" already on screen isn't centered, which leaves the row at the sheet's bottom edge or below it on iOS,
+# where the tap missed (CI, 2026-12-14): a quarter-screen swipe lifts it clear, wherever it was.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          start: "50%, 65%"
+          end: "50%, 40%"
+      - waitForAnimationToEnd
+- scrollUntilVisible:
+    element: ".*1 linked"
 - tapOn: ".*1 linked"
 - assertVisible: "CLAUDE.md"
 - assertVisible: "Linked"

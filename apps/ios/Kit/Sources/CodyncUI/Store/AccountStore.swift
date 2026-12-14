@@ -124,6 +124,8 @@ public final class AccountStore {
     /// Computers whose roster may still trail the host: the icon badge goes by their latest alert instead.
     public var computersBehind: Set<ComputerID> { Set(stores.filter { !$0.value.rosterIsCurrent }.keys) }
 
+    public var hasRestoringRoster: Bool { stores.values.contains { $0.restoringRoster != nil } }
+
     public func store(for id: ComputerID) -> BotStore? { stores[id] }
 
     // MARK: computers

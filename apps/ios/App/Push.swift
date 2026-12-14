@@ -165,6 +165,8 @@ final class LiveActivities {
 
     private var requests: [String: Task<Void, Never>] = [:]
 
+    var hasActivities: Bool { !Activity<BotActivityAttributes>.activities.isEmpty }
+
     #if DEBUG
     /// Simulator-only visual verification. No host, relay, or APNs request.
     func previewIfRequested() async {

@@ -364,7 +364,11 @@ final class AppStore {
                 storage.bots = (roster + (accounts?.plainBoxes ?? []) + (accounts?.conversations ?? [])).map { BotSnapshot(computerId: $0.ref.computerId, bot: $0.bot) }
                 BotsWidgetFeed.update(roster, scope: storage.id)
                 if let accounts { showIconBadge(accounts) }
-                if isConfirmedEmpty { LiveActivities.shared.endAll() }
+                if isConfirmedEmpty {
+                    LiveActivities.shared.endAll()
+                } else if roster.isEmpty, accounts?.hasRestoringRoster == true, LiveActivities.shared.hasActivities {
+                    Analytics.shared.capture(.botLiveActivityEndDeferredForRestore)
+                }
             }
             if roster.isEmpty { WidgetCenter.shared.reloadAllTimelines() }
         }

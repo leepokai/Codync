@@ -93,6 +93,8 @@ import Testing
     #expect(try json(.chatStreamRestoreRestart) == "{}")
     #expect(AnalyticsEvent.botRosterPrunedAfterRestore.name == "bot_roster_pruned_after_restore")
     #expect(try json(.botRosterPrunedAfterRestore) == "{}")
+    #expect(AnalyticsEvent.botLiveActivityEndDeferredForRestore.name == "bot_live_activity_end_deferred_for_restore")
+    #expect(try json(.botLiveActivityEndDeferredForRestore) == "{}")
     #expect(AnalyticsEvent.threadSendReplySupersededByRemoval.name == "thread_send_reply_superseded_by_removal")
     #expect(try json(.threadSendReplySupersededByRemoval) == "{}")
     #expect(AnalyticsEvent.channelVersionRefused(needs: .host).name == "channel_version_refused")

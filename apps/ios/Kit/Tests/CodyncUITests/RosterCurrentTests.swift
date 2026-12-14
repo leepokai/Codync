@@ -205,6 +205,7 @@ private final class Rig {
     try #require(await until { await remote.eventSubscriptionCount == 3 })
     #expect(store.requestedSince == 0)
     #expect(emptyNotifications == [false], "the clear still publishes an empty roster, but cannot end an activity")
+    #expect(accounts.hasRestoringRoster)
 
     await remote.emit(restoredHello)
     await remote.emit(restoredBot)
@@ -221,4 +222,5 @@ private final class Rig {
     try #require(await until { store.rosterIsCurrent })
     #expect(accounts.roster.map(\.bot.id) == (botSurvives ? ["b"] : []))
     #expect(emptyNotifications == (botSurvives ? [false, false] : [false, false, true]))
+    #expect(!accounts.hasRestoringRoster)
 }

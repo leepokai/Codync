@@ -21,6 +21,27 @@ shell rc files hidden. Inside it the agent's Codync MCP servers call the host wi
 `computerTools` as that thread (`api::http::scoped`), so the agent can't change a bot or act as another one through
 them. A per-bot sandbox comes with its setting (that page's part 3).
 
+**A level is how far the user trusts one source (an app, a session, a cloud assistant, another computer, or this
+computer itself) on one bot; it belongs to who asked, not to the agent.** It does two jobs:
+
+1. **A ceiling** (`Level::ceiling`): a turn that source starts runs at the stricter of that ceiling and the agent's
+   mode. The mode is lowered to one no freer than the ceiling, never raised (`codync_agent::modes::Modes::under`).
+2. **A gate**: which threads the source may act on (`access::within`, `threads::resolve_to_act`) and which threads a
+   thread may message (`peer::check_target`, [below](#who-talks-to-whom)).
+
+| | Level | Mode |
+|---|---|---|
+| Belongs to | who asked (a source, per bot) | the agent's session (a bot, thread setting or thread) |
+| Set by | the user, in the computer's access rules; the user's own work is Allow | the user, per bot, per thread setting or per thread |
+| Decides | the ceiling of that source's turns, and what it may act on or message | what the agent asks the user before it acts |
+| Example | app X is at Ask on bot A | bot A runs in Bypass permissions |
+
+In that example a thread app X starts on bot A runs at Ask: every request is a card, though the bot's chat asks
+nothing. The other way round, the user starts two threads on one bot, one in Bypass permissions and one in the
+agent's ask-first mode: neither came from an app, so both are Allow (`work::external::level_of`), take no ceiling and
+can `tell_thread` each other both ways, with `reply`. The ask-first thread still shows an approval card before it
+acts, because its own mode asks.
+
 ## Levels
 
 `deny < read < ask < auto < allow` (`crate::access::Level`). As a ceiling (`Level::ceiling`,
@@ -101,7 +122,9 @@ Bots and other bots (`message_bot`, [bot collaboration](../features/bot-collabor
 - From a bot's chat on this computer: the recipient works in its own conversation chat with its own folder, tools,
   memory and mode. No ceiling: both are the user's bots, and the sender's own turn ran at Allow.
 - From a thread: only a routine's run may (it acts as the bot); any other thread is refused (`work::acting_as`). A
-  thread under a ceiling is refused before that (`message_bot` isn't in `UNDER_CEILING`).
+  thread under a ceiling is refused before that (`message_bot` isn't in `UNDER_CEILING`). The answer goes back to the
+  run's thread (`work::run_reply`), which works at the bot's level like the chat it would otherwise reach; an answer a
+  network rule holds to a ceiling still goes to the chat, whose turn takes that ceiling, and the run is only told so.
 - From an outside app, session or cloud assistant: it needs Ask or more on that bot, and the recipient's turn runs
   under that row's level as its ceiling.
 - From another computer: the recipient's turn runs under the stricter of what that request was asked with and the

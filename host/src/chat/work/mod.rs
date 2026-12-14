@@ -36,6 +36,7 @@ pub mod pull;
 mod recall;
 mod rename;
 pub mod reply;
+pub mod run_reply;
 mod seen;
 mod sources;
 mod steer;
@@ -228,6 +229,8 @@ pub struct Work {
     replies: Mutex<HashMap<String, reply::Pending>>,
     /// Thread → its question that waits for the answer: to its bot (`ask_chat`) or another thread (`peer`).
     questions: Mutex<HashMap<String, ask_chat::Waiting>>,
+    /// A routine run's thread → its `message_bot` requests that wait for their answer (`run_reply`).
+    run_asks: Mutex<HashMap<String, HashSet<String>>>,
     /// Thread → its pull request's last look (`pull`).
     pulls: pull::Looks,
     /// Bot → the header rings its `work` last carried (`plan_ring`).
@@ -851,6 +854,7 @@ fn deliver(hub: &Hub, bot: &str, task: &Task) {
 fn task_over(hub: &Hub, thread: &str) {
     reply::forget(hub, thread);
     ask_chat::forget(hub, thread);
+    run_reply::forget(hub, thread);
     peer::gone(hub, thread);
     // Its actor may be gone already: then nothing of it waits.
     let _ = hub.send_cmd(thread, Cmd::TaskOver);

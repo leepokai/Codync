@@ -16,7 +16,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Codex bot 設成「問我」時照 Codex 自己的模式開始；Codex 的選擇題和使用工具前的詢問會出現成卡片。
 - Artifact 頁面頂部的關閉和分享改成玻璃按鈕。
 - 修正：以 / 指令開頭的訊息換行後縮排錯位。
-- 重送 thread 訊息時，舊版 Host 若無法確認原本的 thread，App 會保留訊息和附件並提示你更新。
+- 備份還原或需要更新 Host 時，App 會保留未確認的 thread 訊息和附件。
 ### en-US
 - Restores show saved edits and approval cards.
 - macOS and Linux plans are read-only in the OS sandbox. Antigravity plans save again.
@@ -25,7 +25,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Codex Ask me uses its own mode and shows question and approval cards.
 - Glass Close and Share buttons in the artifact viewer.
 - Fix wrapped / command indents.
-- Resends keep messages and files if the Host needs an update.
+- Resends keep drafts and files after restores and updates.
 
 ## 2.62.0
 ### zh-Hant

@@ -353,6 +353,7 @@ Nonzero counts show failures the fix preserved, not failures the Island still lo
 | `tui_legacy_toast_suppressed` | host `track` (TUI) | The terminal dropped deferred fallback toasts when the Host confirmed notification support. | Standard properties only. In *Bug fixes*, count production users per day by `app_version`. |
 | `tui_catch_up_toast_suppressed` | host `track` (TUI) | The terminal skipped an old approval or failure alert during catch-up on a Host that uses fallback toasts. | Standard properties only. In *Bug fixes*, count production users per day by `app_version`. |
 | `thread_resend_unsupported` | iOS | The computer lacks the guarded send or upload needed to resend a held thread message. The app keeps the message and local files and shows update instructions. | Standard properties only. To track this in *Bug fixes*, count production users per day by `app_version`. |
+| `thread_send_reply_discarded_after_reset` | Android, iOS | The app discarded a reply from before a thread history reset and kept the local send available for retry. | Standard properties only. In *Bug fixes*, count production users per day by `app_version`. |
 | `credential_saved` | host | A key, login or vault is saved (clearing one isn't) | `kind` (`login`/`onepassword`/`connector`/`composio`/`voice`/`agent_env`) |
 | `credentials_reset` | host | Every saved credential is deleted (`resetCredentials`) | `outcome` (`done`/`failed`), `error` (`other`) when it failed |
 | `bot_terminal_opened` | host | `botTerminal` (a bot's Terminal tab, in its folder) | — |

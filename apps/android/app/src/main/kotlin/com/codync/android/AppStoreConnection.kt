@@ -158,7 +158,7 @@ private suspend fun AppStore.adoptHello(active: EncryptedChannel, hello: JsonObj
         }
         if (dropped) {
             resetArtifacts()
-            mutableState.update { it.resetConversationHistory() }
+            resetThreadHistoryIfNeeded()
         }
         if (otherHost) mutableState.update { it.forgettingOlderThreads() }
     }
@@ -226,7 +226,7 @@ internal suspend fun AppStore.applyMirrorBatch(
     if (startedOver) mutableState.update { it.forgettingOlderThreads() }
     val hello = batch.filterIsInstance<MirrorEvent.Hello>().lastOrNull()
     if (rewound || hello != null && state.value.artifacts.details.values.any { it.rev > hello.rev }) resetArtifacts()
-    if (rewound || hello != null) mutableState.update { it.resetConversationHistory(if (rewound) null else hello?.rev) }
+    if (rewound || hello != null) resetThreadHistoryIfNeeded(if (rewound) null else hello?.rev, capture)
     rewound
 }
 

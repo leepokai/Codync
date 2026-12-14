@@ -2,6 +2,7 @@ package com.codync.android
 
 import com.codync.android.core.Computer
 import com.codync.android.core.Entry
+import com.codync.android.core.MirrorEvent
 import com.codync.android.core.OutgoingFile
 import com.codync.android.core.PendingSend
 import com.codync.android.core.SendStatus
@@ -45,8 +46,9 @@ class ThreadChatItemsTest {
         val send = PendingSend("n1", "b", "Original", 40, expectedThreadId = "thread-1",
             files = listOf(OutgoingFile("report-path", "report.bin", 3)))
         val receipt = entry("old-ack", 40, "user", data = buildJsonObject { put("clientNonce", send.nonce) }).copy(rev = 125)
-        val state = AppState(Computer("fixture", "Studio", "fixture"),
-            threadEntries = mapOf("thread-1" to listOf(receipt)), threadSends = mapOf("task-1" to listOf(send)))
+        val state = AppState(Computer("fixture", "Studio", "fixture"), threadEntries = mapOf("thread-1" to emptyList()))
+            .holdingThreadSend("task-1", send)
+            .receivingThreadEvents(listOf(MirrorEvent.ThreadEntryChanged("thread-1", receipt)))
         val reply = ThreadSendOutcome.Sent(receipt)
 
         // An ordinary same-host hello doesn't invalidate the reply.
@@ -55,7 +57,7 @@ class ThreadChatItemsTest {
         assertEquals(listOf(receipt), reconnected.threadEntries["thread-1"])
 
         val restored = state.resetConversationHistory(24)
-        val unrelated = receipt.copy(id = "unrelated", rev = 20, data = buildJsonObject { put("clientNonce", "n2") })
+        val unrelated = receipt.copy(id = "unrelated", seq = 39, rev = 20, createdAt = 39, data = buildJsonObject { put("clientNonce", "n2") })
         val otherThread = receipt.copy(id = "other-thread", rev = 21, botId = "thread-2")
         val removed = receipt.copy(id = "removed", rev = 21, data = buildJsonObject { put("clientNonce", send.nonce); put("removed", true) })
         val reloaded = restored.copy(threadEntries = mapOf("thread-1" to listOf(unrelated, removed), "thread-2" to listOf(otherThread)))
@@ -66,11 +68,37 @@ class ThreadChatItemsTest {
             rows(threadChatItems(failed.threadEntries.getValue("thread-1"), emptyList(), "thread-1", failed.threadSends.getValue("task-1"), live = true)))
 
         val savedInBackup = receipt.copy(rev = 22)
-        val current = reloaded.receivingThreadEntry(savedInBackup)
+        val paged = reloaded.receivingThreadHistory("thread-1", restored.threadHistoryEpoch, listOf(savedInBackup))
+            .finishingThreadSend("task-1", send.nonce, state.threadHistoryEpoch, reply)
+        assertEquals(listOf(send.copy(status = SendStatus.Failed)), paged.threadSends["task-1"])
+        assertEquals(listOf("unrelated", savedInBackup.id),
+            rows(threadChatItems(paged.threadEntries.getValue("thread-1"), emptyList(), "thread-1", paged.threadSends.getValue("task-1"), live = true)))
+
+        val live = listOf(MirrorEvent.ThreadEntryChanged("thread-1", savedInBackup))
+        val current = reloaded.receivingThreadEvents(live)
         val confirmed = current.finishingThreadSend("task-1", send.nonce, state.threadHistoryEpoch, reply)
         assertEquals(emptyMap<String, List<PendingSend>>(), confirmed.threadSends)
         assertEquals(current.threadEntries, confirmed.threadEntries)
-        assertEquals(confirmed, failed.receivingThreadEntry(savedInBackup).settlingFailedThreadSends())
+        assertEquals(confirmed, failed.receivingThreadEvents(live))
+    }
+
+    @Test fun `a matching history page cannot settle a send that failed without a reply`() {
+        val send = PendingSend("n1", "b", "Original", 40, expectedThreadId = "thread-1")
+        val receipt = entry("saved", 40, "user", data = buildJsonObject { put("clientNonce", send.nonce) }).copy(rev = 125)
+        val state = AppState(Computer("fixture", "Studio", "fixture"), threadEntries = mapOf("thread-1" to emptyList()))
+            .holdingThreadSend("task-1", send)
+        val failed = send.copy(status = SendStatus.Failed)
+        val paged = state.receivingThreadHistory("thread-1", state.threadHistoryEpoch, listOf(receipt))
+            .finishingThreadSend("task-1", send.nonce, state.threadHistoryEpoch, ThreadSendOutcome.Failed(failed))
+        assertEquals(listOf(failed), paged.threadSends["task-1"])
+
+        val restored = paged.resetConversationHistory(124)
+        assertEquals(listOf(failed), restored.threadSends["task-1"])
+        assertEquals(emptyList<Entry>(), restored.threadEntries["thread-1"])
+        val retry = restored.holdingThreadSend("task-1", failed.copy(status = SendStatus.Sending))
+        val confirmed = retry.finishingThreadSend("task-1", send.nonce, restored.threadHistoryEpoch, ThreadSendOutcome.Sent(receipt))
+        assertEquals(emptyMap<String, List<PendingSend>>(), confirmed.threadSends)
+        assertEquals(listOf(receipt), confirmed.threadEntries["thread-1"])
     }
 
     @Test fun `a chat already at its start can page past the restored catch-up`() = runBlocking {

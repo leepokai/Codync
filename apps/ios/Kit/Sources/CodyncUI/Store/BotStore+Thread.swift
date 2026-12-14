@@ -1,38 +1,50 @@
 import CodyncKit
 import Foundation
 
+enum ThreadSendEvidence {
+    case history, live
+}
+
 /// Writing to a task's thread: its messages are entries of the thread's transcript (`threadEntries`), never a chat's.
 extension BotStore {
-    /// A thread's entry as it came in. The computer's copy of a message sent from here replaces the one shown at once.
-    func putThreadEntry(_ e: Entry, thread: String) {
-        mergeThreadRows([e], thread: thread)
+    func putThreadEntry(_ entry: Entry, thread: String) {
+        var rows = threadEntries[thread] ?? []
+        if let index = rows.firstIndex(where: { $0.id == entry.id }) {
+            guard entry.rev >= rows[index].rev else { return }
+            rows[index] = entry
+        } else {
+            rows.append(entry)
+        }
+        threadEntries[thread] = rows.sorted { ($0.seq, $0.id) < ($1.seq, $1.id) }
     }
 
-    /// Keep only the fetched rows that can confirm a local send; the view holds the rest of the page.
-    func receiveThreadReceipts(_ rows: [Entry], thread: String) {
-        let local = Set((threadEntries[thread] ?? []).filter { $0.id.hasPrefix("local-") }.map(\.id))
-        let receipts = rows.filter { row in
-            row.botId == thread && row.threadReceiptNonce.map { local.contains(Entry.localId($0)) } == true
+    /// History can replace the bubble, not the retry payload.
+    func observeThreadHistory(_ rows: [Entry], thread: String) {
+        let localIds = Set((threadEntries[thread] ?? []).filter { $0.botId == thread && $0.id.hasPrefix("local-") }.map(\.id))
+        guard !localIds.isEmpty else { return }
+        for row in rows where row.botId == thread {
+            guard let nonce = row.threadReceiptNonce, threadSendEvidence[nonce] == nil,
+                  localIds.contains(Entry.localId(nonce)) else { continue }
+            threadSendEvidence[nonce] = .history
         }
-        if !receipts.isEmpty { mergeThreadRows(receipts, thread: thread) }
     }
 
-    private func mergeThreadRows(_ rows: [Entry], thread: String) {
-        let held = threadEntries[thread] ?? []
-        let local = held.filter { $0.id.hasPrefix("local-") }
-        var merged = held.mergingThreadEntries(rows)
-        if !local.isEmpty {
-            let kept = Set(merged.map(\.id))
-            for entry in local where !kept.contains(entry.id) {
-                // The view hides this copy, but a reset can still need it while its request is in flight.
-                if entry.data.status == "sending" { merged.append(entry) }
-                else if let nonce = entry.data.clientNonce { outgoingFiles[nonce] = nil }
-            }
+    func receiveLiveThreadEntry(_ entry: Entry, thread: String) {
+        putThreadEntry(entry, thread: thread)
+        guard entry.botId == thread, let nonce = entry.threadReceiptNonce,
+              let local = threadEntries[thread]?.first(where: { $0.id == Entry.localId(nonce) && $0.botId == thread }) else { return }
+        if local.data.status == "sending" {
+            // Keep the retry copy if a reset overtakes the outstanding send reply.
+            threadSendEvidence[nonce] = .live
+        } else {
+            confirmThreadSend(local, nonce: nonce)
         }
-        threadEntries[thread] = merged
     }
 
     func dropThreadEntry(_ id: String, thread: String) {
+        if let nonce = threadEntries[thread]?.first(where: { $0.id == id })?.data.clientNonce, id == Entry.localId(nonce) {
+            threadSendEvidence[nonce] = nil
+        }
         threadEntries[thread]?.removeAll { $0.id == id }
     }
 
@@ -74,13 +86,13 @@ extension BotStore {
                 if epoch == threadHistoryEpoch {
                     confirmThreadSend(local, nonce: nonce)
                     putThreadEntry(e, thread: thread.threadId)
-                } else if !confirmThreadReceipt(local, nonce: nonce) {
+                } else if !confirmLiveThreadReceipt(local, nonce: nonce) {
                     local.data.status = "failed"
                     putThreadEntry(local, thread: thread.threadId)
                     captureAnalytics(.threadSendReplyDiscardedAfterReset)
                 }
             } catch {
-                guard holdsThreadSend(local), !confirmThreadReceipt(local, nonce: nonce) else { return }
+                guard holdsThreadSend(local), !confirmLiveThreadReceipt(local, nonce: nonce) else { return }
                 local.data.status = "failed"
                 putThreadEntry(local, thread: thread.threadId)
                 guard epoch == threadHistoryEpoch else { return }
@@ -99,8 +111,8 @@ extension BotStore {
         !retired && threadEntries[local.botId]?.contains(where: { $0.id == local.id && $0.data.status == "sending" }) == true
     }
 
-    private func confirmThreadReceipt(_ local: Entry, nonce: String) -> Bool {
-        guard threadEntries[local.botId]?.contains(where: { $0.botId == local.botId && $0.threadReceiptNonce == nonce }) == true else { return false }
+    private func confirmLiveThreadReceipt(_ local: Entry, nonce: String) -> Bool {
+        guard threadSendEvidence[nonce] == .live else { return false }
         confirmThreadSend(local, nonce: nonce)
         return true
     }

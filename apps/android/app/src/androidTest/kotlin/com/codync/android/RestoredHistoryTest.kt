@@ -6,10 +6,14 @@ import com.codync.android.core.Bot
 import com.codync.android.core.Computer
 import com.codync.android.core.Entry
 import com.codync.android.core.MirrorEvent
+import com.codync.android.core.OutgoingFile
+import com.codync.android.core.PendingSend
+import com.codync.android.core.SendStatus
 import com.codync.android.core.TaskCard
 import com.codync.android.core.WireJson
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
+import java.io.File
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
@@ -19,7 +23,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -29,10 +35,12 @@ import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -41,6 +49,43 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RestoredHistoryTest {
+    @Test fun aThreadPageKeepsTheRetryFileUntilLiveDeliveryEvenAcrossAClosedThreadAndRestore() = withStore(query = { page() }) {
+        val thread = "thread-1"
+        val task = "task-1"
+        val bytes = byteArrayOf(1, 2, 3)
+        val file = withContext(Dispatchers.IO) {
+            File(AttachmentFiles.outgoingFolder(local.directory), "report").apply { writeBytes(bytes) }
+        }
+        val send = PendingSend("original", BOT, "Original", 40, status = SendStatus.Failed, expectedThreadId = thread,
+            files = listOf(OutgoingFile(file.path, "report.bin", bytes.size.toLong())))
+        val receipt = row(40, rev = 380).copy(botId = thread, data = buildJsonObject { put("clientNonce", send.nonce) })
+        val reports = mutableListOf<AnalyticsEvent>()
+        watchThread(thread)
+        mutableState.update { it.copy(threadEntries = mapOf(thread to emptyList())).holdingThreadSend(task, send) }
+        val epoch = state.value.threadHistoryEpoch
+
+        receiveThreadHistory(thread, epoch, listOf(receipt))
+        assertEquals(listOf(receipt), state.value.threadEntries[thread])
+        assertEquals(listOf(send), state.value.threadSends[task])
+        closeThread(thread)
+        assertNull(state.value.threadEntries[thread])
+        assertFalse(applyMirrorBatch(listOf(hello(350))) { reports += it })
+        assertEquals(epoch + 1, state.value.threadHistoryEpoch)
+        assertEquals(listOf(AnalyticsEvent.ThreadSendHistoryObservationReset), reports)
+        val retry = state.value.threadSends.getValue(task).single()
+        assertEquals(send, retry)
+        assertEquals(thread, retry.body(taskId = task)["expectedThreadId"]?.jsonPrimitive?.contentOrNull)
+        assertArrayEquals(bytes, withContext(Dispatchers.IO) { file.readBytes() })
+
+        val other = receipt.copy(botId = "other-thread")
+        receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(other.botId, other)))
+        assertEquals(listOf(retry), state.value.threadSends[task])
+        receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(thread, receipt.copy(rev = 351))))
+        assertNull(state.value.threadSends[task])
+        // sleep-ok: poll for attachment cleanup within the fixture timeout.
+        withContext(Dispatchers.IO) { while (file.exists()) delay(10) }
+    }
+
     @Test fun aRestoreAboveTheEventCursorDropsAnEditReadInAnOlderPage() {
         val original = row(219).copy(data = buildJsonObject { put("text", "Before the edit") })
         val edited = original.copy(rev = 380, data = buildJsonObject { put("text", "Edited later") })

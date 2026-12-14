@@ -156,7 +156,9 @@ data class AppState(
     /** The transcripts of the threads that are open, by thread id; never part of [entries]. */
     val threadEntries: Map<String, List<Entry>> = emptyMap(),
     val threadHistoryEpoch: Int = 0,
-    /** The user's messages to a thread on their way or refused, by task id, until the thread's transcript has them; in memory only, like the transcript. */
+    internal val threadHistoryRevision: Long = 0,
+    internal val threadSendEvidence: Map<String, ThreadSendEvidence> = emptyMap(),
+    /** The user's messages to a thread awaiting delivery, by task id; in memory only, like the transcript. */
     val threadSends: Map<String, List<PendingSend>> = emptyMap(),
     /** The computer's ended threads past the day its bots' `work` keeps, as far as the Threads list has read them; null until it does. */
     val olderThreads: OlderThreads? = null,

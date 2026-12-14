@@ -194,7 +194,7 @@ extension BotStore {
             bump(e.rev)
             acknowledgeVisibleConversations(e.botId, entry: e)
         case let .threadEntry(thread, e):
-            putThreadEntry(e, thread: thread)
+            receiveLiveThreadEntry(e, thread: thread)
             bump(e.rev)
             acknowledgeVisibleConversations(thread, entry: e)
         case let .call(cue):
@@ -258,6 +258,7 @@ extension BotStore {
         bots = [:]
         dropSyncedChatEntries()
         threadEntries = [:]
+        threadSendEvidence.removeAll()
         resetThreadHistory()
         resetOlderThreads(forget: true)
         selection = nil
@@ -289,6 +290,8 @@ extension BotStore {
     }
 
     private func resetThreadHistory() {
+        if threadSendEvidence.values.contains(.history) { captureAnalytics(.threadSendHistoryObservationReset) }
+        threadSendEvidence.removeAll()
         threadHistoryRevision = 0
         threadHistoryEpoch += 1
         threadEntries = threadEntries.mapValues { $0.filter { $0.id.hasPrefix("local-") } }.filter { !$0.value.isEmpty }

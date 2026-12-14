@@ -11,7 +11,8 @@ pub(in crate::chat::work) use typed::{
 };
 
 use super::super::tasks::FromPlan;
-use super::{Opening, Setup, Task, Via, tasks};
+use super::{Kind, Opening, Setup, Task, Via, tasks};
+use crate::LockExt;
 use crate::agent::bot::NoticeStyle;
 use crate::analytics::{self, Event};
 use crate::chat::decision::{self, Answers};
@@ -21,7 +22,7 @@ use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Plan};
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
 const START: &str = "Start working";
@@ -175,38 +176,32 @@ fn plan_of_card(hub: &Hub, card: &Entry) -> Result<(String, Task)> {
 /// The start card answered with `choice`: work starts from the version it names, or it ends as not yet. The card
 /// closes only once the work started: if it can't, it stays open and the error says why.
 fn answer_start(hub: &Arc<Hub>, bot: &str, task: &Task, card: &Entry, choice: &str) -> Result<Value> {
-    claim(hub, bot, &task.id, Some(&card.id), None)?;
-    if choice == NOT_YET {
-        close(hub, bot, &task.id, card, Some(choice));
-        captured(hub, Answer::NotYet);
-        return Ok(json!({"choice": choice}));
-    }
-    let version = card.data["planStart"]["version"].as_i64();
-    let parts: Vec<Part> = if choice == AS_ONE {
-        Vec::new()
-    } else {
-        serde_json::from_value(card.data["planStart"]["parts"].clone()).unwrap_or_default()
-    };
-    if let Err(error) = start_work(hub, bot, task, version, &parts, StartedBy::Card) {
-        if let Err(restore) = claim(hub, bot, &task.id, None, Some(&card.id)) {
-            tracing::warn!(task = task.id, error = format!("{restore:#}"), "couldn't reopen a plan's start card");
+    let work = tasks::change(hub, bot, |all| {
+        let current = tasks::find(all, &task.id)?;
+        start_thread(hub, current, Some(&card.bot_id), StartedBy::Card)?;
+        ensure!(current.start_card.as_deref() == Some(&card.id), "that card is no longer open");
+        current.start_card = None;
+        if choice == NOT_YET {
+            return Ok(None);
         }
-        return Err(error);
-    }
+        let current = current.clone();
+        let version = card.data["planStart"]["version"].as_i64();
+        let parts: Vec<Part> = if choice == AS_ONE {
+            Vec::new()
+        } else {
+            serde_json::from_value(card.data["planStart"]["parts"].clone()).unwrap_or_default()
+        };
+        start_work(hub, bot, all, current, version, &parts).map(Some)
+    })?;
+    let outcome = if let Some(work) = work {
+        report_work(hub, &work, StartedBy::Card);
+        Answer::Started
+    } else {
+        Answer::NotYet
+    };
     close(hub, bot, &task.id, card, Some(choice));
-    captured(hub, Answer::Started);
+    captured(hub, outcome);
     Ok(json!({"choice": choice}))
-}
-
-/// Moves plan `task_id`'s open start card from `from` to `to` in one change, so of two answers at once only the
-/// first goes on (`to: None` takes the card; a failed start puts it back).
-fn claim(hub: &Hub, bot: &str, task_id: &str, from: Option<&str>, to: Option<&str>) -> Result<()> {
-    tasks::change(hub, bot, |tasks| {
-        let task = tasks::find(tasks, task_id)?;
-        ensure!(task.start_card.as_deref() == from, "that card is no longer open");
-        task.start_card = to.map(str::to_owned);
-        Ok(())
-    })
 }
 
 /// The bot's open card answered: the plan thread opens on a yes, with the chat's last messages and the bot's brief.
@@ -341,17 +336,44 @@ pub(in crate::chat::work) fn save_reply(
     Ok((entry, added, false))
 }
 
-/// `/start` in plan `task`'s thread: work starts from its latest saved plan now (an open start card closes as
-/// answered), or a notice says why not.
-pub(super) fn by_command(hub: &Arc<Hub>, bot: &str, task: &Task) {
-    if let Err(error) = start_work(hub, bot, task, None, &[], StartedBy::Command) {
-        not_started(hub, task, &error);
-        return;
+/// `/start` uses the current plan, or lets the normal send path recover a saved reply with the same nonce.
+pub(super) fn by_command(
+    hub: &Arc<Hub>,
+    bot: &str,
+    task_id: &str,
+    expected: Option<&str>,
+    text: &str,
+    nonce: &str,
+) -> Result<Option<Value>> {
+    let guard = hub.work.boxes.locked();
+    let task = super::plan_task(&hub.store, bot, task_id).context("the plan is gone")?;
+    let thread = start_thread(hub, &task, expected, StartedBy::Command)?;
+    if !nonce.is_empty()
+        && hub
+            .store
+            .find_by_nonce(thread, nonce)
+            .is_some_and(|e| e.is_plan_start_choice() || e.pending_plan_feedback() == Some((bot, task_id)))
+    {
+        return Ok(None);
     }
-    if let Some(card) = super::open_start_card(&hub.store, task) {
-        close(hub, bot, &task.id, &card, Some(START));
-        captured(hub, Answer::Started);
+    let data = json!({"text": text.trim(), "status": "sent", "planCommand": "start", "clientNonce": nonce});
+    let (entry, added) = hub.add_user_entry(&Lane::main(thread), hub.store.live_turn(thread), &data, None)?;
+    if !added {
+        return Ok(Some(json!({"entry": entry, "reopened": null, "queued": null})));
     }
+    let work = tasks::change_locked(hub, bot, |all| start_work(hub, bot, all, task.clone(), None, &[]));
+    drop(guard);
+    match work {
+        Ok(work) => {
+            report_work(hub, &work, StartedBy::Command);
+            if let Some(card) = super::open_start_card(&hub.store, &task) {
+                close(hub, bot, &task.id, &card, Some(START));
+                captured(hub, Answer::Started);
+            }
+        }
+        Err(error) => not_started(hub, &task, &error),
+    }
+    Ok(Some(json!({"entry": entry, "reopened": false, "queued": false})))
 }
 
 /// A notice in plan `task`'s thread: work the user asked for didn't start, and why.
@@ -363,25 +385,37 @@ fn not_started(hub: &Hub, task: &Task, error: &anyhow::Error) {
     }
 }
 
-/// Starts the bot's work from plan `plan_task` at `version` (none: its latest): one working task told the plan alone,
-/// or one per part, each first in line for a seat. It is the bot's work: it reports back in the bot's chat. The plan
-/// thread and the chat say so.
+fn start_thread<'a>(hub: &Hub, task: &'a Task, expected: Option<&str>, via: StartedBy) -> Result<&'a str> {
+    ensure!(task.kind == Kind::Plan, "the plan is gone");
+    super::super::thread::write_target(task, expected).inspect_err(|error| {
+        if analytics::category(error) == "thread_changed" {
+            analytics::capture(hub, Event::PlanWorkThreadChanged, Map::from_iter([("via".into(), json!(via))]));
+        }
+    })
+}
+
+struct Started {
+    owner: BotConfig,
+    task: Task,
+    plan: Plan,
+    ids: Vec<String>,
+}
+
+/// Queues the chosen plan and parts using the task snapshot validated under the box lock.
 fn start_work(
-    hub: &Arc<Hub>,
+    hub: &Hub,
     bot: &str,
-    plan_task: &Task,
+    all: &mut Vec<Task>,
+    task: Task,
     version: Option<i64>,
     parts: &[Part],
-    via: StartedBy,
-) -> Result<Vec<String>> {
+) -> Result<Started> {
     let owner = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
-    let thread = plan_task.thread.as_deref().context("the plan thread hasn't started")?;
+    let thread = task.thread.as_deref().context("the plan thread hasn't started")?;
     let Some(plan) = hub.store.plan(thread, version)? else { bail!("no plan is saved yet: ask for one first") };
-    let folder = work_folder(plan_task, &owner);
-    let ids = tasks::change(hub, bot, |tasks| queue_work(tasks, &plan_task.id, &folder, &plan, parts))?;
-    report_work(hub, &owner, plan_task, &plan, &ids, via);
-    super::super::dispatch(hub, bot);
-    Ok(ids)
+    let folder = work_folder(&task, &owner);
+    let ids = queue_work(all, &task.id, &folder, &plan, parts)?;
+    Ok(Started { owner, task, plan, ids })
 }
 
 fn work_folder(task: &Task, owner: &BotConfig) -> String {
@@ -410,11 +444,13 @@ fn queue_work(tasks: &mut Vec<Task>, task: &str, folder: &str, plan: &Plan, part
     Ok(ids)
 }
 
-fn report_work(hub: &Hub, owner: &BotConfig, task: &Task, plan: &Plan, ids: &[String], via: StartedBy) {
+fn report_work(hub: &Arc<Hub>, work: &Started, via: StartedBy) {
+    let Started { owner, task, plan, ids } = work;
     captured_work_started(hub, plan.version, ids.len(), via);
     for (chat, data) in work_notices(&owner.id, task, plan, ids) {
         hub.add_entry(&Lane::main(chat), EntryKind::Notice, hub.store.live_turn(chat), &data);
     }
+    super::super::dispatch(hub, &owner.id);
 }
 
 fn captured_work_started(hub: &Hub, version: i64, count: usize, via: StartedBy) {

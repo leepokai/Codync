@@ -1,7 +1,7 @@
 //! The user's typed answer, bound to one card until the Host settles it.
 
 use super::{
-    AS_ONE, Answer, NOT_YET, Part, StartedBy, captured, captured_work_started, queue_work, tasks, work_folder,
+    AS_ONE, Answer, NOT_YET, Part, Started, StartedBy, captured, captured_work_started, queue_work, tasks, work_folder,
     work_notices,
 };
 use crate::LockExt;
@@ -134,13 +134,6 @@ pub(in crate::chat::work) enum ChoiceAttempt {
 enum HandoffOutcome {
     RetryReleased,
     ActorClosed,
-}
-
-struct Started {
-    owner: BotConfig,
-    task: tasks::Task,
-    plan: Plan,
-    ids: Vec<String>,
 }
 
 enum Settlement {

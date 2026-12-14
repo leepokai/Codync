@@ -127,6 +127,8 @@ pub enum Event {
     PlanWorkAnswered,
     /// Work started from a plan (`via`, `threads`, `version`).
     PlanWorkStarted,
+    /// A plan start action reached the box lock after the task moved to a different thread (`via`).
+    PlanWorkThreadChanged,
     /// A `/side` question ran off to the side (`chat::side`).
     SideAsked,
     /// A `/side` question ended: the side agent answered, a card it asked about expired, or it failed.
@@ -710,6 +712,7 @@ impl Event {
             Self::PlanStartChoiceHandoff => "plan_start_choice_handoff",
             Self::PlanWorkAnswered => "plan_work_answered",
             Self::PlanWorkStarted => "plan_work_started",
+            Self::PlanWorkThreadChanged => "plan_work_thread_changed",
             Self::SideAsked => "side_asked",
             Self::SideAnswered => "side_answered",
             Self::SideUnavailable => "side_unavailable",

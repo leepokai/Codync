@@ -58,6 +58,58 @@ fn plan_for(hub: &Arc<Hub>, bot_id: &str, thread_id: &str) -> (BotConfig, String
 }
 
 #[tokio::test]
+async fn plan_start_command_refuses_a_retried_thread_at_the_box_lock() {
+    let hub = hub();
+    let (old, _) = plan_with_start_card(&hub);
+    let mut owner = hub.store.bot("b1").unwrap().unwrap().config;
+    owner.max_threads = Some(0);
+    hub.store.save_bot(&owner).unwrap();
+    let current = BotConfig { id: "thread-2".into(), ..old.clone() };
+    hub.store.save_bot(&current).unwrap();
+    hub.store.save_plan(&current.id, "First draft", "first draft", 1).unwrap();
+    let latest = hub.store.save_plan(&current.id, "Replacement", "replacement plan", 2).unwrap();
+    tasks::change(&hub, "b1", |all| {
+        let plan = tasks::find(all, "p1")?;
+        plan.thread = Some(current.id.clone());
+        plan.start_card = None;
+        plan.copy_of = Some("/tmp/replacement-project".into());
+        Ok(())
+    })
+    .unwrap();
+
+    // The send saw `old` before retry replaced that thread on the same task.
+    let mut changes = hub.events.subscribe();
+    let before = hub.store.kv_get(&tasks::key("b1"));
+    let nonce = "start-command";
+    let error = start::by_command(&hub, "b1", "p1", Some(&old.id), "/start", nonce).unwrap_err();
+    assert_eq!(analytics::category(&error), "thread_changed");
+    assert_eq!(hub.store.kv_get(&tasks::key("b1")), before);
+    assert!(hub.store.find_by_nonce(&old.id, nonce).is_none());
+    assert!(hub.store.find_by_nonce(&current.id, nonce).is_none());
+    assert!(changes.try_recv().is_err());
+
+    let send = |expected| super::super::thread::message(&hub, "b1", "p1", expected, "/start", &[], nonce);
+    let sent = send(Some(&current.id)).unwrap();
+    assert_eq!(sent["entry"]["botId"], current.id);
+    let repeated = send(None).unwrap();
+    assert_eq!(repeated["entry"], sent["entry"]);
+    assert!(repeated["queued"].is_null());
+    let plan = plan_task(&hub.store, "b1", "p1").unwrap();
+    assert_eq!(plan.started.len(), 1);
+    let all = tasks::load(&hub.store, "b1");
+    let work = all.iter().find(|task| task.id == plan.started[0]).unwrap();
+    assert_eq!(work.from_plan.as_ref().unwrap().version, latest.version);
+    assert_eq!(work.title, latest.title);
+    assert_eq!(work.setup.cwd, plan.copy_of);
+
+    let events = hub.analytics.take_events();
+    let refused: Vec<_> = events.iter().filter(|e| e["event"] == "plan_work_thread_changed").collect();
+    assert_eq!(refused.len(), 1);
+    assert_eq!(refused[0]["properties"]["via"], "command");
+    assert_eq!(events.iter().filter(|e| e["event"] == "plan_work_started").count(), 1);
+}
+
+#[tokio::test]
 async fn a_saved_typed_start_recovers_the_exact_card_without_replaying_the_message() {
     let hub = hub();
     let (thread, card) = plan_with_start_card(&hub);

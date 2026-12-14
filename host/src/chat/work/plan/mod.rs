@@ -370,22 +370,10 @@ pub(super) fn on_message(
         super::thread::write_target(&task, expected)?;
     }
     if parse_start(text) {
-        let thread = task.thread.clone().context("the plan thread hasn't started yet")?;
-        if !nonce.is_empty()
-            && hub
-                .store
-                .find_by_nonce(&thread, nonce)
-                .is_some_and(|e| e.is_plan_start_choice() || e.pending_plan_feedback() == Some((bot, task_id)))
-        {
-            return send(None);
-        }
-        let data = json!({"text": text.trim(), "status": "sent", "planCommand": "start", "clientNonce": nonce});
-        let (entry, added) = hub.add_user_entry(&Lane::main(&thread), hub.store.live_turn(&thread), &data, None)?;
-        if !added {
-            return Ok(json!({"entry": entry, "reopened": null, "queued": null}));
-        }
-        start::by_command(hub, bot, &task);
-        return Ok(json!({"entry": entry, "reopened": false, "queued": false}));
+        return match start::by_command(hub, bot, task_id, expected, text, nonce)? {
+            Some(receipt) => Ok(receipt),
+            None => send(None),
+        };
     }
     send(open_start_card(&hub.store, &task).as_ref().map(|card| card.id.as_str()))
 }

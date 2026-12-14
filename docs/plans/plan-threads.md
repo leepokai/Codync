@@ -336,9 +336,10 @@ hold it where it works (on a copy, any); a turn on an agent that can't (a fallba
 
 ### Making the working thread
 
-`plan::start::start_work` (from the card's yes or `/start`):
+`plan::start::start_work` (from the card's yes or `/start`) queues work under the box lock, after checking the card's
+thread or the command's `expectedThreadId`, if supplied. A stale `/start` leaves no receipt.
 
-- A task of the bot's box, `Source::Bot`, `title` the plan's title, `brief` the plan of the version on the card
+- A task of the bot's box, `Source::Bot`, `title` the plan's title, `brief` the version on the card or the latest on `/start`
   (`prompts::work_brief`: "carry it out; where what you find differs, do what the plan means and say so"),
   `fromPlan {task, version}`, folder: the plan's (the user's, not a copy).
 - **It is the bot's work**: it waits for a seat and reports to the bot's chat, so the bot can follow up. The press
@@ -462,6 +463,7 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 | `plan_start_choice_unapplied` | `reason` (`card_expired`, `target_changed`, `ambiguous`, `handoff_failed`); no text or IDs |
 | `plan_start_choice_handoff` | `outcome` (`retry_released`, `actor_closed`); no text or IDs |
 | `plan_work_started` | `via` (`card`, `command`), `threads`, `version` |
+| `plan_work_thread_changed` | `via` (`card`, `command`): the plan task moved to another thread before the host accepted the start |
 | `plan_viewed` (iOS, Android, desktop) | `version` |
 | `plan_link_opened` (iOS, Android) | `to` (`working`, `plan`), `stacked` |
 | `plan_notice_opened` (desktop) | `panel` (`false`: the plan thread had left the bot's work, so Threads opened) |

@@ -56,6 +56,11 @@ check(x.results[0].drafts.some((d) => d.text === 'fixed in abc' && d.as.includes
 check(x.calls.every((c) => c.startsWith('workflow:') || agents.some((a) => c.startsWith(a))), `no fix, ship or draft agent: ${x.calls}`)
 // Its review over, the outside PR's copy in the codync-untrusted VM is deleted, by the name its worktree gives it.
 check(x.ran('vm-copy:pr#1') && x.prompts['vm-copy:pr#1'].includes('untrusted-vm.py remove pr-1`'), `the merged PR's VM copy is removed: ${x.calls}`)
+check(x.results[0].vmCopy.startsWith('left in the VM'), `a cleanup that didn't report is surfaced, not swallowed: ${x.results[0].vmCopy}`)
+x = await run('pr 1', { ...pr, 'vm-copy:': { removed: true, output: 'deleted' } })
+check(x.results[0].vmCopy === 'removed', `a removed copy is reported: ${x.results[0].vmCopy}`)
+x = await run('pr 1', { ...pr, 'vm-copy:': () => { throw new Error('VM is gone') } })
+check(x.outcome === 'merged' && x.results[0].vmCopy.includes('VM is gone'), `a failed cleanup keeps the review's outcome and names the failure: ${x.results[0].vmCopy}`)
 
 // The shortcut: every condition met merges the PR as it is, with no reviewer and no app.
 const proven = { ...pr, 'confirm:': { ...real, test_proves: true } }

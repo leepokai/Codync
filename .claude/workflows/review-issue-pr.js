@@ -428,9 +428,16 @@ const reviewItem = async (it, plan, sec, verdict, baseline) => {
 // Outcomes after which an outside PR's copy in the codync-untrusted VM is done with: the review is over. approve_mac
 // and unfinished continue later in the same worktree, so their copy stays (a week unused, and prune deletes it).
 const VM_COPY_DONE = new Set(['merged', 'changes', 'reply'])
-// Its worktree is <main checkout>/.claude/worktrees/pr-N, so its copy is pr-N.
-const removeVmCopy = (it) => agent(`Run this one command and report its output: \`python3 -I <main checkout>/tools/untrusted-vm.py remove pr-${it.number}\` (<main checkout>: the parent folder of \`git rev-parse --path-format=absolute --git-common-dir\`). It deletes pull request #${it.number}'s copy in the VM; run nothing else.`,
-  { label: `vm-copy:${label(it)}`, phase: 'Merge', ...MECHANICAL })
+// Its worktree is <main checkout>/.claude/worktrees/pr-N, so its copy is pr-N. Best effort: a copy left behind is
+// reported (and prune deletes it after a week), never failing the review.
+const VM_COPY = { type: 'object', properties: { removed: { type: 'boolean' }, output: { type: 'string' } }, required: ['removed', 'output'] }
+const removeVmCopy = async (it) => {
+  const r = await agent(`Run this one command and report its output: \`python3 -I <main checkout>/tools/untrusted-vm.py remove pr-${it.number}\` (<main checkout>: the parent folder of \`git rev-parse --path-format=absolute --git-common-dir\`). It deletes pull request #${it.number}'s copy in the VM; run nothing else. removed: the command exited 0; output: its last lines.`,
+    { label: `vm-copy:${label(it)}`, phase: 'Merge', schema: VM_COPY, ...MECHANICAL }).catch((e) => ({ removed: false, output: String(e?.message ?? e) }))
+  const vmCopy = r?.removed ? 'removed' : `left in the VM (prune deletes it after a week): ${r?.output || 'the cleanup did not report'}`
+  if (!r?.removed) log(`${label(it)}: VM copy pr-${it.number} ${vmCopy}`)
+  return vmCopy
+}
 
 // A security check that didn't report: fail closed.
 const NO_SECURITY = { verdict: 'incomplete', why: 'the security check did not finish', findings: [], facts: null }
@@ -472,8 +479,8 @@ for (const [i, it] of items.entries()) {
     : approvedForMac(it, sec) ? 'outside: on this Mac, approved by the maintainer after reading the diff'
       : `outside: only in the codync-untrusted VM${runOnMac.has(it.number) ? ' (the approval was for another head)' : ''}`
   // outside, not untrusted: a PR approved for this Mac on a rerun still has the copy its first review made.
-  if (outside(it, sec) && result.confirm && VM_COPY_DONE.has(result.outcome)) await removeVmCopy(it).catch(() => null)
-  results.push({ item: label(it), plan, security: sec, ranOn: ran, next: NEXT[result.outcome], ...result })
+  const vmCopy = outside(it, sec) && result.confirm && VM_COPY_DONE.has(result.outcome) ? await removeVmCopy(it) : undefined
+  results.push({ item: label(it), plan, security: sec, ranOn: ran, next: NEXT[result.outcome], ...result, vmCopy })
   log(`${label(it)}: ${result.outcome}`)
 }
 

@@ -820,6 +820,7 @@ mod tests {
         let mut commands = hub.attach_bot_for_test(&thread);
         let conn = actor.conn.as_mut().unwrap();
         conn.sessions.tasks = true;
+        conn.sessions.close = false;
         conn.unprepared_reopen = Some(UnpreparedReopen::Close(SID.into()));
         actor.on_session_wide(&task_update(
             Some(SID),

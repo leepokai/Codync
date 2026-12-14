@@ -1,29 +1,32 @@
-//! Background jobs on the bot's own harness (dreaming, automatic naming, call titles): one prompt to a throwaway
-//! agent.
+//! Jobs on the bot's own harness, one prompt to a throwaway agent: Codync's background jobs (dreaming, automatic
+//! naming, call titles), and side questions (`chat::side`), which run in the bot's own permission mode inside the OS
+//! sandbox and ask the user about what that mode asks about ([`crate::chat::side::cards`]).
 
 use crate::agent::bot::{Adapter, Instructions};
+use crate::chat::side::cards::{Outcome, Waiting};
 use crate::hub::Hub;
+use crate::sandbox::Profile;
 use crate::store::BotConfig;
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use codync_agent::acp::{self, Acp, Incoming};
 use codync_agent::events::{Event, Update};
-use serde_json::json;
+use codync_agent::modes::{Modes, Switch};
+use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 
+/// How long the agent may work on a job, not counting the time a side question's card waits on the user.
 const TIMEOUT: Duration = Duration::from_mins(3);
 const DELETE_TIMEOUT: Duration = Duration::from_secs(10);
 
-mod hold;
-
-pub use hold::{Held, Unheld};
-
-/// Whether the throwaway agent may use tools. A side question (`chat::side`) must not: Claude's adapter is opened
-/// with none, every other harness held read only ([`hold`]), its requests refused.
+/// What a job is.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Tools {
-    On,
-    Off,
+enum Job {
+    /// Codync's own, on the model given, in an empty folder of Codync's: everything the agent asks is refused.
+    Background(JobModel),
+    /// A side question under this sandbox profile ([`Profile::Off`] only for the unit tests' fixture agent): in the
+    /// bot's folder and its permission mode, on the cheapest model; what it asks becomes a card.
+    Side(Profile),
 }
 
 /// Runs one prompt on a throwaway agent of the bot's harness and returns its reply.
@@ -32,13 +35,13 @@ enum Tools {
 /// that saves sessions and offers `session/delete` gets the job's deleted (Codex archives it), or it would show in
 /// the user's own history (#346).
 pub async fn one_shot(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str) -> Result<String> {
-    Ok(job(hub, cfg, system, user, Tools::On, JobModel::Cheapest).await?.0)
+    job(hub, cfg, system, user, Job::Background(JobModel::Cheapest)).await
 }
 
-/// [`one_shot`] without tools, and what held the agent read only. Fails with [`Unheld`] on an agent nothing holds.
-pub async fn tool_less(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str) -> Result<(String, Held)> {
-    let (reply, held) = job(hub, cfg, system, user, Tools::Off, JobModel::Cheapest).await?;
-    Ok((reply, held.expect("a job without tools says what held it")))
+/// A side question (`chat::side`) on the bot's agent: in its folder, in the bot's own permission mode, inside the OS
+/// sandbox under `profile`, with no MCP servers and nothing kept. What its mode asks about is a card the user answers.
+pub async fn side(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, profile: Profile) -> Result<String> {
+    job(hub, cfg, system, user, Job::Side(profile)).await
 }
 
 /// Which model a background job runs on.
@@ -53,34 +56,46 @@ pub enum JobModel {
 
 /// [`one_shot`] on the model `model` says (dreaming's, `agent::fallback::dreaming`).
 pub async fn one_shot_on(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, model: JobModel) -> Result<String> {
-    Ok(job(hub, cfg, system, user, Tools::On, model).await?.0)
+    job(hub, cfg, system, user, Job::Background(model)).await
 }
 
-async fn job(
-    hub: &Arc<Hub>,
-    cfg: &BotConfig,
-    system: &str,
-    user: &str,
-    tools: Tools,
-    model: JobModel,
-) -> Result<(String, Option<Held>)> {
-    let cwd = crate::service::data_dir().join("background");
-    tokio::fs::create_dir_all(&cwd).await?;
-    let cwd = cwd.to_string_lossy().into_owned();
-    let profile = cfg.login_profile.as_deref();
-    if crate::agent::auth::launch_reads_vault(&hub.store, &cfg.backend, profile)? {
+async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job) -> Result<String> {
+    let (model, profile) = match job {
+        Job::Background(model) => (model, None),
+        Job::Side(profile) => (JobModel::Cheapest, Some(profile)),
+    };
+    // A side question's is the bot's own folder, which the sandbox keeps read only.
+    let cwd = if profile.is_some() {
+        cfg.cwd.clone()
+    } else {
+        let cwd = crate::service::data_dir().join("background");
+        tokio::fs::create_dir_all(&cwd).await?;
+        cwd.to_string_lossy().into_owned()
+    };
+    let login = cfg.login_profile.as_deref();
+    if crate::agent::auth::launch_reads_vault(&hub.store, &cfg.backend, login)? {
         crate::market::vault::unlock(hub.clone()).await?;
     }
-    let (mut env, grants) = crate::agent::auth::launch_env(&hub.store, &cfg.backend, profile)?;
-    if tools == Tools::Off {
-        codync_agent::readonly::launch_env(&cfg.backend, &mut env);
-    }
+    let (mut env, grants) = crate::agent::auth::launch_env(&hub.store, &cfg.backend, login)?;
+    let ready = match profile.filter(|p| *p != Profile::Off) {
+        Some(profile) => Some(crate::sandbox::ready(hub, profile, cfg, &mut env, None)?),
+        None => None,
+    };
+    let policy = ready.as_ref().map(|r| &r.policy);
     let candidates = crate::agent::bot::launch_commands(cfg).await?;
     let workspace = cwd.as_str();
-    let mut conn = crate::agent::bot::start_first(hub, cfg, candidates, &env, |candidate, mut env, _| async move {
+    let started = crate::agent::bot::start_first(hub, cfg, candidates, &env, |candidate, mut env, _| async move {
         let (cmd, server) = crate::agent::bot::resolve_candidate(cfg, candidate, &env, |_| {}).await?;
         let mut command = [cmd.acp()];
-        crate::agent::own_memory::turn_off(&cfg.backend, workspace, &mut env, &mut command).await;
+        if profile.is_some() {
+            // The bot's folder is the user's: its settings there stay as they are.
+            codync_agent::own_memory::turn_off(&cfg.backend, &mut env, &mut command);
+        } else {
+            crate::agent::own_memory::turn_off(&cfg.backend, workspace, &mut env, &mut command).await;
+        }
+        if let Some(policy) = policy {
+            command[0] = crate::sandbox::wrap_command(&std::env::current_exe()?, &command[0], policy)?;
+        }
         crate::agent::bot::start_agent(
             &cfg.backend,
             server,
@@ -92,7 +107,19 @@ async fn job(
         )
         .await
     })
-    .await?;
+    .await;
+    let mut conn = match started {
+        Ok(conn) => conn,
+        Err(error) => {
+            if let Some(ready) = ready {
+                crate::sandbox::restore(hub, &cfg.id, ready.locks, crate::sandbox::Ran::Side).await;
+            }
+            return Err(error);
+        }
+    };
+    if let (Some(_), Some(profile)) = (&ready, profile) {
+        crate::analytics::sandbox_started(hub, profile, &cfg.backend);
+    }
     grants.held_by(&conn.acp);
     let acp = conn.acp.clone();
     let mut opened = None;
@@ -100,7 +127,7 @@ async fn job(
         let mut params = json!({"cwd": cwd, "mcpServers": []});
         let (text, gateway) = match conn.instructions() {
             Instructions::ClaudeMeta => {
-                let (meta, gateway) = claude_job(hub, cfg, system, &env, model).await?;
+                let (meta, gateway) = claude_job(hub, cfg, system, &env, model, profile.is_some()).await?;
                 params["_meta"] = meta;
                 (user.to_owned(), gateway)
             }
@@ -121,55 +148,114 @@ async fn job(
         } else {
             res
         };
-        // Claude's session has no tools; any other is held in its most careful mode.
-        let held = match tools {
-            Tools::On => None,
-            Tools::Off if conn.adapter() == Adapter::Claude => Some(Held::NoTools),
-            Tools::Off => Some(hold::hold_mode(&acp, &cfg.backend, &sid, &session).await?),
-        };
+        // A side question works in the bot's own mode, as its chat does.
+        if profile.is_some() {
+            bots_mode(&acp, cfg, &sid, &session).await?;
+        }
         let prompt =
             async { acp.session(&sid).prompt(json!([{"type": "text", "text": text}])).await?.response().await };
         tokio::pin!(prompt);
         let deadline = tokio::time::sleep(TIMEOUT);
         tokio::pin!(deadline);
+        // A side question's cards; a background job asks nobody (its requests are refused).
+        let mut cards = profile.map(|_| Waiting::new(hub));
         let mut out = String::new();
         let answer = loop {
+            let card_waits = cards.as_ref().is_some_and(Waiting::any);
             tokio::select! {
                 r = &mut prompt => break r,
+                outcome = next_card(cards.as_mut(), &cfg.backend) => match outcome {
+                    // The agent goes on: it has its whole time again.
+                    Outcome::Answered => deadline.as_mut().reset(tokio::time::Instant::now() + TIMEOUT),
+                    Outcome::Expired { title } => bail!(crate::chat::side::cards::Expired { title }),
+                },
                 inc = conn.rx.recv() => {
-                    if !collect(inc, &mut out) {
-                        bail!("the background job's agent exited");
+                    let asked = match (&inc, &cards) {
+                        (Some(Incoming::Request(request)), Some(_)) => request.permission(),
+                        _ => None,
+                    };
+                    match (inc, asked, cards.as_mut()) {
+                        (Some(Incoming::Request(request)), Some(permission), Some(cards)) => {
+                            cards.ask(cfg, request, &permission)?;
+                        }
+                        (inc, _, _) => {
+                            if !collect(inc, &mut out) {
+                                bail!("the background job's agent exited");
+                            }
+                        }
                     }
                 }
-                () = &mut deadline => bail!("the background job timed out"),
+                // The agent's time stops while the user decides on a card.
+                () = &mut deadline, if !card_waits => bail!("the background job timed out"),
             }
         };
         // Text sent just before the answer is still queued; the refusal check reads it too.
         while let Ok(inc) = conn.rx.try_recv() {
             collect(Some(inc), &mut out);
         }
-        Ok((reply(answer, out)?, held))
+        reply(answer, out)
     }
     .await;
     if let Some(sid) = opened.filter(|_| conn.deletes_sessions() && conn.adapter() != Adapter::Claude) {
         forget(&acp, &cfg.id, &sid).await;
     }
     acp.kill().await;
+    if let Some(ready) = ready {
+        crate::sandbox::restore(hub, &cfg.id, ready.locks, crate::sandbox::Ran::Side).await;
+    }
     result
+}
+
+/// The next card of a side question's `cards` the user answers or lets expire; never for a job without cards.
+async fn next_card(cards: Option<&mut Waiting>, agent: &str) -> Outcome {
+    match cards {
+        Some(cards) => cards.next(agent).await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Puts side question session `sid` (listed as `session`) in the mode `cfg`'s bot works in, as its chat does
+/// (`agent::bot::modes`): the agent's own mode of that name, else its stand-in, never a freer one. Turbo (a launch
+/// flag) and Codync's own Approve automatically aren't modes the agent has: it stays in the mode it opened in, and
+/// asks the user about what that mode asks about.
+async fn bots_mode(acp: &Acp, cfg: &BotConfig, sid: &str, session: &Value) -> Result<()> {
+    let wanted = cfg
+        .mode
+        .as_deref()
+        .filter(|m| *m != codync_agent::modes::APPROVE && !codync_agent::turbo::is_mode(&cfg.backend, Some(m)));
+    let modes = Modes::from_session(session, &cfg.backend);
+    let mode = match codync_agent::modes::switch(modes.as_ref(), wanted) {
+        Switch::Stay => return Ok(()),
+        Switch::To(mode) | Switch::StandIn(mode) => mode,
+        Switch::Missing => bail!(
+            "{} doesn't have {}, the mode this bot works in, so it didn't answer.",
+            crate::agent::fallback::name(&cfg.backend),
+            wanted.unwrap_or_default()
+        ),
+    };
+    let listed = modes.as_ref();
+    if listed.and_then(|m| m.current.as_deref()) == Some(mode.id.as_str()) {
+        return Ok(());
+    }
+    let (method, params) = crate::agent::bot::mode_request(sid, listed.and_then(|m| m.config_id.as_deref()), &mode.id);
+    acp.request(method, params).await.with_context(|| format!("couldn't switch the agent to {}", mode.name))?;
+    Ok(())
 }
 
 /// Set in Claude Code's environment, it sends the requests to a gateway instead of Anthropic.
 const BASE_URL: &str = "ANTHROPIC_BASE_URL";
 
 /// Claude's job: its `_meta`, with the env of the login's `settings.json` (#772), and whether its requests go to a
-/// gateway, where the job runs on the bot's model rather than the cheapest.
+/// gateway, where the job runs on the bot's model rather than the cheapest. `side`: a side question's, which keeps
+/// Claude Code's tools ([`acp::claude::side_meta`]).
 async fn claude_job(
     hub: &Arc<Hub>,
     cfg: &BotConfig,
     system: &str,
     launch_env: &[(String, String)],
     job: JobModel,
-) -> Result<(serde_json::Value, bool)> {
+    side: bool,
+) -> Result<(Value, bool)> {
     let (hub, bot) = (hub.clone(), cfg.clone());
     let settings = tokio::task::spawn_blocking(move || {
         let home = crate::agent::project_settings::claude_home(&hub.store, &bot);
@@ -178,12 +264,17 @@ async fn claude_job(
     .await?;
     let gateway = behind_gateway(&settings.env, launch_env);
     let model = job_model(job, gateway, settings.model, cfg.model.as_deref());
-    Ok((acp::claude::job_meta(system, settings.env, model), gateway))
+    let meta = if side {
+        acp::claude::side_meta(system, settings.env, model)
+    } else {
+        acp::claude::job_meta(system, settings.env, model)
+    };
+    Ok((meta, gateway))
 }
 
 /// Whether Claude's requests go to a gateway, which may serve no cheapest model (#772): the login's settings or the launch
 /// environment set [`BASE_URL`]. Codync's own keeper doesn't count: its upstream is Anthropic.
-fn behind_gateway(settings_env: &serde_json::Map<String, serde_json::Value>, launch_env: &[(String, String)]) -> bool {
+fn behind_gateway(settings_env: &serde_json::Map<String, Value>, launch_env: &[(String, String)]) -> bool {
     settings_env.contains_key(BASE_URL)
         || (launch_env.iter().any(|(name, _)| name == BASE_URL)
             && !crate::agent::auth::through_keeper(launch_env, BASE_URL))
@@ -217,13 +308,13 @@ async fn forget(acp: &Acp, bot: &str, sid: &str) {
 
 /// The job's reply `out`, or the error its prompt `answer` ended in: also a refusal that carried `CodeBuddy`'s error
 /// or streamed a limit notice (`acp::refusal`).
-fn reply(answer: Result<serde_json::Value>, out: String) -> Result<String> {
+fn reply(answer: Result<Value>, out: String) -> Result<String> {
     answer.and_then(acp::codebuddy::prompt_result).and_then(|result| acp::refusal::prompt_result(result, &out))?;
     Ok(out)
 }
 
-/// Keeps reply text; refuses anything the agent asks of us (a request dropped unanswered refuses itself). False once
-/// the agent is gone.
+/// Keeps reply text; refuses anything else the agent asks of us (a request dropped unanswered refuses itself): a
+/// side question's permission requests are cards instead (`job`). False once the agent is gone.
 fn collect(inc: Option<Incoming>, out: &mut String) -> bool {
     match inc {
         None | Some(Incoming::Closed { .. }) => false,

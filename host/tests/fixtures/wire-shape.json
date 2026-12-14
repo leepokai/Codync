@@ -136,6 +136,7 @@
     "event:bot.bot.selfFallbacks": "bool",
     "event:bot.bot.sharedFolders": "object",
     "event:bot.bot.sharedMemory": "bool",
+    "event:bot.bot.sideUnavailable": "string",
     "event:bot.bot.skills": "array",
     "event:bot.bot.slowNearLimit": "bool",
     "event:bot.bot.slowNearLimitPercent": "number",

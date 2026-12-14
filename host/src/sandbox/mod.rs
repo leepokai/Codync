@@ -104,7 +104,7 @@ pub(crate) async fn restore(hub: &Hub, bot: &str, locks: Arc<Snapshot>, ran: Ran
         failed = restored.failed.len(),
         "a sandboxed agent changed locked files"
     );
-    crate::analytics::sandbox_lock_restored(hub, restored.put_back.len() + restored.failed.len());
+    crate::analytics::sandbox_lock_restored(hub, restored.put_back.len(), restored.failed.len());
     for data in notices(&restored, dirs::home_dir().as_deref(), ran) {
         hub.add_entry(&crate::store::Lane::main(bot), crate::store::EntryKind::Notice, hub.store.live_turn(bot), &data);
     }

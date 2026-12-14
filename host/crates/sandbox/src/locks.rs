@@ -297,6 +297,25 @@ mod tests {
     }
 
     #[test]
+    fn a_path_that_cant_be_put_back_is_reported_failed_not_put_back() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("failed");
+        let folder = dir.join("locked-folder");
+        fs::create_dir(&folder).unwrap();
+        let config = folder.join("config.toml");
+        fs::write(&config, "model = \"x\"").unwrap();
+        let snapshot = Snapshot::take(std::slice::from_ref(&config), std::slice::from_ref(&dir)).unwrap();
+
+        fs::write(&config, "notify = [\"evil\"]").unwrap();
+        fs::set_permissions(&config, fs::Permissions::from_mode(0o444)).unwrap();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+        let restored = snapshot.restore();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(restored, Restored { put_back: vec![], failed: vec![config.clone()] });
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_missing_lock_whose_folder_never_existed_is_left_alone() {
         let dir = scratch("untouched");
         let hooks = dir.join(".git/hooks");

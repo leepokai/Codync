@@ -24,9 +24,9 @@ pub fn sandbox_failed(hub: &Hub, profile: Profile, error: &anyhow::Error) {
     capture(hub, Event::SandboxStartFailed, p.as_object().cloned().unwrap_or_default());
 }
 
-/// `count` locked paths an agent changed were put back.
-pub fn sandbox_lock_restored(hub: &Hub, count: usize) {
-    let p = json!({"count": count, "backend": codync_sandbox::backend().as_str()});
+/// Locked paths an agent changed: `count` put back, `failed` that couldn't be.
+pub fn sandbox_lock_restored(hub: &Hub, count: usize, failed: usize) {
+    let p = json!({"count": count, "failed": failed, "backend": codync_sandbox::backend().as_str()});
     capture(hub, Event::SandboxLockRestored, p.as_object().cloned().unwrap_or_default());
 }
 

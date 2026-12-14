@@ -206,7 +206,7 @@ mode and its `save_plan` goes through as in any thread; without the sandbox it s
 answers): rows on [Antigravity](../upstream-agents/antigravity.md).
 
 **Analytics** ([events](../reference/analytics-events.md)): `sandbox_started` (`kind`: `plan`; `agent`, `backend`,
-`support`), `sandbox_start_failed` (`failure`), `sandbox_lock_restored` (`count`; Linux); the Antigravity `save_plan`
+`support`), `sandbox_start_failed` (`failure`), `sandbox_lock_restored` (`count`, `failed`; Linux); the Antigravity `save_plan`
 bug: `plan_saved` by agent, and its *Bug fixes* insight.
 
 **Tests**: unit tests for the policy builder, the scoped token and which plan threads the sandbox holds; the crate's

@@ -4187,7 +4187,7 @@ test('a live reply appears once when the next turn starts between island summari
   const { FINISHED_MS, islandReply } = await import('@shared/island')
   const { store, receive } = storeWithAlerts()
   t.after(() => store.retire())
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
 
   const island = new IslandModel()
   const connect = (rev: number, catchUp: number) => receive({

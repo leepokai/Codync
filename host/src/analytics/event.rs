@@ -123,6 +123,8 @@ pub enum Event {
     SandboxStartFailed,
     /// Locked paths a sandboxed agent changed were put back after its turn (Linux): how many.
     SandboxLockRestored,
+    /// An outside app's thread at Auto took a turn at Ask: the OS sandbox can't hold its agent here.
+    AppThreadAskWithoutSandbox,
     /// A dreaming run failed (`chat::memory::dream`): its category and how many runs in a row have (#772).
     DreamFailed,
     /// A dreaming run ended (`chat::memory::dream`): its outcome, what it wrote, how long it took.
@@ -389,6 +391,9 @@ pub enum Event {
     /// A thread's open `ask_chat` question closed (`outcome`): its bot's `answer_thread` reached it, or its task ended
     /// first.
     ChatAnswered,
+    /// Another bot answered a routine run's `message_bot` request (`outcome`): it went to the run, reopened it, or, as
+    /// the run couldn't take it, to the bot's chat.
+    RunReplied,
     /// A bot's `answer_thread` came out (`outcome`): it answered its thread's question (`question`), answered the
     /// thread's choice card for the user on their word (`card`), passed words on (`told`), or was refused (`error`:
     /// why; `awaits_user` is a thread waiting on the user that a plain answer doesn't reach, the old silent no-op).
@@ -680,6 +685,7 @@ impl Event {
             Self::SandboxStarted => "sandbox_started",
             Self::SandboxStartFailed => "sandbox_start_failed",
             Self::SandboxLockRestored => "sandbox_lock_restored",
+            Self::AppThreadAskWithoutSandbox => "app_thread_ask_without_sandbox",
             Self::DreamFailed => "dream_failed",
             Self::DreamRan => "dream_ran",
             Self::MemoryTool => "memory_tool",
@@ -791,6 +797,7 @@ impl Event {
             Self::ThreadWaitEnded => "thread_wait_ended",
             Self::ChatAsked => "chat_asked",
             Self::ChatAnswered => "chat_answered",
+            Self::RunReplied => "run_replied",
             Self::ThreadAnswered => "thread_answered",
             Self::WorktreeFillFailed => "worktree_fill_failed",
             Self::WorktreeRemoveFailed => "worktree_remove_failed",

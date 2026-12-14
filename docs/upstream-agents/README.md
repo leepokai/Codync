@@ -28,10 +28,12 @@ qwen-code 0.26.5.
 | Codex (Codync's own adapter) | [codex.md](codex.md) |
 | pi (pi-acp) | [pi-acp.md](pi-acp.md) |
 | Cursor | [cursor.md](cursor.md) |
+| Cline | [cline.md](cline.md) |
 | CodeBuddy and WorkBuddy | [codebuddy-workbuddy.md](codebuddy-workbuddy.md) |
 | Antigravity | [antigravity.md](antigravity.md) |
 | DeepSeek Harness | [deepseek-harness.md](deepseek-harness.md) |
 | Doubao | [doubao.md](doubao.md) |
+| Gemini CLI | [gemini-cli.md](gemini-cli.md) |
 | Grok Build | [grok-build.md](grok-build.md) |
 | Hermes | [hermes.md](hermes.md) |
 | Kilo | [kilo.md](kilo.md) |

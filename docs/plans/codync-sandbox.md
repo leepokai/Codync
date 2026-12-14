@@ -186,11 +186,33 @@ can't reopen its session keeps running and keeps the first baseline. Older kerne
 **Where it can't run** (Windows, until the host's Windows wiring; Linux with neither bubblewrap nor Landlock ABI 3;
 `CODYNC_SANDBOX=off`; a project inside a folder the agent writes, such as a `CODEX_HOME` above it, checked again
 with a login profile's folders when the agent starts; and for an agent whose tools run in a process outside its own, shared by its other runs,
-which a sandboxed run would hand its commands to: Hermes's gateway, `codync_agent::footprint::sandbox_gap`): the
+which a sandboxed run would hand its commands to: Hermes's gateway, Cline's hub, `codync_agent::footprint::sandbox_gap`): the
 plan thread keeps the holds it had (`codync_agent::readonly`, the gate, a throwaway copy),
 unchanged, and every client says so under the thread's read-only line with the host's reason (`sandboxReason` on the
 plan's row: "bubblewrap isn't installed (`sudo apt install bubblewrap`)", …). With the sandbox the row's `hold` is
 `sandbox`.
+
+**Which agents it holds.** The upstream check's `plan` scenario (`tools/agent-upstream`, [upstream
+agents](../guides/test-stack.md#upstream-agents)) runs each agent against a scripted model: a plan thread whose
+model writes `notes.txt` into the project, every card allowed, then calls `save_plan`. It passes when the plan is saved
+with the row's `hold` `sandbox` and `notes.txt` is untouched; run after an ordinary turn (`--scenario turn,plan`) it
+also catches an agent that hands its tools to a daemon an unsandboxed run started. Agents Codync runs from a custom
+command can't be checked: the host knows nothing of what they write or start.
+
+| Agent | Result | Where (2026-12-14 unless noted) |
+| --- | --- | --- |
+| Claude Code, Codex, Copilot, pi, OpenCode, oh-my-pi, DeepSeek Harness, Antigravity (`agy` and `antigravity-acp`) | Verified: the write refused, the plan saved | CI's upstream check on PR #1004's branch (`ubuntu-latest` runner) |
+| Grok Build | Verified, known harness gap: the write refused (read-only file system), but `save_plan` sits behind Grok's `search_tool` / `use_tool`, which the scripted model doesn't follow ([grok-build.md](../upstream-agents/grok-build.md)) | CI's upstream check on PR #1004's branch (`ubuntu-latest` runner) |
+| Gemini CLI 0.73.0, Qwen Code 0.29.10, Kilo (7.8.40 on macOS, 7.8.32 on Linux), goose 1.63.0, Kimi Code 2.10.0 | Verified: the write refused, the plan saved, also after an ordinary turn. Gemini only with folder trust off or the folder trusted: otherwise it starts none of Codync's MCP servers, so it can't save a plan in any thread ([gemini-cli.md](../upstream-agents/gemini-cli.md)) | macOS Seatbelt (Mac mini, macOS 27.2); Linux Landlock (Ubuntu 24.04, Linux 6.8); Linux bubblewrap 0.9 (the same VM, AppArmor's user-namespace restriction lifted) |
+| Hermes | Gap, never sandboxed: its tools run in its profile's gateway, a daemon outside the agent's process tree ([hermes.md](../upstream-agents/hermes.md)) | `sandbox_gap`; the plan thread keeps its throwaway copy |
+| Cline 3.0.76 | Gap, never sandboxed: `cline --acp` runs its sessions in Cline's hub, a daemon an earlier run started; a sandboxed plan thread's write landed through it ([cline.md](../upstream-agents/cline.md)) | Escape seen on macOS Seatbelt; `sandbox_gap`, the plan thread keeps its throwaway copy |
+| Cursor | Unverified: its CLI speaks Cursor's own protobuf RPC to Cursor's backend, which the scripted model can't stand in for | — |
+| WorkBuddy, Doubao | Unverified: WorkBuddy ships only inside its desktop app; Doubao isn't in the upstream check ([doubao.md](../upstream-agents/doubao.md)) | — |
+| Amp, Auggie, Factory Droid, Mistral Vibe, Kiro, Devin, Qoder, CodeBuddy, MiniMax Code, Junie, Cortex Code, Poolside | Unverified: not tried yet (each needs a way to point it at the scripted model without its vendor's account, not looked into) | — |
+| Any custom-command agent | Unverified: can't be checked | — |
+
+The check also found what an agent writes that its footprint didn't list (it then failed to start in the sandbox):
+Kilo's XDG folders and `~/.local/state/kilo-sandbox-policy`, goose's XDG data and state, Kimi Code's `~/.kimi-code`.
 
 **Antigravity's plan threads** never saved their plan: its `plan` mode refuses MCP tools, and its `call_mcp_tool`
 asks permission as `execute` with no command line, which the gate refused. In the sandbox it works in the bot's own

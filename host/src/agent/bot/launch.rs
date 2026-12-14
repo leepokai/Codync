@@ -323,6 +323,7 @@ impl Conn {
             servers: if sessions.drops_servers() { ServerWatch::Unseen } else { ServerWatch::Off },
             sessions,
             loaded: HashMap::new(),
+            independent_turns: HashSet::new(),
             spent: false,
             idle_held: false,
             started: Instant::now(),

@@ -255,6 +255,8 @@ pub(crate) struct Conn {
     /// Sessions already created or loaded in this process, and when each was last used (or when work
     /// its agent ran in the background last ended: `idle_from_now`).
     loaded: HashMap<String, Instant>,
+    /// Automatic replies that hold this process but do not belong to the current turn, keyed by session and task.
+    independent_turns: HashSet<(Option<String>, String)>,
     /// A finished thread turn's session it couldn't close is still open, with its MCP servers (`release_spent`).
     spent: bool,
     /// An idle stop was held by detached work and `agent_idle_held` sent, once per process.

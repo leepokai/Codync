@@ -257,8 +257,16 @@ impl Actor {
     /// thread doesn't hold a set of MCP servers per session until its idle stop. One the agent couldn't close (Cursor
     /// can't) goes with the agent instead, once nothing runs or waits ([`Self::stop_spent`]).
     pub(super) async fn release_spent(&mut self, sid: &str) {
-        let Some(conn) = &self.conn else { return };
+        let Some(conn) = &mut self.conn else { return };
         if conn.sessions.reopen().is_none() {
+            return;
+        }
+        let independent = !conn.independent_turns.is_empty();
+        if independent
+            && (conn.has_lock_snapshot()
+                || conn.independent_turns.iter().any(|(session, _)| session.as_deref().is_none_or(|s| s == sid)))
+        {
+            conn.spent = true;
             return;
         }
         // Settings the sandbox only puts back after a turn are taken as they are when the process starts: one that
@@ -267,7 +275,7 @@ impl Actor {
             self.retire(Retired::SandboxTurnEnded).await;
             return;
         }
-        let alone = conn.loaded.keys().all(|s| s == sid) && self.queue.is_empty();
+        let alone = !independent && conn.loaded.keys().all(|s| s == sid) && self.queue.is_empty();
         if alone && !background_work(&conn.acp).await {
             self.retire(Retired::RoutineFinished).await;
             return;
@@ -284,7 +292,12 @@ impl Actor {
     /// detached under it: then the idle check tries again.
     pub(super) async fn stop_spent(&mut self) {
         let Some(conn) = &self.conn else { return };
-        if conn.spent && self.turn.is_none() && self.queue.is_empty() && !background_work(&conn.acp).await {
+        if conn.spent
+            && self.turn.is_none()
+            && self.queue.is_empty()
+            && conn.independent_turns.is_empty()
+            && !background_work(&conn.acp).await
+        {
             self.retire(Retired::SessionNotClosed).await;
         }
     }
@@ -464,6 +477,7 @@ impl Actor {
             Ok(_) => {
                 tracing::info!(bot = %self.cfg.id, session = sid, "closed a session");
                 conn.loaded.remove(sid);
+                conn.independent_turns.retain(|(session, _)| session.as_deref() != Some(sid));
                 conn.fast_options.remove(sid);
                 conn.modes.remove(sid);
                 conn.mode_set.remove(sid);

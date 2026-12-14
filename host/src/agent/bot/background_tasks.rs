@@ -29,22 +29,25 @@ fn own_turn_wait() -> Duration {
 /// A turn the agent began by itself, by the adapter's id for it.
 pub(super) enum AgentTurn {
     /// No turn of the thread ran: it is one, and its end ends it.
-    Own(String),
+    Own { session: String, id: String },
     /// A turn of the thread ran: that turn goes on with it, and ends once both have (`turn_ended`).
-    Joined(String),
+    Joined { session: String, id: String },
 }
 
 impl AgentTurn {
-    fn id(&self) -> &str {
+    fn matches(&self, scope: Option<&str>, task: &str) -> bool {
         match self {
-            Self::Own(id) | Self::Joined(id) => id,
+            Self::Own { session, id } | Self::Joined { session, id } => {
+                scope == Some(session.as_str()) && task == id.as_str()
+            }
         }
     }
 }
 
 impl Actor {
-    /// A report about the agent's background work, from session `session`.
-    pub(super) fn on_task(&mut self, task: Task, session: Option<&str>) {
+    /// Apply a background report and return whether it changed the work we track.
+    pub(super) fn on_task(&mut self, task: Task, session: Option<&str>) -> bool {
+        let session = session.filter(|sid| !sid.is_empty());
         let failure = task.failure();
         let Task { id, change, .. } = task;
         match change {
@@ -55,23 +58,45 @@ impl Actor {
                 let task = BackgroundTask { id, kind, name, activity, started_at: crate::store::now_ms() };
                 self.capture(kind, "started");
                 self.hub.set_runtime(&self.cfg.id, |r| r.background.push(task));
+                true
             }
-            TaskChange::Progress { activity: Some(activity) } => self.hub.set_runtime(&self.cfg.id, |r| {
-                if let Some(task) = r.background.iter_mut().find(|t| t.id == id) {
-                    task.activity = Some(activity);
-                }
-            }),
-            TaskChange::Ended(end) if self.agent_turn.as_ref().is_some_and(|t| t.id() == id) => {
+            TaskChange::Progress { activity: Some(activity) } => {
+                let mut changed = false;
+                self.hub.set_runtime(&self.cfg.id, |r| {
+                    if let Some(task) = r.background.iter_mut().find(|t| t.id == id)
+                        && task.activity.as_ref() != Some(&activity)
+                    {
+                        task.activity = Some(activity);
+                        changed = true;
+                    }
+                });
+                changed
+            }
+            TaskChange::Ended(end) if self.agent_turn.as_ref().is_some_and(|t| t.matches(session, &id)) => {
                 self.agent_turn_ended(end, failure);
+                true
             }
-            TaskChange::Ended(end) => self.background_ended(&id, end),
-            _ => {}
+            TaskChange::Ended(end) => {
+                if self
+                    .conn
+                    .as_mut()
+                    .is_some_and(|c| c.independent_turns.remove(&(session.map(str::to_owned), id.clone())))
+                {
+                    self.idle_from_now();
+                    true
+                } else {
+                    self.background_ended(&id, end)
+                }
+            }
+            _ => false,
         }
     }
 
     /// Whether the agent still runs something it reported, or a turn it began by itself.
     pub(super) fn runs_in_background(&self) -> bool {
-        self.agent_turn.is_some() || !self.hub.runtime(&self.cfg.id).background.is_empty()
+        self.agent_turn.is_some()
+            || self.conn.as_ref().is_some_and(|c| !c.independent_turns.is_empty())
+            || !self.hub.runtime(&self.cfg.id).background.is_empty()
     }
 
     /// Whether a turn that ends now leaves its task waiting on what the agent reports running: on anything but a
@@ -87,7 +112,7 @@ impl Actor {
         !background.is_empty() && !self.hub.dev_servers.agent_serves(&self.cfg.id).await
     }
 
-    fn background_ended(&mut self, id: &str, end: TaskEnd) {
+    fn background_ended(&mut self, id: &str, end: TaskEnd) -> bool {
         let mut ended = None;
         self.hub.set_runtime(&self.cfg.id, |r| {
             if let Some(at) = r.background.iter().position(|t| t.id == id) {
@@ -95,11 +120,11 @@ impl Actor {
             }
         });
         // An end the adapter reports twice (with its output file the second time) is one.
-        let Some(task) = ended else { return };
+        let Some(task) = ended else { return false };
         self.capture(task.kind, end.as_str());
         self.idle_from_now();
         if self.turn.is_some() || self.runs_in_background() {
-            return;
+            return true;
         }
         // The agent hears nothing of a stop, or of work it lost track of, so no turn of its own follows: the thread is
         // asked for its report now. Otherwise the agent begins a turn by itself about what the work said, whose end is
@@ -109,6 +134,7 @@ impl Actor {
         } else {
             self.own_turn_due = Some(Instant::now() + own_turn_wait());
         }
+        true
     }
 
     /// On the actor's tick, for a thread between turns: the agent never began its own turn after its background work
@@ -127,22 +153,26 @@ impl Actor {
 
     /// The agent began a turn by itself (to answer what its background work said as it ended): while no turn of the
     /// thread runs, it is one, so what it does shows and asks as a turn's does, and its end ends it as one.
-    fn agent_turn_began(&mut self, id: String, session: Option<&str>) {
-        if self.conn.is_none() || !self.cfg.is_thread() {
-            return;
+    fn agent_turn_began(&mut self, id: String, session: Option<&str>) -> bool {
+        let Some(conn) = &mut self.conn else { return false };
+        let current = session
+            .filter(|sid| self.cfg.is_thread() && (self.turn.is_none() || Some(*sid) == self.turn_session.as_deref()));
+        let Some(current) = current else {
+            return conn.independent_turns.insert((session.map(str::to_owned), id));
+        };
+        if self.agent_turn.as_ref().is_some_and(|turn| turn.matches(session, &id)) {
+            return false;
         }
         self.own_turn_due = None;
         if self.turn.is_some() {
-            self.agent_turn = Some(AgentTurn::Joined(id));
-            return;
+            self.agent_turn = Some(AgentTurn::Joined { session: current.to_owned(), id });
+            return true;
         }
         let turn = self.hub.store.max_turn(&self.lane.chat) + 1;
         self.turn = Some(turn);
         *self.thread_turn.locked() = Some(Arc::new(()));
-        self.agent_turn = Some(AgentTurn::Own(id));
-        if let Some(session) = session {
-            self.turn_session = Some(session.to_owned());
-        }
+        self.agent_turn = Some(AgentTurn::Own { session: current.to_owned(), id });
+        self.turn_session = Some(current.to_owned());
         self.turn_text = None;
         self.turn_entries.clear();
         self.turn_call = None;
@@ -164,6 +194,7 @@ impl Actor {
             self.cfg.thread_of.as_deref().is_some_and(|bot| !work::thread_works(&self.hub.store, bot, &self.cfg.id));
         let properties = json!({"agent": self.cfg.backend, "afterEnd": after_end});
         analytics::capture(&self.hub, Analytics::ThreadAgentTurn, properties.as_object().cloned().unwrap_or_default());
+        true
     }
 
     /// The turn the agent began by itself ended: the thread's turn ends as a prompt's does (`turn_ended`), with how
@@ -189,8 +220,8 @@ impl Actor {
     /// failed when it failed (`joined_failure`).
     fn end_agent_turn(&mut self, own: Done) {
         let done = match self.agent_turn.take() {
-            Some(AgentTurn::Own(_)) => Some(own),
-            Some(AgentTurn::Joined(_)) => {
+            Some(AgentTurn::Own { .. }) => Some(own),
+            Some(AgentTurn::Joined { .. }) => {
                 if let Err(error) = own {
                     self.joined_failure.get_or_insert(error);
                 }

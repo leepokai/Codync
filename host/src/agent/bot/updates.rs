@@ -82,7 +82,9 @@ impl Actor {
             (Event::ConfigOptions(options), Some(sid)) => self.note_options(sid, options, Listing::Update),
             (Event::ModeChanged { mode }, Some(sid)) => self.note_current_mode(sid, mode.as_deref()),
             (Event::Commands(commands), _) => self.note_commands(commands),
-            (Event::Task(task), sid) => self.on_task(task.clone(), sid),
+            (Event::Task(task), sid) => {
+                self.on_task(task.clone(), sid);
+            }
             _ => return false,
         }
         true

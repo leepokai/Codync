@@ -530,9 +530,11 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 - **The agent's own turn.** When the work ends, Claude begins a turn by itself (`taskType: turn`). With no turn of
   the thread's running it becomes one (`background_tasks.rs`, `AgentTurn::Own`): the thread shows working, its
   steps and approvals show as a turn's, and its end ends the task's round as a prompt's does, so its last message
-  is the report when nothing else still runs. One that begins while a turn runs, or just as it ends (reported before
-  the prompt's answer), joins it (`AgentTurn::Joined`): that turn ends once both have, and fails
+  is the report when nothing else still runs. One that begins in the same session while a turn runs, or just as it
+  ends (reported before the prompt's answer), joins it (`AgentTurn::Joined`): that turn ends once both have, and fails
   when the joined one failed (`joined_failure`, whichever ended first), the prompt's own error kept when it failed too.
+  A reply from another session, or with no session ID, can keep the agent running but doesn't join the turn or
+  affect its result. The host matches an automatic reply's end by session and task ID, not task ID alone.
   Codync's adapter puts why an own turn failed on its end (`error` on `async_task_state_update`), so a usage limit
   there moves a bot with fallbacks on: the next agent is asked to check what was left and report
   ([agent fallbacks](agent-fallback.md)).
@@ -569,8 +571,9 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 - **Never loaded again under it.** `session/load` on a session the agent holds would stop Claude Code and the work with
   it, so a compaction leaves the session and its instructions as they are
   ([context](context-and-memory.md#instruction-snapshot-hostsrcchatcontextrs)). A reopen that does happen drops the replayed history but
-  keeps the ends of background work in it, so nothing stays listed after it is gone. Live background-work updates
-  from other sessions stay in effect while the session reopens.
+  keeps the ends of background work in it, so nothing stays listed after it is gone. Starts and progress reported
+  explicitly by other sessions stay in effect while the session reopens, and live work can keep a failed reopen
+  from stopping the agent.
 - Analytics: `thread_background` (`agent`, `kind`, `outcome`: started, completed, failed, stopped, `lost`, `reloaded`
   (listed work met a `session/load`; should stay at zero); `other` for
   what a turn left running detached) and `thread_agent_turn` (`agent`, `afterEnd`: its task had already ended, a

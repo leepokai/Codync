@@ -249,6 +249,8 @@ impl Actor {
     /// `ensure_session` for the turn: a workflow step's or a routine run's setup must end by its time limit, and setup cut short
     /// mustn't leave the agent opening a session the host never learns of.
     pub(super) async fn ensure_turn_session(&mut self, slot: Option<&str>) -> Result<()> {
+        // Updates can arrive during setup, before the turn has selected a session.
+        self.turn_session = None;
         let setup = if let Some(deadline) = self.routine_deadline {
             tokio::time::timeout_at(deadline.into(), self.ensure_session(slot))
                 .await
@@ -262,6 +264,26 @@ impl Actor {
             self.retire_unprepared_reopen().await;
         }
         setup
+    }
+
+    fn apply_reopen_updates(&mut self, sid: &str, updates: Vec<Update>) {
+        let mut preserved = false;
+        for update in updates {
+            if other_session_work(&update, sid)
+                && let Event::Task(task) = update.event
+            {
+                preserved |= self.on_task(task, update.session.as_deref());
+            } else {
+                self.on_session_wide(&update);
+            }
+        }
+        if preserved {
+            analytics::capture(
+                &self.hub,
+                analytics::Event::SessionReopenOtherSessionWorkPreserved,
+                serde_json::Map::new(),
+            );
+        }
     }
 
     /// Makes sure the agent runs and `slot`'s session (main, or a workflow step's) is live;
@@ -435,16 +457,7 @@ impl Actor {
             let res = self.session_request(reopen.method(), params).await;
             let Some(conn) = self.conn.as_mut() else { return res.map(drop) };
             let live_updates = drop_replay(conn, Some(&sid));
-            if live_updates.iter().any(|update| other_session_work(update, &sid)) {
-                analytics::capture(
-                    &self.hub,
-                    analytics::Event::SessionReopenOtherSessionWorkPreserved,
-                    serde_json::Map::new(),
-                );
-            }
-            for update in &live_updates {
-                self.on_session_wide(update);
-            }
+            self.apply_reopen_updates(&sid, live_updates);
             match res {
                 Ok(res) => {
                     if skills_repaired {
@@ -709,6 +722,118 @@ fn other_session_work(update: &Update, reopened: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    fn task_update(session: Option<&str>, kind: &str, id: &str, fields: Value) -> Update {
+        let mut params = json!({"update": fields});
+        params["update"]["sessionUpdate"] = kind.into();
+        params["update"]["asyncTaskId"] = id.into();
+        if let Some(session) = session {
+            params["sessionId"] = session.into();
+        }
+        Update::parse(&params)
+    }
+
+    #[cfg(unix)]
+    async fn thread_with_agent()
+    -> (super::super::test_support::TurboFixture, std::path::PathBuf, tokio::sync::mpsc::UnboundedSender<Incoming>)
+    {
+        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use codync_network::Access;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-reopen-{}", uuid::Uuid::new_v4()));
+        let mut cfg = turbo_cfg("reopen-thread", &dir, Some("owner"), false);
+        cfg.mode = None;
+        cfg.plain = true;
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let conn = fixture.actor.conn.as_mut().unwrap();
+        conn.loaded.insert(SID.into(), Instant::now());
+        conn.rx = rx;
+        (fixture, dir, tx)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_sibling_reply_during_reopen_holds_the_agent_without_joining_the_turn() {
+        use super::super::test_support::SID;
+
+        let (mut fixture, dir, tx) = thread_with_agent().await;
+        let actor = &mut fixture.actor;
+        actor.turn = Some(1);
+        actor.set_session(Some("step"), Some("workflow"));
+        let own_start =
+            |session| task_update(session, "async_task_spawned", "claude-turn-1", json!({"taskType": "turn"}));
+        let own_end =
+            |session| task_update(session, "async_task_state_update", "claude-turn-1", json!({"state": "failed"}));
+        tx.send(Incoming::Update(own_start(Some(SID)))).unwrap();
+
+        actor.ensure_turn_session(Some("step")).await.unwrap();
+        assert_eq!(actor.turn_session.as_deref(), Some("workflow"));
+        assert!(actor.runs_in_background(), "the sibling reply holds the process");
+        assert!(actor.agent_turn.is_none(), "the previous turn's session must not join this one");
+
+        actor.on_session_wide(&own_start(None));
+        assert!(actor.agent_turn.is_none(), "an unscoped start cannot join a turn");
+        actor.on_session_wide(&own_end(Some(SID)));
+        assert!(actor.runs_in_background(), "the unscoped reply is still running");
+        actor.on_session_wide(&own_end(Some("")));
+        assert!(!actor.runs_in_background());
+        assert!(actor.joined_failure.is_none());
+
+        actor.on_session_wide(&own_start(Some("workflow")));
+        actor.on_session_wide(&own_end(Some(SID)));
+        actor.on_session_wide(&own_end(None));
+        assert!(actor.agent_turn.is_some(), "neither end belongs to the workflow, even with the same task ID");
+        assert!(actor.joined_failure.is_none());
+        actor.on_session_wide(&own_end(Some("workflow")));
+        assert!(actor.agent_turn.is_none());
+        assert!(actor.joined_failure.is_some(), "a same-session reply still fails the turn it joined");
+
+        actor.kill_agent().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_reopen_counts_only_updates_that_change_tracked_sibling_work() {
+        use super::super::test_support::SID;
+
+        let (mut fixture, dir, tx) = thread_with_agent().await;
+        let actor = &mut fixture.actor;
+        actor.on_session_wide(&task_update(
+            Some(SID),
+            "async_task_spawned",
+            "build",
+            json!({"taskType": "shell", "description": "working"}),
+        ));
+        let progress =
+            |id, description| task_update(Some(SID), "async_task_progress", id, json!({"description": description}));
+
+        for (slot, updates) in [
+            ("no-change", [progress("missing", "working"), progress("build", "working")]),
+            ("changed", [progress("build", "testing"), progress("build", "linking")]),
+        ] {
+            actor.set_session(Some(slot), Some(slot));
+            for update in updates {
+                tx.send(Incoming::Update(update)).unwrap();
+            }
+            actor.ensure_turn_session(Some(slot)).await.unwrap();
+        }
+
+        let background = actor.hub.runtime(&actor.cfg.id).background;
+        assert_eq!(background[0].activity.as_deref(), Some("linking"));
+        let events = actor.hub.analytics.take_events();
+        assert_eq!(
+            events.iter().filter(|event| event["event"] == "session_reopen_other_session_work_preserved").count(),
+            1,
+        );
+
+        actor.kill_agent().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_reopen_keeps_background_work_ending_and_nothing_that_would_list_it_again() {

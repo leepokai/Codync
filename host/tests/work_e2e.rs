@@ -10,7 +10,7 @@ mod skill_delivery;
 mod startup_skills;
 
 use codync_agent::acp::Reopen;
-use common::host::Host;
+use common::host::{Host, fixture_log_entries};
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -125,7 +125,7 @@ fn task_prompts_in(dir: &Path, title: &str) -> Vec<Value> {
 /// The JSON lines a fixture agent working in `dir` logged to `file` there.
 fn logged(dir: &Path, file: &str) -> Vec<Value> {
     let log = std::fs::read_to_string(dir.join(file)).unwrap_or_default();
-    log.lines().map(|l| serde_json::from_str::<Value>(l).expect("valid JSON")).collect()
+    fixture_log_entries(&log)
 }
 
 /// No client ever hears of a thread as a bot, or of its transcript as a chat's.
@@ -2767,8 +2767,7 @@ async fn a_thread_the_user_starts_works_where_its_setup_says() {
 
 /// What the scripted agent heard in `folder`, oldest first.
 fn heard_in(folder: &Path) -> Vec<Value> {
-    let log = std::fs::read_to_string(folder.join("prompts.jsonl")).unwrap_or_default();
-    log.lines().map(|l| serde_json::from_str::<Value>(l).expect("valid JSON")["text"].clone()).collect()
+    logged(folder, "prompts.jsonl").into_iter().map(|entry| entry["text"].clone()).collect()
 }
 
 #[tokio::test]
@@ -4043,39 +4042,55 @@ enum ReleaseFirst {
 }
 
 #[cfg(unix)]
-fn hold_worktree_check(repo: &Path) {
+fn stub_worktree_status(bin: &Path) {
     use std::os::unix::fs::PermissionsExt as _;
 
-    let hook = repo.join(".git/hold-status");
+    std::fs::create_dir(bin).unwrap();
+    let git = bin.join("git");
     std::fs::write(
-        &hook,
-        "#!/bin/sh
-if [ -f release-hold-check ] && mkdir release-check-started 2>/dev/null; then
-    n=0
-    while [ ! -f release-check ] && [ -d \"$PWD\" ] && [ \"$n\" -lt 1500 ]; do
-        sleep 0.02
-        n=$((n + 1))
-    done
-fi
-exit 1
-",
+        &git,
+        r#"#!/bin/sh
+for arg in "$@"; do
+    if [ "$arg" = "--untracked-files=all" ] && [ -f release-hold-check ] && mkdir release-check-started 2>/dev/null; then
+        n=0
+        while [ ! -f release-check ] && [ -d "$PWD" ] && [ "$n" -lt 1500 ]; do
+            sleep 0.02
+            n=$((n + 1))
+        done
+        break
+    fi
+done
+exec "$CODYNC_TEST_REAL_GIT" "$@"
+"#,
     )
     .unwrap();
-    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(git_in(repo).args(["config", "core.fsmonitor"]).arg(hook).status().unwrap().success());
+    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o700)).unwrap();
 }
 
 #[cfg(unix)]
 async fn settle_worktree_and_stop(first: ReleaseFirst) {
-    let host = Host::start().await;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let actual_git = std::process::Command::new("/bin/sh").args(["-c", "command -v git"]).output().unwrap();
+    if !actual_git.status.success() {
+        return;
+    }
+    let bin = std::env::temp_dir().join(format!("codync-hold-git-{}", uuid::Uuid::new_v4()));
+    stub_worktree_status(&bin);
+    let mut path_first = bin.as_os_str().to_owned();
+    if let Some(existing) = std::env::var_os(common::PATH_FIRST) {
+        path_first.push(":");
+        path_first.push(existing);
+    }
+    let host = Host::start_with(&[
+        (common::PATH_FIRST, &path_first),
+        ("CODYNC_TEST_REAL_GIT", OsStr::from_bytes(actual_git.stdout.trim_ascii())),
+    ])
+    .await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "standard defer-system track-skills").await;
     let repo = host.home.join("project");
     std::fs::create_dir(&repo).unwrap();
-    if git_in(&repo).arg("--version").output().is_err() {
-        return;
-    }
     assert!(git_repo(&repo));
-    hold_worktree_check(&repo);
     host.call("updateBot", json!({"id": bot, "cwd": repo})).await;
 
     let title = "Ship it";
@@ -4187,6 +4202,8 @@ async fn settle_worktree_and_stop(first: ReleaseFirst) {
     assert!(turn_settled && revoked);
     assert!(std::fs::read_to_string(overlay).unwrap().ends_with("\nSkills: none."));
     assert!(folder.join("made.txt").is_file());
+    drop(host);
+    let _ = std::fs::remove_dir_all(bin);
 }
 
 async fn continue_without_skill_after_stopped_prompt(stop_requested: bool) {

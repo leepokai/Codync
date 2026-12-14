@@ -19,6 +19,14 @@ pub struct Host {
     env: Vec<(String, OsString)>,
 }
 
+/// Returns complete JSON records from a fixture log that may still be receiving its last line.
+pub fn fixture_log_entries(log: &str) -> Vec<Value> {
+    log.split_inclusive('\n')
+        .filter_map(|line| line.strip_suffix('\n'))
+        .map(|line| serde_json::from_str(line).expect("a fixture agent logs JSON lines"))
+        .collect()
+}
+
 impl Drop for Host {
     fn drop(&mut self) {
         // A host whose agents run under shims leaves them running as it stops; killed, it leaves none behind.
@@ -203,11 +211,7 @@ impl Host {
 
     /// The JSON lines a fixture agent logged to `file` in a bot's workspace (none before it started).
     pub fn log(&self, bot: &str, file: &str) -> Vec<Value> {
-        let log = std::fs::read_to_string(self.workspace(bot).join(file));
-        log.unwrap_or_default()
-            .lines()
-            .map(|l| serde_json::from_str::<Value>(l).expect("a fixture agent logs JSON lines"))
-            .collect()
+        fixture_log_entries(&std::fs::read_to_string(self.workspace(bot).join(file)).unwrap_or_default())
     }
 
     /// The requests a fixture agent (`instructions_agent.py`, `steer_agent.py`) logged in a bot's workspace.
@@ -221,5 +225,18 @@ impl Host {
             .iter()
             .map(|r| r["params"]["prompt"][0]["text"].as_str().expect("a prompt starts with text").to_owned())
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixture_log_waits_for_the_last_line_while_its_writer_is_active() {
+        let partial = "{\"turn\":1}\n{\"turn\":\"incomp";
+        assert_eq!(fixture_log_entries(partial), [json!({"turn": 1})]);
+        let complete = format!("{partial}lete\"}}\n");
+        assert_eq!(fixture_log_entries(&complete), [json!({"turn": 1}), json!({"turn": "incomplete"})]);
     }
 }

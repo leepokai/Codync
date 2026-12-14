@@ -644,7 +644,8 @@ def break_next_prompt_write(request):
     import termios
 
     # Bubblewrap's supervisors keep stdin open; exit with the oversized next write still blocked.
-    capacity = fcntl.fcntl(fd, fcntl.F_SETPIPE_SZ, 4096)
+    get_pipe_size = getattr(fcntl, "F_GETPIPE_SZ", 1032)  # Linux exposes this on older Python too.
+    capacity = fcntl.fcntl(fd, get_pipe_size)
     log("stdin.jsonl", {"capacity": capacity})
     prompt(request)
     buffered = array("i", [0])

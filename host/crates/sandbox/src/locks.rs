@@ -347,13 +347,19 @@ mod tests {
         fs::write(&config, "model = \"y\"").unwrap();
         fs::set_permissions(&config, fs::Permissions::from_mode(0o444)).unwrap();
         fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
-        let restored = snapshot.restore();
+        let (restored, retry) = snapshot.restore_with_retry();
         fs::set_permissions(&folder, fs::Permissions::from_mode(0o000)).unwrap();
-        let (unreadable, retry) = snapshot.restore_with_retry();
+        let (unreadable, unverifiable) = snapshot.restore_with_retry();
         fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(restored, Restored { put_back: vec![], failed: vec![config] });
+        assert_eq!(restored, Restored { put_back: vec![], failed: vec![config.clone()] });
         assert_eq!(unreadable, restored);
-        assert!(retry.is_empty(), "a retry needs a readable post-failure state");
+        assert_eq!(unverifiable.restore(), Restored::default());
+        assert!(!retry.is_empty(), "the readable file qualified for a retry");
+
+        fs::set_permissions(&config, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::write(&config, "model = \"z\"").unwrap();
+        assert_eq!(retry.restore(), Restored::default());
+        assert_eq!(fs::read_to_string(&config).unwrap(), "model = \"z\"");
         fs::remove_dir_all(&dir).unwrap();
     }
 

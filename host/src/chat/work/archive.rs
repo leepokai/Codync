@@ -93,6 +93,7 @@ pub fn bring_back(hub: &Hub, bot: &str, id: &str) -> Result<()> {
     if tasks.iter().any(|i| i.id == id) {
         return Ok(());
     }
+    let mut unreadable_settings = false;
     let thread = hub.store.restore_archived_task(bot, id, &tasks::key(bot), |tx, data| {
         let mut task: Task = serde_json::from_str(data)?;
         let thread = task.thread.clone();
@@ -100,7 +101,9 @@ pub fn bring_back(hub: &Hub, bot: &str, id: &str) -> Result<()> {
             let own = if tasks.iter().any(|t| t.thread.as_deref() == Some(thread)) {
                 Some(tasks::own_of(&tasks, thread))
             } else {
-                Store::archived_by_thread_in(tx, bot, thread)?
+                let (archived, skipped) = Store::archived_by_thread_in(tx, bot, thread)?;
+                unreadable_settings = skipped;
+                archived
                     .iter()
                     .find_map(|data| read(data))
                     .map(|last| tasks::own_of(std::slice::from_ref(&last), thread))
@@ -112,6 +115,13 @@ pub fn bring_back(hub: &Hub, bot: &str, id: &str) -> Result<()> {
         tasks.push(task);
         Ok((thread, serde_json::to_string(&tasks)?))
     })?;
+    if unreadable_settings {
+        analytics::capture(
+            hub,
+            Event::ThreadArchiveReadFailed,
+            Map::from_iter([("stage".into(), "restore_settings".into())]),
+        );
+    }
     if let Some(thread) = thread {
         super::follow_now(hub, bot, &tasks, &thread);
     }
@@ -221,6 +231,13 @@ fn delete_old_with(hub: &Arc<Hub>, decode: impl Fn(&str) -> serde_json::Result<T
         host_error!(hub, "couldn't delete old threads", category = "storage");
         return false;
     };
+    if expired.unreadable_owner {
+        analytics::capture(
+            hub,
+            Event::ThreadArchiveReadFailed,
+            Map::from_iter([("stage".into(), "expiry_owner".into())]),
+        );
+    }
     super::plain::forget_folders(&expired.tasks);
     super::plan::forget(&expired.tasks);
     super::worktree::leave(Some(hub), &expired.tasks);
@@ -791,6 +808,39 @@ mod tests {
                 Some("s1")
             );
         }
+    }
+
+    #[test]
+    fn a_restored_task_uses_readable_settings_after_a_damaged_archive_row() {
+        let hub = ended_thread(12);
+        hub.store.set_session(THREAD, Some("s1")).expect("a session");
+        let mut latest = tasks::load(&hub.store, "b1").remove(0);
+        super::super::age(&hub, "b1");
+        latest.id = "readable-settings".into();
+        latest.ended_at = latest.ended_at.map(|at| at + 1);
+        latest.setup.fast_mode = Some(true);
+        put(&hub, "b1", &[latest], &[]).expect("archive");
+        hub.store
+            .with_immediate(|tx| {
+                tx.execute(
+                    "INSERT INTO thread_archive(bot, task, thread, ended_at, data)
+                     SELECT bot, 'damaged', thread, ended_at + 1, x'ff' FROM thread_archive WHERE task = 'readable-settings'",
+                    [],
+                )?;
+                Ok(())
+            })
+            .expect("unreadable settings row");
+
+        hub.analytics.set_enabled(&hub.store, true).expect("enable test queue");
+        bring_back(&hub, "b1", "t1").expect("restore healthy task");
+        let events = crate::analytics::tests::drained(&hub);
+        let matching: Vec<_> = events.iter().filter(|event| event["event"] == "thread_archive_read_failed").collect();
+        assert_eq!(matching.len(), 1);
+        assert_eq!(matching[0]["properties"]["stage"], "restore_settings");
+        let restored = tasks::load(&hub.store, "b1").into_iter().find(|task| task.id == "t1").expect("back");
+        assert_eq!(restored.setup.fast_mode, Some(true));
+        assert_eq!(hub.store.bot(THREAD).expect("read").expect("thread").session_id.as_deref(), Some("s1"));
+        assert!(hub.store.archived_task("b1", "t1").expect("read").is_none());
     }
 
     #[test]

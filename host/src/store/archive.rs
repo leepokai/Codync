@@ -52,6 +52,7 @@ impl std::error::Error for UnparkError {}
 pub(crate) struct ExpiredArchive<T> {
     pub tasks: Vec<T>,
     pub threads: Vec<(String, Result<(), UnparkError>)>,
+    pub unreadable_owner: bool,
 }
 
 #[derive(serde::Deserialize)]
@@ -133,7 +134,12 @@ fn take_expired<T, E>(
             let task = data.map_err(|_| "storage").and_then(|data| decode(data).map_err(|_| "decode"));
             match task {
                 Ok(task) => {
-                    let bot: String = row.get(3)?;
+                    let Ok(bot) = row.get::<_, String>(3) else {
+                        tracing::warn!(category = "storage", "couldn't read an expired archived task's owner");
+                        kept_threads.extend(thread);
+                        result.unreadable_owner = true;
+                        continue;
+                    };
                     let archived = |id: &str| {
                         tx.query_row(
                             "SELECT EXISTS (SELECT 1 FROM thread_archive WHERE bot=?1 AND task=?2)",
@@ -309,7 +315,7 @@ impl Store {
     ) -> Result<ExpiredArchive<T>> {
         let mut c = self.db.locked();
         let mut tx = c.transaction()?;
-        let mut result = ExpiredArchive { tasks: Vec::new(), threads: Vec::new() };
+        let mut result = ExpiredArchive { tasks: Vec::new(), threads: Vec::new(), unreadable_owner: false };
         let mut failed = BTreeSet::new();
         let deferred = take_expired(&mut tx, before, &decode, &keep, &mut failed, &mut result)?;
         if deferred && !result.tasks.is_empty() {
@@ -340,13 +346,24 @@ impl Store {
 
     /// `bot`'s archived tasks `thread` worked, newest first.
     pub fn archived_by_thread(&self, bot: &str, thread: &str) -> Result<Vec<String>> {
-        Self::archived_by_thread_in(&self.db.locked(), bot, thread)
+        Ok(Self::archived_by_thread_in(&self.db.locked(), bot, thread)?.0)
     }
 
-    pub(crate) fn archived_by_thread_in(c: &Connection, bot: &str, thread: &str) -> Result<Vec<String>> {
+    pub(crate) fn archived_by_thread_in(c: &Connection, bot: &str, thread: &str) -> Result<(Vec<String>, bool)> {
         let mut st =
             c.prepare("SELECT data FROM thread_archive WHERE thread = ?1 AND bot = ?2 ORDER BY ended_at DESC")?;
-        Ok(st.query_map([thread, bot], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+        let mut rows = st.query([thread, bot])?;
+        let mut tasks = Vec::new();
+        let mut skipped = false;
+        while let Some(row) = rows.next()? {
+            if let Ok(data) = row.get(0) {
+                tasks.push(data);
+            } else {
+                tracing::warn!(category = "storage", "couldn't read an archived task's settings");
+                skipped = true;
+            }
+        }
+        Ok((tasks, skipped))
     }
 
     /// Moves thread bot `cfg` out of `bots` with its session, its transcript and everything else of it left as it
@@ -513,6 +530,48 @@ mod tests {
             assert!(s.unpark_thread(&shared.id).expect("restore parked thread").is_some());
             assert_eq!(s.bot(&shared.id).expect("read").unwrap().session_id.as_deref(), Some("s1"));
         }
+    }
+
+    #[test]
+    fn an_unreadable_archive_owner_leaves_other_threads_free_to_expire() {
+        let s = Store::open(std::path::Path::new(":memory:")).expect("store");
+        let kept = thread("thread-kept");
+        let expired = thread("thread-expired");
+        for cfg in [&kept, &expired] {
+            s.save_bot(cfg).expect("saved");
+            s.set_session(&cfg.id, Some(&cfg.id)).expect("session");
+            s.park_thread(cfg).expect("parked");
+        }
+        s.archive_tasks(
+            "b1",
+            &[
+                ("bad".into(), Some(kept.id.clone()), 5, "\"bad\"".into()),
+                ("shared".into(), Some(kept.id.clone()), 10, "\"shared\"".into()),
+                ("good".into(), Some(expired.id.clone()), 10, "\"good\"".into()),
+            ],
+        )
+        .expect("archived");
+        s.db.locked()
+            .execute("UPDATE thread_archive SET bot = x'ff' WHERE task = 'bad'", [])
+            .expect("unreadable owner");
+
+        let result = s
+            .drop_archived_before(20, |data| serde_json::from_str::<String>(data), |_, _, _| false)
+            .expect("expire readable rows");
+        assert!(result.unreadable_owner);
+        assert_eq!(result.tasks, ["good"]);
+        let [(id, deletion)] = result.threads.as_slice() else { panic!("expected one expired thread") };
+        assert_eq!(id, &expired.id);
+        assert!(deletion.is_ok(), "{deletion:?}");
+        assert_eq!(s.archived_task("b1", "good").expect("read"), None);
+        assert!(s.archived_task("b1", "shared").expect("read").is_some());
+        let damaged: i64 =
+            s.db.locked()
+                .query_row("SELECT count(*) FROM thread_archive WHERE task = 'bad'", [], |row| row.get(0))
+                .expect("kept damaged row");
+        assert_eq!(damaged, 1);
+        assert!(s.unpark_thread(&kept.id).expect("unpark").is_some());
+        assert_eq!(s.bot(&kept.id).expect("read").expect("kept bot").session_id.as_deref(), Some(kept.id.as_str()));
     }
 
     #[test]

@@ -410,6 +410,7 @@ pub enum Event {
     ThreadsDeleted,
     /// One failed retention cleanup attempt for an expired thread (`error`).
     ThreadExpiryFailed,
+    ThreadArchiveReadFailed,
     /// An app listed a page of older threads (`count`, `more`, `first`: the first page) (`olderThreads`).
     OlderThreadsListed,
     McpClientCreated,
@@ -803,6 +804,7 @@ impl Event {
             Self::WorkRecalled => "work_recalled",
             Self::ThreadsDeleted => "threads_deleted",
             Self::ThreadExpiryFailed => "thread_expiry_failed",
+            Self::ThreadArchiveReadFailed => "thread_archive_read_failed",
             Self::OlderThreadsListed => "older_threads_listed",
             Self::McpClientCreated => "mcp_client_created",
             Self::AccessMigrated => "access_migrated",

@@ -201,7 +201,8 @@ stops read-only files being truncated: stock Ubuntu 24.04 refuses bubblewrap, so
 home or project inside a temporary folder, which stays writable: `crate::sandbox::usable_in`),
 every agent plans in the user's folder under `PlanReadOnly` ([codync-sandbox](codync-sandbox.md)): the kernel refuses
 every write outside temp folders and the agent's own state, and nothing else holds it. The agent starts and works as
-its bot's does, in the bot's mode (never its read-only or `plan` mode), without the layers below: no read-only config
+its bot's does, in the bot's mode (never its read-only or `plan` mode; a bot in Antigravity's Turbo plans in its
+Default stand-in, as the launch flag is never given to a plan thread: `turbo_process_allowed`), without the layers below: no read-only config
 (1), no mode switch (2), and its permission requests reach the user as any thread's do, never answered by the gate (3)
 (`plan::sandboxed`; the owner's rule that Codync never answers an agent's requests for it). The hold is `sandbox` on
 the wire. A project inside a temporary folder can't be held there, so its plan works on a throwaway copy (4) in the

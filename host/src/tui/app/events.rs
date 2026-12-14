@@ -32,6 +32,21 @@ pub struct BotDeletionCheck {
     request: uuid::Uuid,
 }
 
+#[derive(Clone, Copy)]
+enum BotUpdate {
+    Live,
+    Snapshot,
+    CountedReplay(i64),
+}
+
+const fn legacy_alert(status: Status) -> Option<&'static str> {
+    match status {
+        Status::NeedsYou => Some("needs you"),
+        Status::Failed => Some("hit an error"),
+        Status::Idle | Status::Working => None,
+    }
+}
+
 fn chat_turn_started_at(bot: &Bot) -> Option<i64> {
     bot.started_at.filter(|&at| at > 0 && matches!(bot.status, Status::Working | Status::NeedsYou) && bot.works_here())
 }
@@ -140,6 +155,7 @@ impl App {
                 // The next connection may reach another host: nothing goes by this one's version.
                 self.host_version.clear();
                 self.notification_levels = false;
+                self.replayed_legacy_alerts.clear();
                 self.pending_legacy_toasts = None;
                 self.hello_retry = None;
                 for lookup in self.completion_lookups.values_mut() {
@@ -151,6 +167,7 @@ impl App {
                 }
             }
             Msg::Rewind(send_receipts) => {
+                self.replayed_legacy_alerts.clear();
                 if let Some(pending) = &mut self.pending_legacy_toasts {
                     pending.clear();
                 }
@@ -261,6 +278,7 @@ impl App {
             Some("hello") => {
                 self.replay_rev = v["rev"].as_i64().unwrap_or_default();
                 self.catch_up_left = v["catchUp"].as_u64();
+                self.replayed_legacy_alerts.clear();
                 if v["notificationLevels"] == true {
                     self.set_notification_support(true);
                 }
@@ -347,6 +365,7 @@ impl App {
         let recovering = self.replay_sends.is_some();
         let deleted = bot["deleted"] == true;
         let refreshing = !live && !deleted && self.replay_chats.is_some();
+        let mut update = if live { BotUpdate::Live } else { BotUpdate::Snapshot };
         if let Some(id) = bot["id"].as_str() {
             let bot_rev = rev.or_else(|| bot["rev"].as_i64());
             let deletion_rev = self.bot_deletions.get(id).copied();
@@ -366,6 +385,13 @@ impl App {
                 if deleted && let Some(rev) = bot_rev.filter(|&rev| Some(rev) < held_rev && Some(rev) > deletion_rev) {
                     self.check_older_bot_deletion(id, rev);
                 }
+                // The tail may confirm a catch-up alert without replacing the bot snapshot.
+                if catch_up_left == Some(0)
+                    && !deleted
+                    && let Some(rev) = bot_rev.filter(|&rev| held_rev == Some(rev) && Some(rev) > deletion_rev)
+                {
+                    self.confirm_replayed_legacy_alert(id, rev, bot);
+                }
                 return;
             }
             if deleted {
@@ -384,8 +410,14 @@ impl App {
                     return;
                 }
             }
+            if !live
+                && catch_up_left.is_some()
+                && let Some(rev) = bot_rev
+            {
+                update = BotUpdate::CountedReplay(rev);
+            }
         }
-        self.apply_bot_event(bot, live);
+        self.apply_bot_event(bot, update);
     }
 
     fn cancel_older_bot_deletion(&mut self, id: &str, rev: Option<i64>) {
@@ -501,6 +533,9 @@ impl App {
 
     fn set_notification_support(&mut self, native: bool) {
         self.notification_levels |= native;
+        if self.notification_levels {
+            self.replayed_legacy_alerts.clear();
+        }
         let Some(pending) = self.pending_legacy_toasts.take() else { return };
         if self.notification_levels {
             if !pending.is_empty() {
@@ -523,8 +558,8 @@ impl App {
         }
     }
 
-    fn apply_bot_event(&mut self, bot: &Value, live: bool) {
-        self.upsert_bot(bot, live);
+    fn apply_bot_event(&mut self, bot: &Value, update: BotUpdate) {
+        self.upsert_bot_update(bot, update);
         self.close_idle_work_page();
         self.memory_moved(bot);
     }
@@ -563,7 +598,7 @@ impl App {
                 && self.bots.get(&id).is_some_and(|held| held.rev == Some(rev))
                 && self.bot_deletions.get(&id).is_none_or(|&deleted| deleted < rev)
             {
-                self.apply_bot_event(&bot, false);
+                self.apply_bot_event(&bot, BotUpdate::Snapshot);
             }
             if self.stream_since == 0 {
                 self.replace_chat_window(&id, entries, &verified_sends);
@@ -796,6 +831,10 @@ impl App {
     }
 
     pub(super) fn upsert_bot(&mut self, v: &Value, live: bool) {
+        self.upsert_bot_update(v, if live { BotUpdate::Live } else { BotUpdate::Snapshot });
+    }
+
+    fn upsert_bot_update(&mut self, v: &Value, update: BotUpdate) {
         let Some(id) = v["id"].as_str() else { return };
         if v["deleted"].as_bool().unwrap_or(false) {
             self.remove_bot(id);
@@ -845,7 +884,7 @@ impl App {
         if let Some(old) = old {
             self.threads_ended(&old.work, &new.work);
             self.keep_details_cursor(&new.id, BotWork::of(Some(&old)));
-            self.notify_legacy_bot_change(&old, &new, live);
+            self.notify_legacy_bot_change(&old, &new, update);
         }
         self.follow_threads(&new.id);
         if let Some(replies) = self.legacy_replies.get_mut(id) {
@@ -860,16 +899,28 @@ impl App {
         }
     }
 
-    fn notify_legacy_bot_change(&mut self, old: &Bot, new: &Bot, live: bool) {
+    fn can_notify_legacy_bot(&self, bot: &Bot) -> bool {
+        !self.notification_levels
+            && self.notification_level != LevelPick::Off
+            && bot.notify
+            && !self.watching_chat(&bot.id)
+    }
+
+    fn notify_legacy_bot_change(&mut self, old: &Bot, new: &Bot, update: BotUpdate) {
         // A member's turn in a group is the group's: it alone says done / needs you.
-        if self.notification_levels
-            || self.notification_level == LevelPick::Off
-            || !new.notify
-            || self.watching_chat(&new.id)
+        let away = old.away().is_some() || new.away().is_some();
+        let alert = legacy_alert(new.status).filter(|_| !away && new.status != old.status);
+        if !self.notification_levels
+            && alert.is_some()
+            && let BotUpdate::CountedReplay(rev) = update
+            && Some(rev) > old.rev
         {
+            self.replayed_legacy_alerts.insert(new.id.clone(), (rev, new.status));
+        }
+        if !self.can_notify_legacy_bot(new) {
             return;
         }
-        let away = old.away().is_some() || new.away().is_some();
+        let live = matches!(update, BotUpdate::Live);
         if live
             && matches!(new.completion_reply, CompletionReply::Legacy)
             && new.status == Status::Idle
@@ -879,14 +930,7 @@ impl App {
         {
             self.toast_legacy(&new.id, format!("{} is done", new.name), Status::Idle);
         }
-        if away {
-            return;
-        }
-        let alert = match new.status {
-            Status::NeedsYou if old.status != Status::NeedsYou => "needs you",
-            Status::Failed if old.status != Status::Failed => "hit an error",
-            _ => return,
-        };
+        let Some(alert) = alert else { return };
         if live {
             self.toast_legacy(&new.id, format!("{} {alert}", new.name), new.status);
         } else if self.pending_legacy_toasts.is_none() {
@@ -894,9 +938,27 @@ impl App {
         }
     }
 
+    fn confirm_replayed_legacy_alert(&mut self, id: &str, rev: i64, live: &Value) {
+        let Some(&(_, status)) = self.replayed_legacy_alerts.get(id).filter(|&&(replayed, _)| replayed == rev) else {
+            return;
+        };
+        self.replayed_legacy_alerts.remove(id);
+        let Some(held) = self.bots.get(id) else { return };
+        if held.status == status
+            && held.works_here()
+            && self.can_notify_legacy_bot(held)
+            && super::bot::status(&live["status"]) == Some(status)
+            && live["workingChat"].as_str().is_none_or(|chat| chat == id)
+            && let Some(alert) = legacy_alert(status)
+        {
+            self.toast_legacy(id, format!("{} {alert}", held.name), status);
+        }
+    }
+
     fn remove_bot(&mut self, id: &str) {
         self.invalidate_scoped_modes_for(id);
         self.pending_bot_deletions.remove(id);
+        self.replayed_legacy_alerts.remove(id);
         if let Some(gone) = self.bots.remove(id) {
             self.threads_ended(&gone.work, &[]);
         }
@@ -1545,17 +1607,90 @@ mod tests {
 
     #[tokio::test]
     async fn legacy_bot_alerts_only_toast_for_live_transitions() {
-        for (status, toast) in [("needsYou", "Alpha needs you"), ("failed", "Alpha hit an error")] {
+        for (status, toast, catch_up) in
+            [("needsYou", "Alpha needs you", Some(1)), ("failed", "Alpha hit an error", None)]
+        {
             let mut app = test_app();
             app.notification_level = LevelPick::All;
             app.on_msg(completion_event("Alpha", 7, "working", None));
-            app.on_event(&json!({"type": "hello", "rev": 8, "catchUp": 1}));
+            app.on_event(&json!({"type": "hello", "rev": 8, "catchUp": catch_up}));
             app.on_msg(completion_event("Alpha", 8, status, None));
+            if catch_up.is_none() {
+                app.on_msg(completion_event("Alpha", 8, status, None));
+            }
+            app.on_msg(completion_event("Alpha", 9, status, None));
+            assert!(app.toasts.is_empty(), "replay and a later update that keeps its status stay quiet");
+
+            app.on_msg(completion_event("Alpha", 10, "working", None));
+            app.on_msg(completion_event("Alpha", 11, status, None));
+            assert_eq!(app.toasts.iter().map(|toast| toast.text.as_str()).collect::<Vec<_>>(), [toast]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_counted_catch_up_alert_toasts_once_from_its_live_copy() {
+        for (status, toast) in [("needsInput", "Alpha needs you"), ("error", "Alpha hit an error")] {
+            for hello_pending in [false, true] {
+                let mut app = test_app();
+                app.notification_level = LevelPick::Needed;
+                app.on_msg(completion_event("Alpha", 7, "working", None));
+                app.on_msg(Msg::Disconnected { since: 7 });
+                app.on_msg(Msg::Online);
+                app.on_event(&json!({"type": "hello", "rev": 10, "catchUp": 3}));
+                if !hello_pending {
+                    app.on_reply(After::Hello, Ok(json!({})));
+                }
+                app.on_event(&json!({"type": "icons"}));
+                app.on_msg(completion_event("Alpha", 8, status, None));
+                app.on_msg(completion_event("Beta", 10, "idle", None));
+                assert!(app.toasts.is_empty(), "snapshot alone stays quiet");
+                assert!(app.pending_legacy_toasts.as_ref().is_none_or(Vec::is_empty));
+
+                app.on_msg(completion_event("Alpha", 8, status, None));
+                if hello_pending {
+                    assert!(app.toasts.is_empty(), "wait for notification support");
+                    app.on_reply(After::Hello, Ok(json!({})));
+                }
+                assert_eq!(app.toasts.iter().map(|t| (t.text.as_str(), t.need)).collect::<Vec<_>>(), [(toast, true)]);
+
+                app.toasts.clear();
+                app.on_msg(completion_event("Alpha", 8, status, None));
+                assert!(app.toasts.is_empty(), "an already confirmed transition does not ring again");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_live_legacy_alert_superseded_by_the_bot_snapshot_stays_quiet() {
+        for status in ["needsInput", "error"] {
+            for latest in ["working", status] {
+                let mut app = test_app();
+                app.notification_level = LevelPick::All;
+                app.on_msg(completion_event("Alpha", 7, "working", None));
+                app.on_event(&json!({"type": "hello", "rev": 9, "catchUp": 1}));
+                app.on_msg(completion_event("Alpha", 9, latest, None));
+                app.on_msg(completion_event("Alpha", 8, status, None));
+                assert!(app.toasts.is_empty());
+                assert_eq!(app.bots["Alpha"].rev, Some(9), "the live tail cannot roll back the mirror");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_live_copy_respects_native_notifications_and_the_terminal_level() {
+        for (native, level) in [(true, LevelPick::All), (false, LevelPick::Off)] {
+            let mut app = test_app();
+            app.notification_level = LevelPick::All;
+            app.on_msg(completion_event("Alpha", 7, "working", None));
+            app.on_msg(Msg::Online);
+            app.on_event(&json!({"type": "hello", "rev": 8, "catchUp": 1}));
+            app.on_msg(completion_event("Alpha", 8, "needsYou", None));
+            app.on_msg(completion_event("Alpha", 8, "needsYou", None));
             assert!(app.toasts.is_empty());
 
-            app.on_msg(completion_event("Alpha", 9, "working", None));
-            app.on_msg(completion_event("Alpha", 10, status, None));
-            assert_eq!(app.toasts.iter().map(|toast| toast.text.as_str()).collect::<Vec<_>>(), [toast]);
+            app.notification_level = level;
+            app.on_reply(After::Hello, Ok(json!({"notificationLevels": native})));
+            assert!(app.toasts.is_empty(), "the queued copy does not bypass the hello or notification setting");
         }
     }
 

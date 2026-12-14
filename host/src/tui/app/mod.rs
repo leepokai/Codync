@@ -321,6 +321,8 @@ pub struct App {
     pub notification_level: crate::analytics::reported::LevelPick,
     /// The host filters by level and takes a bot's own.
     pub notification_levels: bool,
+    /// Counted catch-up transitions that need a matching live copy to toast.
+    replayed_legacy_alerts: HashMap<String, (i64, Status)>,
     /// Fallback toasts held while the connection's notification support is unknown.
     pending_legacy_toasts: Option<Vec<(String, String, Status)>>,
     hello_retry: Option<uuid::Uuid>,
@@ -453,6 +455,7 @@ impl App {
             thread_keep_days: None,
             notification_level: notify_level::saved(),
             notification_levels: false,
+            replayed_legacy_alerts: HashMap::new(),
             pending_legacy_toasts: None,
             hello_retry: None,
             workflows: false,

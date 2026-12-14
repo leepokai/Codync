@@ -210,7 +210,7 @@ pub struct Rest {
 }
 
 /// A status as the wire names it; none for one this terminal doesn't know.
-fn status(v: &Value) -> Option<Status> {
+pub(super) fn status(v: &Value) -> Option<Status> {
     match v.as_str()? {
         "idle" => Some(Status::Idle),
         "working" => Some(Status::Working),

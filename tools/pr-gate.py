@@ -29,7 +29,7 @@ A pull request into main (a release) also needs the iPhone's macOS checks, which
 (RELEASE_CHECKS): until each has passed on the head commit, the gate isn't settled. A `fix:` pull request into dev
 likewise needs its Prove check (.github/workflows/prove.yml). `proven` says that check saw the PR's tests fail without
 its fix (never for a PR that edits the check itself, PROVE_PATHS); --require-proven isn't ready without it.
-`infra_failing` names the failing checks whose job stopped downloading or installing, before its tests ran (kind()):
+`infra_failing` names the failing checks (and their job ids) whose job stopped downloading or installing, before its tests ran (kind()):
 the only failures a rerun may clear. `earlier_failures` lists the red jobs of the head's earlier run attempts, each
 with its kind, which a rerun turned green: `statusCheckRollup` shows only the latest attempt. Neither changes the
 exit code: a `test` failure among them is red until its root cause is fixed or shown to fail on dev too.
@@ -268,25 +268,28 @@ def job_kind(job):
 
 
 def infra_failing(rollup, failing):
-    """The failing checks that failed on infrastructure."""
+    """The failing checks that failed on infrastructure, each with its job: `gh run rerun --job <job>` reruns that job
+    alone, where `--failed` would also rerun the run's other failed jobs, test failures included."""
     out = []
     for c in rollup:
         job = JOB.search(c.get("detailsUrl") or "")
         if c.get("name") in failing and c.get("__typename") == "CheckRun" and job:
             if job_kind(gh("api", f"repos/{REPO}/actions/jobs/{job[1]}")) == "infra":
-                out.append(c["name"])
+                out.append({"check": c["name"], "job": int(job[1])})
     return out
 
 
 def earlier_failures(runs):
-    """The failed jobs of each run's attempts before its latest: a rerun that went green hides them from the rollup."""
+    """The failed jobs of each run's attempts before its latest: a rerun that went green hides them from the rollup.
+    An ADVISORY job's failure holds nothing (ci()), so an earlier one isn't listed either."""
     out = []
     for r in runs:
         for attempt in range(1, r.get("run_attempt", 1)):
             jobs = gh("api", f"repos/{REPO}/actions/runs/{r['id']}/attempts/{attempt}/jobs?per_page=100",
                       "--jq", ".jobs") or []
             out += [{"check": f"{r['name']} / {j['name']}", "run": r["id"], "attempt": attempt, "kind": job_kind(j)}
-                    for j in jobs if j.get("conclusion") in ("failure", "timed_out")]
+                    for j in jobs
+                    if j.get("conclusion") in ("failure", "timed_out") and (r["name"], j["name"]) not in ADVISORY]
     return out
 
 

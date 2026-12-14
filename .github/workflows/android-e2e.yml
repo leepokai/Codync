@@ -149,8 +149,8 @@ jobs:
       - name: Install the emulator and system image
         run: |
           for try in 1 2 3; do
-            # yes ends on SIGPIPE once sdkmanager exits, which pipefail would count as a failure.
-            (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator "system-images;android-36;google_apis;x86_64" > /dev/null && exit 0
+            # yes ends on SIGPIPE once sdkmanager exits: pipefail would count it as a failure, and its "Broken pipe" is noise.
+            (yes 2> /dev/null || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator "system-images;android-36;google_apis;x86_64" > /dev/null && exit 0
             # sleep-ok: the back-off before retrying a download that failed, which no event signals.
             [ "$try" -lt 3 ] && sleep 60
           done
@@ -243,8 +243,8 @@ jobs:
       - name: Install the emulator and system image
         run: |
           for try in 1 2 3; do
-            # yes ends on SIGPIPE once sdkmanager exits, which pipefail would count as a failure.
-            (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator "system-images;android-36;google_apis;x86_64" > /dev/null && exit 0
+            # yes ends on SIGPIPE once sdkmanager exits: pipefail would count it as a failure, and its "Broken pipe" is noise.
+            (yes 2> /dev/null || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator "system-images;android-36;google_apis;x86_64" > /dev/null && exit 0
             # sleep-ok: the back-off before retrying a download that failed, which no event signals.
             [ "$try" -lt 3 ] && sleep 60
           done

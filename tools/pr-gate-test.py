@@ -261,4 +261,32 @@ assert gate.kind(steps(), []) == "test"
 lost = note("The hosted runner: GitHub Actions 1000 lost communication with the server.")
 assert gate.kind(steps(), [lost]) == "test"
 assert gate.kind(steps("Install Maestro"), [lost]) == "test"
+
+
+def fake_gh(*args):
+    """GitHub's answers for infra_failing() and earlier_failures(): job 7 failed installing, job 8 in its tests."""
+    path = args[1]
+    if path.endswith("/annotations"):
+        return [exit1]
+    if path.endswith("/jobs/7"):
+        return {"id": 7, "steps": steps("Install Maestro")}
+    if path.endswith("/jobs/8"):
+        return {"id": 8, "steps": steps("Flows on an emulator")}
+    if "/attempts/1/jobs" in path:
+        return [{"id": 9, "name": "review", "conclusion": "failure", "steps": steps("Review")},
+                {"id": 8, "name": "flows", "conclusion": "failure", "steps": steps("Flows on an emulator")}]
+    raise AssertionError(path)
+
+
+gate.gh = fake_gh
+url = "https://github.com/leepokai/Codync/actions/runs/5/job/"
+rollup = [{**failed, "name": "shard 1", "detailsUrl": url + "7"}, {**failed, "name": "shard 2", "detailsUrl": url + "8"}]
+# Only the job that failed installing is named, with its id: a run-wide rerun would also rerun shard 2's tests.
+assert gate.infra_failing(rollup, ["shard 1", "shard 2"]) == [{"check": "shard 1", "job": 7}]
+# A review's earlier failure holds nothing (ADVISORY), so it isn't listed; a test job's is.
+assert gate.earlier_failures([{"id": 5, "name": "Claude review", "run_attempt": 2},
+                              {"id": 6, "name": "Android e2e", "run_attempt": 2}]) == [
+    {"check": "Claude review / flows", "run": 5, "attempt": 1, "kind": "test"},
+    {"check": "Android e2e / review", "run": 6, "attempt": 1, "kind": "test"},
+    {"check": "Android e2e / flows", "run": 6, "attempt": 1, "kind": "test"}]
 print("ok")

@@ -193,14 +193,19 @@ const fixedSleep = (src) => {
 /** The tool tests and fixtures: the ones that build scratch repositories. */
 const TOOL_TESTS = ['tools/**/*-test.mjs', 'tools/**/*-test.py', 'tools/**/*-fixture.mjs']
 const GIT_CALL = /(?:execFileSync|spawnSync|spawn|execFile)\(\s*['"]git['"]|\[\s*['"]git['"]/
-const CLEARS_GIT = /starts[Ww]ith\(['"]GIT_['"]\)/
+// The file deletes the GIT_* variables from its own environment (a filter that builds a copy clears nothing by itself).
+const CLEARS_GIT = /\bdelete process\.env\[|\bdel os\.environ\[|\bos\.environ\.pop\(/
+// An env that is the caller's own: `process.env`, a spread of it, or `os.environ`.
+const CALLER_ENV = /\benv\s*[:=]\s*(\{\s*\.\.\.process\.env\b|process\.env\b|(dict\()?os\.environ\b)/
 const IDENTITY_WRITE = /['"]config['"],\s*['"]user\.|git config (--\S+ )?user\./
-/** A git call with the caller's GIT_* variables (no env in the call, none cleared in the file), or a `config user.*` write. */
+/** A git call with the caller's GIT_* variables (none cleared in the file, and no env of its own or the caller's), or a
+ * `config user.*` write. */
 const toolTestGit = (src) => src.list(TOOL_TESTS).flatMap((file) => {
   const lines = src.read(file).split('\n')
   const clears = lines.some((line) => CLEARS_GIT.test(line))
   return lines.flatMap((line, i) => {
-    const inherits = !clears && GIT_CALL.test(line) && !/\benv\s*[:=]/.test(lines.slice(i, i + 3).join(' '))
+    const call = lines.slice(i, i + 3).join(' ')
+    const inherits = !clears && GIT_CALL.test(line) && (!/\benv\s*[:=]/.test(call) || CALLER_ENV.test(call))
     return inherits || IDENTITY_WRITE.test(line) ? [`${file}:${i + 1}:${line.trim()}`] : []
   })
 })

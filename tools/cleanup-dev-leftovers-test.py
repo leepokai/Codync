@@ -6,6 +6,7 @@ import importlib.util
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -152,6 +153,10 @@ picked = [d["name"] for d in mod.orphan_simulators([{"name": n} for n in names],
 assert picked == [f"Codync {task}"], picked
 gone_avds = mod.orphan_avds(["codync-gone", f"codync-{task}", f"codync-{kept_task}", "codync_api36", "codync_worktree", "codync-fix-x"], lambda name: name == kept_task)
 assert gone_avds == [f"codync-{task}"], gone_avds
+
+if sys.platform != "darwin":
+    print("cleanup-dev-leftovers: decision checks pass (process listing and the scratch repo are macOS only)")
+    sys.exit(0)
 
 # A process's name is its program's, even past the 16 characters macOS keeps of `comm`.
 with tempfile.TemporaryDirectory() as bin_dir:

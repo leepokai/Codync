@@ -114,6 +114,11 @@ try {
     ['tools/b/a-test.py', 'git = lambda *a: subprocess.run(["git", "-C", repo, *a], check=True)\n(repo / ".env").write_text("x")\n'],
     ['tools/a-test.mjs', "g('config', " + "'user.email', 't@t')\n"], // split, or this line is a finding itself
     ['tools/a-fixture.mjs', 'git(repo, "config", ' + '"user.name", "t")\n'],
+    // The caller's own environment, passed on or spread, or a file that only mentions the prefix, clears nothing.
+    ['tools/a-test.mjs', "execFileSync('git', ['-C', scratch, 'init'], { env: process" + ".env })\n"],
+    ['tools/a-test.mjs', "spawnSync('git', ['-C', scratch, 'init'], { env: { ...process" + ".env, X: '1' } })\n"],
+    ['tools/a-test.py', 'subprocess.run(["git", "-C", repo, "init"], env=os' + '.environ)\n'],
+    ['tools/a-test.mjs', "// keys that startsWith('GIT_')\nexecFileSync('git', ['-C', scratch, 'init'])\n"],
   ]) {
     write(file, text)
     check(names().includes('tool-test-git'), `flags ${text.split('\n')[0]}: ${names()}`)

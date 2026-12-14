@@ -181,18 +181,19 @@ private suspend fun AppStore.adoptHello(active: EncryptedChannel, hello: JsonObj
 internal suspend fun AppStore.consumeEvents(events: (Long) -> Flow<JsonObject>) {
     // A history reply after subscribing can be newer than a healthy stream's opening hello.
     val checkpoint = withContext(Dispatchers.IO) { requireNotNull(database).checkpoint() }
+    val knownThreadRevision = state.value.threadRevisionForHello
     try {
         collectMirrorEvents(events(checkpoint.since), ::decode, caughtUp = {
             val stream = UUID.randomUUID()
             mutableState.update { it.copy(historyStream = stream) }
-        }, apply = { applyEventBatch(it, checkpoint.historyRevision) })
+        }, apply = { applyEventBatch(it, checkpoint.historyRevision, knownThreadRevision) })
     } finally {
         mutableState.update { it.copy(historyStream = null) }
     }
 }
 
-private suspend fun AppStore.applyEventBatch(batch: List<MirrorEvent>, knownHistoryRevision: Long): Boolean {
-    val rewound = applyMirrorBatch(batch, knownHistoryRevision)
+private suspend fun AppStore.applyEventBatch(batch: List<MirrorEvent>, knownHistoryRevision: Long, knownThreadRevision: Long): Boolean {
+    val rewound = applyMirrorBatch(batch, knownHistoryRevision, knownThreadRevision)
     forgetSeenThreads(batch)
     // A reset emptied the roster. Check whether the open chat still exists before publishing it.
     if (rewound && state.value.selectedBot != null) loadRoster() else refresh()
@@ -216,6 +217,7 @@ private suspend fun AppStore.applyEventBatch(batch: List<MirrorEvent>, knownHist
 internal suspend fun AppStore.applyMirrorBatch(
     batch: List<MirrorEvent>,
     knownHistoryRevision: Long? = null,
+    knownThreadRevision: Long? = null,
     capture: (AnalyticsEvent) -> Unit = { Analytics.capture(it) },
 ): Boolean = commitMirrorUpdate {
     val (reset, startedOver) = withContext(Dispatchers.IO) {
@@ -226,7 +228,7 @@ internal suspend fun AppStore.applyMirrorBatch(
     if (startedOver) mutableState.update { it.forgettingOlderThreads() }
     val hello = batch.filterIsInstance<MirrorEvent.Hello>().lastOrNull()
     if (rewound || hello != null && state.value.artifacts.details.values.any { it.rev > hello.rev }) resetArtifacts()
-    if (rewound || hello != null) resetThreadHistoryIfNeeded(if (rewound) null else hello?.rev, capture)
+    if (rewound || hello != null) resetThreadHistoryIfNeeded(if (rewound) null else hello?.rev, knownThreadRevision, capture)
     rewound
 }
 

@@ -113,6 +113,35 @@ class ThreadChatItemsTest {
         assertEquals(state, state.receivingThreadEvents(listOf(event, MirrorEvent.ThreadEntryChanged("thread-1", removed))))
     }
 
+    @Test fun `removing an in flight receipt before a failed reply keeps its text and files`() {
+        val thread = "thread-1"
+        val task = "task-1"
+        val send = PendingSend("n1", "b", "Original", 40, expectedThreadId = thread,
+            files = listOf(OutgoingFile("report-path", "report.bin", 3)))
+        val receipt = entry("saved", 40, "user", data = buildJsonObject { put("clientNonce", send.nonce) }).copy(rev = 125)
+        val removed = receipt.copy(rev = 126, data = buildJsonObject { put("removed", true) })
+        val failed = send.copy(status = SendStatus.Failed, error = "The reply did not arrive.")
+        val state = AppState(Computer("fixture", "Studio", "fixture"), threadEntries = mapOf(thread to emptyList()))
+            .holdingThreadSend(task, send)
+        val observed = state.receivingThreadEvents(listOf(MirrorEvent.ThreadEntryChanged(thread, receipt)))
+        fun finish(current: AppState) = current.finishingThreadSend(task, send.nonce, state.threadHistoryEpoch,
+            ThreadSendOutcome.Failed(failed)).threadSends[task].orEmpty()
+
+        for (current in listOf(observed, observed.copy(threadEntries = emptyMap()))) {
+            val stillConfirmed = current.receivingThreadEvents(listOf(
+                MirrorEvent.ThreadEntryChanged(thread, removed.copy(rev = 124)),
+                MirrorEvent.ThreadEntryChanged(thread, removed.copy(id = "another-row")),
+                MirrorEvent.ThreadEntryChanged("another-thread", removed.copy(botId = "another-thread")),
+            ))
+            assertEquals(emptyList<PendingSend>(), finish(stillConfirmed))
+
+            val revoked = stillConfirmed.receivingThreadEvents(listOf(MirrorEvent.ThreadEntryChanged(thread, removed)))
+            assertEquals(listOf(failed), finish(revoked))
+            val confirmedAgain = revoked.receivingThreadEvents(listOf(MirrorEvent.ThreadEntryChanged(thread, receipt.copy(rev = 127))))
+            assertEquals(emptyList<PendingSend>(), finish(confirmedAgain))
+        }
+    }
+
     @Test fun `a chat already at its start can page past the restored catch-up`() = runBlocking {
         val bot = "b"
         val state = AppState(Computer("fixture", "Studio", "fixture"), selectedBot = bot,

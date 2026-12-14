@@ -24,9 +24,11 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -84,6 +86,43 @@ class RestoredHistoryTest {
         assertNull(state.value.threadSends[task])
         // sleep-ok: poll for attachment cleanup within the fixture timeout.
         withContext(Dispatchers.IO) { while (file.exists()) delay(10) }
+    }
+
+    @Test fun aThreadPageDuringSubscribeDoesNotLookLikeARestoreUntilTheNextStream() {
+        for (closed in listOf(false, true)) withStore(query = { page() }) {
+            val thread = "thread-1"
+            val existing = row(30, rev = 340).copy(botId = thread)
+            val newer = row(40, rev = 380).copy(botId = thread)
+            val live = row(41, rev = 351).copy(botId = thread)
+            watchThread(thread)
+            mutableState.update { it.copy(threadEntries = mapOf(thread to emptyList())) }
+            val epoch = state.value.threadHistoryEpoch
+            receiveThreadHistory(thread, epoch, listOf(existing))
+
+            withHistoryStream(350, 0, onSubscribe = {
+                receiveThreadHistory(thread, epoch, listOf(newer))
+                if (closed) closeThread(thread)
+            }) {
+                val caughtUp = state.first { it.historyStream != null }
+                assertEquals(epoch, caughtUp.threadHistoryEpoch)
+                assertEquals(if (closed) null else listOf(existing, newer), caughtUp.threadEntries[thread])
+                assertEquals(380L, caughtUp.threadHistoryRevision)
+            }
+
+            withHistoryStream(350, 0) { events ->
+                val restored = state.first { it.historyStream != null }
+                assertEquals(epoch + 1, restored.threadHistoryEpoch)
+                assertEquals(if (closed) null else emptyList<Entry>(), restored.threadEntries[thread])
+                assertEquals(0L, restored.threadHistoryRevision)
+                assertEquals(300L, restored.mirrorRevision)
+                if (!closed) {
+                    events.send(buildJsonObject {
+                        put("type", "threadEntry"); put("thread", thread); put("entry", WireJson.encodeToJsonElement(live))
+                    })
+                    state.first { it.threadEntries[thread] == listOf(live) }
+                }
+            }
+        }
     }
 
     @Test fun aRestoreAboveTheEventCursorDropsAnEditReadInAnOlderPage() {
@@ -529,9 +568,13 @@ class RestoredHistoryTest {
         }
     }
 
-    private suspend fun <T> AppStore.withHistoryStream(head: Long, count: Int, test: suspend (Channel<JsonObject>) -> T): T = coroutineScope {
+    private suspend fun <T> AppStore.withHistoryStream(
+        head: Long, count: Int, onSubscribe: suspend () -> Unit = {}, test: suspend (Channel<JsonObject>) -> T,
+    ): T = coroutineScope {
         val events = Channel<JsonObject>(Channel.UNLIMITED)
-        val stream = launch { consumeEvents { events.receiveAsFlow() } }
+        val stream = launch {
+            consumeEvents { flow { onSubscribe(); emitAll(events.receiveAsFlow()) } }
+        }
         try {
             events.send(buildJsonObject { put("type", "hello"); put("hostId", "same-host"); put("rev", head); put("catchUp", count) })
             test(events)

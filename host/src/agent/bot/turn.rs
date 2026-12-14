@@ -152,10 +152,8 @@ impl Actor {
         self.task_source = work::source_at_turn_start(&self.hub, &self.cfg);
         if self.cfg.is_thread() {
             *self.thread_turn.locked() = Some(Arc::new(()));
-            // An app's thread is held to its ceiling. A group chat's ceiling is its room turn's (another computer's
-            // request), set as the queue took the turn: not to be overwritten here.
-            if !self.cfg.is_group_chat() {
-                self.hub.ceilings.set(&self.cfg.id, work::access_of(&self.hub, &self.cfg));
+            if self.hold_to_ceiling() {
+                analytics::app_thread_held_to_ask(&self.hub, &self.cfg.backend);
             }
             // A run worked as a thread: its session's setup ends by the routine's time limit too, where the box's
             // timer (`work::sources::watch`) only reaches a turn that began. Any other task has none.
@@ -164,6 +162,18 @@ impl Actor {
                 _ => None,
             };
         }
+    }
+
+    /// Holds an app's thread to its ceiling (`work::ceiling_of`) for the agent and folder it has now; whether it was
+    /// held to Ask for want of the sandbox. A group chat's ceiling is its room turn's (another computer's request), set
+    /// as the queue took the turn: not overwritten here.
+    pub(super) fn hold_to_ceiling(&self) -> bool {
+        if !self.cfg.is_thread() || self.cfg.is_group_chat() {
+            return false;
+        }
+        let (access, held_to_ask) = work::ceiling_of(&self.hub, &self.cfg);
+        self.hub.ceilings.set(&self.cfg.id, access);
+        held_to_ask
     }
 
     /// Starts a turn in `lane` for the given user entries (none for a hidden turn).

@@ -729,14 +729,57 @@ async fn a_reply_the_room_stopped_waiting_for_still_reaches_its_sender() {
     };
     let read = |text: &str| f.prompts_of("a").iter().any(|prompt| prompt.contains(text));
     // The sender's turn there runs on, past the room's patience.
-    send_reply(&f.hub, "a", Some(&conversation.id), reply("r1", "BLOCK on this one"));
+    send_reply(&f.hub, "a", Some(&conversation.id), None, reply("r1", "BLOCK on this one"));
     f.until(|| read("BLOCK on this one")).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     // The next reply's turn waits behind it, longer than the room waits for it.
-    send_reply(&f.hub, "a", Some(&conversation.id), reply("r2", "pong from c"));
+    send_reply(&f.hub, "a", Some(&conversation.id), None, reply("r2", "pong from c"));
     tokio::time::sleep(Duration::from_millis(500)).await;
     std::fs::write(f.dir.join("a").join("release"), "").unwrap();
     f.until(|| read("pong from c")).await;
+    f.shutdown().await;
+}
+
+/// A routine run's answer that a network rule holds to a ceiling goes to the chat as before, whose reply turn works
+/// under it; the run's thread is only told where it went, never given the answer.
+#[tokio::test]
+async fn a_runs_answer_under_a_ceiling_goes_to_the_chat() {
+    let f = Fixture::new();
+    let thread = BotConfig { thread_of: Some("a".into()), ..f.hub.store.bot("a").unwrap().unwrap().config };
+    let thread = BotConfig { id: "thread-r".into(), ..thread };
+    f.hub.store.save_bot(&thread).unwrap();
+    let run = json!([{"id": "r", "title": "Nightly", "brief": "x", "status": "working", "order": 1, "createdAt": 0,
+        "startedAt": 1, "thread": "thread-r", "source": {"kind": "routine", "id": "n", "run": "n1"}}]);
+    f.hub.store.kv_set("work.a", &run.to_string()).unwrap();
+    let reply = BotReply { outcome: Ok("SECRET pong".into()), ..BotReply::with_access(Access::Ask) };
+    send_reply(&f.hub, "a", None, Some("r"), reply);
+    let told = || -> Vec<String> {
+        let history = f.hub.store.history("thread-r", i64::MAX, 20).unwrap();
+        history.iter().filter_map(|e| e.data["text"].as_str().map(str::to_owned)).collect()
+    };
+    f.until(|| !told().is_empty()).await;
+    let told = told();
+    assert!(told.iter().any(|t| t.contains("went to your chat")), "{told:?}");
+    assert!(!told.iter().any(|t| t.contains("SECRET")), "the run never reads it: {told:?}");
+    f.shutdown().await;
+}
+
+/// A routine run's request the recipient can't take (its actor has gone) is refused in the run's own tool call, and
+/// the run waits for no answer to it: nothing would ever come.
+#[tokio::test]
+async fn a_runs_refused_request_leaves_it_waiting_for_nothing() {
+    let f = Fixture::new();
+    let thread = BotConfig { thread_of: Some("a".into()), ..f.hub.store.bot("a").unwrap().unwrap().config };
+    let thread = BotConfig { id: "thread-r".into(), ..thread };
+    f.hub.store.save_bot(&thread).unwrap();
+    let run = json!([{"id": "r", "title": "Nightly", "brief": "x", "status": "working", "order": 1, "createdAt": 0,
+        "startedAt": 1, "thread": "thread-r", "source": {"kind": "routine", "id": "n", "run": "n1"}}]);
+    f.hub.store.kv_set("work.a", &run.to_string()).unwrap();
+    f.hub.team.start_turn("thread-r", 0);
+    f.hub.stop_actor("b");
+    let sent = call(&f.hub, "a", "thread-r", "message_bot", &json!({"botId": "b", "message": "ping"}));
+    assert!(sent.is_err_and(|e| e.to_string().contains("isn't running")));
+    assert!(!crate::chat::work::run_reply::waits(&f.hub, "thread-r"), "it waits for nothing");
     f.shutdown().await;
 }
 
@@ -765,7 +808,7 @@ async fn a_reply_is_kept_until_the_turn_that_reads_it_starts() {
         access: Access::Allow,
         entry: Some(notice.id.clone()),
     };
-    send_reply(&f.hub, "a", Some(&conversation.id), reply);
+    send_reply(&f.hub, "a", Some(&conversation.id), None, reply);
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(f.hub.store.kv_get(&relaying_key(&notice.id)).is_some(), "its turn hasn't started");
     std::fs::write(f.dir.join("a").join("release"), "").unwrap();

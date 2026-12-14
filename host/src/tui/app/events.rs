@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
-use crate::analytics::reported::LevelPick;
+use crate::analytics::reported::{LevelPick, Reported};
 use crate::api::CATCH_UP_PER_BOT;
 
 use super::bot::CompletionReply;
@@ -475,7 +475,13 @@ impl App {
     fn set_notification_support(&mut self, native: bool) {
         self.notification_levels |= native;
         let Some(pending) = self.pending_legacy_toasts.take() else { return };
-        if self.notification_levels || self.notification_level == LevelPick::Off {
+        if self.notification_levels {
+            if !pending.is_empty() {
+                self.track(Reported::TuiLegacyToastSuppressed);
+            }
+            return;
+        }
+        if self.notification_level == LevelPick::Off {
             return;
         }
         for (bot, text, need) in pending {

@@ -55,6 +55,7 @@ pub enum Reported {
         stage: ThreadRetryStage,
         reason: ThreadRetryBlock,
     },
+    TuiLegacyToastSuppressed,
     OnboardingCompleted {
         #[serde(skip_serializing_if = "Option::is_none")]
         signed_in: Option<bool>,

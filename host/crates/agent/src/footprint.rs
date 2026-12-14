@@ -255,6 +255,14 @@ pub fn sandbox_gap(backend: &str) -> Option<&'static str> {
         // `devin acp` relays its session to the daemon `devin` commands share when its settings say so, which a
         // run started outside the sandbox may have left running.
         "devin" => Some("Devin can run its sessions in its shared daemon, a background process the sandbox can't hold"),
+        // Its `create_thread` starts a thread on an Amp runner the user started, through ampcode.com.
+        "amp" => Some("Amp can start threads on an Amp runner, a background process the sandbox can't hold"),
+        // `connectToIde` (on by default) runs builds, tests and renames in a running JetBrains IDE.
+        "junie" => Some("Junie can work through a running JetBrains IDE, which the sandbox can't hold"),
+        // Its notebook tools run cells on any Jupyter server already running.
+        "cortex" => {
+            Some("Cortex Code runs notebooks on a Jupyter server already running, which the sandbox can't hold")
+        }
         _ => None,
     }
 }
@@ -302,7 +310,9 @@ mod tests {
     fn an_agent_whose_tools_run_in_a_shared_daemon_has_a_sandbox_gap() {
         assert!(sandbox_gap("hermes").is_some());
         assert!(sandbox_gap("cline").is_some());
-        assert!(sandbox_gap("devin").is_some());
+        for gap in ["devin", "amp", "junie", "cortex"] {
+            assert!(sandbox_gap(gap).is_some(), "{gap}");
+        }
         for held in [
             "claude",
             "codex",

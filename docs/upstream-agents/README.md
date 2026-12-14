@@ -30,6 +30,9 @@ qwen-code 0.26.5.
 | Cursor | [cursor.md](cursor.md) |
 | Cline | [cline.md](cline.md) |
 | Devin CLI | [devin.md](devin.md) |
+| Amp | [amp.md](amp.md) |
+| Junie | [junie.md](junie.md) |
+| Cortex Code | [cortex-code.md](cortex-code.md) |
 | CodeBuddy and WorkBuddy | [codebuddy-workbuddy.md](codebuddy-workbuddy.md) |
 | Antigravity | [antigravity.md](antigravity.md) |
 | DeepSeek Harness | [deepseek-harness.md](deepseek-harness.md) |

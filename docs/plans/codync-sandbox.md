@@ -210,9 +210,19 @@ command can't be checked: the host knows nothing of what they write or start.
 | Cursor | Unverified: its CLI speaks Cursor's own protobuf RPC to Cursor's backend, which the scripted model can't stand in for | — |
 | WorkBuddy, Doubao | Unverified: WorkBuddy ships only inside its desktop app; Doubao isn't in the upstream check ([doubao.md](../upstream-agents/doubao.md)) | — |
 | Auggie, Mistral Vibe, Kiro, Qoder, CodeBuddy, MiniMax Code, Poolside | Unverified, no turn run (no sign-in): their source or bundle runs ACP tools in the agent's own process tree. Poolside with its own sandbox on runs commands in a Docker container through the host's daemon | Read 2026-12-14 (macOS process runs to `session/new` where they got that far) |
-| Amp, Junie, Cortex Code | Unverified, can reach work outside the sandbox in some setups: Amp's `create_thread` on an Amp runner the user started (through ampcode.com); Junie's link to a running JetBrains IDE (`connectToIde`, on by default, paired in the IDE); Cortex Code's notebooks on a Jupyter server already running | Read 2026-12-14 (bundles, bytecode, docs) |
+| Amp, Junie, Cortex Code | Gap, never sandboxed (the owner's call: these can hand work to a process outside the sandbox in common setups): Amp's `create_thread` on an Amp runner the user started (through ampcode.com); Junie's link to a running JetBrains IDE (`connectToIde`, on by default, paired in the IDE); Cortex Code's notebooks on a Jupyter server already running | Read 2026-12-14 (bundles, bytecode, docs); `sandbox_gap` |
 | Factory Droid | Unverified: not looked at (its launch is `exec --output-format acp-daemon`) | — |
 | Any custom-command agent | Unverified: can't be checked | — |
+
+**What the sandbox doesn't hold, for every agent.** It limits files, not what a plan's agent can reach on the
+computer. Loopback network is open (macOS has no network rules; Landlock limits only TCP, and only on Linux 6.7+), so
+the agent can talk to any server already running there: a Gradle or Kotlin daemon, a Jupyter server, an IDE's local
+port, a dev server. Unix sockets are reachable inside writable folders on macOS, the temporary folders included
+(tmux's `/tmp/tmux-<uid>`, an Amp runner's control socket), and anywhere under Landlock; only the container daemons'
+sockets are hidden (not under Landlock). Something the user started outside the sandbox and that takes work over one
+of these runs that work outside it. The owner chose (2026-12-14) to list agents that do this by design as gaps and to
+state the limit, not to block loopback: that would break local models (Ollama, LM Studio) and local HTTP MCP servers,
+and Landlock can't do it.
 
 The check also found what an agent writes that its footprint didn't list (it then failed to start in the sandbox):
 Kilo's XDG folders and `~/.local/state/kilo-sandbox-policy`, goose's XDG data and state, Kimi Code's `~/.kimi-code`.

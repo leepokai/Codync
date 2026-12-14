@@ -91,15 +91,19 @@ export function FallbacksRow({ draft, bot, onChange, threads = false }: { draft:
     setIds((all) => all.filter((x) => x !== id))
     update((l) => l.filter((_, j) => j !== at))
   }
+  // An order of the rows as they are: one taken before the list changed elsewhere (another device's save while a row
+  // was held) would drop or lose steps.
+  const covers = (order: string[]) => order.length === ids.length && order.every((id) => ids.includes(id))
   // Rows in their new order, the steps with them; only a drop or a key press that changed it lands here.
   const reorder = (next: string[], via: ReorderVia) => {
+    if (!covers(next)) return
     const from = next.map((id) => ids.indexOf(id))
     setIds(next)
     update((l) => from.map((j) => l[j]).filter((f) => f !== undefined))
     analytics.track({ event: 'fallback_reordered', via })
   }
   const drag = useDragOrder(reorder)
-  const shown = drag.order ?? ids
+  const shown = drag.order && covers(drag.order) ? drag.order : ids
   const now = Date.now()
   return (
     <VStack gap={8} className={threads ? 'fade-in' : undefined}>

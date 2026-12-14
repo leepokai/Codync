@@ -18,8 +18,9 @@ const fire = (type: string, props: Record<string, unknown> = {}) => target.dispa
 /** Whether a click now reaches the page (`false`: the drag swallowed it). */
 const clickGetsThrough = () => fire('click')
 const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0))
-const press = (handlers: PointerDragHandlers) =>
-  pointerDrag(handlers).onPointerDown({ button: 0, clientX: 0, clientY: 0, metaKey: false, ctrlKey: false, shiftKey: false } as never)
+/** A press on the held element, or (`inside: false`) in a portal it renders, whose events reach it through React. */
+const press = (handlers: PointerDragHandlers, inside = true) =>
+  pointerDrag(handlers).onPointerDown({ button: 0, clientX: 0, clientY: 0, metaKey: false, ctrlKey: false, shiftKey: false, target: {}, currentTarget: { contains: () => inside } } as never)
 
 function recorder() {
   const calls: string[] = []
@@ -47,6 +48,15 @@ test('a press only becomes a drag past a few points, then reports moves and the 
   // Nothing listens after the release.
   fire('pointermove', { clientX: 0, clientY: 40 })
   assert.equal(calls.length, 3)
+})
+
+test('a press in a portal the element renders is not a drag', () => {
+  const { calls, handlers } = recorder()
+  press(handlers, false)
+  fire('pointermove', { clientX: 0, clientY: 10 })
+  fire('pointerup')
+  assert.deepEqual(calls, [])
+  assert.equal(classes.has('pointer-dragging'), false)
 })
 
 test('a click without travel is not a drag', () => {

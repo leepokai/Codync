@@ -12,10 +12,13 @@ export function useDragOrder(commit: (ids: string[], via: ReorderVia) => Promise
   const [held, setHeld] = useState<string | null>(null)
   // A drag's handlers are the ones from when it was pressed: they read the order here, not from that render.
   const moving = useRef<string[]>([])
+  // A drop saves through the latest `commit`, which knows the list as it is now (it may have changed while held).
+  const latest = useRef(commit)
+  latest.current = commit
   const save = (next: string[], via: ReorderVia) => {
     setOrder(next)
     // A later move keeps its own order on screen until its own answer.
-    void Promise.resolve(commit(next, via)).finally(() => setOrder((current) => (current === next ? null : current)))
+    void Promise.resolve(latest.current(next, via)).finally(() => setOrder((current) => (current === next ? null : current)))
   }
   /** Row `id`'s handlers, `ids` the order shown now. */
   const handlers = (ids: string[], id: string) => ({

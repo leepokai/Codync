@@ -119,9 +119,12 @@ struct FallbackList: View {
         .interactiveDismissDisabled(drag != nil)
         .sensoryFeedback(.impact, trigger: drag?.held) { _, held in held != nil }
         .sensoryFeedback(.selection, trigger: drag?.order) { old, new in old != nil && new != nil }
-        // The form reset elsewhere: its rows start afresh.
+        // The form reset elsewhere (another device's save too): its rows start afresh, and a row held now is let go
+        // where it was, so its drop can't reorder the old rows over the new list.
         .onChange(of: fallbacks.count) { _, count in
-            if ids.count != count { ids = (0..<count).map { _ in UUID() } }
+            guard ids.count != count else { return }
+            ids = (0..<count).map { _ in UUID() }
+            drag = nil
         }
         .codyncSheet(isPresented: $explaining) { FallbackInfoSheet() }
         .codyncSheet(isPresented: $explainingLogins) {

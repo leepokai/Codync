@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { api, attach, openDetails } from './sandbox.ts'
+import { api, attach, hostAuth, openDetails, sandbox } from './sandbox.ts'
 
 type Fallback = { backend: string }
 
@@ -66,6 +66,40 @@ test('fallbacks are dragged or moved with the keyboard into another place', asyn
     await page.mouse.up()
     await expect(rows.nth(0).locator('.model-picker-field')).toContainText('Codex')
     expect(await saved()).toEqual(['codex', 'gemini', 'grok'])
+
+    // Drag-selecting in a row's model panel (a portal inside the row) lifts nothing.
+    await rows.nth(0).locator('.model-picker-field').click()
+    const search = page.locator('.model-picker .model-picker-search')
+    const field = await search.boundingBox()
+    if (!field) throw new Error('model panel not laid out')
+    await page.mouse.move(field.x + 10, field.y + field.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(field.x + 60, field.y + field.height / 2, { steps: 6 })
+    await expect(panel.locator('.fallback-row.held')).toHaveCount(0)
+    await page.mouse.up()
+    await expect(page.locator('.model-picker')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.model-picker')).toHaveCount(0)
+
+    // The list changing elsewhere while a row is held (another device took one out) keeps the rest when it's let go.
+    await page.mouse.move(box.x + 4, box.y + 4)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 4, box.y + 20, { steps: 4 })
+    await expect(held).toHaveClass(/held/)
+    // Another device's save: straight to the host, not through this window.
+    const added = await fetch(`http://127.0.0.1:${sandbox().port}/api/updateBot`, {
+      method: 'POST',
+      headers: { ...hostAuth(), 'content-type': 'application/json' },
+      body: JSON.stringify({ id: bot.id, fallbacks: ['codex', 'gemini'].map((backend) => ({ backend, model: null, modelOptions: {} })) }),
+    })
+    expect(added.ok).toBe(true)
+    await expect(rows).toHaveCount(2)
+    await page.mouse.move(box.x + 4, box.y + 120, { steps: 8 })
+    await page.mouse.up()
+    await expect(rows).toHaveCount(2)
+    // eslint-disable-next-line no-restricted-syntax -- checks a save does NOT come: the form autosaves 600 ms after a change
+    await page.waitForTimeout(1000)
+    expect(await saved()).toEqual(['codex', 'gemini'])
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

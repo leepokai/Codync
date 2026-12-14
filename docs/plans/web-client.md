@@ -10,8 +10,9 @@ real machine, their logins, files and processes, and a tab that closes stops the
 try-it demo ([Try-it demo](#try-it-demo-separate-option)).
 
 Sources of truth this plan relies on: [desktop app](../architecture/desktop-app.md),
-[overview](../architecture/overview.md), [connections](../architecture/connections.md),
-[remote relay](../reference/remote-relay.md) (§3 keys, §4.2 account access, §5 Codync-Sig, §6 channel, §7 relay),
+[overview](../architecture/overview.md),
+[remote relay](../reference/remote-relay.md) (§3 keys, §4 pairing and account access, §5 Codync-Sig, §6 channel and
+§6.6 method permissions, §7 relay, §8.4 pairing codes),
 [compatibility](../reference/compatibility.md), [analytics](../features/analytics.md),
 [environments and deployment](../guides/environments-and-deployment.md).
 
@@ -40,9 +41,10 @@ The web client is **the desktop renderer with a third bridge**, not a new app:
 | Device key | `src/renderer/web/device-key.ts`: a non-extractable Ed25519 `CryptoKey` in IndexedDB |
 | Platform | `CodyncBridge.platform` gains `'web'`; views branch on it where a feature has no browser equivalent |
 
-Every computer is reached the same way: the relay channel. The browser has no loopback host (an `https` page can't
-use the host's bearer API, which has no CORS by design) and no direct route (LAN `ws://` addresses are mixed content
-and private-network requests from a public origin are blocked). So the renderer's computer list in the web build is
+Every computer is reached the same way in the MVP: the relay channel. The browser has no loopback host (an `https`
+page can't use the host's bearer API, which has no CORS by design), and LAN `ws://` addresses are mixed content from
+an `https` page. A direct `wss://` route to a computer with an HTTPS address (`CODYNC_EXTERNAL_URL`, Tailscale HTTPS)
+would work and can come later. So the renderer's computer list in the web build is
 the account's computers (`GET /v1/computers`), each attached through `channel` once this browser has access.
 
 ### `window.codync` in the browser
@@ -53,7 +55,8 @@ the account's computers (`GET /v1/computers`), each attached through `channel` o
 | `host.*` (local host: snapshot, install, restart, call, stream) | No local host: `snapshot` answers a fixed `notInstalled` the web build never shows; `install`/`restart` absent. Views hide local-host recovery on `'web'` |
 | `channel.call`, `channel.stream`, `channel.onPresence` | Same `RelayChannel`, socket from the browser's `WebSocket` (auth in the URL, see [Cloud changes](#cloud-changes)) |
 | `account.*` | Clerk JS: sign-in by redirect (Apple, Google, GitHub), `token()` from the session; `deleteAccount` through Clerk |
-| `cloud.request`, `cloud.requestAccess` | `fetch` to the cloud's `/v1` with the Clerk JWT and Codync-Sig from the WebCrypto key |
+| `cloud.request` | `fetch` to the cloud's `/v1` with the Clerk JWT and Codync-Sig from the WebCrypto key |
+| `cloud.requestAccess` | Codync Cloud computers only, as now. The user's own computers need the phone's flow (commit, wait for the host's nonce, reveal, show the 6-digit code): renderer logic over `cloud.request`, ported from the iPhone, since `requestAccess` returns only a status |
 | `speech.*` | `available: false` in the MVP; calls use OpenAI / Gemini on the user's key, as on Linux (later: Web Speech API) |
 | `ssh` | Not supported (no sockets in a browser) |
 | `notifications.*` | Later: the Notification API while the tab is open; `supported: false` in the MVP. Web Push needs a push service of the relay's own, out of scope |
@@ -62,15 +65,26 @@ the account's computers (`GET /v1/computers`), each attached through `channel` o
 | `artifacts.show/openInBrowser`, `previews.*` | Artifact HTML and PDFs in a sandboxed `<iframe sandbox>` with a `blob:` URL (no `allow-same-origin`), so they never run on the app's origin |
 | `files.begin/write/finish/cancel` | Downloads through the File System Access API where present, else a `Blob` + `<a download>` |
 | `app.attended/onAttended` | `document.visibilityState` + focus (keeps the channel rule: open only while someone looks) |
-| `app.reportError` | Straight to PostHog error tracking (no host to relay it), only while the account's last host said sharing is on |
+| `app.reportError` | Straight to PostHog error tracking (no host to relay it), under this browser's own analytics setting ([PostHog events](#posthog-events)) |
 | `app.openExternal`, `app.copy` | `window.open(url, '_blank', 'noopener')`, `navigator.clipboard.writeText` |
 | `app.pickFiles`, `app.readClipboardFiles` | `<input type=file>`, `navigator.clipboard.read()` |
 | `app.pickExport`, `app.saveExport` (bot export zips by local path) | Not supported (paths on this computer); hidden on `'web'` |
-| `app.setTraySummary`, `showWindow`, `onCommand`, `remoteKeyboard` | No-ops (no tray, no app menu); keyboard shortcuts stay in the page |
+| `app.setTraySummary`, `showWindow`, `remoteKeyboard` | No-ops (no tray, no app menu) |
+| `app.onCommand` | Fed by the page's own key handler: what the app menu sends on the desktop (find, search, toggle sidebar and details, text size, new bot) comes from the same shortcuts in the page, minus the ones the browser keeps for itself |
 | `app.resetAllData` | Clears this origin's IndexedDB and `localStorage`, `forgetDevice` first |
 | `app.setLaunchAtLogin`, `showInDock`, `screenAgentState`, `setScreenAgent`, `syncScreenAgent`, `openSettings` | Not supported; their settings rows hidden on `'web'` |
 | `app.appearance`, `setAppearance` | `localStorage` + `prefers-color-scheme` |
 | `app.authenticate` | Not needed: Clerk redirects back to the page itself |
+
+**Host methods the renderer calls that a device can't.** §6.6 keeps some methods to `Caller::Local` (loopback with
+the token); the host refuses them from any device. The renderer calls `pairing`, `pairingRequests`, `decidePairing`,
+`devices`, `revokeDevice`, `accessRequests`, `decideAccessRequest`, `claimSign`, `unclaim`, `cloudStatus`,
+`setCloud`, `setCloudUrl`, `setAssistants`, `mcpClientCreate`, `mcpClientUpdate`, `setAccessRules`,
+`setScreenEnabled` and `track`. They are the computer's own screens (show a QR, approve devices, join an account,
+cloud and assistant settings, outside apps' MCP clients, access rules, remote screen on or off): hidden on `'web'`
+for every computer, done on the computer itself; `track` is replaced by direct events. None needs a host change.
+The events subscription sends `client: "web"`: not a phone, so the host keeps sending pushes to the user's phones
+while a tab is open (`PhoneClientGuard` counts only `ios` and `android`).
 
 Not on the web, by design: installing or controlling a host, SSH, Codync Screen and remote screen *of this computer*
 (computer use runs on the host, so bots' computer use on the target computer still works), local file paths, the
@@ -94,8 +108,8 @@ Feasible, with one shared file:
 - Checked against `docs/reference/fixtures/remote-relay-vectors.json` in `node --test`, as today, plus one Playwright
   check that the browser build completes a handshake against a local cloud and host.
 
-WebCrypto Ed25519 is in Chrome 137+, Safari 17+ and Firefox 129+; an older browser gets a "use a newer browser" page
-rather than a fallback key it could export.
+WebCrypto Ed25519 is in current Chrome, Safari and Firefox (the versions are checked against MDN when building); a
+browser without it gets a "use a newer browser" page rather than a fallback key it could export.
 
 ## Pairing, sign-in and the device key
 
@@ -105,10 +119,14 @@ rather than a fallback key it could export.
 - **One device per browser profile.** After sign-in the bridge loads or makes the key for that account
   (IndexedDB database `codync-device`, one record per `userId`, `extractable: false`), registers it with
   `POST /v1/devices` (`platform: "web"`, name "Chrome on macOS"), and lists the account's computers.
-- **Access per computer is the account flow (§4.2 B)**: *Ask for access* shows the 6-digit code; the user confirms it
-  on the computer (desktop app or `codync-host access approve`). A Codync Cloud computer approves by itself
-  (`requestAccess`), as for the desktop. No QR: a browser on the same computer has nothing to scan, and a phone-style
-  scan adds nothing the code check doesn't. The *Ask for access* screen is ported from the iPhone's.
+- **Access per computer, MVP: the account flow (§4.2 B)**: *Ask for access* shows the 6-digit code; the user confirms
+  it on the computer (desktop app or `codync-host access approve`). A Codync Cloud computer approves by itself
+  (`requestAccess`), as for the desktop. The *Ask for access* screen is ported from the iPhone's.
+- **Later: the short pairing code** (§8.4). `codync-host pair` already prints a code like `QRTX-4821`; the browser
+  redeems it (`GET /v1/pairing-codes/{code}`, Clerk) for the pairing link and pairs over the relay (`pair=<offerId>`,
+  §4.1). It reaches a computer in no account (the computer asks, and can join the account) and a headless server
+  without a desktop app. It needs `web` added to the host's `pair` platform list (`remote/channel/pairing.rs`), so it
+  comes with a host release and a `minHost` for that screen. No camera QR: typing the code is the browser's way.
 - **Sign-out** keeps the key and grants, as on the phones; *Forget this browser* (Settings) calls `forgetDevice` on
   each computer, deletes the key and clears the origin. Clearing site data loses the key: the browser asks again.
 
@@ -118,9 +136,12 @@ A non-extractable key can't be copied out, but script running on the app's origi
 decrypted chats while the tab is open. So the page itself is the boundary:
 
 - **CSP header** on every response: `default-src 'self'`; `script-src 'self'` (no inline, no `eval`,
-  `'wasm-unsafe-eval'` only if a dependency needs it); `connect-src` the cloud origin, its `wss:` and Clerk's
-  Frontend API; `frame-src blob:`; `frame-ancestors 'none'`; `base-uri 'none'`; `form-action 'none'`;
-  `require-trusted-types-for 'script'`. Plus `Cross-Origin-Opener-Policy: same-origin`, `X-Content-Type-Options`,
+  `'wasm-unsafe-eval'` only if a dependency needs it); `style-src 'self' 'unsafe-inline'` and
+  `img-src 'self' data: blob: https:` as the desktop renderer's CSP has today; `connect-src` the cloud origin, its
+  `wss:` and Clerk's Frontend API; `frame-src blob:`; `frame-ancestors 'none'`; `base-uri 'none'`;
+  `form-action 'none'`; Trusted Types (`require-trusted-types-for 'script'`) if the renderer's dependencies pass it.
+  Whether bundled Clerk JS still loads code or a bot check from Clerk's servers is checked in phase 1; anything it
+  needs is allowed by name, never `https:`. Plus `Cross-Origin-Opener-Policy: same-origin`, `X-Content-Type-Options`,
   `Referrer-Policy: no-referrer`, HSTS.
 - **No third-party scripts**: Clerk JS and everything else bundled; PostHog by `fetch`, not its SDK.
 - **Untrusted content never runs on the origin**: bot output stays Markdown rendered without raw HTML (as today);
@@ -158,7 +179,10 @@ All additive, in `cloud/`:
 ## Where it runs
 
 - **`app.codync.dev`** (main) and **`app-dev.codync.dev`** (dev): its own origin, separate from `codync.dev`, so the
-  website's scripts (analytics, docs, the demo) never share an origin with the keys.
+  website's scripts (analytics, docs, the demo) never share an origin with the keys. The Clerk production instance is
+  `clerk.codync.dev`; whether its session cookie is scoped to `codync.dev` (shared with the website) is checked when
+  building phase 1. Either way the session is not the device key: a stolen session can ask for access to the user's
+  own computers, which still takes the 6-digit check on the computer.
 - **Cloudflare Workers static assets**, deployed from CI like `cloud/`: a push to `dev` that changed the web build
   deploys `app-dev`, a push to `main` deploys `app` before Auto Tag, each with its environment's token; headers
   (CSP and the rest) set by the Worker, not `<meta>`. Not Vercel: `web/` stays the website, and the client's
@@ -206,9 +230,10 @@ The AGENTS.md line changes when the first phase lands, not with this plan.
 
 ## PostHog events
 
-The web client has no loopback host for `track`, so it sends app-level events straight to PostHog like the phones,
-with `app: "web"`, only while the last computer it reached said sharing is on (`hello.analytics`), and nothing before
-one answered. Host-side events (`api::dispatch`) already cover what it does on a computer. New events:
+The web client has no loopback host for `track`, so it sends app-level events straight to PostHog like the phones
+(no SDK, `fetch` to the website's `/e` path or PostHog directly), with `app: "web"`. The setting is per device as on
+the phones: on unless turned off in this browser's Settings (`localStorage`), turning it off drops the queue, and the
+same rules apply (feature use only, never content). Host-side events (`api::dispatch`) already cover what it does on a computer. New events:
 
 | Event | When | Properties |
 |---|---|---|
@@ -230,6 +255,10 @@ slow start, emulator quirks, and keeping aimock's scripts believable; it can't r
 the scripted demo proves too thin; it shares nothing with the web client beyond the renderer.
 
 ## Open questions
+
+- Codync Cloud computers approve the account's devices by themselves (no 6-digit check), so a stolen Clerk session
+  reaches them from any browser. True for every client today; a web client makes a browser the easiest place to try.
+  Ask on another of the account's devices first, or show new devices on the others?
 
 - Narrow a browser device's scopes (no setup terminal, no secrets) or keep the phone's?
 - Should a computer's owner be able to turn browser devices off for that computer (a host setting)?

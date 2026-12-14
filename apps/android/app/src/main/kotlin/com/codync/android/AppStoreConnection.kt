@@ -1,6 +1,7 @@
 package com.codync.android
 
 import java.io.IOException
+import java.util.UUID
 import com.codync.android.core.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -116,7 +117,7 @@ fun AppStore.connect() {
                                     if (state.value.mismatch != null) { awaitUpdate(active); continue }
                                     val cursor = withContext(Dispatchers.IO) { requireNotNull(database).revision() }
                                     try {
-                                        consumeEvents(active, cursor)
+                                        consumeEvents(active.events(cursor))
                                     } catch (_: Resync) { /* The cursor remains the last committed event. */ }
                                 }
                             }
@@ -178,28 +179,38 @@ private suspend fun AppStore.adoptHello(active: EncryptedChannel, hello: JsonObj
     mutableState.update { it.copy(rosterLoaded = true) }
 }
 
-private suspend fun AppStore.consumeEvents(active: EncryptedChannel, cursor: Long) =
-    collectMirrorEvents(active.events(cursor), ::decode) { batch ->
-        val rewound = applyMirrorBatch(batch)
-        forgetSeenThreads(batch)
-        // A reset emptied the roster. Check whether the open chat still exists before publishing it.
-        if (rewound && state.value.selectedBot != null) loadRoster() else refresh()
-        receiveArtifacts(batch)
-        receiveNetwork(batch)
-        receiveSetups(batch)
-        receiveModels(batch)
-        receiveThreads(batch)
-        batch.filterIsInstance<MirrorEvent.Name>().lastOrNull()?.let { setHostName(it.name) }
-        batch.filterIsInstance<MirrorEvent.AutoOrder>().lastOrNull()?.let { showAutoOrder(it.enabled) }
-        batch.filterIsInstance<MirrorEvent.BotThreadStatus>().lastOrNull()?.let { showBotThreadStatus(it.enabled) }
-        batch.filterIsInstance<MirrorEvent.AutoResend>().lastOrNull()?.let { showAutoResend(it.enabled) }
-        batch.filterIsInstance<MirrorEvent.ThreadKeepDays>().lastOrNull()?.let { heardThreadKeepDays(it.days) }
-        receiveWorkflows(batch)
-        hearCalls(batch)
-        acknowledgeVisible(readAfter(batch, reading))
-        readChats(batch, NotificationDisplay.alertKinds(application, local.referenceId, id)).forEach { NotificationDisplay.cancelAlert(application, local.referenceId, id, it) }
-        rewound
+internal suspend fun AppStore.consumeEvents(events: Flow<JsonObject>) {
+    try {
+        collectMirrorEvents(events, ::decode, caughtUp = {
+            val stream = UUID.randomUUID()
+            mutableState.update { it.copy(historyStream = stream) }
+        }, apply = ::applyEventBatch)
+    } finally {
+        mutableState.update { it.copy(historyStream = null) }
     }
+}
+
+private suspend fun AppStore.applyEventBatch(batch: List<MirrorEvent>): Boolean {
+    val rewound = applyMirrorBatch(batch)
+    forgetSeenThreads(batch)
+    // A reset emptied the roster. Check whether the open chat still exists before publishing it.
+    if (rewound && state.value.selectedBot != null) loadRoster() else refresh()
+    receiveArtifacts(batch)
+    receiveNetwork(batch)
+    receiveSetups(batch)
+    receiveModels(batch)
+    receiveThreads(batch)
+    batch.filterIsInstance<MirrorEvent.Name>().lastOrNull()?.let { setHostName(it.name) }
+    batch.filterIsInstance<MirrorEvent.AutoOrder>().lastOrNull()?.let { showAutoOrder(it.enabled) }
+    batch.filterIsInstance<MirrorEvent.BotThreadStatus>().lastOrNull()?.let { showBotThreadStatus(it.enabled) }
+    batch.filterIsInstance<MirrorEvent.AutoResend>().lastOrNull()?.let { showAutoResend(it.enabled) }
+    batch.filterIsInstance<MirrorEvent.ThreadKeepDays>().lastOrNull()?.let { heardThreadKeepDays(it.days) }
+    receiveWorkflows(batch)
+    hearCalls(batch)
+    acknowledgeVisible(readAfter(batch, reading))
+    readChats(batch, NotificationDisplay.alertKinds(application, local.referenceId, id)).forEach { NotificationDisplay.cancelAlert(application, local.referenceId, id, it) }
+    return rewound
+}
 
 internal suspend fun AppStore.applyMirrorBatch(batch: List<MirrorEvent>): Boolean = commitMirrorUpdate {
     val (rewound, startedOver) = withContext(Dispatchers.IO) { requireNotNull(database).run { apply(batch) to tookReset() } }
@@ -220,25 +231,37 @@ private suspend fun <T> AppStore.commitMirrorUpdate(commit: suspend () -> T): T 
 internal suspend fun collectMirrorEvents(
     events: Flow<JsonObject>,
     decode: suspend (JsonObject) -> MirrorEvent?,
+    caughtUp: () -> Unit = {},
     apply: suspend (List<MirrorEvent>) -> Boolean,
 ): Unit = coroutineScope {
     val source = events.produceIn(this)
+    var catchUpLeft: Long? = null
     try {
         while (isActive) {
             val batch = mutableListOf<MirrorEvent>()
             var next: JsonObject? = source.receiveCatching().getOrThrow()
             var resync = false
             while (next != null && batch.size < 64) {
+                // Count wire events, even those this client does not apply.
+                catchUpLeft = catchUpLeft?.let { (it - 1).coerceAtLeast(0) }
                 when (val event = decode(next)) {
                     null -> {}
                     MirrorEvent.Resync -> { resync = true; break }
-                    is MirrorEvent.Hello -> { batch.add(event); break }
+                    is MirrorEvent.Hello -> {
+                        catchUpLeft = next["catchUp"]?.jsonPrimitive?.longOrNull ?: 0L
+                        batch.add(event)
+                        break
+                    }
                     else -> batch.add(event)
                 }
                 next = if (batch.size < 64) source.tryReceive().getOrNull() else null
             }
             val rewound = apply(batch)
             if (rewound || resync) return@coroutineScope
+            if (catchUpLeft == 0L) {
+                caughtUp()
+                catchUpLeft = null
+            }
         }
     } finally { source.cancel() }
     throw IOException("The event subscription ended.")

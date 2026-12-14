@@ -116,17 +116,61 @@ private suspend fun AppStore.findRequestedCard(request: CardRequest) {
 private suspend fun AppStore.awaitHistory(ready: (AppState) -> Boolean): AppState =
     withTimeoutOrNull(20_000) { state.first(ready) } ?: throw waitedTooLong(channel?.state?.value)
 
-/**
- * Keeps [botId]'s chat in memory while one of its threads is open outside it, for what the thread put there, and pages
- * it back for the card [task] waits on (null: none) while the rows loaded don't hold it (desktop `cardOf`, iOS
- * `card(for:in:)`).
- */
-internal fun AppStore.holdChat(botId: String, task: WorkTask?) = action(historyKey(botId)) {
-    residents.touch(botId)
-    refresh()
-    if (task?.card == null) return@action
-    val found = { pendingCard(state.value.entries.filter { it.botId == botId }, task) != null }
-    pageUntil(found, more = { botId !in state.value.historyEnd }) { pageHistory(botId) }
+private data class ThreadCardTarget(val threadId: String?, val cardId: String)
+private data class ThreadCardLookup(val target: ThreadCardTarget, val stream: UUID, val epoch: Int)
+
+private fun AppState.threadCardTarget(botId: String, taskId: String): ThreadCardTarget? {
+    val task = bots.firstOrNull { it.id == botId && !it.deleted }?.work
+        ?.firstOrNull { it.id == taskId && it.status == WorkStatus.NeedsYou } ?: return null
+    return task.card?.let { ThreadCardTarget(task.thread, it.id) }
+}
+
+private fun AppState.threadCardLookup(botId: String, taskId: String): ThreadCardLookup? {
+    val stream = historyStream ?: return null
+    val target = threadCardTarget(botId, taskId) ?: return null
+    return if (!loading && hasCurrentHistory) ThreadCardLookup(target, stream, threadHistoryEpoch) else null
+}
+
+/** Loads the parent chat's rows for a mounted thread, and looks up its approval once per target and caught-up stream. */
+internal suspend fun AppStore.holdChat(botId: String, taskId: String) {
+    runHistoryAction(botId, { true }) {
+        residents.touch(botId)
+        refresh()
+    }
+    state.map { it.threadCardLookup(botId, taskId) }.distinctUntilChanged().collectLatest { lookup ->
+        if (lookup != null) findThreadCard(botId, taskId, lookup)
+    }
+}
+
+private suspend fun AppStore.findThreadCard(botId: String, taskId: String, lookup: ThreadCardLookup) {
+    fun current() = state.value.threadCardLookup(botId, taskId) == lookup
+    fun found() = state.value.entries.any { it.botId == botId && it.id == lookup.target.cardId && !it.isRemoved }
+    fun more() = current() && botId !in state.value.historyEnd
+    runHistoryAction(botId, ::current) {
+        if (!more() || found()) return@runHistoryAction
+        try { pageUntil(::found, ::more) { pageHistory(botId, lookup.epoch, ::current) } }
+        catch (error: CancellationException) { throw error }
+        catch (error: Exception) {
+            checkHistoryTarget(::current)
+            throw error
+        }
+        finally {
+            val live = state.value
+            if ((live.historyStream != lookup.stream || live.threadHistoryEpoch != lookup.epoch) &&
+                live.threadCardTarget(botId, taskId) == lookup.target) {
+                Analytics.capture(AnalyticsEvent.ThreadApprovalHistoryInterrupted)
+            }
+        }
+    }
+}
+
+private suspend fun AppStore.runHistoryAction(botId: String, whileCurrent: () -> Boolean, operation: suspend () -> Unit) {
+    val key = historyKey(botId)
+    state.first { !whileCurrent() || (!it.loading && key !in it.busy) }
+    if (!whileCurrent() || !action(key, operation)) return
+    val paging = actions[key] ?: return
+    try { paging.join() }
+    finally { if (!currentCoroutineContext().isActive) paging.cancel() }
 }
 
 /** How many older pages opening a task's card loads to find it, like the iPhone. */
@@ -250,9 +294,15 @@ private fun AppStore.checkHistoryEpoch(epoch: Int) {
     if (state.value.threadHistoryEpoch != epoch) throw HistoryReset()
 }
 
-private suspend fun AppStore.pageHistory(id: String, epoch: Int = state.value.threadHistoryEpoch) {
+private suspend fun checkHistoryTarget(whileCurrent: () -> Boolean) {
+    currentCoroutineContext().ensureActive()
+    if (!whileCurrent()) throw CancellationException("Approval lookup is no longer current")
+}
+
+private suspend fun AppStore.pageHistory(id: String, epoch: Int = state.value.threadHistoryEpoch, whileCurrent: () -> Boolean = { true }) {
     awaitHistory { it.hasCurrentHistory || it.threadHistoryEpoch != epoch }
     checkHistoryEpoch(epoch)
+    checkHistoryTarget(whileCurrent)
     // beforeSeq is the open window's oldest row, not the preview from before this chat was resident. When that
     // read already reached further back, stop; the screen asks again only while its earlier row is still showing.
     val last = published
@@ -266,34 +316,36 @@ private suspend fun AppStore.pageHistory(id: String, epoch: Int = state.value.th
     val before = floors[id] ?: Long.MAX_VALUE
     // Older rows the phone already stored come from SQLite before the computer is asked for a page of them.
     val held = withContext(Dispatchers.IO) { requireNotNull(database).hasOlder(id, before) }
-    if (!held && !fetchHistoryPage(id, before, epoch)) return
+    if (!held && !fetchHistoryPage(id, before, epoch, whileCurrent)) return
     // The older rows are on the phone now. The window grows over them whatever they hold, so a page of only tool or
     // thought rows moves the chat too.
     // ponytail: a thread's chat held outside it ([holdChat]) keeps its widened window until the store resets; drop it as the thread closes if memory shows.
     historyChanges.withLock {
         checkHistoryEpoch(epoch)
+        checkHistoryTarget(whileCurrent)
         windows[id] = residency().widened(id)
     }
     refresh()
     checkHistoryEpoch(epoch)
+    checkHistoryTarget(whileCurrent)
     // The window grew and the same rows came back: this chat's memory budget is spent.
     if (floors[id] == before) mutableState.update { it.copy(historyEnd = it.historyEnd + (id to HistoryEnd.MemoryFull)) }
 }
 
 /** Stores the computer's page of [id]'s rows older than [before]. Whether it held any. */
-private suspend fun AppStore.fetchHistoryPage(id: String, before: Long, epoch: Int): Boolean {
+private suspend fun AppStore.fetchHistoryPage(id: String, before: Long, epoch: Int, whileCurrent: () -> Boolean): Boolean {
     val mirror = requireNotNull(database)
     val heldComplete = withContext(Dispatchers.IO) { mirror.historyComplete(id) }
     checkHistoryEpoch(epoch)
-    val entries = if (heldComplete) emptyList() else {
-        val response = historyQuery(buildJsonObject { put("botId", id); put("beforeSeq", before); put("limit", 100) })
-        response.jsonObject.getValue("entries").jsonArray.map { Entry.decode(it.jsonObject) }
-    }
+    checkHistoryTarget(whileCurrent)
+    val response = if (heldComplete) null else historyQuery(buildJsonObject { put("botId", id); put("beforeSeq", before); put("limit", 100) })
     return historyChanges.withLock {
         if (state.value.threadHistoryEpoch != epoch) {
             if (!heldComplete) Analytics.capture(AnalyticsEvent.ChatHistoryPageDiscardedAfterReset)
             throw HistoryReset()
         }
+        checkHistoryTarget(whileCurrent)
+        val entries = response?.jsonObject?.getValue("entries")?.jsonArray?.map { Entry.decode(it.jsonObject) }.orEmpty()
         val complete = entries.size < 100
         if (!heldComplete) withContext(Dispatchers.IO) {
             mirror.receive(entries)

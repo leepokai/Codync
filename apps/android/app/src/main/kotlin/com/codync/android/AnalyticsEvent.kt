@@ -321,6 +321,7 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("target" to target.json)
     }
     data object NeedsYouHistoryReset : AnalyticsEvent("needs_you_history_reset")
+    data object ThreadApprovalHistoryInterrupted : AnalyticsEvent("thread_approval_history_interrupted")
     /** A row of a bot's threads outside its seats was opened (iOS `outsideThreadOpened`): a thread that takes no seat, or a
      *  group chat. */
     data class OutsideThreadOpened(val kind: OutsideThreadKind) : AnalyticsEvent("outside_thread_opened") {

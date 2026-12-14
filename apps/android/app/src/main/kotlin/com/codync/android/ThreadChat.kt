@@ -113,6 +113,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     if (task == null) return
     val threadId = task.thread
     val live = task.status.live
+    val needsYou = task.status == WorkStatus.NeedsYou
     val online = state.actualConnection is LinkState.Ready
     ReadsInstalledSkills(state, store)
     var loaded by remember(threadId, state.threadHistoryEpoch) { mutableStateOf(threadId == null) }
@@ -151,11 +152,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         store.showThread(threadId)
         onDispose { store.hideThread(threadId) }
     }
-    // What it put in the bot's chat, and the card it waits on, maybe further back than the rows loaded.
-    val needsYou = task.status == WorkStatus.NeedsYou
-    // Again once the chat's own paging (or the app's loading) ends: [holdChat] doesn't start while it runs.
-    var held by remember(bot.id, needsYou) { mutableStateOf(false) }
-    LaunchedEffect(bot.id, needsYou, state.loading, historyKey(bot.id) in state.busy) { if (!held) held = store.holdChat(bot.id, task.takeIf { needsYou }) }
+    LaunchedEffect(store, bot.id, task.id) { store.holdChat(bot.id, task.id) }
     val all = state.threadEntries[threadId].orEmpty()
     val thread = threadTranscript(all)
     // As in a chat: while the thread's turn runs, what the user wrote waits over the composer, not among the rows.

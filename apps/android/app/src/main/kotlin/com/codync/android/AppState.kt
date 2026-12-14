@@ -1,6 +1,7 @@
 package com.codync.android
 
 import com.codync.android.core.*
+import java.util.UUID
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -140,6 +141,8 @@ data class AppState(
     val historyEnd: Map<String, HistoryEnd> = emptyMap(),
     /** The history epoch of the last published mirror snapshot. */
     val historySnapshotEpoch: Int = 0,
+    /** Identifies the event stream once its catch-up is published; null while catching up or disconnected. */
+    internal val historyStream: UUID? = null,
     val routines: Map<String, RoutineListing> = emptyMap(),
     /** The computer's artifacts this phone has seen, with the HTML of the ones shown. */
     val artifacts: ArtifactCache = ArtifactCache(),

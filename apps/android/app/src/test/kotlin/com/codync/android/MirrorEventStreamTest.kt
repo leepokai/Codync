@@ -1,8 +1,14 @@
 package com.codync.android
 
 import com.codync.android.core.MirrorEvent
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -10,6 +16,36 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class MirrorEventStreamTest {
+    @Test fun replayIsReadyOnlyOnceItsLastWireEventIsApplied() = runBlocking {
+        val wire = Channel<JsonObject>()
+        val applied = Channel<Unit>(Channel.UNLIMITED)
+        var caughtUp = 0
+        var batches = 0
+        val reader = launch {
+            collectMirrorEvents(wire.receiveAsFlow(), {
+                if (it.text("type") == "skip") null else MirrorEvent.decode(it)
+            }, caughtUp = { caughtUp++ }) {
+                assertEquals(if (batches++ >= 3) 1 else 0, caughtUp)
+                applied.trySend(Unit).getOrThrow()
+                false
+            }
+        }
+        try {
+            withTimeout(5_000) {
+                wire.send(buildJsonObject { put("type", "hello"); put("hostId", "host"); put("rev", 40L); put("catchUp", 2) })
+                applied.receive()
+                assertEquals(0, caughtUp)
+                repeat(3) { index ->
+                    wire.send(buildJsonObject { put("type", "skip") })
+                    applied.receive()
+                    assertEquals(if (index == 0) 0 else 1, caughtUp)
+                }
+            }
+        } finally {
+            reader.cancelAndJoin()
+        }
+    }
+
     @Test fun aRestoredMirrorReopensFromZeroBeforeApplyingBufferedUpdates() = runBlocking {
         fun bot(id: String, rev: Long) = buildJsonObject {
             put("type", "bot")

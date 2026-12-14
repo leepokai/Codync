@@ -15,7 +15,13 @@ import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -35,6 +41,116 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RestoredHistoryTest {
+    @Test fun mountedApprovalRetriesOnlyAfterAReplacementStreamCatchesUp() {
+        for (restored in listOf(false, true)) {
+            val asked = CompletableDeferred<Unit>()
+            val reply = CompletableDeferred<JsonElement>()
+            val cursors = mutableListOf<Long>()
+            val head = if (restored) 220L else 302L
+            val botRev = if (restored) 3L else 301L
+            val approval = row(if (restored) 219 else 299).copy(kind = "permission")
+            val task = waitingFor(approval).copy(thread = "thread")
+            withStore(query = {
+                cursors += it.before()
+                if (asked.complete(Unit)) withContext(NonCancellable) { withTimeout(5_000) { reply.await() } }
+                else page(approval)
+            }, chatOpen = false) {
+                applyMirrorBatch(listOf(MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 2, work = listOf(task)))))
+                refresh()
+                coroutineScope {
+                    val mounted = launch { holdChat(BOT, task.id) }
+                    try {
+                        val oldPage = withHistoryStream(300, 0) {
+                            asked.await()
+                            requireNotNull(actions[historyKey(BOT)])
+                        }
+                        assertNull(state.value.historyStream)
+                        if (restored) assertTrue(applyMirrorBatch(listOf(hello(head))))
+
+                        withHistoryStream(head, 2) { events ->
+                            events.send(workEvent(task, rev = botRev))
+                            state.first { it.bots.any { bot -> bot.rev == botRev } }
+                            assertNull(state.value.historyStream)
+                            reply.complete(page(row(210, rev = 290)))
+                            oldPage.join()
+                            assertEquals(listOf(300L), cursors)
+                            assertEquals((if (restored) emptyList() else listOf(300L)) to false, mirrorHistory())
+
+                            events.send(buildJsonObject { put("type", "entry"); put("entry", WireJson.encodeToJsonElement(row(head))) })
+                            state.first { approval in it.entries }
+                            assertEquals(listOf(300L, if (restored) head else 300L), cursors)
+                            assertTrue(BOT in residency().full)
+                            assertNull(state.value.error)
+                            assertNull(state.value.cardRequest)
+                        }
+                    } finally {
+                        reply.complete(page())
+                        mounted.cancelAndJoin()
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun aMountedThreadChangesApprovalTargetsWithoutRepeatingAnOrdinaryMiss() {
+        val asked = CompletableDeferred<Unit>()
+        val reply = CompletableDeferred<JsonElement>()
+        val cursors = mutableListOf<Long>()
+        val firstCard = row(699).copy(kind = "permission")
+        val task = waitingFor(firstCard).copy(thread = "thread")
+        val next = task.copy(card = TaskCard("missing"))
+        withStore(query = {
+            val before = it.before()
+            cursors += before
+            if (asked.complete(Unit)) withContext(NonCancellable) { withTimeout(5_000) { reply.await() } }
+            else page(*((before - 100) until before).map { row(it) }.toTypedArray())
+        }, head = 700, chatOpen = false) {
+            applyMirrorBatch(listOf(MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 2, work = listOf(task)))))
+            refresh()
+            coroutineScope {
+                val mounted = launch { holdChat(BOT, task.id) }
+                try {
+                    withHistoryStream(700, 0) { events ->
+                        asked.await()
+                        events.send(workEvent(next, rev = 701))
+                        state.first { it.bots.any { bot -> bot.work == listOf(next) } }
+                        reply.complete(page(firstCard.copy(id = "obsolete")))
+                        state.first { current -> current.entries.any { it.seq == 200L } && historyKey(BOT) !in current.busy }
+
+                        events.send(workEvent(next.copy(activity = "Still waiting"), rev = 702))
+                        state.first { it.bots.any { bot -> bot.rev == 702L } }
+                        assertEquals(listOf(700L, 700L, 600L, 500L, 400L, 300L), cursors)
+                        assertEquals((200L..700L).toList() to false, mirrorHistory())
+                        assertNull(state.value.error)
+                    }
+                } finally {
+                    reply.complete(page())
+                    mounted.cancelAndJoin()
+                }
+            }
+        }
+    }
+
+    @Test fun aNonWaitingThreadLoadsTheParentChatWhileOffline() {
+        withStore(query = { error("A non-waiting thread has no approval to page") }, chatOpen = false) {
+            val task = waitingFor(row(299)).copy(thread = "thread", status = WorkStatus.Working, card = null)
+            val rows = (269L until 300L).map { MirrorEvent.EntryChanged(row(it)) }
+            applyMirrorBatch(listOf(MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 2, work = listOf(task)))) + rows)
+            refresh()
+            assertFalse(state.value.entries.any { it.seq == 269L })
+            coroutineScope {
+                val mounted = launch { holdChat(BOT, task.id) }
+                try {
+                    state.first { it.entries.any { entry -> entry.seq == 269L } }
+                    assertTrue(BOT in requireNotNull(published).full)
+                    assertNull(state.value.error)
+                } finally {
+                    mounted.cancelAndJoin()
+                }
+            }
+        }
+    }
+
     @Test fun aShortPageFromBeforeRestoreCannotRepopulateHistoryOrCompleteIt() {
         val asked = CompletableDeferred<JsonObject>()
         val reply = CompletableDeferred<JsonElement>()
@@ -298,7 +414,9 @@ class RestoredHistoryTest {
         mirror.snapshot(residency()).entries.map { it.seq } to mirror.historyComplete(BOT)
     }
 
-    private fun withStore(query: suspend (JsonObject) -> JsonElement, test: suspend AppStore.() -> Unit) = runBlocking {
+    private fun withStore(
+        query: suspend (JsonObject) -> JsonElement, head: Long = 300, chatOpen: Boolean = true, test: suspend AppStore.() -> Unit,
+    ) = runBlocking {
         withContext(Dispatchers.Main) {
             val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
             val local = LocalStore(app, "history-test-" + UUID.randomUUID())
@@ -308,9 +426,9 @@ class RestoredHistoryTest {
             try {
                 withTimeout(10_000) {
                     store.open()
-                    store.applyMirrorBatch(listOf(hello(300), MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 1)),
-                        MirrorEvent.EntryChanged(row(300))))
-                    store.openBot(BOT)
+                    store.applyMirrorBatch(listOf(hello(head), MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 1)),
+                        MirrorEvent.EntryChanged(row(head))))
+                    if (chatOpen) store.openBot(BOT)
                     store.refresh()
                     store.test()
                 }
@@ -320,6 +438,22 @@ class RestoredHistoryTest {
                 withContext(Dispatchers.IO) { local.directory.deleteRecursively() }
             }
         }
+    }
+
+    private suspend fun <T> AppStore.withHistoryStream(head: Long, count: Int, test: suspend (Channel<JsonObject>) -> T): T = coroutineScope {
+        val events = Channel<JsonObject>(Channel.UNLIMITED)
+        val stream = launch { consumeEvents(events.receiveAsFlow()) }
+        try {
+            events.send(buildJsonObject { put("type", "hello"); put("hostId", "same-host"); put("rev", head); put("catchUp", count) })
+            test(events)
+        } finally {
+            stream.cancelAndJoin()
+        }
+    }
+
+    private fun workEvent(task: WorkTask, rev: Long) = buildJsonObject {
+        put("type", "bot")
+        put("bot", WireJson.encodeToJsonElement(Bot(BOT, "Bot", rev = rev, work = listOf(task))))
     }
 
     private fun hello(rev: Long) = MirrorEvent.Hello("same-host", rev, JsonObject(emptyMap()), null)

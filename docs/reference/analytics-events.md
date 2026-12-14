@@ -90,6 +90,7 @@ host answers and sends it once the host is up.
 | `island_stale_away_reply_blocked` | host `track` (desktop) | The Island suppressed a finished notice after a live turn in another chat ended without an own-chat completion. The old notice would have shown the same own-chat reply preview from before that turn ([#606](https://github.com/leepokai/Codync/pull/606)). Counts blocked stale previews, not notices shown. | — |
 | `island_queued_reply_expired` | host `track` (desktop) | The Island dropped a queued reply at or after its original deadline, when advancing the queue or applying a rewind that removed the reply. | — |
 | `island_removed_completion_discarded` | host `track` (desktop) | Removing a reply canceled its completion before expiry. The notice was awaiting publication, queued or visible. | — |
+| `island_direct_failure_retained` | host `track` (desktop) | A live turn starts in the bot's own chat while the preceding direct failure is still waiting to be published to the Island. The old path would have lost that failure. Counts the takeover, not ordinary failures, room failures, replay or notices shown. | — |
 | `stale_bot_removed_after_deletion` | host `track` (desktop) | Desktop confirmed an older deletion against the connected host after a newer cached bot row had masked it. | — |
 | `chat_history_page_discarded_after_reset` | Android | A history page arrived after a conversation mirror reset, so its rows and completion marker were discarded. | — |
 | `message_copied` | host `track` (desktop) | A message's Copy (right-click menu or hover button) put text on the clipboard: the text selected in the message when its menu opened, or the whole message (#758: Copy ignored the selection and always copied the whole message; fixed in 2.57.3, where `selection` first shows: a fixed version with no `selection` at all means the bug is back) | `part` (`selection` \| `whole`) |
@@ -123,6 +124,10 @@ host answers and sends it once the host is up.
 | `icon_badge_failed` | iOS | iOS refused the app icon's needs-you count, at most once per launch. Android has no such call: its launcher badge follows the alerts | `reason` (`not_allowed`/`other`) |
 | `star_prompt_answered` | host `track` (desktop) | The GitHub star setup invitation or the fifth-prompt invitation was answered or closed | `ask` (`first`/`second`), `starred` |
 | `link_opened` | host `track` (desktop), iOS, Android | An outbound link was opened (`install_command`: an install command copied; `install_link`: the phone's website link copied; `whats_new_film`: a What's new highlight's full video; `docs`: the desktop's Help & documentation, and on desktop, iPhone and Android the information button under a bot's folder in Settings > Workspace, which opens the manual's working-folders page) | `link` (`github`/`docs`/`issues`/`discord`/`app_store`/`demo`/`tailscale`/`privacy`/`support`/`install_command`/`install_link`/`product_hunt`/`whats_new_film`/`pull_request`: a thread's pull request, from its header or its row's menu on Threads/`markdown`: a web or mail link in a chat reply's Markdown, on desktop, iPhone and Android) |
+
+Suggested *Bug fixes* insight: in PostHog Trends, select `island_direct_failure_retained`,
+filter `env = main` and `app = desktop`, and count daily unique users by `app_version`.
+Nonzero counts show failures the fix preserved, not failures the Island still loses.
 
 ## Using Codync
 

@@ -258,7 +258,13 @@ export class BotSync extends BotMirror {
       pending.set(failure.id, failure)
     }
     const sameActiveTurn = previous && isWorkingIn(previous, bot.id) && isWorkingIn(bot, bot.id) && bot.startedAt === previous.startedAt
-    if (bot.status !== 'failed' && !sameActiveTurn) this.directFailures.delete(bot.id)
+    if (bot.status !== 'failed' && !sameActiveTurn) {
+      this.directFailures.delete(bot.id)
+      if (live && previous?.status === 'failed' && bot.startedAt != null && isWorkingIn(bot, bot.id)
+        && failure && this.pendingDirectFailures.get(bot.id)?.has(failure.id)) {
+        analytics.track({ event: 'island_direct_failure_retained' })
+      }
+    }
   }
 
   private staleAwayPreview(previous: Bot, bot: Bot): IslandBot['staleAwayPreview'] {

@@ -147,6 +147,7 @@ export type AnalyticsEvent =
   | { event: 'island_stale_away_reply_blocked' }
   | { event: 'island_queued_reply_expired' }
   | { event: 'island_removed_completion_discarded' }
+  | { event: 'island_direct_failure_retained' }
   | { event: 'stale_bot_removed_after_deletion' }
   /** A message's right-click (or hover) Copy: the text selected in it, or the whole message (#758: it ignored the selection). */
   | { event: 'message_copied'; part: 'selection' | 'whole' }

@@ -3602,6 +3602,7 @@ test('an Island direct failure survives the next turn starting before publicatio
   const stream = storeWithStream(t)
   const { store, connect, send } = stream
   const { island, notice, publish } = await islandWithStores(t, store)
+  const track = t.mock.method(analytics, 'track', () => {})
   const alpha = { id: 'alpha', completionReplyId: null }
   await connect(100, 1)
   send({ type: 'bot', bot: { ...alpha, rev: 100, status: 'working', workingChat: 'alpha', startedAt: 100 } })
@@ -3609,7 +3610,12 @@ test('an Island direct failure survives the next turn starting before publicatio
 
   sendIslandError(stream, 'alpha', 'alpha', 'First turn failed', 101)
   send({ type: 'bot', bot: { ...alpha, rev: 102, status: 'failed' } })
-  send({ type: 'bot', bot: { ...alpha, rev: 103, status: 'working', workingChat: 'alpha', startedAt: 103 } })
+  assert.equal(track.mock.callCount(), 0, 'a failure alone is not a takeover')
+  const next = { ...alpha, rev: 103, status: 'working', workingChat: 'alpha', startedAt: 103 }
+  send({ type: 'bot', bot: next })
+  assert.deepEqual(track.mock.calls.map(({ arguments: args }) => args), [[{ event: 'island_direct_failure_retained' }]])
+  send({ type: 'bot', bot: next })
+  send({ type: 'bot', bot: { ...next, rev: 104 } })
   publish()
 
   assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', entryId: 'First turn failed', text: 'First turn failed' })
@@ -3617,7 +3623,35 @@ test('an Island direct failure survives the next turn starting before publicatio
   island.dismissNotice()
   publish()
   assert.equal(notice(), null, 'the failure is handed off once')
+  assert.equal(track.mock.callCount(), 1, 'updates and publication do not count it again')
 })
+
+for (const scenario of ['published failure', 'catch-up start', 'room start', 'waiting state', 'room failure'] as const) {
+  test(`the Island does not count a retained direct failure for a ${scenario}`, async (t) => {
+    const stream = storeWithStream(t)
+    const { store, connect, send } = stream
+    const { publish } = await islandWithStores(t, store)
+    const track = t.mock.method(analytics, 'track', () => {})
+    const alpha = { id: 'alpha', completionReplyId: null }
+    await connect(100, 2)
+    send({ type: 'bot', bot: { id: 'room', rev: 99, kind: 'group', members: ['alpha'] } })
+    send({ type: 'bot', bot: { ...alpha, rev: 100, status: 'working', workingChat: 'alpha', startedAt: 100 } })
+    publish()
+
+    sendIslandError(stream, 'alpha', scenario === 'room failure' ? 'room' : 'alpha', 'First turn failed', 101)
+    send({ type: 'bot', bot: { ...alpha, rev: 102, status: 'failed' } })
+    if (scenario === 'published failure') publish()
+    if (scenario === 'catch-up start') await connect(103, 1)
+    assert.equal(store.directFailuresFor('alpha').length, scenario === 'room failure' || scenario === 'published failure' ? 0 : 1)
+    if (scenario === 'room failure') assert.equal(store.roomFailuresFor('alpha').length, 1)
+
+    const next = scenario === 'waiting state' ? { status: 'needsYou' }
+      : { status: 'working', workingChat: scenario === 'room start' ? 'room' : 'alpha', startedAt: 103 }
+    send({ type: 'bot', bot: { ...alpha, rev: 103, ...next } })
+    publish()
+    assert.equal(track.mock.callCount(), 0)
+  })
+}
 
 test('an ahead-of-stream settings reply does not take the revision or text of an Island direct failure', async (t) => {
   const stream = storeWithStream(t, async (method) => method === 'setProjectSettings'

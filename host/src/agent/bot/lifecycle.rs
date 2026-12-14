@@ -434,7 +434,7 @@ impl Actor {
     /// Whether this plan thread's agent runs in the OS sandbox, which alone holds it: it keeps the bot's mode and its
     /// requests reach the user. Read off the process, never the config: an agent started otherwise keeps the gate.
     pub(super) fn plan_sandboxed(&self) -> bool {
-        self.cfg.plan && self.conn.as_ref().is_some_and(super::Conn::sandboxed)
+        self.cfg.plan && self.conn.as_ref().is_some_and(Conn::sandboxed)
     }
 
     /// Puts back the locked paths the agent's sandbox couldn't block.
@@ -675,18 +675,18 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn work_update(update: serde_json::Value) -> Incoming {
+    fn work_update(update: &serde_json::Value) -> Incoming {
         Incoming::Update(codync_agent::events::Update::parse(&json!({"sessionId": "loaded", "update": update})))
     }
 
     #[cfg(unix)]
     fn work_started() -> Incoming {
-        work_update(json!({"sessionUpdate": "async_task_spawned", "asyncTaskId": "build", "taskType": "shell"}))
+        work_update(&json!({"sessionUpdate": "async_task_spawned", "asyncTaskId": "build", "taskType": "shell"}))
     }
 
     #[cfg(unix)]
     fn work_completed() -> Incoming {
-        work_update(json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": "build", "state": "completed"}))
+        work_update(&json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": "build", "state": "completed"}))
     }
 
     #[cfg(unix)]
@@ -747,7 +747,7 @@ mod tests {
         actor.on_incoming(Some(Incoming::Closed { stderr_tail: String::new() })).await;
         assert!(actor.conn.is_none());
         assert_eq!(fs::read_to_string(&locked).unwrap(), USER_SETTINGS);
-        assert!(lock_repairs(actor).is_empty());
+        assert_eq!(lock_repairs(actor), [] as [serde_json::Value; 0]);
         fs::remove_dir_all(locked.parent().unwrap()).unwrap();
     }
 

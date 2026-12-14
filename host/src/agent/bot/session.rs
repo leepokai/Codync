@@ -919,7 +919,10 @@ mod tests {
         let progress =
             |sid, description| task_update(sid, "async_task_progress", "build", json!({"description": description}));
         let end = |sid| task_update(sid, "async_task_state_update", "build", json!({"state": "completed"}));
-        let background = |actor: &Actor| actor.hub.runtime(&actor.cfg.id).background;
+        let runtime = |actor: &Actor| actor.hub.runtime(&actor.cfg.id);
+        let background = |actor: &Actor| runtime(actor).background;
+        let owner = actor.cfg.thread_of.as_deref().unwrap();
+        crate::chat::work::put_working_for_test(&actor.hub.store, owner, &actor.cfg.id);
 
         actor.on_incoming(Some(Incoming::Update(start(Some("reopened"), "first")))).await;
         actor.on_incoming(Some(Incoming::Update(start(Some(SID), "second")))).await;
@@ -951,10 +954,10 @@ mod tests {
         assert_eq!(jobs[0].task.name, "first");
         assert_eq!(jobs[0].task.activity, None);
         assert!(actor.runs_in_background());
-        assert!(actor.own_turn_due.is_none(), "the last real job has not ended");
+        assert!(runtime(actor).pending_report.is_none(), "the last real job has not ended");
         actor.on_incoming(Some(Incoming::Update(end(Some("reopened"))))).await;
         assert!(!actor.runs_in_background());
-        assert!(actor.own_turn_due.is_some());
+        assert!(runtime(actor).pending_report.is_some());
 
         actor.kill_agent().await;
         std::fs::remove_dir_all(dir).unwrap();

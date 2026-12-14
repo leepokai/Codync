@@ -364,7 +364,7 @@ async fn restart_reopens_a_plan_before_its_earlier_queued_message() {
         .unwrap();
     let mut actor = hub.attach_bot_for_test(&thread.id);
     hub.store.expire_pending().unwrap();
-    hand_on_queued(&hub, left_queued(&hub));
+    hand_on_queued(&hub, &left_queued(&hub));
 
     assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().status, Status::Working);
     let handed_on = |cmd| match cmd {

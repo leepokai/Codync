@@ -920,7 +920,7 @@ pub fn reported(hub: &Hub, bot: &str, delivered: &[String]) {
 }
 
 /// At host start: tasks pick up where the last process left them, then their actors can take saved messages.
-pub fn restore(hub: &Arc<Hub>, queued: Vec<Entry>) {
+pub fn restore(hub: &Arc<Hub>, queued: &[Entry]) {
     watch::start(hub);
     archive::move_old_past(hub);
     let lives = |bot: &str| hub.store.bot(bot).ok().flatten().is_some_and(|r| !r.deleted);

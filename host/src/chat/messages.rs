@@ -114,12 +114,12 @@ pub fn left_queued(hub: &Hub) -> Vec<Entry> {
 /// At host start, once the bots' actors run: the messages [`left_queued`] read go to their bots again, oldest first,
 /// each behind whatever its bot takes over or resumes. Saved plan feedback uses its own handoff; an ordinary message
 /// with no chat to run in (its bot gone, a thread whose task ended) is marked failed.
-pub fn hand_on_queued(hub: &Arc<Hub>, queued: Vec<Entry>) {
+pub fn hand_on_queued(hub: &Arc<Hub>, queued: &[Entry]) {
     let mut feedback_by_thread = HashMap::<&str, Vec<&Entry>>::new();
     for entry in queued.iter().filter(|e| e.pending_plan_feedback().is_some()) {
         feedback_by_thread.entry(&entry.bot_id).or_default().push(entry);
     }
-    for e in &queued {
+    for e in queued {
         if e.is_plan_feedback() {
             crate::chat::work::restore_plan_feedback(hub, e);
             continue;
@@ -209,7 +209,7 @@ mod tests {
         };
         let ids = [queued("gone"), queued("thread-1"), queued("b1")];
 
-        hand_on_queued(&hub, left_queued(&hub));
+        hand_on_queued(&hub, &left_queued(&hub));
         for id in &ids {
             assert_eq!(hub.store.entry(id).expect("still there").data["status"], "failed", "{id}");
         }
@@ -226,7 +226,7 @@ mod tests {
         let data = json!({"text": "opening", "status": "queued"});
         let id = hub.add_entry(&Lane::main("b1"), EntryKind::User, 1, &data).expect("added").id;
 
-        hand_on_queued(&hub, left);
+        hand_on_queued(&hub, &left);
         assert_eq!(hub.store.entry(&id).expect("still there").data["status"], "queued");
     }
     #[tokio::test]

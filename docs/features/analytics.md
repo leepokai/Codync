@@ -106,6 +106,13 @@ down by `app_version`. This counts restores caught only by a Library reply: the 
 is below an accepted artifact revision but not below the prior stream or other RPC evidence.
 It counts the handled case, not a title that remained stale after recovery.
 
+For the Library reopen correction, name the *Bug fixes* insight
+**Fixed in 2.63.0: Terminal Library kept a title from the previous connection**. Count daily unique
+users (UTC) of `tui_library_title_revision_regressed` for `env = main` and `app = tui`, broken down by
+`app_version`. A Library read counts once when it replaces an earlier connection's cached title with
+a different title at a lower, nonzero artifact revision.
+[Review in #606](https://github.com/leepokai/Codync/pull/606#discussion_r4920433595).
+
 ## Where events come from
 
 - **Host** (`host/src/analytics.rs`, `analytics/`): `api::dispatch` maps successful API calls to

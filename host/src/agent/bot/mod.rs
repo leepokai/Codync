@@ -231,7 +231,11 @@ pub(crate) enum ServerWatch {
 
 enum UnpreparedReopen {
     Close(String),
-    Retire(crate::analytics::Retired),
+    Retire {
+        reason: crate::analytics::Retired,
+        #[cfg(any(windows, test))]
+        server_deferral_reported: bool,
+    },
 }
 
 pub(crate) struct Conn {

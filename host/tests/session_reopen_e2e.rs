@@ -134,12 +134,12 @@ async fn stop_reaches_a_retry_after_an_unanswered_close_on_a_failed_resume() {
 }
 
 #[tokio::test]
-async fn a_failed_load_with_no_background_work_can_switch_agents() {
+async fn a_failed_load_with_only_the_agents_own_listener_can_switch_agents() {
     if common::python_missing() {
         return;
     }
     let mut host = Host::start().await;
-    let bot = host.fixture_bot("Loads", "resume_agent.py", "load without-close").await;
+    let bot = host.fixture_bot("Loads", "resume_agent.py", "load without-close own-listener").await;
     let fallback = common::fixture_command("mode_agent.py", "");
     host.call(
         "updateBot",

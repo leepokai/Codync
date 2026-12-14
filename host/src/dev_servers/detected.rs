@@ -179,6 +179,54 @@ pub(super) async fn serves(agent: &RunningAgent) -> bool {
     !servers_in(&tree, &own_program, &agent.programs, &listening).is_empty()
 }
 
+/// A failed reopen must not end a shell server in the Windows job.
+#[cfg(windows)]
+pub(crate) async fn agent_blocks_reopen(acp: &Acp, backend: &str, command: &str) -> bool {
+    let Some(own_program) = own_program() else { return false };
+    let Ok(Ok(listening)) = tokio::task::spawn_blocking(ports::listening).await else { return false };
+    let Ok(tree) = acp.job_processes().await else { return false };
+    shell_server_blocks_reopen(&tree, &own_program, &agent_programs(backend, command), &listening, acp.pid(), command)
+}
+
+#[cfg(any(windows, test))]
+pub(super) fn shell_server_blocks_reopen(
+    tree: &[JobProcess],
+    own_program: &str,
+    programs: &[String],
+    listening: &[Listening],
+    launcher: Option<u32>,
+    command: &str,
+) -> bool {
+    let foreground = launcher.and_then(|pid| foreground_pid(tree, pid, plain_name(first_word(command))));
+    servers_in(tree, own_program, programs, listening)
+        .iter()
+        .flat_map(|server| &server.pids)
+        .any(|&pid| Some(pid) != launcher && Some(pid) != foreground)
+}
+
+/// Follow an unambiguous cmd launch path to the configured program, not into that program's shell jobs.
+#[cfg(any(windows, test))]
+fn foreground_pid(tree: &[JobProcess], launcher: u32, program: &str) -> Option<u32> {
+    let mut current = tree.iter().find(|p| p.pid == launcher)?;
+    for _ in 0..tree.len() {
+        let name = plain_name(&current.name);
+        if name.eq_ignore_ascii_case(program) {
+            return Some(current.pid);
+        }
+        if !name.eq_ignore_ascii_case("cmd") {
+            return None;
+        }
+        let mut children =
+            tree.iter().filter(|p| p.parent == current.pid && p.pid != current.pid && !process::is_console(p));
+        let child = children.next()?;
+        if children.next().is_some() {
+            return None;
+        }
+        current = child;
+    }
+    None
+}
+
 fn own_program() -> Option<String> {
     std::env::current_exe().ok().and_then(|exe| Some(exe.file_name()?.to_str()?.to_owned()))
 }

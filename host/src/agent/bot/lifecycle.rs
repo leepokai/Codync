@@ -31,6 +31,15 @@ const FAILED_REOPEN_CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 pub(super) const REOPEN_BUSY: &str =
     "The agent couldn't prepare its session. Try again after its background work finishes.";
 
+#[cfg(any(windows, test))]
+fn report_server_deferral(hub: &crate::hub::Hub, reopen: Option<&mut UnpreparedReopen>) {
+    if let Some(UnpreparedReopen::Retire { server_deferral_reported, .. }) = reopen
+        && !std::mem::replace(server_deferral_reported, true)
+    {
+        crate::analytics::capture(hub, crate::analytics::Event::SessionReopenDeferredForServer, serde_json::Map::new());
+    }
+}
+
 /// What a keeper restart does to an agent, whose grants went with the keeper that gave them.
 #[derive(Debug, PartialEq)]
 enum AfterKeeper {
@@ -292,18 +301,23 @@ impl Actor {
                     }
                 };
                 if let Some(conn) = self.conn.as_mut() {
-                    conn.unprepared_reopen = reason.map(UnpreparedReopen::Retire);
+                    conn.unprepared_reopen = reason.map(|reason| UnpreparedReopen::Retire {
+                        reason,
+                        #[cfg(any(windows, test))]
+                        server_deferral_reported: false,
+                    });
                 }
                 reason
             }
-            UnpreparedReopen::Retire(reason) => Some(*reason),
+            UnpreparedReopen::Retire { reason, .. } => Some(*reason),
         };
         let (Some(reason), Some(conn)) = (reason, &self.conn) else { return true };
         if self.runs_in_background() || holds_restart(&conn.acp).await {
             return false;
         }
         #[cfg(windows)]
-        if self.hub.dev_servers.agent_serves(&self.cfg.id).await {
+        if crate::dev_servers::agent_blocks_reopen(&conn.acp, &self.cfg.backend, &conn.command).await {
+            report_server_deferral(&self.hub, self.conn.as_mut().and_then(|conn| conn.unprepared_reopen.as_mut()));
             return false;
         }
         self.retire(reason).await;
@@ -398,6 +412,19 @@ async fn restore_locked(hub: &crate::hub::Hub, bot: &str, locks: std::sync::Arc<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_server_deferral_is_counted_once_for_a_failed_reopen() {
+        let hub = crate::chat::calls::context::tests::hub();
+        report_server_deferral(&hub, Some(&mut UnpreparedReopen::Close("not retired".into())));
+        let mut reopen =
+            UnpreparedReopen::Retire { reason: Retired::SessionNotClosed, server_deferral_reported: false };
+        report_server_deferral(&hub, Some(&mut reopen));
+        report_server_deferral(&hub, Some(&mut reopen));
+        let events = hub.analytics.take_events();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["event"], "session_reopen_deferred_for_server");
+    }
 
     #[test]
     fn idle_sessions_close_one_by_one_and_an_idle_agent_stops() {

@@ -38,6 +38,7 @@ if "background-worker" in sys.argv:
 
 LOAD = "load" in sys.argv
 CAN_CLOSE = "without-close" not in sys.argv
+agent_listener = listen_for_background_work() if "own-listener" in sys.argv else None
 MODELS = {"configOptions": [{"id": "model", "category": "model", "type": "select", "currentValue": "fixture",
                              "options": [{"value": "fixture", "name": "Fixture"}]}]}
 

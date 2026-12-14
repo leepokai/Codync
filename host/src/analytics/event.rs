@@ -204,6 +204,9 @@ pub enum Event {
     /// up again kept what it heard over its older instructions (`chat::memory::reopened`, fixed in 2.57.1).
     MemoryNotice,
     SessionReopenSkillsRepaired,
+    /// A live shell server held a Windows agent after a failed reopen, once per failed reopen.
+    #[cfg(any(windows, test))]
+    SessionReopenDeferredForServer,
     ClaudeProfileSkillResendNeeded,
     ClaudeTaskSkillResendNeeded,
     /// A bot's own folder became a git repository that keeps its versions (`agent::versions`).
@@ -716,6 +719,8 @@ impl Event {
             Self::AgentServerStarted => "agent_server_started",
             Self::MemoryNotice => "memory_notice",
             Self::SessionReopenSkillsRepaired => "session_reopen_skills_repaired",
+            #[cfg(any(windows, test))]
+            Self::SessionReopenDeferredForServer => "session_reopen_deferred_for_server",
             Self::ClaudeProfileSkillResendNeeded => "claude_profile_skill_resend_needed",
             Self::ClaudeTaskSkillResendNeeded => "claude_task_skill_resend_needed",
             Self::OwnFolderVersioned => "own_folder_versioned",

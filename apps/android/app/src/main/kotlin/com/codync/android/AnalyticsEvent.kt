@@ -315,6 +315,11 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class RoutineRunsShown(val on: Boolean) : AnalyticsEvent("routine_runs_shown") {
         override val properties get() = mapOf("on" to JsonPrimitive(on))
     }
+    /** A bot's fallbacks (or its threads') were put in another order in its settings form (iOS `fallbackReordered`):
+     *  dragged, or with TalkBack. */
+    data class FallbackReordered(val via: ReorderVia) : AnalyticsEvent("fallback_reordered") {
+        override val properties get() = mapOf("via" to via.json)
+    }
     /** A row of a task that needs the user was opened (iOS `needsYouOpened`): its thread, or the chat at its card,
      *  found or not. */
     data class NeedsYouOpened(val target: NeedsYouTarget) : AnalyticsEvent("needs_you_opened") {
@@ -343,6 +348,7 @@ internal interface CatalogValue { val wire: String }
 internal enum class ComputerHeadingTarget(override val wire: String) : CatalogValue { Fold("fold"), Extensions("extensions"), Reconnect("reconnect") }
 
 /** Which row outside the thread limit was opened (`outside_thread_opened`'s `kind`). */
+internal enum class ReorderVia(override val wire: String) : CatalogValue { Drag("drag"), Accessibility("accessibility") }
 internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply") }
 internal enum class PlanLink(override val wire: String) : CatalogValue { Working("working"), Plan("plan") }
 /** Why the Threads list moved on open (`thread_list_moved_on_open`'s `cause`). */

@@ -278,14 +278,14 @@ async fn a_failed_workflow_start_leaves_the_chat_ready_to_retry() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn a_failed_workflow_reopen_leaves_the_loaded_chat_usable() {
+async fn a_failed_workflow_reopen_keeps_live_work_from_the_loaded_chat() {
     use sha2::{Digest as _, Sha256};
     use std::fmt::Write as _;
 
     if common::python_missing() {
         return;
     }
-    let host = Host::start().await;
+    let host = Host::start_with(&[("CODYNC_IDLE_STOP_SECS", "30".as_ref())]).await;
     let args = "load without-close";
     let bot = host.fixture_bot("Loads", "resume_agent.py", args).await;
     let fallback = common::fixture_command("mode_agent.py", "");
@@ -298,7 +298,7 @@ async fn a_failed_workflow_reopen_leaves_the_loaded_chat_usable() {
     let [opening]: [Value; 1] = host.requests(&bot, "session/prompt").try_into().unwrap();
     let workspace = host.workspace(&bot);
     std::fs::write(workspace.join("model.refused"), "").unwrap();
-    std::fs::write(workspace.join("background.start"), "").unwrap();
+    std::fs::write(workspace.join("background.report-on-load"), "").unwrap();
 
     let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
     db.busy_timeout(Duration::from_secs(5)).unwrap();
@@ -395,9 +395,14 @@ async fn a_failed_workflow_reopen_leaves_the_loaded_chat_usable() {
     .await;
     std::fs::write(workspace.join("background.release"), "").unwrap();
     assert!(!fallback_started(), "the fallback must wait for the original agent's background work");
-    common::eventually("the original background work to finish", Duration::from_secs(5), async || {
-        workspace.join("background.finished").exists()
-    })
+    common::eventually(
+        "the job to finish and the agent to retire without holding replayed work",
+        Duration::from_secs(10),
+        async || {
+            workspace.join("background.finished").exists()
+                && host.requests(&bot, "exit").iter().any(|exit| exit["pid"] == opening["pid"])
+        },
+    )
     .await;
 }
 

@@ -434,8 +434,15 @@ impl Actor {
             };
             let res = self.session_request(reopen.method(), params).await;
             let Some(conn) = self.conn.as_mut() else { return res.map(drop) };
-            let not_history = drop_replay(conn);
-            for update in &not_history {
+            let live_updates = drop_replay(conn, Some(&sid));
+            if live_updates.iter().any(|update| other_session_work(update, &sid)) {
+                analytics::capture(
+                    &self.hub,
+                    analytics::Event::SessionReopenOtherSessionWorkPreserved,
+                    serde_json::Map::new(),
+                );
+            }
+            for update in &live_updates {
                 self.on_session_wide(update);
             }
             match res {
@@ -530,9 +537,9 @@ impl Actor {
             }
             res => res?,
         };
-        // A fork may replay the history it copied, as a reopened session does.
+        // A fork may replay the history it copied; keep the existing unscoped filter.
         let not_history = match self.conn.as_mut() {
-            Some(conn) if source.is_some() => drop_replay(conn),
+            Some(conn) if source.is_some() => drop_replay(conn, None),
             _ => Vec::new(),
         };
         let sid = self.adopt_opened(&res, slot, renamed).await?;
@@ -673,14 +680,14 @@ const SESSION_TIMEOUT: Duration = Duration::from_mins(3);
 /// Bounds approval setup on a reopened session even when the turn has no routine deadline.
 const REOPEN_SETUP_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// An agent replays a session's history as `session/update` before it answers a reopen or a fork: drops it, and
-/// refuses the requests in it. What isn't history ([`not_history`]) is returned for `on_session_wide`.
-fn drop_replay(conn: &mut Conn) -> Vec<Update> {
+/// Replay is queued before the answer. Bound the drain so ongoing updates cannot hold session setup open.
+fn drop_replay(conn: &mut Conn, reopened: Option<&str>) -> Vec<Update> {
     let mut kept = Vec::new();
-    while let Ok(inc) = conn.rx.try_recv() {
+    for _ in 0..conn.rx.len() {
+        let Ok(inc) = conn.rx.try_recv() else { break };
         // A request in it is refused as it drops.
         if let Incoming::Update(update) = inc
-            && not_history(&update.event)
+            && (not_history(&update.event) || reopened.is_some_and(|sid| other_session_work(&update, sid)))
         {
             kept.push(update);
         }
@@ -688,10 +695,15 @@ fn drop_replay(conn: &mut Conn) -> Vec<Update> {
     kept
 }
 
-/// What an agent says during a reopen that is about now: its commands, and background work ending (the process the
-/// session ran in stops first). Never work starting or going on, which the history could bring back from the dead.
+/// Commands and task ends still count even when a session is replaying its history.
 fn not_history(event: &Event) -> bool {
     matches!(event, Event::Commands(_) | Event::Task(Task { change: TaskChange::Ended(_), .. }))
+}
+
+/// Starts and progress can be replay unless explicitly reported by another session.
+fn other_session_work(update: &Update, reopened: &str) -> bool {
+    matches!(update.event, Event::Task(Task { change: TaskChange::Started { .. } | TaskChange::Progress { .. }, .. }))
+        && update.session.as_deref().is_some_and(|sid| !sid.is_empty() && sid != reopened)
 }
 
 #[cfg(test)]

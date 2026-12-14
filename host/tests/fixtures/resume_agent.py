@@ -114,6 +114,15 @@ for line in sys.stdin:
             if background.exists():
                 background.unlink()
                 start_background()
+            reported = pathlib.Path("background.report-on-load")
+            if reported.exists():
+                reported.unlink()
+                target = params["sessionId"]
+                other, = holding - {target}
+                report_background(target, sessionUpdate="async_task_spawned", taskType="shell", asyncTaskId="history")
+                report_background(None, sessionUpdate="async_task_spawned", taskType="shell", asyncTaskId="unscoped")
+                start_background(other)
+                report_background(other, sessionUpdate="async_task_progress", description="working")
             send({"id": rid, "result": {**MODELS, **MODES}})
     elif method == "session/set_mode" and MODES:
         if os.path.exists("mode.refused"):

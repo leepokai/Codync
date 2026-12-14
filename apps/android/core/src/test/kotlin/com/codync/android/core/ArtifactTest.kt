@@ -56,6 +56,18 @@ class ArtifactTest {
         assertNull(cache.store(artifact(updatedAt = 20), "<h1>Two</h1>").failures["p"])
     }
 
+    @Test fun `offline sharing matches the known digest without confirming a new connection`() {
+        val original = artifact(bytes = "cached".toByteArray()).copy(rev = 10)
+        val cache = ArtifactCache().store(original, "cached", connection = 1)
+        assertEquals("cached", cache.matchingHtml("p")?.text)
+        assertTrue(cache.needsRead("p", connection = 2))
+        val changed = original.copy(sha256 = sha("changed".toByteArray()), rev = 11)
+        val awaitingHtml = cache.upsert(changed, connection = 1)
+        assertEquals("cached", awaitingHtml.html["p"]?.text)
+        assertNull(awaitingHtml.matchingHtml("p"))
+        assertNull(cache.upsert(changed, connection = 2).matchingHtml("p"))
+    }
+
     @Test fun `the Library holds the artifacts known here and the listed files, and skips what it can't read`() {
         val listed = buildJsonObject {
             putJsonArray("items") {

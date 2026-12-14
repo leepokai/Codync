@@ -43,9 +43,15 @@ private func artifact(_ id: String = "p1", title: String = "Weekly report", upda
     cache.store(discarded, html: "new HTML", stream: earlier)
     cache.upsert(restored, stream: current)
     #expect(cache.needsRead("p1"))
+    #expect(cache.html["p1"] == nil)
     cache.store(restored, html: "old HTML", stream: current)
     cache.store(artifact(title: "Stale", updatedAt: 40, rev: 11, digest: "stale"), html: "stale HTML", stream: current)
     #expect(!cache.needsRead("p1") && cache.html["p1"]?.text == "old HTML")
+    let sameStream = UUID()
+    cache.upsert(artifact(title: "An earlier title", updatedAt: 10, rev: 10, digest: "old"), stream: sameStream)
+    #expect(!cache.needsRead("p1") && cache.html["p1"]?.text == "old HTML", "a restored title can reuse matching HTML")
+    cache.upsert(artifact(updatedAt: 32, rev: 32, digest: "next"), stream: sameStream)
+    #expect(cache.needsRead("p1") && cache.html["p1"]?.text == "old HTML", "a live publish leaves the open HTML until its replacement loads")
 }
 
 @MainActor @Test func aLibraryReadRepairsATitleAcrossReconnectWithoutRewinding() async throws {
@@ -57,8 +63,8 @@ private func artifact(_ id: String = "p1", title: String = "Weekly report", upda
                          captureAnalytics: { events.append($0) }) { _ in fake }
     defer { store.retire() }
     let encoder = JSONEncoder()
-    func row(_ title: String, at: Int64, rev: Int64? = nil) throws -> String {
-        String(decoding: try encoder.encode(artifact(title: title, updatedAt: at, rev: rev)), as: UTF8.self)
+    func row(_ title: String, at: Int64, rev: Int64? = nil, digest: String = "") throws -> String {
+        String(decoding: try encoder.encode(artifact(title: title, updatedAt: at, rev: rev, digest: digest)), as: UTF8.self)
     }
     func library(_ row: String) -> String { #"{"items":[{"kind":"artifact","at":1,"artifact":\#(row)}]}"# }
 
@@ -68,11 +74,14 @@ private func artifact(_ id: String = "p1", title: String = "Weekly report", upda
     await fake.emit(botEvent("b1", name: "Bot", rev: 20))
     try #require(await until { store.rosterIsCurrent })
     let epoch = store.artifactEpoch
-    let discarded = library(try row("Discarded", at: 30, rev: 30))
+    let discarded = library(try row("Discarded", at: 30, rev: 30, digest: "discarded"))
     let staleCard = ArtifactRef(id: "p1", title: "Discarded", updatedAt: 30)
     await fake.setLibrary(discarded)
     _ = try await store.loadLibrary("b1")
     #expect(store.artifacts.title(staleCard) == "Discarded")
+    let discardedArtifact = try #require(store.artifacts.details["p1"])
+    let discardedStream = try #require(store.eventStream)
+    store.artifacts.store(discardedArtifact, html: "Discarded HTML", stream: discardedStream)
     await fake.holdNextLibrary()
     let oldReply = Task { try await store.loadLibrary("b1") }
     try #require(await until { await fake.hasHeldLibrary })
@@ -85,12 +94,17 @@ private func artifact(_ id: String = "p1", title: String = "Weekly report", upda
     try #require(await until { store.rosterIsCurrent && store.catchUpRev == 35 })
     #expect(store.artifactEpoch == epoch && store.requestedSince == 20 && store.rev == 20)
     #expect(events.isEmpty, "the reconnect itself is not a correction")
+    #expect(store.artifacts.html["p1"]?.text == "Discarded HTML")
 
-    let restored = library(try row("Restored", at: 12, rev: 12))
+    let restored = library(try row("Restored", at: 12, rev: 12, digest: "restored"))
     await fake.setLibrary(restored)
     _ = try await store.loadLibrary("b1")
     #expect(store.artifacts.artifacts(of: "b1").map(\.title) == ["Restored"])
     #expect(store.artifacts.title(staleCard) == "Restored")
+    await fake.refuse("readArtifact", "HTML is unavailable", status: 404)
+    store.loadArtifact("p1", botId: "b1")
+    try #require(await until { store.artifacts.failures["p1"] == "HTML is unavailable" })
+    #expect(store.artifacts.html["p1"] == nil, "otherwise the viewer hides the read error behind discarded HTML")
     await fake.answerLibrary(discarded)
     await #expect(throws: CancellationError.self) { try await oldReply.value }
     _ = try await store.loadLibrary("b1")

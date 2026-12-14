@@ -29,15 +29,17 @@ struct ArtifactCache {
     /// A fresh stream can describe a restored backup, even when its global cursor hasn't rewound.
     @discardableResult mutating func upsert(_ artifact: Artifact, stream: UUID) -> Update {
         let id = artifact.id
+        let earlierStream = streams[id] != stream
         var update = Update.accepted
         if let known = details[id] {
-            if streams[id] == stream {
+            if !earlierStream {
                 if isOlder(artifact, than: known) { return .ignored }
             } else if let rev = artifact.rev, rev > 0, (known.rev ?? 0) > rev, known.title != artifact.title {
                 update = .titleRevisionRegressed
             }
         }
         if announced[id]?.stream != stream { announced[id] = nil }
+        if earlierStream && html[id]?.sha256 != artifact.sha256 { html[id] = nil }
         details[id] = artifact
         streams[id] = stream
         return update

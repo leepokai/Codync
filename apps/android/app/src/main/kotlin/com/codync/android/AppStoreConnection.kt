@@ -127,6 +127,7 @@ fun AppStore.connect() {
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) {
                 if (BuildConfig.DEBUG) android.util.Log.d("CodyncSync", "Sync failed: ${error.javaClass.simpleName}")
+                if (error is SecurityException || error is HostError && error.status == 403) resetArtifacts()
                 showConnection(LinkState.Failed.of(error))
                 if (error is VersionRefused && error.refusal != reportedRefusal) {
                     reportedRefusal = error.refusal

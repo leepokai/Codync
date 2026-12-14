@@ -53,6 +53,15 @@ export class Artifacts {
     if (epoch !== this.epoch) throw new Error(trNow('Try again'))
   }
 
+  private canExport(id: string, html: ArtifactHTML) {
+    return html.sha256 === this.byId.get(id)?.sha256 && (!this.client || this.seenOnConnection.has(id))
+  }
+
+  private checkExport(id: string, html: ArtifactHTML, epoch: number) {
+    this.checkEpoch(epoch)
+    if (!this.canExport(id, html)) throw new Error(trNow('Try again'))
+  }
+
   applyEvent(artifact: Artifact) {
     if (this.remember(artifact).regressed && !this.reportedCatchUp) {
       this.reportedCatchUp = true
@@ -117,17 +126,17 @@ export class Artifacts {
   async save(client: HostClient | null, artifact: Artifact) {
     const epoch = this.epoch
     const html = await this.newest(client, artifact)
-    this.checkEpoch(epoch)
+    this.checkExport(artifact.id, html, epoch)
     const title = this.byId.get(artifact.id)?.title ?? artifact.title
     const name = `${title.replace(/[/\\\x00-\x1f\x7f]/g, '-').slice(0, 190)}.html`
     const handle = await window.codync.files.begin({ id: artifact.id, name, size: html.bytes.length, sha256: html.sha256 })
     if (!handle) return
     try {
-      this.checkEpoch(epoch)
+      this.checkExport(artifact.id, html, epoch)
       for (let offset = 0; offset < html.bytes.length; offset += FILE_CHUNK_SIZE) {
         await window.codync.files.write(handle, offset, html.bytes.subarray(offset, offset + FILE_CHUNK_SIZE))
       }
-      this.checkEpoch(epoch)
+      this.checkExport(artifact.id, html, epoch)
       await window.codync.files.finish(handle)
     } finally {
       await window.codync.files.cancel(handle).catch(console.error)
@@ -138,18 +147,16 @@ export class Artifacts {
   async openInBrowser(client: HostClient | null, artifact: Artifact) {
     const epoch = this.epoch
     const html = await this.newest(client, artifact)
-    this.checkEpoch(epoch)
+    this.checkExport(artifact.id, html, epoch)
     await window.codync.artifacts.openInBrowser(artifact.id, html.bytes)
   }
 
   /** The artifact's newest HTML, read when it isn't here yet. */
   private async newest(client: HostClient | null, artifact: Artifact): Promise<ArtifactHTML> {
     const cached = this.html.get(artifact.id)
-    if (cached && this.current(artifact.id)) return cached
+    if (cached && this.canExport(artifact.id, cached)) return cached
     if (!client || client !== this.client) throw new Error(trNow('Connect to this computer to open the artifact'))
-    const html = await this.fetch(client, artifact.botId, artifact.id)
-    if (this.byId.get(artifact.id)?.sha256 !== html.sha256) throw new Error(trNow('Try again'))
-    return html
+    return this.fetch(client, artifact.botId, artifact.id)
   }
 
   private current(id: string, updatedAt = 0) {

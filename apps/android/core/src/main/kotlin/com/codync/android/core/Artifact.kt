@@ -89,10 +89,11 @@ data class ArtifactCache(
     fun newest(id: String, announced: Long = 0): Long = maxOf(cardTime(id, announced), details[id]?.updatedAt ?: 0)
 
     /** The HTML held is older than the newest version known, or missing. */
-    fun needsRead(id: String, announced: Long = 0, connection: Long = 0): Boolean {
-        val content = html[id] ?: return true
-        return connections[id] != connection || content.updatedAt < newest(id, announced) || content.sha256 != details[id]?.sha256
-    }
+    fun needsRead(id: String, announced: Long = 0, connection: Long = 0): Boolean =
+        connections[id] != connection || matchingHtml(id, announced) == null
+
+    fun matchingHtml(id: String, announced: Long = 0): ArtifactHtml? =
+        html[id]?.takeIf { it.updatedAt >= newest(id, announced) && it.sha256 == details[id]?.sha256 }
 
     /** A card's title: the artifact's own once it is as new as the card. */
     fun title(card: ArtifactCard): String = details[card.id]?.takeIf { it.updatedAt >= cardTime(card.id, card.updatedAt) }?.title ?: card.title

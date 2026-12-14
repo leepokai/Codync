@@ -37,20 +37,22 @@ private suspend fun AppStore.artifactCall(link: ArtifactLink, method: String, bo
 
 private fun AppStore.artifactAction(key: String, operation: suspend (ArtifactLink) -> Unit): Boolean {
     val scope = state.value.artifactScope()
-    return action(scope.actionKey(key)) {
-        val link = waitForReady { active, ready ->
-            val current = state.value.artifactScope()
-            if (current.epoch != scope.epoch) throw CancellationException()
-            // The stream's opening hello must rule out a hard restore before we merge a reply.
-            if (ready === historyLink) ArtifactLink(active, ready, current) else null
-        }
-        try {
-            checkArtifactLink(link)
-            operation(link)
-        } catch (error: Exception) {
-            checkArtifactLink(link)
-            throw error
-        }
+    return action(scope.actionKey(key)) { withArtifactLink(scope, operation) }
+}
+
+private suspend fun AppStore.withArtifactLink(scope: ArtifactScope, operation: suspend (ArtifactLink) -> Unit) {
+    val link = waitForReady { active, ready ->
+        val current = state.value.artifactScope()
+        if (current.epoch != scope.epoch) throw CancellationException()
+        // The stream's opening hello must rule out a hard restore before we merge a reply.
+        if (ready === historyLink) ArtifactLink(active, ready, current) else null
+    }
+    try {
+        checkArtifactLink(link)
+        operation(link)
+    } catch (error: Exception) {
+        checkArtifactLink(link)
+        throw error
     }
 }
 
@@ -109,13 +111,12 @@ fun AppStore.loadArtifact(botId: String, id: String, announced: Long = 0) {
     }
 }
 
-private suspend fun AppStore.readArtifact(botId: String, id: String, link: ArtifactLink): String {
+private suspend fun AppStore.readArtifact(botId: String, id: String, link: ArtifactLink) {
     val (artifact, html) = HostFiles { method, body, timeout -> artifactCall(link, method, body, timeout) }.readArtifact(botId, id)
     currentCoroutineContext().ensureActive()
     checkArtifactLink(link)
     val before = mutableState.getAndUpdate { it.copy(artifacts = it.artifacts.store(artifact, html, link.scope.connection)) }
     if (before.artifacts.titleRevisionRegressed(artifact, link.scope.connection)) Analytics.capture(AnalyticsEvent.LibraryTitleRevisionRegressed)
-    return html
 }
 
 fun AppStore.renameArtifact(botId: String, id: String, title: String) = artifactAction("rename-artifact:$id") { link ->
@@ -124,14 +125,39 @@ fun AppStore.renameArtifact(botId: String, id: String, title: String) = artifact
 }
 
 /** The system share sheet with the artifact's newest HTML as `<title>.html`. */
-fun AppStore.shareArtifact(botId: String, id: String, title: String) = artifactAction("share-artifact:$id") { link ->
-    val cache = state.value.artifacts
-    val html = cache.html[id]?.takeUnless { cache.needsRead(id, connection = link.scope.connection) }?.text ?: readArtifact(botId, id, link)
-    val file = withContext(Dispatchers.IO) {
-        File(attachments.shareFolder().apply { mkdirs() }, artifactFileName(title)).apply { writeText(html) }
+fun AppStore.shareArtifact(botId: String, id: String, title: String): Boolean =
+    shareArtifact(botId, id, title) { attachments.open(it, it.name) }
+
+internal fun AppStore.shareArtifact(botId: String, id: String, title: String, open: (File) -> Unit): Boolean {
+    val scope = state.value.artifactScope()
+    return action(scope.actionKey("share-artifact:$id")) {
+        val cached = offlineArtifactHtml(id)
+        if (cached != null) {
+            val file = writeArtifactFile(title, cached.text)
+            if (scope != state.value.artifactScope() || offlineArtifactHtml(id)?.sha256 != cached.sha256) throw CancellationException()
+            open(file)
+        } else withArtifactLink(scope) { link ->
+            if (state.value.artifacts.needsRead(id, connection = link.scope.connection)) readArtifact(botId, id, link)
+            val html = checkNotNull(state.value.artifacts.matchingHtml(id)) { "Couldn't read the artifact." }
+            val file = writeArtifactFile(title, html.text)
+            checkArtifactLink(link)
+            check(state.value.artifacts.matchingHtml(id)?.sha256 == html.sha256) { "Couldn't read the artifact." }
+            open(file)
+        }
     }
-    checkArtifactLink(link)
-    attachments.open(file, file.name)
+}
+
+private fun AppStore.offlineArtifactHtml(id: String): ArtifactHtml? {
+    val current = state.value
+    val link = channel?.state?.value
+    // A ready link still needs the opening hello, even before its event stream is available.
+    if (link is LinkState.Ready || (link as? LinkState.Failed)?.isTerminal == true ||
+        (current.actualConnection as? LinkState.Failed)?.isTerminal == true) return null
+    return current.artifacts.matchingHtml(id)
+}
+
+private suspend fun AppStore.writeArtifactFile(title: String, html: String): File = withContext(Dispatchers.IO) {
+    File(attachments.shareFolder().apply { mkdirs() }, artifactFileName(title)).apply { writeText(html) }
 }
 
 /** `<title>.html`, a name the share sheet can hand out: no folders, at most 200 bytes. */

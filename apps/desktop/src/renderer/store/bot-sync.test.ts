@@ -9,7 +9,7 @@ import type { AnalyticsEvent } from '@shared/analytics'
 import type { ArtifactChunk } from '@shared/artifacts'
 import type { IslandSummary } from '@shared/island'
 import type { HostEvent, HostTransport } from '../client/host-client'
-import type { Bot, Entry } from '@shared/models'
+import type { Bot, Entry, SharedFile } from '@shared/models'
 import type { RecallAnswer } from '@shared/recall'
 import type { OutgoingFile } from './outgoing-files'
 
@@ -910,6 +910,59 @@ function recordArtifactOpens(t: TestContext) {
   t.after(() => Reflect.deleteProperty(window, 'codync'))
   return opened
 }
+
+test('artifact exports use matching HTML offline and recheck it after reconnect', { timeout: 5000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const original = artifactVersion('Offline report', 20, 20)
+  const updated = artifactVersion('Updated while away', 21, 21)
+  const latest = artifactVersion('Published just before disconnect', 22, 22)
+  let reply = original
+  let reads = 0
+  const opened = recordArtifactOpens(t)
+  const saved: { file: SharedFile; html: string }[] = []
+  let file: SharedFile
+  let html = ''
+  Object.assign(window.codync, { files: {
+    begin: async (metadata: SharedFile) => { file = metadata; html = ''; return 'save' },
+    write: async (_handle: string, _offset: number, bytes: Uint8Array) => { html += new TextDecoder().decode(bytes) },
+    finish: async () => { saved.push({ file, html }) },
+    cancel: async () => {},
+  } })
+  const { store, connect, send, drop, nextStream } = storeWithStream(t, async (method) => {
+    if (method === 'readArtifact') { reads++; return reply }
+    return hostHello
+  })
+  await connect(20, 0)
+  await store.artifacts.openInBrowser(store.client, original.artifact)
+  drop()
+  await nextTurn()
+  assert.equal(store.artifacts.connection, null)
+  await store.artifacts.save(store.client, original.artifact)
+  await store.artifacts.openInBrowser(store.client, original.artifact)
+  assert.equal(reads, 1, 'both offline exports use the already displayed bytes')
+  assert.deepEqual(saved, [{
+    file: { id: original.artifact.id, name: 'Offline report.html', size: original.size, sha256: original.artifact.sha256 },
+    html: '<p>Offline report</p>',
+  }])
+
+  reply = updated
+  const reconnected = nextStream()
+  t.mock.timers.tick(1000)
+  await reconnected
+  send({ type: 'hello', hostId: 'host', rev: 21, catchUp: 0 })
+  await store.artifacts.openInBrowser(store.client, original.artifact)
+  assert.equal(reads, 2, 'a fresh connection must confirm the version')
+  assert.deepEqual(opened, ['<p>Offline report</p>', '<p>Offline report</p>', '<p>Updated while away</p>'])
+
+  send({ type: 'artifact', artifact: latest.artifact })
+  drop()
+  await nextTurn()
+  await assert.rejects(store.artifacts.save(store.client, latest.artifact), /Connect to this computer/)
+  await assert.rejects(store.artifacts.openInBrowser(store.client, latest.artifact), /Connect to this computer/)
+  assert.equal(reads, 2)
+  assert.equal(saved.length, 1)
+  assert.equal(opened.length, 3)
+})
 
 test('a rewind shows an older artifact title and reads its HTML again', { timeout: 5000 }, async (t) => {
   const backup = artifactVersion('Before the edit', 21)

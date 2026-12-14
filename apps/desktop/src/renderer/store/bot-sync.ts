@@ -707,6 +707,7 @@ export class BotSync extends BotMirror {
         })
       } catch (error) {
         if (!alive()) return
+        if (error instanceof HostError && (error.status === 401 || error.status === 403)) this.artifacts.reset()
         if (error instanceof HostError && error.versionRefusal) {
           this.noteVersionRefusal(error.versionRefusal)
           return void await recheck()

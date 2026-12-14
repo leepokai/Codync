@@ -56,6 +56,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RestoredHistoryTest {
+    @Test fun sharingUsesRetainedHtmlAfterTheEventStreamDrops() = withStore(query = { page() }) {
+        val content = "<p>Offline report</p>"
+        val report = Artifact("report", BOT, "Offline report", size = content.length.toLong(), sha256 = "cached", updatedAt = 20, rev = 20)
+        withHistoryStream(head = 300, count = 0) {
+            state.first { it.historyStream != null }
+            mutableState.update { it.copy(artifacts = it.artifacts.store(report, content, it.connectionEpoch)) }
+        }
+        assertNull(state.value.historyStream)
+        val shared = CompletableDeferred<File>()
+        assertTrue(shareArtifact(BOT, report.id, report.title) { shared.complete(it) })
+        val file = withTimeout(5_000) { shared.await() }
+        try {
+            assertEquals("Offline report.html", file.name)
+            assertEquals(content, withContext(Dispatchers.IO) { file.readText() })
+        } finally {
+            withContext(Dispatchers.IO) { file.parentFile?.deleteRecursively() }
+        }
+    }
+
     @Test fun aLibraryReadRefreshesCardsAfterReconnectWithoutRewinding() = withStore(query = { page() }) {
         val reports = mutableListOf<AnalyticsEvent>()
         val discarded = Artifact("a", BOT, "Discarded rename", size = 0, updatedAt = 30, rev = 310)

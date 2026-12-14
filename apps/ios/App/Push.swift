@@ -193,10 +193,23 @@ final class LiveActivities {
     }
     #endif
 
+    func end(_ ref: BotReference) {
+        let scope = SharedStore.Context(accountID: ref.accountId).id
+        let ids = Set(Activity<BotActivityAttributes>.activities.lazy.filter {
+            $0.attributes.computerId == ref.computerId && $0.attributes.botId == ref.botId && $0.attributes.iconContext == scope
+        }.map(\.id))
+        for id in ids { requests.removeValue(forKey: id)?.cancel() }
+        dismiss(ids)
+    }
+
     func endAll() {
         requests.values.forEach { $0.cancel() }
         requests.removeAll()
-        let ids = Set(Activity<BotActivityAttributes>.activities.map(\.id))
+        dismiss(Set(Activity<BotActivityAttributes>.activities.map(\.id)))
+    }
+
+    private func dismiss(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
         Task.detached {
             for activity in Activity<BotActivityAttributes>.activities where ids.contains(activity.id) {
                 await activity.end(nil, dismissalPolicy: .immediate)

@@ -187,6 +187,8 @@ private final class Rig {
     defer { accounts.retire(); storage.erase() }
     let store = try #require(accounts.store(for: computer.id))
     var emptyNotifications: [Bool] = []
+    var deleted: [BotReference] = []
+    accounts.onBotDeleted = { deleted.append($0) }
     accounts.onRosterChanged = { roster, isConfirmedEmpty in
         if roster.isEmpty { emptyNotifications.append(isConfirmedEmpty) }
     }
@@ -206,15 +208,18 @@ private final class Rig {
     #expect(store.requestedSince == 0)
     #expect(emptyNotifications == [false], "the clear still publishes an empty roster, but cannot end an activity")
     #expect(accounts.hasRestoringRoster)
+    #expect(deleted.isEmpty)
 
     await remote.emit(restoredHello)
     await remote.emit(restoredBot)
     try #require(await until { store.bots["b"]?.isBusyOutside == true })
     #expect(!store.rosterIsCurrent)
+    #expect(deleted.isEmpty)
     await remote.set(.connecting)
     await remote.set(.ready(.direct))
     try #require(await until { await remote.eventSubscriptionCount == 4 })
     #expect(emptyNotifications == [false, false], "the restarted catch-up clears a partial roster without confirming it")
+    #expect(deleted.isEmpty)
 
     await remote.emit(botSurvives ? restoredHello : #"{"type":"hello","hostId":"h1","rev":5,"catchUp":1}"#)
     if botSurvives { await remote.emit(restoredBot) }
@@ -223,4 +228,70 @@ private final class Rig {
     #expect(accounts.roster.map(\.bot.id) == (botSurvives ? ["b"] : []))
     #expect(emptyNotifications == (botSurvives ? [false, false] : [false, false, true]))
     #expect(!accounts.hasRestoringRoster)
+    let ref = BotReference(accountId: storage.accountID, computerId: computer.id, botId: "b")
+    #expect(deleted == (botSurvives ? [] : [ref]))
+}
+
+@MainActor @Test(arguments: [false, true]) func aRestoreReportsOnlyItsMissingBotWhileAnotherComputerIsOffline(botSurvives: Bool) async throws {
+    let (storage, suite) = context()
+    let desk = randomComputer("Desk"), laptop = randomComputer("Laptop")
+    storage.computers = [desk, laptop]
+    let remote = FakeRemote(.ready(.direct)), offline = FakeRemote(.hostOffline(lastSeen: nil))
+    let accounts = AccountStore(storage: storage, cloud: nil) { computer in
+        BotStore(computer: computer, storage: storage) { _ in computer.id == desk.id ? remote : offline }
+    }
+    defer { accounts.retire(); storage.erase(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let store = try #require(accounts.store(for: desk.id))
+    let other = try #require(accounts.store(for: laptop.id))
+    var deleted: [BotReference] = []
+    var confirmedEmpty = false
+    accounts.onBotDeleted = { deleted.append($0) }
+    accounts.onRosterChanged = { _, confirmed in confirmedEmpty = confirmedEmpty || confirmed }
+
+    try #require(await until { await remote.subscribed })
+    await remote.emit(#"{"type":"hello","hostId":"h1","rev":10,"catchUp":\#(botSurvives ? 2 : 1)}"#)
+    await remote.emit(botEvent("gone", name: "Gone", rev: 9))
+    if botSurvives { await remote.emit(botEvent("kept", name: "Kept", rev: 10)) }
+    try #require(await until { store.rosterIsCurrent && other.connection == .computerOffline(lastSeen: nil) })
+
+    await remote.set(.connecting)
+    await remote.set(.ready(.direct))
+    try #require(await until { await remote.eventSubscriptionCount == 2 })
+    let restoredHello = #"{"type":"hello","hostId":"h1","rev":5,"catchUp":\#(botSurvives ? 2 : 1)}"#
+    await remote.emit(restoredHello)
+    try #require(await until { await remote.eventSubscriptionCount == 3 })
+    #expect(accounts.roster.isEmpty && accounts.hasRestoringRoster)
+    #expect(deleted.isEmpty && !confirmedEmpty)
+
+    await remote.emit(restoredHello)
+    await remote.emit(#"{"type":"icons","icons":{},"iconsRevision":0}"#)
+    if botSurvives { await remote.emit(botEvent("kept", name: "Kept", rev: 5)) }
+    try #require(await until { store.rosterIsCurrent })
+
+    #expect(accounts.roster.map(\.bot.id) == (botSurvives ? ["kept"] : []))
+    #expect(accounts.computersBehind == [laptop.id])
+    #expect(!confirmedEmpty)
+    #expect(deleted == [BotReference(accountId: storage.accountID, computerId: desk.id, botId: "gone")])
+}
+
+@MainActor @Test func aHiddenBotKeepsAnEmptyVisibleRosterFromConfirmingAbsence() async throws {
+    let (storage, suite) = context()
+    let computer = randomComputer("Desk")
+    storage.computers = [computer]
+    let remote = FakeRemote(.ready(.direct))
+    let accounts = AccountStore(storage: storage, cloud: nil) { computer in
+        BotStore(computer: computer, storage: storage) { _ in remote }
+    }
+    defer { accounts.retire(); storage.erase(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let store = try #require(accounts.store(for: computer.id))
+    var confirmations: [Bool] = []
+    accounts.onRosterChanged = { _, confirmed in confirmations.append(confirmed) }
+
+    try #require(await until { await remote.subscribed })
+    await remote.emit(#"{"type":"hello","hostId":"h1","rev":1,"catchUp":1}"#)
+    await remote.emit(#"{"type":"bot","bot":{"id":"hidden","name":"Hidden","hidden":true,"rev":1}}"#)
+    try #require(await until { store.rosterIsCurrent })
+    #expect(accounts.roster.isEmpty)
+    #expect(store.hiddenBots.map(\.id) == ["hidden"])
+    #expect(confirmations == [false, false])
 }

@@ -356,6 +356,10 @@ final class AppStore {
             store.onUsageChanged = { _, _ in WidgetCenter.shared.reloadTimelines(ofKind: "CodyncUsage") }
         }
         accounts.onBotUpdated = { ref, bot in LiveActivities.shared.update(ref, bot: bot) }
+        accounts.onBotDeleted = { ref in
+            guard storage.id == SharedStore.activeContext.id else { return }
+            LiveActivities.shared.end(ref)
+        }
         accounts.onRosterChanged = { [weak accounts] roster, isConfirmedEmpty in
             // The snapshot the widgets and the icon badge read: the active context's roster only.
             if storage.id == SharedStore.activeContext.id {

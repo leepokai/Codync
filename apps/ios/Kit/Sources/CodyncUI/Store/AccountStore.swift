@@ -53,9 +53,11 @@ public final class AccountStore {
     }
 
     public var onBotUpdated: (@MainActor (BotReference, Bot) -> Void)?
+    /// The bot's computer confirmed it is gone, including after a completed restore.
+    public var onBotDeleted: (@MainActor (BotReference) -> Void)?
     public var onConnected: (@MainActor (BotStore) -> Void)?
     public var onSent: (@MainActor (BotReference, Bot, SendProgress) -> Void)?
-    /// Reports roster changes and catch-up completions; emptiness is confirmed only once all stores are current.
+    /// Reports visible roster changes; emptiness is confirmed only when all stores are current and have no bots.
     public var onRosterChanged: (@MainActor (_ roster: [RosterItem], _ isConfirmedEmpty: Bool) -> Void)?
 
     let cloud: CloudClient?
@@ -426,6 +428,7 @@ public final class AccountStore {
         for poll in accessPolls.values { poll.cancel() }
         accessPolls = [:]
         onBotUpdated = nil
+        onBotDeleted = nil
         onConnected = nil
         onSent = nil
         onRosterChanged = nil
@@ -494,16 +497,17 @@ public final class AccountStore {
         rosterChanged()
     }
 
-    /// The open chat's bot is gone: back to the list, as Android does, not an empty page with no name.
     private func botDeleted(_ botId: String, on computerId: ComputerID, elsewhere: Bool) {
-        guard !retired, let open = selection, open.computerId == computerId, open.botId == botId else { return }
-        selection = nil
-        if elsewhere { Analytics.shared.capture(.openChatBotDeleted) }
+        guard !retired else { return }
+        if let open = selection, open.computerId == computerId, open.botId == botId {
+            selection = nil
+            if elsewhere { Analytics.shared.capture(.openChatBotDeleted) }
+        }
+        onBotDeleted?(BotReference(accountId: accountId, computerId: computerId, botId: botId))
     }
 
     private func rosterChanged() {
         guard !retired, let onRosterChanged else { return }
-        let items = roster
-        onRosterChanged(items, items.isEmpty && computersBehind.isEmpty)
+        onRosterChanged(roster, stores.values.allSatisfy { $0.rosterIsCurrent && $0.bots.isEmpty })
     }
 }

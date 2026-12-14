@@ -159,9 +159,11 @@ jobs:
           echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c
           unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
-      # A step limit of its own, inside the job's, so a run that goes long still ends with its summary and artifacts.
+      # A step limit of its own, inside the job's, so a run that goes long still ends with its summary and artifacts
+      # (about 8 minutes of setup before it, 2 of summary and upload after). 90 cut off shard 5's retry run mid-flow
+      # four times on 2026-12-14, when a slow runner's first pass alone took 60 minutes.
       - name: Flows on the simulator
-        timeout-minutes: 90
+        timeout-minutes: 105
         env:
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           # Maestro's iOS driver missed its start time on a busy runner after a simulator boot ("iOS driver not

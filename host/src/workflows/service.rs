@@ -6,11 +6,12 @@ use super::run;
 use super::store::{self, Saved};
 use super::{agent, hooks, schedule};
 use crate::LockExt;
+use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::store::now_ms;
 use anyhow::{Result, bail};
 use rusqlite::{OptionalExtension, params};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -262,6 +263,7 @@ impl Workflows {
             }
             Err(error) => {
                 tracing::warn!(step = step_id, error = format!("{error:#}"), "couldn't settle a workflow step");
+                analytics::capture(hub, Event::WorkflowStepSaveFailed, Map::new());
                 true
             }
         }

@@ -287,6 +287,7 @@ fn refuses_other_bot(owner: &str, bot: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{frame_prompt, refuses_other_bot};
+    use crate::analytics::tests::{drained, queued};
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::hub::Hub;
     use crate::prompt::{Element, Tag};
@@ -319,6 +320,34 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_step_result_save_is_reported_and_keeps_the_session() {
+        let sent = queued(|hub| {
+            script_step(hub);
+            let before = hub.workflows.step(hub, "step").unwrap();
+            hub.store
+                .with_immediate(|tx| {
+                    tx.execute_batch(
+                        "CREATE TRIGGER reject_step_result BEFORE UPDATE OF output ON workflow_steps
+                         WHEN OLD.id = 'step'
+                         BEGIN SELECT RAISE(ABORT, 'fixture refused to save the result'); END;",
+                    )?;
+                    Ok(())
+                })
+                .unwrap();
+            assert!(hub.workflows.finish(hub, "step", Some("fixture result"), None, false));
+            assert_eq!(hub.workflows.step(hub, "step").unwrap(), before);
+        });
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert_eq!(sent[0]["event"], "workflow_step_save_failed");
+        let mut keys: Vec<_> = sent[0]["properties"].as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            ["$lib", "$os", "$process_person_profile", "$session_id", "app_version", "arch", "computer", "env"]
+        );
+    }
+
+    #[test]
     fn a_rejected_schema_repair_does_not_keep_the_saved_steps_session() {
         let hub = hub();
         script_step(&hub);
@@ -337,6 +366,7 @@ mod tests {
         assert_eq!(step["step"]["status"], "done");
         assert_eq!(step["step"]["output"], "not json");
         assert_eq!(step["step"]["passes"], 1);
+        assert!(drained(&hub).iter().all(|event| event["event"] != "workflow_step_save_failed"));
     }
 
     #[test]

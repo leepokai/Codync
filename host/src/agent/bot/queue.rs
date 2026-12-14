@@ -863,6 +863,7 @@ mod turbo_tests {
                 delivers: None,
                 lead: None,
                 hops: 0,
+                remote_card_title: None,
             },
             prompt: "a restricted room request".into(),
             shown: 0,

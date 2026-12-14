@@ -2,9 +2,13 @@ package com.codync.android
 
 import com.codync.android.core.AppVersion
 import com.codync.android.core.Entry
+import com.codync.android.core.LinkState
 import com.codync.android.core.OutgoingFile
 import com.codync.android.core.ReplyQuote
+import com.codync.android.core.SendStatus
 import com.codync.android.core.WireJson
+import com.codync.android.core.threadDraftKey
+import java.io.IOException
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -70,18 +74,76 @@ internal fun AppStore.recallQueued(entry: Entry, draftKey: String, botId: String
         val merged = before != null && (before.text.isNotBlank() || before.files.isNotEmpty())
         // Checked before the host takes it out of the queue: a box that can't hold it would lose it.
         val book = checkNotNull(draftBook) { "Wait for the account to finish opening before editing." }
-        book.validate((state.value.drafts + (draftKey to withRecalled(draftKey, recalled(entry.data)))).values, checkPaths = false)
-        val back = recalled(hostCall("recallQueued", buildJsonObject {
+        book.validate((state.value.drafts + (draftKey to state.value.withRecalled(draftKey, recalled(entry.data)))).values, checkPaths = false)
+        val request = buildJsonObject {
             put("botId", botId); put("entryId", entry.id); taskId?.let { put("taskId", it) }
             put("via", "button"); put("draftMerged", merged)
-        }) as JsonObject)
-        back.refused?.let { showError(Exception(refusalText(it))); return@action }
-        updateDraft(withRecalled(draftKey, back))
-        mutableState.update { it.copy(lastRecall = Recall(draftKey, back.reply.takeIf { taskId == null })) }
+        }
+        if (taskId == null) applyQueuedEdit(draftKey, recalled(hostCall("recallQueued", request) as JsonObject))
+        else recallThreadQueued(entry, draftKey, botId, taskId, request)
     }
 
+private suspend fun AppStore.recallThreadQueued(entry: Entry, draftKey: String, botId: String, taskId: String, request: JsonObject) {
+    val before = state.value
+    val active = channel ?: throw waitedTooLong(null)
+    val link = active.state.value as? LinkState.Ready ?: throw waitedTooLong(active.state.value)
+    val sync = before.threadRetrySync()
+    fun requireCurrent() {
+        val now = state.value
+        if (channel !== active || active.state.value !== link || historyLink !== link || sync == null || now.threadRetrySync() != sync) {
+            throw IOException("The connection changed before Edit finished.")
+        }
+        val bot = now.bots.firstOrNull { it.id == botId && !it.deleted }
+        check(bot != null && now.withOlder(bot).work.firstOrNull { it.id == taskId }?.thread == entry.botId &&
+            draftKey == threadDraftKey(botId, taskId)) { refusalText(RecallRefused.Gone) }
+    }
+    requireCurrent()
+    check(before.threadEntries[entry.botId].orEmpty().any { it == entry && it.isQueued && !it.isRemoved }) {
+        refusalText(RecallRefused.Gone)
+    }
+    val nonce = before.threadEditNonce(taskId, botId, entry)
+    if (nonce != null) mutableState.update { it.protectingThreadEdit(nonce, entry) }
+    try {
+        val back = recalled(active.callOnLink("recallQueued", link, 240_000) {
+            requireCurrent()
+            request
+        } as JsonObject)
+        requireCurrent()
+        applyQueuedEdit(draftKey, back, taskId, nonce)
+    } catch (error: Exception) {
+        if (nonce != null) mutableState.update { it.recoveringThreadEdit(taskId, nonce, error.message) }
+        throw error
+    }
+}
+
+private fun AppStore.applyQueuedEdit(draftKey: String, back: Recalled, taskId: String? = null, nonce: String? = null) {
+    back.refused?.let { throw IOException(refusalText(it)) }
+    if (nonce != null) check(back.text.isNotBlank() || back.files.isNotEmpty()) { "The computer returned an empty message." }
+    updateDraft(state.value.withRecalled(draftKey, back))
+    if (taskId != null && nonce != null) updateThreadReceipts { it.withoutThreadSend(taskId, nonce) }
+    mutableState.update { it.copy(lastRecall = Recall(draftKey, back.reply.takeIf { taskId == null })) }
+}
+
+internal fun AppState.threadEditNonce(taskId: String, botId: String, entry: Entry): String? =
+    threadSends[taskId].orEmpty().singleOrNull { send ->
+        val receipt = threadSendEvidence[send.nonce] as? ThreadSendEvidence.Live
+        send.botId == botId && send.expectedThreadId == entry.botId &&
+            (entry.confirmsThreadSend(entry.botId, send.nonce) || entry.clientNonce == null && receipt?.matches(entry) == true)
+    }?.nonce
+
+private fun ThreadSendEvidence.Live.matches(entry: Entry): Boolean =
+    threadId == entry.botId && entryId == entry.id && rev <= entry.rev
+
+internal fun AppState.protectingThreadEdit(nonce: String, entry: Entry): AppState =
+    copy(threadEdits = threadEdits + (nonce to queuedKey(entry)))
+
+internal fun AppState.recoveringThreadEdit(taskId: String, nonce: String, message: String?): AppState {
+    val send = threadSends[taskId].orEmpty().firstOrNull { it.nonce == nonce } ?: return this
+    return holdingThreadSend(taskId, send.copy(status = SendStatus.Failed, error = message))
+}
+
 /** The box [draftKey] with [back] in it: its words before the draft's, its files and what was pasted with the draft's. */
-private fun AppStore.withRecalled(draftKey: String, back: Recalled): ComposerDraft {
-    val current = state.value.drafts[draftKey] ?: ComposerDraft(draftKey)
+private fun AppState.withRecalled(draftKey: String, back: Recalled): ComposerDraft {
+    val current = drafts[draftKey] ?: ComposerDraft(draftKey)
     return current.copy(text = refilled(back.text, current.text), files = back.files + current.files, pasted = current.pasted + back.pasted)
 }

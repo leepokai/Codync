@@ -214,7 +214,7 @@ private suspend fun AppStore.retryRemovedThreadSend(taskId: String, send: Pendin
 }
 
 /** Commit a receipt before releasing its local files. */
-private fun AppStore.updateThreadReceipts(update: (AppState) -> AppState): AppState {
+internal fun AppStore.updateThreadReceipts(update: (AppState) -> AppState): AppState {
     val before = state.value
     val after = mutableState.updateAndGet(update)
     if (before.threadSendEvidence.any { (nonce, evidence) ->
@@ -238,6 +238,7 @@ private fun AppStore.updateThreadReceipts(update: (AppState) -> AppState): AppSt
 
 /** A message to [taskId]'s thread that didn't go is dropped. */
 internal fun AppStore.discardThreadSend(taskId: String, nonce: String) {
+    if (state.value.threadEdits[nonce] in state.value.busy) return
     val files = state.value.threadSends[taskId].orEmpty().firstOrNull { it.nonce == nonce }?.files.orEmpty()
     mutableState.update { it.withoutThreadSend(taskId, nonce) }
     if (files.isNotEmpty()) contextScope.launch(Dispatchers.IO) { files.forEach(attachments::discard) }
@@ -260,11 +261,11 @@ internal fun AppState.holdingThreadSend(taskId: String, send: PendingSend): AppS
 }
 
 private fun AppState.threadRetryAttempt(taskId: String, nonce: String): PendingSend? =
-    threadSends[taskId].orEmpty().firstOrNull { it.nonce == nonce && it.status == SendStatus.Failed }
+    threadSends[taskId].orEmpty().firstOrNull { it.nonce == nonce && it.status == SendStatus.Failed && threadEdits[nonce] !in busy }
         ?.copy(status = SendStatus.Sending, error = null)
 
 internal fun AppState.retryingThreadSend(taskId: String, nonce: String): AppState =
-    threadRetryAttempt(taskId, nonce)?.let { holdingThreadSend(taskId, it) } ?: this
+    threadRetryAttempt(taskId, nonce)?.let { holdingThreadSend(taskId, it).copy(threadEdits = threadEdits - nonce) } ?: this
 
 internal data class ThreadRetrySync(val stream: UUID, val epoch: Int)
 
@@ -288,8 +289,13 @@ internal fun AppState.withoutThreadSend(taskId: String, nonce: String): AppState
     val pending = if (rest.isEmpty()) threadSends - taskId else threadSends + (taskId to rest)
     val removals = if (thread != null && pending.values.none { sends -> sends.any { it.expectedThreadId == thread } })
         threadSendRemovals - thread else threadSendRemovals
-    return copy(threadSends = pending, threadSendEvidence = threadSendEvidence - nonce, threadSendRemovals = removals)
+    return copy(threadSends = pending, threadSendEvidence = threadSendEvidence - nonce, threadSendRemovals = removals,
+        threadEdits = threadEdits - nonce)
 }
+
+// A tombstone does not say who recalled the row; only this Edit's reply may replace its local copy.
+private fun AppState.settlingThreadSend(taskId: String, nonce: String): AppState =
+    if (nonce in threadEdits) this else withoutThreadSend(taskId, nonce)
 
 internal fun Entry.confirmsThreadSend(threadId: String?, nonce: String): Boolean =
     matchesThreadSend(threadId, nonce) && !isRemoved
@@ -349,9 +355,11 @@ private fun AppState.observingThreadSends(threadId: String, rows: List<Entry>, l
             } else null
             when {
                 recall != null && (recall.clientNonce == null || recall.clientNonce == send.nonce) ->
-                    updated.withoutThreadSend(taskId, send.nonce)
+                    updated.copy(threadSendEvidence = updated.threadSendEvidence + (send.nonce to ThreadSendEvidence.Removed))
+                        .settlingThreadSend(taskId, send.nonce)
                 evidence is ThreadSendEvidence.Live && previous is ThreadSendEvidence.Live && evidence.rev < previous.rev -> updated
-                evidence is ThreadSendEvidence.Live && send.status == SendStatus.Failed -> updated.withoutThreadSend(taskId, send.nonce)
+                evidence is ThreadSendEvidence.Live && send.status == SendStatus.Failed && send.nonce !in updated.threadEdits ->
+                    updated.withoutThreadSend(taskId, send.nonce)
                 evidence != null && (evidence != ThreadSendEvidence.History || previous == null) ->
                     updated.copy(threadSendEvidence = updated.threadSendEvidence + (send.nonce to evidence))
                 send.nonce in removedIds && previous !is ThreadSendEvidence.Live ->
@@ -366,12 +374,12 @@ internal fun AppState.finishingThreadSend(taskId: String, nonce: String, epoch: 
     val send = threadSends[taskId].orEmpty().firstOrNull { it.nonce == nonce && it.status == SendStatus.Sending } ?: return this
     val liveReceipt = threadSendEvidence[nonce] is ThreadSendEvidence.Live
     if (threadHistoryEpoch != epoch) {
-        return if (liveReceipt) withoutThreadSend(taskId, nonce)
+        return if (liveReceipt) settlingThreadSend(taskId, nonce)
         else holdingThreadSend(taskId, send.copy(status = SendStatus.Failed))
     }
     return when (outcome) {
         is ThreadSendOutcome.Sent -> finishingThreadReply(taskId, send, outcome.entry)
-        is ThreadSendOutcome.Failed -> if (liveReceipt) withoutThreadSend(taskId, nonce)
+        is ThreadSendOutcome.Failed -> if (liveReceipt) settlingThreadSend(taskId, nonce)
             else holdingThreadSend(taskId, outcome.send)
     }
 }
@@ -380,13 +388,13 @@ private fun AppState.finishingThreadReply(taskId: String, send: PendingSend, ent
     val nonce = send.nonce
     val removed = supersededThreadReply(send, entry)
     if (entry.confirmsThreadSend(send.expectedThreadId, nonce) && !removed) {
-        return withoutThreadSend(taskId, nonce).receivingThreadEntry(entry)
+        return settlingThreadSend(taskId, nonce).receivingThreadEntry(entry)
     }
     val state = if (removed && entry.isRemoved) {
         receivingThreadEvents(listOf(MirrorEvent.ThreadEntryChanged(entry.botId, entry)))
     } else this
     if (state.threadSends[taskId].orEmpty().none { it.nonce == nonce }) return state
-    if (state.threadSendEvidence[nonce] is ThreadSendEvidence.Live) return state.withoutThreadSend(taskId, nonce)
+    if (state.threadSendEvidence[nonce] is ThreadSendEvidence.Live) return state.settlingThreadSend(taskId, nonce)
     val failed = state.holdingThreadSend(taskId, send.copy(status = SendStatus.Failed))
     return if (removed) failed.copy(threadSendEvidence = failed.threadSendEvidence + (nonce to ThreadSendEvidence.Removed)) else failed
 }

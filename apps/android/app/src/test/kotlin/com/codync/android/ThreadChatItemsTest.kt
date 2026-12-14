@@ -241,6 +241,50 @@ class ThreadChatItemsTest {
         }
     }
 
+    @Test fun `a local Edit with a lost reply keeps the pending text and file`() {
+        val thread = "thread-1"
+        val task = "task-1"
+        val send = PendingSend("n1", "b", "Original", 40, expectedThreadId = thread,
+            files = listOf(OutgoingFile("report-path", "report.bin", 3)))
+        val queued = entry("saved", 40, "user", data = buildJsonObject {
+            put("clientNonce", send.nonce); put("status", "queued"); put("text", send.text)
+        }).copy(rev = 125)
+        val tombstone = MirrorEvent.ThreadEntryChanged(thread, queued.copy(rev = 126, data = buildJsonObject {
+            put("status", "cancelled"); put("removed", true); put("recalled", 1710000000000L)
+        }))
+        val newer = ComposerDraft("draft", "Keep typing", listOf(OutgoingFile("notes-path", "notes.txt", 4)))
+        val state = AppState(Computer("fixture", "Studio", "fixture"), threadEntries = mapOf(thread to emptyList()),
+            drafts = mapOf(newer.botId to newer))
+            .holdingThreadSend(task, send)
+            .receivingThreadEvents(listOf(MirrorEvent.ThreadEntryChanged(thread, queued)))
+        val nonce = requireNotNull(state.threadEditNonce(task, send.botId, queued))
+        val withoutNonce = queued.copy(data = JsonObject(queued.data - "clientNonce"))
+        assertEquals(nonce, state.threadEditNonce(task, send.botId, withoutNonce))
+        assertNull(state.threadEditNonce(task, send.botId, withoutNonce.copy(id = "other-row")))
+        assertNull(state.threadEditNonce(task, send.botId, withoutNonce.copy(rev = queued.rev - 1)))
+        assertNull(state.threadEditNonce(task, send.botId, queued.copy(botId = "other-thread")))
+        assertNull(state.threadEditNonce(task, "other-bot", queued))
+        assertNull(state.threadEditNonce("other-task", send.botId, queued))
+        val editing = state.protectingThreadEdit(nonce, queued).copy(busy = setOf(queuedKey(queued)))
+        val sendReply = ThreadSendOutcome.Sent(queued)
+        fun lostReply(from: AppState) = from.recoveringThreadEdit(task, nonce, "Lost reply").copy(busy = emptySet())
+        for (tombstoneFirst in listOf(true, false)) {
+            val after = if (tombstoneFirst) {
+                lostReply(editing.receivingThreadEvents(listOf(tombstone)).finishingThreadSend(task, nonce, 0, sendReply))
+            } else {
+                lostReply(editing.finishingThreadSend(task, nonce, 0, sendReply)).receivingThreadEvents(listOf(tombstone))
+            }
+            val copy = after.threadSends[task]?.singleOrNull()
+            assertEquals("Text after tombstoneFirst=$tombstoneFirst", send.text, copy?.text)
+            assertEquals(send.files, copy?.files)
+            assertEquals(SendStatus.Failed, copy?.status)
+            assertEquals(ThreadSendEvidence.Removed, after.threadSendEvidence[nonce])
+            assertEquals(newer, after.drafts[newer.botId])
+            assertNull(after.lastRecall)
+            assertEquals(listOf(send.copy(nonce = "fresh")), after.forSettledRetry(task, nonce).threadSends[task])
+        }
+    }
+
     @Test fun `a successful reply cannot confirm a thread row removed at a higher revision`() {
         val thread = "thread-1"
         val task = "task-1"

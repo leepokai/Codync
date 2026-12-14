@@ -182,7 +182,7 @@ async fn check_nonce_retry_releases_handoff(dir: &Path, open: &dyn Fn() -> Arc<H
     let retry = || super::super::thread::message(&hub, "b1", "p1", Some(&thread.id), "Not yet", &[], "choice");
     assert!(format!("{:#}", retry().unwrap_err()).contains("fixture choice settlement failure"));
     assert!(hub.store.entry(&saved.id).unwrap().pending_plan_start_choice());
-    assert!(plan_task(&hub.store, "b1", "p1").unwrap().started.is_empty());
+    assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().started, [] as [String; 0]);
     assert_eq!(ready.try_recv(), Err(TryRecvError::Empty));
     db.execute_batch("DROP TRIGGER refuse_work;").unwrap();
 

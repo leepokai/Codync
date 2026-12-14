@@ -48,6 +48,17 @@ Run them one at a time: never start a test binary several times in parallel, or 
 
 `tests/iphone_reconnect_e2e.rs` drives the iPhone's own store and channel (`HostRestartCatchUpTests.swift` in `apps/ios/Kit`, run with `tools/xcodebuild.sh` on a simulator) through `private-relay/` against a host it restarts, with 30 chats and five days of history, and checks the phone stays on the relay, its catch-up after each restart holds only what is new, and no relayed device link overflows. It needs macOS, Xcode and Node, so it runs in CI on the release pull request into `main` and every night ([phones in CI](#phones-in-ci)), or when asked, after `npm ci` in `private-relay`: `CODYNC_IOS_SIMULATOR=<udid> cargo test --test iphone_reconnect_e2e -- --ignored`.
 
+### Tests never touch the real repository
+
+Tool tests (`tools/**/*-test.{mjs,py}`) build scratch repositories, and one started from inside a git hook inherits
+the hook's environment. Git gives a hook `GIT_DIR`, `GIT_INDEX_FILE` and friends pointing at the
+repository being committed, and those beat `git -C <scratch>`: a test that kept them once committed its scratch commits onto the real branch, set `core.bare` and wrote
+`user.email t@t` into the shared `.git/config`, so the next commits there were authored `t <t@t>`. So a tool test
+clears every `GIT_*` variable from its own environment first (or hands git one without them), and gives commits their
+identity per command (`git -c user.name=t -c user.email=t@t commit`, or `GIT_AUTHOR_*` / `GIT_COMMITTER_*`), never
+with `git config user.*`. `tools/repo-lint.mjs`'s `tool-test-git` rejects a git call that keeps the caller's variables
+and an identity written into a config.
+
 ## Real agents
 
 Everyday tests use the fake agents, which only answer the way we expect. Every agent the [upstream agents](#upstream-agents) check covers is tested through it (`node check.mjs … --all`, aimock in place of the model, no logins); only Cursor, which aimock can't stand in for, still runs as a real agent, one short turn on its cheapest model (it uses your own plan), when:
@@ -56,7 +67,7 @@ Everyday tests use the fake agents, which only answer the way we expect. Every a
 2. A change touches how the host talks to an agent: ACP methods, sessions, turns.
 3. Before a release.
 
-Each check runs its host with `CODYNC_AGENT_SHIMS=off`, so its agents stay its children ([agent shim](../architecture/agent-shim.md)), and ends by stopping the host: no agent process may outlive it, except a daemon an agent detaches on purpose and shares with its other clients, which its [upstream page](../upstream-agents/README.md) lists (Hermes's `gateway run --idle-exit`, omp's `__omp_worker_daemon`).
+Each check runs its host with `CODYNC_AGENT_SHIMS=off`, so its agents stay its children ([agent shim](../architecture/agent-shim.md)), and ends by stopping the host: no agent process may outlive it, except a daemon an agent detaches on purpose and shares with its other clients, which its [upstream page](../upstream-agents/README.md) lists (Hermes's `gateway run --idle-exit`, omp's `__omp_worker_daemon`, Cline's `--cline-hub-daemon`).
 
 ## Upstream agents
 
@@ -80,7 +91,7 @@ Antigravity runs as two entries: `agy` (`registry: false`, `server: cli`: the in
 
 An agent known not to pass a scenario lists it in `accepted.json` (`known`: scenario → the reason, naming its row on the agent's [upstream page](../upstream-agents/README.md), and a `match` regex of the failure it expects): that failure reads `known` and doesn't fail the check (any other failure of the scenario still does), and once it passes it reads `fixed?`, so an upstream fix shows up and the entry is dropped. A new registry version is suggested for `accepted.json` only when every other scenario passed on it.
 
-Covered: Claude Code, Codex, Copilot, pi, oh-my-pi, OpenCode, Grok Build, DeepSeek Harness, Hermes and Antigravity. Not covered: Cursor, whose CLI speaks Cursor's own protobuf RPC (`aiserver.v1`) to its backend, which aimock doesn't, WorkBuddy, which ships only inside the macOS and Windows desktop app, and Doubao, which isn't in this check yet (its npm install puts the runtime in the user's app-data folder, outside the npm prefix: [doubao.md](../upstream-agents/doubao.md)). Adding an agent: its setup in `agents.mjs`, its row in `accepted.json` (with the `mode` in which its shell tool asks) and its install line in the workflow (npm where the CLI ships there, else the install script in the host's catalog).
+Covered: Claude Code, Codex, Copilot, pi, oh-my-pi, OpenCode, Grok Build, DeepSeek Harness, Hermes, Antigravity, Gemini CLI, Qwen Code, Kilo, goose, Kimi Code and Cline. Not covered: Cursor, whose CLI speaks Cursor's own protobuf RPC (`aiserver.v1`) to its backend, which aimock doesn't, WorkBuddy, which ships only inside the macOS and Windows desktop app, and Doubao, which isn't in this check yet (its npm install puts the runtime in the user's app-data folder, outside the npm prefix: [doubao.md](../upstream-agents/doubao.md)). Adding an agent: its setup in `agents.mjs`, its row in `accepted.json` (with the `mode` in which its shell tool asks) and its install line in the workflow (npm where the CLI ships there, else the install script in the host's catalog).
 
 A failing scheduled run opens an issue labeled `agent-upstream` (later failures comment on the open one). Opening it starts the "Codync upstream agent fix" Claude routine (claude.ai, the maintainer's account, no connectors). The routine builds `dev` and runs the check again on the failing agents (`--only <backend>`, with the workflow's CLIs installed), and stops there if `dev` already passes. Otherwise it fixes the adapter, opens a PR into `dev` (its body fills the template's *Validation* section, as every PR must) and merges that PR itself when all three hold: the PR changes only agent code (`host/crates/agent`, `host/src/agent`, `host/tests`, `docs/upstream-agents`, `accepted.json`'s version), every check passes and its [gate](clean-code.md#into-dev-through-a-pull-request) passes (Greptile 4/5 or more, every Greptile, Codex and Claude finding answered and its thread resolved, a real P0 or P1 fixed). It never touches the check or CI. After three PRs for one adapter version (for a `registry: false` agent, one issue) it leaves the issue to a person. These limits live in the routine's prompt, so the `main` release gate's [real agents](#real-agents) check is what catches a wrong fix. A passing run on a new registry version says so in its summary: raise that version in `accepted.json` (`registry: false` rows have none). A pull request that changes the check, or the host's agent code (`host/crates/agent`, `host/src/agent`), runs every agent. To run it on this computer, with the CLIs of the agents it runs installed (the workflow's install step; a missing one fails its row; one agent at a time, each scenario a few seconds to a minute, and it prints the seconds each agent took and in all; it starts each agent in a home of its own, never on your logins, without your shell's provider keys; `--only <backend>` runs one agent and `--scenario <name>[,<name>…]` only those scenarios):
 

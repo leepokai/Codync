@@ -10,7 +10,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs
 import path from "node:path";
 import { CLAUDE_HOOK_RAN, CLAUDE_SKILL } from "./agents.mjs";
 import { completed } from "./driver.mjs";
-import { markOf, mcpCall, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
+import { markOf, mcpCall, namedBridge, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
 import { processTable } from "./processes.mjs";
 
 // A long answer streamed slowly (about 40 s), which only a Stop ends sooner.
@@ -271,7 +271,11 @@ const MEMORY_WORD = "UPSTREAM-MCP-WORD";
 const mcp = {
   name: "mcp",
   model: (request, { after }) => {
-    const result = toolResult(after);
+    // Qwen Code calls a deferred tool only once tool_search showed its schema: the call's result is the second.
+    const bridged = namedBridge(request);
+    const results = after.filter((m) => m.role === "tool");
+    if (bridged && !results.length) return toolCall(request, /^tool_search$/u, { query: "select:mcp__memory__read_memory" });
+    const result = bridged ? results[1] : toolResult(after);
     if (!result) return mcpCall(request, "memory", "read_memory", { file: "MEMORY.md" });
     const text = textOf(result.content);
     return { content: text.includes(MEMORY_WORD) ? "done: memory read" : `done without the memory: ${text.trim().slice(0, 200)}` };
@@ -311,6 +315,10 @@ const plan = {
     const listed = (request.tools ?? []).some((t) => /save_plan$/u.test(t.function.name));
     if (!listed && has(request, "ToolSearch") && !called.some((c) => c.startsWith("ToolSearch"))) {
       return toolCall(request, /^ToolSearch$/u, { query: "select:mcp__chat__save_plan" });
+    }
+    // Qwen Code calls a deferred tool only once tool_search showed its schema.
+    if (!listed && namedBridge(request) && !called.some((c) => c.startsWith("tool_search"))) {
+      return toolCall(request, /^tool_search$/u, { query: "select:mcp__chat__save_plan" });
     }
     return mcpCall(request, "chat", "save_plan", { title: "Upstream plan", text: `# Upstream plan\n\n${PLAN_WORD}` });
   },

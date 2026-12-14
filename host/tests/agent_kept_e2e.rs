@@ -335,6 +335,7 @@ async fn a_taken_over_turn_keeps_its_number_past_a_queued_message() {
     let (bot, folder) = kept_bot(&host).await;
     host.call("send", json!({"botId": bot, "text": "go with a tool"})).await;
     let started = wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    let pid = starts(&folder)[0].clone();
     // Queued behind the running turn, it holds the turn after it.
     host.call("send", json!({"botId": bot, "text": "later"})).await;
 
@@ -342,7 +343,15 @@ async fn a_taken_over_turn_keeps_its_number_past_a_queued_message() {
     std::fs::write(folder.join("release"), "").unwrap();
     let tool = wait_for(&host, &bot, "the kept turn's tool call", |e| e["kind"] == "tool").await;
     assert_eq!(tool["turn"], started["turn"], "{tool}");
-    assert_eq!(starts(&folder).len(), 1, "no second agent started");
+    // The queued message runs next, in an agent this host starts as the kept turn ends: wait for it instead of racing
+    // it, then count what started.
+    let later = wait_for(&host, &bot, "the queued turn", |e| says("Started.")(e) && e["turn"] != started["turn"]).await;
+    assert!(later["turn"].as_i64() > started["turn"].as_i64(), "{later}");
+    idle(&host, &bot).await;
+    let history = entries(&host, &bot).await;
+    assert!(!history.iter().any(says("Resumed.")), "the kept turn was taken over, not resumed: {history:#?}");
+    let agents = starts(&folder);
+    assert_eq!((agents.len(), agents[0].as_str()), (2, pid.as_str()), "only the queued turn started an agent");
 }
 
 #[tokio::test]

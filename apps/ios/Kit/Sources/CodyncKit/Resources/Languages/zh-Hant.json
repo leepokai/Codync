@@ -2945,6 +2945,7 @@
   "Already handed to the bot, too late to edit.": "已經交給 bot 了，來不及撤回。",
   "Handing it to the bot. Try again in a moment.": "正在交給 bot，等一下再試。",
   "That message isn't waiting anymore.": "這則訊息已經不在排隊了。",
+  "Nothing stopped to bring back.": "沒有可以叫回的已停止訊息。",
   "Back in the message box to edit": "已放回輸入框，可以編輯",
   "Y edits": "Y 編輯",
   "E edits": "E 編輯",

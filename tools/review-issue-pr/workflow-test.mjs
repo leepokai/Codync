@@ -41,7 +41,7 @@ const feature = { ...bug, kind: 'feature', excessive_reasons: ['feature'] }
 const real = { problem: 'real', evidence: 'e', test: 't', test_proves: false, greptile_ok: false, blocked: 'none', worktree: '/w', branch: 'pr-1' }
 const done = { pr: { merged: true }, blocked: null, next: 'merged' }
 const pr = { 'security:': clean, 'judge:': bug, 'confirm:': real, afterCodeChange: done, 'shortcut:': { status: 'merged', detail: '' } }
-const agents = ['plan', 'baseline', 'security:', 'judge:', 'confirm:', 'shortcut:']
+const agents = ['plan', 'baseline', 'security:', 'judge:', 'confirm:', 'shortcut:', 'vm-copy:']
 
 // A routine bug-fix PR without a test that proves it goes to after-code-change, which pushes to its branch and merges it.
 let x = await run('pr 1', pr)
@@ -54,6 +54,13 @@ check(passedTo.walk === true, 'after-code-change walks the reproduction even whe
 x = await run('pr 1', { ...pr, afterCodeChange: { ...done, pr: { merged: true, fixes: [{ replies: [{ thread: 'T1', text: 'fixed in abc' }] }] } } })
 check(x.results[0].drafts.some((d) => d.text === 'fixed in abc' && d.as.includes('T1')), `gate-fix replies to Greptile come back as drafts: ${JSON.stringify(x.results[0].drafts)}`)
 check(x.calls.every((c) => c.startsWith('workflow:') || agents.some((a) => c.startsWith(a))), `no fix, ship or draft agent: ${x.calls}`)
+// Its review over, the outside PR's copy in the codync-untrusted VM is deleted, by the name its worktree gives it.
+check(x.ran('vm-copy:pr#1') && x.prompts['vm-copy:pr#1'].includes('untrusted-vm.py remove pr-1`') && x.prompts['vm-copy:pr#1'].includes('3 included'), `the merged PR's VM copy is removed: ${x.calls}`)
+check(x.results[0].vmCopy.startsWith('left in the VM'), `a cleanup that didn't report is surfaced, not swallowed: ${x.results[0].vmCopy}`)
+x = await run('pr 1', { ...pr, 'vm-copy:': { removed: true, output: 'deleted' } })
+check(x.results[0].vmCopy === 'removed', `a removed copy is reported: ${x.results[0].vmCopy}`)
+x = await run('pr 1', { ...pr, 'vm-copy:': () => { throw new Error('VM is gone') } })
+check(x.outcome === 'merged' && x.results[0].vmCopy.includes('VM is gone'), `a failed cleanup keeps the review's outcome and names the failure: ${x.results[0].vmCopy}`)
 
 // The shortcut: every condition met merges the PR as it is, with no reviewer and no app.
 const proven = { ...pr, 'confirm:': { ...real, test_proves: true } }
@@ -143,6 +150,7 @@ x = await run('pr 7', { ...pr, 'confirm:': { ...real, blocked: 'head_moved' } })
 check(x.outcome === 'unfinished' && !x.results[0].drafts, `head moved: ${x.outcome}`)
 x = await run('pr 16', { ...pr, 'confirm:': { ...real, blocked: 'leftover_work', detail: 'uncommitted fixes' } })
 check(x.outcome === 'unfinished' && x.results[0].why === 'uncommitted fixes', `leftover work is kept: ${x.outcome}`)
+check(!x.ran('vm-copy:'), 'an unfinished review keeps its VM copy for the rerun')
 x = await run('pr 17', { ...pr, 'confirm:': { ...real, blocked: 'conflict' } })
 check(x.outcome === 'changes' && x.results[0].drafts[0].as === 'request_changes', `dev conflict asks for changes: ${x.outcome}`)
 x = await run('pr 1', { ...short, 'confirm:': { ...real, problem: 'not_reproduced', reply: 'could not see it' } })
@@ -263,11 +271,13 @@ check(!/`python3 tools\//.test(x.prompts['confirm:pr#60']) && x.prompts['confirm
 check(!x.prompts['confirm:pr#60'].includes('--is-ancestor'), 'only an approved rerun continues an earlier worktree')
 x = await run('pr 61', { ...pr, 'security:': { ...clean, facts: { ...facts, external: false } } })
 check(x.passed['after-code-change'].untrusted === undefined && !x.prompts['confirm:pr#61'].includes('untrusted-vm.py') && x.results[0].ranOn.startsWith('our own'), 'our own PR keeps the local flow')
+check(!x.ran('vm-copy:'), 'our own PR has no VM copy to remove')
 x = await run('pr 62', { ...pr, 'security:': { ...clean, facts: { ...facts, external: undefined } } })
 check(x.passed['after-code-change'].untrusted === true, 'an author nobody named counts as outside')
 x = await run({ items: 'pr 63', runOnMac: [{ number: 63, head }] }, pr)
 check(x.passed['after-code-change'].untrusted === undefined && !x.prompts['confirm:pr#63'].includes('untrusted-vm.py') && x.results[0].ranOn.includes('approved by the maintainer'), 'an approved outside PR runs on this Mac, and the report says the maintainer approved')
 check(x.prompts['confirm:pr#63'].includes(`merge-base --is-ancestor ${head} HEAD`), 'an approved rerun continues the earlier VM review\'s worktree instead of stopping on it as leftover work')
+check(x.ran('vm-copy:pr#63'), 'a PR approved for this Mac still drops the VM copy its first review made')
 // The approval is for the head the maintainer read: a commit pushed after it runs in the VM again.
 x = await run({ items: 'pr 66', runOnMac: [{ number: 66, head: 'b'.repeat(40) }] }, pr)
 check(x.passed['after-code-change'].untrusted === true && x.prompts['confirm:pr#66'].includes('untrusted-vm.py run') && x.results[0].ranOn.includes('VM'), `an approval of another head doesn't cover this one: ${x.results[0].ranOn}`)

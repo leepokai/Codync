@@ -367,11 +367,13 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   the step's login and model, `agentStep.agent`/`loginProfile`/`model` against the row's, so it goes with the step
   when the rows move and two models of one login aren't both in use), and a trash button (Remove). With two or more,
   a row is dragged into another place: touched and held (0.35 s on the iPhone, a `UILongPressGestureRecognizer` that
-  cancels the touches of the row's buttons once it holds; the system long-press time on Android, after which the drag
+  runs beside the row's buttons, which are turned off while it holds so the release taps none of them, and the sheet
+  doesn't swipe away while a row is held; the system long-press time on Android, after which the drag
   takes every touch), or pressed and moved 4 px on the desktop (`pointerDrag`, Escape puts it back), where the focused
   row also moves with Alt+↑/↓; VoiceOver and TalkBack offer Move up / Move down, and the caption ends with "Touch and
   hold to reorder." ("Drag to reorder." on the desktop). Each row keeps an id of its own in the form while it moves (a
-  step has none). `fallback_reordered` (`via`) reports each new order; "No fallbacks yet."; a caption; and the "Let the bot change its fallbacks" switch. Then, from
+  step has none); when the number of fallbacks changes elsewhere (another device's save) while a row is held, the rows
+  start afresh and that drag ends without reordering (Android cancels it the same way). `fallback_reordered` (`via`) reports each new order; "No fallbacks yet."; a caption; and the "Let the bot change its fallbacks" switch. Then, from
   a host that has it, the **Thread settings** switch; while it's on, **Threads' agent** (the threads' agent, model and
   login, picked in place like the bot's own, with its rest line, and the chat agent card's footer: the threads' own
   Permissions, Standard / Fast and Summarize long chats, [Thread settings](work.md#thread-settings)) and **Threads' fallbacks** (rows as above, with no

@@ -322,7 +322,7 @@ pub struct App {
     /// The host filters by level and takes a bot's own.
     pub notification_levels: bool,
     /// Fallback toasts held while the connection's notification support is unknown.
-    pending_legacy_toasts: Option<Vec<(String, String, Option<Status>)>>,
+    pending_legacy_toasts: Option<Vec<(String, String, Status)>>,
     hello_retry: Option<uuid::Uuid>,
     /// `hello.workflows`: this host serves the workflow list.
     pub workflows: bool,

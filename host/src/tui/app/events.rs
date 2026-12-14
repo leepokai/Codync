@@ -118,8 +118,10 @@ impl App {
             Msg::RetryHello(retry) => {
                 if self.hello_retry == Some(retry) {
                     self.hello_retry = None;
-                    if self.online && self.pending_legacy_toasts.is_some() {
-                        self.track(Reported::TuiNotificationHelloRetried);
+                    if self.online {
+                        self.track(Reported::TuiNotificationHelloRetried {
+                            notification_support_known: self.pending_legacy_toasts.is_none(),
+                        });
                         self.call("hello", json!({}), After::Hello);
                     }
                 }
@@ -471,21 +473,21 @@ impl App {
             (bot["name"].as_str().unwrap_or_default(), bot["notify"].as_bool().unwrap_or(true))
         };
         if notify {
-            self.toast_legacy(id, format!("{name} is done"), None);
+            self.toast_legacy(id, format!("{name} is done"), Status::Idle);
         }
     }
 
-    pub(super) fn toast_legacy(&mut self, bot: &str, text: String, status: Option<Status>) {
+    pub(super) fn toast_legacy(&mut self, bot: &str, text: String, status: Status) {
         if let Some(pending) = &mut self.pending_legacy_toasts {
             pending.retain(|(id, queued, _)| id != bot || queued != &text);
             pending.push((bot.to_owned(), text, status));
         } else {
-            self.toast(text, status.is_some());
+            self.toast(text, status != Status::Idle);
         }
     }
 
-    fn retry_notification_hello(&mut self) {
-        if !self.online || self.pending_legacy_toasts.is_none() || self.hello_retry.is_some() {
+    fn retry_hello(&mut self) {
+        if !self.online || self.hello_retry.is_some() {
             return;
         }
         let retry = uuid::Uuid::new_v4();
@@ -498,7 +500,6 @@ impl App {
     }
 
     fn set_notification_support(&mut self, native: bool) {
-        self.hello_retry = None;
         self.notification_levels |= native;
         let Some(pending) = self.pending_legacy_toasts.take() else { return };
         if self.notification_levels {
@@ -514,10 +515,10 @@ impl App {
             let Some(current) = self.bots.get(&bot).filter(|bot| bot.notify && !self.watching_chat(&bot.id)) else {
                 continue;
             };
-            if status.is_some_and(|status| status != current.status) {
+            if status != current.status {
                 self.track(Reported::TuiStaleToastSuppressed);
             } else {
-                self.toast(text, status.is_some());
+                self.toast(text, status != Status::Idle);
             }
         }
     }
@@ -876,7 +877,7 @@ impl App {
             && old.status == Status::Working
             && self.legacy_turn_replied(old, new)
         {
-            self.toast_legacy(&new.id, format!("{} is done", new.name), None);
+            self.toast_legacy(&new.id, format!("{} is done", new.name), Status::Idle);
         }
         if away {
             return;
@@ -887,7 +888,7 @@ impl App {
             _ => return,
         };
         if live {
-            self.toast_legacy(&new.id, format!("{} {alert}", new.name), Some(new.status));
+            self.toast_legacy(&new.id, format!("{} {alert}", new.name), new.status);
         } else if self.pending_legacy_toasts.is_none() {
             self.track(Reported::TuiCatchUpToastSuppressed);
         }
@@ -999,8 +1000,11 @@ impl App {
             Err(e) => {
                 match after {
                     After::Hello => {
-                        self.error = Some(e);
-                        self.retry_notification_hello();
+                        if self.online {
+                            self.retry_hello();
+                        } else {
+                            self.error = Some(e);
+                        }
                     }
                     After::Recalled(to) => {
                         if let Some(id) = to["entryId"].as_str() {
@@ -1054,6 +1058,13 @@ impl App {
                 self.call("hello", json!({}), After::Hello);
             }
             After::Hello => {
+                if v["hostId"].as_str().zip(self.stream_host.as_deref()).is_some_and(|(reply, stream)| reply != stream)
+                {
+                    self.retry_hello();
+                    return;
+                }
+                self.hello_retry = None;
+                self.error = None;
                 self.custom_icons = v["icons"].is_object();
                 self.mismatch = crate::compat::check(env!("CARGO_PKG_VERSION"), crate::compat::MIN_HOST, &v);
                 v["name"].as_str().unwrap_or("computer").clone_into(&mut self.host);
@@ -1073,12 +1084,7 @@ impl App {
                 self.threads_limit = v["maxThreadsLimit"].as_u64().and_then(|n| u8::try_from(n).ok()).unwrap_or(6);
                 self.rename_threads = v["renameThreads"] == true;
                 self.plan_threads = v["planThreads"] == true;
-                if v["hostId"].as_str().zip(self.stream_host.as_deref()).is_none_or(|(reply, stream)| reply == stream) {
-                    self.error = None;
-                    self.set_notification_support(v["notificationLevels"] == true);
-                } else {
-                    self.retry_notification_hello();
-                }
+                self.set_notification_support(v["notificationLevels"] == true);
                 self.thread_options = v["threadOptions"] == true;
                 self.keeps_work = v["keepsWork"] == true;
                 self.screen = v["screen"].clone();
@@ -1480,19 +1486,41 @@ mod tests {
 
     #[tokio::test]
     async fn legacy_alerts_resolved_while_waiting_for_hello_do_not_toast() {
-        for status in ["needsYou", "failed"] {
+        for (status, reply) in [("needsYou", None), ("failed", None), ("idle", Some("saved-reply"))] {
             let mut app = test_app();
             app.notification_level = LevelPick::All;
             app.on_msg(Msg::Online);
             app.on_event(&json!({"type": "hello", "catchUp": 0}));
             app.on_msg(completion_event("Alpha", 10, "working", None));
-            app.on_msg(completion_event("Alpha", 11, status, None));
+            app.on_msg(completion_event("Alpha", 11, status, reply));
             assert_eq!(app.pending_legacy_toasts.as_ref().map(Vec::len), Some(1));
             app.on_msg(completion_event("Alpha", 12, "working", None));
 
             app.on_reply(After::Hello, Ok(json!({})));
             assert!(app.toasts.is_empty());
         }
+    }
+
+    #[tokio::test]
+    async fn a_native_stream_retries_hello_without_a_connection_error() {
+        let mut app = test_app();
+        app.on_msg(Msg::Online);
+        app.on_event(&json!({"type": "hello", "hostId": "current", "notificationLevels": true, "catchUp": 0}));
+        app.on_reply(After::Hello, Err("temporary failure".into()));
+        assert!(app.notification_levels);
+        assert!(app.error.is_none());
+        let retry = app.hello_retry.expect("the connection still needs its settings");
+
+        app.on_reply(After::Hello, Ok(json!({"hostId": "previous", "version": "1.2.3", "analytics": true})));
+        assert!(app.host_version.is_empty());
+        assert_eq!(app.analytics, None);
+        assert_eq!(app.hello_retry, Some(retry));
+
+        app.on_reply(After::Hello, Ok(json!({"hostId": "current", "version": "2.63.0", "analytics": false})));
+        assert_eq!(app.host_version, "2.63.0");
+        assert_eq!(app.analytics, Some(false));
+        assert!(app.hello_retry.is_none());
+        assert!(app.notification_levels);
     }
 
     #[tokio::test]

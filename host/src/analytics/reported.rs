@@ -57,7 +57,9 @@ pub enum Reported {
     },
     TuiLegacyToastSuppressed,
     TuiCatchUpToastSuppressed,
-    TuiNotificationHelloRetried,
+    TuiNotificationHelloRetried {
+        notification_support_known: bool,
+    },
     TuiStaleToastSuppressed,
     ThreadSendRetainedAfterCursor,
     OnboardingCompleted {

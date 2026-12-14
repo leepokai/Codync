@@ -147,7 +147,7 @@ impl App {
             && replied
             && let Some(bot) = self.bots.get(id).filter(|bot| self.can_show_legacy_completion(bot))
         {
-            self.toast_legacy(id, format!("{} is done", bot.name), None);
+            self.toast_legacy(id, format!("{} is done", bot.name), Status::Idle);
         }
     }
 }

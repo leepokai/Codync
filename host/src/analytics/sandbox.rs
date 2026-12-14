@@ -1,5 +1,5 @@
-//! `sandbox_started`, `sandbox_start_failed`, `sandbox_lock_restored`: plan threads' and side questions' agents in the
-//! OS sandbox (`crate::sandbox`), never a path or a policy.
+//! `sandbox_started`, `sandbox_start_failed`, `sandbox_lock_restored`, `app_thread_ask_without_sandbox`: agents in the
+//! OS sandbox (`crate::sandbox`: plan threads, side questions, outside apps' threads), never a path or a policy.
 
 use super::{Event, capture};
 use crate::hub::Hub;
@@ -7,7 +7,7 @@ use crate::sandbox::Profile;
 use codync_sandbox::Support;
 use serde_json::json;
 
-/// Agent `agent` started in the sandbox under `profile` (`kind`: `plan` or `side`).
+/// Agent `agent` started in the sandbox under `profile` (`kind`: `plan`, `side` or `app`).
 pub fn sandbox_started(hub: &Hub, profile: Profile, agent: &str) {
     let support = match crate::sandbox::support() {
         Support::Full => "full",
@@ -36,4 +36,14 @@ fn failure(error: &anyhow::Error) -> &'static str {
         return e.category();
     }
     if crate::sandbox::usable() { "other" } else { "unsupported" }
+}
+
+/// An outside app's thread at Auto on agent `agent` took a turn at Ask: the sandbox can't hold its agent here.
+pub fn app_thread_held_to_ask(hub: &Hub, agent: &str) {
+    let reason = match crate::sandbox::support() {
+        Support::Unsupported(_) => "unsupported",
+        Support::Full | Support::Partial(_) => "folder_or_agent",
+    };
+    let p = json!({"agent": agent, "backend": codync_sandbox::backend().as_str(), "reason": reason});
+    capture(hub, Event::AppThreadAskWithoutSandbox, p.as_object().cloned().unwrap_or_default());
 }

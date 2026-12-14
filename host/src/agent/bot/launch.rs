@@ -21,15 +21,16 @@ pub(crate) fn system_prompt(system: &str) -> Value {
 /// Claude's `_meta`: the bot's instructions appended to Claude Code's own system prompt, and its options. The
 /// per-session parts of Claude Code's prompt (working directory, git status) move to the first message, so a
 /// bot's chat, groups and routines share one cached system prompt.
-pub(super) fn claude_meta(cfg: &BotConfig, system: &str) -> Value {
-    acp::claude::session_meta(system, &claude_options(cfg))
+pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str) -> Value {
+    acp::claude::session_meta(system, &claude_options(cfg, sandboxed))
 }
 
 /// Claude Code's own memory and its auto-dream stay off, so Codync's is the bot's one memory, unless the user kept
 /// them on; then Claude Code sets both itself ([design](../../../../docs/design/bot-memory.md#claude-codes-own-memory)).
 /// Claude's thinking shows as summaries, which the working steps a chat unfolds show: an SDK session otherwise
-/// leaves its text out. Whether Claude thinks stays the user's Claude Code setting.
-fn claude_options(cfg: &BotConfig) -> Value {
+/// leaves its text out. Whether Claude thinks stays the user's Claude Code setting. `sandboxed`: its process runs in
+/// Codync's OS sandbox.
+fn claude_options(cfg: &BotConfig, sandboxed: bool) -> Value {
     // The bot's replies, memory and team management are Codync's own tools, which follow the bot's permission inside
     // Codync: the user's Claude Code auto-mode classifier mustn't refuse them (it blocked a reply naming the user's
     // daughter), and a team change, a workflow's save or run asks on Codync's own card.
@@ -40,9 +41,9 @@ fn claude_options(cfg: &BotConfig) -> Value {
     if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
         acp::claude::set_compact_window(&mut settings, tokens);
     }
-    // A plan thread (always in Codync's sandbox) keeps the bot's own permission profile, with none of Claude Code's own
-    // sandbox (Seatbelt can't run inside Seatbelt).
-    if cfg.plan {
+    // An agent in Codync's sandbox (a plan thread, always; an outside app's thread) runs none of Claude Code's own
+    // sandbox (Seatbelt can't run inside Seatbelt); a plan thread keeps the bot's own permission profile.
+    if sandboxed {
         codync_agent::footprint::claude_sandbox_off(&mut settings);
     }
     // Threads talk through Codync's `tell_thread`, which the user sees and which reaches any agent, never behind its
@@ -685,7 +686,7 @@ mod tests {
             )
             .unwrap()
         };
-        let settings = |cfg: &BotConfig| claude_options(cfg)["settings"].clone();
+        let settings = |cfg: &BotConfig| claude_options(cfg, false)["settings"].clone();
         // `null`: a client sending back a bot that had no switch.
         for off in [json!(false), Value::Null] {
             let off = settings(&bot(off));
@@ -707,7 +708,7 @@ mod tests {
             )
             .unwrap()
         };
-        let window = |c: Value| claude_options(&bot(c))["settings"]["autoCompactWindow"].clone();
+        let window = |c: Value| claude_options(&bot(c), false)["settings"]["autoCompactWindow"].clone();
         assert_eq!(window(json!(300_000)), 300_000);
         for agents_own in [json!("off"), json!("early"), json!("nearLimit"), json!(60_000)] {
             assert_eq!(window(agents_own.clone()), Value::Null, "{agents_own}: the user's Claude Code setting");
@@ -735,7 +736,7 @@ mod tests {
         let settings = |more: Value| {
             let mut cfg = json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/work/app"});
             cfg.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
-            claude_options(&serde_json::from_value(cfg).unwrap())["settings"].clone()
+            claude_options(&serde_json::from_value(cfg).unwrap(), false)["settings"].clone()
         };
         let thread = settings(json!({"threadOf": "b"}));
         assert_eq!(thread["crossSessionInbound"], "refuse");
@@ -748,10 +749,19 @@ mod tests {
     }
 
     #[test]
+    fn claude_codes_own_sandbox_is_off_inside_codyncs() {
+        let cfg: BotConfig =
+            serde_json::from_value(json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/w", "threadOf": "b"}))
+                .unwrap();
+        assert_eq!(claude_options(&cfg, true)["settings"]["sandbox"]["enabled"], false, "an app's thread too");
+        assert!(claude_options(&cfg, false)["settings"].get("sandbox").is_none(), "the user's setting outside");
+    }
+
+    #[test]
     fn claude_streams_thinking_summaries() {
         let cfg: BotConfig =
             serde_json::from_value(json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/work/app"})).unwrap();
-        let options = &claude_options(&cfg);
+        let options = &claude_options(&cfg, false);
         assert_eq!(options["extraArgs"]["thinking-display"], "summarized");
         assert!(options.get("thinking").is_none(), "whether Claude thinks stays Claude Code's");
     }

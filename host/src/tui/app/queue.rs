@@ -3,6 +3,8 @@
 //! (`recallQueued`). Right after a Stop, ↑ in the empty box brings back the message the Stop interrupted
 //! (`recallStopped`).
 
+use std::collections::HashMap;
+
 use super::{After, App, Entry, Kind, ThreadRecall};
 use crate::analytics::reported::Reported;
 use serde_json::{Value, json};
@@ -14,6 +16,18 @@ pub enum Queued {
     SendNow,
     /// `D`: the last one is taken back.
     Remove,
+}
+
+#[derive(Default)]
+pub(super) struct PendingThreadRecalls {
+    requests: HashMap<String, uuid::Uuid>,
+    deferred: Vec<DeferredRecall>,
+}
+
+struct DeferredRecall {
+    to: Value,
+    recall: ThreadRecall,
+    answer: Value,
 }
 
 /// The first host that sends a queued message now and takes one back.
@@ -132,6 +146,9 @@ impl App {
             && !self.answering.contains_key(&id)
         {
             self.answering.insert(id.clone(), "edit".into());
+            if let Some(recall) = &thread {
+                self.pending_thread_recalls.requests.insert(id.clone(), recall.request);
+            }
             to["entryId"] = id.into();
             to["via"] = "key".into();
             to["draftMerged"] = draft.into();
@@ -142,54 +159,107 @@ impl App {
         }
     }
 
-    fn accepts_recall_reply(&self, thread: Option<&ThreadRecall>) -> bool {
-        thread.is_none_or(|recall| {
-            self.accepts_mirror_reply(recall.epoch) && self.send_receipts.is_current(recall.connection)
-        })
+    pub(super) fn discard_pending_thread_recalls(&mut self) {
+        for (entry, _) in self.pending_thread_recalls.requests.drain() {
+            self.answering.remove(&entry);
+        }
+        self.pending_thread_recalls.deferred.clear();
+        self.thread_edits.clear();
     }
 
-    /// The host's answer to a recall: too late, or the message for the box of the chat or thread it waited in.
-    pub(super) fn recalled(&mut self, to: &Value, thread: Option<ThreadRecall>, v: &Value) {
-        let current = self.accepts_recall_reply(thread.as_ref());
-        let entry = to["entryId"].as_str();
-        let refused = v["refused"].as_str();
-        if let Some(id) = entry {
-            let answering = self.answering.remove(id);
-            if let Some(recall) = &thread {
-                if answering.is_none() {
+    pub(super) fn resume_thread_recalls(&mut self) {
+        for DeferredRecall { to, recall, answer } in std::mem::take(&mut self.pending_thread_recalls.deferred) {
+            self.recalled_thread(to, recall, answer);
+        }
+    }
+
+    fn pending_thread_recall(&self, id: &str, recall: &ThreadRecall) -> bool {
+        self.pending_thread_recalls.requests.get(id) == Some(&recall.request)
+            && !self.pending_thread_recalls.deferred.iter().any(|reply| reply.recall.request == recall.request)
+            && self.accepts_mirror_reply(recall.epoch)
+    }
+
+    fn finish_thread_recall(&mut self, id: &str) {
+        self.pending_thread_recalls.requests.remove(id);
+        self.answering.remove(id);
+    }
+
+    pub(super) fn recall_failed(&mut self, to: &Value, thread: Option<&ThreadRecall>, error: &str) {
+        if let Some(id) = to["entryId"].as_str() {
+            if let Some(recall) = thread {
+                if !self.pending_thread_recall(id, recall) {
                     return;
                 }
-                if !current {
-                    self.thread_recall_answered(recall, id, false);
-                    return;
-                }
-                if refused.is_some() {
-                    self.thread_recall_answered(recall, id, true);
-                } else if !v["text"].is_string() || !v["attachments"].is_array() {
-                    self.thread_recall_answered(recall, id, false);
-                    return self.flash("Couldn't read the recalled message.");
-                }
+                self.finish_thread_recall(id);
+                self.thread_recall_answered(recall, id, false);
+            } else {
+                self.answering.remove(id);
             }
         }
-        match refused {
-            Some("sent") => return self.flash("Already handed to the bot, too late to edit."),
-            Some("sending") => return self.flash("Handing it to the bot. Try again in a moment."),
-            Some(_) if to["entryId"].is_null() => return self.flash("Nothing stopped to bring back."),
-            Some(_) => return self.flash("That message isn't waiting anymore."),
-            None => {}
+        self.flash(error);
+    }
+
+    fn recalled_thread(&mut self, to: Value, recall: ThreadRecall, answer: Value) {
+        let Some(id) = to["entryId"].as_str() else { return };
+        if !self.pending_thread_recall(id, &recall) {
+            return;
+        }
+        let refused = answer["refused"].as_str();
+        let Some((text, files)) =
+            answer["text"].as_str().zip(answer["attachments"].as_array()).filter(|_| refused.is_none())
+        else {
+            let current = self.send_receipts.is_current(recall.connection);
+            self.finish_thread_recall(id);
+            self.thread_recall_answered(&recall, id, current && refused.is_some());
+            if current {
+                self.flash(
+                    refused.map_or("Couldn't read the recalled message.", |reason| recall_refusal(reason, true)),
+                );
+            }
+            return;
+        };
+        // Across connections, wait for hello and let catch-up show whether the task changed threads.
+        let Some(connection) = self.rpc_mirror_connection().filter(|&connection| {
+            self.send_receipt_ready
+                && (connection == recall.connection || self.catch_up_left.is_none() || self.thread_drafts_confirmed())
+        }) else {
+            self.pending_thread_recalls.deferred.push(DeferredRecall { to, recall, answer });
+            return;
+        };
+        self.finish_thread_recall(id);
+        if connection != recall.connection && (self.stream_host.is_none() || self.replay_rev.is_none()) {
+            self.thread_recall_answered(&recall, id, true);
+            return;
+        }
+        if let (Some(bot), Some(task)) = (to["botId"].as_str(), to["taskId"].as_str()) {
+            let settled_by_reply = self.thread_recalled(bot, task, &recall, text, files.clone());
+            let settled_by_stream = self.thread_recall_answered(&recall, id, true);
+            if settled_by_reply || settled_by_stream {
+                self.track(Reported::ThreadRecallSettledPendingSend);
+            }
+            if connection != recall.connection {
+                self.track(Reported::ThreadRecallRecoveredAfterReconnect);
+            }
+            self.flash("Back in the message box to edit");
+        }
+    }
+
+    /// The host's answer to a recall: too late, or the message for the box it waited in.
+    pub(super) fn recalled(&mut self, to: Value, thread: Option<ThreadRecall>, v: Value) {
+        if let Some(recall) = thread {
+            return self.recalled_thread(to, recall, v);
+        }
+        let entry = to["entryId"].as_str();
+        if let Some(id) = entry {
+            self.answering.remove(id);
+        }
+        if let Some(reason) = v["refused"].as_str() {
+            return self.flash(recall_refusal(reason, entry.is_some()));
         }
         let text = v["text"].as_str().unwrap_or_default();
         let files = v["attachments"].as_array().cloned().unwrap_or_default();
         let Some(bot) = to["botId"].as_str() else { return };
-        if let Some(task) = to["taskId"].as_str() {
-            if let (Some(recall), Some(entry)) = (thread, entry) {
-                let settled_by_reply = self.thread_recalled(bot, task, &recall, text, files);
-                let settled_by_stream = self.thread_recall_answered(&recall, entry, true);
-                if settled_by_reply || settled_by_stream {
-                    self.track(Reported::ThreadRecallSettledPendingSend);
-                }
-            }
-        } else {
+        if to["taskId"].as_str().is_none() {
             let draft = self.drafts.get(bot).map(|d| d.text.clone()).unwrap_or_default();
             let filled = refilled(text, &draft);
             self.recalled_text.insert(bot.to_owned(), filled.clone());
@@ -224,6 +294,15 @@ impl App {
             self.call(method, to, After::Queued(self.mirror_epoch));
             self.flash(done);
         }
+    }
+}
+
+fn recall_refusal(reason: &str, queued: bool) -> &'static str {
+    match reason {
+        "sent" => "Already handed to the bot, too late to edit.",
+        "sending" => "Handing it to the bot. Try again in a moment.",
+        _ if queued => "That message isn't waiting anymore.",
+        _ => "Nothing stopped to bring back.",
     }
 }
 

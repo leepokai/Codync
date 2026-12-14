@@ -66,6 +66,8 @@ pub enum Reported {
     ThreadSendRetainedAfterCursor,
     ThreadSendReplySupersededByRemoval,
     ThreadRecallSettledPendingSend,
+    ThreadRecallRecoveredAfterReconnect,
+    TuiParkedThreadDraftRetainedAfterRestore,
     OnboardingCompleted {
         #[serde(skip_serializing_if = "Option::is_none")]
         signed_in: Option<bool>,
@@ -1148,10 +1150,16 @@ mod tests {
     }
 
     #[test]
-    fn editing_a_pending_thread_send_reports_no_draft_data() {
-        let body = json!({"event": "thread_recall_settled_pending_send", "app": "tui",
-            "text": "draft", "attachments": ["local file"], "threadId": "thread"});
-        assert_eq!(read_json(&body), Some((Event::ThreadRecallSettledPendingSend, json!({"app": "tui"}))));
+    fn recovering_thread_drafts_reports_no_draft_data() {
+        for (name, event) in [
+            ("thread_recall_settled_pending_send", Event::ThreadRecallSettledPendingSend),
+            ("thread_recall_recovered_after_reconnect", Event::ThreadRecallRecoveredAfterReconnect),
+            ("tui_parked_thread_draft_retained_after_restore", Event::TuiParkedThreadDraftRetainedAfterRestore),
+        ] {
+            let body = json!({"event": name, "app": "tui",
+                "text": "draft", "attachments": ["local file"], "threadId": "thread"});
+            assert_eq!(read_json(&body), Some((event, json!({"app": "tui"}))));
+        }
     }
 
     #[test]

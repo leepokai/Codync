@@ -178,6 +178,7 @@ impl App {
                 self.saved_bots.clear();
                 self.history_done.clear();
                 self.mirror_epoch += 1;
+                self.discard_pending_thread_recalls();
                 self.rewind_threads();
                 self.rewind_library();
                 self.send_receipts = send_receipts;
@@ -213,6 +214,7 @@ impl App {
                 self.replay_chats = Some(HashMap::new());
             }
             Msg::ReplayComplete => {
+                let rebuilt = self.replaying_mirror() && self.replay_chats.is_none();
                 self.finish_window_refresh();
                 self.reload_open_libraries();
                 if let Some(receipts) = self.replay_sends.take() {
@@ -231,6 +233,11 @@ impl App {
                     }
                 }
                 self.start_send_checks();
+                if rebuilt && self.thread_drafts_confirmed() && !self.thread_recalls.is_empty() {
+                    self.track(Reported::TuiParkedThreadDraftRetainedAfterRestore);
+                }
+                self.resume_parked_thread_drafts();
+                self.resume_thread_recalls();
                 if !self.host_version.is_empty() {
                     self.reload_thread_details();
                 }
@@ -274,9 +281,10 @@ impl App {
         if let Some(left) = &mut self.catch_up_left {
             *left = left.saturating_sub(1);
         }
-        match v["type"].as_str() {
+        let kind = v["type"].as_str();
+        match kind {
             Some("hello") => {
-                self.replay_rev = v["rev"].as_i64().unwrap_or_default();
+                self.replay_rev = v["rev"].as_i64();
                 self.catch_up_left = v["catchUp"].as_u64();
                 self.replayed_legacy_alerts.clear();
                 if v["notificationLevels"] == true {
@@ -285,10 +293,16 @@ impl App {
                 self.send_receipt_ready = true;
                 self.send_receipts.received_hello(self.send_receipt_connection);
                 let host = v["hostId"].as_str();
+                let computer = v["computerId"].as_str();
                 if self.stream_host.as_deref() != host {
                     self.pending_bot_deletions.clear();
                 }
+                if self.stream_host.as_deref() != host || self.stream_computer.as_deref() != computer {
+                    self.discard_pending_thread_recalls();
+                    self.thread_recalls.clear();
+                }
                 self.stream_host = host.map(str::to_owned);
+                self.stream_computer = computer.map(str::to_owned);
                 self.bot_deletions.clear();
                 self.completions_before_live.clear();
                 if self.catch_up_left.is_some() {
@@ -357,12 +371,17 @@ impl App {
             Some("entry") => self.on_entry_event(&v["entry"]),
             _ => {}
         }
+        if kind == Some("hello") || catch_up_left == Some(1) {
+            self.resume_parked_thread_drafts();
+            self.resume_thread_recalls();
+        }
     }
 
     fn on_bot_event(&mut self, event: &Value, catch_up_left: Option<u64>) {
         let bot = &event["bot"];
         let rev = event["rev"].as_i64();
-        let live = catch_up_left.map_or_else(|| rev.is_none_or(|rev| rev > self.replay_rev), |left| left == 0);
+        let live = catch_up_left
+            .map_or_else(|| rev.is_none_or(|rev| rev > self.replay_rev.unwrap_or_default()), |left| left == 0);
         let recovering = self.replay_sends.is_some();
         let deleted = bot["deleted"] == true;
         let refreshing = !live && !deleted && self.replay_chats.is_some();
@@ -1069,17 +1088,7 @@ impl App {
                             self.error = Some(e);
                         }
                     }
-                    After::Recalled(to, thread) => {
-                        if let Some(id) = to["entryId"].as_str() {
-                            self.answering.remove(id);
-                            if let Some(recall) = &thread {
-                                self.thread_recall_answered(recall, id, false);
-                            }
-                        }
-                        if thread.as_ref().is_none_or(|recall| self.accepts_mirror_reply(recall.epoch)) {
-                            self.flash(&e);
-                        }
-                    }
+                    After::Recalled(to, thread) => self.recall_failed(&to, thread.as_ref(), &e),
                     After::Tracked | After::ThreadPr { .. } => {}
                     After::Read(id) => self.read_failed(id),
                     After::Dirs(id) | After::WorkspaceSelected(id) => {
@@ -1098,7 +1107,7 @@ impl App {
         match after {
             After::ThreadPr { thread, asked } => self.thread_pr_answered(&thread, asked, &v),
             After::Rewound(bot) => self.rewound(&bot, &v),
-            After::Recalled(to, thread) => self.recalled(&to, thread, &v),
+            After::Recalled(to, thread) => self.recalled(to, thread, v),
             After::Nothing
             | After::Read(_)
             | After::Queued(_)
@@ -5483,6 +5492,126 @@ mod tests {
         assert_eq!(body["botId"], "a");
         assert_eq!(body["taskId"], "i");
         assert_eq!(body["text"], "send after restore");
+    }
+
+    #[tokio::test]
+    async fn a_thread_recall_crosses_only_a_validated_same_host_reconnect() {
+        use axum::{Json, Router, routing::post};
+        use crossterm::event::{KeyCode, KeyEvent};
+
+        async fn next_recall(app: &mut App, messages: &mut UnboundedReceiver<Msg>) -> (After, Value) {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    match messages.recv().await.expect("the terminal stays connected") {
+                        Msg::Reply(after @ After::Recalled(..), answer) => return (after, answer.unwrap()),
+                        msg => app.on_msg(msg),
+                    }
+                }
+            })
+            .await
+            .expect("the Host answered the recall")
+        }
+
+        for (host, computer, rev, early, moved) in [
+            ("host", "computer", 12, true, false),
+            ("host", "computer", 12, false, false),
+            ("host", "computer", 12, true, true),
+            ("host", "computer", 5, true, false),
+            ("other", "another", 12, true, false),
+            ("host", "another", 12, true, false),
+        ] {
+            let rewound = host != "host" || rev < 10;
+            let kept = !rewound && computer == "computer";
+            let hello = |host, computer, rev, count| json!({"type": "hello", "hostId": host, "computerId": computer, "rev": rev, "catchUp": count});
+            let upload = json!({"id": "uploaded", "name": "queued.png"});
+            let (asked, mut recalls) = unbounded_channel();
+            let routes = Router::new().route(
+                "/api/recallQueued",
+                post(move |Json(body): Json<Value>| {
+                    let (send, receive) = oneshot::channel::<Value>();
+                    asked.send((body, send)).unwrap();
+                    async move { Json(receive.await.unwrap()) }
+                }),
+            );
+            let (client, mut requests, _) = stream_with_routes("2.59.1", routes).await;
+            let (tx, mut messages) = unbounded_channel();
+            let mut app = App::new(client.clone(), tx.clone(), String::new());
+            client.spawn_stream(tx);
+            let task = |rev, thread| {
+                json!({"type": "bot", "rev": rev, "bot": {"id": "a", "rev": rev, "work": [
+                    {"id": "1", "title": "Task", "status": "working", "thread": thread, "talk": true}
+                ]}})
+            };
+            let original = expect_stream(&mut requests, 0).await;
+            original.send(hello("host", "computer", 10, 1)).unwrap();
+            original.send(task(9, "thread-1")).unwrap();
+            original
+                .send(json!({"type": "threadEntry", "thread": "thread-1", "rev": 10, "entry": {
+                    "id": "queued", "botId": "thread-1", "seq": 1, "rev": 10,
+                    "kind": "user", "data": {"text": "confirmed text", "status": "queued"}
+                }}))
+                .unwrap();
+            read_events(&mut app, &mut messages, 3).await;
+            read_notification_support(&mut app, &mut messages).await;
+            app.open_thread("a", &app.bots["a"].work[0].clone());
+            app.on_key(KeyEvent::from(KeyCode::Char('E')));
+            let (body, respond) = tokio::time::timeout(Duration::from_secs(5), recalls.recv()).await.unwrap().unwrap();
+            assert_eq!(body["entryId"], "queued");
+            assert!(app.thread_edits.is_empty(), "the send had already been confirmed, so there is no local copy");
+            let epoch = app.mirror_epoch();
+            let connection = app.mirror_connection();
+
+            drop(original);
+            let next = expect_stream(&mut requests, 10).await;
+            let answer = json!({"text": "confirmed text", "attachments": [upload]});
+            let reply = if early {
+                respond.send(answer).unwrap();
+                let (after, answer) = next_recall(&mut app, &mut messages).await;
+                app.on_msg(Msg::Reply(after.clone(), Ok(answer.clone())));
+                app.on_msg(Msg::Reply(after.clone(), Ok(answer.clone())));
+                let Some(Overlay::Thread(sheet)) = app.overlays.last() else { panic!("thread is open") };
+                assert!(sheet.draft.text.is_empty() && sheet.uploaded.is_empty());
+                assert!(app.answering.contains_key("queued"), "wait for the stream hello, not the RPC hello");
+                (after, answer)
+            } else {
+                // The existing stream is gone, but the RPC is still in flight.
+                next.send(hello(host, computer, rev, 0)).unwrap();
+                next.send(json!({"type": "threadEntry", "thread": "thread-1", "rev": 13, "entry": {
+                    "id": "queued", "botId": "thread-1", "seq": 1, "rev": 13,
+                    "kind": "user", "data": {"status": "cancelled", "removed": true, "recalled": 1}
+                }}))
+                .unwrap();
+                read_events(&mut app, &mut messages, 2).await;
+                assert!(app.thread_entries.queued("thread-1").is_empty(), "the Host has already removed the entry");
+                respond.send(answer).unwrap();
+                next_recall(&mut app, &mut messages).await
+            };
+            if early {
+                next.send(hello(host, computer, rev, u64::from(moved))).unwrap();
+                if rewound {
+                    let replay = expect_stream(&mut requests, 0).await;
+                    replay.send(hello(host, computer, rev, 1)).unwrap();
+                    replay.send(task(rev, "thread-1")).unwrap();
+                    finish_recovery(&mut app, &mut messages).await;
+                } else {
+                    if moved {
+                        next.send(task(rev, "thread-2")).unwrap();
+                    }
+                    read_events(&mut app, &mut messages, if moved { 2 } else { 1 }).await;
+                }
+            }
+            let (after, answer) = reply;
+            app.on_msg(Msg::Reply(after.clone(), Ok(answer.clone())));
+            app.on_msg(Msg::Reply(after, Ok(answer)));
+            assert_eq!(app.mirror_epoch(), epoch + u64::from(rewound));
+            assert_ne!(app.mirror_connection(), connection);
+            assert!(!app.answering.contains_key("queued"));
+            let Some(Overlay::Thread(sheet)) = app.overlays.last() else { panic!("thread is open") };
+            let shown = kept && !moved;
+            assert_eq!(sheet.draft.text, if shown { "confirmed text" } else { "" });
+            assert_eq!(sheet.uploaded, if shown { vec![upload] } else { vec![] });
+            assert_eq!(app.thread_recalls.len(), usize::from(moved));
+        }
     }
 
     async fn restored_stream_after_drop(catch_up: Option<u64>) {

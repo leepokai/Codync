@@ -124,6 +124,7 @@ struct ThreadReceipt {
 pub(in crate::tui) struct ThreadEdit {
     request: Uuid,
     sheet: Uuid,
+    bot: String,
     seq: i64,
     rev: i64,
     nonce: String,
@@ -426,11 +427,27 @@ impl App {
             }
         }
         self.refresh_thread_pr(bot, &thread, task.pr.clone());
-        let mut sheet = ThreadSheet::new(bot.to_owned(), task.id.clone(), thread.clone());
-        if let Some(draft) = self.thread_recalls.remove(&(self.mirror_epoch(), thread)) {
+        let mut sheet = ThreadSheet::new(bot.to_owned(), task.id.clone(), thread);
+        if self.thread_drafts_confirmed()
+            && let Some(draft) = self.thread_recalls.remove(&(sheet.bot.clone(), sheet.thread.clone()))
+        {
             draft.apply(&mut sheet);
         }
         self.overlays.push(Overlay::Thread(sheet));
+    }
+
+    pub(in crate::tui) fn resume_parked_thread_drafts(&mut self) {
+        if self.thread_recalls.is_empty() || !self.thread_drafts_confirmed() {
+            return;
+        }
+        for overlay in self.overlays.iter_mut().rev() {
+            if let Overlay::Thread(sheet) = overlay
+                && sheet.sending.is_none()
+                && let Some(draft) = self.thread_recalls.remove(&(sheet.bot.clone(), sheet.thread.clone()))
+            {
+                draft.apply(sheet);
+            }
+        }
     }
 
     /// Thread `thread` of `bot` shows, its task's `pr` `asked`: its pull request is looked up again.
@@ -932,6 +949,7 @@ impl App {
         let edit = last.zip(send).map(|(row, sent)| ThreadEdit {
             request: recall.request,
             sheet: recall.sheet,
+            bot: s.bot.clone(),
             seq: row.seq,
             rev: row.rev.unwrap_or_default().max(sent.receipt.as_ref().map_or(0, |r| r.rev)),
             nonce: sent.nonce().to_owned(),
@@ -1005,16 +1023,20 @@ impl App {
 
     fn recover_thread_edit(&mut self, key: &(u64, String, String)) {
         let Some(edit) = self.thread_edits.remove(key) else { return };
-        let current = key.0 == self.mirror_epoch();
+        if !self.accepts_mirror_reply(key.0) {
+            return;
+        }
         if let Some(s) = self.overlays.iter_mut().find_map(|overlay| match overlay {
-            Overlay::Thread(s) if current && s.sheet_id == edit.sheet && s.thread == key.1 && s.sending.is_none() => {
+            Overlay::Thread(s)
+                if s.sheet_id == edit.sheet && s.bot == edit.bot && s.thread == key.1 && s.sending.is_none() =>
+            {
                 Some(s)
             }
             _ => None,
         }) {
             edit.draft.apply(s);
         } else {
-            self.thread_recalls.entry((key.0, key.1.clone())).or_default().prepend(edit.draft);
+            self.thread_recalls.entry((edit.bot, key.1.clone())).or_default().prepend(edit.draft);
         }
     }
 
@@ -1047,7 +1069,7 @@ impl App {
             refill(s, text, files);
             settled
         } else {
-            self.thread_recalls.entry((recall.epoch, recall.thread.clone())).or_default().prepend(ThreadDraft {
+            self.thread_recalls.entry((bot.to_owned(), recall.thread.clone())).or_default().prepend(ThreadDraft {
                 text: text.to_owned(),
                 uploaded: files,
                 recalled: true,
@@ -1837,17 +1859,6 @@ mod tests {
         assert!(!sheet(&app).has_draft());
         assert!(app.thread_edits.is_empty());
         assert!(app.thread_recalls.is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_reply_from_an_old_connection_cannot_confirm_an_edit() {
-        let (mut app, recall, row) = pending_thread_edit().await;
-        stream_thread_entry(&mut app, &recalled_tombstone(&row, 2));
-        app.send_receipts.invalidate_connection();
-        app.on_msg(Msg::Reply(recall, Ok(json!({"text": "wrong connection", "attachments": []}))));
-        assert_eq!(sheet(&app).draft.text, "sent text");
-        assert!(sheet(&app).recalled.is_none());
-        assert!(!app.answering.contains_key("sent"));
     }
 
     #[tokio::test]
@@ -2683,6 +2694,11 @@ mod tests {
                 let answer = json!({"text": text, "attachments": [upload]});
                 app.on_msg(Msg::Reply(recall.clone(), Ok(answer.clone())));
                 app.on_msg(Msg::Reply(recall, Ok(answer)));
+                if !stream_hello {
+                    assert!(app.thread_recalls.is_empty(), "an RPC hello does not confirm the events connection");
+                    assert!(close || !sheet(&app).has_draft());
+                    hello(&mut app);
+                }
                 if close {
                     app.open_thread("a", &task);
                 }
@@ -2691,6 +2707,59 @@ mod tests {
                 assert!(sheet(&app).typing);
                 assert_eq!(sheet(&app).uploaded, [upload], "its file goes again by id, only once");
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_parked_thread_recall_survives_only_on_its_original_computer_and_thread() {
+        for (host, computer) in [("original", "local"), ("replacement", "other"), ("original", "other")] {
+            let (url, mut requests) = recording_host().await;
+            let (tx, mut replies) = tokio::sync::mpsc::unbounded_channel();
+            let mut app = App::new(test_app().client, tx, url.clone());
+            app.on_msg(Msg::Event(
+                json!({"type": "hello", "hostId": "original", "computerId": "local", "rev": 10, "catchUp": 0}),
+            ));
+            app.on_msg(Msg::Reply(After::Hello, Ok(json!({"version": "2.59.1"}))));
+            app.on_msg(writable_task());
+            let task = app.bots["a"].work[0].clone();
+            let row = json!({"id": "queued", "botId": "thread-1", "seq": 1, "rev": 10, "kind": "user", "turn": 1,
+                "data": {"text": "recalled text", "status": "queued"}});
+            stream_thread_entry(&mut app, &row);
+            app.open_thread("a", &task);
+            app.client = crate::tui::net::Client::new(&url, Some("test"));
+            key(&mut app, 'E');
+            let recall = thread_recall_reply(&mut replies, &mut requests, "queued", false).await;
+            app.client = test_app().client;
+            key(&mut app, 'q');
+            assert!(app.overlays.is_empty());
+            let upload = json!({"id": "upload", "name": "saved.png"});
+            app.on_msg(Msg::Reply(recall, Ok(json!({"text": "recalled text", "attachments": [upload]}))));
+            assert_eq!(app.thread_recalls.len(), 1);
+
+            let epoch = app.mirror_epoch();
+            app.on_msg(Msg::Rewind(SendReceipts::default()));
+            assert_eq!(app.mirror_epoch(), epoch + 1);
+            app.open_thread("a", &task);
+            assert!(!sheet(&app).has_draft(), "the next hello hasn't proved which computer owns the thread");
+            app.on_msg(Msg::Event(
+                json!({"type": "hello", "hostId": host, "computerId": computer, "rev": 5, "catchUp": 1}),
+            ));
+            assert!(!sheet(&app).has_draft(), "the restored task has not been read");
+            move_task(&mut app);
+            app.on_msg(Msg::ReplayComplete);
+            assert!(!sheet(&app).has_draft(), "another thread for the same task cannot consume the draft");
+            assert_eq!(app.thread_recalls.len(), usize::from(computer == "local"));
+
+            app.on_msg(writable_task());
+            app.open_thread("a", &app.bots["a"].work[0].clone());
+            if computer == "local" {
+                assert_eq!(sheet(&app).draft.text, "recalled text");
+                assert_eq!(sheet(&app).uploaded, [upload]);
+                assert_eq!(sheet(&app).recalled.as_deref(), Some("recalled text"));
+            } else {
+                assert!(!sheet(&app).has_draft(), "even identical IDs on a replacement computer don't match");
+            }
+            assert!(app.thread_recalls.is_empty());
         }
     }
 

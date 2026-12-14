@@ -213,8 +213,9 @@ pub struct App {
     pub uploaded: HashMap<String, Vec<Value>>,
     /// Each draft's text as the last recall left it: ↑ there brings back the message before (`recallQueued`).
     pub recalled_text: HashMap<String, String>,
-    /// Drafts parked for the exact thread when its composer can't take them.
-    pub(in crate::tui) thread_recalls: HashMap<(u64, String), super::manage::ThreadDraft>,
+    /// Local drafts parked by bot and thread, retained on restore but not on another computer.
+    pub(in crate::tui) thread_recalls: HashMap<(String, String), super::manage::ThreadDraft>,
+    pending_thread_recalls: queue::PendingThreadRecalls,
     /// Copies of pending sends being edited, held independently of the RPC spinner.
     pub(in crate::tui) thread_edits: HashMap<(u64, String, String), super::manage::ThreadEdit>,
     /// What was pasted into each draft, sent along so memory never takes it as the user's own words.
@@ -227,6 +228,7 @@ pub struct App {
     send_receipt_connection: u64,
     send_receipt_ready: bool,
     stream_host: Option<String>,
+    stream_computer: Option<String>,
     saved_bots: Vec<saved_bot::Receipt>,
     replay_sends: Option<HashSet<(String, String)>>,
     replay_chats: Option<HashMap<String, ReplayChat>>,
@@ -297,7 +299,7 @@ pub struct App {
     /// The `since` the current events connection requested.
     stream_since: i64,
     /// The replay cutoff from hosts that don't send a catch-up count.
-    replay_rev: i64,
+    replay_rev: Option<i64>,
     catch_up_left: Option<u64>,
     // The current stream's tombstones, including deletes staged during recovery.
     bot_deletions: HashMap<String, i64>,
@@ -392,6 +394,7 @@ impl App {
             uploaded: HashMap::new(),
             recalled_text: HashMap::new(),
             thread_recalls: HashMap::new(),
+            pending_thread_recalls: queue::PendingThreadRecalls::default(),
             thread_edits: HashMap::new(),
             pasted: HashMap::new(),
             sends: HashMap::new(),
@@ -399,6 +402,7 @@ impl App {
             send_receipt_connection: 0,
             send_receipt_ready: false,
             stream_host: None,
+            stream_computer: None,
             saved_bots: Vec::new(),
             replay_sends: None,
             replay_chats: None,
@@ -442,7 +446,7 @@ impl App {
             answering: HashMap::new(),
             history_done: HashSet::new(),
             stream_since: 0,
-            replay_rev: 0,
+            replay_rev: None,
             catch_up_left: None,
             bot_deletions: HashMap::new(),
             pending_bot_deletions: HashMap::new(),
@@ -504,6 +508,11 @@ impl App {
 
     pub(in crate::tui) fn confirmed_thread_connection(&self) -> Option<u64> {
         (self.send_receipt_ready && !self.replaying_mirror()).then_some(self.send_receipt_connection)
+    }
+
+    pub(in crate::tui) fn thread_drafts_confirmed(&self) -> bool {
+        self.catch_up_left.unwrap_or_default() == 0
+            && self.confirmed_thread_connection().is_some_and(|c| self.rpc_mirror_connection() == Some(c))
     }
 
     pub(in crate::tui) fn thread_read_connection(&self) -> Option<u64> {

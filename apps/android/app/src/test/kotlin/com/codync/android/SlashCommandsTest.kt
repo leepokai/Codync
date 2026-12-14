@@ -196,6 +196,8 @@ class SlashCommandsTest {
         assertEquals("its space and its end in one change: two quick backspaces", "" to 0, deleted("/pdf ", "/pd"))
         assertEquals("merge now" to 6, deleted("merge /pdf now", "merge /pdnow"))
         assertNull("the whole word already gone", deleted("merge /pdf now", "merge now"))
+        assertEquals("the next word starting with its last character", "foo" to 0, deleted("/pdf foo", "/pdfoo"))
+        assertEquals("merge fix" to 6, deleted("merge /pdf fix", "merge /pdfix"))
     }
 
     @Test fun `mid-text lists the agent's own skills under its heading, never its other commands`() {

@@ -178,11 +178,16 @@ internal object SlashCommands {
     fun wholeCommandDeleted(old: String, new: String, commands: List<SlashCommand>, later: Boolean): Pair<String, Int>? {
         val count = old.length - new.length
         if (count <= 0) return null
-        val cut = old.indices.firstOrNull { it >= new.length || old[it] != new[it] } ?: return null
-        val end = cut + count
-        if (old.removeRange(cut, end) != new) return null
-        val word = capsuleWords(old, commands, later).firstOrNull { it.first < cut && cut <= it.last && it.last < end } ?: return null
-        return old.removeRange(word.first, end) to word.first
+        // Where the run may start: from the end both share back to their first difference (`/pdf foo` less `f ` or
+        // less ` f` both read `/pdfoo`), so a run that ends a capsule is found even when it isn't the leftmost one.
+        val first = old.zip(new).takeWhile { (a, b) -> a == b }.size
+        val last = new.length - old.reversed().zip(new.reversed()).takeWhile { (a, b) -> a == b }.size
+        if (last > first) return null
+        for (word in capsuleWords(old, commands, later)) {
+            val cut = maxOf(last, word.first + 1, word.last + 1 - count)
+            if (cut <= minOf(first, word.last)) return old.substring(0, word.first) + new.substring(cut) to word.first
+        }
+        return null
     }
 
     /** A draft that is just a built-in command (`/new`): sending it runs the command. */

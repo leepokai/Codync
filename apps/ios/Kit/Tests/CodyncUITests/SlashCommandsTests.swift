@@ -273,6 +273,8 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     #expect(deleted("/pdf ", "/pd", true)! == ("", 0), "its space and its end in one change: two quick backspaces")
     #expect(deleted("merge /pdf now", "merge /pdnow", true)! == ("merge now", 6))
     #expect(deleted("merge /pdf now", "merge now", true) == nil, "the whole word already gone")
+    #expect(deleted("/pdf foo", "/pdfoo", true)! == ("foo", 0), "the next word starting with its last character")
+    #expect(deleted("merge /pdf fix", "merge /pdfix", true)! == ("merge fix", 6))
 }
 
 @Test func aSentMessageMarksTheCommandsWhereTheyAct() throws {

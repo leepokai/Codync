@@ -168,12 +168,18 @@ enum SlashCommands {
         let before = Array(old), after = Array(new)
         let count = before.count - after.count
         guard count > 0 else { return nil }
-        let cut = zip(before, after).enumerated().first { $1.0 != $1.1 }?.offset ?? after.count
-        let end = cut + count
-        guard Array(before[..<cut] + before[end...]) == after,
-              let word = capsuleWords(old, commands: commands, later: later)
-                  .first(where: { $0.lowerBound < cut && cut < $0.upperBound && $0.upperBound <= end }) else { return nil }
-        return (String(before[..<word.lowerBound] + before[end...]), word.lowerBound)
+        // Where the run may start: from the end both share back to their first difference (`/pdf foo` less `f ` or
+        // less ` f` both read `/pdfoo`), so a run that ends a capsule is found even when it isn't the leftmost one.
+        let first = zip(before, after).prefix { $0 == $1 }.count
+        let last = after.count - zip(before.reversed(), after.reversed()).prefix { $0 == $1 }.count
+        guard last <= first else { return nil }
+        for word in capsuleWords(old, commands: commands, later: later) {
+            let cut = max(last, word.lowerBound + 1, word.upperBound - count)
+            if cut <= min(first, word.upperBound - 1) {
+                return (String(before[..<word.lowerBound] + after[cut...]), word.lowerBound)
+            }
+        }
+        return nil
     }
 
     /// The `/<name>` words of `text` drawn as capsules, as character offsets (the desktop's `draftPieces`, the host's

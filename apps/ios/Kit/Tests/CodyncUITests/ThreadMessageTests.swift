@@ -78,7 +78,7 @@ private let thread = WorkThread(botId: "b1", taskId: "i1", threadId: "thread-1")
     store.retry(failed, in: refreshed)
     #expect(await until { store.threadEntries["thread-1"]?.map(\.id) == ["e1"] })
     #expect(first?["clientNonce"] == "n2")
-    #expect(await fake.bodies["send"] == first)
+    #expect(await fake.bodies["sendToExpectedThread"] == first)
 
     await fake.refuse("send", refusal)
     store.send("And again", to: thread, nonce: "n3")
@@ -87,6 +87,58 @@ private let thread = WorkThread(botId: "b1", taskId: "i1", threadId: "thread-1")
     store.discard(again, in: thread)
     #expect(store.threadEntries["thread-1"]?.map(\.id) == ["e1"])
     #expect(store.entries.isEmpty)
+}
+
+@MainActor @Test(arguments: [false, true])
+func anOlderHostRefusesUnconfirmedThreadRetries(withFiles: Bool) async throws {
+    let (store, fake, suite) = await threadStore()
+    defer { store.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let files = withFiles ? [OutgoingFile(name: "report.bin", data: Data(repeating: 42, count: HostClient.uploadChunk + 1))] : []
+    let strict = withFiles ? "uploadToExpectedThread" : "sendToExpectedThread"
+    let ordinary = withFiles ? ["upload", "upload", "send"] : ["send"]
+    func writes() async -> [String] {
+        await fake.calls.filter { ["upload", "uploadToExpectedThread", "send", "sendToExpectedThread"].contains($0) }
+    }
+    await fake.fail("send", times: 1)
+    await fake.refuse(strict, "unknown method", status: 404)
+    store.send("Original draft", to: thread, files: files, nonce: "original")
+    #expect(await until { store.threadEntries[thread.threadId]?.first?.data.status == "failed" })
+    #expect(await writes() == ordinary + [strict])
+    #expect(store.lastError == "unknown method")
+    let failed = try #require(store.threadEntries[thread.threadId]?.first)
+    #expect(failed.data.text == "Original draft")
+    #expect(failed.data.clientNonce == "original")
+    #expect((store.outgoingFiles["original"]?.map(\.id) ?? []) == files.map(\.id))
+
+    let replacement = WorkThread(botId: thread.botId, taskId: thread.taskId, threadId: "replacement")
+    store.retry(failed, in: replacement)
+    #expect(await until { store.threadEntries[thread.threadId]?.first?.data.status == "failed" })
+    #expect(await writes() == ordinary + [strict, strict])
+    #expect(await fake.enqueued.isEmpty)
+    await fake.refuse(strict, nil)
+    let stillFailed = try #require(store.threadEntries[thread.threadId]?.first)
+    store.retry(stillFailed, in: replacement)
+    #expect(await until { store.threadEntries[thread.threadId]?.map(\.id) == ["e1"] })
+    let guarded = withFiles ? ["uploadToExpectedThread", "uploadToExpectedThread", "sendToExpectedThread"] : ["sendToExpectedThread"]
+    #expect(await writes() == ordinary + [strict, strict] + guarded)
+    let send = try #require(await fake.rawBodies["sendToExpectedThread"])
+    let body = try #require(JSONSerialization.jsonObject(with: send) as? [String: Any])
+    #expect(body["clientNonce"] as? String == "original")
+    #expect(body["expectedThreadId"] as? String == thread.threadId)
+    if withFiles {
+        let uploads = await fake.uploadBodies
+        let chunks = try uploads.suffix(2).map { data in
+            try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        }
+        #expect(chunks.map { $0["offset"] as? Int } == [0, HostClient.uploadChunk])
+        #expect(chunks.allSatisfy { $0["expectedThreadId"] as? String == thread.threadId && $0["taskId"] as? String == thread.taskId })
+    }
+
+    store.send("Edited draft", to: replacement)
+    #expect(await until { store.threadEntries[replacement.threadId]?.map(\.id) == ["e2"] })
+    #expect(await writes() == ordinary + [strict, strict] + guarded + ["send"])
+    #expect(await fake.bodies["send"]?["expectedThreadId"] == replacement.threadId)
+    #expect(await fake.bodies["send"]?["clientNonce"] != "original")
 }
 
 /// A message's files go to the thread's own uploads (`upload` names the task), then with it; one whose files this app no longer holds can't go again.

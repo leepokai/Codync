@@ -99,15 +99,14 @@ internal fun AppStore.sendToThread(botId: String, taskId: String, threadId: Stri
     deliverToThread(taskId, send)
 }
 
-/** Sends [send] to [taskId]'s thread, again too: the same nonce, so the computer never takes it twice. */
-internal fun AppStore.deliverToThread(taskId: String, send: PendingSend) {
+internal fun AppStore.retryThreadSend(taskId: String, send: PendingSend) = deliverToThread(taskId, send, guarded = true)
+
+private fun AppStore.deliverToThread(taskId: String, send: PendingSend, guarded: Boolean = false) {
     mutableState.update { it.holdingThreadSend(taskId, send.copy(status = SendStatus.Sending, error = null)) }
     contextScope.launch {
         try {
             val connection = ready()
-            val ids = uploadFiles(connection, send, taskId)
-            val reply = connection.call("send", send.body(ids, taskId), 30_000)
-            val entry = Entry.decode(reply.jsonObject.getValue("entry").jsonObject)
+            val entry = HostClient.sendThreadMessage(connection, send, taskId, guarded, attachments::cache)
             mutableState.update { it.withoutThreadSend(taskId, send.nonce).receivingThreadEntry(entry) }
             withContext(Dispatchers.IO) { send.files.forEach(attachments::discard) }
         } catch (cancelled: CancellationException) { throw cancelled }

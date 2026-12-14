@@ -389,7 +389,7 @@ internal suspend fun AppStore.deliver(send: PendingSend) {
         }
         val connection = ready()
         val total = send.files.sumOf { it.size }
-        val ids = uploadFiles(connection, send) { sent ->
+        val ids = HostFiles(connection).uploadMessageFiles(send, attachments::cache) { sent ->
             val percent = if (total == 0L) 100 else (sent * 100 / total).toInt()
             mutableState.update { it.copy(uploadProgress = it.uploadProgress + (send.nonce to percent)) }
         }
@@ -413,23 +413,6 @@ internal suspend fun AppStore.deliver(send: PendingSend) {
     } finally {
         sends.remove(send.nonce)
         mutableState.update { it.copy(uploadProgress = it.uploadProgress - send.nonce) }
-    }
-}
-
-/**
- * Uploads [send]'s files for its `send` (to [taskId]'s thread when given), each cached as sent: their upload ids. Each
- * attempt takes new ids, so a retry never appends to a half-sent file. [progress] hears the bytes of all of them sent so far.
- */
-internal suspend fun AppStore.uploadFiles(connection: EncryptedChannel, send: PendingSend, taskId: String? = null,
-    progress: (Long) -> Unit = {}): List<String> {
-    var completed = 0L
-    return send.files.map { file ->
-        // A recalled message's file is on the computer already.
-        file.upload ?: UUID.randomUUID().toString().also { id ->
-            HostFiles(connection).upload(send.botId, id, file, taskId, send.expectedThreadId) { offset -> progress(completed + offset) }
-            completed += file.size
-            withContext(Dispatchers.IO) { attachments.cache(id, file) }
-        }
     }
 }
 

@@ -54,8 +54,10 @@ actor FakeRemote: RemoteTransport {
     private(set) var rawBodies: [String: Data] = [:]
     private(set) var uploadBodies: [Data] = []
     /// A method the computer refuses, with its sentence.
-    private var refusals: [String: String] = [:]
-    func refuse(_ method: String, _ sentence: String?) { refusals[method] = sentence }
+    private var refusals: [String: HostError] = [:]
+    func refuse(_ method: String, _ sentence: String?, status: Int = 400) {
+        refusals[method] = sentence.map { .http(status, $0) }
+    }
     private var failures: [String: Int] = [:]
     /// The next `count` calls of `method` fail as if the link dropped under them.
     func fail(_ method: String, times count: Int) { failures[method] = count }
@@ -132,8 +134,8 @@ actor FakeRemote: RemoteTransport {
         record(.called(method))
         bodies[method] = (try? JSONSerialization.jsonObject(with: body)) as? [String: String]
         rawBodies[method] = body
-        if method == "upload" { uploadBodies.append(body) }
-        if let sentence = refusals[method] { throw HostError.http(400, sentence) }
+        if method == "upload" || method == "uploadToExpectedThread" { uploadBodies.append(body) }
+        if let error = refusals[method] { throw error }
         if let left = failures[method], left > 0 {
             failures[method] = left - 1
             throw HostError.unreachable
@@ -148,8 +150,8 @@ actor FakeRemote: RemoteTransport {
             if failReadReceipts { throw HostError.unreachable }
             readReceipts.append(body)
             return Data("{}".utf8)
-        case "send":
-            let b = (try JSONSerialization.jsonObject(with: body) as? [String: String]) ?? [:]
+        case "send", "sendToExpectedThread":
+            let b = ((try JSONSerialization.jsonObject(with: body)) as? [String: Any])?.compactMapValues { $0 as? String } ?? [:]
             sent.append(b["text"] ?? "")
             replyTos.append(b["replyTo"])
             replyParts.append(b["replyPart"])

@@ -4,6 +4,7 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -13,9 +14,23 @@ import kotlinx.serialization.json.*
 class HostFiles(private val call: suspend (String, JsonObject, Long) -> JsonElement) {
     constructor(channel: EncryptedChannel) : this({ method, body, timeout -> channel.call(method, body, timeout) })
 
+    /** A message's uploads take fresh ids; a recalled file is already on the computer. */
+    suspend fun uploadMessageFiles(send: PendingSend, cache: (String, OutgoingFile) -> Unit,
+        taskId: String? = null, guarded: Boolean = false, progress: (Long) -> Unit = {}): List<String> {
+        var completed = 0L
+        return send.files.map { file ->
+            file.upload ?: UUID.randomUUID().toString().also { id ->
+                upload(send.botId, id, file, taskId, send.expectedThreadId, guarded) { offset -> progress(completed + offset) }
+                completed += file.size
+                withContext(Dispatchers.IO) { cache(id, file) }
+            }
+        }
+    }
+
     /** [file] in chunks for a later `send`: to [botId]'s chat, or with [taskId] to the thread of that task of the bot's. */
     suspend fun upload(botId: String, id: String, file: OutgoingFile, taskId: String? = null, expectedThreadId: String? = null,
-        progress: (Long) -> Unit = {}) = withContext(Dispatchers.IO) {
+        guarded: Boolean = false, progress: (Long) -> Unit = {}) = withContext(Dispatchers.IO) {
+        val method = if (guarded) "uploadToExpectedThread" else "upload"
         val source = File(file.path)
         require(file.size in 0..MAX_FILE_BYTES && source.length() == file.size && source.isFile) { "The selected file is no longer available. Choose it again." }
         source.inputStream().use { input ->
@@ -32,7 +47,7 @@ class HostFiles(private val call: suspend (String, JsonObject, Long) -> JsonElem
                 require(offset + chunk.size <= file.size) { "The selected file changed during upload." }
                 val done = offset + chunk.size == file.size
                 require(done || chunk.isNotEmpty()) { "The selected file changed during upload." }
-                call("upload", buildJsonObject {
+                call(method, buildJsonObject {
                     put("botId", botId); taskId?.let { put("taskId", it) }; put("uploadId", id); put("name", file.name)
                     if (taskId != null) expectedThreadId?.let { put("expectedThreadId", it) }
                     put("offset", offset); put("data", Base64.getEncoder().encodeToString(chunk)); put("done", done)

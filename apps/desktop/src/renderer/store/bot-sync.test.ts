@@ -995,8 +995,8 @@ test('restoring a thread drops old history and late replies but keeps the unsent
   const { store, connect, send, update } = storeWithStream(t, async (method, params) => {
     const body = params as Record<string, unknown>
     if (method === 'threadEntries') return new Promise<{ entries: Entry[] }>((reply, reject) => reads.push({ body, reply, reject }))
-    if (method === 'send') return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
-    if (method === 'upload') {
+    if (method === 'send' || method === 'sendToExpectedThread') return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
+    if (method === 'upload' || method === 'uploadToExpectedThread') {
       uploads.push(body)
       return {}
     }
@@ -1087,8 +1087,8 @@ test('a thread send receipt arriving before a restore hello preserves the draft'
   const { store, connect, drop, requests, send, update } = storeWithStream(t, async (method, params) => {
     const body = params as Record<string, unknown>
     if (method === 'threadEntries') return new Promise<{ entries: Entry[] }>((reply, reject) => reads.push({ body, reply, reject }))
-    if (method === 'send') return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
-    return method === 'upload' ? {} : hostHello
+    if (method === 'send' || method === 'sendToExpectedThread') return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
+    return method === 'upload' || method === 'uploadToExpectedThread' ? {} : hostHello
   })
   const thread = { botId: 'a', taskId: 'task' }
   const threadId = 'thread'
@@ -1129,8 +1129,8 @@ for (const acknowledgedBy of ['send reply', 'history first']) {
     const reads: DeferredCall<{ entries: Entry[] }>[] = []
     const { store, connect, requests, send, update } = storeWithStream(t, async (method, params) => {
       const body = params as Record<string, unknown>
-      if (method === 'upload') uploads.push(body)
-      if (method === 'send') return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
+      if (method === 'upload' || method === 'uploadToExpectedThread') uploads.push(body)
+      if (method === 'send' || method === 'sendToExpectedThread') return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
       if (method === 'threadEntries') return new Promise<{ entries: Entry[] }>((reply, reject) => reads.push({ body, reply, reject }))
       return hostHello
     })
@@ -1181,9 +1181,9 @@ test('a thread receipt confirmed after reconnect retains files until its event i
   const uploads: Record<string, unknown>[] = []
   const { store, connect, drop, requests, send, update } = storeWithStream(t, async (method, params) => {
     const body = params as Record<string, unknown>
-    if (method === 'upload') uploads.push(body)
+    if (method === 'upload' || method === 'uploadToExpectedThread') uploads.push(body)
     if (method === 'threadEntries') return new Promise<{ entries: Entry[] }>((reply, reject) => reads.push({ body, reply, reject }))
-    if (method === 'send') return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
+    if (method === 'send' || method === 'sendToExpectedThread') return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
     return hostHello
   })
   const thread = { botId: 'a', taskId: 'task' }
@@ -1841,6 +1841,70 @@ const uploadChunkBytes = 384 * 1024
 const largeReportFile: OutgoingFile = {
   id: 'local-large-report', name: 'large-report.bin',
   data: Uint8Array.from({ length: uploadChunkBytes + 3 }, (_, i) => i % 251),
+}
+
+for (const files of [[], [largeReportFile]]) {
+  test(`an older host refuses an unconfirmed thread retry ${files.length ? 'with files' : 'without files'}`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const calls: { method: string; body: Record<string, unknown> }[] = []
+    let lagging = true
+    const thread = { botId: 'a', taskId: 'task' }
+    const { store, connect, update } = storeWithStream(t, async (method, params) => {
+      const body = params as Record<string, unknown>
+      if (!/^(send|upload)(ToExpectedThread)?$/.test(method)) return hostHello
+      calls.push({ method, body })
+      if (method.endsWith('ToExpectedThread') && lagging) throw new HostError(404, 'unknown method')
+      if (method.startsWith('upload')) return {}
+      if (calls.filter(({ method }) => method === 'send').length === 1 && method === 'send') throw HostError.unreachable()
+      // A plain replay on the lagging host can reach the task's new thread, regardless of the expected id.
+      const entry = restoredEntry('sent', 129, String(body.text), String(body.clientNonce))
+      return { entry: { ...entry, botId: lagging ? 'replacement' : String(body.expectedThreadId) } }
+    })
+    await connect(128, 1)
+    update('a', 128, 'idle')
+    t.after(store.watchThread('original'))
+    store.sendToThread(thread, 'original', reportText, { files, nonce: reportNonce })
+    await nextTurn()
+    const ordinary = files.length ? ['upload', 'upload', 'send'] : ['send']
+    assert.deepEqual(calls.map(({ method }) => method), ordinary)
+    t.mock.timers.tick(500)
+    await nextTurn()
+    const strict = files.length ? 'uploadToExpectedThread' : 'sendToExpectedThread'
+    assert.deepEqual(calls.map(({ method }) => method), [...ordinary, strict])
+
+    const failed = store.threadEntriesOf('original')[0]!
+    assert.equal(store.lastError, 'unknown method')
+    assert.equal(failed.data.status, 'failed')
+    assert.equal(failed.data.clientNonce, reportNonce)
+    assert.equal(failed.data.text, reportText)
+    assert.deepEqual(failed.data.attachments?.map(({ name }) => name) ?? [], files.map(({ name }) => name))
+
+    store.resendToThread(thread, failed)
+    await nextTurn()
+    assert.deepEqual(calls.map(({ method }) => method), [...ordinary, strict, strict])
+    assert.equal(store.threadEntriesOf('original')[0]?.data.status, 'failed')
+
+    lagging = false
+    store.resendToThread(thread, store.threadEntriesOf('original')[0]!)
+    await nextTurn()
+    const retry = calls.slice(ordinary.length + 2)
+    assert.deepEqual(retry.map(({ method }) => method), files.length
+      ? ['uploadToExpectedThread', 'uploadToExpectedThread', 'sendToExpectedThread'] : ['sendToExpectedThread'])
+    assert.ok(retry.every(({ body }) => body.expectedThreadId === 'original' && body.taskId === thread.taskId))
+    assert.equal(retry.at(-1)?.body.clientNonce, reportNonce)
+    if (files.length) {
+      assert.deepEqual(retry.slice(0, 2).map(({ body }) => [body.offset, body.done, body.data]),
+        calls.slice(0, 2).map(({ body }) => [body.offset, body.done, body.data]))
+    }
+    assert.equal(store.threadEntriesOf('original')[0]?.id, 'sent')
+
+    store.sendToThread(thread, 'replacement', 'Edited draft', { files })
+    await nextTurn()
+    const edited = calls.slice(-ordinary.length)
+    assert.deepEqual(edited.map(({ method }) => method), ordinary)
+    assert.ok(edited.every(({ body }) => body.expectedThreadId === 'replacement'))
+    assert.notEqual(edited.at(-1)?.body.clientNonce, reportNonce)
+  })
 }
 
 function storeWithDeferredUpload(t: TestContext) {

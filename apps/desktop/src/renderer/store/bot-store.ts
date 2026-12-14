@@ -882,9 +882,13 @@ export class BotStore extends BotSync {
   /**
    * Writes to the thread of the bot's task (`send` with `taskId`): the message shows in the thread's transcript at
    * once, and the computer's own entry replaces it (queued while the thread's turn runs; the first one to an ended
-   * task reopens it). A refusal leaves it as failed and says why. `nonce` again sends the same message once more.
+   * task reopens it). A refusal leaves it as failed and says why.
    */
   sendToThread(thread: ThreadRef, threadId: string, text: string, { files = [], nonce = crypto.randomUUID() }: { files?: OutgoingFile[]; nonce?: string } = {}) {
+    this.deliverToThread(thread, threadId, text, files, nonce, false)
+  }
+
+  private deliverToThread(thread: ThreadRef, threadId: string, text: string, files: OutgoingFile[], nonce: string, guardNextAttempt: boolean) {
     const trimmed = text.trim()
     if ((!trimmed && !files.length) || this.retired) return
     const epoch = this.mirrorEpoch
@@ -901,15 +905,17 @@ export class BotStore extends BotSync {
     this.mergeThread(threadId, [local])
     this.changed()
     const target = { taskId: thread.taskId, expectedThreadId: threadId }
-    // Safe to repeat: the computer answers a nonce it already has with the same entry.
     void this.withLink(async (c) => {
       this.checkMirror(epoch)
+      const guarded = guardNextAttempt
+      guardNextAttempt = true
       const pending = this.outgoingFiles.get(nonce)
-      const attachments = pending ? await uploadFiles(c, thread.botId, pending, target) : undefined
+      const attachments = pending ? await uploadFiles(c, thread.botId, pending, { ...target, guarded }) : undefined
       this.checkMirror(epoch)
       const stream = this.currentEventStream
       if (stream?.client !== c) throw HostError.unreachable()
-      const { entry } = await c.call<{ entry: Entry }>('send', { botId: thread.botId, ...target, text: trimmed, clientNonce: nonce, ...(attachments ? { attachments } : {}) })
+      const method = guarded ? 'sendToExpectedThread' : 'send'
+      const { entry } = await c.call<{ entry: Entry }>(method, { botId: thread.botId, ...target, text: trimmed, clientNonce: nonce, ...(attachments ? { attachments } : {}) })
       return { entry, stream }
     }, true).then(
       ({ entry, stream }) => {
@@ -971,9 +977,11 @@ export class BotStore extends BotSync {
 
   /** Resend on a message that never reached the thread: the same nonce, with its files while this app still holds them. */
   resendToThread(thread: ThreadRef, entry: Entry) {
+    const nonce = entry.data.clientNonce
+    if (!nonce) return
     const files = filesToResend(entry, this.outgoingFiles)
     if (!files) return this.setError(trNow("This message's files aren't on this device anymore. Delete it and attach them again."))
-    this.sendToThread(thread, entry.botId, entry.data.text ?? '', { files, nonce: entry.data.clientNonce })
+    this.deliverToThread(thread, entry.botId, entry.data.text ?? '', files, nonce, true)
   }
 
   /** Takes a message that never reached the thread out of its transcript. */

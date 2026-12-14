@@ -16,6 +16,10 @@ extension BotStore {
     /// A message for a task's thread, with its files as in the chat: in its transcript at once, then as the computer
     /// holds it (waiting behind the thread's turn, or starting one). A refusal leaves it failed and says why.
     func send(_ text: String, to thread: WorkThread, files: [OutgoingFile] = [], nonce: String = UUID().uuidString) {
+        deliver(text, to: thread, files: files, nonce: nonce, retry: false)
+    }
+
+    private func deliver(_ text: String, to thread: WorkThread, files: [OutgoingFile], nonce: String, retry: Bool) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !files.isEmpty, !retired else { return }
         lastSentNonce = nonce
@@ -29,12 +33,14 @@ extension BotStore {
         putThreadEntry(local, thread: thread.threadId)
         Task {
             do {
-                // Safe to repeat: the computer answers a nonce it already has with the same entry.
+                var guardNextAttempt = retry
                 let e = try await withLink(replay: true) { client in
+                    let guarded = guardNextAttempt
+                    guardNextAttempt = true
                     let ids = try await self.uploadOutgoing(nonce, botId: thread.botId, taskId: thread.taskId,
-                                                            expectedThreadId: thread.threadId, with: client)
+                                                            expectedThreadId: thread.threadId, guarded: guarded, with: client)
                     return try await client.send(botId: thread.botId, text: trimmed, clientNonce: nonce, attachments: ids,
-                                                 taskId: thread.taskId, expectedThreadId: thread.threadId)
+                                                 taskId: thread.taskId, expectedThreadId: thread.threadId, guarded: guarded)
                 }
                 outgoingFiles[nonce] = nil
                 putThreadEntry(e, thread: thread.threadId)
@@ -58,7 +64,8 @@ extension BotStore {
             destination.threadId = entry.botId
             dropThreadEntry(entry.id, thread: destination.threadId)
         }
-        send(entry.data.text ?? "", to: destination, files: files, nonce: (local ? entry.data.clientNonce : nil) ?? UUID().uuidString)
+        deliver(entry.data.text ?? "", to: destination, files: files,
+                nonce: (local ? entry.data.clientNonce : nil) ?? UUID().uuidString, retry: local)
     }
 
     /// Whether this computer starts a thread the user asks for; false before hello or on older hosts.

@@ -215,6 +215,14 @@ data class Bot(
 object HostClient {
     private val json = Json { ignoreUnknownKeys = true }
 
+    suspend fun sendThreadMessage(channel: EncryptedChannel, send: PendingSend, taskId: String, guarded: Boolean,
+        cache: (String, OutgoingFile) -> Unit): Entry {
+        val attachments = HostFiles(channel).uploadMessageFiles(send, cache, taskId, guarded)
+        val method = if (guarded) "sendToExpectedThread" else "send"
+        val reply = channel.call(method, send.body(attachments, taskId), 30_000)
+        return Entry.decode(reply.jsonObject.getValue("entry").jsonObject)
+    }
+
     suspend fun hello(channel: EncryptedChannel, computer: Computer): Computer {
         val response = channel.call("hello")
         val hello = response.jsonObject

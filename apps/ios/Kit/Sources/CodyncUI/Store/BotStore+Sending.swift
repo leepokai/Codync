@@ -268,9 +268,9 @@ extension BotStore {
     /// Uploads the files kept for the message `nonce` (to the thread of `taskId` when given), each cached as sent: their
     /// upload ids, nil for a message without files.
     func uploadOutgoing(_ nonce: String, botId: String, taskId: String? = nil, expectedThreadId: String? = nil,
-                        with client: HostClient) async throws -> [String]? {
+                        guarded: Bool = false, with client: HostClient) async throws -> [String]? {
         guard let files = outgoingFiles[nonce] else { return nil }
-        let ids = try await client.upload(botId: botId, taskId: taskId, expectedThreadId: expectedThreadId, files: files)
+        let ids = try await client.upload(botId: botId, taskId: taskId, expectedThreadId: expectedThreadId, files: files, guarded: guarded)
         // A recalled message's file stayed on the computer: this device may not have its bytes.
         for (id, file) in zip(ids, files) where !file.uploaded { Self.cacheAttachment(id, file.data) }
         return ids

@@ -1,8 +1,10 @@
 package com.codync.android.core
 
+import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -48,7 +50,8 @@ class ChannelIntegrationTest {
 
     private fun enqueueHost(forgeSignature: Boolean = false, holdCalls: Boolean = false, burst: Int = 0, welcomeDelay: Long = 0,
         snapshotHead: Int = 5, reject: String? = null, screenBurst: Int = 0, helloUrls: List<String> = emptyList(),
-        refusal: VersionRefusal? = null, closeOnHello: Int? = null, asRelay: Boolean = false) {
+        refusal: VersionRefusal? = null, closeOnHello: Int? = null, asRelay: Boolean = false,
+        threadWrite: ((JsonObject) -> JsonObject)? = null) {
         server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
             private lateinit var opener: FrameOpener
             private lateinit var sealer: FrameSealer
@@ -131,6 +134,9 @@ class ChannelIntegrationTest {
                         body["claim"]?.let { put("claim", buildJsonObject { put("computerId", cid); put("sig", "signed") }) }
                     }) })
                     webSocket.close(4100, "paired")
+                } else if (threadWrite != null && request.text("m") in
+                    listOf("send", "upload", "sendToExpectedThread", "uploadToExpectedThread")) {
+                    send(webSocket, JsonObject(threadWrite(request) + ("id" to JsonPrimitive(id))))
                 } else {
                     send(webSocket, buildJsonObject { put("id", id); put("ok", buildJsonObject {
                         put("computerId", cid); put("signKey", hostKey.base64Url())
@@ -144,6 +150,72 @@ class ChannelIntegrationTest {
                 }
             }
         }))
+    }
+
+    @Test fun `unconfirmed thread writes never fall back to plain RPC on a lagging host`() = runBlocking {
+        val lagging = AtomicBoolean(true)
+        val dropFirstReply = AtomicBoolean(true)
+        val writes = CopyOnWriteArrayList<JsonObject>()
+        enqueueHost(threadWrite = { request ->
+            writes.add(request)
+            val method = request.text("m").orEmpty()
+            val body = request.getValue("b").jsonObject
+            if (method.endsWith("ToExpectedThread") && lagging.get()) {
+                Json.parseToJsonElement("""{"err":{"status":404,"message":"unknown method"}}""").jsonObject
+            } else if (method == "send" && dropFirstReply.getAndSet(false)) {
+                Json.parseToJsonElement("""{"err":{"status":503,"message":"not confirmed"}}""").jsonObject
+            } else if (method.startsWith("upload")) {
+                buildJsonObject { put("ok", buildJsonObject {}) }
+            } else {
+                buildJsonObject {
+                    put("ok", buildJsonObject {
+                        put("entry", buildJsonObject {
+                            put("id", "sent"); put("botId", if (lagging.get()) "replacement" else body.text("expectedThreadId"))
+                            put("seq", 1); put("rev", 1); put("kind", "user")
+                            put("data", buildJsonObject { put("text", body.text("text")); put("clientNonce", body.text("clientNonce")) })
+                        })
+                    })
+                }
+            }
+        })
+        val channel = HostConnector.connect(computer(), identity())
+        val source = File.createTempFile("thread-attachment", ".bin")
+        try {
+            val bytes = ByteArray(HostFiles.CHUNK_BYTES + 3) { (it % 251).toByte() }
+            source.writeBytes(bytes)
+            val file = OutgoingFile(source.path, "report.bin", bytes.size.toLong())
+            val pending = PendingSend("original-nonce", "bot", "Original draft", 1, files = listOf(file), expectedThreadId = "original")
+            suspend fun deliver(send: PendingSend, guarded: Boolean): Entry =
+                HostClient.sendThreadMessage(channel, send, "task", guarded) { _, _ -> }
+            val unconfirmed = runCatching { deliver(pending, guarded = false) }.exceptionOrNull() as HostError
+            assertEquals(503, unconfirmed.status)
+            val refusedFile = runCatching { deliver(pending, guarded = true) }.exceptionOrNull() as HostError
+            val refusedText = runCatching { deliver(pending.copy(files = emptyList()), guarded = true) }.exceptionOrNull() as HostError
+            assertEquals(listOf(404, 404), listOf(refusedFile.status, refusedText.status))
+            assertEquals(listOf("upload", "upload", "send", "uploadToExpectedThread", "sendToExpectedThread"), writes.map { it.text("m") })
+            assertTrue(source.readBytes().contentEquals(bytes))
+
+            lagging.set(false)
+            val sent = deliver(pending, guarded = true)
+            assertEquals("original", sent.botId)
+            assertEquals(pending.nonce, sent.clientNonce)
+            val retry = writes.takeLast(3)
+            assertEquals(listOf("uploadToExpectedThread", "uploadToExpectedThread", "sendToExpectedThread"), retry.map { it.text("m") })
+            val chunks = retry.take(2).map { it.getValue("b").jsonObject }
+            assertEquals(listOf("0", HostFiles.CHUNK_BYTES.toString()), chunks.map { it.text("offset") })
+            for (request in retry) {
+                val body = request.getValue("b").jsonObject
+                assertEquals("task", body.text("taskId"))
+                assertEquals("original", body.text("expectedThreadId"))
+            }
+            val edited = pending.copy(nonce = "new-nonce", text = "Edited draft", expectedThreadId = "replacement", files = emptyList())
+            assertEquals("replacement", deliver(edited, guarded = false).botId)
+            assertEquals("send", writes.last().text("m"))
+            assertEquals("new-nonce", writes.last().getValue("b").jsonObject.text("clientNonce"))
+        } finally {
+            source.delete()
+            channel.close()
+        }
     }
 
     @Test fun `an address found on the network is dialed when none saved answers`() = runBlocking {

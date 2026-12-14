@@ -754,6 +754,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn paired_device_thread_writes_require_the_expected_target() {
+        use crate::chat::calls::context::tests::bot;
+
+        let hub = temp_hub();
+        let key = paired_phone(&hub).await;
+        let mut phone = Phone::direct(&hub, key);
+        assert!(matches!(phone.hello(&hub, false).await, Out::Msg(v) if v["t"] == "welcome"));
+        let owner = bot("guarded-owner", "Mika", "/tmp");
+        let thread =
+            crate::store::BotConfig { thread_of: Some(owner.id.clone()), ..bot("guarded-thread", "Mika", "/tmp") };
+        hub.store.save_bot(&owner).unwrap();
+        hub.store.save_bot(&thread).unwrap();
+        crate::chat::work::put_working_for_test(&hub.store, &owner.id, &thread.id);
+        let rev = hub.store.current_rev();
+        let upload_id = uuid::Uuid::new_v4().to_string();
+        let mut upload = json!({"botId": owner.id, "taskId": "i1", "uploadId": upload_id, "name": "test.txt",
+                                "data": "YQ==", "offset": 0, "done": true});
+        let mut send = json!({"botId": owner.id, "taskId": "i1", "text": "Hello", "clientNonce": "test"});
+        for (method, body) in [(api::SEND_TO_EXPECTED_THREAD, &mut send), (api::UPLOAD_TO_EXPECTED_THREAD, &mut upload)]
+        {
+            let missing = phone.call(1, method, body.clone()).await;
+            assert_eq!(missing["err"]["status"], 400, "{method}: {missing}");
+            assert_eq!(missing["err"]["message"], "`expectedThreadId` is required");
+            body["expectedThreadId"] = "unknown".into();
+            let unknown = phone.call(2, method, body.clone()).await;
+            assert_eq!(unknown["err"]["status"], 400, "{method}: {unknown}");
+            assert!(unknown["err"]["message"].as_str().unwrap().contains("changed threads"));
+            body["expectedThreadId"] = json!(thread.id);
+        }
+        assert_eq!(hub.store.current_rev(), rev);
+        assert!(crate::chat::uploads::resolve(&crate::chat::uploads::root(&thread), &upload_id).is_err());
+
+        let uploaded = phone.call(3, api::UPLOAD_TO_EXPECTED_THREAD, upload).await;
+        assert_eq!(uploaded["ok"]["attachment"]["id"], upload_id, "{uploaded}");
+        send["attachments"] = json!([upload_id]);
+        let sent = phone.call(4, api::SEND_TO_EXPECTED_THREAD, send.clone()).await;
+        assert_eq!(sent["ok"]["entry"]["botId"], thread.id, "{sent}");
+        assert_eq!(sent["ok"]["entry"]["data"]["attachments"][0]["name"], "test.txt");
+        let repeat = phone.call(5, api::SEND_TO_EXPECTED_THREAD, send).await;
+        assert_eq!(repeat["ok"]["entry"]["id"], sent["ok"]["entry"]["id"]);
+    }
+
+    #[tokio::test]
     async fn pair_hello_without_a_code_is_refused_before_any_crypto() {
         let hub = temp_hub();
         let (tx, incoming) = mpsc::channel(4);

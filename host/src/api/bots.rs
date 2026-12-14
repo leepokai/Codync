@@ -609,6 +609,25 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 }
             }
         }
+        // ↑ in the empty box right after a Stop: the stopped turn's message comes back for the box, by a rewind of the
+        // bot's own chat that leaves its folder (`agent::bot::rewind`); `refused` once anything followed the Stop.
+        "recallStopped" => {
+            let bot = str_arg(&b, "botId")?;
+            let row = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
+            if crate::store::is_side_id(bot) || row.config.is_group() {
+                bail!("only a bot's own chat brings a stopped message back");
+            }
+            let ask = crate::agent::bot::RecallAsk {
+                via: crate::agent::bot::RecallVia::Key,
+                draft_merged: b["draftMerged"] == true,
+            };
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            hub.send_cmd(bot, Cmd::RecallStopped { ask, reply })?;
+            match answer.await.map_err(|_| anyhow!("the bot stopped before it answered"))? {
+                Ok(recalled) => serde_json::to_value(recalled)?,
+                Err(refused) => json!({"refused": refused}),
+            }
+        }
         // Back to the agent heading the chain: the bot's chat's own agent, or with `taskId` that task's thread's head.
         "switchBack" => {
             match b["taskId"].as_str() {
@@ -695,7 +714,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let entry_id = str_arg(&b, "entryId")?;
             let e = hub.store.entry(entry_id).ok_or_else(|| anyhow!("unknown card"))?;
             let option_id = b["optionId"].as_str().map(str::to_owned);
-            hub.send_cmd(&work::card_actor(&e), Cmd::Permission { entry_id: entry_id.to_owned(), option_id })?;
+            crate::chat::side::cards::press(hub, &e, option_id)?;
             json!({})
         }
         _ => return Ok(ControlFlow::Continue(b)),

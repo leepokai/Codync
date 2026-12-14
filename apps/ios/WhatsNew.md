@@ -9,9 +9,11 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 ## 2.63.0
 ### zh-Hant
 - 在 Mac 和 Linux 上，計畫 thread 改由作業系統沙箱保持唯讀：agent 照 Bot 自己的權限工作，仍無法更改你的檔案，Antigravity 的計畫 thread 也能存下計畫了。點「規劃中 · 唯讀」可以看到是什麼保持它唯讀；電腦無法使用沙箱時會說明原因。
+- /side 問題改在作業系統沙箱裡、照 Bot 自己的權限模式回答：可以讀專案來回答，但不能改任何東西；要使用工具時會出現一般的權限卡片等你按，10 分鐘沒回答就停止。電腦或 agent 無法用沙箱時（例如 Windows、Hermes），/ 清單裡的 Side question 會說明原因。
 - 例行任務的執行現在跟一般 thread 一樣：可以直接寫訊息給它、改名、換模型或權限。執行中寫的話會附在它的結果裡。
 - Google Antigravity 新增 Turbo 權限：用 agy 官方的 --dangerously-skip-permissions 啟動，不再詢問。Codync 不再代 Antigravity 按「允許」：原本設成 Bypass permissions 的 bot 能用 Turbo 就改用 Turbo，不能用的改回 Antigravity 的預設模式，聊天裡會說明。
 - Permissions 設成「問我」或「自動核准」的 Codex bot，現在照 Codex 自己的設定開始（例如 Default 或 Read-only），不再被 Codync 設成 Auto review；選了 Codex 模式或 Auto 的照舊。新增 Codex 的 Default 模式可選。Codex 問你的選擇題，以及使用 Codync 工具前的詢問，現在會出現成卡片等你回答，不再被自動略過。
+- Artifact 頁面頂部的關閉和分享按鈕改用系統原生的玻璃按鈕，跟其他面板一致。
 - 修正：以 / 指令或技能開頭的訊息，文字換行後會整段縮排在標籤右邊；現在換行會回到泡泡左邊。
 - 修正：剛換掉機器人的 agent 時打開它的聊天，輸入框旁的模型選項有時會把舊的 agent 存回去。
 - 修正：在機器人詳細資料往下捲很遠後切換分頁，頁面有時一片空白。
@@ -37,9 +39,11 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 在「連接器與技能」點一下已安裝的連接器，就能看到它的來源、登入方式、工具和最近的錯誤；金鑰被拒或登入結束時會顯示「重新連線」，不再看起來正常。
 ### en-US
 - On a Mac and on Linux, plan threads are now held read only by the OS sandbox: the agent works with the bot's own permissions and still can't change your files, and Antigravity's plan threads save their plan again. Tap "Planning · read only" to see what holds it; where the computer can't run the sandbox, it says why.
+- /side questions now run in the OS sandbox in the bot's own permission mode: they can read your project to answer but can't change anything. When the mode asks to use a tool, you get the usual approval card; one left unanswered for 10 minutes stops the question. Where the sandbox can't hold the agent (Windows, Hermes), the Side question entry in the / list says why.
 - A routine's run is now a thread like any other: you can write to it, rename it, or change its model or permissions. What you write while it runs is quoted in its result.
 - Google Antigravity gets Turbo: Codync starts agy with its own --dangerously-skip-permissions, so it doesn't ask. Codync no longer approves Antigravity's requests for it: bots set to Bypass permissions move to Turbo where it can run, else to Antigravity's Default mode, and the chat says so.
 - Codex bots set to Ask me or Approve automatically now start in the mode Codex's own config gives them (such as Default or Read-only), not in an Auto review Codync picked; bots set to Auto or a Codex mode work as before. Codex's Default mode can now be picked. Questions Codex asks you, and its asks before using a Codync tool, now wait on a card for your answer instead of being skipped.
+- The artifact viewer's Close and Share buttons are now the system glass buttons, like every other sheet.
 - Fixed: opening a bot's chat right after its agent was changed could make the model chip save the old agent back.
 - Fixed: a message starting with a / command or skill indented every wrapped line beside its tag; lines now wrap back to the bubble's left edge.
 - Fixed: switching tabs in a bot's details after scrolling far down could leave the page blank.
@@ -63,7 +67,6 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - When a bot is deleted on your computer or another device, its chat open on the iPhone now goes back to the list instead of staying blank.
 - The fallback note at the top of the model panel is now one line: the login it stands in for shows as its icon, with the reason, its reset time and Switch back, without repeating the email.
 - Tap an installed connector in Connectors & skills to see where it came from, how it signs in, its tools and its last error. A connector whose key was refused or whose sign-in ended now shows Reconnect instead of looking fine.
-
 ## 2.60.0
 ### zh-Hant
 - 計劃 thread 裡要你選擇的卡片，現在一律排在最下面，不會被 agent 後來寫的內容擠到上面。

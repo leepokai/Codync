@@ -9,10 +9,11 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.63.0
 ### zh-Hant
-- 在 Mac 和 Linux 上，計畫 thread 由作業系統沙箱保持唯讀，Antigravity 的計畫也能存下了；無法用沙箱時會說明原因。
+- 在 Mac 和 Linux 上，計畫 thread 和 /side 問題由作業系統沙箱保持唯讀，照 Bot 的權限工作，要求會成為卡片；Antigravity 的計畫也能存下了。無法用沙箱時會說明原因。
 - 例行任務的執行現在跟一般 thread 一樣：可以寫訊息給它、改名、換模型或權限。
 - Antigravity 新增 Turbo（agy 官方的 --dangerously-skip-permissions）。Codync 不再代它按「允許」：Bypass permissions 的 bot 改用 Turbo，不能用的改回預設模式。
 - Codex bot 設成「問我」時照 Codex 自己的模式開始；Codex 的選擇題和使用工具前的詢問會出現成卡片。
+- Artifact 頁面頂部的關閉和分享改成玻璃按鈕。
 - 修正：以 / 指令開頭的訊息換行後縮排錯位。
 - Bot 分享的 PDF 和文字檔（含程式碼、Markdown）點一下就能在 App 裡預覽，不用先下載。
 - 記憶頁直接顯示完整的 MEMORY.md，點一下就能編輯；筆記改用資料夾整理。Bot 會在對話之間自己把記憶分好主題、合併重複的內容。需要更新到這一版才能繼續使用。
@@ -34,10 +35,11 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 模型面板上方的備援提示縮成一行：被代替的登入用它的圖示表示，只寫原因與重置時間，旁邊直接「切回」，不再重複寫出 email。
 - 在「連接器與技能」點一下已安裝的連接器，就能看到它的來源、登入方式、工具和最近的錯誤；金鑰被拒或登入結束時會顯示「重新連線」，不再看起來正常。
 ### en-US
-- On a Mac and Linux, plan threads are held read only by the OS sandbox, and Antigravity's plans save again.
+- On a Mac and Linux, plan threads and /side run read only in the OS sandbox, asking on cards; Antigravity's plans save again.
 - A routine's run is now a thread: write to it, rename it, change its model or permissions.
 - Antigravity gets Turbo (agy's own --dangerously-skip-permissions); Codync no longer approves its requests.
 - Codex bots on Ask me start in Codex's own mode; its questions and tool approvals wait on a card.
+- The artifact viewer's Close and Share are now glass buttons.
 - Fixed: wrapped lines of a / command message indented beside its tag.
 - Tap a PDF or text file a bot shared (code and Markdown too) to preview it in the app, without downloading it first.
 - Memory now shows the whole MEMORY.md, one tap to edit, with notes in folders. Between chats the bot sorts it by topic and merges repeats itself. This version is required.
@@ -58,7 +60,6 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - TalkBack reads sheets and dialogs item by item.
 - The fallback note at the top of the model panel is now one line: the login it stands in for shows as its icon, with the reason, its reset time and Switch back, without repeating the email.
 - Tap an installed connector in Connectors & skills to see where it came from, how it signs in, its tools and its last error. A connector whose key was refused or whose sign-in ended now shows Reconnect instead of looking fine.
-
 ## 2.60.0
 ### zh-Hant
 - Extensions 的 Login profiles：Claude Code 與 Codex 的「MCP servers」卡，列出所選登入帳號帶進來的 connector 與連線狀態（已連線、需登入、失敗）。

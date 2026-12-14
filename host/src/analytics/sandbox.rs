@@ -1,31 +1,32 @@
-//! `sandbox_started`, `sandbox_start_failed`, `sandbox_lock_restored`: plan threads' agents in the OS sandbox
-//! (`crate::sandbox`), never a path or a policy.
+//! `sandbox_started`, `sandbox_start_failed`, `sandbox_lock_restored`: plan threads' and side questions' agents in the
+//! OS sandbox (`crate::sandbox`), never a path or a policy.
 
 use super::{Event, capture};
 use crate::hub::Hub;
+use crate::sandbox::Profile;
 use codync_sandbox::Support;
 use serde_json::json;
 
-/// A plan thread's agent `agent` started in the sandbox.
-pub fn sandbox_started(hub: &Hub, agent: &str) {
+/// Agent `agent` started in the sandbox under `profile` (`kind`: `plan` or `side`).
+pub fn sandbox_started(hub: &Hub, profile: Profile, agent: &str) {
     let support = match crate::sandbox::support() {
         Support::Full => "full",
         Support::Partial(_) => "partial",
         Support::Unsupported(_) => "unsupported",
     };
-    let p = json!({"kind": "plan", "agent": agent, "backend": codync_sandbox::backend().as_str(), "support": support});
+    let p = json!({"kind": profile.kind(), "agent": agent, "backend": codync_sandbox::backend().as_str(), "support": support});
     capture(hub, Event::SandboxStarted, p.as_object().cloned().unwrap_or_default());
 }
 
-/// A plan thread's sandbox couldn't be set up, so its agent didn't start.
-pub fn sandbox_failed(hub: &Hub, error: &anyhow::Error) {
-    let p = json!({"kind": "plan", "backend": codync_sandbox::backend().as_str(), "failure": failure(error)});
+/// A sandbox under `profile` couldn't be set up, so its agent didn't start.
+pub fn sandbox_failed(hub: &Hub, profile: Profile, error: &anyhow::Error) {
+    let p = json!({"kind": profile.kind(), "backend": codync_sandbox::backend().as_str(), "failure": failure(error)});
     capture(hub, Event::SandboxStartFailed, p.as_object().cloned().unwrap_or_default());
 }
 
-/// `count` locked paths an agent changed were put back.
-pub fn sandbox_lock_restored(hub: &Hub, count: usize) {
-    let p = json!({"count": count, "backend": codync_sandbox::backend().as_str()});
+/// Locked paths an agent changed: `count` put back, `failed` that couldn't be.
+pub fn sandbox_lock_restored(hub: &Hub, count: usize, failed: usize) {
+    let p = json!({"count": count, "failed": failed, "backend": codync_sandbox::backend().as_str()});
     capture(hub, Event::SandboxLockRestored, p.as_object().cloned().unwrap_or_default());
 }
 

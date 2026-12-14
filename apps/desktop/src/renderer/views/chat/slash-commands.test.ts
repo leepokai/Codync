@@ -117,6 +117,15 @@ test('side question is listed in a bot chat, not in a group, and fills the draft
   assert.equal(builtInCommand(bot, '/side')?.action.kind, 'side')
 })
 
+test('side question says why where no OS sandbox holds the bot, still filling the draft', () => {
+  const why = "Side questions run in the OS sandbox, which can't hold this bot's agent here: no sandbox."
+  const open = slashCommands(normalizeBot({ id: 'b' }), 'side', installed).find((c) => c.name === 'side')
+  assert.equal(open?.detail, 'Ask one question about the chat so far, read only, without a new turn')
+  const held = slashCommands(normalizeBot({ id: 'b', sideUnavailable: why }), 'side', installed).find((c) => c.name === 'side')
+  assert.equal(held?.detail, why, "the host's words, as on every client")
+  assert.equal(held?.action.kind, 'side', 'sent, the host answers with the same reason')
+})
+
 test('plan is listed beside side only on a host with plan threads, in a bot chat, and fills the draft', () => {
   const bot = normalizeBot({ id: 'b', fastModeSupport: 'unsupported' })
   assert.deepEqual(slashCommands(bot, '', [], [], true).map((c) => c.name), ['side', 'new', 'plan'])

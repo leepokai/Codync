@@ -206,7 +206,11 @@ pub fn handle_command(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) {
         if topic.is_empty() {
             // A bare `/plan` where plan mode can't run says why, not what to write after it.
             match unavailable_in_chat(&hub.store, &cfg) {
-                Some(u) => opened(&hub, &cfg, Err(unavailable_error(&hub, &cfg.backend, &u, At::Open))),
+                Some(u) => {
+                    // Counted under the agent the plan thread would run on (the bot's thread agent, if set).
+                    let agent = new_plan(&cfg, None).0.backend;
+                    opened(&hub, &cfg, Err(unavailable_error(&hub, &agent, &u, At::Open)));
+                }
                 None => notice(&hub, &cfg, "Write what to plan after `/plan`.", NoticeStyle::Info, None),
             }
             return;

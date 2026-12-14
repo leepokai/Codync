@@ -3347,7 +3347,15 @@ async fn a_group_or_a_message_not_in_the_chat_is_not_rewound() {
 async fn sandboxed_host() -> Host {
     let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("home-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&home).expect("create the test home");
-    Host::start_with(&[("CODYNC_SANDBOX", OsStr::new("on")), ("HOME", home.as_os_str())]).await
+    // A plan's copies outside the temporary folders too, as in the user's cache folder: the sandbox leaves those
+    // writable, so it holds no agent there.
+    let copies = home.join("plan-copies");
+    Host::start_with(&[
+        ("CODYNC_SANDBOX", OsStr::new("on")),
+        ("HOME", home.as_os_str()),
+        ("CODYNC_PLAN_COPIES", copies.as_os_str()),
+    ])
+    .await
 }
 
 /// A bot like [`bot_with`]'s whose project is outside the temporary folders (the build's own), and that folder: a plan
@@ -3415,6 +3423,15 @@ async fn a_folder_in_a_temporary_folder_plans_on_a_copy_but_takes_no_side_questi
     assert!(plan.is_none_or(|u| u["reason"] == "temp_folder"), "a new plan only waits on the copy");
     let side = row(&host, &bot).await["sideUnavailable"].clone();
     assert!(side.as_str().is_some_and(|t| t.contains("temporary folder")), "side runs in place: {side}");
+    if plan_unavailable(&host, &bot).await.is_none() {
+        // The plan opens on a copy and runs in the sandbox there: saved, the original never touched.
+        host.call("send", json!({"botId": bot, "text": format!("/plan {PLAN_TOPIC}"), "clientNonce": "t0"})).await;
+        let done = result(&host, &bot, PLAN_TOPIC, "Plan:").await;
+        let said = done["result"].as_str().unwrap();
+        assert!(said.contains("Saved: {\"version\":1}"), "{said}");
+        assert_eq!((&done["planDoc"]["version"], &done["hold"]), (&json!(1), &json!("sandbox")));
+        assert!(!dir.join("made.txt").exists(), "the original folder is untouched");
+    }
     std::fs::remove_dir_all(&dir).ok();
 }
 

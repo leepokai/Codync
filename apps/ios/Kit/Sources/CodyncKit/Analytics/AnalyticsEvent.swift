@@ -70,8 +70,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// A hidden bot was shown in the Bots list again, from its row's menu in the Hidden section.
     case botUnhidden(UnhideSource)
     /// The message box took a command out whole: Backspace at the end of its capsule (a skill's, or any command leading the
-    /// box). Where it stood; never which command.
-    case skillChipRemoved(ChipPlace)
+    /// box). Where it stood, and whether the field reported one character gone or several at once (two quick
+    /// Backspaces, which once broke the capsule into text); never which command.
+    case skillChipRemoved(ChipPlace, ChipDeletion)
     /// A sent message starting with a `/command` found no bot to read its commands from, so its bubble drew them as text
     /// (once a thread's: its entry carries the thread's id). Where the bubble was; never the text.
     case commandBubbleUnresolved(BubblePlace)
@@ -186,6 +187,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     }
     /// Where a command capsule stood in the message box: leading it, or later in the text.
     public enum ChipPlace: String, Sendable { case start, text }
+    /// How many characters the field reported gone in the edit that took a capsule out.
+    public enum ChipDeletion: String, Sendable { case one, several }
     public enum BubblePlace: String, Sendable { case chat, thread }
     public enum ListOption: String, Sendable { case folder, bot, computer, status, activity }
     public enum Link: String, Sendable {
@@ -518,7 +521,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .threadListMovedOnOpen(cause): return ["cause": .string(cause.rawValue)]
         case let .hiddenSectionToggled(open): return ["open": .bool(open)]
         case let .botUnhidden(source): return ["source": .string(source.rawValue)]
-        case let .skillChipRemoved(place): return ["place": .string(place.rawValue)]
+        case let .skillChipRemoved(place, deleted): return ["place": .string(place.rawValue), "deleted": .string(deleted.rawValue)]
         case let .commandBubbleUnresolved(place): return ["where": .string(place.rawValue)]
         case let .linkOpened(link): return ["link": .string(link.rawValue)]
         case let .voiceCallStarted(engine): return ["engine": .string(engine.rawValue)]

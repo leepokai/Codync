@@ -207,6 +207,7 @@ pub enum Event {
     /// A live shell server held a Windows agent after a failed reopen, once per failed reopen.
     #[cfg(any(windows, test))]
     SessionReopenDeferredForServer,
+    SessionReopenBackgroundWorkPreserved,
     ClaudeProfileSkillResendNeeded,
     ClaudeTaskSkillResendNeeded,
     /// A bot's own folder became a git repository that keeps its versions (`agent::versions`).
@@ -721,6 +722,7 @@ impl Event {
             Self::SessionReopenSkillsRepaired => "session_reopen_skills_repaired",
             #[cfg(any(windows, test))]
             Self::SessionReopenDeferredForServer => "session_reopen_deferred_for_server",
+            Self::SessionReopenBackgroundWorkPreserved => "session_reopen_background_work_preserved",
             Self::ClaudeProfileSkillResendNeeded => "claude_profile_skill_resend_needed",
             Self::ClaudeTaskSkillResendNeeded => "claude_task_skill_resend_needed",
             Self::OwnFolderVersioned => "own_folder_versioned",

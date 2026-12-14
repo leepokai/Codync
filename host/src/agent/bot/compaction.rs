@@ -486,6 +486,7 @@ impl Actor {
         self.forget_tried();
         if let Err(e) = self.start_turn(Lane::main(&self.cfg.id), &[], &command, true, done_tx).await {
             self.compacting = None;
+            crate::analytics::context_compaction_failed(&self.hub, &self.cfg.backend, CompactionFailure::StartFailed);
             self.start_failed(&e);
         }
     }

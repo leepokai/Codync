@@ -516,6 +516,8 @@ pub fn context_compacted(
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CompactionFailure {
+    /// The Host could not start the compaction command.
+    StartFailed,
     /// The command's turn ended in an error.
     TurnFailed,
     /// The turn ended, but the agent neither reported a compaction nor its context use falling: counted as one anyway.

@@ -343,6 +343,7 @@ impl Actor {
     }
 
     async fn drain_failed_reopen_inbox(&mut self, requests: &mut Vec<Request>) {
+        let already_running = self.runs_in_background();
         let queued = self.conn.as_ref().map_or(0, |conn| conn.rx.len());
         for _ in 0..queued {
             let Some(inc) = self.conn.as_mut().and_then(|conn| conn.rx.try_recv().ok()) else { break };
@@ -354,6 +355,13 @@ impl Actor {
                 Incoming::Request(request) => requests.push(request),
                 inc => self.on_incoming(Some(inc)).await,
             }
+        }
+        if !already_running && self.runs_in_background() {
+            crate::analytics::capture(
+                &self.hub,
+                crate::analytics::Event::SessionReopenBackgroundWorkPreserved,
+                serde_json::Map::new(),
+            );
         }
     }
 

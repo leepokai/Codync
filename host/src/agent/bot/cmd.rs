@@ -167,6 +167,11 @@ pub enum Cmd {
         folder: bool,
         reply: tokio::sync::oneshot::Sender<Result<super::Rewound>>,
     },
+    /// ↑ right after a Stop (`recallStopped`): the stopped turn's message comes back to the box (`Actor::recall_stopped`).
+    RecallStopped {
+        ask: super::RecallAsk,
+        reply: tokio::sync::oneshot::Sender<std::result::Result<super::Recalled, super::RecallRefused>>,
+    },
     Reconfigure(Box<BotConfig>),
     /// The user wants the bot's own agent again (`switchBack`).
     SwitchBack,

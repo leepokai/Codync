@@ -17,6 +17,7 @@ pub enum Event {
     /// A guarded terminal retry was refused during a thread write (`reported::Reported`).
     ThreadRetryBlocked,
     TuiLegacyToastSuppressed,
+    TuiCatchUpToastSuppressed,
     /// The desktop kept a thread send the caught-up event cursor could not confirm.
     ThreadSendRetainedAfterCursor,
     HostStarted,
@@ -627,6 +628,7 @@ impl Event {
             Self::DraftFilesRestoreFailed => "draft_files_restore_failed",
             Self::ThreadRetryBlocked => "thread_retry_blocked",
             Self::TuiLegacyToastSuppressed => "tui_legacy_toast_suppressed",
+            Self::TuiCatchUpToastSuppressed => "tui_catch_up_toast_suppressed",
             Self::ThreadSendRetainedAfterCursor => "thread_send_retained_after_cursor",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",

@@ -850,10 +850,15 @@ impl App {
         if away {
             return;
         }
-        if new.status == Status::NeedsYou && old.status != Status::NeedsYou {
-            self.toast_legacy(&new.id, format!("{} needs you", new.name), true);
-        } else if old.status != Status::Failed && new.status == Status::Failed {
-            self.toast_legacy(&new.id, format!("{} hit an error", new.name), true);
+        let alert = match new.status {
+            Status::NeedsYou if old.status != Status::NeedsYou => "needs you",
+            Status::Failed if old.status != Status::Failed => "hit an error",
+            _ => return,
+        };
+        if live {
+            self.toast_legacy(&new.id, format!("{} {alert}", new.name), true);
+        } else if self.pending_legacy_toasts.is_none() {
+            self.track(Reported::TuiCatchUpToastSuppressed);
         }
     }
 
@@ -1433,6 +1438,22 @@ mod tests {
             }
             app.on_reply(After::Hello, Ok(json!({"notificationLevels": native})));
             assert_eq!(app.toasts.iter().map(|toast| toast.text.as_str()).collect::<Vec<_>>(), ["Alpha is done"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn legacy_bot_alerts_only_toast_for_live_transitions() {
+        for (status, toast) in [("needsYou", "Alpha needs you"), ("failed", "Alpha hit an error")] {
+            let mut app = test_app();
+            app.notification_level = LevelPick::All;
+            app.on_msg(completion_event("Alpha", 7, "working", None));
+            app.on_event(&json!({"type": "hello", "rev": 8, "catchUp": 1}));
+            app.on_msg(completion_event("Alpha", 8, status, None));
+            assert!(app.toasts.is_empty());
+
+            app.on_msg(completion_event("Alpha", 9, "working", None));
+            app.on_msg(completion_event("Alpha", 10, status, None));
+            assert_eq!(app.toasts.iter().map(|toast| toast.text.as_str()).collect::<Vec<_>>(), [toast]);
         }
     }
 

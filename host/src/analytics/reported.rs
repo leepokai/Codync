@@ -56,6 +56,7 @@ pub enum Reported {
         reason: ThreadRetryBlock,
     },
     TuiLegacyToastSuppressed,
+    TuiCatchUpToastSuppressed,
     ThreadSendRetainedAfterCursor,
     OnboardingCompleted {
         #[serde(skip_serializing_if = "Option::is_none")]

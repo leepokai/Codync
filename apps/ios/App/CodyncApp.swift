@@ -356,7 +356,7 @@ final class AppStore {
             store.onUsageChanged = { _, _ in WidgetCenter.shared.reloadTimelines(ofKind: "CodyncUsage") }
         }
         accounts.onBotUpdated = { ref, bot in LiveActivities.shared.update(ref, bot: bot) }
-        accounts.onRosterChanged = { [weak accounts] roster in
+        accounts.onRosterChanged = { [weak accounts] roster, isConfirmedEmpty in
             // The snapshot the widgets and the icon badge read: the active context's roster only.
             if storage.id == SharedStore.activeContext.id {
                 // With each computer's box of threads without a bot: the icon badge counts the cards waiting there too.
@@ -364,11 +364,9 @@ final class AppStore {
                 storage.bots = (roster + (accounts?.plainBoxes ?? []) + (accounts?.conversations ?? [])).map { BotSnapshot(computerId: $0.ref.computerId, bot: $0.bot) }
                 BotsWidgetFeed.update(roster, scope: storage.id)
                 if let accounts { showIconBadge(accounts) }
+                if isConfirmedEmpty { LiveActivities.shared.endAll() }
             }
-            if roster.isEmpty {
-                LiveActivities.shared.endAll()
-                WidgetCenter.shared.reloadAllTimelines()
-            }
+            if roster.isEmpty { WidgetCenter.shared.reloadAllTimelines() }
         }
         accounts.onSent = { [weak accounts] ref, bot, progress in
             guard let store = accounts?.store(for: ref.computerId) else { return }

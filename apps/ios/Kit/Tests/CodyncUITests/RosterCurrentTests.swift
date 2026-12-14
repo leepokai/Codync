@@ -150,18 +150,75 @@ private final class Rig {
     #expect(await until { rig.store.rosterIsCurrent })
 }
 
-@MainActor @Test func accountStoreNamesTheComputersStillBehind() async throws {
+@MainActor @Test func anEmptyRosterIsNotConfirmedWhileAnotherComputerIsBehind() async throws {
     let (storage, suite) = context()
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let desk = randomComputer("Desk"), laptop = randomComputer("Laptop")
+    storage.computers = [desk, laptop]
+    let connected = FakeRemote(.ready(.direct)), waiting = FakeRemote(.connecting)
+    let accounts = AccountStore(storage: storage, cloud: nil) { computer in
+        BotStore(computer: computer, storage: storage) { _ in computer.id == desk.id ? connected : waiting }
+    }
+    defer { accounts.retire(); storage.erase() }
+    var confirmations: [Bool] = []
+    accounts.onRosterChanged = { roster, isConfirmedEmpty in
+        #expect(roster.isEmpty)
+        confirmations.append(isConfirmedEmpty)
+    }
+    #expect(accounts.computersBehind == [desk.id, laptop.id])
+    try #require(await until { await connected.subscribed })
+    await connected.emit(#"{"type":"hello","hostId":"h1","rev":0,"catchUp":0}"#)
+    try #require(await until { accounts.computersBehind == [laptop.id] })
+    #expect(confirmations == [false])
+
+    accounts.forget(laptop.id)
+    #expect(accounts.computersBehind.isEmpty)
+    #expect(confirmations == [false, true], "forgetting the pending computer still confirms emptiness")
+}
+
+@MainActor @Test(arguments: [false, true]) func onlyACompletedEmptyRestoreConfirmsAnEmptyRoster(botSurvives: Bool) async throws {
+    let (storage, _) = context()
     let computer = randomComputer("Desk")
     storage.computers = [computer]
     let remote = FakeRemote(.ready(.direct))
     let accounts = AccountStore(storage: storage, cloud: nil) { computer in
         BotStore(computer: computer, storage: storage) { _ in remote }
     }
-    defer { accounts.retire() }
-    #expect(accounts.computersBehind == [computer.id])
-    #expect(await until { await remote.subscribed })
-    await remote.emit(#"{"type":"hello","hostId":"h1","rev":0,"catchUp":0}"#)
-    #expect(await until { accounts.computersBehind.isEmpty })
+    defer { accounts.retire(); storage.erase() }
+    let store = try #require(accounts.store(for: computer.id))
+    var emptyNotifications: [Bool] = []
+    accounts.onRosterChanged = { roster, isConfirmedEmpty in
+        if roster.isEmpty { emptyNotifications.append(isConfirmedEmpty) }
+    }
+
+    try #require(await until { await remote.subscribed })
+    await remote.emit(#"{"type":"hello","hostId":"h1","rev":10,"catchUp":1}"#)
+    await remote.emit(#"{"type":"bot","bot":{"id":"b","name":"Bot","status":"working","rev":10}}"#)
+    try #require(await until { store.rosterIsCurrent })
+
+    await remote.set(.connecting)
+    await remote.set(.ready(.direct))
+    try #require(await until { await remote.eventSubscriptionCount == 2 })
+    let restoredHello = #"{"type":"hello","hostId":"h1","rev":5,"catchUp":2}"#
+    let restoredBot = #"{"type":"bot","bot":{"id":"b","name":"Bot","status":"working","rev":5}}"#
+    await remote.emit(restoredHello)
+    try #require(await until { await remote.eventSubscriptionCount == 3 })
+    #expect(store.requestedSince == 0)
+    #expect(emptyNotifications == [false], "the clear still publishes an empty roster, but cannot end an activity")
+
+    await remote.emit(restoredHello)
+    await remote.emit(restoredBot)
+    try #require(await until { store.bots["b"]?.isBusyOutside == true })
+    #expect(!store.rosterIsCurrent)
+    await remote.set(.connecting)
+    await remote.set(.ready(.direct))
+    try #require(await until { await remote.eventSubscriptionCount == 4 })
+    #expect(emptyNotifications == [false, false], "the restarted catch-up clears a partial roster without confirming it")
+
+    await remote.emit(botSurvives ? restoredHello : #"{"type":"hello","hostId":"h1","rev":5,"catchUp":1}"#)
+    if botSurvives { await remote.emit(restoredBot) }
+    await remote.emit(#"{"type":"icons","icons":{},"iconsRevision":0}"#)
+    try #require(await until { store.rosterIsCurrent })
+    #expect(accounts.roster.map(\.bot.id) == (botSurvives ? ["b"] : []))
+    #expect(emptyNotifications == (botSurvives ? [false, false] : [false, false, true]))
 }

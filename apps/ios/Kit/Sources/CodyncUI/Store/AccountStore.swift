@@ -55,8 +55,8 @@ public final class AccountStore {
     public var onBotUpdated: (@MainActor (BotReference, Bot) -> Void)?
     public var onConnected: (@MainActor (BotStore) -> Void)?
     public var onSent: (@MainActor (BotReference, Bot, SendProgress) -> Void)?
-    /// The combined roster changed: a bot came, changed or went, a computer did, or one's catch-up finished.
-    public var onRosterChanged: (@MainActor ([RosterItem]) -> Void)?
+    /// Reports roster changes and catch-up completions; emptiness is confirmed only once all stores are current.
+    public var onRosterChanged: (@MainActor (_ roster: [RosterItem], _ isConfirmedEmpty: Bool) -> Void)?
 
     let cloud: CloudClient?
     private let computerOrder: ComputerOrderStore
@@ -500,7 +500,8 @@ public final class AccountStore {
     }
 
     private func rosterChanged() {
-        guard !retired else { return }
-        onRosterChanged?(roster)
+        guard !retired, let onRosterChanged else { return }
+        let items = roster
+        onRosterChanged(items, items.isEmpty && computersBehind.isEmpty)
     }
 }

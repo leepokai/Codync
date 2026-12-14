@@ -29,6 +29,10 @@ A pull request into main (a release) also needs the iPhone's macOS checks, which
 (RELEASE_CHECKS): until each has passed on the head commit, the gate isn't settled. A `fix:` pull request into dev
 likewise needs its Prove check (.github/workflows/prove.yml). `proven` says that check saw the PR's tests fail without
 its fix (never for a PR that edits the check itself, PROVE_PATHS); --require-proven isn't ready without it.
+`infra_failing` names the failing checks whose job stopped downloading or installing, before its tests ran (kind()):
+the only failures a rerun may clear. `earlier_failures` lists the red jobs of the head's earlier run attempts, each
+with its kind, which a rerun turned green: `statusCheckRollup` shows only the latest attempt. Neither changes the
+exit code: a `test` failure among them is red until its root cause is fixed or shown to fail on dev too.
 """
 
 import argparse
@@ -100,6 +104,16 @@ SHARD = re.compile(r"^(.+) · \d+ of (\d+)$")
 FIX = re.compile(r"(?i)^fix(\(|:|!:)")
 # What decides a Prove result: a pull request that edits any of it could write its own, so it is never `proven`.
 PROVE_PATHS = (".github/workflows/*", ".github/actions/*", "tools/pr-prove*", "tools/after-code-change/plan.mjs", "tools/temp-home*")
+# A job failed on infrastructure when its first failed step only downloads or installs (an unnamed `uses:` or `run:`
+# step is named "Run <action or command>"), or a failure annotation says a download failed (tools/ci-gradle.sh writes
+# "Dependency download failed"). Everything else is `test`, a lost runner included: on the Android e2e shards that
+# came from the flows themselves (docs/guides/test-stack.md#phones-in-ci).
+INFRA_STEP = re.compile(r"(?i)^(set up job$|install \S|use google's maven|run (actions/(checkout|download-artifact|cache)"
+                        r"|[\w./-]+/setup-[\w-]+|swatinem/rust-cache|sdkmanager)\b)")
+INFRA_ANNOTATION = re.compile(r"Dependency download failed|status code 429|Too Many Requests|Could not resolve host"
+                              r"|Temporary failure in name resolution")
+TEST_ANNOTATION = re.compile(r"lost communication")
+JOB = re.compile(r"/job/(\d+)")
 THREADS = """query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     reviewThreads(first: 100, after: $endCursor) {
@@ -238,6 +252,44 @@ def ci(rollup):
     return ("pending" if pending or not seen else "fail" if failing else "pass"), failing
 
 
+def kind(steps, annotations):
+    """"infra" when a job failed downloading or installing before its tests ran, else "test" (INFRA_STEP)."""
+    notes = [f"{a.get('title') or ''} {a.get('message') or ''}" for a in annotations
+             if a.get("annotation_level") == "failure"]
+    if any(TEST_ANNOTATION.search(n) for n in notes):
+        return "test"
+    first = next((st["name"] for st in steps if st.get("conclusion") == "failure"), "")
+    return "infra" if INFRA_STEP.match(first) or any(INFRA_ANNOTATION.search(n) for n in notes) else "test"
+
+
+def job_kind(job):
+    """kind() of an Actions job, from its steps and its check run's annotations (the check run's id is the job's)."""
+    return kind(job.get("steps") or [], gh("api", f"repos/{REPO}/check-runs/{job['id']}/annotations") or [])
+
+
+def infra_failing(rollup, failing):
+    """The failing checks that failed on infrastructure."""
+    out = []
+    for c in rollup:
+        job = JOB.search(c.get("detailsUrl") or "")
+        if c.get("name") in failing and c.get("__typename") == "CheckRun" and job:
+            if job_kind(gh("api", f"repos/{REPO}/actions/jobs/{job[1]}")) == "infra":
+                out.append(c["name"])
+    return out
+
+
+def earlier_failures(runs):
+    """The failed jobs of each run's attempts before its latest: a rerun that went green hides them from the rollup."""
+    out = []
+    for r in runs:
+        for attempt in range(1, r.get("run_attempt", 1)):
+            jobs = gh("api", f"repos/{REPO}/actions/runs/{r['id']}/attempts/{attempt}/jobs?per_page=100",
+                      "--jq", ".jobs") or []
+            out += [{"check": f"{r['name']} / {j['name']}", "run": r["id"], "attempt": attempt, "kind": job_kind(j)}
+                    for j in jobs if j.get("conclusion") in ("failure", "timed_out")]
+    return out
+
+
 def title_problems(title, base):
     """The commit rules the title breaks (none for a release into main). The title is data: env only."""
     out = subprocess.run(["node", str(COMMIT_MSG), "--title"], env={**os.environ, "PR_TITLE": title, "PR_BASE": base},
@@ -299,7 +351,7 @@ def state(pr, expected, require_proven=False):
     view = gh("pr", "view", str(pr), "--repo", REPO, "--json", "headRefOid,baseRefName,title,mergeable,statusCheckRollup")
     head = view["headRefOid"]
     runs = gh("api", f"repos/{REPO}/actions/runs?head_sha={head}&per_page=100",
-              "--jq", "[.workflow_runs[] | {id, status, conclusion, created_at}]") or []
+              "--jq", "[.workflow_runs[] | {id, name, status, conclusion, created_at, run_attempt}]") or []
     # A fork run awaiting approval reads status "completed", conclusion "action_required"; approved, it is queued.
     waiting = [r["id"] for r in runs if r["conclusion"] == "action_required"]
     running = [r["id"] for r in runs if r["status"] != "completed"]
@@ -322,7 +374,8 @@ def state(pr, expected, require_proven=False):
     paths = [p for f in files for p in (f["filename"], f.get("previous_filename")) if p]
     touched = sensitive(paths)
     s = {"pr": pr, "head": head, "head_moved": bool(expected) and head != expected, "mergeable": view["mergeable"],
-         "ci": checks, "failing": failing, "missing": missing(view["statusCheckRollup"], view["baseRefName"], view["title"]),
+         "ci": checks, "failing": failing, "infra_failing": infra_failing(view["statusCheckRollup"], failing),
+         "earlier_failures": earlier_failures(runs), "missing": missing(view["statusCheckRollup"], view["baseRefName"], view["title"]),
          "title_problems": title_problems(view["title"], view["baseRefName"]),
          "proven": proven(view["statusCheckRollup"], paths), "require_proven": require_proven,
          "running": running, "awaiting_approval": waiting, "approved": approved,

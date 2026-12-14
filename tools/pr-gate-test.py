@@ -228,4 +228,37 @@ assert gate.title_problems("fix(host): keep the queue", "dev") == [] == gate.tit
 assert gate.title_problems("bugfix: keep the queue", "dev")
 assert decided(title_problems=["x"]) == (False, True, 1)
 assert gate.exit_code({"pr": 1, "error": "HTTP 502"}) == 3
+
+
+def steps(*failed_first):
+    return [{"name": "Set up job", "conclusion": "success"}, *({"name": n, "conclusion": "failure"} for n in failed_first)]
+
+
+def note(message, title="", level="failure"):
+    return {"annotation_level": level, "title": title, "message": message}
+
+
+exit1 = note("Process completed with exit code 1.")
+# A job that stopped downloading or installing, before its tests ran, is infrastructure: a rerun may clear it.
+for name in ("Set up job", "Install the emulator and system image", "Install Maestro", "Install the stand-ins' tools",
+             "Run actions/checkout@v4", "Run actions/download-artifact@v4", "Run android-actions/setup-android@9fc6c4e",
+             "Run gradle/actions/setup-gradle@ed40850", "Run sdkmanager \"platforms;android-37.0\"",
+             "Use Google's Maven Central mirror"):
+    assert gate.kind(steps(name), [exit1]) == "infra", name
+# A failed download inside the build step shows only in the annotation tools/ci-gradle.sh leaves.
+gradle = "Run ../../tools/ci-gradle.sh :core:test :app:assembleDebug"
+download = note("Could not GET 'https://repo.maven.apache.org/…'. Received status code 429", "Dependency download failed")
+assert gate.kind(steps(gradle), [exit1, download]) == "infra"
+# Everything else is a test failure, which no rerun clears: the build's own failure, a test step, a step that only
+# names a download, a warning that mentions 429, a job with no failed step, and a lost runner (on the Android e2e
+# shards, the flows' own doing) even on a step that installs.
+assert gate.kind(steps(gradle), [exit1]) == "test"
+assert gate.kind(steps("Flows on an emulator"), [exit1]) == "test"
+assert gate.kind(steps("Install"), [exit1]) == "test"
+assert gate.kind(steps("Run node tools/download-check.mjs"), [exit1]) == "test"
+assert gate.kind(steps(gradle), [exit1, note("status code 429", level="warning")]) == "test"
+assert gate.kind(steps(), []) == "test"
+lost = note("The hosted runner: GitHub Actions 1000 lost communication with the server.")
+assert gate.kind(steps(), [lost]) == "test"
+assert gate.kind(steps("Install Maestro"), [lost]) == "test"
 print("ok")

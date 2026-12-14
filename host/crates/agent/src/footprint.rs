@@ -189,12 +189,36 @@ pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
             state.push(home.join(".gemini"));
             out_env.push(("GEMINI_SANDBOX".into(), "false".into()));
         }
-        "opencode" | "devin" => {
+        "opencode" | "devin" | "kilo" => {
             let data = var("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
             let state_home = var("XDG_STATE_HOME").unwrap_or_else(|| home.join(".local/state"));
             state.push(data.join(backend));
             state.push(state_home.join(backend));
             state.push(home.join(".cache").join(backend));
+            if backend == "kilo" {
+                // Kilo (an OpenCode fork) keeps the policy of its own command sandbox per project here, made on every
+                // prompt whether that sandbox is on or not.
+                state.push(state_home.join("kilo-sandbox-policy"));
+            }
+        }
+        "cline" => {
+            state.push(home.join(".cline"));
+            // Cline's ACP server signs in with its own key from the environment when one is set.
+            sign_in.push("CLINE_API_KEY");
+        }
+        "kimi" => {
+            // Kimi Code (its installer's CLI, `kimi`) keeps its sessions and settings in `~/.kimi-code`; Kimi CLI, the
+            // registry's `kimi`, in `~/.kimi`.
+            state.extend(var("KIMI_CODE_HOME"));
+            state.push(home.join(".kimi-code"));
+            state.push(home.join(".kimi"));
+        }
+        "goose" => {
+            // Its sessions and logs; `~/.config/goose` (its settings and extensions) stays read only.
+            let data = var("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
+            let state_home = var("XDG_STATE_HOME").unwrap_or_else(|| home.join(".local/state"));
+            state.push(data.join("goose"));
+            state.push(state_home.join("goose"));
         }
         "pi" => {
             state.extend(var("PI_CODING_AGENT_DIR"));
@@ -230,6 +254,8 @@ pub fn claude_sandbox_off(settings: &mut serde_json::Value) {
 pub fn sandbox_gap(backend: &str) -> Option<&'static str> {
     match backend {
         "hermes" => Some("Hermes runs its tools in its gateway, a background process the sandbox can't hold"),
+        // Its ACP server connects to the hub daemon any earlier Cline run left running and runs the session there.
+        "cline" => Some("Cline runs its sessions in its hub, a background process the sandbox can't hold"),
         _ => None,
     }
 }
@@ -251,9 +277,46 @@ mod tests {
     }
 
     #[test]
+    fn kilo_writes_its_xdg_folders_and_its_command_sandbox_policies() {
+        let home = dirs::home_dir().expect("home");
+        let state = footprint("kilo", &[]).state;
+        for dir in [".local/share/kilo", ".local/state/kilo", ".cache/kilo", ".local/state/kilo-sandbox-policy"] {
+            assert!(state.contains(&home.join(dir)), "{dir}");
+        }
+    }
+
+    #[test]
+    fn kimi_writes_kimi_codes_home_and_goose_its_xdg_data_and_state() {
+        let home = dirs::home_dir().expect("home");
+        let kimi = footprint("kimi", &[]);
+        assert!(kimi.state.contains(&home.join(".kimi-code")) && kimi.state.contains(&home.join(".kimi")));
+        assert!(kimi.locked.contains(&home.join(".kimi-code/config.toml")));
+        let custom = footprint("kimi", &[("KIMI_CODE_HOME".into(), "/k".into())]).state;
+        assert_eq!(custom[0], PathBuf::from("/k"));
+        let goose = footprint("goose", &[]).state;
+        assert!(goose.contains(&home.join(".local/share/goose")) && goose.contains(&home.join(".local/state/goose")));
+        // Its settings and extensions (MCP servers it starts later) stay read only.
+        assert!(!goose.iter().any(|dir| dir.ends_with(".config/goose")));
+    }
+
+    #[test]
     fn an_agent_whose_tools_run_in_a_shared_daemon_has_a_sandbox_gap() {
         assert!(sandbox_gap("hermes").is_some());
-        for held in ["claude", "codex", "copilot", "antigravity", "opencode", "pi", "grok"] {
+        assert!(sandbox_gap("cline").is_some());
+        for held in [
+            "claude",
+            "codex",
+            "copilot",
+            "antigravity",
+            "opencode",
+            "pi",
+            "grok",
+            "gemini",
+            "qwen",
+            "kilo",
+            "goose",
+            "kimi",
+        ] {
             assert_eq!(sandbox_gap(held), None, "{held}");
         }
     }
@@ -288,7 +351,7 @@ mod tests {
     #[test]
     fn unknown_agents_write_their_dot_folder_and_odd_ids_nothing() {
         let home = dirs::home_dir().expect("home");
-        assert_eq!(footprint("kimi", &[]).state, [home.join(".kimi")]);
+        assert_eq!(footprint("vtcode", &[]).state, [home.join(".vtcode")]);
         assert_eq!(footprint("../x", &[]).state, Vec::<PathBuf>::new());
     }
 

@@ -298,8 +298,14 @@ impl Hub {
         crate::agent::project_settings::migrate(self);
         self.routines.restore(&self.store)?;
         crate::market::turn_on_installed_once(&self.store)?;
-        if crate::market::adopt_thread_skills(&self.store).is_err() {
-            tracing::warn!("couldn't read the skills list during startup adoption");
+        match crate::market::adopt_thread_skills(&self.store) {
+            Ok(true) => crate::analytics::capture(
+                self,
+                crate::analytics::Event::StartupSkillAdoptionWriteFailed,
+                serde_json::Map::new(),
+            ),
+            Ok(false) => {}
+            Err(_) => tracing::warn!("couldn't read the skills list during startup adoption"),
         }
         for row in self.store.bots()? {
             if row.deleted {

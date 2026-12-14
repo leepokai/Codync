@@ -523,8 +523,8 @@ pub fn turn_on_installed_once(store: &crate::store::Store) -> Result<()> {
     store.kv_set(DONE, "1")
 }
 
-/// Turns on each skill saved by an old thread and gives its bot ownership in the same commit.
-pub fn adopt_thread_skills(store: &crate::store::Store) -> Result<()> {
+/// Adopts old thread skills atomically and reports whether any adoption write failed.
+pub fn adopt_thread_skills(store: &crate::store::Store) -> Result<bool> {
     #[cfg(test)]
     if let Ok(read) = tests::PARKED_THREAD_READER.try_with(|read| *read) {
         return adopt_thread_skills_with(store, |writer| read(store, writer));
@@ -535,10 +535,11 @@ pub fn adopt_thread_skills(store: &crate::store::Store) -> Result<()> {
 fn adopt_thread_skills_with(
     store: &crate::store::Store,
     parked_thread: impl Fn(&str) -> Result<Option<crate::store::BotConfig>>,
-) -> Result<()> {
+) -> Result<bool> {
     let _guard = SKILLS_LOCK.locked();
-    let Some(raw) = store.kv_read("skills")? else { return Ok(()) };
+    let Some(raw) = store.kv_read("skills")? else { return Ok(false) };
     let mut all: Vec<Skill> = serde_json::from_str(&raw)?;
+    let mut write_failed = false;
     for index in 0..all.len() {
         let Some(writer) = all[index].written_by.as_deref().filter(|w| crate::store::is_side_id(w)) else {
             continue;
@@ -567,11 +568,14 @@ fn adopt_thread_skills_with(
         match saved {
             Ok(true) => continue,
             Ok(false) => {}
-            Err(_) => tracing::warn!("couldn't commit a thread skill adoption"),
+            Err(_) => {
+                write_failed = true;
+                tracing::warn!("couldn't commit a thread skill adoption");
+            }
         }
         all[index].written_by = previous;
     }
-    Ok(())
+    Ok(write_failed)
 }
 
 /// The skills block of a bot's profile: what each is for and where to read it.
@@ -802,7 +806,25 @@ mod tests {
         );
         assert!(!log.contains(SKILL_DESCRIPTION) && !log.contains(ARCHIVE_PATH));
 
-        adopt_thread_skills(&hub.store).unwrap();
+        hub.store
+            .with_immediate(|tx| {
+                tx.execute_batch(
+                    "CREATE TEMP TRIGGER reject_startup_skill BEFORE INSERT ON kv WHEN NEW.k = 'skills'
+                     BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END;",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        assert!(adopt_thread_skills(&hub.store).unwrap());
+        assert_eq!(enabled(), ["readable"]);
+        assert_eq!(skills(&hub.store)[0], legacy[0]);
+        hub.store
+            .with_immediate(|tx| {
+                tx.execute_batch("DROP TRIGGER reject_startup_skill")?;
+                Ok(())
+            })
+            .unwrap();
+        assert!(!adopt_thread_skills(&hub.store).unwrap());
         assert_eq!(enabled(), ["readable", "unreadable"]);
         assert_eq!(skills(&hub.store)[0].written_by.as_deref(), Some("owner"));
 

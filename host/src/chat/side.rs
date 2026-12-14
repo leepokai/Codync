@@ -71,11 +71,9 @@ fn profile(cfg: &BotConfig) -> Result<Profile, (String, SideUnavailable)> {
     if cfg!(test) && cfg.backend == "fixture" {
         return Ok(Profile::Off);
     }
-    if Profile::side(cfg) == Profile::SideReadOnly {
+    let Some(reason) = crate::sandbox::unavailable_for(&cfg.backend, std::path::Path::new(&cfg.cwd)) else {
         return Ok(Profile::SideReadOnly);
-    }
-    let reason = crate::sandbox::unavailable_for(&cfg.backend, std::path::Path::new(&cfg.cwd))
-        .unwrap_or_else(|| "the sandbox can't run here".to_owned());
+    };
     let why = if !crate::sandbox::usable() {
         SideUnavailable::NoSandbox
     } else if codync_agent::footprint::sandbox_gap(&cfg.backend).is_some() {

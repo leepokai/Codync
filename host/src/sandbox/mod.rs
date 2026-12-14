@@ -45,12 +45,6 @@ impl Profile {
         }
     }
 
-    /// The profile a side question of `cfg`'s bot runs under: read only where the sandbox holds its agent in its
-    /// folder, nothing otherwise (no side question runs then: `chat::side`).
-    pub(crate) fn side(cfg: &BotConfig) -> Self {
-        if usable_for(&cfg.backend, Path::new(&cfg.cwd)) { Self::SideReadOnly } else { Self::Off }
-    }
-
     /// The `kind` its analytics events carry.
     pub(crate) fn kind(self) -> &'static str {
         match self {

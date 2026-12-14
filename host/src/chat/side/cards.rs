@@ -151,12 +151,15 @@ impl Waiting {
         tokio::select! {
             Some((id, option)) = self.rx.recv() => {
                 let Some(open) = self.open.remove(&id) else { return Outcome::Answered };
-                let settled = if option.is_some() { Settled::Answered } else { Settled::Cancelled };
+                let (settled, card) = if option.is_some() {
+                    (Settled::Answered, crate::analytics::SideCard::Answered)
+                } else {
+                    (Settled::Cancelled, crate::analytics::SideCard::Cancelled)
+                };
                 if let Err(error) = open.request.choose(option.as_deref()).await {
                     tracing::warn!(error = format!("{error:#}"), "couldn't tell a side agent the user's answer");
                 }
                 settle(&self.hub, &id, settled, option);
-                let card = if settled == Settled::Answered { crate::analytics::SideCard::Answered } else { crate::analytics::SideCard::Cancelled };
                 crate::analytics::side_card(&self.hub, agent, card);
                 Outcome::Answered
             }

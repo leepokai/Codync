@@ -189,7 +189,12 @@ impl Actor {
         else {
             return;
         };
-        if self.turn.is_some() || !self.queue.is_empty() || self.runs_in_background() || self.held() {
+        if self.turn.is_some()
+            || !self.queue.is_empty()
+            || self.runs_in_background()
+            || self.conn.as_ref().is_some_and(|conn| conn.acp.replaying(&conn.rx))
+            || self.held()
+        {
             return;
         }
         if work::settle_pending(&self.hub, &self.cfg, &report) {

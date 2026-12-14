@@ -26,8 +26,16 @@ impl Acp {
         anyhow::bail!("agent shims run on macOS and Linux")
     }
 
+    pub async fn attach_with_replay(socket: &Path, ack: u64, adopt: Option<i64>) -> Result<Attached> {
+        Self::attach(socket, ack, adopt).await
+    }
+
     pub fn socket(&self) -> Option<&Path> {
         None
+    }
+
+    pub fn replaying(&self, _inbox: &mpsc::UnboundedReceiver<Incoming>) -> bool {
+        false
     }
 
     pub async fn detach(

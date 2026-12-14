@@ -44,7 +44,10 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
   handled every 300 ms (`Ack { ack }`, sent when it moved on), so an attached shim holds only the last moment's
   lines. An `ack` lower than one already given changes nothing. `Attach { ack }` replays what came after `ack`;
   before it, `Hello` gives the agent's pid, the next JSON-RPC id the host may use, and the
-  host's requests whose answer it hasn't read.
+  host's requests whose answer it hasn't read. Shims that advertise `replay_boundary` end the replay with
+  `ReplayEnd` before sending live output. The host reads that frame within the same handshake deadline as `Hello`.
+  When taking over a pending report from an older shim, the host sends a second `Attach` on the same connection.
+  The second `Hello` delimits the first replay, and the host ignores the repeated lines that follow it.
 - The agent's requests that no host answered (a permission card, a question) are sent again to every host that
   attaches, until one answers. The leaving host records the cards they wait on (`Kept::cards`); the next host expires
   them at start (`expire_pending`) and, once it has taken the agent over, marks them `askedAgain` ("Asked again
@@ -100,8 +103,9 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
 - The record carries what the agent reported running in the background (`runtime.background`), with each job's
   session when known, so the next host can still match its reports. An older row with no session stays unscoped:
   the kept agent's turn session need not be the job's. It also carries live independent replies by session and id,
-  and a pending report request even if the last job already ended. The new host waits for the replies to finish
-  and uses the report's original deadline and task round.
+  and a pending report request even if the last job already ended. Before asking for a due report, the new host
+  applies the shim's replay: a reply in the thread's session replaces the request; an independent reply defers it
+  until that reply ends. The report keeps its original deadline and task round.
 - It also carries the session's modes as the agent listed them, whether the bot's mode was set on it, and its Fast
   mode option (`Kept::modes`, `mode_set`, `fast_option`): the agent lists them only as a session opens, and a taken-over
   session isn't opened again. `bot_mode` names the bot's mode `mode_set` was true of: the next host counts it as set

@@ -13,6 +13,12 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::net::unix::OwnedReadHalf;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
+
+struct Replay {
+    ready: oneshot::Sender<()>,
+    legacy: bool,
+}
 
 /// Inbox messages whose line number is kept, for [`Acp::detach`] to find the first one not handled yet.
 const NUMBERED: usize = 65_536;
@@ -55,17 +61,24 @@ struct Numbers {
     /// One per inbox message, oldest first: its line's number, or `None` for one sent again (an agent's request
     /// the app before this one never answered, which the shim sends to every app until one does).
     queued: VecDeque<Option<u64>>,
+    /// Inbox messages queued since ReplayEnd (or Hello if the shim doesn't send a boundary).
+    live: usize,
 }
 
 impl Numbers {
     fn read(&mut self, seq: u64, queued: bool) {
         self.last = self.last.max(seq);
         if queued {
+            self.live = self.live.saturating_add(1);
             self.queued.push_back((seq > 0).then_some(seq));
             if self.queued.len() > NUMBERED {
                 self.queued.pop_front();
             }
         }
+    }
+
+    fn replaying(&self, unread: usize) -> bool {
+        unread > self.live
     }
 
     /// The last line handled, with `unread` messages still in the inbox: the line before the first of those.
@@ -138,6 +151,15 @@ impl Acp {
     /// The agent the shim on `socket` holds, as an app that handled every line up to `ack` left it. `adopt`: a
     /// request that app sent whose answer is still wanted ([`Attached::answer`]).
     pub async fn attach(socket: &Path, ack: u64, adopt: Option<i64>) -> Result<Attached> {
+        Self::attach_inner(socket, ack, adopt, false).await
+    }
+
+    /// Wait for a replay boundary even if the shim predates the explicit marker.
+    pub async fn attach_with_replay(socket: &Path, ack: u64, adopt: Option<i64>) -> Result<Attached> {
+        Self::attach_inner(socket, ack, adopt, true).await
+    }
+
+    async fn attach_inner(socket: &Path, ack: u64, adopt: Option<i64>, require_replay: bool) -> Result<Attached> {
         let connected = tokio::time::timeout(ANSWER, tokio::net::UnixStream::connect(socket)).await;
         let stream = connected
             .context("the agent's shim didn't answer")?
@@ -145,14 +167,21 @@ impl Acp {
         let (read, mut write) = stream.into_split();
         write.write_all(&frame(&ToShim::Attach { version: VERSION, ack })).await?;
         let mut lines = BufReader::new(read).lines();
+        let deadline = Instant::now() + ANSWER;
         let hello =
-            tokio::time::timeout(ANSWER, lines.next_line()).await.context("the agent's shim didn't answer")??;
+            tokio::time::timeout_at(deadline, lines.next_line()).await.context("the agent's shim didn't answer")??;
         let hello = hello.context("the agent's shim closed the connection")?;
         let FromShim::Hello(hello) = serde_json::from_str(&hello).context("reading the shim's hello")? else {
             anyhow::bail!("the agent's shim didn't say hello");
         };
         anyhow::ensure!(hello.version == VERSION, "the agent's shim speaks version {}", hello.version);
         anyhow::ensure!(hello.complete, "the agent's shim dropped output no one read");
+        let legacy = require_replay && !hello.replay_boundary;
+        let wait_for_replay = hello.replay_boundary || legacy;
+        if legacy {
+            // The old shim sends its first replay before it reads the second Attach.
+            write.write_all(&frame(&ToShim::Attach { version: VERSION, ack })).await?;
+        }
         let pending = Pending::default();
         let answer = adopt.filter(|id| hello.pending.contains(id)).map(|id| {
             let (tx, rx) = oneshot::channel();
@@ -164,27 +193,51 @@ impl Acp {
         // Every line up to `ack` was handled, until this app reads one.
         let numbers = Arc::new(std::sync::Mutex::new(Numbers { last: ack, acked: ack, ..Numbers::default() }));
         let (closed_tx, closed) = watch::channel(false);
-        let mut started = STARTED.locked();
-        anyhow::ensure!(!started.closed, "the host is stopping");
-        let reader = read_shim(lines, tx, pending.clone(), Arc::downgrade(&writer), Arc::clone(&numbers), closed_tx);
-        let link = Link {
-            socket: socket.to_owned(),
-            numbers,
-            reader: std::sync::Mutex::new(Some(reader)),
-            closed,
-            let_go: AtomicBool::new(false),
+        let (replay_tx, replay_rx) = oneshot::channel();
+        let acp = {
+            let mut started = STARTED.locked();
+            anyhow::ensure!(!started.closed, "the host is stopping");
+            let reader = read_shim(
+                lines,
+                tx,
+                pending.clone(),
+                Arc::downgrade(&writer),
+                Arc::clone(&numbers),
+                closed_tx,
+                wait_for_replay.then_some(Replay { ready: replay_tx, legacy }),
+            );
+            let link = Link {
+                socket: socket.to_owned(),
+                numbers,
+                reader: std::sync::Mutex::new(Some(reader)),
+                closed,
+                let_go: AtomicBool::new(false),
+            };
+            let acp = Arc::new(Self {
+                writer,
+                next_id: AtomicI64::new(hello.next_id),
+                pending,
+                owner: Owner::Shim(link),
+                pid: Some(hello.pid),
+                held: std::sync::Mutex::default(),
+                opening: std::sync::Mutex::default(),
+            });
+            started.note(&acp);
+            acp
         };
-        let acp = Arc::new(Self {
-            writer,
-            next_id: AtomicI64::new(hello.next_id),
-            pending,
-            owner: Owner::Shim(link),
-            pid: Some(hello.pid),
-            held: std::sync::Mutex::default(),
-            opening: std::sync::Mutex::default(),
-        });
-        started.note(&acp);
+        if wait_for_replay {
+            tokio::time::timeout_at(deadline, replay_rx)
+                .await
+                .context("the agent's shim didn't finish replay")?
+                .context("the agent's shim closed before finishing replay")?;
+        }
         Ok(Attached { acp, inbox, answer })
+    }
+
+    /// Whether the attached app still has replayed messages to apply, even if live output is already queued.
+    pub fn replaying(&self, inbox: &mpsc::UnboundedReceiver<Incoming>) -> bool {
+        let Owner::Shim(link) = &self.owner else { return false };
+        link.numbers.locked().replaying(inbox.len())
     }
 
     /// The socket of the shim that holds it, if one does.
@@ -252,22 +305,36 @@ fn read_shim(
     writer: Weak<Writer>,
     numbers: Arc<std::sync::Mutex<Numbers>>,
     closed: watch::Sender<bool>,
+    mut replayed: Option<Replay>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut calls = calls::Calls::default();
         let mut tail = VecDeque::<String>::with_capacity(exit::STDERR_TAIL_LINES);
+        let mut legacy_repeated = false;
         while let Ok(Some(msg)) = lines.next_line().await {
             match serde_json::from_str::<FromShim>(&msg) {
                 Ok(FromShim::Line { seq, line }) => {
+                    let mut numbers = numbers.locked();
+                    if legacy_repeated && (seq == 0 || seq <= numbers.last) {
+                        continue;
+                    }
                     let queued = dispatch(&line, &mut calls, &inbox, &pending, &writer);
-                    numbers.locked().read(seq, queued);
+                    numbers.read(seq, queued);
                 }
                 Ok(FromShim::Stderr { line }) => {
                     tracing::debug!(target: "agent", stderr = %line);
                     exit::push_tail(&mut tail, line);
                 }
                 Ok(FromShim::Closed) => break,
-                Ok(FromShim::Hello(_)) => {}
+                Ok(message @ (FromShim::ReplayEnd | FromShim::Hello(_))) => {
+                    if let Some(replay) =
+                        replayed.take_if(|replay| replay.legacy == matches!(message, FromShim::Hello(_)))
+                    {
+                        legacy_repeated = replay.legacy;
+                        numbers.locked().live = 0;
+                        let _ = replay.ready.send(());
+                    }
+                }
                 Err(error) => {
                     tracing::debug!(error = format!("{error:#}"), "ignoring a line that isn't a shim message");
                 }
@@ -276,7 +343,10 @@ fn read_shim(
         // The agent is gone: its waiters fail as `FailureKind::Exited`.
         pending.locked().clear();
         let stderr_tail = tail.iter().cloned().collect::<Vec<_>>().join("\n");
-        let _ = inbox.send(Incoming::Closed { stderr_tail });
+        {
+            let mut numbers = numbers.locked();
+            numbers.read(0, inbox.send(Incoming::Closed { stderr_tail }).is_ok());
+        }
         closed.send_replace(true);
     })
 }
@@ -320,5 +390,15 @@ mod tests {
         numbers.read(6, false);
         assert_eq!(numbers.handled(1), 4);
         assert_eq!(numbers.handled(0), 6);
+    }
+
+    #[test]
+    fn live_messages_do_not_hold_the_replay_boundary() {
+        let mut numbers = Numbers::default();
+        numbers.read(4, true);
+        numbers.live = 0;
+        numbers.read(5, true);
+        assert!(numbers.replaying(2), "the replayed update is still unread");
+        assert!(!numbers.replaying(1), "only a live update is unread");
     }
 }

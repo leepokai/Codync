@@ -411,7 +411,12 @@ fn hold_session_options(conn: &mut Conn, kept: &Kept, mode: Option<&str>) {
 
 /// Attaches to `kept`'s agent for `bot`, waiting on `prompt`'s answer.
 async fn attach(kept: &Kept, prompt: Option<i64>, bot: &str) -> Result<Attached, Unkept> {
-    Acp::attach(&kept.socket, kept.ack, prompt).await.map_err(|error| {
+    let result = if kept.pending_report.is_some() {
+        Acp::attach_with_replay(&kept.socket, kept.ack, prompt).await
+    } else {
+        Acp::attach(&kept.socket, kept.ack, prompt).await
+    };
+    result.map_err(|error| {
         tracing::warn!(bot, error = format!("{error:#}"), "couldn't reach a kept agent");
         Unkept::ShimGone
     })
@@ -447,6 +452,125 @@ fn await_answer(answer: Option<Answer>, done_tx: &mpsc::UnboundedSender<Done>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_replayed_own_reply_supersedes_an_overdue_report() {
+        replay_before_report(super::super::test_support::SID, false).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_replayed_independent_reply_defers_an_overdue_report() {
+        replay_before_report("sibling-session", false).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_legacy_shim_replays_before_the_pending_report_without_replacing_the_agent() {
+        replay_before_report("sibling-session", true).await;
+    }
+
+    #[cfg(unix)]
+    async fn replay_before_report(reply_session: &'static str, legacy: bool) {
+        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::{bot, hub};
+        use crate::chat::work::{self, SettleWhy};
+        use codync_network::Access;
+        use serde_json::Value;
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::{UnixListener, UnixStream};
+
+        async fn write_frame(socket: &mut UnixStream, frame: Value) {
+            socket.write_all(format!("{frame}\n").as_bytes()).await.unwrap();
+        }
+
+        fn update(seq: u64, session: &str, event: &str, field: &str, value: &str) -> Value {
+            let mut update = json!({"sessionUpdate": event, "asyncTaskId": "reply"});
+            update[field] = value.into();
+            let line = json!({"jsonrpc": "2.0", "method": "session/update",
+                "params": {"sessionId": session, "update": update}});
+            json!({"t": "line", "seq": seq, "line": line.to_string()})
+        }
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("ca-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
+        let hub = hub();
+        let cfg = turbo_cfg("thread", &dir, Some("owner"), false);
+        hub.store.save_bot(&bot("owner", "Owner", &dir.to_string_lossy())).unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+        hub.set_runtime("owner", |r| r.status = BotStatus::Working);
+        work::put_working_for_test(&hub.store, "owner", &cfg.id);
+        let mut requests = hub.attach_bot_for_test(&cfg.id);
+        let report = work::pending_report(&hub.store, &cfg, SettleWhy::BackgroundEnded, Instant::now(), false);
+        assert!(report.is_some());
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        actor.session_id = Some(SID.into());
+
+        let socket = dir.join("a.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let kept = serde_json::from_value(json!({
+            "socket": socket, "ack": 3, "session": SID, "backend": actor.cfg.backend,
+            "command": "fixture", "init": {}, "tools": {}, "sent": [], "pending_report": report,
+        }))
+        .unwrap();
+        let shim = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let attach = BufReader::new(&mut stream).lines().next_line().await.unwrap().unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&attach).unwrap()["ack"], 3);
+            let mut hello =
+                json!({"t": "hello", "version": 1, "pid": 0, "next_id": 1, "pending": [], "complete": true});
+            if !legacy {
+                hello["replay_boundary"] = true.into();
+            }
+            let began = update(4, reply_session, "async_task_spawned", "taskType", "turn");
+            write_frame(&mut stream, hello.clone()).await;
+            write_frame(&mut stream, began.clone()).await;
+            if legacy {
+                let attach = BufReader::new(&mut stream).lines().next_line().await.unwrap().unwrap();
+                assert_eq!(serde_json::from_str::<Value>(&attach).unwrap()["ack"], 3);
+                write_frame(&mut stream, hello).await;
+                write_frame(&mut stream, began).await;
+            } else {
+                write_frame(&mut stream, json!({"t": "replay_end"})).await;
+            }
+            stream
+        });
+
+        actor.take_idle(&kept).await;
+        let mut shim = shim.await.unwrap();
+        assert!(actor.conn.is_some(), "the kept agent was adopted");
+        actor.tend_own_turn();
+        assert!(hub.runtime("thread").pending_report.is_some(), "the scheduler must wait for replay to be applied");
+        assert!(requests.try_recv().is_err(), "the scheduler must not post on Hello alone");
+
+        let replayed = actor.conn.as_mut().unwrap().rx.try_recv().unwrap();
+        actor.on_incoming(Some(replayed)).await;
+        actor.tend_own_turn();
+        assert!(requests.try_recv().is_err());
+        let independent = reply_session != SID;
+        assert_eq!(hub.runtime("thread").pending_report.is_some(), independent);
+        assert_eq!(hub.runtime("thread").independent_reply, independent);
+        assert_eq!(actor.agent_turn.is_some(), !independent);
+
+        if independent {
+            write_frame(&mut shim, update(5, reply_session, "async_task_state_update", "state", "completed")).await;
+            let ended = tokio::time::timeout(Duration::from_secs(5), actor.conn.as_mut().unwrap().rx.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            actor.on_incoming(Some(ended)).await;
+            actor.tend_own_turn();
+            assert!(matches!(requests.try_recv(), Ok(super::super::Cmd::Send { .. })));
+            actor.tend_own_turn();
+            assert!(requests.try_recv().is_err(), "the report was requested once");
+        }
+
+        drop(shim);
+        drop(actor.conn.take());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[cfg(unix)]
     #[tokio::test]

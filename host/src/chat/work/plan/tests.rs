@@ -122,7 +122,7 @@ async fn a_nonce_retry_settles_the_saved_choice_not_the_replacement_text() {
     assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().started.len(), 1);
 }
 
-pub(super) fn durable_plan_fixture(test: impl AsyncFnOnce(&std::path::Path, &dyn Fn() -> Arc<Hub>)) {
+pub(super) fn durable_plan_fixture(test: impl AsyncFnOnce(&Path, &dyn Fn() -> Arc<Hub>)) {
     let dir = std::env::temp_dir().join(format!("codync-plan-choice-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let open = || {
@@ -141,7 +141,7 @@ fn a_settlement_write_failure_defers_only_that_choice_until_the_next_host_start(
     durable_plan_fixture(check_settlement_write_failure);
 }
 
-async fn check_settlement_write_failure(dir: &std::path::Path, open: &dyn Fn() -> Arc<Hub>) {
+async fn check_settlement_write_failure(dir: &Path, open: &dyn Fn() -> Arc<Hub>) {
     let hub = open();
     hub.analytics.set_enabled(&hub.store, false).unwrap();
     let (thread, card) = plan_with_start_card(&hub);

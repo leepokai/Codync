@@ -15,7 +15,6 @@ use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::{self, Incoming};
 use codync_agent::events::{Event, Task, TaskChange, Update};
 use codync_agent::mcp_names::{self, Renamed};
-use codync_agent::readonly;
 use codync_agent::registry::Candidate;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -283,12 +282,18 @@ impl Actor {
                 self.kill_agent().await;
             }
         }
-        // A plan thread's agent, and an outside app's thread's below Allow, run in the OS sandbox exactly when this
-        // computer has one: one that started otherwise (kept by its shim through an update, or before the sandbox could
-        // run) starts again.
+        // A plan thread runs only in the OS sandbox: one it can't hold here (an agent switched to, another computer's
+        // thread, a sandbox gone) gets no turn. An outside app's thread below Allow runs in it where it can hold it
+        // (else its Auto turns run at Ask: `work::ceiling_of`). An agent that started otherwise (kept by its shim
+        // through an update) stops first.
         let sandbox = crate::sandbox::Profile::of_in(&self.hub.store, &self.cfg);
         if self.conn.as_ref().is_some_and(|c| c.sandboxed() != (sandbox != crate::sandbox::Profile::Off)) {
             self.kill_agent().await;
+        }
+        if self.cfg.plan {
+            let (backend, at) = (&self.cfg.backend, crate::chat::work::plan::At::Turn);
+            let folder = std::path::Path::new(&self.cfg.cwd);
+            crate::chat::work::plan::available(&self.hub, backend, self.cfg.login_profile.as_deref(), folder, at)?;
         }
         let mut servers = self.mcp_servers()?;
         self.add_project_servers(&mut servers).await;
@@ -311,18 +316,8 @@ impl Actor {
             let profile = self.cfg.login_profile.as_deref();
             let on_profile = crate::agent::login_profiles::prepare(&self.hub, &self.cfg.backend, profile).await?;
             let (mut env, grants) = crate::agent::auth::launch_env(&self.hub.store, &self.cfg.backend, profile)?;
-            // A plan thread's own config wins over one saved for the agent where it holds the session read only (no OS
-            // sandbox here).
-            let held_by_config = self.cfg.plan && sandbox == crate::sandbox::Profile::Off;
-            if self.cfg.backend == "codex" && (held_by_config || !env.iter().any(|(k, _)| k == readonly::CODEX_CONFIG))
-            {
-                env.retain(|(k, _)| k != readonly::CODEX_CONFIG);
-                env.push((readonly::CODEX_CONFIG.into(), codex_config(&self.cfg).to_string()));
-            }
-            // A plan thread the OS sandbox holds starts as the bot's agent does, in its own permission profile: only a
-            // plan thread on a computer without the sandbox gets the agent's read-only layers.
-            if held_by_config {
-                readonly::launch_env(&self.cfg.backend, &mut env);
+            if self.cfg.backend == "codex" && !env.iter().any(|(k, _)| k == codync_agent::native::codex::CODEX_CONFIG) {
+                env.push((codync_agent::native::codex::CODEX_CONFIG.into(), codex_config(&self.cfg).to_string()));
             }
             if pi {
                 let dir = crate::service::data_dir().join("pi");

@@ -159,7 +159,7 @@ pub struct BotReply {
 
 impl BotReply {
     /// Builds a reply with the ceiling its sender holds for this computer; tests use it to drive the real queue path.
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     pub(crate) fn with_access(access: Access) -> Self {
         Self {
             request_id: "request".into(),
@@ -180,6 +180,25 @@ impl BotReply {
         self.hops
     }
 
+    /// The reply's words, as a routine run's thread shows them and hears them in its `<bot_reply>`
+    /// (`work::run_reply::framed`).
+    fn words(&self) -> String {
+        let (name, id, quote) = (&self.from_name, &self.request_id, &self.quote);
+        match &self.outcome {
+            Ok(text) => format!("{name} replied to your message_bot request {id} (\"{quote}\"):\n\n{text}"),
+            Err(detail) => format!("{name} couldn't finish your message_bot request {id} (\"{quote}\"): {detail}"),
+        }
+    }
+
+    /// What a routine run's thread is told of a reply a network rule holds to a ceiling, which goes to the chat.
+    fn withheld(&self) -> String {
+        let (name, id) = (&self.from_name, &self.request_id);
+        format!(
+            "{name} answered your message_bot request {id}, but a network rule holds its answer to a limit, so it went \
+             to your chat, which reads it under that limit, instead of this run. Finish without it and say so."
+        )
+    }
+
     /// The reply as its sender reads it: a `<bot_reply>` saying whose and to which request, then the reply.
     fn line(&self) -> String {
         let (name, id, quote) = (&self.from_name, &self.request_id, &self.quote);
@@ -197,9 +216,22 @@ impl BotReply {
     }
 }
 
-/// Hands `reply` to `sender` where it asked: its chat in the conversation `origin`, while it is still in it, else its
-/// own chat.
-fn send_reply(hub: &Hub, sender: &str, origin: Option<&str>, reply: BotReply) {
+/// Hands `reply` to `sender` where it asked: the thread of its routine run `run` (`work::run_reply`), its chat in the
+/// conversation `origin`, while it is still in it, else its own chat. A reply a network rule holds to a ceiling goes
+/// to the chat, whose reply turn works under it: the run is only told where it went, so it stops waiting.
+fn send_reply(hub: &Hub, sender: &str, origin: Option<&str>, run: Option<&str>, reply: BotReply) {
+    if let Some(run) = run
+        && let Some(me) = hub.me()
+    {
+        let held = reply.access.is_ceiling();
+        let words = if held { reply.withheld() } else { reply.words() };
+        let taken = crate::chat::work::run_reply::answer(&me, sender, run, &reply.request_id, &words, reply.hops, held);
+        if taken && !held {
+            // In the run's thread now, which keeps it: a restart doesn't send it again.
+            relayed(hub, &[reply], &[]);
+            return;
+        }
+    }
     match origin.filter(|c| crate::chat::group::chats::member_of(hub, c, sender)) {
         Some(conversation) => crate::chat::group::speak::reply(hub, conversation, sender, reply),
         // A deleted sender has no chat to take the reply; the conversation already shows it.
@@ -286,6 +318,8 @@ enum Back {
     Local {
         sender: String,
         origin: Option<String>,
+        /// The routine run that asked (`work::run_reply`).
+        run: Option<String>,
     },
     Remote(remote::Return),
     Assistant {
@@ -393,7 +427,7 @@ impl MessageLifetime {
         };
         let cancelled = matches!(end, End::Cancelled(_));
         match &self.back {
-            Back::Local { sender, origin } => {
+            Back::Local { sender, origin, run } => {
                 let origin = origin.as_deref();
                 let access = self.entry.as_deref().map_or(Access::Allow, |e| conversation::carry(&self.hub, e, origin));
                 let reply = BotReply {
@@ -405,7 +439,7 @@ impl MessageLifetime {
                     access,
                     entry: self.entry.clone(),
                 };
-                send_reply(&self.hub, sender, origin, reply);
+                send_reply(&self.hub, sender, origin, run.as_deref(), reply);
             }
             Back::Remote(to) if cancelled => remote::cancelled(&self.hub, to, self.hops),
             Back::Remote(to) => remote::answer(&self.hub, to, &outcome, self.hops),
@@ -648,8 +682,10 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
     let id = uuid::Uuid::new_v4().to_string();
     // The reply comes back where this was asked: a conversation the sender is in, or its own chat.
     let origin = conversation::at(hub, turn).map(|c| c.id);
+    // From a routine's run, the reply goes to its thread, which waits for it.
+    let run = crate::chat::work::run_reply::asking(hub, turn);
     // From here on the lifetime gives the reservation back, also when the message can't be saved.
-    let back = Back::Local { sender: source.id.clone(), origin: origin.clone() };
+    let back = Back::Local { sender: source.id.clone(), origin: origin.clone(), run: run.clone() };
     let mut lifetime = MessageLifetime::new(hub, &id, message, back, &target.name, hops);
     let conversation = conversation::between(hub, source, Side::Bot(&target))?;
     let new = conversation::New {
@@ -659,11 +695,19 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
         text: message,
         hops,
         origin: origin.as_deref(),
+        run: run.as_deref(),
     };
     lifetime.entry = Some(conversation::open(hub, &conversation.id, &new)?);
+    // Before it can be answered. One refused here gets no reply (its sender hears from this call): close the wait.
+    if run.is_some() {
+        crate::chat::work::run_reply::sent(hub, turn, &id);
+    }
     let who = format!("Another Codync bot, {},", source.name);
     let prompt = request_prompt(&who, &source.name, &source.id, &id, Access::Allow, message);
-    lifetime.deliver(&target.id, &conversation.id, Access::Allow, prompt)?;
+    if let Err(error) = lifetime.deliver(&target.id, &conversation.id, Access::Allow, prompt) {
+        crate::chat::work::run_reply::closed(hub, turn, &id);
+        return Err(error);
+    }
     Ok(json!({
         "requestId": id, "botId": target.id, "name": target.name, "status": RequestStatus::Queued,
         "note": "Queued. The reply comes back to you as a new turn where you asked: don't wait or poll for it.",

@@ -251,6 +251,26 @@ export async function workBot(page: Page, name: string, backend = 'custom') {
   return bot
 }
 
+/** Why bot `botId`'s chat has no plan mode on this computer (`planUnavailable`: the OS sandbox can't hold its agent
+ * there, as on a CI runner without one), or null where it has. */
+export async function planUnavailable(page: Page, botId: string) {
+  return (await api<{ bot: { planUnavailable?: { reason: string; text: string } | null } }>(page, 'updateBot', { id: botId })).bot.planUnavailable ?? null
+}
+
+/** Picks the `/` list's Plan in the chat's box where the bot has no plan mode: it shows `text` (the host's words) in
+ * a dialog instead of filling in, and the dialog's OK closes it, leaving the draft as it was. */
+export async function expectPlanUnavailable(page: Page, pick: () => Promise<void>, text: string) {
+  const plan = page.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name: /Plan/ })
+  await expect(plan).toContainText('Not available here')
+  const before = await page.locator('.composer:not(.thread-chat .composer) .composer-input').getAttribute('data-value')
+  await pick()
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog).toContainText(text)
+  await dialog.getByRole('button', { name: 'OK' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.locator('.composer:not(.thread-chat .composer) .composer-input')).toHaveAttribute('data-value', before ?? '')
+}
+
 /** Has a `workBot` add the task `title`, whose thread works until it is stopped (`stopWork`), and waits for it. */
 export async function holdTask(page: Page, botId: string, title: string) {
   await api(page, 'send', { botId, text: `ADD ${title}|HOLD:e2e` })

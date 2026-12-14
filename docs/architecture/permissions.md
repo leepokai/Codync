@@ -108,7 +108,9 @@ Bots and other bots (`message_bot`, [bot collaboration](../features/bot-collabor
 - From a bot's chat on this computer: the recipient works in its own conversation chat with its own folder, tools,
   memory and mode. No ceiling: both are the user's bots, and the sender's own turn ran at Allow.
 - From a thread: only a routine's run may (it acts as the bot); any other thread is refused (`work::acting_as`). A
-  thread under a ceiling is refused before that (`message_bot` isn't in `UNDER_CEILING`).
+  thread under a ceiling is refused before that (`message_bot` isn't in `UNDER_CEILING`). The answer goes back to the
+  run's thread (`work::run_reply`), which works at the bot's level like the chat it would otherwise reach; an answer a
+  network rule holds to a ceiling still goes to the chat, whose turn takes that ceiling, and the run is only told so.
 - From an outside app, session or cloud assistant: it needs Ask or more on that bot, and the recipient's turn runs
   under that row's level as its ceiling.
 - From another computer: the recipient's turn runs under the stricter of what that request was asked with and the

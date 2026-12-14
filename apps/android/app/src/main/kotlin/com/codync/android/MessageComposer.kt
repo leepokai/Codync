@@ -47,9 +47,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -160,13 +162,27 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         members.filter { query.isEmpty() || it.name.contains(query, true) }
     }.orEmpty()
     fun clear() = show("")
-    // The + menu's Plan: `/plan ` before what is in the box, to write the topic after (not in an artifact's box).
+    // Why a Plan item just chosen opens no plan thread here (the bot's `planUnavailable`), shown as a notice.
+    var planHeldBack by remember { mutableStateOf<String?>(null) }
+    /** Where the bot's chat opens no plan thread: says why instead, counts it, and returns true (iOS `holdsBackPlan`). */
+    fun holdsBackPlan(at: PlanUnavailableAt): Boolean {
+        val unavailable = bot.planUnavailable ?: return false
+        Analytics.capture(AnalyticsEvent.PlanUnavailable(unavailable.reason, at))
+        planHeldBack = unavailable.text
+        return true
+    }
+    // The + menu's Plan: `/plan ` before what is in the box, to write the topic after (not in an artifact's box); where the
+    // chat opens none, why.
     val fillPlan: (() -> Unit)? = if (planThreads && about == null) {
-        { current().let { show(if (it.startsWith("/plan ")) it else "/plan $it") }; focus.requestFocus() }
+        { if (!holdsBackPlan(PlanUnavailableAt.Menu)) { current().let { show(if (it.startsWith("/plan ")) it else "/plan $it") }; focus.requestFocus() } }
     } else null
     fun mention(member: Bot) = show(typed.substring(0, typed.lastIndexOf('@')) + "@${member.name} ")
     fun run(command: SlashCommand) {
-        if (command.newSession) { store.newSession(bot, NewSessionVia.Command); clear() } else text.fillCommand(command.name)
+        when {
+            command.newSession -> { store.newSession(bot, NewSessionVia.Command); clear() }
+            command == SlashCommands.HELD_BACK_PLAN && holdsBackPlan(PlanUnavailableAt.Command) -> Unit
+            else -> text.fillCommand(command.name)
+        }
     }
     fun sendNow() {
         // A start still waiting (the key check) never opens the microphone after the send.
@@ -180,6 +196,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     val latestSend by rememberUpdatedState(::sendNow)
     // Sent once the words still on their way are in the box, with what was typed.
     fun send() = if (dictation.busy) dictation.finish { latestSend() } else sendNow()
+    NoticeDialog("Plan", planHeldBack != null, { planHeldBack = null }, planHeldBack)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     QueuedMessages(queued, state, store, Modifier.padding(horizontal = 16.dp), edit = { store.recallQueued(it, draftKey) })
     CommandListSlot(commands, state, ::run)
@@ -200,7 +217,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         DraftFiles(files, store, draftKey)
         ComposerInput(text, placeholder, trailing, canSend, enabled = !queuing,
             marks = { SlashCommands.marks(it, capsuleCommands, later = true) }, agentRegistry = { agentRegistry(state, it) }, field = Modifier.focusRequester(focus).contentReceiver(receiver),
-            leading = { AddFilesButton(store, draftKey, enabled = !queuing, plan = fillPlan) }, accessory = {
+            leading = { AddFilesButton(store, draftKey, enabled = !queuing, plan = fillPlan, planHeldBack = bot.planUnavailable != null) }, accessory = {
             // A bot's own chat: a group's bots each run on their own.
             if (bot.kind != "group") Box(Modifier.weight(1f, fill = false)) { ModelChip(bot, state, store) }
             DictationButton(dictation, state, store, 34.dp, { current() }) { change -> show(change(current())) }
@@ -273,7 +290,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
 
 /** A box's +, a light circle as the mic's capsule: photos, files, or the files the clipboard holds, added to draft [draftKey];
  *  then, in a bot's chat on a host with plan threads, Plan ([plan], which fills in `/plan `). */
-@Composable private fun AddFilesButton(store: AppStore, draftKey: String, enabled: Boolean, plan: (() -> Unit)? = null) {
+@Composable private fun AddFilesButton(store: AppStore, draftKey: String, enabled: Boolean, plan: (() -> Unit)? = null, planHeldBack: Boolean = false) {
     val clipboard = LocalClipboard.current
     val clips = LocalContext.current.getSystemService(ClipboardManager::class.java)
     val scope = rememberCoroutineScope()
@@ -292,7 +309,8 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
             val uris = if (data == null) emptyList() else (0 until data.itemCount).mapNotNull { data.getItemAt(it).uri?.takeIf { uri -> uri.scheme == "content" } }
             store.importDraftFiles(draftKey, uris, PasteFrom.Menu)
         } })
-        plan?.let { add(MenuItem("Plan", icon = "list.bullet.clipboard", action = it)) }
+        // Where the chat opens no plan thread it says so under its title, and why when chosen.
+        plan?.let { add(MenuItem("Plan", icon = "list.bullet.clipboard", detail = PlanUnavailable.ITEM_DETAIL.takeIf { planHeldBack }, action = it)) }
     } }, Modifier.size(34.dp).clip(Capsule()).background(Palette.bubbleAgent), enabled = enabled, label = "Add files") {
         Symbol("plus", size = 20.dp, tint = Palette.text)
     }

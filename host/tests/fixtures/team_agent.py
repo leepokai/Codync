@@ -152,6 +152,20 @@ def prompt(request):
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Refused: " + response["content"][0]["text"]}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
+    # A routine's run: RUN_ASK <target> <message> asks another bot and ends the turn; the answer comes back to the
+    # run's thread as a <bot_reply> of its own, and the run's result uses it.
+    answered = re.search(r"replied to your message_bot request [^\n]*:\n+([^\n]+)", text)
+    if has(text, "bot_reply") and note(text, "bot_replies") is None and answered:
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Result: " + answered.group(1)}})
+        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        return
+    run_ask = re.search(r"^RUN_ASK (\S+) (.+)$", text, re.M)
+    if run_ask and not has(text, "bot_reply"):
+        response = team_call(run_ask.group(1), run_ask.group(2))
+        assert not response.get("isError"), response
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Asked " + run_ask.group(1)}})
+        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        return
     if note(text, "bot_replies") is not None:
         # Replies to requests this bot sent: relay what they said (whatever words they carry),
         # or pass on a chain the peer handed back.

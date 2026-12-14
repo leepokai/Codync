@@ -39,7 +39,7 @@ pub fn ceiling_of(hub: &Hub, cfg: &BotConfig) -> (Access, bool) {
         return (given, false);
     }
     let held = by.level < crate::access::Level::Allow;
-    let ceiling = unsandboxed(given, crate::sandbox::Profile::with_app(cfg, held));
+    let ceiling = unsandboxed(given, crate::sandbox::Profile::with_app(&hub.store, cfg, held));
     (ceiling, ceiling != given)
 }
 

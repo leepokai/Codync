@@ -317,7 +317,8 @@ chat's own queue: nothing here is a second copy of it.
   the user wrote to it while it ran heads the run's result, quoted under `While it ran, you wrote to it:`
   (`prompts::run_result`, as a task's report carries `told`; an outside app's messages aren't the user's and stay
   out, and the run's own words come last, so a `(pass)` run stays silent); what the chat passed on before it started follows the
-  routine's prompt (`prompts::run_prompt`). Once its result is posted, a message reopens it as any task, and what it
+  routine's prompt (`prompts::run_prompt`). Another bot's answer to its `message_bot` comes back to it too ([runs and other
+  bots](routines.md#runs-and-other-bots)). Once its result is posted, a message reopens it as any task, and what it
   comes to then is reported to the bot's chat as the bot's own work is (`sources::run_over`: asked for a report
   when it says nothing, and never silent). A run whose result its routine couldn't save yet (the next host start
   tries again) stays ended until then (`"<title>"'s result isn't saved yet: write to it once Codync has restarted`). The host says so in `hello.routineRunsTalk`; clients show `Read only: a

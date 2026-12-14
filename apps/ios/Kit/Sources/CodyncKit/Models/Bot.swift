@@ -125,6 +125,9 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var resting: [AgentRest] = []
     /// The `/` commands of the agent it runs on now. Empty from an older host, and for a group.
     public var agentCommands: [AgentCommand] = []
+    /// Why side questions (`/side`) don't run for it on this computer (no OS sandbox holds its agent); nil where they
+    /// do, and from an older host.
+    public var sideUnavailable: String?
     /// What it keeps running on the computer. Empty from an older host, and for a group.
     public var devServers: [DevServer] = []
     /// Its box (`WorkTask.swift`): live and waiting tasks, then the ones ended in the last day. Empty from an
@@ -337,6 +340,7 @@ extension Bot {
         agentStep = try? c.decodeIfPresent(AgentStep.self, forKey: .agentStep)
         resting = (try? c.decodeIfPresent([AgentRest].self, forKey: .resting)) ?? []
         agentCommands = (try? c.decodeIfPresent([AgentCommand].self, forKey: .agentCommands)) ?? []
+        sideUnavailable = try? c.decodeIfPresent(String.self, forKey: .sideUnavailable)
         devServers = (try? c.decodeIfPresent([DevServer].self, forKey: .devServers)) ?? []
         work = (try? c.decodeIfPresent(WorkList.self, forKey: .work))?.tasks ?? []
         // Null is no ceiling; no field, a host before the box.

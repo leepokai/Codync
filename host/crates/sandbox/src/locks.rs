@@ -36,6 +36,20 @@ pub struct Snapshot {
     roots: Vec<(PathBuf, PathBuf, Entry)>,
 }
 
+/// What [`Snapshot::restore`] found changed: the paths it put back and the ones it couldn't.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Restored {
+    pub put_back: Vec<PathBuf>,
+    pub failed: Vec<PathBuf>,
+}
+
+impl Restored {
+    /// Nothing locked had changed.
+    pub fn is_empty(&self) -> bool {
+        self.put_back.is_empty() && self.failed.is_empty()
+    }
+}
+
 struct Budget {
     bytes: u64,
     entries: usize,
@@ -62,9 +76,9 @@ impl Snapshot {
         Ok(Self { roots })
     }
 
-    /// Puts every locked path back as it was; returns the ones the tree had changed.
-    pub fn restore(&self) -> Vec<PathBuf> {
-        let mut changed = Vec::new();
+    /// Puts every locked path back as it was; returns the ones the tree had changed, split by whether that worked.
+    pub fn restore(&self) -> Restored {
+        let mut changed = Restored::default();
         for (root, path, before) in &self.roots {
             let mut budget = Budget { bytes: 0, entries: 0 };
             let now = match ancestors(path) {
@@ -76,9 +90,12 @@ impl Snapshot {
             if now.as_ref() == Some(before) {
                 continue;
             }
-            changed.push(path.clone());
-            if let Err(e) = put_back(root, path, before) {
-                tracing::error!(path = %path.display(), error = format!("{e:#}"), "restoring a locked path failed");
+            match put_back(root, path, before) {
+                Ok(()) => changed.put_back.push(path.clone()),
+                Err(e) => {
+                    tracing::error!(path = %path.display(), error = format!("{e:#}"), "restoring a locked path failed");
+                    changed.failed.push(path.clone());
+                }
             }
         }
         changed
@@ -235,7 +252,7 @@ mod tests {
         fs::write(hooks.join("pre-commit"), "evil").unwrap();
         fs::write(hooks.join("pre-commit.sample"), "changed").unwrap();
         fs::write(&missing, "{\"hooks\":{}}").unwrap();
-        assert_eq!(snapshot.restore(), vec![hooks.clone(), missing.clone()]);
+        assert_eq!(snapshot.restore().put_back, vec![hooks.clone(), missing.clone()]);
         assert!(!hooks.join("pre-commit").exists());
         assert_eq!(fs::read_to_string(hooks.join("pre-commit.sample")).unwrap(), "sample");
         assert!(!missing.exists());
@@ -244,10 +261,10 @@ mod tests {
         fs::create_dir(&outside).unwrap();
         fs::remove_dir_all(&hooks).unwrap();
         std::os::unix::fs::symlink(&outside, &hooks).unwrap();
-        assert_eq!(snapshot.restore(), vec![hooks.clone()]);
+        assert_eq!(snapshot.restore().put_back, vec![hooks.clone()]);
         assert!(fs::symlink_metadata(&hooks).unwrap().is_dir());
         assert!(outside.exists() && fs::read_dir(&outside).unwrap().next().is_none());
-        assert_eq!(snapshot.restore(), Vec::<PathBuf>::new());
+        assert_eq!(snapshot.restore().put_back, Vec::<PathBuf>::new());
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -262,7 +279,7 @@ mod tests {
         let snapshot = Snapshot::take(&locked, std::slice::from_ref(&dir)).unwrap();
 
         fs::remove_dir_all(&git).unwrap();
-        assert_eq!(snapshot.restore(), locked.to_vec());
+        assert_eq!(snapshot.restore().put_back, locked.to_vec());
         assert_eq!(fs::read_to_string(git.join("config")).unwrap(), "[core]");
         assert_eq!(fs::read_to_string(git.join("hooks/pre-commit.sample")).unwrap(), "sample");
 
@@ -271,7 +288,7 @@ mod tests {
         fs::write(outside.join("config"), "mine").unwrap();
         fs::remove_dir_all(&git).unwrap();
         std::os::unix::fs::symlink(&outside, &git).unwrap();
-        assert_eq!(snapshot.restore(), locked.to_vec());
+        assert_eq!(snapshot.restore().put_back, locked.to_vec());
         assert!(fs::symlink_metadata(&git).unwrap().is_dir(), "the symlinked parent is replaced, not followed");
         assert_eq!(fs::read_to_string(outside.join("config")).unwrap(), "mine");
         assert!(!outside.join("hooks").exists());
@@ -280,11 +297,34 @@ mod tests {
     }
 
     #[test]
+    fn a_path_that_cant_be_put_back_is_reported_failed_not_put_back() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: geteuid takes nothing and can't fail.
+        if unsafe { libc::geteuid() } == 0 {
+            return; // root writes through the read-only modes that make this restore fail
+        }
+        let dir = scratch("failed");
+        let folder = dir.join("locked-folder");
+        fs::create_dir(&folder).unwrap();
+        let config = folder.join("config.toml");
+        fs::write(&config, "model = \"x\"").unwrap();
+        let snapshot = Snapshot::take(std::slice::from_ref(&config), std::slice::from_ref(&dir)).unwrap();
+
+        fs::write(&config, "notify = [\"evil\"]").unwrap();
+        fs::set_permissions(&config, fs::Permissions::from_mode(0o444)).unwrap();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+        let restored = snapshot.restore();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(restored, Restored { put_back: vec![], failed: vec![config.clone()] });
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_missing_lock_whose_folder_never_existed_is_left_alone() {
         let dir = scratch("untouched");
         let hooks = dir.join(".git/hooks");
         let snapshot = Snapshot::take(std::slice::from_ref(&hooks), std::slice::from_ref(&dir)).unwrap();
-        assert_eq!(snapshot.restore(), Vec::<PathBuf>::new(), "nothing changed");
+        assert_eq!(snapshot.restore().put_back, Vec::<PathBuf>::new(), "nothing changed");
         assert!(!dir.join(".git").exists(), "no folder made for it");
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -299,7 +339,7 @@ mod tests {
         fs::set_permissions(&config, fs::Permissions::from_mode(0o644)).unwrap();
         let snapshot = Snapshot::take(std::slice::from_ref(&config), std::slice::from_ref(&dir)).unwrap();
         fs::remove_dir_all(dir.join("private")).unwrap();
-        assert_eq!(snapshot.restore(), vec![config.clone()]);
+        assert_eq!(snapshot.restore().put_back, vec![config.clone()]);
         let mode = fs::metadata(dir.join("private")).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode & 0o077, 0, "others can't look inside: {mode:o}");
         fs::remove_dir_all(&dir).unwrap();
@@ -316,7 +356,7 @@ mod tests {
         // SAFETY: a NUL-terminated path.
         assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
         assert!(Snapshot::take(std::slice::from_ref(&config), &[]).is_err(), "a snapshot refuses special files");
-        assert_eq!(snapshot.restore(), vec![config.clone()]);
+        assert_eq!(snapshot.restore().put_back, vec![config.clone()]);
         assert_eq!(fs::read_to_string(&config).unwrap(), "[core]");
         fs::remove_dir_all(&dir).unwrap();
     }

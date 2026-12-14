@@ -57,6 +57,8 @@ pub struct Bot {
     pub fast_support: String,
     /// Why the agent refused it.
     pub fast_issue: Option<String>,
+    /// Why side questions don't run for it on this computer (`sideUnavailable`): `/side`'s row says so.
+    pub side_unavailable: Option<String>,
     pub pinned: bool,
     /// The computer's lead bot (`chat::lead`), placed like any bot; `*` makes another bot the lead.
     pub lead: bool,
@@ -337,6 +339,7 @@ impl Bot {
             fast_mode: v["fastMode"].as_bool().unwrap_or(false),
             fast_support: v["fastModeSupport"].as_str().unwrap_or("unknown").to_owned(),
             fast_issue: v["fastModeIssue"].as_str().map(str::to_owned),
+            side_unavailable: v["sideUnavailable"].as_str().map(str::to_owned),
             pinned: v["pinned"].as_bool().unwrap_or(false),
             lead: v["lead"] == true,
             position: v["position"].as_i64().unwrap_or(0),

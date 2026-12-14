@@ -140,6 +140,8 @@ pub struct Hub {
     pub workflows: crate::workflows::Workflows,
     pub team: crate::chat::team::Requests,
     pub ceilings: crate::chat::team::Ceilings,
+    /// Side questions' approval cards (`chat::side::cards`).
+    pub side_cards: crate::chat::side::cards::Cards,
     /// The team lock: changes to the team through `manage`, one at a time.
     pub team_writes: crate::chat::manage::Writes,
     /// What outside apps' MCP calls keep while the host runs (`chat::team::control`).
@@ -242,6 +244,7 @@ impl Hub {
             workflows: crate::workflows::Workflows::default(),
             team: crate::chat::team::Requests::default(),
             ceilings: crate::chat::team::Ceilings::default(),
+            side_cards: crate::chat::side::cards::Cards::default(),
             team_writes: crate::chat::manage::Writes::default(),
             control: crate::chat::team::control::Control::default(),
             work: crate::chat::work::Work::default(),

@@ -1501,17 +1501,21 @@ mod tests {
         tokio::fs::remove_file(file).await.unwrap();
     }
 
-    #[tokio::test]
-    async fn a_legacy_host_refuses_an_unconfirmed_retry_without_losing_the_draft() {
+    async fn assert_retry_is_refused(status: StatusCode, reason: &str, hint: &str) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let (seen, mut requests) = tokio::sync::mpsc::unbounded_channel();
         let router = Router::new().route(
             "/api/{method}",
             post(move |axum::extract::Path(method): axum::extract::Path<String>, Json(body): Json<Value>| {
-                let status = if method == "track" { StatusCode::BAD_REQUEST } else { StatusCode::NOT_FOUND };
+                let response = match (method.as_str(), status) {
+                    ("track", StatusCode::NOT_FOUND) => (StatusCode::BAD_REQUEST, json!({"error": "unknown event"})),
+                    ("track", _) => (StatusCode::OK, json!({})),
+                    (_, StatusCode::NOT_FOUND) => (status, json!({"error": "unknown method"})),
+                    _ => (status, json!({"error": "The original thread moved."})),
+                };
                 seen.send(format!("{method}\n{body}")).unwrap();
-                async move { (status, Json(json!({"error": "unknown method"}))) }
+                async move { (response.0, Json(response.1)) }
             }),
         );
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
@@ -1542,16 +1546,31 @@ mod tests {
             assert_eq!(method, "track");
             assert_eq!(
                 serde_json::from_str::<Value>(body).unwrap(),
-                json!({"event": "thread_retry_blocked", "app": "tui", "stage": stage, "reason": "unsupported_host"})
+                json!({"event": "thread_retry_blocked", "app": "tui", "stage": stage, "reason": reason})
             );
             assert!(requests.try_recv().is_err(), "never fall back to an unguarded method");
-            assert_eq!(app.hint.as_ref().unwrap().0, "Update the host to retry safely. Your draft was kept.");
+            assert_eq!(app.hint.as_ref().unwrap().0, hint);
             assert_eq!(sheet(&app).draft.text, "sent text");
             assert_eq!(sheet(&app).files, files);
             assert_eq!(sheet(&app).sending.as_ref().unwrap().nonce, nonce);
             assert!(!sheet(&app).send_in_flight());
         }
         tokio::fs::remove_file(file).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_legacy_host_refuses_an_unconfirmed_retry_without_losing_the_draft() {
+        assert_retry_is_refused(
+            StatusCode::NOT_FOUND,
+            "unsupported_host",
+            "Update the host to retry safely. Your draft was kept.",
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_host_refusal_counts_once_and_keeps_the_thread_draft() {
+        assert_retry_is_refused(StatusCode::BAD_REQUEST, "refused", "The original thread moved.").await;
     }
 
     #[tokio::test]

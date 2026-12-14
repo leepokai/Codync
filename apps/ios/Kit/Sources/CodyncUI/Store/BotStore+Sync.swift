@@ -23,13 +23,15 @@ extension BotStore {
                 // A refetch the link cut short starts over: only one whole catch-up says what the computer still has.
                 if refetched != nil { refetchAll() }
                 requestedSince = rev
+                // A page accepted later can be ahead of this stream's hello without a restore.
+                let knownHistoryRevision = chatHistoryRevision
                 windowFloors = [:]
                 var catchUpLeft = 0
                 for try await event in client.events(since: requestedSince, client: "ios") {
                     guard !Task.isCancelled, !retired else { return }
                     setConnection(.online)
                     backoff = 1
-                    apply(event)
+                    apply(event, knownHistoryRevision: knownHistoryRevision)
                     // An event that restarted the stream leaves the refetch to the new one.
                     guard !Task.isCancelled else { return }
                     if case let .hello(_, _, _, _, _, _, catchUp) = event {
@@ -123,16 +125,27 @@ extension BotStore {
         if new != hostVersion { Motion.animate { hostVersion = new } }
     }
 
-    private func apply(_ event: HostEvent) {
+    private func apply(_ event: HostEvent, knownHistoryRevision: Int64) {
         switch event {
         case let .icons(icons, revision):
             applyIcons(icons, revision: revision)
         case let .hello(id, hostRev, newUsage, newScreen, newNetwork, setups, _):
+            let historyRewound = hostId == id && hostRev < knownHistoryRevision
             if let hostId, hostId != id {
                 // Different host database: start over.
                 resetMirror()
             }
             hostId = id
+            if historyRewound {
+                dropSyncedChatEntries()
+                refetchAll()
+                if requestedSince != 0 {
+                    // The current catch-up won't replay pre-cursor rows from the backup.
+                    scheduleSave()
+                    restartEvents()
+                    return
+                }
+            }
             setUsage(newUsage)
             screen = newScreen
             network = newNetwork
@@ -242,7 +255,7 @@ extension BotStore {
         persistComposerDrafts()
         removeComposerFiles { _ in true }
         bots = [:]
-        entries = entries.mapValues { $0.filter { $0.id.hasPrefix("local-") } }.filter { !$0.value.isEmpty }
+        dropSyncedChatEntries()
         threadEntries = [:]
         resetThreadHistory()
         resetOlderThreads(forget: true)
@@ -257,6 +270,11 @@ extension BotStore {
         workflows = []
         deletedWorkflows = []
         saveCache()
+    }
+
+    private func dropSyncedChatEntries() {
+        chatHistoryRevision = 0
+        entries = entries.mapValues { $0.filter { $0.id.hasPrefix("local-") } }.filter { !$0.value.isEmpty }
     }
 
     /// Fetches everything again from rev 0, underneath what's shown: the chats keep their entries until the
@@ -281,6 +299,7 @@ extension BotStore {
     private func finishRefetch() {
         guard let kept = refetched else { return }
         refetched = nil
+        chatHistoryRevision = 0
         entries = entries.mapValues { $0.filter { $0.id.hasPrefix("local-") || kept.contains($0.id) } }
             .filter { !$0.value.isEmpty }
     }

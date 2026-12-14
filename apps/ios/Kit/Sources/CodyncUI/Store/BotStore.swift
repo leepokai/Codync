@@ -180,6 +180,7 @@ public final class BotStore {
     @ObservationIgnored var pendingSectionMoves: [SectionMove] = []
 
     var rev: Int64 = 0
+    @ObservationIgnored var chatHistoryRevision: Int64 = 0
     var hostId: String?
     var streamTask: Task<Void, Never>?
     /// Replacing or dropping it clears `historyStream`: no new stream has caught up yet.

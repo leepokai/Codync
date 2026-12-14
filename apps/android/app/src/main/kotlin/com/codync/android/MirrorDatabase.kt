@@ -20,6 +20,8 @@ import kotlinx.serialization.json.jsonObject
 /** The Threads list's last-known state a computer's mirror keeps between launches ([MirrorDatabase.threadList]). */
 data class ThreadListCopy(val botThreadStatus: Boolean?, val olderThreads: OlderThreads?)
 
+internal data class MirrorCheckpoint(val since: Long, val historyRevision: Long)
+
 /** All entity writes, send reconciliation and the event cursor commit together. */
 class MirrorDatabase(context: Context, directory: File, computerId: String) :
     SQLiteOpenHelper(context, file(directory, computerId).absolutePath, null, 4) {
@@ -57,6 +59,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         db.execSQL("DROP TABLE IF EXISTS history")
         createConversation(db)
         setMeta(db, "rev", "0")
+        db.delete("meta", "k='historyRevision'", null)
     }
     private fun createConversation(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE entries(id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, seq INTEGER NOT NULL, rev INTEGER NOT NULL, nonce TEXT, payload TEXT NOT NULL)")
@@ -136,6 +139,11 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
 
     @Synchronized fun revision(): Long = meta(readableDatabase, "rev")?.toLong() ?: 0
 
+    @Synchronized internal fun checkpoint(): MirrorCheckpoint {
+        val db = readableDatabase
+        return MirrorCheckpoint(meta(db, "rev")?.toLong() ?: 0, historyRevision(db))
+    }
+
     /**
      * Another computer database starts over. A host whose store schema changed may have rewritten or removed rows
      * in place: the conversation is fetched again from rev 0, and since that catch-up brings only each chat's
@@ -156,7 +164,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
     }
 
     @Synchronized fun apply(event: MirrorEvent) = apply(listOf(event))
-    @Synchronized fun apply(events: List<MirrorEvent>): Boolean = transaction { db ->
+    @Synchronized internal fun apply(events: List<MirrorEvent>, knownHistoryRevision: Long? = null): Boolean = transaction { db ->
         var rewound = false
         for (event in events) when (event) {
             is MirrorEvent.Icons -> if (event.revision >= (meta(db, "iconsRevision")?.toLong() ?: -1)) {
@@ -166,7 +174,8 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
             }
             is MirrorEvent.Hello -> {
                 val otherHost = meta(db, "hostId")?.let { it != event.hostId } == true
-                if (otherHost || event.rev < (meta(db, "rev")?.toLong() ?: 0)) {
+                val restoreFloor = maxOf(meta(db, "rev")?.toLong() ?: 0, knownHistoryRevision ?: historyRevision(db))
+                if (otherHost || event.rev < restoreFloor) {
                     reset(db)
                     rewound = true
                 }
@@ -206,6 +215,15 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         setMeta(db, "versions", versions)
     }
     @Synchronized fun receive(entries: List<Entry>) = transaction { db -> entries.forEach { writeEntry(db, it) } }
+
+    // Only accepted pages raise this floor, in the same transaction as the rows and the page boundary.
+    @Synchronized internal fun receiveHistory(botId: String, entries: List<Entry>, complete: Boolean): Unit = transaction { db ->
+        val previous = historyRevision(db)
+        var highest = previous
+        for (entry in entries) if (writeEntry(db, entry)) highest = maxOf(highest, entry.rev)
+        if (highest > previous) setMeta(db, "historyRevision", highest.toString())
+        if (complete) db.insertWithOnConflict("history", null, ContentValues().apply { put("lane", botId) }, SQLiteDatabase.CONFLICT_IGNORE)
+    }
 
     /** What the Threads list goes by before the computer's hello comes, as [saveThreadList] last kept it. */
     @Synchronized fun threadList(): ThreadListCopy {
@@ -248,9 +266,6 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
     }
     @Synchronized fun historyComplete(botId: String): Boolean = readableDatabase.rawQuery(
         "SELECT 1 FROM history WHERE lane=?", arrayOf(botId)).use { it.moveToFirst() }
-    @Synchronized fun finishHistory(botId: String) = transaction { db ->
-        db.insertWithOnConflict("history", null, ContentValues().apply { put("lane", botId) }, SQLiteDatabase.CONFLICT_IGNORE)
-    }
 
     private fun writeBot(db: SQLiteDatabase, bot: Bot) {
         val revision = db.rawQuery("SELECT rev FROM bots WHERE id=?", arrayOf(bot.id)).use { if (it.moveToFirst()) it.getLong(0) else -1 }
@@ -269,18 +284,19 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
      * the oldest row its chat held when the stream began ([streamFloors]): keeping it would hide the gap before it from paging
      * back, so it waits to be paged in, as on the iPhone.
      */
-    private fun writeEntry(db: SQLiteDatabase, entry: Entry, live: Boolean = false) {
+    private fun writeEntry(db: SQLiteDatabase, entry: Entry, live: Boolean = false): Boolean {
         val deleted = db.rawQuery("SELECT deleted FROM bots WHERE id=?", arrayOf(entry.botId)).use { it.moveToFirst() && it.getInt(0) == 1 }
-        if (deleted) return
+        if (deleted) return false
         val revision = db.rawQuery("SELECT rev FROM entries WHERE id=?", arrayOf(entry.id)).use { if (it.moveToFirst()) it.getLong(0) else -1 }
-        if (revision > entry.rev) return
-        if (live && revision < 0 && streamFloors[entry.botId]?.let { entry.seq < it } == true) return
+        if (revision > entry.rev) return false
+        if (live && revision < 0 && streamFloors[entry.botId]?.let { entry.seq < it } == true) return false
         check(db.insertWithOnConflict("entries", null, ContentValues().apply {
             put("id", entry.id); put("bot_id", entry.botId)
             put("seq", entry.seq); put("rev", entry.rev); put("payload", WireJson.encodeToString(entry))
             put("nonce", entry.clientNonce?.takeIf { entry.kind == "user" })
         }, SQLiteDatabase.CONFLICT_REPLACE) != -1L) { "Couldn't save the conversation update." }
         entry.clientNonce?.takeIf { entry.kind == "user" && it.isNotEmpty() }?.let { db.delete("pending", "nonce=?", arrayOf(it)) }
+        return true
     }
     private fun reset(db: SQLiteDatabase) {
         startedOver = true
@@ -293,6 +309,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
     private fun dropConversation(db: SQLiteDatabase) {
         listOf("entries", "history").forEach { db.delete(it, null, null) }
         setMeta(db, "rev", "0")
+        db.delete("meta", "k='historyRevision'", null)
         streamFloors = emptyMap()
     }
     /**
@@ -307,6 +324,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         }
     }
     private fun bump(db: SQLiteDatabase, rev: Long) = setMeta(db, "rev", maxOf(rev, meta(db, "rev")?.toLong() ?: 0).toString())
+    private fun historyRevision(db: SQLiteDatabase): Long = meta(db, "historyRevision")?.toLong() ?: 0
     private fun meta(db: SQLiteDatabase, key: String): String? = db.rawQuery("SELECT v FROM meta WHERE k=?", arrayOf(key)).use {
         if (it.moveToFirst()) it.getString(0) else null
     }

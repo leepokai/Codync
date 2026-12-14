@@ -115,9 +115,8 @@ fun AppStore.connect() {
                                 syncPush()
                                 while (isActive) {
                                     if (state.value.mismatch != null) { awaitUpdate(active); continue }
-                                    val cursor = withContext(Dispatchers.IO) { requireNotNull(database).revision() }
                                     try {
-                                        consumeEvents(active.events(cursor))
+                                        consumeEvents(active::events)
                                     } catch (_: Resync) { /* The cursor remains the last committed event. */ }
                                 }
                             }
@@ -179,19 +178,21 @@ private suspend fun AppStore.adoptHello(active: EncryptedChannel, hello: JsonObj
     mutableState.update { it.copy(rosterLoaded = true) }
 }
 
-internal suspend fun AppStore.consumeEvents(events: Flow<JsonObject>) {
+internal suspend fun AppStore.consumeEvents(events: (Long) -> Flow<JsonObject>) {
+    // A history reply after subscribing can be newer than a healthy stream's opening hello.
+    val checkpoint = withContext(Dispatchers.IO) { requireNotNull(database).checkpoint() }
     try {
-        collectMirrorEvents(events, ::decode, caughtUp = {
+        collectMirrorEvents(events(checkpoint.since), ::decode, caughtUp = {
             val stream = UUID.randomUUID()
             mutableState.update { it.copy(historyStream = stream) }
-        }, apply = ::applyEventBatch)
+        }, apply = { applyEventBatch(it, checkpoint.historyRevision) })
     } finally {
         mutableState.update { it.copy(historyStream = null) }
     }
 }
 
-private suspend fun AppStore.applyEventBatch(batch: List<MirrorEvent>): Boolean {
-    val rewound = applyMirrorBatch(batch)
+private suspend fun AppStore.applyEventBatch(batch: List<MirrorEvent>, knownHistoryRevision: Long): Boolean {
+    val rewound = applyMirrorBatch(batch, knownHistoryRevision)
     forgetSeenThreads(batch)
     // A reset emptied the roster. Check whether the open chat still exists before publishing it.
     if (rewound && state.value.selectedBot != null) loadRoster() else refresh()
@@ -212,8 +213,8 @@ private suspend fun AppStore.applyEventBatch(batch: List<MirrorEvent>): Boolean 
     return rewound
 }
 
-internal suspend fun AppStore.applyMirrorBatch(batch: List<MirrorEvent>): Boolean = commitMirrorUpdate {
-    val (rewound, startedOver) = withContext(Dispatchers.IO) { requireNotNull(database).run { apply(batch) to tookReset() } }
+internal suspend fun AppStore.applyMirrorBatch(batch: List<MirrorEvent>, knownHistoryRevision: Long? = null): Boolean = commitMirrorUpdate {
+    val (rewound, startedOver) = withContext(Dispatchers.IO) { requireNotNull(database).run { apply(batch, knownHistoryRevision) to tookReset() } }
     if (startedOver) mutableState.update { it.forgettingOlderThreads() }
     val hello = batch.filterIsInstance<MirrorEvent.Hello>().lastOrNull()
     if (rewound || hello != null && state.value.artifacts.details.values.any { it.rev > hello.rev }) resetArtifacts()

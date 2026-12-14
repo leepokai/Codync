@@ -754,7 +754,11 @@ extension BotStore {
         }
         guard whileCurrent(), !retired, refetched == nil else { return false }
         if older.count < 100 { historyComplete.insert(botId) }
-        for e in older { upsert(e) }
+        for e in older {
+            upsert(e)
+            if !e.id.hasPrefix("local-") { chatHistoryRevision = max(chatHistoryRevision, e.rev) }
+        }
+        if !older.isEmpty { scheduleSave() }
         return !older.isEmpty
     }
 }

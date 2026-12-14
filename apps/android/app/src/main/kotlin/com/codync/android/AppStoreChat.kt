@@ -348,8 +348,7 @@ private suspend fun AppStore.fetchHistoryPage(id: String, before: Long, epoch: I
         val entries = response?.jsonObject?.getValue("entries")?.jsonArray?.map { Entry.decode(it.jsonObject) }.orEmpty()
         val complete = entries.size < 100
         if (!heldComplete) withContext(Dispatchers.IO) {
-            mirror.receive(entries)
-            if (complete) mirror.finishHistory(id)
+            mirror.receiveHistory(id, entries, complete)
         }
         // A reply for the chat just left is cached but doesn't mark it complete on screen.
         if (heldComplete || complete && state.value.selectedBot == id) {

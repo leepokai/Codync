@@ -3,6 +3,56 @@ import Testing
 @testable import CodyncKit
 @testable import CodyncUI
 
+@MainActor @Test func aRestoredHostReplacesAnOlderPageEditAheadOfTheSavedEventCursor() async throws {
+    let rig = ApprovalHistoryRig(accountID: UUID().uuidString)
+    let store = rig.store
+    defer {
+        if !store.retired { store.retire() }
+        store.storage.erase()
+    }
+    await rig.remote.holdHistory(1)
+    try await rig.start()
+    let page = Task { await store.loadOlder("b") }
+    try #require(await until { await rig.remote.historyRequests == [201] })
+    await rig.remote.answerHistory(0, with: approvalPage("Edited later", rev: 290))
+    try #require(await page.value)
+    #expect(store.rev == 201)
+    #expect(store.historyComplete.contains("b"))
+    try await rig.reconnect(rev: 290, count: 0)
+    #expect(store.requestedSince == 201)
+    #expect(store.chat("b").first?.data.title == "Edited later")
+    store.upsert(Entry(id: "local-unsent", seq: .max, botId: "b", rev: 0, kind: "user", turn: 0,
+                       data: EntryData(text: "Unsent", status: "failed"), createdAt: 1, updatedAt: 1))
+    store.retire()
+
+    let remote = FakeRemote(.ready(.direct))
+    let reopened = BotStore(computer: store.computer, storage: store.storage) { _ in remote }
+    defer { reopened.retire() }
+    reopened.setActive(true)
+    try #require(await until { await remote.subscribed })
+    #expect(reopened.requestedSince == 201)
+    #expect(reopened.chat("b").first?.data.title == "Edited later")
+    reopened.selection = "b"
+    let task = try #require(reopened.bots["b"]?.work.first)
+    reopened.requestCard(of: "b", task: task)
+    let request = reopened.cardRequest?.id
+
+    await remote.emit(#"{"type":"hello","hostId":"h1","rev":250,"catchUp":1}"#)
+    try #require(await until { await remote.eventSubscriptionCount == 2 })
+    #expect(reopened.requestedSince == 0)
+    #expect(reopened.chat("b").map(\.id) == ["local-unsent"])
+    #expect(reopened.cardRequestLookup(for: "b") == nil)
+    #expect(reopened.cardRequest?.id == request)
+    #expect(reopened.selection == "b")
+    await remote.emit(#"{"type":"hello","hostId":"h1","rev":250,"catchUp":1}"#)
+    await remote.emit(#"{"type":"entry","entry":\#(approval("Before the edit", rev: 2))}"#)
+    try #require(await until { reopened.rosterIsCurrent })
+    #expect(reopened.chat("b").map(\.id) == ["approval", "local-unsent"])
+    #expect(reopened.chat("b").first?.data.title == "Before the edit")
+    #expect(reopened.rev == 2)
+    #expect(reopened.cardRequestLookup(for: "b") != nil)
+}
+
 @MainActor @Test func aMountedThreadRetriesItsOlderApprovalOnlyAfterTheNewStreamCatchesUp() async throws {
     let rig = ApprovalHistoryRig()
     let store = rig.store
@@ -134,10 +184,10 @@ private final class ApprovalHistoryRig {
     let store: BotStore
     private let suite = "ApprovalHistoryTests.\(UUID().uuidString)"
 
-    init() {
+    init(accountID: String? = nil) {
         let remote = remote
         store = BotStore(computer: Computer(id: UUID().uuidString, name: "Mac", signKey: "test"),
-                         storage: SharedStore.Context(accountID: nil, suite: suite)) { _ in remote }
+                         storage: SharedStore.Context(accountID: accountID, suite: suite)) { _ in remote }
     }
 
     deinit { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }

@@ -3382,6 +3382,19 @@ async fn plan_mode_is_unavailable_where_the_os_sandbox_cant_hold_its_agent() {
     .await;
     assert_eq!(refused["data"]["style"], "error");
     assert!(!work(&host, &bot).await.iter().any(|r| r["kind"] == "plan"), "no plan thread opened");
+    // A bare `/plan` says why too, not what to write after it.
+    host.call("send", json!({"botId": bot, "text": "/plan", "clientNonce": "p2"})).await;
+    wait("the bare /plan's refusal", async || {
+        let refusals = history(&host, &bot).await.into_iter().filter(|e| {
+            e["data"]["text"].as_str().is_some_and(|t| t.starts_with("The plan thread didn't open: Plan mode isn't"))
+        });
+        (refusals.count() == 2).then_some(())
+    })
+    .await;
+    assert!(
+        !history(&host, &bot).await.iter().any(|e| e["data"]["text"] == "Write what to plan after `/plan`."),
+        "the reason, not the usage"
+    );
 }
 
 #[cfg(unix)]

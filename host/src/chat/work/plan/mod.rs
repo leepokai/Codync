@@ -200,13 +200,17 @@ pub(super) fn held(tasks: &[Task], task: &Task) -> bool {
 /// under the message opens it. Off the async workers: its agent may need a copy of the folder.
 pub fn handle_command(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) {
     let topic = e.data["text"].as_str().and_then(parse).unwrap_or_default().to_owned();
-    if topic.is_empty() {
-        notice(hub, cfg, "Write what to plan after `/plan`.", NoticeStyle::Info, None);
-        return;
-    }
     let quote = e.data["replyTo"]["text"].as_str().map(str::to_owned);
     let (hub, cfg) = (hub.clone(), cfg.clone());
     tokio::task::spawn_blocking(move || {
+        if topic.is_empty() {
+            // A bare `/plan` where plan mode can't run says why, not what to write after it.
+            match unavailable_in_chat(&hub.store, &cfg) {
+                Some(u) => opened(&hub, &cfg, Err(unavailable_error(&hub, &cfg.backend, &u, At::Open))),
+                None => notice(&hub, &cfg, "Write what to plan after `/plan`.", NoticeStyle::Info, None),
+            }
+            return;
+        }
         let context = crate::chat::side::snapshot(&hub.store, &cfg.id).ok().map(|snapshot| match quote {
             Some(quote) => format!("{snapshot}\n\nThe plan replies to this message:\n{}", quote.trim()),
             None => snapshot,

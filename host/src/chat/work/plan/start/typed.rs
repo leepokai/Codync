@@ -482,7 +482,7 @@ mod tests {
             assert_eq!(plan.started, started);
             assert_eq!(plan.status, Status::Done);
             assert_eq!(plan.thread.as_deref(), Some(thread.id.as_str()));
-            assert!(!crate::chat::messages::left_queued(&next).iter().any(|e| e.id == saved.id));
+            assert!(!messages::left_queued(&next).iter().any(|e| e.id == saved.id));
             let owner_notices = reports(&next, "b1", owner_text);
             let plan_notices = reports(&next, &thread.id, plan_text);
             assert_eq!(owner_notices.len(), 1);

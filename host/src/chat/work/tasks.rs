@@ -671,6 +671,10 @@ pub(super) fn load(store: &Store, bot: &str) -> Vec<Task> {
     store.kv_get(&key(bot)).map(|json| decode(&json)).unwrap_or_default()
 }
 
+pub(super) fn read(store: &Store, bot: &str) -> Result<Vec<Task>> {
+    Ok(store.kv_read(&key(bot))?.as_deref().map(decode).unwrap_or_default())
+}
+
 /// One task at a time: one this host can't read (a source it no longer has) goes, not the whole box with it.
 fn decode(json: &str) -> Vec<Task> {
     let all: Vec<Value> = serde_json::from_str(json)

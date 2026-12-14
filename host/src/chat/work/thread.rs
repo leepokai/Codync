@@ -289,7 +289,9 @@ pub(super) fn send(
     {
         entry = super::plan::start::apply_typed_choice(hub, &entry, release_choice.is_some())?;
     }
-    if let Some(release) = release_choice {
+    if let Some(release) = release_choice
+        && entry.queued_applied_plan_start_choice()
+    {
         let _ = release.send(());
     }
     if reopened == Some(true) {

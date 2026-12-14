@@ -6,6 +6,7 @@ use crate::LockExt;
 use anyhow::{Context as _, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
+use std::collections::HashSet;
 use std::fmt::Write as _;
 
 fn row_entry(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
@@ -47,6 +48,8 @@ pub(super) const WAITING_CARD: &str = "(((kind = 'permission' AND json_extract(d
   AND json_extract(data, '$.removed') IS NOT 1)";
 
 const PLAN_START_CHOICE: &str = "json_type(data, '$.planStartChoice') IS 'object'";
+const ONLY_APPLIED_PLAN_START_CHOICES: &str = "(json_type(data, '$.planStartChoice') IS NOT 'object'
+  OR json_extract(data, '$.planStartChoice.outcome') IS 'applied')";
 const PLAN_FEEDBACK: &str = "json_type(data, '$.planFeedback') IS 'object'";
 const FEEDBACK_ATTEMPT: &str = "(json_extract(data, '$.planFeedbackSending') IS 1
   OR json_extract(data, '$.steering') IS 1)";
@@ -67,6 +70,13 @@ impl Entry {
 
     pub(crate) fn pending_plan_start_choice(&self) -> bool {
         self.is_plan_start_choice() && self.data["planStartChoice"]["outcome"] == "pending"
+    }
+
+    pub(crate) fn queued_applied_plan_start_choice(&self) -> bool {
+        self.is_plan_start_choice()
+            && self.data["planStartChoice"]["outcome"] == "applied"
+            && self.data["status"] == "queued"
+            && self.data["removed"] != true
     }
 
     pub(crate) fn is_plan_feedback(&self) -> bool {
@@ -273,17 +283,17 @@ impl Store {
         update_entry_turn(&self.db.locked(), id, turn, data)
     }
 
-    /// Updates `entries` (each stamped with the next rev), deletes the `delete` kv rows and saves the `set` ones in one
-    /// transaction, so a crash keeps all of it or none; the entries as updated.
+    /// Updates entries and kv rows, then appends notices at each chat's live turn, in one transaction.
     pub fn update_entries_kv(
         &self,
         entries: &[(String, Value)],
         delete: &[String],
         set: &[(String, String)],
+        notices: &[(&str, Value)],
     ) -> Result<Vec<Entry>> {
         let mut c = self.db.locked();
         let tx = c.transaction()?;
-        let mut updated = Vec::with_capacity(entries.len());
+        let mut updated = Vec::with_capacity(entries.len() + notices.len());
         for (id, data) in entries {
             let rev = next_rev(&tx)?;
             tx.execute(
@@ -299,6 +309,10 @@ impl Store {
         }
         for (k, v) in set {
             write_kv(&tx, k, v)?;
+        }
+        for (chat, data) in notices {
+            let turn = live_turn(&tx, chat)?;
+            updated.push(insert_entry(&tx, &Lane::main(chat), EntryKind::Notice, turn, data)?);
         }
         tx.commit()?;
         Ok(updated)
@@ -413,16 +427,7 @@ impl Store {
     /// The turn the chat is on: [`Self::max_turn`] without the queued messages, which already hold the turns after
     /// it. What every client takes as the running turn, so an aside (`chat::side`) stamped with it moves nothing.
     pub fn live_turn(&self, bot_id: &str) -> i64 {
-        let c = self.db.locked();
-        let n = c.query_row(
-            &format!(
-                "SELECT COALESCE(MAX(turn), 0) FROM entries
-                 WHERE bot_id = ?1 AND json_extract(data, '$.status') IS NOT 'queued' AND {NOT_REMOVED}"
-            ),
-            [bot_id],
-            |r| r.get(0),
-        );
-        logged("live turn", n).unwrap_or(0)
+        logged("live turn", live_turn(&self.db.locked(), bot_id)).unwrap_or(0)
     }
 
     /// Whether the agent used a tool in `turn` of `bot_id`'s chat that may have changed something:
@@ -475,7 +480,7 @@ impl Store {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
             "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind IN ('user', 'agent') AND {NOT_REMOVED}
-               AND {NOT_SIDE} AND TRIM(COALESCE(json_extract(data, '$.text'), '')) <> ''
+               AND {NOT_SIDE} AND {ONLY_APPLIED_PLAN_START_CHOICES} AND TRIM(COALESCE(json_extract(data, '$.text'), '')) <> ''
              ORDER BY seq DESC LIMIT ?2"
         ))?;
         let mut rows: Vec<Entry> = st.query_map(params![bot_id, limit], row_entry)?.collect::<rusqlite::Result<_>>()?;
@@ -607,7 +612,7 @@ impl Store {
     // An FTS5 trigram table once a bot's search passes a second.
     pub fn search_messages(&self, bot_id: &str, terms: &[String], from: Option<i64>, limit: i64) -> Result<Vec<Entry>> {
         let mut sql = format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq <= ?3 AND {NOT_REMOVED} AND {NOT_SIDE} AND
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq <= ?3 AND {NOT_REMOVED} AND {NOT_SIDE} AND {ONLY_APPLIED_PLAN_START_CHOICES} AND
                (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1))"
         );
         for i in 0..terms.len() {
@@ -634,7 +639,7 @@ impl Store {
     ) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE seq > ?2 AND {NOT_REMOVED} AND {NOT_SIDE} AND
+            "SELECT {ENTRY_COLS} FROM entries WHERE seq > ?2 AND {NOT_REMOVED} AND {NOT_SIDE} AND {ONLY_APPLIED_PLAN_START_CHOICES} AND
                ((bot_id = ?1 AND (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1)
                   OR (kind = 'notice' AND json_extract(data, '$.transcript') IS NOT NULL)))
                 OR (bot_id IN (SELECT value FROM json_each(?4)) AND (kind = 'user'
@@ -660,7 +665,7 @@ impl Store {
     pub fn messages_after(&self, lane: &Lane, after_seq: i64, limit: i64) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq > ?2 AND {NOT_REMOVED} AND {NOT_SIDE} AND
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq > ?2 AND {NOT_REMOVED} AND {NOT_SIDE} AND {ONLY_APPLIED_PLAN_START_CHOICES} AND
                (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1))
              ORDER BY seq DESC LIMIT ?3"
         ))?;
@@ -765,8 +770,13 @@ impl Store {
         Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Closes stale cards and interrupted sends. Ordinary queued messages and unattempted plan feedback restore separately.
+    #[cfg(test)]
     pub fn expire_pending(&self) -> Result<Expired> {
+        self.expire_pending_except(&HashSet::new())
+    }
+
+    /// Closes stale cards and interrupted sends, leaving cards whose saved Start Work choice couldn't settle yet.
+    pub fn expire_pending_except(&self, deferred_cards: &HashSet<String>) -> Result<Expired> {
         let ids: Vec<String> = {
             let c = self.db.locked();
             let mut st = c.prepare(&format!(
@@ -776,7 +786,9 @@ impl Store {
                   OR (kind = 'notice' AND json_extract(data, '$.delegationId') IS NOT NULL
                       AND json_extract(data, '$.status') IN ('queued', 'sent'))"
             ))?;
-            st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+            st.query_map([], |r| r.get::<_, String>(0))?
+                .filter(|id| !id.as_ref().is_ok_and(|id| deferred_cards.contains(id)))
+                .collect::<rusqlite::Result<_>>()?
         };
         let (mut decisions, mut plan_starts) = (0, 0);
         // The chats whose badge counted a card that closes here (`Store::badge`).
@@ -816,6 +828,17 @@ impl Store {
         }
         Ok(Expired { closed: ids.len(), decisions, plan_starts })
     }
+}
+
+fn live_turn(c: &Connection, bot_id: &str) -> rusqlite::Result<i64> {
+    c.query_row(
+        &format!(
+            "SELECT COALESCE(MAX(turn), 0) FROM entries
+             WHERE bot_id = ?1 AND json_extract(data, '$.status') IS NOT 'queued' AND {NOT_REMOVED}"
+        ),
+        [bot_id],
+        |r| r.get(0),
+    )
 }
 
 #[cfg(test)]

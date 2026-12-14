@@ -1,6 +1,9 @@
 //! The user's typed answer, bound to one card until the Host settles it.
 
-use super::{AS_ONE, Answer, NOT_YET, Part, StartedBy, captured, queue_work, report_work, tasks, work_folder};
+use super::{
+    AS_ONE, Answer, NOT_YET, Part, StartedBy, captured, captured_work_started, queue_work, tasks, work_folder,
+    work_notices,
+};
 use crate::LockExt;
 use crate::agent::bot::NoticeStyle;
 use crate::analytics::{self, Event};
@@ -11,6 +14,7 @@ use crate::store::{BotConfig, Entry, EntryKind, Lane, Plan};
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 #[derive(Deserialize, Serialize)]
@@ -82,12 +86,22 @@ pub(in crate::chat::work) fn choice_belongs_to(entry: &Entry, bot: &str, task: &
     intent["botId"] == bot && intent["taskId"] == task
 }
 
-pub(crate) fn restore_typed_choices(hub: &Arc<Hub>) -> Result<()> {
+pub(crate) fn restore_typed_choices(hub: &Arc<Hub>) -> Result<HashSet<String>> {
+    let mut deferred_cards = HashSet::new();
     // Do not expire an untouched authorization before checking whether its exact choice was saved.
     for entry in hub.store.unrestored_plan_start_choices()? {
-        settle(hub, &entry.id, When::Restart)?;
+        if let Err(error) = settle(hub, &entry.id, When::Restart) {
+            tracing::warn!(entry = %entry.id, thread = %entry.bot_id, error = format!("{error:#}"), "couldn't recover a saved Start Work choice");
+            if entry.pending_plan_start_choice()
+                && entry.data["status"] == "queued"
+                && entry.data["removed"] != true
+                && let Some(card) = entry.data["planStartChoice"]["cardId"].as_str()
+            {
+                deferred_cards.insert(card.to_owned());
+            }
+        }
     }
-    Ok(())
+    Ok(deferred_cards)
 }
 
 pub(in crate::chat::work) fn apply_typed_choice(hub: &Arc<Hub>, entry: &Entry, echo: bool) -> Result<Entry> {
@@ -110,65 +124,17 @@ struct Started {
 
 enum Settlement {
     Answered(Option<Box<Started>>),
-    AlreadyAnswered,
+    ReceiptOnly,
     Unapplied(Unapplied),
 }
 
 fn settle(hub: &Arc<Hub>, id: &str, when: When) -> Result<Entry> {
-    let (entry, settled) = {
-        let _box = hub.work.boxes.locked();
-        // Freeze the card (including rewind), latest save, and live bot configs until the transaction commits.
-        let _emit = hub.emit_lock.locked();
-        let mut entry = hub.store.read_entry(id)?.context("the Start Work reply is gone")?;
-        if !entry.pending_plan_start_choice() {
-            if when == When::Restart && entry.data["status"] == "queued" {
-                entry.data["status"] =
-                    if entry.data["planStartChoice"]["outcome"] == "applied" { "sent" } else { "failed" }.into();
-                entry = write_receipt(hub, entry, None, &[])?;
-            }
-            return Ok(entry);
-        }
-        let mut card = None;
-        let mut box_row = Vec::new();
-        let settled = if let Ok(intent) = serde_json::from_value::<Intent>(entry.data["planStartChoice"].clone()) {
-            let mut all = tasks::load(&hub.store, &intent.bot_id);
-            let result = validate(hub, &entry, &intent, &all)?;
-            match result {
-                Ok(Validated::Pending(target)) => {
-                    let Target { card: mut open, owner, task, plan, parts } = *target;
-                    let work = if intent.choice == NOT_YET {
-                        None
-                    } else {
-                        let ids = queue_work(&mut all, &intent.task_id, &intent.folder, &plan, &parts)?;
-                        Some(Box::new(Started { owner, task, plan, ids }))
-                    };
-                    tasks::find(&mut all, &intent.task_id)?.start_card = None;
-                    decision::mark_answered(&mut open.data, &intent.choice, None);
-                    card = Some(open);
-                    box_row.push((tasks::key(&intent.bot_id), serde_json::to_string(&all)?));
-                    Settlement::Answered(work)
-                }
-                Ok(Validated::AlreadyAnswered) => Settlement::AlreadyAnswered,
-                Err(reason) => Settlement::Unapplied(reason),
-            }
-        } else {
-            Settlement::Unapplied(Unapplied::Ambiguous)
-        };
-        if let Settlement::Unapplied(reason) = settled {
-            mark_unapplied(&mut entry, reason);
-        } else {
-            entry.data["planStartChoice"]["outcome"] = json!(Outcome::Applied);
-            if when != When::Live {
-                entry.data["status"] = "sent".into();
-            }
-        }
-        (write_receipt(hub, entry, card, &box_row)?, settled)
-    };
+    let (entry, settled) = commit(hub, id, when)?;
     match settled {
         Settlement::Answered(work) => {
             hub.emit_bot(&entry.bot_id);
             if let Some(work) = work {
-                report_work(hub, &work.owner, &work.task, &work.plan, &work.ids, StartedBy::Card);
+                captured_work_started(hub, work.plan.version, work.ids.len(), StartedBy::Card);
                 captured(hub, Answer::Started);
                 if when != When::Restart {
                     crate::chat::work::dispatch(hub, &work.owner.id);
@@ -178,9 +144,64 @@ fn settle(hub: &Arc<Hub>, id: &str, when: When) -> Result<Entry> {
             }
         }
         Settlement::Unapplied(reason) => report_unapplied(hub, &entry, reason),
-        Settlement::AlreadyAnswered => {}
+        Settlement::ReceiptOnly => {}
     }
     Ok(entry)
+}
+
+fn commit(hub: &Hub, id: &str, when: When) -> Result<(Entry, Settlement)> {
+    let _box = hub.work.boxes.locked();
+    // Freeze the card (including rewind), latest save, and live bot configs until the transaction commits.
+    let _emit = hub.emit_lock.locked();
+    let mut entry = hub.store.read_entry(id)?.context("the Start Work reply is gone")?;
+    if !entry.pending_plan_start_choice() {
+        if when == When::Restart && entry.data["status"] == "queued" {
+            entry.data["status"] =
+                if entry.data["planStartChoice"]["outcome"] == "applied" { "sent" } else { "failed" }.into();
+            entry = write_receipt(hub, entry, None, &[], &[])?;
+        }
+        return Ok((entry, Settlement::ReceiptOnly));
+    }
+    let mut card = None;
+    let mut box_row = Vec::new();
+    let settled = if let Ok(intent) = serde_json::from_value::<Intent>(entry.data["planStartChoice"].clone()) {
+        let mut all = tasks::read(&hub.store, &intent.bot_id)?;
+        let result = validate(hub, &entry, &intent, &all)?;
+        match result {
+            Ok(Validated::Pending(target)) => {
+                let Target { card: mut open, owner, task, plan, parts } = *target;
+                let work = if intent.choice == NOT_YET {
+                    None
+                } else {
+                    let ids = queue_work(&mut all, &intent.task_id, &intent.folder, &plan, &parts)?;
+                    Some(Box::new(Started { owner, task, plan, ids }))
+                };
+                tasks::find(&mut all, &intent.task_id)?.start_card = None;
+                decision::mark_answered(&mut open.data, &intent.choice, None);
+                card = Some(open);
+                box_row.push((tasks::key(&intent.bot_id), serde_json::to_string(&all)?));
+                Settlement::Answered(work)
+            }
+            Ok(Validated::AlreadyAnswered) => Settlement::ReceiptOnly,
+            Err(reason) => Settlement::Unapplied(reason),
+        }
+    } else {
+        Settlement::Unapplied(Unapplied::Ambiguous)
+    };
+    if let Settlement::Unapplied(reason) = settled {
+        mark_unapplied(&mut entry, reason);
+    } else {
+        entry.data["planStartChoice"]["outcome"] = json!(Outcome::Applied);
+        if when != When::Live || matches!(settled, Settlement::ReceiptOnly) {
+            entry.data["status"] = "sent".into();
+        }
+    }
+    let notices = if let Settlement::Answered(Some(work)) = &settled {
+        work_notices(&work.owner.id, &work.task, &work.plan, &work.ids)
+    } else {
+        Vec::new()
+    };
+    Ok((write_receipt(hub, entry, card, &box_row, &notices)?, settled))
 }
 
 struct Target {
@@ -251,9 +272,18 @@ fn validate(hub: &Hub, entry: &Entry, intent: &Intent, all: &[tasks::Task]) -> R
     Ok(Ok(Validated::Pending(Box::new(Target { card, owner, task: task.clone(), plan, parts }))))
 }
 
-fn write_receipt(hub: &Hub, entry: Entry, card: Option<Entry>, box_row: &[(String, String)]) -> Result<Entry> {
+fn write_receipt(
+    hub: &Hub,
+    entry: Entry,
+    card: Option<Entry>,
+    box_row: &[(String, String)],
+    notices: &[(&str, Value)],
+) -> Result<Entry> {
     let updates: Vec<_> = std::iter::once(entry).chain(card).map(|e| (e.id, e.data)).collect();
-    hub.write_entries_with_kv(&updates, &[], box_row)?.into_iter().next().context("the Start Work reply is gone")
+    hub.write_entries_with_kv(&updates, &[], box_row, notices)?
+        .into_iter()
+        .next()
+        .context("the Start Work reply is gone")
 }
 
 fn mark_unapplied(entry: &mut Entry, reason: Unapplied) {
@@ -286,5 +316,82 @@ fn report_unapplied(hub: &Hub, entry: &Entry, reason: Unapplied) {
         let data =
             json!({"text": format!("Start Work choice not applied: {}.", reason.text()), "style": NoticeStyle::Error});
         hub.add_entry(&Lane::main(&entry.bot_id), EntryKind::Notice, hub.store.live_turn(&entry.bot_id), &data);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::work::plan::plan_task;
+    use crate::chat::work::plan::tests::{durable_plan_fixture, plan_with_start_card, save_unsettled_choice};
+
+    #[tokio::test]
+    async fn work_notices_survive_a_crash_at_typed_choice_commit_without_replay() {
+        let (dir, open) = durable_plan_fixture();
+        let hub = open();
+        let (thread, card) = plan_with_start_card(&hub);
+        let mut owner = hub.store.bot("b1").unwrap().unwrap().config;
+        owner.max_threads = Some(0);
+        hub.store.save_bot(&owner).unwrap();
+        let saved = save_unsettled_choice(&hub, &thread, &card);
+        let db = rusqlite::Connection::open(dir.join("test.db")).unwrap();
+        db.execute_batch(
+            "CREATE TRIGGER refuse_notice BEFORE INSERT ON entries WHEN json_type(NEW.data, '$.planWork') = 'array'
+             BEGIN SELECT RAISE(ABORT, 'fixture plan notice failure'); END;",
+        )
+        .unwrap();
+        let reports = |hub: &Hub, chat: &str, text: &str| {
+            hub.store
+                .history(chat, i64::MAX, 20)
+                .unwrap()
+                .into_iter()
+                .filter(|e| e.data["text"] == text)
+                .collect::<Vec<_>>()
+        };
+        let owner_text = "Working from plan · Login";
+        let plan_text = "Working · Login started";
+        let Err(error) = commit(&hub, &saved.id, When::Live) else { panic!("expected the notice insert to fail") };
+        assert!(format!("{error:#}").contains("fixture plan notice failure"));
+        assert!(hub.store.entry(&saved.id).unwrap().pending_plan_start_choice());
+        assert!(hub.store.entry(&card).unwrap().waits_on_user());
+        assert!(plan_task(&hub.store, "b1", "p1").unwrap().started.is_empty());
+        assert!(reports(&hub, "b1", owner_text).is_empty());
+        db.execute_batch("DROP TRIGGER refuse_notice;").unwrap();
+        drop(db);
+
+        // Stop at the commit, before dispatch, the actor release or analytics capture.
+        let (receipt, _) = commit(&hub, &saved.id, When::Live).unwrap();
+        assert_eq!(receipt.data["status"], "queued");
+        let started = plan_task(&hub.store, "b1", "p1").unwrap().started;
+        assert_eq!(started.len(), 1);
+        drop(hub);
+
+        let mut first_reports = None;
+        for _ in 0..2 {
+            let next = open();
+            assert!(restore_typed_choices(&next).unwrap().is_empty());
+            let events = next.analytics.take_events();
+            assert!(events.iter().all(|e| !matches!(
+                e["event"].as_str(),
+                Some("plan_work_started" | "plan_work_answered" | "work_added")
+            )));
+            next.start().unwrap();
+            assert_eq!(next.store.entry(&saved.id).unwrap().data["status"], "sent");
+            assert_eq!(plan_task(&next.store, "b1", "p1").unwrap().started, started);
+            assert!(!crate::chat::messages::left_queued(&next).iter().any(|e| e.id == saved.id));
+            let owner_notices = reports(&next, "b1", owner_text);
+            let plan_notices = reports(&next, &thread.id, plan_text);
+            assert_eq!(owner_notices.len(), 1);
+            assert_eq!(plan_notices.len(), 1);
+            let (owner_notice, plan_notice) = (&owner_notices[0], &plan_notices[0]);
+            assert_eq!(owner_notice.data["planThread"], json!({"id": "p1", "title": "Login"}));
+            assert_eq!(owner_notice.data["style"], "info");
+            assert_eq!(plan_notice.data["planWork"], json!(started));
+            assert!(owner_notice.seq < plan_notice.seq && owner_notice.rev < plan_notice.rev);
+            let observed = (owner_notice.id.clone(), plan_notice.id.clone());
+            assert_eq!(*first_reports.get_or_insert_with(|| observed.clone()), observed);
+            next.shutdown().await;
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

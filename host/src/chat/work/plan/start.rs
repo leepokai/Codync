@@ -409,18 +409,31 @@ fn queue_work(tasks: &mut Vec<Task>, task: &str, folder: &str, plan: &Plan, part
 }
 
 fn report_work(hub: &Hub, owner: &BotConfig, task: &Task, plan: &Plan, ids: &[String], via: StartedBy) {
-    let properties = json!({"via": via, "threads": ids.len(), "version": plan.version});
+    captured_work_started(hub, plan.version, ids.len(), via);
+    for (chat, data) in work_notices(&owner.id, task, plan, ids) {
+        hub.add_entry(&Lane::main(chat), EntryKind::Notice, hub.store.live_turn(chat), &data);
+    }
+}
+
+fn captured_work_started(hub: &Hub, version: i64, count: usize, via: StartedBy) {
+    let properties = json!({"via": via, "threads": count, "version": version});
     analytics::capture(hub, Event::PlanWorkStarted, properties.as_object().cloned().unwrap_or_default());
     let added = json!({"outcome": "added", "after": false, "source": "bot", "kind": "work", "fromPlan": true});
-    for _ in ids {
+    for _ in 0..count {
         analytics::capture(hub, Event::WorkAdded, added.as_object().cloned().unwrap_or_default());
     }
+}
+
+fn work_notices<'a>(owner: &'a str, task: &'a Task, plan: &Plan, ids: &[String]) -> Vec<(&'a str, Value)> {
     let link = json!({"id": task.id, "title": task.title});
-    super::notice(hub, owner, &format!("Working from plan · {}", plan.title), NoticeStyle::Info, Some(link));
-    let data = json!({"text": format!("Working · {} started", plan.title), "planWork": ids});
+    let owner_notice = json!({
+        "text": format!("Working from plan · {}", plan.title), "style": NoticeStyle::Info, "planThread": link
+    });
+    let mut notices = vec![(owner, owner_notice)];
     if let Some(thread) = &task.thread {
-        hub.add_entry(&Lane::main(thread), EntryKind::Notice, hub.store.live_turn(thread), &data);
+        notices.push((thread, json!({"text": format!("Working · {} started", plan.title), "planWork": ids})));
     }
+    notices
 }
 
 /// A working task waiting in the box, titled `title` with brief `brief`: the bot's own work.

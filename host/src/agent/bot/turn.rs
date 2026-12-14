@@ -168,9 +168,6 @@ impl Actor {
                     feedback.push(e.id);
                     continue;
                 }
-                if e.is_plan_start_choice() && e.data["planStartChoice"]["outcome"] == "unapplied" {
-                    continue;
-                }
                 e.data["status"] = json!(crate::chat::team::RequestStatus::Sent);
                 self.hub.set_entry(id, &e.data);
             }

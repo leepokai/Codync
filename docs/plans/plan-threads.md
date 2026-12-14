@@ -147,8 +147,9 @@ the card's press (`respondDecision`, or the option typed) and `/start`, both the
 - **Copy**: `copy_of` holds the user's folder when the agent works on a copy (`setup.cwd` is the copy).
 - **Start card**: `start_card` holds the last start card's entry id. Whether it is still open is read from the card
   itself (`plan::open_start_card`): a host restart expires an unanswered card without the plan hearing of it
-  (`plan_work_answered` `restart`), and the plan then reads open, not Needs you, and may propose again. A safely pending
-  typed choice is settled before this expiry.
+  (`plan_work_answered` `restart`), and the plan then reads open, not Needs you, and may propose again. Saved typed
+  choices settle before expiry. A failed settlement write leaves that receipt and card for another startup;
+  other choices and chats still recover.
 
 ### Seats, dispatch and status
 
@@ -378,9 +379,10 @@ theirs (`users`).
 - `/start` in a plan thread: `plan::on_message`, first in `work::thread::message`; anywhere else it reaches the agent.
 - The start and open cards are decision cards (`data.planStart`, `data.planOpen`) answered through `respondDecision`,
   which hands them to `plan::start::answer`.
-- A typed option is saved with the exact Start Work card, plan version, owner and work target. The Host settles
-  that receipt in the same transaction that answers the card and creates any linked work. A restart or a nonce
-  retry can settle an untouched choice only for that same valid card; it does not send the saved text to the agent.
+- A typed option is saved with the exact Start Work card, plan version, owner and work target. One transaction
+  settles the receipt, answers the card, and saves any linked work and both chat notices. Only a live choice
+  that applied is queued for the agent. A restart or nonce retry can settle an untouched choice only for that
+  same valid card; it does not queue the saved text again.
   An already recorded answer is kept. An expired card, changed target, or uncertain settlement leaves a failed
   receipt and a notice, not new work. Older entries without a choice receipt keep their existing behavior.
 - Feedback that ends a start card saves the message, expires that exact card, and clears the plan's pointer in one

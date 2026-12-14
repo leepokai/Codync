@@ -38,17 +38,21 @@ fn parts_that_wait_on_each_other_in_a_loop_are_refused() {
     assert!(start::parts_loop(&[part("x", None), part("a", Some("c")), part("b", Some("a")), part("c", Some("b"))]));
 }
 
-fn plan_with_start_card(hub: &Arc<Hub>) -> (BotConfig, String) {
-    let cfg = bot("b1", "Mika", "/tmp");
-    let thread = BotConfig { id: "thread-1".into(), thread_of: Some(cfg.id.clone()), plan: true, ..cfg.clone() };
+pub(super) fn plan_with_start_card(hub: &Arc<Hub>) -> (BotConfig, String) {
+    plan_for(hub, "b1", "thread-1")
+}
+
+fn plan_for(hub: &Arc<Hub>, bot_id: &str, thread_id: &str) -> (BotConfig, String) {
+    let cfg = bot(bot_id, "Mika", "/tmp");
+    let thread = BotConfig { id: thread_id.into(), thread_of: Some(cfg.id.clone()), plan: true, ..cfg.clone() };
     hub.store.save_bot(&cfg).unwrap();
     hub.store.save_bot(&thread).unwrap();
     let task = json!({"id": "p1", "kind": "plan", "title": "Login", "brief": "x", "status": "done",
         "order": 0, "createdAt": 0, "thread": thread.id, "source": {"kind": "user"}});
-    hub.store.kv_set(&tasks::key("b1"), &json!([task]).to_string()).unwrap();
+    hub.store.kv_set(&tasks::key(bot_id), &json!([task]).to_string()).unwrap();
     tools::call(hub, &thread.id, tools::SAVE, &json!({"text": "# Login"})).unwrap();
     tools::call(hub, &thread.id, tools::PROPOSE, &json!({})).unwrap();
-    let card = plan_task(&hub.store, "b1", "p1").unwrap().start_card.unwrap();
+    let card = plan_task(&hub.store, bot_id, "p1").unwrap().start_card.unwrap();
     (thread, card)
 }
 
@@ -82,10 +86,10 @@ async fn a_saved_typed_start_recovers_the_exact_card_without_replaying_the_messa
     hub.shutdown().await;
 }
 
-fn save_unsettled_choice(hub: &Hub, thread: &BotConfig, card: &str) -> Entry {
+pub(super) fn save_unsettled_choice(hub: &Hub, thread: &BotConfig, card: &str) -> Entry {
     let data = json!({"text": "1", "clientNonce": "choice"});
-    let mut all = tasks::load(&hub.store, "b1");
-    let (saved, added, typed) = start::save_reply(hub, "b1", &mut all, "p1", thread, card, data).unwrap();
+    let mut all = tasks::load(&hub.store, thread.owner());
+    let (saved, added, typed) = start::save_reply(hub, thread.owner(), &mut all, "p1", thread, card, data).unwrap();
     assert!(added && typed);
     assert!(saved.pending_plan_start_choice());
     saved
@@ -118,36 +122,70 @@ async fn a_nonce_retry_settles_the_saved_choice_not_the_replacement_text() {
     assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().started.len(), 1);
 }
 
-#[tokio::test]
-async fn starting_work_and_answering_the_typed_choice_roll_back_together() {
+pub(super) fn durable_plan_fixture() -> (std::path::PathBuf, impl Fn() -> Arc<Hub>) {
     let dir = std::env::temp_dir().join(format!("codync-plan-choice-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("test.db");
-    let identity = Identity::load_or_create(&dir).unwrap();
-    let hub = Hub::new(Store::open(&path).unwrap(), "test".into(), identity, "token".into(), 0);
+    let fixture = dir.clone();
+    (dir, move || {
+        let identity = Identity::load_or_create(&fixture).unwrap();
+        Hub::new(Store::open(&fixture.join("test.db")).unwrap(), "test".into(), identity, "token".into(), 0)
+    })
+}
+
+#[tokio::test]
+async fn a_settlement_write_failure_defers_only_that_choice_until_the_next_host_start() {
+    let (dir, open) = durable_plan_fixture();
+    let hub = open();
+    hub.analytics.set_enabled(&hub.store, false).unwrap();
     let (thread, card) = plan_with_start_card(&hub);
+    let (other_thread, other_card) = plan_for(&hub, "b2", "thread-2");
+    for id in ["b1", "b2"] {
+        let mut owner = hub.store.bot(id).unwrap().unwrap().config;
+        owner.max_threads = Some(0);
+        hub.store.save_bot(&owner).unwrap();
+    }
+    tasks::change(&hub, "b1", |all| {
+        let task = tasks::find(all, "p1")?;
+        task.status = Status::Working;
+        task.source = Source::Bot;
+        Ok(())
+    })
+    .unwrap();
     let saved = save_unsettled_choice(&hub, &thread, &card);
-    let db = rusqlite::Connection::open(&path).unwrap();
+    let other = save_unsettled_choice(&hub, &other_thread, &other_card);
+    let db = rusqlite::Connection::open(dir.join("test.db")).unwrap();
     db.execute_batch(
-        "CREATE TRIGGER refuse_work BEFORE UPDATE ON kv WHEN OLD.k = 'work.b1'
+        "CREATE TRIGGER refuse_work BEFORE UPDATE ON kv WHEN OLD.k = 'work.b1' AND json_array_length(NEW.v) > 1
          BEGIN SELECT RAISE(ABORT, 'fixture choice settlement failure'); END;",
     )
     .unwrap();
 
-    assert!(
-        format!("{:#}", start::restore_typed_choices(&hub).unwrap_err()).contains("fixture choice settlement failure")
-    );
-    assert!(hub.store.entry(&saved.id).unwrap().pending_plan_start_choice());
-    assert_eq!(hub.store.entry(&card).unwrap().data["status"], "pending");
-    assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().started, [] as [String; 0]);
+    drop(hub);
+    let first = open();
+    first.start().unwrap();
+    assert!(first.has_actor("b2"));
+    assert_eq!(first.store.entry(&other.id).unwrap().data["planStartChoice"]["outcome"], "applied");
+    let other_work = plan_task(&first.store, "b2", "p1").unwrap().started;
+    assert_eq!(other_work.len(), 1);
+    assert_eq!(first.store.entry(&saved.id).unwrap().rev, saved.rev);
+    assert_eq!(first.store.entry(&card).unwrap().data["status"], "pending");
+    let deferred = plan_task(&first.store, "b1", "p1").unwrap();
+    assert_eq!(deferred.status, Status::Working);
+    assert_eq!(deferred.thread.as_deref(), Some(thread.id.as_str()));
+    assert_eq!(deferred.started, [] as [String; 0]);
+    first.shutdown().await;
 
     db.execute_batch("DROP TRIGGER refuse_work;").unwrap();
-    start::restore_typed_choices(&hub).unwrap();
-    start::restore_typed_choices(&hub).unwrap();
-    assert_eq!(hub.store.entry(&card).unwrap().data["selected"], "Start working");
-    assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().started.len(), 1);
+    let second = open();
+    second.start().unwrap();
+    assert_eq!(second.store.entry(&saved.id).unwrap().data["planStartChoice"]["outcome"], "applied");
+    assert_eq!(second.store.entry(&card).unwrap().data["selected"], "Start working");
+    assert_eq!(plan_task(&second.store, "b1", "p1").unwrap().started.len(), 1);
+    assert_eq!(plan_task(&second.store, "b2", "p1").unwrap().started, other_work);
+    second.shutdown().await;
     drop(db);
-    drop(hub);
+    drop(first);
+    drop(second);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -164,6 +202,14 @@ async fn recovery_keeps_answered_cards_and_never_duplicates_their_work() {
     let done = hub.store.entry(&card).unwrap();
     let before = plan_task(&hub.store, "b1", "p1").unwrap().started;
     assert_eq!(before.len(), 1);
+    let links = |chat: &str, key: &str| {
+        hub.store
+            .history(chat, i64::MAX, 20)
+            .unwrap()
+            .into_iter()
+            .filter(|e| !e.data[key].is_null())
+            .collect::<Vec<_>>()
+    };
 
     for _ in 0..2 {
         start::restore_typed_choices(&hub).unwrap();
@@ -172,6 +218,12 @@ async fn recovery_keeps_answered_cards_and_never_duplicates_their_work() {
         let receipt = hub.store.entry(&saved.id).unwrap();
         assert_eq!(receipt.data["planStartChoice"]["outcome"], "applied");
         assert_eq!(receipt.data["status"], "sent");
+        let owner_reports = links("b1", "planThread");
+        let plan_reports = links(&thread.id, "planWork");
+        assert_eq!(owner_reports.len(), 1);
+        assert_eq!(owner_reports[0].data["text"], "Working from plan · Login");
+        assert_eq!(plan_reports.len(), 1);
+        assert_eq!(plan_reports[0].data["planWork"], json!(before));
     }
 }
 
@@ -180,6 +232,16 @@ async fn recovery_does_not_answer_a_new_card_or_start_an_older_plan_version() {
     let hub = hub();
     let (thread, card) = plan_with_start_card(&hub);
     let saved = save_unsettled_choice(&hub, &thread, &card);
+    let lane = Lane::main(&thread.id);
+    tasks::change(&hub, "b1", |all| {
+        tasks::find(all, "p1")?.status = Status::Working;
+        Ok(())
+    })
+    .unwrap();
+    let ordinary = crate::chat::messages::save(&hub, &thread, json!({"text": "Keep guest access off"})).unwrap();
+    let agent_history =
+        || hub.store.messages_after(&lane, 0, 20).unwrap().into_iter().map(|e| e.id).collect::<Vec<_>>();
+    assert!(agent_history().iter().eq([&ordinary.id]), "a pending choice is not model context");
     // Another plan save was committed but hadn't yet expired the old card when the host stopped.
     hub.store.save_plan(&thread.id, "New", "# New version", 2).unwrap();
     start::restore_typed_choices(&hub).unwrap();
@@ -197,7 +259,10 @@ async fn recovery_does_not_answer_a_new_card_or_start_an_older_plan_version() {
     assert_eq!(response["entry"]["data"]["planStartChoice"]["reason"], "target_changed");
     assert_eq!(hub.store.entry(&replacement).unwrap().data["status"], "pending");
     assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().started, [] as [String; 0]);
+    assert!(matches!(actor.try_recv(), Ok(Cmd::Send { entry_id, text, .. })
+        if entry_id == ordinary.id && text.contains("Keep guest access off")));
     assert!(actor.try_recv().is_err());
+    assert_eq!(agent_history(), [ordinary.id], "a refused choice is not model context on restart");
     assert!(
         hub.store
             .history(&thread.id, i64::MAX, 30)
@@ -342,7 +407,10 @@ async fn a_stale_choice_cannot_answer_a_replacement_and_partial_text_is_feedback
     .unwrap();
     assert_eq!(stale["entry"]["data"]["status"], "failed");
     assert_eq!(stale["entry"]["data"]["planStartChoice"]["reason"], "card_expired");
-    assert!(matches!(actor.try_recv().unwrap(), Cmd::SendWhen { .. }));
+    let Cmd::SendWhen { mut ready, .. } = actor.try_recv().unwrap() else {
+        panic!("expected a gated send to the plan actor");
+    };
+    assert_eq!(ready.try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Closed));
     let plan = plan_task(&hub.store, "b1", "p1").unwrap();
     let replacement = plan.start_card.unwrap();
     assert_eq!(plan.started, [] as [String; 0]);

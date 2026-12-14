@@ -291,9 +291,9 @@ impl Hub {
     }
 
     pub fn start(self: &Arc<Self>) -> Result<()> {
-        crate::chat::work::plan::start::restore_typed_choices(self)?;
+        let deferred_cards = crate::chat::work::plan::start::restore_typed_choices(self)?;
         // Close stale cards and uncertain plan sends before the actors restore the remaining queued messages.
-        let expired = self.store.expire_pending()?;
+        let expired = self.store.expire_pending_except(&deferred_cards)?;
         let left_queued = crate::chat::messages::left_queued(self);
         for _ in 0..expired.decisions {
             crate::chat::decision::Expiry::Restart.capture(self);
@@ -315,7 +315,7 @@ impl Hub {
                 self.spawn_bot(row.config);
             }
         }
-        crate::chat::work::restore(self, &left_queued);
+        crate::chat::work::restore(self, &left_queued, &deferred_cards);
         crate::agent::fallback::resend::arm_all(self);
         crate::agent::fallback::watch_rests(self);
         crate::market::requests::watch_age(self);
@@ -702,7 +702,7 @@ impl Hub {
     /// (nothing written) is logged here, like [`Self::set_entry`].
     pub fn set_entries_with_kv(&self, entries: &[(String, Value)], delete: &[String], set: &[(String, String)]) {
         let _g = self.emit_lock.locked();
-        if let Err(error) = self.write_entries_with_kv(entries, delete, set) {
+        if let Err(error) = self.write_entries_with_kv(entries, delete, set, &[]) {
             tracing::error!(error = format!("{error:#}"), "couldn't update transcript entries");
         }
     }
@@ -713,8 +713,9 @@ impl Hub {
         entries: &[(String, Value)],
         delete: &[String],
         set: &[(String, String)],
+        notices: &[(&str, Value)],
     ) -> Result<Vec<Entry>> {
-        let updated = self.store.update_entries_kv(entries, delete, set)?;
+        let updated = self.store.update_entries_kv(entries, delete, set, notices)?;
         for entry in &updated {
             let _ = self.events.send(entry_event(entry));
         }

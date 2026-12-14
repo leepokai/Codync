@@ -107,6 +107,22 @@ try {
   write('tools/pr-gate.py', 'time.sleep(30)\n')
   check(!names().includes('fixed-sleep'), `lets a reasoned sleep and other code sleep: ${names()}`)
   for (const path of ['tools/ci-e2e-x.sh', 'apps/android/app/src/androidTest/T.kt', 'tools/pr-gate.py']) rmSync(join(repo, path))
+  // A tool test's git with the caller's GIT_* variables (a hook's point at the real repository), or an identity written
+  // into a git config, fails; a cleared environment and a per-command identity pass.
+  for (const [file, text] of [
+    ['tools/a-test.mjs', "const git = (...a) => execFileSync('git', ['-C', scratch, ...a])\n"],
+    ['tools/b/a-test.py', 'git = lambda *a: subprocess.run(["git", "-C", repo, *a], check=True)\n(repo / ".env").write_text("x")\n'],
+    ['tools/a-test.mjs', "g('config', " + "'user.email', 't@t')\n"], // split, or this line is a finding itself
+    ['tools/a-fixture.mjs', 'git(repo, "config", ' + '"user.name", "t")\n'],
+  ]) {
+    write(file, text)
+    check(names().includes('tool-test-git'), `flags ${text.split('\n')[0]}: ${names()}`)
+    rmSync(join(repo, file))
+  }
+  write('tools/a-test.mjs', "const git = (...a) => execFileSync('git', ['-C', scratch, '-c', 'user.name=t', ...a], {\n  env: clean })\n")
+  write('tools/a-test.py', 'for name in [n for n in os.environ if n.startswith("GIT_")]:\n    del os.environ[name]\nsubprocess.run(["git", "-C", repo, "init"])\n')
+  check(!names().includes('tool-test-git'), `a cleared environment and a per-command identity pass: ${names()}`)
+  for (const path of ['tools/a-test.mjs', 'tools/a-test.py']) rmSync(join(repo, path))
   // A CLAUDE.md anywhere fails, whatever it holds: Claude Code would read it instead of the AGENTS.md beside it.
   for (const [what, make] of [
     ['an import', () => write('CLAUDE.md', '@AGENTS.md\n')],

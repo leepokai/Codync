@@ -184,11 +184,9 @@ with tempfile.TemporaryDirectory() as scratch:
     # A scratch repository: merged, rebased (same patches) and unmerged work.
     repo = scratch / "repo"
     # The script's own git: without git's hook variables (a hook running this sets them), which would point it here.
-    git = lambda cwd, *a: mod.git(cwd, *a).stdout  # noqa: E731
+    git = lambda cwd, *a: mod.git(cwd, "-c", "user.name=t", "-c", "user.email=t@t", *a).stdout  # noqa: E731
     repo.mkdir()
     git(repo, "init", "-q", "-b", "dev")
-    git(repo, "config", "user.email", "t@t")
-    git(repo, "config", "user.name", "t")
     (repo / "a").write_text("a")
     git(repo, "add", "a")
     git(repo, "commit", "-qm", "a")

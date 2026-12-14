@@ -48,6 +48,17 @@ Run them one at a time: never start a test binary several times in parallel, or 
 
 `tests/iphone_reconnect_e2e.rs` drives the iPhone's own store and channel (`HostRestartCatchUpTests.swift` in `apps/ios/Kit`, run with `tools/xcodebuild.sh` on a simulator) through `private-relay/` against a host it restarts, with 30 chats and five days of history, and checks the phone stays on the relay, its catch-up after each restart holds only what is new, and no relayed device link overflows. It needs macOS, Xcode and Node, so it runs in CI on the release pull request into `main` and every night ([phones in CI](#phones-in-ci)), or when asked, after `npm ci` in `private-relay`: `CODYNC_IOS_SIMULATOR=<udid> cargo test --test iphone_reconnect_e2e -- --ignored`.
 
+### Tests never touch the real repository
+
+Tool tests (`tools/**/*-test.{mjs,py}`) build scratch repositories, and the pre-commit hook runs some of them. Git gives
+a hook `GIT_DIR`, `GIT_INDEX_FILE` and friends pointing at the repository being committed, and those beat `git -C
+<scratch>`: a test that kept them once committed its scratch commits onto the real branch, set `core.bare` and wrote
+`user.email t@t` into the shared `.git/config`, so the next commits there were authored `t <t@t>`. So a tool test
+clears every `GIT_*` variable from its own environment first (or hands git one without them), and gives commits their
+identity per command (`git -c user.name=t -c user.email=t@t commit`, or `GIT_AUTHOR_*` / `GIT_COMMITTER_*`), never
+with `git config user.*`. `tools/repo-lint.mjs`'s `tool-test-git` rejects a git call that keeps the caller's variables
+and an identity written into a config.
+
 ## Real agents
 
 Everyday tests use the fake agents, which only answer the way we expect. Every agent the [upstream agents](#upstream-agents) check covers is tested through it (`node check.mjs … --all`, aimock in place of the model, no logins); only Cursor, which aimock can't stand in for, still runs as a real agent, one short turn on its cheapest model (it uses your own plan), when:

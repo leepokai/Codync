@@ -69,8 +69,7 @@ pub(crate) fn build(cfg: &BotConfig, env: &[(String, String)], original: Option<
         .keeping(env.iter().map(|(k, _)| k.clone()))
         .keeping(agent.sign_in.iter().map(|name| (*name).to_owned()));
 
-    policy.writable.extend(agent.state.iter().cloned());
-    policy.writable.push(npm_cache());
+    policy.writable.extend(writable_roots(&cfg.backend, env));
     policy.locked.extend(agent.locked);
     policy.locked.extend(footprint::HOME_LOCKED.iter().map(|p| home.join(p)));
 
@@ -95,6 +94,14 @@ pub(crate) fn build(cfg: &BotConfig, env: &[(String, String)], original: Option<
     policy.readable.push(crate::chat::memory::files::folder(None));
     policy.readable.extend(git_common_dir(Path::new(&cfg.cwd)));
     policy
+}
+
+/// The folders agent `backend` may write under the plan sandbox, besides the temporary folders: its own state and the
+/// sandbox's npm cache.
+pub(crate) fn writable_roots(backend: &str, env: &[(String, String)]) -> Vec<PathBuf> {
+    let mut roots = footprint::footprint(backend, env).state;
+    roots.push(npm_cache());
+    roots
 }
 
 /// The npm cache sandboxed agents use (`npm_config_cache`), so `npx` can start an agent or an MCP server inside: never

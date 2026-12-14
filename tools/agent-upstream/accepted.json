@@ -35,7 +35,7 @@
         },
         "plan": {
           "reason": "the sandbox refuses the write (Read-only file system), but save_plan sits behind Grok's own search_tool / use_tool like every Codync MCP tool, so the scripted model can't call it by name, a row of docs/upstream-agents/grok-build.md",
-          "match": "no /save_plan\\$/u tool among"
+          "match": "^the plan thread ended \\w+ without a plan: .*no /save_plan\\$/u tool among"
         }
       }
     },

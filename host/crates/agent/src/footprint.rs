@@ -244,6 +244,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pi_writes_its_own_folder_and_pi_acps_session_map() {
+        let home = dirs::home_dir().expect("home");
+        let state = footprint("pi", &[]).state;
+        assert!(state.contains(&home.join(".pi/agent")) && state.contains(&home.join(".pi/pi-acp")));
+    }
+
+    #[test]
     fn an_agent_whose_tools_run_in_a_shared_daemon_has_a_sandbox_gap() {
         assert!(sandbox_gap("hermes").is_some());
         for held in ["claude", "codex", "copilot", "antigravity", "opencode", "pi", "grok"] {

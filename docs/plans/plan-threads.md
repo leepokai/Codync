@@ -244,7 +244,7 @@ Deny picks the agent's `reject_once` option (else `reject_always`, else `cancell
 **4. A throwaway copy** for an agent nothing above can hold (`Hold::Copy`): the plan thread's folder is a copy of the
 user's (`plan::copy`, under the cache folder's `codync-plan-copies`, or `CODYNC_PLAN_COPIES`, which test hosts point
 into their own folder): a git folder with commits gets a clone of its
-own (`--shared`, its remote removed, so its refs, stash and config aren't the user's) checked out at `git stash create`
+own (`--no-hardlinks`, its remote removed, so its refs, stash, config and objects aren't the user's: the sandbox hides the user's folder) checked out at `git stash create`
 (its uncommitted tracked changes included, untracked files not; run on a copy of the user's index that keeps its
 time, so another git command holding `index.lock` there, such as the bot's folder being saved, doesn't stop it), any other folder a
 plain copy without `node_modules`, `target`, `build`, `.build` (at most 20,000 files and 500 MB). The agent is told

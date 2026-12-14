@@ -34,9 +34,7 @@ impl Profile {
         // A throwaway copy is of a folder the sandbox leaves writable (in a temporary folder): its policy hides that
         // original (`prepare`), which Landlock can't do inside a writable temporary folder without closing it.
         let copy = crate::chat::work::plan::copy::is_copy(&cfg.cwd);
-        let hides_inside_temp =
-            !cfg!(target_os = "linux") || codync_sandbox::backend() != codync_sandbox::Backend::Landlock;
-        if cfg.plan && (!copy || hides_inside_temp) && usable_for(&cfg.backend, Path::new(&cfg.cwd)) {
+        if cfg.plan && (!copy || holds_copies()) && usable_for(&cfg.backend, Path::new(&cfg.cwd)) {
             Self::PlanReadOnly
         } else {
             Self::Off
@@ -61,7 +59,19 @@ pub(crate) fn prepare(cfg: &BotConfig, env: &mut Vec<(String, String)>, original
         env.retain(|(k, _)| *k != key);
         env.push((key, value));
     }
-    Ok(build(cfg, env, original))
+    let policy = build(cfg, env, original);
+    // The Linux sandboxes skip a writable folder that doesn't exist, so one the agent makes on its first run (pi-acp's
+    // `~/.pi/pi-acp`) is made now, where the folder above it is there.
+    for dir in policy.writable.iter().filter(|d| !d.exists() && d.parent().is_some_and(Path::exists)) {
+        if let Err(e) = std::fs::create_dir(dir) {
+            tracing::debug!(error = format!("{e:#}"), "couldn't make an agent's folder before its sandbox");
+        }
+    }
+    // A login profile's folders (its `CODEX_HOME`) aren't known before its launch environment: checked again here.
+    if let Some(reason) = inside_writable(Path::new(&cfg.cwd), &policy.writable) {
+        bail!("The sandbox can't hold this plan thread read only ({reason}), so its turn didn't start.");
+    }
+    Ok(policy)
 }
 
 /// Gives `servers` (a session's MCP servers) that are Codync's own, run by `exe`, the token for `cfg` under `profile`:
@@ -140,17 +150,39 @@ pub(crate) fn usable() -> bool {
     support().is_usable()
 }
 
+/// Whether the sandbox holds a plan's throwaway copy: its policy hides the original, in a temporary folder, which
+/// Landlock can't do inside a writable folder without closing it.
+pub(crate) fn holds_copies() -> bool {
+    !cfg!(target_os = "linux") || codync_sandbox::backend() != codync_sandbox::Backend::Landlock
+}
+
 /// Why the sandbox can't hold a plan thread of agent `backend` working in `folder` read only on this computer, if it
-/// can't.
+/// can't. The agent's own gap first: it stays whatever the computer installs.
 pub(crate) fn unavailable_for(backend: &str, folder: &Path) -> Option<String> {
-    if let Support::Unsupported(reason) = support() {
-        return Some(reason);
-    }
     if let Some(gap) = codync_agent::footprint::sandbox_gap(backend) {
         return Some(gap.to_owned());
     }
-    in_temp(folder)
-        .then(|| format!("{} is inside a temporary folder, which the sandbox leaves writable", folder.display()))
+    if let Support::Unsupported(reason) = support() {
+        return Some(reason);
+    }
+    if in_temp(folder) {
+        return Some(format!("{} is inside a temporary folder, which the sandbox leaves writable", folder.display()));
+    }
+    inside_writable(folder, &policy::writable_roots(backend, &[]))
+}
+
+/// Why `folder` can't be held read only, if a folder the sandbox leaves writable (the agent's own state, say
+/// `CODEX_HOME`) holds it.
+fn inside_writable(folder: &Path, writable: &[std::path::PathBuf]) -> Option<String> {
+    let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let folder = canonical(folder);
+    writable.iter().find(|root| folder.starts_with(canonical(root))).map(|root| {
+        format!(
+            "{} is inside {}, which the agent writes, so the sandbox leaves it writable",
+            folder.display(),
+            root.display()
+        )
+    })
 }
 
 /// Whether the sandbox holds a plan thread of agent `backend` working in `folder` read only.
@@ -185,6 +217,20 @@ pub(crate) fn wrap_line(exe: &Path, line: &str, policy: &Policy) -> Result<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_project_inside_a_folder_the_agent_writes_is_never_held_by_the_sandbox() {
+        let codex_home = std::path::PathBuf::from("/home/me/work");
+        let writable = [codex_home.clone()];
+        let reason = inside_writable(Path::new("/home/me/work/repo"), &writable).expect("refused");
+        assert!(reason.contains("/home/me/work"), "{reason}");
+        assert_eq!(inside_writable(Path::new("/home/me/project"), &writable), None);
+        assert_eq!(
+            inside_writable(Path::new("/home/me"), &writable),
+            None,
+            "a writable folder inside it is the agent's own"
+        );
+    }
 
     #[test]
     fn only_a_plan_thread_is_sandboxed_and_only_where_the_sandbox_works() {

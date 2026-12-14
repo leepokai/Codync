@@ -484,7 +484,7 @@ impl Session {
                 raw.insert(key.to_owned(), params[key].clone());
             }
         }
-        self.ask_permission(&params["itemId"], kind, title.as_str().unwrap_or(kind), Value::Object(raw)).await
+        self.ask_permission(&params["itemId"], kind, title.as_str().unwrap_or(kind), Value::Object(raw), true).await
     }
 
     /// Codex's approval of an MCP tool call (an empty form marked `codex_approval_kind: mcp_tool_call`) as
@@ -499,19 +499,20 @@ impl Session {
         let id = format!("codex-mcp-approval-{}", ASKED.fetch_add(1, Ordering::Relaxed));
         let raw = json!({"server": params["serverName"], "tool": meta["tool_name"], "arguments": meta["tool_params"],
             "message": params["message"]});
-        let picked = self.ask_permission(&id.into(), "other", &title, raw).await;
+        let picked = self.ask_permission(&id.into(), "other", &title, raw, offers_session(meta)).await;
         tool_approval_reply(picked.as_deref(), meta)
     }
 
-    /// Asks the client about one tool call: the option picked, `None` if cancelled.
-    async fn ask_permission(&self, id: &Value, kind: &str, title: &str, raw: Value) -> Option<String> {
+    /// Asks the client about one tool call, with "for this session" where `session` offers it: the option picked, `None`
+    /// if cancelled.
+    async fn ask_permission(&self, id: &Value, kind: &str, title: &str, raw: Value, session: bool) -> Option<String> {
         let tool_call = json!({"toolCallId": id, "title": title, "kind": kind, "status": "pending", "rawInput": raw});
         let option = |id: &str, name: &str, kind: &str| json!({"optionId": id, "name": name, "kind": kind});
-        let options = [
-            option("allow-once", "Yes", "allow_once"),
-            option("allow-always", "Yes, for this session", "allow_always"),
-            option("reject", "No", "reject_once"),
-        ];
+        let mut options = vec![option("allow-once", "Yes", "allow_once")];
+        if session {
+            options.push(option("allow-always", "Yes, for this session", "allow_always"));
+        }
+        options.push(option("reject", "No", "reject_once"));
         let ask = json!({"sessionId": self.id, "toolCall": tool_call, "options": options});
         match self.client.request("session/request_permission", ask).await {
             Ok(answer) if answer["outcome"]["outcome"] == "selected" => {
@@ -557,13 +558,17 @@ fn is_tool_approval(params: &Value) -> bool {
         && params["requestedSchema"]["properties"].as_object().is_none_or(Map::is_empty)
 }
 
+/// Whether Codex's MCP tool approval offers to remember the answer for the session (its `persist`).
+fn offers_session(meta: &Value) -> bool {
+    let persist = &meta["persist"];
+    persist == "session" || persist.as_array().is_some_and(|p| p.iter().any(|m| m == "session"))
+}
+
 /// Codex's reply to its MCP tool approval for the option picked: "for this session" only where its `persist` offers
 /// it (else once); a refusal declines, a cancelled card cancels.
 fn tool_approval_reply(picked: Option<&str>, meta: &Value) -> Value {
-    let persist = &meta["persist"];
-    let session = persist == "session" || persist.as_array().is_some_and(|p| p.iter().any(|m| m == "session"));
     match picked {
-        Some("allow-always") if session => {
+        Some("allow-always") if offers_session(meta) => {
             json!({"action": "accept", "content": null, "_meta": {"persist": "session"}})
         }
         Some("allow-once" | "allow-always") => json!({"action": "accept", "content": null, "_meta": null}),
@@ -704,6 +709,8 @@ mod tests {
         assert_eq!(tool_approval_reply(Some("allow-once"), meta)["action"], "accept");
         assert_eq!(tool_approval_reply(Some("allow-always"), meta)["_meta"], json!({"persist": "session"}));
         assert_eq!(tool_approval_reply(Some("allow-always"), &json!({}))["_meta"], Value::Null, "not offered: once");
+        assert!(offers_session(meta) && offers_session(&json!({"persist": "session"})));
+        assert!(!offers_session(&json!({"persist": "always"})), "no card option it would quietly drop");
         assert_eq!(tool_approval_reply(Some("reject"), meta)["action"], "decline");
         assert_eq!(tool_approval_reply(None, meta)["action"], "cancel");
     }

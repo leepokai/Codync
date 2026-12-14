@@ -2,7 +2,7 @@
 //! (`codync_agent::readonly::Hold::Copy`: it may write without asking): whatever it changes there is thrown away with
 //! the copy, and the user's folder is never its working directory.
 //!
-//! A folder in a git repository (with a commit) gets a clone of its own (`--shared`, no remote), checked out at a
+//! A folder in a git repository (with a commit) gets a clone of its own (`--no-hardlinks`, no remote), checked out at a
 //! commit of the files as they are now (`git stash create`: committed and uncommitted changes to tracked files;
 //! untracked files are left out), made on a copy of the index so a git command running there doesn't stop it. Any other
 //! folder is copied file by file, up to [`MOST_FILES`] and [`MOST_BYTES`]. Copies live outside Codync's data folder
@@ -63,10 +63,11 @@ pub fn make(folder: &str, task: &str) -> Result<String> {
 fn git_copy(top: &Path, dest: &Path) -> Result<()> {
     let state = stash_commit(top, &dest.with_extension("index"))?;
     let rev = if state.is_empty() { git(top, &["rev-parse", "HEAD"])? } else { state };
-    // A clone of its own (refs, stash, config), reading the user's objects in place and with no remote: nothing the
-    // agent does to the copy's repository reaches theirs.
+    // A clone of its own (refs, stash, config, objects: no links into the user's, which the sandbox hides from the
+    // agent and which it could change through a hard link) and with no remote: nothing the agent does to the copy's
+    // repository reaches theirs.
     let dest_text = dest.to_string_lossy();
-    git(top, &["clone", "--quiet", "--shared", "--no-checkout", ".", &dest_text])?;
+    git(top, &["clone", "--quiet", "--no-hardlinks", "--no-checkout", ".", &dest_text])?;
     git(dest, &["remote", "remove", "origin"])?;
     git(dest, &["checkout", "--quiet", "--detach", &rev])?;
     Ok(())
@@ -215,6 +216,9 @@ mod tests {
         in_copy(&["branch", "made-in-copy"]).expect("git");
         assert!(!run(&["branch", "--list"]).contains("made-in-copy"));
         assert!(!run(&["worktree", "list"]).contains(&task), "no worktree of the user's repository");
+        // Its objects are its own: the sandbox hides the user's folder, and git in the copy still reads its history.
+        assert!(!Path::new(&copy).join(".git/objects/info/alternates").exists(), "no link to the user's objects");
+        assert!(in_copy(&["log", "--oneline"]).expect("git log").contains('f'));
         remove(&copy);
         assert!(!Path::new(&copy).exists());
         let _ = std::fs::remove_dir_all(repo);

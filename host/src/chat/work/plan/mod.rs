@@ -328,7 +328,11 @@ pub(super) fn row_fields(store: &Store, task: &Task, status: Status) -> Map<Stri
             row.insert("hold".into(), json!(hold_of(&cfg.backend, &cfg.cwd)));
         }
         // Why the OS sandbox doesn't hold it here, so every client can say so (and how to fix it, on Linux).
-        let (backend, folder) = thread_cfg.map(|cfg| (cfg.backend, cfg.cwd)).unwrap_or_default();
+        let (backend, mut folder) = thread_cfg.map(|cfg| (cfg.backend, cfg.cwd)).unwrap_or_default();
+        // A copy the sandbox doesn't hold (Landlock) says why: its original is in a temporary folder.
+        if let Some(original) = task.copy_of.as_ref().filter(|_| !crate::sandbox::holds_copies()) {
+            folder.clone_from(original);
+        }
         if let Some(reason) = crate::sandbox::unavailable_for(&backend, Path::new(&folder)) {
             row.insert("sandboxReason".into(), reason.into());
         }
@@ -445,7 +449,9 @@ pub(super) fn plan_task(store: &Store, bot: &str, id: &str) -> Option<Task> {
 /// The plan task of plan thread `cfg`, working or not: a plan thread has one task for good.
 /// The user's folder plan thread `cfg` works on a throwaway copy of, if it does.
 pub fn copied_from(store: &Store, cfg: &BotConfig) -> Option<std::path::PathBuf> {
-    task_of(store, cfg)?.copy_of.map(std::path::PathBuf::from)
+    // One that's gone (a temporary folder emptied) has nothing left to hide, and a missing path to hide inside a
+    // writable folder would stop the sandbox from starting.
+    task_of(store, cfg)?.copy_of.map(std::path::PathBuf::from).filter(|original| original.exists())
 }
 
 pub(super) fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {

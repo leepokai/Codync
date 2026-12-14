@@ -184,7 +184,8 @@ user's own edits between turns stay, and nothing the agent left running can chan
 can't reopen its session keeps running and keeps the first baseline. Older kernels without bubblewrap keep the gate.
 
 **Where it can't run** (Windows, until the host's Windows wiring; Linux with neither bubblewrap nor Landlock ABI 3;
-`CODYNC_SANDBOX=off`; and for an agent whose tools run in a process outside its own, shared by its other runs,
+`CODYNC_SANDBOX=off`; a project inside a folder the agent writes, such as a `CODEX_HOME` above it, checked again
+with a login profile's folders when the agent starts; and for an agent whose tools run in a process outside its own, shared by its other runs,
 which a sandboxed run would hand its commands to: Hermes's gateway, `codync_agent::footprint::sandbox_gap`): the
 plan thread keeps the holds it had (`codync_agent::readonly`, the gate, a throwaway copy),
 unchanged, and every client says so under the thread's read-only line with the host's reason (`sandboxReason` on the

@@ -138,6 +138,12 @@ assert "rm -rf" not in shlex.split(calls[-1][-1])[-1], "a dry run deletes nothin
 assert vm.delete_copies([]) == {} and len(calls) == 2
 vm.subprocess.run = real_run
 
+# remove on a stopped VM keeps the copy and says so in its exit code, never 0.
+real_status = vm.vm_status
+vm.vm_status = lambda: "Stopped"
+assert vm.main(["remove", "pr-1"]) == vm.COPY_KEPT != 0
+vm.vm_status = real_status
+
 # The template shares nothing with the Mac.
 template = vm.TEMPLATE.read_text()
 for line in ("plain: true", "mounts: []", "forwardAgent: false", "propagateProxyEnv: false", "ignore: true", "loadDotSSHPubKeys: false"):

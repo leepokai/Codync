@@ -55,7 +55,7 @@ x = await run('pr 1', { ...pr, afterCodeChange: { ...done, pr: { merged: true, f
 check(x.results[0].drafts.some((d) => d.text === 'fixed in abc' && d.as.includes('T1')), `gate-fix replies to Greptile come back as drafts: ${JSON.stringify(x.results[0].drafts)}`)
 check(x.calls.every((c) => c.startsWith('workflow:') || agents.some((a) => c.startsWith(a))), `no fix, ship or draft agent: ${x.calls}`)
 // Its review over, the outside PR's copy in the codync-untrusted VM is deleted, by the name its worktree gives it.
-check(x.ran('vm-copy:pr#1') && x.prompts['vm-copy:pr#1'].includes('untrusted-vm.py remove pr-1`'), `the merged PR's VM copy is removed: ${x.calls}`)
+check(x.ran('vm-copy:pr#1') && x.prompts['vm-copy:pr#1'].includes('untrusted-vm.py remove pr-1`') && x.prompts['vm-copy:pr#1'].includes('3 included'), `the merged PR's VM copy is removed: ${x.calls}`)
 check(x.results[0].vmCopy.startsWith('left in the VM'), `a cleanup that didn't report is surfaced, not swallowed: ${x.results[0].vmCopy}`)
 x = await run('pr 1', { ...pr, 'vm-copy:': { removed: true, output: 'deleted' } })
 check(x.results[0].vmCopy === 'removed', `a removed copy is reported: ${x.results[0].vmCopy}`)

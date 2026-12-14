@@ -18,7 +18,7 @@ python3 -I tools/untrusted-vm.py prune [--days N] [--cache-gib G] [--dry-run]
                                                        every `run` prunes first, the daily cleanup before stopping
 python3 -I tools/untrusted-vm.py remove <worktree | copy name>
                                                        deletes one pull request's copy, once its review is over
-                                                       (a stopped VM keeps it for a later prune)
+                                                       (a stopped VM keeps it for a later prune: exit 3)
 python3 -I tools/untrusted-vm.py stop | delete         stops or deletes the VM
 
 Run it from the main checkout (`-I`: no module from the current folder), never from the pull request's worktree,
@@ -341,6 +341,10 @@ def setup(recreate=False):
     return check()
 
 
+# remove's exit code when the copy stays (the VM is stopped): not 0, so a caller never reports it removed.
+COPY_KEPT = 3
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -390,7 +394,7 @@ def main(argv=None):
     if a.cmd == "remove":
         if vm_status() != "Running":
             print(f"{VM} isn't running: its copy stays until a later prune")
-            return 0
+            return COPY_KEPT
         with Lock(Path(__file__).resolve()):
             delete_copies([copy_name(a.copy)])
         return 0

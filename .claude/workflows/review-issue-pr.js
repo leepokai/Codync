@@ -432,7 +432,7 @@ const VM_COPY_DONE = new Set(['merged', 'changes', 'reply'])
 // reported (and prune deletes it after a week), never failing the review.
 const VM_COPY = { type: 'object', properties: { removed: { type: 'boolean' }, output: { type: 'string' } }, required: ['removed', 'output'] }
 const removeVmCopy = async (it) => {
-  const r = await agent(`Run this one command and report its output: \`python3 -I <main checkout>/tools/untrusted-vm.py remove pr-${it.number}\` (<main checkout>: the parent folder of \`git rev-parse --path-format=absolute --git-common-dir\`). It deletes pull request #${it.number}'s copy in the VM; run nothing else. removed: the command exited 0; output: its last lines.`,
+  const r = await agent(`Run this one command and report its output: \`python3 -I <main checkout>/tools/untrusted-vm.py remove pr-${it.number}\` (<main checkout>: the parent folder of \`git rev-parse --path-format=absolute --git-common-dir\`). It deletes pull request #${it.number}'s copy in the VM; run nothing else. removed: true only when the command exited 0 (any other exit, 3 included: the VM is stopped and the copy stays, is false); output: its last lines.`,
     { label: `vm-copy:${label(it)}`, phase: 'Merge', schema: VM_COPY, ...MECHANICAL }).catch((e) => ({ removed: false, output: String(e?.message ?? e) }))
   const vmCopy = r?.removed ? 'removed' : `left in the VM (prune deletes it after a week): ${r?.output || 'the cleanup did not report'}`
   if (!r?.removed) log(`${label(it)}: VM copy pr-${it.number} ${vmCopy}`)

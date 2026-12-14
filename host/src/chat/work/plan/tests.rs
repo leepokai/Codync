@@ -53,6 +53,186 @@ fn plan_with_start_card(hub: &Arc<Hub>) -> (BotConfig, String) {
 }
 
 #[tokio::test]
+async fn a_saved_typed_start_recovers_the_exact_card_without_replaying_the_message() {
+    let hub = hub();
+    let (thread, card) = plan_with_start_card(&hub);
+    let mut owner = hub.store.bot("b1").unwrap().unwrap().config;
+    owner.max_threads = Some(0);
+    hub.store.save_bot(&owner).unwrap();
+    let mut all = tasks::load(&hub.store, "b1");
+    let data = json!({"text": "1", "clientNonce": "before-apply"});
+    let (saved, added, _) = start::save_reply(&hub, "b1", &mut all, "p1", &thread, &card, data).unwrap();
+    assert!(added);
+    assert!(plan_task(&hub.store, "b1", "p1").unwrap().started.is_empty());
+
+    hub.analytics.set_enabled(&hub.store, false).unwrap();
+    hub.start().unwrap();
+    let plan = plan_task(&hub.store, "b1", "p1").unwrap();
+    assert_eq!(plan.started.len(), 1, "the exact saved choice should apply on restart");
+    assert_eq!(hub.store.entry(&card).unwrap().data["selected"], "Start working");
+    let work = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == plan.started[0]).unwrap();
+    assert_eq!(work.from_plan.unwrap().version, 1);
+    let retry =
+        super::super::thread::message(&hub, "b1", "p1", Some(&thread.id), "/start", &[], "before-apply").unwrap();
+    assert_eq!(retry["entry"]["id"], saved.id);
+    assert_eq!(retry["entry"]["data"]["status"], "sent");
+    assert_eq!(retry["entry"]["data"]["planStartChoice"]["outcome"], "applied");
+    assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().started, plan.started);
+    assert!(left_queued(&hub).iter().all(|entry| entry.id != saved.id));
+    hub.shutdown().await;
+}
+
+fn save_unsettled_choice(hub: &Hub, thread: &BotConfig, card: &str) -> Entry {
+    let data = json!({"text": "1", "clientNonce": "choice"});
+    let mut all = tasks::load(&hub.store, "b1");
+    let (saved, added, typed) = start::save_reply(hub, "b1", &mut all, "p1", thread, card, data).unwrap();
+    assert!(added && typed);
+    assert!(saved.pending_plan_start_choice());
+    saved
+}
+
+#[tokio::test]
+async fn a_nonce_retry_settles_the_saved_choice_not_the_replacement_text() {
+    let hub = hub();
+    let (thread, card) = plan_with_start_card(&hub);
+    let mut owner = hub.store.bot("b1").unwrap().unwrap().config;
+    owner.max_threads = Some(0);
+    hub.store.save_bot(&owner).unwrap();
+    let saved = save_unsettled_choice(&hub, &thread, &card);
+    let mut actor = hub.attach_bot_for_test(&thread.id);
+    let send = || super::super::thread::message(&hub, "b1", "p1", Some(&thread.id), "Not yet", &[], "choice");
+    for _ in 0..2 {
+        let retry = send().unwrap();
+        assert_eq!(retry["entry"]["id"], saved.id);
+        assert_eq!(retry["entry"]["data"]["text"], "1");
+        assert_eq!(retry["entry"]["data"]["status"], "sent");
+        assert_eq!(retry["entry"]["data"]["planStartChoice"]["outcome"], "applied");
+        assert!(retry["reopened"].is_null() && retry["queued"].is_null());
+    }
+    assert!(
+        std::iter::from_fn(|| actor.try_recv().ok())
+            .all(|cmd| { !matches!(cmd, Cmd::Send { .. } | Cmd::SendWhen { .. }) }),
+        "the saved choice is not replayed to the actor"
+    );
+    assert_eq!(hub.store.entry(&card).unwrap().data["selected"], "Start working");
+    assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().started.len(), 1);
+}
+
+#[tokio::test]
+async fn starting_work_and_answering_the_typed_choice_roll_back_together() {
+    let dir = std::env::temp_dir().join(format!("codync-plan-choice-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("test.db");
+    let identity = Identity::load_or_create(&dir).unwrap();
+    let hub = Hub::new(Store::open(&path).unwrap(), "test".into(), identity, "token".into(), 0);
+    let (thread, card) = plan_with_start_card(&hub);
+    let saved = save_unsettled_choice(&hub, &thread, &card);
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER refuse_work BEFORE UPDATE ON kv WHEN OLD.k = 'work.b1'
+         BEGIN SELECT RAISE(ABORT, 'fixture choice settlement failure'); END;",
+    )
+    .unwrap();
+
+    assert!(
+        format!("{:#}", start::restore_typed_choices(&hub).unwrap_err()).contains("fixture choice settlement failure")
+    );
+    assert!(hub.store.entry(&saved.id).unwrap().pending_plan_start_choice());
+    assert_eq!(hub.store.entry(&card).unwrap().data["status"], "pending");
+    assert!(plan_task(&hub.store, "b1", "p1").unwrap().started.is_empty());
+
+    db.execute_batch("DROP TRIGGER refuse_work;").unwrap();
+    start::restore_typed_choices(&hub).unwrap();
+    start::restore_typed_choices(&hub).unwrap();
+    assert_eq!(hub.store.entry(&card).unwrap().data["selected"], "Start working");
+    assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().started.len(), 1);
+    drop(db);
+    drop(hub);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn recovery_keeps_answered_cards_and_never_duplicates_their_work() {
+    let hub = hub();
+    let (thread, card) = plan_with_start_card(&hub);
+    let mut owner = hub.store.bot("b1").unwrap().unwrap().config;
+    owner.max_threads = Some(0);
+    hub.store.save_bot(&owner).unwrap();
+    let saved = save_unsettled_choice(&hub, &thread, &card);
+    let open = hub.store.entry(&card).unwrap();
+    start::answer(&hub, &open, "Start working").unwrap();
+    let done = hub.store.entry(&card).unwrap();
+    let before = plan_task(&hub.store, "b1", "p1").unwrap().started;
+    assert_eq!(before.len(), 1);
+
+    for _ in 0..2 {
+        start::restore_typed_choices(&hub).unwrap();
+        assert_eq!(hub.store.entry(&card).unwrap().rev, done.rev);
+        assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().started, before);
+        let receipt = hub.store.entry(&saved.id).unwrap();
+        assert_eq!(receipt.data["planStartChoice"]["outcome"], "applied");
+        assert_eq!(receipt.data["status"], "sent");
+    }
+}
+
+#[tokio::test]
+async fn recovery_does_not_answer_a_new_card_or_start_an_older_plan_version() {
+    let hub = hub();
+    let (thread, card) = plan_with_start_card(&hub);
+    let saved = save_unsettled_choice(&hub, &thread, &card);
+    // Another plan save was committed but hadn't yet expired the old card when the host stopped.
+    hub.store.save_plan(&thread.id, "New", "# New version", 2).unwrap();
+    start::restore_typed_choices(&hub).unwrap();
+    assert_eq!(hub.store.entry(&card).unwrap().data["status"], "pending");
+    hub.store.expire_pending().unwrap();
+    tools::call(&hub, &thread.id, tools::PROPOSE, &json!({})).unwrap();
+    let replacement = plan_task(&hub.store, "b1", "p1").unwrap().start_card.unwrap();
+    let mut actor = hub.attach_bot_for_test(&thread.id);
+
+    start::restore_typed_choices(&hub).unwrap();
+    hand_on_queued(&hub, &left_queued(&hub));
+    let response = super::super::thread::message(&hub, "b1", "p1", Some(&thread.id), "/start", &[], "choice").unwrap();
+    assert_eq!(response["entry"]["id"], saved.id);
+    assert_eq!(response["entry"]["data"]["status"], "failed");
+    assert_eq!(response["entry"]["data"]["planStartChoice"]["reason"], "target_changed");
+    assert_eq!(hub.store.entry(&replacement).unwrap().data["status"], "pending");
+    assert!(plan_task(&hub.store, "b1", "p1").unwrap().started.is_empty());
+    assert!(actor.try_recv().is_err());
+    assert!(
+        hub.store
+            .history(&thread.id, i64::MAX, 30)
+            .unwrap()
+            .iter()
+            .any(|entry| { entry.data["text"] == "Start Work choice not applied: the plan or work target changed." })
+    );
+}
+
+#[tokio::test]
+async fn recovery_leaves_an_expired_card_or_a_claim_without_a_receipt_unapplied() {
+    for (expired, reason) in [(true, "card_expired"), (false, "ambiguous")] {
+        let hub = hub();
+        let (thread, card) = plan_with_start_card(&hub);
+        let saved = save_unsettled_choice(&hub, &thread, &card);
+        if expired {
+            hub.store.expire_pending().unwrap();
+        } else {
+            tasks::change(&hub, "b1", |all| {
+                tasks::find(all, "p1")?.start_card = None;
+                Ok(())
+            })
+            .unwrap();
+        }
+        let current = hub.store.entry(&card).unwrap();
+        start::restore_typed_choices(&hub).unwrap();
+        assert_eq!(hub.store.entry(&card).unwrap().rev, current.rev);
+        assert!(plan_task(&hub.store, "b1", "p1").unwrap().started.is_empty());
+        let receipt = hub.store.entry(&saved.id).unwrap();
+        assert_eq!(receipt.data["planStartChoice"]["reason"], reason);
+        assert_eq!(receipt.data["status"], "failed");
+    }
+}
+
+#[tokio::test]
 async fn typed_start_applies_to_original_card_before_agent_can_replace_it() {
     use super::super::thread::{self, Author};
 
@@ -152,7 +332,7 @@ async fn a_stale_choice_cannot_answer_a_replacement_and_partial_text_is_feedback
     let hub = hub();
     let (plan_thread, original) = plan_with_start_card(&hub);
     let mut actor = hub.attach_bot_for_test(&plan_thread.id);
-    on_message(&hub, "b1", "p1", Some(&plan_thread.id), "1", "stale", |start_card| {
+    let stale = on_message(&hub, "b1", "p1", Some(&plan_thread.id), "1", "stale", |start_card| {
         assert_eq!(start_card, Some(original.as_str()));
         tools::call(&hub, &plan_thread.id, tools::SAVE, &json!({"text": "# Revised"}))?;
         tools::call(&hub, &plan_thread.id, tools::PROPOSE, &json!({}))?;
@@ -160,7 +340,9 @@ async fn a_stale_choice_cannot_answer_a_replacement_and_partial_text_is_feedback
         thread::send(&hub, "b1", "p1", "1", "stale", author, |_, _| Ok(()))
     })
     .unwrap();
-    assert!(matches!(actor.try_recv().unwrap(), Cmd::Send { .. }));
+    assert_eq!(stale["entry"]["data"]["status"], "failed");
+    assert_eq!(stale["entry"]["data"]["planStartChoice"]["reason"], "card_expired");
+    assert!(matches!(actor.try_recv().unwrap(), Cmd::SendWhen { .. }));
     let plan = plan_task(&hub.store, "b1", "p1").unwrap();
     let replacement = plan.start_card.unwrap();
     assert_eq!(plan.started, [] as [String; 0]);

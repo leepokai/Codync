@@ -375,7 +375,7 @@ pub(super) fn on_message(
             && hub
                 .store
                 .find_by_nonce(&thread, nonce)
-                .is_some_and(|e| e.pending_plan_feedback() == Some((bot, task_id)))
+                .is_some_and(|e| e.is_plan_start_choice() || e.pending_plan_feedback() == Some((bot, task_id)))
         {
             return send(None);
         }
@@ -387,7 +387,7 @@ pub(super) fn on_message(
         start::by_command(hub, bot, &task);
         return Ok(json!({"entry": entry, "reopened": false, "queued": false}));
     }
-    send(task.start_card.as_deref())
+    send(open_start_card(&hub.store, &task).as_ref().map(|card| card.id.as_str()))
 }
 
 /// The latest plan of plan task `task` of `bot`, or the version asked (`readPlan`): its text with every version listed.

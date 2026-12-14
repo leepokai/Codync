@@ -46,6 +46,7 @@ pub(super) const WAITING_CARD: &str = "(((kind = 'permission' AND json_extract(d
   OR (kind = 'notice' AND json_extract(data, '$.connectionRequest.status') = 'pending'))
   AND json_extract(data, '$.removed') IS NOT 1)";
 
+const PLAN_START_CHOICE: &str = "json_type(data, '$.planStartChoice') IS 'object'";
 const PLAN_FEEDBACK: &str = "json_type(data, '$.planFeedback') IS 'object'";
 const FEEDBACK_ATTEMPT: &str = "(json_extract(data, '$.planFeedbackSending') IS 1
   OR json_extract(data, '$.steering') IS 1)";
@@ -60,6 +61,14 @@ pub(crate) enum PlanFeedbackHandoff {
 }
 
 impl Entry {
+    pub(crate) fn is_plan_start_choice(&self) -> bool {
+        self.kind == EntryKind::User.as_str() && self.data["planStartChoice"].is_object()
+    }
+
+    pub(crate) fn pending_plan_start_choice(&self) -> bool {
+        self.is_plan_start_choice() && self.data["planStartChoice"]["outcome"] == "pending"
+    }
+
     pub(crate) fn is_plan_feedback(&self) -> bool {
         self.kind == EntryKind::User.as_str() && self.data["planFeedback"].is_object()
     }
@@ -735,12 +744,22 @@ impl Store {
         Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Ordinary messages the last host left queued, oldest first, excluding removed copies and typed plan feedback.
+    pub(crate) fn unrestored_plan_start_choices(&self) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE kind = 'user' AND {PLAN_START_CHOICE}
+              AND (json_extract(data, '$.planStartChoice.outcome') = 'pending' OR json_extract(data, '$.status') = 'queued')
+              ORDER BY seq"
+        ))?;
+        Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Ordinary queued messages, oldest first; decisions and plan feedback recover separately.
     pub fn queued_at_start(&self) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
             "SELECT {ENTRY_COLS} FROM entries WHERE kind = 'user' AND json_extract(data, '$.status') = 'queued'
-               AND {NOT_REMOVED} AND NOT {PLAN_FEEDBACK}
+               AND {NOT_REMOVED} AND NOT {PLAN_FEEDBACK} AND NOT {PLAN_START_CHOICE}
               ORDER BY seq"
         ))?;
         Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)

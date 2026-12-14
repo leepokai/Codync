@@ -32,9 +32,13 @@ impl Actor {
             Cmd::TaskAnswer { prompt, hops } => self.enqueue(Queued::TaskAnswer { prompt, hops }, done_tx).await,
             Cmd::Send { lane, entry_id, text } => self.on_send(lane, entry_id, text, done_tx).await,
             Cmd::SendWhen { lane, entry_id, text, ready } => {
-                // A failed task write drops the signal, not the message the mailbox already accepted.
                 let _ = ready.await;
-                self.on_send(lane, entry_id, text, done_tx).await;
+                if self.hub.store.entry(&entry_id).is_some_and(|entry| {
+                    entry.is_plan_start_choice() && !entry.pending_plan_start_choice() && entry.data["removed"] != true
+                }) {
+                    // Only the live send echoes the reply; it cannot answer one of the agent's cards.
+                    self.enqueue(Queued::User { lane, entry_id, text }, done_tx).await;
+                }
             }
             Cmd::Steer { entry_id } => self.steer(entry_id).await,
             Cmd::PeerGone { thread, data } => work::peer::told_gone(&self.hub, &self.cfg, &thread, data),

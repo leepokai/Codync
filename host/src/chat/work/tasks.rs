@@ -689,6 +689,10 @@ fn decode(json: &str) -> Vec<Task> {
 // ponytail: one lock for every bot's box; a lock per bot if boxes ever change often enough to wait on each other.
 pub(super) fn change<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Result<T>) -> Result<T> {
     let _g = hub.work.boxes.locked();
+    change_locked(hub, bot, change)
+}
+
+pub(super) fn change_locked<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Result<T>) -> Result<T> {
     let mut tasks = load(&hub.store, bot);
     let out = change(&mut tasks)?;
     hub.store.kv_set(&key(bot), &serde_json::to_string(&tasks)?)?;

@@ -89,7 +89,7 @@ pub(super) fn carry(store: &Store, task: &mut Task, thread: &str) {
     // thread's new session isn't asked for the report the old one owed.
     // ponytail: a waiting message's files stay behind (only their names go); move them to the new thread if users
     // miss them.
-    for entry in waiting(store, thread).into_iter().filter(|e| e.data["from"] != "host") {
+    for entry in waiting(store, thread).into_iter().filter(|e| e.data["from"] != "host" && !e.is_plan_start_choice()) {
         note(&mut task.notes, &carried(&entry.data));
     }
 }
@@ -214,11 +214,13 @@ pub(super) fn send(
         check(archived, &owner)
     })?;
     // Hold the box lock through mailbox acceptance so the dispatcher can't end the thread mid-send.
-    let mut accepted_choice = None;
-    let (entry, reopened, queued) = tasks::change(hub, bot, |tasks| {
+    let guard = hub.work.boxes.locked();
+    let mut saved_choice = None;
+    let mut release_choice = None;
+    let result = tasks::change_locked(hub, bot, |tasks| {
         let task = tasks::find(tasks, id)?;
         let mut thread = resolve_thread(&hub.store, task, expected)?;
-        // A duplicate returns the stored message; only still-pending feedback is offered again.
+        // Only pending feedback or a pending Host choice has work left on a nonce retry.
         // An app's `clientRequestId` deduplicates only within `external::KEPT_MS`.
         let sent = match author {
             Author::SavedFeedback { entry, .. } => Some(
@@ -258,24 +260,36 @@ pub(super) fn send(
             super::plan::start::save_reply(hub, bot, tasks, id, &thread, card, data)?
         } else {
             let (entry, added) = messages::save_once(hub, &thread, data)?;
-            (entry, added, None)
+            (entry, added, false)
         };
         if !added {
             return Ok((entry, None, None));
         }
-        if let Some(choice) = choice {
+        if choice {
+            saved_choice = Some(entry.clone());
             let (release, ready) = oneshot::channel();
+            release_choice = Some(release);
             messages::hand_on_when(hub, &thread, &entry, Some(ready))?;
-            accepted_choice = Some((choice, release));
         } else {
             hand_on(hub, &thread, &entry)?;
         }
         let reopened = finish_reopen(hub, &owner, tasks, id, reopening)?;
         Ok((entry, Some(reopened), Some(queued)))
-    })?;
-    // The mailbox took the message, but the actor waits while the choice takes the box lock again.
-    if let Some((choice, release)) = accepted_choice {
-        choice.apply(hub, bot, id);
+    });
+    if result.is_err()
+        && let Some(entry) = saved_choice
+    {
+        super::plan::start::reject_typed_choice(hub, &entry);
+    }
+    drop(guard);
+    let (mut entry, reopened, queued) = result?;
+    if !matches!(author, Author::App(_))
+        && entry.pending_plan_start_choice()
+        && super::plan::start::choice_belongs_to(&entry, bot, id)
+    {
+        entry = super::plan::start::apply_typed_choice(hub, &entry, release_choice.is_some())?;
+    }
+    if let Some(release) = release_choice {
         let _ = release.send(());
     }
     if reopened == Some(true) {

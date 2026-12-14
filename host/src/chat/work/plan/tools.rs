@@ -3,6 +3,7 @@
 
 use super::start::{self, Part};
 use super::{Kind, MAX_PLAN, Refused, refuse, tasks};
+use crate::LockExt;
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::store::{BotConfig, EntryKind, Lane, now_ms};
@@ -95,7 +96,10 @@ fn save(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result<Value> {
     let heading = text.lines().find_map(|l| l.trim().strip_prefix('#').map(|h| h.trim_start_matches('#').trim()));
     let title = args["title"].as_str().map(str::trim).filter(|t| !t.is_empty()).or(heading).unwrap_or(&task.title);
     let title: String = title.chars().take(super::MAX_TITLE).collect();
-    let plan = hub.store.save_plan(&cfg.id, &title, text, now_ms())?;
+    let plan = {
+        let _g = hub.emit_lock.locked();
+        hub.store.save_plan(&cfg.id, &title, text, now_ms())?
+    };
     let data = json!({"text": format!("Plan saved · v{} · {title}", plan.version), "planDoc": {"version": plan.version, "title": title}});
     hub.add_entry(&Lane::main(&cfg.id), EntryKind::Notice, hub.store.live_turn(&cfg.id), &data);
     if let Some(card) = task.start_card.as_deref() {

@@ -146,8 +146,9 @@ the card's press (`respondDecision`, or the option typed) and `/start`, both the
   starts over is told it again.
 - **Copy**: `copy_of` holds the user's folder when the agent works on a copy (`setup.cwd` is the copy).
 - **Start card**: `start_card` holds the last start card's entry id. Whether it is still open is read from the card
-  itself (`plan::open_start_card`): a host restart expires the card without the plan hearing of it
-  (`plan_work_answered` `restart`), and the plan then reads open, not Needs you, and may propose again.
+  itself (`plan::open_start_card`): a host restart expires an unanswered card without the plan hearing of it
+  (`plan_work_answered` `restart`), and the plan then reads open, not Needs you, and may propose again. A safely pending
+  typed choice is settled before this expiry.
 
 ### Seats, dispatch and status
 
@@ -377,6 +378,11 @@ theirs (`users`).
 - `/start` in a plan thread: `plan::on_message`, first in `work::thread::message`; anywhere else it reaches the agent.
 - The start and open cards are decision cards (`data.planStart`, `data.planOpen`) answered through `respondDecision`,
   which hands them to `plan::start::answer`.
+- A typed option is saved with the exact Start Work card, plan version, owner and work target. The Host settles
+  that receipt in the same transaction that answers the card and creates any linked work. A restart or a nonce
+  retry can settle an untouched choice only for that same valid card; it does not send the saved text to the agent.
+  An already recorded answer is kept. An expired card, changed target, or uncertain settlement leaves a failed
+  receipt and a notice, not new work. Older entries without a choice receipt keep their existing behavior.
 - Feedback that ends a start card saves the message, expires that exact card, and clears the plan's pointer in one
   SQLite transaction. The host records its plan task and thread with the message. Retrying the same nonce offers the
   original entry again only while it is still waiting for delivery, and host startup offers those entries again
@@ -447,6 +453,7 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 | `plan_work_proposed` | `version`, `parts` |
 | `plan_work_proposal_refused` | `reason` (`card_open`: ordinary or unclassified refusal; `stale_card_after_feedback`: the pending Start Work card predates this active turn's sent, marked feedback for the plan) |
 | `plan_work_answered` | `outcome` (`started`, `not_yet`, `changes`, `superseded`, `stopped`, `restart`) |
+| `plan_start_choice_unapplied` | `reason` (`card_expired`, `target_changed`, `ambiguous`, `handoff_failed`); no text or IDs |
 | `plan_work_started` | `via` (`card`, `command`), `threads`, `version` |
 | `plan_viewed` (iOS, Android, desktop) | `version` |
 | `plan_link_opened` (iOS, Android) | `to` (`working`, `plan`), `stacked` |

@@ -130,8 +130,10 @@ if a turn, session setup or tracked background work was active, or a failed reop
 leaves the user's edits alone. Even after a successful close of a failed reopen, a process with a nonempty snapshot
 must retire before another reopen. If background work holds it, it restores the files at close and waits to stop;
 sessions already open can still be used. If that process later exits on its own while idle, it retries only failed
-files still in the state the failed restore left them in. It skips files whose state could not be checked. The next
-launch takes its own snapshot.
+files still in the state the failed restore left them in; it skips files whose state could not be checked. Overlapping
+active runs share the first baseline for each locked path. If only retries hold a path, a new launch keeps that baseline
+only when the path still matches a retry's guard. Otherwise the launch snapshots the current contents, and the old
+retries can no longer put the previous contents back.
 
 `sandbox::restore` posts a notice naming the files put back and an error notice naming any it couldn't put back.
 A side question's notices stay out of sessions (`side: true`). The snapshot can't tell the agent's writes from changes

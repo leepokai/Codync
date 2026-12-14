@@ -438,9 +438,12 @@ impl App {
                     s.restore_send_files();
                     if let Some(sent) = &mut s.sending {
                         sent.receipt = None;
-                        sent.nonce = sent.nonce().to_owned();
+                        if let Some(fresh) = sent.fresh_nonce.take()
+                            && let Some(nonce) = fresh.sent()
+                        {
+                            nonce.clone_into(&mut sent.nonce);
+                        }
                         sent.removed_on = None;
-                        sent.fresh_nonce = None;
                     }
                 }
                 _ => {}

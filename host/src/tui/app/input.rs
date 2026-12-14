@@ -5,6 +5,7 @@ use ratatui::layout::Position;
 use serde_json::json;
 use std::time::Instant;
 
+use super::super::net::SendMode;
 use super::editor::move_line;
 use super::{
     After, App, Click, Confirm, ConfirmAct, Editor, Field, Focus, Goto, GroupField, Kind, Mark, NewBotField, Overlay,
@@ -169,7 +170,7 @@ impl App {
                     body["pasted"] = json!(pasted);
                 }
                 let after = After::Sent { key: key.clone(), nonce: nonce.clone(), epoch: self.mirror_epoch };
-                let task = self.send_message(body, files.clone(), after);
+                let task = self.send_message(SendMode::Normal, body, files.clone(), after);
                 let receipt = if self.send_receipt_ready && self.replay_sends.is_none() {
                     super::SendReceiptCheck::Direct(self.send_receipt_connection)
                 } else {

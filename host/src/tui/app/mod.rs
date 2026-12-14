@@ -83,7 +83,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::manage::Shell;
-use super::net::Client;
+use super::net::{Client, SendMode};
 
 /// How long a failed read receipt waits before it is sent again.
 const READ_RETRY: Duration = Duration::from_secs(5);
@@ -501,15 +501,19 @@ impl App {
         Some(connection)
     }
 
-    /// `send` `body`, with `files` uploaded first when there are any; to an older host as `call` maps it.
+    /// Send `body`, after uploading any `files`.
     pub(in crate::tui) fn send_message(
         &self,
+        mode: SendMode,
         body: Value,
         files: Vec<std::path::PathBuf>,
         after: After,
     ) -> tokio::task::AbortHandle {
-        let (_, body) = super::net::old_host::outgoing(&self.host_version, "send", body);
-        self.client.spawn_send(body, files, after, self.tx.clone())
+        let body = match mode {
+            SendMode::Normal => super::net::old_host::outgoing(&self.host_version, "send", body).1,
+            SendMode::ThreadRetry => body,
+        };
+        self.client.spawn_send(mode, body, files, after, self.tx.clone())
     }
 
     // ---------- derived ----------

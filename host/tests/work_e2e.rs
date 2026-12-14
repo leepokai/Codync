@@ -2436,6 +2436,9 @@ async fn expected_task_thread_rejects_writes_to_a_replaced_thread() {
     assert_eq!(answer["error"], "\"Move\" changed threads: refresh the task before writing to it");
     assert_eq!(upload_answer["error"], answer["error"]);
     assert_eq!((saved, delivered, file.exists(), readable), (0, 0, false, false));
+    assert_eq!(host.refused("sendToExpectedThread", message.clone()).await, answer["error"]);
+    assert_eq!(host.refused("uploadToExpectedThread", chunk.clone()).await, answer["error"]);
+    assert!(!file.exists());
 
     chunk["expectedThreadId"] = current["thread"].clone();
     chunk["done"] = json!(false);
@@ -2443,7 +2446,7 @@ async fn expected_task_thread_rejects_writes_to_a_replaced_thread() {
     chunk["offset"] = json!(2);
     chunk["data"] = json!("IQ==");
     chunk["done"] = json!(true);
-    assert_eq!(host.call("upload", chunk).await["attachment"]["id"], upload);
+    assert_eq!(host.call("uploadToExpectedThread", chunk).await["attachment"]["id"], upload);
     assert_eq!(host.call("readUpload", read).await["data"], "aGkh");
 
     let matching = "message for the current thread";
@@ -2451,7 +2454,7 @@ async fn expected_task_thread_rejects_writes_to_a_replaced_thread() {
     message["attachments"] = json!([upload]);
     message["expectedThreadId"] = current["thread"].clone();
     let written = host.call("send", message.clone()).await;
-    let again = host.call("send", message.clone()).await;
+    let again = host.call("sendToExpectedThread", message.clone()).await;
     assert_eq!(written["entry"]["botId"], current["thread"]);
     assert_eq!(again["entry"]["id"], written["entry"]["id"]);
     assert!(again["reopened"].is_null() && again["queued"].is_null());
@@ -2487,6 +2490,8 @@ async fn expected_task_thread_requires_a_nonempty_id_and_a_task_request() {
     let done = task(&host, &bot, "Quick", "done").await;
     let send = json!({"botId": bot, "taskId": done["id"], "text": "invalid target"});
     let upload = thread_upload(&bot, &done, "invalid.txt");
+    assert_eq!(host.refused("sendToExpectedThread", send.clone()).await, "`expectedThreadId` is required");
+    assert_eq!(host.refused("uploadToExpectedThread", upload.clone()).await, "`expectedThreadId` is required");
     for (method, body) in [("send", send), ("upload", upload)] {
         for malformed in [Value::Null, json!(4), json!(false), json!([]), json!({}), json!(""), json!("  ")] {
             let mut body = body.clone();

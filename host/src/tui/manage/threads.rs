@@ -19,7 +19,7 @@ use super::super::app::{
     is_shared,
 };
 use super::super::l10n::tr;
-use super::super::net::artifacts::ArtifactTo;
+use super::super::net::{SendMode, artifacts::ArtifactTo};
 use super::scroll::up_from_end;
 use super::{Fields, Input, Reply, Submit, ctrl, open_browser};
 use crate::analytics::reported::{Link, Reported};
@@ -100,6 +100,7 @@ impl ThreadNavigationBlock {
 }
 
 struct ThreadReceipt {
+    thread: String,
     seq: i64,
     id: String,
     checking: Cell<Option<u64>>,
@@ -125,6 +126,10 @@ fn send_row(row: &Entry) -> bool {
 }
 
 impl ThreadSend {
+    fn confirmation_thread(&self) -> &str {
+        self.receipt.as_ref().map_or(&self.thread, |receipt| &receipt.thread)
+    }
+
     fn matches(&self, row: &Entry) -> bool {
         let same_row = |receipt: &ThreadReceipt| row.seq == receipt.seq && row.id == receipt.id;
         send_row(row)
@@ -462,7 +467,7 @@ impl App {
         {
             return true;
         }
-        if sent.thread == s.thread {
+        if receipt.thread == s.thread {
             return receipt.checking.get().is_some_and(|c| self.thread_read_connection() == Some(c));
         }
         self.check_thread_receipt(s, sent, receipt);
@@ -478,7 +483,7 @@ impl App {
             receipt.checking.set(Some(connection));
             self.sheet(
                 "history",
-                json!({"botId": sent.thread, "beforeSeq": receipt.seq.saturating_add(1), "limit": 1}),
+                json!({"botId": receipt.thread, "beforeSeq": receipt.seq.saturating_add(1), "limit": 1}),
                 Reply::ThreadSendChecked { request: sent.request, epoch: self.mirror_epoch(), connection },
             );
         }
@@ -517,7 +522,7 @@ impl App {
         let row = match entries {
             Some([]) => None,
             Some([value]) => match Entry::parse(value) {
-                Some((thread, row)) if thread == sent.thread && row.seq <= receipt.seq => Some(row),
+                Some((thread, row)) if thread == receipt.thread && row.seq <= receipt.seq => Some(row),
                 _ => return,
             },
             _ => return,
@@ -526,7 +531,7 @@ impl App {
         if !self.send_receipts.accept_rpc_revision(connection, revision) {
             return;
         }
-        if row.as_ref().is_some_and(|row| sent.matches(row) && self.thread_entries.agrees_with(&sent.thread, row)) {
+        if row.as_ref().is_some_and(|row| sent.matches(row) && self.thread_entries.agrees_with(&receipt.thread, row)) {
             sheet.finish_send();
         } else {
             sent.receipt = None;
@@ -593,7 +598,7 @@ impl App {
             for overlay in &mut self.overlays {
                 if let Overlay::Thread(s) = overlay
                     && let Some(sent) = &s.sending
-                    && (sent.thread == thread || s.thread == thread)
+                    && (sent.confirmation_thread() == thread || s.thread == thread)
                     && sent.matches(&row)
                     && !sent.receipt.as_ref().and_then(|r| r.await_stream.get()).is_some_and(|(connection, rev)| {
                         read_connection == Some(connection)
@@ -675,8 +680,8 @@ impl App {
         if let Some((thread, row)) = delivered
             && let Some(sent) = &mut s.sending
         {
-            sent.thread = thread;
             sent.receipt = Some(ThreadReceipt {
+                thread,
                 seq: row.seq,
                 id: row.id,
                 checking: Cell::default(),
@@ -688,7 +693,7 @@ impl App {
                     && self
                         .thread_entries
                         .0
-                        .get(&sent.thread)
+                        .get(sent.confirmation_thread())
                         .and_then(|rows| rows.get(&row.seq))
                         .is_some_and(|(_, held)| sent.matches(held))
                 {
@@ -722,32 +727,32 @@ impl App {
             self.flash("Sending…");
             return;
         }
-        let nonce = s
-            .sending
-            .as_ref()
-            .filter(|sent| {
-                sent.text.trim() == text
-                    && sent.returned_files == s.files.len()
-                    && sent.files == s.files
-                    && sent.uploaded == s.uploaded
-            })
-            .map_or_else(|| Uuid::new_v4().to_string(), |sent| sent.nonce.clone());
+        let retry = s.sending.as_ref().filter(|sent| {
+            sent.text.trim() == text
+                && sent.returned_files == s.files.len()
+                && sent.files == s.files
+                && sent.uploaded == s.uploaded
+        });
+        let (thread, nonce, mode) = match retry {
+            Some(sent) => (sent.thread.clone(), sent.nonce.clone(), SendMode::ThreadRetry),
+            None => (s.thread.clone(), Uuid::new_v4().to_string(), SendMode::Normal),
+        };
         let mut body =
-            json!({"botId": s.bot, "taskId": s.task, "expectedThreadId": s.thread, "text": text, "clientNonce": nonce});
+            json!({"botId": s.bot, "taskId": s.task, "expectedThreadId": thread, "text": text, "clientNonce": nonce});
         if !s.uploaded.is_empty() {
             body["attachments"] = crate::tui::app::upload_ids(Some(&s.uploaded)).into();
         }
         let files = std::mem::take(&mut s.files);
         let request = Uuid::new_v4();
         let after = After::Sheet(Reply::ThreadSent { request, epoch: self.mirror_epoch(), connection });
-        let task = self.send_message(body, files.clone(), after);
+        let task = self.send_message(mode, body, files.clone(), after);
         s.sending = Some(Box::new(ThreadSend {
             text: s.draft.text.clone(),
             files,
             uploaded: s.uploaded.clone(),
             returned_files: 0,
             nonce,
-            thread: s.thread.clone(),
+            thread,
             request,
             receipt: None,
             task: Some(task),
@@ -1255,6 +1260,13 @@ mod tests {
         ]}}))
     }
 
+    fn move_task(app: &mut App) {
+        let Msg::Event(mut moved) = writable_task() else { unreachable!() };
+        moved["bot"]["work"][0]["thread"] = "thread-2".into();
+        app.on_msg(Msg::Event(moved));
+        assert_eq!(sheet(app).thread, "thread-2");
+    }
+
     fn open_draft(app: &mut App, text: &str, file: PathBuf) {
         app.on_msg(writable_task());
         let mut thread = ThreadSheet::new("a".into(), "1".into(), "thread-1".into());
@@ -1432,10 +1444,121 @@ mod tests {
         app.on_key(KeyEvent::from(KeyCode::Enter));
         let request = next_request(&mut requests).await;
         let (headers, body) = request.split_once("\r\n\r\n").expect("a request");
-        assert!(headers.starts_with("POST /api/send "));
+        assert!(headers.starts_with("POST /api/sendToExpectedThread "));
         let body = serde_json::from_str::<Value>(body).unwrap();
         assert_eq!(body["expectedThreadId"], "thread-1");
         assert_eq!(body["clientNonce"], sent["entry"]["data"]["clientNonce"]);
+    }
+
+    #[tokio::test]
+    async fn an_unconfirmed_thread_retry_keeps_its_target_and_nonce_after_the_task_moves() {
+        let mut app = test_app();
+        hello(&mut app);
+        let file = std::env::temp_dir().join(format!("codync-thread-{}.txt", Uuid::new_v4()));
+        tokio::fs::write(&file, vec![b'x'; 384 * 1024 + 1]).await.unwrap();
+        open_draft(&mut app, "sent text", file.clone());
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        let original = delivery(&app);
+        app.on_msg(Msg::Reply(send_reply(&app), Err("lost response".into())));
+        assert!(sheet(&app).sending.as_ref().unwrap().receipt.is_none());
+        move_task(&mut app);
+
+        let (url, mut requests) = recording_host().await;
+        app.client = crate::tui::net::Client::new(&url, Some("test"));
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        for _ in 0..2 {
+            let request = next_request(&mut requests).await;
+            let (headers, body) = request.split_once("\r\n\r\n").unwrap();
+            let body = serde_json::from_str::<Value>(body).unwrap();
+            assert_eq!(body["expectedThreadId"], "thread-1");
+            assert!(headers.starts_with("POST /api/uploadToExpectedThread "));
+        }
+        let request = next_request(&mut requests).await;
+        let (headers, body) = request.split_once("\r\n\r\n").unwrap();
+        assert!(headers.starts_with("POST /api/sendToExpectedThread "));
+        let body = serde_json::from_str::<Value>(body).unwrap();
+        assert_eq!(body["expectedThreadId"], "thread-1");
+        assert_eq!(body["clientNonce"], original["entry"]["data"]["clientNonce"]);
+        assert_eq!(body["attachments"].as_array().unwrap().len(), 1);
+
+        app.on_msg(Msg::Reply(send_reply(&app), Err("changed threads".into())));
+        assert_eq!(sheet(&app).draft.text, "sent text");
+        assert_eq!(sheet(&app).files, std::slice::from_ref(&file));
+        app.on_paste(" with edits");
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        for _ in 0..2 {
+            let request = next_request(&mut requests).await;
+            assert!(request.starts_with("POST /api/upload "));
+            assert!(request.contains(r#""expectedThreadId":"thread-2""#));
+        }
+        let request = next_request(&mut requests).await;
+        let (headers, body) = request.split_once("\r\n\r\n").unwrap();
+        assert!(headers.starts_with("POST /api/send "));
+        let body = serde_json::from_str::<Value>(body).unwrap();
+        assert_eq!(body["expectedThreadId"], "thread-2");
+        assert_eq!(body["text"], "sent text with edits");
+        assert_ne!(body["clientNonce"], original["entry"]["data"]["clientNonce"]);
+        tokio::fs::remove_file(file).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_legacy_host_refuses_an_unconfirmed_retry_without_losing_the_draft() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (seen, mut requests) = tokio::sync::mpsc::unbounded_channel();
+        let router = Router::new().route(
+            "/api/{method}",
+            post(move |axum::extract::Path(method): axum::extract::Path<String>| {
+                seen.send(method).unwrap();
+                async { (StatusCode::NOT_FOUND, Json(json!({"error": "unknown method"}))) }
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        let file = std::env::temp_dir().join(format!("codync-thread-{}.txt", Uuid::new_v4()));
+        tokio::fs::write(&file, b"draft file").await.unwrap();
+        for (files, method) in [(vec![], "sendToExpectedThread"), (vec![file.clone()], "uploadToExpectedThread")] {
+            let (tx, mut messages) = tokio::sync::mpsc::unbounded_channel();
+            let mut app = App::new(test_app().client, tx, url.clone());
+            hello(&mut app);
+            open_draft(&mut app, "sent text", file.clone());
+            let Some(Overlay::Thread(thread)) = app.overlays.last_mut() else { panic!("no thread") };
+            thread.files.clone_from(&files);
+            app.on_key(KeyEvent::from(KeyCode::Enter));
+            app.on_msg(Msg::Reply(send_reply(&app), Err("lost response".into())));
+            let nonce = sheet(&app).sending.as_ref().unwrap().nonce.clone();
+            app.client = crate::tui::net::Client::new(&url, Some("test"));
+            // The sheet still shows the old thread, so its snapshot proves nothing about the host's target.
+            app.on_key(KeyEvent::from(KeyCode::Enter));
+            assert_eq!(next_request(&mut requests).await, method);
+            let refused = tokio::time::timeout(Duration::from_secs(5), messages.recv()).await.unwrap().unwrap();
+            app.on_msg(refused);
+            assert!(requests.try_recv().is_err(), "never fall back to an unguarded method");
+            assert_eq!(app.hint.as_ref().unwrap().0, "Update the host to retry safely. Your draft was kept.");
+            assert_eq!(sheet(&app).draft.text, "sent text");
+            assert_eq!(sheet(&app).files, files);
+            assert_eq!(sheet(&app).sending.as_ref().unwrap().nonce, nonce);
+            assert!(!sheet(&app).send_in_flight());
+        }
+        tokio::fs::remove_file(file).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_reply_from_the_thread_a_legacy_host_actually_wrote_to_still_confirms_delivery() {
+        let mut app = test_app();
+        hello(&mut app);
+        open_draft(&mut app, "sent text", PathBuf::from("original.txt"));
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        let mut delivered = delivery(&app);
+        move_task(&mut app);
+        delivered["entry"]["botId"] = "thread-2".into();
+        app.on_msg(Msg::Reply(send_reply(&app), Ok(delivered.clone())));
+        let sent = sheet(&app).sending.as_ref().unwrap();
+        assert_eq!(sent.thread, "thread-1", "the receipt does not change the original target");
+        assert_eq!(sent.confirmation_thread(), "thread-2");
+        stream_thread_entry(&mut app, &delivered["entry"]);
+        assert!(sheet(&app).sending.is_none());
+        assert!(sheet(&app).draft.text.is_empty() && sheet(&app).files.is_empty());
     }
 
     #[tokio::test]
@@ -1457,10 +1580,7 @@ mod tests {
         let (connection, _) = receipts.begin_request();
         app.on_msg(Msg::Connected { since: 30, connection, send_receipts: receipts });
         hello(&mut app);
-        let Msg::Event(mut moved) = writable_task() else { unreachable!() };
-        moved["bot"]["work"][0]["thread"] = "thread-2".into();
-        app.on_msg(Msg::Event(moved));
-        assert_eq!(sheet(&app).thread, "thread-2");
+        move_task(&mut app);
 
         let (url, mut requests) = recording_host().await;
         app.client = crate::tui::net::Client::new(&url, Some("test"));

@@ -23,6 +23,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+pub(crate) const SEND_TO_EXPECTED_THREAD: &str = "sendToExpectedThread";
+pub(crate) const UPLOAD_TO_EXPECTED_THREAD: &str = "uploadToExpectedThread";
+
 pub fn router(hub: Arc<Hub>) -> Router {
     Router::new()
         .route("/health", get(health))
@@ -177,7 +180,7 @@ async fn statusline(
 
 async fn command(
     State(hub): State<Arc<Hub>>,
-    Path(method): Path<String>,
+    Path(requested): Path<String>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     body: Bytes,
@@ -194,10 +197,19 @@ async fn command(
         serde_json::from_slice(&body).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("invalid JSON: {e}")))?
     };
     let body = match sandboxed {
-        Some(grant) => scoped(&grant, &method, body)?,
+        Some(grant) => scoped(&grant, &requested, body)?,
         None => body,
     };
-    dispatch(&hub, &Caller::Local, &method, body).await.map(Json).map_err(|e| {
+    // Strict names make an older host refuse instead of silently ignoring the target.
+    let method = match requested.as_str() {
+        SEND_TO_EXPECTED_THREAD => "send",
+        UPLOAD_TO_EXPECTED_THREAD => "upload",
+        method => method,
+    };
+    if method != requested && body.get("expectedThreadId").is_none() {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "`expectedThreadId` is required".into()));
+    }
+    dispatch(&hub, &Caller::Local, method, body).await.map(Json).map_err(|e| {
         let (status, message) = error_status(&e);
         ApiError(status, message)
     })

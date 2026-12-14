@@ -15,6 +15,12 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use super::app::{After, Msg, SendReceipts};
 use super::manage::Reply;
+use crate::api::{SEND_TO_EXPECTED_THREAD, UPLOAD_TO_EXPECTED_THREAD};
+
+pub(in crate::tui) enum SendMode {
+    Normal,
+    ThreadRetry,
+}
 
 /// Methods that start an agent or download something: they can take minutes.
 const SLOW: [&str; 10] = [
@@ -122,6 +128,12 @@ impl Client {
         if status == reqwest::StatusCode::UNAUTHORIZED && self.token.is_none() {
             return Err(token_refused());
         }
+        if status == reqwest::StatusCode::NOT_FOUND
+            && matches!(method, SEND_TO_EXPECTED_THREAD | UPLOAD_TO_EXPECTED_THREAD)
+        {
+            tracing::warn!(reason = "unsupported_host", "thread retry refused");
+            return Err("Update the host to retry safely. Your draft was kept.".into());
+        }
         let ok = status.is_success();
         let v: Value = res.json().await.unwrap_or(Value::Null);
         if ok { Ok(v) } else { Err(v["error"].as_str().unwrap_or("The host refused that.").to_owned()) }
@@ -210,8 +222,9 @@ impl Client {
 
     /// Uploads `files` in 384 KiB chunks (under the channel's message limit, like the apps), then sends
     /// `body` with them attached; a `taskId` in it puts them in that task's thread. The reply comes back as `Msg::Reply(after, …)`.
-    pub fn spawn_send(
+    pub(super) fn spawn_send(
         &self,
+        mode: SendMode,
         mut body: Value,
         files: Vec<PathBuf>,
         after: After,
@@ -221,6 +234,10 @@ impl Client {
         const CHUNK: usize = 384 * 1024;
         const MAX: u64 = 100 * 1024 * 1024;
         let c = self.clone();
+        let (send_method, upload_method) = match mode {
+            SendMode::Normal => ("send", "upload"),
+            SendMode::ThreadRetry => (SEND_TO_EXPECTED_THREAD, UPLOAD_TO_EXPECTED_THREAD),
+        };
         tokio::spawn(async move {
             let upload = async {
                 let mut ids = Vec::new();
@@ -241,7 +258,7 @@ impl Client {
                         if let Some(thread) = body.get("expectedThreadId") {
                             part["expectedThreadId"] = thread.clone();
                         }
-                        c.call("upload", &part).await?;
+                        c.call(upload_method, &part).await?;
                         if done {
                             break;
                         }
@@ -255,7 +272,7 @@ impl Client {
                 if !all.is_empty() {
                     body["attachments"] = all.into();
                 }
-                c.call("send", &body).await
+                c.call(send_method, &body).await
             };
             let _ = tx.send(Msg::Reply(after, upload.await));
         })

@@ -18,6 +18,7 @@ mod workflows;
 pub(crate) use events::CATCH_UP_PER_BOT;
 pub use events::{events_stream, term_events};
 pub use http::router;
+pub(crate) use http::{SEND_TO_EXPECTED_THREAD, UPLOAD_TO_EXPECTED_THREAD};
 
 use crate::api::devices::{Caller, Forbidden};
 use crate::hub::Hub;

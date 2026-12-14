@@ -556,24 +556,22 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn lock_repairs(actor: &Actor) -> Vec<serde_json::Value> {
-        actor
+    fn assert_lock_repairs(actor: &Actor, reason: &str, expected: &[(usize, usize)]) {
+        let events: Vec<_> = actor
             .hub
             .analytics
             .take_events()
             .into_iter()
             .filter(|event| event["event"] == "sandbox_lock_restored")
-            .collect()
-    }
-
-    #[cfg(unix)]
-    fn assert_lock_repair(actor: &Actor, reason: &str) {
-        let events = lock_repairs(actor);
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0]["properties"]["count"], 1);
-        assert_eq!(events[0]["properties"]["failed"], 0);
-        assert_eq!(events[0]["properties"]["backend"], codync_sandbox::backend().as_str());
-        assert_eq!(events[0]["properties"]["reason"], reason);
+            .collect();
+        assert_eq!(events.len(), expected.len());
+        for (event, &(restored, failed)) in events.iter().zip(expected) {
+            let properties = &event["properties"];
+            assert_eq!(properties["count"], restored);
+            assert_eq!(properties["failed"], failed);
+            assert_eq!(properties["backend"], codync_sandbox::backend().as_str());
+            assert_eq!(properties["reason"], reason);
+        }
     }
 
     #[cfg(unix)]
@@ -599,7 +597,7 @@ mod tests {
 
             assert!(actor.conn.is_none());
             assert_eq!(fs::read_to_string(&locked).unwrap(), USER_SETTINGS);
-            assert_lock_repair(actor, "turn_ended");
+            assert_lock_repairs(actor, "turn_ended", &[(1, 0)]);
             let entries = actor.hub.store.history(&actor.cfg.id, i64::MAX, 10).unwrap();
             let notices: Vec<_> = entries
                 .iter()
@@ -632,7 +630,7 @@ mod tests {
 
             assert!(actor.conn.is_none());
             assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
-            assert_lock_repair(actor, reason);
+            assert_lock_repairs(actor, reason, &[(1, 0)]);
             fs::remove_dir_all(locked.parent().unwrap()).unwrap();
         }
     }
@@ -659,7 +657,7 @@ mod tests {
         assert_eq!(actor.session_id.as_deref(), Some(SID), "the saved session remains available for a retry");
         assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
         assert!(actor.retire_unprepared_reopen().await);
-        assert_lock_repair(actor, "failed_reopen");
+        assert_lock_repairs(actor, "failed_reopen", &[(1, 0)]);
         fs::remove_dir_all(locked.parent().unwrap()).unwrap();
     }
 
@@ -675,7 +673,7 @@ mod tests {
         assert!(actor.conn.is_none(), "the repaired reopen must not leave a reusable guarded process");
         assert_eq!(actor.session_id.as_deref(), Some(SID));
         assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
-        assert_lock_repair(actor, "failed_reopen");
+        assert_lock_repairs(actor, "failed_reopen", &[(1, 0)]);
 
         fs::write(&locked, USER_SETTINGS).unwrap();
         fixture.release_search_path();
@@ -686,7 +684,7 @@ mod tests {
         assert!(actor.retire_unprepared_reopen().await);
         assert!(actor.conn.is_none());
         assert_eq!(fs::read_to_string(&locked).unwrap(), USER_SETTINGS);
-        assert_lock_repair(actor, "failed_reopen");
+        assert_lock_repairs(actor, "failed_reopen", &[(1, 0)]);
         fs::remove_dir_all(locked.parent().unwrap()).unwrap();
     }
 
@@ -723,7 +721,6 @@ mod tests {
         assert!(!actor.retire_unprepared_reopen().await);
         assert!(actor.runs_in_background());
         assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS, "repair even when the process stays");
-        assert_lock_repair(actor, "failed_reopen");
         actor.set_session(Some("other"), Some("not loaded"));
         for slot in [None, Some("other")] {
             let error = actor.ensure_turn_session(slot).await.unwrap_err();
@@ -742,7 +739,7 @@ mod tests {
         assert!(actor.conn.is_none());
         assert!(!actor.runs_in_background(), "the completion was applied before retirement");
         assert_eq!(fs::read_to_string(&locked).unwrap(), SAVED_SETTINGS);
-        assert_lock_repair(actor, "failed_reopen");
+        assert_lock_repairs(actor, "failed_reopen", &[(1, 0), (1, 0)]);
         fs::remove_dir_all(locked.parent().unwrap()).unwrap();
     }
 
@@ -755,7 +752,6 @@ mod tests {
         actor.on_incoming(Some(work_started())).await;
         fs::write(&locked, ACTIVE_SETTINGS).unwrap();
         assert!(!actor.retire_unprepared_reopen().await);
-        assert_lock_repair(actor, "failed_reopen");
 
         actor.on_incoming(Some(work_completed())).await;
         assert!(!actor.runs_in_background());
@@ -763,7 +759,7 @@ mod tests {
         actor.on_incoming(Some(Incoming::Closed { stderr_tail: String::new() })).await;
         assert!(actor.conn.is_none());
         assert_eq!(fs::read_to_string(&locked).unwrap(), USER_SETTINGS);
-        assert_eq!(lock_repairs(actor), [] as [serde_json::Value; 0]);
+        assert_lock_repairs(actor, "failed_reopen", &[(1, 0)]);
         fs::remove_dir_all(locked.parent().unwrap()).unwrap();
     }
 
@@ -807,10 +803,6 @@ mod tests {
         assert_eq!(fs::read_to_string(&settings).unwrap(), SAVED_SETTINGS);
         assert_eq!(fs::read_to_string(&appearance).unwrap(), ACTIVE_SETTINGS);
         assert_eq!(fs::read_to_string(&repaired).unwrap(), ACTIVE_SETTINGS);
-        let events = lock_repairs(actor);
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0]["properties"]["count"], 1);
-        assert_eq!(events[0]["properties"]["failed"], 2);
 
         actor.on_incoming(Some(work_completed())).await;
         assert!(!actor.runs_in_background());
@@ -820,7 +812,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&settings).unwrap(), USER_SETTINGS);
         assert_eq!(fs::read_to_string(&appearance).unwrap(), SAVED_SETTINGS);
         assert_eq!(fs::read_to_string(&repaired).unwrap(), USER_SETTINGS);
-        assert_lock_repair(actor, "failed_reopen");
+        assert_lock_repairs(actor, "failed_reopen", &[(1, 2), (1, 0)]);
         fs::remove_dir_all(root).unwrap();
     }
 

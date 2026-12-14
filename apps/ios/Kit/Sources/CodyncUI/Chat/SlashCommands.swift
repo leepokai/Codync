@@ -231,9 +231,11 @@ enum SlashCommands {
     /// group has none. Fast mode isn't one: the model panel and the bot's settings set it.
     private static func builtIn(_ bot: Bot, plans: Bool) -> [SlashCommand] {
         if bot.isGroup { return [] }
-        // A host command: one read-only question from the chat so far; a group has no single chat to ask about.
+        // A host command: one read-only question from the chat so far, in the OS sandbox; a group has no single chat to
+        // ask about. Where no sandbox holds the bot's agent, the row says why (the host's words, as on every client).
         let side = SlashCommand(name: "side", icon: "questionmark.circle", title: "Side question",
-                                detail: "Ask one question about the chat so far, without tools or a new turn", action: .side)
+                                detail: bot.sideUnavailable ?? "Ask one question about the chat so far, read only, without a new turn",
+                                action: .side)
         // The bot menu's New session, typed: no confirm, typing it is the ask.
         let newSession = SlashCommand(name: "new", icon: "arrow.counterclockwise", title: "New session",
                                       detail: "Start over with a fresh context; the messages above stay in the chat", action: .newSession)

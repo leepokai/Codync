@@ -25,6 +25,21 @@ pub fn job_meta(system: &str, env: Map<String, Value>, model: Option<String>) ->
     json!({"systemPrompt": system, "claudeCode": {"options": options}})
 }
 
+/// The `_meta` of a side question's session: [`job_meta`] with Claude Code's own tools (the session's permission mode
+/// says which ask) and its own sandbox off, since the app's OS sandbox holds the whole process
+/// ([`crate::footprint::claude_sandbox_off`]).
+pub fn side_meta(system: &str, env: Map<String, Value>, model: Option<String>) -> Value {
+    let mut meta = job_meta(system, env, model);
+    let options = &mut meta["claudeCode"]["options"];
+    if let Some(options) = options.as_object_mut() {
+        options.remove("tools");
+    }
+    let mut settings = json!({});
+    crate::footprint::claude_sandbox_off(&mut settings);
+    options["settings"] = settings;
+    meta
+}
+
 /// Closes Claude Code's own messaging between separate sessions of one computer, in a session's `settings`: this one
 /// drops what other sessions send it and can't list them. Messaging its own subagents (`SendMessage`) stays.
 /// <https://code.claude.com/docs/en/cross-session-messaging#turn-off-cross-session-messaging>
@@ -90,6 +105,21 @@ pub(super) fn reports_tasks(init: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_side_session_keeps_claudes_tools_with_its_own_sandbox_off_and_nothing_kept() {
+        let meta = side_meta("Answer.", Map::new(), Some("haiku".into()));
+        let options = &meta["claudeCode"]["options"];
+        assert!(options.get("tools").is_none(), "its own tools: {options}");
+        assert_eq!(options["settings"], json!({"sandbox": {"enabled": false}}));
+        assert_eq!((options["persistSession"].clone(), options["model"].clone()), (json!(false), json!("haiku")));
+        assert_eq!(options["settingSources"], json!([]));
+        assert_eq!(
+            job_meta("Answer.", Map::new(), None)["claudeCode"]["options"]["tools"],
+            json!([]),
+            "jobs have none"
+        );
+    }
 
     #[test]
     fn instructions_and_options_go_where_the_adapter_reads_them() {

@@ -127,6 +127,8 @@ data class Bot(
     val resting: List<Resting> = emptyList(),
     /** The `/` commands of the agent it runs on now. Empty from an older host, and for a group. */
     val agentCommands: List<AgentCommand> = emptyList(),
+    /** Why side questions (`/side`) don't run for it on this computer (no OS sandbox holds its agent); null where they do. */
+    val sideUnavailable: String? = null,
     /** What it keeps running on the computer. Empty from an older host, and for a group. */
     val devServers: List<DevServer> = emptyList(),
     /** Its box ([WorkTask]): every live or waiting task in dispatch order, then the ones ended in the last day. Empty from a host before the box, and for a group. */

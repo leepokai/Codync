@@ -1,21 +1,24 @@
 import CodyncKit
 import Foundation
 
-enum ThreadSendEvidence {
-    case history, live
+enum ThreadSendEvidence: Equatable {
+    case history
+    case live(thread: String, entryId: String, revision: Int64)
 }
 
 /// Writing to a task's thread: its messages are entries of the thread's transcript (`threadEntries`), never a chat's.
 extension BotStore {
-    func putThreadEntry(_ entry: Entry, thread: String) {
+    @discardableResult
+    func putThreadEntry(_ entry: Entry, thread: String) -> Bool {
         var rows = threadEntries[thread] ?? []
         if let index = rows.firstIndex(where: { $0.id == entry.id }) {
-            guard entry.rev >= rows[index].rev else { return }
+            guard entry.rev >= rows[index].rev else { return false }
             rows[index] = entry
         } else {
             rows.append(entry)
         }
         threadEntries[thread] = rows.sorted { ($0.seq, $0.id) < ($1.seq, $1.id) }
+        return true
     }
 
     /// History can replace the bubble, not the retry payload.
@@ -30,17 +33,30 @@ extension BotStore {
     }
 
     func receiveLiveThreadEntry(_ entry: Entry, thread: String) {
-        putThreadEntry(entry, thread: thread)
-        guard entry.botId == thread, let nonce = entry.threadReceiptNonce,
-              let rows = threadEntries[thread],
-              rows.contains(where: { $0.id == entry.id && $0.botId == thread && $0.threadReceiptNonce == nonce }),
-              let local = rows.first(where: { $0.id == Entry.localId(nonce) && $0.botId == thread }) else { return }
+        guard entry.botId == thread, putThreadEntry(entry, thread: thread) else { return }
+        if entry.data.removed == true {
+            revokeLiveThreadReceipt(for: entry)
+            return
+        }
+        guard let nonce = entry.threadReceiptNonce,
+              let local = threadEntries[thread]?.first(where: { $0.id == Entry.localId(nonce) && $0.botId == thread }) else { return }
+        if case let .live(owner, _, revision) = threadSendEvidence[nonce], owner == thread, revision > entry.rev { return }
         if local.data.status == "sending" {
             // Keep the retry copy if a reset overtakes the outstanding send reply.
-            threadSendEvidence[nonce] = .live
+            threadSendEvidence[nonce] = .live(thread: thread, entryId: entry.id, revision: entry.rev)
         } else {
             confirmThreadSend(local, nonce: nonce)
         }
+    }
+
+    private func revokeLiveThreadReceipt(for entry: Entry) {
+        // Removals can omit the nonce; the ledger keeps the identity even if the transcript was pruned.
+        guard let nonce = threadSendEvidence.first(where: { _, evidence in
+            guard case let .live(thread, id, revision) = evidence else { return false }
+            return thread == entry.botId && id == entry.id && revision <= entry.rev
+        })?.key else { return }
+        threadSendEvidence[nonce] = nil
+        captureAnalytics(.threadSendReceiptRevoked)
     }
 
     func dropThreadEntry(_ id: String, thread: String) {
@@ -114,7 +130,7 @@ extension BotStore {
     }
 
     private func confirmLiveThreadReceipt(_ local: Entry, nonce: String) -> Bool {
-        guard threadSendEvidence[nonce] == .live else { return false }
+        guard case let .live(thread, _, _) = threadSendEvidence[nonce], thread == local.botId else { return false }
         confirmThreadSend(local, nonce: nonce)
         return true
     }

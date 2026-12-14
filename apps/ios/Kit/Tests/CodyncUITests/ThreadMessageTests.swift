@@ -140,6 +140,60 @@ private func aLateThreadReplyCannotConfirmAnEntryLostToRestore(_ reconnect: Thre
     #expect(store.composerDraft(for: thread.draftKey) == "New draft")
 }
 
+private enum LiveThreadRemoval: CaseIterable, Sendable {
+    case sameEntry, withoutNonceAfterPrune, stale, staleAfterPrune, otherEntry, otherThread, wrongOwner, successfulReply
+}
+
+@MainActor @Test(arguments: LiveThreadRemoval.allCases)
+private func aFailedThreadSendKeepsItsRetryCopyWhenItsLiveReceiptIsRemoved(_ removal: LiveThreadRemoval) async throws {
+    let (store, fake, suite) = await threadStore()
+    defer { store.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+
+    let nonce = "original"
+    let file = OutgoingFile(name: "report.bin", data: Data([1, 2, 3]))
+    let epoch = store.threadHistoryEpoch
+    let accepted = #"{"id":"accepted","seq":2,"botId":"thread-1","rev":5,"kind":"user","turn":1,"data":{"text":"Original","clientNonce":"original"},"createdAt":1,"updatedAt":1}"#
+    await fake.holdNextThreadSend()
+    store.send("Original", to: thread, files: [file], nonce: nonce)
+    try #require(await until { await fake.hasHeldThreadSend })
+    await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(accepted)}"#)
+    try #require(await until { store.rev == 5 })
+    #expect(store.threadEntries[thread.threadId]?.mergingThreadEntries([]).threadTranscript.rest.map(\.id) == ["accepted"])
+    #expect(store.outgoingFiles[nonce]?.map(\.id) == [file.id])
+
+    if removal == .withoutNonceAfterPrune || removal == .staleAfterPrune {
+        await fake.emit(#"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":6,"work":[]}}"#)
+        try #require(await until { store.threadEntries[thread.threadId]?.map(\.id) == [Entry.localId(nonce)] })
+    }
+    let eventThread = removal == .otherThread ? "thread-2" : thread.threadId
+    let owner = removal == .wrongOwner ? "thread-2" : eventThread
+    let id = removal == .otherEntry ? "unrelated" : "accepted"
+    let rev = removal == .stale || removal == .staleAfterPrune ? 4 : 7
+    let data = removal == .withoutNonceAfterPrune ? #"{"removed":true}"# : #"{"removed":true,"clientNonce":"original"}"#
+    await fake.emit(#"{"type":"threadEntry","thread":"\#(eventThread)","entry":{"id":"\#(id)","seq":2,"botId":"\#(owner)","rev":\#(rev),"kind":"user","turn":1,"data":\#(data),"createdAt":1,"updatedAt":2}}"#)
+    await fake.emit(#"{"type":"threadEntry","thread":"marker","entry":{"id":"marker","seq":1,"botId":"marker","rev":8,"kind":"agent","turn":1,"data":{},"createdAt":1,"updatedAt":1}}"#)
+    try #require(await until { store.rev == 8 })
+    #expect(store.threadHistoryEpoch == epoch)
+
+    await fake.answerThreadSend(removal == .successfulReply ? #"{"entry":\#(accepted)}"# : "{}")
+    if removal == .sameEntry || removal == .withoutNonceAfterPrune {
+        try #require(await until { store.threadEntries[thread.threadId]?.last?.data.status == "failed" })
+        let shown = store.threadEntries[thread.threadId]?.mergingThreadEntries([]).threadTranscript.rest
+        let failed = try #require(shown?.first)
+        #expect(shown?.map(\.id) == [Entry.localId(nonce)])
+        #expect(failed.data.text == "Original")
+        #expect(failed.data.clientNonce == nonce)
+        #expect(store.outgoingFiles[nonce]?.map(\.id) == [file.id])
+        #expect(store.outgoingFiles[nonce]?.map(\.data) == [file.data])
+    } else {
+        try #require(await until { store.outgoingFiles[nonce] == nil })
+        let shown = store.threadEntries[thread.threadId]?.mergingThreadEntries([]).threadTranscript.rest
+        let hidden = removal == .successfulReply || removal == .staleAfterPrune
+        #expect(shown?.map(\.id) == (hidden ? [] : ["accepted"]))
+        #expect(store.lastError == nil)
+    }
+}
+
 @MainActor @Test(arguments: [false, true])
 func historyShowingAThreadSendWithoutAReplyKeepsItsRetryCopy(untilLive: Bool) async throws {
     var events: [AnalyticsEvent] = []

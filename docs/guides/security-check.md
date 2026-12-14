@@ -146,10 +146,10 @@ when nobody holds it. `setup --recreate` starts it over from nothing, for exampl
 
 **Its disk** (100 GiB). Each PR's copy is `/home/pr/work/<worktree folder name>`, and its `node_modules` and `target`
 stay between runs. `review-issue-pr` deletes a PR's copy once its review is over (merged, sent back, or replied to:
-`untrusted-vm.py remove pr-<N>`); one it keeps for a rerun, or a PR closed before that, goes with `prune`: every `run`
+`untrusted-vm.py remove pr-<N>`, which leaves the copy to `prune` while the VM is stopped); one it keeps for a rerun, or a PR closed before that, goes with `prune`: every `run`
 and the daily cleanup (under the lock, before stopping the VM) delete the copies not synced or run for 7 days
-(`prune --days N`, by the copy folder's time, which each sync and run sets) and empty the shared npm or cargo cache
-once it is past 10 GiB (`--cache-gib G`). `prune --dry-run` only lists what it would delete and how much. All of it
+(`prune --days N`, by the copy folder's time, which each sync and run sets) and empty a shared cache (npm, cargo,
+`~/.cache`) once it is past 10 GiB (`--cache-gib G`). `prune --dry-run` only lists what it would delete and how much. All of it
 runs in the VM as `pr`, and only a folder directly in `/home/pr/work` with a name `untrusted-vm.py` makes is deleted
 (a symlink there is never followed).
 

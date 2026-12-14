@@ -189,6 +189,9 @@ while the PR's head is unchanged: after a push it would replay the old head's ch
 | `approve_mac` | An outside PR's walk needs this Mac (the iPhone simulator, the macOS app, the full tier's native checks); everything else ran in the VM | Show the maintainer the whole diff and the VM's results and ask on a decision card whether its code may run on this Mac. Only on a yes, rerun with `runOnMac: [{number: N, head: <full sha read>}]`. The worktree is kept, and the rerun continues it (its earlier fixes, unpushed) instead of stopping on it as leftover work. |
 | `unfinished` | The head moved (new commits nobody security-checked), an earlier worktree holds our unpushed work, after-code-change didn't merge it (e2e failing, a question for the maintainer, a gate still failing), or a step didn't finish | Report it to the maintainer. The worktree is kept (stop its `npm run dev`). A moved head gets a fresh run, never a resumed one. |
 
+An outside PR's copy in the `codync-untrusted` VM is deleted once it ends `merged`, `changes` or `reply` (a reviewed
+PR is over): `python3 -I tools/untrusted-vm.py remove pr-<N>` ([its disk](security-check.md#running-outside-code)).
+
 Fork CI runs are approved only for the head that was security-checked, or for a commit we pushed on top of it:
 `pr-gate.py --approve-ci <sha>` pins the gate to that commit, approves its waiting runs, and exits 4 for any other
 head (exit codes: 0 ready, 1 settled but not ready, 2 not settled, 3 a GitHub call failed). Greptile reviews each

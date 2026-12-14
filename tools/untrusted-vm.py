@@ -14,10 +14,11 @@ python3 -I tools/untrusted-vm.py desktop-e2e <worktree> [spec ...]
                                                        the sandbox's own local cloud when it changes cloud/)
 python3 -I tools/untrusted-vm.py prune [--days N] [--cache-gib G] [--dry-run]
                                                        deletes copies not synced or run in N days (default 7) and
-                                                       empties the npm or cargo cache once it is past G GiB (10);
+                                                       empties the npm, cargo or ~/.cache cache past G GiB (10);
                                                        every `run` prunes first, the daily cleanup before stopping
 python3 -I tools/untrusted-vm.py remove <worktree | copy name>
                                                        deletes one pull request's copy, once its review is over
+                                                       (a stopped VM keeps it for a later prune)
 python3 -I tools/untrusted-vm.py stop | delete         stops or deletes the VM
 
 Run it from the main checkout (`-I`: no module from the current folder), never from the pull request's worktree,
@@ -51,6 +52,8 @@ CACHES = {
     "npm": ("/home/pr/.npm", "/home/pr/.npm/_cacache"),
     "cargo": ("/home/pr/.cargo/registry /home/pr/.cargo/git",
               "/home/pr/.cargo/registry/cache /home/pr/.cargo/registry/src /home/pr/.cargo/git"),
+    # Electron's download, node-gyp's headers and whatever else a PR's tools cache (models, browsers).
+    "~/.cache": ("/home/pr/.cache", "/home/pr/.cache/*"),
 }
 # The environment the PR's code gets: nothing from the Mac or from the VM's admin user.
 PR_ENV = {

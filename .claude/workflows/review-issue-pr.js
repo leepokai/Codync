@@ -471,7 +471,8 @@ for (const [i, it] of items.entries()) {
   const ran = !outside(it, sec) ? 'our own: on this Mac'
     : approvedForMac(it, sec) ? 'outside: on this Mac, approved by the maintainer after reading the diff'
       : `outside: only in the codync-untrusted VM${runOnMac.has(it.number) ? ' (the approval was for another head)' : ''}`
-  if (untrusted(it, sec) && result.confirm && VM_COPY_DONE.has(result.outcome)) await removeVmCopy(it)
+  // outside, not untrusted: a PR approved for this Mac on a rerun still has the copy its first review made.
+  if (outside(it, sec) && result.confirm && VM_COPY_DONE.has(result.outcome)) await removeVmCopy(it).catch(() => null)
   results.push({ item: label(it), plan, security: sec, ranOn: ran, next: NEXT[result.outcome], ...result })
   log(`${label(it)}: ${result.outcome}`)
 }

@@ -266,11 +266,13 @@ check(!/`python3 tools\//.test(x.prompts['confirm:pr#60']) && x.prompts['confirm
 check(!x.prompts['confirm:pr#60'].includes('--is-ancestor'), 'only an approved rerun continues an earlier worktree')
 x = await run('pr 61', { ...pr, 'security:': { ...clean, facts: { ...facts, external: false } } })
 check(x.passed['after-code-change'].untrusted === undefined && !x.prompts['confirm:pr#61'].includes('untrusted-vm.py') && x.results[0].ranOn.startsWith('our own'), 'our own PR keeps the local flow')
+check(!x.ran('vm-copy:'), 'our own PR has no VM copy to remove')
 x = await run('pr 62', { ...pr, 'security:': { ...clean, facts: { ...facts, external: undefined } } })
 check(x.passed['after-code-change'].untrusted === true, 'an author nobody named counts as outside')
 x = await run({ items: 'pr 63', runOnMac: [{ number: 63, head }] }, pr)
 check(x.passed['after-code-change'].untrusted === undefined && !x.prompts['confirm:pr#63'].includes('untrusted-vm.py') && x.results[0].ranOn.includes('approved by the maintainer'), 'an approved outside PR runs on this Mac, and the report says the maintainer approved')
 check(x.prompts['confirm:pr#63'].includes(`merge-base --is-ancestor ${head} HEAD`), 'an approved rerun continues the earlier VM review\'s worktree instead of stopping on it as leftover work')
+check(x.ran('vm-copy:pr#63'), 'a PR approved for this Mac still drops the VM copy its first review made')
 // The approval is for the head the maintainer read: a commit pushed after it runs in the VM again.
 x = await run({ items: 'pr 66', runOnMac: [{ number: 66, head: 'b'.repeat(40) }] }, pr)
 check(x.passed['after-code-change'].untrusted === true && x.prompts['confirm:pr#66'].includes('untrusted-vm.py run') && x.results[0].ranOn.includes('VM'), `an approval of another head doesn't cover this one: ${x.results[0].ranOn}`)

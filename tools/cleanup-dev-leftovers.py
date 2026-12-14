@@ -670,16 +670,26 @@ def clean_lima(r, busy):
             print(f"keep the Lima VM {name}: its lock is {why}")
             continue
         # Its CPU and memory stay as they were set.
-        prune = "prune old pull request copies in, then " if len(lima_commands(name)) > 1 else ""
+        prune = "prune old pull request copies in, then " if lima_prune(name) else ""
         r.do(f"{prune}stop the Lima VM {name}: no session holds its lock",
-             lambda n=name, k=lock: with_lock(k, lambda: [run(argv) for argv in lima_commands(n)], busy))
+             lambda n=name, k=lock: with_lock(k, lambda: stop_lima(r, n), busy))
 
 
-def lima_commands(name):
-    """What stopping the VM `name` runs under its lock: the untrusted VM first deletes the pull requests' copies unused
-    for a week (tools/untrusted-vm.py prune), so its disk doesn't fill up."""
-    prune = [[sys.executable, "-I", str(HERE / "tools" / "untrusted-vm.py"), "prune", "--locked"]]
-    return [*(prune if name == "codync-untrusted" else []), ["limactl", "stop", name]]
+def lima_prune(name):
+    """What the VM `name` runs before it stops: the untrusted VM deletes the pull requests' copies unused for a week
+    (tools/untrusted-vm.py prune), so its disk doesn't fill up. It already holds the VM's lock."""
+    return [sys.executable, "-I", str(HERE / "tools" / "untrusted-vm.py"), "prune", "--locked"] if name == "codync-untrusted" else None
+
+
+def stop_lima(r, name):
+    """Prunes (a failure is reported, and the VM still stops), then stops the VM."""
+    prune = lima_prune(name)
+    if prune:
+        done = run(prune, check=False)
+        print(done.stdout.strip())
+        if done.returncode:
+            r.fail(f"prune {name}", (done.stderr or done.stdout).strip())
+    run(["limactl", "stop", name])
 
 
 def answers(port):

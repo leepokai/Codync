@@ -113,9 +113,13 @@ pub enum Event {
     PlanWorkStarted,
     /// A `/side` question ran off to the side (`chat::side`).
     SideAsked,
-    /// A `/side` question ended: the throwaway agent answered, the harness can't run without tools, or it failed.
+    /// A `/side` question ended: the side agent answered, a card it asked about expired, or it failed.
     SideAnswered,
-    /// A plan thread's agent started in the OS sandbox (`sandbox`): its kind (`plan`), backend and support.
+    /// A `/side` question wasn't run: the OS sandbox doesn't hold its agent here (`reason`).
+    SideUnavailable,
+    /// A side question's approval card was shown or ended (`card`).
+    SideCard,
+    /// An agent started in the OS sandbox (`sandbox`): its kind (`plan`, `side`), backend and support.
     SandboxStarted,
     /// An agent's sandbox couldn't be set up, so its turn didn't start: the kind and the failure's category.
     SandboxStartFailed,
@@ -672,6 +676,8 @@ impl Event {
             Self::PlanWorkStarted => "plan_work_started",
             Self::SideAsked => "side_asked",
             Self::SideAnswered => "side_answered",
+            Self::SideUnavailable => "side_unavailable",
+            Self::SideCard => "side_card",
             Self::SandboxStarted => "sandbox_started",
             Self::SandboxStartFailed => "sandbox_start_failed",
             Self::SandboxLockRestored => "sandbox_lock_restored",

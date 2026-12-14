@@ -46,7 +46,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub use env::EnvFilter;
-pub use locks::Snapshot;
+pub use locks::{Restored, Snapshot};
 pub use policy::{Network, Policy, temp_folders};
 
 /// How much of a [`Policy`] this computer's kernel can enforce.
@@ -210,7 +210,7 @@ impl Guard {
 
     /// Puts back the locked paths the tree changed, where the kernel couldn't block it; returns them. Call it after
     /// each unit of work and when the tree exits.
-    pub fn restore_locked(&self) -> Vec<PathBuf> {
+    pub fn restore_locked(&self) -> Restored {
         self.snapshot.restore()
     }
 }

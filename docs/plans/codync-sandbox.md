@@ -126,12 +126,20 @@ own job holds the container, so stopping the agent ends both). There the line is
 the policy and the agent's command line go in its launch environment (`CODYNC_SANDBOX_POLICY`,
 `CODYNC_SANDBOX_COMMAND`, taken out again by the helper): `cmd` can't quote JSON, and a policy can be longer than a
 `cmd` line may be (8191 characters). The helper runs the command line with `cmd` inside the container, as the host
-runs any agent's (`codync_agent::shell::line`). The host keeps the `Snapshot` of the locked paths and restores them
-after each turn and when the agent exits (Linux and Windows). The agent's own command line, not the helper's, is what
-Turbo and dev servers are read off (`Conn.command`).
+runs any agent's (`codync_agent::shell::line`). The agent's own command line, not the helper's, is what Turbo and dev
+servers are read off (`Conn.command`). The host keeps the `Snapshot` of the
+locked paths and restores them after each turn and when the agent exits (Linux and Windows), and then says so in the chat
+(`sandbox::restore`: a notice naming the files, and an error notice naming any it couldn't put back; `side: true` for a side question's). Known limit, accepted by the
+owner (2026-12-14): the restore compares with the snapshot, not who wrote, so a change the user or another agent made
+to one of those files while the sandboxed agent ran (a plan thread's turn, a side question waiting on a card) is undone
+too; the notice says so. macOS (Seatbelt refuses those writes) never restores.
 
-**`Profile`** (`host/src/sandbox/`): `Off`, or `PlanReadOnly` for a plan thread on a computer whose probe is usable.
-The policy:
+**`Profile`** (`host/src/sandbox/`): `Off`, `PlanReadOnly` for a plan thread on a computer whose probe is usable, or
+`SideReadOnly` (`Profile::side`) for a [side question](../features/marketplace.md#commands): the same policy in the
+bot's own folder. A side question's agent starts through `chat::oneshot` with the same steps as a thread's
+(`sandbox::ready`: `prepare`, then the lock snapshot; `wrap_command`; `sandbox::restore` once it ends), in the bot's own
+permission mode, and its requests are approval cards the user answers (`chat/side/cards.rs`); where `unavailable_for`
+gives a reason, side questions don't run and the bot carries that reason (`sideUnavailable`). The policy:
 
 - writable: temp folders + the agent's state folders (from its footprint, or the login profile's folder when one is
   in use); nothing of the user's;
@@ -260,8 +268,8 @@ mode and its `save_plan` goes through as in any thread; without the sandbox it s
 answers): rows on [Antigravity](../upstream-agents/antigravity.md).
 
 **Analytics** ([events](../reference/analytics-events.md)): `sandbox_started` (`kind`: `plan`; `agent`, `backend`,
-`support`), `sandbox_start_failed` (`failure`), `sandbox_lock_restored` (`count`; Linux and Windows); the Antigravity
-`save_plan` bug: `plan_saved` by agent, and its *Bug fixes* insight.
+`support`), `sandbox_start_failed` (`failure`), `sandbox_lock_restored` (`count`, `failed`; Linux and Windows); the
+Antigravity `save_plan` bug: `plan_saved` by agent, and its *Bug fixes* insight.
 
 **Tests**: unit tests for the policy builder, the scoped token and which plan threads the sandbox holds; the crate's
 escape tests on macOS and both Ubuntu VMs; the `agent-upstream` `plan` scenario, which allows every card the agent
@@ -295,7 +303,9 @@ sandbox could stop the write:
   folder its location when a folder above it is denied, though, even one revealed for reading: it starts in `C:\`,
   and relative paths miss (`cmd` and the process's own folder are fine). So on Windows the sandbox doesn't hold a plan
   working inside Codync's data folder (a bot's own folder; `sandbox::unavailable_for`), and such a plan gets the answer
-  it gets without the sandbox: "give it a project folder to plan in" (measured).
+  it gets without the sandbox: "give it a project folder to plan in" (measured). Side questions run in the bot's own
+  folder, so on Windows they say the sandbox can't hold that folder (`sideUnavailable`, `Folder`), as before Windows
+  had the sandbox (not measured in the VM).
 - **No links inside the sandbox**: hard links, symlinks and junctions can't be made, even in writable folders, so
   tools that link (pnpm, `npm link`, a package manager's junctioned `node_modules`) fail under a sandboxed bot. The
   Sandbox section says so on Windows, from the probe's gaps (part 3).

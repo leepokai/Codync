@@ -71,6 +71,9 @@ impl Hub {
         if !cfg.is_group() {
             // The commands of the agent the bot runs on now: a fallback's while it answers.
             v["agentCommands"] = json!(crate::agent::bot::agent_commands(&self.store, cfg, rt.agent(cfg)));
+            // Why side questions don't run for it on this computer (no OS sandbox holds its agent): every client shows
+            // it on `/side`. Absent where they run.
+            v["sideUnavailable"] = crate::chat::side::unavailable(cfg).into();
             // How it stands to what shows it outside its chat (a Live Activity, an ongoing notification, a tray):
             // the chat's status with its work in the background, as the pushes say it.
             let (status, started_at) = crate::chat::work::outside(self, cfg, &rt);

@@ -9,10 +9,12 @@ mod policy;
 mod run;
 mod token;
 
+use crate::hub::Hub;
 use crate::store::BotConfig;
 use anyhow::{Result, bail};
-use codync_sandbox::{Policy, Support};
+use codync_sandbox::{Policy, Snapshot, Support};
 use std::path::Path;
+use std::sync::Arc;
 
 pub(crate) use policy::build;
 pub(crate) use run::{RUN_ARG, run_args};
@@ -25,6 +27,8 @@ pub(crate) enum Profile {
     Off,
     /// A plan thread: nothing writable but the temp folders and the agent's own state.
     PlanReadOnly,
+    /// A side question (`chat::side`): the same read-only policy, in the bot's own folder.
+    SideReadOnly,
 }
 
 impl Profile {
@@ -40,15 +44,126 @@ impl Profile {
             Self::Off
         }
     }
+
+    /// The `kind` its analytics events carry.
+    pub(crate) fn kind(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::PlanReadOnly => "plan",
+            Self::SideReadOnly => "side",
+        }
+    }
 }
 
-/// Readies a sandboxed start of plan thread `cfg`'s agent: adds to its launch environment `env` what
-/// turns its own sandbox off, and returns the policy. Fails, so the turn doesn't start, where the sandbox can't run.
+/// A sandboxed start, readied ([`ready`]): the policy the agent's command runs under, and the locked paths its
+/// sandbox can't block (Linux), put back after each turn and when it ends ([`restore`]).
+pub(crate) struct Ready {
+    pub(crate) policy: Policy,
+    pub(crate) locks: Arc<Snapshot>,
+}
+
+/// Readies a sandboxed start of `cfg`'s agent under `profile` (not [`Profile::Off`]): [`prepare`], then a snapshot of
+/// what it locks. A failure is reported (`sandbox_start_failed`) and the agent doesn't start.
+pub(crate) fn ready(
+    hub: &Hub,
+    profile: Profile,
+    cfg: &BotConfig,
+    env: &mut Vec<(String, String)>,
+    original: Option<&Path>,
+) -> Result<Ready> {
+    let ready = prepare(cfg, env, original).and_then(|policy| {
+        let locks = codync_sandbox::snapshot_locked(&policy).map_err(anyhow::Error::from)?;
+        Ok(Ready { policy, locks: Arc::new(locks) })
+    });
+    ready.inspect_err(|e| crate::analytics::sandbox_failed(hub, profile, e))
+}
+
+/// What a sandboxed agent ran for: where the notice that something was put back goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Ran {
+    /// A thread's turn: the notice is in its chat.
+    Thread,
+    /// A side question (`chat::side`): in its bot's chat, kept out of every session (`side: true`).
+    Side,
+}
+
+/// Puts back `locks` (from [`ready`]), reports what the agent of bot `bot` had changed (count only), and tells the
+/// user in `bot`'s chat which files went back, and which couldn't. Only where the kernel can't block those writes
+/// (Linux): a change the user or another agent made to one of them meanwhile is undone too, which the notice says.
+pub(crate) async fn restore(hub: &Hub, bot: &str, locks: Arc<Snapshot>, ran: Ran) {
+    if locks.is_empty() {
+        return;
+    }
+    let restored = tokio::task::spawn_blocking(move || locks.restore()).await.unwrap_or_default();
+    if restored.is_empty() {
+        return;
+    }
+    tracing::warn!(
+        bot,
+        put_back = restored.put_back.len(),
+        failed = restored.failed.len(),
+        "a sandboxed agent changed locked files"
+    );
+    crate::analytics::sandbox_lock_restored(hub, restored.put_back.len(), restored.failed.len());
+    for data in notices(&restored, dirs::home_dir().as_deref(), ran) {
+        hub.add_entry(&crate::store::Lane::main(bot), crate::store::EntryKind::Notice, hub.store.live_turn(bot), &data);
+    }
+}
+
+/// Files a notice of [`restore`] names at most; the rest are counted.
+const NAMED: usize = 5;
+
+/// The chat notices for what [`restore`] found: the files put back (info), and those it couldn't put back (error),
+/// each named under `home` as `~`. A side question's (`ran`) stay out of every session (`side: true`).
+fn notices(restored: &codync_sandbox::Restored, home: Option<&Path>, ran: Ran) -> Vec<serde_json::Value> {
+    use crate::agent::bot::NoticeStyle;
+    let back = (!restored.put_back.is_empty()).then(|| {
+        let files = if restored.put_back.len() == 1 { "a settings file" } else { "settings files" };
+        let text = format!(
+            "The sandbox put back {files} the agent changed, which runs outside the sandbox later: {}. A change you \
+             or another agent made to them while it ran was undone too.",
+            named(&restored.put_back, home)
+        );
+        (text, NoticeStyle::Info)
+    });
+    let failed = (!restored.failed.is_empty()).then(|| {
+        let text = format!(
+            "The sandbox couldn't put back what the agent changed in {}, which runs outside the sandbox later. Check \
+             them before the agent or another program reads them.",
+            named(&restored.failed, home)
+        );
+        (text, NoticeStyle::Error)
+    });
+    back.into_iter()
+        .chain(failed)
+        .map(|(text, style)| {
+            let mut data = serde_json::json!({"text": text, "style": style});
+            if ran == Ran::Side {
+                data["side"] = true.into();
+            }
+            data
+        })
+        .collect()
+}
+
+/// `paths` joined, under `home` as `~`, at most [`NAMED`] of them and then a count of the rest.
+fn named(paths: &[std::path::PathBuf], home: Option<&Path>) -> String {
+    let name = |p: &std::path::PathBuf| match home.and_then(|h| p.strip_prefix(h).ok()) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => p.display().to_string(),
+    };
+    let mut names: Vec<String> = paths.iter().take(NAMED).map(name).collect();
+    if paths.len() > NAMED {
+        names.push(format!("{} more", paths.len() - NAMED));
+    }
+    names.join(", ")
+}
+
+/// Readies a sandboxed start of `cfg`'s agent: adds to its launch environment `env` what turns its own sandbox off,
+/// and returns the policy. Fails, so the agent doesn't start, where the sandbox can't run.
 pub(crate) fn prepare(cfg: &BotConfig, env: &mut Vec<(String, String)>, original: Option<&Path>) -> Result<Policy> {
     if let Support::Unsupported(reason) = support() {
-        bail!(
-            "This computer can't run the sandbox that holds a plan thread read only ({reason}), so its turn didn't start."
-        );
+        bail!("This computer can't run the sandbox that holds the agent read only ({reason}), so it didn't start.");
     }
     let npm = policy::npm_cache();
     if let Err(e) = std::fs::create_dir_all(&npm) {
@@ -69,7 +184,7 @@ pub(crate) fn prepare(cfg: &BotConfig, env: &mut Vec<(String, String)>, original
     }
     // A login profile's folders (its `CODEX_HOME`) aren't known before its launch environment: checked again here.
     if let Some(reason) = inside_writable(Path::new(&cfg.cwd), &policy.writable) {
-        bail!("The sandbox can't hold this plan thread read only ({reason}), so its turn didn't start.");
+        bail!("The sandbox can't hold the agent read only here ({reason}), so it didn't start.");
     }
     Ok(policy)
 }
@@ -103,7 +218,7 @@ pub(crate) fn reader(cfg: &BotConfig) -> Option<Policy> {
     match Profile::of(cfg) {
         Profile::Off => None,
         // A copy's original holds the same files as the copy, so the host may read it for the thread.
-        Profile::PlanReadOnly => Some(build(cfg, &[], None)),
+        Profile::PlanReadOnly | Profile::SideReadOnly => Some(build(cfg, &[], None)),
     }
 }
 
@@ -264,10 +379,11 @@ fn wrapped(exe: &Path, command: &str, policy: &str, env: &mut Vec<(String, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     #[test]
     fn a_project_inside_a_folder_the_agent_writes_is_never_held_by_the_sandbox() {
-        let codex_home = std::path::PathBuf::from("/home/me/work");
+        let codex_home = PathBuf::from("/home/me/work");
         let writable = [codex_home.clone()];
         let reason = inside_writable(Path::new("/home/me/work/repo"), &writable).expect("refused");
         assert!(reason.contains("/home/me/work"), "{reason}");
@@ -310,6 +426,36 @@ mod tests {
         assert!(unavailable_for("claude", &temp).is_some());
         assert!(!in_temp(&dirs::home_dir().unwrap()) || !usable());
         std::fs::remove_dir_all(&temp).unwrap();
+    }
+
+    #[test]
+    fn the_put_back_notice_names_the_files_under_the_home_and_counts_the_rest() {
+        let home = Path::new("/home/u");
+        let one = codync_sandbox::Restored { put_back: vec![home.join(".claude/settings.json")], failed: vec![] };
+        let [notice] = &notices(&one, Some(home), Ran::Thread)[..] else { panic!("one notice") };
+        let text = notice["text"].as_str().unwrap();
+        assert!(text.starts_with("The sandbox put back a settings file"), "{text}");
+        assert!(text.contains("~/.claude/settings.json") && text.contains("undone too"), "{text}");
+        assert_eq!(notice["style"], "info");
+        assert!(notice.get("side").is_none(), "a thread's notice is in its session");
+        let many: Vec<_> = (0..7).map(|i| PathBuf::from(format!("/etc/x{i}"))).collect();
+        let text = named(&many, Some(home));
+        assert!(text.ends_with("/etc/x4, 2 more") && !text.contains("/etc/x5"), "{text}");
+    }
+
+    #[test]
+    fn a_file_the_sandbox_couldnt_put_back_is_an_error_not_named_as_put_back() {
+        let home = Path::new("/home/u");
+        let restored = codync_sandbox::Restored {
+            put_back: vec![home.join(".claude/settings.json")],
+            failed: vec![home.join(".codex/config.toml")],
+        };
+        let [back, failed] = &notices(&restored, Some(home), Ran::Side)[..] else { panic!("two notices") };
+        assert!(!back["text"].as_str().unwrap().contains("config.toml"), "{back}");
+        let text = failed["text"].as_str().unwrap();
+        assert!(text.starts_with("The sandbox couldn't put back") && text.contains("~/.codex/config.toml"), "{text}");
+        assert_eq!(failed["style"], "error");
+        assert!(back["side"] == true && failed["side"] == true, "a side question's notices stay out of sessions");
     }
 
     #[cfg(unix)]

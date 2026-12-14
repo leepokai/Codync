@@ -326,33 +326,27 @@ impl Actor {
                 let dir = crate::service::data_dir().join("pi");
                 env.extend(codync_agent::pi::env(dir, crate::agent::APP, &servers, PI_CALL_TIMEOUT).await?);
             }
-            let policy = match sandbox {
+            let ready = match sandbox {
                 crate::sandbox::Profile::Off => None,
-                crate::sandbox::Profile::PlanReadOnly => Some(
-                    crate::sandbox::prepare(
-                        &self.cfg,
-                        &mut env,
-                        crate::chat::work::plan::copied_from(&self.hub.store, &self.cfg).as_deref(),
-                    )
-                    .inspect_err(|e| analytics::sandbox_failed(&self.hub, e))?,
-                ),
+                profile => Some(crate::sandbox::ready(
+                    &self.hub,
+                    profile,
+                    &self.cfg,
+                    &mut env,
+                    crate::chat::work::plan::copied_from(&self.hub.store, &self.cfg).as_deref(),
+                )?),
             };
-            let locks = policy
-                .as_ref()
-                .map(|policy| codync_sandbox::snapshot_locked(policy).map(std::sync::Arc::new))
-                .transpose()
-                .map_err(anyhow::Error::from)
-                .inspect_err(|e| analytics::sandbox_failed(&self.hub, e))?;
+            let policy = ready.as_ref().map(|r| &r.policy);
             let mut conn = start_first(&self.hub, &self.cfg, candidates, &env, |candidate, env, fallback_left| {
                 // A local CLI too old for ACP just hangs; don't make the user wait long before the fallback.
                 let budget = Duration::from_secs(if fallback_left { 20 } else { 180 });
-                self.start_candidate(candidate, env, budget, policy.as_ref(), &progress)
+                self.start_candidate(candidate, env, budget, policy, &progress)
             })
             .await?;
             if policy.is_some() {
-                analytics::sandbox_started(&self.hub, &self.cfg.backend);
+                analytics::sandbox_started(&self.hub, sandbox, &self.cfg.backend);
             }
-            conn.locks = locks;
+            conn.locks = ready.map(|r| r.locks);
             grants.held_by(&conn.acp);
             conn.on_profile = on_profile;
             conn.codex_home =

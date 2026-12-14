@@ -83,6 +83,8 @@ export interface Bot {
   skills: string[]
   /** The `/` commands of the agent it runs on now, as the agent lists them; none for a group. */
   agentCommands: AgentCommand[]
+  /** Why side questions (`/side`) don't run for it on this computer (no OS sandbox holds its agent); null where they do. */
+  sideUnavailable: string | null
   /** The bot can see and operate the computer's desktop. */
   computer: boolean
   /** The bot can create bots (which can too) and change any bot's setup (the built-in `manage` tools); null from an older host. */
@@ -216,6 +218,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     threadCompaction: raw.threadCompaction ?? null,
     agentStep: raw.agentStep ?? null,
     agentCommands: raw.agentCommands ?? [],
+    sideUnavailable: raw.sideUnavailable ?? null,
     resting: raw.resting ?? [],
     devServers: (raw.devServers ?? []).map(normalizeDevServer),
     pinned: raw.pinned ?? false,
@@ -583,6 +586,8 @@ export interface ToolLabel {
 
 export interface EntryData {
   conversation?: ConversationLink
+  /** notice: why a turn ended early (`cancelled`: the user stopped it). */
+  stopReason?: string
   /** notice: the agent summarized its context; kept out of the chat. */
   compaction?: Compaction
   /** notice: the bot's chat starts over with this handoff (see `HandoffNotice`). */

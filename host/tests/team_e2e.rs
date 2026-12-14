@@ -195,6 +195,27 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
     assert!(prompts[1].as_str().unwrap().contains("reviewer replied to your message_bot request"));
 }
 
+/// A routine's run asks another bot: the answer comes back to the run's own thread, which waits for it, and the run's
+/// result is written from it. The lead's chat takes no reply turn.
+#[tokio::test]
+async fn a_routines_run_gets_its_answer_and_writes_its_result_from_it() {
+    let host = Host::start().await;
+    let lead = host.bot("lead").await;
+    let reviewer = host.bot("reviewer").await;
+    let routine = json!({"botId": lead, "name": "Ask reviewer", "instruction": format!("RUN_ASK {reviewer} ANSWER two findings"),
+        "triggers": [{"type": "webhook"}], "timeoutSeconds": 60});
+    let id = host.call("saveRoutine", routine).await["routine"]["id"].as_str().expect("an id").to_owned();
+    host.call("runRoutine", json!({"botId": lead, "id": id})).await;
+    let result = host.wait_for(&lead, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    assert_eq!(result["data"]["text"], "Result: two findings", "the run's result is written from the answer");
+    let lead_history = host.call("history", json!({"botId": lead})).await;
+    assert_eq!(finals(&lead_history), ["Result: two findings"], "no reply turn in the lead's chat");
+    let runs = host.call("routines", json!({"botId": lead})).await;
+    let run =
+        runs["runs"].as_array().expect("runs").iter().find(|r| r["routineId"] == id.as_str()).expect("the run").clone();
+    assert_eq!((&run["status"], &run["result"]), (&json!("succeeded"), &json!("Result: two findings")), "{run}");
+}
+
 #[tokio::test]
 async fn a_conversation_begins_as_a_fork_of_the_bots_own_chat_and_a_group_doesnt() {
     let host = Host::start().await;

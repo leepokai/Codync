@@ -63,7 +63,7 @@ async fn a_saved_typed_start_recovers_the_exact_card_without_replaying_the_messa
     let data = json!({"text": "1", "clientNonce": "before-apply"});
     let (saved, added, _) = start::save_reply(&hub, "b1", &mut all, "p1", &thread, &card, data).unwrap();
     assert!(added);
-    assert!(plan_task(&hub.store, "b1", "p1").unwrap().started.is_empty());
+    assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().started, [] as [String; 0]);
 
     hub.analytics.set_enabled(&hub.store, false).unwrap();
     hub.start().unwrap();
@@ -139,7 +139,7 @@ async fn starting_work_and_answering_the_typed_choice_roll_back_together() {
     );
     assert!(hub.store.entry(&saved.id).unwrap().pending_plan_start_choice());
     assert_eq!(hub.store.entry(&card).unwrap().data["status"], "pending");
-    assert!(plan_task(&hub.store, "b1", "p1").unwrap().started.is_empty());
+    assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().started, [] as [String; 0]);
 
     db.execute_batch("DROP TRIGGER refuse_work;").unwrap();
     start::restore_typed_choices(&hub).unwrap();
@@ -196,7 +196,7 @@ async fn recovery_does_not_answer_a_new_card_or_start_an_older_plan_version() {
     assert_eq!(response["entry"]["data"]["status"], "failed");
     assert_eq!(response["entry"]["data"]["planStartChoice"]["reason"], "target_changed");
     assert_eq!(hub.store.entry(&replacement).unwrap().data["status"], "pending");
-    assert!(plan_task(&hub.store, "b1", "p1").unwrap().started.is_empty());
+    assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().started, [] as [String; 0]);
     assert!(actor.try_recv().is_err());
     assert!(
         hub.store
@@ -225,7 +225,7 @@ async fn recovery_leaves_an_expired_card_or_a_claim_without_a_receipt_unapplied(
         let current = hub.store.entry(&card).unwrap();
         start::restore_typed_choices(&hub).unwrap();
         assert_eq!(hub.store.entry(&card).unwrap().rev, current.rev);
-        assert!(plan_task(&hub.store, "b1", "p1").unwrap().started.is_empty());
+        assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().started, [] as [String; 0]);
         let receipt = hub.store.entry(&saved.id).unwrap();
         assert_eq!(receipt.data["planStartChoice"]["reason"], reason);
         assert_eq!(receipt.data["status"], "failed");

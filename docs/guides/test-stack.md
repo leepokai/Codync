@@ -149,6 +149,10 @@ Every shard, passed or not, writes its result to its job summary (`tools/ci-e2e-
 
 A macOS runner's screen (about 1024 × 768; a Linux run's Xvfb screen is 1920 × 1080 and fits it) is smaller than the app's default window: `window-minimum.spec.ts` leaves the window at the size the screen allows, so the specs after it in its shard run in a 1024 × 674 window; the other shard keeps the size the sandbox opens with.
 
+#### Downloads and reruns
+
+A failed download is retried inside its own step, and only a download: `tools/ci-gradle.sh` runs `android.yml`'s Gradle build again (three tries, a minute and then two apart, with `--refresh-dependencies`) only when its log says a dependency download failed (Maven Central's HTTP 429 to GitHub's runners), never after a failed test, lint or compile; `android-e2e.yml` installs the emulator and its system image in a step of its own, three tries a minute apart, before the emulator runner. A job whose first failed step only downloads or installs, or whose annotations say a download failed, is infrastructure: `tools/pr-gate.py` lists it in `infra_failing`, and that is the one failure a rerun (`gh run rerun --job <job>`, the job `infra_failing` gives) may clear. Every other red job, a flaky test and a lost runner included, is a test failure: its root cause is fixed, or shown to fail on `dev` too, never rerun to green. A rerun hides an attempt's failures from the pull request's checks, so the gate also lists them in `earlier_failures` with their kind.
+
 #### Phones in CI
 
 Two workflows run the phones' end-to-end tests: `.github/workflows/android-e2e.yml` on Linux for Android, `.github/workflows/ios-e2e.yml` on macOS for the iPhone.

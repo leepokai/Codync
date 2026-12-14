@@ -144,6 +144,17 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # Downloaded in a step of its own, so a failed download shows apart from failed tests (tools/pr-gate.py reads it as
+      # infrastructure); the emulator runner then finds both installed. Three tries, a minute apart.
+      - name: Install the emulator and system image
+        run: |
+          for try in 1 2 3; do
+            # yes ends on SIGPIPE once sdkmanager exits: pipefail would count it as a failure, and its "Broken pipe" is noise.
+            (yes 2> /dev/null || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator "system-images;android-36;google_apis;x86_64" > /dev/null && exit 0
+            # sleep-ok: the back-off before retrying a download that failed, which no event signals.
+            [ "$try" -lt 3 ] && sleep 60
+          done
+          exit 1
       - name: Instrumented tests on an emulator
         env:
           APKS: ${{ runner.temp }}/apks
@@ -227,6 +238,17 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # Downloaded in a step of its own, so a failed download shows apart from failed tests (tools/pr-gate.py reads it as
+      # infrastructure); the emulator runner then finds both installed. Three tries, a minute apart.
+      - name: Install the emulator and system image
+        run: |
+          for try in 1 2 3; do
+            # yes ends on SIGPIPE once sdkmanager exits: pipefail would count it as a failure, and its "Broken pipe" is noise.
+            (yes 2> /dev/null || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator "system-images;android-36;google_apis;x86_64" > /dev/null && exit 0
+            # sleep-ok: the back-off before retrying a download that failed, which no event signals.
+            [ "$try" -lt 3 ] && sleep 60
+          done
+          exit 1
       - name: Flows on an emulator
         env:
           FLOWS: --all --shard ${{ matrix.shard }}/${{ strategy.job-total }} --results ${{ runner.temp }}/maestro-results.jsonl

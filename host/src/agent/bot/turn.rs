@@ -175,6 +175,7 @@ impl Actor {
         hidden: bool,
         done_tx: &mpsc::UnboundedSender<Done>,
     ) -> Result<()> {
+        let raw_prompt = std::mem::take(&mut self.raw_prompt);
         self.begin_task_source();
         // A thread's own ceiling is only known now; retire a privileged process before any of its setup or prompt.
         // The queue also checks before group turns and bot replies, where the ceiling comes with the queued item.
@@ -256,7 +257,6 @@ impl Actor {
         if hidden && self.session_fresh {
             // A new session must never silently repeat an interrupted turn, and has nothing to compact.
             self.compacting = None;
-            self.raw_prompt = false;
             self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
             self.turn = None;
             self.end_host_turn(false);
@@ -324,11 +324,7 @@ impl Actor {
         } else {
             text.to_owned()
         };
-        let prompt = if std::mem::take(&mut self.raw_prompt) || agent_command {
-            text.to_owned()
-        } else {
-            self.compose(&sid, text).await?
-        };
+        let prompt = if raw_prompt || agent_command { text.to_owned() } else { self.compose(&sid, text).await? };
         self.turn_context_bytes = prompt.len().saturating_sub(text.len());
         self.hub.set_runtime(&self.id(), |r| r.activity = "Thinking…".into());
         let conn = self.conn.as_ref().ok_or_else(|| anyhow!("agent not running"))?;

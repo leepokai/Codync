@@ -39,12 +39,18 @@ pub fn press(hub: &Hub, card: &Entry, option: Option<String>) -> Result<()> {
     hub.send_cmd(&owner, crate::agent::bot::Cmd::Permission { entry_id: card.id.clone(), option_id: option })
 }
 
-/// Hands the user's press on side card `entry_id` to the side question waiting on it. A card no side question
-/// waits on any more (it ended, or the host restarted) is marked expired.
+/// Hands the user's press on side card `entry_id` to the side question waiting on it, and marks the card with it at
+/// once. A second press on a card already answered changes nothing; a card no side question waits on any more (it
+/// ended, or the host restarted) is marked expired.
 fn answer(hub: &Hub, entry_id: &str, option: Option<&str>) -> Result<()> {
     let waiting = hub.side_cards.0.locked().remove(entry_id);
     match waiting {
-        Some(tx) if tx.send((entry_id.to_owned(), option.map(str::to_owned))).is_ok() => Ok(()),
+        Some(tx) if tx.send((entry_id.to_owned(), option.map(str::to_owned))).is_ok() => {
+            let settled = if option.is_some() { Settled::Answered } else { Settled::Cancelled };
+            settle(hub, entry_id, settled, option.map(str::to_owned));
+            Ok(())
+        }
+        _ if hub.store.entry(entry_id).is_some_and(|e| Settled::answered(&e.data["status"])) => Ok(()),
         _ => {
             settle(hub, entry_id, Settled::Expired, None);
             Err(anyhow!("this side question has ended, so its request can't be answered"))
@@ -69,6 +75,11 @@ impl Settled {
             Self::Cancelled => "cancelled",
             Self::Expired => "expired",
         }
+    }
+
+    /// Whether a card's `status` says the user already answered it (picked an option or dismissed it).
+    fn answered(status: &serde_json::Value) -> bool {
+        [Self::Answered, Self::Cancelled].iter().any(|s| status == s.status())
     }
 }
 
@@ -145,21 +156,24 @@ impl Waiting {
         Ok(())
     }
 
-    /// Waits for the user to answer an open card, or for the oldest to expire; forever when none is open.
+    /// Waits for the user to answer an open card, or for the oldest to expire; forever when none is open. Safe to
+    /// drop at any await (the caller selects on it): nothing is awaited once a card leaves `open`, and the answer
+    /// is written to the agent on a task of its own.
     pub(crate) async fn next(&mut self, agent: &str) -> Outcome {
         let until = self.open.values().map(|o| o.until).min();
         tokio::select! {
             Some((id, option)) = self.rx.recv() => {
                 let Some(open) = self.open.remove(&id) else { return Outcome::Answered };
-                let (settled, card) = if option.is_some() {
-                    (Settled::Answered, crate::analytics::SideCard::Answered)
+                let card = if option.is_some() {
+                    crate::analytics::SideCard::Answered
                 } else {
-                    (Settled::Cancelled, crate::analytics::SideCard::Cancelled)
+                    crate::analytics::SideCard::Cancelled
                 };
-                if let Err(error) = open.request.choose(option.as_deref()).await {
-                    tracing::warn!(error = format!("{error:#}"), "couldn't tell a side agent the user's answer");
-                }
-                settle(&self.hub, &id, settled, option);
+                tokio::spawn(async move {
+                    if let Err(error) = open.request.choose(option.as_deref()).await {
+                        tracing::warn!(error = format!("{error:#}"), "couldn't tell a side agent the user's answer");
+                    }
+                });
                 crate::analytics::side_card(&self.hub, agent, card);
                 Outcome::Answered
             }

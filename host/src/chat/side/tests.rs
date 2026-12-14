@@ -258,6 +258,26 @@ async fn a_side_agents_request_is_a_card_the_user_answers() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// A press marks the card at once, whatever the side question does next, and a second press on it (two devices, a
+/// double tap, voice and a tap) changes nothing: the card stays answered with the first pick.
+#[tokio::test]
+async fn a_pressed_side_card_is_answered_at_once_and_a_second_press_changes_nothing() {
+    let (hub, dir) = side_on("--no-claude --modes", None).await;
+    let card = side_card(&hub).await;
+    press(&hub, &card, Some("allow")).await.unwrap();
+    let now = hub.store.entry(&card.id).unwrap();
+    assert_eq!((now.data["status"].as_str(), now.data["selected"].as_str()), (Some("answered"), Some("allow")));
+    press(&hub, &card, Some("allow")).await.expect("a second press is already submitted, not an error");
+    let now = hub.store.entry(&card.id).unwrap();
+    assert_eq!((now.data["status"].as_str(), now.data["selected"].as_str()), (Some("answered"), Some("allow")));
+
+    let answer = side_notice(&hub, "a").await.data["text"].as_str().unwrap().to_owned();
+    assert!(answer.contains("asked: allowed"), "{answer}");
+    assert_eq!(hub.store.entry(&card.id).unwrap().data["status"], "answered");
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// Dismissing the card tells the agent `cancelled`, and the question still gets its answer.
 #[tokio::test]
 async fn a_dismissed_side_card_cancels_the_request() {

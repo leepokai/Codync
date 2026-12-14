@@ -38,6 +38,7 @@ As it is on `dev` at 18a9080c5 (how it works: [after code change](../guides/afte
 | A missing test or PostHog event is a nit | It doesn't break anything for users |
 | Skip the review (green) when no token is usable, with a visible comment, and re-review those commits on the next push | A dead token shouldn't block merges, but the pull request must not look reviewed |
 | A failed Claude run holds no merge (#985) | Same reason. Its check still goes red |
+| Claude's nits only on a pull request's first review, as lines of its summary review, not threads; later reviews post P1s only (2026-12-15) | Each push's review added up to 3 new nit threads to answer, so a pull request never settled. Greptile's P2/P3 threads on each push have the same shape and were left as they are |
 | No verify stage or per-angle finders yet | Wait for these two weeks of numbers |
 
 ## Not yet verified

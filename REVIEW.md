@@ -17,7 +17,8 @@ Merging this diff would:
   the old way. Not a finding when the capability exists on one platform only (AGENTS.md: Apple-only or Android-only)
   and the pull request description says so and why.
 
-Everything else is a nit at most: a missing test or PostHog event is a nit.
+Everything else is a nit at most: a missing test or PostHog event is a nit, and so is a small problem that the
+author's own fix of an earlier finding introduces.
 
 ## Cap the nits
 

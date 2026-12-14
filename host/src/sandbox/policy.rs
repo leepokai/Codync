@@ -187,7 +187,7 @@ pub(crate) fn npm_cache() -> PathBuf {
 
 /// The git folder of the repository `dir` is in, where its commits, index and hooks go: the `.git` folder in `dir` or
 /// the nearest folder above it that has one, or where that `.git` is a file (`gitdir: <dir>`) the folder it names: a
-/// submodule's own (`<parent>/.git/modules/<name>`), or a worktree's common one (named by `<dir>/commondir`). A `.git`
+/// submodule's own (`<parent>/.git/modules/<name>`), or a worktree's common one (named by `<gitdir>/commondir`). A `.git`
 /// file is written from inside `dir`: the folder it names counts only outside `dir` and where it names that file's
 /// folder back (a worktree's `gitdir`, a submodule's `core.worktree`), else `None`.
 fn git_dir(dir: &Path) -> Option<PathBuf> {
@@ -211,7 +211,10 @@ fn git_dir(dir: &Path) -> Option<PathBuf> {
     };
     if gitdir.join("commondir").is_file() {
         (names("gitdir", None)? == dot_git).then_some(())?;
-        names("commondir", None)
+        // `commondir` is in the common folder an app's thread writes: it counts only where it names the folder that
+        // holds this one (`<common>/worktrees/<name>`, as git writes it) and that is a git folder.
+        let common = names("commondir", None)?;
+        (gitdir.parent() == Some(&common.join("worktrees")) && common.join("HEAD").is_file()).then_some(common)
     } else {
         (names("config", Some("worktree"))? == top).then_some(gitdir.clone())
     }
@@ -316,6 +319,7 @@ mod tests {
         let common = root.join("repo/.git");
         std::fs::create_dir_all(common.join("worktrees/t1")).unwrap();
         std::fs::write(common.join("worktrees/t1/commondir"), "../..\n").unwrap();
+        std::fs::write(common.join("HEAD"), "ref: refs/heads/main\n").unwrap();
         let tree = root.join("t1");
         std::fs::create_dir_all(&tree).unwrap();
         std::fs::write(tree.join(".git"), format!("gitdir: {}\n", common.join("worktrees/t1").display())).unwrap();
@@ -323,6 +327,12 @@ mod tests {
         std::fs::write(common.join("worktrees/t1/gitdir"), "../../../../t1/.git\n").unwrap();
         assert_eq!(git_dir(&tree), Some(common.canonicalize().unwrap()));
         assert_eq!(git_dir(&root.join("repo")), Some(common.canonicalize().unwrap()), "a main checkout's own");
+        // `commondir` sits in the common folder the thread may write: one rewritten to name another folder opens none.
+        let elsewhere = root.join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::write(common.join("worktrees/t1/commondir"), format!("{}\n", elsewhere.display())).unwrap();
+        assert_eq!(git_dir(&tree), None, "only the folder that holds its `worktrees`");
         std::fs::remove_dir_all(&root).unwrap();
     }
 

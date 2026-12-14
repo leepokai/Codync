@@ -201,8 +201,8 @@ writes among them itself (its `chat` tools are the plan tools, `edit_memory`, th
 agent can't call `updateBot` or act as another bot.
 
 **Outside apps' threads** (built 2026-12-15): a thread an app starts below Allow runs under `Profile::AppThread`, the
-plan policy with its folder and its repository's `.git` writable (a worktree's common one, or the one above a
-subfolder) and `footprint::project_locked` locked in both, each submodule's `modules` too. It is host
+plan policy with its folder and its repository's `.git` writable (a worktree's common one, only the folder that holds its
+`worktrees/<name>`, or the one above a subfolder) and `footprint::project_locked` locked in both, each submodule's `modules` too. It is host
 policy, not a setting: no API field or UI. Its token is of kind `app` (`sandbox::Grant`, signed with its kind), which
 also takes `workflowCall`; it gets no connectors, `composio`, `manage`, `team` or `routines` server. Where
 `unavailable_for` names a reason, or its locked paths are too large to copy where the kernel can't lock them

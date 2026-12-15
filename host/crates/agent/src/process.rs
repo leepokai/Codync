@@ -20,6 +20,12 @@ const PARENT_GRACE: Duration = Duration::from_secs(3);
 /// The longest a tree unwinds that way before what is left is killed at once: [`PARENT_GRACE`] for each of a few levels
 /// of parents that outlive their children, like an agent under its launcher and an MCP server under the agent.
 pub const UNWIND: Duration = Duration::from_secs(15);
+/// How long a program an adapter runs gets to exit once its stdin closes (it may be saving a refreshed sign-in).
+const NESTED_GRACE: Duration = Duration::from_secs(5);
+/// The longest stopping it may take, grace and unwinding included. It runs in a Unix session of its own, out of reach of
+/// whoever stops the adapter, and that gives the adapter [`crate::acp::EXIT_GRACE`]: what is left by then is killed
+/// outright, with time to spare for the kill itself.
+const NESTED_DEADLINE: Duration = crate::acp::EXIT_GRACE.saturating_sub(Duration::from_secs(3));
 /// The console window Windows gives a process started without one: no work of its own, and no child that keeps its
 /// parent going.
 const CONSOLE_HOST: &str = "conhost.exe";
@@ -313,6 +319,13 @@ impl Process {
         self.kill().await;
     }
 
+    /// [`Self::stop_within`] for a program an adapter runs, over before the adapter itself is killed.
+    pub(super) async fn stop_nested(&mut self) {
+        if tokio::time::timeout(NESTED_DEADLINE, self.stop_within(NESTED_GRACE)).await.is_err() {
+            self.kill().await;
+        }
+    }
+
     /// Waits until nothing is left in the program's session, or `deadline`, so everything it started has the leader's
     /// grace to end by itself, an MCP server in a process group of its own too. An empty session is forgotten with its
     /// group, so their (reusable) id is never signalled.
@@ -333,11 +346,13 @@ impl Process {
 
     pub async fn kill(&mut self) {
         #[cfg(unix)]
-        if let Some(session) = self.tree.session.take() {
+        if let Some(session) = self.tree.session {
             match list_processes().await {
                 Ok(listed) => end_groups(session, &listed),
                 Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't list a program's processes"),
             }
+            // Only now: a call cut short while listing (`stop_nested`) leaves the session to the next one.
+            self.tree.session = None;
         }
         if let Err(error) = self.tree.terminate() {
             tracing::warn!(error = format!("{error:#}"), "couldn't terminate a program's descendants");
@@ -455,6 +470,27 @@ mod tests {
         process.stop_within(Duration::from_secs(5)).await;
         assert!(done.exists(), "the server was killed before its grace ran out");
         let _ = std::fs::remove_file(done);
+    }
+
+    /// [`Process::stop_nested`] running out of time while its kill lists the processes.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_kill_cut_short_leaves_the_next_one_every_group_to_end() {
+        use tokio::io::AsyncReadExt;
+        let mut command = tokio::process::Command::new("perl");
+        let server = r#"if (!fork) { setpgrp; syswrite STDOUT, "x" } sleep 30"#;
+        command.args(["-e", server]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped());
+        own_tree(&mut command);
+        let mut child = command.spawn().expect("perl runs");
+        let mut stdout = child.stdout.take().expect("piped");
+        let mut process = Process::new(child).expect("owns its tree");
+        stdout.read_exact(&mut [0]).await.expect("the server started");
+
+        assert!(tokio::time::timeout(Duration::ZERO, process.kill()).await.is_err(), "the first kill wasn't cut short");
+        process.kill().await;
+        // Its output ends once nothing holds it: neither the leader nor the server in a group of its own.
+        let closed = tokio::time::timeout(Duration::from_secs(5), stdout.read_to_end(&mut Vec::new())).await;
+        assert!(closed.is_ok(), "the server still runs");
     }
 
     /// Like Codex: a command started before the turn (`kept`) and one started through a wrapper during it, each in a

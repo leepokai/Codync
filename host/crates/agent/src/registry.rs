@@ -194,11 +194,12 @@ impl Candidate {
         }
     }
 
-    /// Starting it downloads nothing first. A uvx build counts as here: its cache isn't read ([`downloaded`]).
+    /// Starting it downloads nothing first. A build that can't be told ([`downloaded`]: every uvx one) counts as not
+    /// here; one this computer can't run at all downloads nothing, and [`resolve`](Self::resolve) says what it needs.
     pub async fn on_computer(&self) -> bool {
         match self {
             Self::Ready(_) => true,
-            Self::Build(agent) => downloaded(agent).await != Some(false),
+            Self::Build(agent) => launch_kind(agent).is_none() || downloaded(agent).await == Some(true),
         }
     }
 }

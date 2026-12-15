@@ -173,6 +173,22 @@ fn only_a_missing_registry_build_is_not_on_this_computer() {
     assert_eq!(found, [None, None, Some(vec![true, false]), Some(vec![false])]);
 }
 
+/// Whether a uvx package is in uv's cache isn't known, so it isn't said to be here. A build this computer can't run
+/// downloads nothing: its start says what it needs.
+#[test]
+fn a_uvx_build_is_not_known_to_be_on_this_computer() {
+    let dir = TempDir::new();
+    write_cli(&dir.0, "uvx");
+    let _path = TestSearchPath::set(dir.0.clone());
+    let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+    let here = |distribution: serde_json::Value| {
+        let build = registry::Candidate::Build(json!({"id": "a", "version": "1", "distribution": distribution}));
+        runtime.block_on(build.on_computer())
+    };
+    assert!(!here(json!({"uvx": {"package": "a==1"}})));
+    assert!(here(json!({"npx": {"package": "a@1"}})), "no Node.js here");
+}
+
 #[test]
 fn doubao_uses_its_own_acp_server() {
     let h = harness("doubao").expect("Doubao is in the catalog");

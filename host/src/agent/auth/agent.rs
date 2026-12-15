@@ -63,10 +63,14 @@ async fn on_computer(candidates: Vec<Candidate>) -> Vec<Candidate> {
 }
 
 /// [`start_with`] for a check the user didn't ask for (a settings screen reads every agent's models): only in the ways
-/// that download nothing, else [`NotDownloaded`].
+/// that download nothing, else [`NotDownloaded`]. An agent with only its registry build, which a bot has run on
+/// ([`used`](super::used)), starts as that bot would start it.
 pub(super) async fn start_downloaded(store: &Store, backend: &str, login_profile: Option<&str>) -> Result<Started> {
     let mut launch = backends::launch_candidates_async(backend).await?;
-    launch.candidates = on_computer(launch.candidates).await;
+    let only_builds = launch.candidates.iter().all(|c| matches!(c, Candidate::Build(_)));
+    if !(only_builds && super::used::by_a_bot(store, backend)) {
+        launch.candidates = on_computer(launch.candidates).await;
+    }
     if launch.candidates.is_empty() {
         return Err(NotDownloaded(crate::agent::fallback::name(backend)).into());
     }

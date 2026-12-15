@@ -33,6 +33,7 @@ mod agent;
 mod model_cache;
 mod models;
 mod proxied;
+mod used;
 pub use agent::authenticate;
 use agent::{NotDownloaded, start, start_downloaded};
 pub(crate) use agent::{Started, authenticate_account, start_with};
@@ -44,6 +45,7 @@ pub use model_cache::{
 };
 pub use models::{InFlight, custom_models, models};
 pub(crate) use proxied::through_keeper;
+pub(crate) use used::note as note_used;
 
 /// What the last check found for one backend.
 #[derive(Clone, Debug, Default, Serialize)]

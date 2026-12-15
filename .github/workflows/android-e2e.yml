@@ -51,6 +51,9 @@ env:
   # The version the flows are written against, and its release archive's checksum.
   MAESTRO_VERSION: 2.1.0
   MAESTRO_SHA256: 973c34d5dfeb5e746cebf128df8a8003ff471b6146b23cbbac41c9aa36df1066
+  # A month's last build: BtbN keeps those for two years and deletes the daily ones after two weeks.
+  FFMPEG_BUILD: autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1
+  FFMPEG_SHA256: 3bd3f0fbc19de29dc1ab395ca8539cd4f202d6a95be6a7ff7a8e2ddb966f92da
 
 jobs:
   # The app and its instrumented tests are built once for every emulator job: a plugin repository that doesn't answer
@@ -226,10 +229,15 @@ jobs:
           name: android-e2e-host
           path: host/target/debug
       # What the stand-in screen helper needs (remote-screen.yaml): ffmpeg, and werift from apps/desktop's packages
-      # (no install scripts: Electron's download isn't needed).
+      # (no install scripts: Electron's download isn't needed). Not from apt, which now and then took 7 to 24
+      # minutes for ffmpeg and its packages.
       - name: Install the stand-ins' tools
         run: |
-          sudo apt-get install -y -qq ffmpeg > /dev/null
+          curl -sSfL --retry 3 --max-time 120 -o "$RUNNER_TEMP/ffmpeg.tar.xz" "https://github.com/BtbN/FFmpeg-Builds/releases/download/$FFMPEG_BUILD.tar.xz"
+          echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/ffmpeg"
+          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=2 "${FFMPEG_BUILD#*/}/bin/ffmpeg"
+          echo "$RUNNER_TEMP/ffmpeg" >> "$GITHUB_PATH"
           npm ci --prefix apps/desktop --ignore-scripts --no-audit --no-fund
       - name: Start a host
         env:

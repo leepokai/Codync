@@ -20,6 +20,14 @@ impl Drop for UsageHome {
     }
 }
 
+fn is_own_file(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file())
+}
+
+fn is_own_dir(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
+}
+
 impl UsageHome {
     /// `Ok(None)`: the slot has no CLI token file (anymore).
     pub(super) fn from_slot(slot: &Path) -> io::Result<Option<Self>> {
@@ -28,17 +36,25 @@ impl UsageHome {
         create_private_dir(&home.root.join(".gemini"))?;
         create_private_dir(&cli_dir)?;
 
-        let src_dir = slot.join("antigravity-acp");
-        let mut copied = false;
-        for file in CLI_TOKEN_FILES {
-            let src = src_dir.join(file);
-            if src.is_file() {
-                copy_private_file(&src, &cli_dir.join(file))?;
-                copied = true;
-            }
+        let mut copied = copy_cli_tokens(&slot.join("antigravity-acp"), &cli_dir)?;
+        let alt = slot.join("antigravity-cli");
+        if !copied && is_own_dir(&alt) {
+            copied = copy_cli_tokens(&alt, &cli_dir)?;
         }
         Ok(copied.then_some(home))
     }
+}
+
+fn copy_cli_tokens(src_dir: &Path, dst_dir: &Path) -> io::Result<bool> {
+    let mut copied = false;
+    for file in CLI_TOKEN_FILES {
+        let src = src_dir.join(file);
+        if is_own_file(&src) {
+            copy_private_file(&src, &dst_dir.join(file))?;
+            copied = true;
+        }
+    }
+    Ok(copied)
 }
 
 fn base() -> PathBuf {
@@ -159,6 +175,18 @@ mod tests {
         std::fs::create_dir_all(legacy_only.join("antigravity-acp")).unwrap();
         std::fs::write(legacy_only.join("antigravity-acp/acp_token.json"), "{}").unwrap();
         assert!(UsageHome::from_slot(&legacy_only).unwrap().is_none());
+
+        #[cfg(unix)]
+        {
+            let default_dir = TempDir::new("codync-agy-default-cli");
+            std::fs::write(default_dir.join("antigravity-oauth-token"), "default-secret").unwrap();
+            let linked_slot = TempDir::new("codync-agy-linked-slot");
+            std::os::unix::fs::symlink(&*default_dir, linked_slot.join("antigravity-cli")).unwrap();
+            assert!(
+                UsageHome::from_slot(&linked_slot).unwrap().is_none(),
+                "a symlinked antigravity-cli must never leak the default user's token"
+            );
+        }
     }
 
     #[test]

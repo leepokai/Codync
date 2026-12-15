@@ -35,7 +35,7 @@ mod models;
 mod proxied;
 pub use agent::authenticate;
 use agent::start;
-pub(crate) use agent::{Started, authenticate_account, start_with};
+pub(crate) use agent::{Started, authenticate_account, start_command_with, start_with};
 pub use codync_agent::acp::auth::{Method, MethodKind};
 use codync_agent::acp::auth::{methods, reported_login};
 pub use model_cache::{

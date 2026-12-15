@@ -64,18 +64,17 @@ async fn collect_with_default_slot(
     } else {
         signed_in_or_unknown(default_slot)
     };
-    if ask_registry
-        && let Some(windows) = super::acp_read::command_reading(app, "antigravity-acp", "usage", parse_report).await
-    {
+    if ask_registry && let Some(windows) = legacy_registry_reading(app, "antigravity-acp").await {
         return Some(windows);
     }
     from_language_server().await
 }
 
-/// One login profile's quota: `agy usage --json` for a CLI token, or the registry build's `/usage` for a login it
-/// signed in; never the desktop app's language server, which answers for the default login only. The app passes the
-/// profile's folder (its `GEMINI_HOME`), so this crate doesn't need to know where Codync keeps login profiles. A
-/// profile keeps its tokens in files, so its folder tells which login it holds.
+/// One login profile's quota: `agy usage --json` (or an installed 1.5.29+ registry CLI) for a CLI token, or a cached
+/// `.par` registry server's `/usage` for a legacy token (`acp_token.json` / `acp_business_token.json`); never the
+/// desktop app's language server, which answers for the default login only. The app passes the profile's folder
+/// (its `GEMINI_HOME`), so this crate doesn't need to know where Codync keeps login profiles. A profile keeps its
+/// tokens in files, so its folder tells which login it holds.
 pub async fn collect_profile(app: &dyn App, profile: &str, slot: Option<&Path>) -> Option<Vec<Window>> {
     usage_home::sweep_once().await;
     let guard_key = super::profile_key("antigravity", profile);
@@ -87,20 +86,68 @@ pub async fn collect_profile(app: &dyn App, profile: &str, slot: Option<&Path>) 
     if !registry_build_here() || !registry_signed_in(slot) {
         return None;
     }
-    super::acp_read::command_reading_for(app, "antigravity-acp", &guard_key, "usage", parse_report).await
+    legacy_registry_reading(app, &guard_key).await
 }
 
-/// The `agy` that has the `usage` command; none in the tests' disposable hosts.
+/// `/usage` for a login stored by the legacy `.par` server (`acp_token.json` / `acp_business_token.json`).
+///
+/// Since 1.5.29 the `antigravity-acp` registry build is the `agy` CLI itself, which lacks `/usage` and cannot read
+/// `.par` tokens. When `registry_build()` is CLI (or unknown), prefer any `.par` build still installed on disk; if
+/// the current registry build is CLI and no `.par` exists on disk, return `None` cleanly rather than spawning `agy`
+/// into `Stage::NoCommand`.
+async fn legacy_registry_reading(app: &dyn App, guard_key: &str) -> Option<Vec<Window>> {
+    use crate::backends::antigravity::{RegistryBuild, installed_par_in, registry_build};
+    let agents_dir = agents_dir();
+    let registry = registry_build();
+    if registry != Some(RegistryBuild::Par)
+        && let Some(par) = tokio::task::spawn_blocking(move || installed_par_in(&agents_dir)).await.ok().flatten()
+    {
+        return super::acp_read::command_reading_for_cmd(
+            app,
+            "antigravity-acp",
+            guard_key,
+            &par,
+            "usage",
+            parse_report,
+        )
+        .await;
+    }
+    if registry == Some(RegistryBuild::Cli) {
+        return None;
+    }
+    super::acp_read::command_reading_for(app, "antigravity-acp", guard_key, "usage", parse_report).await
+}
+
+/// The `agy` (or installed 1.5.29+ registry CLI build) that has the `usage` command; none in the tests' disposable hosts.
 async fn usage_cli() -> Option<Cli> {
+    usage_cli_in(&agents_dir()).await
+}
+
+async fn usage_cli_in(agents_dir: &Path) -> Option<Cli> {
     if crate::backends::agent_checks_off() {
         return None;
     }
-    let cli = tokio::task::spawn_blocking(crate::backends::antigravity::cli).await.ok()?.ok()?;
-    (cli.version >= USAGE_MIN).then_some(cli)
+    if let Some(cli) = tokio::task::spawn_blocking(crate::backends::antigravity::cli)
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .filter(|cli| cli.version >= USAGE_MIN)
+    {
+        return Some(cli);
+    }
+    let dir = agents_dir.to_path_buf();
+    tokio::task::spawn_blocking(move || crate::backends::antigravity::installed_registry_cli_in(&dir, &USAGE_MIN))
+        .await
+        .ok()
+        .flatten()
+}
+
+fn agents_dir() -> PathBuf {
+    crate::setup::get().data_dir.join("agents/antigravity-acp")
 }
 
 fn registry_build_here() -> bool {
-    crate::setup::get().data_dir.join("agents/antigravity-acp").is_dir()
+    agents_dir().is_dir()
 }
 
 fn resolve_default_slot(saved_gemini_home: Option<&Path>) -> (Option<PathBuf>, bool) {
@@ -193,13 +240,18 @@ mod tests {
     #[cfg(unix)]
     struct StubApp {
         starts: std::sync::atomic::AtomicUsize,
+        started_commands: crate::Mutex<Vec<Option<String>>>,
         reports: crate::Mutex<Vec<(String, Result<(), Stage>)>>,
     }
 
     #[cfg(unix)]
     impl StubApp {
         fn new() -> Self {
-            Self { starts: std::sync::atomic::AtomicUsize::new(0), reports: crate::Mutex::new(Vec::new()) }
+            Self {
+                starts: std::sync::atomic::AtomicUsize::new(0),
+                started_commands: crate::Mutex::new(Vec::new()),
+                reports: crate::Mutex::new(Vec::new()),
+            }
         }
     }
 
@@ -211,7 +263,19 @@ mod tests {
             _extra: &'a [(&'a str, &'a str)],
         ) -> futures::future::BoxFuture<'a, anyhow::Result<super::super::Started>> {
             self.starts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            crate::LockExt::locked(&self.started_commands).push(None);
             Box::pin(async { Err(anyhow::anyhow!("acp server must not be started")) })
+        }
+
+        fn start_command<'a>(
+            &'a self,
+            _backend: &'a str,
+            command: &'a crate::registry::Cmd,
+            _extra: &'a [(&'a str, &'a str)],
+        ) -> futures::future::BoxFuture<'a, anyhow::Result<super::super::Started>> {
+            self.starts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            crate::LockExt::locked(&self.started_commands).push(Some(command.acp()));
+            Box::pin(async { Err(anyhow::anyhow!("acp server command recorded")) })
         }
 
         fn kept_session(&self, _backend: &str) -> Option<String> {
@@ -579,5 +643,97 @@ exit 2
         let app = StubApp::new();
         assert_eq!(collect_with_default_slot(&app, None, true).await, None);
         assert_eq!(app.starts.load(std::sync::atomic::Ordering::SeqCst), 0, "no registry build was started");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn usage_cli_falls_back_to_installed_registry_cli_when_global_agy_is_missing_or_old() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let empty_path = TempDir::new("codync-agy-empty-path");
+        let old_path = TempDir::new("codync-agy-old-path");
+        let old_agy = old_path.join("agy");
+        std::fs::write(&old_agy, "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"1.5.16\"; fi\n").unwrap();
+        std::fs::set_permissions(&old_agy, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let agents = TempDir::new("codync-agy-registry-agents");
+        let v_dir = agents.join("1.5.29");
+        std::fs::create_dir_all(&v_dir).unwrap();
+        std::fs::write(v_dir.join(".installed"), "").unwrap();
+        let reg_bin = v_dir.join("antigravity");
+        std::fs::write(&reg_bin, "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"1.5.29\"; fi\n").unwrap();
+        std::fs::set_permissions(&reg_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        {
+            let _path = crate::backends::TestSearchPath::set(empty_path.to_path_buf());
+            let found = usage_cli_in(&agents).await.expect("installed 1.5.29 registry CLI");
+            assert_eq!((found.path.clone(), found.version.clone()), (reg_bin.clone(), Version::new(1, 5, 29)));
+        }
+        {
+            let _path = crate::backends::TestSearchPath::set(old_path.to_path_buf());
+            let found = usage_cli_in(&agents).await.expect("fallback past old agy");
+            assert_eq!((found.path, found.version), (reg_bin, Version::new(1, 5, 29)));
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn legacy_token_profiles_prefer_cached_par_when_registry_moved_to_cli_and_skip_bare_cli() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let empty_bin = TempDir::new("codync-agy-no-global");
+        let _path = crate::backends::TestSearchPath::set(empty_bin.to_path_buf());
+        crate::registry::set_cache(Some(serde_json::json!({
+            "agents": [{
+                "id": "antigravity-acp",
+                "version": "1.5.29",
+                "distribution": {
+                    "binary": {
+                        "darwin-aarch64": {"cmd": "./antigravity", "args": ["acp", "--process-per-session"]},
+                        "darwin-x86_64": {"cmd": "./antigravity", "args": ["acp", "--process-per-session"]},
+                        "linux-x86_64": {"cmd": "./antigravity", "args": ["acp", "--process-per-session"]},
+                        "linux-aarch64": {"cmd": "./antigravity", "args": ["acp", "--process-per-session"]},
+                        "windows-x86_64": {"cmd": "./cli_windows_x64.exe", "args": ["acp", "--process-per-session"]},
+                        "windows-aarch64": {"cmd": "./cli_windows_arm64.exe", "args": ["acp", "--process-per-session"]},
+                    }
+                }
+            }]
+        })));
+
+        let slot_personal = TempDir::new("codync-agy-par-personal");
+        std::fs::create_dir_all(slot_personal.join("antigravity-acp")).unwrap();
+        std::fs::write(slot_personal.join("antigravity-acp/acp_token.json"), "{}").unwrap();
+        let slot_business = TempDir::new("codync-agy-par-business");
+        std::fs::create_dir_all(slot_business.join("antigravity-acp")).unwrap();
+        std::fs::write(slot_business.join("antigravity-acp/acp_business_token.json"), "{}").unwrap();
+
+        let agents_root = agents_dir();
+        let par_dir = agents_root.join("9.9.0-test-par");
+        let _ = std::fs::remove_dir_all(&par_dir);
+        std::fs::create_dir_all(&par_dir).unwrap();
+        std::fs::write(par_dir.join(".installed"), "").unwrap();
+
+        // Without any cached `.par` while registry is CLI, don't start 1.5.29 CLI into Stage::NoCommand.
+        let app_no_par = StubApp::new();
+        assert_eq!(collect_profile(&app_no_par, "legacy-no-par", Some(&slot_personal)).await, None);
+        assert_eq!(app_no_par.starts.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+        // With cached `.par` present, both `acp_token.json` and `acp_business_token.json` launch that `.par`.
+        let par_bin = par_dir.join("agy_acp_server.par");
+        std::fs::write(&par_bin, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&par_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let app_with_par = StubApp::new();
+        let _ = collect_profile(&app_with_par, "legacy-personal", Some(&slot_personal)).await;
+        let _ = collect_profile(&app_with_par, "legacy-business", Some(&slot_business)).await;
+        let recorded = crate::LockExt::locked(&app_with_par.started_commands).clone();
+        let _ = std::fs::remove_dir_all(&par_dir);
+        crate::registry::set_cache(None);
+
+        assert_eq!(app_with_par.starts.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert!(
+            recorded.iter().all(|cmd| cmd.as_deref().is_some_and(|c| c.contains("agy_acp_server.par"))),
+            "{recorded:?}"
+        );
     }
 }

@@ -37,6 +37,10 @@ fn failed(doing: &'static str, path: &Path) -> impl FnOnce(std::io::Error) -> Er
 /// The ACP server's folder in Antigravity's home, and what of it every account shares.
 const ANTIGRAVITY_SERVER: &str = "antigravity-acp";
 const ANTIGRAVITY_SHARED: [&str; 2] = ["conversations", "brain"];
+/// Login-bearing directories/files in Antigravity's home (`~/.gemini`): kept apart per slot so the default CLI/app
+/// login cannot leak into login profiles.
+const ANTIGRAVITY_PRIVATE: [&str; 4] =
+    [ANTIGRAVITY_SERVER, "antigravity-cli", "antigravity", "jetski-standalone-oauth-token"];
 
 pub(crate) fn make(folder: &Path) -> Result {
     fs::create_dir_all(folder).map_err(failed("creating", folder))
@@ -60,7 +64,8 @@ pub(crate) fn share(shared: Shared, user_home: &Path, home: &Path, slot: &Path) 
     match shared {
         Shared::Nothing => Ok(()),
         Shared::Antigravity => {
-            link_all_but(home, slot, &[ANTIGRAVITY_SERVER])?;
+            remove_stale_links(home, slot, &ANTIGRAVITY_PRIVATE)?;
+            link_all_but(home, slot, &ANTIGRAVITY_PRIVATE)?;
             let (server, own) = (home.join(ANTIGRAVITY_SERVER), slot.join(ANTIGRAVITY_SERVER));
             make(&own)?;
             for name in ANTIGRAVITY_SHARED {
@@ -86,6 +91,23 @@ pub(crate) fn share(shared: Shared, user_home: &Path, home: &Path, slot: &Path) 
             link_all_but(home, slot, private)
         }
     }
+}
+
+/// Unlinks symlinks in `slot` for `private` entries that older Codync releases linked directly into `home`.
+fn remove_stale_links(home: &Path, slot: &Path, private: &[&str]) -> Result {
+    for name in private {
+        let target = slot.join(name);
+        let Ok(meta) = fs::symlink_metadata(&target) else { continue };
+        if !meta.is_symlink() {
+            continue;
+        }
+        if fs::read_link(&target).is_ok_and(|dest| dest == home.join(name)) {
+            fs::remove_file(&target)
+                .or_else(|e| if e.kind() == ErrorKind::NotFound { Ok(()) } else { Err(e) })
+                .map_err(failed("removing", &target))?;
+        }
+    }
+    Ok(())
 }
 
 /// Links everything in `home` into `slot`, except `private`.
@@ -412,11 +434,16 @@ pub(crate) mod tests {
         assert!(home.join("projects/s.jsonl").exists(), "an empty folder becomes the shared one");
     }
 
+    #[cfg(unix)]
     #[test]
-    fn an_antigravity_slot_shares_conversations_but_keeps_its_servers_sign_in() {
+    fn an_antigravity_slot_shares_conversations_but_keeps_all_login_folders_private_and_cleans_stale_links() {
         let root = scratch();
         let (home, slot) = (root.join(".gemini"), root.join("slot"));
         fs::create_dir_all(home.join("skills")).expect("skills");
+        fs::create_dir_all(home.join("antigravity-cli")).expect("cli dir");
+        fs::create_dir_all(home.join("antigravity")).expect("app dir");
+        fs::write(home.join("antigravity-cli/antigravity-oauth-token"), "default-secret").expect("cli token");
+        fs::write(home.join("jetski-standalone-oauth-token"), "default-standalone").expect("standalone token");
         fs::create_dir_all(home.join("antigravity-acp/conversations")).expect("conversations");
         fs::create_dir_all(home.join("antigravity-acp/cache")).expect("cache");
         fs::write(home.join("antigravity-acp/acp_token.json"), "secret").expect("legacy login");
@@ -424,8 +451,19 @@ pub(crate) mod tests {
         fs::write(home.join("antigravity-acp/cache/acp-auth-state.json"), r#"{"methodId":"oauth-personal"}"#)
             .expect("auth state");
         fs::write(home.join("antigravity-acp/settings.json"), "{}").expect("which sign-in");
+
+        // Simulate stale symlinks left behind by older Codync releases.
+        fs::create_dir_all(&slot).expect("slot");
+        for private in ["antigravity-cli", "antigravity", "jetski-standalone-oauth-token"] {
+            std::os::unix::fs::symlink(home.join(private), slot.join(private)).expect("stale link");
+        }
+
         share(Shared::Antigravity, &root, &home, &slot).expect("share");
         assert!(shares(&slot.join("skills"), &home.join("skills")));
+        for private in ["antigravity-cli", "antigravity", "jetski-standalone-oauth-token"] {
+            assert!(!slot.join(private).exists(), "{private} must not stay linked to home");
+            assert!(fs::symlink_metadata(slot.join(private)).is_err(), "{private} symlink removed");
+        }
         let server = slot.join("antigravity-acp");
         assert!(!shares(&server, &home.join("antigravity-acp")), "its own folder");
         let theirs = home.join("antigravity-acp");

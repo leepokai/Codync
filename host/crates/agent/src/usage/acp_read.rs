@@ -1,6 +1,6 @@
 //! Readings through an agent's own ACP server, which asks its provider with the agent's login.
 //!
-//! [`command_reading`] runs a slash command that the adapter answers itself, with no model turn. The
+//! [`command_reading_for`] runs a slash command that the adapter answers itself, with no model turn. The
 //! command runs only once the session has advertised it: sent to an agent that doesn't know it, it
 //! would reach the model and spend the plan it was meant to read. One session per agent is resumed
 //! for every reading, as each new session leaves a conversation behind on the computer.
@@ -27,23 +27,36 @@ const NO_BROWSER: &[(&str, &str)] = &[("BROWSER", "true")];
 #[cfg(windows)]
 const NO_BROWSER: &[(&str, &str)] = &[];
 
+#[derive(Clone, Copy)]
+enum Target<'a> {
+    Backend(&'a str),
+    Command(&'a str, &'a crate::registry::Cmd),
+}
+
+impl<'a> Target<'a> {
+    fn backend(self) -> &'a str {
+        match self {
+            Self::Backend(backend) | Self::Command(backend, _) => backend,
+        }
+    }
+}
+
 /// `backend`'s server, past `initialize`. A first start can download its build, which is why no
 /// timeout wraps this: one cut short would start over at every poll. The handshake has its own.
 pub(super) async fn start(app: &dyn App, backend: &str) -> Result<Started, Stage> {
-    app.start(backend, NO_BROWSER).await.map_err(|error| {
+    start_target(app, Target::Backend(backend)).await
+}
+
+async fn start_target(app: &dyn App, target: Target<'_>) -> Result<Started, Stage> {
+    let backend = target.backend();
+    let started = match target {
+        Target::Backend(_) => app.start(backend, NO_BROWSER).await,
+        Target::Command(_, cmd) => app.start_command(backend, cmd, NO_BROWSER).await,
+    };
+    started.map_err(|error| {
         tracing::debug!(backend, error = format!("{error:#}"), "couldn't start the agent for its usage");
         Stage::Start
     })
-}
-
-/// What `backend` answers to its `command`, through `parse`. `None`: no reading this time.
-pub(super) async fn command_reading(
-    app: &dyn App,
-    backend: &str,
-    command: &str,
-    parse: fn(&str) -> Option<Vec<Window>>,
-) -> Option<Vec<Window>> {
-    command_reading_for(app, backend, backend, command, parse).await
 }
 
 /// The same reading under `guard_key`: separate login profiles of one agent must not share its guard.
@@ -54,17 +67,40 @@ pub(super) async fn command_reading_for(
     command: &str,
     parse: fn(&str) -> Option<Vec<Window>>,
 ) -> Option<Vec<Window>> {
+    command_reading_target(app, Target::Backend(backend), guard_key, command, parse).await
+}
+
+/// The same reading using an explicit `launch` command instead of the default backend lookup.
+pub(super) async fn command_reading_for_cmd(
+    app: &dyn App,
+    backend: &str,
+    guard_key: &str,
+    launch: &crate::registry::Cmd,
+    command: &str,
+    parse: fn(&str) -> Option<Vec<Window>>,
+) -> Option<Vec<Window>> {
+    command_reading_target(app, Target::Command(backend, launch), guard_key, command, parse).await
+}
+
+async fn command_reading_target(
+    app: &dyn App,
+    target: Target<'_>,
+    guard_key: &str,
+    command: &str,
+    parse: fn(&str) -> Option<Vec<Window>>,
+) -> Option<Vec<Window>> {
+    let backend = target.backend();
     reading::guarded_for(app, guard_key, backend, async {
-        let text = ask(app, backend, command).await?;
+        let text = ask(app, target, command).await?;
         parse(&text).ok_or(Stage::Parse)
     })
     .await
 }
 
-async fn ask(app: &dyn App, backend: &str, command: &str) -> Result<String, Stage> {
-    let Started { acp, mut inbox, init, dir } = start(app, backend).await?;
+async fn ask(app: &dyn App, target: Target<'_>, command: &str) -> Result<String, Stage> {
+    let Started { acp, mut inbox, init, dir } = start_target(app, target).await?;
     let mut talk = Talk { acp: &acp, inbox: &mut inbox, commands: None, text: String::new() };
-    let reply = tokio::time::timeout(READ_TIMEOUT, talk.run(app, &init, &dir, backend, command)).await;
+    let reply = tokio::time::timeout(READ_TIMEOUT, talk.run(app, &init, &dir, target.backend(), command)).await;
     acp.kill().await;
     reply.unwrap_or(Err(Stage::Timeout))
 }
@@ -304,5 +340,59 @@ mod tests {
         let (second, calls) = fake.read("usage").await;
         assert_eq!(second.as_deref(), Ok("the report"), "only the command's own reply counts");
         assert_eq!(calls, ["initialize", "session/resume", "session/prompt"]);
+    }
+
+    #[tokio::test]
+    async fn explicit_command_readings_use_start_command_and_run_usage_end_to_end() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct CmdApp {
+            fake: Fake,
+            seen: std::sync::Mutex<Vec<String>>,
+            default_starts: AtomicUsize,
+        }
+        impl App for CmdApp {
+            fn start<'a>(&'a self, _: &'a str, _: &'a [(&'a str, &'a str)]) -> BoxFuture<'a, Result<Started>> {
+                self.default_starts.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async { bail!("start_command must be used instead of start") })
+            }
+            fn start_command<'a>(
+                &'a self,
+                _: &'a str,
+                command: &'a crate::registry::Cmd,
+                _: &'a [(&'a str, &'a str)],
+            ) -> BoxFuture<'a, Result<Started>> {
+                self.seen.locked().push(command.acp());
+                let dir = self.fake.dir.clone();
+                Box::pin(async move {
+                    let log = dir.join("cmd-calls.log");
+                    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/usage_command_agent.py");
+                    let env = [
+                        ("USAGE_AGENT_LOG".to_owned(), log.to_string_lossy().into_owned()),
+                        ("USAGE_AGENT_COMMAND".to_owned(), "usage".to_owned()),
+                    ];
+                    let (acp, inbox) = Acp::spawn(&crate::shell::python(&fixture), env!("CARGO_MANIFEST_DIR"), &env)?;
+                    let init = acp.request("initialize", json!({"protocolVersion": 1})).await?;
+                    Ok(Started { acp, inbox, init, dir })
+                })
+            }
+            fn kept_session(&self, backend: &str) -> Option<String> {
+                self.fake.kept_session(backend)
+            }
+            fn keep_session(&self, backend: &str, id: &str) -> Result<()> {
+                self.fake.keep_session(backend, id)
+            }
+            fn report(&self, _: &str, _: Result<(), Stage>) {}
+        }
+
+        let app = CmdApp { fake: Fake::new(), seen: std::sync::Mutex::default(), default_starts: AtomicUsize::new(0) };
+        let cmd = crate::registry::Cmd { program: "/cached/1.5.2/agy_acp_server.par".into(), args: String::new() };
+        let windows = command_reading_for_cmd(&app, "antigravity-acp", "antigravity:p1", &cmd, "usage", |_| {
+            Some(vec![Window::new("five_hour", "Gemini 5h", 15.0, None)])
+        })
+        .await
+        .expect("reading from explicit command");
+        assert_eq!(windows[0].id, "five_hour");
+        assert_eq!(app.default_starts.load(Ordering::SeqCst), 0);
+        assert_eq!(app.seen.locked().as_slice(), ["/cached/1.5.2/agy_acp_server.par"]);
     }
 }

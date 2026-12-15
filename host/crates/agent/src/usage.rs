@@ -49,6 +49,17 @@ pub trait App: Sync {
     fn start<'a>(&'a self, backend: &'a str, extra: &'a [(&'a str, &'a str)])
     -> BoxFuture<'a, anyhow::Result<Started>>;
 
+    /// `backend` started from an explicit `command`, when a reader picks an already-installed build on disk rather than
+    /// the current registry entry (for instance a cached `.par` server for legacy Antigravity tokens).
+    fn start_command<'a>(
+        &'a self,
+        backend: &'a str,
+        _command: &'a crate::registry::Cmd,
+        extra: &'a [(&'a str, &'a str)],
+    ) -> BoxFuture<'a, anyhow::Result<Started>> {
+        self.start(backend, extra)
+    }
+
     /// The session kept for `backend`'s readings, when there is one.
     fn kept_session(&self, backend: &str) -> Option<String>;
 

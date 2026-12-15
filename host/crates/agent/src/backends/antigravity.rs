@@ -389,6 +389,57 @@ pub fn registry_build() -> Option<RegistryBuild> {
     registry::binary_args(&agent).map(|args| RegistryBuild::of_args(&args))
 }
 
+/// Installed version folders under `agents/antigravity-acp`, newest semver first.
+fn installed_version_dirs(agents_dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(agents_dir) else { return Vec::new() };
+    let mut dirs: Vec<(Option<Version>, PathBuf)> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|dir| dir.is_dir() && dir.join(".installed").is_file())
+        .map(|dir| {
+            let parsed = dir.file_name().and_then(|n| n.to_str()).and_then(|n| Version::parse(n).ok());
+            (parsed, dir)
+        })
+        .collect();
+    dirs.sort_by(|(va, pa), (vb, pb)| vb.cmp(va).then_with(|| pb.cmp(pa)));
+    dirs.into_iter().map(|(_, dir)| dir).collect()
+}
+
+/// An installed CLI-based registry build (`1.5.29+`, `antigravity usage --json`) under `agents_dir` at or above
+/// `min_version`: used for usage readings when global `agy` isn't installed or is older.
+pub(crate) fn installed_registry_cli_in(agents_dir: &Path, min_version: &Version) -> Option<Cli> {
+    let candidates: [&str; 3] = if cfg!(windows) {
+        ["cli_windows_x64.exe", "cli_windows_arm64.exe", "antigravity.exe"]
+    } else {
+        ["antigravity", "agy", "cli"]
+    };
+    for dir in installed_version_dirs(agents_dir) {
+        for name in candidates {
+            let bin = dir.join(name);
+            if is_executable(&bin)
+                && let Ok(ver) = version(&bin)
+                && ver >= *min_version
+            {
+                return Some(Cli { path: bin, version: ver });
+            }
+        }
+    }
+    None
+}
+
+/// A legacy `.par` registry server (`agy_acp_server.par` / `.exe`) still cached under `agents_dir`: used by usage
+/// readings for accounts holding `acp_token.json` / `acp_business_token.json` after the registry moves to CLI builds.
+pub(crate) fn installed_par_in(agents_dir: &Path) -> Option<Cmd> {
+    let bin_name = if cfg!(windows) { "agy_acp_server.exe" } else { "agy_acp_server.par" };
+    for dir in installed_version_dirs(agents_dir) {
+        let bin = dir.join(bin_name);
+        if is_executable(&bin) {
+            return Some(Cmd { program: shell::quote(&bin.to_string_lossy()), args: String::new() });
+        }
+    }
+    None
+}
+
 /// The registry build exists only for platforms with a downloadable binary.
 /// An agent with no binary for this platform must not be offered as a build.
 pub fn registry_build_available() -> bool {
@@ -518,6 +569,39 @@ mod tests {
         assert_eq!(RegistryBuild::of_args("acp --process-per-session"), RegistryBuild::Cli);
         assert_eq!(RegistryBuild::of_args(""), RegistryBuild::Par);
         assert_eq!(prepare(Server::Custom, cli.clone(), &profile("/tmp/slot")).expect("kept"), cli);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn installed_registry_cli_and_par_are_discovered_by_version() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let root = std::env::temp_dir().join(format!("codync-agy-versions-{}", uuid::Uuid::new_v4()));
+        let (v_par, v_old_cli, v_new_cli) = (root.join("1.5.2"), root.join("1.5.20"), root.join("1.5.29"));
+        for dir in [&v_par, &v_old_cli, &v_new_cli] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join(".installed"), "").unwrap();
+        }
+        let par_bin = v_par.join("agy_acp_server.par");
+        std::fs::write(&par_bin, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&par_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let old_cli = v_old_cli.join("antigravity");
+        std::fs::write(&old_cli, "#!/bin/sh\necho '1.5.20'\n").unwrap();
+        std::fs::set_permissions(&old_cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let new_cli = v_new_cli.join("antigravity");
+        std::fs::write(&new_cli, "#!/bin/sh\necho '1.5.29'\n").unwrap();
+        std::fs::set_permissions(&new_cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert_eq!(
+            installed_par_in(&root),
+            Some(Cmd { program: shell::quote(&par_bin.to_string_lossy()), args: String::new() })
+        );
+        let found_cli = installed_registry_cli_in(&root, &Version::new(1, 5, 22)).expect("cli >= 1.5.22");
+        assert_eq!((found_cli.path, found_cli.version), (new_cli, Version::new(1, 5, 29)));
+        assert!(installed_registry_cli_in(&root, &Version::new(1, 6, 0)).is_none());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

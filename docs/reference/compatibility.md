@@ -89,14 +89,19 @@ Older hosts ignore the field and can write to the task's current thread even whe
 one. Desktop, iPhone, Android and the terminal use `sendToExpectedThread` for Resend and
 `uploadToExpectedThread` for each file chunk. These methods enforce the original thread during the write and
 use the same caller permissions as `send` and `upload`. If the Host lacks those methods, the app keeps the
-text and any files it still holds. Update the Host to resend the message. New sends and fresh edits on the same
-accepted connection use the original methods. A restored edit uses the guarded methods after checking its original.
+text and any files it still holds. Update the Host to resend the message. Ordinary new sends still use the
+original methods. iPhone and Android use the guarded methods for both fresh and restored Edit sends.
 
 Apps older than 2.39.0 don't read `removed`: a queued message taken back on a newer client (`unqueue`) stays in their
 chat as *Not sent — stopped*. Nothing breaks and the message never went out, so it raises no floor.
 
 `recallQueued` (2.59.1) is a new method: clients show Edit on a queued message only on a host at 2.59.1 or newer, and
 the recalled entry is an `unqueue`'s tombstone (`removed`) with one more field, `recalled`. It raises no floor.
+
+On iPhone and Android, thread Edit uses `recallQueuedForEdit` with `botId`, `taskId` and `expectedThreadId`,
+including when checking an original message that a restore put back in the queue. The result is the same as
+`recallQueued`. On an older host, the app asks for an update and leaves the message queued; it does not fall
+back to an unguarded recall. Ordinary chat Edit still uses `recallQueued`. No version floor is raised.
 
 `recallStopped` (2.63.0) is a new method: the desktop and terminal call it on ↑ after a Stop only on a host at 2.63.0
 or newer (older: ↑ keeps its old meaning). The entries it takes back are a rewind's. It raises no floor.

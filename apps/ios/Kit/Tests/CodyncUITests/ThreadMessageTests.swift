@@ -394,11 +394,12 @@ private func editingALiveQueuedThreadMessageDoesNotLeaveAResend(_ recall: Queued
     store.recallQueued(row, in: thread)
     try #require(await until { store.lastRecall?.draftKey == thread.draftKey && store.answering[row.id] == nil })
     #expect(store.outgoingFiles[nonce] == nil)
-    let request = try #require(await fake.rawBodies["recallQueued"])
+    let request = try #require(await fake.rawBodies["recallQueuedForEdit"])
     let recallBody = try #require(JSONSerialization.jsonObject(with: request) as? [String: Any])
     #expect(recallBody["entryId"] as? String == row.id)
     #expect(recallBody["botId"] as? String == thread.botId)
     #expect(recallBody["taskId"] as? String == thread.taskId)
+    #expect(recallBody["expectedThreadId"] as? String == thread.threadId)
     #expect(recallBody["draftMerged"] as? Bool == true)
 
     var tombstone = #"{"id":"accepted","seq":2,"botId":"thread-1","rev":8,"kind":"user","turn":1,"data":{"removed":true,"recalled":1710000000000,"clientNonce":"original"},"createdAt":1,"updatedAt":2}"#
@@ -481,7 +482,7 @@ private func confirmedQueuedSendKeepsItsRecalledDraftOnlyOnTheSameMirror(_ recon
         await fake.emit(#"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":\#(head),"work":[{"id":"i1","title":"Fix login","status":"working","thread":"thread-1","talk":true}]}}"#)
     }
     try #require(await until { store.rosterIsCurrent && store.historyStream != stream && store.answering[row.id] == nil })
-    #expect(await fake.calls.filter { $0 == "recallQueued" }.count == 1)
+    #expect(await fake.calls.filter { $0 == "recallQueuedForEdit" }.count == 1)
     if reconnect == .sameHost {
         #expect(store.threadHistoryEpoch == epoch)
         #expect(store.lastError == nil)
@@ -507,7 +508,7 @@ private enum ThreadEditRace: CaseIterable, Sendable {
 
 @MainActor @Test(arguments: ThreadEditRace.allCases)
 private func onlyAConfirmedThreadEditReplacesThePendingSend(_ race: ThreadEditRace) async throws {
-    let (store, fake, suite) = await threadStore(hostVersion: recallHost)
+    let (store, fake, suite) = await threadStore()
     defer { store.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
     #expect(store.supportsRecall)
     let nonce = "original"

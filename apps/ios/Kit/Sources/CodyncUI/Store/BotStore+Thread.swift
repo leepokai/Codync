@@ -128,9 +128,7 @@ extension BotStore {
         if let nonce = local, id == Entry.localId(nonce) {
             threadSendEvidence[nonce] = nil
             threadRecallSends[nonce] = nil
-            if let attempt = recalledThreadSends.removeValue(forKey: nonce), !hasAttemptedThreadDraft(attempt.thread.draftKey) {
-                recalledDraftVersions[attempt.thread.draftKey] = nil
-            }
+            recalledThreadSends[nonce] = nil
             if threadEntries[thread]?.contains(where: { $0.id.hasPrefix("local-") }) != true {
                 threadSendRemovals[thread] = nil
             }

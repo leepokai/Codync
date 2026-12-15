@@ -134,8 +134,8 @@ actor FakeRemote: RemoteTransport {
         return try await withCheckedThrowingContinuation { heldThreadSend = $0 }
     }
 
-    private func recallMessage(_ body: Data) async throws -> Data {
-        let reply = try respond("recallQueued", body)
+    private func recallMessage(_ method: String, _ body: Data) async throws -> Data {
+        let reply = try respond(method, body)
         guard holdsRecall else { return reply }
         holdsRecall = false
         return try await withCheckedThrowingContinuation { heldRecall = $0 }
@@ -246,7 +246,7 @@ actor FakeRemote: RemoteTransport {
             return Data(library.utf8)
         case "threadEntries":
             return Data(threadEntries.utf8)
-        case "recallQueued":
+        case "recallQueued", "recallQueuedForEdit":
             return Data(recallAnswer.utf8)
         case "markRead":
             readAttempts += 1
@@ -290,7 +290,7 @@ actor FakeRemote: RemoteTransport {
         if method == "mcpClients" { return try await readMcpApps(body) }
         if method == "history" { return try await readHistory(body) }
         if method == "library" { return try await readLibrary(body) }
-        if method == "recallQueued" { return try await recallMessage(body) }
+        if method == "recallQueued" || method == "recallQueuedForEdit" { return try await recallMessage(method, body) }
         if method == "send" || method == "sendToExpectedThread" { return try await sendMessage(method, body) }
         if method == "upload" || method == "uploadToExpectedThread" { return try await uploadToThread(method, body) }
         return try await respond(method, body)

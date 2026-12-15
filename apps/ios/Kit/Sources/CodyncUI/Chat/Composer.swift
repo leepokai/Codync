@@ -51,6 +51,7 @@ struct Composer: View {
 
     private var bot: Bot? { model.bots[botId] }
     private var draftKey: String { start?.draftKey ?? thread?.draftKey ?? artifact.map(BotStore.artifactDraftKey) ?? botId }
+    private var ownsDraft: Bool { thread.map(model.isCurrentDraftTarget) ?? true }
     /// Files going out with the next message, kept with the draft.
     private var files: [OutgoingFile] { model.composerFiles(for: draftKey) }
     /// The task a thread's box writes to.
@@ -63,7 +64,7 @@ struct Composer: View {
     private var canSend: Bool {
         if let start { return start.ready && !isEmpty && starting == nil && model.connection == .online }
         // A thread's message has no mailbox to wait in.
-        if thread != nil { return !isEmpty && !model.isOffline && !model.threadDraftBusy(draftKey) }
+        if let thread { return ownsDraft && !isEmpty && !model.isOffline && !model.threadDraftBusy(thread) }
         // Offline computers still take text: the relay holds it for them, or with no relay this phone does.
         return !isEmpty && (model.connection == .online || ((model.canQueue || model.holdsOnPhone) && files.isEmpty))
     }
@@ -333,7 +334,9 @@ struct Composer: View {
             dictation.stop()
             starting?.cancel()
         }
-        .onChange(of: draft) { _, value in model.setComposerDraft(value, for: draftKey) }
+        .onChange(of: draft) { _, value in
+            if ownsDraft { model.setComposerDraft(value, for: draftKey) }
+        }
         // A queued message brought back here: its quote returns, and the box's outline flashes once.
         .onChange(of: model.lastRecall) { _, recall in
             guard let recall, recall.draftKey == draftKey else { return }
@@ -426,7 +429,7 @@ struct Composer: View {
 
     /// Adds what fits; returns how many were added.
     @discardableResult private func append(_ new: [OutgoingFile]) -> Int {
-        guard canAttach else { return 0 }
+        guard canAttach, ownsDraft else { return 0 }
         var added: [OutgoingFile] = []
         for file in new {
             guard file.data.count <= OutgoingFile.maxSize else {

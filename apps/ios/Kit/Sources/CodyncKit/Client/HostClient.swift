@@ -635,11 +635,23 @@ public extension HostClient {
 
     /// Edit on a queued message: back for the message box with its files still on the computer, unless the agent has
     /// it (`refused`) (host 2.59.1). `via` and `draftMerged` are for analytics only.
-    func recallQueued(botId: String, entryId: String, taskId: String? = nil, draftMerged: Bool,
-                      threadWriteLink: Int? = nil) async throws -> RecallAnswer {
-        struct Body: Encodable { var botId, entryId: String; var taskId: String?; var via = "button"; var draftMerged: Bool }
-        return try await threadWrite("recallQueued", Body(botId: botId, entryId: entryId, taskId: taskId, draftMerged: draftMerged),
-                                     link: threadWriteLink)
+    func recallQueued(botId: String, entryId: String, draftMerged: Bool) async throws -> RecallAnswer {
+        try await call("recallQueued", QueuedEdit(botId: botId, entryId: entryId, draftMerged: draftMerged))
+    }
+
+    func recallQueuedForEdit(_ thread: WorkThread, entryId: String, draftMerged: Bool,
+                             threadWriteLink: Int?) async throws -> RecallAnswer {
+        let body = QueuedEdit(botId: thread.botId, entryId: entryId, taskId: thread.taskId,
+                              expectedThreadId: thread.threadId, draftMerged: draftMerged)
+        return try await threadWrite("recallQueuedForEdit", body, link: threadWriteLink)
+    }
+
+    private struct QueuedEdit: Encodable {
+        var botId, entryId: String
+        var taskId: String?
+        var expectedThreadId: String?
+        var via = "button"
+        var draftMerged: Bool
     }
 
     private struct QueuedMessage: Encodable {

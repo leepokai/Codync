@@ -2,7 +2,7 @@ package com.codync.android
 
 import com.codync.android.core.AppVersion
 import com.codync.android.core.Entry
-import com.codync.android.core.LinkState
+import com.codync.android.core.HostError
 import com.codync.android.core.OutgoingFile
 import com.codync.android.core.ReplyQuote
 import com.codync.android.core.SendStatus
@@ -72,25 +72,25 @@ internal fun refusalText(refused: RecallRefused): String = when (refused) {
  * and its quote back to the chat's box ([AppState.lastRecall]). Too late or gone, the box stays and the reason shows. In a
  * thread, [taskId] names the bot's task. Only this phone's box gets it.
  */
-internal fun AppStore.recallQueued(entry: Entry, draftKey: String, botId: String = entry.botId, taskId: String? = null) =
+internal fun AppStore.recallQueued(entry: Entry, draftKey: String, botId: String = entry.botId, taskId: String? = null,
+    acceptedLink: () -> ThreadDraftLink? = { acceptedThreadDraftLink() }) =
     action(queuedKey(entry)) {
         val before = state.value.drafts[draftKey]
         val merged = before != null && (before.text.isNotBlank() || before.files.isNotEmpty())
         // Checked before the host takes it out of the queue: a box that can't hold it would lose it.
         val book = checkNotNull(draftBook) { "Wait for the account to finish opening before editing." }
         book.validate((state.value.drafts + (draftKey to state.value.withRecalled(draftKey, recalled(entry.data)))).values, checkPaths = false)
-        val request = threadRecallRequest(botId, taskId, entry.id, merged)
-        if (taskId == null) applyQueuedEdit(draftKey, recalled(hostCall("recallQueued", request) as JsonObject))
-        else {
-            val active = channel ?: throw waitedTooLong(null)
-            val link = active.state.value as? LinkState.Ready ?: throw waitedTooLong(active.state.value)
-            if (historyLink !== link) throw recallConnectionChanged()
+        if (taskId == null) {
+            val request = queuedEditRequest(botId, entry.id, merged)
+            applyQueuedEdit(draftKey, recalled(hostCall("recallQueued", request) as JsonObject))
+        } else {
+            val link = acceptedLink() ?: throw recallConnectionChanged()
             recallThreadQueued(entry, draftKey, botId, taskId) { sync, checkTarget ->
-                val answer = active.callOnLink("recallQueued", link, 240_000) {
+                val answer = link.write("recallQueuedForEdit", 240_000) {
                     val now = state.value
-                    if (channel !== active || historyLink !== link || now.threadRetrySync() != sync) throw recallConnectionChanged()
+                    if (!link.isCurrent() || link.sync != sync || now.threadRetrySync() != sync) throw recallConnectionChanged()
                     checkTarget(now)
-                    request
+                    queuedEditRequest(botId, entry.id, merged, taskId, entry.botId)
                 } as JsonObject
                 check("refused" in answer || answer.confirmedQueueRecall()) { "Couldn't confirm Edit. Your draft was kept." }
                 recalled(answer)
@@ -98,8 +98,10 @@ internal fun AppStore.recallQueued(entry: Entry, draftKey: String, botId: String
         }
     }
 
-internal fun threadRecallRequest(botId: String, taskId: String?, entryId: String, merged: Boolean) = buildJsonObject {
+internal fun queuedEditRequest(botId: String, entryId: String, merged: Boolean, taskId: String? = null,
+    expectedThreadId: String? = null) = buildJsonObject {
     put("botId", botId); put("entryId", entryId); taskId?.let { put("taskId", it) }
+    expectedThreadId?.let { put("expectedThreadId", it) }
     put("via", "button"); put("draftMerged", merged)
 }
 
@@ -152,6 +154,20 @@ internal suspend fun AppStore.recallThreadQueued(
             }
         } ?: throw recallConnectionChanged()
     } catch (error: Exception) {
+        if (error is HostError && error.status == 404 && error.message == "unknown method") {
+            if (nonce != null && nonce !in before.threadEdits) historyChanges.withLock {
+                updateThreadReceipts { now ->
+                    val released = now.copy(threadEdits = now.threadEdits - nonce)
+                    val receipt = now.threadSendEvidence[nonce] as? ThreadSendEvidence.Live
+                    val confirmed = currentSync(now) == sync && now.threadDraftTarget(botId, taskId, entry.botId) == target &&
+                        receipt != null && now.threadEntries[entry.botId].orEmpty().any {
+                            receipt.matches(it) && it.confirmsThreadSend(entry.botId, nonce)
+                        }
+                    if (confirmed) released.withoutThreadSend(taskId, nonce) else released
+                }
+            }
+            throw IOException(THREAD_EDIT_UPDATE_REQUIRED)
+        }
         if (nonce != null) mutableState.update { it.recoveringThreadEdit(taskId, nonce, error.message) }
         throw error
     }

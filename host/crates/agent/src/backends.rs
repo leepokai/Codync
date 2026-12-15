@@ -22,7 +22,7 @@ mod sign_in;
 mod workbuddy;
 pub use catalog::HARNESSES;
 pub(crate) use codex_login::codex_login;
-pub use install_info::{build_not_downloaded, install_info};
+pub use install_info::install_info;
 #[cfg(any(test, feature = "test-support"))]
 pub use search_path::TestSearchPath;
 pub use search_path::{LoginPath, hydrate_path, on_path, which, which_in};
@@ -382,6 +382,16 @@ pub async fn launch_candidates_async(id: &str) -> anyhow::Result<Launch> {
         return tokio::task::spawn_blocking(antigravity_candidates).await?;
     }
     launch_candidates(id).map(Launch::from)
+}
+
+/// Starting `id` would first download it: no CLI of its own to start, and a registry build that isn't here yet. False
+/// for an agent that can't start at all (Claude Code without its CLI): no start downloads that one.
+pub async fn starts_with_a_download(id: &str) -> bool {
+    let Ok(launch) = launch_candidates_async(id).await else { return false };
+    match launch.candidates.first() {
+        Some(registry::Candidate::Build(agent)) => registry::downloaded(agent).await == Some(false),
+        _ => false,
+    }
 }
 
 /// Native `agy acp` first, then the registry build only on a platform that has

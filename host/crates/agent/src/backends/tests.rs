@@ -154,6 +154,24 @@ fn claude_code_and_codex_start_only_through_codyncs_own_adapter() {
     }
 }
 
+/// Only an agent whose start would download it: not one with its own CLI here, nor Claude Code and Codex without theirs
+/// (nothing downloads those, so the user is told to install them).
+#[test]
+fn only_an_agent_on_a_missing_build_starts_with_a_download() {
+    let dir = TempDir::new();
+    write_cli(&dir.0, "cursor-agent");
+    let _path = TestSearchPath::set(dir.0.clone());
+    let binary = json!({registry::platform().expect("a platform with builds"): {"archive": "x", "cmd": "./x"}});
+    let builds = ["claude-acp", "codex-acp", "cursor", "unknown-agent"]
+        .map(|id| json!({"id": id, "version": "not-here", "distribution": {"binary": binary}}));
+    registry::set_cache(Some(json!({"agents": builds})));
+    let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+    let found =
+        ["claude", "codex", "cursor", "unknown-agent"].map(|id| (id, runtime.block_on(starts_with_a_download(id))));
+    registry::set_cache(None);
+    assert_eq!(found, [("claude", false), ("codex", false), ("cursor", false), ("unknown-agent", true)]);
+}
+
 #[test]
 fn doubao_uses_its_own_acp_server() {
     let h = harness("doubao").expect("Doubao is in the catalog");

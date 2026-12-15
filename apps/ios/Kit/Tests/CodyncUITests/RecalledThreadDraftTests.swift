@@ -13,8 +13,9 @@ private func originalRow(status: String = "queued", id: String = recalledEntryId
     #"{"id":"\#(id)","seq":12,"botId":"thread-1","rev":\#(rev),"kind":"user","turn":1,"data":{"text":"Original","status":"\#(status)","removed":\#(removed),"clientNonce":"old"},"createdAt":1,"updatedAt":1}"#
 }
 
-private func editReceipt(_ nonce: String, id: String = "edited-entry", removed: Bool = false) -> String {
-    #"{"id":"\#(id)","seq":14,"botId":"thread-1","rev":11,"kind":"user","turn":1,"data":{"text":"Original with edits","removed":\#(removed),"clientNonce":"\#(nonce)"},"createdAt":1,"updatedAt":1}"#
+private func editReceipt(_ nonce: String, id: String = "edited-entry", removed: Bool = false, status: String? = nil) -> String {
+    let field = status.map { #","status":"\#($0)""# } ?? ""
+    return #"{"id":"\#(id)","seq":14,"botId":"thread-1","rev":11,"kind":"user","turn":1,"data":{"text":"Original with edits","removed":\#(removed),"clientNonce":"\#(nonce)"\#(field)},"createdAt":1,"updatedAt":1}"#
 }
 
 private func editWrites(_ fake: FakeRemote) async -> [String] {
@@ -317,7 +318,7 @@ func aFailedEditedSendTakesBackARequeuedOriginalBeforeASecondResend() async thro
 
 private enum EditReconnectReceipt: CaseIterable, Sendable {
     case sameHost, liveReceipt, eventBeforeReply, eventBeforeTimeout, timeoutBeforeEvent, newerText, newerFile
-    case anotherHost, unverifiableHost, movedThread, wrongEntry, wrongNonce, missingReceipt, anotherStream
+    case anotherHost, unverifiableHost, movedThread, wrongEntry, wrongNonce, missingReceipt, failedReceipt, anotherStream
 }
 
 @MainActor @Test(arguments: EditReconnectReceipt.allCases)
@@ -393,6 +394,7 @@ private func anEditReplyWaitsForTheSameAcceptedThreadAndExactReceipt(_ result: E
             try #require(await until { store.rev == 12 })
             await fake.answerHistory(0, with: #"{"entries":[]}"#)
         case .missingReceipt: await fake.answerHistory(0, with: #"{"entries":[]}"#)
+        case .failedReceipt: await fake.answerHistory(0, with: #"{"entries":[\#(editReceipt(nonce, status: "failed"))]}"#)
         case .wrongEntry: await fake.answerHistory(0, with: #"{"entries":[\#(editReceipt(nonce, id: "other-entry"))]}"#)
         case .wrongNonce: await fake.answerHistory(0, with: #"{"entries":[\#(editReceipt("other-nonce"))]}"#)
         case .anotherStream:
@@ -619,8 +621,19 @@ func aReplacementComposerSendsIndependentlyOfTheOriginalThreadsUncertainEdit(rel
     #expect(await editWrites(fake) == ["uploadToExpectedThread", "sendToExpectedThread", "send"])
 }
 
-private enum SavedEditReceipt: CaseIterable, Sendable {
-    case exact, anotherNonce, anotherThread, anotherBot, anotherHost, removed, staleStream
+private enum SavedEditReceipt: String, CaseIterable, Sendable {
+    case legacy, queued, sent, completed, failed, cancelled, pending, newerFailure
+    case anotherNonce, anotherThread, anotherBot, anotherHost, removed, staleStream
+
+    var status: String? {
+        switch self {
+        case .queued, .sent, .completed, .failed, .cancelled, .pending: rawValue
+        case .newerFailure: "queued"
+        default: nil
+        }
+    }
+
+    var settles: Bool { [.legacy, .queued, .sent, .completed].contains(self) }
 }
 
 @MainActor @Test(arguments: SavedEditReceipt.allCases)
@@ -637,6 +650,7 @@ private func aReopenedOutboxSettlesOnlyFromItsAcceptedThreadsExactHistory(_ resu
     let nonce = try #require(await first.bodies["sendToExpectedThread"]?["clientNonce"])
     await first.answerThreadSend(.failure(.unreachable))
     try #require(await until { store.localThreadSend(nonce, thread: thread.threadId)?.data.status == "failed" })
+    let outboxKey = try #require(fixture.storage.composerDraftRecalls[fixture.computer.id]?.keys.first { BotStore.isRecalledOutboxKey($0) })
     store.setComposerDraft("New typing", for: thread.draftKey)
     store.retire()
 
@@ -645,8 +659,13 @@ private func aReopenedOutboxSettlesOnlyFromItsAcceptedThreadsExactHistory(_ resu
     let reopened = try await fixture.open(fake, rev: 11, host: result == .anotherHost ? "h2" : "h1", capture: { events.append($0) })
     defer { reopened.retire() }
     #expect(reopened.threadDraftBusy(thread))
-    var row = editReceipt(result == .anotherNonce ? "unrelated" : nonce, removed: result == .removed)
+    var row = editReceipt(result == .anotherNonce ? "unrelated" : nonce, removed: result == .removed, status: result.status)
     if result == .anotherThread { row = row.replacingOccurrences(of: "thread-1", with: "thread-2") }
+    if result == .newerFailure {
+        let failure = editReceipt(nonce, status: "failed").replacingOccurrences(of: #""rev":11"#, with: #""rev":12"#)
+        await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(failure)}"#)
+        try #require(await until { reopened.rev == 12 })
+    }
     let page = #"{"entries":[\#(row)]}"#
     if result == .staleStream {
         let stamp = try #require(reopened.acceptedDraftStamp)
@@ -663,22 +682,36 @@ private func aReopenedOutboxSettlesOnlyFromItsAcceptedThreadsExactHistory(_ resu
     } else {
         await fake.setThreadEntries(page)
         let rows = try await reopened.fetchThreadEntries(result == .anotherBot ? "b2" : thread.botId, thread: thread.threadId)
-        if result == .exact {
+        if result.settles {
             #expect(reopened.visibleThreadEntries(in: thread.threadId, fetched: rows).map(\.id) == ["edited-entry"])
-            #expect(reopened.outgoingFiles[nonce] == nil)
-            #expect(fixture.storage.composerDraftRecalls[fixture.computer.id] == nil)
-            #expect(reopened.composerDraft(for: thread.draftKey) == "New typing")
         }
     }
-    #expect(reopened.threadDraftBusy(thread) == (result != .exact))
-    #expect((reopened.localThreadSend(nonce, thread: thread.threadId)?.data.status == "failed") == (result != .exact))
+    let held = reopened.localThreadSend(nonce, thread: thread.threadId)
+    #expect(reopened.threadDraftBusy(thread) == !result.settles)
+    #expect(reopened.composerDraft(for: thread.draftKey) == "New typing")
     #expect(await editWrites(fake).isEmpty)
     #expect(!(await fake.calls).contains("recallQueuedForEdit"))
     #expect(events.filter { $0 == .threadEditOutboxRestored }.count == 1)
-    #expect(events.filter { $0 == .threadEditOutboxReceiptRecovered }.count == (result == .exact ? 1 : 0))
-    if result == .exact {
+    #expect(events.filter { $0 == .threadEditOutboxReceiptRecovered }.count == (result.settles ? 1 : 0))
+    #expect(!events.contains(.threadEditSendRecoveredAfterReconnect))
+    if result.settles {
+        #expect(held == nil)
+        #expect(reopened.outgoingFiles[nonce] == nil)
+        #expect(fixture.storage.composerDraftRecalls[fixture.computer.id] == nil)
+        #expect(fixture.storage.composerDrafts[fixture.computer.id]?[outboxKey] == nil)
+        #expect(fixture.storage.composerDraftFiles[fixture.computer.id]?[outboxKey] == nil)
         #expect(reopened.sendComposerDraft(to: thread.botId, draft: thread.draftKey, thread: thread))
         #expect(await until { await fake.sent == ["New typing"] })
+    } else {
+        #expect(held?.data.status == "failed")
+        #expect(held?.data.text == edited.trimmingCharacters(in: .whitespacesAndNewlines))
+        #expect(fixture.storage.composerDrafts[fixture.computer.id]?[outboxKey] == edited)
+        let files = reopened.outgoingFiles[nonce]
+        #expect(files?.map(\.name) == ["host.txt", "local.txt"])
+        #expect(files?.last?.data == fixture.file.data)
+        #expect(fixture.storage.composerDraftFiles[fixture.computer.id]?[outboxKey]?.map(\.id) == files?.map(\.id))
+        let copy = fixture.storage.draftFilesFolder(fixture.computer.id).appending(path: fixture.file.id.uuidString)
+        #expect(try Data(contentsOf: copy) == fixture.file.data)
     }
 }
 

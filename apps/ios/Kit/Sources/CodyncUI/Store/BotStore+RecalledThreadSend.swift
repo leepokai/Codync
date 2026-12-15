@@ -100,8 +100,7 @@ extension BotStore {
             guard let nonce = row.threadReceiptNonce, let attempt = recalledThreadSends[nonce], case .restored = attempt.state,
                   attempt.thread.botId == botId, attempt.thread.threadId == thread,
                   holdsRecalledTarget(attempt.thread, recalls: attempt.recalls),
-                  row.matchesEditedThreadSend(thread: thread, nonce: nonce),
-                  threadSendEvidence[nonce] != .removed, !threadEntryWasRemoved(row),
+                  acceptsEditedThreadReceipt(row, thread: thread, nonce: nonce),
                   let local = localThreadSend(nonce, thread: thread), local.data.status == "failed" else { continue }
             if confirmRecalledThreadSend(local, nonce: nonce, on: stamp) {
                 putThreadEntry(row, thread: thread)
@@ -395,7 +394,7 @@ extension BotStore {
                 return
             }
             if confirmAcceptedEditEvent(local, nonce: nonce, stamp: stamp) { return }
-            if let row, row.data.removed != true, !threadEntryWasRemoved(row), threadSendEvidence[nonce] != .removed {
+            if let row, acceptsEditedThreadReceipt(row, thread: thread.threadId, nonce: nonce) {
                 if confirmRecalledThreadSend(local, nonce: nonce, on: stamp) { putThreadEntry(row, thread: thread.threadId) }
             } else {
                 if let row, row.data.removed == true, !threadEntryWasRemoved(row) {
@@ -423,9 +422,16 @@ extension BotStore {
 
     private func confirmAcceptedEditEvent(_ local: Entry, nonce: String, stamp: ThreadDraftStamp) -> Bool {
         guard case let .live(thread, id, _, observed) = threadSendEvidence[nonce], observed == stamp, thread == local.botId,
-              let row = threadEntries[thread]?.first(where: { $0.id == id }), row.data.removed != true,
-              row.matchesEditedThreadSend(thread: thread, nonce: nonce), !threadEntryWasRemoved(row) else { return false }
+              let row = threadEntries[thread]?.first(where: { $0.id == id }),
+              acceptsEditedThreadReceipt(row, thread: thread, nonce: nonce) else { return false }
         return confirmRecalledThreadSend(local, nonce: nonce, on: stamp)
+    }
+
+    private func acceptsEditedThreadReceipt(_ row: Entry, thread: String, nonce: String) -> Bool {
+        guard row.confirmsEditedThreadSend(thread: thread, nonce: nonce),
+              threadSendEvidence[nonce] != .removed, !threadEntryWasRemoved(row) else { return false }
+        let newer = threadEntries[thread]?.first { $0.id == row.id && $0.rev > row.rev }
+        return newer?.confirmsEditedThreadSend(thread: thread, nonce: nonce) ?? true
     }
 
     private func confirmRecalledThreadSend(_ local: Entry, nonce: String, on stamp: ThreadDraftStamp) -> Bool {
@@ -463,5 +469,13 @@ private extension Entry {
     func matchesEditedThreadSend(thread: String, nonce: String) -> Bool {
         matchesThreadSend(thread: thread, nonce: nonce) && seq > 0 && seq < Int64.max
             && !id.isEmpty && !id.hasPrefix("local-") && !isToldToThread
+    }
+
+    func confirmsEditedThreadSend(thread: String, nonce: String) -> Bool {
+        guard matchesEditedThreadSend(thread: thread, nonce: nonce), data.removed != true else { return false }
+        switch data.status {
+        case nil, "queued", "sent", "completed": return true // Older persisted messages can omit status.
+        default: return false
+        }
     }
 }

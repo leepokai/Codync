@@ -533,7 +533,7 @@ pub(super) mod tests {
         // One a rewind took back no longer waits: it isn't expired, or counted, a day later.
         let r = call(&hub, "bot", "request_login", &json!({"site":"gitlab.com","reason":"Sign in"})).await.unwrap();
         let taken = hub.store.entry(r["requestId"].as_str().unwrap()).unwrap();
-        hub.rewind_entries("bot", taken.seq).unwrap();
+        hub.rewind_entries("bot", taken.seq, taken.turn).unwrap();
         expire_old(&hub, now_ms() + MAX_AGE + 1000).await.unwrap();
         assert_eq!(hub.store.entry(&taken.id).unwrap().data["connectionRequest"]["status"], "pending");
         hub.shutdown().await;

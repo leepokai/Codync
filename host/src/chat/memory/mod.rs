@@ -20,7 +20,6 @@ pub use api::call;
 pub use dates::ymd;
 pub use dream::{BATCH as DREAM_BATCH, DreamEvent, IDLE_MINUTES as DREAM_IDLE_MINUTES, spawn_dreamer};
 pub use import::{add_facts, import_old_memory};
-pub use tools::READS as MEMORY_READS;
 pub use tools::{INSTRUCTIONS, MEMORY_OFF, call as tool_call, tools};
 
 use rusqlite::OptionalExtension;

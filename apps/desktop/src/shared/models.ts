@@ -5,6 +5,7 @@ import { normalizeDevServer, type DevServer } from './dev-servers.ts'
 import { chatDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
 import { normalizeLimits, type Limit } from './limits.ts'
+import { planUnavailableOf, type PlanUnavailable } from './plans.ts'
 import { normalizeMaxThreads, normalizeOutside, normalizeGroupChats, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type GroupChat, type WorkTask } from './work.ts'
 
 // Wire types for codync-host (see host/src/api/). Field names match the
@@ -85,6 +86,8 @@ export interface Bot {
   skills: string[]
   /** The `/` commands of the agent it runs on now, as the agent lists them; none for a group. */
   agentCommands: AgentCommand[]
+  /** Why side questions (`/side`) don't run for it on this computer (no OS sandbox holds its agent); null where they do. */
+  sideUnavailable: string | null
   /** The bot can see and operate the computer's desktop. */
   computer: boolean
   /** The bot can create bots (which can too) and change any bot's setup (the built-in `manage` tools); null from an older host. */
@@ -169,6 +172,9 @@ export interface Bot {
   sharedFolders: Record<string, string[]> | null
   /** Git is on the bot's computer; a host that doesn't say counts as having it. */
   gitInstalled: boolean
+  /** Why its chat offers no plan mode on this computer (its Plan item shows unavailable and says this); null where it
+   * does, and from a host before it. */
+  planUnavailable: PlanUnavailable | null
   /** How it stands outside its chat (`outsideStatus`); null from a host before it. `status` is the chat's alone. */
   outside: OutsideStatus | null
   unread: number
@@ -218,6 +224,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     threadCompaction: raw.threadCompaction ?? null,
     agentStep: raw.agentStep ?? null,
     agentCommands: raw.agentCommands ?? [],
+    sideUnavailable: raw.sideUnavailable ?? null,
     resting: raw.resting ?? [],
     devServers: (raw.devServers ?? []).map(normalizeDevServer),
     pinned: raw.pinned ?? false,
@@ -276,6 +283,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     worktreeMode: raw.worktreeMode ?? null,
     sharedFolders: raw.sharedFolders ?? null,
     gitInstalled: raw.gitInstalled ?? true,
+    planUnavailable: planUnavailableOf(raw.planUnavailable),
     outside: normalizeOutside(raw.outside),
     unread: raw.unread ?? 0,
     waiting: raw.waiting ?? 0,
@@ -460,6 +468,8 @@ export interface SharedFile extends Attachment {
   sha256: string
   /** A sound the chat plays in place, as the host stamps it; missing (an older host) means a plain file card. */
   playsInChat?: boolean
+  /** How the app shows it in place, as the host stamps it; missing means download only. */
+  preview?: 'pdf' | 'text'
 }
 
 export const isImageName = (name: string) =>
@@ -585,6 +595,8 @@ export interface ToolLabel {
 
 export interface EntryData {
   conversation?: ConversationLink
+  /** notice: why a turn ended early (`cancelled`: the user stopped it). */
+  stopReason?: string
   /** notice: the agent summarized its context; kept out of the chat. */
   compaction?: Compaction
   /** notice: the bot's chat starts over with this handoff (see `HandoffNotice`). */
@@ -995,6 +1007,9 @@ export interface Hello {
   threadAgent?: boolean
   /** A thread can be renamed (`renameWork`). */
   renameThreads?: boolean
+  /** A routine's run takes messages like any thread (`talk` false only before its thread is there). Absent from
+   *  older hosts, whose runs take none. */
+  routineRunsTalk?: boolean
   /** A bot whose every agent rests sends its turn again once the first resets (`setAutoResend`; on by default).
    *  Absent from older hosts. */
   autoResend?: boolean

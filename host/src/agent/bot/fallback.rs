@@ -12,7 +12,7 @@ mod tried;
 pub(super) use handoff::carries_session;
 pub(crate) use handoff::{owe_move, owe_switch};
 pub(super) use park::resume_step;
-pub(crate) use park::{kept_step, leave_fallback};
+pub(crate) use park::{kept_step, leave_fallback, on_fallback};
 
 use super::held::Held;
 use super::{Actor, Done, NoticeStyle};
@@ -21,6 +21,7 @@ use crate::agent::fallback::carry::Change;
 use crate::agent::fallback::{self, Reason, carry, rest};
 use crate::agent::login_profiles::Login;
 use crate::analytics::Carried;
+use crate::prompt::{self, NoteKind};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store, now_ms};
 use codync_agent::models_chain::Family;
 use serde_json::{Value, json};
@@ -30,6 +31,8 @@ use tokio::sync::mpsc;
 const LINE_CARRIED: usize = 8_000;
 /// Chat messages read for a recap or a catch-up.
 const READ: i64 = 120;
+/// What the next agent hears when the one before failed in a turn it began by itself.
+const OWN_TURN_NOTE: &str = "The work run in the background ended, and the agent before you stopped while answering it. Check what it left and finish the task; your last message is the report.";
 
 /// The context window the agent on `login` last reported in `bot`'s own chat, in tokens (`note_agent_window`).
 /// Deleted with the bot's other `fallback.` records.
@@ -190,6 +193,29 @@ impl Actor {
         fallback::first_step(&self.hub.store, &self.base, now, |key| self.passed(key))
     }
 
+    /// A turn the agent began by itself: no prompt of its own to send again, so the next agent is asked for the
+    /// report instead.
+    pub(super) fn relay_own_turn(&mut self) {
+        self.relay.tried.clear();
+        self.relay.failed.clear();
+        self.relay.signed_out.clear();
+        self.relay.stopped = None;
+        self.relay.held = None;
+        self.relay.new_attempt();
+        self.relay.line = None;
+        let text = prompt::note(NoteKind::ReportDue, OWN_TURN_NOTE);
+        let epoch = self.turn_epoch.unwrap_or_else(|| self.hub.pause.epoch(self.cfg.owner()));
+        self.relay.attempt = Some(Attempt { lane: self.lane.clone(), entries: Vec::new(), text, epoch });
+    }
+
+    /// A turn of before the host restarted, taken over or resumed: as it was, so it can still move on.
+    pub(super) fn relay_restored(&mut self, lane: &Lane, turn: Option<tried::Turn>, epoch: u64) {
+        let Some(turn) = turn else { return };
+        self.turn_entries.clone_from(&turn.entries);
+        self.relay.tried = turn.tried;
+        self.relay.attempt = Some(Attempt { lane: lane.clone(), entries: turn.entries, text: turn.text, epoch });
+    }
+
     /// `start_turn`, once the turn has its lane and number: picks the agent. Not for hidden turns.
     pub(super) async fn relay_turn(&mut self, lane: &Lane, entries: &[String], text: &str, epoch: u64) {
         if !std::mem::take(&mut self.relay.retrying) {
@@ -206,6 +232,7 @@ impl Actor {
         self.relay.handing_off = false;
         self.relay.attempt =
             Some(Attempt { lane: lane.clone(), entries: entries.to_vec(), text: text.to_owned(), epoch });
+        self.keep_turn();
         let now = now_ms();
         let target = self.pick_step(now);
         self.left_signed_out_before(target, now);
@@ -268,6 +295,7 @@ impl Actor {
         if let Some(attempt) = &mut self.relay.attempt {
             attempt.entries.push(entry_id.to_owned());
             attempt.text = format!("{}\n\n{text}", attempt.text);
+            self.keep_turn();
         }
     }
 
@@ -520,7 +548,7 @@ impl Actor {
     }
 
     /// The ledger of what agents did in the main chat after `after`, before this turn (`carry::ledger`).
-    fn ledger(&self, after: i64) -> Option<crate::prompt::Element> {
+    fn ledger(&self, after: i64) -> Option<prompt::Element> {
         let bot = &self.base.id;
         // This turn's own calls go with the takeover (`so_far`). A room's turns are numbered apart from the main
         // chat's, and their calls aren't in it.
@@ -576,7 +604,11 @@ impl Actor {
         if self.went_offline(reason).await {
             return false;
         }
-        let (Some(mut reason), Some(attempt)) = (reason, self.relay.attempt.clone()) else {
+        let Some(mut reason) = reason else { return false };
+        let Some(attempt) = self.relay.attempt.clone() else {
+            if !self.base.fallbacks.is_empty() {
+                crate::analytics::fallback_missed(&self.hub, &self.cfg.backend, crate::analytics::Missed::NoAttempt);
+            }
             return false;
         };
         let mut start_error: Option<anyhow::Error> = None;
@@ -597,7 +629,7 @@ impl Actor {
                 self.relay.skipped.push(passed.clone());
             }
             self.relay.tried.push(passed);
-            self.keep_tried(&attempt.entries);
+            self.keep_turn();
             let failed = start_error.as_ref().unwrap_or(error);
             let Some(next) = self.next_step(now) else {
                 self.relay.exhausted = true;
@@ -642,7 +674,14 @@ impl Actor {
                 .start_turn(attempt.lane.clone(), &attempt.entries, &attempt.text, false, done_tx, attempt.epoch)
                 .await
             {
-                Ok(()) => return true,
+                Ok(()) => {
+                    // No messages: what goes out is the host's note, never the user's words for memory. A room
+                    // turn's are the room's, as `start_turn` reads them.
+                    if attempt.entries.is_empty() {
+                        self.turn_text = self.room_words();
+                    }
+                    return true;
+                }
                 Err(e) if e.to_string() == super::PAUSED_BEFORE_PROMPT => {
                     // This attempt reached no agent, but an earlier one of the same turn did (`relay.failed`): the
                     // request it carries may already have been worked on.

@@ -23,8 +23,13 @@ test("the message box's model chip shows the fallback in use, and a model picked
     // The panel is the fallback's: its agent on in the rail, why it is there and the way back; the bot's own approvals
     // show as they are, to change in Settings.
     await expect(panel.locator('.model-picker-agent[aria-pressed="true"]')).toHaveAttribute('aria-label', /^Codex/)
-    await expect(panel.locator('.model-picker-status')).toContainText('Using Codex while Kimi Code is signed out')
-    await expect(panel.locator('.model-picker-status').getByRole('button', { name: 'Switch back to Kimi Code' })).toBeVisible()
+    // One line: the login it stands in for as its icon (the whole sentence on hover), why in short, and Switch back.
+    const status = panel.locator('.model-picker-status')
+    await expect(status).toHaveText(/^Signed out\s*Switch back$/)
+    await expect(status).toHaveAttribute('title', 'Using Codex while Kimi Code is signed out')
+    await expect(status.locator('.model-picker-status-head.resting')).toBeVisible()
+    await expect(status.getByRole('button', { name: 'Switch back' })).toBeVisible()
+    expect((await status.boundingBox())?.height, 'the row stays one line').toBeLessThan(44)
     const footer = panel.locator('.model-picker-footer.locked')
     await expect(footer).toContainText("The bot's own settings, which its fallbacks follow. Change them in Settings.")
     await expect(footer.locator('.model-picker-permissions.static')).toBeVisible()
@@ -116,7 +121,7 @@ test('a thread on a fallback shows that step in its model chip, a model picked t
     await chip.click()
     const panel = page.locator('.model-picker')
     await expect(panel.locator('.model-picker-agent[aria-pressed="true"]')).toHaveAttribute('aria-label', /^Codex/)
-    await expect(panel.locator('.model-picker-status').getByRole('button', { name: 'Switch back to Kimi Code' })).toBeVisible()
+    await expect(panel.locator('.model-picker-status').getByRole('button', { name: 'Switch back' })).toBeVisible()
     await panel.getByRole('textbox', { name: 'Search models' }).fill('e2e-thread-step')
     await panel.getByRole('option', { name: /e2e-thread-step/ }).click()
     await expect.poll(async () => (await task())?.model?.id).toBe('e2e-thread-step')

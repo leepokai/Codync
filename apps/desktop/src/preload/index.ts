@@ -1,11 +1,11 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import { sshBridge } from './ssh'
-import type { CallError, CodyncBridge, HostSnapshot, TraySummary, WindowCommand } from '../shared/ipc'
+import type { CallError, CodyncBridge, HostSnapshot, StreamData, TraySummary, WindowCommand } from '../shared/ipc'
 
 let streamId = 0
-const streams = new Map<string, { onData: (line: string) => void; onEnd: (error: CallError | null) => void }>()
+const streams = new Map<string, { onData: StreamData; onEnd: (error: CallError | null) => void }>()
 
-ipcRenderer.on('host:stream:data', (_e, id: string, line: string) => streams.get(id)?.onData(line))
+ipcRenderer.on('host:stream:data', (_e, id: string, line: string, sentAt: number) => streams.get(id)?.onData(line, sentAt))
 ipcRenderer.on('host:stream:end', (_e, id: string, error: CallError | null) => {
   const s = streams.get(id)
   streams.delete(id)
@@ -155,6 +155,10 @@ const bridge: CodyncBridge = {
     install: () => ipcRenderer.send('updates:install'),
     setAutoCheck: (on) => ipcRenderer.send('updates:autoCheck', on),
     setAutoDownload: (on) => ipcRenderer.send('updates:autoDownload', on),
+  },
+  previews: {
+    show: (id, pdf) => ipcRenderer.invoke('previews:show', id, pdf),
+    hide: (id) => ipcRenderer.invoke('previews:hide', id),
   },
   artifacts: {
     show: (id, html) => ipcRenderer.invoke('artifacts:show', id, html),

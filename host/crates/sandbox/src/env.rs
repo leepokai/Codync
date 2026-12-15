@@ -54,10 +54,10 @@ impl EnvFilter {
     /// Whether a variable named `name` is dropped.
     pub fn drops(&self, name: &OsStr) -> bool {
         let Some(name) = name.to_str() else { return false };
-        if self.keep.iter().any(|k| k == name) {
+        let upper = name.to_ascii_uppercase();
+        if self.keep.iter().any(|pattern| matches(&pattern.to_ascii_uppercase(), &upper)) {
             return false;
         }
-        let upper = name.to_ascii_uppercase();
         self.drop.iter().any(|pattern| matches(&pattern.to_ascii_uppercase(), &upper))
     }
 
@@ -94,6 +94,13 @@ mod tests {
         for name in ["ANTHROPIC_API_KEY", "PATH", "HOME", "TERM", "KEYCHAIN_PATH", "LANG"] {
             assert!(!filter.drops(OsStr::new(name)), "{name}");
         }
+    }
+
+    #[test]
+    fn a_kept_pattern_keeps_every_name_it_matches() {
+        let filter = EnvFilter::secrets().keeping(["OPENAI_*"]);
+        assert!(!filter.drops(OsStr::new("OPENAI_API_KEY")));
+        assert!(filter.drops(OsStr::new("GITHUB_TOKEN")));
     }
 
     #[test]

@@ -450,7 +450,7 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
             plan.join.push((thread, task.clone()));
         } else {
             let mut thread = thread_bot(cfg, task);
-            super::plan::prepare_thread(&mut thread, task);
+            super::plan::prepare_thread(&hub.store, &mut thread, task);
             task.began = false;
             // One it has from before (it gave way, or is tried again) is where its work is.
             task.worktree.take_if(|w| !worktree::usable(w));
@@ -577,7 +577,14 @@ fn begin(
                 }
                 message
             }),
-            Source::Routine { .. } => Ok(json!({"text": task.brief, "from": "host"})),
+            // Its routine's prompt; what the chat passed on while it waited, its agent hears after it.
+            Source::Routine { .. } => {
+                let mut message = json!({"text": task.brief, "from": "host"});
+                if let Some(told) = prompts::run_prompt(task) {
+                    message[crate::chat::prompt::TOLD] = told.into();
+                }
+                Ok(message)
+            }
         };
         message.and_then(|message| crate::chat::messages::post(hub, thread, message))
     };

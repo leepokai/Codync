@@ -67,10 +67,20 @@ import kotlin.math.roundToInt
     }
 }
 
+/** How tall a [ScreenHeader] is. */
+val SCREEN_HEADER_HEIGHT = 52.dp
+
 /** A full screen's top bar: leading, centered title, trailing. */
 @Composable fun ScreenHeader(leading: @Composable RowScope.() -> Unit = {}, title: @Composable () -> Unit = {},
-    trailing: @Composable RowScope.() -> Unit = {}) {
-    Box(Modifier.fillMaxWidth().height(52.dp).background(Palette.background).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+    trailing: @Composable RowScope.() -> Unit = {}) = HeaderBar(Palette.background, leading, title, trailing)
+
+/** A [ScreenHeader] with no fill, floating over content that scrolls under it (a `ScrollEdge` keeps it legible). */
+@Composable fun FloatingScreenHeader(leading: @Composable RowScope.() -> Unit = {}, title: @Composable () -> Unit = {},
+    trailing: @Composable RowScope.() -> Unit = {}) = HeaderBar(Color.Transparent, leading, title, trailing)
+
+@Composable private fun HeaderBar(fill: Color, leading: @Composable RowScope.() -> Unit, title: @Composable () -> Unit,
+    trailing: @Composable RowScope.() -> Unit) {
+    Box(Modifier.fillMaxWidth().height(SCREEN_HEADER_HEIGHT).background(fill).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.semantics(mergeDescendants = true) { heading() }) { title() }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             leading()

@@ -10,6 +10,7 @@ const teamAgent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/team
 
 /** A port nothing listens on yet, below the range the system picks from. */
 const freePort = () => 20_000 + Math.floor(Math.random() * 10_000)
+// sleep-ok: the fixture process holds its port until the host kills it
 const server = (port: number) => `python3 -c "import socket, time; s = socket.create_server(('127.0.0.1', ${port})); time.sleep(3600)"`
 const ask = (port: number) => `CHAT start_dev_server ${JSON.stringify({ command: server(port), name: `web ${port}` })}`
 

@@ -186,7 +186,7 @@ pub struct BotConfig {
     #[serde(default)]
     pub paused: bool,
     /// A plan thread (`chat::plan`): it reads and plans, never changes anything; copied from its task so every
-    /// actor-side check (its `chat` tools, its mode, the read-only gate) reads it here.
+    /// actor-side check (its `chat` tools, its mode, the OS sandbox) reads it here.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub plan: bool,
     /// The roster section it shows in; none when unset. Trimmed and checked (`hub::sections`).

@@ -132,7 +132,9 @@ async fn poll(hub: Arc<Hub>, target: Target, oauth: OAuth, device_code: String, 
                     update(&hub.store, id, target.url.as_deref(), &target.revision, |c| signed_in(c, &oauth, &v))
                 {
                     tracing::warn!(connector = %id, error = format!("{error:#}"), "couldn't save the sign-in");
+                    return;
                 }
+                crate::market::health::clear(&hub.store, id);
                 return;
             }
             Step::Wait(next) => interval = next,

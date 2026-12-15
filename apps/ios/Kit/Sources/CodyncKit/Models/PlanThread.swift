@@ -1,7 +1,7 @@
 import Foundation
 
-// Plan threads (docs/plans/plan-threads.md): a thread that reads and plans with the user, held read only, saving its plan
-// in versions (`readPlan`); work starts from it on the user's word (its start card, or `/start` typed in it). What a
+// Plan threads (docs/plans/plan-threads.md): a thread that reads and plans with the user, held read only by the OS
+// sandbox, saving its plan in versions (`readPlan`); work starts from it on the user's word (its start card, or `/start` typed in it). What a
 // plan's or a working thread's row adds, what its entries carry, and what `readPlan` answers. The same rules read the
 // same on Android (`Plans.kt`) and the desktop (`shared/plans.ts`).
 
@@ -11,23 +11,11 @@ public extension WorkTask {
         case work, plan
     }
 
-    /// What keeps a plan thread from changing anything (its row's `hold`).
-    enum PlanHold: String, Codable, Sendable {
-        /// The agent's own read-only mode, with Codync's check on every request.
-        case mode
-        /// Codync answers every request the agent asks.
-        case gate
-        /// The agent can't be held, so it works on a throwaway copy of the folder.
-        case copy
-
-        /// What a tap on the read-only line says (a phrase to look up).
-        public var explanation: String {
-            switch self {
-            case .mode: "The agent's read-only mode and Codync's check keep it from changing anything."
-            case .gate: "Codync answers every request it makes: only reading and read-only commands go through."
-            case .copy: "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes reaches your files."
-            }
-        }
+    /// What a tap on a plan thread's read-only line says (a phrase to look up), only where the host says the OS sandbox
+    /// holds it. Nil for any other `hold` (a host before 2.64.0 also held plans without the sandbox) or none: the line
+    /// then says only that the plan is read only.
+    var planHoldExplanation: String? {
+        hold == "sandbox" ? "The OS sandbox keeps it from changing your files, and the agent works in its usual mode." : nil
     }
 
     /// The plan a working task was started from (its row's `fromPlan`): the plan's task and the version it started from.
@@ -135,5 +123,31 @@ public struct PlanLinks: Equatable, Sendable {
     /// `From plan · <title> · v3`.
     public static func fromLine(_ plan: WorkTask, version: Int) -> String {
         L10n.fill(L10n.tr("From plan · {title} · v{version}"), ["title": plan.title, "version": String(version)])
+    }
+}
+
+/// Why a bot's chat offers no plan thread on this computer (the bot's `planUnavailable`): the OS sandbox can't hold its
+/// agent there. Its Plan items stay listed and show `text` instead of opening one.
+public struct PlanUnavailable: Codable, Hashable, Sendable {
+    /// Why, by the host's word (`agent`, `computer`, `temp_folder`, `agent_folder`, `data_folder`): kept as said, so a reason a newer
+    /// host adds still reads as unavailable.
+    public var reason: String
+    /// What the user reads: "Plan mode isn't available here: …".
+    public var text: String
+
+    public init(reason: String, text: String) {
+        self.reason = reason
+        self.text = text
+    }
+
+    /// The line under a Plan item it holds back (a phrase to look up).
+    public static let itemDetail = "Not available here"
+
+    /// Lenient: one without its text says nothing a user could read, so it reads as none (`Bot` drops it); a missing
+    /// reason is `unknown`.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = try c.decode(String.self, forKey: .text)
+        reason = (try? c.decodeIfPresent(String.self, forKey: .reason)).flatMap { $0 } ?? "unknown"
     }
 }

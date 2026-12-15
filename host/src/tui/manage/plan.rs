@@ -236,7 +236,7 @@ mod tests {
     async fn p_opens_the_plan_over_its_thread_and_the_arrows_step_through_its_versions() {
         let mut app = test_app();
         let work = json!([{"id": "p", "title": "Plan login", "status": "done", "thread": "thread-p", "talk": true,
-            "kind": "plan", "hold": "gate", "planDoc": {"version": 2, "title": "Login", "savedAt": 5}}]);
+            "kind": "plan", "planDoc": {"version": 2, "title": "Login", "savedAt": 5}}]);
         app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "work": work}})));
         let plan = app.bots["a"].work[0].clone();
         app.open_thread("a", &plan);

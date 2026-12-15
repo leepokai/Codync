@@ -22,6 +22,12 @@ pub async fn verify(store: &Store, id: &str, port: u16) -> Result<Value> {
 
 /// The same check for a definition that doesn't have to be saved yet.
 pub(super) async fn check_connector(store: &Store, c: &super::Connector, port: u16) -> Result<Value> {
+    let tools = tools(store, c, port).await?;
+    Ok(json!({"status":"ready","toolCount":tools.len()}))
+}
+
+/// Starts `c` as a bot would and lists its tools (`tools/list`'s entries as the server sent them).
+pub(super) async fn tools(store: &Store, c: &super::Connector, port: u16) -> Result<Vec<Value>> {
     if c.oauth.as_ref().is_some_and(|o| !o.signed_in()) {
         bail!("Sign in before checking this connection.");
     }
@@ -88,7 +94,7 @@ pub(super) async fn check_connector(store: &Store, c: &super::Connector, port: u
                     let tools = reply["result"]["tools"]
                         .as_array()
                         .ok_or_else(|| anyhow!("Connector did not return its tools"))?;
-                    return Ok(json!({"status":"ready","toolCount":tools.len()}));
+                    return Ok(tools.clone());
                 }
                 break;
             }

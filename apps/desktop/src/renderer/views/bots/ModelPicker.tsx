@@ -3,7 +3,6 @@ import { AgentIcon } from '../../components/AgentIcon'
 import { Button, DropdownMenu, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { AnchoredPanel, type MenuItem } from '../../components/Menu'
-import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
@@ -20,14 +19,20 @@ import './model-picker.css'
 const isEffort = (o: ModelOption) => /effort|reasoning|thinking/i.test(`${o.id} ${o.name}`)
 const shortcut = window.codync.platform === 'darwin' ? '⌘' : 'Ctrl+'
 
-/** The panel's first row, on a fallback or a pick of a thread's own: why it runs where it does, and the ways back
- *  (Switch back, Follow the bot). Everything in it already in the app's language. */
+/** The panel's first row, on a fallback or a pick of a thread's own: one line of why it runs where it does, and the
+ *  ways back (Switch back, Follow the bot). Everything in it already in the app's language. */
 export interface PickerStatus {
   /** It runs on a fallback whose head is back: the next message goes back to it. */
   back: boolean
   /** On a fallback: the chip carries the ↪ mark, which says `line` on hover. */
   fallback: boolean
+  /** The whole sentence, said on hover (the row's, the chip's marks'). */
   line: string
+  /** The row's short text ("Usage limit"), and its quieter end ("Resets Thu 1:00 PM"), which gives way first. */
+  text: string
+  detail?: string | null
+  /** The login it stands in for, drawn as the rail draws its seat (dimmed while it can't answer), its name on hover. */
+  head?: { backend: string; badge?: string } | null
   actions: { title: string; action: () => void }[]
 }
 
@@ -134,16 +139,18 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
       )}
       <AnchoredPanel open={open} onClose={close} anchor={anchor} width={380} className="model-picker">
         {status ? (
-          <div className="model-picker-status">
-            <HStack gap={8} align="flex-start">
-              <Icon name={status.back ? 'arrow.uturn.backward' : 'arrow.turn.down.right'} size={11} color="var(--secondary)" />
-              <Text size="caption" tone="secondary" grow>{status.line}</Text>
-            </HStack>
-            {status.actions.length ? (
-              <HStack gap={6} wrap>
-                {status.actions.map((a) => <Button key={a.title} kind="secondary" onClick={() => { close(); a.action() }}>{a.title}</Button>)}
-              </HStack>
+          <div className="model-picker-status" title={status.line}>
+            {status.head ? (
+              <span className={`model-picker-status-head${status.back ? '' : ' resting'}`} role="img" aria-label={status.line}>
+                <AgentIcon registry={store.agentRegistry(status.head.backend)} size={16} />
+                {status.head.badge ? <span className="model-picker-badge">{status.head.badge}</span> : null}
+              </span>
             ) : null}
+            <Text size="caption" tone="secondary" truncate className="model-picker-status-text">
+              {status.text}
+              {status.detail ? <Text tone="tertiary"> · {status.detail}</Text> : null}
+            </Text>
+            {status.actions.map((a) => <Button key={a.title} kind="secondary" className="model-picker-status-action" onClick={() => { close(); a.action() }}>{a.title}</Button>)}
           </div>
         ) : null}
         <div className="model-picker-columns" onKeyDown={jump}>

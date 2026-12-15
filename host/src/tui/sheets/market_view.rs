@@ -72,7 +72,8 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, m: &Market) {
                 };
                 (mark, s(b, "name").into(), s(b, "description").into(), status.into_owned())
             }
-            Row::Installed(c) => {
+            // An older host's connectors keep their ↵ sign-in: it has no page to open.
+            Row::Installed(c) if !app.has_connector_page() => {
                 let right = match s(c, "auth") {
                     "signedOut" => tr("↵ sign in"),
                     _ if c["canSignIn"] == true => tr("↵ sign in instead of the token"),
@@ -81,6 +82,22 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, m: &Market) {
                 };
                 let detail = c["command"].as_str().or(c["url"].as_str()).unwrap_or(s(c, "description"));
                 ("✓", s(c, "name").into(), detail.into(), right.into_owned())
+            }
+            Row::Installed(c) => {
+                let detail = c["command"].as_str().or(c["url"].as_str()).unwrap_or(s(c, "description"));
+                if c["needsReconnect"] == true {
+                    let right = format!("^e {}", tr("Reconnect"));
+                    ("!", s(c, "name").into(), tr("Reconnect so bots can use it").into_owned(), right)
+                } else {
+                    let right = if c["canSignIn"] == true {
+                        format!("^e {}", tr("Sign in"))
+                    } else if c["kind"] == "composio" {
+                        "Composio".to_owned()
+                    } else {
+                        tr("installed").into_owned()
+                    };
+                    ("✓", s(c, "name").into(), detail.into(), right)
+                }
             }
             Row::Custom => (
                 "+",
@@ -92,8 +109,12 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, m: &Market) {
             Row::OwnSkill(v) => ("✓", s(v, "name").into(), s(v, "description").into(), tr("installed").into_owned()),
             Row::Skill(v) => ("↓", s(v, "name").into(), s(v, "description").into(), String::new()),
         };
-        let ok = mark == "✓";
-        put(buf, inner.x, y, 2, mark, if ok { t.green } else { t.dim }.patch(base));
+        let mark_style = match mark {
+            "✓" => t.green,
+            "!" if matches!(item, Row::Installed(_)) => t.red,
+            _ => t.dim,
+        };
+        put(buf, inner.x, y, 2, mark, mark_style.patch(base));
         let nx = put(buf, inner.x + 2, y, 26, &truncate(&name, 26), t.bold.patch(base)) + 2;
         let rx = rput(buf, inner.right(), y, &right, t.dim.patch(base));
         let room = usize::from(rx.saturating_sub(nx + 1));
@@ -106,6 +127,9 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, m: &Market) {
     }
     let keys = match m.tab {
         Tab::Agents => tr("tab switch · ↵ install / sign in · ^r refresh · esc close"),
+        Tab::Connectors if app.has_connector_page() => {
+            tr("tab switch · ↵ open / add · ^e reconnect · ^x remove · ^r refresh · esc")
+        }
         Tab::Connectors => tr("tab switch · ↵ add / sign in · ^x remove · ^r refresh · esc"),
         Tab::Skills => tr("tab switch · ↵ details · ^x remove · esc close"),
     };

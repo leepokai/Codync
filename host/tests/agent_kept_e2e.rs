@@ -97,6 +97,72 @@ async fn a_turn_goes_on_in_the_same_agent_across_a_host_restart() {
     idle(&host, &bot).await;
 }
 
+/// A kept bot whose agent is out of usage once its turn goes on, with a fallback that answers.
+async fn limited_bot(host: &Host) -> (String, PathBuf) {
+    let standin = common::fixture_command("relay_agent.py", "standin");
+    let command = common::fixture_command("kept_agent.py", "");
+    let (bot, folder) =
+        kept_bot_with(host, json!({"command": command, "fallbacks": [{"backend": "codex", "command": standin}]})).await;
+    std::fs::write(folder.join("limit"), "").expect("write the flag file");
+    (bot, folder)
+}
+
+/// The fallback carried the turn on: it answered, told the user's message, and the chat says why.
+async fn carried_on(host: &Host, bot: &str, reason: &str) {
+    wait_for(host, bot, "the fallback answers", says("standin answered")).await;
+    idle(host, bot).await;
+    let history = entries(host, bot).await;
+    assert!(history.iter().any(|e| e["data"]["agentSwitch"]["reason"] == reason), "{history:#?}");
+    assert!(!history.iter().any(|e| e["kind"] == "notice" && e["data"]["style"] == "error"), "{history:#?}");
+    let prompts = host.log(bot, "standin.jsonl");
+    let prompt = prompts.iter().rfind(|r| r["method"] == "session/prompt").expect("the fallback got a prompt");
+    let text = prompt["params"]["prompt"][0]["text"].as_str().expect("text is a string");
+    assert!(text.contains("go on with it"), "{text}");
+}
+
+#[tokio::test]
+async fn a_turn_taken_over_after_a_restart_still_moves_to_the_fallback_at_a_usage_limit() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = limited_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go on with it"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    host.restart(|_| {}).await;
+    std::fs::write(folder.join("release"), "").unwrap();
+    carried_on(&host, &bot, "usageLimit").await;
+}
+
+#[tokio::test]
+async fn a_turn_resumed_after_a_crash_still_moves_to_the_fallback_at_a_usage_limit() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, _folder) = limited_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go on with it"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    host.crash();
+    host.restart(|_| {}).await;
+    carried_on(&host, &bot, "usageLimit").await;
+}
+
+#[tokio::test]
+async fn a_turn_resumed_after_a_crash_whose_agent_cant_start_moves_to_the_fallback() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = limited_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go on with it"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    host.crash();
+    std::fs::write(folder.join("broken"), "").unwrap();
+    host.restart(|_| {}).await;
+    carried_on(&host, &bot, "notStarting").await;
+}
+
 /// A quota notice streamed before the restart still makes the taken-over turn's refusal a usage limit, not a plain
 /// "declined" (#639).
 #[tokio::test]
@@ -261,6 +327,30 @@ async fn a_kept_turn_that_cant_be_taken_over_stops_its_agent_and_resumes() {
 }
 
 #[tokio::test]
+async fn a_plan_threads_agent_kept_by_an_earlier_host_is_stopped_not_taken_over() {
+    if common::python_missing() {
+        return;
+    }
+    // An earlier host may have run a plan thread's agent outside the OS sandbox: this one never takes it over, and the
+    // turn goes on only as a new start would, which plan mode refuses where the sandbox can't hold it.
+    let mut host = kept_host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    let pid = starts(&folder)[0].clone();
+
+    host.restart(|home| {
+        let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+        let plan = "UPDATE bots SET config = json_set(config, '$.plan', json('true')) WHERE id = ?1";
+        assert_eq!(db.execute(plan, [&bot]).unwrap(), 1);
+    })
+    .await;
+    common::eventually("the kept agent stops", Duration::from_mins(1), async || !common::alive(&pid)).await;
+    assert!(!entries(&host, &bot).await.iter().any(says("Resumed.")), "no agent outside the sandbox goes on");
+    assert_eq!(starts(&folder).len(), 1, "no agent starts where the sandbox can't hold a plan");
+}
+
+#[tokio::test]
 async fn a_taken_over_turn_keeps_its_number_past_a_queued_message() {
     if common::python_missing() {
         return;
@@ -269,6 +359,7 @@ async fn a_taken_over_turn_keeps_its_number_past_a_queued_message() {
     let (bot, folder) = kept_bot(&host).await;
     host.call("send", json!({"botId": bot, "text": "go with a tool"})).await;
     let started = wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    let pid = starts(&folder)[0].clone();
     // Queued behind the running turn, it holds the turn after it.
     host.call("send", json!({"botId": bot, "text": "later"})).await;
 
@@ -276,7 +367,15 @@ async fn a_taken_over_turn_keeps_its_number_past_a_queued_message() {
     std::fs::write(folder.join("release"), "").unwrap();
     let tool = wait_for(&host, &bot, "the kept turn's tool call", |e| e["kind"] == "tool").await;
     assert_eq!(tool["turn"], started["turn"], "{tool}");
-    assert_eq!(starts(&folder).len(), 1, "no second agent started");
+    // The queued message runs next, in an agent this host starts as the kept turn ends: wait for it instead of racing
+    // it, then count what started.
+    let later = wait_for(&host, &bot, "the queued turn", |e| says("Started.")(e) && e["turn"] != started["turn"]).await;
+    assert!(later["turn"].as_i64() > started["turn"].as_i64(), "{later}");
+    idle(&host, &bot).await;
+    let history = entries(&host, &bot).await;
+    assert!(!history.iter().any(says("Resumed.")), "the kept turn was taken over, not resumed: {history:#?}");
+    let agents = starts(&folder);
+    assert_eq!((agents.len(), agents[0].as_str()), (2, pid.as_str()), "only the queued turn started an agent");
 }
 
 #[tokio::test]

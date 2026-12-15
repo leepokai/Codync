@@ -17,12 +17,6 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 
 /// How long a control request waits for Claude Code's answer.
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
-/// How long Claude Code gets to exit once its stdin closes (it may be saving a refreshed sign-in) before it is killed.
-const EXIT_GRACE: Duration = Duration::from_secs(5);
-/// The longest stopping it may take, grace and unwinding included. Claude Code runs in a Unix session of its own, out of
-/// reach of whoever stops this adapter, and that gives the adapter [`crate::acp::EXIT_GRACE`]: what is left by then is
-/// killed outright, with time to spare for the kill itself.
-const STOP_DEADLINE: Duration = crate::acp::EXIT_GRACE.saturating_sub(Duration::from_secs(3));
 
 /// What Claude Code said, in order.
 #[derive(Debug)]
@@ -177,12 +171,12 @@ impl Process {
     }
 
     /// Closes its input so it can finish what it is writing (it may be saving a refreshed sign-in), then ends what is
-    /// left of its tree after [`EXIT_GRACE`], killing it outright at [`STOP_DEADLINE`].
+    /// left of its tree.
     pub async fn stop(&self) {
         self.stdin.lock().await.take();
         let mut tree = self.tree.lock().await;
-        if tree.begin_stop() && tokio::time::timeout(STOP_DEADLINE, tree.stop_within(EXIT_GRACE)).await.is_err() {
-            tree.kill().await;
+        if tree.begin_stop() {
+            tree.stop_nested().await;
         }
     }
 }

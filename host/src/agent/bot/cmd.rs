@@ -169,6 +169,11 @@ pub enum Cmd {
         folder: bool,
         reply: tokio::sync::oneshot::Sender<Result<super::Rewound>>,
     },
+    /// ↑ right after a Stop (`recallStopped`): the stopped turn's message comes back to the box (`Actor::recall_stopped`).
+    RecallStopped {
+        ask: super::RecallAsk,
+        reply: tokio::sync::oneshot::Sender<std::result::Result<super::Recalled, super::RecallRefused>>,
+    },
     /// Everything about the bot except its pause: a snapshot of the saved row, taken when some save was built
     /// (a lead change, a fallback switch, a thread's setup). Its `paused` is not read: a pause travels only on
     /// [`Cmd::Paused`], sent by the save that changed it, so a snapshot taken before a pause and delivered after

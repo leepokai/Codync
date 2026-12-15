@@ -48,7 +48,11 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
         recipient.as_ref().map_or(0, |cfg| hub.pause.epoch(&cfg.id))
     };
     hub.team.readmit(&record.from);
-    let back = Back::Local { sender: record.from.clone(), origin: record.origin.clone() };
+    // A run that resumed still waits for its answer; one this ends at once is answered here and stops waiting.
+    if let Some(run) = &record.run {
+        crate::chat::work::run_reply::rewait(hub, &record.from, run, &record.id);
+    }
+    let back = Back::Local { sender: record.from.clone(), origin: record.origin.clone(), run: record.run.clone() };
     let mut lifetime = MessageLifetime::new(hub, &record.id, text, back, &name, target_epoch, record.hops);
     lifetime.entry = Some(entry.id.clone());
     lifetime.admitted = true;
@@ -107,5 +111,5 @@ fn relay(hub: &Hub, entry: &Entry) {
         relayed(hub, &[reply], &[]);
         return;
     }
-    send_reply(hub, &record.from, record.origin.as_deref(), reply);
+    send_reply(hub, &record.from, record.origin.as_deref(), record.run.as_deref(), reply);
 }

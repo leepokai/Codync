@@ -44,7 +44,17 @@ onFlowComplete:
 - assertVisible: "Browse other folders"
 - tapOn: "Own folder"
 - waitForAnimationToEnd
-# A model ID the agent doesn't list, typed in the panel's search and picked from the row offered for it.
+# A model ID the agent doesn't list, typed in the panel's search and picked from the row offered for it. On the
+# iPhone the bot's name and the folder fill the row, which scrolls sideways to the model.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          from:
+            id: "thread-folder"
+          direction: LEFT
+      - waitForAnimationToEnd
 - tapOn: "Model"
 - runFlow: subflows/model-panel-shown.yaml
 - runFlow:

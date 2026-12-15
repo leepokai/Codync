@@ -27,6 +27,7 @@ impl Actor {
         // The generation the question was asked in. The answer belongs to this turn: a pause (and a resume) that
         // happens while the spawned task waits for it must not let the answer through under the newer generation.
         let asked_epoch = self.hub.pause.epoch(&owner);
+        let backend = self.cfg.backend.clone();
         // The card's waiter gets the answer, or is dropped or told it expired when the card stops waiting. An answer
         // this task reads only after a pause began is not the paused bot's to give: it is declined instead, so the
         // asker is not released into a turn the pause is stopping. The ticket is taken only for an answer that is
@@ -39,7 +40,7 @@ impl Actor {
             };
             let answer = answer.filter(|_| admitted.is_some());
             let reply = form.reply(answer.as_ref());
-            elicitation::report(&hub, &reply, None);
+            elicitation::report(&hub, &backend, &reply, None);
             if let Err(error) = request.respond(reply).await {
                 tracing::warn!(error = format!("{error:#}"), "couldn't answer the agent's question");
             }
@@ -51,7 +52,7 @@ impl Actor {
     pub(super) async fn decline_elicitation(&self, request: Request, why: Declined) {
         tracing::info!(bot = %self.id(), reason = ?why, "declined the agent's question");
         let reply = elicitation::decline();
-        elicitation::report(&self.hub, &reply, Some(why));
+        elicitation::report(&self.hub, &self.cfg.backend, &reply, Some(why));
         if let Err(error) = request.respond(reply).await {
             tracing::warn!(error = format!("{error:#}"), "couldn't decline the agent's question");
         }

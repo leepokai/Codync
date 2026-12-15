@@ -20,7 +20,8 @@ Each step is safe to run again, and daily as a routine:
 4. iPhone simulators named `Codync <task id>` and Android emulators (AVDs) named `codync-<task id>` with no sandbox
    folder (a sandbox that still has one is step 3's).
 5. Test devices no session holds (docs/guides/dev-app.md#worktree-sandboxes): the Lima VMs `codync-linux` and
-   `codync-untrusted` stop once their lock is free or stale (the lock is taken while stopping them); a `Codync <name>`
+   `codync-untrusted` stop once their lock is free or stale (the lock is taken while stopping them; `codync-untrusted`
+   first deletes pull request copies unused for a week, `tools/untrusted-vm.py prune`); a `Codync <name>`
    simulator or `codync-<name>` Android emulator that is booted while its sandbox's host isn't running shuts down.
    Gradle and Kotlin daemons are only listed: they end by themselves when idle.
 6. Temporary e2e output untouched for --stale-hours: Playwright's artifacts, tracing and profile folders and the e2e
@@ -669,8 +670,26 @@ def clean_lima(r, busy):
             print(f"keep the Lima VM {name}: its lock is {why}")
             continue
         # Its CPU and memory stay as they were set.
-        r.do(f"stop the Lima VM {name}: no session holds its lock",
-             lambda n=name, k=lock: with_lock(k, lambda: run(["limactl", "stop", n]), busy))
+        prune = "prune old pull request copies in, then " if lima_prune(name) else ""
+        r.do(f"{prune}stop the Lima VM {name}: no session holds its lock",
+             lambda n=name, k=lock: with_lock(k, lambda: stop_lima(r, n), busy))
+
+
+def lima_prune(name):
+    """What the VM `name` runs before it stops: the untrusted VM deletes the pull requests' copies unused for a week
+    (tools/untrusted-vm.py prune), so its disk doesn't fill up. It already holds the VM's lock."""
+    return [sys.executable, "-I", str(HERE / "tools" / "untrusted-vm.py"), "prune", "--locked"] if name == "codync-untrusted" else None
+
+
+def stop_lima(r, name):
+    """Prunes (a failure is reported, and the VM still stops), then stops the VM."""
+    prune = lima_prune(name)
+    if prune:
+        done = run(prune, check=False)
+        print(done.stdout.strip())
+        if done.returncode:
+            r.fail(f"prune {name}", (done.stderr or done.stdout).strip())
+    run(["limactl", "stop", name])
 
 
 def answers(port):

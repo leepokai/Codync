@@ -180,3 +180,34 @@
   padding: 0 16px;
   overflow-wrap: anywhere;
 }
+
+.file-preview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.file-preview-pdf {
+  flex: 1;
+  border: 0;
+  width: 100%;
+}
+
+.file-preview-text {
+  flex: 1;
+  margin: 0;
+  padding: 4px 16px 16px;
+  overflow: auto;
+  font: var(--text-caption) / 1.6 var(--mono);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.file-preview-status {
+  margin: auto;
+  padding: 24px;
+  text-align: center;
+}

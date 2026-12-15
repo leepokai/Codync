@@ -8,7 +8,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 
-use super::super::app::{App, Bot, Entry, Folder, Kind, Source, WorkStatus, WorkTask, nested, tilde};
+use super::super::app::{App, Bot, Entry, Folder, Kind, WorkStatus, WorkTask, nested, tilde};
 use super::super::l10n::{fill, tr};
 use super::super::manage::{Fetched, PlanLink, ThreadSheet};
 use super::super::md::{self, truncate};
@@ -53,15 +53,16 @@ fn window_title(label: &str) -> &str {
     label.split_once(" · ").map_or(label, |(_, model)| model)
 }
 
-/// A plan thread's heading lines under how it stands: that it only reads and what holds it; then, on a plan or a
-/// working thread started from one, a line per link (`picked`: the one `l` picked, which `↵` opens).
+/// A plan thread's heading lines under how it stands: that it only reads, and that the OS sandbox holds it where its
+/// host says so; then, on a plan or a working thread started from one, a line per link (`picked`: the one `l` picked,
+/// which `↵` opens).
 fn plan_heading(task: &WorkTask, links: &[PlanLink], picked: Option<usize>) -> Vec<Line<'static>> {
     let t = theme();
     let mut out = vec![];
     if task.is_plan() {
         let mut line = vec![Span::styled(format!("▤ {}", tr("Planning · read only")), t.secondary.patch(t.panel))];
-        if let Some(hold) = task.hold {
-            line.push(Span::styled(format!(" · {}", tr(hold.explained())), t.dim.patch(t.panel)));
+        if task.sandboxed {
+            line.push(Span::styled(format!(" · {}", tr(super::super::app::PLAN_HOLD)), t.dim.patch(t.panel)));
         }
         out.push(Line::from(line));
     }
@@ -105,13 +106,6 @@ fn pull_words(pr: &Pull) -> (String, String) {
         Checks::Pending => " …",
     });
     (format!("#{}", pr.number), format!("{state}{checks}"))
-}
-
-/// Why a task's thread takes no message, where a client says so: its result has an owner already.
-fn read_only(task: &WorkTask) -> Option<Cow<'static, str>> {
-    Some(match task.source.as_ref()? {
-        Source::Routine => tr("Read only: a routine's run"),
-    })
 }
 
 /// What the transcript's keys are for.
@@ -287,7 +281,7 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         // How it is approved, its Fast mode and summarize setting (`m`, `v`, `c` change them): its bot's threads', or
         // its own, which says so. A plan thread's read-only line says its own.
         if let Some(p) = task.permissions.as_ref().filter(|_| !task.is_plan()) {
-            let shown = format!("{}: {}", tr("Permissions"), app.permissions_shown(p));
+            let shown = format!("{}: {}", tr("Permissions"), app.permissions_shown_for(task.thread.as_deref(), p));
             line.push(Span::styled(format!(" · {shown}"), secondary));
             if p.fast {
                 line.push(Span::styled(format!(" · {}", tr("Fast mode")), secondary));
@@ -368,7 +362,7 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         &thread_keys(
             live,
             s.pr(task).is_some(),
-            task.is_some_and(|t| app.renames(t)),
+            task.is_some() && app.renames(),
             keys,
             task.map(FallbackKeys::of).unwrap_or_default(),
             PlanKeys { plan: task.is_some_and(|t| t.is_plan() && t.plan_doc.is_some()), links: !links.is_empty() },
@@ -376,13 +370,10 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         ),
         t.dim.patch(t.panel),
     );
-    // Between the transcript and the keys: what waits in the thread over its composer, or why it has none.
+    // Between the transcript and the keys: what waits in the thread over its composer.
     let mut bottom = foot;
     if talks {
         bottom = thread_composer(buf, inner, app, s, foot);
-    } else if let Some(why) = task.and_then(read_only) {
-        bottom = foot - 1;
-        put(buf, inner.x, bottom, inner.width, &format!(" {why}"), t.dim.patch(t.panel));
     }
     // Over them: what the thread's agent runs in the background, as a chat's capsule shows its tasks.
     if let Some((what, since)) = task.and_then(|task| task.background.as_ref()) {
@@ -860,7 +851,8 @@ mod tests {
             &mut app,
             &json!([{"id": "i", "title": "Fix login", "status": "working", "thread": "thread-1", "talk": true,
                 "folder": "/Users/me/code/app"},
-            {"id": "r", "title": "Digest", "status": "working", "thread": "thread-2", "source": {"kind": "routine"}}
+            {"id": "r", "title": "Digest", "status": "working", "thread": "thread-2", "source": {"kind": "routine"},
+                "talk": true}
             ]),
         );
         let entry = |seq: i64, data: serde_json::Value| {
@@ -897,12 +889,9 @@ mod tests {
         assert!(lines[composer - 1].ends_with("queued · esc · S sends now · D removes · E edits"), "{lines:?}");
         assert_eq!(lines[composer + 1], "↵ sends after this turn · esc");
 
-        // Read-only threads: no composer, one quiet line saying why.
+        // A routine's run takes messages as any thread does.
         let run = draw(&app, &ThreadSheet::new("a".into(), "r".into(), "thread-2".into()));
-        assert!(
-            at(&run, "Read only: a routine's run").is_some() && at(&run, "Message this thread").is_none(),
-            "{run:?}"
-        );
+        assert!(at(&run, "Message this thread").is_some(), "{run:?}");
 
         // What its agent runs in the background: one line over the composer, as a chat's capsule.
         bot(
@@ -929,7 +918,7 @@ mod tests {
         bot(
             &mut app,
             &json!([{"id": "p", "title": "Plan login", "status": "needsYou", "thread": "thread-p", "talk": true,
-                "kind": "plan", "hold": "gate", "started": ["w"], "startCard": true,
+                "kind": "plan", "hold": "sandbox", "started": ["w"], "startCard": true,
                 "planDoc": {"version": 2, "title": "Login", "savedAt": 5}},
             {"id": "w", "title": "Fix login", "status": "working", "thread": "thread-w",
                 "fromPlan": {"task": "p", "version": 2}}]),
@@ -968,8 +957,8 @@ mod tests {
         let mut plan =
             ThreadSheet { fetched: Fetched::Loaded, ..ThreadSheet::new("a".into(), "p".into(), "thread-p".into()) };
         let lines = draw(&app, &plan);
-        let read_only =
-            at(&lines, "▤ Planning · read only · Codync answers every request").expect("the read-only line");
+        let read_only = at(&lines, "▤ Planning · read only · The OS sandbox keeps it from changing your files")
+            .expect("the read-only line");
         assert_eq!(at(&lines, "↳ Working · Fix login"), Some(read_only + 1), "its working thread: {lines:?}");
         let keys = lines.iter().find(|line| line.contains("T full")).cloned().unwrap_or_default();
         assert!(keys.contains("P the plan · l picks a link"), "{keys}");
@@ -987,6 +976,27 @@ mod tests {
         let lines = draw(&app, &ThreadSheet::new("a".into(), "w".into(), "thread-w".into()));
         assert!(at(&lines, "↳ From plan · Plan login · v2").is_some(), "{lines:?}");
         assert!(at(&lines, "Planning").is_none());
+    }
+
+    #[test]
+    fn a_plan_says_the_os_sandbox_holds_it_only_where_its_host_does() {
+        let heading = |hold: Option<serde_json::Value>| {
+            let mut row = json!({"id": "p", "title": "Plan login", "status": "working", "kind": "plan"});
+            if let Some(hold) = hold {
+                row["hold"] = hold;
+            }
+            plan_heading(&WorkTask::parse(&row).expect("a plan"), &[], None)
+                .iter()
+                .map(Line::to_string)
+                .collect::<Vec<_>>()
+        };
+        let held = heading(Some(json!("sandbox")));
+        assert!(held[0].contains("read only · The OS sandbox keeps it from changing your files"), "{held:?}");
+        // Hosts before 2.64.0 also held plans by the agent's mode, Codync's checks or a copy, or named no hold.
+        for hold in [json!("mode"), json!("gate"), json!("copy"), json!("vault"), json!(7), json!(null)] {
+            assert_eq!(heading(Some(hold.clone())), ["▤ Planning · read only"], "{hold}");
+        }
+        assert_eq!(heading(None), ["▤ Planning · read only"]);
     }
 
     #[test]

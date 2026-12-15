@@ -576,6 +576,8 @@ pub enum Overlay {
     /// The login shell's variables an API key login profile can import, over its key form.
     KeyImport(KeyImport),
     Skill(SkillSheet),
+    /// An installed connector's page, over the Extensions sheet.
+    Connector(super::super::manage::ConnectorPage),
     Analytics(AnalyticsSheet),
     Network(Box<NetworkSheet>),
     Mcp(Box<super::super::manage::McpSheet>),

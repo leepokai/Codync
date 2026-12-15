@@ -489,6 +489,8 @@ impl Actor {
         self.compacting = Some(idle);
         self.compaction_notice = None;
         self.raw_prompt = true;
+        // A compaction has no messages to send again: nothing of an earlier turn is restored into it.
+        self.forget_tried();
         let epoch = self.hub.pause.epoch(self.cfg.owner());
         if let Err(e) = self.start_turn(Lane::main(&self.cfg.id), &[], &command, true, done_tx, epoch).await {
             self.compacting = None;

@@ -86,7 +86,7 @@ async fn fetch(
             "outcome": match &answer {
                 Ok(_) => "loaded",
                 // Handled: the agent isn't installed, so it wasn't started.
-                Err(error) if error.is::<super::models::NotDownloaded>() => "not_installed",
+                Err(error) if error.is::<super::NotDownloaded>() => "not_installed",
                 Err(_) => "failed",
             },
             "background": background,

@@ -154,10 +154,10 @@ fn claude_code_and_codex_start_only_through_codyncs_own_adapter() {
     }
 }
 
-/// Only an agent whose start would download it: not one with its own CLI here, nor Claude Code and Codex without theirs
-/// (nothing downloads those, so the user is told to install them).
+/// What each way to start an agent would download first: its registry build that isn't here yet, also behind an
+/// installed CLI. Claude Code and Codex without their CLI have no way to start, so nothing promises a download.
 #[test]
-fn only_an_agent_on_a_missing_build_starts_with_a_download() {
+fn only_a_missing_registry_build_is_not_on_this_computer() {
     let dir = TempDir::new();
     write_cli(&dir.0, "cursor-agent");
     let _path = TestSearchPath::set(dir.0.clone());
@@ -166,10 +166,11 @@ fn only_an_agent_on_a_missing_build_starts_with_a_download() {
         .map(|id| json!({"id": id, "version": "not-here", "distribution": {"binary": binary}}));
     registry::set_cache(Some(json!({"agents": builds})));
     let runtime = tokio::runtime::Runtime::new().expect("a runtime");
-    let found =
-        ["claude", "codex", "cursor", "unknown-agent"].map(|id| (id, runtime.block_on(starts_with_a_download(id))));
+    let found = ["claude", "codex", "cursor", "unknown-agent"].map(|id| {
+        launch_candidates(id).ok().map(|ways| ways.iter().map(|way| runtime.block_on(way.on_computer())).collect())
+    });
     registry::set_cache(None);
-    assert_eq!(found, [("claude", false), ("codex", false), ("cursor", false), ("unknown-agent", true)]);
+    assert_eq!(found, [None, None, Some(vec![true, false]), Some(vec![false])]);
 }
 
 #[test]

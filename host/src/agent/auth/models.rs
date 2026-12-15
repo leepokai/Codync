@@ -1,6 +1,6 @@
 //! The models an agent offers, read from a session it opens for that alone.
 
-use super::{Started, probe_dir, start_with};
+use super::{Started, probe_dir, start_downloaded};
 use crate::LockExt;
 use anyhow::{Context, Result, bail};
 use codync_agent::acp::Incoming;
@@ -40,29 +40,12 @@ impl InFlight {
     }
 }
 
-/// The agent runs on a registry build that isn't on this computer yet: reading its models doesn't install it, a bot's
-/// first start on it does. A settings screen asks for every agent's models at once, which would otherwise download
-/// and start each one.
-#[derive(Debug)]
-pub struct NotDownloaded(String);
-
-impl std::fmt::Display for NotDownloaded {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} isn't installed yet: Codync downloads it the first time a bot starts on it", self.0)
-    }
-}
-
-impl std::error::Error for NotDownloaded {}
-
 /// Discover the agent's advertised models in an isolated, prompt-free session.
-/// This uses the same credentials as actual bot sessions and never reads project files.
+/// This uses the same credentials as actual bot sessions and never reads project files, and doesn't install the agent.
 pub async fn models(hub: &crate::hub::Hub, backend: &str, login_profile: Option<&str>) -> Result<Value> {
     let login_profile = login_profile.filter(|s| !s.is_empty());
-    if codync_agent::backends::starts_with_a_download(backend).await {
-        return Err(NotDownloaded(crate::agent::fallback::name(backend)).into());
-    }
     let running = crate::agent::login_profiles::hold(&hub.store, backend, login_profile)?;
-    let Started { acp, mut inbox, report, .. } = start_with(&hub.store, backend, login_profile, &[]).await?;
+    let Started { acp, mut inbox, report, .. } = start_downloaded(&hub.store, backend, login_profile).await?;
     crate::analytics::agent_server_started(hub, backend, report);
     let result = tokio::time::timeout(Duration::from_mins(1), async {
         let request = acp.request("session/new", json!({"cwd": probe_dir(), "mcpServers": []}));

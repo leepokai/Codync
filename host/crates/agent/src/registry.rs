@@ -193,6 +193,14 @@ impl Candidate {
             Self::Build(agent) => command(&agent, progress).await,
         }
     }
+
+    /// Starting it downloads nothing first. A uvx build counts as here: its cache isn't read ([`downloaded`]).
+    pub async fn on_computer(&self) -> bool {
+        match self {
+            Self::Ready(_) => true,
+            Self::Build(agent) => downloaded(agent).await != Some(false),
+        }
+    }
 }
 
 /// Downloads the agent first if needed.

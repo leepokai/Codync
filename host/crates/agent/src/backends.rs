@@ -384,16 +384,6 @@ pub async fn launch_candidates_async(id: &str) -> anyhow::Result<Launch> {
     launch_candidates(id).map(Launch::from)
 }
 
-/// Starting `id` would first download it: no CLI of its own to start, and a registry build that isn't here yet. False
-/// for an agent that can't start at all (Claude Code without its CLI): no start downloads that one.
-pub async fn starts_with_a_download(id: &str) -> bool {
-    let Ok(launch) = launch_candidates_async(id).await else { return false };
-    match launch.candidates.first() {
-        Some(registry::Candidate::Build(agent)) => registry::downloaded(agent).await == Some(false),
-        _ => false,
-    }
-}
-
 /// Native `agy acp` first, then the registry build only on a platform that has
 /// one. An old or missing CLI is not a reason to offer a build-less platform.
 fn antigravity_candidates() -> anyhow::Result<Launch> {

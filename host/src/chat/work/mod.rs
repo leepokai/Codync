@@ -577,7 +577,7 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome, turn: Option<
         asked = task.settling.map(|s| s.why);
         Ok(end_claimed(tasks, &cfg.id, outcome))
     });
-    let deferred = pending.is_some() && ended.is_ok();
+    let deferred = pending.is_some();
     if deferred {
         hub.set_runtime(&cfg.id, |runtime| runtime.pending_report = pending);
     }
@@ -1378,6 +1378,11 @@ mod tests {
                  BEGIN SELECT RAISE(ABORT, 'fixture rejected a task update'); END;",
             )
             .unwrap();
+        let replay = hold_replay_dispatch(&hub, &thread).unwrap();
+        assert!(finished(&hub, &thread, Outcome::Done(None), None));
+        let report = hub.runtime(&thread.id).pending_report.unwrap();
+        assert_eq!(report.why, SettleWhy::NoText);
+        replay.resume();
         assert!(!settle_pending(&hub, &thread, &report));
         assert!(tasks::load(&hub.store, "b1")[0].settling.is_none());
         assert!(hub.store.history(&thread.id, i64::MAX, 10).unwrap().is_empty());

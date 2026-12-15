@@ -12,8 +12,11 @@ use crate::store::{Lane, now_ms};
 use codync_agent::acp::{Acp, Answer, Attached, Incoming, StopReason};
 use codync_agent::events::{Event, TaskChange, TaskKind, Update};
 use serde_json::json;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
+
+const LIVE_HANDOFF_BATCH: usize = 64;
 
 #[derive(Default)]
 pub(super) struct HandoffEnd {
@@ -24,6 +27,7 @@ pub(super) struct HandoffEnd {
 enum KeptFrames {
     Replay,
     BufferedLive(usize),
+    One(Option<Incoming>),
 }
 
 impl KeptFrames {
@@ -32,8 +36,29 @@ impl KeptFrames {
             Self::Replay if !conn.acp.replaying(&conn.rx) => return None,
             Self::Replay => {}
             Self::BufferedLive(left) => *left = left.checked_sub(1)?,
+            Self::One(incoming) => return incoming.take(),
         }
         conn.rx.try_recv().ok()
+    }
+}
+
+#[derive(Default)]
+struct KeptTurns {
+    release: Option<TurnRelease>,
+    failure: Option<anyhow::Error>,
+    recovery: ReplayRecovery,
+}
+
+pub(super) struct KeptLive {
+    link: Weak<Acp>,
+    left: usize,
+    dispatch: Option<work::ReplayDispatch>,
+    turns: KeptTurns,
+}
+
+impl KeptLive {
+    fn on_link(&self, conn: Option<&Conn>) -> bool {
+        conn.is_some_and(|conn| self.link.ptr_eq(&Arc::downgrade(&conn.acp)))
     }
 }
 
@@ -110,69 +135,90 @@ impl Actor {
     }
 
     async fn apply_kept_replay(&mut self) -> ReplayRecovery {
-        let progression = work::hold_replay_dispatch(&self.hub, &self.cfg);
-        let mut release = None;
-        let mut recovery = ReplayRecovery::default();
-        let fell_back = self.apply_kept_frames(KeptFrames::Replay, &mut release, &mut recovery).await
-            || self.apply_buffered_live(&mut release, &mut recovery).await;
-        recovery.task_dispatch_deferred_by_replay = progression.is_some_and(work::ReplayDispatch::resume);
+        let dispatch = work::hold_replay_dispatch(&self.hub, &self.cfg);
+        let mut turns = KeptTurns::default();
+        self.apply_kept_frames(KeptFrames::Replay, &mut turns).await;
+        if self.finish_kept_failure(&mut turns).await {
+            return self.resume_after_kept_frames(turns, dispatch, true).await;
+        }
+        let left = self.apply_buffered_live(&mut turns).await;
+        if left > 0
+            && let Some(conn) = &self.conn
+        {
+            turns.recovery.task_dispatch_deferred_by_replay =
+                dispatch.as_ref().is_some_and(work::ReplayDispatch::deferred);
+            let recovery = turns.recovery;
+            self.kept_live = Some(KeptLive { link: Arc::downgrade(&conn.acp), left, dispatch, turns });
+            return recovery;
+        }
+        let fell_back = self.finish_kept_failure(&mut turns).await;
+        self.resume_after_kept_frames(turns, dispatch, fell_back).await
+    }
+
+    async fn resume_after_kept_frames(
+        &mut self,
+        mut turns: KeptTurns,
+        dispatch: Option<work::ReplayDispatch>,
+        fell_back: bool,
+    ) -> ReplayRecovery {
+        turns.recovery.task_dispatch_deferred_by_replay = dispatch.is_some_and(work::ReplayDispatch::resume);
         if !fell_back
-            && let Some(release) = release
+            && let Some(release) = turns.release
             && self.can_release_kept_turn()
+            && self.conn.as_ref().is_none_or(|conn| conn.rx.is_empty())
         {
             self.release_finished_turn(release).await;
         }
-        recovery
+        turns.recovery
     }
 
-    // Save each turn before reading another frame; a fallback can replace the link only after this batch.
-    async fn apply_kept_frames(
-        &mut self,
-        mut frames: KeptFrames,
-        release: &mut Option<TurnRelease>,
-        recovery: &mut ReplayRecovery,
-    ) -> bool {
+    // Save each completed turn before reading the following frame.
+    async fn apply_kept_frames(&mut self, mut frames: KeptFrames, turns: &mut KeptTurns) {
         let replay = matches!(frames, KeptFrames::Replay);
-        let mut failure = None;
         self.handoff_end = Some(HandoffEnd::default());
         while let Some(inc) = self.conn.as_mut().and_then(|conn| frames.next(conn)) {
             // A later reply supersedes a retry of the one that failed; finish the failed turn before starting it.
-            if let Some(error) = failure.take_if(|_| self.same_session_reply_starts(&inc)) {
-                *release = self.finish_with_result(&Err(error), false).await;
+            if let Some(error) = turns.failure.take_if(|_| self.same_session_reply_starts(&inc)) {
+                turns.release = self.finish_with_result(&Err(error), false).await;
             }
-            let would_release =
-                !replay && !recovery.buffered_live_reply_preserved && release.is_some() && self.can_release_kept_turn();
+            let would_release = !replay
+                && !turns.recovery.buffered_live_reply_preserved
+                && turns.release.is_some()
+                && self.can_release_kept_turn();
             self.on_incoming(Some(inc)).await;
             if would_release
                 && self.conn.as_ref().is_some_and(|conn| self.turn.is_some() || !conn.independent_turns.is_empty())
             {
-                recovery.buffered_live_reply_preserved = true;
+                turns.recovery.buffered_live_reply_preserved = true;
             }
             let Some((done, completed)) = self.handoff_end.as_mut().and_then(|end| end.done.take()) else {
                 continue;
             };
             self.restore_locked(crate::analytics::LockRestoreReason::TurnEnded).await;
             match self.turn_result(done) {
-                Err(error) => failure = Some(error),
+                Err(error) => turns.failure = Some(error),
                 Ok(result) => {
                     let queued_behind = self.queued_user_send();
-                    recovery.reply_finished_before_queued_send |= replay
+                    turns.recovery.reply_finished_before_queued_send |= replay
                         && queued_behind
                         && completed
                         && !self.stop_requested
                         && StopReason::of(&result) == StopReason::EndTurn;
-                    *release = self.finish_with_result(&Ok(result), queued_behind).await;
+                    turns.release = self.finish_with_result(&Ok(result), queued_behind).await;
                 }
             }
         }
         self.handoff_end = None;
-        if let Some(error) = failure {
+    }
+
+    async fn finish_kept_failure(&mut self, turns: &mut KeptTurns) -> bool {
+        if let Some(error) = turns.failure.take() {
             if let Some(done_tx) = self.done_tx.clone()
                 && Box::pin(self.fall_back(&error, &done_tx)).await
             {
                 return true;
             }
-            *release = self.finish_with_result(&Err(error), false).await;
+            turns.release = self.finish_with_result(&Err(error), false).await;
         }
         false
     }
@@ -181,22 +227,65 @@ impl Actor {
         self.turn.is_none() && !self.runs_in_background() && self.hub.runtime(&self.cfg.id).pending_report.is_none()
     }
 
-    async fn apply_buffered_live(&mut self, release: &mut Option<TurnRelease>, recovery: &mut ReplayRecovery) -> bool {
-        loop {
+    async fn apply_buffered_live(&mut self, turns: &mut KeptTurns) -> usize {
+        let mut budget = LIVE_HANDOFF_BATCH;
+        while budget > 0 {
             let buffered = self.conn.as_ref().map_or(0, |conn| conn.rx.len());
             if self.turn.is_some() || buffered == 0 {
-                return false;
+                return 0;
             }
-            if self.apply_kept_frames(KeptFrames::BufferedLive(buffered), release, recovery).await {
-                return true;
+            let batch = buffered.min(budget);
+            self.apply_kept_frames(KeptFrames::BufferedLive(batch), turns).await;
+            budget -= batch;
+            if budget == 0 {
+                break;
             }
             // Frames can arrive while saving a reply, before releasing the link or asking for a report.
-            if self.runs_in_background()
-                || (release.is_none() && self.hub.runtime(&self.cfg.id).pending_report.is_none())
-            {
-                return false;
+            let awaiting_report = self.hub.runtime(&self.cfg.id).pending_report.is_some();
+            if self.runs_in_background() || (turns.release.is_none() && turns.failure.is_none() && !awaiting_report) {
+                return 0;
             }
         }
+        self.conn.as_ref().map_or(0, |conn| conn.rx.len())
+    }
+
+    pub(super) fn discard_kept_live_on_old_link(&mut self) -> bool {
+        let conn = self.conn.as_ref();
+        let Some(kept) = self.kept_live.take_if(|kept| !kept.on_link(conn)) else { return false };
+        if let Some(dispatch) = kept.dispatch {
+            dispatch.resume();
+        }
+        true
+    }
+
+    pub(super) async fn receive_live(&mut self, inc: Option<Incoming>, done_tx: &mpsc::UnboundedSender<Done>) {
+        let Some(mut kept) = self.kept_live.take() else {
+            self.on_incoming(inc).await;
+            return;
+        };
+        let Some(inc) = inc else {
+            self.on_incoming(None).await;
+            let fell_back = self.finish_kept_failure(&mut kept.turns).await;
+            self.resume_after_kept_frames(kept.turns, kept.dispatch, fell_back).await;
+            self.next_in_queue(done_tx).await;
+            return;
+        };
+        self.apply_kept_frames(KeptFrames::One(Some(inc)), &mut kept.turns).await;
+        kept.left -= 1;
+        if kept.on_link(self.conn.as_ref()) {
+            if kept.left > 0 {
+                self.kept_live = Some(kept);
+                return;
+            }
+            let fell_back = self.finish_kept_failure(&mut kept.turns).await;
+            self.resume_after_kept_frames(kept.turns, kept.dispatch, fell_back).await;
+        } else if self.conn.is_none() {
+            let fell_back = self.finish_kept_failure(&mut kept.turns).await;
+            self.resume_after_kept_frames(kept.turns, kept.dispatch, fell_back).await;
+        } else if let Some(dispatch) = kept.dispatch {
+            dispatch.resume();
+        }
+        self.next_in_queue(done_tx).await;
     }
 
     fn same_session_reply_starts(&self, inc: &Incoming) -> bool {
@@ -916,7 +1005,7 @@ mod tests {
         assert!(recovered.buffered_live_reply_preserved);
         assert_final_replies(&hub, &[FIRST_REPLY]);
         assert!(actor.agent_turn.is_some(), "the live start ran as a normal turn, not as replay");
-        assert!(std::sync::Arc::ptr_eq(&actor.conn.as_ref().unwrap().acp, &acp), "the shim link stayed in use");
+        assert!(Arc::ptr_eq(&actor.conn.as_ref().unwrap().acp, &acp), "the shim link stayed in use");
         assert!(done_rx.try_recv().is_err(), "the live turn isn't yet complete");
 
         assert!(actor.on_cmd(requests.try_recv().unwrap(), &done_tx).await);
@@ -952,6 +1041,79 @@ mod tests {
     #[tokio::test]
     async fn a_live_reply_arriving_while_saving_another_is_kept() {
         Box::pin(two_buffered_live_replies(Waiting::User, true)).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stop_can_run_before_a_kept_live_backlog_is_consumed() {
+        Box::pin(kept_live_backlog(true)).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn unread_kept_live_replies_finish_separately_after_adoption() {
+        Box::pin(kept_live_backlog(false)).await;
+    }
+
+    #[cfg(unix)]
+    async fn kept_live_backlog(stop: bool) {
+        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::{bot, hub};
+        use codync_network::Access;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("ca-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
+        let hub = hub();
+        let cfg = turbo_cfg("thread", &dir, Some("owner"), false);
+        hub.store.save_bot(&bot("owner", "Owner", &dir.to_string_lossy())).unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+        work::put_working_for_test(&hub.store, "owner", &cfg.id);
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        actor.session_id = Some(SID.into());
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        actor.done_tx = Some(done_tx.clone());
+
+        let socket = dir.join("a.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let kept: Kept = serde_json::from_value(json!({
+            "socket": socket, "ack": 3, "session": SID, "backend": actor.cfg.backend, "command": "fixture",
+            "init": {"agentCapabilities": {"loadSession": true},
+                "_meta": {"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}}}, "tools": {}, "sent": [],
+        }))
+        .unwrap();
+        let mut frames = Vec::from(reply_frames(4, "first", FIRST_REPLY));
+        for seq in 7..72 {
+            frames.push(session_update(
+                seq,
+                SID,
+                &json!({"sessionUpdate": "available_commands_update", "availableCommands": []}),
+            ));
+        }
+        frames.extend(reply_frames(72, "second", SECOND_REPLY));
+        let shim = tokio::spawn(buffered_live_shim(listener, [], frames, None));
+        let Attached { acp, inbox, .. } = attach(&kept, None, "thread").await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), acp.request("test/barrier", json!({}))).await.unwrap().unwrap();
+        actor.restore_conn(Conn::new(acp.clone(), inbox, kept.init.clone(), &kept.command), &kept);
+
+        Box::pin(actor.apply_kept_replay()).await;
+        let conn = actor.conn.as_ref().expect("the unread backlog must keep its connection");
+        assert!(Arc::ptr_eq(&conn.acp, &acp) && !conn.rx.is_empty());
+        assert_final_replies(&hub, &[FIRST_REPLY]);
+
+        if stop {
+            assert!(actor.on_cmd(super::super::Cmd::Stop, &done_tx).await);
+            assert!(actor.conn.is_none());
+        } else {
+            while let Some(inc) = actor.conn.as_mut().and_then(|conn| conn.rx.try_recv().ok()) {
+                actor.receive_live(Some(inc), &done_tx).await;
+            }
+            assert_final_replies(&hub, &[FIRST_REPLY, SECOND_REPLY]);
+            assert!(!work::replay_holds_dispatch(&hub, "thread"));
+            actor.kill_agent().await;
+        }
+        tokio::time::timeout(Duration::from_secs(5), shim).await.unwrap().unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(unix)]

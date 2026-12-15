@@ -167,6 +167,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         agent_turn: None,
         done_tx: None,
         handoff_end: None,
+        kept_live: None,
         plan_entry: None,
         last_text: None,
         turn_notes: Vec::new(),
@@ -450,6 +451,8 @@ struct Actor {
     done_tx: Option<mpsc::UnboundedSender<Done>>,
     /// While applying shim handoff frames, finish each resulting turn before reading another frame.
     handoff_end: Option<adopt::HandoffEnd>,
+    /// The finite live backlog left for the actor loop after adopting a kept agent.
+    kept_live: Option<adopt::KeptLive>,
     plan_entry: Option<String>,
     /// What it wrote last this turn, since its last `send_message` or `react`.
     last_text: Option<String>,
@@ -604,14 +607,17 @@ impl Actor {
             self.drop_kept(kept, Unkept::NotResumed).await;
         }
         loop {
+            if self.discard_kept_live_on_old_link() {
+                self.next_in_queue(&done_tx).await;
+            }
             tokio::select! {
                 cmd = rx.recv() => {
                     let Some(cmd) = cmd else { break };
                     if !self.on_cmd(cmd, &done_tx).await { break }
                 }
                 Some(file) = self.files.rx.recv() => self.finish_file(file),
-                inc = recv_incoming(&mut self.conn) => self.on_incoming(inc).await,
-                Some(done) = done_rx.recv() => self.turn_ended(done, &done_tx).await,
+                inc = recv_incoming(&mut self.conn) => self.receive_live(inc, &done_tx).await,
+                Some(done) = done_rx.recv(), if self.kept_live.is_none() => self.turn_ended(done, &done_tx).await,
                 _ = flush_tick.tick() => {
                     self.flush(false);
                     // The agent's shim holds only what this host hasn't handled yet.
@@ -632,7 +638,9 @@ impl Actor {
                     }
                     self.tend_own_turn();
                     self.tend_detached().await;
-                    self.release_idle().await;
+                    if self.kept_live.is_none() {
+                        self.release_idle().await;
+                    }
                     // The idle check may have queued a compaction.
                     if self.turn.is_none() && !self.queue.is_empty() {
                         self.next_in_queue(&done_tx).await;
@@ -922,6 +930,7 @@ for line in sys.stdin:
             joined_failure: None,
             done_tx: None,
             handoff_end: None,
+            kept_live: None,
             plan_entry: None,
             last_text: None,
             turn_notes: Vec::new(),

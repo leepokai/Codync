@@ -318,7 +318,7 @@ impl Actor {
             self.turn_over(Outcome::Stopped);
         }
         // Nor does one whose task waits on what its agent runs in the background: that stops with its agent.
-        if self.turn.is_none() && self.cfg.is_thread() && self.runs_in_background() {
+        if self.turn.is_none() && self.cfg.is_thread() && (self.runs_in_background() || self.kept_live.is_some()) {
             self.hub.set_runtime(&self.id(), |r| r.background.clear());
             self.kill_agent().await;
             self.turn_over(Outcome::Stopped);
@@ -370,6 +370,9 @@ impl Actor {
     }
 
     pub(super) async fn next_in_queue(&mut self, done_tx: &mpsc::UnboundedSender<Done>) {
+        if self.kept_live.is_some() {
+            return;
+        }
         // A rewind stopped the turn that just ended: it goes first, and takes what waited after its message.
         self.finish_rewind().await;
         if self.turn.is_none() && std::mem::take(&mut self.restart_after_turn) {

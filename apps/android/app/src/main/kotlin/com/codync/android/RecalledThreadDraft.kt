@@ -102,7 +102,7 @@ internal fun AppStore.retryRecalledThreadDraft(
     val key = threadDraftKey(send.botId, taskId)
     action(threadDraftSendKey(key)) {
         fun held(now: AppState) = send in now.threadSends[taskId].orEmpty() && send.status == SendStatus.Failed &&
-            now.threadSendRecalls[send.nonce] == originals && now.threadEdits[send.nonce] !in now.busy
+            now.threadSendRecalls[send.nonce] == originals && now.threadEdits[send.nonce]?.action !in now.busy
         withThreadDraftCheck(send.botId, taskId, thread, key, originals, acceptedLink, ::held) { check, recalls ->
             if (recalls != originals) {
                 mutableState.update { it.copy(threadSendRecalls = it.threadSendRecalls + (send.nonce to recalls)) }

@@ -255,7 +255,7 @@ internal fun AppStore.updateThreadReceipts(update: (AppState) -> AppState): AppS
 
 /** A message to [taskId]'s thread that didn't go is dropped. */
 internal fun AppStore.discardThreadSend(taskId: String, nonce: String) {
-    if (state.value.threadEdits[nonce] in state.value.busy) return
+    if (state.value.threadEdits[nonce]?.action in state.value.busy) return
     val files = state.value.threadSends[taskId].orEmpty().firstOrNull { it.nonce == nonce }?.files.orEmpty()
     mutableState.update { it.withoutThreadSend(taskId, nonce) }
     if (files.isNotEmpty()) contextScope.launch(Dispatchers.IO) { files.forEach(attachments::discard) }
@@ -278,7 +278,7 @@ internal fun AppState.holdingThreadSend(taskId: String, send: PendingSend): AppS
 }
 
 private fun AppState.threadRetryAttempt(taskId: String, nonce: String): PendingSend? =
-    threadSends[taskId].orEmpty().firstOrNull { it.nonce == nonce && it.status == SendStatus.Failed && threadEdits[nonce] !in busy }
+    threadSends[taskId].orEmpty().firstOrNull { it.nonce == nonce && it.status == SendStatus.Failed && threadEdits[nonce]?.action !in busy }
         ?.copy(status = SendStatus.Sending, error = null)
 
 internal fun AppState.retryingThreadSend(taskId: String, nonce: String): AppState =
@@ -407,6 +407,10 @@ private fun AppState.finishingThreadReply(taskId: String, send: PendingSend, ent
     val nonce = send.nonce
     val removed = supersededThreadReply(send, entry)
     if (entry.confirmsThreadSend(send.expectedThreadId, nonce) && !removed) {
+        threadEdits[nonce]?.let { hold ->
+            return copy(threadEdits = threadEdits + (nonce to hold.copy(reply = entry, replyEpoch = threadHistoryEpoch)))
+                .receivingThreadEntry(entry)
+        }
         return settlingThreadSend(taskId, nonce).receivingThreadEntry(entry)
     }
     val state = if (removed && entry.isRemoved) {
@@ -416,6 +420,20 @@ private fun AppState.finishingThreadReply(taskId: String, send: PendingSend, ent
     if (state.threadSendEvidence[nonce] is ThreadSendEvidence.Live) return state.settlingThreadSend(taskId, nonce)
     val failed = state.holdingThreadSend(taskId, send.copy(status = SendStatus.Failed))
     return if (removed) failed.copy(threadSendEvidence = failed.threadSendEvidence + (nonce to ThreadSendEvidence.Removed)) else failed
+}
+
+internal fun AppState.releasingUnsupportedThreadEdit(taskId: String, nonce: String, threadId: String, current: Boolean): AppState {
+    val hold = threadEdits[nonce] ?: return this
+    val released = copy(threadEdits = threadEdits - nonce)
+    val receipt = threadSendEvidence[nonce] as? ThreadSendEvidence.Live
+    val live = receipt != null && receipt.threadId == threadId && threadEntries[threadId].orEmpty().any {
+        it.id == receipt.entryId && it.rev >= receipt.rev && it.confirmsThreadSend(threadId, nonce)
+    }
+    val reply = hold.reply
+    val confirmed = reply != null && hold.replyEpoch == threadHistoryEpoch && reply.confirmsThreadSend(threadId, nonce) &&
+        !threadEntryWasRemoved(reply) && threadSendEvidence[nonce] != ThreadSendEvidence.Removed
+    if (current && (live || confirmed)) return released.withoutThreadSend(taskId, nonce)
+    return if (reply != null) released.recoveringThreadEdit(taskId, nonce, null) else released
 }
 
 private fun AppState.supersededThreadReply(send: PendingSend, entry: Entry): Boolean =

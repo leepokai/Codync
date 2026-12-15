@@ -110,6 +110,8 @@ internal fun JsonObject.confirmedQueueRecall() =
 
 private fun recallConnectionChanged() = IOException("The connection changed before Edit finished.")
 
+data class ThreadEditHold(val action: String, val reply: Entry? = null, val replyEpoch: Int? = null)
+
 internal suspend fun AppStore.recallThreadQueued(
     entry: Entry,
     draftKey: String,
@@ -157,13 +159,8 @@ internal suspend fun AppStore.recallThreadQueued(
         if (error is HostError && error.status == 404 && error.message == "unknown method") {
             if (nonce != null && nonce !in before.threadEdits) historyChanges.withLock {
                 updateThreadReceipts { now ->
-                    val released = now.copy(threadEdits = now.threadEdits - nonce)
-                    val receipt = now.threadSendEvidence[nonce] as? ThreadSendEvidence.Live
-                    val confirmed = currentSync(now) == sync && now.threadDraftTarget(botId, taskId, entry.botId) == target &&
-                        receipt != null && now.threadEntries[entry.botId].orEmpty().any {
-                            receipt.matches(it) && it.confirmsThreadSend(entry.botId, nonce)
-                        }
-                    if (confirmed) released.withoutThreadSend(taskId, nonce) else released
+                    val current = currentSync(now) == sync && now.threadDraftTarget(botId, taskId, entry.botId) == target
+                    now.releasingUnsupportedThreadEdit(taskId, nonce, entry.botId, current)
                 }
             }
             throw IOException(THREAD_EDIT_UPDATE_REQUIRED)
@@ -197,7 +194,7 @@ private fun ThreadSendEvidence.Live.matches(entry: Entry): Boolean =
     threadId == entry.botId && entryId == entry.id && rev <= entry.rev
 
 internal fun AppState.protectingThreadEdit(nonce: String, entry: Entry): AppState =
-    copy(threadEdits = threadEdits + (nonce to queuedKey(entry)))
+    if (nonce in threadEdits) this else copy(threadEdits = threadEdits + (nonce to ThreadEditHold(queuedKey(entry))))
 
 internal fun AppState.recoveringThreadEdit(taskId: String, nonce: String, message: String?): AppState {
     val send = threadSends[taskId].orEmpty().firstOrNull { it.nonce == nonce } ?: return this

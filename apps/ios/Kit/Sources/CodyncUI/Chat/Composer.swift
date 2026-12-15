@@ -77,8 +77,8 @@ struct Composer: View {
     /// A thread takes files only where its host says so (`talkFiles`).
     private var canAttach: Bool {
         guard start == nil, let bot else { return false }
-        guard thread != nil else { return true }
-        return threadTask?.talkFiles == true
+        guard let thread else { return true }
+        return ownsDraft && model.currentDraftTask(thread)?.talkFiles == true
     }
 
     /// Where the field's own Paste puts images: the attachments, where the box takes files.
@@ -293,6 +293,7 @@ struct Composer: View {
                 .font(.body)
                 .textFieldStyle(.plain)
                 .focused($focused)
+                .disabled(!ownsDraft)
                 // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
                 .pastesImages(pasteTarget)
                 // Each command it names stands on a capsule where it acts (a skill anywhere).

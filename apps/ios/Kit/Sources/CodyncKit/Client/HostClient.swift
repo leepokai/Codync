@@ -532,9 +532,9 @@ public extension HostClient {
     }
 
     /// A page of the ended threads of every bot that ended before `before` (the newest when nil), newest first.
-    func olderThreads(before: Int64?) async throws -> OlderThreadsPage {
-        struct Body: Encodable { var before: Int64? }
-        return try await self.call("olderThreads", Body(before: before))
+    func olderThreads(before: Int64?, botId: String? = nil, threadWriteLink: Int? = nil) async throws -> OlderThreadsPage {
+        struct Body: Encodable { var before: Int64?; var botId: String? }
+        return try await threadWrite("olderThreads", Body(before: before, botId: botId), link: threadWriteLink)
     }
 
     /// The user makes this bot the lead, in place of the one before.

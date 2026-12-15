@@ -104,6 +104,7 @@ actor FakeRemote: RemoteTransport {
     private var heldThreadSend: CheckedContinuation<Data, Error>?
     var hasHeldThreadSend: Bool { heldThreadSend != nil }
     private var threadEntries = #"{"entries":[]}"#
+    private var scopedOlderThreads: String?
     private var recallAnswer = "{}"
     private var holdsRecall = false
     private var heldRecall: CheckedContinuation<Data, Error>?
@@ -111,6 +112,7 @@ actor FakeRemote: RemoteTransport {
 
     func holdNextThreadSend() { holdsThreadSend = true }
     func setThreadEntries(_ json: String) { threadEntries = json }
+    func setScopedOlderThreads(_ json: String) { scopedOlderThreads = json }
     func setRecallAnswer(_ json: String) { recallAnswer = json }
     func holdNextRecall() { holdsRecall = true }
     func answerRecall(_ result: Result<String, HostError>) {
@@ -274,6 +276,10 @@ actor FakeRemote: RemoteTransport {
             mcpApps.removeAll { $0 == id }
             return Data("{}".utf8)
         case "olderThreads":
+            if let scopedOlderThreads,
+               (try JSONSerialization.jsonObject(with: body) as? [String: Any])?["botId"] != nil {
+                return Data(scopedOlderThreads.utf8)
+            }
             let row = #"{"botId":"b1","id":"t1","title":"Old","status":"done","thread":"th-1","createdAt":1,"endedAt":5}"#
             return Data(#"{"threads":[\#(row)],"more":false}"#.utf8)
         case "createBot", "updateBot":

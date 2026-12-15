@@ -163,7 +163,7 @@ data class AppState(
     internal val threadSendRecalls: Map<String, List<ThreadDraftRecall>> = emptyMap(),
     internal val threadDraftNotice: ThreadDraftNotice? = null,
     // The queued action key holding each local retry copy until Edit applies or the user resolves it.
-    internal val threadEdits: Map<String, String> = emptyMap(),
+    internal val threadEdits: Map<String, ThreadEditHold> = emptyMap(),
     // Thread removals outlive the transcript while there are sends to settle.
     internal val threadSendRemovals: Map<String, Map<String, Long>> = emptyMap(),
     /** The user's messages to a thread awaiting delivery, by task id; in memory only, like the transcript. */

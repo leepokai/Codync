@@ -126,6 +126,7 @@ extension BotStore {
         let local = threadEntries[thread]?.first(where: { $0.id == id })?.data.clientNonce
         threadEntries[thread]?.removeAll { $0.id == id }
         if let nonce = local, id == Entry.localId(nonce) {
+            if recalledThreadSends[nonce] != nil { clearRecalledOutbox(nonce) }
             threadSendEvidence[nonce] = nil
             threadRecallSends[nonce] = nil
             recalledThreadSends[nonce] = nil
@@ -149,18 +150,20 @@ extension BotStore {
               recalledDraft: RecalledDraftSubmission? = nil) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !files.isEmpty, !retired else { return }
-        var data = EntryData(text: trimmed, clientNonce: nonce)
-        if !files.isEmpty {
-            data.attachments = files.map { Attachment(id: $0.id.uuidString, name: $0.name, size: $0.byteCount) }
-            outgoingFiles[nonce] = files
-        }
-        let local = Entry(id: Entry.localId(nonce), seq: .max, botId: thread.threadId, rev: 0, kind: "user", turn: 0,
-                          data: data, createdAt: Int64(Date.now.timeIntervalSince1970 * 1000), updatedAt: 0)
+        if !files.isEmpty { outgoingFiles[nonce] = files }
+        let local = threadSendEntry(trimmed, thread: thread, nonce: nonce, files: files)
         if let recalledDraft {
             deliverRecalledThreadSend(local, thread: thread, nonce: nonce, draft: recalledDraft)
         } else {
             deliver(local, to: thread, nonce: nonce, delivery: .new)
         }
+    }
+
+    func threadSendEntry(_ text: String, thread: WorkThread, nonce: String, files: [OutgoingFile]) -> Entry {
+        var data = EntryData(text: text, clientNonce: nonce)
+        if !files.isEmpty { data.attachments = files.map { Attachment(id: $0.id.uuidString, name: $0.name, size: $0.byteCount) } }
+        return Entry(id: Entry.localId(nonce), seq: .max, botId: thread.threadId, rev: 0, kind: "user", turn: 0,
+                     data: data, createdAt: Int64(Date.now.timeIntervalSince1970 * 1000), updatedAt: 0)
     }
 
     private func deliver(_ entry: Entry, to thread: WorkThread, nonce: String, delivery: ThreadDelivery) {
@@ -278,6 +281,7 @@ extension BotStore {
         if let previous = entry.data.clientNonce {
             outgoingFiles[nonce] = outgoingFiles.removeValue(forKey: previous)
             recalledThreadSends[nonce] = recalledThreadSends[previous]
+            if recalledThreadSends[nonce] != nil { replaceRecalledOutboxNonce(previous, with: nonce) }
         }
         putThreadEntry(updated, thread: entry.botId)
         dropThreadEntry(entry.id, thread: entry.botId)

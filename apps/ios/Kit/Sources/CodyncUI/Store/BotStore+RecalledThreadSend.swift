@@ -12,12 +12,60 @@ struct RecalledThreadSend {
     let recalls: [ThreadDraftRecall]
     // The original composer copy, if it has not been handed off to the outbox alone.
     var snapshot: RecalledDraftSnapshot?
-    var checkedOn: ThreadDraftStamp
-    var sentOn: ThreadDraftStamp
+    var checkedOn: ThreadDraftStamp?
+    var sentOn: ThreadDraftStamp?
     var state: State = .writing
 }
 
+private let outboxPrefix = "/recalled-thread-send/"
+
 extension BotStore {
+    static func isRecalledOutboxKey(_ key: String) -> Bool { key.hasPrefix(outboxPrefix) }
+
+    func restoreRecalledThreadOutbox(incomplete: Set<String>) {
+        for (key, recalls) in composerDraftRecalls where Self.isRecalledOutboxKey(key) {
+            let nonce = String(key.dropFirst(outboxPrefix.count))
+            guard UUID(uuidString: nonce) != nil, let original = recalls.first,
+                  recalls.allSatisfy({ $0.thread == original.thread && $0.computerId == computer.id && $0.hostId == original.hostId }) else { continue }
+            let thread = original.thread
+            let files = composerFiles(for: key)
+            let text = composerDraft(for: key).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty || !files.isEmpty else { continue }
+            let local = threadSendEntry(text, thread: thread, nonce: nonce, files: files)
+            if !incomplete.contains(key) { outgoingFiles[nonce] = files }
+            recalledThreadSends[nonce] = RecalledThreadSend(thread: thread, recalls: recalls, state: .failed)
+            failThreadSend(local)
+        }
+    }
+
+    func clearRecalledOutbox(_ nonce: String) {
+        let key = outboxPrefix + nonce
+        if composerDraftRecalls[key] != nil { clearComposerDraft(key) }
+    }
+
+    func replaceRecalledOutboxNonce(_ nonce: String, with replacement: String) {
+        let key = outboxPrefix + nonce
+        guard let recalls = composerDraftRecalls[key] else { return }
+        keepRecalledOutbox(replacement, from: key, recalls: recalls)
+    }
+
+    private func keepRecalledOutbox(_ nonce: String, from key: String, recalls: [ThreadDraftRecall]) {
+        let destination = outboxPrefix + nonce
+        composerDrafts[destination] = composerDrafts[key]
+        persistComposerDrafts()
+        copyComposerFiles(from: key, to: destination)
+        composerDraftRecalls[destination] = recalls
+        storage.composerDraftRecalls[computer.id] = composerDraftRecalls
+        clearComposerDraft(key)
+    }
+
+    private func preserveRecalledComposer(_ attempt: RecalledThreadSend, nonce: String) {
+        let key = attempt.thread.draftKey
+        guard let snapshot = attempt.snapshot, matchesDraftSnapshot(snapshot, recalls: attempt.recalls, key: key) else { return }
+        keepRecalledOutbox(nonce, from: key, recalls: attempt.recalls)
+        recalledThreadSends[nonce]?.snapshot = nil
+    }
+
     func hasHeldEdit(forDraftKey key: String) -> Bool {
         recalledThreadSends.values.contains { $0.thread.draftKey == key }
     }
@@ -53,9 +101,8 @@ extension BotStore {
         for (nonce, attempt) in recalledThreadSends {
             let thread = attempt.thread
             guard let replacement = currentDraftTask(thread)?.thread, replacement != thread.threadId,
-                  attempt.recalls.allSatisfy({ matchesRecallScope($0, thread: thread) }),
-                  releaseRecalledComposer(attempt) else { continue }
-            recalledThreadSends[nonce]?.snapshot = nil
+                  attempt.recalls.allSatisfy({ matchesRecallScope($0, thread: thread) }) else { continue }
+            preserveRecalledComposer(attempt, nonce: nonce)
         }
     }
 
@@ -227,10 +274,7 @@ extension BotStore {
         guard holdsThreadSend(local), let attempt = recalledThreadSends[nonce] else { return }
         if currentLink, holdsRecalledWriteScope(link, thread: thread, recalls: attempt.recalls) {
             if confirmAcceptedEditEvent(local, nonce: nonce, stamp: link.draftStamp) { return }
-            if transferDraft {
-                releaseRecalledComposer(attempt)
-                recalledThreadSends[nonce]?.snapshot = nil
-            }
+            if transferDraft { preserveRecalledComposer(attempt, nonce: nonce) }
         }
         markEditedSendFailed(local, nonce: nonce)
         settleRecalledThreadReceipts()
@@ -303,7 +347,7 @@ extension BotStore {
         }
     }
 
-    private func checkedEditReply(_ reply: Entry, sentOn: ThreadDraftStamp, link: ThreadWriteLink, nonce: String,
+    private func checkedEditReply(_ reply: Entry, sentOn: ThreadDraftStamp?, link: ThreadWriteLink, nonce: String,
                                   thread: WorkThread) async throws -> Entry? {
         guard reply.matchesEditedThreadSend(thread: thread.threadId, nonce: nonce) else { return nil }
         if sentOn == link.draftStamp { return reply }
@@ -324,7 +368,7 @@ extension BotStore {
         guard acceptedDraftStamp == stamp, let attempt = recalledThreadSends[nonce],
               localThreadSend(nonce, thread: attempt.thread.threadId) != nil,
               confirmThreadSend(local, nonce: nonce) else { return false }
-        if attempt.sentOn.stream != stamp.stream { captureAnalytics(.threadEditSendRecoveredAfterReconnect) }
+        if let sentOn = attempt.sentOn, sentOn.stream != stamp.stream { captureAnalytics(.threadEditSendRecoveredAfterReconnect) }
         return true
     }
 

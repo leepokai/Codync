@@ -55,6 +55,7 @@ public struct OlderThreadList: Equatable, Sendable {
     public private(set) var rows: [OlderThread] = []
     /// Ended threads that left their bot's `work` (past its last day) while connected, as they last read.
     public private(set) var kept: [OlderThread] = []
+    private var refreshed: [OlderThread] = []
     /// Another page may follow.
     public private(set) var more = true
     /// Threads dropped here: their bot's next `work` without them doesn't keep them.
@@ -88,6 +89,7 @@ public struct OlderThreadList: Equatable, Sendable {
     public mutating func restart() {
         rows = shown
         kept = []
+        refreshed = []
         stale = true
         more = true
     }
@@ -119,6 +121,7 @@ public struct OlderThreadList: Equatable, Sendable {
         dropped.insert("\(botId)/\(taskId)")
         rows.removeAll { $0.botId == botId && $0.task.id == taskId }
         kept.removeAll { $0.botId == botId && $0.task.id == taskId }
+        refreshed.removeAll { $0.botId == botId && $0.task.id == taskId }
     }
 
     /// `taskId` of `botId` renamed `title` (`renameWork`): an older thread left its bot's `work`, so no sync brings it.
@@ -127,11 +130,23 @@ public struct OlderThreadList: Equatable, Sendable {
         let title = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         for i in rows.indices where rows[i].botId == botId && rows[i].task.id == taskId { rows[i].task.title = title }
         for i in kept.indices where kept[i].botId == botId && kept[i].task.id == taskId { kept[i].task.title = title }
+        for i in refreshed.indices where refreshed[i].botId == botId && refreshed[i].task.id == taskId { refreshed[i].task.title = title }
     }
 
-    /// `botId`'s older thread `taskId` as last read: a kept one over its paged row.
     public func task(_ taskId: String, of botId: String) -> WorkTask? {
-        (kept + rows).first { $0.botId == botId && $0.task.id == taskId }?.task
+        currentTask(taskId, of: botId) ?? rows.first { $0.botId == botId && $0.task.id == taskId }?.task
+    }
+
+    public func currentTask(_ taskId: String, of botId: String) -> WorkTask? {
+        let current = stale ? refreshed : kept + refreshed + rows
+        return current.first { $0.botId == botId && $0.task.id == taskId }?.task
+    }
+
+    /// A lookup for an open chat doesn't move the archive's paging cursor or join its list.
+    public mutating func rememberRefreshed(_ row: OlderThread) {
+        guard !dropped.contains("\(row.botId)/\(row.task.id)") else { return }
+        refreshed.removeAll { $0.botId == row.botId && $0.task.id == row.task.id }
+        refreshed.append(row)
     }
 
     /// `botId`'s older threads by bot, for `WorkTask.merging`: a kept one first, over its paged row.

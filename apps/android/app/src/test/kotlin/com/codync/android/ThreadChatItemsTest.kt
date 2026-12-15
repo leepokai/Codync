@@ -241,6 +241,42 @@ class ThreadChatItemsTest {
         }
     }
 
+    @Test fun `an unsupported Edit releases a confirmed history send but keeps an invalidated reply retryable`() {
+        val thread = "thread-1"
+        val task = "task-1"
+        val send = PendingSend("n1", "b", "Original", 40, expectedThreadId = thread,
+            files = listOf(OutgoingFile("report-path", "report.bin", 3)))
+        val queued = entry("saved", 40, "user", data = buildJsonObject {
+            put("clientNonce", send.nonce); put("status", "queued")
+        })
+        val editing = AppState(Computer("fixture", "Studio", "fixture"), threadEntries = mapOf(thread to emptyList()))
+            .holdingThreadSend(task, send)
+            .receivingThreadHistory(thread, 0, listOf(queued))
+            .protectingThreadEdit(send.nonce, queued)
+        val replied = editing.finishingThreadSend(task, send.nonce, 0, ThreadSendOutcome.Sent(queued))
+        assertEquals(ThreadSendEvidence.History, replied.threadSendEvidence[send.nonce])
+        assertEquals(listOf(send), replied.threadSends[task])
+
+        val released = replied.releasingUnsupportedThreadEdit(task, send.nonce, thread, current = true)
+        assertNull(released.threadSends[task])
+        assertEquals(listOf(queued), released.threadEntries[thread])
+        assertNull(released.threadEdits[send.nonce])
+
+        val removed = queued.copy(rev = queued.rev + 1, data = buildJsonObject { put("removed", true) })
+        val tombstone = listOf(MirrorEvent.ThreadEntryChanged(thread, removed))
+        val failed = send.copy(status = SendStatus.Failed)
+        for ((state, current) in listOf(replied to false, replied.resetConversationHistory() to true,
+            replied.receivingThreadEvents(tombstone) to true)) {
+            val kept = state.releasingUnsupportedThreadEdit(task, send.nonce, thread, current)
+            assertEquals(listOf(failed), kept.threadSends[task])
+            assertNull(kept.threadEdits[send.nonce])
+        }
+
+        val stillInFlight = editing.releasingUnsupportedThreadEdit(task, send.nonce, thread, current = true)
+        assertEquals(listOf(send), stillInFlight.threadSends[task])
+        assertNull(stillInFlight.finishingThreadSend(task, send.nonce, 0, ThreadSendOutcome.Sent(queued)).threadSends[task])
+    }
+
     @Test fun `a local Edit with a lost reply keeps the pending text and file`() {
         val thread = "thread-1"
         val task = "task-1"

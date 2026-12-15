@@ -39,7 +39,7 @@ extension BotStore {
     func currentDraftTask(_ thread: WorkThread) -> WorkTask? {
         guard let bot = bots[thread.botId] else { return nil }
         return bot.work.first { $0.id == thread.taskId }
-            ?? (!olderThreads.stale ? olderThreads.task(thread.taskId, of: thread.botId) : nil)
+            ?? olderThreads.currentTask(thread.taskId, of: thread.botId)
     }
 
     func matchesRecallScope(_ recall: ThreadDraftRecall, thread: WorkThread) -> Bool {

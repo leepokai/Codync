@@ -13,6 +13,11 @@ extension BotStore {
         composerFiles[key] ?? []
     }
 
+    func copyComposerFiles(from source: String, to key: String) {
+        composerFiles[key] = composerFiles[source]
+        persistComposerFiles()
+    }
+
     /// `files` join draft `key` (`first`: before those there); their copies are written off the main thread.
     func addComposerFiles(_ files: [OutgoingFile], for key: String, first: Bool = false) {
         guard !retired, !files.isEmpty else { return }
@@ -66,6 +71,8 @@ extension BotStore {
     }
 
     private func deleteCopies(_ ids: [UUID]) {
+        let retained = Set(composerFiles.values.joined().map(\.id))
+        let ids = ids.filter { !retained.contains($0) }
         guard !ids.isEmpty else { return }
         let folder = draftFilesFolder
         Task.detached(priority: .utility) {
@@ -75,18 +82,23 @@ extension BotStore {
 
     /// The saved drafts' files, mapped from their copies (nothing is read until sent or shown). A copy that is gone
     /// (iOS emptied the caches, or it was never written) is left out and counted; copies no draft names are deleted.
-    func restoreComposerFiles() {
+    func restoreComposerFiles() -> Set<String> {
         let folder = draftFilesFolder
         var lost = 0
+        var incomplete: Set<String> = []
         var restored: [String: [OutgoingFile]] = [:]
         for (key, saved) in storage.composerDraftFiles[computer.id] ?? [:] {
             let files = saved.compactMap { file -> OutgoingFile? in
                 let bytes = try? Data(contentsOf: folder.appending(path: file.id.uuidString), options: .mappedIfSafe)
                 let stillUploaded = composerDraftRecalls[key] != nil && file.uploaded == true
-                guard let data = bytes ?? (stillUploaded ? Data() : nil) else { return nil }
+                if bytes == nil && !stillUploaded {
+                    lost += 1
+                    incomplete.insert(key)
+                }
+                // A missing outbox file must still block a partial retry after a relaunch.
+                guard let data = bytes ?? (stillUploaded || Self.isRecalledOutboxKey(key) ? Data() : nil) else { return nil }
                 return OutgoingFile(id: file.id, name: file.name, data: data, uploaded: file.uploaded == true, size: file.size)
             }
-            lost += saved.count - files.count
             if !files.isEmpty { restored[key] = files }
         }
         composerFiles = restored
@@ -97,5 +109,6 @@ extension BotStore {
         let named = Set(restored.values.joined().map(\.id.uuidString))
         let stray = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path())) ?? []).filter { !named.contains($0) }
         for name in stray { try? FileManager.default.removeItem(at: folder.appending(path: name)) }
+        return incomplete
     }
 }

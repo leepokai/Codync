@@ -100,6 +100,7 @@ struct ThreadChatView: View {
     @State private var fetchedHistory: (epoch: Int, entries: [Entry])?
     private var fetched: [Entry]? { fetchedHistory?.epoch == model.threadHistoryEpoch ? fetchedHistory?.entries : nil }
     @State private var error: String?
+    @State private var archiveError: String?
     @State private var attempt = 0
     @State private var confirmingStop = false
     /// The message of the user's a rewind waits to be confirmed for.
@@ -135,6 +136,12 @@ struct ThreadChatView: View {
         var epoch: Int
     }
 
+    private struct RefreshArchive: Equatable {
+        var stamp: ThreadDraftStamp?
+        var generation: Int
+        var attempt: Int
+    }
+
     var body: some View {
         let task = current
         let live = task.status.isLive
@@ -149,6 +156,16 @@ struct ThreadChatView: View {
             .safeAreaInset(edge: .top, spacing: 0) { planLinks(task) }
             .threadBar(pr: pull(of: task)) { header(task) } trailing: { barActions(task) }
             .task(id: loadKey) { await load(loadKey) }
+            .task(id: RefreshArchive(stamp: model.acceptedDraftStamp, generation: model.olderThreadsGeneration, attempt: attempt)) {
+                archiveError = nil
+                guard let target = task.workThread(of: botId), let endedAt = task.endedAt else { return }
+                do {
+                    try await model.refreshOlderThread(target, endedAt: endedAt)
+                } catch is CancellationError {
+                } catch {
+                    if !Task.isCancelled { archiveError = error.localizedDescription }
+                }
+            }
             // Its pull request is looked up again as it shows, and every two minutes while it does.
             .task(id: task.thread) {
                 guard let thread = task.thread else { return }
@@ -306,7 +323,7 @@ struct ThreadChatView: View {
         let live = task.status.isLive
         let items = ChatItem.thread(transcript, chat: model.chat(botId), threadId: task.thread, working: live)
         var rows: [ConversationRow] = []
-        if error != nil || fetched == nil || items.isEmpty {
+        if error != nil || archiveError != nil || fetched == nil || items.isEmpty {
             rows.append(ConversationRow("state") { state.frame(maxWidth: .infinity).padding(.vertical, 14) })
         }
         rows += items.map { item in
@@ -376,7 +393,7 @@ struct ThreadChatView: View {
     }
 
     @ViewBuilder private var state: some View {
-        if let error {
+        if let error = error ?? archiveError {
             VStack(spacing: 8) {
                 Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger)
                 Button(L10n.tr("Try again")) { attempt += 1 }

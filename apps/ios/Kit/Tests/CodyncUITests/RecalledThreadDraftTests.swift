@@ -508,8 +508,8 @@ func timedOutEditResendsAfterRecheckingTheOriginalWithNonceProof(removed: Bool, 
     #expect(store.composerDraft(for: thread.draftKey) == "New typing")
 }
 
-@MainActor @Test
-func aReplacementComposerSendsIndependentlyOfTheOriginalThreadsUncertainEdit() async throws {
+@MainActor @Test(arguments: [false, true])
+func aReplacementComposerSendsIndependentlyOfTheOriginalThreadsUncertainEdit(relaunch: Bool) async throws {
     let fixture = EditFixture()
     defer { fixture.erase() }
     let fake = FakeRemote(.ready(.direct))
@@ -547,6 +547,41 @@ func aReplacementComposerSendsIndependentlyOfTheOriginalThreadsUncertainEdit() a
     let nextFile = OutgoingFile(name: "new.txt", data: Data([4]))
     store.setComposerDraft("Next message", for: replacement.draftKey)
     store.addComposerFiles([nextFile], for: replacement.draftKey)
+
+    if relaunch {
+        let nextCopy = fixture.storage.draftFilesFolder(fixture.computer.id).appending(path: nextFile.id.uuidString)
+        try #require(await until { FileManager.default.fileExists(atPath: nextCopy.path()) })
+        store.retire()
+        await fake.answerThreadSend(.failure(.unreachable))
+        let reopenedHost = FakeRemote(.ready(.direct))
+        let reopened = BotStore(computer: fixture.computer, storage: fixture.storage) { _ in reopenedHost }
+        defer { reopened.retire() }
+        let recovered = try #require(reopened.localThreadSend(oldNonce, thread: thread.threadId))
+        #expect(recovered.data.status == "failed")
+        #expect(recovered.data.clientNonce == oldNonce)
+        #expect(recovered.data.text == "Original with edits")
+        #expect(reopened.recalledThreadSends[oldNonce]?.thread == thread)
+        #expect(reopened.outgoingFiles[oldNonce]?.map { $0.id.uuidString.lowercased() } == [uploadId, fixture.file.id.uuidString.lowercased()])
+        #expect(reopened.outgoingFiles[oldNonce]?.map(\.uploaded) == [true, false])
+        #expect(reopened.outgoingFiles[oldNonce]?.last?.data == fixture.file.data)
+        #expect(reopened.composerDraft(for: replacement.draftKey) == "Next message")
+        #expect(reopened.composerFiles(for: replacement.draftKey).map(\.id) == [nextFile.id])
+        #expect(!reopened.threadDraftBusy(replacement))
+        reopened.setActive(true)
+        try #require(await until { await reopenedHost.subscribed })
+        await reopenedHost.emit(#"{"type":"hello","hostId":"h1","rev":11,"catchUp":1}"#)
+        await reopenedHost.emit(threadRoster(rev: 11, threadId: replacement.threadId))
+        try #require(await until { reopened.acceptedDraftStamp != nil })
+        reopened.retry(recovered, in: replacement)
+        #expect(reopened.localThreadSend(oldNonce, thread: replacement.threadId) == nil)
+        #expect(await editWrites(reopenedHost).isEmpty)
+        reopened.discard(recovered, in: thread)
+        let reopenedAgain = BotStore(computer: fixture.computer, storage: fixture.storage) { _ in reopenedHost }
+        defer { reopenedAgain.retire() }
+        #expect(reopenedAgain.localThreadSend(oldNonce, thread: thread.threadId) == nil)
+        #expect(reopenedAgain.composerDraft(for: replacement.draftKey) == "Next message")
+        return
+    }
 
     await fake.answerThreadSend(#"{"entry":\#(editReceipt(oldNonce))}"#)
     try #require(await until { store.localThreadSend(oldNonce, thread: thread.threadId)?.data.status == "failed" })

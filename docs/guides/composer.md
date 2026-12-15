@@ -126,6 +126,8 @@ Its existing send flow keeps a draft until delivery succeeds and preserves newer
 text if an earlier send finishes later. Save failures leave text in the session
 and display an error. Desktop/iOS submission transfers the text to their existing
 message/outbox flow and clears only that destination's draft.
+On iPhone, a recalled edit handed to the outbox keeps its files, original thread and send identifier
+across a relaunch. It isn't resent automatically or transferred to a replacement thread.
 
 Drafts are local to each client, not synchronized between devices.
 
@@ -144,6 +146,7 @@ when they are removed from the box, or with the draft:
 
 A kept file that is gone at the next start (iOS emptied its caches, the terminal's file was moved) or can't be read
 is left out of its draft, and `draft_files_restore_failed` counts it ([analytics events](../reference/analytics-events.md)).
+An iPhone outbox edit with a missing file cannot be retried with only the surviving files.
 
 ## Verification
 

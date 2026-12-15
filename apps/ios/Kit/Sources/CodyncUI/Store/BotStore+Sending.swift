@@ -300,7 +300,7 @@ extension BotStore {
         return ids
     }
 
-    /// Files are kept only in memory: a message whose files went with the app can't go again, or it would go half sent.
+    /// A retry must have every attachment, even after reopening a saved thread edit.
     private func filesGone(_ entry: Entry) -> Bool {
         entry.data.attachments?.isEmpty == false && entry.data.clientNonce.flatMap { outgoingFiles[$0] } == nil
     }

@@ -49,3 +49,20 @@ public extension BotStore {
         loadingOlderThreads = false
     }
 }
+
+extension BotStore {
+    func refreshOlderThread(_ thread: WorkThread, endedAt: Int64) async throws {
+        guard listsOlderThreads, let stamp = acceptedDraftStamp, currentDraftTask(thread) == nil else { return }
+        let generation = olderThreadsGeneration
+        let link = try await readyForThreadWrite()
+        guard link.draftStamp == stamp, endedAt < Int64.max else { return }
+        let page = try await link.client.olderThreads(before: endedAt + 1, botId: thread.botId, threadWriteLink: link.generation)
+        try Task.checkCancellation()
+        guard acceptedDraftStamp == stamp, generation == olderThreadsGeneration, currentDraftTask(thread) == nil,
+              bots[thread.botId] != nil,
+              let row = page.threads.first(where: { $0.botId == thread.botId && $0.task.id == thread.taskId }) else { return }
+        olderThreads.rememberRefreshed(row)
+        releaseReplacedThreadComposers()
+        settleRecalledThreadReceipts()
+    }
+}

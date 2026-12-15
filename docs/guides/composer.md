@@ -77,7 +77,8 @@ Each row has icon-only Edit (`pencil`), Send now (`arrow.turn.down.right`) and R
 brings it back if the host refuses. While Send now waits on the agent (the entry's `steering`), the desktop, iPhone
 and Android grey all three on that row. What each does on the host: [turns](../features/context-and-memory.md#turns).
 
-**Edit** (`recallQueued`) brings the message back to this device's box to change and send again. The row's buttons
+**Edit** (`recallQueued` in chat, `recallQueuedForEdit` in a thread) brings the message back to this device's box
+to change and send again. The row's buttons
 wait (greyed) until the host answers, and nothing is filled in before then, so a message the agent took meanwhile never
 shows twice: the host answers `{text, attachments, replyTo?, pasted?}`, or `{refused: "sent" | "sending" | "gone"}`
 (the agent has it, Send now still waits on the agent, or it is gone), which shows as an error with the box left as it
@@ -92,6 +93,10 @@ it closed before the answer. The draft is this device's alone; other devices see
 
 If Edit succeeds while the connection is recovering, the client restores the text and files after
 confirming the original computer, Host and thread.
+
+Thread Edit checks the original thread when taking back the queued message and again for every upload
+and the send. If the Host doesn't support the guarded recall, it leaves the queued message and current draft alone
+and the app asks for an update.
 
 If a host restore may have undone an **Edit** in a thread, the client checks the original on the same
 computer before sending. It takes back an original that is queued again and keeps the edited draft

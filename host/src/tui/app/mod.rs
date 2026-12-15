@@ -508,6 +508,10 @@ impl App {
         self.send_receipts.thread_read_connection().filter(|&current| current == self.send_receipt_connection)
     }
 
+    pub(in crate::tui) fn thread_write_link(&self, connection: u64) -> super::net::ThreadWrite {
+        super::net::ThreadWrite { connection, receipts: self.send_receipts.clone() }
+    }
+
     pub(in crate::tui) fn replaying_mirror(&self) -> bool {
         self.replay_sends.is_some()
     }
@@ -544,10 +548,8 @@ impl App {
         after: After,
     ) -> tokio::task::AbortHandle {
         let body = match &mode {
-            SendMode::Normal | SendMode::ThreadEdit { guarded: false, .. } => {
-                super::net::old_host::outgoing(&self.host_version, "send", body).1
-            }
-            SendMode::ThreadRetry(_) | SendMode::ThreadEdit { guarded: true, .. } => body,
+            SendMode::Normal => super::net::old_host::outgoing(&self.host_version, "send", body).1,
+            SendMode::ThreadRetry(_) | SendMode::ThreadEdit { .. } => body,
         };
         self.client.spawn_send(mode, body, files, after, self.tx.clone())
     }

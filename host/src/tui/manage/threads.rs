@@ -903,7 +903,7 @@ impl App {
         }
         let edit = match self.check_thread_draft(s) {
             DraftSend::Normal => None,
-            DraftSend::Edit { link, restored } => Some((link, restored)),
+            DraftSend::Edit(link) => Some(link),
             DraftSend::Wait => return,
         };
         let text = s.draft.text.trim();
@@ -932,11 +932,7 @@ impl App {
         let files = std::mem::take(&mut s.files);
         let request = Uuid::new_v4();
         let after = After::Sheet(Reply::ThreadSent { request, epoch: self.mirror_epoch(), connection });
-        let mode = if let Some((link, restored)) = edit {
-            SendMode::ThreadEdit { link, guarded: restored || retry.is_some(), fresh: fresh_nonce.clone() }
-        } else {
-            mode
-        };
+        let mode = if let Some(link) = edit { SendMode::ThreadEdit { link, fresh: fresh_nonce.clone() } } else { mode };
         let task = self.send_message(mode, body, files.clone(), after);
         s.sending = Some(Box::new(ThreadSend {
             text: s.draft.text.clone(),
@@ -1736,10 +1732,12 @@ mod tests {
     ) -> After {
         let request = next_request(requests).await;
         let (headers, body) = request.split_once("\r\n\r\n").unwrap();
-        assert!(headers.starts_with("POST /api/recallQueued "));
+        assert!(headers.starts_with("POST /api/recallQueuedForEdit "));
+        assert!(headers.to_ascii_lowercase().contains("authorization: bearer test"));
         assert_eq!(
             serde_json::from_str::<Value>(body).unwrap(),
-            json!({"botId": "a", "taskId": "1", "entryId": entry, "via": "key", "draftMerged": draft_merged}),
+            json!({"botId": "a", "taskId": "1", "expectedThreadId": "thread-1", "entryId": entry,
+                "via": "key", "draftMerged": draft_merged}),
         );
         tokio::time::timeout(Duration::from_secs(5), async {
             while let Some(reply) = replies.recv().await {
@@ -1747,10 +1745,109 @@ mod tests {
                     return after;
                 }
             }
-            panic!("recallQueued did not answer");
+            panic!("guarded recall did not answer");
         })
         .await
-        .expect("recallQueued answered")
+        .expect("guarded recall answered")
+    }
+
+    #[tokio::test]
+    async fn a_refused_thread_edit_keeps_the_queue_and_draft() {
+        for (status, error, hint) in [
+            (StatusCode::NOT_FOUND, "unknown method", crate::tui::net::UPDATE_FOR_THREAD_WRITE),
+            (StatusCode::BAD_REQUEST, "The task changed threads.", "The task changed threads."),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            let (asked, mut requests) = tokio::sync::mpsc::unbounded_channel();
+            let router = Router::new().route(
+                "/api/{method}",
+                post(move |axum::extract::Path(method): axum::extract::Path<String>, Json(body): Json<Value>| {
+                    asked.send((method, body)).unwrap();
+                    async move { (status, Json(json!({"error": error}))) }
+                }),
+            );
+            tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+            let (tx, mut replies) = tokio::sync::mpsc::unbounded_channel();
+            let mut app = App::new(test_app().client, tx, url.clone());
+            hello(&mut app);
+            app.on_msg(Msg::Reply(After::Hello, Ok(json!({"version": "2.63.0"}))));
+            let file = PathBuf::from("draft.txt");
+            open_draft(&mut app, "unrelated draft", file.clone());
+            stream_thread_entry(
+                &mut app,
+                &json!({"id": "q", "botId": "thread-1", "seq": 1, "rev": 1,
+                "kind": "user", "data": {"text": "queued text", "status": "queued"}}),
+            );
+            app.client = crate::tui::net::Client::new(&url, Some("test"));
+            app.on_key(KeyEvent::from(KeyCode::Esc));
+            key(&mut app, 'E');
+            let (method, body) = tokio::time::timeout(Duration::from_secs(5), requests.recv()).await.unwrap().unwrap();
+            assert_eq!(method, "recallQueuedForEdit");
+            assert_eq!(
+                body,
+                json!({"botId": "a", "taskId": "1", "expectedThreadId": "thread-1", "entryId": "q",
+                    "via": "key", "draftMerged": true})
+            );
+            let reply = tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let reply = replies.recv().await.unwrap();
+                    if matches!(&reply, Msg::Reply(After::Recalled(..), _)) {
+                        break reply;
+                    }
+                }
+            })
+            .await
+            .unwrap();
+            app.on_msg(reply);
+            assert_eq!(app.hint.as_ref().unwrap().0, hint);
+            assert_eq!(app.thread_entries.queued("thread-1").len(), 1);
+            assert_eq!(sheet(&app).draft.text, "unrelated draft");
+            assert_eq!(sheet(&app).files, [file]);
+            assert!(sheet(&app).recalls.is_empty());
+            assert!(app.answering.is_empty());
+            assert!(requests.try_recv().is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_fresh_thread_edit_guards_new_uploads_and_sends_recalled_files_by_id() {
+        let (url, mut requests) = recording_host().await;
+        let (tx, mut replies) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(test_app().client, tx, url.clone());
+        hello(&mut app);
+        app.on_msg(Msg::Reply(After::Hello, Ok(json!({"version": "2.63.0"}))));
+        let file = std::env::temp_dir().join(format!("codync-thread-{}.txt", Uuid::new_v4()));
+        tokio::fs::write(&file, b"draft file").await.unwrap();
+        open_draft(&mut app, "draft", file.clone());
+        stream_thread_entry(
+            &mut app,
+            &json!({"id": "q", "botId": "thread-1", "seq": 1, "rev": 1,
+            "kind": "user", "data": {"text": "queued text", "status": "queued"}}),
+        );
+        app.client = crate::tui::net::Client::new(&url, Some("test"));
+        let recall = edit_waiting_thread_message(&mut app, &mut replies, &mut requests, "q").await;
+        let uploaded = json!({"id": "recalled-upload", "name": "queued.png"});
+        app.on_msg(Msg::Reply(recall, Ok(json!({"text": "queued text", "attachments": [uploaded]}))));
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        let upload = next_request(&mut requests).await;
+        assert!(upload.starts_with("POST /api/uploadToExpectedThread "));
+        let body: Value = serde_json::from_str(upload.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(body["expectedThreadId"], "thread-1");
+        let sent = next_request(&mut requests).await;
+        assert!(sent.starts_with("POST /api/sendToExpectedThread "));
+        let sent: Value = serde_json::from_str(sent.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(sent["expectedThreadId"], "thread-1");
+        assert_eq!(sent["text"], "queued text\n\ndraft");
+        assert_eq!(sent["attachments"], json!(["recalled-upload", body["uploadId"]]));
+        assert_eq!(sent["clientNonce"], sheet(&app).sending.as_ref().unwrap().nonce());
+        let reply = send_reply(&app);
+        let mut entry = delivery(&app);
+        entry["entry"]["seq"] = 2.into();
+        entry["entry"]["rev"] = 2.into();
+        reply_and_stream(&mut app, reply, Ok(entry));
+        assert!(sheet(&app).draft.text.is_empty() && sheet(&app).files.is_empty());
+        tokio::fs::remove_file(file).await.unwrap();
     }
 
     #[tokio::test]
@@ -2705,7 +2802,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_recalled_thread_message_fills_its_page_box_even_once_the_page_closed() {
-        for stream_hello in [false, true] {
+        for reconnect in [false, true] {
             for (text, file, close) in [("two", "u2", false), ("one", "u1", true)] {
                 let (url, mut requests) = recording_host().await;
                 let (tx, mut replies) = tokio::sync::mpsc::unbounded_channel();
@@ -2719,12 +2816,12 @@ mod tests {
                 stream_thread_entry(&mut app, &row);
                 let receipts = SendReceipts::default();
                 let (connection, _) = receipts.begin_request();
-                app.on_msg(Msg::Connected { since: 1, connection, send_receipts: receipts });
-                if stream_hello {
-                    hello(&mut app);
-                }
-                app.on_msg(Msg::Reply(After::Hello, Ok(json!({"version": "2.59.1"}))));
-                assert_eq!(app.confirmed_thread_connection(), stream_hello.then_some(connection));
+                app.on_msg(Msg::Connected { since: 1, connection, send_receipts: receipts.clone() });
+                let hello =
+                    json!({"type": "hello", "hostId": "original", "computerId": "local", "rev": 1, "catchUp": 0});
+                app.on_msg(Msg::Event(hello.clone()));
+                app.on_msg(Msg::Reply(After::Hello, Ok(json!({"version": "2.63.0"}))));
+                assert_eq!(app.confirmed_thread_connection(), Some(connection));
                 app.open_thread("a", &task);
                 app.client = crate::tui::net::Client::new(&url, Some("test"));
 
@@ -2735,6 +2832,13 @@ mod tests {
                     key(&mut app, 'E');
                 }
                 let recall = thread_recall_reply(&mut replies, &mut requests, "q", false).await;
+                app.client = test_app().client;
+                if reconnect {
+                    let (connection, _) = receipts.begin_request();
+                    app.on_msg(Msg::Connected { since: 1, connection, send_receipts: receipts });
+                    app.on_msg(Msg::Reply(After::Hello, Ok(json!({"version": "2.63.0"}))));
+                    assert_eq!(app.confirmed_thread_connection(), None);
+                }
                 if close {
                     app.on_key(KeyEvent::from(KeyCode::Esc));
                     key(&mut app, 'q');
@@ -2744,10 +2848,10 @@ mod tests {
                 let answer = json!({"text": text, "attachments": [upload]});
                 app.on_msg(Msg::Reply(recall.clone(), Ok(answer.clone())));
                 app.on_msg(Msg::Reply(recall, Ok(answer)));
-                if !stream_hello {
+                if reconnect {
                     assert!(app.thread_recalls.is_empty(), "an RPC hello does not confirm the events connection");
                     assert!(close || !sheet(&app).has_draft());
-                    hello(&mut app);
+                    app.on_msg(Msg::Event(hello));
                 }
                 if close {
                     app.open_thread("a", &task);
@@ -2877,7 +2981,7 @@ mod tests {
 
     #[tokio::test]
     async fn restored_edit_enter_checks_the_original_entry_before_sending() {
-        for outcome in ["queued", "sent", "missing", "uncertain", "steered"] {
+        for outcome in ["queued", "sent", "missing", "uncertain", "steered", "unsupported"] {
             let (mut app, mut replies, mut requests, mut row) =
                 restored_edit_draft("original", "local", false, outcome != "missing").await;
             app.on_key(KeyEvent::from(KeyCode::Enter));
@@ -2904,17 +3008,26 @@ mod tests {
                 check,
                 if outcome == "uncertain" { Err("history unavailable".into()) } else { Ok(json!({"entries": [row]})) },
             ));
-            if matches!(outcome, "queued" | "steered") {
+            if matches!(outcome, "queued" | "steered" | "unsupported") {
                 let request = next_request(&mut requests).await;
-                assert!(request.starts_with("POST /api/recallQueued "));
+                assert!(request.starts_with("POST /api/recallQueuedForEdit "));
                 let (_, body) = request.split_once("\r\n\r\n").unwrap();
-                assert_eq!(serde_json::from_str::<Value>(body).unwrap()["entryId"], "original-entry");
-                let answer = if outcome == "queued" {
-                    json!({"text": "original text", "attachments": [{"id": "uploaded", "name": "saved.txt"}]})
-                } else {
-                    json!({"refused": "sending"})
+                assert_eq!(
+                    serde_json::from_str::<Value>(body).unwrap(),
+                    json!({"botId": "a", "taskId": "1", "expectedThreadId": "thread-1", "entryId": "original-entry",
+                           "via": "key", "draftMerged": true})
+                );
+                let answer = match outcome {
+                    "queued" => {
+                        Ok(json!({"text": "original text", "attachments": [{"id": "uploaded", "name": "saved.txt"}]}))
+                    }
+                    "steered" => Ok(json!({"refused": "sending"})),
+                    _ => Err(crate::tui::net::UPDATE_FOR_THREAD_WRITE.into()),
                 };
-                app.on_msg(Msg::Reply(draft_check_reply(&mut replies).await, Ok(answer)));
+                app.on_msg(Msg::Reply(draft_check_reply(&mut replies).await, answer));
+                if outcome == "unsupported" {
+                    assert_eq!(app.hint.as_ref().unwrap().0, crate::tui::net::UPDATE_FOR_THREAD_WRITE);
+                }
             }
             assert_eq!(sheet(&app).draft.text, "original text with edits");
             assert_eq!(sheet(&app).uploaded, [json!({"id": "uploaded", "name": "saved.txt"})]);

@@ -298,8 +298,11 @@ chat's own queue: nothing here is a second copy of it.
 - **While the thread's turn runs** the entry is `status: queued`, as in a chat, and leaves as `threadEntry` events like
   the rest of the transcript. **`steer {botId, taskId, entryId}`** sends it now: into the running turn where the
   agent can (`_session/steering`), else the turn is stopped for it. **`unqueue {botId, taskId, entryId}`** takes it
-  back (`status: cancelled`, `removed: true`; `threadEntries` no longer lists it), and **`recallQueued {botId, taskId,
-  entryId}`** brings it back to the thread's box to edit, as in a chat ([turns](context-and-memory.md#turns)).
+  back (`status: cancelled`, `removed: true`; `threadEntries` no longer lists it), and
+  **`recallQueuedForEdit {botId, taskId, expectedThreadId, entryId}`** brings it back to the thread's box to edit.
+  If the task changed threads, the Host refuses it before touching the queue. An older Host that doesn't know
+  the method leaves the original queued and the app asks for an update. Sending a recalled edit uses guarded
+  uploads and send even on the original connection; a refusal keeps the text and files on the device.
   On the phones, a successful reply can fill the original draft after a stream reconnect, once the new stream
   confirms the same host and mirror. The app does not ask a second time or fill from a reply predating a restore or replacement.
   The terminal keeps the queue entry's identity with an Edit draft. After a backup restore, Enter first checks

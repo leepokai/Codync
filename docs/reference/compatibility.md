@@ -86,17 +86,21 @@ drop or paste) in a thread's box; an app from before it never attaches there. It
 Task writes can carry an optional `expectedThreadId` on `send` and `upload`. A host that supports it checks the
 task's thread before writing, including for archived tasks. Clients that omit it continue to write by task ID.
 Older hosts ignore the field and can write to the task's current thread even when the client supplied a different
-one. Desktop, iPhone, Android and the terminal use `sendToExpectedThread` for Resend and
-`uploadToExpectedThread` for each file chunk. These methods enforce the original thread during the write and
-use the same caller permissions as `send` and `upload`. If the Host lacks those methods, the app keeps the
-text and any files it still holds. Update the Host to resend the message. New sends and fresh edits on the same
-accepted connection use the original methods. A restored edit uses the guarded methods after checking its original.
+one. Desktop, iPhone, Android and the terminal use `sendToExpectedThread` for Resend and for sending a
+recalled thread edit, and `uploadToExpectedThread` for each file chunk in those sends. These methods enforce the
+original thread during the write and use the same caller permissions as `send` and `upload`. If the Host lacks
+these methods or refuses the target, the app keeps the text and files it holds. Ordinary new sends still
+use the original methods. A restored edit checks its original before writing.
 
 Apps older than 2.39.0 don't read `removed`: a queued message taken back on a newer client (`unqueue`) stays in their
 chat as *Not sent — stopped*. Nothing breaks and the message never went out, so it raises no floor.
 
-`recallQueued` (2.59.1) is a new method: clients show Edit on a queued message only on a host at 2.59.1 or newer, and
-the recalled entry is an `unqueue`'s tombstone (`removed`) with one more field, `recalled`. It raises no floor.
+`recallQueued` (2.59.1) still serves chat Edit and older apps. Newer apps use `recallQueuedForEdit` for thread Edit
+and for taking back an original that a restore put back in the queue. It requires the original `expectedThreadId`
+along with `botId` and `taskId`, checks the task's current thread before asking its actor to recall, and otherwise has
+the same permissions, request fields and answer as `recallQueued`. Older Hosts return `unknown method` without
+changing the queue. The app asks for a Host update and does not retry through `recallQueued`. Both methods leave
+the same tombstone (`removed` with a `recalled` timestamp) on success. This raises no floor.
 
 `recallStopped` (2.63.0) is a new method: the desktop and terminal call it on ↑ after a Stop only on a host at 2.63.0
 or newer (older: ↑ keeps its old meaning). The entries it takes back are a rewind's. It raises no floor.

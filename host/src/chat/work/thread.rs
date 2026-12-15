@@ -7,6 +7,7 @@
 
 use super::tasks::{self, Kind, Source, Status, Task};
 use super::{plan::start, prompts, worktree};
+use crate::agent::bot::Cmd;
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, Entry, Store, now_ms};
 use crate::{LockExt, chat::messages};
@@ -52,6 +53,13 @@ fn resolve_thread(store: &Store, task: &Task, expected: Option<&str>) -> Result<
 pub fn thread(hub: &Hub, bot: &str, id: &str) -> Result<String> {
     let mut tasks = tasks::load(&hub.store, bot);
     Ok(thread_of(&hub.store, tasks::find(&mut tasks, id)?)?.id)
+}
+
+pub(crate) fn send_cmd_to_thread(hub: &Hub, bot: &str, id: &str, expected: &str, cmd: Cmd) -> Result<()> {
+    let _guard = hub.work.boxes.locked();
+    let mut tasks = tasks::load(&hub.store, bot);
+    let thread = resolve_thread(&hub.store, tasks::find(&mut tasks, id)?, Some(expected))?;
+    hub.send_cmd(&thread.id, cmd)
 }
 
 pub fn upload_root(hub: &Hub, bot: &str, id: &str, expected: Option<&str>) -> Result<PathBuf> {

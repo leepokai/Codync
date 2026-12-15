@@ -67,6 +67,7 @@ pub use tasks::{
 };
 pub use tasks::{rewrite_approvals, task_title, thread_of_task, thread_works};
 pub use tell::{Passed, tell_choice};
+pub(crate) use thread::send_cmd_to_thread;
 pub use thread::{
     Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, upload_root, users_words,
     wake, went_on, written,

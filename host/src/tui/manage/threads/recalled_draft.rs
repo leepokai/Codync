@@ -3,7 +3,7 @@
 use super::{App, Entry, Overlay, Reply, ThreadRecall, ThreadSheet, user_send_row};
 use crate::analytics::reported::Reported;
 use crate::tui::app::After;
-use crate::tui::net::ThreadWrite;
+use crate::tui::net::{ThreadWrite, UPDATE_FOR_THREAD_WRITE};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -29,7 +29,7 @@ enum State {
 
 pub(super) enum DraftSend {
     Normal,
-    Edit { link: ThreadWrite, restored: bool },
+    Edit(ThreadWrite),
     Wait,
 }
 
@@ -76,7 +76,7 @@ impl App {
         if sheet.recalls.iter().all(|recall| {
             recall.matches_target(self, sheet) && matches!(recall.state, State::Recalled(e) if e == epoch)
         }) {
-            return DraftSend::Edit { link: self.thread_write_link(connection), restored: false };
+            return DraftSend::Edit(self.thread_write_link(connection));
         }
         for index in 0..sheet.recalls.len() {
             let recall = &sheet.recalls[index];
@@ -108,11 +108,7 @@ impl App {
                 }
             }
         }
-        DraftSend::Edit { link: self.thread_write_link(connection), restored: true }
-    }
-
-    fn thread_write_link(&self, connection: u64) -> ThreadWrite {
-        ThreadWrite { connection, receipts: self.send_receipts.clone() }
+        DraftSend::Edit(self.thread_write_link(connection))
     }
 
     pub(in crate::tui) fn thread_draft_checked(
@@ -150,7 +146,7 @@ impl App {
                     let request = Uuid::new_v4();
                     self.client.spawn_thread_recall(
                         self.thread_write_link(connection),
-                        json!({"botId": sheet.bot, "taskId": sheet.task, "entryId": recall.entry,
+                        json!({"botId": sheet.bot, "taskId": sheet.task, "expectedThreadId": recall.thread, "entryId": recall.entry,
                             "via": "key", "draftMerged": true}),
                         After::Sheet(Reply::ThreadDraftChecked { request, epoch, connection, recalled: true }),
                         self.tx.clone(),
@@ -170,6 +166,7 @@ impl App {
                 self.track(Reported::TuiRestoredThreadDraftDeliveryBlocked);
                 self.flash(ALREADY_SENT);
             }
+            _ if current && recalled && answer == Err(UPDATE_FOR_THREAD_WRITE) => self.flash(UPDATE_FOR_THREAD_WRITE),
             _ => self.flash(CHECK_FAILED),
         }
     }

@@ -126,7 +126,6 @@ interface ThreadRecallReceipt {
 interface ThreadEditWrite {
   link: ThreadDraftLink
   recalls: readonly RecalledThreadEntry[]
-  guarded: boolean
 }
 
 interface PreparedThreadSend extends ThreadEditWrite {
@@ -143,6 +142,11 @@ function matchesRecallHost(origin: RecalledThreadEntry, link: ThreadDraftLink) {
 
 const DRAFT_UNCONFIRMED = "Couldn't confirm the original message. Your draft was kept."
 const DRAFT_ALREADY_SENT = 'The original message was already sent. Your draft was kept.'
+const UPDATE_HOST = 'Update Codync on that computer.'
+
+function unknownMethod(error: unknown) {
+  return error instanceof HostError && error.status === 404 && error.message === 'unknown method'
+}
 
 function matchesThreadSend(entry: Entry, threadId: string, nonce: string) {
   return entry.kind === 'user' && entry.botId === threadId && !!entry.id && entry.id !== localEntryId(nonce) &&
@@ -177,7 +181,7 @@ export class BotStore extends BotSync {
   private readonly threadSendRemovals = new Map<string, ThreadSendRemoval>()
   private readonly unstreamedSends = new Map<string, UnstreamedSend>()
   // A removal only proves the current stream; no confirmation is saved on disk.
-  private readonly threadDraftProofs = new WeakMap<RecalledThreadEntry, { link: ThreadDraftLink; source: 'recall' | 'history' }>()
+  private readonly threadDraftProofs = new WeakMap<RecalledThreadEntry, ThreadDraftLink>()
   private readonly threadRecallReceipts = new Set<ThreadRecallReceipt>()
   private archivedDraftLink?: ThreadDraftLink
   private readonly threadDraftBusy = new Set<string>()
@@ -1013,7 +1017,7 @@ export class BotStore extends BotSync {
         await shelf.ready
         if (!this.threadDraftLinkCurrent(thread, threadId, link)) return this.setThreadDraftStatus(draftKey, unconfirmed)
         const draftMerged = !!this.composerDrafts.get(draftKey).trim() || this.draftFiles.get(draftKey).length > 0
-        const res = await this.recallOn(link.stream, thread, entry.id, via, draftMerged)
+        const res = await this.recallOn(link.stream, origin, via, draftMerged)
         if (this.retired || shelf !== this.draftFiles) return
         if (!recalledMessage(res)) {
           if (this.threadDraftLinkCurrent(thread, threadId, link)) this.setThreadDraftStatus(draftKey, res?.refused ? refusalText(res.refused) : unconfirmed)
@@ -1022,8 +1026,10 @@ export class BotStore extends BotSync {
         const receipt = { origin, answer: res, via, link }
         this.threadRecallReceipts.add(receipt)
         this.offerThreadRecalls(receipt)
-      } catch {
-        if (shelf === this.draftFiles) this.setThreadDraftStatus(draftKey, unconfirmed)
+      } catch (error) {
+        if (shelf === this.draftFiles && this.threadDraftLinkCurrent(thread, threadId, link)) {
+          this.setThreadDraftStatus(draftKey, unknownMethod(error) ? UPDATE_HOST : unconfirmed)
+        }
       } finally {
         this.threadDraftBusy.delete(draftKey)
         this.answering.delete(entry.id)
@@ -1045,15 +1051,15 @@ export class BotStore extends BotSync {
       if (held.some((recall) => recall.entryId === origin.entryId && recall.seq === origin.seq)) continue
       const uninterrupted = sameDraftLink(link, recalledOn)
       // A late reply restores the draft, not proof that its original is absent from the new stream.
-      if (receipt === reply && uninterrupted) this.threadDraftProofs.set(origin, { link, source: 'recall' })
+      if (receipt === reply && uninterrupted) this.threadDraftProofs.set(origin, link)
       this.refill(answer, { draftKey, via, origin })
       this.setThreadDraftStatus(draftKey)
       if (!uninterrupted) analytics.track({ event: 'thread_recall_recovered_after_reconnect' })
     }
   }
 
-  private recallOn(stream: Readonly<EventStream>, thread: ThreadRef, entryId: string, via: 'button' | 'key', draftMerged: boolean) {
-    return stream.client.call<RecallAnswer>('recallQueued', { ...thread, entryId, via, draftMerged })
+  private recallOn(stream: Readonly<EventStream>, { botId, taskId, threadId, entryId }: RecalledThreadEntry, via: 'button' | 'key', draftMerged: boolean) {
+    return stream.client.call<RecallAnswer>('recallQueuedForEdit', { botId, taskId, expectedThreadId: threadId, entryId, via, draftMerged })
   }
 
   /** A message back from the computer goes to the box `draftKey`: its words before what was there, its files with
@@ -1189,15 +1195,14 @@ export class BotStore extends BotSync {
     const current = () => this.threadDraftLinkCurrent(thread, threadId, link) && this.composerDrafts.threadRecalls(key) === recalls
     this.threadDraftBusy.add(key)
     try {
-      const status = await this.checkThreadRecalls(thread, key, link, recalls, current)
+      const status = await this.checkThreadRecalls(key, link, recalls, current)
       if (status) return this.keepThreadDraft(key, status === 'checked' ? 'Draft ready. Press Send again.' :
-        status === 'sent' ? DRAFT_ALREADY_SENT : DRAFT_UNCONFIRMED)
+        status === 'sent' ? DRAFT_ALREADY_SENT : status === 'unsupported' ? UPDATE_HOST : DRAFT_UNCONFIRMED)
       await this.draftFiles.ready
       const unchanged = () => this.composerDrafts.get(key) === text && this.draftFiles.get(key) === files
       if (!current()) return this.keepThreadDraft(key, DRAFT_UNCONFIRMED)
       if (!unchanged()) return this.keepThreadDraft(key, 'Your draft changed. Press Send again.')
-      const guarded = recalls.some((origin) => this.threadDraftProofs.get(origin)?.source !== 'recall')
-      const prepared = await this.prepareThreadEdit(thread, threadId, files, { link, recalls, guarded }, () => current() && unchanged())
+      const prepared = await this.prepareThreadEdit(thread, threadId, files, { link, recalls }, () => current() && unchanged())
       if (!current() || !unchanged()) return this.keepThreadDraft(key, DRAFT_UNCONFIRMED)
       this.sendToThread(thread, threadId, text, { files }, prepared)
       this.composerDrafts.remove(key)
@@ -1205,9 +1210,7 @@ export class BotStore extends BotSync {
       this.setThreadDraftStatus(key)
       return true
     } catch (error) {
-      const message = error instanceof HostError && error.status === 404 && error.message === 'unknown method'
-        ? 'Update Codync on that computer.' : DRAFT_UNCONFIRMED
-      return this.keepThreadDraft(key, message)
+      return this.keepThreadDraft(key, unknownMethod(error) ? UPDATE_HOST : DRAFT_UNCONFIRMED)
     } finally {
       this.threadDraftBusy.delete(key)
       this.changed()
@@ -1220,29 +1223,30 @@ export class BotStore extends BotSync {
   }
 
   private async prepareThreadEdit(thread: ThreadRef, threadId: string, files: OutgoingFile[], write: ThreadEditWrite, current: () => boolean): Promise<PreparedThreadSend> {
-    const target = { taskId: thread.taskId, expectedThreadId: threadId, guarded: write.guarded }
+    const target = { taskId: thread.taskId, expectedThreadId: threadId, guarded: true }
     const checkActive = () => { if (!current()) throw new Error(DRAFT_UNCONFIRMED) }
     const attachments = files.length ? await uploadFiles(write.link.stream.client, thread.botId, files, target, checkActive) : undefined
     return { ...write, attachments }
   }
 
-  private async checkThreadRecalls(thread: ThreadRef, key: string, link: ThreadDraftLink, recalls: readonly RecalledThreadEntry[], current: () => boolean) {
-    const needsCheck = recalls.filter((origin) => !sameDraftLink(this.threadDraftProofs.get(origin)?.link, link))
+  private async checkThreadRecalls(key: string, link: ThreadDraftLink, recalls: readonly RecalledThreadEntry[], current: () => boolean) {
+    const needsCheck = recalls.filter((origin) => !sameDraftLink(this.threadDraftProofs.get(origin), link))
     if (!needsCheck.length) return
     this.setThreadDraftStatus(key, 'Checking the original message…')
     for (const origin of needsCheck) {
-      const result = await this.checkThreadRecall(thread, origin, link.stream, current).catch(() => 'unconfirmed')
+      const result = await this.checkThreadRecall(origin, link.stream, current).catch((error: unknown) =>
+        unknownMethod(error) ? 'unsupported' : 'unconfirmed')
       if (!current()) return 'unconfirmed'
-      if (result === 'unconfirmed' || result === 'sent') {
+      if (result === 'unconfirmed' || result === 'sent' || result === 'unsupported') {
         analytics.track({ event: 'restored_thread_draft_delivery_blocked' })
         return result
       }
-      this.threadDraftProofs.set(origin, { link, source: 'history' })
+      this.threadDraftProofs.set(origin, link)
     }
     return 'checked'
   }
 
-  private async checkThreadRecall(thread: ThreadRef, origin: RecalledThreadEntry, stream: Readonly<EventStream>, current: () => boolean) {
+  private async checkThreadRecall(origin: RecalledThreadEntry, stream: Readonly<EventStream>, current: () => boolean) {
     if (!current()) return 'unconfirmed'
     const held = () => this.threadEntriesOf(origin.threadId).find(({ id }) => id === origin.entryId)
     const before = held()
@@ -1256,7 +1260,7 @@ export class BotStore extends BotSync {
     if (delivery !== 'queued' && delivery !== 'sent') return delivery
     if (rows[0] && this.threadRowSuperseded(rows[0])) return 'unconfirmed'
     if (delivery === 'sent') return 'sent'
-    const answer = await this.recallOn(stream, thread, origin.entryId, 'button', true)
+    const answer = await this.recallOn(stream, origin, 'button', true)
     if (!current()) return 'unconfirmed'
     if (answer?.refused === 'sent') return 'sent'
     return recalledMessage(answer) ? 'absent' : 'unconfirmed'
@@ -1299,7 +1303,7 @@ export class BotStore extends BotSync {
         if (replacementStream && this.currentEventStream !== replacementStream) throw new Error(trNow('Try again'))
       }
       checkActive()
-      const guarded = prepared?.guarded ?? guardNextAttempt
+      const guarded = !!prepared || guardNextAttempt
       guardNextAttempt = true
       const pending = this.outgoingFiles.get(nonce)
       const attachments = prepared ? prepared.attachments :
@@ -1342,8 +1346,7 @@ export class BotStore extends BotSync {
       },
       (error: unknown) => {
         if (epoch !== this.mirrorEpoch || !this.holdsThreadSend(local)) return
-        const message = error instanceof HostError && error.status === 404 && error.message === 'unknown method'
-          ? trNow('Update Codync on that computer.') : errorText(error)
+        const message = unknownMethod(error) ? trNow(UPDATE_HOST) : errorText(error)
         this.markThreadSendFailed(local, message)
       },
     )
@@ -1429,18 +1432,19 @@ export class BotStore extends BotSync {
       this.holdsThreadSend(held) && this.threadEditSends.get(nonce) === recalls
     this.threadDraftBusy.add(key)
     try {
-      const status = await this.checkThreadRecalls(thread, key, link, recalls, current)
+      const status = await this.checkThreadRecalls(key, link, recalls, current)
       if (status) {
         return this.setThreadDraftStatus(key, status === 'checked' ? 'Message kept. Press Resend to retry.' :
-          status === 'sent' ? 'The original message was already sent. Your edit was kept.' : unconfirmed)
+          status === 'sent' ? 'The original message was already sent. Your edit was kept.' :
+          status === 'unsupported' ? UPDATE_HOST : unconfirmed)
       }
       if (!current()) throw new Error(DRAFT_UNCONFIRMED)
-      const prepared = await this.prepareThreadEdit(thread, threadId, files, { link, recalls, guarded: true }, current)
+      const prepared = await this.prepareThreadEdit(thread, threadId, files, { link, recalls }, current)
       if (!current()) throw new Error(DRAFT_UNCONFIRMED)
       this.deliverToThread(thread, { ...held, data: { ...held.data, status: 'sending' } }, files, nonce, true, this.threadSendRemovals.get(nonce), prepared)
       this.setThreadDraftStatus(key)
-    } catch {
-      this.setThreadDraftStatus(key, unconfirmed)
+    } catch (error) {
+      this.setThreadDraftStatus(key, unknownMethod(error) ? UPDATE_HOST : unconfirmed)
     } finally {
       this.threadDraftBusy.delete(key)
       this.changed()

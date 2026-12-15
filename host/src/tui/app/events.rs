@@ -5545,14 +5545,14 @@ mod tests {
             let upload = json!({"id": "uploaded", "name": "queued.png"});
             let (asked, mut recalls) = unbounded_channel();
             let routes = Router::new().route(
-                "/api/recallQueued",
+                "/api/recallQueuedForEdit",
                 post(move |Json(body): Json<Value>| {
                     let (send, receive) = oneshot::channel::<Value>();
                     asked.send((body, send)).unwrap();
                     async move { Json(receive.await.unwrap()) }
                 }),
             );
-            let (client, mut requests, _) = stream_with_routes("2.59.1", routes).await;
+            let (client, mut requests, _) = stream_with_routes("2.63.0", routes).await;
             let (tx, mut messages) = unbounded_channel();
             let mut app = App::new(client.clone(), tx.clone(), String::new());
             client.spawn_stream(tx);
@@ -5576,6 +5576,7 @@ mod tests {
             app.on_key(KeyEvent::from(KeyCode::Char('E')));
             let (body, respond) = tokio::time::timeout(Duration::from_secs(5), recalls.recv()).await.unwrap().unwrap();
             assert_eq!(body["entryId"], "queued");
+            assert_eq!(body["expectedThreadId"], "thread-1");
             assert!(app.thread_edits.is_empty(), "the send had already been confirmed, so there is no local copy");
             let epoch = app.mirror_epoch();
             let connection = app.mirror_connection();

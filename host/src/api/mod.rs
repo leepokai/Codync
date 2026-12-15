@@ -30,6 +30,7 @@ use std::sync::Arc;
 
 pub(crate) const SEND_TO_EXPECTED_THREAD: &str = "sendToExpectedThread";
 pub(crate) const UPLOAD_TO_EXPECTED_THREAD: &str = "uploadToExpectedThread";
+pub(crate) const RECALL_QUEUED_FOR_EDIT: &str = "recallQueuedForEdit";
 
 /// `POST /api/<method>` with a method this host doesn't know (404, not 400).
 #[derive(Debug)]

@@ -146,13 +146,21 @@ impl App {
             && !self.answering.contains_key(&id)
         {
             self.answering.insert(id.clone(), "edit".into());
-            if let Some(recall) = &thread {
-                self.pending_thread_recalls.requests.insert(id.clone(), recall.request);
-            }
-            to["entryId"] = id.into();
+            to["entryId"] = id.as_str().into();
             to["via"] = "key".into();
             to["draftMerged"] = draft.into();
-            self.call("recallQueued", to.clone(), After::Recalled(to, thread));
+            if let Some(recall) = thread {
+                self.pending_thread_recalls.requests.insert(id, recall.request);
+                to["expectedThreadId"] = recall.thread.as_str().into();
+                self.client.spawn_thread_recall(
+                    self.thread_write_link(recall.connection),
+                    to.clone(),
+                    After::Recalled(to, Some(recall)),
+                    self.tx.clone(),
+                );
+            } else {
+                self.call("recallQueued", to.clone(), After::Recalled(to, None));
+            }
             true
         } else {
             false

@@ -1,7 +1,7 @@
 //! Bot and chat methods: roster, messages, uploads, memory, artifacts, routines and the bots' own MCP calls.
 
 use super::devices::Caller;
-use super::str_arg;
+use super::{RECALL_QUEUED_FOR_EDIT, str_arg};
 use crate::agent::bot::Cmd;
 use crate::chat::work::{self, Steer};
 use crate::hub::Hub;
@@ -606,18 +606,31 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         // Edit on a queued message: it comes back for the message box, unless the agent has it (`refused`). The bot's
         // actor decides, so a message its turn takes meanwhile is never both sent and recalled.
-        "recallQueued" => {
+        "recallQueued" | RECALL_QUEUED_FOR_EDIT => {
+            let expected = if method == RECALL_QUEUED_FOR_EDIT {
+                Some(expected_thread_arg(&b)?.ok_or_else(|| anyhow!("`expectedThreadId` is required"))?)
+            } else {
+                None
+            };
             let (bot, entry_id) = (str_arg(&b, "botId")?, str_arg(&b, "entryId")?.to_owned());
-            let thread = b["taskId"].as_str().map(|task| work::thread_of(hub, bot, task)).transpose()?;
-            if thread.is_none() && crate::store::is_side_id(bot) {
-                bail!("unknown bot");
-            }
+            let task = b["taskId"].as_str();
             let ask = crate::agent::bot::RecallAsk {
                 via: serde_json::from_value(b["via"].clone()).unwrap_or_default(),
                 draft_merged: b["draftMerged"] == true,
             };
             let (reply, answer) = tokio::sync::oneshot::channel();
-            let sent = hub.send_cmd(thread.as_deref().unwrap_or(bot), Cmd::Recall { entry_id, ask, reply });
+            let cmd = Cmd::Recall { entry_id, ask, reply };
+            let sent = if let Some(expected) = expected {
+                let task = str_arg(&b, "taskId")?.to_owned();
+                let (hub, bot, expected) = (hub.clone(), bot.to_owned(), expected.to_owned());
+                tokio::task::spawn_blocking(move || work::send_cmd_to_thread(&hub, &bot, &task, &expected, cmd)).await?
+            } else {
+                let thread = task.map(|task| work::thread_of(hub, bot, task)).transpose()?;
+                if thread.is_none() && crate::store::is_side_id(bot) {
+                    bail!("unknown bot");
+                }
+                hub.send_cmd(thread.as_deref().unwrap_or(bot), cmd)
+            };
             let answer = match sent {
                 Ok(()) => answer.await.map_err(|_| anyhow!("the bot stopped before it answered")),
                 Err(error) => Err(error),
@@ -630,7 +643,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                         hub,
                         crate::analytics::Recall::Failed,
                         0,
-                        thread.is_some(),
+                        task.is_some(),
                         ask,
                     );
                     return Err(error);

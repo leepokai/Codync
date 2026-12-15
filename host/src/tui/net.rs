@@ -16,12 +16,14 @@ use tokio::sync::mpsc::UnboundedSender;
 use super::app::{After, Msg, SendReceipts};
 use super::manage::Reply;
 use crate::analytics::reported::{App as Reporter, Reported, ThreadRetryBlock, ThreadRetryStage, Track};
-use crate::api::{SEND_TO_EXPECTED_THREAD, UPLOAD_TO_EXPECTED_THREAD};
+use crate::api::{RECALL_QUEUED_FOR_EDIT, SEND_TO_EXPECTED_THREAD, UPLOAD_TO_EXPECTED_THREAD};
+
+pub(super) const UPDATE_FOR_THREAD_WRITE: &str = "Update the host to retry safely. Your draft was kept.";
 
 pub(in crate::tui) enum SendMode {
     Normal,
     ThreadRetry(Option<FreshThreadNonce>),
-    ThreadEdit { link: ThreadWrite, guarded: bool, fresh: Option<FreshThreadNonce> },
+    ThreadEdit { link: ThreadWrite, fresh: Option<FreshThreadNonce> },
 }
 
 static ONE_THREAD_WRITE: LazyLock<reqwest::Client> = LazyLock::new(|| {
@@ -185,11 +187,17 @@ impl Client {
             self.report_retry_block(token, stage, reason);
             if reason == ThreadRetryBlock::UnsupportedHost {
                 tracing::warn!(reason = "unsupported_host", "thread retry refused");
-                return Err("Update the host to retry safely. Your draft was kept.".into());
+                return Err(UPDATE_FOR_THREAD_WRITE.into());
             }
         }
         let ok = status.is_success();
         let v: Value = res.json().await.unwrap_or(Value::Null);
+        if method == RECALL_QUEUED_FOR_EDIT
+            && status == reqwest::StatusCode::NOT_FOUND
+            && v["error"] == "unknown method"
+        {
+            return Err(UPDATE_FOR_THREAD_WRITE.into());
+        }
         if ok { Ok(v) } else { Err(v["error"].as_str().unwrap_or("The host refused that.").to_owned()) }
     }
 
@@ -256,7 +264,7 @@ impl Client {
     pub(super) fn spawn_thread_recall(&self, link: ThreadWrite, body: Value, after: After, tx: UnboundedSender<Msg>) {
         let client = self.clone();
         tokio::spawn(async move {
-            let reply = client.thread_write(&link, "recallQueued", &body).await;
+            let reply = client.thread_write(&link, RECALL_QUEUED_FOR_EDIT, &body).await;
             let _ = tx.send(Msg::Reply(after, reply));
         });
     }
@@ -384,10 +392,10 @@ impl Client {
         const MAX: u64 = 100 * 1024 * 1024;
         let c = self.clone();
         let (send_method, upload_method) = match &mode {
-            SendMode::ThreadRetry(_) | SendMode::ThreadEdit { guarded: true, .. } => {
+            SendMode::ThreadRetry(_) | SendMode::ThreadEdit { .. } => {
                 (SEND_TO_EXPECTED_THREAD, UPLOAD_TO_EXPECTED_THREAD)
             }
-            SendMode::Normal | SendMode::ThreadEdit { guarded: false, .. } => ("send", "upload"),
+            SendMode::Normal => ("send", "upload"),
         };
         tokio::spawn(async move {
             let upload = async {

@@ -4,6 +4,9 @@
 //! one per chat or thread: a later one takes in the messages of the one before it, and every notice of them follows
 //! it. A notice's `resend` ([`Notice`]) says how it stands.
 //!
+//! The write that keeps a waiting turn also unmarks it as running (`over`, its `turn.inflight` row): a host that dies
+//! before the turn's end is through would otherwise both resume the turn and send its messages again.
+//!
 //! A turn that failed while the computer was offline waits the same way, for the network instead of a time
 //! (`for_network`): it goes out again once the computer is back online (`network::back_online`), from the top of the
 //! chain, and the rests the outage left on agents end with it. Its notice says so in its text, with no `resend`.
@@ -81,10 +84,16 @@ fn saved(store: &Store, bot: &str) -> Option<Pending> {
     store.kv_get_json(&key(bot))
 }
 
+/// Keeps `bot`'s turn of `entries`, which goes out again at `at`, before its notice says so; [`schedule`] does the rest
+/// once the notice is there.
+pub fn hold(hub: &Hub, bot: &str, at: i64, entries: Vec<String>, over: (String, String)) -> Result<()> {
+    keep(hub, bot, Until::Time { at }, entries, None, Some(over)).map(drop)
+}
+
 /// `bot`'s turn of `entries`, told by `notice`, goes out again at `at`. A turn still waiting there goes with it, its
 /// messages first.
 pub fn schedule(hub: &Arc<Hub>, bot: &str, at: i64, entries: Vec<String>, notice: Option<String>) -> Result<()> {
-    let pending = keep(hub, bot, Until::Time { at }, entries, notice)?;
+    let pending = keep(hub, bot, Until::Time { at }, entries, notice, None)?;
     mark(hub, &pending, State::Pending);
     arm(hub, bot.to_owned(), pending);
     Ok(())
@@ -92,14 +101,21 @@ pub fn schedule(hub: &Arc<Hub>, bot: &str, at: i64, entries: Vec<String>, notice
 
 /// `bot`'s turn of `entries`, which failed offline, goes out again once the computer is back online. A turn waiting
 /// for a time goes with it.
-pub fn for_network(hub: &Arc<Hub>, bot: &str, entries: Vec<String>) -> Result<()> {
-    let pending = keep(hub, bot, Until::Network { since: now_ms() }, entries, None)?;
+pub fn for_network(hub: &Arc<Hub>, bot: &str, entries: Vec<String>, over: (String, String)) -> Result<()> {
+    let pending = keep(hub, bot, Until::Network { since: now_ms() }, entries, None, Some(over))?;
     arm(hub, bot.to_owned(), pending);
     Ok(())
 }
 
-/// Saves `bot`'s waiting turn with `entries` added, waiting `until`.
-fn keep(hub: &Hub, bot: &str, until: Until, entries: Vec<String>, notice: Option<String>) -> Result<Pending> {
+/// Saves `bot`'s waiting turn with `entries` added, waiting `until`, and the row `over` in the same write.
+fn keep(
+    hub: &Hub,
+    bot: &str,
+    until: Until,
+    entries: Vec<String>,
+    notice: Option<String>,
+    over: Option<(String, String)>,
+) -> Result<Pending> {
     let mut pending = saved(&hub.store, bot).unwrap_or(Pending { until, entries: Vec::new(), notices: Vec::new() });
     // Still waiting for the network: the outage began when it was first found.
     if !matches!((pending.until, until), (Until::Network { .. }, Until::Network { .. })) {
@@ -111,7 +127,9 @@ fn keep(hub: &Hub, bot: &str, until: Until, entries: Vec<String>, notice: Option
         }
     }
     pending.notices.extend(notice);
-    hub.store.kv_set_json(&key(bot), &pending)?;
+    let mut rows = vec![(key(bot), serde_json::to_string(&pending)?)];
+    rows.extend(over);
+    hub.store.update_entries_kv(&[], &[], &rows)?;
     Ok(pending)
 }
 

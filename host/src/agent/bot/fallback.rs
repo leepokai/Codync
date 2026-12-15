@@ -751,6 +751,7 @@ impl Actor {
         // Every agent rests: the turn waits for the first to recover and goes out again then (`fallback::resend`).
         let resend = self.resend_at();
         if let Some(at) = resend {
+            self.hold_until(at);
             data["resend"] = json!(fallback::resend::Notice { at, state: fallback::resend::State::Pending });
         }
         match fallback::reason::of(error) {
@@ -893,5 +894,34 @@ mod tests {
         let mut next = fallback::effective(&sonnet, 0);
         keep_settled_model(&old, &sonnet, &on_opus, &mut next);
         assert_eq!(next.model.as_deref(), Some("sonnet"), "the user picked another model");
+    }
+
+    /// A host killed between a failed turn's notice and the turn's end used to resume the turn and send it again too.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_turn_that_waits_to_go_out_again_is_not_resumed_by_a_restart_too() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        for offline in [false, true] {
+            let dir = std::env::temp_dir().join(format!("codync-resend-{}", uuid::Uuid::new_v4()));
+            let cfg = turbo_cfg("resends", &dir, None, false);
+            let hub = crate::chat::calls::context::tests::hub();
+            let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
+            let actor = &mut fixture.actor;
+            actor.turn = Some(1);
+            actor.relay.attempt =
+                Some(Attempt { lane: actor.lane.clone(), entries: vec!["e1".into()], text: "go".into() });
+            actor.relay.exhausted = !offline;
+            actor.relay.offline = offline;
+            let (store, id) = (&hub.store, actor.cfg.id.clone());
+            let login = fallback::login::of(&actor.cfg);
+            rest::record(store, &login, Reason::UsageLimit, now_ms(), Some(now_ms() + 3_600_000));
+            actor.set_inflight(true);
+            assert!(crate::agent::bot::resumable(store, &id), "the turn runs");
+
+            actor.failure_notice(&anyhow::anyhow!("out of usage"), "The agent failed", "error");
+            assert!(fallback::resend::waits(store, &id), "its messages go out again");
+            assert!(!crate::agent::bot::resumable(store, &id), "so a restart doesn't resume it as well");
+        }
     }
 }

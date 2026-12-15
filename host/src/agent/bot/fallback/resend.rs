@@ -52,6 +52,16 @@ impl Actor {
             .min()
     }
 
+    /// The turn is about to say it waits until `at`: kept first, with its running mark gone, so a host that dies now
+    /// sends its messages again and doesn't resume it too.
+    pub(super) fn hold_until(&self, at: i64) {
+        let entries = self.relay.attempt.as_ref().map(|a| a.entries.clone()).unwrap_or_default();
+        let over = self.inflight_row(false);
+        if let Err(error) = fallback::resend::hold(&self.hub, &self.cfg.id, at, entries, over) {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't keep a turn for a limit's reset");
+        }
+    }
+
     /// The turn waits until `at`, told by `notice`: its messages go out again then, and a thread's task waits too.
     pub(in crate::agent::bot) fn wait_for_reset(&mut self, at: i64, notice: Option<String>) {
         let entries = self.relay.attempt.as_ref().map(|a| a.entries.clone()).unwrap_or_default();
@@ -96,7 +106,7 @@ impl Actor {
         if entries.is_empty() {
             return false;
         }
-        if let Err(error) = fallback::resend::for_network(&self.hub, &self.cfg.id, entries) {
+        if let Err(error) = fallback::resend::for_network(&self.hub, &self.cfg.id, entries, self.inflight_row(false)) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't wait for the network");
             return false;
         }

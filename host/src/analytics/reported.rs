@@ -70,6 +70,7 @@ pub enum Reported {
     ThreadRecallRecoveredAfterReconnect,
     TuiParkedThreadDraftRetainedAfterRestore,
     TuiRestoredThreadDraftDeliveryBlocked,
+    RestoredThreadDraftDeliveryBlocked,
     OnboardingCompleted {
         #[serde(skip_serializing_if = "Option::is_none")]
         signed_in: Option<bool>,
@@ -1153,15 +1154,16 @@ mod tests {
 
     #[test]
     fn recovering_thread_drafts_reports_no_draft_data() {
-        for (name, event) in [
-            ("thread_recall_settled_pending_send", Event::ThreadRecallSettledPendingSend),
-            ("thread_recall_recovered_after_reconnect", Event::ThreadRecallRecoveredAfterReconnect),
-            ("tui_parked_thread_draft_retained_after_restore", Event::TuiParkedThreadDraftRetainedAfterRestore),
-            ("tui_restored_thread_draft_delivery_blocked", Event::TuiRestoredThreadDraftDeliveryBlocked),
+        for (name, event, app) in [
+            ("thread_recall_settled_pending_send", Event::ThreadRecallSettledPendingSend, "tui"),
+            ("thread_recall_recovered_after_reconnect", Event::ThreadRecallRecoveredAfterReconnect, "tui"),
+            ("tui_parked_thread_draft_retained_after_restore", Event::TuiParkedThreadDraftRetainedAfterRestore, "tui"),
+            ("tui_restored_thread_draft_delivery_blocked", Event::TuiRestoredThreadDraftDeliveryBlocked, "tui"),
+            ("restored_thread_draft_delivery_blocked", Event::RestoredThreadDraftDeliveryBlocked, "desktop"),
         ] {
-            let body = json!({"event": name, "app": "tui",
+            let body = json!({"event": name, "app": app,
                 "text": "draft", "attachments": ["local file"], "threadId": "thread"});
-            assert_eq!(read_json(&body), Some((event, json!({"app": "tui"}))));
+            assert_eq!(read_json(&body), Some((event, json!({"app": app}))));
         }
     }
 

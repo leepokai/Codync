@@ -109,9 +109,10 @@ parked thread draft**. Count daily unique users (UTC) of `tui_parked_thread_draf
 in `env = main` and `app = tui`, broken down by `app_version`. The event counts a confirmed restore
 that kept at least one parked draft available.
 
-For #606's restored terminal Edit drafts, use **Fixed in 2.63.0: Restored thread edit could duplicate a send**
-in *Bug fixes*. Count daily unique users (UTC) of `tui_restored_thread_draft_delivery_blocked` in
-`env = main` by `app_version`. The terminal counts a confirmed earlier delivery that stopped the draft from sending.
+For #606's restored Edit drafts, use **Fixed in 2.63.0: Restored thread edit could duplicate a send**
+in *Bug fixes*. Count daily unique users (UTC) in `env = main` by `app` and `app_version` for
+`restored_thread_draft_delivery_blocked` and `tui_restored_thread_draft_delivery_blocked`.
+The terminal counts a confirmed earlier delivery. The other apps also report when the delivery check cannot complete.
 
 For #606's routine preview, name the insight **Fixed in 2.63.0: Routine preview showed after an
 unsuccessful run**. Count daily unique production users (UTC) of `routine_completion_preview_suppressed`

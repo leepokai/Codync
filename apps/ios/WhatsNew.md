@@ -6,6 +6,12 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.63.1
+### zh-Hant
+- Artifact 頁面的內容現在會延伸到頂部標題列下方，往下捲時在標題列後面模糊淡出，跟聊天一樣；一打開時頁面最上方仍完整顯示在標題列下面。
+### en-US
+- An open artifact now runs under its title bar and blurs away behind it as you scroll, like the chat; when it opens, the top of the page still shows in full below the bar.
+
 ## 2.63.0
 ### zh-Hant
 - Bot 設定裡的備用 agent 改成按住整列拖曳排序，每列直接有垃圾桶可以刪除；「使用中」標記會跟著那個 agent 移動。

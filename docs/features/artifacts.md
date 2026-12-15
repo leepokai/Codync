@@ -80,6 +80,11 @@ All four clients show the same things; layout follows each platform.
     artifact", "Artifact title"), and a share action: desktop "Save as HTML" and "Open in browser"; iPhone and Android
     the system share sheet with `<title>.html`. On the iPhone these sit in the sheet's system bar (`ModalHeader`: the
     system Close, share as a system glass button); Android draws them as glass buttons at the same corners.
+    The artifact runs under the header, which blurs it there as it scrolls (the chat's soft scroll edge: the iPhone's
+    system bar, Android's `ScrollEdge` in a `GlassStage`, the desktop's `.scroll-edge`), and its page starts below the
+    header: the iPhone through the web view's content inset, Android and the desktop through a top margin the viewer
+    adds after the page's doctype (`underViewerHeader`; the card and the saved or shared file are unchanged). Android
+    draws the viewer's web view in a software layer, since a hardware-drawn one goes blank inside the blur's backdrop.
   - Desktop: the viewer takes focus when it opens, so `Tab` reaches its close key and `Escape` closes it back to the
     chat. A field (the title being renamed, the message box) and the share menu keep `Escape` for themselves: there it
     only cancels that, and the artifact stays open.

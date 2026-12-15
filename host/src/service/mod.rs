@@ -414,7 +414,12 @@ mod tests {
         let port = held.local_addr().unwrap().port();
         assert!(ensure_port_free(port).unwrap_err().to_string().contains("--port"));
         drop(held);
-        ensure_port_free(port).unwrap();
+        // Linux 7 frees a closed listener's port a moment after the close returns.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while let Err(e) = ensure_port_free(port) {
+            assert!(Instant::now() < deadline, "{e:#}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]

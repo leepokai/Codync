@@ -79,14 +79,19 @@ class RecalledThreadOutboxTest {
             state.receivingThreadHistory(thread, state.threadHistoryEpoch, entries.toList(), accepted)
         val accepted = receipt()
         val removed = accepted.copy(rev = accepted.rev + 1, data = JsonObject(accepted.data + ("removed" to JsonPrimitive(true))))
-        val kept = listOf(page(store), page(store, receipt("failed")), page(store, receipt("cancelled")),
+        val failed = receipt("failed")
+        val kept = listOf(page(store), page(store, receipt("cancelled")),
             page(store, receipt(nonce = "other")), page(store, receipt(threadId = "replacement")),
             page(store, accepted, removed), page(store, accepted, accepted = false), page(store.connected("other-host"), accepted),
+            page(store, failed, accepted = false), page(store.connected("other-host"), failed),
             page(store.copy(bots = listOf(bot.copy(work = listOf(task.copy(thread = "replacement"))))), receipt()))
         for (state in kept) {
             assertEquals(attempt, state.threadAttempt(draft.nonce))
             assertEquals(store.threadSends, state.threadSends)
         }
+        val observedFailure = page(store, failed)
+        assertEquals(attempt.copy(threadEditFailure = ThreadEditFailure(failed.id, failed.rev)), observedFailure.threadAttempt(draft.nonce))
+        assertEquals(store.threadSends, observedFailure.threadSends)
         for (state in listOf(page(store, receipt()), store.receivingThreadEvents(listOf(MirrorEvent.ThreadEntryChanged(thread, receipt("sent")))))) {
             assertNull(state.threadAttempt(draft.nonce))
             assertNull(state.threadSends[task.id])
@@ -244,14 +249,19 @@ class RecalledThreadOutboxTest {
         for (nonce in listOf(draft.nonce, candidate)) {
             val sent = receipt("sent", nonce = nonce)
             val removed = sent.copy(data = JsonObject(sent.data + ("removed" to JsonPrimitive(true))))
+            val failed = receipt("failed", nonce = nonce).copy(id = if (nonce == candidate) "replacement-receipt" else "receipt")
             for (kept in listOf(page(relaunched, sent, accepted = false), page(relaunched.connected("other-host"), sent),
                 page(relaunched.copy(computer = computer.copy(id = "BBBBBBBBBBBBBBBBBBBBBB")), sent),
                 page(relaunched.copy(bots = listOf(bot.copy(work = listOf(task.copy(id = "other-task"))))), sent),
                 page(relaunched, sent.copy(botId = "other-thread")), page(relaunched, removed),
-                page(relaunched, receipt("failed", nonce = nonce)), page(relaunched, receipt("cancelled", nonce = nonce)))) {
+                page(relaunched, failed, accepted = false), page(relaunched, receipt("cancelled", nonce = nonce)))) {
                 assertEquals(relaunched.threadSends, kept.threadSends)
                 assertEquals(relaunched.drafts, kept.drafts)
             }
+            val failure = if (nonce == candidate) ThreadEditFailure(failed.id, failed.rev) else null
+            val observedFailure = page(relaunched, failed)
+            assertEquals(relaunched.threadAttempt(candidate)?.copy(threadEditFailure = failure), observedFailure.threadAttempt(candidate))
+            assertEquals(relaunched.threadSends, observedFailure.threadSends)
             val restored = page(relaunched, sent)
             assertNull(restored.threadSends[task.id])
             assertNull(restored.threadAttempt(candidate))

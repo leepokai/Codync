@@ -83,6 +83,7 @@ export type AnalyticsEvent =
   | { event: 'artifact_offline_export_used' }
   | { event: 'thread_send_retained_after_cursor' }
   | { event: 'thread_send_reply_superseded_by_removal' }
+  | { event: 'restored_thread_draft_delivery_blocked' }
   | { event: 'onboarding_completed'; signed_in: boolean }
   | { event: 'computer_access_finished'; ready: boolean; onboarding: boolean }
   /** Setup reopened on a page saved before the app quit (it started over on its first page before 2.56.0). */

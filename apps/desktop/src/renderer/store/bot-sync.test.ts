@@ -11,6 +11,7 @@ import type { IslandSummary } from '@shared/island'
 import type { HostEvent, HostTransport } from '../client/host-client'
 import type { Bot, Entry, SharedFile } from '@shared/models'
 import type { RecallAnswer } from '@shared/recall'
+import type { DraftFileShelf } from './draft-files'
 import type { OutgoingFile } from './outgoing-files'
 
 registerHooks({ resolve(specifier, context, nextResolve) {
@@ -39,6 +40,7 @@ Object.assign(globalThis, {
 const { MIN_HOST } = await import('@shared/compat')
 const { BotSync } = await import('./bot-sync.ts')
 const { BotStore } = await import('./bot-store.ts')
+const { DraftFiles } = await import('./draft-files.ts')
 const { analytics } = await import('./analytics.ts')
 const { HostClient, HostError, parseEvent } = await import('../client/host-client.ts')
 const { draftOf, normalizeBot } = await import('@shared/models')
@@ -88,11 +90,11 @@ function storeWithStream(t: TestContext, call: HostTransport['call'] = async () 
   t.after(() => store.retire())
   const send = (event: object) => onData(JSON.stringify(event))
   const nextStream = () => new Promise<(event: object) => void>((resolve) => { opened = resolve })
-  const connect = async (rev: number, catchUp?: number, hostId = 'host') => {
+  const connect = async (rev: number, catchUp?: number, hostId = 'host', authenticatedComputerId?: string) => {
     const ready = nextStream()
     store.restartStream()
     const receive = await ready
-    receive({ type: 'hello', hostId, rev, catchUp })
+    receive({ type: 'hello', hostId, rev, catchUp, computerId: authenticatedComputerId })
     return receive
   }
   const update = (id: string, rev: number, status: Bot['status'], completionReplyId?: string | null) => {
@@ -113,6 +115,9 @@ const reportNonce = 'report-nonce'
 const reportFile = { id: 'local-report', name: 'report.txt', data: Uint8Array.of(0, 65, 255) }
 const reportAttachment = { id: reportFile.id, name: reportFile.name, size: reportFile.data.length }
 const reportDetails = ({ id, data: { text, clientNonce, attachments } }: Entry) => ({ id, text, clientNonce, attachments })
+const writableThread = (thread: string | null, rev: number) => ({
+  type: 'bot', bot: { id: 'a', rev, status: 'working', work: thread ? [{ id: 'task', status: 'working', thread, talk: true, talkFiles: true }] : [] },
+})
 
 interface DeferredCall<T> {
   body: Record<string, unknown>
@@ -1442,6 +1447,7 @@ for (const timing of ['event first', 'reply first', 'catch-up'] as const) {
       return { ...hostHello, version: '2.59.1' }
     })
     await connect(130, 0)
+    send(writableThread(threadId, 130))
     t.after(store.watchThread(threadId))
     store.sendToThread(thread, threadId, reportText, { files: [reportFile], nonce: reportNonce })
     await nextTurn()
@@ -1494,6 +1500,246 @@ for (const timing of ['event first', 'reply first', 'catch-up'] as const) {
     assert.deepEqual(store.draftFiles.get(draftKey), files)
   })
 }
+
+async function recalledEdit(t: TestContext) {
+  const thread = { botId: 'a', taskId: 'task' }
+  const threadId = 'original-thread'
+  const draftKey = 'a/thread/task'
+  const computer = 'restored-thread-edit'
+  const original: Entry = {
+    ...restoredEntry('original-entry', 129, reportText, reportNonce), botId: threadId, seq: 12,
+    data: { text: reportText, clientNonce: reportNonce, status: 'queued', attachments: [reportAttachment] },
+  }
+  const draft = 'Edited report'
+  const calls: { method: string; body: Record<string, unknown> }[] = []
+  const reads: DeferredCall<{ entries: Entry[] }>[] = []
+  const recalls: DeferredCall<RecallAnswer>[] = []
+  const uploads: DeferredCall<object>[] = []
+  const sends: DeferredCall<{ entry: Entry }>[] = []
+  const savedFiles = new Map<string, OutgoingFile[]>()
+  const shelf: DraftFileShelf = {
+    load: async () => structuredClone([...savedFiles]),
+    put: async (key, files) => { savedFiles.set(key, structuredClone(files)) },
+    delete: async (key) => { savedFiles.delete(key) },
+    clear: async () => { savedFiles.clear() },
+  }
+  const open = () => {
+    const connection = storeWithStream(t, async (method, raw) => {
+      const body = raw as Record<string, unknown>
+      switch (method) {
+        case 'history':
+          calls.push({ method, body })
+          return new Promise<{ entries: Entry[] }>((reply, reject) => reads.push({ body, reply, reject }))
+        case 'recallQueued':
+          calls.push({ method, body })
+          return new Promise<RecallAnswer>((reply, reject) => recalls.push({ body, reply, reject }))
+        case 'uploadToExpectedThread':
+        case 'upload':
+          calls.push({ method, body })
+          return new Promise<object>((reply, reject) => uploads.push({ body, reply, reject }))
+        case 'sendToExpectedThread':
+        case 'send':
+          calls.push({ method, body })
+          return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
+        default:
+          return { ...hostHello, version: '2.59.1' }
+      }
+    }, computer)
+    connection.store.draftFiles = new DraftFiles(shelf, () => assert.fail('draft files lost'), () => assert.fail('draft files not saved'))
+    t.after(connection.store.watchThread(threadId))
+    return connection
+  }
+  t.after(() => storage.clear())
+  const previous = open()
+  await previous.connect(130, 1, 'host', computer)
+  previous.send(writableThread(threadId, 128))
+  const emit = (entry: Entry) => previous.send({ type: 'threadEntry', thread: threadId, entry })
+  emit(original)
+  assert.equal(previous.store.recallQueued(original, { thread, draftKey }), true)
+  await nextTurn()
+  assert.deepEqual(recalls[0]?.body, { ...thread, entryId: original.id, via: 'button', draftMerged: false })
+  recalls[0]!.reply({ text: reportText, attachments: [reportAttachment] })
+  emit({ ...original, rev: 131, data: { ...original.data, removed: true, recalled: 1 } })
+  await nextTurn()
+  assert.equal(previous.store.composerDrafts.get(draftKey), reportText)
+  previous.store.composerDrafts.set(draftKey, draft)
+  const files = previous.store.draftFiles.get(draftKey)
+  assert.deepEqual(files, [{ ...reportAttachment, uploaded: true, data: new Uint8Array() }])
+  const acceptRestore = async () => {
+    const epoch = previous.store.syncEpoch
+    await previous.connect(129, 0, 'host', computer)
+    await nextTurn()
+    previous.send({ type: 'hello', hostId: 'host', computerId: computer, rev: 129, catchUp: 1 })
+    previous.send(writableThread(threadId, 128))
+    assert.ok(previous.store.syncEpoch > epoch)
+    assert.deepEqual(previous.requests, [0, 131, 0])
+    return previous
+  }
+  const reopen = async (host = 'host', authenticatedComputerId = computer) => {
+    previous.store.retire()
+    const next = open()
+    await next.connect(129, 1, host, authenticatedComputerId)
+    next.send(writableThread(threadId, 128))
+    await next.store.draftFiles.ready
+    return next
+  }
+  return { previous, acceptRestore, reopen, original, draft, files, calls, reads, recalls, uploads, sends, thread, threadId, draftKey, computer }
+}
+
+for (const outcome of ['queued', 'sent', 'absent', 'unconfirmed', 'steered'] as const) {
+  test(`an edited draft checks its exact original after an accepted restore (${outcome})`, async (t) => {
+    const track = t.mock.method(analytics, 'track', (_event: AnalyticsEvent) => {})
+    const { acceptRestore, original, draft, files, reads, recalls, sends, thread, threadId, draftKey } = await recalledEdit(t)
+    const { store } = await acceptRestore()
+    const submit = () => store.submitThreadDraft(thread, threadId, draftKey, draft, store.draftFiles.get(draftKey))
+    const check = submit()
+    assert.deepEqual(reads[0]?.body, { botId: threadId, beforeSeq: original.seq + 1, limit: 1 })
+    assert.equal(sends.length, 0)
+    if (outcome === 'unconfirmed') reads[0]!.reject(new HostError(0, 'History unavailable'))
+    else if (outcome === 'absent') reads[0]!.reply({ entries: [{ ...original, id: 'same-text-different-entry' }] })
+    else reads[0]!.reply({ entries: [outcome === 'sent' ? { ...original, data: { ...original.data, status: 'sent' } } : original] })
+    if (outcome === 'queued' || outcome === 'steered') {
+      await nextTurn()
+      assert.deepEqual(recalls[1]?.body, { ...thread, entryId: original.id, via: 'button', draftMerged: true })
+      recalls[1]!.reply(outcome === 'steered' ? { refused: 'sending' } : { text: reportText, attachments: [reportAttachment] })
+    }
+    assert.equal(await check, false)
+    assert.equal(store.composerDrafts.get(draftKey), draft)
+    assert.deepEqual(store.draftFiles.get(draftKey), files)
+    assert.equal(sends.length, 0, 'checking does not submit')
+    const blockedReports = track.mock.calls.map(({ arguments: [event] }) => event)
+      .filter(({ event }) => event === 'restored_thread_draft_delivery_blocked')
+    if (outcome === 'queued' || outcome === 'absent') {
+      assert.deepEqual(blockedReports, [])
+      assert.match(store.threadDraftStatus(draftKey) ?? '', /Press Send/)
+      assert.equal(await submit(), true)
+      assert.equal(sends.length, 1)
+      assert.deepEqual(sends[0]?.body, { ...thread, expectedThreadId: threadId, text: draft, clientNonce: sends[0]?.body.clientNonce, attachments: [reportAttachment.id] })
+      assert.notEqual(sends[0]?.body.clientNonce, reportNonce)
+      assert.equal(store.composerDrafts.get(draftKey), '')
+      assert.deepEqual(store.composerDrafts.threadRecalls(draftKey), [])
+    } else {
+      assert.deepEqual(blockedReports, [{ event: 'restored_thread_draft_delivery_blocked' }])
+      assert.match(store.threadDraftStatus(draftKey) ?? '', outcome === 'sent' ? /already sent/ : /confirm/)
+      assert.equal(recalls.length, outcome === 'steered' ? 2 : 1)
+    }
+  })
+}
+
+for (const outcome of ['sent', 'queued', 'unconfirmed', 'replacement Host', 'different computer'] as const) {
+  test(`reopening an edited draft does not trust persisted recall confirmation (${outcome})`, async (t) => {
+    const { reopen, computer, original, draft, files, calls, reads, recalls, sends, thread, threadId, draftKey } = await recalledEdit(t)
+    const { store } = await reopen(outcome === 'replacement Host' ? 'replacement' : 'host', outcome === 'different computer' ? 'another' : computer)
+    assert.equal(store.composerDrafts.get(draftKey), draft)
+    assert.deepEqual(store.draftFiles.get(draftKey), files)
+    const submit = store.submitThreadDraft(thread, threadId, draftKey, draft, store.draftFiles.get(draftKey))
+    if (outcome === 'replacement Host' || outcome === 'different computer') {
+      assert.deepEqual(calls.map(({ method }) => method), ['recallQueued'])
+    } else {
+      assert.deepEqual(reads[0]?.body, { botId: threadId, beforeSeq: original.seq + 1, limit: 1 })
+      if (outcome === 'unconfirmed') reads[0]!.reject(new HostError(0, 'History unavailable'))
+      else reads[0]!.reply({ entries: [outcome === 'sent' ? { ...original, data: { ...original.data, status: 'sent' } } : original] })
+      if (outcome === 'queued') {
+        await nextTurn()
+        assert.equal(recalls[1]?.body.entryId, original.id)
+        recalls[1]!.reply({ text: reportText, attachments: [reportAttachment] })
+      }
+    }
+    assert.equal(await submit, false)
+    assert.equal(sends.length, 0)
+    assert.equal(recalls.length, outcome === 'queued' ? 2 : 1)
+    assert.equal(store.composerDrafts.get(draftKey), draft)
+    assert.deepEqual(store.draftFiles.get(draftKey), files)
+  })
+}
+
+for (const change of ['moved task', 'missing task', 'new stream', 're-recall reply after reconnect'] as const) {
+  test(`an in-flight original check cannot write across a changed destination (${change})`, async (t) => {
+    const { acceptRestore, original, draft, files, reads, recalls, sends, thread, threadId, draftKey, computer } = await recalledEdit(t)
+    const { store, send, connect } = await acceptRestore()
+    const submit = store.submitThreadDraft(thread, threadId, draftKey, draft, store.draftFiles.get(draftKey))
+    if (change === 're-recall reply after reconnect') {
+      reads[0]!.reply({ entries: [original] })
+      await nextTurn()
+      assert.equal(recalls.length, 2)
+    }
+    if (change === 'moved task' || change === 'missing task') send(writableThread(change === 'moved task' ? 'other-thread' : null, 130))
+    else await connect(129, 0, 'host', computer)
+    if (change === 're-recall reply after reconnect') recalls[1]!.reply({ text: reportText, attachments: [reportAttachment] })
+    else reads[0]!.reply({ entries: [original] })
+    assert.equal(await submit, false)
+    assert.equal(recalls.length, change === 're-recall reply after reconnect' ? 2 : 1)
+    assert.equal(sends.length, 0)
+    assert.equal(store.composerDrafts.get(draftKey), draft)
+    assert.deepEqual(store.draftFiles.get(draftKey), files)
+  })
+}
+
+test('a late Edit reply cannot fill a replacement thread composer', async (t) => {
+  let recall!: DeferredCall<RecallAnswer>['reply']
+  const { store, connect, send } = storeWithStream(t, async (method) => {
+    if (method === 'recallQueued') return new Promise<RecallAnswer>((reply) => { recall = reply })
+    return { ...hostHello, version: '2.59.1' }
+  })
+  const thread = { botId: 'a', taskId: 'task' }
+  const draftKey = 'a/thread/task'
+  const original: Entry = {
+    ...restoredEntry('entry', 130, reportText, reportNonce), botId: 'original',
+    data: { status: 'queued', text: reportText },
+  }
+  await connect(130, 0)
+  send(writableThread(original.botId, 130))
+  assert.equal(store.recallQueued(original, { thread, draftKey }), true)
+  await nextTurn()
+  send(writableThread('replacement', 131))
+  store.composerDrafts.set(draftKey, 'new thread draft')
+  recall({ text: reportText, attachments: [reportAttachment] })
+  await nextTurn()
+  assert.equal(store.composerDrafts.get(draftKey), 'new thread draft')
+  assert.deepEqual(store.composerDrafts.threadRecalls(draftKey), [])
+  assert.deepEqual(store.draftFiles.get(draftKey), [])
+  t.after(() => storage.clear())
+})
+
+test('a reconnect during an edited draft upload leaves the draft for another check', async (t) => {
+  const { acceptRestore, computer, draft, files, reads, uploads, sends, thread, threadId, draftKey } = await recalledEdit(t)
+  const { store, connect } = await acceptRestore()
+  const allFiles = [...files, reportFile]
+  store.draftFiles.set(draftKey, allFiles)
+  const submit = () => store.submitThreadDraft(thread, threadId, draftKey, draft, allFiles)
+  const check = submit()
+  reads[0]!.reply({ entries: [] })
+  assert.equal(await check, false)
+  const delivery = submit()
+  await nextTurn()
+  assert.equal(uploads[0]?.body.expectedThreadId, threadId)
+  await connect(129, 0, 'host', computer)
+  uploads[0]!.reply({})
+  assert.equal(await delivery, false)
+  assert.equal(sends.length, 0)
+  assert.equal(store.composerDrafts.get(draftKey), draft)
+  assert.deepEqual(store.draftFiles.get(draftKey), allFiles)
+})
+
+test('an unstreamed edit recovered as Resend still checks its original after a restore', async (t) => {
+  const { previous, acceptRestore, original, draft, files, reads, sends, thread, threadId, draftKey } = await recalledEdit(t)
+  assert.equal(await previous.store.submitThreadDraft(thread, threadId, draftKey, draft, files), true)
+  const nonce = String(sends[0]?.body.clientNonce)
+  sends[0]!.reply({
+    entry: { ...original, id: 'edited-entry', seq: 13, rev: 132, data: { ...original.data, text: draft, clientNonce: nonce } },
+  })
+  await nextTurn()
+  const { store } = await acceptRestore()
+  const pending = store.threadEntriesOf(threadId).find(({ data }) => data.clientNonce === nonce)!
+  assert.equal(pending.data.status, 'failed')
+  store.resendToThread(thread, pending)
+  assert.deepEqual(reads[0]?.body, { botId: threadId, beforeSeq: original.seq + 1, limit: 1 })
+  reads[0]!.reply({ entries: [{ ...original, data: { ...original.data, status: 'sent' } }] })
+  await nextTurn()
+  assert.equal(sends.length, 1)
+  assert.equal(store.threadEntriesOf(threadId).find(({ id }) => id === pending.id), pending)
+  assert.match(store.threadDraftStatus(draftKey) ?? '', /already sent/)
+})
 
 for (const source of ['event', 'send reply']) {
   test(`a recalled tombstone settles the matching pending thread send (${source})`, async (t) => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ComposerDrafts } from './composer-drafts.ts'
+import { ComposerDrafts, type RecalledThreadEntry } from './composer-drafts.ts'
 
 function storage() {
   const data = new Map<string, string>()
@@ -31,6 +31,34 @@ test('drafts saved before quote replies stay with their chat', () => {
   assert.equal(drafts.get('other'), 'new')
   drafts.set('other', 'newer')
   assert.equal(disk.getItem('drafts'), JSON.stringify([['bot', 'unsent'], ['other', 'newer']]))
+})
+
+test('a file-only Edit draft retains its original queue entries across reload and text changes', () => {
+  const disk = storage()
+  const key = 'bot/thread/task'
+  const origin: RecalledThreadEntry = {
+    computerId: 'computer', hostId: 'host', botId: 'bot', taskId: 'task', threadId: 'thread', entryId: 'original', seq: 12,
+  }
+  const drafts = new ComposerDrafts(disk, 'drafts')
+  drafts.set(key, '', origin)
+  const reopened = new ComposerDrafts(disk, 'drafts')
+  assert.deepEqual(reopened.threadRecalls(key), [origin])
+  const other = { ...origin, entryId: 'older', seq: 10 }
+  reopened.set(key, '  revised\n', other)
+  const edited = new ComposerDrafts(disk, 'drafts')
+  assert.equal(edited.get(key), '  revised\n')
+  assert.deepEqual(edited.threadRecalls(key), [origin, other])
+  edited.remove(key)
+  assert.deepEqual(new ComposerDrafts(disk, 'drafts').threadRecalls(key), [])
+})
+
+test('an unreadable Edit origin keeps text but cannot look like an ordinary draft', () => {
+  const disk = storage()
+  disk.setItem('drafts', JSON.stringify([['bot/thread/task', 'edited', [{ entryId: 'missing scope' }]], ['bot', 'ordinary']]))
+  const drafts = new ComposerDrafts(disk, 'drafts')
+  assert.equal(drafts.get('bot/thread/task'), 'edited')
+  assert.equal(drafts.threadRecalls('bot/thread/task'), null)
+  assert.deepEqual(drafts.threadRecalls('bot'), [])
 })
 
 test('deleting a bot removes its draft, but preserves other bots', () => {

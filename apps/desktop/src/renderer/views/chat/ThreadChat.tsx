@@ -13,7 +13,7 @@ import { Text } from '../../components/Text'
 import { prefs, usePref } from '../../lib/prefs'
 import { useTr } from '../../lib/use-language'
 import { useScreenViewed } from '../../store/analytics'
-import type { ThreadRef } from '../../store/bot-store'
+import { threadDraftKey, type ThreadRef } from '../../store/bot-store'
 import { useStore } from '../../store/context'
 import { BotTemplateView } from '../bots/BotTemplateView'
 import { InThread } from './CommandText'
@@ -82,8 +82,8 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   const tr = useTr()
   const store = useStore()
   const threadId = task.thread ?? ''
-  const draftKey = `${bot.id}/thread/${task.id}`
   const thread = useMemo<ThreadRef>(() => ({ botId: bot.id, taskId: task.id }), [bot.id, task.id])
+  const draftKey = threadDraftKey(thread)
   useScreenViewed('thread', threadId)
   useEffect(() => store.watchThread(threadId), [store, threadId])
   const pr = useThreadPr(bot, task)
@@ -281,7 +281,8 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
                     placeholder: tr('Message this thread'),
                     working: isLive(task),
                     files: task.talkFiles,
-                    send: (text, files) => store.sendToThread(thread, threadId, text, { files }),
+                    status: store.threadDraftStatus(draftKey),
+                    send: (text, files) => store.submitThreadDraft(thread, threadId, draftKey, text, files),
                     stop: () => setStopping(true),
                     recallLast: () => store.recallLast(lastQueued(entries), { thread, draftKey: draftKey }),
                     // The agent and model it runs on, then where it works; the bot's own folder goes without saying, as in the list.

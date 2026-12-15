@@ -126,7 +126,7 @@ const channelError = (e: CallError) => new HostError(e.status ?? 0, e.message, e
 export type HostEvent =
   | { type: 'icons'; iconsRevision: number; icons: import('@shared/custom-icons').CustomIcons }
   /** `network` is null from hosts before the network view, `agentSetups` from hosts before background installs. `catchUp` events follow before the live ones (null from hosts before 2.32.0). `workflows` is absent on older hosts. */
-  | { type: 'hello'; hostId: string; rev: number; usage: Usage; screen: ScreenState | null; network: NetworkView | null; agentSetups: AgentSetup[] | null; icons?: import('@shared/custom-icons').CustomIcons; catchUp: number | null; workflows?: boolean }
+  | { type: 'hello'; hostId: string; computerId?: string; rev: number; usage: Usage; screen: ScreenState | null; network: NetworkView | null; agentSetups: AgentSetup[] | null; icons?: import('@shared/custom-icons').CustomIcons; catchUp: number | null; workflows?: boolean }
   | { type: 'bot'; bot: Bot; completionPublished?: boolean }
   /** Live only: a bot is done, needs you or failed (never replayed in a catch-up). */
   | { type: 'alert'; alert: HostAlert }
@@ -182,6 +182,7 @@ export function parseEvent(line: string): HostEvent | null {
       return {
         type,
         hostId: (raw.hostId as string) ?? '',
+        ...(typeof raw.computerId === 'string' && raw.computerId ? { computerId: raw.computerId } : {}),
         rev: (raw.rev as number) ?? 0,
         usage: (raw.usage as Usage) ?? { providers: [] },
         screen: normalizeScreen(raw.screen as ScreenState | undefined),

@@ -50,6 +50,7 @@ function syncStamp(hello: Hello) {
 export interface EventStream {
   readonly client: HostClient
   readonly hostId: string
+  readonly computerId?: string
   readonly rev: number
   readonly hasCatchUpCount: boolean
   caughtUp: boolean
@@ -678,7 +679,7 @@ export class BotSync extends BotMirror {
               // An event that restarted the stream leaves the refetch to the new one.
               if (!alive() || ended) return
               if (event.type === 'hello') {
-                this.eventStream = { client, hostId: event.hostId, rev: event.rev, hasCatchUpCount: event.catchUp !== null, caughtUp: false }
+                this.eventStream = { client, hostId: event.hostId, computerId: event.computerId, rev: event.rev, hasCatchUpCount: event.catchUp !== null, caughtUp: false }
                 this.checkedBotDeletions.clear()
                 if (event.catchUp === null) this.checkPendingBotDeletions()
               }

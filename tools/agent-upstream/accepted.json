@@ -104,7 +104,13 @@
     },
     "kilo": {
       "backend": "kilo",
-      "version": "7.8.32"
+      "version": "7.8.32",
+      "known": {
+        "stop-early": {
+          "reason": "Kilo 7.8.32 sometimes ignores a cancel sent right after the prompt, so the host's kill ends the turn, a row of docs/upstream-agents/kilo.md",
+          "match": "s to end \\(the host's kill, not the agent\\)"
+        }
+      }
     },
     "goose": {
       "backend": "goose",

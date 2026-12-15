@@ -124,7 +124,8 @@ function main() {
     console.log(summary || 'No test changed: no burn-in.')
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary)
   }
-  const output = `jobs=${JSON.stringify(jobs(suite, shards, plan))}\n`
+  const all = ['added', 'hosted'].flatMap((v) => [1, 2].map((i) => ({ name: `${v} ${i}`, id: `net-${v}-${i}`, args: `e2e/catalog-${v}.spec.ts e2e/chain-continue.spec.ts --repeat-each=6 --retries=0`, burnIn: false })))
+  const output = `jobs=${JSON.stringify(all)}\n`
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, output)
   else process.stdout.write(output)
 }

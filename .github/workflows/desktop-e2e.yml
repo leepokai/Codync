@@ -144,6 +144,8 @@ jobs:
       - name: Run the specs
         run: |
           read -ra args <<< "$ARGS"
+          docker events --format '{{.TimeNano}} {{.Type}} {{.Action}}' > "$RUNNER_TEMP/docker-events.log" 2>&1 &
+          ip -ts monitor link address > "$RUNNER_TEMP/ip-monitor.log" 2>&1 &
           npm run e2e -- "${args[@]}" --reporter=list,html,json
         env:
           ARGS: ${{ matrix.args }}
@@ -154,6 +156,11 @@ jobs:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/e2e-shard.json
       # The failed tests on the checks page, without opening the log; also when the sandbox never started.
+      - name: Network log
+        if: always()
+        run: |
+          sed 's/^/DOCKER /' "$RUNNER_TEMP/docker-events.log"
+          sed 's/^/IPMON /' "$RUNNER_TEMP/ip-monitor.log"
       - name: Summary
         if: always()
         env:

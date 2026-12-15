@@ -4,7 +4,7 @@
 //! session ever has two.
 
 use super::updates::Answer as CardAnswer;
-use super::{Actor, Conn, Done, HostTurn, Inflight, Seg};
+use super::{Actor, Conn, Done, HostTurn, Inflight, Seg, TurnRelease};
 use crate::agent::shim::{self, Keeping, Kept, OpenSeg, ReplayRecovery, Tie, Unkept};
 use crate::chat::work;
 use crate::hub::BotStatus;
@@ -16,9 +16,25 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 #[derive(Default)]
-pub(super) struct Replay {
-    /// The current replayed frame's turn result, and whether it completed an automatic reply of its own.
+pub(super) struct HandoffEnd {
+    /// The frame's turn result, and whether it completed an automatic reply of its own.
     pub(super) done: Option<(Done, bool)>,
+}
+
+enum KeptFrames {
+    Replay,
+    BufferedLive(usize),
+}
+
+impl KeptFrames {
+    fn next(&mut self, conn: &mut Conn) -> Option<Incoming> {
+        match self {
+            Self::Replay if !conn.acp.replaying(&conn.rx) => return None,
+            Self::Replay => {}
+            Self::BufferedLive(left) => *left = left.checked_sub(1)?,
+        }
+        conn.rx.try_recv().ok()
+    }
 }
 
 impl Actor {
@@ -93,21 +109,46 @@ impl Actor {
         Ok(replay)
     }
 
-    // Commit each reply in the finite prefix without draining live output, releasing the link or starting a turn.
     async fn apply_kept_replay(&mut self) -> ReplayRecovery {
         let progression = work::hold_replay_dispatch(&self.hub, &self.cfg);
-        self.kept_replay = Some(Replay::default());
         let mut release = None;
-        let mut failure = None;
         let mut recovery = ReplayRecovery::default();
-        while let Some(conn) = self.conn.as_mut().filter(|conn| conn.acp.replaying(&conn.rx)) {
-            let Ok(inc) = conn.rx.try_recv() else { break };
+        let fell_back = self.apply_kept_frames(KeptFrames::Replay, &mut release, &mut recovery).await
+            || self.apply_buffered_live(&mut release, &mut recovery).await;
+        recovery.task_dispatch_deferred_by_replay = progression.is_some_and(work::ReplayDispatch::resume);
+        if !fell_back
+            && let Some(release) = release
+            && self.can_release_kept_turn()
+        {
+            self.release_finished_turn(release).await;
+        }
+        recovery
+    }
+
+    // Save each turn before reading another frame; a fallback can replace the link only after this batch.
+    async fn apply_kept_frames(
+        &mut self,
+        mut frames: KeptFrames,
+        release: &mut Option<TurnRelease>,
+        recovery: &mut ReplayRecovery,
+    ) -> bool {
+        let replay = matches!(frames, KeptFrames::Replay);
+        let mut failure = None;
+        self.handoff_end = Some(HandoffEnd::default());
+        while let Some(inc) = self.conn.as_mut().and_then(|conn| frames.next(conn)) {
             // A later reply supersedes a retry of the one that failed; finish the failed turn before starting it.
-            if let Some(error) = failure.take_if(|_| self.replay_begins_reply(&inc)) {
-                release = self.finish_with_result(&Err(error), false).await;
+            if let Some(error) = failure.take_if(|_| self.same_session_reply_starts(&inc)) {
+                *release = self.finish_with_result(&Err(error), false).await;
             }
+            let would_release =
+                !replay && !recovery.buffered_live_reply_preserved && release.is_some() && self.can_release_kept_turn();
             self.on_incoming(Some(inc)).await;
-            let Some((done, completed)) = self.kept_replay.as_mut().and_then(|replay| replay.done.take()) else {
+            if would_release
+                && self.conn.as_ref().is_some_and(|conn| self.turn.is_some() || !conn.independent_turns.is_empty())
+            {
+                recovery.buffered_live_reply_preserved = true;
+            }
+            let Some((done, completed)) = self.handoff_end.as_mut().and_then(|end| end.done.take()) else {
                 continue;
             };
             self.restore_locked(crate::analytics::LockRestoreReason::TurnEnded).await;
@@ -115,55 +156,41 @@ impl Actor {
                 Err(error) => failure = Some(error),
                 Ok(result) => {
                     let queued_behind = self.queued_user_send();
-                    recovery.reply_finished_before_queued_send |= queued_behind
+                    recovery.reply_finished_before_queued_send |= replay
+                        && queued_behind
                         && completed
                         && !self.stop_requested
                         && StopReason::of(&result) == StopReason::EndTurn;
-                    release = self.finish_with_result(&Ok(result), queued_behind).await;
+                    *release = self.finish_with_result(&Ok(result), queued_behind).await;
                 }
             }
         }
-        self.kept_replay = None;
+        self.handoff_end = None;
         if let Some(error) = failure {
-            // Only now can a fallback safely replace this connection.
             if let Some(done_tx) = self.done_tx.clone()
                 && Box::pin(self.fall_back(&error, &done_tx)).await
             {
-                recovery.task_dispatch_deferred_by_replay = progression.is_some_and(work::ReplayDispatch::resume);
-                return recovery;
+                return true;
             }
-            release = self.finish_with_result(&Err(error), false).await;
+            *release = self.finish_with_result(&Err(error), false).await;
         }
-        let ready_to_release = release.is_some() && self.can_release_replayed_turn();
-        self.apply_buffered_live().await;
-        recovery.buffered_live_reply_preserved = ready_to_release
-            && self.conn.as_ref().is_some_and(|conn| self.turn.is_some() || !conn.independent_turns.is_empty());
-        recovery.task_dispatch_deferred_by_replay = progression.is_some_and(work::ReplayDispatch::resume);
-        if let Some(release) = release
-            && self.can_release_replayed_turn()
-        {
-            self.release_finished_turn(release).await;
-        }
-        recovery
+        false
     }
 
-    fn can_release_replayed_turn(&self) -> bool {
+    fn can_release_kept_turn(&self) -> bool {
         self.turn.is_none() && !self.runs_in_background() && self.hub.runtime(&self.cfg.id).pending_report.is_none()
     }
 
-    async fn apply_buffered_live(&mut self) {
+    async fn apply_buffered_live(&mut self, release: &mut Option<TurnRelease>, recovery: &mut ReplayRecovery) -> bool {
         if self.turn.is_some() {
-            return;
+            return false;
         }
         // See what was already buffered before an idle release or queued command can replace the link.
         let buffered = self.conn.as_ref().map_or(0, |conn| conn.rx.len());
-        for _ in 0..buffered {
-            let Some(inc) = self.conn.as_mut().and_then(|conn| conn.rx.try_recv().ok()) else { break };
-            self.on_incoming(Some(inc)).await;
-        }
+        self.apply_kept_frames(KeptFrames::BufferedLive(buffered), release, recovery).await
     }
 
-    fn replay_begins_reply(&self, inc: &Incoming) -> bool {
+    fn same_session_reply_starts(&self, inc: &Incoming) -> bool {
         let Incoming::Update(Update { session, event: Event::Task(task), .. }) = inc else { return false };
         matches!(task.change, TaskChange::Started { kind: TaskKind::Turn, .. })
             && self.cfg.is_thread()
@@ -857,7 +884,15 @@ mod tests {
         }))
         .unwrap();
         let (finish_live, finished) = tokio::sync::oneshot::channel();
-        let shim = tokio::spawn(live_start_shim(listener, finished));
+        let [started, mut chunk, mut ended] = reply_frames(7, "live", "Live automatic reply");
+        chunk["seq"] = 9.into();
+        ended["seq"] = 10.into();
+        let shim = tokio::spawn(buffered_live_shim(
+            listener,
+            reply_frames(4, "replayed", FIRST_REPLY),
+            vec![started],
+            Some(finished),
+        ));
         let Attached { acp, inbox, .. } = attach(&kept, None, "thread").await.unwrap();
         // Its RPC answer is behind the live start on the same socket, so the frame is already in the inbox.
         tokio::time::timeout(Duration::from_secs(5), acp.request("test/barrier", json!({}))).await.unwrap().unwrap();
@@ -878,7 +913,7 @@ mod tests {
         assert!(actor.on_cmd(requests.try_recv().unwrap(), &done_tx).await);
         assert_eq!(hub.store.entry(&message.id).unwrap().data["status"], "queued");
         assert!(!fixture.log.exists(), "the queued message did not start a replacement agent");
-        finish_live.send(()).unwrap();
+        finish_live.send([chunk, ended]).unwrap();
         for _ in 0..2 {
             let inc = tokio::time::timeout(Duration::from_secs(5), actor.conn.as_mut().unwrap().rx.recv())
                 .await
@@ -899,7 +934,108 @@ mod tests {
     }
 
     #[cfg(unix)]
-    async fn live_start_shim(listener: UnixListener, finished: tokio::sync::oneshot::Receiver<()>) {
+    #[tokio::test]
+    async fn two_buffered_live_replies_finish_in_order_before_a_queued_send() {
+        Box::pin(two_buffered_live_replies(Waiting::User)).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_background_job_ending_after_buffered_live_replies_still_requests_its_report() {
+        Box::pin(two_buffered_live_replies(Waiting::None)).await;
+    }
+
+    #[cfg(unix)]
+    async fn two_buffered_live_replies(waiting: Waiting) {
+        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::{bot, hub};
+        use crate::chat::messages;
+        use codync_network::Access;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("ca-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
+        let hub = hub();
+        let cfg = turbo_cfg("thread", &dir, Some("owner"), false);
+        hub.store.save_bot(&bot("owner", "Owner", &dir.to_string_lossy())).unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+        work::put_working_for_test(&hub.store, "owner", &cfg.id);
+        let mut requests = hub.attach_bot_for_test(&cfg.id);
+        let message = matches!(waiting, Waiting::User)
+            .then(|| messages::post(&hub, &cfg, json!({"text": "next question"})).unwrap());
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        actor.session_id = Some(SID.into());
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        actor.done_tx = Some(done_tx.clone());
+
+        let socket = dir.join("a.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let kept: Kept = serde_json::from_value(json!({
+            "socket": socket, "ack": 3, "session": SID, "backend": actor.cfg.backend, "command": "fixture",
+            "init": {"agentCapabilities": {"loadSession": true},
+                "_meta": {"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}}}, "tools": {}, "sent": [],
+        }))
+        .unwrap();
+        let mut buffered = Vec::new();
+        if message.is_none() {
+            buffered.push(task_update(4, SID, "job", "async_task_spawned", "taskType", "workflow"));
+        }
+        buffered.extend(reply_frames(5, "first", "First live reply"));
+        buffered.extend(reply_frames(8, "second", "Second live reply"));
+        if message.is_none() {
+            buffered.push(task_update(11, SID, "job", "async_task_state_update", "state", "stopped"));
+        }
+        let buffered_len = buffered.len();
+        let shim = tokio::spawn(buffered_live_shim(listener, [], buffered, None));
+        let Attached { acp, inbox, .. } = attach(&kept, None, "thread").await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), acp.request("test/barrier", json!({}))).await.unwrap().unwrap();
+        assert!(!acp.replaying(&inbox), "both replies came after ReplayEnd");
+        assert_eq!(inbox.len(), buffered_len);
+        actor.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), &kept);
+
+        let recovery = tokio::time::timeout(Duration::from_secs(5), Box::pin(actor.apply_kept_replay())).await.unwrap();
+        assert_final_replies(&hub, &["First live reply", "Second live reply"]);
+        assert!(actor.turn.is_none());
+        assert!(done_rx.try_recv().is_err(), "no reply was left to finish a second time");
+        assert_eq!(hub.analytics.take_events().iter().filter(|event| event["event"] == "turn_finished").count(), 2);
+        assert!(!recovery.reply_finished_before_queued_send, "the replies were live, not replayed");
+        assert_eq!(recovery.buffered_live_reply_preserved, message.is_some());
+
+        if let Some(message) = message {
+            assert!(actor.conn.is_none(), "the spent session released only after both replies finished");
+            Box::pin(run_prompt(
+                actor,
+                requests.try_recv().unwrap(),
+                &message.id,
+                "next question",
+                &fixture.log,
+                &done_tx,
+                &mut done_rx,
+            ))
+            .await;
+            assert_eq!(thread_tasks(&hub)[0]["result"], "done", "the queued prompt reported for the task");
+        } else {
+            assert!(actor.conn.is_some(), "the background job's report still needs the kept session");
+            assert!(hub.runtime("thread").background.is_empty());
+            assert_eq!(hub.runtime("thread").pending_report.unwrap().why, work::SettleWhy::BackgroundStopped);
+            assert!(requests.try_recv().is_err(), "no prompt was requested inside the handoff");
+            actor.tend_own_turn();
+            assert!(matches!(requests.try_recv(), Ok(super::super::Cmd::Send { .. })));
+            actor.tend_own_turn();
+            assert!(requests.try_recv().is_err(), "the report was requested once");
+        }
+        actor.kill_agent().await;
+        tokio::time::timeout(Duration::from_secs(5), shim).await.unwrap().unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    async fn buffered_live_shim(
+        listener: UnixListener,
+        replay: impl IntoIterator<Item = Value>,
+        buffered: Vec<Value>,
+        later: Option<tokio::sync::oneshot::Receiver<[Value; 2]>>,
+    ) {
         let process =
             tokio::process::Command::new("cat").stdin(std::process::Stdio::piped()).kill_on_drop(true).spawn().unwrap();
         let (stream, _) = listener.accept().await.unwrap();
@@ -913,7 +1049,7 @@ mod tests {
                 "pending": [], "complete": true, "replay_boundary": true}),
         )
         .await;
-        for frame in reply_frames(4, "replayed", FIRST_REPLY) {
+        for frame in replay {
             write_frame(reader.get_mut(), &frame).await;
         }
         write_frame(reader.get_mut(), &json!({"t": "replay_end"})).await;
@@ -922,14 +1058,16 @@ mod tests {
         let request: Value = serde_json::from_str(&line).unwrap();
         let request: Value = serde_json::from_str(request["line"].as_str().unwrap()).unwrap();
         assert_eq!(request["method"], "test/barrier");
-        let [started, chunk, ended] = reply_frames(7, "live", "Live automatic reply");
-        write_frame(reader.get_mut(), &started).await;
-        let answer = json!({"jsonrpc": "2.0", "id": request["id"], "result": {}});
-        write_frame(reader.get_mut(), &json!({"t": "line", "seq": 8, "line": answer.to_string()})).await;
-        finished.await.unwrap();
-        for (mut frame, seq) in [(chunk, 9), (ended, 10)] {
-            frame["seq"] = seq.into();
+        let last = buffered.last().unwrap()["seq"].as_u64().unwrap();
+        for frame in buffered {
             write_frame(reader.get_mut(), &frame).await;
+        }
+        let answer = json!({"jsonrpc": "2.0", "id": request["id"], "result": {}});
+        write_frame(reader.get_mut(), &json!({"t": "line", "seq": last + 1, "line": answer.to_string()})).await;
+        if let Some(later) = later {
+            for frame in later.await.unwrap() {
+                write_frame(reader.get_mut(), &frame).await;
+            }
         }
         line.clear();
         reader.read_line(&mut line).await.unwrap();

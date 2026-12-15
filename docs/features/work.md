@@ -104,6 +104,9 @@ A new thread waits for any turn of the bot to end, a routine run's too (it share
 over the box again. A bot's chat in a group is no thread of the box: it neither waits for these nor counts toward
 `maxThreads` ([groups](groups-and-replies.md)).
 
+If a task is stopped while its idle thread's agent is being adopted, a dispatcher pass can still count the replay
+hold against capacity. In that case the dispatcher checks again when the hold lifts, even if no turn finishes.
+
 The decisions are one pure function (`dispatch::standings`), which the wire's `wait` reads too.
 
 ## Tools (on the `chat` MCP server)

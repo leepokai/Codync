@@ -166,7 +166,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         detached_before: None,
         agent_turn: None,
         done_tx: None,
-        kept_replay: None,
+        handoff_end: None,
         plan_entry: None,
         last_text: None,
         turn_notes: Vec::new(),
@@ -448,7 +448,8 @@ struct Actor {
     joined_failure: Option<anyhow::Error>,
     /// Where a turn ends (`run`'s own channel), for one the agent began by itself, which no prompt answers.
     done_tx: Option<mpsc::UnboundedSender<Done>>,
-    kept_replay: Option<adopt::Replay>,
+    /// While applying shim handoff frames, finish each resulting turn before reading another frame.
+    handoff_end: Option<adopt::HandoffEnd>,
     plan_entry: Option<String>,
     /// What it wrote last this turn, since its last `send_message` or `react`.
     last_text: Option<String>,
@@ -920,7 +921,7 @@ for line in sys.stdin:
             agent_turn: None,
             joined_failure: None,
             done_tx: None,
-            kept_replay: None,
+            handoff_end: None,
             plan_entry: None,
             last_text: None,
             turn_notes: Vec::new(),

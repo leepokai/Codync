@@ -108,9 +108,8 @@ The queued-turn insight counts users whose idle adoption finished at least one a
 while a user message was still queued for that thread. It measures the recovered case, not reply starts,
 adoptions with no matching queued message, or whether the queued message was later delivered.
 The work insight counts users for whom adoption deferred at least one dispatcher pass for a replaying thread and
-ran it at handoff. It does not say that a dependent task was waiting. The live-reply insight counts users for whom
-an already buffered live reply prevented immediate release after replay; it does not say that the live reply finished
-or that the release would otherwise have stopped the process.
+ran it at handoff, including when a pass counted the replay hold against capacity after a stop. The live-reply
+insight counts users for whom a buffered live reply started before the actor could release an earlier turn.
 Use the shipped version in each name and include the corresponding commit in its description.
 [Background work fixes](https://github.com/leepokai/Codync/commit/ddd92a7240ca284f613460d1f303534b5c59857f)
 [Report persistence fix](https://github.com/leepokai/Codync/commit/97c4686987400c53f44ca7cb5dad1be0c2e92fde)

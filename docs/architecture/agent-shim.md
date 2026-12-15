@@ -125,8 +125,9 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   as a turn of its own is saved before the next reply begins. It can report the task it was already working on,
   but the dispatcher cannot assign the next task to that thread until replay is over. The actor doesn't release the
   link or start another prompt during replay. When idle at the boundary, it handles the live frames already in its
-  inbox as live output before returning to the dispatcher and the event loop, so a reply that already started can
-  keep the link and the user's message waits behind it.
+  inbox before returning to the dispatcher and the event loop. The actor saves each completed live reply before
+  handling the next start. A reply still running keeps the link and the user's message waits behind it. The event
+  loop handles frames that arrive after the buffered batch.
 - A turn the user stopped as the host stops loses its in-flight mark, shim or not, so no host resumes what the user
   stopped (`leave_running`).
 - Messages the user queued behind a turn stay `queued` across the restart: once the actors run, the next host hands

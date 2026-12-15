@@ -193,7 +193,7 @@ impl Actor {
         if self.turn.is_some()
             || !self.queue.is_empty()
             || self.runs_in_background()
-            || self.kept_replay.is_some()
+            || self.handoff_end.is_some()
             || work::replay_holds_dispatch(&self.hub, &self.cfg.id)
             || self.held()
         {
@@ -294,8 +294,8 @@ impl Actor {
             None => return,
         };
         let Some(done) = done else { return };
-        if let Some(replay) = &mut self.kept_replay {
-            replay.done = Some((done, completed));
+        if let Some(end) = &mut self.handoff_end {
+            end.done = Some((done, completed));
         } else if let Some(done_tx) = &self.done_tx {
             let _ = done_tx.send(done);
         }

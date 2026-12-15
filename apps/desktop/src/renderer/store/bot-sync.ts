@@ -19,8 +19,9 @@ const ACTION_PATIENCE = 20_000
 const MISMATCH_RECHECK = 30_000
 /** The mismatch recheck while an update asked from here runs, so the notice leaves soon after. */
 const UPDATE_RECHECK = 5_000
-/** Raise when the app starts to need a field the rows it cached may lack (4: the work rows' `origin` and `dot`). */
-const MIRROR_FORMAT = 4
+/** Raise when the app starts to need a field the rows it cached may lack (4: the work rows' `origin` and `dot`;
+ *  5: a plan's `hold`, whose `sandbox` older apps left out of their copy). */
+const MIRROR_FORMAT = 5
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const same = (a: Connection, b: Connection) => a.kind === b.kind && JSON.stringify(a) === JSON.stringify(b)

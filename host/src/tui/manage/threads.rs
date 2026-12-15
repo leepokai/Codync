@@ -3031,8 +3031,8 @@ mod tests {
         let available = Uuid::new_v4();
         let expired = Uuid::new_v4();
         let answer = json!({"text": "edit from original", "attachments": [
-            {"id": available, "name": "kept.txt", "size": 4},
-            {"id": expired, "name": "expired.txt", "size": 4},
+            {"id": available.to_string(), "name": "kept.txt", "size": 4},
+            {"id": expired.to_string(), "name": "expired.txt", "size": 4},
             {"name": "unknown.txt"},
         ]});
         app.on_msg(Msg::Reply(recall.clone(), Ok(answer.clone())));
@@ -3107,7 +3107,10 @@ mod tests {
         .await
         .expect("download finished");
         for id in [available, expired] {
-            assert_eq!(reads.try_recv().unwrap(), json!({"botId": "thread-1", "uploadId": id, "offset": 0}));
+            assert_eq!(
+                reads.try_recv().unwrap(),
+                json!({"botId": "thread-1", "uploadId": id.to_string(), "offset": 0})
+            );
         }
         assert!(reads.try_recv().is_err());
         assert_eq!(std::fs::read(downloads.join("kept.txt")).unwrap(), b"data");

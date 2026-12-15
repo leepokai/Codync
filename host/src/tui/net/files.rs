@@ -48,6 +48,7 @@ impl Drop for Partial {
 }
 
 impl Client {
+    #[cfg_attr(not(test), expect(clippy::unused_self, reason = "test export directory"))]
     pub(super) fn export_downloads(&self) -> Result<PathBuf> {
         #[cfg(test)]
         if let Some(dir) = &self.artifact_export_dir {
@@ -176,10 +177,11 @@ impl Client {
                     match source {
                         DraftFile::Local(path) => copy_local(path, &mut output).await?,
                         DraftFile::Upload { id, size, .. } => {
+                            let upload_id = id.to_string();
                             let mut offset = 0;
                             loop {
                                 check()?;
-                                let body = json!({"botId": original_thread, "uploadId": id, "offset": offset});
+                                let body = json!({"botId": original_thread, "uploadId": upload_id, "offset": offset});
                                 let res = client
                                     .request(&ONE_THREAD_REQUEST, "readUpload", &token, &body)
                                     .send()

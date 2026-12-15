@@ -20,6 +20,12 @@ const PARENT_GRACE: Duration = Duration::from_secs(3);
 /// The longest a tree unwinds that way before what is left is killed at once: [`PARENT_GRACE`] for each of a few levels
 /// of parents that outlive their children, like an agent under its launcher and an MCP server under the agent.
 pub const UNWIND: Duration = Duration::from_secs(15);
+/// How long a program an adapter runs gets to exit once its stdin closes (it may be saving a refreshed sign-in).
+const NESTED_GRACE: Duration = Duration::from_secs(5);
+/// The longest stopping it may take, grace and unwinding included. It runs in a Unix session of its own, out of reach of
+/// whoever stops the adapter, and that gives the adapter [`crate::acp::EXIT_GRACE`]: what is left by then is killed
+/// outright, with time to spare for the kill itself.
+const NESTED_DEADLINE: Duration = crate::acp::EXIT_GRACE.saturating_sub(Duration::from_secs(3));
 /// The console window Windows gives a process started without one: no work of its own, and no child that keeps its
 /// parent going.
 const CONSOLE_HOST: &str = "conhost.exe";
@@ -311,6 +317,13 @@ impl Process {
             self.drained(deadline).await;
         }
         self.kill().await;
+    }
+
+    /// [`Self::stop_within`] for a program an adapter runs, over before the adapter itself is killed.
+    pub(super) async fn stop_nested(&mut self) {
+        if tokio::time::timeout(NESTED_DEADLINE, self.stop_within(NESTED_GRACE)).await.is_err() {
+            self.kill().await;
+        }
     }
 
     /// Waits until nothing is left in the program's session, or `deadline`, so everything it started has the leader's

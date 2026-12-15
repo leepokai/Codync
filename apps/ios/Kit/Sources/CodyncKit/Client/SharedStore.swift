@@ -50,7 +50,7 @@ public enum SharedStore {
         }
 
         fileprivate static let names = ["computers", "bots", "usage", "lastComputerId", "composerDrafts", "composerDraftFiles",
-                                        "composerDraftRecalls", "computerOrder", "shortcutLeadComputer",
+                                        "composerDraftRecalls", "threadEditRetries", "computerOrder", "shortcutLeadComputer",
                                         "shareRecipients"]
         /// One key per computer (`pushedWaiting.<id>`), so the app and the notification extension never write over
         /// each other's: each sets or removes only its own.
@@ -112,6 +112,11 @@ public enum SharedStore {
             nonmutating set { write(newValue, "composerDraftRecalls") }
         }
 
+        public var threadEditRetries: [ComputerID: [String: SavedThreadEditRetry]] {
+            get { read([ComputerID: [String: SavedThreadEditRetry]].self, "threadEditRetries") ?? [:] }
+            nonmutating set { write(newValue, "threadEditRetries") }
+        }
+
         /// Where the copies of a computer's draft files are: in the caches, which iOS may empty when space runs short
         /// (the draft then comes back without them).
         public func draftFilesFolder(_ computer: ComputerID) -> URL {
@@ -126,6 +131,7 @@ public enum SharedStore {
             }
             composerDraftFiles[computer] = nil
             composerDraftRecalls[computer] = nil
+            threadEditRetries[computer] = nil
             try? FileManager.default.removeItem(at: draftFilesFolder(computer))
         }
 

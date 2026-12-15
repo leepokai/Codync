@@ -155,7 +155,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         onDispose { store.hideThread(threadId) }
     }
     LaunchedEffect(store, bot.id, task.id) { store.holdChat(bot.id, task.id) }
-    val all = state.threadEntries[threadId].orEmpty()
+    val all = state.visibleThreadEntries(bot.id, taskId, threadId)
     val thread = threadTranscript(all)
     // As in a chat: while the thread's turn runs, what the user wrote waits over the composer, not among the rows.
     val queued = thread.queue(live)

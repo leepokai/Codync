@@ -15,6 +15,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
@@ -257,7 +259,7 @@ internal fun AppStore.updateThreadReceipts(streamReceipt: Boolean = false, updat
         sends.filter { send -> after.threadSends[taskId].orEmpty().none { it.nonce == send.nonce } }
     }
     val settledAttempts = before.drafts.values.filter { it.threadSendTarget != null && it.botId !in after.drafts }
-    if (settledAttempts.isNotEmpty()) persistDrafts()
+    if (before.drafts != after.drafts) persistDrafts()
     if (streamReceipt) for (attempt in settledAttempts) {
         if (attempt.threadSendOn != before.threadRetrySync()) Analytics.capture(AnalyticsEvent.ThreadEditSendRecoveredAfterReconnect)
     }
@@ -312,15 +314,19 @@ internal fun AppState.threadRetrySync(): ThreadRetrySync? =
 private fun AppState.threadAttempt(taskId: String, nonce: String): PendingSend? =
     threadSends[taskId].orEmpty().firstOrNull { it.nonce == nonce && it.status == SendStatus.Sending }
 
-internal fun AppState.preparingThreadRetry(taskId: String, nonce: String, sync: ThreadRetrySync, freshNonce: String): AppState {
+internal fun AppState.preparingThreadRetry(taskId: String, nonce: String, sync: ThreadRetrySync, freshNonce: String,
+    checkedFailure: Entry? = null): AppState {
     val held = threadAttempt(taskId, nonce) ?: return this
-    val removed = threadSendEvidence[nonce] as? ThreadSendEvidence.Removed ?: return this
     if (threadRetrySync() != sync) return this
-    val sends = threadSends.getValue(taskId).map { if (it == held) held.copy(nonce = freshNonce) else it }
     val attempt = threadAttempt(nonce)
+    val failure = if (attempt != null && attempt.threadSendTarget?.taskId == taskId)
+        checkedFailure?.takeIf { canRetryFailedEdit(attempt, it) } else null
+    val removed = threadSendEvidence[nonce] as? ThreadSendEvidence.Removed
+    val entryId = removed?.entryId ?: failure?.id ?: return this
+    val sends = threadSends.getValue(taskId).map { if (it == held) held.copy(nonce = freshNonce) else it }
     val drafts = if (attempt == null) drafts else drafts - attempt.botId +
         (threadAttemptKey(freshNonce) to attempt.copy(botId = threadAttemptKey(freshNonce), nonce = freshNonce,
-            priorThreadSends = attempt.priorThreadSends + (nonce to removed.entryId)))
+            priorThreadSends = attempt.priorThreadSends + (nonce to entryId), threadEditFailure = null))
     return copy(threadSends = threadSends + (taskId to sends), threadSendEvidence = threadSendEvidence - nonce,
         drafts = drafts)
 }
@@ -347,6 +353,37 @@ internal fun Entry.confirmsThreadSend(threadId: String?, nonce: String): Boolean
 
 private fun Entry.matchesThreadSend(threadId: String?, nonce: String): Boolean =
     botId == threadId && kind == "user" && nonce.isNotEmpty() && clientNonce == nonce
+
+private fun Entry.isTerminalEditFailure(threadId: String, nonce: String): Boolean =
+    matchesThreadSend(threadId, nonce) && id.isNotBlank() && !id.startsWith("local-") && seq in 1 until Long.MAX_VALUE &&
+        rev > 0 && status == "failed" && !isToldToThread && listOf("removed", "steering", "planFeedbackSending").all {
+            data[it] == null || data[it] == JsonNull || data[it] == JsonPrimitive(false)
+        }
+
+internal fun AppState.canRetryFailedEdit(attempt: ComposerDraft, row: Entry, rows: List<Entry> = emptyList()): Boolean {
+    val target = attempt.threadSendTarget ?: return false
+    return matchesThreadSendTarget(target) && row.isTerminalEditFailure(target.threadId, attempt.nonce) &&
+        planFeedbackHasEnded(row, target) && !threadEntryWasRemoved(row) &&
+        attempt.threadEditFailure?.let { it.entryId == row.id && it.revision <= row.rev } != false &&
+        (threadEntries[target.threadId].orEmpty().asSequence() + rows.asSequence()).none {
+            it.botId == target.threadId && (
+                it.id == row.id && (it.rev > row.rev || it.rev == row.rev && (it.data != row.data || it.kind != row.kind || it.seq != row.seq)) ||
+                    it.matchesThreadSend(target.threadId, attempt.nonce) && it.seq > row.seq
+                )
+        }
+}
+
+private fun AppState.planFeedbackHasEnded(row: Entry, target: ThreadDraftTarget): Boolean {
+    val feedback = row.data["planFeedback"]?.takeUnless { it == JsonNull } ?: return true
+    // A fallback can pick up failed plan feedback while its task is still active.
+    val scope = feedback as? JsonObject ?: return false
+    val task = threadDraftTask(target.botId, target.taskId) ?: return false
+    return scope["botId"] == JsonPrimitive(target.botId) && scope["taskId"] == JsonPrimitive(target.taskId) && task.status.ended &&
+        row.updatedAt > 0 && task.endedAt?.let { it >= row.updatedAt } == true
+}
+
+private fun AppState.rememberThreadEditFailure(attempt: ComposerDraft, row: Entry): AppState =
+    copy(drafts = drafts + (attempt.botId to attempt.copy(threadEditFailure = ThreadEditFailure(row.id, row.rev))))
 
 private val Entry.isQueueRecall: Boolean
     get() = kind == "user" && isRemoved &&
@@ -394,7 +431,7 @@ private fun AppState.observingThreadSends(threadId: String, rows: List<Entry>, l
             ?.let { it to row.id }
     }.toMap()
     val recalls = if (!live) emptyMap() else batch.filter { it.isQueueRecall && it == latest[it.id] }.associateBy { it.id }
-    if (receipts.isEmpty() && removedIds.isEmpty() && recalls.isEmpty()) return state
+    if (receipts.isEmpty() && removedIds.isEmpty() && recalls.isEmpty() && !acceptedHistory && !live) return state
     return matching.entries.fold(state) { current, (taskId, sends) ->
         sends.fold(current) { updated, send ->
             val attempt = updated.threadAttempt(send.nonce)
@@ -423,6 +460,9 @@ private fun AppState.observingThreadSends(threadId: String, rows: List<Entry>, l
                     updated.copy(threadSendEvidence = updated.threadSendEvidence + (send.nonce to evidence))
                 send.nonce in removedIds && previous !is ThreadSendEvidence.Live ->
                     updated.copy(threadSendEvidence = updated.threadSendEvidence + (send.nonce to ThreadSendEvidence.Removed(removedIds.getValue(send.nonce))))
+                attempt != null && (live || acceptedHistory) ->
+                    batch.firstOrNull { updated.canRetryFailedEdit(attempt, it, rows) }
+                        ?.let { updated.rememberThreadEditFailure(attempt, it) } ?: updated
                 else -> updated
             }
         }
@@ -461,7 +501,9 @@ private fun AppState.finishingThreadReply(taskId: String, send: PendingSend, ent
     } else this
     if (state.threadSends[taskId].orEmpty().none { it.nonce == nonce }) return state
     if (state.threadSendEvidence[nonce] is ThreadSendEvidence.Live) return state.settlingThreadSend(taskId, nonce)
-    val failed = state.holdingThreadSend(taskId, send.copy(status = SendStatus.Failed))
+    val attempt = state.threadAttempt(nonce)
+    val observed = if (attempt != null && state.canRetryFailedEdit(attempt, entry)) state.rememberThreadEditFailure(attempt, entry) else state
+    val failed = observed.holdingThreadSend(taskId, send.copy(status = SendStatus.Failed))
     return if (removed) failed.copy(threadSendEvidence = failed.threadSendEvidence + (nonce to ThreadSendEvidence.Removed(entry.id))) else failed
 }
 

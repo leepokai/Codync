@@ -16,3 +16,22 @@ public struct ThreadDraftRecall: Codable, Hashable, Sendable {
         self.seq = seq
     }
 }
+
+public struct SavedThreadEditRetry: Codable, Sendable {
+    public struct Failure: Codable, Sendable {
+        public let entryId: String
+        public let revision: Int64
+
+        public init(entryId: String, revision: Int64) {
+            self.entryId = entryId
+            self.revision = revision
+        }
+    }
+
+    public var nonce: String
+    public var prior: [String: String] = [:]
+    public var failure: Failure?
+    public var shadowsComposer = false
+
+    public init(nonce: String) { self.nonce = nonce }
+}

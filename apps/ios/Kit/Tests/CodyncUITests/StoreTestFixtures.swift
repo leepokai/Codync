@@ -146,6 +146,12 @@ actor FakeRemote: RemoteTransport {
         reply?.resume(with: result.map { Data($0.utf8) }.mapError { $0 as Error })
     }
 
+    func refuseThreadSendBeforeWrite() {
+        let reply = heldThreadSend
+        heldThreadSend = nil
+        reply?.resume(throwing: ThreadWriteLinkChanged())
+    }
+
     private func sendMessage(_ method: String, _ body: Data) async throws -> Data {
         let reply = try respond(method, body)
         guard holdsThreadSend else { return reply }

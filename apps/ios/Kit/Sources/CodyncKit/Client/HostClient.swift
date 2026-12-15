@@ -257,6 +257,12 @@ public extension HostClient {
         return res.entries
     }
 
+    func history(botId: String, entryId: String, threadWriteLink: Int?) async throws -> [Entry] {
+        struct Res: Decodable { var entries: [Entry] }
+        let res: Res = try await threadWrite("history", ["botId": botId, "entryId": entryId], link: threadWriteLink)
+        return res.entries
+    }
+
     /// What a voice call carried, from the computer: the chat this device holds may not reach back to it.
     func callEntries(botId: String, call: String) async throws -> [Entry] {
         struct Res: Decodable { var entries: [Entry] }

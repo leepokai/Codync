@@ -15,13 +15,17 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 
 @Serializable
+data class ThreadEditFailure(val entryId: String, val revision: Long)
+
+@Serializable
 data class ComposerDraft(val botId: String, val text: String = "",
     val files: List<OutgoingFile> = emptyList(), val nonce: String = UUID.randomUUID().toString(),
     /** What of [text] was pasted (a recalled message's), sent marked so memory never takes it as the user's words. */
     val pasted: List<String> = emptyList(), val threadRecalls: List<ThreadDraftRecall> = emptyList(),
     val threadSendAt: Long? = null,
-    // Superseded nonce -> removed Host entry ID, which can still be present in a restored backup.
+    // Superseded nonce -> Host entry ID, which can still be queued or delivered in a restored backup.
     val priorThreadSends: Map<String, String> = emptyMap(),
+    val threadEditFailure: ThreadEditFailure? = null,
     @Transient internal val threadSendOn: ThreadRetrySync? = null)
 
 /** One bounded draft book per account/computer; a draft's nonce also identifies its durable send. */
@@ -90,6 +94,7 @@ class DraftBook(private val directory: File, computerId: String) {
             require(draft.priorThreadSends.all { (nonce, entry) ->
                 draft.threadSendAt != null && nonce != draft.nonce && UUID.fromString(nonce).toString() == nonce && entry.isNotBlank()
             })
+            require(draft.threadEditFailure?.let { draft.threadSendAt != null && it.entryId.isNotBlank() && it.revision > 0 } != false)
             if (draft.threadSendAt != null) {
                 require(draft.botId == threadAttemptKey(draft.nonce) && draft.threadSendTarget != null)
             }

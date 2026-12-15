@@ -11,6 +11,9 @@ struct RecalledThreadSend {
 
     let thread: WorkThread
     let recalls: [ThreadDraftRecall]
+    let outboxKey: String
+    var retry: SavedThreadEditRetry
+    var removedEntryId: String?
     // The original composer copy, if it has not been handed off to the outbox alone.
     var snapshot: RecalledDraftSnapshot?
     var checkedOn: ThreadDraftStamp?
@@ -29,12 +32,20 @@ struct MovedThreadEdit: Identifiable {
 
 private let outboxPrefix = "/recalled-thread-send/"
 
+private struct EditedRetryRotation {
+    let freshNonce: String
+    let previous: RecalledThreadSend
+    let evidence: ThreadSendEvidence?
+}
+
 extension BotStore {
     static func isRecalledOutboxKey(_ key: String) -> Bool { key.hasPrefix(outboxPrefix) }
 
     func restoreRecalledThreadOutbox(incomplete: Set<String>) {
+        let saved = storage.threadEditRetries[computer.id] ?? [:]
         for (key, recalls) in composerDraftRecalls where Self.isRecalledOutboxKey(key) {
-            let nonce = String(key.dropFirst(outboxPrefix.count))
+            let retry = saved[key] ?? SavedThreadEditRetry(nonce: String(key.dropFirst(outboxPrefix.count)))
+            let nonce = retry.nonce
             guard UUID(uuidString: nonce) != nil, let original = recalls.first,
                   recalls.allSatisfy({ $0.thread == original.thread && $0.computerId == computer.id && $0.hostId == original.hostId }) else { continue }
             let thread = original.thread
@@ -43,25 +54,32 @@ extension BotStore {
             guard !text.isEmpty || !files.isEmpty else { continue }
             let local = threadSendEntry(text, thread: thread, nonce: nonce, files: files)
             if !incomplete.contains(key) { outgoingFiles[nonce] = files }
-            recalledThreadSends[nonce] = RecalledThreadSend(thread: thread, recalls: recalls, state: .restored)
+            recalledThreadSends[nonce] = RecalledThreadSend(thread: thread, recalls: recalls, outboxKey: key, retry: retry, state: .restored)
+            let draft = thread.draftKey
+            if retry.shadowsComposer, composerDraftRecalls[draft] == recalls, composerDraft(for: draft) == composerDraft(for: key),
+               composerFiles(for: draft).map(\.id) == files.map(\.id) {
+                clearComposerDraft(draft)
+            }
             failThreadSend(local)
             captureAnalytics(.threadEditOutboxRestored)
         }
     }
 
-    func clearRecalledOutbox(_ nonce: String) {
-        let key = outboxPrefix + nonce
-        if composerDraftRecalls[key] != nil { clearComposerDraft(key) }
+    func clearRecalledOutbox(_ attempt: RecalledThreadSend) {
+        if composerDraftRecalls[attempt.outboxKey] != nil {
+            removeDraftRecalls { $0 == attempt.outboxKey }
+            clearComposerDraft(attempt.outboxKey)
+        }
+        storage.threadEditRetries[computer.id]?[attempt.outboxKey] = nil
+        for nonce in attempt.retry.prior.keys { threadSendEvidence[nonce] = nil }
     }
 
-    func replaceRecalledOutboxNonce(_ nonce: String, with replacement: String) {
-        let key = outboxPrefix + nonce
-        guard let recalls = composerDraftRecalls[key] else { return }
-        keepRecalledOutbox(replacement, from: key, recalls: recalls)
+    private func persistRetry(_ attempt: RecalledThreadSend) {
+        guard composerDraftRecalls[attempt.outboxKey] != nil else { return }
+        storage.threadEditRetries[computer.id, default: [:]][attempt.outboxKey] = attempt.retry
     }
 
-    private func keepRecalledOutbox(_ nonce: String, from key: String, recalls: [ThreadDraftRecall]) {
-        let destination = outboxPrefix + nonce
+    private func keepRecalledOutbox(_ destination: String, from key: String, recalls: [ThreadDraftRecall]) {
         composerDrafts[destination] = composerDrafts[key]
         persistComposerDrafts()
         copyComposerFiles(from: key, to: destination)
@@ -73,8 +91,9 @@ extension BotStore {
     private func preserveRecalledComposer(_ attempt: RecalledThreadSend, nonce: String) {
         let key = attempt.thread.draftKey
         guard let snapshot = attempt.snapshot, matchesDraftSnapshot(snapshot, recalls: attempt.recalls, key: key) else { return }
-        keepRecalledOutbox(nonce, from: key, recalls: attempt.recalls)
+        keepRecalledOutbox(attempt.outboxKey, from: key, recalls: attempt.recalls)
         recalledThreadSends[nonce]?.snapshot = nil
+        if let held = recalledThreadSends[nonce] { persistRetry(held) }
     }
 
     func hasHeldEdit(forDraftKey key: String) -> Bool {
@@ -87,30 +106,39 @@ extension BotStore {
 
     func visibleThreadEntries(in thread: String?, fetched: [Entry]) -> [Entry] {
         let synced = thread.flatMap { threadEntries[$0] } ?? []
-        let keep: (Entry) -> Bool = { row in
-            guard let nonce = row.threadReceiptNonce, let attempt = self.recalledThreadSends[nonce] else { return true }
-            return attempt.thread.threadId != row.botId
-        }
+        let keep: (Entry) -> Bool = { !self.ownsEditedSend($0) }
         return fetched.filter(keep).mergingThreadEntries(synced.filter(keep))
+    }
+
+    func ownsEditedSend(_ row: Entry) -> Bool {
+        guard let nonce = row.threadReceiptNonce else { return false }
+        if recalledThreadSends[nonce]?.thread.threadId == row.botId { return true }
+        return row.data.status == "failed" && recalledThreadSends.values.contains {
+            $0.thread.threadId == row.botId && $0.retry.prior[nonce] != nil
+        }
     }
 
     func reconcileRestoredThreadSends(_ rows: [Entry], botId: String, thread: String, on stamp: ThreadDraftStamp) {
         guard acceptedDraftStamp == stamp else { return }
-        for row in rows {
-            guard let nonce = row.threadReceiptNonce, let attempt = recalledThreadSends[nonce], case .restored = attempt.state,
-                  attempt.thread.botId == botId, attempt.thread.threadId == thread,
+        for (nonce, attempt) in recalledThreadSends {
+            guard case .restored = attempt.state, attempt.thread.botId == botId, attempt.thread.threadId == thread,
                   holdsRecalledTarget(attempt.thread, recalls: attempt.recalls),
-                  acceptsEditedThreadReceipt(row, thread: thread, nonce: nonce),
                   let local = localThreadSend(nonce, thread: thread), local.data.status == "failed" else { continue }
-            if confirmRecalledThreadSend(local, nonce: nonce, on: stamp) {
-                putThreadEntry(row, thread: thread)
+            if recoverEditedReceipt(rows, local: local, attempt: attempt, on: stamp) {
                 captureAnalytics(.threadEditOutboxReceiptRecovered)
+            } else if let failed = confirmedEditFailure(rows, attempt: attempt) {
+                rememberEditFailure(failed, nonce: nonce)
             }
         }
     }
 
     func noteRecalledDraftChange(_ key: String) {
         if composerDraftRecalls[key] != nil { recalledDraftVersions[key] = UUID() }
+        for (nonce, var attempt) in recalledThreadSends where attempt.thread.draftKey == key && attempt.retry.shadowsComposer {
+            attempt.retry.shadowsComposer = false
+            recalledThreadSends[nonce] = attempt
+            persistRetry(attempt)
+        }
     }
 
     @discardableResult
@@ -140,7 +168,7 @@ extension BotStore {
                   original.threadId != replacement.threadId,
                   attempt.recalls.allSatisfy({ matchesRecallScope($0, thread: original) }),
                   let local = localThreadSend(nonce, thread: original.threadId), local.data.status == "failed" else { return nil }
-            let key = outboxPrefix + nonce
+            let key = attempt.outboxKey
             return MovedThreadEdit(original: original, entry: local, text: composerDrafts[key] ?? local.data.text ?? "",
                                    files: composerFiles[key] ?? outgoingFiles[nonce] ?? [])
         }.sorted { ($0.entry.createdAt, $0.id) < ($1.entry.createdAt, $1.id) }
@@ -192,7 +220,8 @@ extension BotStore {
                 }
                 try requireCurrentDraft(draft, thread: thread)
                 guard holdsThreadSend(local) else { return }
-                recalledThreadSends[nonce] = RecalledThreadSend(thread: thread, recalls: draft.recalls, snapshot: draft.snapshot,
+                recalledThreadSends[nonce] = RecalledThreadSend(thread: thread, recalls: draft.recalls, outboxKey: outboxPrefix + nonce,
+                                                               retry: SavedThreadEditRetry(nonce: nonce), snapshot: draft.snapshot,
                                                                checkedOn: link.draftStamp, sentOn: link.draftStamp)
                 try await writeEditedMessage(local, thread: thread, nonce: nonce, attachments: ids, link: link)
             } catch {
@@ -252,6 +281,10 @@ extension BotStore {
                   self.recalledThreadSends[nonce] != nil else { throw RecalledDraftBlock.unconfirmed }
         }
         try requireCurrent()
+        if !attempt.retry.prior.isEmpty {
+            let rows = try await editedRetryRows(attempt, link: link, requireCurrent: requireCurrent)
+            if recoverEditedReceipt(rows, local: local, attempt: attempt, on: link.draftStamp) { return }
+        }
         if attempt.checkedOn != link.draftStamp {
             var takenBack = false
             for recall in attempt.recalls {
@@ -269,21 +302,31 @@ extension BotStore {
         let ids = try await uploadEditedFiles(nonce, thread: thread, link: link, requireCurrent: requireCurrent)
         try requireCurrent()
         if confirmAcceptedEditEvent(local, nonce: nonce, stamp: link.draftStamp) { return }
-
-        // Only an observed removal releases the old nonce; a missing or uncertain receipt does not.
-        let replacement = threadSendEvidence[nonce] == .removed ? UUID().uuidString : nil
-        let sending = replacement.map { replaceThreadNonce(local, with: $0) } ?? local
-        let sendingNonce = replacement ?? nonce
+        let rows = try await editedRetryRows(recalledThreadSends[nonce] ?? attempt, link: link, requireCurrent: requireCurrent)
+        if recoverEditedReceipt(rows, local: local, attempt: attempt, on: link.draftStamp) { return }
+        if let current = recalledThreadSends[nonce], retryRowId(rows, attempt: current) != nil,
+           composerDraftRecalls[current.outboxKey] == nil, let files = outgoingFiles[nonce], !files.isEmpty {
+            try await saveOutboxFiles(files)
+            guard await stillHasThreadWriteGeneration(link) else { throw RecalledDraftBlock.unconfirmed }
+        }
+        try requireCurrent()
+        try Task.checkCancellation()
+        if confirmAcceptedEditEvent(local, nonce: nonce, stamp: link.draftStamp) { return }
+        let rotation = prepareEditedRetry(local, rows: rows, nonce: nonce)
+        let sending = rotation.map { replaceThreadNonce(local, with: $0.freshNonce) } ?? local
+        let sendingNonce = rotation?.freshNonce ?? nonce
         recalledThreadSends[sendingNonce]?.state = .writing
         do {
             try await writeEditedMessage(sending, thread: thread, nonce: sendingNonce, attachments: ids, link: link)
-            if replacement != nil { captureAnalytics(.threadResendAfterRemoval) }
+            if let rotation {
+                captureAnalytics(rotation.evidence == .removed ? .threadResendAfterRemoval : .threadEditResendAfterFailure)
+            }
         } catch is ThreadWriteLinkChanged {
-            if replacement != nil, holdsThreadSend(sending) {
+            if let rotation, holdsThreadSend(sending) {
+                recalledThreadSends[sendingNonce] = rotation.previous
+                persistRetry(rotation.previous)
                 _ = replaceThreadNonce(sending, with: nonce)
-                if threadHistoryEpoch == link.epoch, threadEntries[thread.threadId]?.contains(where: { $0.threadReceiptNonce == nonce }) != true {
-                    threadSendEvidence[nonce] = .removed
-                }
+                if threadHistoryEpoch == link.epoch { threadSendEvidence[nonce] = rotation.evidence }
             }
             recalledThreadSends[nonce]?.state = .failed
             throw RecalledDraftBlock.unconfirmed
@@ -294,6 +337,118 @@ extension BotStore {
         } catch {
             await failEditedWrite(sending, thread: thread, nonce: sendingNonce, link: link, transferDraft: false)
         }
+    }
+
+    private func editedRetryRows(_ attempt: RecalledThreadSend, link: ThreadWriteLink,
+                                 requireCurrent: @MainActor () throws -> Void) async throws -> [Entry] {
+        let thread = attempt.thread
+        var rows = try await link.client.threadEntries(botId: thread.botId, threadId: thread.threadId, threadWriteLink: link.generation)
+        try requireCurrent()
+        let ids = Set(Array(attempt.retry.prior.values) + [attempt.retry.failure?.entryId, attempt.removedEntryId].compactMap { $0 })
+        for id in ids.sorted() where !rows.contains(where: { $0.id == id && $0.botId == thread.threadId }) {
+            let found = try await link.client.history(botId: thread.threadId, entryId: id, threadWriteLink: link.generation)
+            try requireCurrent()
+            rows += found.filter { $0.id == id }
+        }
+        guard await stillHasThreadWriteGeneration(link) else { throw RecalledDraftBlock.unconfirmed }
+        try requireCurrent()
+        return rows
+    }
+
+    private func prepareEditedRetry(_ local: Entry, rows: [Entry], nonce: String) -> EditedRetryRotation? {
+        guard var previous = recalledThreadSends[nonce], let id = retryRowId(rows, attempt: previous) else { return nil }
+        let files = outgoingFiles[nonce] ?? []
+        if let row = confirmedEditFailure(rows, attempt: previous) {
+            previous.retry.failure = SavedThreadEditRetry.Failure(entryId: row.id, revision: row.rev)
+        }
+
+        if composerDraftRecalls[previous.outboxKey] == nil {
+            let key = previous.thread.draftKey
+            previous.retry.shadowsComposer = previous.snapshot.map { matchesDraftSnapshot($0, recalls: previous.recalls, key: key) } == true
+            composerDrafts[previous.outboxKey] = previous.retry.shadowsComposer ? composerDrafts[key] : local.data.text
+            persistComposerDrafts()
+            setOutboxFiles(files, for: previous.outboxKey)
+            storage.threadEditRetries[computer.id, default: [:]][previous.outboxKey] = previous.retry
+            composerDraftRecalls[previous.outboxKey] = previous.recalls
+            storage.composerDraftRecalls[computer.id] = composerDraftRecalls
+        }
+        let fresh = UUID().uuidString
+        var rotated = previous
+        rotated.retry.nonce = fresh
+        rotated.retry.prior[nonce] = id
+        rotated.retry.failure = nil
+        rotated.removedEntryId = nil
+        persistRetry(rotated)
+        recalledThreadSends[nonce] = rotated
+        return EditedRetryRotation(freshNonce: fresh, previous: previous, evidence: threadSendEvidence[nonce])
+    }
+
+    private func retryRowId(_ rows: [Entry], attempt: RecalledThreadSend) -> String? {
+        if threadSendEvidence[attempt.retry.nonce] == .removed, let id = attempt.removedEntryId { return id }
+        return confirmedEditFailure(rows, attempt: attempt)?.id
+    }
+
+    private func confirmedEditFailure(_ rows: [Entry], attempt: RecalledThreadSend) -> Entry? {
+        let thread = attempt.thread.threadId
+        let nonce = attempt.retry.nonce
+        return rows.first { row in
+            row.matchesEditedThreadSend(thread: thread, nonce: nonce) && row.rev > 0 && row.isTerminalEditFailure
+                && planFeedbackHasEnded(row, thread: attempt.thread)
+                && !threadEntryWasRemoved(row)
+                && (attempt.retry.failure.map { $0.entryId == row.id && $0.revision <= row.rev } ?? true)
+                && currentEditedRow(row, against: rows)
+                && !(rows + (threadEntries[thread] ?? [])).contains {
+                    $0.matchesEditedThreadSend(thread: thread, nonce: nonce) && $0.seq > row.seq
+                }
+        }
+    }
+
+    private func planFeedbackHasEnded(_ row: Entry, thread: WorkThread) -> Bool {
+        guard let feedback = row.data.planFeedback else { return true }
+        // A fallback can pick up failed plan feedback while its task is still active.
+        guard case let .object(scope) = feedback, scope["botId"]?.string == thread.botId, scope["taskId"]?.string == thread.taskId,
+              let task = currentDraftTask(thread), task.status.hasEnded, let endedAt = task.endedAt else { return false }
+        return row.updatedAt > 0 && endedAt >= row.updatedAt
+    }
+
+    private func currentEditedRow(_ row: Entry, against rows: [Entry]) -> Bool {
+        !(rows + (threadEntries[row.botId] ?? [])).contains { other in
+            other.botId == row.botId && other.id == row.id && (other.rev > row.rev ||
+                other.rev == row.rev && (other.kind != row.kind || other.seq != row.seq || other.data != row.data))
+        }
+    }
+
+    private func recoverEditedReceipt(_ rows: [Entry], local: Entry, attempt: RecalledThreadSend, on stamp: ThreadDraftStamp) -> Bool {
+        let nonce = attempt.retry.nonce
+        guard let row = rows.first(where: { row in
+            guard let observed = row.data.clientNonce, observed == nonce || attempt.retry.prior[observed] != nil else { return false }
+            return acceptsEditedThreadReceipt(row, thread: local.botId, nonce: observed) && currentEditedRow(row, against: rows)
+        }), confirmRecalledThreadSend(local, nonce: nonce, on: stamp) else { return false }
+        putThreadEntry(row, thread: row.botId)
+        return true
+    }
+
+    private func rememberEditFailure(_ row: Entry, nonce: String, revision: Int64? = nil) {
+        guard var attempt = recalledThreadSends[nonce] else { return }
+        attempt.retry.failure = SavedThreadEditRetry.Failure(entryId: row.id, revision: revision ?? row.rev)
+        recalledThreadSends[nonce] = attempt
+        persistRetry(attempt)
+    }
+
+    func receiveEditRetryRow(_ row: Entry, nonce: String) {
+        if let attempt = recalledThreadSends[nonce], acceptedDraftStamp != nil,
+           holdsRecalledTarget(attempt.thread, recalls: attempt.recalls),
+           confirmedEditFailure([row], attempt: attempt) != nil {
+            rememberEditFailure(row, nonce: nonce)
+        }
+        guard let stream = eventStream, row.confirmsEditedThreadSend(thread: row.botId, nonce: nonce),
+              recalledThreadSends.values.contains(where: { attempt in
+                  attempt.thread.threadId == row.botId && attempt.retry.prior[nonce] != nil
+                      && attempt.recalls.allSatisfy { matchesRecallScope($0, thread: attempt.thread) }
+              }) else { return }
+        threadSendEvidence[nonce] = .live(thread: row.botId, entryId: row.id, revision: row.rev,
+                                          stamp: ThreadDraftStamp(stream: stream, epoch: threadHistoryEpoch))
+        settleRecalledThreadReceipts()
     }
 
     private func uploadEditedFiles(_ nonce: String, thread: WorkThread, link: ThreadWriteLink,
@@ -351,6 +506,9 @@ extension BotStore {
     }
 
     private func hasEditReceipt(_ nonce: String, attempt: RecalledThreadSend, on stamp: ThreadDraftStamp) -> Bool {
+        if attempt.retry.prior.keys.contains(where: { acceptedEditEvent($0, thread: attempt.thread.threadId, stamp: stamp) }) {
+            return true
+        }
         switch attempt.state {
         case .writing: false
         case .reply: true
@@ -397,6 +555,9 @@ extension BotStore {
             if let row, acceptsEditedThreadReceipt(row, thread: thread.threadId, nonce: nonce) {
                 if confirmRecalledThreadSend(local, nonce: nonce, on: stamp) { putThreadEntry(row, thread: thread.threadId) }
             } else {
+                if let row, let current = recalledThreadSends[nonce], confirmedEditFailure([row], attempt: current) != nil {
+                    rememberEditFailure(row, nonce: nonce, revision: max(row.rev, reply.rev))
+                }
                 if let row, row.data.removed == true, !threadEntryWasRemoved(row) {
                     receiveLiveThreadEntry(row, thread: thread.threadId)
                 }
@@ -421,10 +582,16 @@ extension BotStore {
     }
 
     private func confirmAcceptedEditEvent(_ local: Entry, nonce: String, stamp: ThreadDraftStamp) -> Bool {
-        guard case let .live(thread, id, _, observed) = threadSendEvidence[nonce], observed == stamp, thread == local.botId,
+        guard let attempt = recalledThreadSends[nonce],
+              ([nonce] + attempt.retry.prior.keys).contains(where: { acceptedEditEvent($0, thread: local.botId, stamp: stamp) }) else { return false }
+        return confirmRecalledThreadSend(local, nonce: nonce, on: stamp)
+    }
+
+    private func acceptedEditEvent(_ nonce: String, thread: String, stamp: ThreadDraftStamp) -> Bool {
+        guard case let .live(owner, id, _, observed) = threadSendEvidence[nonce], observed == stamp, owner == thread,
               let row = threadEntries[thread]?.first(where: { $0.id == id }),
               acceptsEditedThreadReceipt(row, thread: thread, nonce: nonce) else { return false }
-        return confirmRecalledThreadSend(local, nonce: nonce, on: stamp)
+        return true
     }
 
     private func acceptsEditedThreadReceipt(_ row: Entry, thread: String, nonce: String) -> Bool {
@@ -436,6 +603,7 @@ extension BotStore {
 
     private func confirmRecalledThreadSend(_ local: Entry, nonce: String, on stamp: ThreadDraftStamp) -> Bool {
         guard acceptedDraftStamp == stamp, let attempt = recalledThreadSends[nonce],
+              holdsRecalledTarget(attempt.thread, recalls: attempt.recalls),
               localThreadSend(nonce, thread: attempt.thread.threadId) != nil,
               confirmThreadSend(local, nonce: nonce) else { return false }
         if let sentOn = attempt.sentOn, sentOn.stream != stamp.stream { captureAnalytics(.threadEditSendRecoveredAfterReconnect) }
@@ -466,6 +634,10 @@ extension BotStore {
 }
 
 private extension Entry {
+    var isTerminalEditFailure: Bool {
+        data.status == "failed" && data.removed != true && data.steering != true && data.planFeedbackSending != true
+    }
+
     func matchesEditedThreadSend(thread: String, nonce: String) -> Bool {
         matchesThreadSend(thread: thread, nonce: nonce) && seq > 0 && seq < Int64.max
             && !id.isEmpty && !id.hasPrefix("local-") && !isToldToThread

@@ -8,6 +8,7 @@ import com.codync.android.core.OlderThread
 import com.codync.android.core.OlderThreads
 import com.codync.android.core.OutgoingFile
 import com.codync.android.core.SendStatus
+import com.codync.android.core.ThreadSendOutcome
 import com.codync.android.core.WireJson
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
@@ -168,6 +169,67 @@ class RecalledThreadOutboxTest {
         val sameStream = prepared.restoringUnsentThreadRetry(task.id, fresh, original, attempt, sync, removal)
         assertEquals(store.drafts, sameStream.drafts)
         assertEquals(removal, sameStream.threadSendEvidence[draft.nonce])
+    }
+
+    @Test fun `an explicit retry rotates a confirmed failed edit and retains its exact outbox until written`() {
+        val store = reopened().connected()
+        val sync = requireNotNull(store.threadRetrySync())
+        val failed = receipt("failed")
+        val reply = store.retryingThreadSend(task.id, draft.nonce)
+            .finishingThreadSend(task.id, draft.nonce, sync.epoch, ThreadSendOutcome.Sent(failed))
+        val original = reply.threadSends.getValue(task.id).single()
+        assertEquals(SendStatus.Failed, original.status)
+        assertEquals(ThreadEditFailure(failed.id, failed.rev), reply.threadAttempt(draft.nonce)?.threadEditFailure)
+        val visible = reply.receivingThreadHistory(thread, sync.epoch, listOf(failed), accepted = true)
+        assertTrue(visible.visibleThreadEntries(bot.id, task.id, thread).isEmpty())
+        val candidate = UUID.randomUUID().toString()
+        val prepared = visible.retryingThreadSend(task.id, draft.nonce).preparingThreadRetry(task.id, draft.nonce, sync, candidate, failed)
+        val fresh = prepared.threadSends.getValue(task.id).single()
+        assertEquals(candidate, fresh.nonce)
+        val record = requireNotNull(prepared.threadAttempt(candidate))
+        assertEquals(mapOf(draft.nonce to failed.id), record.priorThreadSends)
+        assertEquals(draft.files, record.files)
+        assertEquals(draft.pasted, record.pasted)
+        assertEquals(visible.drafts, prepared.restoringUnsentThreadRetry(task.id, fresh, original,
+            requireNotNull(visible.threadAttempt(draft.nonce)), sync, null).drafts)
+
+        val relaunched = reopened(record).connected()
+        val restored = relaunched.receivingThreadRetryHistory(thread, candidate, listOf(receipt("queued").copy(rev = failed.rev - 1)))
+        assertNull(restored.threadAttempt(candidate))
+        assertNull(restored.threadSends[task.id])
+    }
+
+    @Test fun `missing uncertain stale or unaccepted failure never rotates an edited or ordinary send`() {
+        val store = reopened().connected()
+        val sync = requireNotNull(store.threadRetrySync())
+        val candidate = UUID.randomUUID().toString()
+        val retry = store.retryingThreadSend(task.id, draft.nonce)
+        val failed = receipt("failed")
+        val newer = failed.copy(rev = failed.rev + 1)
+        val pending = receipt("pending")
+        val cases = listOf(retry to null, retry to pending, retry to failed.copy(id = "local-fake"),
+            retry to failed.copy(botId = "replacement"), retry to failed.copy(rev = 0),
+            retry.copy(threadEntries = mapOf(thread to listOf(newer))) to failed,
+            retry.copy(threadSendRemovals = mapOf(thread to mapOf(failed.id to newer.rev))) to failed,
+            retry.copy(historyStream = null) to failed, retry.connected("other-host") to failed,
+            retry.copy(drafts = emptyMap()) to failed)
+        for ((state, row) in cases) {
+            assertEquals(state, state.preparingThreadRetry(task.id, draft.nonce, sync, candidate, row))
+        }
+    }
+
+    @Test fun `failed plan feedback is inconclusive while its task can try a fallback`() {
+        val retry = reopened().connected().retryingThreadSend(task.id, draft.nonce)
+        val sync = requireNotNull(retry.threadRetrySync())
+        val candidate = UUID.randomUUID().toString()
+        val row = receipt("failed").copy(updatedAt = 15, data = buildJsonObject {
+            put("clientNonce", draft.nonce); put("status", "failed")
+            put("planFeedback", buildJsonObject { put("botId", bot.id); put("taskId", task.id) })
+        })
+        fun ended(at: Long) = retry.copy(bots = listOf(bot.copy(work = listOf(task.copy(status = WorkStatus.Failed, endedAt = at)))))
+        assertEquals(retry, retry.preparingThreadRetry(task.id, draft.nonce, sync, candidate, row))
+        assertEquals(ended(14), ended(14).preparingThreadRetry(task.id, draft.nonce, sync, candidate, row))
+        assertEquals(candidate, ended(16).preparingThreadRetry(task.id, draft.nonce, sync, candidate, row).threadSends.getValue(task.id).single().nonce)
     }
 
     @Test fun `the saved replacement can recover either delivered nonce after a crash before the write`() {

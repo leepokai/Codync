@@ -150,6 +150,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case movedThreadEditOpened
     case restoredThreadDraftDeliveryBlocked
     case threadResendAfterRemoval
+    case threadEditResendAfterFailure
     case threadHistoryAheadOfHello
     case threadResendUnsupported
     /// A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat.
@@ -490,6 +491,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .movedThreadEditOpened: "moved_thread_edit_opened"
         case .restoredThreadDraftDeliveryBlocked: "restored_thread_draft_delivery_blocked"
         case .threadResendAfterRemoval: "thread_resend_after_removal"
+        case .threadEditResendAfterFailure: "thread_edit_resend_after_failure"
         case .threadHistoryAheadOfHello: "thread_history_ahead_of_hello"
         case .threadResendUnsupported: "thread_resend_unsupported"
         case .outsideThreadOpened: "outside_thread_opened"
@@ -530,7 +532,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
              .threadSendReplySupersededByRemoval, .threadRecallSettledPendingSend, .threadRecallRecoveredAfterReconnect,
              .threadEditSendRecoveredAfterReconnect, .archivedThreadComposerRecovered, .threadEditOutboxRestored,
              .threadEditOutboxReceiptRecovered, .movedThreadEditOpened, .restoredThreadDraftDeliveryBlocked,
-             .threadResendAfterRemoval, .threadHistoryAheadOfHello,
+             .threadResendAfterRemoval, .threadEditResendAfterFailure, .threadHistoryAheadOfHello,
              .threadResendUnsupported: return [:]
         case let .planViewed(version): return ["version": .int(version)]
         case let .planUnavailable(reason, at): return ["reason": .string(reason), "at": .string(at.rawValue)]

@@ -62,8 +62,11 @@ extension BotStore {
             recordThreadSendRemoval(entry)
             return
         }
-        guard putThreadEntry(entry, thread: thread), let nonce = entry.threadReceiptNonce,
-              let local = localThreadSend(nonce, thread: thread) else { return }
+        if entry.data.status == "failed", ownsEditedSend(entry),
+           threadEntries[thread]?.contains(where: { $0.id == entry.id && $0.rev == entry.rev && $0.data != entry.data }) == true { return }
+        guard putThreadEntry(entry, thread: thread), let nonce = entry.threadReceiptNonce else { return }
+        receiveEditRetryRow(entry, nonce: nonce)
+        guard let local = localThreadSend(nonce, thread: thread) else { return }
         if case let .live(owner, _, revision, _) = threadSendEvidence[nonce], owner == thread, revision > entry.rev { return }
         let stamp: ThreadDraftStamp?
         if let attempt = recalledThreadSends[nonce] {
@@ -108,17 +111,20 @@ extension BotStore {
                 } else {
                     // The tombstone can't say which device recalled it. Only our reply can replace the draft.
                     threadSendEvidence[nonce] = .removed
+                    recalledThreadSends[nonce]?.removedEntryId = entry.id
                     if recalledThreadSends[nonce] == nil { failThreadSend(local) }
                 }
                 return
             }
             threadSendEvidence[nonce] = .removed
+            recalledThreadSends[nonce]?.removedEntryId = entry.id
             captureAnalytics(.threadSendReceiptRevoked)
         } else if let nonce = entry.data.clientNonce, entry.matchesThreadSend(thread: thread, nonce: nonce),
                   threadEntries[thread]?.contains(where: { $0.id == Entry.localId(nonce) }) == true {
             guard acceptsThreadSendRemoval(entry, nonce: nonce) else { return }
             if case .live = threadSendEvidence[nonce] { return }
             threadSendEvidence[nonce] = .removed
+            recalledThreadSends[nonce]?.removedEntryId = entry.id
         }
     }
 
@@ -126,7 +132,7 @@ extension BotStore {
         let local = threadEntries[thread]?.first(where: { $0.id == id })?.data.clientNonce
         threadEntries[thread]?.removeAll { $0.id == id }
         if let nonce = local, id == Entry.localId(nonce) {
-            if recalledThreadSends[nonce] != nil { clearRecalledOutbox(nonce) }
+            if let attempt = recalledThreadSends[nonce] { clearRecalledOutbox(attempt) }
             threadSendEvidence[nonce] = nil
             threadRecallSends[nonce] = nil
             recalledThreadSends[nonce] = nil
@@ -280,8 +286,7 @@ extension BotStore {
         updated.data.clientNonce = nonce
         if let previous = entry.data.clientNonce {
             outgoingFiles[nonce] = outgoingFiles.removeValue(forKey: previous)
-            recalledThreadSends[nonce] = recalledThreadSends[previous]
-            if recalledThreadSends[nonce] != nil { replaceRecalledOutboxNonce(previous, with: nonce) }
+            recalledThreadSends[nonce] = recalledThreadSends.removeValue(forKey: previous)
         }
         putThreadEntry(updated, thread: entry.botId)
         dropThreadEntry(entry.id, thread: entry.botId)
@@ -352,7 +357,7 @@ extension BotStore {
     func resend(_ entry: Entry, to thread: WorkThread) {
         guard !retired else { return }
         guard let nonce = entry.data.clientNonce, Entry.localId(nonce) == entry.id else {
-            guard entry.data.clientNonce.flatMap({ recalledThreadSends[$0] }) == nil,
+            guard !ownsEditedSend(entry),
                   let files = filesForRetry(entry) else { return }
             return send(entry.data.text ?? "", to: thread, files: files)
         }

@@ -22,6 +22,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 電腦從備份還原後，App 會重新載入 Bot 清單與聊天紀錄，並保留草稿。尚未確認送出的 thread 訊息即使被移除，仍可連同附件重送。
 - 電腦從備份還原後，App 重新連線時，資料庫會顯示還原的 Artifact 標題。
 - 編輯排隊中的 thread 訊息只會帶回一份草稿與附件，短暫斷線後重新連上同一台電腦也不會遺失。電腦版本過舊時，原訊息會繼續排隊，App 會提示你更新。
+- 電腦確認編輯後的 thread 訊息傳送失敗時，可以連同附件重送。
 ### en-US
 - Reorder a bot's fallbacks by touching and holding a row and dragging it; each row has its own trash button, and "In use" stays with its agent.
 - Plan threads are now held read only by the OS sandbox: the agent works with the bot's own permissions and still can't change your files, and Antigravity's plan threads save their plan again. Plan mode is offered only where the sandbox holds the agent (a Mac, Windows 11, most Linux computers; not for agents that hand work to other programs, such as Hermes and Cline), and the Plan item says why where it isn't.
@@ -37,6 +38,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - After a backup restore, the app reloads the bot list and chats and keeps your drafts. Unconfirmed thread messages and files stay available to retry even if the message was removed on the computer.
 - After a backup restore, the Library shows the restored artifact titles when the app reconnects.
 - Editing a queued thread message brings its text and files back as one draft, even after a brief reconnect. If the computer needs an update, the original message stays queued.
+- Resend an edited thread message with its files once the computer confirms it failed.
 
 ## 2.62.0
 ### zh-Hant

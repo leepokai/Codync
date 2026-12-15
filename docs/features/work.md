@@ -309,6 +309,11 @@ chat's own queue: nothing here is a second copy of it.
   selected edit without sending anything.
   On the phones, a successful reply can fill the original draft after a stream reconnect, once the new stream
   confirms the same host and mirror. The app does not ask a second time or fill from a reply predating a restore or replacement.
+  On iPhone and Android, an explicit **Resend** of an edit starts a new send only if the accepted thread confirms a failed
+  or removed entry. If delivery is uncertain, the retry keeps its message ID. If a restore brings back a queued or sent copy
+  from an earlier attempt, the app settles the edit from that copy without sending it again.
+  The Host returns the failed row for its nonce; that does not prove the agent did no work before the failure.
+  Failed plan feedback remains inconclusive while its task can still hand it to a fallback.
   The terminal keeps the queue entry's identity with an Edit draft. After a backup restore, Enter first checks
   the original thread on the same computer. If the original is queued again, the host takes that exact entry back
   before the draft can send. If it was sent or cannot be confirmed, the draft stays in the composer without sending.

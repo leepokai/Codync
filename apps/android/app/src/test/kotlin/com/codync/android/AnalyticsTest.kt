@@ -71,6 +71,8 @@ class AnalyticsTest {
         assertEquals("{}", json(AnalyticsEvent.RestoredThreadDraftDeliveryBlocked))
         assertEquals("thread_resend_after_removal", AnalyticsEvent.ThreadResendAfterRemoval.name)
         assertEquals("{}", json(AnalyticsEvent.ThreadResendAfterRemoval))
+        assertEquals("thread_edit_resend_after_failure", AnalyticsEvent.ThreadEditResendAfterFailure.name)
+        assertEquals("{}", json(AnalyticsEvent.ThreadEditResendAfterFailure))
         assertEquals("review_requested", AnalyticsEvent.ReviewRequested(5).name)
         assertEquals("""{"prompts":5,"policy":"v2"}""", json(AnalyticsEvent.ReviewRequested(5)))
         assertEquals("review_request_failed", AnalyticsEvent.ReviewRequestFailed(ReviewFailure.NoPlayStore).name)

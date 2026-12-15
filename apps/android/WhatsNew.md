@@ -11,7 +11,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ### zh-Hant
 - 備用 agent 可按住拖曳排序，每列有刪除按鈕，「使用中」會跟著 agent 移動。
 - 還原備份後顯示編輯後的訊息、核准卡片和 Artifact 標題。
-- 編輯排隊中的 thread 訊息只帶回一份草稿；電腦版本過舊時，原訊息會繼續排隊並提示更新。
+- 排隊中的 thread 訊息可編輯成一份草稿；舊版電腦會保留原訊息並提示更新。確認失敗後可重送。
 - 計畫 thread 和 /side 問題由作業系統沙箱保持唯讀，照 Bot 權限工作，請求會成為卡片。Antigravity 的計畫也能儲存。沙箱無法保護時不提供計畫模式，並說明原因。
 - 例行任務可像一般 thread 一樣傳訊息、改名、換模型或權限。
 - Antigravity 新增 Turbo（agy 官方的 --dangerously-skip-permissions）。Codync 不再代它按「允許」：Bypass permissions 的 bot 改用 Turbo，不能用的改回預設模式。
@@ -21,7 +21,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 移除訊息、還原備份或需更新 Host 時，保留待確認的訊息與附件。
 ### en-US
 - Hold and drag fallbacks. Delete per row. In use follows the agent.
-- Restored edits, approvals and artifact titles. Keep pending text/files on removal, restore or update.
+- Restore edits, approvals and artifact titles. Keep pending files and text; resend edits after confirmed failure.
 - Queued thread edits restore one draft and leave the message queued if the computer needs an update.
 - Plans and /side require OS isolation. Antigravity plans save.
 - Message or rename routine runs, or change model or permissions.

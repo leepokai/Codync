@@ -18,6 +18,21 @@ extension BotStore {
         persistComposerFiles()
     }
 
+    func saveOutboxFiles(_ files: [OutgoingFile]) async throws {
+        let folder = draftFilesFolder
+        try await Task.detached(priority: .utility) {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            for file in files where !file.uploaded {
+                try file.data.write(to: folder.appending(path: file.id.uuidString), options: .atomic)
+            }
+        }.value
+    }
+
+    func setOutboxFiles(_ files: [OutgoingFile], for key: String) {
+        composerFiles[key] = files.isEmpty ? nil : files
+        persistComposerFiles()
+    }
+
     /// `files` join draft `key` (`first`: before those there); their copies are written off the main thread.
     func addComposerFiles(_ files: [OutgoingFile], for key: String, first: Bool = false) {
         guard !retired, !files.isEmpty else { return }

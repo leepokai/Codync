@@ -1,6 +1,7 @@
 package com.codync.android
 
 import com.codync.android.core.Attachment
+import com.codync.android.core.Entry
 import com.codync.android.core.HostFiles
 import com.codync.android.core.PendingSend
 import com.codync.android.core.SendStatus
@@ -36,13 +37,13 @@ internal fun AppState.matchesThreadSendTarget(target: ThreadDraftTarget): Boolea
     threadRetrySync() != null && threadDraftTarget(target.botId, target.taskId, target.threadId) == target
 
 internal fun AppState.restoringUnsentThreadRetry(taskId: String, fresh: PendingSend, original: PendingSend,
-    saved: ComposerDraft, sync: ThreadRetrySync, removal: ThreadSendEvidence.Removed): AppState {
+    saved: ComposerDraft, sync: ThreadRetrySync, removal: ThreadSendEvidence.Removed?): AppState {
     val sends = threadSends[taskId].orEmpty()
     if (fresh !in sends) return this
     val evidence = threadSendEvidence - fresh.nonce
     return copy(threadSends = threadSends + (taskId to sends.map { if (it == fresh) original else it }),
         drafts = drafts - threadAttemptKey(fresh.nonce) + (saved.botId to saved),
-        threadSendEvidence = if (threadRetrySync() == sync) evidence + (original.nonce to removal) else evidence)
+        threadSendEvidence = if (threadRetrySync() == sync && removal != null) evidence + (original.nonce to removal) else evidence)
 }
 
 internal fun AppState.deletingBotThreadAttempts(computerId: String, hostId: String, botId: String): AppState =
@@ -58,6 +59,17 @@ internal fun AppState.visibleThreadSends(botId: String, taskId: String, threadId
         send.botId == botId && send.expectedThreadId == threadId &&
             threadAttempt(send.nonce)?.threadSendTarget?.let(::matchesThreadSendTarget) != false
     }
+
+internal fun AppState.visibleThreadEntries(botId: String, taskId: String, threadId: String?): List<Entry> {
+    val entries = threadEntries[threadId].orEmpty()
+    val edits = visibleThreadSends(botId, taskId, threadId).mapNotNull { threadAttempt(it.nonce) }
+    return if (edits.isEmpty()) entries else entries.filterNot { row ->
+        row.botId == threadId && row.kind == "user" && row.status == "failed" && edits.any {
+            val nonce = row.clientNonce
+            nonce != null && (nonce == it.nonce || nonce in it.priorThreadSends)
+        }
+    }
+}
 
 internal data class MovedThreadEditScope(val replacement: ThreadDraftTarget, val sync: ThreadRetrySync)
 

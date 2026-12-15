@@ -72,6 +72,7 @@ internal sealed class AnalyticsEvent(val name: String) {
     data object ThreadEditOlderHostSettledPendingSend : AnalyticsEvent("thread_edit_older_host_settled_pending_send")
     data object RestoredThreadDraftDeliveryBlocked : AnalyticsEvent("restored_thread_draft_delivery_blocked")
     data object ThreadResendAfterRemoval : AnalyticsEvent("thread_resend_after_removal")
+    data object ThreadEditResendAfterFailure : AnalyticsEvent("thread_edit_resend_after_failure")
     data object ThreadHistoryAheadOfHello : AnalyticsEvent("thread_history_ahead_of_hello")
     /** A computer turned this app's channel version away (iOS `channelVersionRefused`): which side has to update. */
     data class ChannelVersionRefused(val needs: UpdateSide) : AnalyticsEvent("channel_version_refused") {

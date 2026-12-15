@@ -817,6 +817,63 @@ class RestoredHistoryTest {
             }
         }
 
+    @Test fun confirmedFailedEditRetryPersistsFreshNonceAndChecksTheOldReceiptBeforeAnotherWrite() =
+        withStore(query = { page() }, head = 310, chatOpen = false) {
+            val (task, original, draft) = restoredQueuedDraft()
+            withHistoryStream(308, 0) {
+                val sync = requireNotNull(state.first { it.threadRetrySync() != null }.threadRetrySync())
+                val held = draft.copy(threadRecalls = draft.threadRecalls.map { it.copy(checkedOn = sync) }).asThreadAttempt(40)
+                updateDraft(held)
+                mutableState.update { it.restoringThreadAttempts().retryingThreadSend(task.id, held.nonce) }
+                val failed = original.copy(id = "failed-edit", seq = 34, rev = 308, data = buildJsonObject {
+                    put("clientNonce", held.nonce); put("status", "failed")
+                })
+                finishThreadDelivery(task.id, ThreadSendOutcome.Sent(failed), held.nonce, sync.epoch)
+                var crashCopy: ComposerDraft? = null
+                val link = ThreadDraftLink(sync, { true }) { method, _, payload ->
+                    when (method) {
+                        "threadEntries" -> { payload(); page(failed) }
+                        "sendToExpectedThread" -> {
+                            val replacement = withContext(Dispatchers.IO) { requireNotNull(draftBook).read().single() }
+                            val request = payload().jsonObject
+                            assertEquals(replacement.nonce, request.text("clientNonce"))
+                            assertEquals(original.botId, request.text("expectedThreadId"))
+                            crashCopy = replacement
+                            throw IOException("Reply lost")
+                        }
+                        else -> error("Unexpected call: $method")
+                    }
+                }
+                retryThreadSend(task.id, state.value.threadSends.getValue(task.id).single()) { link }
+                actions[threadDraftSendKey(draft.botId)]?.join()
+                val replacement = requireNotNull(crashCopy)
+                assertTrue(replacement.nonce != held.nonce)
+                assertEquals(mapOf(held.nonce to failed.id), replacement.priorThreadSends)
+                assertEquals(held.files, replacement.files)
+                val calls = mutableListOf<String>()
+                val restored = failed.copy(rev = 307, data = buildJsonObject {
+                    put("clientNonce", held.nonce); put("status", "queued")
+                })
+                val recovery = ThreadDraftLink(sync, { true }) { method, _, payload ->
+                    calls += method
+                    val request = payload().jsonObject
+                    when (method) {
+                        "threadEntries" -> page()
+                        "history" -> {
+                            assertEquals(failed.id, request.text("entryId"))
+                            assertEquals(original.botId, request.text("botId"))
+                            page(restored)
+                        }
+                        else -> error("Recovered edits must not write: $method")
+                    }
+                }
+                retryThreadSend(task.id, state.value.threadSends.getValue(task.id).single()) { recovery }
+                actions[threadDraftSendKey(draft.botId)]?.join()
+                assertEquals(listOf("threadEntries", "history"), calls)
+                assertNull(state.value.threadSends[task.id])
+            }
+        }
+
     @Test fun aThreadLoadOnAReplacedAcceptedStreamOffersRetryWithoutApplyingItsReceipt() =
         withStore(query = { page() }, head = 310, chatOpen = false) {
             val (task, original, draft) = restoredQueuedDraft()

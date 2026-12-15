@@ -122,6 +122,7 @@ Use the iPhone and Android fix commits in the insight descriptions.
 | Fixed in 2.63.0: Delivered edit appeared failed after relaunch | `thread_edit_outbox_receipt_recovered` on iPhone, `thread_edit_send_recovered_after_reconnect` on Android | The current accepted Host confirms the original send and its local retry copy is cleared. |
 | Fixed in 2.63.0: A moved task hid its saved edit | `moved_thread_edit_opened` | On iPhone, Android and desktop, the user opens a saved edit from the replacement thread. |
 | Fixed in 2.63.0: Refused Edit left a message sending | `thread_edit_older_host_settled_pending_send` | Android clears the held local send after an older Host refuses Edit and the matching receipt is still valid. |
+| Fixed in 2.63.0: Resend kept returning a failed edit | `thread_edit_resend_after_failure` | An explicit iPhone or Android retry uses a new message ID after confirming the prior send failed. |
 
 These events use standard analytics properties. The insights still need to be published to the project dashboard.
 

@@ -126,9 +126,10 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   but the dispatcher cannot assign the next task to that thread until replay is over. The actor doesn't release the
   link or start another prompt during replay. When idle at the boundary, it handles the live frames already in its
   inbox before returning to the dispatcher and the event loop. The actor saves each completed live reply before
-  handling the next start. The actor limits live catch-up during adoption. It processes the remaining snapshot
-  alongside commands and timer ticks on the same link. A later reply can supply the task's report. A reply still
-  running keeps the link and the user's message waits behind it.
+  handling the next start. The actor limits live catch-up during adoption. After the first batch it processes
+  one frame at a time alongside commands and timer ticks. It renews the bounded batch if more frames are already
+  queued on that same link, including replies that arrived while it was saving the last frame. A later reply can
+  supply the task's report. A reply still running keeps the link and the user's message waits behind it.
 - A turn the user stopped as the host stops loses its in-flight mark, shim or not, so no host resumes what the user
   stopped (`leave_running`).
 - Messages the user queued behind a turn stay `queued` across the restart: once the actors run, the next host hands
@@ -148,7 +149,9 @@ listening before a call fails (`mcp::host_call`), so a tool call made during the
 `turn_kept` (analytics) counts each agent left (`left`), taken over (`adopted`) or not (`failed`, with why in `error`:
 an `Unkept` or `shim::Tie` name, see [analytics events](../reference/analytics-events.md)), with `idle` for an agent no
 turn ran on (on `left`, `adopted`, and a `failed` as the host stopped) and `task: working` for a thread that stopped
-with the host while its task still worked, and a host whose bots' agents run without shims (`unavailable`).
+with the host while its task still worked, and a host whose bots' agents run without shims (`unavailable`). The
+adoption is reported once, with the recovery flags observed by the time the handoff drains or ends. A replacement
+link's replies don't count toward it.
 
 `codync-host uninstall` stops every kept agent. `codync-host stop` doesn't: an update stops the host that way, so a
 bot's agent goes on until a host is back, or for `UNATTENDED` after it.

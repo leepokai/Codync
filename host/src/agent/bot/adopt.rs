@@ -7,7 +7,7 @@ use super::updates::Answer as CardAnswer;
 use super::{Actor, Conn, Done, HostTurn, Inflight, Seg, TurnRelease};
 use crate::agent::shim::{self, Keeping, Kept, OpenSeg, ReplayRecovery, Tie, Unkept};
 use crate::chat::work;
-use crate::hub::BotStatus;
+use crate::hub::{BotStatus, Hub};
 use crate::store::{Lane, now_ms};
 use codync_agent::acp::{Acp, Answer, Attached, Incoming, StopReason};
 use codync_agent::events::{Event, TaskChange, TaskKind, Update};
@@ -52,13 +52,40 @@ struct KeptTurns {
 pub(super) struct KeptLive {
     link: Weak<Acp>,
     left: usize,
+    handoff: KeptHandoff,
+}
+
+struct KeptHandoff {
+    idle: bool,
+    backend: String,
     dispatch: Option<work::ReplayDispatch>,
     turns: KeptTurns,
+}
+
+impl KeptHandoff {
+    fn report(&self, hub: &Hub, deferred: bool) {
+        let replay = ReplayRecovery { task_dispatch_deferred_by_replay: deferred, ..self.turns.recovery };
+        shim::report(hub, Keeping::Adopted { idle: self.idle, replay }, Some(&self.backend));
+    }
+
+    fn resume(mut self, hub: &Hub) -> Option<TurnRelease> {
+        let deferred = self.dispatch.take().is_some_and(work::ReplayDispatch::resume);
+        self.report(hub, deferred);
+        self.turns.release
+    }
 }
 
 impl KeptLive {
     fn on_link(&self, conn: Option<&Conn>) -> bool {
         conn.is_some_and(|conn| self.link.ptr_eq(&Arc::downgrade(&conn.acp)))
+    }
+
+    fn rearm(&mut self, conn: Option<&Conn>) -> bool {
+        let Some(conn) = conn.filter(|conn| self.on_link(Some(conn))) else { return false };
+        if self.left == 0 {
+            self.left = conn.rx.len().min(LIVE_HANDOFF_BATCH);
+        }
+        self.left > 0
     }
 }
 
@@ -66,15 +93,12 @@ impl Actor {
     /// The previous host stopped mid-turn in `lane`: takes over the turn it left running in `kept`, or resumes it.
     pub(super) async fn take_over(&mut self, lane: Lane, kept: Option<Kept>, done_tx: &mpsc::UnboundedSender<Done>) {
         let Some(kept) = kept else { return self.resume_interrupted(lane, done_tx).await };
-        match self.adopt_turn(&lane, &kept, done_tx).await {
-            Ok(replay) => self.report_kept(Keeping::Adopted { idle: false, replay }),
-            Err(why) => {
-                tracing::warn!(bot = %self.cfg.id, ?why, "couldn't take over a kept turn");
-                self.drop_kept(&kept, why).await;
-                // An old turn is resumed only as any cut-off turn would be.
-                if super::inflight::resumable(&self.hub.store, &self.cfg.id) {
-                    self.resume_interrupted(lane, done_tx).await;
-                }
+        if let Err(why) = self.adopt_turn(&lane, &kept, done_tx).await {
+            tracing::warn!(bot = %self.cfg.id, ?why, "couldn't take over a kept turn");
+            self.drop_kept(&kept, why).await;
+            // An old turn is resumed only as any cut-off turn would be.
+            if super::inflight::resumable(&self.hub.store, &self.cfg.id) {
+                self.resume_interrupted(lane, done_tx).await;
             }
         }
     }
@@ -82,16 +106,13 @@ impl Actor {
     /// The last host left the bot's agent idle: it is the bot's again, with what it runs in the background; or, when it
     /// can't be, stopped.
     pub(super) async fn take_idle(&mut self, kept: &Kept) {
-        match self.adopt_idle(kept).await {
-            Ok(replay) => shim::report(&self.hub, Keeping::Adopted { idle: true, replay }, Some(&kept.backend)),
-            Err(why) => {
-                tracing::warn!(bot = %self.cfg.id, ?why, "couldn't take over a kept agent");
-                self.drop_kept(kept, why).await;
-            }
+        if let Err(why) = self.adopt_idle(kept).await {
+            tracing::warn!(bot = %self.cfg.id, ?why, "couldn't take over a kept agent");
+            self.drop_kept(kept, why).await;
         }
     }
 
-    async fn adopt_idle(&mut self, kept: &Kept) -> Result<ReplayRecovery, Unkept> {
+    async fn adopt_idle(&mut self, kept: &Kept) -> Result<(), Unkept> {
         if kept.backend != self.cfg.backend {
             return Err(Unkept::AgentChanged);
         }
@@ -101,7 +122,8 @@ impl Actor {
         let Attached { acp, inbox, .. } = attach(kept, None, &self.cfg.id).await?;
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
         self.asked_again(&kept.cards);
-        Ok(self.apply_kept_replay().await)
+        self.apply_kept_replay(kept).await;
+        Ok(())
     }
 
     /// Stops the agent of a turn the last host left running, which isn't taken over: `why`.
@@ -116,7 +138,7 @@ impl Actor {
         lane: &Lane,
         kept: &Kept,
         done_tx: &mpsc::UnboundedSender<Done>,
-    ) -> Result<ReplayRecovery, Unkept> {
+    ) -> Result<(), Unkept> {
         if kept.backend != self.cfg.backend {
             return Err(Unkept::AgentChanged);
         }
@@ -129,47 +151,42 @@ impl Actor {
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
         self.restore_turn(lane, kept, (prompt, turn), &marked);
         self.asked_again(&kept.cards);
-        let replay = self.apply_kept_replay().await;
+        self.apply_kept_replay(kept).await;
         await_answer(answer, done_tx);
-        Ok(replay)
+        Ok(())
     }
 
-    async fn apply_kept_replay(&mut self) -> ReplayRecovery {
-        let dispatch = work::hold_replay_dispatch(&self.hub, &self.cfg);
-        let mut turns = KeptTurns::default();
-        self.apply_kept_frames(KeptFrames::Replay, &mut turns).await;
-        if self.finish_kept_failure(&mut turns).await {
-            return self.resume_after_kept_frames(turns, dispatch, true).await;
+    async fn apply_kept_replay(&mut self, kept: &Kept) {
+        let mut handoff = KeptHandoff {
+            idle: kept.prompt.is_none(),
+            backend: kept.backend.clone(),
+            dispatch: work::hold_replay_dispatch(&self.hub, &self.cfg),
+            turns: KeptTurns::default(),
+        };
+        self.apply_kept_frames(KeptFrames::Replay, &mut handoff.turns).await;
+        if self.finish_kept_failure(&mut handoff.turns).await {
+            return self.resume_after_kept_frames(handoff, true).await;
         }
-        let left = self.apply_buffered_live(&mut turns).await;
+        let left = self.apply_buffered_live(&mut handoff.turns).await.min(LIVE_HANDOFF_BATCH);
         if left > 0
             && let Some(conn) = &self.conn
         {
-            turns.recovery.task_dispatch_deferred_by_replay =
-                dispatch.as_ref().is_some_and(work::ReplayDispatch::deferred);
-            let recovery = turns.recovery;
-            self.kept_live = Some(KeptLive { link: Arc::downgrade(&conn.acp), left, dispatch, turns });
-            return recovery;
+            self.kept_live = Some(KeptLive { link: Arc::downgrade(&conn.acp), left, handoff });
+            return;
         }
-        let fell_back = self.finish_kept_failure(&mut turns).await;
-        self.resume_after_kept_frames(turns, dispatch, fell_back).await
+        let fell_back = self.finish_kept_failure(&mut handoff.turns).await;
+        self.resume_after_kept_frames(handoff, fell_back).await;
     }
 
-    async fn resume_after_kept_frames(
-        &mut self,
-        mut turns: KeptTurns,
-        dispatch: Option<work::ReplayDispatch>,
-        fell_back: bool,
-    ) -> ReplayRecovery {
-        turns.recovery.task_dispatch_deferred_by_replay = dispatch.is_some_and(work::ReplayDispatch::resume);
+    async fn resume_after_kept_frames(&mut self, handoff: KeptHandoff, fell_back: bool) {
+        let release = handoff.resume(&self.hub);
         if !fell_back
-            && let Some(release) = turns.release
+            && let Some(release) = release
             && self.can_release_kept_turn()
             && self.conn.as_ref().is_none_or(|conn| conn.rx.is_empty())
         {
             self.release_finished_turn(release).await;
         }
-        turns.recovery
     }
 
     // Save each completed turn before reading the following frame.
@@ -252,38 +269,39 @@ impl Actor {
     pub(super) fn discard_kept_live_on_old_link(&mut self) -> bool {
         let conn = self.conn.as_ref();
         let Some(kept) = self.kept_live.take_if(|kept| !kept.on_link(conn)) else { return false };
-        if let Some(dispatch) = kept.dispatch {
-            dispatch.resume();
-        }
+        kept.handoff.resume(&self.hub);
         true
     }
 
     pub(super) async fn receive_live(&mut self, inc: Option<Incoming>, done_tx: &mpsc::UnboundedSender<Done>) {
+        let discarded = self.discard_kept_live_on_old_link();
         let Some(mut kept) = self.kept_live.take() else {
             self.on_incoming(inc).await;
+            if discarded {
+                self.next_in_queue(done_tx).await;
+            }
             return;
         };
-        let Some(inc) = inc else {
+        if let Some(inc) = inc {
+            self.apply_kept_frames(KeptFrames::One(Some(inc)), &mut kept.handoff.turns).await;
+            kept.left -= 1;
+        } else {
             self.on_incoming(None).await;
-            let fell_back = self.finish_kept_failure(&mut kept.turns).await;
-            self.resume_after_kept_frames(kept.turns, kept.dispatch, fell_back).await;
-            self.next_in_queue(done_tx).await;
+        }
+        // Saving the last frame can yield to the reader. Recheck before releasing the queue.
+        if kept.rearm(self.conn.as_ref()) {
+            self.kept_live = Some(kept);
             return;
-        };
-        self.apply_kept_frames(KeptFrames::One(Some(inc)), &mut kept.turns).await;
-        kept.left -= 1;
-        if kept.on_link(self.conn.as_ref()) {
-            if kept.left > 0 {
+        }
+        if self.conn.is_none() || kept.on_link(self.conn.as_ref()) {
+            let fell_back = self.finish_kept_failure(&mut kept.handoff.turns).await;
+            if !fell_back && kept.rearm(self.conn.as_ref()) {
                 self.kept_live = Some(kept);
                 return;
             }
-            let fell_back = self.finish_kept_failure(&mut kept.turns).await;
-            self.resume_after_kept_frames(kept.turns, kept.dispatch, fell_back).await;
-        } else if self.conn.is_none() {
-            let fell_back = self.finish_kept_failure(&mut kept.turns).await;
-            self.resume_after_kept_frames(kept.turns, kept.dispatch, fell_back).await;
-        } else if let Some(dispatch) = kept.dispatch {
-            dispatch.resume();
+            self.resume_after_kept_frames(kept.handoff, fell_back).await;
+        } else {
+            kept.handoff.resume(&self.hub);
         }
         self.next_in_queue(done_tx).await;
     }
@@ -392,6 +410,9 @@ impl Actor {
     /// (with what it runs in the background), when nothing tying it to this process is lost. Whether it did; if not,
     /// the agent is stopped as before, and why is logged and reported (`turn_kept` `failed`).
     pub(super) async fn leave_running(&mut self) -> bool {
+        if let Some(KeptLive { handoff, .. }) = self.kept_live.take() {
+            handoff.report(&self.hub, handoff.dispatch.as_ref().is_some_and(work::ReplayDispatch::deferred));
+        }
         if self.turn.is_some() && (self.stop_requested || self.cancel_deadline.is_some()) {
             // What the user stopped (or a rewind did) ends with this host, whether its agent runs in a shim or not:
             // the next one doesn't resume it.
@@ -877,7 +898,7 @@ mod tests {
         assert_eq!(task["status"], "done", "{task}");
         assert_eq!(task["result"], expected, "{task}");
         let events = hub.analytics.take_events();
-        assert_idle_adoption(&events, queued, true);
+        assert_idle_adoption(&events, queued, true, false);
         let finished_before_adoption = events
             .iter()
             .take_while(|event| event["event"] != "turn_kept")
@@ -895,7 +916,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn thread_tasks(hub: &crate::hub::Hub) -> Vec<Value> {
+    fn thread_tasks(hub: &Hub) -> Vec<Value> {
         serde_json::from_str(&hub.store.kv_get("work.owner").unwrap()).unwrap()
     }
 
@@ -907,7 +928,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn assert_final_replies(hub: &crate::hub::Hub, replies: &[&str]) -> i64 {
+    fn assert_final_replies(hub: &Hub, replies: &[&str]) -> i64 {
         let history = hub.store.history("thread", i64::MAX, 20).unwrap();
         let finals: Vec<_> = history.iter().filter(|e| e.kind == "agent" && e.data["final"] == true).collect();
         assert_eq!(finals.iter().map(|e| e.data["text"].as_str().unwrap()).collect::<Vec<_>>(), replies);
@@ -938,7 +959,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn assert_idle_adoption(events: &[Value], recovered: bool, deferred: bool) {
+    fn assert_idle_adoption(events: &[Value], recovered: bool, deferred: bool, buffered: bool) {
         let mut kept = events.iter().filter(|event| event["event"] == "turn_kept");
         let mut expected = json!({"outcome": "adopted", "idle": true, "backend": "antigravity"});
         if recovered {
@@ -946,6 +967,9 @@ mod tests {
         }
         if deferred {
             expected["task_dispatch_deferred_by_replay"] = true.into();
+        }
+        if buffered {
+            expected["buffered_live_reply_preserved"] = true.into();
         }
         crate::analytics::assert_event_properties(kept.next().unwrap(), &expected);
         assert!(kept.next().is_none());
@@ -998,11 +1022,13 @@ mod tests {
         assert_eq!(inbox.len(), 4);
         actor.restore_conn(Conn::new(acp.clone(), inbox, kept.init.clone(), &kept.command), &kept);
 
-        let recovered = tokio::time::timeout(Duration::from_secs(5), Box::pin(actor.apply_kept_replay()))
+        tokio::time::timeout(Duration::from_secs(5), Box::pin(actor.apply_kept_replay(&kept)))
             .await
             .expect("adoption must not wait for the live turn to finish");
-        assert!(recovered.reply_finished_before_queued_send);
-        assert!(recovered.buffered_live_reply_preserved);
+        let events = hub.analytics.take_events();
+        let props = &events.iter().find(|event| event["event"] == "turn_kept").unwrap()["properties"];
+        assert_eq!(props["reply_finished_before_queued_send"], true);
+        assert_eq!(props["buffered_live_reply_preserved"], true);
         assert_final_replies(&hub, &[FIRST_REPLY]);
         assert!(actor.agent_turn.is_some(), "the live start ran as a normal turn, not as replay");
         assert!(Arc::ptr_eq(&actor.conn.as_ref().unwrap().acp, &acp), "the shim link stayed in use");
@@ -1046,19 +1072,47 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn stop_can_run_before_a_kept_live_backlog_is_consumed() {
-        Box::pin(kept_live_backlog(true)).await;
+        Box::pin(kept_live_backlog(BacklogEnd::Stop)).await;
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn unread_kept_live_replies_finish_separately_after_adoption() {
-        Box::pin(kept_live_backlog(false)).await;
+        Box::pin(kept_live_backlog(BacklogEnd::Drain)).await;
     }
 
     #[cfg(unix)]
-    async fn kept_live_backlog(stop: bool) {
+    #[tokio::test]
+    async fn a_reply_arriving_on_the_last_live_frame_waits_ahead_of_the_queue() {
+        Box::pin(kept_live_backlog(BacklogEnd::LateReply)).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn closing_a_kept_link_reports_the_handoff_once() {
+        Box::pin(kept_live_backlog(BacklogEnd::Close)).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_replacement_links_reply_does_not_count_as_kept() {
+        Box::pin(kept_live_backlog(BacklogEnd::Replace)).await;
+    }
+
+    #[cfg(unix)]
+    enum BacklogEnd {
+        Stop,
+        Close,
+        Replace,
+        Drain,
+        LateReply,
+    }
+
+    #[cfg(unix)]
+    async fn kept_live_backlog(end: BacklogEnd) {
         use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
         use crate::chat::calls::context::tests::{bot, hub};
+        use crate::chat::messages;
         use codync_network::Access;
 
         crate::agent::init_runtime();
@@ -1068,52 +1122,146 @@ mod tests {
         hub.store.save_bot(&bot("owner", "Owner", &dir.to_string_lossy())).unwrap();
         hub.store.save_bot(&cfg).unwrap();
         work::put_working_for_test(&hub.store, "owner", &cfg.id);
+        let mut requests = hub.attach_bot_for_test(&cfg.id);
+        let late = matches!(end, BacklogEnd::LateReply);
+        let message = late.then(|| messages::post(&hub, &cfg, json!({"text": "next question"})).unwrap());
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
         let actor = &mut fixture.actor;
         actor.session_id = Some(SID.into());
-        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
         actor.done_tx = Some(done_tx.clone());
 
         let socket = dir.join("a.sock");
         let listener = UnixListener::bind(&socket).unwrap();
-        let kept: Kept = serde_json::from_value(json!({
+        let mut kept: Kept = serde_json::from_value(json!({
             "socket": socket, "ack": 3, "session": SID, "backend": actor.cfg.backend, "command": "fixture",
             "init": {"agentCapabilities": {"loadSession": true},
                 "_meta": {"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}}}, "tools": {}, "sent": [],
         }))
         .unwrap();
-        let mut frames = Vec::from(reply_frames(4, "first", FIRST_REPLY));
-        for seq in 7..72 {
+        let (mut frames, commands_at) =
+            if late { (Vec::new(), 4) } else { (Vec::from(reply_frames(4, "first", FIRST_REPLY)), 7) };
+        for seq in commands_at..commands_at + 65 {
             frames.push(session_update(
                 seq,
                 SID,
                 &json!({"sessionUpdate": "available_commands_update", "availableCommands": []}),
             ));
         }
-        frames.extend(reply_frames(72, "second", SECOND_REPLY));
+        if late {
+            kept.init.as_object_mut().unwrap().remove("_meta");
+            frames.extend(reply_frames(69, "first", FIRST_REPLY));
+        } else if !matches!(end, BacklogEnd::Close) {
+            frames.extend(reply_frames(72, "second", SECOND_REPLY));
+        }
         let shim = tokio::spawn(buffered_live_shim(listener, [], frames, None));
-        let Attached { acp, inbox, .. } = attach(&kept, None, "thread").await.unwrap();
+        let Attached { acp, mut inbox, .. } = attach(&kept, None, "thread").await.unwrap();
         tokio::time::timeout(Duration::from_secs(5), acp.request("test/barrier", json!({}))).await.unwrap().unwrap();
+        let delayed = late.then(|| {
+            let (sender, delayed_inbox) = mpsc::unbounded_channel();
+            while let Ok(update) = inbox.try_recv() {
+                sender.send(update).unwrap();
+            }
+            inbox = delayed_inbox;
+            sender
+        });
         actor.restore_conn(Conn::new(acp.clone(), inbox, kept.init.clone(), &kept.command), &kept);
 
-        Box::pin(actor.apply_kept_replay()).await;
+        Box::pin(actor.apply_kept_replay(&kept)).await;
         let conn = actor.conn.as_ref().expect("the unread backlog must keep its connection");
         assert!(Arc::ptr_eq(&conn.acp, &acp) && !conn.rx.is_empty());
-        assert_final_replies(&hub, &[FIRST_REPLY]);
+        assert!(work::defer_replay_dispatch(&hub, "thread"), "dispatch is still held after the first batch");
 
-        if stop {
-            assert!(actor.on_cmd(super::super::Cmd::Stop, &done_tx).await);
-            assert!(actor.conn.is_none());
-        } else {
-            while let Some(inc) = actor.conn.as_mut().and_then(|conn| conn.rx.try_recv().ok()) {
+        if let Some(message) = message {
+            assert!(actor.on_cmd(requests.try_recv().unwrap(), &done_tx).await);
+            while actor.conn.as_ref().unwrap().rx.len() > 1 {
+                let inc = actor.conn.as_mut().unwrap().rx.try_recv().unwrap();
                 actor.receive_live(Some(inc), &done_tx).await;
             }
+            Box::pin(deliver_while_saving(actor, &done_tx, delayed.unwrap())).await;
+            assert_final_replies(&hub, &[FIRST_REPLY]);
+            assert_eq!(hub.store.entry(&message.id).unwrap().data["status"], "queued");
+            assert!(work::replay_holds_dispatch(&hub, "thread"));
+            assert!(Arc::ptr_eq(&actor.conn.as_ref().unwrap().acp, &acp));
+            assert_eq!(actor.conn.as_ref().unwrap().rx.len(), 3, "the actor can run other duties before reading more");
+            drain_live_inbox(actor, &done_tx).await;
             assert_final_replies(&hub, &[FIRST_REPLY, SECOND_REPLY]);
-            assert!(!work::replay_holds_dispatch(&hub, "thread"));
-            actor.kill_agent().await;
+            assert_eq!(hub.store.entry(&message.id).unwrap().data["status"], "sent", "the drain releases the queue");
+            let done = tokio::time::timeout(Duration::from_secs(5), done_rx.recv()).await.unwrap().unwrap();
+            actor.turn_ended(done, &done_tx).await;
+            assert_eq!(thread_tasks(&hub)[0]["result"], "done");
+        } else {
+            assert_final_replies(&hub, &[FIRST_REPLY]);
+            match end {
+                BacklogEnd::Stop => {
+                    assert!(actor.on_cmd(super::super::Cmd::Stop, &done_tx).await);
+                    assert!(actor.conn.is_none());
+                    assert!(actor.discard_kept_live_on_old_link());
+                    assert_final_replies(&hub, &[FIRST_REPLY]);
+                }
+                BacklogEnd::Close => {
+                    acp.kill().await;
+                    drain_live_inbox(actor, &done_tx).await;
+                    assert!(actor.conn.is_none());
+                    assert_final_replies(&hub, &[FIRST_REPLY]);
+                }
+                BacklogEnd::Replace => {
+                    actor.kill_agent().await;
+                    actor.cfg.backend = "claude".into();
+                    let (replacement, rx) = Acp::spawn("cat", &actor.cfg.cwd, &[]).expect("start a different link");
+                    actor.conn = Some(Conn::new(replacement, rx, kept.init.clone(), "cat"));
+                    let [started, ..] = reply_frames(80, "unrelated", "Not an adopted reply");
+                    actor.receive_live(Some(incoming_update(&started)), &done_tx).await;
+                    assert!(actor.agent_turn.is_some(), "the replacement's reply starts normally");
+                }
+                BacklogEnd::Drain => {
+                    drain_live_inbox(actor, &done_tx).await;
+                    assert_final_replies(&hub, &[FIRST_REPLY, SECOND_REPLY]);
+                }
+                BacklogEnd::LateReply => unreachable!("this case has a queued message"),
+            }
         }
+        assert!(!work::replay_holds_dispatch(&hub, "thread"));
+        actor.kill_agent().await;
         tokio::time::timeout(Duration::from_secs(5), shim).await.unwrap().unwrap();
         std::fs::remove_dir_all(dir).unwrap();
+        let events = hub.analytics.take_events();
+        assert_idle_adoption(&events, false, true, matches!(end, BacklogEnd::Drain | BacklogEnd::LateReply));
+    }
+
+    #[cfg(unix)]
+    async fn drain_live_inbox(actor: &mut Actor, done_tx: &mpsc::UnboundedSender<Done>) {
+        while let Some(inc) = actor.conn.as_mut().and_then(|conn| conn.rx.try_recv().ok()) {
+            actor.receive_live(Some(inc), done_tx).await;
+        }
+    }
+
+    #[cfg(unix)]
+    fn incoming_update(frame: &Value) -> Incoming {
+        let line: Value = serde_json::from_str(frame["line"].as_str().unwrap()).unwrap();
+        Incoming::Update(Update::parse(&line["params"]))
+    }
+
+    #[cfg(unix)]
+    async fn deliver_while_saving(
+        actor: &mut Actor,
+        done_tx: &mpsc::UnboundedSender<Done>,
+        delayed: mpsc::UnboundedSender<Incoming>,
+    ) {
+        use std::future::{Future, poll_fn};
+        use std::task::Poll;
+
+        let inc = actor.conn.as_mut().unwrap().rx.try_recv().unwrap();
+        let mut last = Box::pin(actor.receive_live(Some(inc), done_tx));
+        poll_fn(|cx| {
+            assert!(last.as_mut().poll(cx).is_pending(), "the last frame is saving the reply");
+            Poll::Ready(())
+        })
+        .await;
+        for frame in reply_frames(72, "second", SECOND_REPLY) {
+            delayed.send(incoming_update(&frame)).unwrap();
+        }
+        tokio::time::timeout(Duration::from_secs(5), last).await.unwrap();
     }
 
     #[cfg(unix)]
@@ -1186,7 +1334,7 @@ mod tests {
         });
         actor.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), &kept);
 
-        let mut adoption = Box::pin(actor.apply_kept_replay());
+        let mut adoption = Box::pin(actor.apply_kept_replay(&kept));
         if let Some(sender) = sender {
             poll_fn(|cx| {
                 assert!(adoption.as_mut().poll(cx).is_pending(), "the first reply is checking for detached work");
@@ -1195,17 +1343,18 @@ mod tests {
             .await;
             assert_eq!(hub.runtime("thread").status, BotStatus::Working);
             for frame in second {
-                let line: Value = serde_json::from_str(frame["line"].as_str().unwrap()).unwrap();
-                sender.send(Incoming::Update(Update::parse(&line["params"]))).unwrap();
+                sender.send(incoming_update(&frame)).unwrap();
             }
         }
-        let recovery = tokio::time::timeout(Duration::from_secs(5), adoption).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), adoption).await.unwrap();
         assert_final_replies(&hub, &["First live reply", "Second live reply"]);
         assert!(actor.turn.is_none());
         assert!(done_rx.try_recv().is_err(), "no reply was left to finish a second time");
-        assert_eq!(hub.analytics.take_events().iter().filter(|event| event["event"] == "turn_finished").count(), 2);
-        assert!(!recovery.reply_finished_before_queued_send, "the replies were live, not replayed");
-        assert_eq!(recovery.buffered_live_reply_preserved, message.is_some());
+        let events = hub.analytics.take_events();
+        assert_eq!(events.iter().filter(|event| event["event"] == "turn_finished").count(), 2);
+        let props = &events.iter().find(|event| event["event"] == "turn_kept").unwrap()["properties"];
+        assert!(props["reply_finished_before_queued_send"].is_null(), "the replies were live, not replayed");
+        assert_eq!(props["buffered_live_reply_preserved"] == true, message.is_some());
 
         if let Some(message) = message {
             assert!(actor.conn.is_none(), "the spent session released only after both replies finished");
@@ -1362,7 +1511,7 @@ mod tests {
         assert!(actor.conn.is_some(), "the kept agent was adopted");
         actor.tend_own_turn();
         assert!(requests.try_recv().is_err(), "the scheduler must see the replayed reply");
-        assert_idle_adoption(&hub.analytics.take_events(), false, false);
+        assert_idle_adoption(&hub.analytics.take_events(), false, false, false);
         assert_eq!(hub.runtime("thread").pending_report.is_some(), independent);
         assert_eq!(hub.runtime("thread").independent_reply, independent);
         assert_eq!(actor.agent_turn.is_some(), !independent);

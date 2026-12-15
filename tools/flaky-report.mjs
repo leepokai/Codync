@@ -42,7 +42,7 @@ function parseJob(log) {
     if ((m = line.match(/^\s+([✓✘])\s+\d+ (e2e\/\S+?\.ts):\d+:\d+ › (.+?)(?: \(retry #\d+\))? \([\d.]+(?:ms|s|m|h)\)$/))) note('playwright', `${m[2]} › ${m[3]}`, m[1] === '✓' ? 'passed' : 'failed')
     else if ((m = line.match(/^\[(Passed|Failed)\] (\S+) \(/))) note('maestro', m[2], m[1].toLowerCase())
     // nextest: `TRY 1 FAIL` (or TIMEOUT, SIGSEGV, …) per failed try, then `FLAKY 2/3` for one that passed in the end.
-    else if ((m = line.match(/^\s+(TRY \d+ (?!PASS)[A-Z-]+|FLAKY \d+\/\d+|PASS|TRY \d+ PASS) \[[^\]]*\] \([^)]*\) (\S+ \S+)$/))) {
+    else if ((m = line.match(/^\s+(TRY \d+ [A-Z-]+|FLAKY \d+\/\d+|PASS) \[[^\]]*\] \([^)]*\) (\S+ \S+)$/))) {
       if (m[1].startsWith('FLAKY')) note('nextest', m[2], 'failed')
       note('nextest', m[2], /PASS|FLAKY/.test(m[1]) ? 'passed' : 'failed')
     } else if ((m = line.match(/^Error in (\w+)\((?:com\.codync\.android\.)?([\w.]+)\):$/))) note('instrumented', `${m[2]}.${m[1]}`, 'failed')
@@ -52,7 +52,7 @@ function parseJob(log) {
 
 /**
  * A run attempt's logs (every job's, one after the other) → {flaky: tests that failed and then passed in their job,
- * failed: those that never passed in it, passed: those of them another attempt could need, suites: which ran to the end}.
+ * failed: those that never passed in it, passed: the others, with `instrumented: *` when that suite ran to its end}.
  */
 export function parseLog(log) {
   const flaky = new Set()
@@ -84,10 +84,11 @@ export function flakyIn(attempts) {
 /** Every flaky test of `runs` ([{url, branch, sha, date, attempts}]), the one flaky in most runs first, then the latest. */
 export function rank(runs) {
   const tests = new Map()
-  for (const { attempts, ...info } of runs) {
-    for (const [key, how] of flakyIn(attempts)) {
-      const [suite, test] = [key.slice(0, key.indexOf(': ')), key.slice(key.indexOf(': ') + 2)]
-      const t = tests.get(key) ?? { suite, test, count: 0, retry: 0, rerun: 0, failed: 0, runs: [] }
+  const flakyOf = new Map(runs.map((r) => [r, flakyIn(r.attempts)]))
+  for (const [{ attempts: _, ...info }, flaky] of flakyOf) {
+    for (const [key, how] of flaky) {
+      const colon = key.indexOf(': ')
+      const t = tests.get(key) ?? { suite: key.slice(0, colon), test: key.slice(colon + 2), count: 0, retry: 0, rerun: 0, failed: 0, runs: [] }
       t.count += 1
       t[how] += 1
       t.runs.push({ ...info, how })
@@ -95,8 +96,7 @@ export function rank(runs) {
     }
   }
   // Runs a flaky test failed for good in: the same flake hitting every try, or a change that broke it.
-  for (const { attempts } of runs) {
-    const flaky = flakyIn(attempts)
+  for (const [{ attempts }, flaky] of flakyOf) {
     for (const key of new Set(attempts.flatMap((a) => a?.failed ?? []))) if (tests.has(key) && !flaky.has(key)) tests.get(key).failed += 1
   }
   for (const t of tests.values()) t.runs.sort((a, b) => b.date.localeCompare(a.date))

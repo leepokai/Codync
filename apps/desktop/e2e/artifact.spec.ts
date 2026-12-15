@@ -123,3 +123,22 @@ test("an artifact's sticky top bar stays below the viewer header", () =>
     await expect(frame.locator('#inner')).toHaveCSS('top', '0px')
     await shoot(layer, test.info().outputPath('artifact-sticky.png'))
   }))
+
+// The viewer's additions leave the page's own layout alone: its standards mode, its bottom, its held and restyled bars.
+test("an artifact's own layout survives the viewer header", () =>
+  inViewer('Artifact layout', 'layout-artifact', async (layer) => {
+    const frame = layer.locator('iframe').contentFrame()
+    await expect(frame.getByText('Layout report')).toBeVisible()
+    const html = frame.locator('html')
+    expect(await html.evaluate(() => document.compatMode)).toBe('CSS1Compat')
+    // Sized to the window, the page shrinks by the header so its bottom bar stays in the frame.
+    expect(await frame.locator('#footer').evaluate((footer) => footer.getBoundingClientRect().bottom - innerHeight)).toBeLessThanOrEqual(0)
+    // A fixed bar a transformed box holds moves with that box, once.
+    expect(await frame.locator('#held-bar').evaluate((bar) => bar.getBoundingClientRect().top - bar.parentElement!.getBoundingClientRect().top)).toBe(0)
+    // A bar moved below the header takes the page's own top again when a class changes it.
+    await expect.poll(() => frame.locator('#pin').evaluate((pin) => pin.getBoundingClientRect().top)).toBe(60)
+    await frame.locator('#pin').evaluate((pin) => pin.classList.add('low'))
+    await expect(frame.locator('#pin')).toHaveCSS('top', '48px')
+    await frame.locator('#pin').evaluate((pin) => pin.classList.remove('low'))
+    await expect(frame.locator('#pin')).toHaveCSS('top', '60px')
+  }))

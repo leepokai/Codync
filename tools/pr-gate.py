@@ -238,22 +238,25 @@ def run_id(check):
     return int(run[1]) if run else 0
 
 
-def superseded(check, rollup):
+def superseded(check, rollup, succeeded):
     """Whether a cancelled check run was replaced: the same job of the same workflow succeeded on this head in a newer
     run, and after it was cancelled. Two events at once (a pull request opened, then edited) start two runs, the workflow's
-    `concurrency` cancels the first, and the rollup keeps both. Only a success counts, and only a cancelled run is ever
-    left out: a failure holds whatever came after it."""
+    `concurrency` cancels the first, and the rollup keeps both. A job the newer run skipped counts too when that whole run
+    succeeded (`succeeded`: the ids of the runs that did): alone, a skipped job holds nothing (`proven` beside a
+    `Prove: N/A`, #1043). Only a cancelled run is ever left out: a failure holds whatever came after it."""
     run = run_id(check)
     if check.get("conclusion") != "CANCELLED" or not run:
         return False
-    return any(c.get("__typename") == "CheckRun" and c.get("conclusion") == "SUCCESS"
+    return any(c.get("__typename") == "CheckRun"
+               and (c.get("conclusion") == "SUCCESS" or (c.get("conclusion") == "SKIPPED" and run_id(c) in succeeded))
                and (c.get("workflowName"), c.get("name")) == (check.get("workflowName"), check.get("name"))
                and run_id(c) > run and (c.get("completedAt") or "") >= (check.get("completedAt") or "~")
                for c in rollup)
 
 
-def ci(rollup):
-    """("pass" | "fail" | "pending", failing check names); Greptile's own check is the score, not CI."""
+def ci(rollup, succeeded=frozenset()):
+    """("pass" | "fail" | "pending", failing check names); Greptile's own check is the score, not CI. `succeeded`: the ids
+    of the head's workflow runs that succeeded as a whole (superseded())."""
     failing, pending, seen = [], False, False
     for c in rollup:
         name = c.get("name") or c.get("context") or ""
@@ -268,7 +271,7 @@ def ci(rollup):
         elif c.get("status") != "COMPLETED":
             pending = True
         elif (c.get("conclusion") in FAILED and (c.get("workflowName"), name) not in ADVISORY
-              and not superseded(c, rollup)):
+              and not superseded(c, rollup, succeeded)):
             failing.append(name)
     # A failure is reported once nothing is left pending, so one round of fixes takes all of them.
     return ("pending" if pending or not seen else "fail" if failing else "pass"), failing
@@ -385,7 +388,7 @@ def state(pr, expected, require_proven=False):
         for run in waiting:
             gh("api", "-X", "POST", f"repos/{REPO}/actions/runs/{run}/approve")
         approved, waiting = waiting, []
-    checks, failing = ci(view["statusCheckRollup"])
+    checks, failing = ci(view["statusCheckRollup"], {r["id"] for r in runs if r["conclusion"] == "success"})
     pages = gh("api", "--paginate", "--slurp", f"repos/{REPO}/issues/{pr}/comments")
     comments = [c for page in pages for c in page]
     owner, name = REPO.split("/")

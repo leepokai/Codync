@@ -187,6 +187,7 @@ A thread can add to the bot's [memory](/docs/memory) but can't change or remove 
 After a backup restore, the desktop and phone apps check the original message before sending a thread draft from **Edit**.
 If the original is back in the queue, the app takes it out again and keeps the draft ready for another Send.
 If the original was already sent or the app cannot confirm its status, it keeps the edited draft and its attachments.
+If the connection drops while **Edit** takes a message back, the app restores it once it confirms the original computer and thread.
 
 Tasks run on your computer and pick up again after the host restarts. The bot can look up what a task was asked and what it found for 30 days, so you can ask it about earlier work.
 

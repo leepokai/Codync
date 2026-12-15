@@ -89,8 +89,8 @@ Older hosts ignore the field and can write to the task's current thread even whe
 one. Desktop, iPhone, Android and the terminal use `sendToExpectedThread` for Resend and
 `uploadToExpectedThread` for each file chunk. These methods enforce the original thread during the write and
 use the same caller permissions as `send` and `upload`. If the Host lacks those methods, the app keeps the
-text and any files it still holds. Update the Host to resend the message. New and edited sends use the original
-methods.
+text and any files it still holds. Update the Host to resend the message. New sends and fresh edits on the same
+accepted connection use the original methods. A restored edit uses the guarded methods after checking its original.
 
 Apps older than 2.39.0 don't read `removed`: a queued message taken back on a newer client (`unqueue`) stays in their
 chat as *Not sent — stopped*. Nothing breaks and the message never went out, so it raises no floor.

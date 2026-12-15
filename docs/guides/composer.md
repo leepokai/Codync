@@ -90,6 +90,9 @@ holds what that ↑ left: the one before; once typed in, ↑ moves the caret). A
 hold the message (size, file count) before asking, and the terminal keeps a thread's recalled message for its page if
 it closed before the answer. The draft is this device's alone; other devices see the row leave.
 
+If Edit succeeds while the connection is recovering, the client restores the text and files after
+confirming the original computer, Host and thread.
+
 If a host restore may have undone an **Edit** in a thread, the client checks the original on the same
 computer before sending. It takes back an original that is queued again and keeps the edited draft
 ready for another Send. If the original was already sent or its status is uncertain, the draft

@@ -101,8 +101,8 @@ The description links the [Android](https://github.com/leepokai/Codync/commit/9d
 
 For queued edits across reconnects in #606, use **Fixed in 2.63.0: Queued thread edit lost on
 reconnect** in *Bug fixes*. Count daily unique users (UTC) of `thread_recall_recovered_after_reconnect`
-in `env = main`, broken down by `app` and `app_version`. The phones and terminal count a successful
-reply they applied or saved to its original thread after confirming the same host and mirror.
+in `env = main`, broken down by `app` and `app_version`. It counts a successful reply that restores
+or parks a draft after the accepted stream confirms its original computer, Host and thread.
 
 For #606's parked terminal drafts, name the insight **Fixed in 2.63.0: Restoring a backup hid a
 parked thread draft**. Count daily unique users (UTC) of `tui_parked_thread_draft_retained_after_restore`

@@ -192,7 +192,7 @@ impl Actor {
         if self.turn.is_some()
             || !self.queue.is_empty()
             || self.runs_in_background()
-            || self.conn.as_ref().is_some_and(|conn| conn.acp.replaying(&conn.rx))
+            || self.kept_replay.is_some()
             || self.held()
         {
             return;
@@ -261,7 +261,7 @@ impl Actor {
     /// The turn the agent began by itself ended: the thread's turn ends as a prompt's does (`turn_ended`), with how
     /// the prompt it joined ended, if it did. A stop the user asked for still reads as one there (`stop_requested`).
     fn agent_turn_ended(&mut self, end: TaskEnd, failure: Option<RpcError>) {
-        self.end_agent_turn(match end {
+        let done = match end {
             TaskEnd::Completed | TaskEnd::Stopped => Ok(json!({"stopReason": "end_turn"})),
             TaskEnd::Failed | TaskEnd::Lost => Err(failure.map_or_else(
                 || {
@@ -273,24 +273,28 @@ impl Actor {
                 },
                 anyhow::Error::from,
             )),
-        });
+        };
+        self.end_agent_turn(done, end == TaskEnd::Completed);
     }
 
     /// No prompt answers a turn the agent began by itself, so it ends here, with `own`: one it began with no turn of
     /// the thread's running; one it joined ends as the prompt did, once that has (still none while the prompt runs),
     /// failed when it failed (`joined_failure`).
-    fn end_agent_turn(&mut self, own: Done) {
-        let done = match self.agent_turn.take() {
-            Some(AgentTurn::Own { .. }) => Some(own),
+    fn end_agent_turn(&mut self, own: Done, completed: bool) {
+        let (done, completed) = match self.agent_turn.take() {
+            Some(AgentTurn::Own { .. }) => (Some(own), completed),
             Some(AgentTurn::Joined { .. }) => {
                 if let Err(error) = own {
                     self.joined_failure.get_or_insert(error);
                 }
-                self.held_done.take()
+                (self.held_done.take(), false)
             }
-            None => None,
+            None => return,
         };
-        if let (Some(done), Some(done_tx)) = (done, &self.done_tx) {
+        let Some(done) = done else { return };
+        if let Some(replay) = &mut self.kept_replay {
+            replay.done = Some((done, completed));
+        } else if let Some(done_tx) = &self.done_tx {
             let _ = done_tx.send(done);
         }
     }
@@ -298,7 +302,7 @@ impl Actor {
     /// The agent stopped (or crashed): the work it ran in the background is gone with it, and so is a turn it began
     /// by itself. Between turns, the task that waited on that work fails.
     pub(super) fn background_lost(&mut self) {
-        self.end_agent_turn(Err(anyhow::anyhow!("its agent stopped")));
+        self.end_agent_turn(Err(anyhow::anyhow!("its agent stopped")), false);
         if self.hub.runtime(&self.cfg.id).background.is_empty() {
             return;
         }

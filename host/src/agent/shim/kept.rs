@@ -97,7 +97,7 @@ pub(crate) enum Keeping {
     /// This host stopped and left the agent running (`idle`: no turn ran).
     Left { idle: bool },
     /// This host took it over.
-    Adopted { idle: bool, idle_reply_replayed: bool },
+    Adopted { idle: bool, reply_finished_before_queued_send: bool },
     /// It wasn't taken over: the agent was stopped and the turn resumed the old way, if at all.
     Failed(Unkept),
     /// This host stopped and didn't leave it running (`why`), mid-turn or idle (`idle`), with its thread's task still
@@ -213,8 +213,8 @@ pub(crate) fn report(hub: &Hub, keeping: Keeping, backend: Option<&str>) {
     if let Keeping::Stopped { task: true, .. } = keeping {
         props.insert("task".to_owned(), "working".into());
     }
-    if let Keeping::Adopted { idle_reply_replayed: true, .. } = keeping {
-        props.insert("idle_reply_replayed".to_owned(), true.into());
+    if let Keeping::Adopted { idle: true, reply_finished_before_queued_send: true } = keeping {
+        props.insert("reply_finished_before_queued_send".to_owned(), true.into());
     }
     analytics::capture(hub, Event::TurnKept, props);
 }

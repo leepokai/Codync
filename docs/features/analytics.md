@@ -100,9 +100,11 @@ target (2.63.0). Count daily unique users (UTC), filter to `env = main`, and bre
 | Fixed in 2.63.0: Host restart forgot an independent reply or pending report | `thread_background_state_restored` |
 | Fixed in 2.63.0: A failed task save queued a duplicate report request | `thread_settled` with `action = request_save_failed` |
 | Fixed in 2.63.0: Due report could run before shim replay was applied | `thread_background_state_restored` with `due_report_awaits_replay = true` |
-| Fixed in 2.63.0: A queued turn could discard a replayed reply | `turn_kept` with `outcome = adopted`, `idle = true`, and `idle_reply_replayed = true` |
+| Fixed in 2.63.0: A queued turn could discard a replayed reply | `turn_kept` with `outcome = adopted`, `idle = true`, and `reply_finished_before_queued_send = true` |
 
-The last insight counts idle adoptions that began a thread reply during replay.
+The last insight counts users whose idle adoption finished at least one automatic reply in the finite shim replay
+while a user message was still queued for that thread. It measures the recovered case, not reply starts,
+adoptions with no matching queued message, or whether the queued message was later delivered.
 Use the shipped version in each name and include the corresponding commit in its description.
 [Background work fixes](https://github.com/leepokai/Codync/commit/ddd92a7240ca284f613460d1f303534b5c59857f)
 [Report persistence fix](https://github.com/leepokai/Codync/commit/97c4686987400c53f44ca7cb5dad1be0c2e92fde)

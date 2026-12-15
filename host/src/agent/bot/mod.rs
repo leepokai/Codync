@@ -166,6 +166,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         detached_before: None,
         agent_turn: None,
         done_tx: None,
+        kept_replay: None,
         plan_entry: None,
         last_text: None,
         turn_notes: Vec::new(),
@@ -447,6 +448,7 @@ struct Actor {
     joined_failure: Option<anyhow::Error>,
     /// Where a turn ends (`run`'s own channel), for one the agent began by itself, which no prompt answers.
     done_tx: Option<mpsc::UnboundedSender<Done>>,
+    kept_replay: Option<adopt::Replay>,
     plan_entry: Option<String>,
     /// What it wrote last this turn, since its last `send_message` or `react`.
     last_text: Option<String>,
@@ -517,6 +519,11 @@ struct Actor {
 
 type Done = Result<Value>;
 
+struct TurnRelease {
+    session: Option<String>,
+    failed: bool,
+}
+
 impl Actor {
     /// The connected adapter's `agentInfo.name`, as analytics events name it.
     fn adapter_name(&self) -> Option<&str> {
@@ -541,34 +548,45 @@ impl Actor {
             self.held_done = Some(done);
             return;
         }
+        let done = self.turn_result(done);
+        if let Err(error) = &done
+            && self.fall_back(error, done_tx).await
+        {
+            return;
+        }
+        if let Some(release) = self.finish_with_result(&done, false).await {
+            self.release_finished_turn(release).await;
+        }
+        self.next_in_queue(done_tx).await;
+    }
+
+    fn turn_result(&mut self, done: Done) -> Done {
         // A refusal that streamed a limit notice is the fallback chain's limit error, not a decline.
         let text = std::mem::take(&mut self.agent_text);
         let done = done.and_then(|result| acp::refusal::prompt_result(result, &text));
         self.refusal_mentions_limit =
             done.as_ref().is_ok_and(|r| r["stopReason"] == "refusal") && acp::refusal::mentions_limit(&text);
         let done = background_tasks::joined_end(done, self.joined_failure.take());
-        let done = codync_agent::pi::turn_result(done, self.agent_error.take());
-        if let Err(error) = &done
-            && self.fall_back(error, done_tx).await
-        {
-            return;
-        }
+        codync_agent::pi::turn_result(done, self.agent_error.take())
+    }
+
+    async fn finish_with_result(&mut self, done: &Done, queued_behind: bool) -> Option<TurnRelease> {
         let session = self.turn_session.clone();
         let failed = done.as_ref().is_err_and(acp::may_end_session);
-        let left = self.left_running(&done).await;
-        if self.finish_turn(&done, left.as_ref()) {
-            // Its task waits on what it left running, in this session and this agent: nothing of either goes.
-            return self.next_in_queue(done_tx).await;
-        }
-        match session {
+        let left = self.left_running(done).await;
+        // Its task waits on what it left running, in this session and this agent: nothing of either goes.
+        (!self.finish_turn(done, left.as_ref(), queued_behind)).then_some(TurnRelease { session, failed })
+    }
+
+    async fn release_finished_turn(&mut self, release: TurnRelease) {
+        match release.session {
             // A thread's session is spent with its turn; a task that follows reopens it. A group chat keeps its
             // agent for the room's next turn, as a bot does for its chat.
             Some(sid) if self.cfg.in_box() => self.release_spent(&sid).await,
-            Some(sid) if failed => self.close_reopenable(&sid).await,
+            Some(sid) if release.failed => self.close_reopenable(&sid).await,
             _ => {}
         }
         self.stop_spent().await;
-        self.next_in_queue(done_tx).await;
     }
 
     /// `interrupted`: the previous host process stopped a turn in the bot's chat; resume it first. `kept`: it left
@@ -902,6 +920,7 @@ for line in sys.stdin:
             agent_turn: None,
             joined_failure: None,
             done_tx: None,
+            kept_replay: None,
             plan_entry: None,
             last_text: None,
             turn_notes: Vec::new(),

@@ -8,17 +8,24 @@ use super::{Actor, Conn, Done, HostTurn, Inflight, Seg};
 use crate::agent::shim::{self, Keeping, Kept, OpenSeg, Tie, Unkept};
 use crate::hub::BotStatus;
 use crate::store::{Lane, now_ms};
-use codync_agent::acp::{Acp, Answer, Attached};
+use codync_agent::acp::{Acp, Answer, Attached, Incoming, StopReason};
+use codync_agent::events::{Event, TaskChange, TaskKind, Update};
 use serde_json::json;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
+
+#[derive(Default)]
+pub(super) struct Replay {
+    /// The current replayed frame's turn result, and whether it completed an automatic reply of its own.
+    pub(super) done: Option<(Done, bool)>,
+}
 
 impl Actor {
     /// The previous host stopped mid-turn in `lane`: takes over the turn it left running in `kept`, or resumes it.
     pub(super) async fn take_over(&mut self, lane: Lane, kept: Option<Kept>, done_tx: &mpsc::UnboundedSender<Done>) {
         let Some(kept) = kept else { return self.resume_interrupted(lane, done_tx).await };
         match self.adopt_turn(&lane, &kept, done_tx).await {
-            Ok(()) => self.report_kept(Keeping::Adopted { idle: false, idle_reply_replayed: false }),
+            Ok(()) => self.report_kept(Keeping::Adopted { idle: false, reply_finished_before_queued_send: false }),
             Err(why) => {
                 tracing::warn!(bot = %self.cfg.id, ?why, "couldn't take over a kept turn");
                 self.drop_kept(&kept, why).await;
@@ -34,7 +41,11 @@ impl Actor {
     /// can't be, stopped.
     pub(super) async fn take_idle(&mut self, kept: &Kept) {
         match self.adopt_idle(kept).await {
-            Ok(()) => self.report_kept(Keeping::Adopted { idle: true, idle_reply_replayed: self.turn.is_some() }),
+            Ok(reply_finished_before_queued_send) => shim::report(
+                &self.hub,
+                Keeping::Adopted { idle: true, reply_finished_before_queued_send },
+                Some(&kept.backend),
+            ),
             Err(why) => {
                 tracing::warn!(bot = %self.cfg.id, ?why, "couldn't take over a kept agent");
                 self.drop_kept(kept, why).await;
@@ -42,7 +53,7 @@ impl Actor {
         }
     }
 
-    async fn adopt_idle(&mut self, kept: &Kept) -> Result<(), Unkept> {
+    async fn adopt_idle(&mut self, kept: &Kept) -> Result<bool, Unkept> {
         if kept.backend != self.cfg.backend {
             return Err(Unkept::AgentChanged);
         }
@@ -52,8 +63,7 @@ impl Actor {
         let Attached { acp, inbox, .. } = attach(kept, None, &self.cfg.id).await?;
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
         self.asked_again(&kept.cards);
-        self.apply_kept_replay().await;
-        Ok(())
+        Ok(self.apply_kept_replay().await)
     }
 
     /// Stops the agent of a turn the last host left running, which isn't taken over: `why`.
@@ -86,12 +96,72 @@ impl Actor {
         Ok(())
     }
 
-    // Apply the replay prefix before commands, timers or turn completions can replace the link.
-    async fn apply_kept_replay(&mut self) {
+    // Commit each reply in the finite prefix without draining live output, releasing the link or starting a turn.
+    async fn apply_kept_replay(&mut self) -> bool {
+        self.kept_replay = Some(Replay::default());
+        let mut release = None;
+        let mut failure = None;
+        let mut recovered = false;
         while let Some(conn) = self.conn.as_mut().filter(|conn| conn.acp.replaying(&conn.rx)) {
             let Ok(inc) = conn.rx.try_recv() else { break };
+            // A later reply supersedes a retry of the one that failed; finish the failed turn before starting it.
+            if let Some(error) = failure.take_if(|_| self.replay_begins_reply(&inc)) {
+                release = self.finish_with_result(&Err(error), false).await;
+            }
             self.on_incoming(Some(inc)).await;
+            let Some((done, completed)) = self.kept_replay.as_mut().and_then(|replay| replay.done.take()) else {
+                continue;
+            };
+            self.restore_locked(crate::analytics::LockRestoreReason::TurnEnded).await;
+            match self.turn_result(done) {
+                Err(error) => failure = Some(error),
+                Ok(result) => {
+                    let queued_behind = self.queued_user_send();
+                    recovered |= queued_behind
+                        && completed
+                        && !self.stop_requested
+                        && StopReason::of(&result) == StopReason::EndTurn;
+                    release = self.finish_with_result(&Ok(result), queued_behind).await;
+                }
+            }
         }
+        self.kept_replay = None;
+        if let Some(error) = failure {
+            // Only now can a fallback safely replace this connection.
+            if let Some(done_tx) = self.done_tx.clone()
+                && Box::pin(self.fall_back(&error, &done_tx)).await
+            {
+                return recovered;
+            }
+            release = self.finish_with_result(&Err(error), false).await;
+        }
+        if let Some(release) = release
+            && self.turn.is_none()
+            && !self.runs_in_background()
+            && self.hub.runtime(&self.cfg.id).pending_report.is_none()
+        {
+            self.release_finished_turn(release).await;
+        }
+        recovered
+    }
+
+    fn replay_begins_reply(&self, inc: &Incoming) -> bool {
+        let Incoming::Update(Update { session, event: Event::Task(task), .. }) = inc else { return false };
+        matches!(task.change, TaskChange::Started { kind: TaskKind::Turn, .. })
+            && self.cfg.is_thread()
+            && session.as_deref().is_some_and(|sid| !sid.is_empty() && Some(sid) == self.session_id.as_deref())
+            && self
+                .conn
+                .as_ref()
+                .is_some_and(|conn| !conn.independent_turns.contains(&(session.clone(), task.id.clone())))
+    }
+
+    fn queued_user_send(&self) -> bool {
+        self.hub
+            .store
+            .queued_messages(&self.cfg.id)
+            .inspect_err(|error| tracing::warn!(error = format!("{error:#}"), "couldn't read queued messages"))
+            .is_ok_and(|entries| entries.iter().any(|entry| entry.data["removed"] != true))
     }
 
     /// The kept agent becomes the bot's, its session loaded as the last host left it, with what it runs in the
@@ -467,7 +537,7 @@ mod tests {
     use tokio::net::{UnixListener, UnixStream};
 
     #[cfg(unix)]
-    async fn write_frame(socket: &mut UnixStream, frame: Value) {
+    async fn write_frame(socket: &mut UnixStream, frame: &Value) {
         socket.write_all(format!("{frame}\n").as_bytes()).await.unwrap();
     }
 
@@ -479,49 +549,69 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn task_update(seq: u64, session: &str, event: &str, field: &str, value: &str) -> Value {
-        let mut update = json!({"sessionUpdate": event, "asyncTaskId": "reply"});
+    fn task_update(seq: u64, session: &str, id: &str, event: &str, field: &str, value: &str) -> Value {
+        let mut update = json!({"sessionUpdate": event, "asyncTaskId": id});
         update[field] = value.into();
         session_update(seq, session, &update)
     }
 
     #[cfg(unix)]
+    const FIRST_REPLY: &str = "Recovered task result";
+    #[cfg(unix)]
+    const SECOND_REPLY: &str = "Recovered follow-up result";
+
+    #[cfg(unix)]
     #[tokio::test]
     async fn an_exited_legacy_shim_replays_its_reply_before_a_queued_send() {
-        Box::pin(final_reply_before_send(true, true)).await;
+        Box::pin(final_replies_before_send(true, true, &[FIRST_REPLY])).await;
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn an_explicit_replay_prefix_applies_its_reply_before_a_queued_send() {
-        Box::pin(final_reply_before_send(false, true)).await;
+        Box::pin(final_replies_before_send(false, true, &[FIRST_REPLY])).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn two_automatic_replies_in_one_prefix_are_saved_separately_before_a_queued_send() {
+        Box::pin(final_replies_before_send(false, true, &[FIRST_REPLY, SECOND_REPLY])).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_exited_legacy_shim_saves_both_complete_replies_before_a_queued_send() {
+        Box::pin(final_replies_before_send(true, true, &[FIRST_REPLY, SECOND_REPLY])).await;
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn an_exited_legacy_shim_replays_the_tasks_result_without_a_pending_report() {
-        Box::pin(final_reply_before_send(true, false)).await;
+        Box::pin(final_replies_before_send(true, false, &[FIRST_REPLY])).await;
     }
 
     #[cfg(unix)]
-    async fn final_reply_before_send(legacy: bool, queued: bool) {
+    async fn final_replies_before_send(legacy: bool, queued: bool, replies: &[&str]) {
         use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
         use crate::chat::calls::context::tests::{bot, hub};
         use crate::chat::{messages, work};
         use crate::store::EntryKind;
         use codync_network::Access;
 
-        const FINAL: &str = "Recovered task result";
         crate::agent::init_runtime();
         let dir = std::env::temp_dir().join(format!("ca-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
         let hub = hub();
         let cfg = turbo_cfg("thread", &dir, Some("owner"), false);
-        hub.store.save_bot(&bot("owner", "Owner", &dir.to_string_lossy())).unwrap();
+        let owner = bot("owner", "Owner", &dir.to_string_lossy());
+        hub.store.save_bot(&owner).unwrap();
         hub.store.save_bot(&cfg).unwrap();
         hub.set_runtime("owner", |r| r.status = BotStatus::Working);
         work::put_working_for_test(&hub.store, "owner", &cfg.id);
         let mut requests = hub.attach_bot_for_test(&cfg.id);
         let message = queued.then(|| messages::post(&hub, &cfg, json!({"text": "next question"})).unwrap());
+        if !queued {
+            messages::save(&hub, &owner, json!({"text": "unrelated queued message"})).unwrap();
+        }
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
         let actor = &mut fixture.actor;
         actor.session_id = Some(SID.into());
@@ -532,80 +622,78 @@ mod tests {
         let listener = UnixListener::bind(&socket).unwrap();
         let kept = serde_json::from_value(json!({
             "socket": socket, "ack": 3, "session": SID, "backend": actor.cfg.backend,
-            "command": "fixture", "init": {"agentCapabilities": {"loadSession": true}}, "tools": {}, "sent": [],
+            "command": "fixture", "tools": {}, "sent": [],
+            "init": {"agentCapabilities": {"loadSession": true},
+                "_meta": {"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}}},
         }))
         .unwrap();
+        let mut replay = Vec::new();
+        for (seq, text) in (4..).step_by(3).zip(replies) {
+            let id = format!("reply-{seq}");
+            replay.extend([
+                task_update(seq, SID, &id, "async_task_spawned", "taskType", "turn"),
+                session_update(
+                    seq + 1,
+                    SID,
+                    &json!({"sessionUpdate": "agent_message_chunk",
+                    "content": {"type": "text", "text": text}}),
+                ),
+                task_update(seq + 2, SID, &id, "async_task_state_update", "state", "completed"),
+            ]);
+        }
         let shim = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
             let attach = BufReader::new(&mut stream).lines().next_line().await.unwrap().unwrap();
             assert_eq!(serde_json::from_str::<Value>(&attach).unwrap()["ack"], 3);
             write_frame(
                 &mut stream,
-                json!({"t": "hello", "version": 1, "pid": 0, "next_id": 1,
+                &json!({"t": "hello", "version": 1, "pid": 0, "next_id": 1,
                 "pending": [], "complete": true, "replay_boundary": !legacy}),
             )
             .await;
-            write_frame(&mut stream, task_update(4, SID, "async_task_spawned", "taskType", "turn")).await;
-            write_frame(
-                &mut stream,
-                session_update(
-                    5,
-                    SID,
-                    &json!({"sessionUpdate": "agent_message_chunk",
-                "content": {"type": "text", "text": FINAL}}),
-                ),
-            )
-            .await;
-            write_frame(&mut stream, task_update(6, SID, "async_task_state_update", "state", "completed")).await;
-            if !legacy {
-                write_frame(&mut stream, json!({"t": "replay_end"})).await;
+            for frame in replay {
+                write_frame(&mut stream, &frame).await;
             }
-            write_frame(&mut stream, json!({"t": "closed"})).await;
+            if !legacy {
+                write_frame(&mut stream, &json!({"t": "replay_end"})).await;
+            }
+            write_frame(&mut stream, &json!({"t": "closed"})).await;
             stream.shutdown().await.unwrap();
         });
 
         actor.take_idle(&kept).await;
-        // Dispatch the waiting send first instead of relying on select order.
-        if let Some(message) = &message {
-            assert!(actor.on_cmd(requests.try_recv().unwrap(), &done_tx).await);
-            assert_eq!(actor.queued_at(&message.id), Some(0));
-            assert_eq!(hub.store.entry(&message.id).unwrap().data["status"], "queued");
-        }
-        let done = done_rx.try_recv().expect("the replayed reply completed during adoption");
-        actor.turn_ended(done, &done_tx).await;
         let history = hub.store.history("thread", i64::MAX, 20).unwrap();
-        assert_eq!(
-            history
-                .iter()
-                .filter(|e| e.kind == EntryKind::Agent.as_str() && e.data["final"] == true && e.data["text"] == FINAL)
-                .count(),
-            1,
-            "{history:?}"
-        );
+        let finals: Vec<_> =
+            history.iter().filter(|e| e.kind == EntryKind::Agent.as_str() && e.data["final"] == true).collect();
+        assert_eq!(finals.iter().map(|e| e.data["text"].as_str().unwrap()).collect::<Vec<_>>(), replies);
+        assert!(finals.windows(2).all(|pair| pair[0].turn < pair[1].turn));
+        assert!(done_rx.try_recv().is_err(), "the replay completions were already committed");
 
         let expected = if let Some(message) = message {
+            assert_eq!(hub.store.entry(&message.id).unwrap().data["status"], "queued");
+            assert!(work::thread_works(&hub.store, "owner", "thread"));
+            assert!(!fixture.log.exists(), "no prompt went out before both replies were saved");
+            assert!(actor.on_cmd(requests.try_recv().unwrap(), &done_tx).await);
             assert_eq!(hub.store.entry(&message.id).unwrap().data["status"], "sent");
             let done = tokio::time::timeout(Duration::from_secs(5), done_rx.recv()).await.unwrap().unwrap();
             actor.turn_ended(done, &done_tx).await;
             let calls = std::fs::read_to_string(&fixture.log).unwrap();
-            assert_eq!(
-                calls.lines().filter(|line| line.contains("session/prompt") && line.contains("next question")).count(),
-                1
-            );
+            let mut prompts = calls.lines().filter(|line| line.contains("session/prompt"));
+            assert!(prompts.next().unwrap().contains("next question"));
+            assert!(prompts.next().is_none());
             "done"
         } else {
-            FINAL
+            FIRST_REPLY
         };
         let tasks = hub.store.kv_get("work.owner").unwrap();
-        let task = &serde_json::from_str::<Value>(&tasks).unwrap()[0];
+        let tasks: Vec<Value> = serde_json::from_str(&tasks).unwrap();
+        assert_eq!(tasks.len(), 1);
+        let task = &tasks[0];
         assert_eq!(task["status"], "done", "{task}");
         assert_eq!(task["result"], expected, "{task}");
-        assert!(
-            hub.analytics
-                .take_events()
-                .iter()
-                .any(|e| e["event"] == "turn_kept" && e["properties"]["idle_reply_replayed"] == true)
-        );
+        let events = hub.analytics.take_events();
+        assert_idle_adoption(&events, queued);
+        assert_eq!(events.iter().filter(|e| e["event"] == "work_finished").count(), 1);
 
         shim.await.unwrap();
         actor.kill_agent().await;
@@ -613,27 +701,39 @@ mod tests {
     }
 
     #[cfg(unix)]
+    fn assert_idle_adoption(events: &[Value], recovered: bool) {
+        let mut kept = events.iter().filter(|event| event["event"] == "turn_kept");
+        let mut expected = json!({"outcome": "adopted", "idle": true, "backend": "antigravity"});
+        if recovered {
+            expected["reply_finished_before_queued_send"] = true.into();
+        }
+        crate::analytics::assert_event_properties(kept.next().unwrap(), &expected);
+        assert!(kept.next().is_none());
+    }
+
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_replayed_own_reply_supersedes_an_overdue_report() {
-        replay_before_report(super::super::test_support::SID, false).await;
+        Box::pin(replay_before_report(super::super::test_support::SID, false)).await;
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn a_replayed_independent_reply_defers_an_overdue_report() {
-        replay_before_report("sibling-session", false).await;
+        Box::pin(replay_before_report("sibling-session", false)).await;
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn a_legacy_shim_replays_before_the_pending_report_without_replacing_the_agent() {
-        replay_before_report("sibling-session", true).await;
+        Box::pin(replay_before_report("sibling-session", true)).await;
     }
 
     #[cfg(unix)]
     async fn replay_before_report(reply_session: &'static str, legacy: bool) {
         use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
         use crate::chat::calls::context::tests::{bot, hub};
+        use crate::chat::messages;
         use crate::chat::work::{self, SettleWhy};
         use codync_network::Access;
 
@@ -648,6 +748,10 @@ mod tests {
         let mut requests = hub.attach_bot_for_test(&cfg.id);
         let report = work::pending_report(&hub.store, &cfg, SettleWhy::BackgroundEnded, Instant::now(), false);
         assert!(report.is_some());
+        let independent = reply_session != SID;
+        if !independent {
+            messages::save(&hub, &cfg, json!({"text": "waiting for an unfinished reply"})).unwrap();
+        }
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
         let actor = &mut fixture.actor;
         actor.session_id = Some(SID.into());
@@ -668,16 +772,16 @@ mod tests {
             if !legacy {
                 hello["replay_boundary"] = true.into();
             }
-            let began = task_update(4, reply_session, "async_task_spawned", "taskType", "turn");
-            write_frame(&mut stream, hello.clone()).await;
-            write_frame(&mut stream, began.clone()).await;
+            let began = task_update(4, reply_session, "reply", "async_task_spawned", "taskType", "turn");
+            write_frame(&mut stream, &hello).await;
+            write_frame(&mut stream, &began).await;
             if legacy {
                 let attach = BufReader::new(&mut stream).lines().next_line().await.unwrap().unwrap();
                 assert_eq!(serde_json::from_str::<Value>(&attach).unwrap()["ack"], 3);
-                write_frame(&mut stream, hello).await;
-                write_frame(&mut stream, began).await;
+                write_frame(&mut stream, &hello).await;
+                write_frame(&mut stream, &began).await;
             } else {
-                write_frame(&mut stream, json!({"t": "replay_end"})).await;
+                write_frame(&mut stream, &json!({"t": "replay_end"})).await;
             }
             stream
         });
@@ -687,14 +791,17 @@ mod tests {
         assert!(actor.conn.is_some(), "the kept agent was adopted");
         actor.tend_own_turn();
         assert!(requests.try_recv().is_err(), "the scheduler must see the replayed reply");
-        let independent = reply_session != SID;
+        assert_idle_adoption(&hub.analytics.take_events(), false);
         assert_eq!(hub.runtime("thread").pending_report.is_some(), independent);
         assert_eq!(hub.runtime("thread").independent_reply, independent);
         assert_eq!(actor.agent_turn.is_some(), !independent);
 
         if independent {
-            write_frame(&mut shim, task_update(5, reply_session, "async_task_state_update", "state", "completed"))
-                .await;
+            write_frame(
+                &mut shim,
+                &task_update(5, reply_session, "reply", "async_task_state_update", "state", "completed"),
+            )
+            .await;
             let ended = tokio::time::timeout(Duration::from_secs(5), actor.conn.as_mut().unwrap().rx.recv())
                 .await
                 .unwrap()
@@ -716,8 +823,6 @@ mod tests {
     async fn an_adopted_agent_only_ends_a_legacy_job_without_a_competing_id() {
         use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
         use crate::chat::calls::context::tests::hub;
-        use codync_agent::acp::Incoming;
-        use codync_agent::events::Update;
         use codync_network::Access;
 
         crate::agent::init_runtime();

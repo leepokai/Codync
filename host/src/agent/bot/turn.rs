@@ -517,7 +517,7 @@ impl Actor {
     /// The running turn ended with `done`; `left`: what a thread's turn left running in the background
     /// ([`Self::left_running`]). Whether the thread's task goes on in this session: with that, or asked for its report
     /// ([`Held::Background`]).
-    pub(super) fn finish_turn(&mut self, done: &Done, left: Option<&Left>) -> bool {
+    pub(super) fn finish_turn(&mut self, done: &Done, left: Option<&Left>, queued_behind: bool) -> bool {
         if self.turn.is_none() {
             return false;
         }
@@ -682,7 +682,7 @@ impl Actor {
         self.wait_for_sign_in(goes_on.as_ref());
         self.hub.end_turn(&self.cfg.id);
         // A room turn's news comes from the group once the room is done (see `group`).
-        let more = self.queue.iter().any(|q| matches!(q, Queued::User { .. }));
+        let more = queued_behind || self.queue.iter().any(|q| matches!(q, Queued::User { .. }));
         // It held back its only answer, a reaction: it said nothing, so there is nothing to tell either.
         let held_back = final_text.is_none() && matches!(reacted, Reacted::Refused);
         // A turn the host started that found nothing worth saying (a follow-up's `(pass)`): the same.

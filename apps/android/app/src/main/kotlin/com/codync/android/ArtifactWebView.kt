@@ -45,6 +45,9 @@ private class ArtifactView(context: Context, id: String, interactive: Boolean, o
         settings.setSupportMultipleWindows(false)
         isVerticalScrollBarEnabled = false
         isHorizontalScrollBarEnabled = false
+        // Drawn twice, as itself and into a GlassStage's backdrop (the viewer's header blur, the chat's edges): a
+        // hardware-drawn WebView paints one of the two only and goes blank as it scrolls; a software layer draws in both.
+        setLayerType(LAYER_TYPE_SOFTWARE, null)
         if (!interactive) importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

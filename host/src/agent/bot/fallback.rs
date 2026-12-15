@@ -749,9 +749,8 @@ impl Actor {
             return self.offline_notice(data, text);
         }
         // Every agent rests: the turn waits for the first to recover and goes out again then (`fallback::resend`).
-        let resend = self.resend_at();
+        let resend = self.resend_at().filter(|at| self.hold_until(*at));
         if let Some(at) = resend {
-            self.hold_until(at);
             data["resend"] = json!(fallback::resend::Notice { at, state: fallback::resend::State::Pending });
         }
         match fallback::reason::of(error) {

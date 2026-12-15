@@ -103,7 +103,10 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
     // The agent its main session runs on: one of its fallbacks, if it was on one when the host stopped.
     let cfg = fallback::resume_step(&hub, &base);
     let interrupted = resumable(&hub.store, &cfg.id).then(|| Lane::main(&cfg.id));
-    if interrupted.is_some() && crate::agent::fallback::resend::waits(&hub.store, &cfg.id) {
+    if interrupted.is_some()
+        && Inflight::load(&hub.store, &cfg.id)
+            .is_some_and(|turn| crate::agent::fallback::resend::told_since(&hub.store, &cfg.id, turn.started))
+    {
         crate::analytics::resend(&hub, crate::analytics::Resend::ResumedToo);
     }
     let kept = hub.adoptions.take(&hub.store, &cfg.id);

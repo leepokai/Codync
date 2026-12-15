@@ -111,3 +111,4 @@ test('fallbacks are dragged or moved with the keyboard into another place', asyn
     await browser.close()
   }
 })
+// Burn-in proof: the fixed spec, unchanged but for this line.

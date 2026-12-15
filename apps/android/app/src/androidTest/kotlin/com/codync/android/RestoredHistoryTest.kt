@@ -745,19 +745,20 @@ class RestoredHistoryTest {
             withHistoryStream(308, 0) {
                 val sync = requireNotNull(state.first { it.threadRetrySync() != null }.threadRetrySync())
                 val held = draft.copy(threadRecalls = draft.threadRecalls.map { it.copy(checkedOn = sync) }).asThreadAttempt(40)
-                updateDraft(held)
-                mutableState.update { it.restoringThreadAttempts() }
+                mutableState.update { it.copy(drafts = mapOf(held.botId to held)).restoringThreadAttempts() }
+                persistDrafts()
+                draftWriter?.join()
                 val entryId = "older-send"
                 val removed = original.copy(id = entryId, seq = 34, rev = 308, data = buildJsonObject {
                     put("clientNonce", held.nonce); put("removed", true)
                 })
                 receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(original.botId, removed)))
-                var crashCopy: ComposerDraft? = null
+                var crashDrafts: List<ComposerDraft>? = null
                 val link = ThreadDraftLink(sync, { true }) { method, _, payload ->
                     when (method) {
                         "threadEntries", "history" -> { payload(); page() }
                         "sendToExpectedThread" -> {
-                            crashCopy = withContext(Dispatchers.IO) { requireNotNull(draftBook).read().single() }
+                            crashDrafts = withContext(Dispatchers.IO) { requireNotNull(draftBook).read() }
                             throw IOException("Connection dropped before writing the request body")
                         }
                         else -> error("Unexpected call: $method")
@@ -765,7 +766,7 @@ class RestoredHistoryTest {
                 }
                 retryThreadSend(task.id, state.value.threadSends.getValue(task.id).single()) { link }
                 actions[threadDraftSendKey(draft.botId)]?.join()
-                val replacement = requireNotNull(crashCopy)
+                val replacement = requireNotNull(crashDrafts).single()
                 assertTrue(replacement.nonce != held.nonce)
                 assertEquals(mapOf(held.nonce to entryId), replacement.priorThreadSends)
                 assertEquals(held.files, replacement.files)

@@ -504,12 +504,12 @@ mod tests {
     async fn only_a_form_save_putting_the_agent_back_is_reported() {
         let dir = std::env::temp_dir().join(format!("codync-flip-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("temp dir");
-        let store = crate::store::Store::open(&dir.join("t.db")).expect("store");
+        let store = Store::open(&dir.join("t.db")).expect("store");
         let (picked, form) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
         for id in [&picked, &form] {
             store.save_bot(&fixture(id, &dir)).expect("save bot");
         }
-        let identity = crate::remote::identity::Identity::load_or_create(&dir).expect("identity");
+        let identity = Identity::load_or_create(&dir).expect("identity");
         // Not started: the analytics queue stays here to be read.
         let hub = Hub::new(store, "test".into(), identity, "test".into(), 0);
         let set = |id: &str, agent: &str| json!({"id": id, "backend": agent});

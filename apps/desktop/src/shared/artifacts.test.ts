@@ -69,6 +69,12 @@ test("the viewer's artifact starts below its header, keeping its doctype first",
   assert.ok(page.endsWith('</script>\n<html><body><h1>Top</h1></body></html>'))
 })
 
+test("the viewer's artifact keeps the comments before its doctype ahead of the inset", () => {
+  const page = viewed('<!-- report -->\n<!doctype html><h1>Top</h1>')
+  assert.ok(page.startsWith(`<!-- report -->\n<!doctype html>${INSET_STYLE}`))
+  assert.ok(page.endsWith('</script><h1>Top</h1>'))
+})
+
 test("the viewer's artifact without a doctype gets the inset first", () => {
   const page = viewed('<h1>Weekly report</h1>')
   assert.ok(page.startsWith(INSET_STYLE))

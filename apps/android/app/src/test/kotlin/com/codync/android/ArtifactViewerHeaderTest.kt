@@ -12,6 +12,12 @@ class ArtifactViewerHeaderTest {
         assertTrue(page.endsWith("</script>\n<html><h1>Top</h1></html>"))
     }
 
+    @Test fun `the viewer's artifact keeps the comments before its doctype ahead of the inset`() {
+        val page = underViewerHeader("\uFEFF<!-- report -->\n<!doctype html><h1>Top</h1>", 76f)
+        assertTrue(page.startsWith("\uFEFF<!-- report -->\n<!doctype html>$style"))
+        assertTrue(page.endsWith("</script><h1>Top</h1>"))
+    }
+
     @Test fun `the viewer's artifact without a doctype gets the inset first`() {
         val page = underViewerHeader("<h1>Weekly report</h1>", 76f)
         assertTrue(page.startsWith(style))

@@ -83,10 +83,13 @@ All four clients show the same things; layout follows each platform.
     The artifact runs under the header, which blurs it there as it scrolls (the chat's soft scroll edge: the iPhone's
     system bar, Android's `ScrollEdge` in a `GlassStage`, the desktop's `.scroll-edge`), and its page starts below the
     header: the iPhone through the web view's content inset, Android and the desktop through what the viewer adds after
-    the page's doctype (`artifact-viewer-inset.ts`, mirrored by Android's `ArtifactViewerInset.kt`; the card and the
-    saved or shared file are unchanged): a top margin, and a script that moves what the page pins to its top
-    (`position: fixed`, or `sticky` against the page's own scroll, at `top: 0`) below the header, as WebKit does by itself
-    on the iPhone; a bar sticky inside its own scrolling box stays put. Android draws the viewer's web view in a hardware
+    the page's doctype and any comments before it (`artifact-viewer-inset.ts`, mirrored by Android's
+    `ArtifactViewerInset.kt`; the card and the saved or shared file are unchanged): a top margin, and a script that moves
+    what the page pins to its top (`position: fixed`, or `sticky` against the page's own scroll, at `top: 0`) below the
+    header, as WebKit does by itself on the iPhone; a bar sticky inside its own scrolling box, or fixed inside a box that
+    holds it (a transform, a filter, containment), stays put. A page sized to the window (`html, body { height: 100% }`)
+    shrinks by the header so its bottom stays in view, and what the script writes goes back before each recheck, so a
+    later class, media query or the page's own value takes effect. Android draws the viewer's web view in a hardware
     layer, since drawn straight into the blur's backdrop it left parts of the page unpainted.
   - Desktop: the viewer takes focus when it opens, so `Tab` reaches its close key and `Escape` closes it back to the
     chat. A field (the title being renamed, the message box) and the share menu keep `Escape` for themselves: there it

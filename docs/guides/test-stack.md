@@ -31,7 +31,8 @@ A test that gives its host a stub CLI (a fake `ps`, `gh` or agent) puts the stub
 Every test runner gives its tests an empty home folder of their own: `node tools/temp-home.mjs <command>` points
 `HOME` (and `USERPROFILE` on Windows) at a new temporary folder (on Windows under `C:\codync-test-homes`, since its
 temporary folder is inside the profile), names it in `CODYNC_TEST_HOME`, keeps cargo's and
-rustup's own folders, and deletes it afterwards. So a test that writes `~/.codync`, reads an agent's login or looks for
+rustup's own folders, drops `CODYNC_HOME` and `CODYNC_BOT` (a bot's shell names its host's real data folder there),
+and deletes it afterwards. So a test that writes `~/.codync`, reads an agent's login or looks for
 `~/.ssh` finds an empty folder instead of the maintainer's (and of an outside contributor's code, once the maintainer
 lets it run on this Mac, none of what it reads by the name `~` is theirs). `apps/desktop`'s `npm test` runs through it
 and loads `tools/temp-home-guard.mjs` first, and CI runs the host's suite as `node ../tools/temp-home.mjs cargo nextest

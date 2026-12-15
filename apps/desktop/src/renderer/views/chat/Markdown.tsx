@@ -1,11 +1,13 @@
-import { memo, type ReactNode } from 'react'
+import { memo, useContext, type ReactNode } from 'react'
 import { isWebLink } from '@shared/links'
 import { parseMarkdown, type Block } from './markdown-blocks.ts'
 import { boldMarkerBesideCode, parseInline, type Inline } from './markdown-inline.ts'
 import { openLink, reportMarkdownMarker } from '../../store/analytics'
 import { Hairline } from '../../components/Controls'
+import { AnchoredMenu, useContextMenu, type MenuItem } from '../../components/Menu'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { OpenPreview } from './open-preview'
 import './markdown.css'
 
 // The Mac's Markdown for messages: the blocks from `markdown-blocks.ts`, with inline styling like
@@ -17,6 +19,35 @@ export function inline(text: string, key = 'i'): ReactNode[] {
   const pieces = parseInline(text)
   if (boldMarkerBesideCode(pieces)) reportMarkdownMarker()
   return pieces.map((piece, i) => draw(piece, `${key}${i}`))
+}
+
+/**
+ * A link in a reply: a click opens it in the system browser, and a right-click offers the destination: Codync's Browser
+ * tab beside the chat (when it has a bot's panel to open in) or the system browser (#1012).
+ */
+function LinkAnchor({ url, children }: { url: string; children: ReactNode }) {
+  const menu = useContextMenu()
+  const openPreview = useContext(OpenPreview)
+  const items = (): MenuItem[] => [
+    ...(openPreview && /^https?:/i.test(url)
+      ? [{ title: 'Open in Codync', icon: 'globe', action: () => openPreview(url) } satisfies MenuItem]
+      : []),
+    { title: 'Open in external browser', icon: 'safari', action: () => openLink(url, 'markdown') },
+  ]
+  return (
+    <>
+      <a
+        href={url}
+        title={url}
+        className="md-link"
+        onClick={(e) => { e.preventDefault(); openLink(url, 'markdown') }}
+        onContextMenu={menu.onContextMenu}
+      >
+        {children}
+      </a>
+      <AnchoredMenu open={menu.open} onClose={menu.close} point={menu.point} items={items} />
+    </>
+  )
 }
 
 function draw(piece: Inline, key: string): ReactNode {
@@ -33,11 +64,7 @@ function draw(piece: Inline, key: string): ReactNode {
     case 'link': {
       const url = piece.url
       // A path or other address on the computer can't open from here: its label stays plain text.
-      return isWebLink(url) ? (
-        <a key={key} href={url} title={url} className="md-link" onClick={(e) => { e.preventDefault(); openLink(url, 'markdown') }}>
-          {children}
-        </a>
-      ) : <span key={key}>{children}</span>
+      return isWebLink(url) ? <LinkAnchor key={key} url={url}>{children}</LinkAnchor> : <span key={key}>{children}</span>
     }
   }
 }

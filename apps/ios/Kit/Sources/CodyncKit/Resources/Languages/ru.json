@@ -3015,5 +3015,8 @@
   "Each device's own setting": "Настройка каждого устройства",
   "No alerts on this computer": "Без уведомлений на этом компьютере",
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "Телефон с Codync получает те же уведомления, поэтому изначально выключено. Пока чат открыт, ничего не всплывает.",
-  "Quiet updates": "Тихие обновления"
+  "Quiet updates": "Тихие обновления",
+  "Open in Codync": "Открыть в Codync",
+  "Open in external browser": "Открыть во внешнем браузере",
+  "If the page stays blank, some sites refuse to show inside Codync.": "Если страница остаётся пустой, некоторые сайты не отображаются в Codync."
 }

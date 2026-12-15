@@ -130,6 +130,47 @@ private val inlineParser = Parser.builder().extensions(listOf(StrikethroughExten
 private fun isWebLink(destination: String) =
     listOf("http://", "https://", "mailto:").any { destination.startsWith(it, ignoreCase = true) }
 
+/** A bare web address in a reply (#1012): `http://localhost:18186`, `https://example.com/x?y=1`. */
+private val bareUrl = Regex("""https?://[^\s<>"'`]+""", RegexOption.IGNORE_CASE)
+
+/** Where a bare address ends: before punctuation that ends its sentence or wraps it, and a closing bracket only when
+ * more opened than closed inside it. A trailing Markdown marker (`*`, `_`, `~`) is not part of the address. */
+internal fun trimBareUrl(raw: String): String {
+    fun count(text: String, ch: Char) = text.count { it == ch }
+    var end = raw.length
+    while (end > 0) {
+        val ch = raw[end - 1]
+        val inside = raw.substring(0, end)
+        val trim = when (ch) {
+            '.', ',', ';', ':', '!', '?', '\'', '"', '*', '_', '~' -> true
+            ')' -> count(inside, '(') < count(inside, ')')
+            ']' -> count(inside, '[') < count(inside, ']')
+            '}' -> count(inside, '{') < count(inside, '}')
+            else -> false
+        }
+        if (!trim) break
+        end--
+    }
+    return raw.substring(0, end)
+}
+
+/** Appends `text`, its bare web addresses marked as links too (#1012). An address that is only its scheme
+ * (`https://`) stays text. */
+private fun AnnotatedString.Builder.appendWithLinks(text: String, onLink: LinkInteractionListener?) {
+    var last = 0
+    for (match in bareUrl.findAll(text)) {
+        val url = trimBareUrl(match.value)
+        val scheme = url.indexOf("://") + 3
+        if (url.length <= scheme) continue
+        if (match.range.first > last) append(text.substring(last, match.range.first))
+        pushLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)), onLink))
+        append(url)
+        pop()
+        last = match.range.first + url.length
+    }
+    if (last < text.length) append(text.substring(last))
+}
+
 /**
  * Inline Markdown: links underlined (the theme is monochrome), inline code on a soft tint. Only web
  * and mail links stay links: a path on the computer can't open on the phone (#779).
@@ -140,6 +181,8 @@ internal fun inline(source: String, codeTint: Color, onLink: LinkInteractionList
     val document = inlineParser.parse(inlineSource)
     if ("**" in inlineSource) MarkdownStrong.recover(document, inlineSource)
     return buildAnnotatedString {
+        // A bare address inside a link's label has no link of its own (`appendWithLinks`).
+        var links = 0
         fun visit(node: Node) {
             val style = when (node) {
                 is StrongEmphasis -> SpanStyle(fontWeight = FontWeight.SemiBold)
@@ -150,9 +193,12 @@ internal fun inline(source: String, codeTint: Color, onLink: LinkInteractionList
             }
             if (style != null) pushStyle(style)
             val link = (node as? Link)?.destination?.takeIf(::isWebLink)
-            if (link != null) pushLink(LinkAnnotation.Url(link, TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)), onLink))
+            if (link != null) {
+                pushLink(LinkAnnotation.Url(link, TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)), onLink))
+                links++
+            }
             when (node) {
-                is org.commonmark.node.Text -> append(node.literal)
+                is org.commonmark.node.Text -> if (links > 0) append(node.literal) else appendWithLinks(node.literal, onLink)
                 is Code -> append(node.literal)
                 is SoftLineBreak, is HardLineBreak -> append("\n")
                 is HtmlInline -> append(node.literal)
@@ -161,7 +207,10 @@ internal fun inline(source: String, codeTint: Color, onLink: LinkInteractionList
                 is Image -> children(node).forEach(::visit)
                 else -> children(node).forEach(::visit)
             }
-            if (link != null) pop()
+            if (link != null) {
+                pop()
+                links--
+            }
             if (style != null) pop()
         }
         // Paragraphs of a multi-line block keep their line breaks.

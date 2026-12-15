@@ -3,6 +3,14 @@ import SwiftUI
 import Testing
 @testable import CodyncUI
 
+@MainActor @Test func aBareWebAddressIsALink() {
+    // #1012: an agent's dev-server address, returned as plain text, opens like a Markdown link.
+    let text = MarkdownText.inline("preview at http://localhost:18186, then https://example.com/x?y=1.")
+    let links = text.runs.compactMap { run in run.link.map { (String(text[run.range].characters), $0.absoluteString) } }
+    #expect(links.map(\.0) == ["http://localhost:18186", "https://example.com/x?y=1"])
+    #expect(links.map(\.1) == ["http://localhost:18186", "https://example.com/x?y=1"])
+}
+
 @MainActor @Test func markdownStrongKeepsItsFontAndNestedStyles() throws {
     let text = MarkdownText.inline("**粗体** and **bold *italic* `code`**")
     #expect(String(text.characters) == "粗体 and bold italic code")

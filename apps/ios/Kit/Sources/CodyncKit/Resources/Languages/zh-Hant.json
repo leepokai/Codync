@@ -3015,5 +3015,8 @@
   "Each device's own setting": "照每台手機、電腦自己的設定",
   "No alerts on this computer": "這台電腦不跳通知",
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "手機上的 Codync 也會收到同樣的通知，所以預設關閉。聊天開著時不跳。",
-  "Quiet updates": "靜默更新"
+  "Quiet updates": "靜默更新",
+  "Open in Codync": "在 Codync 中開啟",
+  "Open in external browser": "在外部瀏覽器中開啟",
+  "If the page stays blank, some sites refuse to show inside Codync.": "頁面一直空白的話，有些網站無法在 Codync 內顯示。"
 }

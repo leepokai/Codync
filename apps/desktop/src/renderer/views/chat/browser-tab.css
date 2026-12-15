@@ -41,6 +41,21 @@
   border: 0;
   background: #fff;
 }
+/* The page, and under it the way out when it can't load here (`browser-fallback`). */
+.browser-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.browser-fallback {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 6px 14px 10px;
+}
 .browser-empty {
   flex: 1;
   display: flex;

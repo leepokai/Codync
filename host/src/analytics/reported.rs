@@ -683,6 +683,8 @@ pub enum Screen {
 pub enum PreviewFrom {
     Address,
     DevServer,
+    /// A link in a reply, opened in the Browser tab.
+    Link,
     #[serde(other)]
     Other,
 }
@@ -1235,6 +1237,7 @@ mod tests {
             (json!({"event": "panel_split", "app": "desktop", "on": true}), Event::PanelSplit),
             (json!({"event": "panel_maximized", "app": "desktop", "on": false}), Event::PanelMaximized),
             (json!({"event": "preview_opened", "app": "desktop", "from": "dev_server"}), Event::PreviewOpened),
+            (json!({"event": "preview_opened", "app": "desktop", "from": "link"}), Event::PreviewOpened),
             (
                 json!({"event": "list_layout_changed", "app": "desktop", "list": "threads", "option": "computer", "on": true}),
                 Event::ListLayoutChanged,

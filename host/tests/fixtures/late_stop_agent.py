@@ -24,7 +24,7 @@ with open("requests.jsonl", "a") as log:
             info = {"name": "Kilo", "version": "7.8.40"}
             send({"id": message["id"], "result": {"protocolVersion": 1, "agentCapabilities": {}, "agentInfo": info}})
         elif method == "session/prompt":
-            updated = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+            updated = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
             if "HOLD-THIS" in message["params"]["prompt"][0]["text"]:
                 continue
             update = {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Got it"}}

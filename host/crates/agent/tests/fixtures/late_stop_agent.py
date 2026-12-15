@@ -24,7 +24,7 @@ for line in sys.stdin:
         prompt = message["id"]
         if mode != "untaken":
             # A millisecond is as fine as Kilo tells it.
-            updated = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+            updated = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
     elif method == "session/cancel":
         if mode == "answers":
             answer(prompt, {"stopReason": "cancelled", "by": "agent"})

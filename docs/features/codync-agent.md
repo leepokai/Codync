@@ -40,7 +40,7 @@ usage: the test hosts' default, so a test never starts one on the user's login) 
 an agent that runs on an account, so its helpers know they don't report for the computer's own login.
 
 Cargo features: `usage` (the plan readers, and `opencode`: OpenCode's data folder and the import that hands an OpenCode 2
-database the `auth.json` logins an OpenCode 1.x beside it added later; pulls in `chrono`, `portable-pty` and `rusqlite`, whose linking is left
+database the `auth.json` logins an OpenCode 1.x beside it added later; pulls in `portable-pty` and `rusqlite`, whose linking is left
 to the app) and `test-support` (what an app's own tests use: `backends::TestSearchPath`, `shell::python`,
 `codex_app::fixture`). The host turns on `usage`, and both in its tests.
 
@@ -246,8 +246,9 @@ a channel of `Incoming`:
 - **What an agent can do** (`acp/capabilities.rs`, from its `initialize` answer): `load`, `resume`, `close`, `fork`,
   `delete`, `system_prompt`, `additional_directories`, `steering`, `tasks` (it reports its background work), its
   name and version, and which `Adapter` it is where the host treats one apart (`Claude`, `Codex`, `Other`).
-  `reopen()` says how a session it isn't holding opens again (`load` first, else `resume`). Two version quirks are
-  facts here too: `never_ends_refused_turns` (OpenCode before 2) and `drops_servers` (OpenCode 2.x).
+  `reopen()` says how a session it isn't holding opens again (`load` first, else `resume`). Three quirks are
+  facts here too: `never_ends_refused_turns` (OpenCode before 2), `drops_servers` (OpenCode 2.x) and
+  `answers_early_stops_late` (Kilo).
 - **Failures by kind**: `FailureKind` (`NotSetUp`, `Timeout`, `Exited`, `NoModel`, `ModeMissing`, `StartRace`) is a
   type so analytics count a failure without its text. `RpcError` carries the adapter's own category in one form
   whatever the adapter calls it (`data.errorKind`, as Codync's own adapters send Claude Code's and Codex's,
@@ -263,6 +264,9 @@ a channel of `Incoming`:
 - **CodeBuddy and WorkBuddy** (`acp/codebuddy.rs`): a failed prompt comes back as `stopReason: "refusal"` with the
   error hidden in `_meta`; `prompt_result` turns it back into an error, so a sign-in or a fallback follows from it
   as from any other agent's.
+- **A Stop Kilo leaves unanswered** (`acp/late_stop.rs`): Kilo can stop a turn cancelled before its first word yet hold
+  its prompt's answer for a minute. `Acp::end_late_stop` waits a second for that answer, then ends the prompt as
+  `cancelled` once `session/list` shows Kilo took it: [Kilo](../upstream-agents/kilo.md).
 
 ### Stopping and the process tree
 

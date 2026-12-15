@@ -110,13 +110,7 @@
     },
     "kilo": {
       "backend": "kilo",
-      "version": "7.8.32",
-      "known": {
-        "stop-early": {
-          "reason": "kilo acp (7.8.32) sometimes loses a cancel sent in the same instant as the prompt, so the host's kill ends the turn, a row of docs/upstream-agents/kilo.md",
-          "match": "s to end \\(the host's kill, not the agent\\)"
-        }
-      }
+      "version": "7.8.32"
     },
     "goose": {
       "backend": "goose",

@@ -305,15 +305,17 @@ the next run.
 **Rules:**
 
 - **The user's lines are fixed.** A line the user wrote (moved from the old memory, or edited on the computer) is
-  never taken out or rewritten by dreaming; tidying may only move it word for word into a note.
+  never taken out, rewritten or merged by dreaming; tidying may only file it under a heading, once, or move it word
+  for word into a note when there is no room.
 - **Adds, takes out, appends.** Each add and removal quotes the user's own words from one message. Notes only get
   lines appended; dreaming never rewrites a note.
 - **Limits.** At most 10 changes per run. A run that would take out more than a quarter of the lines is dropped
   whole (OpenClaw's default is also 0.25); a move keeps its line, in a note, so it doesn't count.
-- **Tidying.** When a `MEMORY.md` is nine-tenths full, dreaming moves its detail word for word into the notes of
-  their topics (`health/allergies.md`), a topic's lines together, and leaves one line per topic saying what every
-  reply needs and pointing to the note (`Allergic to peanuts → health/allergies.md`). A later tidy of the same
-  topic rewrites that line rather than adding another, unless the user wrote it.
+- **In order, every run** (2026-12-11; until then only at nine-tenths full, which left `MEMORY.md` a flat list the
+  user had to sort): lines go under `## <topic>` headings, repeats merge, and detail moves word for word into the
+  notes of their topics (`health/allergies.md`), leaving one line per topic that points to the note
+  (`Allergic to peanuts → health/allergies.md`). A later tidy of the same topic rewrites that line rather than
+  adding another, unless the user wrote it.
 - **Time review, daily.** A line about a future event whose date has passed is rewritten in the past tense, once;
   its rewrite isn't reviewed again. Relative dates become absolute when written.
 - **Dream log.** Every run's added and taken-out lines and the notes it wrote, shown read-only in the apps.
@@ -583,9 +585,9 @@ build.
 
 ### UI (all three clients)
 
-- **Two sections**, "About you" and the bot's own: each `MEMORY.md` as facts with who wrote them, each ending in
-  one `⋯` (edit, forget, source message, move to a note); the heading's `⋯` adds a line or a note, edits the whole
-  `MEMORY.md`, and (the bot's own) imports Claude Code's memory ([the user's own edits](../features/context-and-memory.md)).
+- **Two sections**, "About you" and the bot's own: each shows its whole `MEMORY.md`, edited as text, then its notes
+  as folders (2026-12-11; before, one row per fact with its own menu, which the dream log made redundant)
+  ([the user's own edits](../features/context-and-memory.md)).
 - **A per-bot switch** for "yours".
 - **Bot writes:** nothing in the chat (changed 2026-10-18 at the owner's request: memory lines and cards cluttered the
   chat). Every bot writes at once whatever its permission; the user reviews it in the memory settings, and changes it there or by telling the bot (read-only from 2.21.0 to
@@ -596,8 +598,8 @@ build.
 - **"Codync's memory"** beside it, only while the harness's is on, on by default. Turning on whichever leaves both on asks first (remembered twice, the two can disagree, both take context, Codync's edits don't reach the harness's), and a line under it says so while both are on.
 - **Dreaming's settings** above the dream log: Agent (Same as this bot or Pick one), Model (Same as the bot, Cheapest, Per agent), Runs after quiet time, Messages a run.
 - **"Shared" in place of the switch**, with an info button, where the harness keeps one memory every bot on it shares and Codync can't turn off (Gemini CLI, Hermes Agent: `harnessMemoryShared`).
-- **Notes** under each layer's facts: name, description, size and date, an over-cap mark, a view to read one, and a
-  `⋯` to edit, rename, delete or bring back a version.
+- **Notes** under each layer's `MEMORY.md`: a folder tree; a note opens whole, and its menu renames, deletes or
+  brings back a version.
 - **In the chat**, only an editable handoff draft at rollover, folding to one line once sent; compactions and a
   kept handoff leave no line (2026-10-18, at the owner's request).
 

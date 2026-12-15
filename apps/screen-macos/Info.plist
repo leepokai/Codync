@@ -3,4 +3,5 @@
 <plist version="1.0"><dict>
     <key>CodyncEnvironment</key><string>$(CODYNC_ENV)</string>
     <key>CodyncDataFolder</key><string>$(CODYNC_DATA_FOLDER)</string>
+    <key>CodyncTeamID</key><string>$(DEVELOPMENT_TEAM)</string>
 </dict></plist>

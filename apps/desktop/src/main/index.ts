@@ -8,7 +8,8 @@ import type { HostSnapshot, TraySummary, WindowCommand } from '../shared/ipc'
 import { chatWindowMinHeight, chatWindowMinWidth } from '../shared/chat-layout'
 import { devPort, HostController } from './host-controller'
 import { registerFileSaves } from './file-saves'
-import { keepArtifactsInFrame, registerArtifacts, registerArtifactScheme } from './artifacts'
+import { keepArtifactsInFrame, registerArtifacts, registerContentSchemes } from './artifacts'
+import { registerPreviews } from './previews'
 import { registerRemoteKeyboard } from './remote-keyboard'
 import { registerHostProxy } from './host-proxy'
 import { readClipboardFiles, readFiles } from './files'
@@ -158,6 +159,7 @@ function registerIPC(tray: Tray) {
   ipcMain.on('app:scheme', (e) => (e.returnValue = identity.scheme))
   registerFileSaves()
   registerArtifacts()
+  registerPreviews()
   registerRemoteKeyboard()
   ipcMain.on('app:version', (e) => (e.returnValue = app.getVersion()))
   ipcMain.on('app:computerName', (e) => (e.returnValue = computerName()))
@@ -250,7 +252,7 @@ if (yieldsToInstall()) {
   app.quit()
 } else {
   registerSchemes()
-  registerArtifactScheme()
+  registerContentSchemes()
   app.on('second-instance', (_e, argv) => {
     const url = urlFromArgv(argv)
     if (url) handleURL(url)

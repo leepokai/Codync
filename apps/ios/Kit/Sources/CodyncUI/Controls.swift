@@ -67,10 +67,13 @@ public struct PrimaryButtonStyle: ButtonStyle {
 
 /// A quieter filled button next to a primary one.
 public struct SecondaryButtonStyle: ButtonStyle {
-    public init() {}
+    /// A small pill on one line, for a row that holds its buttons beside its text.
+    var compact = false
+
+    public init(compact: Bool = false) { self.compact = compact }
 
     public func makeBody(configuration: Configuration) -> some View {
-        StyledButton(configuration: configuration, fill: Palette.bubbleUser, foreground: Palette.text)
+        StyledButton(configuration: configuration, fill: Palette.bubbleUser, foreground: Palette.text, compact: compact)
     }
 }
 
@@ -78,14 +81,16 @@ private struct StyledButton: View {
     let configuration: ButtonStyleConfiguration
     let fill: Color
     let foreground: Color
+    var compact = false
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         configuration.label
-            .font(.body.weight(.medium))
+            .font(compact ? .footnote.weight(.medium) : .body.weight(.medium))
+            .lineLimit(compact ? 1 : nil)
             .foregroundStyle(foreground)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 11)
+            .padding(.horizontal, compact ? 12 : 18)
+            .padding(.vertical, compact ? 6 : 11)
             .background(fill, in: Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
             .scaleEffect(configuration.isPressed ? Motion.pressScale : 1)
@@ -100,6 +105,7 @@ public extension ButtonStyle where Self == PrimaryButtonStyle {
 
 public extension ButtonStyle where Self == SecondaryButtonStyle {
     static var secondary: SecondaryButtonStyle { SecondaryButtonStyle() }
+    static var compactSecondary: SecondaryButtonStyle { SecondaryButtonStyle(compact: true) }
 }
 
 // MARK: - Menus
@@ -114,21 +120,25 @@ public struct ChoicePicker<ID: Hashable>: View {
     var wide: Bool
     /// A picture before each label, in the menu and on the pill (an agent's logo).
     var image: ((ID) -> Image?)?
+    /// A line under each option in the menu.
+    var detail: ((ID) -> String)?
 
     public init(selection: Binding<ID>, options: [(id: ID, label: String)], fill: Color = .clear, fitsAvailableWidth: Bool = false,
-                wide: Bool = false, image: ((ID) -> Image?)? = nil) {
+                wide: Bool = false, image: ((ID) -> Image?)? = nil, detail: ((ID) -> String)? = nil) {
         _selection = selection
         self.options = options
         self.fill = fill
         self.fitsAvailableWidth = fitsAvailableWidth
         self.wide = wide
         self.image = image
+        self.detail = detail
     }
 
     public var body: some View {
         DropdownMenu {
             options.map { option in
-                MenuItem(option.label, image: image?(option.id), selected: option.id == selection) { selection = option.id }
+                MenuItem(option.label, image: image?(option.id), selected: option.id == selection,
+                         detail: detail.map { L10n.tr($0(option.id)) }) { selection = option.id }
             }
         } label: {
             let row = HStack(spacing: 6) {

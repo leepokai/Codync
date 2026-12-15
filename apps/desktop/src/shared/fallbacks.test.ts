@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { clockTime } from './clock-time.ts'
-import { addChoices, chatFallback, chatRun, familyName, fallbackPhrase, freeLogins, mixesAgents, modelFallbackPhrase, moveFallback, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, sameStep, seatRest, stepBannerPhrase, stepLogins, stepOn, threadsOptions, withThreadSettings, withBackend, withThreadBackend } from './fallbacks.ts'
+import { addChoices, chatFallback, chatRun, familyName, fallbackPhrase, fallbackShort, freeLogins, mixesAgents, modelFallbackPhrase, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, sameStep, seatRest, stepBannerPhrase, stepLogins, stepOn, threadsOptions, withThreadSettings, withBackend, withThreadBackend } from './fallbacks.ts'
 import { fill } from './fill.ts'
 import { draftOf, normalizeBot, type Backend, type Bot } from './models.ts'
 
@@ -108,15 +108,6 @@ test('a login profile name holding " while " stays one name, not the banner\'s o
   assert.equal(phrase?.key, 'Using {to} while {own} is signed out')
   assert.deepEqual(phrase?.values, { to: 'Codex', own: 'Claude Code (Work while traveling)' })
   assert.equal(fill(phrase!.key, phrase!.values), 'Using Codex while Claude Code (Work while traveling) is signed out')
-})
-
-test('fallbacks move within the list', () => {
-  const f = (backend: string) => ({ backend, model: null, modelOptions: {} })
-  const list = [f('codex'), f('gemini'), f('grok')]
-  assert.deepEqual(moveFallback(list, 0, 1).map((x) => x.backend), ['gemini', 'codex', 'grok'])
-  assert.deepEqual(moveFallback(list, 2, -1).map((x) => x.backend), ['codex', 'grok', 'gemini'])
-  assert.deepEqual(moveFallback(list, 0, -1).map((x) => x.backend), ['codex', 'gemini', 'grok'])
-  assert.deepEqual(list.map((x) => x.backend), ['codex', 'gemini', 'grok'])
 })
 
 test('making a fallback the bot\'s own agent drops it from the list', () => {
@@ -240,6 +231,17 @@ test("the status row says the head is back, and the next message goes back to it
   assert.equal(fill(resets.key, resets.values), `Using Codex: Claude Code reached its usage limit, resets ${time(at3)}`)
   const over = fallbackPhrase(thread, called, at3 + 1)
   assert.equal(over.key, "Using {to} while {own} can't answer", 'a rest that ended says no time')
+})
+
+test('the status row says in short why the head rests, with its model when the step is on its login', () => {
+  const thread = { step: { backend: 'codex' }, head: { backend: 'claude' }, headRest: { until: at3, reason: 'usageLimit' }, headBack: false }
+  assert.deepEqual(fallbackShort(thread, now), { model: null, reason: 'Usage limit', detail: { key: 'Resets {time}', values: { time: time(at3) } } })
+  assert.deepEqual(fallbackShort({ ...thread, headRest: { until: at3, reason: 'signedOut' } }, now), { model: null, reason: 'Signed out', detail: null }, 'only a usage limit says a time')
+  assert.deepEqual(fallbackShort(thread, at3 + 1), { model: null, reason: "Can't answer", detail: null }, 'a rest that ended')
+  assert.equal(fallbackShort({ ...thread, headBack: true }, now).reason, 'Recovered')
+  const models = { ...thread, step: { backend: 'claude', model: 'sonnet' }, head: { backend: 'claude', model: 'opus' } }
+  assert.equal(fallbackShort(models, now).model, 'opus')
+  assert.equal(fallbackShort({ ...models, head: { backend: 'claude', model: 'default' } }, now, 'Standard').model, 'Standard')
 })
 
 test("a model's own rest leaves its login free, and the seat says when that model resets", () => {

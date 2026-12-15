@@ -23,6 +23,9 @@ private let modeless = #"{"models":[],"modes":[{"id":"ask","name":"Ask me","desc
     #expect(all.allSatisfy { $0.listed && !$0.codync })
     #expect((selected.id, selected.note) == ("auto", "Only ask for actions detected as potentially unsafe"))
     #expect(all.map(\.icon) == ["shield", "eye", "exclamationmark.shield"])
+    // Antigravity's Turbo (its launch flag, offered under the id of a mode that never asks) warns the same way.
+    let agy = #"{"models":[],"modes":[{"id":"auto","name":"Auto"},{"id":"bypassPermissions","name":"Turbo"}]}"#
+    #expect(ModeChoice.choices(mode: "bypassPermissions", catalog: try catalog(agy)).selected.icon == "exclamationmark.shield")
 }
 
 @Test func anAgentWithoutModesOffersCodyncsTwo() throws {

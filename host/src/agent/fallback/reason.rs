@@ -196,6 +196,13 @@ mod tests {
     }
 
     #[test]
+    fn claude_code_exiting_ends_a_turn_without_moving_the_chain_on() {
+        // What the Claude adapter ends its own turn with when the process exits.
+        let exited = rpc(-32603, "Claude Code exited", None);
+        assert_eq!(of(&exited), None, "a crash isn't a usage limit, so it isn't read as one");
+    }
+
+    #[test]
     fn only_a_missing_install_or_sign_in_needs_setup() {
         assert!(needs_setup(&Failure::error(FailureKind::NotSetUp, "Codex isn't set up")));
         assert!(needs_setup(&rpc(AUTH_REQUIRED, "Authentication required", None)));

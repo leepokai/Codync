@@ -54,10 +54,11 @@ jobs:
       - run: python3 tools/agent_icons_test.py
       # PRs run the tests, compile and lint. The minified release build (R8) and its acceptance build
       # (compiled only: the runner needs an emulator) run once a change lands on dev or main, before a tag ships it.
-      - run: ./gradlew :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:detekt ${{ github.event_name != 'pull_request' && ':app:assembleRelease' || '' }}
+      # tools/ci-gradle.sh retries a failed dependency download, never a failed test.
+      - run: ../../tools/ci-gradle.sh :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:detekt ${{ github.event_name != 'pull_request' && ':app:assembleRelease' || '' }}
       # Its own run: the property switches the instrumentation runner and test build type.
       - if: github.event_name != 'pull_request'
-        run: ./gradlew -PcodyncReleaseTests=true :app:assembleReleaseAcceptance :app:assembleReleaseAcceptanceAndroidTest
+        run: ../../tools/ci-gradle.sh -PcodyncReleaseTests=true :app:assembleReleaseAcceptance :app:assembleReleaseAcceptanceAndroidTest
       - uses: actions/upload-artifact@v4
         with:
           name: codync-android-debug

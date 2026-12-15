@@ -215,8 +215,8 @@ data class WorkTask(
     val started: List<String> = emptyList(),
     /** The plan a working thread was started from; null for any other. */
     val fromPlan: FromPlan? = null,
-    /** What keeps a plan thread read only; null for work, and before its thread started. */
-    val hold: PlanHold? = null,
+    /** What holds a plan's agent read only, the host's word as sent ([planHoldExplanation] reads it); null for work. */
+    val hold: String? = null,
     /** A plan's start card is open in its thread (its status then reads Needs you). */
     val startCard: Boolean = false,
     /** A plan whose turn ended with no work started from it yet: still open, never done (the host's `planOpen`). */
@@ -233,9 +233,8 @@ data class WorkTask(
     /** It takes one of the bot's seats (`maxThreads`): the host's word, else a live task. */
     val takesSeat: Boolean get() = seat ?: status.live
 
-    /** The user may rename it: the bot's own work and the threads the user started, not a routine's run or another
-     *  bot's request, whose owner named it. */
-    val canRename: Boolean get() = source == null
+    /** The user may rename it: any thread, a routine's run too; not another bot's request, whose owner named it. */
+    val canRename: Boolean get() = source?.kind != SourceKind.Request
 
     /** It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card. */
     val asksInChat: Boolean get() = status == WorkStatus.NeedsYou && wait?.kind != WaitKind.LimitReset
@@ -249,21 +248,18 @@ fun heldByUsage(work: List<WorkTask>): Boolean = work.any { it.status == WorkSta
 fun quickAction(task: WorkTask, work: List<WorkTask>, maxThreads: Int?): WorkAction? =
     WorkAction.Retry.takeIf { it in workActions(task, work, maxThreads) }
 
-/** The most threads a bot may run at once. */
-const val MAX_THREADS = 6
+/** The most threads a bot may be set to run at once (the host's `MAX_THREADS`); a host before `hello.maxThreadsLimit` takes [OLD_MAX_THREADS]. */
+const val MAX_THREADS = 99
+const val OLD_MAX_THREADS = 6
 /** The usage percents a usage brake may start at (the host's `BRAKE_PERCENTS`), in steps of [BRAKE_STEP]. */
 val BRAKE_PERCENTS = 50..95
 const val BRAKE_STEP = 5
 
-/** How many a bot runs at once unless the user changed it: what a host that sends no `maxThreads` is counted as. */
+/** How many a bot runs at once unless the user changed it: what a host that sends no `maxThreads` is counted as; also what Specific number starts at. */
 const val DEFAULT_MAX_THREADS = 3
 
 /** [Bot.maxThreads] for a bot with no ceiling: `null` on the wire (`hello.unlimitedThreads`), Unlimited in its settings. */
 const val UNLIMITED_THREADS = 0
-
-/** The settings' stepper: 1 to [MAX_THREADS], then Unlimited one step past on a host that has it. */
-fun threadsStep(maxThreads: Int): Int = if (maxThreads == UNLIMITED_THREADS) MAX_THREADS + 1 else maxThreads
-fun threadsOfStep(step: Int): Int = if (step > MAX_THREADS) UNLIMITED_THREADS else step
 
 /**
  * A bot's `work`, read leniently: a list this app can't read is no tasks, a null field is a missing one, a reason to
@@ -306,7 +302,7 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             // A plan's fields, each read on its own: one this app can't read is none, never a lost row.
             val kind = TaskKind.of((fields["kind"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
             val started = (fields["started"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { id -> id.isString }?.content }
-            val hold = PlanHold.of((fields["hold"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+            val hold = (fields["hold"] as? JsonPrimitive)?.takeIf { it.isString }?.content
             val startCard = (fields["startCard"] as? JsonPrimitive)?.booleanOrNull == true
             val planOpen = (fields["planOpen"] as? JsonPrimitive)?.booleanOrNull == true
             // Its footer's settings, each read on its own: one this app can't read is none.

@@ -33,8 +33,8 @@ private struct ArtifactShareSheet: ViewModifier {
     }
 }
 
-/// An artifact full size, in a web view of its own: close, the title (tap to rename) and share on top, and a box at the
-/// bottom for messages about the artifact, which go to the bot as replies to its card. The viewer stays open, and a
+/// An artifact full size, in a web view of its own: close, the title (tap to rename) and share in the sheet's system bar,
+/// and a box at the bottom for messages about the artifact, which go to the bot as replies to its card. The viewer stays open, and a
 /// version the bot publishes meanwhile replaces the one shown.
 struct ArtifactView: View {
     let target: ArtifactTarget
@@ -51,8 +51,7 @@ struct ArtifactView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // The sheet's grabber takes taps in its top ~30 pt, so the centred title (tap to rename) sits below them.
-            header.padding(.top, 16)
+            header
             content
         }
         .safeAreaInset(edge: .bottom) {
@@ -75,20 +74,13 @@ struct ArtifactView: View {
                       message: shareError)
     }
 
+    /// The sheet's system bar: the system Close, the title (tap to rename) and share as a system glass button.
     private var header: some View {
-        ScreenHeader {
-            IconButton("Close artifact", systemImage: "xmark") { dismiss() }
-        } title: {
-            Button { renaming = artifact } label: {
-                Text(title)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(1)
-                    .padding(.horizontal, 48)
-            }
-            .buttonStyle(PressScale())
-            .disabled(artifact == nil)
-            .accessibilityHint(L10n.tr("Rename artifact"))
+        ModalHeader {
+            Button { renaming = artifact } label: { Text(title) }
+                .buttonStyle(.plain)
+                .disabled(artifact == nil)
+                .accessibilityHint(L10n.tr("Rename artifact"))
         } trailing: {
             IconButton("Share artifact", systemImage: "square.and.arrow.up") { share() }
                 .disabled(model.artifacts.html[target.id] == nil)
@@ -99,7 +91,10 @@ struct ArtifactView: View {
         let html = model.artifacts.html[target.id]
         ZStack {
             if let html {
+                // The page runs under the sheet's system bar, whose scroll edge blurs it there; the web view's
+                // automatic content inset starts the page below the bar.
                 ArtifactWebView(artifactId: target.id, html: html)
+                    .ignoresSafeArea(.container, edges: .top)
                     .transition(.opacity)
             } else if let failure = model.artifacts.failures[target.id] {
                 VStack(spacing: 6) {

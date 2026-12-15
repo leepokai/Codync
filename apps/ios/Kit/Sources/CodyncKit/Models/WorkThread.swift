@@ -45,11 +45,12 @@ public struct WhereLine: Equatable, Sendable {
 }
 
 public extension WorkTask {
-    /// Why its thread is only read (a phrase to look up): a routine's run and another bot's request have an owner
-    /// for their result already. Nil for the bot's own task.
-    var readOnlyLine: String? {
+    /// Why its thread is only read (a phrase to look up): another bot's request has an owner for its result already,
+    /// and so does a routine's run on an older host (`routineRunsTalk` false; on a current one a run that takes no
+    /// message has no thread yet). Nil for the bot's own task.
+    func readOnlyLine(routineRunsTalk: Bool) -> String? {
         switch source?.kind {
-        case .routine: "Read only: a routine's run"
+        case .routine: routineRunsTalk ? nil : "Read only: a routine's run"
         case .request: "Read only: another bot's request"
         case nil: nil
         }

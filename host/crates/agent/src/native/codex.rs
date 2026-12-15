@@ -10,12 +10,16 @@
 pub mod agent;
 mod config;
 mod input;
+mod question;
 mod session;
 
 use super::{Record, status_update, text};
 use crate::events::{Compaction, Event, ToolCall, ToolContent, TurnEnd, TurnOutcome, Usage};
 use serde_json::Value;
 use std::collections::HashSet;
+
+/// The environment variable Codync's Codex adapter reads its config from (a JSON object), as `config` overrides.
+pub const CODEX_CONFIG: &str = "CODEX_CONFIG";
 
 /// Reads one app-server connection's lines in order.
 #[derive(Debug, Default)]

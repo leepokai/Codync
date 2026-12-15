@@ -63,6 +63,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -273,8 +274,8 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
         if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, menu, state, store)
         val quote = entry.replyTo
         val owner = state.bots.firstOrNull { it.id == entry.botId }
-        // A stored stub shows its short label, so the capsule is taken from that label and a tap still opens the stored row.
-        val (leading, marks) = sentCommands(entry, owner, state, inThread = false, text = shown)
+        // A stored stub shows its short label, so the marks are taken from that label and a tap still opens the stored row.
+        val marks = sentCommands(entry, owner, state, inThread = false, text = shown)
         // A command with no bot to read it from shows as text: counted once per message, so a later version shows whether it still happens.
         LaunchedEffect(entry.id) {
             if (entry.text.startsWith("/") && owner == null && unresolvedReported.add(entry.id)) Analytics.capture(AnalyticsEvent.CommandBubbleUnresolved)
@@ -282,22 +283,17 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
         if (shown.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleUser)
             .contextActions(reactions = menu.reactions, onClick = bubbleClick, preview = { SelectionContainer { UserText(shown, quote) } }) {
                 menu.textItems(textCopyItem(context, shown))
-            }) { UserText(shown, quote, openQuote, leading, marks, { agentRegistry(state, it) }) }
+            }) { UserText(shown, quote, openQuote, marks) { agentRegistry(state, it) } }
         SendStatusLine(entry.status)
     }
 }
 
-/** [marks]: the commands [text] names where they act ([SlashCommands.marks]); a leading one is [leading]. */
-@Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null, leading: LeadingCommand? = null,
+/** [marks]: the commands [text] names where they act ([SlashCommands.marks]), drawn inline in its words. */
+@Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null,
     marks: List<CommandMark> = emptyList(), agentRegistry: (String) -> String = { it }) {
     Column(Modifier.background(Palette.bubbleUser).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (quote != null) QuoteLine(quote.text, open = openQuote?.let { open -> { open(quote.id) } })
-        if (leading != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            CommandCapsule(leading.command, agentRegistry, Modifier.alignByBaseline())
-            val lead = text.length - leading.rest.length
-            val later = marks.drop(1).map { it.copy(range = (it.range.first - lead)..(it.range.last - lead)) }
-            if (leading.rest.isNotEmpty()) CapsuleWords(leading.rest, later, agentRegistry, Modifier.alignByBaseline())
-        } else if (text.isNotEmpty()) CapsuleWords(text, marks, agentRegistry)
+        if (text.isNotEmpty()) CapsuleWords(text, marks, agentRegistry)
     }
 }
 
@@ -334,9 +330,9 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
  * composer showed it; a skill later on is set off in the text. [bot]'s commands count ([inThread]: as its threads offer them; a
  * thread's entry carries the thread's id, not its bot's). [text] is the shown stored-stub label when the row has one.
  */
-internal fun sentCommands(entry: Entry, bot: Bot?, state: AppState, inThread: Boolean, text: String = entry.text): Pair<LeadingCommand?, List<CommandMark>> {
+internal fun sentCommands(entry: Entry, bot: Bot?, state: AppState, inThread: Boolean, text: String = entry.text): List<CommandMark> {
     val commands = if ('/' in text && bot != null) SlashCommands.all(bot, state, inThread) else emptyList()
-    return SlashCommands.leading(text, commands) to SlashCommands.marks(text, commands, later = entry.userWrote)
+    return SlashCommands.marks(text, commands, later = entry.userWrote)
 }
 
 /** The messages [AnalyticsEvent.CommandBubbleUnresolved] was sent for this run: a row comes back as it scrolls into view. */
@@ -363,9 +359,9 @@ private val unresolvedReported = mutableSetOf<String>()
         if (user) {
             val attachments = entry.attachments
             if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, MessageMenu.copyOnly, state, store)
-            val (leading, marks) = sentCommands(entry, bot, state, inThread = true, text = shown)
+            val marks = sentCommands(entry, bot, state, inThread = true, text = shown)
             if (shown.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(18.dp)).contextActions(items = menu, onClick = openStub)) {
-                UserText(shown, leading = leading, marks = marks) { agentRegistry(state, it) }
+                UserText(shown, marks = marks) { agentRegistry(state, it) }
             }
             SendStatusLine(entry.status)
         } else Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
@@ -747,3 +743,7 @@ internal fun timerText(millis: Long): String {
 }
 
 internal fun JsonObject.text(key: String): String? = this[key]?.jsonPrimitive?.contentOrNull
+
+/** A permission or choice card's data: the last host's card, expired as the host restarted, whose request the agent
+ *  sent again to the next one (iOS `EntryData.askedAgain`): its new card is below. */
+internal val JsonObject.askedAgain: Boolean get() = (this["askedAgain"] as? JsonPrimitive)?.booleanOrNull == true

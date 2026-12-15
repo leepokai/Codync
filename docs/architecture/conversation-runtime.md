@@ -70,7 +70,7 @@ what that turn hands to `add_task` is a task of the first row.
 The bot sees and steers only its own work (its tasks and runs: `work_status`, `recall_task`,
 `steer_task`, `tell_thread`); a thread the user or an app started is not its.
 
-**Seats.** **Threads at once** (`maxThreads`: 1 to 6, or Unlimited) is a per-bot ceiling on the bot's own work;
+**Seats.** **Threads at once** (`maxThreads`: 1 to 99, or Unlimited, the default) is a per-bot ceiling on the bot's own work;
 the computer has none. The dispatcher (`dispatch::standings`, one pure function, run whenever the box or a thread
 changes) starts a task that follows one that ended in that thread first, then the rest in order, while a seat is
 free, the bot's own turn is over (not for a task from a group chat or a conversation), and the agent is not near its usage limit for a bot that slows down there (near it, one thread at a time); the
@@ -114,5 +114,6 @@ what its approval card showed, at the moment it is written)
 
 **Not threads.** A [follow-up](../features/follow-ups.md) is one later turn the bot sets for itself in its own chat
 (never to wait on its own tasks: their reports come by themselves). A [`/side` question](../features/marketplace.md#commands)
-is answered by a throwaway agent from a snapshot of the chat (`chat/side.rs`; tool-less on Claude Code, held read
-only on any other agent that can be), outside every session. A [group](../features/groups-and-replies.md) has no agent of its own.
+is answered by a throwaway agent from a snapshot of the chat (`chat/side.rs`: the bot's own permission mode, inside the
+OS sandbox read only, its requests on approval cards the user answers; none where no sandbox holds the agent), outside
+every session. A [group](../features/groups-and-replies.md) has no agent of its own.

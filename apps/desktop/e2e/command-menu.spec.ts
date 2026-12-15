@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { api, attach } from './sandbox.ts'
+import { api, attach, expectPlanUnavailable, planUnavailable } from './sandbox.ts'
 
 test('typing / lists the bot\'s commands, and the keyboard moves, picks and hides', async () => {
   const { browser, page } = await attach()
@@ -70,11 +70,16 @@ test('typing / lists the bot\'s commands, and the keyboard moves, picks and hide
     await expect(field).toHaveAttribute('data-value', '/side ')
     expect(await sent()).toBe(0)
 
-    // Return on Plan fills in `/plan ` for the topic and sends nothing.
+    // Return on Plan fills in `/plan ` for the topic and sends nothing; without plan mode here (no OS sandbox for its
+    // agent) it says why instead and leaves the draft.
     await field.fill('/plan')
     await expect(rows).toHaveCount(1)
-    await field.press('Enter')
-    await expect(field).toHaveAttribute('data-value', '/plan ')
+    const unavailable = await planUnavailable(page, bot.id)
+    if (unavailable) await expectPlanUnavailable(page, () => field.press('Enter'), unavailable.text)
+    else {
+      await field.press('Enter')
+      await expect(field).toHaveAttribute('data-value', '/plan ')
+    }
     expect(await sent()).toBe(0)
 
     // Escape hides the list and leaves the draft, until the draft changes.

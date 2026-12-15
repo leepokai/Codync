@@ -38,6 +38,7 @@ try {
   write('host/src/a.rs', 'tracing::warn!(error = format!("{e:#}"), "x");\nconn.execute("UPDATE t SET error = ?2", p);\nlet r = a % e;\n')
   write('apps/android/app/A.kt', '// The loop only leaves by return.\n@Suppress("UNREACHABLE_CODE")\nval a = 1\n@Suppress("DEPRECATION") fun b() {} // Old API.\n')
   write('apps/project.yml', 'CURRENT_PROJECT_VERSION: 24\n')
+  write('apps/maestro/base.yaml', '- tapOn: "OK"\n')
   const brands = {
     desktop: ['apps/desktop/src/renderer/components/agent-brands.ts', (gemini) => `  'claude-acp': { color: '#D97757' },\n  gemini: { color: '#9178C7', gradient: 'linear-gradient(to ${gemini}, #4796E3, #9178C7, #C96673)' },\n`],
     ios: ['apps/ios/Kit/Sources/CodyncKit/Design/AgentBrand.swift', () => '"claude-acp": AgentBrand(color: 0xD97757),\n"gemini": AgentBrand(color: 0x9178C7, gradient: [0x4796E3, 0x9178C7, 0xC96673]),\n'],
@@ -99,6 +100,69 @@ try {
   check(names().join() === 'agent-brands,tracing-error-format', `flags a brand that differs: ${names()}`)
   write(brands.desktop[0], brands.desktop[1]('top right'))
   write('apps/android/app/B.kt', 'val x = 1\n@SuppressLint("ViewConstructor")\nclass V\n')
+  // A sleep in e2e code fails unless a `sleep-ok:` reason sits on its line or the line above; other code may sleep.
+  write('tools/ci-e2e-x.sh', 'until curl -sf "$url"; do\n  sleep 1\ndone\n')
+  check(names().includes('fixed-sleep'), `flags a bare sleep in e2e code: ${names()}`)
+  write('tools/ci-e2e-x.sh', 'until curl -sf "$url"; do\n  sleep 1 # sleep-ok: poll interval\ndone\n')
+  write('apps/android/app/src/androidTest/T.kt', '// sleep-ok: the IME animation has no event\nSystemClock.sleep(500)\n')
+  write('tools/pr-gate.py', 'time.sleep(30)\n')
+  check(!names().includes('fixed-sleep'), `lets a reasoned sleep and other code sleep: ${names()}`)
+  for (const path of ['tools/ci-e2e-x.sh', 'apps/android/app/src/androidTest/T.kt', 'tools/pr-gate.py']) rmSync(join(repo, path))
+  // The agents' instructions wait for CI through pr-gate.py --watch; a line naming a polling command says why.
+  for (const poll of ['gh pr checks 1 --watch', 'gh run watch <id> --exit-status', 'gh event listen --resource x',
+    'sleep 60', 'python3 tools/pr-gate.py <n> --wait 540 --approve-ci <sha>', '${gate} 12 --wait 540']) {
+    write('.claude/workflows/w.js', `const step = \`run \\\`${poll}\\\` and wait\`\n`)
+    check(names().includes('ci-polling'), `flags ${poll} in a workflow: ${names()}`)
+  }
+  write('.claude/workflows/w.js', '// watch-ok: the rule names what it forbids\nconst RULE = `never gh run watch`\n')
+  write('.agents/skills/a/SKILL.md', 'Wait with `python3 tools/pr-gate.py <n> --watch`; then sleep 5 is fine.\n')
+  write('docs/guides/g.md', 'Never `sleep 600` in the foreground. <!-- watch-ok: the rule names what it forbids -->\n')
+  write('docs/other/g.md', 'gh run watch\n')
+  check(!names().includes('ci-polling'), `lets the gate's --watch, a reasoned line and other docs pass: ${names()}`)
+  for (const path of ['.claude/workflows/w.js', '.agents/skills/a/SKILL.md', 'docs/guides/g.md', 'docs/other/g.md']) rmSync(join(repo, path))
+  // A Maestro flow that waits for a passing notice, or waits under 10 s for something to show, fails; a probe
+  // (`optional`), a reasoned short wait, a wait for something to go and a comment naming the notice pass.
+  write('apps/maestro/a.yaml', '- runFlow:\n    commands:\n      - assertVisible: "Copied"\n')
+  check(names().includes('maestro-transient-text') && !names().includes('maestro-short-wait'), `flags a wait for "Copied": ${names()}`)
+  for (const form of ['Copied', "'Copied'", '".*Copied.*"', '"Copied" # the notice']) {
+    write('apps/maestro/a.yaml', `- assertVisible: ${form}\n`)
+    check(names().includes('maestro-transient-text'), `flags a wait for ${form}: ${names()}`)
+  }
+  write('apps/maestro/a.yaml', '# "Copied" shows for a moment: the paste proves the copy.\n- extendedWaitUntil:\n    visible: "Remove .*"\n    timeout: 5000\n')
+  check(names().includes('maestro-short-wait') && !names().includes('maestro-transient-text'), `flags a 5 s wait for something to show: ${names()}`)
+  write('apps/maestro/a.yaml', '- extendedWaitUntil: # the menu\n    visible: "Menu"\n    timeout: 5000\n')
+  check(names().includes('maestro-short-wait'), `a comment without wait-ok: excuses nothing: ${names()}`)
+  write('apps/maestro/a.yaml', [
+    '- extendedWaitUntil:\n    visible: "Enjoying .*"\n    timeout: 4000\n    optional: true',
+    '# wait-ok: the toast must still be up\n- extendedWaitUntil:\n    visible: "Saved"\n    timeout: 3000',
+    '- extendedWaitUntil:\n    notVisible: "Close"\n    timeout: 5000',
+    '- extendedWaitUntil: # wait-ok: the sheet closes itself\n    visible: "Gone"\n    timeout: 2000',
+    '- assertVisible: ".*Copy path.*"',
+    '- extendedWaitUntil:\n    visible: "Done"\n    timeout: 10000\n- tapOn: "Close"\n',
+  ].join('\n'))
+  check(!names().some((name) => name.startsWith('maestro-')), `lets probes, reasoned and long waits pass: ${names()}`)
+  rmSync(join(repo, 'apps/maestro/a.yaml'))
+  // A tool test's git with the caller's GIT_* variables (a hook's point at the real repository), or an identity written
+  // into a git config, fails; a cleared environment and a per-command identity pass.
+  for (const [file, text] of [
+    ['tools/a-test.mjs', "const git = (...a) => execFileSync('git', ['-C', scratch, ...a])\n"],
+    ['tools/b/a-test.py', 'git = lambda *a: subprocess.run(["git", "-C", repo, *a], check=True)\n(repo / ".env").write_text("x")\n'],
+    ['tools/a-test.mjs', "g('config', " + "'user.email', 't@t')\n"], // split, or this line is a finding itself
+    ['tools/a-fixture.mjs', 'git(repo, "config", ' + '"user.name", "t")\n'],
+    // The caller's own environment, passed on or spread, or a file that only mentions the prefix, clears nothing.
+    ['tools/a-test.mjs', "execFileSync('git', ['-C', scratch, 'init'], { env: process" + ".env })\n"],
+    ['tools/a-test.mjs', "spawnSync('git', ['-C', scratch, 'init'], { env: { ...process" + ".env, X: '1' } })\n"],
+    ['tools/a-test.py', 'subprocess.run(["git", "-C", repo, "init"], env=os' + '.environ)\n'],
+    ['tools/a-test.mjs', "// keys that startsWith('GIT_')\nexecFileSync('git', ['-C', scratch, 'init'])\n"],
+  ]) {
+    write(file, text)
+    check(names().includes('tool-test-git'), `flags ${text.split('\n')[0]}: ${names()}`)
+    rmSync(join(repo, file))
+  }
+  write('tools/a-test.mjs', "const git = (...a) => execFileSync('git', ['-C', scratch, '-c', 'user.name=t', ...a], {\n  env: clean })\n")
+  write('tools/a-test.py', 'for name in [n for n in os.environ if n.startswith("GIT_")]:\n    del os.environ[name]\nsubprocess.run(["git", "-C", repo, "init"])\n')
+  check(!names().includes('tool-test-git'), `a cleared environment and a per-command identity pass: ${names()}`)
+  for (const path of ['tools/a-test.mjs', 'tools/a-test.py']) rmSync(join(repo, path))
   // A CLAUDE.md anywhere fails, whatever it holds: Claude Code would read it instead of the AGENTS.md beside it.
   for (const [what, make] of [
     ['an import', () => write('CLAUDE.md', '@AGENTS.md\n')],

@@ -16,6 +16,8 @@ on:
       - "apps/shared/**"
       - "host/**"
       - "tools/maestro-run.mjs"
+      - "tools/ci-burn-in.mjs"
+      - "tools/ci-e2e-summary.mjs"
       - "tools/ci-e2e-*.sh"
       - "tools/ci-android-instrumented*"
   push:
@@ -29,6 +31,8 @@ on:
       - "apps/shared/**"
       - "host/**"
       - "tools/maestro-run.mjs"
+      - "tools/ci-burn-in.mjs"
+      - "tools/ci-e2e-summary.mjs"
       - "tools/ci-e2e-*.sh"
       - "tools/ci-android-instrumented*"
   schedule:
@@ -56,13 +60,22 @@ jobs:
     timeout-minutes: 30
     outputs:
       sha: ${{ steps.commit.outputs.sha }}
+      jobs: ${{ steps.jobs.outputs.jobs }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2 # The merge commit's base, which the burn-in compares with.
           ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
       - id: commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      # The suite's shards (six, so each stays short: the long ones lost their runner more often), and on a pull
+      # request into dev that changes flows, jobs that burn those in (docs/guides/test-stack.md#burn-in).
+      - name: Plan the shards and the burn-in
+        id: jobs
+        env:
+          BURN_IN: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && '1' || '' }}
+        run: node tools/ci-burn-in.mjs android --shards 6 ${BURN_IN:+--burn-in}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -81,6 +94,7 @@ jobs:
         # A retry refreshes dependencies: Gradle caches the failed lookup, so a plain retry failed again in 3 s.
         run: |
           tasks=(--stacktrace :app:assembleDebug :app:assembleDebugAndroidTest)
+          # sleep-ok: the back-off before retrying a dependency download that failed, which no event signals.
           ./gradlew "${tasks[@]}" || { sleep 60; ./gradlew --refresh-dependencies "${tasks[@]}"; } || { sleep 120; ./gradlew --refresh-dependencies "${tasks[@]}"; }
       - uses: actions/upload-artifact@v4
         with:
@@ -141,6 +155,17 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # Downloaded in a step of its own, so a failed download shows apart from failed tests (tools/pr-gate.py reads it as
+      # infrastructure); the emulator runner then finds both installed. Three tries, a minute apart.
+      - name: Install the emulator and system image
+        run: |
+          for try in 1 2 3; do
+            # yes ends on SIGPIPE once sdkmanager exits: pipefail would count it as a failure, and its "Broken pipe" is noise.
+            (yes 2> /dev/null || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator "system-images;android-36;google_apis;x86_64" > /dev/null && exit 0
+            # sleep-ok: the back-off before retrying a download that failed, which no event signals.
+            [ "$try" -lt 3 ] && sleep 60
+          done
+          exit 1
       - name: Instrumented tests on an emulator
         env:
           APKS: ${{ runner.temp }}/apks
@@ -169,18 +194,20 @@ jobs:
           retention-days: 14
 
   android:
+    # "Android emulator · 3 of 6" or "Android emulator · burn-in 1 of 1" on the checks page.
+    name: Android emulator · ${{ matrix.name }}
     needs: [android-build, host]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
-    # tasks.yaml alone takes 8 to 12 minutes on this emulator, and a failed flow runs twice.
-    timeout-minutes: 75
+    # tasks.yaml alone takes 8 to 12 minutes on this emulator, and a failed flow runs twice. A burn-in runs up to
+    # three flows three times each.
+    timeout-minutes: ${{ matrix.burnIn && 105 || 75 }}
     strategy:
       fail-fast: false
       matrix:
-        # Six, so each stays short: the long ones lost their runner more often.
-        shard: [1, 2, 3, 4, 5, 6]
+        include: ${{ fromJSON(needs.android-build.outputs.jobs) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -222,12 +249,23 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # Downloaded in a step of its own, so a failed download shows apart from failed tests (tools/pr-gate.py reads it as
+      # infrastructure); the emulator runner then finds both installed. Three tries, a minute apart.
+      - name: Install the emulator and system image
+        run: |
+          for try in 1 2 3; do
+            # yes ends on SIGPIPE once sdkmanager exits: pipefail would count it as a failure, and its "Broken pipe" is noise.
+            (yes 2> /dev/null || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator "system-images;android-36;google_apis;x86_64" > /dev/null && exit 0
+            # sleep-ok: the back-off before retrying a download that failed, which no event signals.
+            [ "$try" -lt 3 ] && sleep 60
+          done
+          exit 1
       - name: Flows on an emulator
         env:
-          FLOWS: --all --shard ${{ matrix.shard }}/6
+          FLOWS: ${{ matrix.args }} --results ${{ runner.temp }}/maestro-results.jsonl
           APK: ${{ runner.temp }}/apks/debug/app-debug.apk
           # Empty on a fork's pull request, which skips the flow that needs an account.
-          CODYNC_CLERK_SECRET_KEY: ${{ matrix.shard == 1 && secrets.CODYNC_CLERK_SECRET_KEY || '' }}
+          CODYNC_CLERK_SECRET_KEY: ${{ matrix.id == '1' && secrets.CODYNC_CLERK_SECRET_KEY || '' }}
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 36
@@ -247,10 +285,19 @@ jobs:
             adb install "$APK"
             adb logcat > "$RUNNER_TEMP/logcat.txt" 2>&1 &
             tools/ci-e2e-flows.sh $FLOWS
-            if [ -n "$CODYNC_CLERK_SECRET_KEY" ]; then tools/ci-e2e-account.sh; fi
+            if [ -n "$CODYNC_CLERK_SECRET_KEY" ]; then tools/ci-e2e-account.sh --results "$RUNNER_TEMP/maestro-results.jsonl"; fi
+      # The failed flows on the checks page, without opening the log; also when the emulator died or the job timed out.
+      - name: Summary
+        if: always()
+        env:
+          TITLE: Android emulator · ${{ matrix.name }}
+          JOB_STATUS: ${{ job.status }}
+          ARTIFACT: android-e2e-shard-${{ matrix.id }}
+          BURN_IN: ${{ matrix.burnIn && '1' || '' }}
+        run: node tools/ci-e2e-summary.mjs ${BURN_IN:+--burn-in} --title "$TITLE" --job-status "$JOB_STATUS" --maestro "$RUNNER_TEMP/maestro-results.jsonl" --artifact "$ARTIFACT" >> "$GITHUB_STEP_SUMMARY"
       # Not in the script above: a cancelled or failed job never finishes it, and its account would stay in Clerk.
       - name: Delete the test account
-        if: always() && matrix.shard == 1
+        if: always() && matrix.id == '1'
         env:
           CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
         run: |
@@ -258,7 +305,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: android-e2e-shard-${{ matrix.shard }}
+          name: android-e2e-shard-${{ matrix.id }}
           # Maestro's report per flow (its commands, the screen when one failed), the screenshots the flows took,
           # the emulator's log and the host's.
           path: |

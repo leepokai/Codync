@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::super::app::{After, App, Confirm, ConfirmAct, Editor, Overlay, fuzzy};
 use super::super::connections::Step;
 use super::super::l10n::{fill, tr};
-use super::{Fields, Input, Market, Reply, Row, Submit, TABS, Tab, ctrl, s};
+use super::{Fields, Input, Market, Reply, Row, Submit, TABS, Tab, ctrl, reconnect, s};
 use crate::analytics::reported::{ConnectorFrom, ConnectorState, Reported};
 
 /// Registry rows kept loaded under the cursor on Connectors, about the list's height.
@@ -143,26 +143,30 @@ impl App {
             }
             KeyCode::Enter => return self.market_enter(m),
             KeyCode::Char('x') if ctrl(k) => {
-                let (id, name, skill) = match self.market_rows(&m).get(m.cursor) {
-                    Some(Row::Installed(c)) => (s(c, "id"), s(c, "name"), false),
-                    Some(Row::OwnSkill(v)) => (s(v, "id"), s(v, "name"), true),
+                let c = match self.market_rows(&m).get(m.cursor) {
+                    Some(Row::Installed(c)) => remove_confirm(s(c, "id"), &s(c, "name"), false),
+                    Some(Row::OwnSkill(v)) => remove_confirm(s(v, "id"), &s(v, "name"), true),
                     _ => return Some(Overlay::Market(m)),
-                };
-                let c = Confirm {
-                    title: tr("Remove {name}?").replace("{name}", &name),
-                    detail: tr(if skill {
-                        "Bots stop using this skill."
-                    } else {
-                        "Bots lose this connector, and the keys saved for it are deleted."
-                    })
-                    .into_owned(),
-                    note: String::new(),
-                    button: "Remove",
-                    act: if skill { ConfirmAct::RemoveSkill(id) } else { ConfirmAct::RemoveConnector(id) },
                 };
                 self.overlays.push(Overlay::Market(m));
                 self.overlays.push(Overlay::Confirm(c));
                 return None;
+            }
+            // An installed connector's Reconnect when it needs one, else its sign-in instead of the token.
+            KeyCode::Char('e') if ctrl(k) => {
+                let picked = match self.market_rows(&m).get(m.cursor) {
+                    Some(Row::Installed(c)) => Some((*c).clone()),
+                    _ => None,
+                };
+                let Some(c) = picked else { return Some(Overlay::Market(m)) };
+                if let Some(way) = reconnect(&c) {
+                    self.overlays.push(Overlay::Market(m));
+                    self.reconnect_connector(&c, way);
+                    return None;
+                }
+                if super::connector::signs_in(&c) {
+                    self.connector_sign_in(&s(&c, "id"));
+                }
             }
             _ => {
                 if m.query.key(k) {
@@ -178,7 +182,7 @@ impl App {
         enum Act {
             Node,
             Agent(String),
-            SignIn(String),
+            Connector(Value),
             Custom,
             Install(Value),
             Skill(Value, bool),
@@ -187,7 +191,7 @@ impl App {
         let act = match self.market_rows(&m).get(m.cursor) {
             Some(Row::Node) => Act::Node,
             Some(Row::Agent(b)) => Act::Agent(s(b, "id")),
-            Some(Row::Installed(c)) if c["auth"] == "signedOut" || c["canSignIn"] == true => Act::SignIn(s(c, "id")),
+            Some(Row::Installed(c)) => Act::Connector((*c).clone()),
             Some(Row::Custom) => Act::Custom,
             Some(Row::Registry(c)) => Act::Install((*c).clone()),
             Some(Row::Skill(v)) => Act::Skill((*v).clone(), true),
@@ -204,9 +208,16 @@ impl App {
                 self.open_agent(&id, false);
                 return None;
             }
-            Act::SignIn(id) => {
-                self.flash("Starting the sign-in…");
-                self.sheet("connectorSignIn", json!({"id": id, "showsCode": true}), Reply::SignIn);
+            Act::Connector(c) if self.has_connector_page() => {
+                self.overlays.push(Overlay::Market(m));
+                self.open_connector(&c);
+                return None;
+            }
+            // An older host has no page: ↵ signs in where the connector asks for that, as it always did.
+            Act::Connector(c) => {
+                if super::connector::signs_in(&c) {
+                    self.connector_sign_in(&s(&c, "id"));
+                }
             }
             Act::Custom => {
                 self.overlays.push(Overlay::Market(m));
@@ -277,6 +288,22 @@ impl App {
             Act::None => {}
         }
         Some(Overlay::Market(m))
+    }
+}
+
+/// Asks before removing installed connector (or, with `skill`, skill) `id` named `name`.
+pub(super) fn remove_confirm(id: String, name: &str, skill: bool) -> Confirm {
+    Confirm {
+        title: tr("Remove {name}?").replace("{name}", name),
+        detail: tr(if skill {
+            "Bots stop using this skill."
+        } else {
+            "Bots lose this connector, and the keys saved for it are deleted."
+        })
+        .into_owned(),
+        note: String::new(),
+        button: "Remove",
+        act: if skill { ConfirmAct::RemoveSkill(id) } else { ConfirmAct::RemoveConnector(id) },
     }
 }
 
@@ -513,6 +540,27 @@ mod tests {
         assert_eq!(f.note, hosted, "back on Hosted");
     }
 
+    fn ctrl_e() -> KeyEvent {
+        KeyEvent::new(KeyCode::Char('e'), crossterm::event::KeyModifiers::CONTROL)
+    }
+
+    #[tokio::test]
+    async fn an_installed_connector_opens_its_page_and_reconnects_from_the_list() {
+        let mut app = open();
+        app.plugins.0 = vec![json!({"id": "notion", "name": "Notion", "auth": "signedOut", "needsReconnect": true})];
+        move_to(&mut app, 0);
+        let Some(Overlay::Market(m)) = app.overlays.pop() else { panic!("the marketplace is open") };
+        assert!(app.market_key(m, KeyEvent::from(KeyCode::Enter)).is_none());
+        let Some(Overlay::Connector(p)) = app.overlays.last() else { panic!("its page opens") };
+        assert!(p.id == "notion" && p.loading, "and checks it");
+
+        app.overlays.pop();
+        let Some(Overlay::Market(m)) = app.overlays.pop() else { panic!("the marketplace is under it") };
+        assert!(app.market_key(m, ctrl_e()).is_none());
+        assert!(matches!(app.overlays.last(), Some(Overlay::Market(_))), "an OAuth Reconnect is its sign-in");
+        assert_eq!(app.hint.as_ref().map(|(text, _)| text.as_str()), Some("Starting the sign-in…"));
+    }
+
     #[tokio::test]
     async fn a_connector_with_a_saved_token_signs_in_with_a_code() {
         let mut app = open();
@@ -521,7 +569,7 @@ mod tests {
             app.hint = None;
             move_to(&mut app, 0);
             let Some(Overlay::Market(m)) = app.overlays.pop() else { panic!("the marketplace is open") };
-            let m = app.market_key(m, KeyEvent::from(KeyCode::Enter)).expect("the marketplace stays open");
+            let m = app.market_key(m, ctrl_e()).expect("the marketplace stays open");
             app.overlays.push(m);
             assert_eq!(app.hint.is_some(), starts, "canSignIn {can_sign_in}: \"Starting the sign-in…\"");
         }

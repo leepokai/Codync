@@ -40,6 +40,10 @@ onFlowComplete:
     timeout: 60000
 - tapOn: "Ask .*"
 - inputText: "sent at the end"
+# Maestro's typing hides the iPhone keyboard; the next touch brings it back and lifts the composer, so the field is
+# touched first and Send once the keyboard has settled.
+- tapOn: "sent at the end"
+- waitForAnimationToEnd
 - tapOn: "Send"
 - assertVisible: "sent at the end"
 - extendedWaitUntil:
@@ -53,6 +57,13 @@ onFlowComplete:
     duration: 400
 - tapOn: "Ask .*"
 - inputText: "sent while scrolled up"
+- tapOn: "sent while scrolled up"
+- waitForAnimationToEnd
 - tapOn: "Send"
+- assertVisible: "sent while scrolled up"
+# The field is empty again only once the message has left it.
+- extendedWaitUntil:
+    visible: "Ask .*"
+    timeout: 30000
 - assertVisible: "sent while scrolled up"
 - takeScreenshot: send-motion-scrolled

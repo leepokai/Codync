@@ -42,7 +42,7 @@ fun AppStore.connectorSignIn(id: String, requestId: String? = null, declined: Co
                 combine(foregroundState, state) { visible, current -> visible && current.generation == generation && current.actualConnection is LinkState.Ready }.first { it }
                 val listing = hostQuery("connectors", JsonObject(emptyMap()), 60_000, generation)
                 val connectors = WireJson.decodeFromJsonElement<List<InstalledConnector>>(listing.jsonObject.getValue("items"))
-                if (connectors.any { it.id == id && it.auth == "signedIn" }) {
+                if (connectors.any { it.id == id && signInFinished(it) }) {
                     requestId?.let { finishConnectionRequest(it, connectorId = id, expectedGeneration = generation) }
                     refreshPlugins()
                     return@withTimeoutOrNull true

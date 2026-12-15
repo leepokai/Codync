@@ -90,6 +90,10 @@ holds what that ↑ left: the one before; once typed in, ↑ moves the caret). A
 hold the message (size, file count) before asking, and the terminal keeps a thread's recalled message for its page if
 it closed before the answer. The draft is this device's alone; other devices see the row leave.
 
+Right after a Stop, ↑ in the empty box of a bot's own chat with no queued message brings back the message the Stop
+interrupted (`recallStopped`, desktop and terminal): a [rewind](../features/rewind.md#up-after-a-stop) that answers
+like `recallQueued` and fills the box the same way.
+
 ## Draft lifetime
 
 Text is saved exactly, including leading/trailing whitespace, blank lines and emoji.

@@ -68,6 +68,7 @@ import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
 import com.codync.android.core.TaskKind
 import com.codync.android.core.planContext
+import com.codync.android.core.planHoldExplanation
 import com.codync.android.core.planLinks
 import com.codync.android.core.savedPlan
 import com.codync.android.core.fill
@@ -278,7 +279,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
 @Composable private fun ThreadBox(bot: Bot, task: WorkTask, state: AppState, store: AppStore, talks: Boolean, queued: List<Entry>,
     online: Boolean, stop: () -> Unit) {
     val live = task.status.live
-    val readOnly = readOnlyLine(task)
+    val readOnly = readOnlyLine(task, state.routineRunsTalk)
     val draftKey = threadDraftKey(bot.id, task.id)
     if (talks) ThreadComposer(state, store, draftKey, task.talkFiles, queued, steer = { store.steerThread(bot.id, task.id, it) },
         remove = { store.unqueueThread(bot.id, task.id, it) }, edit = { store.recallQueued(it, draftKey, bot.id, task.id) },
@@ -368,7 +369,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
                 groupLine(task, translator(), state.bots)?.let { Text(it, style = Type.footnote, color = Palette.tertiary, maxLines = 1) }
                 if (showsWhere) whereLine(task, state.home)?.let { WherePath(it, Modifier.weight(1f, fill = false)) }
             }
-            PlanLines(task.kind == TaskKind.Plan, task.hold, planLinks(task, bot.work), openThread)
+            PlanLines(task.kind == TaskKind.Plan, task.planHoldExplanation, planLinks(task, bot.work), openThread)
         }
         pr?.let { PullChip(it) }
         ThreadBarActions(bot, task, actions, showUsage, showPlan)

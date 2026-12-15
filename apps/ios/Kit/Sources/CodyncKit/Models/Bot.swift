@@ -57,6 +57,8 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// A group that is a conversation between two bots, opened from a bot's chat: in no list of bots. Nil for any other.
     public var conversation: Conversation?
     public var notify: Bool?
+    /// Its own notification level over each device's; nil follows them.
+    public var notificationLevel: NotificationLevel?
     /// Installed connector / skill ids this bot uses (see `Market.swift`).
     public var connectors: [String]
     public var skills: [String]
@@ -123,6 +125,9 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var resting: [AgentRest] = []
     /// The `/` commands of the agent it runs on now. Empty from an older host, and for a group.
     public var agentCommands: [AgentCommand] = []
+    /// Why side questions (`/side`) don't run for it on this computer (no OS sandbox holds its agent); nil where they
+    /// do, and from an older host.
+    public var sideUnavailable: String?
     /// What it keeps running on the computer. Empty from an older host, and for a group.
     public var devServers: [DevServer] = []
     /// Its box (`WorkTask.swift`): live and waiting tasks, then the ones ended in the last day. Empty from an
@@ -170,6 +175,9 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     }
     /// Whether the computer has git. Nil from an older host: it reads as installed.
     public var gitInstalled: Bool?
+    /// Why its chat opens no plan thread here (the OS sandbox can't hold its agent there): its Plan items show it
+    /// instead. Nil where plans open, and from an older host.
+    public var planUnavailable: PlanUnavailable?
     /// How it stands outside its chat (`Bot.Outside`). Nil from an older host: the chat's own status.
     public var outside: Outside?
     public var unread: Int
@@ -301,6 +309,7 @@ extension Bot {
         hidden = try c.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
         conversation = try? c.decodeIfPresent(Conversation.self, forKey: .conversation)
         notify = try c.decodeIfPresent(Bool.self, forKey: .notify)
+        notificationLevel = try c.decodeIfPresent(NotificationLevel.self, forKey: .notificationLevel)
         connectors = try c.decodeIfPresent([String].self, forKey: .connectors) ?? []
         skills = try c.decodeIfPresent([String].self, forKey: .skills) ?? []
         computer = try c.decodeIfPresent(Bool.self, forKey: .computer) ?? false
@@ -334,6 +343,7 @@ extension Bot {
         agentStep = try? c.decodeIfPresent(AgentStep.self, forKey: .agentStep)
         resting = (try? c.decodeIfPresent([AgentRest].self, forKey: .resting)) ?? []
         agentCommands = (try? c.decodeIfPresent([AgentCommand].self, forKey: .agentCommands)) ?? []
+        sideUnavailable = try? c.decodeIfPresent(String.self, forKey: .sideUnavailable)
         devServers = (try? c.decodeIfPresent([DevServer].self, forKey: .devServers)) ?? []
         work = (try? c.decodeIfPresent(WorkList.self, forKey: .work))?.tasks ?? []
         // Null is no ceiling; no field, a host before the box.
@@ -355,6 +365,8 @@ extension Bot {
         sharedFolders = try? c.decodeIfPresent([String: [String]].self, forKey: .sharedFolders)
         projectSettings = try? c.decodeIfPresent(ProjectSettings.self, forKey: .projectSettings)
         gitInstalled = try? c.decodeIfPresent(Bool.self, forKey: .gitInstalled)
+        // One this app can't read (no text) offers plans as before: the host still refuses one with its notice.
+        planUnavailable = (try? c.decodeIfPresent(PlanUnavailable.self, forKey: .planUnavailable)).flatMap { $0 }
         outside = try? c.decodeIfPresent(Outside.self, forKey: .outside)
         unread = try c.decodeIfPresent(Int.self, forKey: .unread) ?? 0
         waiting = try c.decodeIfPresent(Int.self, forKey: .waiting) ?? 0

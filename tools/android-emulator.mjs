@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { until } from './until.mjs'
 
 export const AVD_PREFIX = 'codync-'
 /** The host's own CPU runs the emulator natively: Apple Silicon and ARM machines arm64, the others x86_64. */
@@ -24,6 +25,11 @@ const CONFIG = {
 }
 
 export const avdName = (sandbox) => AVD_PREFIX + sandbox
+/** Throws unless `avd` is an AVD of ours: the prefix, then one plain file name (no separator, no `..`), so its files stay
+ * inside avdHome(). */
+function mustBeOurs(avd) {
+  if (!avd.startsWith(AVD_PREFIX) || !/^[A-Za-z0-9._-]+$/.test(avd) || avd.includes('..')) throw new Error(`${avd} isn't a worktree emulator (${AVD_PREFIX}<name>).`)
+}
 const sdk = () => process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || join(homedir(), process.platform === 'darwin' ? 'Library/Android/sdk' : 'Android/Sdk')
 const avdHome = () => process.env.ANDROID_AVD_HOME || join(homedir(), '.android/avd')
 const tool = (...parts) => join(sdk(), ...parts)
@@ -49,6 +55,7 @@ export function serialOf(avd) {
 export const avdExists = (avd) => existsSync(join(avdHome(), `${avd}.ini`))
 
 export function createAvd(avd) {
+  mustBeOurs(avd)
   if (!existsSync(tool(SYSTEM_IMAGE))) throw new Error(`Missing ${tool(SYSTEM_IMAGE)}: install it with sdkmanager "system-images;android-36;google_apis;arm64-v8a".`)
   const dir = join(avdHome(), `${avd}.avd`)
   mkdirSync(dir, { recursive: true })
@@ -62,14 +69,13 @@ export async function stopAvd(avd) {
   const serial = serialOf(avd)
   if (!serial) return false
   adb('-s', serial, 'emu', 'kill')
-  for (let i = 0; i < 30 && emulators().includes(serial); i++) await new Promise((r) => setTimeout(r, 1000))
-  if (emulators().includes(serial)) throw new Error(`${avd} (${serial}) is still running after emu kill.`)
+  await until(() => !emulators().includes(serial), { timeout: 30_000, every: 500, what: `${avd} (${serial}) stopping after emu kill` })
   return true
 }
 
 /** Stops the AVD if it runs and deletes it; true when it existed. Only an AVD of ours: another is never named. */
 export async function deleteAvd(avd) {
-  if (!avd.startsWith(AVD_PREFIX)) throw new Error(`${avd} isn't a worktree emulator (${AVD_PREFIX}<name>).`)
+  mustBeOurs(avd)
   await stopAvd(avd)
   const existed = avdExists(avd)
   rmSync(join(avdHome(), `${avd}.avd`), { recursive: true, force: true })
@@ -86,14 +92,10 @@ export async function startAvd(avd, { window = false } = {}) {
     // ponytail: the emulator picks the first free console port itself; a shared snapshot isn't kept, every boot is cold (~1.5 min).
     const args = ['-avd', avd, ...(window ? [] : ['-no-window']), '-no-snapshot', '-no-audio', '-no-boot-anim', '-gpu', 'swangle_indirect', '-camera-back', 'none', '-camera-front', 'none', ...(fresh ? ['-wipe-data'] : [])]
     spawn(tool('emulator', 'emulator'), args, { detached: true, stdio: 'ignore' }).unref()
-    for (let i = 0; i < 60 && !(serial = serialOf(avd)); i++) await new Promise((r) => setTimeout(r, 2000))
-    if (!serial) throw new Error(`${avd} didn't show up in adb devices within 2 minutes.`)
+    serial = await until(() => serialOf(avd), { timeout: 120_000, every: 1000, what: `${avd} in adb devices` })
   }
-  for (let i = 0; i < 120; i++) {
-    if (adb('-s', serial, 'shell', 'getprop', 'sys.boot_completed') === '1') return serial
-    await new Promise((r) => setTimeout(r, 2000))
-  }
-  throw new Error(`${avd} (${serial}) didn't finish booting within 4 minutes.`)
+  await until(() => adb('-s', serial, 'shell', 'getprop', 'sys.boot_completed') === '1', { timeout: 240_000, every: 1000, what: `${avd} (${serial}) finishing its boot` })
+  return serial
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -208,7 +208,7 @@ impl Actor {
             self.hub.set_entry_turn(entry_id, self.turn, &e.data);
             // What the user wrote to a thread is in its task's next report, as when it starts a turn (what its chat
             // passed on is not theirs).
-            if self.cfg.is_thread() && e.data["from"] != "host" {
+            if self.cfg.is_thread() && crate::chat::work::users_words(&e.data) {
                 let words = crate::chat::work::written(&e.data);
                 crate::chat::work::heard(&self.hub, &self.cfg, &[words]);
             }
@@ -227,7 +227,7 @@ impl Actor {
             e.data["status"] = json!(RequestStatus::Queued);
             self.hub.set_entry(entry_id, &e.data);
             // What `steered` passed on to the task as heard, which their turn passes on again.
-            if self.cfg.is_thread() && e.data["from"] != "host" {
+            if self.cfg.is_thread() && crate::chat::work::users_words(&e.data) {
                 words.push(e.data["text"].as_str().unwrap_or_default().to_owned());
             }
         }
@@ -302,6 +302,8 @@ impl Actor {
             }
             let Some(moved) = self.hub.add_entry(lane, EntryKind::User, old.turn, &data) else { continue };
             let mut gone = old.data;
+            // No longer waiting: the copy below is (a host restart hands on what still reads queued).
+            gone["status"] = json!(RequestStatus::Cancelled);
             gone["removed"] = true.into();
             self.hub.set_entry(entry_id, &gone);
             *entry_id = moved.id;

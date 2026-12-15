@@ -3,7 +3,9 @@ package com.codync.android
 import android.content.Context
 import android.os.Build
 import com.codync.android.core.CloudError
+import com.codync.android.core.FilePreview
 import com.codync.android.core.HostError
+import com.codync.android.core.NotificationLevel
 import com.codync.android.core.PairingProblem
 import com.codync.android.core.ThreadOrigin
 import com.codync.android.core.VersionMismatch
@@ -130,6 +132,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class NotificationOpened(val kind: NotificationKind) : AnalyticsEvent("notification_opened") {
         override val properties get() = mapOf("kind" to kind.json)
     }
+    /** How much a computer notifies this phone was picked in its card's menu (iOS `notificationLevelSet`). */
+    data class NotificationLevelSet(val level: NotificationLevel) : AnalyticsEvent("notification_level_set") {
+        override val properties get() = mapOf("level" to JsonPrimitive(level.wire))
+    }
     data class SettingChanged(val setting: PhoneSetting, val on: Boolean) : AnalyticsEvent("setting_changed") {
         override val properties get() = mapOf("setting" to setting.json, "on" to JsonPrimitive(on))
     }
@@ -171,6 +177,12 @@ internal sealed class AnalyticsEvent(val name: String) {
     }
     /** A picture in a chat or the Library opened full size. Never the picture or its name. */
     data object ImagePreviewOpened : AnalyticsEvent("image_preview_opened")
+    /** A shared PDF or text file shown in the app (once per opening), or why it couldn't be: its download (`load`) or
+     *  what's in it (`content`). Never the file or its name. */
+    data class FilePreviewOpened(val kind: FilePreview, val error: PreviewError? = null) : AnalyticsEvent("file_preview_opened") {
+        override val properties get() = mapOf("kind" to JsonPrimitive(kind.wire),
+            "outcome" to JsonPrimitive(if (error == null) "opened" else "failed")) + listOfNotNull(error?.let { "error" to it.json })
+    }
     /**
      * Something done to a picture (at most one `zoom` per opening), where from, and how it went: `error` is set only when it
      * failed. Never the picture or its name.
@@ -263,10 +275,11 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("source" to JsonPrimitive("list"))
     }
     /** The message box took a command out whole: Backspace at the end of its capsule, a skill's or any command leading the box
-     *  (iOS `skillChipRemoved`). [leading]: it led the box (`place: start`), else it stood later in the text (`text`). Never which
-     *  command. */
-    data class SkillChipRemoved(val leading: Boolean) : AnalyticsEvent("skill_chip_removed") {
-        override val properties get() = mapOf("place" to JsonPrimitive(if (leading) "start" else "text"))
+     *  (iOS `skillChipRemoved`). [leading]: it led the box (`place: start`), else it stood later in the text (`text`). [several]:
+     *  the field reported more than one character gone at once (`deleted: several`, two quick Backspaces). Never which command. */
+    data class SkillChipRemoved(val leading: Boolean, val several: Boolean) : AnalyticsEvent("skill_chip_removed") {
+        override val properties get() = mapOf("place" to JsonPrimitive(if (leading) "start" else "text"),
+            "deleted" to JsonPrimitive(if (several) "several" else "one"))
     }
     /** A sent message in a chat starting with a `/command` found no bot to read its commands from, so its bubble drew them as
      *  text (iOS `commandBubbleUnresolved`). Always `where: chat`: a thread's row is drawn with its bot ([PlainMessageRow]). */
@@ -281,6 +294,13 @@ internal sealed class AnalyticsEvent(val name: String) {
      *  is on ([stacked]), so Back returns there; it opened in that thread's place until 2.58.1 (iOS `planLinkOpened`). */
     data class PlanLinkOpened(val to: PlanLink, val stacked: Boolean) : AnalyticsEvent("plan_link_opened") {
         override val properties get() = mapOf("to" to to.json, "stacked" to JsonPrimitive(stacked))
+    }
+    /**
+     * A Plan item (+ → Plan, or `/plan` in the list) chosen where the bot's chat opens no plan thread: why (the host's
+     * `planUnavailable.reason`) and where (iOS `planUnavailable`). The host's own `plan_unavailable` counts its refusals.
+     */
+    data class PlanUnavailable(val reason: String, val at: PlanUnavailableAt) : AnalyticsEvent("plan_unavailable") {
+        override val properties get() = mapOf("reason" to JsonPrimitive(reason), "at" to at.json)
     }
     /** A quote at the top of a message was tapped: whether the quoted message was loaded and came into view (iOS `quoteOpened`). */
     data class QuoteOpened(val found: Boolean) : AnalyticsEvent("quote_opened") {
@@ -310,6 +330,11 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class RoutineRunsShown(val on: Boolean) : AnalyticsEvent("routine_runs_shown") {
         override val properties get() = mapOf("on" to JsonPrimitive(on))
     }
+    /** A bot's fallbacks (or its threads') were put in another order in its settings form (iOS `fallbackReordered`):
+     *  dragged, or with TalkBack. */
+    data class FallbackReordered(val via: ReorderVia) : AnalyticsEvent("fallback_reordered") {
+        override val properties get() = mapOf("via" to via.json)
+    }
     /** A row of a task that needs the user was opened (iOS `needsYouOpened`): its thread, or the chat at its card,
      *  found or not. */
     data class NeedsYouOpened(val target: NeedsYouTarget) : AnalyticsEvent("needs_you_opened") {
@@ -337,9 +362,14 @@ internal interface CatalogValue { val wire: String }
 /** What a tap on a computer's heading did (`computer_heading_tapped`'s `target`). */
 internal enum class ComputerHeadingTarget(override val wire: String) : CatalogValue { Fold("fold"), Extensions("extensions"), Reconnect("reconnect") }
 
+/** How a bot's fallbacks were put in another order (`fallback_reordered`'s `via`). */
+internal enum class ReorderVia(override val wire: String) : CatalogValue { Drag("drag"), Accessibility("accessibility") }
 /** Which row outside the thread limit was opened (`outside_thread_opened`'s `kind`). */
 internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply") }
 internal enum class PlanLink(override val wire: String) : CatalogValue { Working("working"), Plan("plan") }
+
+/** [AnalyticsEvent.PlanUnavailable]'s `at`: the + menu's Plan, or `/plan` picked from the list or sent bare. */
+internal enum class PlanUnavailableAt(override val wire: String) : CatalogValue { Menu("menu"), Command("command") }
 /** Why the Threads list moved on open (`thread_list_moved_on_open`'s `cause`). */
 internal enum class ThreadListMove(override val wire: String) : CatalogValue {
     StatusWithoutCopy("status_without_copy"), StatusSwitched("status_switched"), OlderWithoutCopy("older_without_copy");
@@ -529,6 +559,8 @@ internal enum class LayoutList(override val wire: String) : CatalogValue { Bots(
 internal enum class LayoutOption(override val wire: String) : CatalogValue {
     Folder("folder"), Bot("bot"), Computer("computer"), Status("status"), Activity("activity")
 }
+
+internal enum class PreviewError(override val wire: String) : CatalogValue { Load("load"), Content("content") }
 
 internal enum class DevServerUse(override val wire: String) : CatalogValue { Open("open"), Copy("copy") }
 internal enum class VoiceNoteFailure(override val wire: String) : CatalogValue { Load("load"), Playback("playback") }

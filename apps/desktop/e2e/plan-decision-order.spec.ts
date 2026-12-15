@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { api, attach, openPage, workBot } from './sandbox.ts'
+import { api, attach, openPage, planUnavailable, workBot } from './sandbox.ts'
 
 // A plan thread's choice card is the newest thing in its transcript, as in a chat: the plan was saved and the agent's
 // words came before it, so it sits at the bottom, by the message box, not above them. The scripted agent
@@ -12,6 +12,15 @@ test('a plan thread with a question card waits under Needs you and shows the car
   try {
     const botId = (await workBot(page, name)).id
     await api(page, 'send', { botId, text: `/plan ${topic}`, clientNonce: `plan-order-${Date.now()}` })
+    const unavailable = await planUnavailable(page, botId)
+    if (unavailable) {
+      // No plan mode on this computer (no OS sandbox for its agent): the host refuses it in the chat, saying why.
+      await expect.poll(async () => {
+        const { entries } = await api<{ entries: { kind: string; data: { text?: string } }[] }>(page, 'history', { botId })
+        return entries.some((e) => e.kind === 'notice' && e.data.text === `The plan thread didn't open: ${unavailable.text}`)
+      }).toBe(true)
+      return
+    }
     await openPage(page, 'Threads')
     // Its question's card waits for the user, so it lists under Needs you (not as an idle plan under Recent).
     await expect(page.locator('section[aria-label="Needs you"] .thread-row', { hasText: topic })).toBeVisible()

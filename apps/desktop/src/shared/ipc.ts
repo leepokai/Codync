@@ -2,7 +2,7 @@ import type { AnalyticsEvent, SignInFailure, SignInProvider } from './analytics'
 import type { SharedFile } from './models'
 import type { SSHBridge } from './ssh'
 import type { ScreenAgentState } from './computer-access'
-import type { AlertKind, DesktopAlert } from './alerts'
+import type { AlertKind, DesktopAlert, DeviceLevel } from './alerts'
 import type { IslandRect, IslandScreen, IslandSummary } from './island'
 import type { VoiceKey, VoiceShortcut } from './voice-shortcut'
 import type { ErrorReport } from './error-report'
@@ -207,6 +207,9 @@ export type SpeechEvent =
 /** A dropped, pasted or picked file: its name and bytes. */
 export type PickedFile = { name: string; data: Uint8Array }
 
+/** One event's JSON from a stream, and when the main process passed it on (its clock, ms). */
+export type StreamData = (line: string, sentAt?: number) => void
+
 export interface CodyncBridge {
   platform: 'darwin' | 'linux' | 'win32'
   appName: string
@@ -227,13 +230,13 @@ export interface CodyncBridge {
     /** POST /api/<method> on a loopback host. Rejects with a `CallError`. */
     call(baseURL: string, token: string, method: string, body: unknown, timeoutMs: number): Promise<unknown>
     /** SSE on a loopback host: each `data:` line, then `onEnd` (with an error when it failed). */
-    stream(url: string, token: string, onData: (line: string) => void, onEnd: (error: CallError | null) => void): () => void
+    stream(url: string, token: string, onData: StreamData, onEnd: (error: CallError | null) => void): () => void
   }
   /** An account computer over the relay's encrypted channel, with the same calls and streams as `host`. */
   channel: {
     call(computerId: string, signKey: string, method: string, body: unknown, timeoutMs: number): Promise<unknown>
     /** `path`: `/events?…` or `/term/{id}`, as on a loopback host. */
-    stream(computerId: string, signKey: string, path: string, onData: (line: string) => void, onEnd: (error: CallError | null) => void): () => void
+    stream(computerId: string, signKey: string, path: string, onData: StreamData, onEnd: (error: CallError | null) => void): () => void
     /** Each presence the relay tells an open channel, as it comes. */
     onPresence(cb: (p: { computerId: string; presence: RelayPresence }) => void): () => void
   }
@@ -264,13 +267,13 @@ export interface CodyncBridge {
     setCalling(on: boolean): void
   }
   ssh: SSHBridge
-  /** System notifications for hosts' alerts (shared/alerts.ts): off until the user turns them on, since a phone gets the same ones. */
+  /** System notifications for hosts' alerts (shared/alerts.ts): off until the user picks a level, since a phone gets the same ones. */
   notifications: {
     /** False where the system shows none (a Linux desktop without a notification server). */
     supported: boolean
-    enabled(): Promise<boolean>
-    setEnabled(on: boolean): Promise<boolean>
-    /** Shown only while turned on; a click opens its bot. */
+    level(): Promise<DeviceLevel>
+    setLevel(level: DeviceLevel): Promise<DeviceLevel>
+    /** Shown only when the level sounds for it; a click opens its bot. */
     show(alert: DesktopAlert): void
   }
   /** The notch island (shared/island.ts): its setting, the chat window's summary, and the island window's side. */
@@ -321,6 +324,11 @@ export interface CodyncBridge {
     /** Makes `codync-artifact://<id>` serve this HTML. */
     show(id: string, html: Uint8Array): Promise<void>
     openInBrowser(id: string, html: Uint8Array): Promise<void>
+  }
+  previews: {
+    /** Serves these PDF bytes from an origin of its own until `hide`; the address to frame. */
+    show(id: string, pdf: Uint8Array): Promise<string>
+    hide(id: string): Promise<void>
   }
   files: {
     begin(file: SharedFile): Promise<string | null>

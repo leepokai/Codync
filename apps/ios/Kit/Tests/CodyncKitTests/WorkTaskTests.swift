@@ -176,7 +176,8 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(try bot(#","maxThreads":null"#).maxThreads == .unlimited)
         // Out of range reads as the nearest the setting allows.
         #expect(try bot(#","maxThreads":-2"#).maxThreads == 1)
-        #expect(try bot(#","maxThreads":40"#).maxThreads == 6)
+        #expect(try bot(#","maxThreads":40"#).maxThreads == 40)
+        #expect(try bot(#","maxThreads":400"#).maxThreads == 99)
     }
 
     @Test func theSettingIsSavedWithTheOtherFields() throws {
@@ -198,8 +199,6 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         // A template (and a new bot) goes the same way.
         let template = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BotDraft(try bot(#","maxThreads":null"#)))) as? [String: Any]
         #expect(template?["maxThreads"] is NSNull)
-        #expect(ThreadLimit.unlimited.step == 7 && ThreadLimit.count(6).step == 6)
-        #expect(ThreadLimit(step: 7) == .unlimited && ThreadLimit(step: 6) == 6)
     }
 
     @Test func aBotWithNoCeilingHasNoFreeRowsAndIsNeverFull() {
@@ -989,13 +988,13 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     #expect([75.0, 75.5, 99.9, 100].map(PlanRing.Level.init(percent:)) == [.low, .near, .near, .exhausted])
 }
 
-@Test func aThreadsHeaderOffersTryAgainAfterAFailureAndOnlyRoutinesAndRequestsKeepTheirNames() {
+@Test func aThreadsHeaderOffersTryAgainAfterAFailureAndOnlyRequestsKeepTheirNames() {
     let failed = task("a", .failed)
     #expect(WorkSections([failed]).quickAction(for: failed, maxThreads: nil) == .retry)
     let working = task("b", .working)
     #expect(WorkSections([working]).quickAction(for: working, maxThreads: nil) == nil, "Stop is the composer's")
     #expect(failed.canRename)
-    #expect(!task("c", .failed, source: WorkTask.Source(.routine, id: "r")).canRename)
+    #expect(task("c", .failed, source: WorkTask.Source(.routine, id: "r")).canRename, "a routine's run, as any thread")
 }
 
 @Test func aBoxHeldForUsageSaysSo() {

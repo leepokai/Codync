@@ -132,7 +132,7 @@ async fn with_thread_settings_a_change_is_the_threads_and_reaches_every_thread_b
 }
 
 #[test]
-fn a_waiting_task_keeps_it_for_its_thread_and_read_only_work_refuses() {
+fn a_waiting_task_keeps_it_for_its_thread_a_routines_run_too() {
     let hub = setup();
     put_task(
         &hub,
@@ -150,7 +150,7 @@ fn a_waiting_task_keeps_it_for_its_thread_and_read_only_work_refuses() {
         &json!({"id": "r", "title": "Nightly", "brief": "x", "status": "waiting", "order": 4, "createdAt": 4,
         "source": {"kind": "routine", "id": "x", "run": "y"}}),
     );
-    assert!(set_options(&hub, "b1", "r", &mode("plan")).is_err(), "a routine's run");
+    set_options(&hub, "b1", "r", &mode("plan")).expect("a routine's run, as any thread");
     assert!(set_options(&hub, "b1", "i2", &mode("")).is_err(), "no mode named");
 }
 

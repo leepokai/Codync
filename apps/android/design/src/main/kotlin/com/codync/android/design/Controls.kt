@@ -122,12 +122,19 @@ import com.kyant.shapes.RoundedRectangle
 @Composable fun SecondaryButton(action: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, label: @Composable () -> Unit) =
     StyledButton(Palette.bubbleUser, Palette.text, modifier, enabled, action, label)
 
-@Composable private fun StyledButton(fill: Color, ink: Color, modifier: Modifier, enabled: Boolean, action: () -> Unit, label: @Composable () -> Unit) {
+/** A small [SecondaryButton] in a one-line row (a status row's Switch back): footnote text, never wrapping. */
+@Composable fun CompactSecondaryButton(title: String, action: () -> Unit) =
+    StyledButton(Palette.bubbleUser, Palette.text, Modifier, true, action, {
+        Text(title, style = Type.footnote.medium, maxLines = 1, softWrap = false)
+    }, compact = true)
+
+@Composable private fun StyledButton(fill: Color, ink: Color, modifier: Modifier, enabled: Boolean, action: () -> Unit,
+    label: @Composable () -> Unit, compact: Boolean = false) {
     val (source, pressed) = rememberPress()
     Box(modifier.pressScale(pressed).graphicsLayer { alpha = if (enabled) (if (pressed) 0.85f else 1f) else 0.4f }
         .clip(Capsule()).background(fill)
         .clickable(source, null, enabled = enabled, role = Role.Button, onClick = action)
-        .padding(horizontal = 18.dp, vertical = 11.dp), contentAlignment = Alignment.Center) {
+        .padding(horizontal = if (compact) 12.dp else 18.dp, vertical = if (compact) 6.dp else 11.dp), contentAlignment = Alignment.Center) {
         CompositionLocalProvider(LocalTextStyle provides Type.body.medium, LocalContentColor provides ink) { label() }
     }
 }
@@ -159,7 +166,7 @@ import com.kyant.shapes.RoundedRectangle
 
 /**
  * A whole number with − and + beside it, kept within [range]: the replacement for `Stepper`.
- * @param label what a step shows instead of its number (Unlimited past six threads).
+ * @param label what a step shows instead of its number.
  */
 @Composable fun Stepper(value: Int, range: IntRange, change: (Int) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
     label: @Composable (Int) -> String = { "$it" }) {

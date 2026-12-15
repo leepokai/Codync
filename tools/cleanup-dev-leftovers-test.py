@@ -6,6 +6,7 @@ import importlib.util
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -137,6 +138,18 @@ with tempfile.TemporaryDirectory() as scratch:
     mod.with_lock("x.lock", lambda: done.append("stale"))
     assert done[-1] == "stale" and not list(P(scratch).iterdir()), "a stale one is taken over, nothing left aside"
 
+# The untrusted VM prunes old pull request copies, under the lock it already holds, before it stops; the Linux one only stops.
+# A failed prune is reported, and the VM still stops.
+assert mod.lima_prune("codync-linux") is None
+prune = mod.lima_prune("codync-untrusted")
+assert prune[1:2] == ["-I"] and prune[2].endswith("/tools/untrusted-vm.py") and prune[3:] == ["prune", "--locked"], prune
+ran, failed = [], []
+real_run = mod.run
+mod.run = lambda argv, check=True, **_: ran.append(argv) or mod.subprocess.CompletedProcess(argv, 1 if "prune" in argv else 0, "", "disk error")
+mod.stop_lima(type("R", (), {"fail": lambda self, what, why: failed.append((what, why))})(), "codync-untrusted")
+mod.run = real_run
+assert ran == [prune, ["limactl", "stop", "codync-untrusted"]] and failed == [("prune codync-untrusted", "disk error")], (ran, failed)
+
 # Devices: a worktree's AVD and a booted sandbox simulator only once its sandbox isn't running; your own AVD never.
 ports = {"up": 1, "down": 2, "off": 3}
 avds = {"emulator-5554": "codync_api36", "emulator-5556": "codync-up", "emulator-5558": "codync-down", "emulator-5560": "codync-none"}
@@ -152,6 +165,10 @@ picked = [d["name"] for d in mod.orphan_simulators([{"name": n} for n in names],
 assert picked == [f"Codync {task}"], picked
 gone_avds = mod.orphan_avds(["codync-gone", f"codync-{task}", f"codync-{kept_task}", "codync_api36", "codync_worktree", "codync-fix-x"], lambda name: name == kept_task)
 assert gone_avds == [f"codync-{task}"], gone_avds
+
+if sys.platform != "darwin":
+    print("cleanup-dev-leftovers: decision checks pass (process listing and the scratch repo are macOS only)")
+    sys.exit(0)
 
 # A process's name is its program's, even past the 16 characters macOS keeps of `comm`.
 with tempfile.TemporaryDirectory() as bin_dir:
@@ -184,11 +201,9 @@ with tempfile.TemporaryDirectory() as scratch:
     # A scratch repository: merged, rebased (same patches) and unmerged work.
     repo = scratch / "repo"
     # The script's own git: without git's hook variables (a hook running this sets them), which would point it here.
-    git = lambda cwd, *a: mod.git(cwd, *a).stdout  # noqa: E731
+    git = lambda cwd, *a: mod.git(cwd, "-c", "user.name=t", "-c", "user.email=t@t", *a).stdout  # noqa: E731
     repo.mkdir()
     git(repo, "init", "-q", "-b", "dev")
-    git(repo, "config", "user.email", "t@t")
-    git(repo, "config", "user.name", "t")
     (repo / "a").write_text("a")
     git(repo, "add", "a")
     git(repo, "commit", "-qm", "a")

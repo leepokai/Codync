@@ -132,6 +132,11 @@ users (UTC) of `library_title_revision_regressed` for `env = main`, broken down 
 cached title with a different title at a lower, nonzero artifact revision.
 [Review in #606](https://github.com/leepokai/Codync/pull/606#discussion_r4920831719).
 
+Name the *Bug fixes* insight **Fixed in 2.63.0: Loaded artifact could not be exported offline**.
+Count daily unique users (UTC) of `artifact_offline_export_used` with `env = main`, broken down by
+`app` and `app_version`. Desktop, Android, and the terminal record the event after a successful
+export from a matching offline copy. [Review in #606](https://github.com/leepokai/Codync/pull/606#discussion_r4921904123)
+
 ## Where events come from
 
 - **Host** (`host/src/analytics.rs`, `analytics/`): `api::dispatch` maps successful API calls to

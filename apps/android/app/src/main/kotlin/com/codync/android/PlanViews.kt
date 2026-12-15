@@ -64,8 +64,8 @@ import kotlinx.coroutines.CancellationException
 
 /**
  * Under a plan thread's title: `Planning · read only` ([planning]), which explains on a tap what holds it ([hold]; no tap
- * where the host doesn't say the OS sandbox does); then a plan's `Working · <title>` line per thread started from it, or a working thread's
- * `From plan · <title> · v3`, each opening that thread ([open], a task id of the same bot).
+ * where the host doesn't say the OS sandbox does); then a plan's `Working · <title>` line per thread started from it, or a
+ * working thread's `From plan · <title> · v3`, each opening that thread ([open], a task id of the same bot).
  */
 @Composable internal fun PlanLines(planning: Boolean, hold: String?, links: PlanLinks, open: (String) -> Unit) {
     var explaining by remember { mutableStateOf(false) }

@@ -9,8 +9,9 @@ import { useTr } from '../../lib/use-language'
 
 /**
  * Under a thread's title: on a plan thread, `Planning · read only`, which explains on a click that the OS sandbox holds
- * its agent (no click where the host doesn't say it does), and a `Working · <title>` line per working thread started from it; on a working thread, `From plan · <title>
- * · v3`. A link opens its thread (`open`, absent where nothing can). Nothing for any other thread.
+ * its agent (no click where the host doesn't say it does), and a `Working · <title>` line per working thread started
+ * from it; on a working thread, `From plan · <title> · v3`. A link opens its thread (`open`, absent where nothing can). Nothing
+ * for any other thread.
  */
 export function PlanLines({ task, work, open }: { task: WorkTask; work: readonly WorkTask[]; open?: (taskId: string) => void }) {
   const tr = useTr()

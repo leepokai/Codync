@@ -54,8 +54,8 @@ fn window_title(label: &str) -> &str {
 }
 
 /// A plan thread's heading lines under how it stands: that it only reads, and that the OS sandbox holds it where its
-/// host says so; then, on a
-/// plan or a working thread started from one, a line per link (`picked`: the one `l` picked, which `↵` opens).
+/// host says so; then, on a plan or a working thread started from one, a line per link (`picked`: the one `l` picked,
+/// which `↵` opens).
 fn plan_heading(task: &WorkTask, links: &[PlanLink], picked: Option<usize>) -> Vec<Line<'static>> {
     let t = theme();
     let mut out = vec![];

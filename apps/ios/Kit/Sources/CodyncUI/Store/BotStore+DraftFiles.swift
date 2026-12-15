@@ -16,6 +16,7 @@ extension BotStore {
     /// `files` join draft `key` (`first`: before those there); their copies are written off the main thread.
     func addComposerFiles(_ files: [OutgoingFile], for key: String, first: Bool = false) {
         guard !retired, !files.isEmpty else { return }
+        noteRecalledDraftChange(key)
         composerFiles[key] = first ? files + (composerFiles[key] ?? []) : (composerFiles[key] ?? []) + files
         persistComposerFiles()
         let folder = draftFilesFolder
@@ -38,6 +39,7 @@ extension BotStore {
     func removeComposerFile(_ id: UUID, for key: String) {
         guard !retired, let files = composerFiles[key] else { return }
         let kept = files.filter { $0.id != id }
+        if kept.count != files.count { noteRecalledDraftChange(key) }
         composerFiles[key] = kept.isEmpty ? nil : kept
         persistComposerFiles()
         deleteCopies([id])
@@ -49,6 +51,7 @@ extension BotStore {
         guard !retired else { return }
         let keys = composerFiles.keys.filter(gone)
         guard !keys.isEmpty else { return }
+        for key in keys { noteRecalledDraftChange(key) }
         let dropped = keys.flatMap { composerFiles.removeValue(forKey: $0) ?? [] }
         persistComposerFiles()
         deleteCopies(dropped.map(\.id))

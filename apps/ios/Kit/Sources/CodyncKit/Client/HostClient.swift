@@ -453,7 +453,8 @@ public extension HostClient {
     /// appends to a half-sent file. `sent` hears the bytes of all of them sent so far. `taskId`: for the thread of that
     /// task of the bot's instead of its chat.
     func upload(botId: String, taskId: String? = nil, expectedThreadId: String? = nil, files: [OutgoingFile], guarded: Bool = false,
-                threadWriteLink: Int? = nil, sent: @Sendable (Int) -> Void = { _ in }) async throws -> [String] {
+                threadWriteLink: Int? = nil, beforeChunk: (@MainActor @Sendable () throws -> Void)? = nil,
+                sent: @Sendable (Int) -> Void = { _ in }) async throws -> [String] {
         var ids: [String] = []
         var done = 0
         for file in files {
@@ -465,7 +466,7 @@ public extension HostClient {
             let id = UUID().uuidString
             let before = done
             try await upload(botId: botId, taskId: taskId, expectedThreadId: expectedThreadId, id: id, name: file.name,
-                             data: file.data, guarded: guarded, threadWriteLink: threadWriteLink) { sent(before + $0) }
+                             data: file.data, guarded: guarded, threadWriteLink: threadWriteLink, beforeChunk: beforeChunk) { sent(before + $0) }
             done += file.data.count
             ids.append(id)
         }
@@ -474,12 +475,13 @@ public extension HostClient {
 
     /// Sends one file in chunks for a later `send`; `id` names the upload there. `sent` hears the bytes sent so far.
     private func upload(botId: String, taskId: String?, expectedThreadId: String?, id: String, name: String, data: Data, guarded: Bool,
-                        threadWriteLink: Int?, sent: @Sendable (Int) -> Void) async throws {
+                        threadWriteLink: Int?, beforeChunk: (@MainActor @Sendable () throws -> Void)?, sent: @Sendable (Int) -> Void) async throws {
         struct Body: Encodable {
             var botId: String; var taskId: String?; var expectedThreadId: String?; var uploadId, name, data: String; var offset: Int; var done: Bool
         }
         var offset = 0
         repeat {
+            try await beforeChunk?()
             let end = min(offset + Self.uploadChunk, data.count)
             let chunk = data.subdata(in: offset..<end).base64EncodedString()
             let body = Body(botId: botId, taskId: taskId, expectedThreadId: expectedThreadId, uploadId: id, name: name,

@@ -151,6 +151,7 @@ extension BotStore {
         case let .icons(icons, revision):
             applyIcons(icons, revision: revision)
         case let .hello(id, hostRev, newUsage, newScreen, newNetwork, setups, _):
+            historyStream = nil
             let sameHost = hostId == id
             let historyRewound = sameHost && hostRev < knownHistoryRevision
             let streamRewound = hostRev < requestedSince
@@ -291,14 +292,18 @@ extension BotStore {
     private func resetMirror() {
         iconsRevision = -1
         resetArtifacts()
-        composerDrafts = composerDrafts.filter { composerDraftRecalls[$0.key] != nil }
+        composerDrafts = composerDrafts.filter { composerDraftRecalls[$0.key] != nil || hasAttemptedThreadDraft($0.key) }
         persistComposerDrafts()
-        removeComposerFiles { composerDraftRecalls[$0] == nil }
+        removeComposerFiles { composerDraftRecalls[$0] == nil && !hasAttemptedThreadDraft($0) }
         bots = [:]
         dropSyncedChatEntries()
-        threadEntries = [:]
+        threadEntries = threadEntries.mapValues { rows in
+            rows.filter { row in
+                guard let nonce = row.data.clientNonce, row.id == Entry.localId(nonce) else { return false }
+                return recalledThreadSends[nonce] != nil
+            }
+        }.filter { !$0.value.isEmpty }
         threadRecallSends.removeAll()
-        recalledThreadWriteScopes.removeAll()
         resetThreadHistory()
         resetOlderThreads(forget: true)
         selection = nil
@@ -391,6 +396,7 @@ extension BotStore {
         }
         historyLinkGeneration = link
         historyStream = eventStream
+        settleRecalledThreadReceipts()
         // `rosterIsCurrent` turned true even if no bot changed.
         onRosterChanged?()
     }

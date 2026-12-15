@@ -101,7 +101,7 @@ actor FakeRemote: RemoteTransport {
     }
 
     private var holdsThreadSend = false
-    private var heldThreadSend: CheckedContinuation<Data, Never>?
+    private var heldThreadSend: CheckedContinuation<Data, Error>?
     var hasHeldThreadSend: Bool { heldThreadSend != nil }
     private var threadEntries = #"{"entries":[]}"#
     private var recallAnswer = "{}"
@@ -119,15 +119,19 @@ actor FakeRemote: RemoteTransport {
         reply?.resume(with: result.map { Data($0.utf8) }.mapError { $0 as Error })
     }
     func answerThreadSend(_ json: String) {
-        heldThreadSend?.resume(returning: Data(json.utf8))
+        answerThreadSend(.success(json))
+    }
+    func answerThreadSend(_ result: Result<String, HostError>) {
+        let reply = heldThreadSend
         heldThreadSend = nil
+        reply?.resume(with: result.map { Data($0.utf8) }.mapError { $0 as Error })
     }
 
     private func sendMessage(_ method: String, _ body: Data) async throws -> Data {
         let reply = try respond(method, body)
         guard holdsThreadSend else { return reply }
         holdsThreadSend = false
-        return await withCheckedContinuation { heldThreadSend = $0 }
+        return try await withCheckedThrowingContinuation { heldThreadSend = $0 }
     }
 
     private func recallMessage(_ body: Data) async throws -> Data {
@@ -143,8 +147,8 @@ actor FakeRemote: RemoteTransport {
     func holdNextThreadUpload() { holdsThreadUpload = true }
     func answerThreadUpload() { heldThreadUpload?.resume(); heldThreadUpload = nil }
 
-    private func uploadToThread(_ body: Data) async throws -> Data {
-        let reply = try respond("uploadToExpectedThread", body)
+    private func uploadToThread(_ method: String, _ body: Data) async throws -> Data {
+        let reply = try respond(method, body)
         if holdsThreadUpload {
             holdsThreadUpload = false
             await withCheckedContinuation { heldThreadUpload = $0 }
@@ -288,7 +292,7 @@ actor FakeRemote: RemoteTransport {
         if method == "library" { return try await readLibrary(body) }
         if method == "recallQueued" { return try await recallMessage(body) }
         if method == "send" || method == "sendToExpectedThread" { return try await sendMessage(method, body) }
-        if method == "uploadToExpectedThread" { return try await uploadToThread(body) }
+        if method == "upload" || method == "uploadToExpectedThread" { return try await uploadToThread(method, body) }
         return try await respond(method, body)
     }
 

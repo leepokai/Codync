@@ -63,7 +63,7 @@ struct Composer: View {
     private var canSend: Bool {
         if let start { return start.ready && !isEmpty && starting == nil && model.connection == .online }
         // A thread's message has no mailbox to wait in.
-        if thread != nil { return !isEmpty && !model.isOffline }
+        if thread != nil { return !isEmpty && !model.isOffline && !model.threadDraftBusy(draftKey) }
         // Offline computers still take text: the relay holds it for them, or with no relay this phone does.
         return !isEmpty && (model.connection == .online || ((model.canQueue || model.holdsOnPhone) && files.isEmpty))
     }
@@ -342,7 +342,10 @@ struct Composer: View {
             recallFlash += 1
         }
         // A draft put back from elsewhere (a rewind's message) shows in the box.
-        .onChange(of: model.composerDraft(for: draftKey)) { _, saved in if saved != draft { draft = saved } }
+        .onChange(of: model.composerDraft(for: draftKey)) { previous, saved in
+            if thread != nil, saved.isEmpty, draft != previous { return }
+            if saved != draft { draft = saved }
+        }
         // Starting a command (a `/` that opens the list): list the computer's skills again.
         .onChange(of: slash?.query.isEmpty == true) { _, opened in
             if opened { Task { await model.refreshPlugins() } }

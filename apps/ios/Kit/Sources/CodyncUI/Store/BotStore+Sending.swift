@@ -11,6 +11,7 @@ extension BotStore {
 
     func setComposerDraft(_ text: String, for botId: String) {
         guard !retired else { return }
+        if text != composerDraft(for: botId) { noteRecalledDraftChange(botId) }
         if text.isEmpty {
             composerPasted[botId] = nil
         } else if let pasted = pastedInsertion(from: composerDrafts[botId] ?? "", to: text) {
@@ -40,6 +41,7 @@ extension BotStore {
     func removeComposerDrafts(for botId: String) {
         let gone = { (key: String) in
             (key == botId || key.hasPrefix("\(botId)/"))
+                && !self.hasAttemptedThreadDraft(key)
                 && self.composerDraftRecalls[key]?.contains { $0.hostId != self.hostId || $0.computerId != self.computer.id } != true
         }
         composerDrafts = composerDrafts.filter { !gone($0.key) }
@@ -59,9 +61,11 @@ extension BotStore {
     func sendComposerDraft(to botId: String, draft key: String? = nil, replyTo: ReplyQuote? = nil,
                            thread: WorkThread? = nil) -> Bool {
         let key = key ?? botId
+        guard !retired, !threadDraftBusy(key) else { return false }
+        if let thread, thread.draftKey != key, threadDraftBusy(thread.draftKey) { return false }
         let text = composerDraft(for: key)
         let files = composerFiles(for: key)
-        guard !retired, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty else { return false }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty else { return false }
         if let recalls = composerDraftRecalls[key], !recalls.isEmpty {
             if let thread, botId == thread.botId, key == thread.draftKey {
                 submitRecalledDraft(text, files: files, thread: thread, recalls: recalls)
@@ -285,10 +289,11 @@ extension BotStore {
     /// Uploads the files kept for the message `nonce` (to the thread of `taskId` when given), each cached as sent: their
     /// upload ids, nil for a message without files.
     func uploadOutgoing(_ nonce: String, botId: String, taskId: String? = nil, expectedThreadId: String? = nil,
-                        guarded: Bool = false, threadWriteLink: Int? = nil, with client: HostClient) async throws -> [String]? {
+                        guarded: Bool = false, threadWriteLink: Int? = nil, with client: HostClient,
+                        beforeChunk: (@MainActor @Sendable () throws -> Void)? = nil) async throws -> [String]? {
         guard let files = outgoingFiles[nonce] else { return nil }
         let ids = try await client.upload(botId: botId, taskId: taskId, expectedThreadId: expectedThreadId, files: files,
-                                          guarded: guarded, threadWriteLink: threadWriteLink)
+                                          guarded: guarded, threadWriteLink: threadWriteLink, beforeChunk: beforeChunk)
         // A recalled message's file stayed on the computer: this device may not have its bytes.
         for (id, file) in zip(ids, files) where !file.uploaded { Self.cacheAttachment(id, file.data) }
         return ids
@@ -352,7 +357,13 @@ extension BotStore {
     }
 
     public func discard(_ entry: Entry, in thread: WorkThread? = nil) {
-        if let nonce = entry.data.clientNonce { outgoingFiles[nonce] = nil }
+        if let nonce = entry.data.clientNonce {
+            if let attempt = recalledThreadSends[nonce] {
+                guard entry.id == Entry.localId(nonce), thread == attempt.thread else { return }
+                releaseRecalledComposer(attempt)
+            }
+            outgoingFiles[nonce] = nil
+        }
         if let thread { return dropThreadEntry(entry.id, thread: thread.threadId) }
         entries[entry.botId]?.removeAll { $0.id == entry.id }
         scheduleSave()

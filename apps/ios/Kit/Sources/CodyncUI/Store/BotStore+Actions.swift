@@ -220,7 +220,7 @@ extension BotStore {
         if let thread {
             guard entry.botId == thread.threadId, entry.isQueued, !entry.isToldToThread,
                   !entry.id.isEmpty, entry.seq > 0, entry.seq < Int64.max, let hostId,
-                  !submittingThreadDrafts.contains(key),
+                  !threadDraftBusy(key),
                   (composerDraftRecalls[key] ?? []).allSatisfy({ matchesRecallScope($0, thread: thread) }) else { return }
             source = ThreadDraftRecall(computerId: computer.id, hostId: hostId, thread: thread, entryId: entry.id, seq: entry.seq)
         } else {

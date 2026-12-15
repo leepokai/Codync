@@ -140,7 +140,7 @@ struct ThreadChatView: View {
         let live = task.status.isLive
         let cardLookup = model.threadCardLookup(botId: botId, taskId: task.id)
         let loadKey = Load(attempt: attempt, thread: task.thread, live: live, online: model.connection == .online, epoch: model.threadHistoryEpoch)
-        let entries = (fetched ?? []).mergingThreadEntries(task.thread.flatMap { model.threadEntries[$0] } ?? [])
+        let entries = model.visibleThreadEntries(in: task.thread, fetched: fetched ?? [])
         let transcript = entries.threadTranscript
         ConversationList(rows: rows(transcript, steps: Entry.workingSteps(entries), of: task), following: $following)
             .background(Palette.background)

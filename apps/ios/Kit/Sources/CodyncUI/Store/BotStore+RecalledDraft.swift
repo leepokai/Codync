@@ -9,25 +9,31 @@ enum RecalledDraftBlock: Error, Equatable {
 }
 
 enum RecalledDraftEvidence: Equatable {
+    case fresh(ThreadDraftStamp)
     case cleared(ThreadDraftStamp)
     case delivered(ThreadDraftStamp)
+
+    func permitsWrite(on stamp: ThreadDraftStamp) -> Bool {
+        self == .fresh(stamp) || self == .cleared(stamp)
+    }
 }
 
 struct RecalledDraftSubmission {
     let link: ThreadWriteLink
     let recalls: [ThreadDraftRecall]
-    let text: String
-    let fileIds: [UUID]
+    let snapshot: RecalledDraftSnapshot
+    let guarded: Bool
 }
 
-struct RecalledDraftWriteScope {
-    let source: ThreadDraftRecall
-    let stamp: ThreadDraftStamp
+struct RecalledDraftSnapshot {
+    let text: String
+    let fileIds: [UUID]
+    let version: UUID?
 }
 
 extension BotStore {
     var acceptedDraftStamp: ThreadDraftStamp? {
-        guard live != nil, let stream = historyStream else { return nil }
+        guard live != nil, let stream = historyStream, stream == eventStream else { return nil }
         return ThreadDraftStamp(stream: stream, epoch: threadHistoryEpoch)
     }
 
@@ -39,11 +45,16 @@ extension BotStore {
     }
 
     func matchesRecallScope(_ recall: ThreadDraftRecall, thread: WorkThread) -> Bool {
-        recall.computerId == computer.id && recall.hostId == hostId && recall.thread == thread
+        !recall.hostId.isEmpty && recall.computerId == computer.id && recall.hostId == hostId && recall.thread == thread
     }
 
-    func holdsRecalledWriteScope(_ scope: RecalledDraftWriteScope, thread: WorkThread) -> Bool {
-        acceptedDraftStamp == scope.stamp && matchesRecallScope(scope.source, thread: thread) && isCurrentDraftTarget(thread)
+    func holdsRecalledWriteScope(_ link: ThreadWriteLink, thread: WorkThread, recalls: [ThreadDraftRecall]) -> Bool {
+        acceptedDraftStamp == link.draftStamp && historyLinkGeneration == link.generation
+            && holdsRecalledTarget(thread, recalls: recalls)
+    }
+
+    func holdsRecalledTarget(_ thread: WorkThread, recalls: [ThreadDraftRecall]) -> Bool {
+        !recalls.isEmpty && recalls.allSatisfy { matchesRecallScope($0, thread: thread) } && isCurrentDraftTarget(thread)
     }
 
     func rememberDraftRecall(_ recall: ThreadDraftRecall, verifiedOn stamp: ThreadDraftStamp?) {
@@ -52,7 +63,7 @@ extension BotStore {
             composerDraftRecalls[key, default: []].append(recall)
             storage.composerDraftRecalls[computer.id] = composerDraftRecalls
         }
-        checkedDraftRecalls[recall] = stamp.map(RecalledDraftEvidence.cleared)
+        checkedDraftRecalls[recall] = stamp.map(RecalledDraftEvidence.fresh)
     }
 
     func pruneEmptyDraftRecalls(_ key: String) {
@@ -71,11 +82,11 @@ extension BotStore {
 
     func submitRecalledDraft(_ text: String, files: [OutgoingFile], thread: WorkThread, recalls: [ThreadDraftRecall]) {
         let key = thread.draftKey
-        guard !submittingThreadDrafts.contains(key) else { return }
-        guard let stamp = acceptedDraftStamp, isCurrentDraftTarget(thread),
-              recalls.allSatisfy({ matchesRecallScope($0, thread: thread) }) else {
+        guard !threadDraftBusy(key) else { return }
+        guard let stamp = acceptedDraftStamp, holdsRecalledTarget(thread, recalls: recalls) else {
             return blockRecalledDraft(.unconfirmed)
         }
+        let snapshot = RecalledDraftSnapshot(text: text, fileIds: files.map(\.id), version: recalledDraftVersions[key])
         submittingThreadDrafts.insert(key)
         Task {
             var transferred = false
@@ -83,17 +94,20 @@ extension BotStore {
             do {
                 let link = try await readyForThreadWrite()
                 guard link.draftStamp == stamp else { throw RecalledDraftBlock.unconfirmed }
-                let draft = RecalledDraftSubmission(link: link, recalls: recalls, text: text, fileIds: files.map(\.id))
+                let guarded = recalls.contains { checkedDraftRecalls[$0] != .fresh(stamp) }
+                let draft = RecalledDraftSubmission(link: link, recalls: recalls, snapshot: snapshot, guarded: guarded)
                 try requireCurrentDraft(draft, thread: thread)
                 guard !recalls.contains(where: { checkedDraftRecalls[$0] == .delivered(stamp) }) else {
                     throw RecalledDraftBlock.alreadySent
                 }
-                let unchecked = recalls.filter { checkedDraftRecalls[$0] != .cleared(stamp) }
+                let unchecked = recalls.filter { checkedDraftRecalls[$0]?.permitsWrite(on: stamp) != true }
                 if !unchecked.isEmpty {
                     var takenBack = false
                     for recall in unchecked {
                         do {
-                            if try await checkOriginalRecall(recall, draft: draft) { takenBack = true }
+                            if try await checkOriginalRecall(recall, link: link, requireCurrent: {
+                                try self.requireCurrentDraft(draft, thread: thread)
+                            }) { takenBack = true }
                             checkedDraftRecalls[recall] = .cleared(stamp)
                         } catch RecalledDraftBlock.alreadySent {
                             checkedDraftRecalls[recall] = .delivered(stamp)
@@ -116,12 +130,15 @@ extension BotStore {
         }
     }
 
+    func matchesDraftSnapshot(_ snapshot: RecalledDraftSnapshot, recalls: [ThreadDraftRecall], key: String) -> Bool {
+        composerDraftRecalls[key] == recalls && recalledDraftVersions[key] == snapshot.version
+            && composerDraft(for: key) == snapshot.text && composerFiles(for: key).map(\.id) == snapshot.fileIds
+    }
+
     func requireCurrentDraft(_ draft: RecalledDraftSubmission, thread: WorkThread) throws {
         let key = thread.draftKey
-        guard acceptedDraftStamp == draft.link.draftStamp, historyLinkGeneration == draft.link.generation,
-              isCurrentDraftTarget(thread), composerDraftRecalls[key] == draft.recalls,
-              draft.recalls.allSatisfy({ matchesRecallScope($0, thread: thread) }),
-              composerDraft(for: key) == draft.text, composerFiles(for: key).map(\.id) == draft.fileIds else {
+        guard holdsRecalledWriteScope(draft.link, thread: thread, recalls: draft.recalls),
+              matchesDraftSnapshot(draft.snapshot, recalls: draft.recalls, key: key) else {
             throw RecalledDraftBlock.unconfirmed
         }
     }
@@ -137,14 +154,15 @@ extension BotStore {
         }
     }
 
-    private func checkOriginalRecall(_ recall: ThreadDraftRecall, draft: RecalledDraftSubmission) async throws -> Bool {
+    func checkOriginalRecall(_ recall: ThreadDraftRecall, link: ThreadWriteLink,
+                             requireCurrent: @MainActor () throws -> Void) async throws -> Bool {
         let thread = recall.thread
-        try requireCurrentDraft(draft, thread: thread)
+        try requireCurrent()
         guard recall.seq > 0, recall.seq < Int64.max, !recall.entryId.isEmpty else { throw RecalledDraftBlock.unconfirmed }
         let known = recalledMirrorRow(recall)
-        let rows = try await draft.link.client.history(botId: thread.threadId, beforeSeq: recall.seq + 1, limit: 1,
-                                                       threadWriteLink: draft.link.generation)
-        try requireCurrentDraft(draft, thread: thread)
+        let rows = try await link.client.history(botId: thread.threadId, beforeSeq: recall.seq + 1, limit: 1,
+                                                threadWriteLink: link.generation)
+        try requireCurrent()
         guard known == recalledMirrorRow(recall), rows.count <= 1 else { throw RecalledDraftBlock.unconfirmed }
         if let row = rows.first, row.botId != thread.threadId || row.id.isEmpty || row.seq <= 0 || row.seq > recall.seq {
             throw RecalledDraftBlock.unconfirmed
@@ -162,7 +180,7 @@ extension BotStore {
         if row.data.removed == true { return false }
         switch row.data.status {
         case "queued":
-            try await takeBackOriginalRecall(recall, draft: draft)
+            try await takeBackOriginalRecall(recall, link: link, requireCurrent: requireCurrent)
             return true
         case nil, "sent", "completed":
             throw RecalledDraftBlock.alreadySent
@@ -175,14 +193,15 @@ extension BotStore {
         threadEntries[recall.thread.threadId]?.filter { $0.id == recall.entryId || $0.seq == recall.seq }.max { $0.rev < $1.rev }
     }
 
-    private func takeBackOriginalRecall(_ recall: ThreadDraftRecall, draft: RecalledDraftSubmission) async throws {
+    private func takeBackOriginalRecall(_ recall: ThreadDraftRecall, link: ThreadWriteLink,
+                                        requireCurrent: @MainActor () throws -> Void) async throws {
         let thread = recall.thread
         guard answering[recall.entryId] == nil else { throw RecalledDraftBlock.unconfirmed }
         Motion.animate { answering[recall.entryId] = "edit" }
         defer { Motion.animate { answering[recall.entryId] = nil } }
-        let answer = try await draft.link.client.recallQueued(botId: thread.botId, entryId: recall.entryId, taskId: thread.taskId,
-                                                              draftMerged: true, threadWriteLink: draft.link.generation)
-        try requireCurrentDraft(draft, thread: thread)
+        let answer = try await link.client.recallQueued(botId: thread.botId, entryId: recall.entryId, taskId: thread.taskId,
+                                                       draftMerged: true, threadWriteLink: link.generation)
+        try requireCurrent()
         if answer.refused == .sent { throw RecalledDraftBlock.alreadySent }
         guard answer.refused == nil, answer.hasPayload else { throw RecalledDraftBlock.unconfirmed }
     }

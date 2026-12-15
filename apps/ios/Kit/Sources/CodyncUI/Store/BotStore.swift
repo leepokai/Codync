@@ -91,7 +91,8 @@ public final class BotStore {
     @ObservationIgnored var threadHistoryRevision: Int64 = 0
     @ObservationIgnored var threadSendEvidence: [String: ThreadSendEvidence] = [:]
     @ObservationIgnored var threadRecallSends: [String: ThreadRecallSend] = [:]
-    @ObservationIgnored var recalledThreadWriteScopes: [String: RecalledDraftWriteScope] = [:]
+    var recalledThreadSends: [String: RecalledThreadSend] = [:]
+    @ObservationIgnored var checkingRecalledThreadReplies: Set<String> = []
     // Thread removals outlive the transcript while there are sends to settle.
     @ObservationIgnored var threadSendRemovals: [String: [String: Int64]] = [:]
     /// Ended threads older than the bots' `work` carries, as far as the Threads list paged them (`BotStore+OlderThreads`).
@@ -133,7 +134,8 @@ public final class BotStore {
     var composerDrafts: [String: String] = [:]
     @ObservationIgnored var composerDraftRecalls: [String: [ThreadDraftRecall]] = [:]
     @ObservationIgnored var checkedDraftRecalls: [ThreadDraftRecall: RecalledDraftEvidence] = [:]
-    @ObservationIgnored var submittingThreadDrafts: Set<String> = []
+    var submittingThreadDrafts: Set<String> = []
+    @ObservationIgnored var recalledDraftVersions: [String: UUID] = [:]
     /// Files going out with each draft's next message (`BotStore+DraftFiles`).
     var composerFiles: [String: [OutgoingFile]] = [:]
     /// What was pasted into each draft, sent along so memory never takes it as the user's own words.

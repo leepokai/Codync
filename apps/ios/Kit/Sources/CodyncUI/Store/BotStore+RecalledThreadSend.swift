@@ -6,6 +6,7 @@ struct RecalledThreadSend {
         case writing
         case reply(Entry)
         case failed
+        case restored
     }
 
     let thread: WorkThread
@@ -15,6 +16,15 @@ struct RecalledThreadSend {
     var checkedOn: ThreadDraftStamp?
     var sentOn: ThreadDraftStamp?
     var state: State = .writing
+}
+
+struct MovedThreadEdit: Identifiable {
+    let original: WorkThread
+    let entry: Entry
+    let text: String
+    let files: [OutgoingFile]
+
+    var id: String { entry.id }
 }
 
 private let outboxPrefix = "/recalled-thread-send/"
@@ -33,8 +43,9 @@ extension BotStore {
             guard !text.isEmpty || !files.isEmpty else { continue }
             let local = threadSendEntry(text, thread: thread, nonce: nonce, files: files)
             if !incomplete.contains(key) { outgoingFiles[nonce] = files }
-            recalledThreadSends[nonce] = RecalledThreadSend(thread: thread, recalls: recalls, state: .failed)
+            recalledThreadSends[nonce] = RecalledThreadSend(thread: thread, recalls: recalls, state: .restored)
             failThreadSend(local)
+            captureAnalytics(.threadEditOutboxRestored)
         }
     }
 
@@ -83,6 +94,22 @@ extension BotStore {
         return fetched.filter(keep).mergingThreadEntries(synced.filter(keep))
     }
 
+    func reconcileRestoredThreadSends(_ rows: [Entry], botId: String, thread: String, on stamp: ThreadDraftStamp) {
+        guard acceptedDraftStamp == stamp else { return }
+        for row in rows {
+            guard let nonce = row.threadReceiptNonce, let attempt = recalledThreadSends[nonce], case .restored = attempt.state,
+                  attempt.thread.botId == botId, attempt.thread.threadId == thread,
+                  holdsRecalledTarget(attempt.thread, recalls: attempt.recalls),
+                  row.matchesEditedThreadSend(thread: thread, nonce: nonce),
+                  threadSendEvidence[nonce] != .removed, !threadEntryWasRemoved(row),
+                  let local = localThreadSend(nonce, thread: thread), local.data.status == "failed" else { continue }
+            if confirmRecalledThreadSend(local, nonce: nonce, on: stamp) {
+                putThreadEntry(row, thread: thread)
+                captureAnalytics(.threadEditOutboxReceiptRecovered)
+            }
+        }
+    }
+
     func noteRecalledDraftChange(_ key: String) {
         if composerDraftRecalls[key] != nil { recalledDraftVersions[key] = UUID() }
     }
@@ -104,6 +131,43 @@ extension BotStore {
                   attempt.recalls.allSatisfy({ matchesRecallScope($0, thread: thread) }) else { continue }
             preserveRecalledComposer(attempt, nonce: nonce)
         }
+    }
+
+    func movedThreadEdits(for replacement: WorkThread) -> [MovedThreadEdit] {
+        guard acceptedDraftStamp != nil, currentDraftTask(replacement)?.thread == replacement.threadId else { return [] }
+        return recalledThreadSends.compactMap { nonce, attempt -> MovedThreadEdit? in
+            let original = attempt.thread
+            guard original.botId == replacement.botId, original.taskId == replacement.taskId,
+                  original.threadId != replacement.threadId,
+                  attempt.recalls.allSatisfy({ matchesRecallScope($0, thread: original) }),
+                  let local = localThreadSend(nonce, thread: original.threadId), local.data.status == "failed" else { return nil }
+            let key = outboxPrefix + nonce
+            return MovedThreadEdit(original: original, entry: local, text: composerDrafts[key] ?? local.data.text ?? "",
+                                   files: composerFiles[key] ?? outgoingFiles[nonce] ?? [])
+        }.sorted { ($0.entry.createdAt, $0.id) < ($1.entry.createdAt, $1.id) }
+    }
+
+    func discardMovedThreadEdit(_ id: String, for replacement: WorkThread) {
+        guard let edit = movedThreadEdits(for: replacement).first(where: { $0.id == id }) else { return }
+        discard(edit.entry, in: edit.original)
+    }
+
+    func movedThreadEditFile(_ id: UUID, edit editId: String, for replacement: WorkThread) async throws -> Data {
+        guard let stamp = acceptedDraftStamp,
+              let edit = movedThreadEdits(for: replacement).first(where: { $0.id == editId }),
+              let file = edit.files.first(where: { $0.id == id }) else { throw CancellationError() }
+        if !file.data.isEmpty || file.size == 0 { return file.data }
+        if !file.uploaded {
+            guard edit.entry.data.clientNonce.flatMap({ outgoingFiles[$0] }) != nil else { throw CocoaError(.fileNoSuchFile) }
+            return file.data
+        }
+        let link = try await readyForThreadWrite()
+        guard link.draftStamp == stamp else { throw CancellationError() }
+        let data = try await link.client.readUpload(botId: edit.original.threadId, id: id.uuidString, threadWriteLink: link.generation)
+        guard await stillHasThreadWriteGeneration(link), acceptedDraftStamp == stamp,
+              movedThreadEdits(for: replacement).contains(where: { $0.id == editId }) else { throw CancellationError() }
+        guard file.size.map({ $0 == Int64(data.count) }) ?? !data.isEmpty else { throw FileDownloadError.invalidChunk }
+        return data
     }
 
     func acceptsThreadSendRemoval(_ entry: Entry, nonce: String) -> Bool {
@@ -291,7 +355,7 @@ extension BotStore {
         switch attempt.state {
         case .writing: false
         case .reply: true
-        case .failed:
+        case .failed, .restored:
             if case let .live(_, _, _, observed) = threadSendEvidence[nonce] { observed == stamp } else { false }
         }
     }

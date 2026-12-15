@@ -19,7 +19,7 @@ on:
       - "tools/ci-burn-in.mjs"
       - "tools/ci-e2e-summary.mjs"
       - "tools/ci-e2e-*.sh"
-      - "tools/ci-android-instrumented*"
+      - "tools/ci-android-*"
   push:
     branches: [dev]
     paths:
@@ -34,7 +34,7 @@ on:
       - "tools/ci-burn-in.mjs"
       - "tools/ci-e2e-summary.mjs"
       - "tools/ci-e2e-*.sh"
-      - "tools/ci-android-instrumented*"
+      - "tools/ci-android-*"
   schedule:
     - cron: "0 21 * * *" # 05:00 in Taiwan, after the desktop suite has had its macOS runners
   workflow_dispatch:
@@ -278,10 +278,14 @@ jobs:
           cores: 4
           # More than the default, with which Android was already killing services during the first flow.
           ram-size: 3072M
+          # Half the pixels each way, the same size in dp: drawing them is what the runner's CPU spends its time on. The
+          # instrumented suite above keeps the full size.
+          pre-emulator-launch-script: tools/ci-android-display.sh avd
           emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim -no-snapshot-save -camera-back none -camera-front none
           # The first line: a slow runner brings up "Process system isn't responding" over the app.
           script: |
             adb shell settings put global hide_error_dialogs 1
+            tools/ci-android-display.sh cutout
             adb install "$APK"
             adb logcat > "$RUNNER_TEMP/logcat.txt" 2>&1 &
             tools/ci-e2e-flows.sh $FLOWS

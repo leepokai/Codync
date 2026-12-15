@@ -890,11 +890,10 @@ impl App {
     /// ↵ in the thread's composer: the draft goes to the task's thread. It waits there behind a running turn,
     /// and reopens a task that ended.
     fn send_to_thread(&mut self, s: &mut ThreadSheet) {
-        let text = s.draft.text.trim();
         let connection = s.confirmed_connection(self);
         if (self.replaying_mirror() && connection.is_none())
             || !s.task(self).is_some_and(|task| task.talk && task.thread.as_deref() == Some(&s.thread))
-            || (text.is_empty() && s.files.is_empty() && s.uploaded.is_empty())
+            || (s.draft.text.trim().is_empty() && s.files.is_empty() && s.uploaded.is_empty())
         {
             return;
         }
@@ -907,6 +906,7 @@ impl App {
             DraftSend::Edit { link, restored } => Some((link, restored)),
             DraftSend::Wait => return,
         };
+        let text = s.draft.text.trim();
         let retry = s.sending.as_ref().filter(|sent| {
             sent.text.trim() == text
                 && sent.returned_files == s.files.len()

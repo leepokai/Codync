@@ -51,7 +51,7 @@ acts, because its own mode asks.
 |---|---|---|
 | Deny, Read | (no turn: nothing to run) | — |
 | Ask | `Access::Ask` | every request the agent makes is an approval card; host tools: only [those that read or answer](#host-tools-under-a-ceiling) |
-| Auto | `Access::Auto` | the agent's own auto mode, anything it asks is a card; host tools: the same short list |
+| Auto | `Access::Auto` | the agent's own auto mode, anything it asks is a card; host tools: the same short list. An app's thread gets it only inside the OS sandbox (next section) |
 | Allow | none | the bot's mode (or the one the call picked); every host tool |
 
 ## Outside sources
@@ -78,10 +78,17 @@ so a host restart doesn't widen it.
 
 | The thread was started by | Its level | Its turns run under |
 |---|---|---|
-| An outside app (`thread_launch`) | the level the call acted at (`StartedBy::level`) | that level's ceiling: Ask, Auto or none at Allow |
+| An outside app (`thread_launch`) | the level the call acted at (`StartedBy::level`) | that level's ceiling: Ask, Auto (Ask where the OS sandbox can't hold its agent) or none at Allow |
 | The user, in a mode they picked or in the agent's default mode | Allow | no ceiling; its agent's mode decides what it asks |
 | The bot's chat (`add_task`) | Allow | no ceiling; the bot's thread mode |
 | A routine's run | Allow | no ceiling; it acts as the bot (`routines`, `team`) |
+
+An outside app's thread below Allow runs in the OS sandbox (`sandbox::Profile::AppThread`, details in
+[MCP access](../features/mcp-access.md#levels)): only its folder writable, Codync's data folder hidden, and its Codync
+servers reach the host with a token bound to it (`sandbox::Grant`, kind `app`) that the host takes only for those
+servers' methods and always as that thread. So whatever its agent runs, it reaches the host only as that thread, under
+its ceiling. Where the sandbox can't hold it, an Auto thread's turns run at Ask (`work::ceiling_of`), where every
+command waits for the user.
 
 A thread that isn't an outside app's has no ceiling, whatever its agent's mode, so it counts as Allow: an app or an
 app's thread below Allow can't reach it.
@@ -139,6 +146,7 @@ Bots and other bots (`message_bot`, [bot collaboration](../features/bot-collabor
 | An app at Ask | `thread_send` to the bot's own thread | refused (`mode_escalation_denied`) | that thread runs at Allow |
 | An app at Allow | `thread_launch` with no mode | Allow, the bot's thread mode | a Bypass bot's thread asks nothing |
 | An app at Allow, `accessLimit: ask` | `thread_launch` | Ask | the limit narrows the call |
+| An app at Auto | `thread_launch` | Auto inside the OS sandbox; Ask where it can't run | its agent changes only its folder |
 | An app's thread at Ask | `ask_chat` to the Bypass bot's chat | refused (ceiling, and `not_handed_out`) | the chat does nothing for it |
 | An app's thread at Ask | `tell_thread` to the chat's own thread | refused (`above`) | that thread runs at Allow |
 | An app's thread at Ask | `tell_thread` to another app's thread at Ask | sent; the other runs at Ask | same level, both ways |

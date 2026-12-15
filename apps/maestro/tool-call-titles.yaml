@@ -20,9 +20,10 @@ onFlowComplete:
     file: tool-call-titles.js
     env:
       SEND: "true"
+# The stand-in agent starts and asks within 7 to 40 s on a busy CI runner (2026-12-14).
 - extendedWaitUntil:
     visible: "GitHub · Create pull request"
-    timeout: 30000
+    timeout: 60000
 - assertVisible: ".*fix/login.*"
 - assertVisible: ".*••••.*"
 - assertNotVisible: ".*ghp_secret123.*"
@@ -31,7 +32,7 @@ onFlowComplete:
 - tapOn: "Allow once"
 - extendedWaitUntil:
     visible: "Opened the pull request."
-    timeout: 30000
+    timeout: 60000
 - waitForAnimationToEnd
 - longPressOn: "Opened the pull request."
 - tapOn: "Show what it did"

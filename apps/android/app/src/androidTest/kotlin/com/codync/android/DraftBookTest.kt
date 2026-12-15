@@ -65,6 +65,17 @@ class DraftBookTest {
         assertEquals(attempt, restored.last())
     }
 
+    @Test fun recoveringAReplacementKeepsTheEarlierNonceAndTheIndependentDraft() {
+        val book = DraftBook(root, computer)
+        val target = ThreadDraftTarget(computer, "host", "bot", "task", "thread")
+        val earlier = "00000000-0000-0000-0000-000000000001"
+        val replacement = ComposerDraft(target.draftKey, text = "Edit", threadRecalls = listOf(ThreadDraftRecall(target, "entry", 3)),
+            priorThreadSends = mapOf(earlier to "earlier-send")).asThreadAttempt(40)
+        val composer = ComposerDraft(target.draftKey, text = "Keep typing")
+        book.save(listOf(replacement, composer))
+        assertEquals(listOf(replacement, composer), DraftBook(root, computer).recover(setOf(earlier, replacement.nonce)))
+    }
+
     @Test fun aDraftFileWhoseCopyIsGoneIsLeftOutAndCounted() {
         val outgoing = File(root, "outgoing").apply { mkdirs() }
         val kept = File(outgoing, "kept").apply { writeText("a") }

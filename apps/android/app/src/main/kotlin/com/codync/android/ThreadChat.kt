@@ -118,11 +118,11 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     val needsYou = task.status == WorkStatus.NeedsYou
     val online = state.actualConnection is LinkState.Ready
     ReadsInstalledSkills(state, store)
-    var loaded by remember(threadId, state.threadHistoryEpoch) { mutableStateOf(threadId == null) }
-    var error by remember(threadId, state.threadHistoryEpoch) { mutableStateOf<String?>(null) }
+    var loaded by remember(store, bot.id, threadId, state.threadHistoryEpoch) { mutableStateOf(threadId == null) }
+    var error by remember(store, bot.id, threadId, state.threadHistoryEpoch) { mutableStateOf<String?>(null) }
     var attempt by remember(threadId) { mutableIntStateOf(0) }
     // Read again after reconnecting, restoring history, or the thread's turn ending.
-    LaunchedEffect(threadId, attempt, online, state.hello?.text("version"), live, state.threadHistoryEpoch) {
+    LaunchedEffect(store, bot.id, threadId, attempt, online, state.hello?.text("version"), live, state.threadHistoryEpoch, state.threadRetrySync()) {
         if (threadId == null) return@LaunchedEffect
         try { store.loadThread(bot.id, threadId); loaded = true; error = null }
         catch (cancelled: CancellationException) { throw cancelled }

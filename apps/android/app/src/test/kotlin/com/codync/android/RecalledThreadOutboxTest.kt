@@ -33,9 +33,10 @@ class RecalledThreadOutboxTest {
     ), pasted = listOf("Edit"), threadRecalls = listOf(ThreadDraftRecall(target, "original-entry", 3)))
     private val attempt = draft.asThreadAttempt(40)
     private val replacement = task.copy(thread = "replacement", talk = false)
+    private val removal = ThreadSendEvidence.Removed("receipt")
 
-    private fun reopened(): AppState {
-        val disk = WireJson.decodeFromString<ComposerDraft>(WireJson.encodeToString(ComposerDraft.serializer(), attempt))
+    private fun reopened(saved: ComposerDraft = attempt): AppState {
+        val disk = WireJson.decodeFromString<ComposerDraft>(WireJson.encodeToString(ComposerDraft.serializer(), saved))
         return AppState(computer, drafts = mapOf(disk.botId to disk), bots = listOf(bot), threadEntries = mapOf(thread to emptyList()))
             .restoringThreadAttempts()
     }
@@ -150,7 +151,7 @@ class RecalledThreadOutboxTest {
     }
 
     @Test fun `a replacement nonce that never reached the pinned write does not take over the held edit`() {
-        val store = reopened().connected().copy(threadSendEvidence = mapOf(draft.nonce to ThreadSendEvidence.Removed))
+        val store = reopened().connected().copy(threadSendEvidence = mapOf(draft.nonce to removal))
         val original = store.threadSends.getValue(task.id).single()
         val sync = requireNotNull(store.threadRetrySync())
         val candidate = UUID.randomUUID().toString()
@@ -159,10 +160,57 @@ class RecalledThreadOutboxTest {
         assertEquals(candidate, fresh.nonce)
         assertEquals(draft.files, prepared.threadAttempt(candidate)?.files)
         val reset = prepared.resetConversationHistory()
-        val reverted = reset.restoringUnsentThreadRetry(task.id, fresh, original, attempt, sync)
+        val reverted = reset.restoringUnsentThreadRetry(task.id, fresh, original, attempt, sync, removal)
         assertEquals(listOf(original), reverted.threadSends[task.id])
         assertEquals(attempt, reverted.threadAttempt(draft.nonce))
         assertNull(reverted.threadAttempt(candidate))
         assertNull(reverted.threadSendEvidence[draft.nonce])
+        val sameStream = prepared.restoringUnsentThreadRetry(task.id, fresh, original, attempt, sync, removal)
+        assertEquals(store.drafts, sameStream.drafts)
+        assertEquals(removal, sameStream.threadSendEvidence[draft.nonce])
+    }
+
+    @Test fun `the saved replacement can recover either delivered nonce after a crash before the write`() {
+        val store = reopened().connected().copy(threadSendEvidence = mapOf(draft.nonce to removal))
+        val candidate = UUID.randomUUID().toString()
+        val prepared = store.retryingThreadSend(task.id, draft.nonce)
+            .preparingThreadRetry(task.id, draft.nonce, requireNotNull(store.threadRetrySync()), candidate)
+        val relaunched = reopened(requireNotNull(prepared.threadAttempt(candidate))).connected()
+        assertEquals(draft.files, relaunched.threadAttempt(candidate)?.files)
+        fun page(state: AppState, entry: Entry, accepted: Boolean = true) =
+            state.receivingThreadHistory(thread, state.threadHistoryEpoch, listOf(entry), accepted)
+        for (nonce in listOf(draft.nonce, candidate)) {
+            val sent = receipt("sent", nonce = nonce)
+            val removed = sent.copy(data = JsonObject(sent.data + ("removed" to JsonPrimitive(true))))
+            for (kept in listOf(page(relaunched, sent, accepted = false), page(relaunched.connected("other-host"), sent),
+                page(relaunched.copy(computer = computer.copy(id = "BBBBBBBBBBBBBBBBBBBBBB")), sent),
+                page(relaunched.copy(bots = listOf(bot.copy(work = listOf(task.copy(id = "other-task"))))), sent),
+                page(relaunched, sent.copy(botId = "other-thread")), page(relaunched, removed),
+                page(relaunched, receipt("failed", nonce = nonce)), page(relaunched, receipt("cancelled", nonce = nonce)))) {
+                assertEquals(relaunched.threadSends, kept.threadSends)
+                assertEquals(relaunched.drafts, kept.drafts)
+            }
+            val restored = page(relaunched, sent)
+            assertNull(restored.threadSends[task.id])
+            assertNull(restored.threadAttempt(candidate))
+        }
+        val another = UUID.randomUUID().toString()
+        val next = relaunched.copy(threadSendEvidence = mapOf(candidate to ThreadSendEvidence.Removed("replacement-entry")))
+            .retryingThreadSend(task.id, candidate).preparingThreadRetry(task.id, candidate, requireNotNull(relaunched.threadRetrySync()), another)
+        assertEquals(mapOf(draft.nonce to "receipt", candidate to "replacement-entry"), next.threadAttempt(another)?.priorThreadSends)
+        assertNull(page(reopened(requireNotNull(next.threadAttempt(another))).connected(), receipt("sent")).threadAttempt(another))
+    }
+
+    @Test fun `bot deletion removes only the target host and bots saved edits not ordinary pending sends`() {
+        val otherBot = attempt.copy(nonce = UUID.randomUUID().toString(),
+            threadRecalls = listOf(ThreadDraftRecall(target.copy(botId = "other"), "entry", 3))).asThreadAttempt(40)
+        val otherHost = attempt.copy(nonce = UUID.randomUUID().toString(),
+            threadRecalls = listOf(ThreadDraftRecall(target.copy(hostId = "other"), "entry", 3))).asThreadAttempt(40)
+        val pending = reopened().threadSends.getValue(task.id).single().copy(nonce = "plain")
+        val state = reopened().copy(drafts = listOf(attempt, otherBot, otherHost, draft).associateBy { it.botId })
+            .restoringThreadAttempts().holdingThreadSend(task.id, pending)
+        val deleted = state.deletingBotThreadAttempts(computer.id, target.hostId, bot.id)
+        assertEquals(listOf(otherBot, otherHost, draft).associateBy { it.botId }, deleted.drafts)
+        assertEquals(setOf(otherBot.nonce, otherHost.nonce, pending.nonce), deleted.threadSends.getValue(task.id).map { it.nonce }.toSet())
     }
 }

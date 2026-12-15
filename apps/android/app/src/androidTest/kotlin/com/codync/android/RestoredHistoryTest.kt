@@ -8,7 +8,9 @@ import com.codync.android.core.Bot
 import com.codync.android.core.Computer
 import com.codync.android.core.Entry
 import com.codync.android.core.HostError
+import com.codync.android.core.HostRoute
 import com.codync.android.core.LibraryItem
+import com.codync.android.core.LinkState
 import com.codync.android.core.MirrorEvent
 import com.codync.android.core.OutgoingFile
 import com.codync.android.core.PendingSend
@@ -736,6 +738,170 @@ class RestoredHistoryTest {
                 parent.cancel()
             }
         }
+
+    @Test fun aReplacementIsSavedWithTheOlderSendBeforeTheWriteAndRollsBackIfUndispatched() =
+        withStore(query = { page() }, head = 310, chatOpen = false) {
+            val (task, original, draft) = restoredQueuedDraft()
+            withHistoryStream(308, 0) {
+                val sync = requireNotNull(state.first { it.threadRetrySync() != null }.threadRetrySync())
+                val held = draft.copy(threadRecalls = draft.threadRecalls.map { it.copy(checkedOn = sync) }).asThreadAttempt(40)
+                updateDraft(held)
+                mutableState.update { it.restoringThreadAttempts() }
+                val entryId = "older-send"
+                val removed = original.copy(id = entryId, seq = 34, rev = 308, data = buildJsonObject {
+                    put("clientNonce", held.nonce); put("removed", true)
+                })
+                receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(original.botId, removed)))
+                var crashCopy: ComposerDraft? = null
+                val link = ThreadDraftLink(sync, { true }) { method, _, payload ->
+                    when (method) {
+                        "threadEntries", "history" -> { payload(); page() }
+                        "sendToExpectedThread" -> {
+                            crashCopy = withContext(Dispatchers.IO) { requireNotNull(draftBook).read().single() }
+                            throw IOException("Connection dropped before writing the request body")
+                        }
+                        else -> error("Unexpected call: $method")
+                    }
+                }
+                retryThreadSend(task.id, state.value.threadSends.getValue(task.id).single()) { link }
+                actions[threadDraftSendKey(draft.botId)]?.join()
+                val replacement = requireNotNull(crashCopy)
+                assertTrue(replacement.nonce != held.nonce)
+                assertEquals(mapOf(held.nonce to entryId), replacement.priorThreadSends)
+                assertEquals(held.files, replacement.files)
+                assertEquals(held, state.value.threadAttempt(held.nonce))
+                assertEquals(ThreadSendEvidence.Removed(entryId), state.value.threadSendEvidence[held.nonce])
+                draftWriter?.join()
+                assertEquals(held.nonce, withContext(Dispatchers.IO) { requireNotNull(draftBook).read().single().nonce })
+            }
+        }
+
+    @Test fun resendingARecoveredReplacementChecksBothNoncesBeforeUploadingOrWriting() =
+        withStore(query = { page() }, head = 310, chatOpen = false) {
+            val (task, original, draft) = restoredQueuedDraft()
+            for (foundInRecent in listOf(false, true)) withHistoryStream(308, 0) {
+                val sync = requireNotNull(state.first { it.threadRetrySync() != null }.threadRetrySync())
+                val olderId = "older-send"
+                val replacement = draft.copy(nonce = UUID.randomUUID().toString(), priorThreadSends = mapOf(draft.nonce to olderId))
+                    .asThreadAttempt(40)
+                mutableState.update { it.copy(drafts = mapOf(replacement.botId to replacement)).restoringThreadAttempts() }
+                val receipt = original.copy(id = if (foundInRecent) "replacement-send" else olderId, seq = 34, rev = 308, data = buildJsonObject {
+                    put("clientNonce", if (foundInRecent) replacement.nonce else draft.nonce)
+                    put("status", "sent")
+                })
+                val calls = mutableListOf<String>()
+                val link = ThreadDraftLink(sync, { true }) { method, _, payload ->
+                    val request = payload().jsonObject
+                    calls += method
+                    when (method) {
+                        "threadEntries" -> {
+                            assertEquals(BOT, request.text("botId"))
+                            assertEquals(original.botId, request.text("threadId"))
+                            if (foundInRecent) page(receipt) else page()
+                        }
+                        "history" -> {
+                            assertEquals(original.botId, request.text("botId"))
+                            assertEquals(olderId, request.text("entryId"))
+                            page(receipt)
+                        }
+                        else -> error("Unexpected call: $method")
+                    }
+                }
+                retryThreadSend(task.id, state.value.threadSends.getValue(task.id).single()) { link }
+                actions[threadDraftSendKey(draft.botId)]?.join()
+                assertEquals(if (foundInRecent) listOf("threadEntries") else listOf("threadEntries", "history"), calls)
+                assertTrue(state.value.threadSends.isEmpty())
+                draftWriter?.join()
+                assertTrue(withContext(Dispatchers.IO) { requireNotNull(draftBook).read().isEmpty() })
+            }
+        }
+
+    @Test fun aThreadLoadOnAReplacedAcceptedStreamOffersRetryWithoutApplyingItsReceipt() =
+        withStore(query = { page() }, head = 310, chatOpen = false) {
+            val (task, original, draft) = restoredQueuedDraft()
+            val held = draft.asThreadAttempt(40)
+            val online = LinkState.Ready(HostRoute.Direct)
+            mutableState.update { it.copy(actualConnection = online, drafts = mapOf(held.botId to held)).restoringThreadAttempts() }
+            val asked = CompletableDeferred<Unit>()
+            val reply = CompletableDeferred<JsonElement>()
+            val oldLoad = CompletableDeferred<Result<Unit>>()
+            val epoch = state.value.threadHistoryEpoch
+            coroutineScope {
+                val loads = this
+                withHistoryStream(308, 0) {
+                    val sync = requireNotNull(state.first { it.threadRetrySync() != null }.threadRetrySync())
+                    val stale = ThreadDraftLink(sync, { true }) { method, _, payload ->
+                        assertEquals("threadEntries", method); payload(); asked.complete(Unit); reply.await()
+                    }
+                    loads.launch { oldLoad.complete(runCatching { loadThread(BOT, original.botId) { stale } }) }
+                    asked.await()
+                }
+                withHistoryStream(308, 0) {
+                    val sync = requireNotNull(state.first { it.threadRetrySync() != null }.threadRetrySync())
+                    assertEquals(epoch, sync.epoch)
+                    assertSame(online, state.value.actualConnection)
+                    val obsolete = original.copy(id = "obsolete", seq = 33, rev = 308,
+                        data = buildJsonObject { put("clientNonce", held.nonce) })
+                    reply.complete(page(obsolete))
+                    assertTrue(oldLoad.await().exceptionOrNull() is IOException)
+                    assertNull(state.value.threadEntries[original.botId]?.firstOrNull { it.id == obsolete.id })
+                    assertEquals(held, state.value.threadAttempt(held.nonce))
+                    val live = original.copy(id = "live", seq = 34, rev = 308, data = JsonObject(emptyMap()))
+                    receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(original.botId, live)))
+                    val current = ThreadDraftLink(sync, { true }) { _, _, payload -> payload(); page() }
+                    loadThread(BOT, original.botId) { current }
+                    assertTrue(live in state.value.threadEntries[original.botId].orEmpty())
+                    assertEquals(held, state.value.threadAttempt(held.nonce))
+                }
+            }
+        }
+
+    @Test fun onlyAConfirmedDeletePurgesSavedEditsOfThatComputerHostAndBot() = withStore(query = { page() }) {
+        val target = ThreadDraftTarget(id, "same-host", BOT, "task", "thread")
+        val files = withContext(Dispatchers.IO) {
+            val folder = AttachmentFiles.outgoingFolder(local.directory)
+            listOf("deleted", "shared", "unwritten").map { name ->
+                val file = File(folder, name).apply { writeText(name) }
+                OutgoingFile(file.path, name, file.length())
+            }
+        }
+        fun edit(forTarget: ThreadDraftTarget, file: OutgoingFile) =
+            ComposerDraft(forTarget.draftKey, "Edit", files = listOf(file),
+                threadRecalls = listOf(ThreadDraftRecall(forTarget, "entry", 4))).asThreadAttempt(40)
+        val deleted = edit(target, files[0])
+        val anotherTask = edit(target.copy(taskId = "moved-task"), files[1])
+        val unwritten = edit(target.copy(taskId = "just-prepared"), files[2])
+        val ordinary = ComposerDraft(BOT, "This bot's ordinary draft")
+        val kept = listOf(edit(target.copy(botId = "other-bot"), files[1]), edit(target.copy(hostId = "old-host"), files[1]),
+            edit(target.copy(computerId = "BBBBBBBBBBBBBBBBBBBBBB"), files[1]), ComposerDraft("other-bot", "Keep typing"))
+        val all = kept + listOf(deleted, anotherTask, ordinary)
+        all.forEach { updateDraft(it) }
+        mutableState.update { it.restoringThreadAttempts() }
+        updateDraft(unwritten)
+        val bot = state.value.bots.single { it.id == BOT }
+        deleteBot(bot, request = { throw IOException("Delete refused") }) { error("Unexpected confirmation") }
+        actions["delete:$BOT"]?.join()
+        assertEquals("Delete refused", state.value.error)
+        assertEquals((all + unwritten).associateBy { it.botId }, state.value.drafts)
+
+        val reply = CompletableDeferred<String>()
+        var confirmed = false
+        deleteBot(bot, request = { reply.await() }) { confirmed = true }
+        assertFalse(confirmed)
+        assertEquals((all + unwritten).associateBy { it.botId }, state.value.drafts)
+        reply.complete("same-host")
+        actions["delete:$BOT"]?.join()
+        assertTrue(confirmed)
+        assertEquals(kept.associateBy { it.botId }, state.value.drafts)
+        assertEquals(kept.take(2).map { it.nonce }.toSet(), state.value.threadSends.values.flatten().map { it.nonce }.toSet())
+        draftWriter?.join()
+        withContext(Dispatchers.IO) {
+            assertEquals(kept.toSet(), requireNotNull(draftBook).read().toSet())
+            // sleep-ok: poll for the existing async attachment cleanup within the fixture timeout.
+            while (File(files[0].path).isFile || File(files[2].path).isFile) delay(10)
+            assertTrue(File(files[1].path).isFile)
+        }
+    }
 
     private suspend fun AppStore.restoredQueuedDraft(): Triple<WorkTask, Entry, ComposerDraft> {
         val thread = "thread-1"

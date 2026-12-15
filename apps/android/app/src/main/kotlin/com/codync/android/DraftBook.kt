@@ -20,6 +20,8 @@ data class ComposerDraft(val botId: String, val text: String = "",
     /** What of [text] was pasted (a recalled message's), sent marked so memory never takes it as the user's words. */
     val pasted: List<String> = emptyList(), val threadRecalls: List<ThreadDraftRecall> = emptyList(),
     val threadSendAt: Long? = null,
+    // Superseded nonce -> removed Host entry ID, which can still be present in a restored backup.
+    val priorThreadSends: Map<String, String> = emptyMap(),
     @Transient internal val threadSendOn: ThreadRetrySync? = null)
 
 /** One bounded draft book per account/computer; a draft's nonce also identifies its durable send. */
@@ -85,6 +87,9 @@ class DraftBook(private val directory: File, computerId: String) {
         for (draft in drafts) {
             require(draft.botId.isNotBlank() && draft.botId.length <= 128)
             require(UUID.fromString(draft.nonce).toString() == draft.nonce) { "A saved draft has an invalid message ID." }
+            require(draft.priorThreadSends.all { (nonce, entry) ->
+                draft.threadSendAt != null && nonce != draft.nonce && UUID.fromString(nonce).toString() == nonce && entry.isNotBlank()
+            })
             if (draft.threadSendAt != null) {
                 require(draft.botId == threadAttemptKey(draft.nonce) && draft.threadSendTarget != null)
             }

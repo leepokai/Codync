@@ -314,7 +314,7 @@ class ThreadChatItemsTest {
             assertEquals("Text after tombstoneFirst=$tombstoneFirst", send.text, copy?.text)
             assertEquals(send.files, copy?.files)
             assertEquals(SendStatus.Failed, copy?.status)
-            assertEquals(ThreadSendEvidence.Removed, after.threadSendEvidence[nonce])
+            assertEquals(ThreadSendEvidence.Removed(queued.id), after.threadSendEvidence[nonce])
             assertEquals(newer, after.drafts[newer.botId])
             assertNull(after.lastRecall)
             assertEquals(listOf(send.copy(nonce = "fresh")), after.forSettledRetry(task, nonce).threadSends[task])

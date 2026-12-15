@@ -36,14 +36,22 @@ internal fun AppState.matchesThreadSendTarget(target: ThreadDraftTarget): Boolea
     threadRetrySync() != null && threadDraftTarget(target.botId, target.taskId, target.threadId) == target
 
 internal fun AppState.restoringUnsentThreadRetry(taskId: String, fresh: PendingSend, original: PendingSend,
-    saved: ComposerDraft, sync: ThreadRetrySync): AppState {
+    saved: ComposerDraft, sync: ThreadRetrySync, removal: ThreadSendEvidence.Removed): AppState {
     val sends = threadSends[taskId].orEmpty()
     if (fresh !in sends) return this
     val evidence = threadSendEvidence - fresh.nonce
     return copy(threadSends = threadSends + (taskId to sends.map { if (it == fresh) original else it }),
         drafts = drafts - threadAttemptKey(fresh.nonce) + (saved.botId to saved),
-        threadSendEvidence = if (threadRetrySync() == sync) evidence + (original.nonce to ThreadSendEvidence.Removed) else evidence)
+        threadSendEvidence = if (threadRetrySync() == sync) evidence + (original.nonce to removal) else evidence)
 }
+
+internal fun AppState.deletingBotThreadAttempts(computerId: String, hostId: String, botId: String): AppState =
+    drafts.values.fold(this) { state, draft ->
+        val target = draft.threadSendTarget
+        if (target?.computerId != computerId || target.hostId != hostId || target.botId != botId) return@fold state
+        val next = state.withoutThreadSend(target.taskId, draft.nonce)
+        next.copy(drafts = next.drafts - draft.botId)
+    }
 
 internal fun AppState.visibleThreadSends(botId: String, taskId: String, threadId: String?): List<PendingSend> =
     threadSends[taskId].orEmpty().filter { send ->

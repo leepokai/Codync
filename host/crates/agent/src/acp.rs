@@ -28,12 +28,14 @@ pub mod claude;
 pub mod codebuddy;
 pub(crate) mod exit;
 pub mod first_session;
+mod late_stop;
 pub mod models;
 pub mod refusal;
 mod request;
 mod session;
 pub use capabilities::{Adapter, Capabilities, Reopen, opens_session};
 pub use exit::{exit_tail, stderr_reason};
+pub use late_stop::StoppedPrompt;
 pub use request::{ELICITATION, METHOD_NOT_FOUND, PERMISSION, Permission, PermissionOption, Request};
 pub use session::{Session, Steered, StopReason};
 
@@ -44,6 +46,14 @@ pub(crate) fn text(v: &Value) -> Option<String> {
 
 /// How long a stopped agent gets to exit by itself before what's left of it is killed.
 pub(crate) const EXIT_GRACE: Duration = Duration::from_secs(10);
+
+/// Who stops an agent, which bounds how long stopping it may take.
+#[derive(Clone, Copy)]
+enum Runner {
+    Host,
+    /// Codync's adapter, which the host gives [`EXIT_GRACE`] itself.
+    Adapter,
+}
 
 /// Agents [`Acp::kill`] is still stopping, for the host to wait for before it exits.
 static STOPPING: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>> = std::sync::Mutex::new(Vec::new());
@@ -124,7 +134,16 @@ impl Writer {
     }
 
     async fn write(&self, msg: Value) -> Result<()> {
+        self.write_if(msg, || true).await.map(drop)
+    }
+
+    /// Writes `msg` when `wanted` still holds once its turn to write has come, so nothing is written between the two.
+    /// Whether it was written.
+    async fn write_if(&self, msg: Value, wanted: impl FnOnce() -> bool) -> Result<bool> {
         let mut sink = self.0.lock().await;
+        if !wanted() {
+            return Ok(false);
+        }
         let sink = sink.as_mut().ok_or_else(|| Failure::error(FailureKind::Exited, "agent stopped"))?;
         let line = sink.bytes(&msg)?;
         let stream = sink.stream();
@@ -137,7 +156,7 @@ impl Writer {
             Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {
                 Err(Failure::error(FailureKind::Exited, "agent process exited"))
             }
-            r => Ok(r?),
+            r => Ok(r.map(|()| true)?),
         }
     }
 }
@@ -469,6 +488,15 @@ impl Acp {
     /// lets it exit by itself first: Claude Code killed during an OAuth refresh loses the new
     /// refresh token, and the user's login with it.
     pub async fn kill(&self) {
+        self.end(Runner::Host).await;
+    }
+
+    /// [`Self::kill`] for a Codex that Codync's adapter runs: over before the host, stopping the adapter, kills it.
+    pub(crate) async fn kill_nested(&self) {
+        self.end(Runner::Adapter).await;
+    }
+
+    async fn end(&self, runner: Runner) {
         // Its requests fail now as `FailureKind::Exited`, not at stdout EOF: a process that left its tree (its own
         // session, or a job escapee on Windows) can hold stdout open forever, and with it the turn (#466).
         self.pending.locked().clear();
@@ -481,7 +509,13 @@ impl Acp {
                 self.let_go();
                 self.writer.close().await;
                 let owned = child.clone();
-                tokio::spawn(async move { owned.lock().await.stop_within(EXIT_GRACE).await })
+                tokio::spawn(async move {
+                    let mut process = owned.lock().await;
+                    match runner {
+                        Runner::Host => process.stop_within(EXIT_GRACE).await,
+                        Runner::Adapter => process.stop_nested().await,
+                    }
+                })
             }
             #[cfg(unix)]
             Owner::Shim(link) => {

@@ -9,24 +9,26 @@ import { useTr } from '../../lib/use-language'
 
 /**
  * Under a thread's title: on a plan thread, `Planning · read only`, which explains on a click that the OS sandbox holds
- * its agent, and a `Working · <title>` line per working thread started from it; on a working thread, `From plan · <title>
- * · v3`. A link opens its thread (`open`, absent where nothing can). Nothing for any other thread.
+ * its agent (no click where the host doesn't say it does), and a `Working · <title>` line per working thread started
+ * from it; on a working thread, `From plan · <title> · v3`. A link opens its thread (`open`, absent where nothing can). Nothing
+ * for any other thread.
  */
 export function PlanLines({ task, work, open }: { task: WorkTask; work: readonly WorkTask[]; open?: (taskId: string) => void }) {
   const tr = useTr()
   const [explained, setExplained] = useState(false)
   const plan = isPlan(task)
+  const held = task.hold === 'sandbox'
   const links = planLinks(task, work, tr)
   if (!plan && !links.length) return null
   return (
     <VStack gap={4} align="center" className="thread-plan-lines">
       {plan ? (
         <>
-          <button className="thread-option thread-plan-line" aria-expanded={explained} title={tr(PLAN_HOLD)} onClick={() => setExplained((e) => !e)}>
+          <button className="thread-option thread-plan-line" disabled={!held} aria-expanded={held ? explained : undefined} title={held ? tr(PLAN_HOLD) : undefined} onClick={() => setExplained((e) => !e)}>
             <Icon name="lock" size={10} />
             <Text size="caption" tone="secondary">{tr(PLAN_READ_ONLY)}</Text>
           </button>
-          <Reveal show={explained}>
+          <Reveal show={held && explained}>
             <Text as="div" size="caption" tone="secondary" className="thread-plan-hold">{tr(PLAN_HOLD)}</Text>
           </Reveal>
         </>

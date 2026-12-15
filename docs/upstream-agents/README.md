@@ -37,6 +37,7 @@ qwen-code 0.26.5.
 | Antigravity | [antigravity.md](antigravity.md) |
 | DeepSeek Harness | [deepseek-harness.md](deepseek-harness.md) |
 | Doubao | [doubao.md](doubao.md) |
+| GitHub Copilot CLI | [copilot.md](copilot.md) |
 | Gemini CLI | [gemini-cli.md](gemini-cli.md) |
 | Grok Build | [grok-build.md](grok-build.md) |
 | Hermes | [hermes.md](hermes.md) |

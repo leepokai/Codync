@@ -824,7 +824,7 @@ export class BotStore extends BotSync {
   }
 
   delete(bot: Bot) {
-    this.forgetDrafts(bot.id)
+    this.forgetConversations(bot.id)
     this.bots.delete(bot.id)
     this.entries.delete(bot.id)
     this.onRosterChanged?.()

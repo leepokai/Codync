@@ -112,7 +112,7 @@ impl Session {
         let (opened, models) = match opened {
             Ok(opened) => opened,
             Err(e) => {
-                acp.kill().await;
+                acp.kill_nested().await;
                 return Err(start_error(start, &e));
             }
         };
@@ -363,7 +363,7 @@ impl Session {
     }
 
     pub async fn stop(&self) {
-        self.acp.kill().await;
+        self.acp.kill_nested().await;
     }
 
     async fn pump(self: Arc<Self>, mut reader: Reader, mut inbox: mpsc::UnboundedReceiver<Incoming>) {

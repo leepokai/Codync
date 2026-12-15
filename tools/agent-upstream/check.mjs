@@ -133,6 +133,7 @@ async function runAgent(backend, mode, scenarios, server) {
     const base = server === "registry" ? withOldCli(backend, own, path.join(root, "old-cli")) : own;
     env = { ...base, ...pointAtMock(backend, { url: mock.url, home, env: base }) };
     await startHost();
+    await t.installed();
     t.restartHost = async () => {
       const leftover = await stopHost(host);
       if (leftover) throw new Error(`agent processes outlived the host's restart: ${leftover}`);

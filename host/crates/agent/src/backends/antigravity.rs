@@ -653,6 +653,8 @@ mod tests {
 
     #[test]
     fn profile_and_observed_server_helpers_track_registry_fallback() {
+        // Another test's search path clears the servers noted here when it ends.
+        let _path = super::super::search_path::TestSearchPath::set(std::env::temp_dir());
         let slot = std::env::temp_dir().join(format!("codync-agy-pred-{}", uuid::Uuid::new_v4()));
         let server = slot.join("antigravity-acp");
         std::fs::create_dir_all(&server).expect("slot");

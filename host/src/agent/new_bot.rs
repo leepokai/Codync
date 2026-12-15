@@ -39,7 +39,7 @@ pub async fn with_defaults(hub: &Arc<Hub>, mut b: Value) -> Result<BotConfig> {
     let disabled = crate::agent::agents::disabled_set(&hub.store);
     let named_disabled = !named.is_empty() && disabled.contains(codync_agent::backends::agent_id(named));
     if (named.is_empty() || named_disabled) && b["kind"] != "group" {
-        let agents = tokio::task::spawn_blocking(codync_agent::backends::list).await?;
+        let agents = codync_agent::backends::list_async().await?;
         b["backend"] = default_backend(&agents, &disabled).into();
     }
     serde_json::from_value(b).context("invalid bot")

@@ -1304,6 +1304,7 @@ mod turbo_tests {
                 access,
                 fallback: None,
                 request: None,
+                pause_epoch: None,
                 delivers: None,
                 lead: None,
                 hops: 0,

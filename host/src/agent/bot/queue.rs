@@ -1,7 +1,7 @@
 //! Commands from clients and the queue of turns waiting for the bot.
 
 use super::decisions::Picked;
-use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, Queued, RESUME_PROMPT, StartedBy};
+use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, Queued, RESUME_PROMPT, Seg, StartedBy};
 use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
 use crate::chat::group::TurnKind;
@@ -11,6 +11,7 @@ use crate::hub::BotStatus;
 use crate::prompt::{self, NoteKind};
 use crate::store::{Lane, now_ms};
 use anyhow::{Result, anyhow};
+use codync_agent::acp::StoppedPrompt;
 use codync_network::Access;
 use std::time::Instant;
 use tokio::sync::mpsc;
@@ -347,6 +348,14 @@ impl Actor {
         }
         if let (Some(c), Some(sid)) = (&self.conn, &self.turn_session) {
             let _ = c.acp.session(sid).cancel().await;
+            let unspoken = self.agent_text.is_empty() && self.tools.is_empty() && matches!(self.seg, Seg::None);
+            if unspoken
+                && c.sessions.answers_early_stops_late()
+                && let (Some(id), Some(sent)) = (self.prompt_id, self.prompt_sent)
+            {
+                let (session, cwd) = (sid.clone(), self.cfg.cwd.clone());
+                c.acp.end_late_stop(StoppedPrompt { id, session, cwd, sent });
+            }
         }
     }
 

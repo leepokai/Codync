@@ -28,12 +28,14 @@ pub mod claude;
 pub mod codebuddy;
 pub(crate) mod exit;
 pub mod first_session;
+mod late_stop;
 pub mod models;
 pub mod refusal;
 mod request;
 mod session;
 pub use capabilities::{Adapter, Capabilities, Reopen, opens_session};
 pub use exit::{exit_tail, stderr_reason};
+pub use late_stop::StoppedPrompt;
 pub use request::{ELICITATION, METHOD_NOT_FOUND, PERMISSION, Permission, PermissionOption, Request};
 pub use session::{Session, Steered, StopReason};
 
@@ -124,7 +126,16 @@ impl Writer {
     }
 
     async fn write(&self, msg: Value) -> Result<()> {
+        self.write_if(msg, || true).await.map(drop)
+    }
+
+    /// Writes `msg` when `wanted` still holds once its turn to write has come, so nothing is written between the two.
+    /// Whether it was written.
+    async fn write_if(&self, msg: Value, wanted: impl FnOnce() -> bool) -> Result<bool> {
         let mut sink = self.0.lock().await;
+        if !wanted() {
+            return Ok(false);
+        }
         let sink = sink.as_mut().ok_or_else(|| Failure::error(FailureKind::Exited, "agent stopped"))?;
         let line = sink.bytes(&msg)?;
         let stream = sink.stream();
@@ -137,7 +148,7 @@ impl Writer {
             Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {
                 Err(Failure::error(FailureKind::Exited, "agent process exited"))
             }
-            r => Ok(r?),
+            r => Ok(r.map(|()| true)?),
         }
     }
 }

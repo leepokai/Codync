@@ -526,9 +526,10 @@ impl Actor {
     /// The running turn is over, with every steer answered (`turn_ended`): it finishes or goes on with the next agent.
     async fn on_turn_done(&mut self, done: Done, done_tx: &mpsc::UnboundedSender<Done>) {
         self.restore_locked(crate::analytics::LockRestoreReason::TurnEnded).await;
-        // Updates sent before the prompt response are already queued; apply them first.
-        // That includes the text the refusal check below reads (`chat::oneshot` does the same).
-        while let Some(inc) = self.conn.as_mut().and_then(|c| c.rx.try_recv().ok()) {
+        // Updates before the prompt response are already queued; apply them without waiting for live output.
+        let queued = self.conn.as_ref().map_or(0, |conn| conn.rx.len());
+        for _ in 0..queued {
+            let Some(inc) = self.conn.as_mut().and_then(|conn| conn.rx.try_recv().ok()) else { break };
             match inc {
                 // No agent ends a turn it waits on: a request queued here is for work after it.
                 Incoming::Request(request) => self.answer_outside_turn(request).await,

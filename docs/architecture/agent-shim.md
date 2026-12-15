@@ -46,7 +46,7 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
   before it, `Hello` gives the agent's pid, the next JSON-RPC id the host may use, and the
   host's requests whose answer it hasn't read. Shims that advertise `replay_boundary` end the replay with
   `ReplayEnd` before sending live output. The host reads that frame within the same handshake deadline as `Hello`.
-  When taking over a pending report from an older shim, the host sends a second `Attach` on the same connection.
+  When taking over from an older shim, the host sends a second `Attach` on the same connection.
   The second `Hello` delimits the first replay, and the host ignores the repeated lines that follow it.
   When the agent already exited, the older shim ends its final replay with `Closed`.
 - The agent's requests that no host answered (a permission card, a question) are sent again to every host that
@@ -104,9 +104,8 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
 - The record carries what the agent reported running in the background (`runtime.background`), with each job's
   session when known, so the next host can still match its reports. An older row with no session stays unscoped:
   the kept agent's turn session need not be the job's. It also carries live independent replies by session and id,
-  and a pending report request even if the last job already ended. Before asking for a due report, the new host
-  applies the shim's replay: a reply in the thread's session replaces the request; an independent reply defers it
-  until that reply ends. The report keeps its original deadline and task round.
+  and a pending report request even if the last job already ended. A replayed reply in the thread's session replaces
+  the request; an independent reply defers it until that reply ends. The report keeps its original deadline and task round.
 - It also carries the session's modes as the agent listed them, whether the bot's mode was set on it, and its Fast
   mode option (`Kept::modes`, `mode_set`, `fast_option`): the agent lists them only as a session opens, and a taken-over
   session isn't opened again. `bot_mode` names the bot's mode `mode_set` was true of: the next host counts it as set
@@ -121,7 +120,8 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   task's thread alike. A bot's actor then takes its record (`take_over`): it attaches, waits on the same
   `session/prompt` answer, and the turn goes on with what the agent says next (a thread's task finishes and reports
   once, as if nothing happened). An idle record is taken the same way (`take_idle`), with no turn: what the agent
-  said meanwhile (a background command's end, a request) is replayed to this host.
+  said meanwhile (a background command's end, a reply, a request) is replayed to this host. The actor applies the
+  finite replay before handling commands, timer ticks, or turn completions; it doesn't wait for live output to end.
 - A turn the user stopped as the host stops loses its in-flight mark, shim or not, so no host resumes what the user
   stopped (`leave_running`).
 - Messages the user queued behind a turn stay `queued` across the restart: once the actors run, the next host hands

@@ -277,8 +277,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         remove = { store.unqueueThread(bot.id, task.id, it) }, edit = { store.recallQueued(it, draftKey, bot.id, task.id) },
         working = live, stop = stop,
         accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state, store) } }, bot = bot) { message, clear ->
-        store.sendToThread(bot.id, task.id, threadId, draftKey, message)
-        clear()
+        store.sendToThread(bot.id, task.id, threadId, draftKey, message, onQueued = clear)
     }
     else if (readOnly != null) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {

@@ -69,8 +69,10 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
@@ -257,9 +259,15 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     RefreshSkillsOnSlash(slash, state, store)
     val files = state.drafts[draftKey]?.files.orEmpty()
     val importing = "attachments" in state.busy
-    val canSend = (text.text.isNotBlank() || files.isNotEmpty()) && !importing && ready && state.actualConnection is LinkState.Ready
+    val canSend = (text.text.isNotBlank() || files.isNotEmpty()) && !importing && ready &&
+        state.actualConnection is LinkState.Ready && threadDraftSendKey(draftKey) !in state.busy
+    val notice = state.threadDraftNotice?.takeIf { it.key == draftKey }?.message
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         QueuedMessages(queued, state, store, Modifier.padding(horizontal = 16.dp), steer, remove, edit)
+        AnimatedVisibility(notice != null, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
+            Text(tr(notice.orEmpty()), Modifier.padding(horizontal = 20.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                style = Type.footnote, color = Palette.secondary)
+        }
         CommandListSlot(commands, state) { text.fillCommand(it.name) }
         val flash = recallFlash(state.lastRecall, draftKey) { text.setTextAndPlaceCursorAtEnd(state.drafts[draftKey]?.text.orEmpty()) }
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp).glass(RoundedRectangle(24.dp))
@@ -270,7 +278,10 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
                 field = Modifier.semantics { contentDescription = placeholder }.contentReceiver(fileReceiver(store, draftKey, importing || !takesFiles)),
                 leading = { if (takesFiles) AddFilesButton(store, draftKey, enabled = true) }, accessory = accessory) {
                 if (trailing == Trailing.Stop) stop()
-                else send(text.text.toString()) { text.clearText() }
+                else {
+                    val submitted = text.text.toString()
+                    send(submitted) { if (text.text.toString() == submitted) text.clearText() }
+                }
             }
         }
     }

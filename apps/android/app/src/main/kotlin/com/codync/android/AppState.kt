@@ -144,6 +144,7 @@ data class AppState(
     val historySnapshotEpoch: Int = 0,
     /** Identifies the event stream once its catch-up is published; null while catching up or disconnected. */
     internal val historyStream: UUID? = null,
+    internal val historyHostId: String? = null,
     val routines: Map<String, RoutineListing> = emptyMap(),
     /** The computer's artifacts this phone has seen, with the HTML of the ones shown. */
     val artifacts: ArtifactCache = ArtifactCache(),
@@ -159,6 +160,8 @@ data class AppState(
     val threadHistoryEpoch: Int = 0,
     internal val threadHistoryRevision: Long = 0,
     internal val threadSendEvidence: Map<String, ThreadSendEvidence> = emptyMap(),
+    internal val threadSendRecalls: Map<String, List<ThreadDraftRecall>> = emptyMap(),
+    internal val threadDraftNotice: ThreadDraftNotice? = null,
     // The queued action key holding each local retry copy until Edit applies or the user resolves it.
     internal val threadEdits: Map<String, String> = emptyMap(),
     // Thread removals outlive the transcript while there are sends to settle.

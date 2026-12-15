@@ -138,18 +138,35 @@ internal fun AppState.receivingThreadEvents(events: List<MirrorEvent>): AppState
  * leaves the draft. It shows at once (`AppState.threadSends`), and one the computer refuses (a task that takes no
  * message, one that ended too long ago) stays with why, to send again or drop.
  */
-internal fun AppStore.sendToThread(botId: String, taskId: String, threadId: String, draftKey: String, text: String) {
-    val files = state.value.drafts[draftKey]?.files.orEmpty()
+internal fun AppStore.sendToThread(
+    botId: String, taskId: String, threadId: String, draftKey: String, text: String,
+    acceptedLink: () -> ThreadDraftLink? = { acceptedThreadDraftLink() }, onQueued: () -> Unit = {},
+) {
+    val draft = state.value.drafts[draftKey]
+    val files = draft?.files.orEmpty()
     if (text.isBlank() && files.isEmpty()) return
+    if (draft != null && draft.threadRecalls.isNotEmpty()) {
+        sendRecalledThreadDraft(botId, taskId, threadId, draftKey, text, acceptedLink, onQueued)
+        return
+    }
     val send = PendingSend(UUID.randomUUID().toString(), botId, text.trim(), System.currentTimeMillis(), files = files,
         expectedThreadId = threadId)
     lastSentNonce = send.nonce
-    val previous = mutableState.getAndUpdate { it.copy(drafts = it.drafts - draftKey).holdingThreadSend(taskId, send) }
+    val previous = mutableState.getAndUpdate {
+        it.copy(drafts = it.drafts - draftKey, threadDraftNotice = it.threadDraftNotice?.takeUnless { notice -> notice.key == draftKey })
+            .holdingThreadSend(taskId, send)
+    }
     persistDrafts()
+    onQueued()
     deliverToThread(taskId, send, ThreadDelivery.New, previous.threadHistoryEpoch)
 }
 
-internal fun AppStore.retryThreadSend(taskId: String, send: PendingSend) {
+internal fun AppStore.retryThreadSend(taskId: String, send: PendingSend, acceptedLink: () -> ThreadDraftLink? = { acceptedThreadDraftLink() }) {
+    val recalls = state.value.threadSendRecalls[send.nonce]
+    if (recalls != null) {
+        retryRecalledThreadDraft(taskId, send, recalls, acceptedLink)
+        return
+    }
     val before = mutableState.getAndUpdate { it.retryingThreadSend(taskId, send.nonce) }
     val retry = before.threadRetryAttempt(taskId, send.nonce) ?: return
     if (before.threadSendEvidence[retry.nonce] == ThreadSendEvidence.Removed) {
@@ -165,7 +182,7 @@ private fun AppStore.deliverToThread(taskId: String, send: PendingSend, delivery
     }
 }
 
-private suspend fun AppStore.finishThreadDelivery(taskId: String, outcome: ThreadSendOutcome, nonce: String, epoch: Int) {
+internal suspend fun AppStore.finishThreadDelivery(taskId: String, outcome: ThreadSendOutcome, nonce: String, epoch: Int) {
     historyChanges.withLock {
         val before = state.value
         val send = before.threadSends[taskId].orEmpty().firstOrNull { it.nonce == nonce } ?: return
@@ -267,7 +284,7 @@ private fun AppState.threadRetryAttempt(taskId: String, nonce: String): PendingS
 internal fun AppState.retryingThreadSend(taskId: String, nonce: String): AppState =
     threadRetryAttempt(taskId, nonce)?.let { holdingThreadSend(taskId, it).copy(threadEdits = threadEdits - nonce) } ?: this
 
-internal data class ThreadRetrySync(val stream: UUID, val epoch: Int)
+data class ThreadRetrySync(val stream: UUID, val epoch: Int)
 
 internal fun AppState.threadRetrySync(): ThreadRetrySync? =
     historyStream?.takeIf { !loading && historySnapshotEpoch == threadHistoryEpoch }?.let { ThreadRetrySync(it, threadHistoryEpoch) }
@@ -279,7 +296,9 @@ internal fun AppState.preparingThreadRetry(taskId: String, nonce: String, sync: 
     val held = threadAttempt(taskId, nonce) ?: return this
     if (threadRetrySync() != sync || threadSendEvidence[nonce] != ThreadSendEvidence.Removed) return this
     val sends = threadSends.getValue(taskId).map { if (it == held) held.copy(nonce = freshNonce) else it }
-    return copy(threadSends = threadSends + (taskId to sends), threadSendEvidence = threadSendEvidence - nonce)
+    val recalls = threadSendRecalls[nonce]
+    return copy(threadSends = threadSends + (taskId to sends), threadSendEvidence = threadSendEvidence - nonce,
+        threadSendRecalls = if (recalls == null) threadSendRecalls else threadSendRecalls - nonce + (freshNonce to recalls))
 }
 
 internal fun AppState.withoutThreadSend(taskId: String, nonce: String): AppState {
@@ -290,7 +309,7 @@ internal fun AppState.withoutThreadSend(taskId: String, nonce: String): AppState
     val removals = if (thread != null && pending.values.none { sends -> sends.any { it.expectedThreadId == thread } })
         threadSendRemovals - thread else threadSendRemovals
     return copy(threadSends = pending, threadSendEvidence = threadSendEvidence - nonce, threadSendRemovals = removals,
-        threadEdits = threadEdits - nonce)
+        threadEdits = threadEdits - nonce, threadSendRecalls = threadSendRecalls - nonce)
 }
 
 // A tombstone does not say who recalled the row; only this Edit's reply may replace its local copy.

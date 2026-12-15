@@ -40,6 +40,14 @@ class DraftBookTest {
         assertEquals(listOf(draft), book.recover(setOf("another")))
     }
 
+    @Test fun aThreadDraftFromBeforeQueuedEditTrackingStillOpensNormally() {
+        val draft = ComposerDraft(threadDraftKey("bot", "task"), text = "Older draft")
+        File(root, "drafts-$computer.json").writeText(
+            """[{"botId":"${draft.botId}","text":"Older draft","nonce":"${draft.nonce}"}]""",
+        )
+        assertEquals(listOf(draft), DraftBook(root, computer).read())
+    }
+
     @Test fun aDraftFileWhoseCopyIsGoneIsLeftOutAndCounted() {
         val outgoing = File(root, "outgoing").apply { mkdirs() }
         val kept = File(outgoing, "kept").apply { writeText("a") }

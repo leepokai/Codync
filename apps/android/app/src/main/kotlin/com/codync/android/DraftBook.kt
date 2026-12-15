@@ -17,7 +17,7 @@ import kotlinx.serialization.json.jsonObject
 data class ComposerDraft(val botId: String, val text: String = "",
     val files: List<OutgoingFile> = emptyList(), val nonce: String = UUID.randomUUID().toString(),
     /** What of [text] was pasted (a recalled message's), sent marked so memory never takes it as the user's words. */
-    val pasted: List<String> = emptyList())
+    val pasted: List<String> = emptyList(), val threadRecalls: List<ThreadDraftRecall> = emptyList())
 
 /** One bounded draft book per account/computer; a draft's nonce also identifies its durable send. */
 class DraftBook(private val directory: File, computerId: String) {

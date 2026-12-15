@@ -66,6 +66,7 @@ internal sealed class AnalyticsEvent(val name: String) {
     data object ThreadSendReplySupersededByRemoval : AnalyticsEvent("thread_send_reply_superseded_by_removal")
     data object ThreadRecallSettledPendingSend : AnalyticsEvent("thread_recall_settled_pending_send")
     data object ThreadRecallRecoveredAfterReconnect : AnalyticsEvent("thread_recall_recovered_after_reconnect")
+    data object RestoredThreadDraftDeliveryBlocked : AnalyticsEvent("restored_thread_draft_delivery_blocked")
     data object ThreadResendAfterRemoval : AnalyticsEvent("thread_resend_after_removal")
     data object ThreadHistoryAheadOfHello : AnalyticsEvent("thread_history_ahead_of_hello")
     /** A computer turned this app's channel version away (iOS `channelVersionRefused`): which side has to update. */

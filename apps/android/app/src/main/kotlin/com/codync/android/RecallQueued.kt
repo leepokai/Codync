@@ -15,6 +15,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -78,25 +79,32 @@ internal fun AppStore.recallQueued(entry: Entry, draftKey: String, botId: String
         // Checked before the host takes it out of the queue: a box that can't hold it would lose it.
         val book = checkNotNull(draftBook) { "Wait for the account to finish opening before editing." }
         book.validate((state.value.drafts + (draftKey to state.value.withRecalled(draftKey, recalled(entry.data)))).values, checkPaths = false)
-        val request = buildJsonObject {
-            put("botId", botId); put("entryId", entry.id); taskId?.let { put("taskId", it) }
-            put("via", "button"); put("draftMerged", merged)
-        }
+        val request = threadRecallRequest(botId, taskId, entry.id, merged)
         if (taskId == null) applyQueuedEdit(draftKey, recalled(hostCall("recallQueued", request) as JsonObject))
         else {
             val active = channel ?: throw waitedTooLong(null)
             val link = active.state.value as? LinkState.Ready ?: throw waitedTooLong(active.state.value)
             if (historyLink !== link) throw recallConnectionChanged()
             recallThreadQueued(entry, draftKey, botId, taskId) { sync, checkTarget ->
-                recalled(active.callOnLink("recallQueued", link, 240_000) {
+                val answer = active.callOnLink("recallQueued", link, 240_000) {
                     val now = state.value
                     if (channel !== active || historyLink !== link || now.threadRetrySync() != sync) throw recallConnectionChanged()
                     checkTarget(now)
                     request
-                } as JsonObject)
+                } as JsonObject
+                check("refused" in answer || answer.confirmedQueueRecall()) { "Couldn't confirm Edit. Your draft was kept." }
+                recalled(answer)
             }
         }
     }
+
+internal fun threadRecallRequest(botId: String, taskId: String?, entryId: String, merged: Boolean) = buildJsonObject {
+    put("botId", botId); put("entryId", entryId); taskId?.let { put("taskId", it) }
+    put("via", "button"); put("draftMerged", merged)
+}
+
+internal fun JsonObject.confirmedQueueRecall() =
+    "refused" !in this && (this["text"] as? JsonPrimitive)?.isString == true && this["attachments"] is JsonArray
 
 private fun recallConnectionChanged() = IOException("The connection changed before Edit finished.")
 
@@ -109,11 +117,15 @@ internal suspend fun AppStore.recallThreadQueued(
 ) {
     val before = state.value
     val sync = before.threadRetrySync() ?: throw recallConnectionChanged()
+    val target = before.threadDraftTarget(botId, taskId, entry.botId) ?: throw recallConnectionChanged()
+    val original = ThreadDraftRecall(target, entry.id, entry.seq, recalledOn = sync)
     fun currentSync(now: AppState) = now.threadRetrySync()?.takeIf { historyLink === channel?.state?.value }
     fun checkTarget(now: AppState) {
-        val bot = now.bots.firstOrNull { it.id == botId && !it.deleted }
-        check(bot != null && now.withOlder(bot).work.firstOrNull { it.id == taskId }?.thread == entry.botId &&
+        check(now.threadDraftTarget(botId, taskId, entry.botId) == target &&
             draftKey == threadDraftKey(botId, taskId)) { refusalText(RecallRefused.Gone) }
+        check(now.drafts[draftKey]?.threadRecalls.orEmpty().all { it.target == target && it.entryId != entry.id }) {
+            "This draft already contains a queued edit. Your draft was kept."
+        }
     }
     checkTarget(before)
     check(before.threadEntries[entry.botId].orEmpty().any { it == entry && it.isQueued && !it.isRemoved }) {
@@ -133,7 +145,7 @@ internal suspend fun AppStore.recallThreadQueued(
                     if (now.threadHistoryEpoch != sync.epoch) throw recallConnectionChanged()
                     val current = currentSync(now) ?: return@withLock false
                     checkTarget(now)
-                    applyQueuedEdit(draftKey, back, taskId, nonce)
+                    applyQueuedEdit(draftKey, back, original, nonce)
                     if (current.stream != sync.stream) Analytics.capture(AnalyticsEvent.ThreadRecallRecoveredAfterReconnect)
                     true
                 }
@@ -145,10 +157,11 @@ internal suspend fun AppStore.recallThreadQueued(
     }
 }
 
-private fun AppStore.applyQueuedEdit(draftKey: String, back: Recalled, taskId: String? = null, nonce: String? = null) {
+private fun AppStore.applyQueuedEdit(draftKey: String, back: Recalled, original: ThreadDraftRecall? = null, nonce: String? = null) {
+    val taskId = original?.target?.taskId
     back.refused?.let { throw IOException(refusalText(it)) }
     if (nonce != null) check(back.text.isNotBlank() || back.files.isNotEmpty()) { "The computer returned an empty message." }
-    updateDraft(state.value.withRecalled(draftKey, back))
+    updateDraft(state.value.withRecalled(draftKey, back, original))
     if (taskId != null && nonce != null) {
         val pending = state.value.threadSends[taskId].orEmpty().any { it.nonce == nonce }
         updateThreadReceipts { it.withoutThreadSend(taskId, nonce) }
@@ -176,7 +189,8 @@ internal fun AppState.recoveringThreadEdit(taskId: String, nonce: String, messag
 }
 
 /** The box [draftKey] with [back] in it: its words before the draft's, its files and what was pasted with the draft's. */
-private fun AppState.withRecalled(draftKey: String, back: Recalled): ComposerDraft {
+private fun AppState.withRecalled(draftKey: String, back: Recalled, original: ThreadDraftRecall? = null): ComposerDraft {
     val current = drafts[draftKey] ?: ComposerDraft(draftKey)
-    return current.copy(text = refilled(back.text, current.text), files = back.files + current.files, pasted = current.pasted + back.pasted)
+    return current.copy(text = refilled(back.text, current.text), files = back.files + current.files, pasted = current.pasted + back.pasted,
+        threadRecalls = if (original == null) current.threadRecalls else current.threadRecalls + original)
 }

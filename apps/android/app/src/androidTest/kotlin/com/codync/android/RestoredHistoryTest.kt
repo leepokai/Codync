@@ -39,6 +39,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
@@ -266,7 +267,7 @@ class RestoredHistoryTest {
         for (reconnect in RecallReconnect.entries) withStore(query = { page() }, chatOpen = false) {
             coroutineScope {
                 val thread = "thread-1"
-                val task = WorkTask("task-1", "Fix login", WorkStatus.Working, thread = thread)
+                val task = WorkTask("task-1", "Fix login", WorkStatus.Working, thread = thread, talk = true)
                 val key = threadDraftKey(BOT, task.id)
                 val send = PendingSend("confirmed", BOT, "Original", 40, status = SendStatus.Sending, expectedThreadId = thread)
                 val upload = UUID.randomUUID().toString()
@@ -341,6 +342,235 @@ class RestoredHistoryTest {
                 }
             }
         }
+    }
+
+    private enum class OriginalDelivery { Queued, Sent, Unconfirmed, Absent, Steered }
+
+    @Test fun sendingAPersistedQueuedEditChecksTheExactOriginalAfterRestore() {
+        for (delivery in OriginalDelivery.entries) withStore(query = { page() }, head = 310, chatOpen = false) {
+            val (task, original, draft) = restoredQueuedDraft()
+            val thread = original.botId
+            val requests = mutableListOf<String>()
+            withHistoryStream(308, 0) {
+                state.first { it.threadRetrySync() != null }
+                val link = ThreadDraftLink(requireNotNull(state.value.threadRetrySync()), { true }) { method, _, payload ->
+                    requests += method
+                    val request = payload().jsonObject
+                    when (method) {
+                        "history" -> {
+                            assertEquals(thread, request.text("botId"))
+                            assertEquals(original.seq + 1, request.before())
+                            assertEquals(1L, request.getValue("limit").jsonPrimitive.long)
+                            when (delivery) {
+                                OriginalDelivery.Sent -> page(original.copy(rev = 308, data = buildJsonObject { put("status", "sent") }))
+                                OriginalDelivery.Unconfirmed -> throw IOException("History unavailable")
+                                OriginalDelivery.Absent -> page(original.copy(id = "another-entry"))
+                                else -> page(original)
+                            }
+                        }
+                        "recallQueued" -> {
+                            assertEquals(BOT, request.text("botId"))
+                            assertEquals(task.id, request.text("taskId"))
+                            assertEquals(original.id, request.text("entryId"))
+                            if (delivery == OriginalDelivery.Steered) body("refused" to "sending")
+                            else JsonObject(original.data - "status")
+                        }
+                        "sendToExpectedThread" -> {
+                            assertEquals(draft.text, request.text("text"))
+                            assertEquals(thread, request.text("expectedThreadId"))
+                            assertEquals(draft.nonce, request.text("clientNonce"))
+                            assertEquals(draft.files.single().upload, (request["attachments"] as JsonArray).single().jsonPrimitive.content)
+                            sentThreadEntry(original, draft.nonce)
+                        }
+                        else -> error("Unexpected call: $method")
+                    }
+                }
+                var cleared = 0
+                suspend fun submit() {
+                    sendToThread(BOT, task.id, thread, draft.botId, draft.text, acceptedLink = { link }) { cleared++ }
+                    actions[threadDraftSendKey(draft.botId)]?.join()
+                }
+                submit()
+                val maySend = delivery == OriginalDelivery.Queued || delivery == OriginalDelivery.Absent
+                val read = if (delivery in listOf(OriginalDelivery.Queued, OriginalDelivery.Steered)) listOf("history", "recallQueued")
+                    else listOf("history")
+                assertEquals(read, requests)
+                assertEquals(0, cleared)
+                assertNull(state.value.threadSends[task.id])
+                assertEquals(draft, state.value.drafts.getValue(draft.botId).let {
+                    it.copy(threadRecalls = it.threadRecalls.map { recall -> recall.copy(recalledOn = null, checkedOn = null) })
+                })
+                assertEquals(when {
+                    maySend -> THREAD_DRAFT_READY
+                    delivery == OriginalDelivery.Sent -> THREAD_DRAFT_ALREADY_SENT
+                    else -> THREAD_DRAFT_UNCONFIRMED
+                }, state.value.threadDraftNotice?.message)
+
+                submit()
+                if (maySend) {
+                    assertEquals(read + "sendToExpectedThread", requests)
+                    assertEquals(1, cleared)
+                    assertNull(state.value.drafts[draft.botId])
+                } else {
+                    assertEquals(read + read, requests)
+                    assertEquals(0, cleared)
+                    assertEquals(draft, state.value.drafts[draft.botId])
+                }
+            }
+        }
+    }
+
+    @Test fun aLateQueuedHistoryReplyCannotRecaptureAfterTheMirrorOrThreadChanges() {
+        for (change in listOf("restore", "move", "missing", "different host", "different computer")) {
+            withStore(query = { page() }, head = 310, chatOpen = false) {
+                val (task, original, draft) = restoredQueuedDraft()
+                withHistoryStream(308, 0) {
+                    state.first { it.threadRetrySync() != null }
+                    val asked = CompletableDeferred<Unit>()
+                    val reply = CompletableDeferred<JsonElement>()
+                    var calls = 0
+                    val link = ThreadDraftLink(requireNotNull(state.value.threadRetrySync()), { true }) { method, _, payload ->
+                        calls++
+                        assertEquals("history", method)
+                        payload()
+                        asked.complete(Unit)
+                        reply.await()
+                    }
+                    sendToThread(BOT, task.id, original.botId, draft.botId, draft.text, acceptedLink = { link }) {
+                        error("A stale validation must not clear the draft")
+                    }
+                    asked.await()
+                    when (change) {
+                        "restore" -> assertTrue(applyMirrorBatch(listOf(hello(305))))
+                        "move", "missing" -> {
+                            val work = if (change == "move") listOf(task.copy(thread = "moved")) else emptyList()
+                            applyMirrorBatch(listOf(MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 309, work = work))))
+                            refresh()
+                        }
+                        "different host" -> mutableState.update { it.copy(historyHostId = "replacement") }
+                        "different computer" -> mutableState.update { it.copy(computer = it.computer.copy(id = "BBBBBBBBBBBBBBBBBBBBBB")) }
+                    }
+                    reply.complete(page(original))
+                    actions[threadDraftSendKey(draft.botId)]?.join()
+                    assertEquals(1, calls)
+                    assertEquals(draft, state.value.drafts[draft.botId])
+                    assertEquals(THREAD_DRAFT_UNCONFIRMED, state.value.threadDraftNotice?.message)
+                    assertNull(state.value.threadSends[task.id])
+                }
+            }
+        }
+    }
+
+    @Test fun aConfirmedDraftIsNotClearedIfTheMirrorChangesWhileWaitingToWrite() =
+        withStore(query = { page() }, head = 310, chatOpen = false) {
+            val (task, original, draft) = restoredQueuedDraft()
+            withHistoryStream(308, 0) {
+                state.first { it.threadRetrySync() != null }
+                val waitingToWrite = CompletableDeferred<Unit>()
+                val releaseWriter = CompletableDeferred<Unit>()
+                var dispatched = false
+                val link = ThreadDraftLink(requireNotNull(state.value.threadRetrySync()), { true }) { method, _, payload ->
+                    when (method) {
+                        "history" -> { payload(); page() }
+                        "sendToExpectedThread" -> {
+                            waitingToWrite.complete(Unit)
+                            releaseWriter.await()
+                            payload()
+                            dispatched = true
+                            sentThreadEntry(original, draft.nonce)
+                        }
+                        else -> error("Unexpected call: $method")
+                    }
+                }
+                fun submit() = sendToThread(BOT, task.id, original.botId, draft.botId, draft.text, acceptedLink = { link }) {
+                    error("A stale write must not clear the draft")
+                }
+                submit()
+                actions[threadDraftSendKey(draft.botId)]?.join()
+                assertEquals(THREAD_DRAFT_READY, state.value.threadDraftNotice?.message)
+                val ready = state.value.drafts.getValue(draft.botId)
+                submit()
+                waitingToWrite.await()
+                assertTrue(applyMirrorBatch(listOf(hello(305))))
+                releaseWriter.complete(Unit)
+                actions[threadDraftSendKey(draft.botId)]?.join()
+                assertFalse(dispatched)
+                assertEquals(ready, state.value.drafts[draft.botId])
+                assertEquals(THREAD_DRAFT_UNCONFIRMED, state.value.threadDraftNotice?.message)
+                assertNull(state.value.threadSends[task.id])
+            }
+        }
+
+    @Test fun aHeldEditRetryRechecksItsOriginalAfterAnotherRestore() =
+        withStore(query = { page() }, head = 310, chatOpen = false) {
+            val (task, original, draft) = restoredQueuedDraft()
+            withHistoryStream(308, 0) {
+                state.first { it.threadRetrySync() != null }
+                val link = ThreadDraftLink(requireNotNull(state.value.threadRetrySync()), { true }) { method, _, payload ->
+                    payload()
+                    if (method == "history") page() else throw IOException("Send reply lost")
+                }
+                repeat(2) {
+                    sendToThread(BOT, task.id, original.botId, draft.botId, draft.text, acceptedLink = { link })
+                    actions[threadDraftSendKey(draft.botId)]?.join()
+                }
+            }
+            val held = state.value.threadSends.getValue(task.id).single()
+            assertEquals(SendStatus.Failed, held.status)
+            assertEquals(draft.files, held.files)
+            assertEquals(original.id, state.value.threadSendRecalls.getValue(held.nonce).single().entryId)
+            assertTrue(applyMirrorBatch(listOf(hello(305))))
+            applyMirrorBatch(listOf(MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 304, work = listOf(task)))))
+            withHistoryStream(305, 0) {
+                state.first { it.threadRetrySync() != null }
+                val requests = mutableListOf<String>()
+                val link = ThreadDraftLink(requireNotNull(state.value.threadRetrySync()), { true }) { method, _, payload ->
+                    requests += method
+                    payload()
+                    page(original.copy(data = buildJsonObject { put("status", "sent") }))
+                }
+                retryThreadSend(task.id, held) { link }
+                actions[threadDraftSendKey(draft.botId)]?.join()
+                assertEquals(listOf("history"), requests)
+                assertEquals(listOf(held), state.value.threadSends[task.id])
+                assertEquals(THREAD_DRAFT_ALREADY_SENT, state.value.threadDraftNotice?.message)
+            }
+        }
+
+    private suspend fun AppStore.restoredQueuedDraft(): Triple<WorkTask, Entry, ComposerDraft> {
+        val thread = "thread-1"
+        val task = WorkTask("task-1", "Fix login", WorkStatus.Working, thread = thread, talk = true)
+        val key = threadDraftKey(BOT, task.id)
+        val original = row(31, rev = 305).copy(botId = thread, data = WireJson.parseToJsonElement(
+            """{"text":"Original","status":"queued","attachments":[{"id":"original-upload","name":"report.bin","size":3}]}""",
+        ).jsonObject)
+        applyMirrorBatch(listOf(MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 306, work = listOf(task)))))
+        watchThread(thread)
+        mutableState.update { it.copy(threadEntries = mapOf(thread to emptyList())) }
+        withHistoryStream(310, 0) {
+            state.first { it.threadRetrySync() != null }
+            receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(thread, original)))
+            recallThreadQueued(original, key, BOT, task.id) { _, checkTarget ->
+                checkTarget(state.value)
+                recalled(original.data)
+            }
+        }
+        editDraft(key, "Original with edits")
+        draftWriter?.join()
+        val saved = withContext(Dispatchers.IO) { requireNotNull(draftBook).read().single() }
+        assertEquals(listOf(ThreadDraftRecall(ThreadDraftTarget(id, "same-host", BOT, task.id, thread), original.id, original.seq)), saved.threadRecalls)
+        assertEquals(listOf("original-upload"), saved.files.map { it.upload })
+        assertEquals("Original with edits", saved.text)
+        mutableState.update { it.copy(drafts = mapOf(key to saved)) }
+        assertTrue(applyMirrorBatch(listOf(hello(308))))
+        applyMirrorBatch(listOf(MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 306, work = listOf(task)))))
+        refresh()
+        return Triple(task, original, saved)
+    }
+
+    private fun sentThreadEntry(original: Entry, nonce: String) = buildJsonObject {
+        put("entry", WireJson.encodeToJsonElement(original.copy(id = "edited-entry", rev = 309,
+            data = buildJsonObject { put("clientNonce", nonce); put("status", "queued") })))
     }
 
     @Test fun aThreadPageDuringSubscribeDoesNotLookLikeARestoreUntilTheNextStream() {

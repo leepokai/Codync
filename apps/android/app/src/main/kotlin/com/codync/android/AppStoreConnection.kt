@@ -183,15 +183,19 @@ internal suspend fun AppStore.consumeEvents(link: LinkState.Ready? = null, event
     // A history reply after subscribing can be newer than a healthy stream's opening hello.
     val checkpoint = withContext(Dispatchers.IO) { requireNotNull(database).checkpoint() }
     val knownThreadRevision = state.value.threadRevisionForHello
+    var hostId: String? = null
     try {
         collectMirrorEvents(events(checkpoint.since), ::decode, caughtUp = {
             val stream = UUID.randomUUID()
             historyLink = link
-            mutableState.update { it.copy(historyStream = stream) }
-        }, apply = { applyEventBatch(it, checkpoint.historyRevision, knownThreadRevision) })
+            mutableState.update { it.copy(historyStream = stream, historyHostId = hostId) }
+        }, apply = { batch ->
+            batch.filterIsInstance<MirrorEvent.Hello>().lastOrNull()?.let { hostId = it.hostId }
+            applyEventBatch(batch, checkpoint.historyRevision, knownThreadRevision)
+        })
     } finally {
         historyLink = null
-        mutableState.update { it.copy(historyStream = null) }
+        mutableState.update { it.copy(historyStream = null, historyHostId = null) }
     }
 }
 

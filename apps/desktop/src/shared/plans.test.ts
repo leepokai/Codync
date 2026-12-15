@@ -8,16 +8,22 @@ const same = (text: string) => text
 const row = (id: string, change: Record<string, unknown> = {}) => normalizeWork([{ id, title: `Title ${id}`, status: 'working', origin: 'user', ...change }])[0]!
 
 test('a plan row reads its kind, latest plan, links and start card; a part that does not read is left out', () => {
-  // `hold` is always the sandbox now, and an older host's other holds and `sandboxReason` aren't read.
-  const plan = row('p', { kind: 'plan', planDoc: { version: 3, title: 'Auth', savedAt: 9 }, started: ['w1', 7, 'w2'], hold: 'gate', sandboxReason: 'none', startCard: true })
+  const plan = row('p', { kind: 'plan', planDoc: { version: 3, title: 'Auth', savedAt: 9 }, started: ['w1', 7, 'w2'], sandboxReason: 'none', startCard: true })
   assert.deepEqual([plan.kind, plan.planDoc, plan.started, plan.startCard], ['plan', { version: 3, title: 'Auth', savedAt: 9 }, ['w1', 'w2'], true])
-  assert.equal('hold' in plan || 'sandboxReason' in plan, false)
+  assert.equal('sandboxReason' in plan, false)
   const working = row('w1', { fromPlan: { task: 'p', version: 2 } })
   assert.deepEqual([working.kind, working.fromPlan], [undefined, { task: 'p', version: 2 }])
   // An older host's row, and a kind or hold this app doesn't know, read as ordinary work.
   const odd = row('o', { kind: 'routine', hold: 'vault', planDoc: { title: 'no version' }, sandboxReason: 7, started: 'w1', fromPlan: { task: 'p' }, startCard: 'yes' })
   for (const key of ['kind', 'hold', 'planDoc', 'started', 'fromPlan', 'startCard', 'sandboxReason']) assert.equal(key in odd, false, key)
   assert.equal('kind' in row('plain'), false)
+})
+
+test('a plan says the OS sandbox holds it only where its host does', () => {
+  assert.equal(row('p', { kind: 'plan', hold: 'sandbox' }).hold, 'sandbox')
+  // Hosts before 2.64.0 also held plans by the agent's mode, Codync's checks or a copy, or named no hold.
+  for (const hold of ['mode', 'gate', 'copy', 'vault', '', 7, true, null, undefined]) assert.equal('hold' in row('p', { kind: 'plan', hold }), false, String(hold))
+  assert.equal('hold' in row('p', { kind: 'plan' }), false)
 })
 
 test("a plan's links name its working threads, a working thread's its plan; one no longer in the list is left out", () => {

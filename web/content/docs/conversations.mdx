@@ -208,6 +208,8 @@ Plan threads run only where the OS sandbox can hold them. Anywhere else, **Plan*
 - **The project is inside a folder the agent writes**, such as its own settings folder.
 - **On Windows, the project is the bot's own folder** (inside Codync's data folder, which the sandbox hides). Give the bot a project folder to plan in.
 
+On a computer with Codync before 2.64.0, a plan thread can also be held read only without the sandbox: by the agent's own read-only mode, by Codync's checks, or on a copy of the project. **Planning · read only** then doesn't name the sandbox and can't be tapped. Update Codync on that computer to have the sandbox hold every plan.
+
 A plan thread opened before, on a computer or agent where plan mode isn't available now, doesn't run its next turn: it says why instead, and your files stay as they were. Pick another agent for it in its model panel, or start the plan again where plan mode works.
 
 When the agent asks you a question with a choice card, the card is the last thing in the thread, under whatever the agent wrote after asking, so the question to answer is next to the message box.

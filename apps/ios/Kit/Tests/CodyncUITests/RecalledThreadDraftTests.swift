@@ -641,7 +641,8 @@ private func aReopenedOutboxSettlesOnlyFromItsAcceptedThreadsExactHistory(_ resu
     store.retire()
 
     let fake = FakeRemote(.ready(.direct))
-    let reopened = try await fixture.open(fake, rev: 11, host: result == .anotherHost ? "h2" : "h1")
+    var events: [AnalyticsEvent] = []
+    let reopened = try await fixture.open(fake, rev: 11, host: result == .anotherHost ? "h2" : "h1", capture: { events.append($0) })
     defer { reopened.retire() }
     #expect(reopened.threadDraftBusy(thread))
     var row = editReceipt(result == .anotherNonce ? "unrelated" : nonce, removed: result == .removed)
@@ -673,6 +674,8 @@ private func aReopenedOutboxSettlesOnlyFromItsAcceptedThreadsExactHistory(_ resu
     #expect((reopened.localThreadSend(nonce, thread: thread.threadId)?.data.status == "failed") == (result != .exact))
     #expect(await editWrites(fake).isEmpty)
     #expect(!(await fake.calls).contains("recallQueuedForEdit"))
+    #expect(events.filter { $0 == .threadEditOutboxRestored }.count == 1)
+    #expect(events.filter { $0 == .threadEditOutboxReceiptRecovered }.count == (result == .exact ? 1 : 0))
     if result == .exact {
         #expect(reopened.sendComposerDraft(to: thread.botId, draft: thread.draftKey, thread: thread))
         #expect(await until { await fake.sent == ["New typing"] })

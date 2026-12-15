@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 
 const PKILL_FIX = 'Stop it by port or PID instead: `node tools/stop-port.mjs <port>` (or `--sandbox` for this worktree\'s `npm run dev`), `kill <pid>` of a process you started, or `pkill -x <exact process name>`. If a pattern is unavoidable, bracket its first letter so it cannot match your own shell: `pkill -f "[s]erve --port 19398"`.'
 const NO_VERIFY_FIX = 'Fix what the pre-commit hook reports and commit again (docs/guides/development.md#pre-commit-checks); a check that is wrong gets fixed in .githooks/pre-commit, not skipped.'
-const WAIT_FIX = 'Wait without polling (docs/guides/clean-code.md#waiting-for-ci): a pull request\'s CI and reviews with `python3 tools/pr-gate.py <pr> --watch --approve-ci <sha>`, one workflow run with `python3 tools/pr-gate.py --run <id> --watch`; each prints one line once there is something to decide, and on exit 2 you run the `rerun=` command it printed. Anything else you started: run it with run_in_background, and you are told when it exits.'
+const WAIT_FIX = 'Wait without polling (docs/guides/clean-code.md#waiting-for-ci): a pull request\'s CI and reviews with `python3 tools/pr-gate.py <pr> --watch --approve-ci <sha>`, one workflow run with `python3 tools/pr-gate.py --run <id> --watch`; each prints one line once there is something to decide, and while that line says waiting or error you run its `rerun=` command again. In a workflow step or a subagent run it in the foreground (you are not woken when a background command ends); in a top-level session you may run it with run_in_background, `--budget 6600` and a 7200000 ms timeout. To wait for a reviewer\'s answer: `--watch --hold 180`.'
 const XCODEBUILD_FIX = 'Build through `tools/xcodebuild.sh` (same arguments, shared compile cache) with `-derivedDataPath build/dd` (or `<worktree>/build/dd`): docs/guides/xcode-build-cache.md.'
 
 // `<<EOF`, `<<-'EOF'`: the body that follows is text, not commands.
@@ -117,7 +117,8 @@ export const parse = (text) => {
 
 const ASSIGNMENT = /^([A-Za-z_]\w*)=(.*)$/s
 // Words that run the next one: `sudo …`, `env …`, `xcrun xcodebuild …`.
-const WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'nice', 'xcrun'])
+// Shell keywords that start a command (`until …; do sleep 60; done`) count the same way.
+const WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'nice', 'xcrun', 'do', 'then', 'else', 'elif', 'while', 'until', 'if', '{', '!'])
 const SHELLS = new Set(['bash', 'sh', 'zsh'])
 
 /**

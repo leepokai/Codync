@@ -298,6 +298,7 @@ import io
 import os
 import tempfile
 
+real_gh_text = gate.gh_text
 full = {**base, "pr": 934, "head": "e751abc" + "0" * 33, "ci": "fail", "failing": ["host / test", "lint"],
         "failing_jobs": [{"check": "host / test", "job": 7, "url": "https://github.com/x/actions/runs/1/job/7"}],
         "greptile": {"score": 5, "commit": head, "current": True}, "unhandled": [{"why": "no reply"}] * 2}
@@ -307,6 +308,7 @@ full["ready"], full["settled"] = gate.decide(full)
 class Events:
     """A Listener stand-in: no process, no waiting; counts the waits watch() asks for."""
     alive = True
+    heard = False
 
     def __init__(self):
         self.waits = []
@@ -315,8 +317,9 @@ class Events:
         self.waits.append(seconds)
 
 
-def watched(states, events=None, budget=3600):
-    """watch() over `states` (a dict, or an exception to raise), in a scratch folder: (exit code, output, events)."""
+def watched(states, events=None, budget=3600, hold=0):
+    """watch() over `states` (a dict, or an exception to raise), in a scratch folder: (exit code, output with the
+    folder written <dir>, events, the logs read, the files written)."""
     events = events or Events()
     feed = iter(states)
 
@@ -332,11 +335,12 @@ def watched(states, events=None, budget=3600):
     with tempfile.TemporaryDirectory() as scratch:
         os.chdir(scratch)
         try:
-            code = gate.watch(934, None, False, budget, events, "python3 tools/pr-gate.py 934 --watch", out)
+            code = gate.watch(934, None, False, budget, events, "python3 tools/pr-gate.py 934 --watch", out, hold)
             saved = {p.name: p.read_bytes() for p in pathlib.Path(".codync").iterdir()}
+            here = str(pathlib.Path.cwd())
         finally:
             os.chdir(cwd)
-    return code, out.getvalue(), events, logs, saved
+    return code, out.getvalue().replace(here, "<dir>"), events, logs, saved
 
 
 waiting = {**full, "ci": "pending", "failing": [], "running": [1], "greptile": {**full["greptile"], "current": False}}
@@ -344,8 +348,9 @@ waiting["ready"], waiting["settled"] = gate.decide(waiting)
 failed = gate.subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502")
 code, out, events, logs, saved = watched([waiting, failed, waiting, full])
 assert code == 1 and out.count("\n") == 1, out
-assert out == ('GATE not_ready pr=934 head=e751abc ci=fail score=5/4 unhandled=2 '
-               'failing="host / test -> .codync/gate-934-job7.log; lint -> no log" details=.codync/gate-934.json\n'), out
+# Paths are absolute: a step's shell may be anywhere by the time it reads them.
+assert out == ('GATE not_ready pr=934 head=e751abc ci=fail score=5/4 unhandled=2 why=ci,unhandled '
+               'failing="host / test -> <dir>/.codync/gate-934-job7.log; lint -> no log" details=<dir>/.codync/gate-934.json\n'), out
 # Unsettled: the 5-minute re-check; after a failed call, the 30 s retry.
 assert events.waits == [gate.RECHECK, gate.POLL, gate.RECHECK], events.waits
 # The log tail is capped (60 lines, 4 KB) and only the failing job's log is read, once.
@@ -361,7 +366,7 @@ assert gate.tail("a\n" + "b" * 5000 + "\nlast" ) == "last"
 # The budget ends while unsettled: exit 2 with what it waits for and the exact command to run again.
 code, out, *_ = watched([waiting], budget=0)
 assert code == 2 and out == ('GATE waiting pr=934 head=e751abc ci=pending score=-/4 unhandled=2 waiting=ci,greptile '
-                             'details=.codync/gate-934.json rerun="python3 tools/pr-gate.py 934 --watch"\n'), out
+                             'details=<dir>/.codync/gate-934.json rerun="python3 tools/pr-gate.py 934 --watch"\n'), out
 code, out, *_ = watched([failed], budget=0)
 assert code == 3 and out.startswith('GATE error pr=934 error="HTTP 502" ') and "rerun=" in out, out
 # A moved head and fork runs awaiting approval end the watch at once.
@@ -369,6 +374,35 @@ code, out, events, *_ = watched([{**full, "head_moved": True, "settled": True}])
 assert code == 4 and out.startswith("GATE head_moved ") and events.waits == []
 code, out, *_ = watched([{**waiting, "awaiting_approval": [9]}])
 assert code == 5 and out.startswith("GATE awaiting_approval "), out
+# A settled gate that is green on its face says why it isn't ready.
+code, out, *_ = watched([{**base, "pr": 934, "head": head, "failing": [], "failing_jobs": [], "mergeable": "CONFLICTING",
+                          "ready": False, "settled": True}])
+assert code == 1 and " why=conflict " in out, out
+# --hold: a settled verdict waits once for an event (a reviewer's answer), then is checked again.
+code, out, events, *_ = watched([full, full], hold=180)
+assert code == 1 and len(events.waits) == 1 and 179 < events.waits[0] <= 180, events.waits
+heard = Events()
+heard.heard = True
+assert watched([full], events=heard, hold=180)[0] == 1 and heard.waits == []
+# Only a failed job's log is read: a passing job of the same name in another workflow has none to give.
+red = {"__typename": "CheckRun", "name": "test", "workflowName": "Host", "conclusion": "FAILURE", "status": "COMPLETED",
+       "detailsUrl": "https://github.com/x/actions/runs/1/job/11"}
+green = {**red, "workflowName": "Kit", "conclusion": "SUCCESS", "detailsUrl": "https://github.com/x/actions/runs/2/job/22"}
+assert [j["job"] for j in gate.failing_jobs([green, red], ["test"])] == [11]
+# A wrong command line exits 64, never 2 ("still waiting").
+usage = gate.subprocess.run([sys.executable, str(pathlib.Path(__file__).with_name("pr-gate.py")), "1", "--wait", "540"],
+                            capture_output=True, text=True)
+assert usage.returncode == 64, usage
+# A gh call that hangs is a failed call (retried), never a stall.
+gate.GH_TIMEOUT = 0.01
+saved_run, gate.subprocess.run = gate.subprocess.run, lambda *a, **k: (_ for _ in ()).throw(gate.subprocess.TimeoutExpired("gh", 0.01))
+try:
+    real_gh_text("api", "x")
+    raise AssertionError("no error")
+except gate.subprocess.CalledProcessError as e:
+    assert e.returncode == 124 and "timed out" in e.stderr
+finally:
+    gate.subprocess.run = saved_run
 # Quotes in a check name can't close the field.
 assert gate.quoted('a "b"\nc') == "\"a 'b' c\""
 

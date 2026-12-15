@@ -105,6 +105,10 @@ for (const bad of [
   'timeout -s INT 540 gh run watch 1',
   'gh event listen --resource https://github.com/a/b/pull/1 --event x',
   'bash -c "gh run watch 1"',
+  'until gh pr checks 1; do sleep 60; done',
+  'while true; do gh pr view 1; sleep 45; done',
+  'if true; then gh run watch 3; fi',
+  '{ sleep 90; }',
 ]) check(pollsCi(bad), `refuses: ${bad}`)
 for (const ok of [
   'sleep 5',

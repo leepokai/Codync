@@ -63,10 +63,12 @@ export function burnInSummary(title, runs, reports, errors = []) {
   if (!runs.length && !errors.length) return stopped(title)
   const tests = new Map()
   for (const { test, file, ok, skipped, error } of runs) {
-    const seen = tests.get(`${file} ${test}`) ?? { test, file, ran: 0, failed: 0, error: null }
+    const key = `${file} ${test}`
+    const seen = tests.get(key) ?? { test, file, ran: 0, failed: 0, error: null }
     if (!skipped) seen.ran += 1
     if (!skipped && !ok) seen.failed += 1
-    tests.set(`${file} ${test}`, { ...seen, error: seen.error ?? error })
+    seen.error ??= error
+    tests.set(key, seen)
   }
   const all = [...tests.values()]
   const failed = all.filter((t) => t.failed)

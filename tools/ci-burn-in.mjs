@@ -52,18 +52,18 @@ export const SUITES = {
  */
 export function pick(suite, changed, tests) {
   const inDir = changed.filter(({ path }) => path.startsWith(`${suite.dir}/`)).map((c) => ({ ...c, file: c.path.slice(suite.dir.length + 1) }))
-  const picked = new Map()
+  // Test file → whether the pull request adds it.
+  const picked = new Map(inDir.filter((c) => tests.has(c.file)).map(({ file, added }) => [file, added]))
   const leftOut = []
-  for (const { file, added } of inDir.filter((c) => tests.has(c.file))) picked.set(file, { added })
   for (const { file } of inDir.filter((c) => !tests.has(c.file))) {
     const users = [...tests].filter(([, text]) => names(text, file)).map(([name]) => name)
     if (!users.length) continue
     if (users.length > OWN_HELPER) leftOut.push({ file, why: `a helper ${users.length} tests share: the whole suite checks it` })
-    else for (const user of users) if (!picked.has(user)) picked.set(user, { added: false })
+    else for (const user of users) if (!picked.has(user)) picked.set(user, false)
   }
   const run = []
   let weight = 0
-  for (const [file] of [...picked].sort(([a, x], [b, y]) => y.added - x.added || a.localeCompare(b))) {
+  for (const [file] of [...picked].sort(([a, aAdded], [b, bAdded]) => bAdded - aAdded || a.localeCompare(b))) {
     if (!NAME.test(file)) throw new Error(`${suite.dir}/${JSON.stringify(file)}: name a test with letters, digits, - and _ only, so CI can pass it to the runner.`)
     const why = suite.skip(tests.get(file))
     const own = suite.weight(tests.get(file))
@@ -79,7 +79,7 @@ export function pick(suite, changed, tests) {
 
 /** Whether a test's text names the helper `file` (an import may leave its extension out). */
 function names(text, file) {
-  const stem = basename(file).replace(/\.(ts|tsx)$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const stem = basename(file).replace(/\.tsx?$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return new RegExp(`(^|[^\\w.-])${stem}(?![\\w-])`, 'm').test(text)
 }
 

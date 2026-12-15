@@ -472,7 +472,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn session_update(seq: u64, session: &str, update: Value) -> Value {
+    fn session_update(seq: u64, session: &str, update: &Value) -> Value {
         let line = json!({"jsonrpc": "2.0", "method": "session/update",
             "params": {"sessionId": session, "update": update}});
         json!({"t": "line", "seq": seq, "line": line.to_string()})
@@ -482,25 +482,25 @@ mod tests {
     fn task_update(seq: u64, session: &str, event: &str, field: &str, value: &str) -> Value {
         let mut update = json!({"sessionUpdate": event, "asyncTaskId": "reply"});
         update[field] = value.into();
-        session_update(seq, session, update)
+        session_update(seq, session, &update)
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn an_exited_legacy_shim_replays_its_reply_before_a_queued_send() {
-        final_reply_before_send(true, true).await;
+        Box::pin(final_reply_before_send(true, true)).await;
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn an_explicit_replay_prefix_applies_its_reply_before_a_queued_send() {
-        final_reply_before_send(false, true).await;
+        Box::pin(final_reply_before_send(false, true)).await;
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn an_exited_legacy_shim_replays_the_tasks_result_without_a_pending_report() {
-        final_reply_before_send(true, false).await;
+        Box::pin(final_reply_before_send(true, false)).await;
     }
 
     #[cfg(unix)]
@@ -551,7 +551,7 @@ mod tests {
                 session_update(
                     5,
                     SID,
-                    json!({"sessionUpdate": "agent_message_chunk",
+                    &json!({"sessionUpdate": "agent_message_chunk",
                 "content": {"type": "text", "text": FINAL}}),
                 ),
             )

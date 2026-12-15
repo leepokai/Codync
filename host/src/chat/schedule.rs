@@ -163,6 +163,13 @@ mod tests {
                 .collect()
         }
 
+        /// What the bot's own session was prompted with. A side question runs in the bot's folder with a
+        /// `<chat_snapshot>` prompt, so the fixture logs it alongside the bot's own prompts; it is not a turn
+        /// of the bot's own session.
+        fn own_prompts(&self) -> Vec<String> {
+            self.prompts().into_iter().filter(|p| !p.contains("Conversation so far")).collect()
+        }
+
         /// Runs the sweep until `condition`, generously but bounded (awaiting, so the runtime's tasks run).
         async fn until(&self, condition: impl Fn() -> bool) {
             for _ in 0..400 {
@@ -743,13 +750,15 @@ mod tests {
             notice.data["text"]
         );
         tokio::time::sleep(Duration::from_millis(400)).await;
-        assert_eq!(f.prompts().len(), 1, "the bot's own session only ever saw the live turn: {:?}", f.prompts());
-        assert!(!f.prompts().iter().any(|p| p.contains("what did you find")), "{:?}", f.prompts());
+        let own = f.own_prompts();
+        assert_eq!(own.len(), 1, "the bot's own session only ever saw the live turn: {own:?}");
+        assert!(!own.iter().any(|p| p.contains("what did you find")), "{own:?}");
         f.close().await;
     }
 
-    /// A message edited into `/plan` while it waits opens a plan thread. It leaves the live queue instead of
-    /// becoming the bot's next turn, which would run the command with the bot's own tools.
+    /// A message edited into `/plan` while it waits goes to the plan command path. It leaves the live queue
+    /// instead of becoming the bot's next turn, which would run the command with the bot's own tools. The unit
+    /// test host has no OS sandbox, so the plan thread itself reports why it didn't open.
     #[tokio::test]
     async fn a_waiting_message_edited_into_plan_is_not_a_turn_of_the_bot() {
         let f = Fixture::new();
@@ -764,14 +773,19 @@ mod tests {
         let edited = f.hub.store.entry(&waiting.id).unwrap();
         assert_eq!(edited.data["plan"], true, "the edit made it a plan command");
         assert_eq!(edited.data["status"], "sent", "a plan command is handed on, not left queued for the bot");
-        let notice = f.notice().await.expect("opening the plan thread is said in the chat");
+        let notice = f.notice().await.expect("the plan command's outcome is said in the chat");
         let said = notice.data["text"].as_str().unwrap_or_default();
-        assert!(said.contains("fix the login"), "the opened plan is this command: {said}");
+        assert!(
+            said.contains("fix the login")
+                || said.starts_with("The plan thread didn't open: Plan mode isn't available"),
+            "the plan command went to the plan handler: {said}"
+        );
         let root = PathBuf::from(f.hub.store.bot("b").unwrap().unwrap().config.cwd);
         std::fs::write(root.join("release"), "").unwrap();
         tokio::time::sleep(Duration::from_millis(400)).await;
-        assert_eq!(f.prompts().len(), 1, "the bot's own session only ever saw the live turn: {:?}", f.prompts());
-        assert!(!f.prompts().iter().any(|p| p.contains("fix the login")), "{:?}", f.prompts());
+        let own = f.own_prompts();
+        assert_eq!(own.len(), 1, "the bot's own session only ever saw the live turn: {own:?}");
+        assert!(!own.iter().any(|p| p.contains("fix the login")), "{own:?}");
         f.close().await;
     }
 
@@ -990,13 +1004,14 @@ mod tests {
             notice.data["text"]
         );
         f.hub.shutdown().await;
-        let prompts = f.prompts();
+        let own = f.own_prompts();
         let _ = std::fs::remove_dir_all(&f.dir);
-        assert!(prompts.is_empty(), "the bot's own session never sees it: {prompts:?}");
+        assert!(own.is_empty(), "the bot's own session never sees it: {own:?}");
     }
 
-    /// A `/plan` command held for later opens a plan thread when it fires. It is not queued as a turn of the
-    /// bot's own, and the command text never reaches that session.
+    /// A `/plan` command held for later goes to the plan command path when it fires. It is not queued as a turn of
+    /// the bot's own, and the command text never reaches that session. The unit test host has no OS sandbox, so
+    /// the plan thread itself reports why it didn't open.
     #[tokio::test]
     async fn a_scheduled_plan_command_is_not_a_turn_of_the_bot() {
         let f = Fixture::new();
@@ -1006,13 +1021,17 @@ mod tests {
         let fired = f.hub.store.entry(&e.id).unwrap();
         assert_eq!(fired.data["plan"], true);
         assert!(fired.data["notBefore"].is_null(), "a fired plan command is no longer waiting on a clock");
-        let notice = f.notice().await.expect("opening the plan thread is said in the chat");
+        let notice = f.notice().await.expect("the plan command's outcome is said in the chat");
         let said = notice.data["text"].as_str().unwrap_or_default();
-        assert!(said.contains("fix the login"), "the opened plan is this command: {said}");
+        assert!(
+            said.contains("fix the login")
+                || said.starts_with("The plan thread didn't open: Plan mode isn't available"),
+            "the plan command went to the plan handler: {said}"
+        );
         f.hub.shutdown().await;
-        let prompts = f.prompts();
+        let own = f.own_prompts();
         let _ = std::fs::remove_dir_all(&f.dir);
-        assert!(prompts.is_empty(), "the bot's own session never sees the command: {prompts:?}");
+        assert!(own.is_empty(), "the bot's own session never sees the command: {own:?}");
     }
 
     /// A host that stops between the flip and the hand-on of a scheduled aside leaves the queued outbox row: the
@@ -1039,9 +1058,9 @@ mod tests {
         // One answer, not one per start: the row is no longer the outbox's.
         assert!(f.hub.store.scheduled_dispatched().unwrap().is_empty());
         f.hub.shutdown().await;
-        let prompts = f.prompts();
+        let own = f.own_prompts();
         let _ = std::fs::remove_dir_all(&f.dir);
-        assert!(prompts.is_empty(), "the bot's own session never sees it: {prompts:?}");
+        assert!(own.is_empty(), "the bot's own session never sees it: {own:?}");
     }
 
     /// A reaction after the flip bumps the revision before the aside is marked sent. The mark still lands,
@@ -1113,9 +1132,10 @@ mod tests {
         assert_eq!(fired.data["side"], true, "the edit made it an aside");
         assert_eq!(fired.data["status"], "sent");
         f.hub.shutdown().await;
-        let prompts = f.prompts();
+        let own = f.own_prompts();
         let _ = std::fs::remove_dir_all(&f.dir);
-        assert_eq!(prompts.len(), 1, "only the ordinary message reached the bot: {prompts:?}");
+        assert_eq!(own.len(), 1, "only the ordinary message reached the bot: {own:?}");
+        assert!(own[0].contains("an ordinary message now"), "{own:?}");
     }
 
     /// The due query: only due entries, soonest first.

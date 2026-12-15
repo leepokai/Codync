@@ -372,7 +372,8 @@ All additions; `minApp` doesn't move.
 
 ## Known limits
 
-- No plan mode on Windows yet, nor on Linux without bubblewrap or Landlock 3, nor for the agents on the gaps list.
+- No plan mode on Windows while the host runs outside the signed-in session (a service, SSH), nor on Linux without
+  bubblewrap or Landlock 3, nor for the agents on the gaps list.
 - The sandbox limits files, not what the agent can reach: loopback servers, Unix sockets and the network stay open
   ([codync-sandbox](codync-sandbox.md)).
 - A git copy has no untracked files.

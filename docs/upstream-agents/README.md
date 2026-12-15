@@ -45,6 +45,7 @@ qwen-code 0.26.5.
 | oh-my-pi | [oh-my-pi.md](oh-my-pi.md) |
 | OpenCode | [opencode.md](opencode.md) |
 | Qwen Code | [qwen-code.md](qwen-code.md) |
+| siGit Code | [sigit.md](sigit.md) |
 | Gaps in ACP itself, covered for every agent | [acp-protocol.md](acp-protocol.md) |
 
 ## Rules

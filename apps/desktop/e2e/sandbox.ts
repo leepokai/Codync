@@ -520,6 +520,17 @@ export async function animationsDone(locator: Locator) {
   })
 }
 
+/** Saves the part of `target` the window shows as a PNG at `path`. Use it, never `locator.screenshot()`: for an element that
+ * doesn't fit the window Chromium lays the whole page out at that element's size first, and a capture that then gets no
+ * frame leaves the app at that size for every spec after it. */
+export async function shoot(target: Locator, path?: string) {
+  await target.scrollIntoViewIfNeeded()
+  const box = await target.boundingBox()
+  if (!box) throw new Error('Nothing to shoot: the element is not on the page.')
+  const page = target.page()
+  await page.screenshot({ path, clip: box })
+}
+
 /** Emulates a `width` × `height` window (layout only, not the OS window's bounds), then waits two painted frames for the
     app's resize observers to re-render. Clear it with `Emulation.clearDeviceMetricsOverride` when the spec ends. */
 export async function setViewport(cdp: CDPSession, width: number, height: number) {

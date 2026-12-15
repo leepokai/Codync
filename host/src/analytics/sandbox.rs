@@ -14,7 +14,9 @@ pub fn sandbox_started(hub: &Hub, profile: Profile, agent: &str) {
         Support::Partial(_) => "partial",
         Support::Unsupported(_) => "unsupported",
     };
-    let p = json!({"kind": profile.kind(), "agent": agent, "backend": codync_sandbox::backend().as_str(), "support": support});
+    // Whether the user's runtime folder (its session services) is out of the sandbox's reach: `none` where there is none.
+    let runtime = if crate::sandbox::runtime_dirs().is_empty() { "none" } else { "hidden" };
+    let p = json!({"kind": profile.kind(), "agent": agent, "backend": codync_sandbox::backend().as_str(), "support": support, "runtime": runtime});
     capture(hub, Event::SandboxStarted, p.as_object().cloned().unwrap_or_default());
 }
 

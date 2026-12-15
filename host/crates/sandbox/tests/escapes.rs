@@ -694,3 +694,25 @@ fn host_names_resolve_with_the_network_on() {
     let (ok, out, _) = run(&f.policy().network(Network::On), &f.project, script);
     assert!(ok, "network on: {out}");
 }
+
+/// The user's session services stay out of reach once their runtime folder is hidden, as the host's policy hides it.
+#[cfg(target_os = "linux")]
+#[test]
+fn session_services_are_out_of_reach_once_their_folder_is_hidden() {
+    if !usable() || codync_sandbox::backend() == codync_sandbox::Backend::Landlock {
+        return;
+    }
+    let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|dir| dir.join("bus").exists())
+    else {
+        eprintln!("skipped: no session bus");
+        return;
+    };
+    let f = Fixture::new("session-bus");
+    let script = "busctl --user list";
+    if !run(&f.policy(), &f.project, script).0 {
+        eprintln!("skipped: busctl can't reach the session bus here");
+        return;
+    }
+    let (ok, out, _) = run(&f.policy().hide(&runtime), &f.project, script);
+    assert!(!ok, "reached the session bus: {out}");
+}

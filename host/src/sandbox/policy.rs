@@ -15,9 +15,8 @@ use std::path::{Path, PathBuf};
 const DAEMON_SOCKETS: &[&str] =
     &["/var/run/docker.sock", "/run/docker.sock", "/run/containerd/containerd.sock", "/run/podman/podman.sock"];
 
-/// The same under the home, and in the user's runtime folder (`XDG_RUNTIME_DIR`).
+/// The same under the home.
 const HOME_DAEMON_SOCKETS: &[&str] = &[".colima", ".orbstack/run", ".lima"];
-const RUNTIME_DAEMON_SOCKETS: &[&str] = &["docker.sock", "podman", "containerd"];
 
 /// Credentials no sandboxed agent reads, under the home.
 const CREDENTIALS: &[&str] = &[
@@ -101,6 +100,25 @@ fn shell_rc(home: &Path, documents: Option<PathBuf>, zdotdir: Option<std::ffi::O
     files
 }
 
+/// The user's runtime folders, hidden whole: their sockets are the session's services (its bus, keyrings, agents,
+/// container daemons), which no sandboxed agent needs. `XDG_RUNTIME_DIR`, and on Linux `/run/user/<uid>` where a
+/// service manager left it unset; only those that exist, since bubblewrap covers a missing one's parent (`/run`, with
+/// the resolver's files).
+pub(crate) fn runtime_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> =
+        std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).into_iter().collect();
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: getuid only reads this process's user.
+        let run = PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() }));
+        if !dirs.contains(&run) {
+            dirs.push(run);
+        }
+    }
+    dirs.retain(|dir| dir.is_dir());
+    dirs
+}
+
 /// In `.ssh`: what `ssh` and `git` read to check a host, never a key.
 const SSH_READABLE: &[&str] = &[".ssh/known_hosts", ".ssh/config"];
 
@@ -137,9 +155,7 @@ pub(crate) fn build(profile: Profile, cfg: &BotConfig, env: &[(String, String)],
     #[cfg(unix)]
     policy.hidden.extend(DAEMON_SOCKETS.iter().map(PathBuf::from));
     policy.hidden.extend(HOME_DAEMON_SOCKETS.iter().map(|p| home.join(p)));
-    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(PathBuf::from) {
-        policy.hidden.extend(RUNTIME_DAEMON_SOCKETS.iter().map(|p| runtime.join(p)));
-    }
+    policy.hidden.extend(runtime_dirs());
     policy.readable.extend(SSH_READABLE.iter().map(|p| home.join(p)));
     policy.readable.extend(DATA_READABLE.iter().map(|p| data.join(p)));
     if let Ok(exe) = std::env::current_exe() {
@@ -258,6 +274,12 @@ mod tests {
         assert!(!policy.hidden.contains(&home.join(".claude/.credentials.json")), "its own");
         #[cfg(unix)]
         assert!(policy.hidden.contains(&PathBuf::from("/var/run/docker.sock")), "a container daemon is root");
+        #[cfg(target_os = "linux")]
+        {
+            // SAFETY: getuid only reads this process's user.
+            let runtime = PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() }));
+            assert!(!runtime.is_dir() || policy.hidden.contains(&runtime), "the session's services stay out of reach");
+        }
         assert!(!policy.env.drops("ANTHROPIC_API_KEY".as_ref()), "its own sign-in stays");
         assert!(policy.env.drops("GITHUB_TOKEN".as_ref()));
     }

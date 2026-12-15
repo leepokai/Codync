@@ -291,13 +291,14 @@ extension BotStore {
     private func resetMirror() {
         iconsRevision = -1
         resetArtifacts()
-        composerDrafts = [:]
+        composerDrafts = composerDrafts.filter { composerDraftRecalls[$0.key] != nil }
         persistComposerDrafts()
-        removeComposerFiles { _ in true }
+        removeComposerFiles { composerDraftRecalls[$0] == nil }
         bots = [:]
         dropSyncedChatEntries()
         threadEntries = [:]
         threadRecallSends.removeAll()
+        recalledThreadWriteScopes.removeAll()
         resetThreadHistory()
         resetOlderThreads(forget: true)
         selection = nil
@@ -348,6 +349,7 @@ extension BotStore {
         if threadSendEvidence.values.contains(.history) { captureAnalytics(.threadSendHistoryObservationReset) }
         threadSendEvidence.removeAll()
         threadSendRemovals.removeAll()
+        checkedDraftRecalls.removeAll()
         threadHistoryRevision = 0
         threadHistoryEpoch += 1
         threadEntries = threadEntries.mapValues { $0.filter { $0.id.hasPrefix("local-") } }.filter { !$0.value.isEmpty }

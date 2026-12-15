@@ -1,0 +1,189 @@
+import CodyncKit
+import Foundation
+
+enum RecalledDraftBlock: Error, Equatable {
+    case unconfirmed
+    case alreadySent
+    case uploadFailed
+    case hostNeedsUpdate
+}
+
+enum RecalledDraftEvidence: Equatable {
+    case cleared(ThreadDraftStamp)
+    case delivered(ThreadDraftStamp)
+}
+
+struct RecalledDraftSubmission {
+    let link: ThreadWriteLink
+    let recalls: [ThreadDraftRecall]
+    let text: String
+    let fileIds: [UUID]
+}
+
+struct RecalledDraftWriteScope {
+    let source: ThreadDraftRecall
+    let stamp: ThreadDraftStamp
+}
+
+extension BotStore {
+    var acceptedDraftStamp: ThreadDraftStamp? {
+        guard live != nil, let stream = historyStream else { return nil }
+        return ThreadDraftStamp(stream: stream, epoch: threadHistoryEpoch)
+    }
+
+    func isCurrentDraftTarget(_ thread: WorkThread) -> Bool {
+        guard let bot = bots[thread.botId] else { return false }
+        let task = bot.work.first { $0.id == thread.taskId }
+            ?? (!olderThreads.stale ? olderThreads.task(thread.taskId, of: thread.botId) : nil)
+        return task?.thread == thread.threadId && task?.talk == true
+    }
+
+    func matchesRecallScope(_ recall: ThreadDraftRecall, thread: WorkThread) -> Bool {
+        recall.computerId == computer.id && recall.hostId == hostId && recall.thread == thread
+    }
+
+    func holdsRecalledWriteScope(_ scope: RecalledDraftWriteScope, thread: WorkThread) -> Bool {
+        acceptedDraftStamp == scope.stamp && matchesRecallScope(scope.source, thread: thread) && isCurrentDraftTarget(thread)
+    }
+
+    func rememberDraftRecall(_ recall: ThreadDraftRecall, verifiedOn stamp: ThreadDraftStamp?) {
+        let key = recall.thread.draftKey
+        if composerDraftRecalls[key]?.contains(recall) != true {
+            composerDraftRecalls[key, default: []].append(recall)
+            storage.composerDraftRecalls[computer.id] = composerDraftRecalls
+        }
+        checkedDraftRecalls[recall] = stamp.map(RecalledDraftEvidence.cleared)
+    }
+
+    func pruneEmptyDraftRecalls(_ key: String) {
+        guard composerDrafts[key] == nil, composerFiles[key] == nil, composerDraftRecalls[key] != nil else { return }
+        removeDraftRecalls { $0 == key }
+    }
+
+    func removeDraftRecalls(where gone: (String) -> Bool) {
+        let keys = composerDraftRecalls.keys.filter(gone)
+        guard !keys.isEmpty else { return }
+        for key in keys {
+            for recall in composerDraftRecalls.removeValue(forKey: key) ?? [] { checkedDraftRecalls[recall] = nil }
+        }
+        storage.composerDraftRecalls[computer.id] = composerDraftRecalls.isEmpty ? nil : composerDraftRecalls
+    }
+
+    func submitRecalledDraft(_ text: String, files: [OutgoingFile], thread: WorkThread, recalls: [ThreadDraftRecall]) {
+        let key = thread.draftKey
+        guard !submittingThreadDrafts.contains(key) else { return }
+        guard let stamp = acceptedDraftStamp, isCurrentDraftTarget(thread),
+              recalls.allSatisfy({ matchesRecallScope($0, thread: thread) }) else {
+            return blockRecalledDraft(.unconfirmed)
+        }
+        submittingThreadDrafts.insert(key)
+        Task {
+            var transferred = false
+            defer { if !transferred { submittingThreadDrafts.remove(key) } }
+            do {
+                let link = try await readyForThreadWrite()
+                guard link.draftStamp == stamp else { throw RecalledDraftBlock.unconfirmed }
+                let draft = RecalledDraftSubmission(link: link, recalls: recalls, text: text, fileIds: files.map(\.id))
+                try requireCurrentDraft(draft, thread: thread)
+                guard !recalls.contains(where: { checkedDraftRecalls[$0] == .delivered(stamp) }) else {
+                    throw RecalledDraftBlock.alreadySent
+                }
+                let unchecked = recalls.filter { checkedDraftRecalls[$0] != .cleared(stamp) }
+                if !unchecked.isEmpty {
+                    var takenBack = false
+                    for recall in unchecked {
+                        do {
+                            if try await checkOriginalRecall(recall, draft: draft) { takenBack = true }
+                            checkedDraftRecalls[recall] = .cleared(stamp)
+                        } catch RecalledDraftBlock.alreadySent {
+                            checkedDraftRecalls[recall] = .delivered(stamp)
+                            throw RecalledDraftBlock.alreadySent
+                        }
+                    }
+                    if takenBack {
+                        captureAnalytics(.restoredThreadDraftDeliveryBlocked)
+                        lastError = L10n.tr("The original message was taken back again. Tap Send to send your edits.")
+                    } else {
+                        lastError = L10n.tr("Original message checked. Tap Send to send your edits.")
+                    }
+                    return
+                }
+                send(text, to: thread, files: files, recalledDraft: draft)
+                transferred = true
+            } catch {
+                blockRecalledDraft(error as? RecalledDraftBlock ?? .unconfirmed)
+            }
+        }
+    }
+
+    func requireCurrentDraft(_ draft: RecalledDraftSubmission, thread: WorkThread) throws {
+        let key = thread.draftKey
+        guard acceptedDraftStamp == draft.link.draftStamp, historyLinkGeneration == draft.link.generation,
+              isCurrentDraftTarget(thread), composerDraftRecalls[key] == draft.recalls,
+              draft.recalls.allSatisfy({ matchesRecallScope($0, thread: thread) }),
+              composerDraft(for: key) == draft.text, composerFiles(for: key).map(\.id) == draft.fileIds else {
+            throw RecalledDraftBlock.unconfirmed
+        }
+    }
+
+    func blockRecalledDraft(_ reason: RecalledDraftBlock) {
+        guard !retired else { return }
+        if reason == .unconfirmed || reason == .alreadySent { captureAnalytics(.restoredThreadDraftDeliveryBlocked) }
+        lastError = switch reason {
+        case .unconfirmed: L10n.tr("Couldn't confirm the original message. Your draft was kept.")
+        case .alreadySent: L10n.tr("The original message was already sent. Your draft was kept.")
+        case .uploadFailed: L10n.tr("Couldn't send the files. Your draft was kept.")
+        case .hostNeedsUpdate: L10n.tr(UpdateNeededText.how(os: hello?.os, cloud: cloudHosting != nil))
+        }
+    }
+
+    private func checkOriginalRecall(_ recall: ThreadDraftRecall, draft: RecalledDraftSubmission) async throws -> Bool {
+        let thread = recall.thread
+        try requireCurrentDraft(draft, thread: thread)
+        guard recall.seq > 0, recall.seq < Int64.max, !recall.entryId.isEmpty else { throw RecalledDraftBlock.unconfirmed }
+        let known = recalledMirrorRow(recall)
+        let rows = try await draft.link.client.history(botId: thread.threadId, beforeSeq: recall.seq + 1, limit: 1,
+                                                       threadWriteLink: draft.link.generation)
+        try requireCurrentDraft(draft, thread: thread)
+        guard known == recalledMirrorRow(recall), rows.count <= 1 else { throw RecalledDraftBlock.unconfirmed }
+        if let row = rows.first, row.botId != thread.threadId || row.id.isEmpty || row.seq <= 0 || row.seq > recall.seq {
+            throw RecalledDraftBlock.unconfirmed
+        }
+        guard let row = rows.first, row.id == recall.entryId else {
+            if let known, known.id == recall.entryId, known.data.removed != true { throw RecalledDraftBlock.unconfirmed }
+            return false
+        }
+        guard row.seq == recall.seq, row.kind == "user", !row.isToldToThread, !threadEntryWasRemoved(row),
+              known.map({ $0.rev < row.rev || ($0.id == row.id && $0.data.status == row.data.status
+                                              && $0.data.removed == row.data.removed) }) != false else {
+            throw RecalledDraftBlock.unconfirmed
+        }
+        threadHistoryRevision = max(threadHistoryRevision, row.rev)
+        if row.data.removed == true { return false }
+        switch row.data.status {
+        case "queued":
+            try await takeBackOriginalRecall(recall, draft: draft)
+            return true
+        case nil, "sent", "completed":
+            throw RecalledDraftBlock.alreadySent
+        default:
+            throw RecalledDraftBlock.unconfirmed
+        }
+    }
+
+    private func recalledMirrorRow(_ recall: ThreadDraftRecall) -> Entry? {
+        threadEntries[recall.thread.threadId]?.filter { $0.id == recall.entryId || $0.seq == recall.seq }.max { $0.rev < $1.rev }
+    }
+
+    private func takeBackOriginalRecall(_ recall: ThreadDraftRecall, draft: RecalledDraftSubmission) async throws {
+        let thread = recall.thread
+        guard answering[recall.entryId] == nil else { throw RecalledDraftBlock.unconfirmed }
+        Motion.animate { answering[recall.entryId] = "edit" }
+        defer { Motion.animate { answering[recall.entryId] = nil } }
+        let answer = try await draft.link.client.recallQueued(botId: thread.botId, entryId: recall.entryId, taskId: thread.taskId,
+                                                              draftMerged: true, threadWriteLink: draft.link.generation)
+        try requireCurrentDraft(draft, thread: thread)
+        if answer.refused == .sent { throw RecalledDraftBlock.alreadySent }
+        guard answer.refused == nil, answer.hasPayload else { throw RecalledDraftBlock.unconfirmed }
+    }
+}

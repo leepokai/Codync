@@ -215,25 +215,35 @@ extension BotStore {
     /// buttons wait meanwhile. Only this device's box gets it.
     public func recallQueued(_ entry: Entry, in thread: WorkThread? = nil) {
         guard !retired, answering[entry.id] == nil else { return }
-        if let thread, entry.botId != thread.threadId { return }
         let key = thread?.draftKey ?? entry.botId
+        let source: ThreadDraftRecall?
+        if let thread {
+            guard entry.botId == thread.threadId, entry.isQueued, !entry.isToldToThread,
+                  !entry.id.isEmpty, entry.seq > 0, entry.seq < Int64.max, let hostId,
+                  !submittingThreadDrafts.contains(key),
+                  (composerDraftRecalls[key] ?? []).allSatisfy({ matchesRecallScope($0, thread: thread) }) else { return }
+            source = ThreadDraftRecall(computerId: computer.id, hostId: hostId, thread: thread, entryId: entry.id, seq: entry.seq)
+        } else {
+            source = nil
+        }
         let merged = !composerDraft(for: key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !composerFiles(for: key).isEmpty
         let hold = thread == nil ? nil : holdThreadSendForRecall(entry)
         let nonce = hold?.nonce
         let epoch = threadHistoryEpoch
-        let originHost = hostId
         // Never replayed after a reconnect: the host took it out once, and a second ask answers `gone`.
         answer(entry, "edit", replay: false) { client in
             let back: RecallAnswer
             let reconnected: Bool
-            if let thread {
+            let verifiedOn: ThreadDraftStamp?
+            if let source {
+                let thread = source.thread
                 @MainActor func checkMirror() throws {
-                    guard !self.retired, originHost != nil, self.hostId == originHost,
+                    guard !self.retired, self.matchesRecallScope(source, thread: thread),
                           self.threadHistoryEpoch == epoch else { throw HostError.unreachable }
                 }
                 @MainActor func checkTarget() throws {
-                    guard self.bots[thread.botId] != nil else { throw HostError.unreachable }
-                    if let task = self.task(thread.taskId, of: thread.botId), task.thread != thread.threadId {
+                    guard self.isCurrentDraftTarget(thread),
+                          (self.composerDraftRecalls[key] ?? []).allSatisfy({ self.matchesRecallScope($0, thread: thread) }) else {
                         throw HostError.unreachable
                     }
                 }
@@ -248,9 +258,11 @@ extension BotStore {
                 try checkMirror()
                 try checkTarget()
                 reconnected = current.stream != link.stream
+                verifiedOn = reconnected ? nil : current.draftStamp
             } else {
                 back = try await client.recallQueued(botId: entry.botId, entryId: entry.id, draftMerged: merged)
                 reconnected = false
+                verifiedOn = nil
             }
             guard !self.retired else { return }
             let local = nonce.flatMap { self.localThreadSend($0, thread: entry.botId) }
@@ -260,16 +272,24 @@ extension BotStore {
                 self.lastError = refused.message
                 return
             }
-            var files = back.files(cached: Self.cachedAttachment)
-            if let local, let nonce {
-                files = try self.threadRecallFiles(files, text: back.text, local: local, nonce: nonce)
+            if source != nil, !back.hasPayload {
+                throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Incomplete recalled draft"))
             }
-            // What was pasted stays marked; the recalled words themselves are the user's own.
-            let pasted = self.composerPasted[key] ?? []
-            self.setComposerDraft(refill(back.text, keeping: self.composerDraft(for: key)), for: key)
-            self.composerPasted[key] = pasted + back.pasted
-            // Before the files already in the box, as its words go before the draft.
-            self.addComposerFiles(files, for: key, first: true)
+            let alreadyInDraft = source.map { self.composerDraftRecalls[key]?.contains($0) == true } ?? false
+            if !alreadyInDraft {
+                var files = back.files(cached: Self.cachedAttachment)
+                if let local, let nonce {
+                    files = try self.threadRecallFiles(files, text: back.text, local: local, nonce: nonce)
+                }
+                if let source { self.rememberDraftRecall(source, verifiedOn: verifiedOn) }
+                // What was pasted stays marked; the recalled words themselves are the user's own.
+                let pasted = self.composerPasted[key] ?? []
+                self.addComposerFiles(files, for: key, first: true)
+                self.setComposerDraft(refill(back.text, keeping: self.composerDraft(for: key)), for: key)
+                self.composerPasted[key] = pasted + back.pasted
+            } else if let source {
+                self.rememberDraftRecall(source, verifiedOn: verifiedOn)
+            }
             Motion.animate { self.lastRecall = Recall(draftKey: key, reply: thread == nil ? back.replyTo : nil) }
             if let local, let nonce {
                 self.settleThreadRecall(local, nonce: nonce, entryId: entry.id)

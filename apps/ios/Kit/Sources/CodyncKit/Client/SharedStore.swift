@@ -49,7 +49,8 @@ public enum SharedStore {
             self.suite = suite
         }
 
-        fileprivate static let names = ["computers", "bots", "usage", "lastComputerId", "composerDrafts", "composerDraftFiles", "computerOrder", "shortcutLeadComputer",
+        fileprivate static let names = ["computers", "bots", "usage", "lastComputerId", "composerDrafts", "composerDraftFiles",
+                                        "composerDraftRecalls", "computerOrder", "shortcutLeadComputer",
                                         "shareRecipients"]
         /// One key per computer (`pushedWaiting.<id>`), so the app and the notification extension never write over
         /// each other's: each sets or removes only its own.
@@ -106,6 +107,10 @@ public enum SharedStore {
             get { read([ComputerID: [String: [SavedDraftFile]]].self, "composerDraftFiles") ?? [:] }
             nonmutating set { write(newValue, "composerDraftFiles") }
         }
+        public var composerDraftRecalls: [ComputerID: [String: [ThreadDraftRecall]]] {
+            get { read([ComputerID: [String: [ThreadDraftRecall]]].self, "composerDraftRecalls") ?? [:] }
+            nonmutating set { write(newValue, "composerDraftRecalls") }
+        }
 
         /// Where the copies of a computer's draft files are: in the caches, which iOS may empty when space runs short
         /// (the draft then comes back without them).
@@ -114,9 +119,13 @@ public enum SharedStore {
         }
         fileprivate static var draftFilesRoot: URL { URL.cachesDirectory.appending(path: "codync-draft-files") }
 
-        /// A forgotten computer's draft files, references and copies.
-        public func eraseDraftFiles(_ computer: ComputerID) {
+        /// A forgotten computer's draft files and edits tied to its Host.
+        public func eraseDrafts(_ computer: ComputerID) {
+            if let recalls = composerDraftRecalls[computer] {
+                composerDrafts[computer] = composerDrafts[computer]?.filter { recalls[$0.key] == nil }
+            }
             composerDraftFiles[computer] = nil
+            composerDraftRecalls[computer] = nil
             try? FileManager.default.removeItem(at: draftFilesFolder(computer))
         }
 

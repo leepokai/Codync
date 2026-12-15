@@ -17,6 +17,13 @@ struct ThreadWriteLink {
     let stream: UUID
     let epoch: Int
     let generation: Int?
+
+    var draftStamp: ThreadDraftStamp { ThreadDraftStamp(stream: stream, epoch: epoch) }
+}
+
+struct ThreadDraftStamp: Equatable {
+    let stream: UUID
+    let epoch: Int
 }
 
 private enum ThreadDelivery {
@@ -111,6 +118,7 @@ extension BotStore {
         if let nonce = local, id == Entry.localId(nonce) {
             threadSendEvidence[nonce] = nil
             threadRecallSends[nonce] = nil
+            recalledThreadWriteScopes[nonce] = nil
             if threadEntries[thread]?.contains(where: { $0.id.hasPrefix("local-") }) != true {
                 threadSendRemovals[thread] = nil
             }
@@ -127,7 +135,8 @@ extension BotStore {
 
     /// A message for a task's thread, with its files as in the chat: in its transcript at once, then as the computer
     /// holds it (waiting behind the thread's turn, or starting one). A refusal leaves it failed and says why.
-    func send(_ text: String, to thread: WorkThread, files: [OutgoingFile] = [], nonce: String = UUID().uuidString) {
+    func send(_ text: String, to thread: WorkThread, files: [OutgoingFile] = [], nonce: String = UUID().uuidString,
+              recalledDraft: RecalledDraftSubmission? = nil) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !files.isEmpty, !retired else { return }
         var data = EntryData(text: trimmed, clientNonce: nonce)
@@ -137,22 +146,26 @@ extension BotStore {
         }
         let local = Entry(id: Entry.localId(nonce), seq: .max, botId: thread.threadId, rev: 0, kind: "user", turn: 0,
                           data: data, createdAt: Int64(Date.now.timeIntervalSince1970 * 1000), updatedAt: 0)
-        deliver(local, to: thread, nonce: nonce, delivery: .new)
+        deliver(local, to: thread, nonce: nonce, delivery: .new, recalledDraft: recalledDraft)
     }
 
-    private func deliver(_ entry: Entry, to thread: WorkThread, nonce: String, delivery: ThreadDelivery) {
+    private func deliver(_ entry: Entry, to thread: WorkThread, nonce: String, delivery: ThreadDelivery,
+                         recalledDraft: RecalledDraftSubmission? = nil) {
         lastSentNonce = nonce
         let startingEpoch = threadHistoryEpoch
         var local = entry
         local.data.status = "sending"
         putThreadEntry(local, thread: thread.threadId)
         Task {
+            defer { if recalledDraft != nil { submittingThreadDrafts.remove(thread.draftKey) } }
             var nonce = nonce
             var epoch = startingEpoch
             var replaced: Entry?
             do {
                 let e: Entry
-                if delivery == .checkRemoval {
+                if let recalledDraft {
+                    e = try await sendRecalledThreadEntry(local, to: thread, nonce: nonce, draft: recalledDraft)
+                } else if delivery == .checkRemoval {
                     let link = try await readyForThreadWrite()
                     epoch = link.epoch
                     let ids = try await uploadOutgoing(nonce, botId: thread.botId, taskId: thread.taskId,
@@ -189,6 +202,11 @@ extension BotStore {
                     else if removed { captureAnalytics(.threadSendReplySupersededByRemoval) }
                 }
             } catch {
+                if recalledDraft != nil, let blocked = error as? RecalledDraftBlock {
+                    discard(local, in: thread)
+                    blockRecalledDraft(blocked)
+                    return
+                }
                 if error is ThreadWriteLinkChanged, let replaced, let oldNonce = replaced.data.clientNonce, holdsThreadSend(local) {
                     local = replaceThreadNonce(local, with: oldNonce)
                     nonce = oldNonce
@@ -199,6 +217,10 @@ extension BotStore {
                 guard holdsThreadSend(local), !confirmLiveThreadReceipt(local, nonce: nonce) else { return }
                 failThreadSend(local)
                 guard epoch == threadHistoryEpoch, threadRecallSends[nonce] == nil else { return }
+                if recalledThreadWriteScopes[nonce] != nil, error is RecalledDraftBlock || error is ThreadWriteLinkChanged {
+                    blockRecalledWriteRetry()
+                    return
+                }
                 if error is ThreadWriteLinkChanged { return }
                 switch error as? HostError {
                 case .http(404, "unknown method"):
@@ -209,6 +231,46 @@ extension BotStore {
                 }
             }
         }
+    }
+
+    private func sendRecalledThreadEntry(_ entry: Entry, to thread: WorkThread, nonce: String,
+                                        draft: RecalledDraftSubmission) async throws -> Entry {
+        try requireCurrentDraft(draft, thread: thread)
+        let link = draft.link
+        let ids: [String]?
+        do {
+            ids = try await uploadOutgoing(nonce, botId: thread.botId, taskId: thread.taskId, expectedThreadId: thread.threadId,
+                                           guarded: true, threadWriteLink: link.generation, with: link.client)
+        } catch HostError.http(404, "unknown method") {
+            throw RecalledDraftBlock.hostNeedsUpdate
+        } catch {
+            if error is ThreadWriteLinkChanged { throw RecalledDraftBlock.unconfirmed }
+            throw RecalledDraftBlock.uploadFailed
+        }
+        try requireCurrentDraft(draft, thread: thread)
+        guard holdsThreadSend(entry), let source = draft.recalls.first else { throw RecalledDraftBlock.unconfirmed }
+        recalledThreadWriteScopes[nonce] = RecalledDraftWriteScope(source: source, stamp: link.draftStamp)
+        do {
+            let sent = try await link.client.send(botId: thread.botId, text: entry.data.text ?? "", clientNonce: nonce,
+                                                  attachments: ids, taskId: thread.taskId, expectedThreadId: thread.threadId,
+                                                  guarded: true, threadWriteLink: link.generation)
+            finishRecalledDraftSubmission(draft, thread: thread)
+            return sent
+        } catch is ThreadWriteLinkChanged {
+            throw RecalledDraftBlock.unconfirmed
+        } catch HostError.http(404, "unknown method") {
+            throw RecalledDraftBlock.hostNeedsUpdate
+        } catch HostError.http(_, _) {
+            throw RecalledDraftBlock.unconfirmed
+        } catch {
+            finishRecalledDraftSubmission(draft, thread: thread)
+            throw error
+        }
+    }
+
+    private func finishRecalledDraftSubmission(_ draft: RecalledDraftSubmission, thread: WorkThread) {
+        // Once attempted, the existing thread outbox owns an uncertain write and its nonce.
+        if (try? requireCurrentDraft(draft, thread: thread)) != nil { clearComposerDraft(thread.draftKey) }
     }
 
     func readyForThreadWrite() async throws -> ThreadWriteLink {
@@ -232,19 +294,23 @@ extension BotStore {
 
     private func sendThreadEntry(_ entry: Entry, to thread: WorkThread, nonce: String, epoch: Int, retry: Bool) async throws -> Entry {
         var guardNextAttempt = retry
+        let scope = recalledThreadWriteScopes[nonce]
         return try await withLink(replay: true) { client in
+            if let scope, !self.holdsRecalledWriteScope(scope, thread: thread) { throw RecalledDraftBlock.unconfirmed }
             guard epoch == self.threadHistoryEpoch, self.holdsThreadSend(entry), self.threadRecallSends[nonce] == nil else {
                 throw CancellationError()
             }
+            let link = scope == nil ? nil : self.historyLinkGeneration
             let guarded = guardNextAttempt
             guardNextAttempt = true
             let ids = try await self.uploadOutgoing(nonce, botId: thread.botId, taskId: thread.taskId,
-                                                    expectedThreadId: thread.threadId, guarded: guarded, with: client)
+                                                    expectedThreadId: thread.threadId, guarded: guarded, threadWriteLink: link, with: client)
+            if let scope, !self.holdsRecalledWriteScope(scope, thread: thread) { throw RecalledDraftBlock.unconfirmed }
             guard epoch == self.threadHistoryEpoch, self.holdsThreadSend(entry), self.threadRecallSends[nonce] == nil else {
                 throw CancellationError()
             }
             return try await client.send(botId: thread.botId, text: entry.data.text ?? "", clientNonce: nonce, attachments: ids,
-                                         taskId: thread.taskId, expectedThreadId: thread.threadId, guarded: guarded)
+                                         taskId: thread.taskId, expectedThreadId: thread.threadId, guarded: guarded, threadWriteLink: link)
         }
     }
 
@@ -332,7 +398,16 @@ extension BotStore {
         }
         var destination = thread
         destination.threadId = held.botId
+        if let scope = recalledThreadWriteScopes[nonce],
+           !holdsRecalledWriteScope(scope, thread: destination) || threadSendEvidence[nonce] == .removed {
+            return blockRecalledWriteRetry()
+        }
         deliver(held, to: destination, nonce: nonce, delivery: threadSendEvidence[nonce] == .removed ? .checkRemoval : .retry)
+    }
+
+    private func blockRecalledWriteRetry() {
+        captureAnalytics(.restoredThreadDraftDeliveryBlocked)
+        lastError = L10n.tr("Couldn't confirm the original message. Your failed message was kept.")
     }
 
     /// Whether this computer starts a thread the user asks for; false before hello or on older hosts.

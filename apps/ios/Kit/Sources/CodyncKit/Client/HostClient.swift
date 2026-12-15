@@ -250,10 +250,10 @@ public extension HostClient {
         return try await transport.call("joinAccount", body: try Self.encoder.encode(body), timeout: 120)
     }
 
-    func history(botId: String, beforeSeq: Int64, limit: Int = 100) async throws -> [Entry] {
+    func history(botId: String, beforeSeq: Int64, limit: Int = 100, threadWriteLink: Int? = nil) async throws -> [Entry] {
         struct Body: Encodable { var botId: String; var beforeSeq: Int64; var limit: Int }
         struct Res: Decodable { var entries: [Entry] }
-        let res: Res = try await call("history", Body(botId: botId, beforeSeq: beforeSeq, limit: limit))
+        let res: Res = try await threadWrite("history", Body(botId: botId, beforeSeq: beforeSeq, limit: limit), link: threadWriteLink)
         return res.entries
     }
 

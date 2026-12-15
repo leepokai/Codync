@@ -2,7 +2,7 @@ import Foundation
 
 /// A task's thread as a message is addressed to it: the bot and its task (what the host is told), and the id of
 /// the thread, whose transcript holds its entries. The rules here read the same on Android and the desktop.
-public struct WorkThread: Hashable, Sendable {
+public struct WorkThread: Codable, Hashable, Sendable {
     public var botId: String
     public var taskId: String
     public var threadId: String

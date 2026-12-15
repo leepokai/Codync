@@ -91,6 +91,7 @@ public final class BotStore {
     @ObservationIgnored var threadHistoryRevision: Int64 = 0
     @ObservationIgnored var threadSendEvidence: [String: ThreadSendEvidence] = [:]
     @ObservationIgnored var threadRecallSends: [String: ThreadRecallSend] = [:]
+    @ObservationIgnored var recalledThreadWriteScopes: [String: RecalledDraftWriteScope] = [:]
     // Thread removals outlive the transcript while there are sends to settle.
     @ObservationIgnored var threadSendRemovals: [String: [String: Int64]] = [:]
     /// Ended threads older than the bots' `work` carries, as far as the Threads list paged them (`BotStore+OlderThreads`).
@@ -130,6 +131,9 @@ public final class BotStore {
     /// Bots whose older history has been fully paged in.
     public internal(set) var historyComplete: Set<String> = []
     var composerDrafts: [String: String] = [:]
+    @ObservationIgnored var composerDraftRecalls: [String: [ThreadDraftRecall]] = [:]
+    @ObservationIgnored var checkedDraftRecalls: [ThreadDraftRecall: RecalledDraftEvidence] = [:]
+    @ObservationIgnored var submittingThreadDrafts: Set<String> = []
     /// Files going out with each draft's next message (`BotStore+DraftFiles`).
     var composerFiles: [String: [OutgoingFile]] = [:]
     /// What was pasted into each draft, sent along so memory never takes it as the user's own words.
@@ -248,6 +252,7 @@ public final class BotStore {
         makeTransport = transport
         usage = storage.usage[computer.id] ?? Usage()
         composerDrafts = Self.chatDrafts(storage.composerDrafts[computer.id] ?? [:])
+        composerDraftRecalls = storage.composerDraftRecalls[computer.id] ?? [:]
         restoreComposerFiles()
         loadCache()
     }

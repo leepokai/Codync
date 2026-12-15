@@ -18,6 +18,7 @@ extension BotStore {
         }
         composerDrafts[botId] = text.isEmpty ? nil : text
         persistComposerDrafts()
+        pruneEmptyDraftRecalls(botId)
     }
 
     /// Drafts saved before 2.20.1 were keyed `["<bot>",null]`; a thread's (`["<bot>","<root>"]`) is dropped.
@@ -37,10 +38,14 @@ extension BotStore {
 
     /// The chat's draft, and the drafts of its artifacts (`artifactDraftKey`) and threads, files included.
     func removeComposerDrafts(for botId: String) {
-        let gone = { (key: String) in key == botId || key.hasPrefix("\(botId)/") }
+        let gone = { (key: String) in
+            (key == botId || key.hasPrefix("\(botId)/"))
+                && self.composerDraftRecalls[key]?.contains { $0.hostId != self.hostId || $0.computerId != self.computer.id } != true
+        }
         composerDrafts = composerDrafts.filter { !gone($0.key) }
         persistComposerDrafts()
         removeComposerFiles(where: gone)
+        removeDraftRecalls(where: gone)
     }
 
     /// An artifact viewer's message box keeps its own draft, apart from the chat's.
@@ -57,15 +62,27 @@ extension BotStore {
         let text = composerDraft(for: key)
         let files = composerFiles(for: key)
         guard !retired, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty else { return false }
+        if let recalls = composerDraftRecalls[key], !recalls.isEmpty {
+            if let thread, botId == thread.botId, key == thread.draftKey {
+                submitRecalledDraft(text, files: files, thread: thread, recalls: recalls)
+            } else {
+                blockRecalledDraft(.unconfirmed)
+            }
+            return false
+        }
         let pasted = composerPasted[key] ?? []
         if let thread {
             send(text, to: thread, files: files)
         } else {
             send(text, to: botId, replyTo: replyTo, nonce: UUID().uuidString, files: files, pasted: pasted)
         }
+        clearComposerDraft(key)
+        return true
+    }
+
+    func clearComposerDraft(_ key: String) {
         setComposerDraft("", for: key)
         removeComposerFiles { $0 == key }
-        return true
     }
 
     public func send(_ text: String, to botId: String, files: [OutgoingFile] = []) {

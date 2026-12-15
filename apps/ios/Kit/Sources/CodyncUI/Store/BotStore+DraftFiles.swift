@@ -41,6 +41,7 @@ extension BotStore {
         composerFiles[key] = kept.isEmpty ? nil : kept
         persistComposerFiles()
         deleteCopies([id])
+        pruneEmptyDraftRecalls(key)
     }
 
     /// The drafts' files whose keys are `gone` (sent, or their chat deleted), copies included.
@@ -51,6 +52,7 @@ extension BotStore {
         let dropped = keys.flatMap { composerFiles.removeValue(forKey: $0) ?? [] }
         persistComposerFiles()
         deleteCopies(dropped.map(\.id))
+        for key in keys { pruneEmptyDraftRecalls(key) }
     }
 
     private func persistComposerFiles() {
@@ -75,9 +77,11 @@ extension BotStore {
         var lost = 0
         var restored: [String: [OutgoingFile]] = [:]
         for (key, saved) in storage.composerDraftFiles[computer.id] ?? [:] {
-            let files = saved.compactMap { file in
-                (try? Data(contentsOf: folder.appending(path: file.id.uuidString), options: .mappedIfSafe))
-                    .map { OutgoingFile(id: file.id, name: file.name, data: $0, uploaded: file.uploaded == true, size: file.size) }
+            let files = saved.compactMap { file -> OutgoingFile? in
+                let bytes = try? Data(contentsOf: folder.appending(path: file.id.uuidString), options: .mappedIfSafe)
+                let stillUploaded = composerDraftRecalls[key] != nil && file.uploaded == true
+                guard let data = bytes ?? (stillUploaded ? Data() : nil) else { return nil }
+                return OutgoingFile(id: file.id, name: file.name, data: data, uploaded: file.uploaded == true, size: file.size)
             }
             lost += saved.count - files.count
             if !files.isEmpty { restored[key] = files }

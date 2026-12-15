@@ -21,6 +21,7 @@ public struct RecallAnswer: Decodable, Sendable, Equatable {
     public var replyTo: ReplyQuote?
     public var pasted: [String]
     public var refused: Refused?
+    public private(set) var hasPayload: Bool
 
     public init(text: String = "", attachments: [Attachment] = [], replyTo: ReplyQuote? = nil, pasted: [String] = [],
                 refused: Refused? = nil) {
@@ -29,13 +30,17 @@ public struct RecallAnswer: Decodable, Sendable, Equatable {
         self.replyTo = replyTo
         self.pasted = pasted
         self.refused = refused
+        hasPayload = refused == nil
     }
 
     public init(from decoder: Decoder) throws {
         enum Key: String, CodingKey { case text, attachments, replyTo, pasted, refused }
         let c = try decoder.container(keyedBy: Key.self)
-        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
-        attachments = try c.decodeIfPresent([Attachment].self, forKey: .attachments) ?? []
+        let text = try c.decodeIfPresent(String.self, forKey: .text)
+        let attachments = try c.decodeIfPresent([Attachment].self, forKey: .attachments)
+        self.text = text ?? ""
+        self.attachments = attachments ?? []
+        hasPayload = text != nil && attachments != nil
         replyTo = try? c.decodeIfPresent(ReplyQuote.self, forKey: .replyTo)
         pasted = try c.decodeIfPresent([String].self, forKey: .pasted) ?? []
         // A newer host's reason reads as gone: the box stays either way.

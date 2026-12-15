@@ -4,7 +4,7 @@
 //   node tools/flaky-report.mjs [--days 7] [--json] [--top 20] [--forks]
 //
 // A test is flaky in a run when it failed and then passed on the same commit: on the retry inside its job (Playwright,
-// Maestro and nextest retry by themselves) or in a rerun of the run. `count` is the number of runs it happened in.
+// Maestro and nextest retry by themselves) or in the same job of a rerun. `count` is the number of runs it happened in.
 // Only the job logs say which test that was: job summaries can't be read through GitHub's API, and reports are
 // uploaded only when a job fails. GitHub keeps logs 90 days. Whatever couldn't be read is listed, never guessed.
 //
@@ -25,15 +25,16 @@ const REPO = 'leepokai/Codync'
 const WORKFLOWS = ['desktop-e2e.yml', 'android-e2e.yml', 'ios-e2e.yml', 'ios-e2e-nightly.yml', 'host.yml']
 const CACHE = join(homedir(), '.cache/codync-flaky-report.json')
 /** Raised when parseLog reads a log differently, so nothing an older version read is reused. */
-const CACHE_VERSION = 1
+const CACHE_VERSION = 2
 const LOG_DAYS = 90
 
-/** One job's log → its tests: `<suite>: <test>` → {failed, passed}, whether any of its tries did. */
+/** One job's log → its tests: `<suite>: <test>` → 'flaky' (it passed after it failed), or how its last try ended. */
 function parseJob(log) {
   const tests = new Map()
   const note = (suite, test, what) => {
     const key = `${suite}: ${test.trim().slice(0, 200)}`
-    tests.set(key, { ...(tests.get(key) ?? { failed: false, passed: false }), [what]: true })
+    const before = tests.get(key)
+    tests.set(key, before === 'flaky' || (before === 'failed' && what === 'passed') ? 'flaky' : what)
   }
   for (const raw of log.split('\n')) {
     const line = raw.replace(/^\S+Z /, '').replace(/\x1b\[[0-9;]*m/g, '').trimEnd()
@@ -51,32 +52,37 @@ function parseJob(log) {
 }
 
 /**
- * A run attempt's logs (every job's, one after the other) → {flaky: tests that failed and then passed in their job,
- * failed: those that never passed in it, passed: the others, with `instrumented: *` when that suite ran to its end}.
+ * A run attempt's logs (every job's, one after the other) → its jobs that ran tests, each {job: its name, flaky: tests
+ * that failed and then passed in it, failed: those that ended failed, passed: the others, with `instrumented: *` when
+ * that suite ran to its end}.
  */
 export function parseLog(log) {
-  const flaky = new Set()
-  const failed = new Set()
-  const passed = new Set()
-  for (const job of log.split(/^.*Current runner version: .*$/m)) {
+  const jobs = []
+  for (const text of log.split(/^.*Current runner version: .*$/m)) {
     // A burn-in job repeats changed tests with no retry: its red check already holds the pull request that changed them.
-    if (/--repeat-each=|maestro-run\.mjs .*--repeat |--retries 0 --repeat /.test(job)) continue
-    for (const [test, r] of parseJob(job)) (r.failed && r.passed ? flaky : r.failed ? failed : passed).add(test)
+    if (/--repeat-each=|maestro-run\.mjs .*--repeat |--retries 0 --repeat /.test(text)) continue
+    const job = { job: text.match(/Complete job name: (.*)/)?.[1].trim() ?? '', flaky: [], failed: [], passed: [] }
+    for (const [test, result] of parseJob(text)) job[result].push(test)
     // `am instrument` names only the tests that failed: one that isn't named passed if the suite reached its end.
-    if (/^\S*Z? ?(OK \(\d+ tests?\)|Tests run: \d+, +Failures: \d+)/m.test(job)) passed.add('instrumented: *')
+    if (/^\S*Z? ?(OK \(\d+ tests?\)|Tests run: \d+, +Failures: \d+)/m.test(text)) job.passed.push('instrumented: *')
+    if (job.flaky.length || job.failed.length || job.passed.length) jobs.push(job)
   }
-  return { flaky: [...flaky], failed: [...failed], passed: [...passed] }
+  return jobs
 }
 
-/** A run's attempts, in order ([parseLog's result or null]) → its flaky tests → how it showed: 'retry' or 'rerun'. */
+/**
+ * A run's attempts, in order ([parseLog's result or null]) → its flaky tests → how it showed: 'retry' or 'rerun'. Only
+ * the same job passing later makes a rerun: host.yml runs the same tests on each OS, and one may be broken on one only.
+ */
 export function flakyIn(attempts) {
   const found = new Map()
-  for (const [i, a] of attempts.entries()) {
-    if (!a) continue
-    for (const test of a.flaky) found.set(test, 'retry')
-    const later = attempts.slice(i + 1).filter(Boolean)
-    const passes = (b, test) => b.passed.includes(test) || b.flaky.includes(test) || (test.startsWith('instrumented: ') && b.passed.includes('instrumented: *') && !b.failed.includes(test))
-    for (const test of a.failed) if (!found.has(test) && later.some((b) => passes(b, test))) found.set(test, 'rerun')
+  for (const [i, jobs] of attempts.entries()) {
+    for (const a of jobs ?? []) {
+      for (const test of a.flaky) found.set(test, 'retry')
+      const later = attempts.slice(i + 1).flatMap((b) => b ?? []).filter((b) => b.job === a.job)
+      const passes = (b, test) => b.passed.includes(test) || b.flaky.includes(test) || (test.startsWith('instrumented: ') && b.passed.includes('instrumented: *') && !b.failed.includes(test))
+      for (const test of a.failed) if (!found.has(test) && later.some((b) => passes(b, test))) found.set(test, 'rerun')
+    }
   }
   return found
 }
@@ -97,7 +103,7 @@ export function rank(runs) {
   }
   // Runs a flaky test failed for good in: the same flake hitting every try, or a change that broke it.
   for (const [{ attempts }, flaky] of flakyOf) {
-    for (const key of new Set(attempts.flatMap((a) => a?.failed ?? []))) if (tests.has(key) && !flaky.has(key)) tests.get(key).failed += 1
+    for (const key of new Set(attempts.flatMap((jobs) => jobs ?? []).flatMap((j) => j.failed))) if (tests.has(key) && !flaky.has(key)) tests.get(key).failed += 1
   }
   for (const t of tests.values()) t.runs.sort((a, b) => b.date.localeCompare(a.date))
   return [...tests.values()].sort((a, b) => b.count - a.count || b.runs[0].date.localeCompare(a.runs[0].date))
@@ -163,9 +169,9 @@ async function collect(days, forks) {
     await pool(wanted.flatMap((r) => Array.from({ length: r.attempts }, (_, i) => [r, i + 1])), async ([r, attempt]) => {
       const key = `${r.id}-${attempt}`
       try {
-        const read = old[key] ?? await attemptLog(r.id, attempt, dir)
+        const jobs = old[key]?.jobs ?? await attemptLog(r.id, attempt, dir)
         // What passed matters only to an earlier attempt's failures: a first attempt's thousands of passes aren't kept.
-        logs[key] = { ...read, ...(attempt === 1 && { passed: [] }), date: r.date }
+        logs[key] = { jobs: attempt === 1 ? jobs.map((j) => ({ ...j, passed: [] })) : jobs, date: r.date }
       } catch (error) {
         const text = String(error.stderr || error.message).trim().split('\n')[0].slice(0, 200)
         // A run cancelled before any job started has no log.
@@ -180,7 +186,7 @@ async function collect(days, forks) {
     const kept = Object.entries({ ...old, ...logs }).filter(([, log]) => log.date > oldest)
     writeFileSync(CACHE, JSON.stringify({ version: CACHE_VERSION, logs: Object.fromEntries(kept) }))
   }
-  const runs = wanted.map(({ id, attempts, workflow, url, branch, sha, date }) => ({ workflow, url, branch, sha, date, attempts: Array.from({ length: attempts }, (_, i) => logs[`${id}-${i + 1}`] ?? null) }))
+  const runs = wanted.map(({ id, attempts, workflow, url, branch, sha, date }) => ({ workflow, url, branch, sha, date, attempts: Array.from({ length: attempts }, (_, i) => logs[`${id}-${i + 1}`]?.jobs ?? null) }))
   return { since: dates.at(-1), until: dates[0], runs, skipped, unread }
 }
 

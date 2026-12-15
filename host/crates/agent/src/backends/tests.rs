@@ -283,6 +283,28 @@ fn antigravity_listing_and_candidates_agree_on_minimum_cli_version() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn a_list_asked_for_during_the_first_registry_download_holds_what_it_adds() {
+    let dir = TempDir::new();
+    write_versioned_cli(&dir.0, "agy", "1.4.9");
+    let _path = TestSearchPath::set(dir.0.clone());
+    registry::set_cache(Some(json!({"agents": []})));
+    registry::set_first_download(true);
+
+    let mut asked = std::pin::pin!(list_async());
+    let early = tokio::time::timeout(std::time::Duration::from_millis(200), &mut asked).await;
+    assert!(early.is_err(), "the list waits for the download");
+
+    registry::set_cache(Some(json!({"agents": [{"id": "antigravity-acp", "distribution": {"binary": {
+        registry::platform().unwrap(): {"archive": "x", "cmd": "./x"}
+    }}}]})));
+    registry::set_first_download(false);
+    let agents = asked.await.unwrap();
+    registry::set_cache(None);
+    assert_eq!(agents.iter().find(|a| a["id"] == "antigravity").unwrap()["available"], true);
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn antigravity_launch_candidates_plus_command_for_env_has_no_duplicate_acp_args() {
     let dir = TempDir::new();
     let agy = write_versioned_cli(&dir.0, "agy", "1.5.25");

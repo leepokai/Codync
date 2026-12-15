@@ -35,8 +35,8 @@ before) when `agy` is missing, older than 1.5.5, can't serve the login or doesn'
 `backends::launch_candidates_async("antigravity")` (`host/crates/agent/src/backends.rs`) lists `agy acp` when `agy`
 is on the search path or in `~/.local/bin` and `agy --version` says 1.5.5 or later (checked with a 5 s deadline and
 cached), then the registry build where the registry has one for this platform. An older `agy` still counts as
-installed and runs on the registry build; it is offered (`available`) only once there is one, so not before a new
-host's first registry download ends. The command is `agy acp [--gemini-dir <dir>] --app-data-dir
+installed and runs on the registry build; it is offered (`available`) only once there is one. On a new host, lists of
+agents (`backends::list_async`) wait up to 5 s for the first registry download, so they hold it. The command is `agy acp [--gemini-dir <dir>] --app-data-dir
 antigravity-acp`, so its ACP state stays apart from the terminal CLI's; a registry build that is the CLI (1.5.29 on)
 gets the same flags ahead of its own `--process-per-session`. Every Antigravity process gets
 `AGY_CLI_DISABLE_AUTO_UPDATE=true`. A started `agy` must answer `initialize` as `Antigravity ACP Server`, protocol 1,

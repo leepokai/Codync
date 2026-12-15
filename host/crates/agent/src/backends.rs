@@ -235,8 +235,9 @@ pub fn installed(id: &str) -> bool {
 
 // MARK: listing + launching
 
-/// [`list`] off the async threads.
+/// [`list`] off the async threads, once a new host's first registry download has ended (or takes too long).
 pub async fn list_async() -> anyhow::Result<Vec<Value>> {
+    registry::first_download().await;
     Ok(tokio::task::spawn_blocking(list).await?)
 }
 

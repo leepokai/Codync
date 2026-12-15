@@ -33,7 +33,7 @@ const FACTS = {
     min_app_raised: { type: 'boolean', description: 'MIN_APP in host/src/compat.rs differs between origin/main and origin/dev' },
     min_app: { type: 'string', description: 'MIN_APP on origin/main -> origin/dev (the current value when it did not change)' },
     cloud_changed: { type: 'boolean', description: 'git diff origin/main origin/dev -- cloud/ is not empty' },
-    crates_to_bump: { type: 'array', items: { type: 'string' }, description: 'host/crates/{memory,network,agent} changed since origin/main whose version still equals main\'s' },
+    crates_to_bump: { type: 'array', items: { type: 'string' }, description: 'host/crates/{memory,network,agent,sandbox} changed since origin/main whose version still equals main\'s, leaving out a crate whose Cargo.toml on origin/main has publish = false (its first release keeps its version)' },
     notes_missing: { type: 'array', items: { type: 'string' }, description: 'apps/ios/WhatsNew.md or apps/android/WhatsNew.md when that app changed since latest_tag and its file has no section for the version that will ship' },
     open_prs: { type: 'array', items: { type: 'object', properties: { number: { type: 'integer' }, head: { type: 'string' }, cross_repository: { type: 'boolean' } }, required: ['number', 'head', 'cross_repository'] }, description: 'every open PR into main' },
   },

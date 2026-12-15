@@ -34,11 +34,17 @@ class PlansTest {
         assertEquals("an older host's row is work", TaskKind.Work, work("""[{"id":"w","status":"done"}]""").single().kind)
     }
 
-    @Test fun `an older host's plan hold still reads as a plan the OS sandbox holds`() {
-        // A host before sandbox-only plans named other holds and why the sandbox was missing: the row still reads.
-        val (task) = work("""[{"id":"p","title":"Auth","status":"working","kind":"plan","hold":"gate","sandboxReason":"bubblewrap isn't installed"}]""")
-        assertEquals(WorkTask("p", "Auth", status = WorkStatus.Working, kind = TaskKind.Plan), task)
-        assertTrue(PLAN_HOLD_EXPLANATION.startsWith("The OS sandbox keeps it from changing your files"))
+    @Test fun `a plan says the OS sandbox holds it only where its host does`() {
+        fun plan(field: String) = work("""[{"id":"p","title":"Auth","status":"working","kind":"plan"$field}]""").single()
+        val held = plan(""","hold":"sandbox"""")
+        assertTrue(held.planHoldExplanation.orEmpty().startsWith("The OS sandbox keeps it from changing your files"))
+        // Hosts before 2.64.0 also held plans by the agent's mode, Codync's checks or a copy, or named no hold.
+        for (hold in listOf("\"mode\"", "\"gate\"", "\"copy\"", "\"vault\"", "\"\"", "7", "null")) {
+            val task = plan(""","hold":$hold,"sandboxReason":"bubblewrap isn't installed"""")
+            assertEquals("Auth" to TaskKind.Plan, task.title to task.kind)
+            assertNull(hold, task.planHoldExplanation)
+        }
+        assertNull(plan("").planHoldExplanation)
     }
 
     @Test fun `a bot says why its chat opens no plan thread`() {

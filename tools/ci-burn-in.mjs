@@ -33,11 +33,12 @@ export const SUITES = {
     skip: () => null,
     suite: (i, n) => `--shard=${i}/${n}`,
     // Playwright splits the repeats across shards too, so one long file can fill several jobs. The slowed-down app gets
-    // three times the test budget; the run stops itself before the job's limit, so its summary is still written.
-    burnIn: (files, i, n, repeat) => `${files.map((f) => `e2e/${f}`).join(' ')} --repeat-each=${repeat} --retries=0 --timeout=180000 --global-timeout=2700000 --shard=${i}/${n}`,
+    // three times the test budget; the run stops itself before the job's limit, so its summary is still written, and
+    // after ten failures: a test that hangs the app fails every one after it, 30 s each.
+    burnIn: (files, i, n, repeat) => `${files.map((f) => `e2e/${f}`).join(' ')} --repeat-each=${repeat} --retries=0 --timeout=180000 --global-timeout=2700000 --max-failures=10 --shard=${i}/${n}`,
   },
   android: {
-    dir: 'apps/maestro', ending: '.yaml', repeat: 3, perJob: 4, maxJobs: 3,
+    dir: 'apps/maestro', ending: '.yaml', repeat: 3, perJob: 3, maxJobs: 4,
     weight: () => 1,
     skip: (text) => (readFlow(text).notInCI ? 'not in CI (its header says why)' : null),
     suite: (i, n) => `--all --shard ${i}/${n}`,

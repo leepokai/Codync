@@ -147,8 +147,9 @@ jobs:
           npm run e2e -- "${args[@]}" --reporter=list,html,json
         env:
           ARGS: ${{ matrix.args }}
-          # Slow enough to show the flakes a busy runner does, on a burn-in only.
-          CODYNC_E2E_CPU_THROTTLE: ${{ matrix.burnIn && '6' || '' }}
+          # On a burn-in only: the app's slowdowns its repeats take in turn. A race shows only at some speeds (the old
+          # fallback-reorder.spec.ts failed at 1 to 2.5 times and never at 3, 4 or 6), so one rate would miss it.
+          CODYNC_E2E_CPU_THROTTLE: ${{ matrix.burnIn && '1,1.5,2,2.5,4' || '' }}
           PLAYWRIGHT_HTML_OPEN: never
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/e2e-shard.json

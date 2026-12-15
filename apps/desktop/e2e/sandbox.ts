@@ -136,14 +136,21 @@ export async function connect(options: { timeout?: number } = {}): Promise<{ bro
     .contexts()
     .flatMap((context) => context.pages())
     .find((p) => !p.url().startsWith('devtools://'))
-  if (page) {
-    // CI's burn-in slows the app down (docs/guides/test-stack.md#burn-in), for as long as this connection is open.
-    const rate = Number(process.env.CODYNC_E2E_CPU_THROTTLE || 1)
-    if (rate > 1) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate })
-    return { browser, page }
-  }
+  if (page) return { browser, page }
   await browser.close()
   throw new Error('The sandbox app has no window open.')
+}
+
+/**
+ * On CI's burn-in, slows the app down while this connection is open: each repeat of a test takes the next rate of
+ * CODYNC_E2E_CPU_THROTTLE ("1,2,4"), since a race only shows at some speeds (docs/guides/test-stack.md#burn-in). Not in
+ * the run's global setup, which runs in no test.
+ */
+async function slowDown(page: Page) {
+  const rates = process.env.CODYNC_E2E_CPU_THROTTLE?.split(',').map(Number).filter(Boolean) ?? []
+  if (!rates.length || process.env.TEST_WORKER_INDEX === undefined) return
+  const rate = rates[test.info().repeatEachIndex % rates.length]
+  await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate })
 }
 
 /** Attaches to the sandbox app's main window, ready for a spec. */
@@ -151,6 +158,7 @@ export async function attach(): Promise<{ browser: Browser; page: Page }> {
   // A spec stopped by its timeout while the host was frozen never thawed it.
   thawHost()
   const { browser, page } = await connect()
+  await slowDown(page)
   await setPref(page, 'githubStarAsk', { kind: 'done' }) // Its sheet would cover what a test clicks.
   await setPref(page, 'kofiAsk', { asked: 3, day: 0 }) // So would the Ko-fi invitation's, on a sandbox used for days.
   // A sandbox in no account (started without a Clerk test account, as a fork's CI run is) would open on the welcome: it goes on

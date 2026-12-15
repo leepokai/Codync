@@ -201,8 +201,9 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    # tasks.yaml alone takes 8 to 12 minutes on this emulator, and a failed flow runs twice.
-    timeout-minutes: 75
+    # tasks.yaml alone takes 8 to 12 minutes on this emulator, and a failed flow runs twice. A burn-in runs up to
+    # three flows three times each.
+    timeout-minutes: ${{ matrix.burnIn && 105 || 75 }}
     strategy:
       fail-fast: false
       matrix:

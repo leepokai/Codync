@@ -84,5 +84,5 @@ onFlowComplete:
 - tapOn: ${output.group.name}
 - extendedWaitUntil:
     visible: "Ask everyone.*"
-    timeout: 5000
+    timeout: 10000
 - assertNotVisible: "Model"

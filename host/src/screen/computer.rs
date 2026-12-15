@@ -90,12 +90,8 @@ fn looks_only(hub: &Hub, bot: &str) -> bool {
     hub.store.bot(bot).ok().flatten().is_some_and(|row| row.config.plan)
 }
 
-/// Whether computer tool `name` only looks (lists apps and windows, reads a window, zooms in), changing nothing.
-pub fn read_only(name: &str) -> bool {
-    reads(backend(), name)
-}
-
-/// [`read_only`] on `backend`.
+/// Whether computer tool `name` only looks on `backend` (lists apps and windows, reads a window, zooms in), changing
+/// nothing.
 fn reads(backend: Backend, name: &str) -> bool {
     match backend {
         _ if name == TYPE_LOGIN => false,
@@ -228,7 +224,7 @@ mod tests {
         }
         let tools = computer_tools(&hub, "mika").await;
         let names: Vec<&str> = tools["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
-        assert!(!names.is_empty() && names.iter().all(|name| read_only(name)), "{names:?}");
+        assert!(!names.is_empty() && names.iter().all(|name| reads(backend(), name)), "{names:?}");
         assert!(!names.contains(&TYPE_LOGIN));
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -238,7 +234,7 @@ mod tests {
         let (hub, dir) = hub_with_mika(false);
         let tools = computer_tools(&hub, "mika").await;
         let names: Vec<&str> = tools["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
-        assert!(names.iter().any(|name| !read_only(name)), "{names:?}");
+        assert!(names.iter().any(|name| !reads(backend(), name)), "{names:?}");
         assert!(names.contains(&TYPE_LOGIN));
         std::fs::remove_dir_all(&dir).unwrap();
     }

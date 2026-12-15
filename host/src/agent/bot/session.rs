@@ -15,8 +15,8 @@ use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::{self, Incoming};
 use codync_agent::events::{Event, Task, TaskChange, Update};
 use codync_agent::mcp_names::{self, Renamed};
+use codync_agent::mcp_timeout;
 use codync_agent::registry::Candidate;
-use codync_agent::{mcp_timeout, readonly};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -145,8 +145,10 @@ impl Actor {
             ));
             return Ok(session);
         }
-        // A plan thread gets none of the user's connectors: their tools may write elsewhere.
-        if !self.cfg.connectors.is_empty() && !self.cfg.plan {
+        // An outside app's sandboxed thread gets only the servers its token can call (`sandbox::Grant::allows`).
+        let app = crate::sandbox::Profile::of_in(&self.hub.store, &self.cfg) == crate::sandbox::Profile::AppThread;
+        // Exclude connectors from plans because their tools may write elsewhere, and from app sandboxes to protect secrets.
+        if !self.cfg.connectors.is_empty() && !self.cfg.plan && !app {
             for c in crate::market::connectors(&self.hub.store)?.iter().filter(|c| self.cfg.connectors.contains(&c.id))
             {
                 if crate::market::unavailable::left_out(&self.hub, &self.cfg.id, c) {
@@ -169,7 +171,7 @@ impl Actor {
         // Off beside the harness's own memory, Codync's tools would be a second memory. Read off the bot as saved, as
         // the tools and dreaming are: a fallback agent without that switch changes nothing.
         let memory = || memory::on(&self.base);
-        let gets = |name: &str| gets_server(name, &self.cfg, bots_own, composio, memory);
+        let gets = |name: &str| gets_server(name, &self.cfg, bots_own, composio, memory) && (!app || app_server(name));
         for name in crate::mcp::BUILTIN_SERVERS.into_iter().filter(|name| gets(name)) {
             // A thread's `memory` server is the thread's too: it reads and writes its bot's memory (`memory::tool_call`),
             // and what it writes is its own turn's.
@@ -239,14 +241,17 @@ impl Actor {
         env.push((crate::mcp::BOT_ENV.into(), self.cfg.id.clone()));
         self.hub.set_runtime(&self.id(), |r| r.activity = "Starting agent…".into());
         own_memory::apply(&self.cfg, &mut env, &mut command).await;
+        // The agent's own line, not the sandbox's helper in front of it: what Turbo and dev servers are read off.
+        let agent_line = command[0].clone();
         if let Some(policy) = sandbox {
             let exe = std::env::current_exe()?;
-            command[0] = crate::sandbox::wrap_command(&exe, &command[0], policy)?;
+            command[0] = crate::sandbox::wrap_command(&exe, &command[0], policy, &mut env)?;
         }
         let background = if self.cfg.is_thread() { Background::Reported } else { Background::Unreported };
         let conn =
             match start_agent(&self.cfg.backend, server, &command[0], &self.cfg.cwd, &env, budget, background).await {
                 Ok(mut conn) => {
+                    conn.command.clone_from(&agent_line);
                     // Only the flag Codync added is Turbo's: one in the user's own command is theirs to keep.
                     conn.turbo = turbo_flag;
                     if turbo_flag {
@@ -262,7 +267,7 @@ impl Actor {
                     return Err(e);
                 }
             };
-        self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &command[0]);
+        self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &agent_line);
         crate::agent::shim::started(&self.hub, &self.cfg.backend, &conn.acp);
         Ok(conn)
     }
@@ -298,13 +303,20 @@ impl Actor {
                 self.kill_agent().await;
             }
         }
-        // A plan thread's agent runs in the OS sandbox exactly when this computer has one: one that started otherwise
-        // (kept by its shim through an update, or before the sandbox could run) starts again.
-        let sandbox = crate::sandbox::Profile::of(&self.cfg);
-        if self.cfg.plan
-            && self.conn.as_ref().is_some_and(|c| c.sandboxed() != (sandbox == crate::sandbox::Profile::PlanReadOnly))
-        {
+        // A plan thread runs only in the OS sandbox: one it can't hold here (an agent switched to, another computer's
+        // thread, a sandbox gone) gets no turn. An outside app's thread below Allow runs in it where it can hold it
+        // (else its Auto turns run at Ask: `work::ceiling_of`). An agent that started otherwise (kept by its shim
+        // through an update) stops first.
+        let sandbox = crate::sandbox::Profile::of_in(&self.hub.store, &self.cfg);
+        // The agent the turn settled on (a fallback's) may not be the one its ceiling was set for.
+        self.hold_to_ceiling();
+        if self.conn.as_ref().is_some_and(|c| c.sandboxed() != (sandbox != crate::sandbox::Profile::Off)) {
             self.kill_agent().await;
+        }
+        if self.cfg.plan {
+            let (backend, at) = (&self.cfg.backend, crate::chat::work::plan::At::Turn);
+            let folder = std::path::Path::new(&self.cfg.cwd);
+            crate::chat::work::plan::available(&self.hub, backend, self.cfg.login_profile.as_deref(), folder, at)?;
         }
         let SessionServers { servers, connector_timeouts } = self.mcp_servers()?;
         let mut servers = Value::Array(servers);
@@ -328,18 +340,8 @@ impl Actor {
             let profile = self.cfg.login_profile.as_deref();
             let on_profile = crate::agent::login_profiles::prepare(&self.hub, &self.cfg.backend, profile).await?;
             let (mut env, grants) = crate::agent::auth::launch_env(&self.hub.store, &self.cfg.backend, profile)?;
-            // A plan thread's own config wins over one saved for the agent where it holds the session read only (no OS
-            // sandbox here).
-            let held_by_config = self.cfg.plan && sandbox == crate::sandbox::Profile::Off;
-            if self.cfg.backend == "codex" && (held_by_config || !env.iter().any(|(k, _)| k == readonly::CODEX_CONFIG))
-            {
-                env.retain(|(k, _)| k != readonly::CODEX_CONFIG);
-                env.push((readonly::CODEX_CONFIG.into(), codex_config(&self.cfg).to_string()));
-            }
-            // A plan thread the OS sandbox holds starts as the bot's agent does, in its own permission profile: only a
-            // plan thread on a computer without the sandbox gets the agent's read-only layers.
-            if held_by_config {
-                readonly::launch_env(&self.cfg.backend, &mut env);
+            if self.cfg.backend == "codex" && !env.iter().any(|(k, _)| k == codync_agent::native::codex::CODEX_CONFIG) {
+                env.push((codync_agent::native::codex::CODEX_CONFIG.into(), codex_config(&self.cfg).to_string()));
             }
             if pi {
                 let dir = crate::service::data_dir().join("pi");
@@ -419,7 +421,7 @@ impl Actor {
             };
             let mut params = self.session_params(&servers, Some(&sid));
             if let Some(s) = &snapshot {
-                params["_meta"] = claude_meta(&self.cfg, &s.system);
+                params["_meta"] = claude_meta(&self.cfg, self.in_sandbox(), &s.system);
             }
             if instructions == Instructions::SystemPrompt {
                 params["systemPrompt"] = system_prompt(&self.snapshot(&sid).await?.system);
@@ -525,10 +527,15 @@ impl Actor {
         Ok(())
     }
 
+    /// Whether the agent's process runs in Codync's OS sandbox.
+    fn in_sandbox(&self) -> bool {
+        self.conn.as_ref().is_some_and(Conn::sandboxed)
+    }
+
     /// Puts the bot's instructions in a session request's `params`, for an agent that takes them there.
     fn instruct(&self, params: &mut Value, instructions: Instructions, system: &str) {
         match instructions {
-            Instructions::ClaudeMeta => params["_meta"] = claude_meta(&self.cfg, system),
+            Instructions::ClaudeMeta => params["_meta"] = claude_meta(&self.cfg, self.in_sandbox(), system),
             Instructions::SystemPrompt => params["systemPrompt"] = system_prompt(system),
             Instructions::FirstMessage => {}
         }
@@ -627,6 +634,12 @@ fn gets_server(name: &str, cfg: &BotConfig, bots_own: bool, composio: bool, memo
         "memory" => memory(),
         _ => true,
     }
+}
+
+/// Whether an outside app's sandboxed thread gets Codync's server `name`: one its token may call
+/// (`sandbox::Grant::allows`), never one that reaches the user's connectors or other bots.
+fn app_server(name: &str) -> bool {
+    matches!(name, "chat" | "memory" | "computer" | "workflows")
 }
 
 /// Marks Codync's MCP servers seen once a session opened with them shows them under the agent (`ServerWatch`).

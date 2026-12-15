@@ -127,6 +127,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case routineNoticeOpened(count: Int)
     /// Settings › Chat › Show routine runs was switched on this device.
     case routineRunsShown(on: Bool)
+    /// A bot's fallbacks (or its threads') were put in another order in its settings form: dragged, or with VoiceOver.
+    case fallbackReordered(via: ReorderVia)
     /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
     case needsYouOpened(NeedsYouTarget)
     /// A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat.
@@ -137,6 +139,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// plan), and whether it opened over the thread the link is on, so Back returns there (Android opened it in that
     /// thread's place until 2.58.1).
     case planLinkOpened(PlanLink, stacked: Bool)
+    /// A Plan item (+ → Plan, or `/plan` in the list) chosen where the bot's chat opens no plan thread: why (the host's
+    /// `planUnavailable.reason`) and where. The host's own `plan_unavailable` counts its refusals (`at`: open, turn, switch).
+    case planUnavailable(reason: String, at: PlanUnavailableAt)
     /// A tap on a computer's heading in the bot list: what it did (fold its bots, or open its Workflows or Extensions).
     case computerHeadingTapped(ComputerHeadingTarget)
     /// The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not.
@@ -151,6 +156,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
 
     public enum Notifications: String, Sendable { case allowed, denied, notAsked = "not_asked" }
     public enum OnboardingStep: String, Sendable { case welcome, choose, install, scan, cloud }
+    public enum ReorderVia: String, Sendable { case drag, accessibility }
     public enum OnboardingVia: String, Sendable { case paired, account, cloud, skipped }
     public enum SignInProvider: String, Sendable { case apple, google, github }
     public enum SignInFailure: String, Sendable { case cancelled, verification, error }
@@ -247,6 +253,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum ComputerHeadingTarget: String, Sendable { case fold, workflows, extensions, reconnect }
     public enum OutsideThread: String, Sendable { case thread, reply }
     public enum PlanLink: String, Sendable { case working, plan }
+    /// `menu`: the + menu's Plan; `command`: `/plan` picked from the list, or sent bare.
+    public enum PlanUnavailableAt: String, Sendable { case menu, command }
     public enum NeedsYouTarget: String, Sendable { case thread, card, noCard = "no_card" }
     public enum UnhideSource: String, Sendable { case list }
     public enum VoiceEngine: String, Sendable { case onDevice = "on_device", openai, gemini, cloud }
@@ -440,10 +448,12 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .groupTaskOpened: "group_task_opened"
         case .routineNoticeOpened: "routine_notice_opened"
         case .routineRunsShown: "routine_runs_shown"
+        case .fallbackReordered: "fallback_reordered"
         case .needsYouOpened: "needs_you_opened"
         case .outsideThreadOpened: "outside_thread_opened"
         case .planLinkOpened: "plan_link_opened"
         case .planViewed: "plan_viewed"
+        case .planUnavailable: "plan_unavailable"
         case .computerHeadingTapped: "computer_heading_tapped"
         case .memoryBothOnAnswered: "memory_both_on_answered"
         case .shareSent: "share_sent"
@@ -473,8 +483,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .needsYouOpened(target): return ["target": .string(target.rawValue)]
         case let .planViewed(version): return ["version": .int(version)]
+        case let .planUnavailable(reason, at): return ["reason": .string(reason), "at": .string(at.rawValue)]
         case let .routineNoticeOpened(count): return ["count": .int(count)]
         case let .routineRunsShown(on): return ["on": .bool(on)]
+        case let .fallbackReordered(via): return ["via": .string(via.rawValue)]
         case let .planLinkOpened(to, stacked): return ["to": .string(to.rawValue), "stacked": .bool(stacked)]
         case let .addToAccountFailed(reason): return ["reason": .string(reason.rawValue)]
         case let .imagePreviewAction(action, from, outcome):

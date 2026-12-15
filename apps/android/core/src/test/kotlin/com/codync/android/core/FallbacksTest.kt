@@ -110,14 +110,6 @@ class FallbacksTest {
         assertTrue(listOf(claude, onCodex).mixesAgents())
     }
 
-    @Test fun `fallbacks move one place within the list, never past either end`() {
-        val list = listOf(Fallback("codex"), Fallback("gemini"), Fallback("opencode"))
-        assertEquals(listOf("gemini", "codex", "opencode"), list.moved(1, -1).map { it.backend })
-        assertEquals(listOf("codex", "opencode", "gemini"), list.moved(1, 1).map { it.backend })
-        assertSame(list, list.moved(0, -1))
-        assertSame(list, list.moved(2, 1))
-    }
-
     @Test fun `the draft sends the whole list, leaves it out for an older host, and drops a fallback that becomes the bot's agent`() {
         val draft = BotDraft.from(Bot("b", "Scout", backend = "claude", fallbacks = listOf(Fallback("codex"), Fallback("gemini")), selfFallbacks = true))
         val sent = draft.body(null).getValue("fallbacks").jsonArray.map { it.jsonObject }

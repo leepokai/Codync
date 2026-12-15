@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { api, attach, openDetails, sandbox, workBot } from './sandbox.ts'
+import { api, attach, expectPlanUnavailable, openDetails, planUnavailable, sandbox, workBot } from './sandbox.ts'
 
 test('a / later in the text offers the skills, and a picked skill is one capsule that sends as /<id>', async () => {
   const { browser, page } = await attach()
@@ -114,6 +114,14 @@ test('a / later in the text offers the skills, and a picked skill is one capsule
     // Codync's own command is a capsule too, with its own symbol, in the box and in the bubble it leaves.
     const plan = '.command-capsule[data-command="plan"][data-icon="list.bullet.clipboard"]'
     await field.fill('/pla')
+    const unavailable = await planUnavailable(page, bot.id)
+    if (unavailable) {
+      // Without plan mode here the row says why instead of filling in; a `/plan` typed out is still its capsule.
+      await expectPlanUnavailable(page, () => rows.filter({ hasText: 'Plan' }).first().click(), unavailable.text)
+      await field.fill('/plan ')
+      await expect(field.locator(plan)).toHaveText('Plan')
+      return
+    }
     await rows.filter({ hasText: 'Plan' }).first().click()
     await expect(field).toHaveAttribute('data-value', '/plan ')
     await expect(field.locator(plan)).toHaveText('Plan')

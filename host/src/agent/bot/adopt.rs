@@ -46,6 +46,9 @@ impl Actor {
         if kept.backend != self.cfg.backend {
             return Err(Unkept::AgentChanged);
         }
+        if self.cfg.plan {
+            return Err(Unkept::PlanThread);
+        }
         let Attached { acp, inbox, .. } = attach(kept, None, &self.cfg.id).await?;
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
         self.asked_again(&kept.cards);
@@ -67,6 +70,9 @@ impl Actor {
     ) -> Result<(), Unkept> {
         if kept.backend != self.cfg.backend {
             return Err(Unkept::AgentChanged);
+        }
+        if self.cfg.plan {
+            return Err(Unkept::PlanThread);
         }
         let marked = Inflight::load(&self.hub.store, &self.cfg.id).ok_or(Unkept::NoMark)?;
         let (Some(prompt), Some(turn)) = (kept.prompt, kept.turn) else { return Err(Unkept::NoMark) };
@@ -169,6 +175,8 @@ impl Actor {
         } else if conn.acp.holds() {
             // A cloud computer's keeper grants end with this process.
             Err(Unkept::Tied(Tie::Grants))
+        } else if self.cfg.plan {
+            Err(Unkept::Tied(Tie::Sandbox))
         } else if idle {
             self.leave_idle().await
         } else {

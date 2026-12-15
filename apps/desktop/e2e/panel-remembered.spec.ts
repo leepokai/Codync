@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { animationsDone, api, attach, holdTask, openPage, rosterRow, setViewport, sidePanel, withPrefs, workBot } from './sandbox.ts'
+import { animationsDone, api, attach, echoBot, holdTask, openPage, planUnavailable, rosterRow, setViewport, sidePanel, withPrefs, workBot } from './sandbox.ts'
 
 // Each conversation keeps its side panel as it was left (open or closed, maximized or not) while the app runs.
 
@@ -166,6 +166,136 @@ test("each thread keeps its panel as it was left, apart from its bot's chat", as
     await toggle(page).click()
     await thread(two)
     await thread(one)
+    await expect(sidePanel(page)).toHaveCount(0)
+  } finally {
+    await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
+    await restore()
+    if (botId) {
+      await api(page, 'stopWork', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})
+
+test('a reply under a maximized panel stays unread on coming back, until the conversation shows', async () => {
+  const { browser, page } = await attach()
+  const cdp = await page.context().newCDPSession(page)
+  const restore = await withPrefs(page, { listHidden: false, detailsPanelWidth: 400, panelLayout: [{ tabs: ['details'], shown: 'details' }] })
+  const [a, b] = ['A', 'B'].map((n) => `Unread ${n} ${Date.now()}`) as [string, string]
+  const ids: string[] = []
+  const dot = () => rosterRow(page, a).locator('[data-dot="unread"]')
+  try {
+    await setViewport(cdp, 1300, 800)
+    // Only a focused window reads.
+    await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+    for (const name of [a, b]) ids.push((await echoBot(page, name)).id)
+    await openPage(page, 'Bots')
+    await show(page, a)
+    await toggle(page).click()
+    await maximize(page).click()
+    await show(page, b)
+    await api(page, 'send', { botId: ids[0], text: 'hello' })
+    await expect(dot()).toBeVisible({ timeout: 20_000 })
+    await show(page, a)
+    await expect(conversation(page)).toHaveAttribute('inert', '')
+    // eslint-disable-next-line no-restricted-syntax -- checks that the host does NOT hear it was read within a time
+    await page.waitForTimeout(1500)
+    await expect(dot()).toBeVisible()
+    await maximize(page).click()
+    await expect(dot()).toHaveCount(0)
+  } finally {
+    await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
+    await restore()
+    for (const botId of ids) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test("a thread without a bot keeps its panel's tabs but its terminals, and a thread shown as a tab has no panel of its own", async () => {
+  test.setTimeout(90_000)
+  const { browser, page } = await attach()
+  const cdp = await page.context().newCDPSession(page)
+  const name = `Panel tabs kept ${Date.now()}`
+  const plain = `Plain ${name}`
+  const restore = await withPrefs(page, { listHidden: false, detailsPanelWidth: 400, panelLayout: [{ tabs: ['details'], shown: 'details' }] })
+  let botId: string | undefined
+  let started: { botId: string; taskId: string } | undefined
+  const thread = async (title: string) => {
+    await animationsDone(page.locator('[data-thread-row]'))
+    await page.locator(`[data-thread-row="${title}"]`).click()
+    await expect(page.locator('.window-bar-title')).toContainText(title)
+  }
+  try {
+    await setViewport(cdp, 1300, 800)
+    botId = (await workBot(page, name)).id
+    await holdTask(page, botId, name)
+    started = await api<{ botId: string; taskId: string }>(page, 'startThread', { text: plain, setup: { backend: 'devin' } })
+    await openPage(page, 'Threads')
+    await thread(plain)
+    await toggle(page).click()
+    for (const view of ['Browser', 'Terminal']) {
+      await sidePanel(page).getByRole('button', { name: 'Open a view', exact: true }).click()
+      await sidePanel(page).locator('.panel-choice', { hasText: view }).click()
+    }
+    await expect(sidePanel(page).getByRole('tab')).toHaveText(['Browser', 'Terminal'])
+    await thread(name)
+    await toggle(page).click()
+    await maximize(page).click()
+    await thread(plain)
+    await expect(sidePanel(page).getByRole('tab')).toHaveText(['Browser'])
+
+    // The other thread, left maximized on the Threads page, as a tab of its bot's panel: only its conversation.
+    await openPage(page, 'Bots')
+    await show(page, name)
+    await toggle(page).click()
+    await sidePanel(page).locator('.work-row', { hasText: name }).first().click()
+    const tab = sidePanel(page).first().locator('.thread-chat')
+    await expect(tab.locator('.conversation')).toBeVisible()
+    await expect(tab.locator('.conversation')).not.toHaveAttribute('inert', '')
+    await expect(tab.locator('.side-panel')).toHaveCount(0)
+  } finally {
+    await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
+    await restore()
+    for (const id of [botId, started?.botId]) if (id) await api(page, 'stopWork', { botId: id }).catch(() => {})
+    if (started) await api(page, 'dropWork', started).catch(() => {})
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await openPage(page, 'Bots').catch(() => {})
+    await browser.close()
+  }
+})
+
+test("a plan thread's panel opens on its plan once, and stays closed once the user closed it", async () => {
+  test.setTimeout(90_000)
+  const { browser, page } = await attach()
+  const cdp = await page.context().newCDPSession(page)
+  const name = `Panel plan ${Date.now()}`
+  const topic = `Topic ${Date.now()} PLAN:save`
+  const restore = await withPrefs(page, { listHidden: false, detailsPanelWidth: 400, panelLayout: [{ tabs: ['details'], shown: 'details' }] })
+  let botId: string | undefined
+  const thread = async (title: string) => {
+    await animationsDone(page.locator('[data-thread-row]'))
+    await page.locator(`[data-thread-row="${title}"]`).click()
+    await expect(page.locator('.window-bar-title')).toContainText(title)
+  }
+  try {
+    await setViewport(cdp, 1300, 800)
+    botId = (await workBot(page, name)).id
+    test.skip(!!(await planUnavailable(page, botId)), 'no plan mode on this computer (its OS sandbox cannot hold a plan)')
+    await holdTask(page, botId, name)
+    await api(page, 'send', { botId, text: `/plan ${topic}`, clientNonce: `panel-plan-${Date.now()}` })
+    await expect.poll(async () => (await api<{ bot: { work: { title: string; planDoc?: object }[] } }>(page, 'updateBot', { id: botId })).bot.work.some((t) => t.title === topic && t.planDoc), { timeout: 20_000 }).toBe(true)
+    await openPage(page, 'Threads')
+    await thread(topic)
+    await expect(sidePanel(page).locator('.plan-panel')).toBeVisible()
+    await thread(name)
+    await thread(topic)
+    await expect(sidePanel(page).locator('.plan-panel')).toBeVisible()
+    await toggle(page).click()
+    await expect(sidePanel(page)).toHaveCount(0)
+    await thread(name)
+    await thread(topic)
+    await expect(page.getByRole('button', { name: 'Plan', exact: true })).toBeVisible()
     await expect(sidePanel(page)).toHaveCount(0)
   } finally {
     await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})

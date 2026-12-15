@@ -30,10 +30,7 @@ async fn wait_for(host: &Host, bot: &str, what: &str, found: impl Fn(&Value) -> 
 
 /// Waits until `bot`'s turn is over: a host stopped after the reply shows but before that resumes the turn.
 async fn idle(host: &Host, bot: &str) {
-    common::eventually("the bot is idle", Duration::from_secs(30), async || {
-        common::bot(&host.snapshot().await, bot)["status"] == "idle"
-    })
-    .await;
+    common::eventually("the bot is idle", Duration::from_secs(30), async || common::steer::idle(host, bot).await).await;
 }
 
 fn resend(state: &str) -> impl Fn(&Value) -> bool + '_ {

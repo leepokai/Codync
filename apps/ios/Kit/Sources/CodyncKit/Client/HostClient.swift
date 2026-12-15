@@ -265,9 +265,9 @@ public extension HostClient {
     }
 
     /// A thread's transcript (the newest 500 entries, oldest first), ended or not: by a task's `thread`.
-    func threadEntries(botId: String, threadId: String) async throws -> [Entry] {
+    func threadEntries(botId: String, threadId: String, threadWriteLink: Int? = nil) async throws -> [Entry] {
         struct Res: Decodable { var entries: [Entry] }
-        let res: Res = try await call("threadEntries", ["botId": botId, "threadId": threadId])
+        let res: Res = try await threadWrite("threadEntries", ["botId": botId, "threadId": threadId], link: threadWriteLink)
         return res.entries
     }
 
@@ -493,12 +493,12 @@ public extension HostClient {
     }
 
     /// A sent file, fetched back in chunks.
-    func readUpload(botId: String, id: String) async throws -> Data {
+    func readUpload(botId: String, id: String, threadWriteLink: Int? = nil) async throws -> Data {
         struct Body: Encodable { var botId, uploadId: String; var offset: Int }
         struct Res: Decodable { var data: String; var size: Int }
         var out = Data()
         repeat {
-            let res: Res = try await call("readUpload", Body(botId: botId, uploadId: id, offset: out.count), timeout: 60)
+            let res: Res = try await threadWrite("readUpload", Body(botId: botId, uploadId: id, offset: out.count), timeout: 60, link: threadWriteLink)
             guard let chunk = Data(base64Encoded: res.data), !chunk.isEmpty else { break }
             out.append(chunk)
             if out.count >= res.size { break }

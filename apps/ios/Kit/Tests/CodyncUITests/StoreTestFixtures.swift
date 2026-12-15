@@ -104,6 +104,9 @@ actor FakeRemote: RemoteTransport {
     private var heldThreadSend: CheckedContinuation<Data, Error>?
     var hasHeldThreadSend: Bool { heldThreadSend != nil }
     private var threadEntries = #"{"entries":[]}"#
+    private var holdsThreadEntries = false
+    private var heldThreadEntries: CheckedContinuation<Data, Never>?
+    var hasHeldThreadEntries: Bool { heldThreadEntries != nil }
     private var scopedOlderThreads: String?
     private var recallAnswer = "{}"
     private var holdsRecall = false
@@ -112,6 +115,20 @@ actor FakeRemote: RemoteTransport {
 
     func holdNextThreadSend() { holdsThreadSend = true }
     func setThreadEntries(_ json: String) { threadEntries = json }
+    func holdNextThreadEntries() { holdsThreadEntries = true }
+    func answerThreadEntries(_ json: String) {
+        let reply = heldThreadEntries
+        heldThreadEntries = nil
+        reply?.resume(returning: Data(json.utf8))
+    }
+    private func readThreadEntries(_ body: Data) async throws -> Data {
+        let reply = try respond("threadEntries", body)
+        guard holdsThreadEntries else { return reply }
+        holdsThreadEntries = false
+        return await withCheckedContinuation { heldThreadEntries = $0 }
+    }
+    private var readUploadAnswer = "{}"
+    func setReadUpload(_ json: String) { readUploadAnswer = json }
     func setScopedOlderThreads(_ json: String) { scopedOlderThreads = json }
     func setRecallAnswer(_ json: String) { recallAnswer = json }
     func holdNextRecall() { holdsRecall = true }
@@ -248,6 +265,8 @@ actor FakeRemote: RemoteTransport {
             return Data(library.utf8)
         case "threadEntries":
             return Data(threadEntries.utf8)
+        case "readUpload":
+            return Data(readUploadAnswer.utf8)
         case "recallQueued", "recallQueuedForEdit":
             return Data(recallAnswer.utf8)
         case "markRead":
@@ -296,6 +315,7 @@ actor FakeRemote: RemoteTransport {
         if method == "mcpClients" { return try await readMcpApps(body) }
         if method == "history" { return try await readHistory(body) }
         if method == "library" { return try await readLibrary(body) }
+        if method == "threadEntries" { return try await readThreadEntries(body) }
         if method == "recallQueued" || method == "recallQueuedForEdit" { return try await recallMessage(method, body) }
         if method == "send" || method == "sendToExpectedThread" { return try await sendMessage(method, body) }
         if method == "upload" || method == "uploadToExpectedThread" { return try await uploadToThread(method, body) }
@@ -355,6 +375,8 @@ actor FakeRemote: RemoteTransport {
         answerLibrary(#"{"items":[]}"#)
         holdsLibrary = false
         answerThreadSend("{}")
+        answerThreadEntries(#"{"entries":[]}"#)
+        holdsThreadEntries = false
         for s in eventSinks { s.finish() }
         for s in stateSinks { s.finish() }
         eventSinks = []

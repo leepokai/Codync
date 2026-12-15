@@ -97,8 +97,12 @@ struct ThreadChatView: View {
     var showsDetails = true
     @Environment(BotStore.self) private var model
     /// The thread's transcript as the computer has it; nil while it loads.
-    @State private var fetchedHistory: (epoch: Int, entries: [Entry])?
-    private var fetched: [Entry]? { fetchedHistory?.epoch == model.threadHistoryEpoch ? fetchedHistory?.entries : nil }
+    @State private var fetchedHistory: (epoch: Int, thread: String?, entries: [Entry])?
+    private var fetched: [Entry]? {
+        guard let fetchedHistory, fetchedHistory.epoch == model.threadHistoryEpoch,
+              fetchedHistory.thread == current.thread else { return nil }
+        return fetchedHistory.entries
+    }
     @State private var error: String?
     @State private var archiveError: String?
     @State private var attempt = 0
@@ -107,6 +111,7 @@ struct ThreadChatView: View {
     @State private var rewinding: RewindTarget?
     @State private var question: WorkQuestion?
     @State private var showingUsage = false
+    @State private var showingMovedEdits = false
     @State private var renaming: ThreadRename?
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
@@ -134,6 +139,7 @@ struct ThreadChatView: View {
         var live: Bool
         var online: Bool
         var epoch: Int
+        var acceptedStream: UUID?
     }
 
     private struct RefreshArchive: Equatable {
@@ -146,7 +152,8 @@ struct ThreadChatView: View {
         let task = current
         let live = task.status.isLive
         let cardLookup = model.threadCardLookup(botId: botId, taskId: task.id)
-        let loadKey = Load(attempt: attempt, thread: task.thread, live: live, online: model.connection == .online, epoch: model.threadHistoryEpoch)
+        let loadKey = Load(attempt: attempt, thread: task.thread, live: live, online: model.connection == .online,
+                           epoch: model.threadHistoryEpoch, acceptedStream: model.acceptedDraftStamp?.stream)
         let entries = model.visibleThreadEntries(in: task.thread, fetched: fetched ?? [])
         let transcript = entries.threadTranscript
         ConversationList(rows: rows(transcript, steps: Entry.workingSteps(entries), of: task), following: $following)
@@ -186,6 +193,9 @@ struct ThreadChatView: View {
             .stopWorkDialog(isPresented: $confirmingStop) { model.stopWork(botId, task: task.id) }
             .workQuestion($question)
             .codyncSheet(isPresented: $showingUsage) { ThreadUsageSheet(botId: botId, task: task) }
+            .codyncSheet(isPresented: $showingMovedEdits) {
+                if let replacement = task.workThread(of: botId) { MovedThreadEditsView(replacement: replacement) }
+            }
             .codyncSheet(item: $plan) { PlanSheet(botId: botId, target: $0) }
             // A pushed destination doesn't inherit this view's environment objects: the store goes along (as
             // `threadChat` gives it), and the tab bar stays hidden.
@@ -413,6 +423,15 @@ struct ThreadChatView: View {
     /// Stop while it runs.
     @ViewBuilder private func footer(_ task: WorkTask, queued: [Entry]) -> some View {
         VStack(spacing: 6) {
+            if let replacement = task.workThread(of: botId), !model.movedThreadEdits(for: replacement).isEmpty {
+                Button { showingMovedEdits = true } label: {
+                    Label(L10n.tr("Draft kept"), systemImage: "doc.text")
+                }
+                .buttonStyle(PressScale())
+                .font(.footnote)
+                .foregroundStyle(Palette.secondary)
+                .accessibilityIdentifier("moved-thread-edit")
+            }
             if let label = task.backgroundLabel {
                 BackgroundCapsule(label: label)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -445,13 +464,13 @@ struct ThreadChatView: View {
         guard !Task.isCancelled, key.epoch == model.threadHistoryEpoch else { return }
         error = nil
         guard let thread = key.thread else {
-            fetchedHistory = (key.epoch, [])
+            fetchedHistory = (key.epoch, nil, [])
             return
         }
         do {
             let entries = try await model.fetchThreadEntries(botId, thread: thread)
             guard !Task.isCancelled, key.epoch == model.threadHistoryEpoch else { return }
-            fetchedHistory = (key.epoch, entries)
+            fetchedHistory = (key.epoch, thread, entries)
         } catch is CancellationError {
         } catch {
             guard !Task.isCancelled, key.epoch == model.threadHistoryEpoch else { return }

@@ -662,12 +662,21 @@ extension BotStore {
     /// A thread's transcript, for its page in the details. Never `upsert`ed: a thread's entries stay out of chats.
     public func fetchThreadEntries(_ botId: String, thread: String) async throws -> [Entry] {
         let epoch = threadHistoryEpoch
-        let page = try await withLink(replay: true) { try await $0.threadEntries(botId: botId, threadId: thread) }
+        let (page, accepted) = try await withLink(replay: true) { client in
+            let stamp = acceptedDraftStamp
+            let generation = historyLinkGeneration
+            let page = try await client.threadEntries(botId: botId, threadId: thread, threadWriteLink: stamp == nil ? nil : generation)
+            if let stamp {
+                guard try await client.threadWriteGeneration() == generation, acceptedDraftStamp == stamp else { throw CancellationError() }
+            }
+            return (page, stamp)
+        }
         try Task.checkCancellation()
         guard !retired, epoch == threadHistoryEpoch else { throw CancellationError() }
         let rows = page.filter { $0.botId == thread && !threadEntryWasRemoved($0) }
         threadHistoryRevision = max(threadHistoryRevision, rows.map(\.rev).max() ?? 0)
         observeThreadHistory(rows, thread: thread)
+        if let accepted { reconcileRestoredThreadSends(rows, botId: botId, thread: thread, on: accepted) }
         return rows
     }
 

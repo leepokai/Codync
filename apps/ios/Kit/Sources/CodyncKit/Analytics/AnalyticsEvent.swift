@@ -144,6 +144,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case threadRecallSettledPendingSend
     case threadRecallRecoveredAfterReconnect
     case threadEditSendRecoveredAfterReconnect
+    case archivedThreadComposerRecovered
+    case threadEditOutboxRestored
+    case threadEditOutboxReceiptRecovered
+    case movedThreadEditOpened
     case restoredThreadDraftDeliveryBlocked
     case threadResendAfterRemoval
     case threadHistoryAheadOfHello
@@ -480,6 +484,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .threadRecallSettledPendingSend: "thread_recall_settled_pending_send"
         case .threadRecallRecoveredAfterReconnect: "thread_recall_recovered_after_reconnect"
         case .threadEditSendRecoveredAfterReconnect: "thread_edit_send_recovered_after_reconnect"
+        case .archivedThreadComposerRecovered: "archived_thread_composer_recovered"
+        case .threadEditOutboxRestored: "thread_edit_outbox_restored"
+        case .threadEditOutboxReceiptRecovered: "thread_edit_outbox_receipt_recovered"
+        case .movedThreadEditOpened: "moved_thread_edit_opened"
         case .restoredThreadDraftDeliveryBlocked: "restored_thread_draft_delivery_blocked"
         case .threadResendAfterRemoval: "thread_resend_after_removal"
         case .threadHistoryAheadOfHello: "thread_history_ahead_of_hello"
@@ -520,7 +528,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
              .botLiveActivityEndDeferredForRestore, .threadSendHistoryObservationReset,
              .threadSendReplyDiscardedAfterReset, .threadSendReceiptRevoked,
              .threadSendReplySupersededByRemoval, .threadRecallSettledPendingSend, .threadRecallRecoveredAfterReconnect,
-             .threadEditSendRecoveredAfterReconnect, .restoredThreadDraftDeliveryBlocked,
+             .threadEditSendRecoveredAfterReconnect, .archivedThreadComposerRecovered, .threadEditOutboxRestored,
+             .threadEditOutboxReceiptRecovered, .movedThreadEditOpened, .restoredThreadDraftDeliveryBlocked,
              .threadResendAfterRemoval, .threadHistoryAheadOfHello,
              .threadResendUnsupported: return [:]
         case let .planViewed(version): return ["version": .int(version)]

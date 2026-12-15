@@ -64,5 +64,6 @@ extension BotStore {
         olderThreads.rememberRefreshed(row)
         releaseReplacedThreadComposers()
         settleRecalledThreadReceipts()
+        if isCurrentDraftTarget(thread) { captureAnalytics(.archivedThreadComposerRecovered) }
     }
 }

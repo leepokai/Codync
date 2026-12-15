@@ -111,6 +111,20 @@ down by `app_version`. A later accepted stream must confirm the attempted send i
 thread and settle the local pending message. Count this once per settled send, not for a recovered
 recall or an unverified reply. Include the fix commit in the insight description.
 
+For #606's archive and saved-edit fixes, use daily unique users (UTC) in `env = main` on the
+*Bug fixes* dashboard, broken down by `app_version` and by client for shared events.
+Use the iPhone and Android fix commits in the insight descriptions.
+
+| Insight | Event | When it counts |
+| --- | --- | --- |
+| Fixed in 2.63.0: Archived thread composer stayed locked | `archived_thread_composer_recovered` | The iPhone refreshes the exact archive row on its accepted connection and restores the draft target. |
+| Fixed in 2.63.0: Unconfirmed edited messages disappeared on relaunch | `thread_edit_outbox_restored` | The app restores an edited send from its saved outbox. |
+| Fixed in 2.63.0: Delivered edit appeared failed after relaunch | `thread_edit_outbox_receipt_recovered` on iPhone, `thread_edit_send_recovered_after_reconnect` on Android | The current accepted Host confirms the original send and its local retry copy is cleared. |
+| Fixed in 2.63.0: A moved task hid its saved edit | `moved_thread_edit_opened` | The replacement thread opens the saved edit from the original thread. |
+| Fixed in 2.63.0: Refused Edit left a message sending | `thread_edit_older_host_settled_pending_send` | Android clears the held local send after an older Host refuses Edit and the matching receipt is still valid. |
+
+These events use standard analytics properties. The insights still need to be published to the project dashboard.
+
 For #606's parked terminal drafts, name the insight **Fixed in 2.63.0: Restoring a backup hid a
 parked thread draft**. Count daily unique users (UTC) of `tui_parked_thread_draft_retained_after_restore`
 in `env = main` and `app = tui`, broken down by `app_version`. The event counts a confirmed restore

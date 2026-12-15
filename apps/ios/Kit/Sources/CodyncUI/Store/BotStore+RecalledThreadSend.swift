@@ -45,6 +45,7 @@ extension BotStore {
             if !incomplete.contains(key) { outgoingFiles[nonce] = files }
             recalledThreadSends[nonce] = RecalledThreadSend(thread: thread, recalls: recalls, state: .restored)
             failThreadSend(local)
+            captureAnalytics(.threadEditOutboxRestored)
         }
     }
 
@@ -102,7 +103,10 @@ extension BotStore {
                   row.matchesEditedThreadSend(thread: thread, nonce: nonce),
                   threadSendEvidence[nonce] != .removed, !threadEntryWasRemoved(row),
                   let local = localThreadSend(nonce, thread: thread), local.data.status == "failed" else { continue }
-            if confirmRecalledThreadSend(local, nonce: nonce, on: stamp) { putThreadEntry(row, thread: thread) }
+            if confirmRecalledThreadSend(local, nonce: nonce, on: stamp) {
+                putThreadEntry(row, thread: thread)
+                captureAnalytics(.threadEditOutboxReceiptRecovered)
+            }
         }
     }
 

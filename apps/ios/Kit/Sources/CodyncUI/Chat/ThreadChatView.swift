@@ -424,7 +424,10 @@ struct ThreadChatView: View {
     @ViewBuilder private func footer(_ task: WorkTask, queued: [Entry]) -> some View {
         VStack(spacing: 6) {
             if let replacement = task.workThread(of: botId), !model.movedThreadEdits(for: replacement).isEmpty {
-                Button { showingMovedEdits = true } label: {
+                Button {
+                    showingMovedEdits = true
+                    model.captureAnalytics(.movedThreadEditOpened)
+                } label: {
                     Label(L10n.tr("Draft kept"), systemImage: "doc.text")
                 }
                 .buttonStyle(PressScale())

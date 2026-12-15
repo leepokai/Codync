@@ -29,7 +29,7 @@ red from 90 %, like the menu bar). A bot can be messaged from the island, and �
 | Overview | Pointer rest or a click, bots working | The bot in focus with its last three tool calls (newest brightest) and the other bots as pills; each opens its conversation |
 | Nothing running | Opened with no bot working | "Nothing running right now." and Message a bot |
 | Approval | A permission card is pending | The command and the card's options in the agent's own words (as on the card), deny left and allow once right (⌥N / ⌥Y from any app while it shows) |
-| Choice | A choice card (`request_decision`) is pending | The bot as needing you, with no options: choice cards are answered in the chat window |
+| Choice | A choice card (`request_decision`) with 1 to 4 options is pending | "Asks you to choose", the question and one button per option (no ⌥Y / ⌥N); a card with more options is answered in the chat window |
 | Finished | A bot stops working | "*Bot* is done" with its last message, Open conversation / OK, for 5.2 s |
 | Failed | A bot stops on an error | "*Bot* stopped." with the error in red, until OK |
 | Message a bot | The header's bubble, or the [voice input shortcut](voice-call.md#voice-input-shortcut) | The bot chip (click for the next bot) and a field with the mic (macOS); Enter sends, Esc closes. Until the shortcut is first used, a tip under the field says how to talk from any app |
@@ -39,7 +39,7 @@ Opened by hover, the island folds 0.8 s after the pointer leaves; opened by a cl
 10 s after (a 2 pt line counts down). The message field stays until it sends, Esc or a click in
 another app; switching to another tab while it dictates stops dictation and keeps the words. An approval opens by itself and stays until answered; the Bots tab puts it off
 until another arrives. Answers and messages go through the chat window (`respondPermission`,
-`send`), like the chat's own cards and composer. The states, sizes and motion are drawn in the
+`respondDecision` for a choice, `send`), like the chat's own cards and composer. The states, sizes and motion are drawn in the
 design canvas the island was built from.
 
 Every open view is the same size, so switching tabs or an alert taking over never moves the
@@ -66,7 +66,7 @@ slide to their new places.
   notch is the width between them (a 14" MacBook Pro: 185 × 32 pt). It is read again when
   displays change.
 - **Data**: the chat window owns the stores. `useIslandSummary` (next to the tray's summary)
-  sends bots and pending permission cards when they change; the island window renders them
+  sends bots and pending permission and short choice cards when they change; the island window renders them
   (`views/island/`, state in `IslandModel`, pure rules in `shared/island.ts`). Buttons travel back
   as `WindowCommand`s (`openBot`, `respondPermission`, `sendMessage`) to the chat window, which
   calls the host. The island has no host connection of its own: its analytics events go

@@ -4,13 +4,16 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
+// sleep-ok: the poll interval of `stopHost`, which ends when nothing is left or at its deadline.
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // `ps` prints whole command lines (and, for `stopDaemons`, environments): far past execFile's 1 MiB default on a busy computer.
 const PS = { maxBuffer: 64 * 1024 * 1024 };
 // Daemons an agent detaches on purpose and shares with its other clients, listed on its docs/upstream-agents page:
-// they may outlive the host (stopDaemons ends them after the check). Hermes's gateway, and the supervisor each
-// Hermes process keeps for exactly its own life (a leaked Hermes process is reported by itself).
-const DETACHED = /\bgateway run\b.*--idle-exit|hermes_cli\/process_supervisor\.sh \d+$/u;
+// they may outlive the host (stopDaemons ends them after the check). Hermes's gateway, the supervisor each
+// Hermes process keeps for exactly its own life (a leaked Hermes process is reported by itself), omp's per-user
+// daemon (it exits by itself once no omp process uses it; an MCP server or other unit under it is still reported),
+// and Cline's hub, which every Cline client runs its sessions in.
+const DETACHED = /\bgateway run\b.*--idle-exit|hermes_cli\/process_supervisor\.sh \d+$|\bomp __omp_worker_daemon$| --cline-hub-daemon\b/u;
 
 /** Ends what an agent detached on purpose to outlive the host (Hermes's gateway), found by the check's own HOME. */
 export async function stopDaemons(home) {
@@ -25,18 +28,20 @@ export async function stopDaemons(home) {
   }
 }
 
-/** Stops the host and returns its descendants still running 10 s later, if any. */
+/** Stops the host and returns its descendants still running 10 s after it exited, if any (it returns as soon as none is). */
 export async function stopHost(host) {
   const tree = descendants(await processTable(), host.pid);
   host.kill("SIGTERM");
   await new Promise((resolve) => (host.exitCode === null ? host.once("exit", resolve) : resolve()));
-  await sleep(10_000);
-  // Compared by command line too, so a pid reused since reads as gone.
-  const alive = new Map((await processTable()).map((p) => [p.pid, p.command]));
-  return tree
-    .filter((p) => alive.get(p.pid) === p.command && !DETACHED.test(p.command))
-    .map((p) => `${p.pid} ${p.command.slice(0, 200)}`)
-    .join("; ");
+  let left = [];
+  // sleep-ok: the poll interval of a loop that ends when nothing is left or after 10 s.
+  for (const end = Date.now() + 10_000; Date.now() < end; await sleep(500)) {
+    // Compared by command line too, so a pid reused since reads as gone.
+    const alive = new Map((await processTable()).map((p) => [p.pid, p.command]));
+    left = tree.filter((p) => alive.get(p.pid) === p.command && !DETACHED.test(p.command));
+    if (!left.length) break;
+  }
+  return left.map((p) => `${p.pid} ${p.command.slice(0, 200)}`).join("; ");
 }
 
 /** Every process running, with its pid, parent pid and command line. */

@@ -8,6 +8,9 @@ on:
   pull_request:
     paths: ["apps/screen-linux/**", ".github/workflows/screen-linux.yml"]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     timeout-minutes: 20
@@ -17,6 +20,8 @@ jobs:
         working-directory: apps/screen-linux
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install GStreamer development packages
         timeout-minutes: 10
         run: |
@@ -24,7 +29,7 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60 install -y --no-install-recommends libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-nice gstreamer1.0-pipewire
       - name: Install Rust (rust-toolchain.toml)
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/screen-linux
       - run: cargo fmt --check

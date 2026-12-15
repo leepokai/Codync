@@ -152,6 +152,7 @@ extension BotStore {
             if bot.unseen > 0 { acknowledgeVisibleConversations(bot.id) }
             acknowledgeVisibleThreads(of: bot)
         case let .botDeleted(id, r):
+            let elsewhere = deletedHere.remove(id) == nil
             removeComposerDrafts(for: id)
             bots[id] = nil
             entries[id] = nil
@@ -159,6 +160,7 @@ extension BotStore {
             windowFloors[id] = nil
             bump(r)
             if selection == id { selection = nil }
+            onBotDeleted?(id, elsewhere)
             onRosterChanged?()
         case let .entry(e):
             if Self.isOutsideLoadedWindow(e, floor: windowFloors[e.botId], held: entries[e.botId]?.contains { $0.id == e.id } == true) {

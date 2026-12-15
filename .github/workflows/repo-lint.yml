@@ -1,7 +1,7 @@
 name: Repository lint
 
-# Rules no language linter reaches (tools/repo-lint.mjs), and the self-checks of the lint, the commit message check
-# and the Claude Code guard hooks. Plain Node, no install: a few seconds on every pull request, and on every push to
+# Rules no language linter reaches (tools/repo-lint.mjs), and the self-checks of the lint, the commit message check,
+# the Claude Code guard hooks and issue-triage's text cleaning. Plain Node, no install: a few seconds on every pull request, and on every push to
 # dev (the release merged back reaches it without a pull request).
 on:
   pull_request:
@@ -11,6 +11,9 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   lint:
@@ -28,3 +31,5 @@ jobs:
           node tools/commit-msg-test.mjs
           node tools/hooks/bash-guard-test.mjs
           node tools/hooks/edit-guard-test.mjs
+          node tools/issue-triage-clean-test.mjs
+          python3 tools/security-scan-test.py

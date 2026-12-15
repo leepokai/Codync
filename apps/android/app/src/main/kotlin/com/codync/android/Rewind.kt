@@ -6,7 +6,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import com.codync.android.core.AppVersion
 import com.codync.android.core.Entry
 import com.codync.android.design.ConfirmationDialog
 import com.codync.android.design.DialogAction
@@ -20,12 +19,9 @@ import kotlinx.serialization.json.put
 
 // Rewind (iOS `RewindDialog`, `BotStore.rewind`): the user takes a chat back to one of their own messages.
 
-/** The first host that rewinds a chat (`rewind`, `rewindPoint`). */
-private const val REWIND_HOST = "2.57.2"
-
-/** Whether the computer's host rewinds a chat; an older one has no such method, so nothing offers it. False before its `hello`. */
+/** Whether a chat can be rewound (`rewind`, `rewindPoint`): on a computer that works with this app ([hostSupported]). */
 internal val AppState.rewinds: Boolean
-    get() = hello?.text("version")?.let { !AppVersion.isBelow(it, REWIND_HOST) } == true
+    get() = hostSupported
 
 /** One of the user's own messages that went out: a rewind can go back to it. */
 internal val Entry.isRewindable: Boolean

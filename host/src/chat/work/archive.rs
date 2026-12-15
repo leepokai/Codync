@@ -417,8 +417,15 @@ mod tests {
     #[test]
     fn a_plan_whose_start_card_waits_needs_you_and_is_not_marked_open() {
         let hub = ended_plan(&[]);
+        let data = crate::chat::decision::card(
+            "Start working on this plan?",
+            &["Start working".into(), "Not yet".into()],
+            Some(0),
+            crate::chat::decision::Answers::OptionsOnly,
+        );
+        let card = hub.add_entry(&Lane::main(THREAD), EntryKind::Notice, 1, &data).expect("a card");
         let mut box_: Value = serde_json::from_str(&hub.store.kv_get("work.b1").expect("a box")).expect("json");
-        box_[0]["startCard"] = "c1".into();
+        box_[0]["startCard"] = card.id.into();
         hub.store.kv_set("work.b1", &box_.to_string()).expect("a box");
         let cfg = hub.store.bot("b1").expect("read").expect("a bot").config;
         let row = &tasks::wire(&hub, &cfg)[0];
@@ -426,6 +433,16 @@ mod tests {
             (row["status"].as_str(), row.get("planOpen")),
             (Some("needsYou"), None),
             "listed once, as needing you"
+        );
+        assert_eq!(tasks::outside(&hub, &cfg, &hub.runtime("b1")).0, crate::hub::BotStatus::NeedsYou);
+
+        // The host restarts before the user answers: the card expires and the plan stops asking for them.
+        hub.store.expire_pending().expect("expired");
+        let row = &tasks::wire(&hub, &cfg)[0];
+        assert_eq!(
+            (row["status"].as_str(), row.get("startCard"), row["planOpen"].as_bool()),
+            (Some("done"), None, Some(true)),
+            "open again, so the agent can ask once more"
         );
     }
 

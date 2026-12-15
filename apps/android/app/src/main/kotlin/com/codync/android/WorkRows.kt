@@ -48,41 +48,8 @@ import kotlinx.serialization.json.contentOrNull
 // The rows of a bot's timeline (`WorkTimeline`) and what they share with the capsule: a task's mark, its words and
 // its time.
 
-/**
- * The card a needs-you [task] waits on, among its bot's chat [entries]: the newest pending approval, choice or agent
- * sign-in card that names it (`data.task`) or its thread (`data.thread.id`), or, when that is a sign-in and another (the
- * agent the turn left signed out, while its fallback was too) holds the task's message, that one, whose sign-in sends
- * it again.
- */
-internal fun pendingCard(entries: List<Entry>, task: WorkTask): Entry? {
-    val cards = entries.filter { entry ->
-        entry.waitsForUser &&
-            (entry.data.string("task") == task.id || task.thread != null && (entry.data["thread"] as? JsonObject)?.string("id") == task.thread)
-    }
-    val newest = cards.lastOrNull() ?: return null
-    return if (newest.data["connectionRequest"] !is JsonObject) newest else cards.lastOrNull { it.holdsMessages } ?: newest
-}
-
-/** A sign-in card that holds messages: signing in there is what sends them again. */
-private val Entry.holdsMessages: Boolean
-    get() = ((data["connectionRequest"] as? JsonObject)?.get("entryIds") as? JsonArray)?.isNotEmpty() == true
-
-/** A card waiting in the chat for the user: an approval, a choice, or a sign-in an agent needs. */
-private val Entry.waitsForUser: Boolean get() = when (val request = data["connectionRequest"] as? JsonObject) {
-    null -> (kind == "permission" || isDecision) && data.string("status") == "pending"
-    else -> request.string("kind") == "agent" && request.string("status") == "pending"
-}
-
-private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
-
-/** A needs-you task's second line: what its [card] asks (an approval's tool sentence or title, a choice's question, the
- *  agent a sign-in waits on). */
-internal fun cardLine(card: Entry?, tr: (String) -> String): String? = card?.data?.let { data ->
-    when (val request = data["connectionRequest"] as? JsonObject) {
-        null -> data.toolLabel?.title?.let(tr) ?: data.string("title") ?: data.string("question")
-        else -> fill(tr("Needs {agent} sign-in"), "agent" to request.string("title").orEmpty())
-    }
-}?.takeIf(String::isNotEmpty)
+/** The card a needs-you [task] waits on ([WorkTask.card]), among its bot's chat [entries], once they hold it. */
+internal fun pendingCard(entries: List<Entry>, task: WorkTask): Entry? = task.card?.let { card -> entries.firstOrNull { it.id == card.id } }
 
 /** How a card lists its tasks ([WorkRowsHost]): [Numbered] with each row's turn in the mark's place (the event box);
  *  [Outside] for the threads that take no seat, each with its ⓘ, whose opening is counted (`outside_thread_opened`). */
@@ -103,7 +70,7 @@ internal enum class WorkRowList { Plain, Numbered, Outside }
     var question by remember(bot.id) { mutableStateOf<WorkQuestion?>(null) }
     content { tasks, list ->
         for ((index, task) in tasks.withIndex()) row {
-            val card = if (task.status == WorkStatus.NeedsYou) pendingCard(chat, task) else null
+            val ask = task.card?.takeIf { task.status == WorkStatus.NeedsYou }?.ask(translator())
             // A row with a thread opens it, one that needs the user too (the thread shows the card it waits on; a usage
             // limit's resend has none in the chat); one that needs the user without a thread, the chat at its card.
             val open: (() -> Unit)? = when {
@@ -115,7 +82,7 @@ internal enum class WorkRowList { Plain, Numbered, Outside }
                 else -> null
             }
             val counted = if (list == WorkRowList.Outside) open?.let { { Analytics.capture(AnalyticsEvent.OutsideThreadOpened(OutsideThreadKind.Thread)); it() } } else open
-            WorkRow(task, cardLine(card, translator()) ?: taskLine(task, translator()), workActions(task, bot.work, bot.maxThreads, bot.slowNearLimit), enabled, counted, state.home,
+            WorkRow(task, ask ?: taskLine(task, translator()), workActions(task, bot.work, bot.maxThreads, bot.slowNearLimit), enabled, counted, state.home,
                 number = (index + 1).takeIf { list == WorkRowList.Numbered }, outside = list == WorkRowList.Outside, source = { SourceMark(task, state.bots) }) {
                 store.runWork(it, task, bot, ask = { question = it }, settings = openSettings)
             }

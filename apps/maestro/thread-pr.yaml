@@ -6,7 +6,6 @@
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-pr \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
 #     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, the pull request row never shows (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - thread-pr

@@ -92,7 +92,8 @@ mail link labels only; it has no pointer tooltip or link-opening action.
   settings would, and a notice ("Renamed to …", "Instructions updated") shows it in the chat. A name set this
   way ends automatic naming. Its `save_skill` writes a skill for the bot, which the user can turn on for others
   ([skills bots write](marketplace.md)).
-- Each bot request (`message_bot`) leaves one notice row in both bots' chats (`data.conversation`), which opens
+- Each bot request (`message_bot`) leaves one notice in both bots' chats (`data.conversation`); clients draw the ones
+  in a row in one conversation as one line, which opens
   [their conversation](bot-collaboration.md#what-the-host-stores).
 - Clients never stream text into a bubble: the chat shows user messages, `final` agent entries,
   permission cards and notices (`isChat`). Nothing pops in and out while a turn runs.
@@ -205,7 +206,11 @@ once the turn ends, its last message's `↳ N steps` line counts them the same w
 - A message arriving while the list follows the newest pops in: 0.24 s,
   `cubic-bezier(.23, 1, .32, 1)`, from 12 pt lower at 94 % scale (iPhone: `ConversationLayout` in
   `ConversationList.swift`; Android: `RowIn` in `RowArrivals.kt`; desktop: `.row-in` in `chat.css`;
-  reduced motion: a 0.12 s fade on Android and desktop, none on iPhone).
+  reduced motion: a 0.12 s fade on Android and desktop, none on iPhone). The reader's own message
+  takes longer, 0.4 s on `cubic-bezier(.33, 1, .68, 1)`, so the rows are seen moving up rather than
+  jumping (`Motion.send` on both phones, `--send` on the desktop). On Android the glide down takes
+  that time too; on the desktop the new row opens from no height, and the follower moves the earlier
+  rows up with it. The terminal has no such motion.
 - The reader's own message pops in on every send, wherever the list was: at the end the list moves
   up to it in the same motion; scrolled up, it pops in while the list glides back down. A send is the
   newest message row, the working line under it not counting, whose id is new: the computer's copy of

@@ -558,7 +558,7 @@ struct BotListView: View {
         }
         .contextActions {
             var items = [MenuItem(bot.pinned ? "Unpin" : "Pin", icon: bot.pinned ? "pin.slash" : "pin") { store.setPinned(bot, !bot.pinned) }]
-            // Below Pin, like the desktop; an older computer has no sections.
+            // Below Pin, like the desktop; once the host answers.
             if store.supportsSections { items.append(sectionMenu(bot, store: store)) }
             items += sharedItems(item, store: store)
             if !bot.lead && !bot.isGroup && store.supportsLeadChoice {
@@ -568,7 +568,7 @@ struct BotListView: View {
             if !bot.lead {
                 items.append(MenuItem("Hide from list", icon: "eye.slash") { store.setHidden(bot, true) })
             }
-            // An older computer keeps its lead.
+            // The lead is deleted only once the host answers.
             if !bot.lead || store.supportsLeadChoice {
                 items.append(MenuItem("Delete", icon: "trash", destructive: true) { confirmDelete = item })
             }

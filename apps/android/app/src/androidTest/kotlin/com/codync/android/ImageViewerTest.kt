@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -152,16 +153,20 @@ class ImageViewerTest {
     }
 
     @Test fun aPictureABotSharedHasItsDownloadButtonByTheCloseButtonAndShowWhatItDid() {
-        compose.onAllNodesWithContentDescription(sharedName).onFirst().performTouchInput { longClick() }
+        // The shared file's card is one element, "<name>, <size>", its download an action of it.
+        val card = compose.onNode(hasContentDescription("$sharedName, ", substring = true))
+        card.assert(SemanticsMatcher("has a Download action") { node ->
+            node.config.getOrElse(SemanticsActions.CustomActions) { emptyList() }.any { it.label == "Download" } })
+        card.performTouchInput { longClick() }
         compose.onNodeWithText("Copy image").assertIsDisplayed()
         compose.onNodeWithText("Show what it did").assertIsDisplayed()
         compose.onNodeWithText("Copy").assertDoesNotExist()
         compose.onNodeWithText("Copy name").performClick()
         compose.runOnIdle { assertEquals(sharedName, clipboard.primaryClip?.getItemAt(0)?.text?.toString()) }
-        compose.onAllNodesWithContentDescription(sharedName).onFirst().performClick()
+        card.performClick()
         compose.waitUntil(15_000) { viewerOpen() }
-        // The card's button and the viewer's, by its close button.
-        compose.onAllNodesWithContentDescription("Download $sharedName").assertCountEquals(2)
+        // The viewer's button, by its close button.
+        compose.onNodeWithContentDescription("Download $sharedName").assertIsDisplayed()
         compose.onNodeWithContentDescription("Close").assertIsDisplayed()
     }
 }

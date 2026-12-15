@@ -52,6 +52,14 @@ pub fn ceiling(store: &Store, conversation: &str) -> Access {
         .fold(Access::Allow, crate::access::stricter)
 }
 
+/// Whether the user's own chat is kept out of `conversation`: it is held to a ceiling, or its other side is elsewhere
+/// and no message of it has come in yet, so what this computer's rules allow it isn't known.
+pub fn limited(store: &Store, conversation: &BotConfig) -> bool {
+    let peer = conversation.conversation.as_ref().and_then(|c| c.peer.as_ref());
+    let unheard = peer.is_some_and(|p| store.kv_get(&format!("{}{}", ceiling_keys(&conversation.id), p.id)).is_none());
+    unheard || ceiling(store, &conversation.id).is_ceiling()
+}
+
 /// The level a local bot's reply to the request `entry` goes back at: its conversation's ceiling, since the reply
 /// may repeat what a less trusted computer said there. A conversation it goes back to (`origin`) is held to it too.
 pub(super) fn carry(hub: &Hub, entry: &str, origin: Option<&str>) -> Access {
@@ -220,6 +228,10 @@ pub(super) struct Record {
     /// The conversation the asker asked from, where the answer goes; none: its own chat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
+    /// The routine run (its task's id) that asked, whose thread the answer goes to (`work::run_reply`); none: the
+    /// asker's chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
     /// The link rows' entry ids.
     #[serde(default)]
     pub links: Vec<String>,
@@ -239,6 +251,8 @@ pub(super) struct New<'a> {
     pub text: &'a str,
     pub hops: u8,
     pub origin: Option<&'a str>,
+    /// The routine run that asked ([`Record::run`]).
+    pub run: Option<&'a str>,
 }
 
 /// Writes `request` into `conversation` and a row linking to it into the chat of each side that is a bot here.
@@ -251,6 +265,7 @@ pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<S
         status: RequestStatus::Queued,
         hops: request.hops,
         origin: request.origin.map(str::to_owned),
+        run: request.run.map(str::to_owned),
         links: vec![],
         relaying: false,
         detail: None,
@@ -264,7 +279,9 @@ pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<S
         let Side::Bot(bot) = side else { continue };
         let data = json!({
             "text": truncate(request.text, LINK_BYTES), "style": "info",
-            "conversation": {"id": conversation, "name": other.name(), "status": RequestStatus::Queued},
+            "conversation": {
+                "id": conversation, "name": other.name(), "status": RequestStatus::Queued, "incoming": new_turn == 1,
+            },
         });
         // The recipient's opens its next turn.
         let turn = hub.store.max_turn(&bot.id) + new_turn;
@@ -299,16 +316,27 @@ fn change(hub: &Hub, entry: &str, change: impl FnOnce(&mut Record)) -> Option<Re
         tracing::warn!(entry, error = format!("{error:#}"), "couldn't save a bot request");
     }
     let record = changed?;
-    for link in &record.links {
+    show_status(hub, entry, &record.links);
+    Some(record)
+}
+
+/// Shows request `entry`'s status on its `links`. Each link reads the status under the lock every save of the request
+/// takes (`Hub::edit_entry`), so a change that lands meanwhile (a Stop while the recipient takes it up) isn't written
+/// over by an older one.
+pub(super) fn show_status(hub: &Hub, entry: &str, links: &[String]) {
+    for link in links {
         let _ = hub.edit_entry(link, |e| {
-            if e.data["conversation"]["status"] == json!(record.status) {
+            let Some(status) = hub.store.entry(entry).and_then(|r| r.data.get("request")?.get("status").cloned())
+            else {
+                return Ok(false);
+            };
+            if e.data["conversation"]["status"] == status {
                 return Ok(false);
             }
-            e.data["conversation"]["status"] = json!(record.status);
+            e.data["conversation"]["status"] = status;
             Ok(true)
         });
     }
-    Some(record)
 }
 
 /// The recipient (or its computer) took the request.
@@ -544,6 +572,8 @@ mod tests {
         hub.store.save_bot(&a).expect("saved");
         let away = between(&hub, &a, Side::Peer { id: "rev@laptop", name: "Rev on laptop" }).expect("made");
         assert_eq!(ceiling(&hub.store, &away.id), Access::Allow);
+        // Nothing heard from it yet: it isn't trusted with the chat.
+        assert!(limited(&hub.store, &away));
         hold(&hub.store, &away.id, "rev@laptop", Access::Ask).expect("held");
         // Another's looser level doesn't lift it; its own does.
         hold(&hub.store, &away.id, "sam@desk", Access::Allow).expect("held");
@@ -553,6 +583,7 @@ mod tests {
         assert!(news.contains("Rev on laptop") && !news.contains("rm -rf"), "{news}");
         hold(&hub.store, &away.id, "rev@laptop", Access::Allow).expect("held");
         assert_eq!(ceiling(&hub.store, &away.id), Access::Allow);
+        assert!(!limited(&hub.store, &away));
     }
 
     #[tokio::test]
@@ -564,7 +595,15 @@ mod tests {
         }
         let (ab, ac) =
             (between(&hub, &a, Side::Bot(&b)).expect("made"), between(&hub, &a, Side::Bot(&c)).expect("made"));
-        let new = New { id: "r1", from: Side::Bot(&a), to: Side::Bot(&b), text: "look", hops: 1, origin: Some(&ac.id) };
+        let new = New {
+            id: "r1",
+            from: Side::Bot(&a),
+            to: Side::Bot(&b),
+            text: "look",
+            hops: 1,
+            origin: Some(&ac.id),
+            run: None,
+        };
         let entry = open(&hub, &ab.id, &new).expect("asked");
         assert_eq!(carry(&hub, &entry, Some(&ac.id)), Access::Allow);
         // B heard from a less trusted computer while it worked on this.

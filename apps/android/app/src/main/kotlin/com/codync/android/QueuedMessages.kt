@@ -38,12 +38,9 @@ import com.kyant.shapes.RoundedRectangle
 internal fun queuedMessages(chat: List<Entry>, working: Boolean): List<Entry> =
     if (working) chat.filter(Entry::isQueued).sortedBy(Entry::seq) else emptyList()
 
-/** The first host version that takes a queued message now (`steer`) or back (`unqueue`). */
-private const val STEER_HOST = "2.39.0"
-
-/** An older host has neither, so its queued messages only show; before its `hello` (offline) the actions stay hidden too. */
+/** A queued message is sent now (`steer`) or taken back (`unqueue`) on a computer that works with this app ([hostSupported]); before its `hello` (offline) it only shows. */
 internal val AppState.supportsQueueActions: Boolean
-    get() = hello?.text("version")?.let { !AppVersion.isBelow(it, STEER_HOST) } == true
+    get() = hostSupported
 
 /**
  * The user's messages waiting behind the bot's work, as iOS `QueuedMessages`: each one line, brought back to the box to

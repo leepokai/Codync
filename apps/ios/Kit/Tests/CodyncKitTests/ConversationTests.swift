@@ -2,20 +2,24 @@ import Foundation
 import Testing
 @testable import CodyncKit
 
-@Test func conversationRowSaysHowItsRequestStands() throws {
+@Test func conversationLineSaysWhichWayItWentAndWhatIsStillOpen() throws {
     let json = """
     {"id":"e1","botId":"egan","seq":1,"rev":1,"createdAt":1,"updatedAt":1,"turn":0,"kind":"notice",
-     "data":{"text":"Review feat/login","style":"info","conversation":{"id":"c1","name":"Owen","status":"sent"}}}
+     "data":{"text":"Review feat/login","style":"info",
+             "conversation":{"id":"c1","name":"Owen","status":"sent","incoming":true}}}
     """
-    let link = try #require(try JSONDecoder().decode(Entry.self, from: Data(json.utf8)).data.conversation)
-    #expect(link.title == "Talking with {name}")
-    #expect(link.state(waiting: false) == "Working")
-    #expect(link.state(waiting: true) == "Waiting for you")
-    let ended = ConversationLink(id: "c1", name: "Owen", status: "completed")
-    #expect(ended.title == "Conversation with {name}")
-    #expect(ended.state(waiting: true) == "Replied")
-    #expect(ConversationLink(id: "c1", name: "Owen", status: "failed").state(waiting: false) == "Didn't complete")
-    #expect(ConversationLink(id: "c1", name: "Owen", status: "cancelled").state(waiting: false) == "Cancelled")
+    let asked = try #require(try JSONDecoder().decode(Entry.self, from: Data(json.utf8)).data.conversation)
+    #expect([asked].lead == "Message from")
+    #expect([asked].state(waiting: false) == "Working")
+    #expect([asked].state(waiting: true) == "Waiting for you")
+    let answered = ConversationLink(id: "c1", name: "Owen", status: "completed")
+    #expect([answered].lead == "Messaged")
+    #expect([answered].state(waiting: true) == nil)
+    #expect(![answered].failed)
+    #expect([answered, asked].lead == "{count} messages with")
+    #expect([answered, asked].state(waiting: false) == "Working")
+    #expect([answered, ConversationLink(id: "c1", name: "Owen", status: "failed")].failed)
+    #expect([ConversationLink(id: "c1", name: "Owen", status: "cancelled")].failed)
 }
 
 @Test func conversationIsAGroupWithItsOwnMarker() throws {

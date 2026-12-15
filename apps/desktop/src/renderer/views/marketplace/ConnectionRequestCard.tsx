@@ -88,7 +88,7 @@ export function ConnectionRequestCard({ entry }: { entry: Entry }) {
         ) : (
           <HStack as="span" gap={6} className="request-card-trailing request-card-status">
             {request.status === 'ready' ? <Icon name="checkmark" size={11} weight="semibold" /> : null}
-            {tr(request.status === 'ready' ? (isAgent ? 'Signed in' : isLogin ? 'Saved' : 'Connected') : 'Cancelled')}
+            {tr(request.status === 'ready' ? (isAgent ? 'Signed in' : isLogin ? 'Saved' : 'Connected') : request.status === 'expired' ? 'Expired' : 'Cancelled')}
           </HStack>
         )}
       </HStack>

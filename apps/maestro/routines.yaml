@@ -2,11 +2,9 @@
 # sentence and next run, the time zone picker, the timeout menu, the folder cleared, saved); creating one with + and
 # finding it in the list; then a webhook routine's URL and key rows. The phone must already be signed in and paired with
 # the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the iPhone
-# gets Italian from its launch arguments, Android from its language file, written before the run:
-#   adb shell run-as com.pokai.Codync.android.dev sh -c 'mkdir -p shared_prefs && echo "<map><string name=\"appLanguage\">it</string></map>" > shared_prefs/codync-language.xml'
+# gets Italian from its launch arguments, Android from its launch intent's `appLanguage` extra (both for that launch only):
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags routines \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, the Italian schedule line never shows (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - routines
@@ -32,6 +30,8 @@ onFlowComplete:
     commands:
       - launchApp:
           appId: com.pokai.Codync.android.dev
+          arguments:
+            appLanguage: "it"
 - extendedWaitUntil:
     visible: ${output.bot.name}
     timeout: 30000
@@ -87,8 +87,14 @@ onFlowComplete:
 - inputText: "Nightly notes"
 - tapOn: "Descrivi cosa deve fare questo bot ogni volta che viene eseguito."
 - inputText: "Write the notes"
-- extendedWaitUntil:
-    visible: "Prossima esecuzione: .*"
+# Android leaves out of its tree what the keyboard covers, the schedule's sentence included.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- scrollUntilVisible:
+    element: "Prossima esecuzione: .*"
     timeout: 10000
 - takeScreenshot: routines-new
 - tapOn: "Crea routine"

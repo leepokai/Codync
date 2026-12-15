@@ -4,7 +4,7 @@ import { isGroup, isWorkingIn, type Bot, type ReplyQuote } from '@shared/models'
 import { Icon } from '../../components/Icon'
 import { IconButton } from '../../components/Controls'
 import { RecordingPill } from '../../components/RecordingPill'
-import { Sheet, usePresence } from '../../components/Overlay'
+import { Dialog, Sheet, usePresence } from '../../components/Overlay'
 import { VoiceChatSettingsView } from '../settings/VoiceChatSettingsView'
 import { HStack, VStack } from '../../components/Stack'
 import { useModel } from '../../lib/observable'
@@ -103,6 +103,8 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   const empty = !draft.trim() && !files.length
   // A thread's first message waits for the computer's answer (`ThreadBox.send`).
   const [starting, setStarting] = useState(false)
+  /** Why Plan can't run here, shown once the unavailable Plan item is picked (the host's words). */
+  const [planWhy, setPlanWhy] = useState<string | null>(null)
   const canSend = !empty && !starting && (store.connection.kind === 'online' || (!thread && store.canQueue && !files.length))
 
   const members = bot && isGroup(bot) ? store.members(bot) : []
@@ -139,17 +141,24 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   const mentionMenu = useComposerMenu(draft, draft.length, suggestions, mention, (m) => returnMentions(m, draft))
 
   const trigger = caret && caret.start !== caret.end ? null : slashTrigger(draft, caret?.end ?? draft.length)
-  const hostVersion = store.hostVersion?.version
-  const allCommands = slashCommands(bot, '', plugins.installedSkills, members, hostVersion, store.hasPlanThreads)
+  const allCommands = slashCommands(bot, '', plugins.installedSkills, members, store.hasPlanThreads)
   const offered = chatCommands(allCommands, !!thread)
-  const capsules = capsulesOf(offered, hostVersion)
-  const commands = trigger === null ? [] : offeredAt(matching(offered, trigger.query), trigger.place, hostVersion)
+  const capsules = capsulesOf(offered)
+  const commands = trigger === null ? [] : offeredAt(matching(offered, trigger.query), trigger.place)
 
   const run = (command: SlashCommand) => {
     if (!bot) return
     switch (command.action.kind) {
-      case 'side':
       case 'plan':
+        // Listed but unavailable here: say why instead of filling in (a `/plan` typed out still goes to the host).
+        if (command.unavailable) {
+          analytics.track({ event: 'plan_unavailable', reason: command.unavailable.reason, at: 'command' })
+          setPlanWhy(command.unavailable.text)
+          return
+        }
+        setDraft(`/${command.name} `)
+        break
+      case 'side':
         setDraft(`/${command.name} `)
         break
       case 'new':
@@ -168,7 +177,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   const commandMenu = useComposerMenu(draft, trigger?.end ?? -1, commands, run, (c) => returnRuns(c, trigger?.query ?? ''))
 
   const submit = () => {
-    const command = files.length || thread ? null : builtInCommand(bot, draft, hostVersion, store.hasPlanThreads)
+    const command = files.length || thread ? null : builtInCommand(bot, draft, store.hasPlanThreads)
     if (!command && !canSend) return
     // Sent once the words still on their way are in the box, with what was typed.
     if (dictation.busy) return dictation.finish(submitLater)
@@ -301,6 +310,10 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
       <Sheet open={voiceSettings} onClose={() => setVoiceSettings(false)}>
         <VoiceChatSettingsView />
       </Sheet>
+      <Dialog open={planWhy !== null} title={tr('Plan')} message={planWhy} actions={[]} cancel="OK" onClose={() => {
+        setPlanWhy(null)
+        field.current?.focus()
+      }} />
     </VStack>
   )
 }

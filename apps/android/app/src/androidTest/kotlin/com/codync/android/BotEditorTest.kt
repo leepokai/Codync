@@ -45,7 +45,7 @@ class BotEditorTest {
         name.performTextReplacement("")
         compose.onNodeWithContentDescription("Save").assertIsNotEnabled()
         // The agent row ("Claude · Default") unfolds into the model list; the agent's name opens the agents.
-        compose.onNodeWithText("Claude · Default").performScrollTo().performClick()
+        compose.onNodeWithText("Claude · Default", substring = true).performScrollTo().performClick()
         compose.onNodeWithText("Claude").performScrollTo().performClick()
         // The agent list scrolls on its own; bring the picker's last line, under it, into the form's view.
         compose.onNodeWithText("Changing the model starts a new agent session. Chat history is kept.").performScrollTo()
@@ -137,7 +137,7 @@ class BotEditorTest {
             AgentMode("default", "Manual", "Always ask before making changes"), AgentMode("plan", "Plan")))
         var draft by mutableStateOf(scout)
         compose.setContent { Hosted {
-            AgentModelPicker(fixture(), { _, _, _ -> claude }, draft.backend, null, emptyMap(), false, null, { _, _ -> }, {},
+            AgentModelPicker(fixture(), { _, _, _, _ -> claude }, draft.backend, null, emptyMap(), false, null, { _, _ -> }, {},
                 mode = draft.mode, setMode = { draft = draft.copy(mode = it) })
         } }
         // The summary names the mode; the panel's control lists the agent's modes with their words, nothing Codync adds.
@@ -155,7 +155,7 @@ class BotEditorTest {
             AgentMode("approveAll", "Approve automatically", "Tool requests are approved automatically. Your agent's own settings still apply.")))
         var draft by mutableStateOf(scout.copy(backend = "custom", mode = null))
         compose.setContent { Hosted {
-            AgentModelPicker(fixture(), { _, _, _ -> plain }, draft.backend, null, emptyMap(), false, null, { _, _ -> }, {},
+            AgentModelPicker(fixture(), { _, _, _, _ -> plain }, draft.backend, null, emptyMap(), false, null, { _, _ -> }, {},
                 mode = draft.mode, setMode = { draft = draft.copy(mode = it) })
         } }
         compose.onNodeWithText("Ask me", substring = true).performClick()
@@ -168,7 +168,7 @@ class BotEditorTest {
         render(scout.copy(model = "old-model"), fixture().copy(actualConnection = LinkState.Connecting))
         compose.onNodeWithContentDescription("Save").assertIsNotEnabled()
         compose.onNodeWithText("Reconnect to this computer to save settings.").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Claude · old-model").performScrollTo().performClick()
+        compose.onNodeWithText("Claude · old-model", substring = true).performScrollTo().performClick()
         compose.onNodeWithText("Connect to this computer to load its models. You can still enter a model ID.").performScrollTo().assertIsDisplayed()
         compose.onNode(hasSetTextAction() and hasText("old-model")).performTextReplacement("my-model")
         compose.onNode(hasSetTextAction() and hasText("my-model")).assertIsDisplayed()

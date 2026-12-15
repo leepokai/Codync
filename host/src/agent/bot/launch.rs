@@ -21,15 +21,16 @@ pub(crate) fn system_prompt(system: &str) -> Value {
 /// Claude's `_meta`: the bot's instructions appended to Claude Code's own system prompt, and its options. The
 /// per-session parts of Claude Code's prompt (working directory, git status) move to the first message, so a
 /// bot's chat, groups and routines share one cached system prompt.
-pub(super) fn claude_meta(cfg: &BotConfig, system: &str) -> Value {
-    acp::claude::session_meta(system, &claude_options(cfg))
+pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str) -> Value {
+    acp::claude::session_meta(system, &claude_options(cfg, sandboxed))
 }
 
 /// Claude Code's own memory and its auto-dream stay off, so Codync's is the bot's one memory, unless the user kept
 /// them on; then Claude Code sets both itself ([design](../../../../docs/design/bot-memory.md#claude-codes-own-memory)).
 /// Claude's thinking shows as summaries, which the working steps a chat unfolds show: an SDK session otherwise
-/// leaves its text out. Whether Claude thinks stays the user's Claude Code setting.
-fn claude_options(cfg: &BotConfig) -> Value {
+/// leaves its text out. Whether Claude thinks stays the user's Claude Code setting. `sandboxed`: its process runs in
+/// Codync's OS sandbox.
+fn claude_options(cfg: &BotConfig, sandboxed: bool) -> Value {
     // The bot's replies, memory and team management are Codync's own tools, which follow the bot's permission inside
     // Codync: the user's Claude Code auto-mode classifier mustn't refuse them (it blocked a reply naming the user's
     // daughter), and a team change, a workflow's save or run asks on Codync's own card.
@@ -40,9 +41,15 @@ fn claude_options(cfg: &BotConfig) -> Value {
     if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
         acp::claude::set_compact_window(&mut settings, tokens);
     }
-    // A plan thread: no writing tools, every command asked about (`chat::work::plan`).
-    if cfg.plan {
-        codync_agent::readonly::claude_settings(&mut settings);
+    // An agent in Codync's sandbox (a plan thread, always; an outside app's thread) runs none of Claude Code's own
+    // sandbox (Seatbelt can't run inside Seatbelt); a plan thread keeps the bot's own permission profile.
+    if sandboxed {
+        codync_agent::footprint::claude_sandbox_off(&mut settings);
+    }
+    // Threads talk through Codync's `tell_thread`, which the user sees and which reaches any agent, never behind its
+    // back through Claude Code's own session messaging. A thread the user started without a bot has no `tell_thread`.
+    if cfg.is_thread() && !cfg.plain {
+        acp::claude::refuse_peer_sessions(&mut settings);
     }
     json!({"settings": settings, "extraArgs": {"thinking-display": "summarized"}})
 }
@@ -51,9 +58,6 @@ fn claude_options(cfg: &BotConfig) -> Value {
 /// and the size the user set, where Codex compacts on its own.
 pub(super) fn codex_config(cfg: &BotConfig) -> Value {
     let mut config = json!({"compact_prompt": codync_mem::compaction::KEEP});
-    if cfg.plan {
-        codync_agent::readonly::codex_config(&mut config);
-    }
     if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
         config["model_auto_compact_token_limit"] = tokens.into();
     }
@@ -202,7 +206,14 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
                 if let Some(old) = superseded {
                     old.acp.kill().await;
                 }
-                crate::analytics::agent_server_started(hub, &cfg.backend, trail.started(server));
+                if server == Server::Registry {
+                    crate::agent::auth::note_used(&hub.store, &cfg.backend);
+                }
+                let report = trail.started(server);
+                if cfg.backend == "antigravity" {
+                    backends::antigravity::note_launch(cfg.login_profile.as_deref(), report.as_ref());
+                }
+                crate::analytics::agent_server_started(hub, &cfg.backend, report);
                 return Ok(conn);
             }
             Err(e) => {
@@ -296,7 +307,8 @@ pub(crate) async fn start_agent(
 }
 
 impl Conn {
-    /// The agent `acp` runs as `command`, which answered `initialize` with `init`.
+    /// The agent `acp` runs as `command`, which answered `initialize` with `init`. `turbo` records the actual
+    /// launch flag, so a later mode or ceiling change knows this process must be retired.
     pub(crate) fn new(acp: Arc<Acp>, rx: mpsc::UnboundedReceiver<Incoming>, init: Value, command: &str) -> Self {
         let sessions = Capabilities::from_initialize(&init);
         Self {
@@ -304,20 +316,24 @@ impl Conn {
             rx,
             init,
             command: command.to_owned(),
+            turbo: command.split_whitespace().any(|part| part == codync_agent::turbo::SKIP_PERMISSIONS),
             servers: if sessions.drops_servers() { ServerWatch::Unseen } else { ServerWatch::Off },
             sessions,
             loaded: HashMap::new(),
             spent: false,
+            idle_held: false,
             started: Instant::now(),
             opening: false,
             fast_options: HashMap::new(),
             modes: HashMap::new(),
             mode_set: HashSet::new(),
+            modes_unread: None,
             reports_compaction: false,
             usage: HashMap::new(),
             renamed: HashMap::new(),
             on_profile: None,
             codex_home: None,
+            locks: None,
         }
     }
 }
@@ -577,6 +593,7 @@ mod tests {
         assert_eq!(conn.init["agentInfo"]["name"].as_str(), Some("antigravity-acp"));
         let ran = std::fs::read_to_string(&args_log).unwrap_or_default();
         assert!(!ran.contains("--app-data-dir"), "agy never ran for a login it can't read: {ran}");
+        assert!(hub.store.kv_get("agent.used.antigravity").is_some(), "a bot ran on the registry build");
         conn.acp.kill().await;
         // Once signed in through agy, agy serves it.
         std::fs::write(slot.join("antigravity-acp/antigravity-oauth-token"), "tok").expect("agy token");
@@ -673,7 +690,7 @@ mod tests {
             )
             .unwrap()
         };
-        let settings = |cfg: &BotConfig| claude_options(cfg)["settings"].clone();
+        let settings = |cfg: &BotConfig| claude_options(cfg, false)["settings"].clone();
         // `null`: a client sending back a bot that had no switch.
         for off in [json!(false), Value::Null] {
             let off = settings(&bot(off));
@@ -695,7 +712,7 @@ mod tests {
             )
             .unwrap()
         };
-        let window = |c: Value| claude_options(&bot(c))["settings"]["autoCompactWindow"].clone();
+        let window = |c: Value| claude_options(&bot(c), false)["settings"]["autoCompactWindow"].clone();
         assert_eq!(window(json!(300_000)), 300_000);
         for agents_own in [json!("off"), json!("early"), json!("nearLimit"), json!(60_000)] {
             assert_eq!(window(agents_own.clone()), Value::Null, "{agents_own}: the user's Claude Code setting");
@@ -719,10 +736,36 @@ mod tests {
     }
 
     #[test]
+    fn only_a_bots_thread_refuses_claude_codes_own_session_messaging() {
+        let settings = |more: Value| {
+            let mut cfg = json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/work/app"});
+            cfg.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
+            claude_options(&serde_json::from_value(cfg).unwrap(), false)["settings"].clone()
+        };
+        let thread = settings(json!({"threadOf": "b"}));
+        assert_eq!(thread["crossSessionInbound"], "refuse");
+        assert_eq!(thread["permissions"]["deny"], json!(["ListAgents"]));
+        for kept in [json!({}), json!({"threadOf": "b", "plain": true})] {
+            let kept = settings(kept);
+            assert!(kept.get("crossSessionInbound").is_none(), "{kept}");
+            assert!(kept["permissions"].get("deny").is_none(), "{kept}");
+        }
+    }
+
+    #[test]
+    fn claude_codes_own_sandbox_is_off_inside_codyncs() {
+        let cfg: BotConfig =
+            serde_json::from_value(json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/w", "threadOf": "b"}))
+                .unwrap();
+        assert_eq!(claude_options(&cfg, true)["settings"]["sandbox"]["enabled"], false, "an app's thread too");
+        assert!(claude_options(&cfg, false)["settings"].get("sandbox").is_none(), "the user's setting outside");
+    }
+
+    #[test]
     fn claude_streams_thinking_summaries() {
         let cfg: BotConfig =
             serde_json::from_value(json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/work/app"})).unwrap();
-        let options = &claude_options(&cfg);
+        let options = &claude_options(&cfg, false);
         assert_eq!(options["extraArgs"]["thinking-display"], "summarized");
         assert!(options.get("thinking").is_none(), "whether Claude thinks stays Claude Code's");
     }

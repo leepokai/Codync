@@ -74,6 +74,7 @@ impl App {
             project: 0,
             shared_name: Editor::default(),
             notify: b.notify,
+            notification_level: b.notification_level,
             computer: b.computer,
             manage_team: b.manage_team,
             offered_to_network: b.offered_to_network,
@@ -94,9 +95,11 @@ impl App {
         merge_toggles(&mut f.skills, &self.market.1);
         f.opened = f.body();
         self.want_models(&b.backend, b.login_profile.as_deref());
+        self.refresh_scoped_modes(&b.id, &b.backend, b.login_profile.as_deref());
         // The threads' agent's list too: their Permissions are chosen from it.
         if let Some(agent) = &f.thread_agent {
             self.want_models(&agent.backend, agent.login_profile.as_deref());
+            self.refresh_scoped_modes(&b.id, &agent.backend, agent.login_profile.as_deref());
         }
         self.overlays.push(Overlay::Form(Box::new(f)));
         self.call("connectors", json!({}), After::Connectors);
@@ -212,6 +215,13 @@ impl App {
                 f.type_compaction(scope, Some(c));
             }
             KeyCode::Backspace if let Field::Compaction(scope) = field => f.type_compaction(scope, None),
+            KeyCode::Char(c) if field == Field::MaxThreads && c.is_ascii_digit() => {
+                let top = self.threads_limit.min(MAX_THREADS);
+                f.max_threads = f.max_threads.map(|n| n.typed(c.to_digit(10).and_then(|d| u8::try_from(d).ok()), top));
+            }
+            KeyCode::Backspace if field == Field::MaxThreads => {
+                f.max_threads = f.max_threads.map(|n| n.typed(None, self.threads_limit.min(MAX_THREADS)));
+            }
             KeyCode::Enter => self.save_form(&mut f),
             KeyCode::Left | KeyCode::Right | KeyCode::Char(' ')
                 if matches!(
@@ -232,6 +242,7 @@ impl App {
                         | Field::Permissions(_)
                         | Field::Compaction(_)
                         | Field::Notify
+                        | Field::NotifyLevel
                         | Field::Computer
                         | Field::Team
                         | Field::Network
@@ -259,11 +270,13 @@ impl App {
                             f.fallbacks =
                                 crate::agent::fallback::chain::behind_step(std::mem::take(&mut f.fallbacks), &own);
                             self.want_models(&f.backend, f.login_profile.as_deref());
+                            self.want_scoped_modes(&f.bot_id, &f.backend, f.login_profile.as_deref());
                         }
                     }
                     Field::LoginProfile if !space => {
                         self.cycle_login_profile(&mut f, d);
                         self.want_models(&f.backend, f.login_profile.as_deref());
+                        self.want_scoped_modes(&f.bot_id, &f.backend, f.login_profile.as_deref());
                     }
                     Field::Fast(scope) => f.toggle_fast(scope),
                     Field::SelfFallbacks => f.self_fallbacks = !f.self_fallbacks,
@@ -296,15 +309,12 @@ impl App {
                     }
                     Field::WorktreeMode if !space => f.cycle_worktree_mode(d),
                     Field::ProjectSettings => self.toggle_project_settings(&f.bot_id),
-                    Field::MaxThreads if !space => {
-                        // Unlimited is the step past six, on a host that has it.
-                        let top = MAX_THREADS + u8::from(self.unlimited_threads);
-                        let step = |n: u8| (if d < 0 { n.saturating_sub(1) } else { n + 1 }).clamp(1, top);
-                        f.max_threads = f.max_threads.map(|n| Threads::of_step(step(n.step())));
-                    }
+                    // Unlimited or a number (typed), on a host that has Unlimited.
+                    Field::MaxThreads if self.unlimited_threads => f.max_threads = f.max_threads.map(Threads::toggled),
                     Field::Permissions(scope) => self.cycle_mode(&mut f, scope, d),
                     Field::Compaction(scope) => f.cycle_compaction(scope, d),
                     Field::Notify => f.notify = !f.notify,
+                    Field::NotifyLevel => f.notification_level = super::notify_level::step(f.notification_level, d),
                     Field::Computer => f.computer = !f.computer,
                     Field::Team => f.manage_team = f.manage_team.map(|on| !on),
                     Field::Network => f.offered_to_network = f.offered_to_network.map(|on| !on),
@@ -423,6 +433,7 @@ impl Form {
             "fallbacks": self.fallbacks,
             "selfFallbacks": self.self_fallbacks,
             "notify": self.notify,
+            "notificationLevel": self.notification_level,
             "computer": self.computer,
             "manageTeam": self.manage_team.unwrap_or_default(),
             "offeredToNetwork": self.offered_to_network.unwrap_or(true),
@@ -710,7 +721,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn threads_at_once_steps_from_one_to_six_on_a_host_that_has_the_box() {
+    async fn threads_at_once_is_unlimited_or_a_typed_number_on_a_host_that_has_the_box() {
         let mut app = test_app();
         let at = FIELDS.iter().position(|x| *x == Field::MaxThreads).expect("a threads field");
         let bot = json!({"id": "b", "name": "B", "backend": "claude", "maxThreads": 5});
@@ -720,23 +731,35 @@ mod tests {
         let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
         assert!(app.field_shown(&f, Field::MaxThreads));
         f.field = at;
-        let f = press(&mut app, f, [KeyCode::Right, KeyCode::Right, KeyCode::Right]);
-        assert_eq!(f.changes(), json!({"maxThreads": 6}), "six at most");
-        let f = press(&mut app, f, [KeyCode::Left; 9]);
-        assert_eq!(f.changes(), json!({"maxThreads": 1}), "one at least");
+        // A host with the wider limit: digits are typed after the number, up to it; past it the digit starts again.
+        app.threads_limit = 99;
+        let f = press(&mut app, f, [KeyCode::Char('2')]);
+        assert_eq!(f.changes(), json!({"maxThreads": 52}), "typed after the 5");
+        let f = press(&mut app, f, [KeyCode::Char('7')]);
+        assert_eq!(f.changes(), json!({"maxThreads": 7}), "527 is past 99: starts again");
+        let f = press(&mut app, f, [KeyCode::Char('0')]);
+        assert_eq!(f.changes(), json!({"maxThreads": 70}));
+        let f = press(&mut app, f, [KeyCode::Backspace; 2]);
+        assert_eq!(f.changes(), json!({"maxThreads": 1}), "never 0");
+        // A host with the old limit holds it at six.
+        app.threads_limit = 6;
+        let f = press(&mut app, f, [KeyCode::Char('9')]);
+        assert_eq!(f.changes(), json!({"maxThreads": 6}));
 
-        // A host that has Unlimited: the step past six, sent as null, and back down to six.
+        // A host that has Unlimited: ←→ switch between it (null) and a number, which starts at 3.
         app.unlimited_threads = true;
-        let f = press(&mut app, f, [KeyCode::Right; 9]);
-        assert_eq!(f.changes(), json!({"maxThreads": null}), "unlimited at most");
+        let f = press(&mut app, f, [KeyCode::Right]);
+        assert_eq!(f.changes(), json!({"maxThreads": null}));
         app.overlays.push(Overlay::Form(f));
         let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 60)).expect("terminal");
         terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw the form");
         let drawn: String = terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect();
         assert!(drawn.contains("‹ Unlimited ›"), "{drawn}");
         let Some(Overlay::Form(f)) = app.overlays.pop() else { panic!("the editor is open") };
+        let f = press(&mut app, f, [KeyCode::Char('4')]);
+        assert_eq!(f.changes(), json!({"maxThreads": null}), "digits wait for a number");
         let f = press(&mut app, f, [KeyCode::Left]);
-        assert_eq!(f.changes(), json!({"maxThreads": 6}));
+        assert_eq!(f.changes(), json!({"maxThreads": 3}));
         app.unlimited_threads = false;
 
         // A host from before the box: no field to step to, and nothing sent.
@@ -745,15 +768,16 @@ mod tests {
         app.selected = Some("o".into());
         app.edit_bot();
         let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
-        f.field = at - 1;
+        let folder = FIELDS.iter().position(|x| *x == Field::Folder).expect("a folder field");
+        f.field = folder;
         let f = press(&mut app, f, [KeyCode::Tab]);
         assert_eq!(
             f.field,
-            at + 14,
-            "past the fields it doesn't have: this one, Worktree per thread, the two usage brakes and the ten limits"
+            at + 13,
+            "past the fields it doesn't have: Worktree per thread, this one, the two usage brakes and the ten limits"
         );
         let f = press(&mut app, f, [KeyCode::BackTab]);
-        assert_eq!((f.field, f.changes()), (at - 1, json!({})));
+        assert_eq!((f.field, f.changes()), (folder, json!({})));
     }
 
     #[tokio::test]

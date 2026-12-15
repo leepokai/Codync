@@ -50,14 +50,14 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, p: &AllWork) {
                 let x = put(buf, inner.x, y, inner.width, &name, t.bold.patch(base));
                 put(buf, x + 2, y, inner.right().saturating_sub(x + 2), &counts(&bot.work), t.dim.patch(base));
             }
-            AllWorkRow::Task(bot, task) => {
+            AllWorkRow::Task(_, task) => {
                 // A plan says so before its row: here it isn't under a Plans heading.
                 let mut x = inner.x + 2;
                 if matches!(task, DetailRow::Plan(_)) {
                     x = put(buf, x, y, inner.width.saturating_sub(2), &tr("Plan"), t.dim.patch(base)) + 1;
                 }
                 let under = Rect::new(x, inner.y, inner.right().saturating_sub(x), inner.height);
-                work_row(buf, under, y, (selected, base), app, &bot.id, task);
+                work_row(buf, under, y, (selected, base), app, task);
             }
         }
     }

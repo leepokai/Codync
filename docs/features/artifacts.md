@@ -59,8 +59,7 @@ is <path>; …`) instead of the quoted text (`artifacts::note`).
   like every other change, so the catch-up (`/events?since=`) replays the artifacts changed after the client's cursor.
   Apps upsert what the events bring and fetch the `library` when they show it; one they can't read is skipped
   (no rewind), and older apps ignore it.
-- Additive: no `minApp` change. The apps show the Library only when the host's `hello` version is 2.25.0 or later
-  (an older host has no `library`); cards need no check, since only those hosts post them.
+- Additive: no `minApp` change. Every app, whose `minHost` (2.58.1) is past 2.25.0, shows the Library without a version check (the desktop once the host's `hello` came); cards need no check, since only those hosts post them.
 - Analytics: `artifact_published {change, card, quiet, source}` (and on a failure `outcome: failed` with `error`) and the `library` and `artifact` screens
   ([analytics events](../reference/analytics-events.md)).
 
@@ -79,7 +78,8 @@ All four clients show the same things; layout follows each platform.
   touchscreen tap in the artifact never reaches the main process, so it opens nothing).
   - Header: close (`xmark`, "Close artifact"), the title in the middle (tapping it renames the artifact: "Rename
     artifact", "Artifact title"), and a share action: desktop "Save as HTML" and "Open in browser"; iPhone and Android
-    the system share sheet with `<title>.html`.
+    the system share sheet with `<title>.html`. On the iPhone these sit in the sheet's system bar (`ModalHeader`: the
+    system Close, share as a system glass button); Android draws them as glass buttons at the same corners.
   - Desktop: the viewer takes focus when it opens, so `Tab` reaches its close key and `Escape` closes it back to the
     chat. A field (the title being renamed, the message box) and the share menu keep `Escape` for themselves: there it
     only cancels that, and the artifact stays open.

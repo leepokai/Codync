@@ -643,6 +643,30 @@ pub fn task_title(store: &Store, bot: &str, task: &str) -> Option<String> {
     load(store, bot).into_iter().find(|t| t.id == task).map(|t| t.title)
 }
 
+/// Rewrites the approvals `bot`'s threads were started with (`Setup::approval`): `rewrite` gets each task's thread as its
+/// agent runs it and that approval's mode, and says whether it changed it. Whether any did; a box without one is left
+/// unwritten.
+pub fn rewrite_approvals(
+    hub: &Hub,
+    bot: &BotConfig,
+    mut rewrite: impl FnMut(&BotConfig, &mut Option<String>) -> bool,
+) -> Result<bool> {
+    if load(&hub.store, &bot.id).iter().all(|task| task.setup.approval.is_none()) {
+        return Ok(false);
+    }
+    let chain = crate::agent::fallback::threads(bot);
+    change(hub, &bot.id, |tasks| {
+        let mut changed = false;
+        for task in tasks.iter_mut() {
+            let on = task.setup.over(&chain);
+            if let Some(approval) = task.setup.approval.as_mut() {
+                changed |= rewrite(&on, &mut approval.mode);
+            }
+        }
+        Ok(changed)
+    })
+}
+
 pub(super) fn load(store: &Store, bot: &str) -> Vec<Task> {
     store.kv_get(&key(bot)).map(|json| decode(&json)).unwrap_or_default()
 }
@@ -875,6 +899,14 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
     let guarded = shown.iter().any(|s| s.wait == Some(Wait::Usage)).then(|| guarded_name(hub, cfg));
     // As `approval_of` reads it: from the whole box, a thread's first task ended long ago included.
     let own = if shown.is_empty() { HashSet::new() } else { own_approvals(&load(&hub.store, &cfg.id)) };
+    let waiting = if shown.is_empty() {
+        Vec::new()
+    } else {
+        hub.store.waiting_cards(&cfg.id).unwrap_or_else(|error| {
+            tracing::warn!(error = format!("{error:#}"), "couldn't read a bot's waiting cards");
+            Vec::new()
+        })
+    };
     let mut keys = Vec::new();
     let mut rows: Vec<Value> = shown
         .into_iter()
@@ -897,8 +929,10 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
             };
             keys.push((task_id.clone(), on.plan.clone()));
             let near_limit = wait == Some(Wait::Usage);
-            let status = super::plan::needs_you(&task, status);
             let plan = super::plan::row_fields(&hub.store, &task, status);
+            let card = (status == Status::NeedsYou)
+                .then(|| super::task_card::of(&waiting, &task_id, task.thread.as_deref()))
+                .flatten();
             let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(on.agent.clone()));
             if let Some(fields) = row.as_object_mut() {
                 fields.extend(plan);
@@ -910,6 +944,9 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
                 row["dot"] = json!(dot);
             }
             on.put(&mut row, own_approval);
+            if let Some(card) = card {
+                row["card"] = json!(card);
+            }
             if let Some(phase) = phase {
                 phase.put(&mut row);
             }
@@ -1018,14 +1055,14 @@ pub(super) fn row(
     runs_on: Option<String>,
 ) -> Value {
     let folder = folder_of(&task, cwd);
-    let writable = task.source.own() && cwd.is_some();
+    let writable = cwd.is_some();
     let mut row = json!({
         "id": task.id, "title": task.title, "status": status, "activity": activity, "thread": task.thread,
         "wait": wait, "cutIn": task.cut_in, "createdAt": task.created_at, "startedAt": task.started_at,
         "endedAt": task.ended_at,
         "result": task.result.map(|r| codync_agent::acp::truncate(&r, WIRE_RESULT)),
-        // The user may write to its thread: the bot's own work, whose thread is still there (parked too); with files
-        // too, which a host from before them doesn't say.
+        // The user may write to its thread, any task's (a routine's run too) whose thread is still there (parked too);
+        // with files too, which a host from before them doesn't say.
         "talk": writable,
         "talkFiles": writable,
         "seat": seat,
@@ -1126,22 +1163,25 @@ pub fn doing(hub: &Hub, cfg: &BotConfig) -> Vec<Doing> {
     at_work.collect()
 }
 
-/// Whether `task` works (or is a plan resting between turns) and its thread waits on the user (a card, a sign-in): it
-/// needs them.
+/// Whether `task` needs the user: it works (or is a plan resting between turns) and its thread waits on them (a card,
+/// a sign-in), or it is a plan whose start card waits.
 pub(super) fn asks_user(hub: &Hub, task: &Task) -> bool {
-    (task.status == Status::Working || task.kind == Kind::Plan && task.status == Status::Done)
-        && task.thread.as_deref().is_some_and(|thread| hub.runtime(thread).status == BotStatus::NeedsYou)
+    super::plan::awaits_start(&hub.store, task)
+        || (task.status == Status::Working || task.kind == Kind::Plan && task.status == Status::Done)
+            && task.thread.as_deref().is_some_and(|thread| hub.runtime(thread).status == BotStatus::NeedsYou)
 }
 
 /// How `cfg` stands to what shows it outside its chat (a Live Activity, an ongoing notification), given its
-/// chat's own runtime: it needs the user while one of its tasks does, and works while its box holds anything
+/// chat's own runtime: it needs the user while a card of its waits on them or one of its tasks does, and works while its box holds anything
 /// that isn't over: a task working or waiting, or one whose report its chat hasn't taken yet. Otherwise the
 /// chat's own status. With it, when that work began.
 pub fn outside(hub: &Hub, cfg: &BotConfig, chat: &crate::hub::Runtime) -> (BotStatus, Option<i64>) {
     let tasks = load(&hub.store, &cfg.id);
     let open: Vec<&Task> =
         tasks.iter().filter(|i| !i.status.ended() || (i.source.is_bot() && i.report.is_some())).collect();
-    let status = if chat.status == BotStatus::NeedsYou || tasks.iter().any(|i| asks_user(hub, i)) {
+    // No message counts as unread past every rev: only the cards that wait.
+    let waits = hub.store.badge(&cfg.id, i64::MAX).waiting > 0;
+    let status = if waits || chat.status == BotStatus::NeedsYou || tasks.iter().any(|i| asks_user(hub, i)) {
         BotStatus::NeedsYou
     } else if open.is_empty() {
         chat.status

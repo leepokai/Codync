@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -123,8 +124,9 @@ private class RosterBlock(private val context: Context, val key: String, private
     }
     var pins by remember { mutableStateOf(0) }
     // The search field is open, and what it finds bots by.
-    var searching by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    // Saveable: kept while a page pushed over the list is open, so Back returns to the search, as on iOS.
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
     var collapsed by remember { mutableStateOf(RosterComputers.folded(context)) }
     val listState = rememberLazyListState()
     val agentLogos by AppearancePreferences.agentLogos.collectAsStateWithLifecycle()

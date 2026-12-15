@@ -1,4 +1,5 @@
-//! A chat's rows: the entries it draws, a routine's runs in a row as one.
+//! A chat's rows: the entries it draws, a routine's runs in a row as one, and so the requests in a row in one
+//! conversation between bots.
 
 use super::{Entry, Kind};
 
@@ -6,10 +7,12 @@ use super::{Entry, Kind};
 /// moment more or less than an hour apart, stay together.
 const ROUTINE_RUN_GAP_MS: i64 = 65 * 60_000;
 
-/// One chat row: an entry, or two or more runs of one routine in a row.
+/// One chat row: an entry, two or more runs of one routine in a row, or the requests in a row in one conversation.
 #[derive(Debug)]
 pub enum Item<'a> {
     Entry(&'a Entry),
+    /// Never empty, oldest first.
+    Conversation(Vec<&'a Entry>),
     /// `last` has the routine's current name.
     Runs {
         last: &'a Entry,
@@ -34,6 +37,7 @@ fn joins_runs<'a>(out: &mut [Item<'a>], e: &'a Entry) -> bool {
     let (last, count) = match item {
         Item::Entry(last) => (*last, 1),
         Item::Runs { last, count } => (*last, *count),
+        Item::Conversation(_) => return false,
     };
     if last.routine_run() != Some(routine) || e.created_at - last.created_at > ROUTINE_RUN_GAP_MS {
         return false;
@@ -42,13 +46,100 @@ fn joins_runs<'a>(out: &mut [Item<'a>], e: &'a Entry) -> bool {
     true
 }
 
-/// The chat's rows, in order; trace entries neither break nor appear in them.
-pub fn group<'a>(entries: &[&'a Entry]) -> Vec<Item<'a>> {
+/// Adds `e` to the line of its conversation at the end of `out`, or starts one; false when `e` is no request between
+/// bots.
+fn joins_conversation<'a>(out: &mut Vec<Item<'a>>, e: &'a Entry) -> bool {
+    let Some((id, ..)) = e.conversation_link() else { return false };
+    match out.last_mut() {
+        Some(Item::Conversation(run)) if run[0].conversation_link().is_some_and(|(first, ..)| first == id) => {
+            run.push(e);
+        }
+        _ => out.push(Item::Conversation(vec![e])),
+    }
+    true
+}
+
+/// The chat's rows, in order; trace entries neither break nor appear in them, and neither do routines' run lines
+/// unless `routine_runs` (Show routine runs).
+pub fn group<'a>(entries: &[&'a Entry], routine_runs: bool) -> Vec<Item<'a>> {
     let mut out = vec![];
     for &e in entries {
-        if is_visible(e) && !joins_runs(&mut out, e) {
+        if is_visible(e)
+            && (routine_runs || !e.is_routine_status())
+            && !joins_conversation(&mut out, e)
+            && !joins_runs(&mut out, e)
+        {
             out.push(Item::Entry(e));
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn with_routine_runs_hidden_a_routine_leaves_only_what_the_user_needs() {
+        let entry = |kind, data| Entry { id: String::new(), seq: 0, turn: 0, kind, data, created_at: 0 };
+        let entries = [
+            entry(Kind::Notice, json!({"text": "Created routine: A", "routineId": "a", "style": "info"})),
+            entry(Kind::Notice, json!({"text": "Routine · A", "routineId": "a", "runId": "r", "style": "info"})),
+            entry(
+                Kind::Notice,
+                json!({"text": "Trying again", "routineId": "a", "runId": "r", "retry": false, "style": "info"}),
+            ),
+            entry(
+                Kind::Notice,
+                json!({"text": "Could not finish", "routineId": "a", "runId": "r", "retry": true, "style": "error"}),
+            ),
+            entry(Kind::Agent, json!({"text": "Cleaned 3 worktrees", "final": true})),
+            // A workflow's line carries a `runId` too, but no routine: it stays.
+            entry(
+                Kind::Notice,
+                json!({"text": "Workflow · Release", "workflowId": "w", "runId": "wr", "stepId": "s", "notice": "workflow"}),
+            ),
+        ];
+        let refs: Vec<&Entry> = entries.iter().collect();
+        let texts = |shown| -> Vec<String> {
+            group(&refs, shown)
+                .iter()
+                .map(|item| {
+                    let e = match item {
+                        Item::Entry(e) | Item::Runs { last: e, .. } => e,
+                        Item::Conversation(run) => &run[0],
+                    };
+                    e.data["text"].as_str().unwrap_or_default().to_owned()
+                })
+                .collect()
+        };
+        assert_eq!(
+            texts(false),
+            ["Created routine: A", "Could not finish", "Cleaned 3 worktrees", "Workflow · Release"]
+        );
+        assert_eq!(texts(true).len(), 6);
+    }
+
+    #[test]
+    fn requests_in_a_row_in_one_conversation_are_one_row() {
+        let asked = |conversation: &str| Entry {
+            id: String::new(),
+            seq: 0,
+            turn: 0,
+            kind: Kind::Notice,
+            data: json!({"text": "Review it", "conversation": {"id": conversation, "name": "Dex", "status": "sent"}}),
+            created_at: 0,
+        };
+        let entries = [asked("dex"), asked("dex"), asked("owen"), asked("dex")];
+        let refs: Vec<&Entry> = entries.iter().collect();
+        let runs: Vec<usize> = group(&refs, true)
+            .iter()
+            .map(|item| match item {
+                Item::Conversation(run) => run.len(),
+                Item::Entry(_) | Item::Runs { .. } => 0,
+            })
+            .collect();
+        assert_eq!(runs, [2, 1, 1]);
+    }
 }

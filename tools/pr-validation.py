@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Checks a pull request: its body's Validation section (.github/pull_request_template.md) is filled in, it commits no
-screenshots or other images and videos outside the folders that hold them on purpose, and neither its body nor the lines
-its diff adds carry a secret.
+"""Checks a pull request: its title is a Conventional Commit subject (tools/commit-msg.mjs), its body's Validation section (.github/pull_request_template.md) is filled in, it commits no
+screenshots or other images and videos outside the folders that hold them on purpose, a UI change shows a screenshot in
+its body, and neither its body nor the lines its diff adds carry a secret.
 
-PR_BODY=<body> [PR_NUMBER=<n> GITHUB_REPOSITORY=<owner/repo>] python3 tools/pr-validation.py
+PR_TITLE=<title> PR_BASE=<branch> PR_BODY=<body> [PR_NUMBER=<n> GITHUB_REPOSITORY=<owner/repo>] python3 tools/pr-validation.py
 
 With PR_NUMBER the changed files come from the GitHub API (gh), never from checking out the PR's code.
 Exit 0: nothing found. Exit 1: prints each problem (a secret by where it is and its kind, never its value).
@@ -17,6 +17,7 @@ import subprocess
 import sys
 
 TEMPLATE = pathlib.Path(__file__).resolve().parent.parent / ".github/pull_request_template.md"
+COMMIT_MSG = pathlib.Path(__file__).resolve().parent / "commit-msg.mjs"
 ITEM = r"^\s*[-*] \[([ xX])\] (.+)$"
 
 
@@ -116,6 +117,58 @@ def unscanned(files):
             if f["status"] != "removed" and f.get("changes") and "patch" not in f and not MEDIA.search(f["filename"])]
 
 
+# What a person sees in a client: the views, widgets and design code of each app, the terminal UI, and the site's pictures
+# of the apps (AGENTS.md "Cross-platform UI changes"). The host client and tests are not.
+UI_PATHS = re.compile(
+    r"^(apps/ios/(App|Views|Widgets|Share|Resources)/|apps/ios/Kit/Sources/(CodyncUI/|CodyncKit/(Design|Resources)/)"
+    r"|apps/android/(app|design)/src/main/|apps/desktop/src/renderer/(?!client/)|host/src/tui/"
+    r"|web/app/components/|web/public/(screens|demo)/)"
+)
+NOT_UI = re.compile(r"(\.test\.[jt]sx?$|/Tests?/|/tests?/|(^|/|_)tests\.rs$)")
+UI_ITEM = "UI change"
+# A screenshot or recording in the body: markdown or HTML image/video, or a file GitHub stored for a paste or drag.
+PICTURE = re.compile(
+    r"!\[[^\]]*\]\(\S+|<(img|video)\b|github\.com/user-attachments/|(private-)?user-images\.githubusercontent\.com/"
+    r"|https?://\S+\.(png|jpe?g|gif|webp|mp4|mov)\b",
+    re.I,
+)
+# What doesn't show in the rendered description: comments, fenced code blocks and inline code. A backtick fence's
+# opening line holds no other backtick (```x``` is inline code), and its closing fence stands on a line of its own.
+UNSHOWN = re.compile(
+    r"<!--.*?-->|^ {0,3}(`{3,}(?=[^`\n]*$)|~{3,}).*?\n {0,3}\1[`~]*[ \t]*$|`[^`\n]+`", re.S | re.M
+)
+
+
+def ui_files(files):
+    return [f["filename"] for f in files if UI_PATHS.match(f["filename"]) and not NOT_UI.search(f["filename"])]
+
+
+def screenshot_problems(body, files):
+    """A PR that changes a client's UI and ticks the UI item without "N/A" must show it: an image or video in its body."""
+    touched = ui_files(files)
+    # Emphasis around the label (`**UI change**`) still names the item.
+    item = next((text for mark, text in checklist(body) or []
+                 if re.sub(r"[*_`]", "", text).startswith(UI_ITEM) and mark != " "), None)
+    if not touched or item is None or "n/a" in item.lower():
+        return []
+    if PICTURE.search(UNSHOWN.sub("", body.replace("\r\n", "\n"))):
+        return []
+    more = f" and {len(touched) - 1} more" if len(touched) > 1 else ""
+    return [f"UI change without a screenshot ({touched[0]}{more}): "
+            "paste or drag a screenshot or recording of each changed client into the PR description, or write "
+            "\"N/A: <why>\" on the UI change item when nothing visible changes."]
+
+
+def title_problems(title, base):
+    """The commit rules the title breaks, from tools/commit-msg.mjs so they are written once. The title is data: env only."""
+    out = subprocess.run(["node", str(COMMIT_MSG), "--title"], env={**os.environ, "PR_TITLE": title, "PR_BASE": base},
+                         capture_output=True, text=True)
+    lines = out.stdout.splitlines()
+    if out.returncode and not lines:
+        raise RuntimeError(f"tools/commit-msg.mjs failed: {out.stderr}")
+    return [f"Pull request title: {line} Edit the title to fix it (a bug fix is `fix(scope): ...`)." for line in lines]
+
+
 def body_secrets(body):
     return [f"Secret ({kind}) in the PR description, line {n}: mask it (at most a prefix like cdy_mcp_••••) and revoke it"
             for n, line in enumerate(body.splitlines(), 1) for kind in secrets(line)]
@@ -129,9 +182,10 @@ def changed_files(repo, number):
 
 def main():
     body = os.environ.get("PR_BODY", "")
-    found = checklist_problems(body) + body_secrets(body)
+    found = title_problems(os.environ["PR_TITLE"], os.environ["PR_BASE"])
+    found += checklist_problems(body) + body_secrets(body)
     files = changed_files(os.environ["GITHUB_REPOSITORY"], number) if (number := os.environ.get("PR_NUMBER")) else []
-    found += file_problems(files)
+    found += file_problems(files) + screenshot_problems(body, files)
     notes = [f"Diff too large to scan for secrets: {name}. Check it by hand." for name in unscanned(files)]
     for level, line in [("warning", n) for n in notes] + [("error", line) for line in found]:
         # Escaped so a file name with a newline can't start a workflow command of its own.

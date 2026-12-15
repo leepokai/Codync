@@ -20,9 +20,53 @@ export interface InstalledConnector {
   auth?: string | null
   /** Set up with a saved token where signing in works now (GitHub): offer the sign-in. Older hosts omit it. */
   canSignIn?: boolean
+  /** Its sign-in ended or its server refused the saved key: offer Reconnect. Older hosts omit it. */
+  needsReconnect?: boolean
+  /** How its last connection went (remote servers), or null when nothing is recorded. */
+  health?: ConnectorHealth | null
+}
+
+/** A remote connector's last connection outcome (host/src/market/health.rs); `error` is the host's words. */
+export interface ConnectorHealth {
+  state: 'ok' | 'rejected' | 'failed'
+  status?: number | null
+  error?: string | null
+  /** Unix seconds. */
+  at: number
+}
+
+/** An installed connector's page (`connectorDetails`): never a key's value. */
+export interface ConnectorDetails {
+  id: string
+  name: string
+  description?: string | null
+  source: 'registry' | 'remote' | 'local' | 'composio'
+  registryName?: string | null
+  url?: string | null
+  /** The program only, never its arguments. */
+  command?: string | null
+  signIn: 'oauth' | 'key' | 'none'
+  keys: string[]
+  auth: string
+  canSignIn?: boolean
+  needsReconnect: boolean
+  health?: ConnectorHealth | null
+  tools: { name: string; description: string }[]
+  /** Null when its start failed (see `error`). */
+  toolCount?: number | null
+  error?: string | null
 }
 
 export const needsSignIn = (c: InstalledConnector) => c.auth === 'signedOut'
+
+/**
+ * A sign-in just started has finished: signed in, and no longer refused (the host clears that when a sign-in lands).
+ * A connector still signed in but refused would otherwise read finished before its new sign-in did.
+ */
+export const signInFinished = (c: InstalledConnector | undefined) => c?.auth === 'signedIn' && c.needsReconnect !== true
+
+/** Reconnect: its sign-in ended or its server refused the key (a host without `needsReconnect`: signed out). */
+export const needsReconnect = (c: InstalledConnector) => c.needsReconnect ?? needsSignIn(c)
 
 /** Where a connector's sign-in page is and who catches its return: `app` or `host`; `code`: what to type there (GitHub). */
 export interface ConnectorSignIn {
@@ -226,6 +270,8 @@ export const market = {
   /** A skill's `SKILL.md` without its front matter: an installed one by `id`, a catalog one by `source`. */
   skillDetails: async (c: HostClient, which: { id: string } | { source: string }) => (await c.call<{ markdown: string }>('skillDetails', which, s(60))).markdown,
   connectorInfo: (c: HostClient, registryName: string) => c.call<MarketConnector>('connectorInfo', { registryName }, s(60)),
+  /** Starts the connector to list its tools, so it can take as long as a check. */
+  connectorDetails: (c: HostClient, id: string) => c.call<ConnectorDetails>('connectorDetails', { id }, s(120)),
   verifyConnector: (c: HostClient, id: string) => c.call<{ status: string }>('connectorVerify', { id }, s(120)),
   finishConnectionRequest: (c: HostClient, entryId: string, opts: { connectorId?: string; value?: string; username?: string } = {}) =>
     c.call('connectorRequestFinish', { entryId, connectorId: opts.connectorId ?? null, value: opts.value ?? null, username: opts.username ?? null }, s(120)),

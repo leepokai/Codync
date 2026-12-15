@@ -4,9 +4,14 @@
 // them (a merge: only those that differ from both sides), and adds the checks that read the staged diff; the
 // pre-commit hook runs it that way, CI over the whole tree.
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+/** What a flow never waits for: notices that show for a moment (iOS `ImageViewer`'s `Copied`, the copy buttons' label). */
+const MAESTRO_TRANSIENT = ['Copied', "Couldn't copy image"]
+/** The shortest `extendedWaitUntil` for something to show. */
+const MAESTRO_MIN_WAIT_MS = 10000
 
 /** The checks. `grep` ones list `path:line:text` matches of `pattern` in `paths`; `run` ones return findings. */
 export const CHECKS = [
@@ -15,7 +20,20 @@ export const CHECKS = [
     // `error = %e`, `err = ?e`, and the shorthand `%error` / `?e` as a macro argument.
     pattern: String.raw`(^|[^A-Za-z_])(error|err|e) = (%|\?[A-Za-z_])|[(,]\s*[%?](e|err|error)\s*[,)]`,
     paths: ['host/*.rs'],
-    message: 'Log an error as `error = format!("{e:#}")`: `%e` / `?e` drop anyhow\'s context chain (CLAUDE.md, host conventions; docs/guides/logging.md).',
+    message: 'Log an error as `error = format!("{e:#}")`: `%e` / `?e` drop anyhow\'s context chain (AGENTS.md, language & style; docs/guides/logging.md).',
+  },
+  {
+    name: 'maestro-transient-text',
+    // POSIX classes: git grep's -E has no `\s`.
+    // Quoted or not, alone or in a regex (`".*Copied.*"`), with a trailing comment or none.
+    pattern: `^[[:space:]]*(-[[:space:]]*)?(assertVisible|visible|text|tapOn):[[:space:]]*["']?(\\.\\*)?(${MAESTRO_TRANSIENT.join('|').replaceAll("'", '.')})(\\.\\*)?["']?[[:space:]]*(#.*)?$`,
+    paths: ['apps/maestro/*.yaml'],
+    message: 'A Maestro flow never waits for a notice that shows for a moment ("Copied" lasts 1.5 s, less than one screen read on a busy CI phone): check what the action did instead, such as pasting what was copied (docs/guides/test-stack.md#flaky-specs).',
+  },
+  {
+    name: 'maestro-short-wait',
+    run: (src) => maestroShortWaits(src),
+    message: `A Maestro \`extendedWaitUntil\` for something to show gives it at least ${MAESTRO_MIN_WAIT_MS} ms: it returns as soon as it shows, and a CI phone takes several times longer than this Mac. A probe that may find nothing is \`optional: true\`; a shorter wait the flow needs says why on a \`wait-ok: <reason>\` comment in its block or the line above (docs/guides/test-stack.md#flaky-specs).`,
   },
   {
     name: 'suppress-reason',
@@ -23,9 +41,24 @@ export const CHECKS = [
     message: 'Say why on a `//` comment on the same line or the line above the @Suppress / @SuppressLint (docs/guides/clean-code.md#lint-rules).',
   },
   {
+    name: 'fixed-sleep',
+    run: (src) => fixedSleep(src),
+    message: 'An e2e wait is triggered by an event, never by time: poll the condition with a timeout (Playwright `expect.poll` / `toPass`, Maestro `extendedWaitUntil`, shell `until <check>; do …; done` under `timeout`, Kotlin `waitUntil(timeoutMs) { … }`, a Node `until(check, ms)`). A sleep that is the poll interval of such a loop, or a duration the product itself needs, says why on a `sleep-ok: <reason>` comment on its line or the line above (docs/guides/test-stack.md#flaky-specs).',
+  },
+  {
+    name: 'ci-polling',
+    run: (src) => ciPolling(src),
+    message: 'Tell agents to wait for CI with `python3 tools/pr-gate.py <pr> --watch --approve-ci <sha>` (one run: `--run <id> --watch`), rerunning the `rerun=` command it prints on exit 2: `gh pr checks --watch`, `gh run watch`, a bare `gh event listen`, a `sleep` of 30 s or more and the gate\'s old `--wait` wake the model for nothing (docs/guides/clean-code.md#waiting-for-ci). A line that must name one (the rule itself) says why with `watch-ok:` on it or the line above.',
+  },
+  {
     name: 'agent-file-length',
-    run: (src) => tooLong(src, ['CLAUDE.md', 'AGENTS.md'], 110),
-    message: 'CLAUDE.md and AGENTS.md hold only rules needed on every task: move reference detail into docs/ and leave a one-line pointer (CLAUDE.md, keeping this file short).',
+    run: (src) => tooLong(src, ['AGENTS.md'], 110),
+    message: 'AGENTS.md holds only rules needed on every task: move reference detail into docs/ and leave a one-line pointer (AGENTS.md, keeping this file short).',
+  },
+  {
+    name: 'no-claude-md',
+    run: (src) => src.list(['CLAUDE.md', '**/CLAUDE.md']),
+    message: 'Write agent rules in AGENTS.md, not CLAUDE.md: Claude Code and Codex both read AGENTS.md, and a CLAUDE.md in a folder makes Claude Code ignore the AGENTS.md beside it (AGENTS.md, keeping this file short).',
   },
   {
     name: 'agent-brands',
@@ -35,18 +68,47 @@ export const CHECKS = [
   {
     name: 'prompt-format',
     run: (src) => promptFormat(src),
-    message: "Text the host adds to an agent prompt is built by `crate::prompt` as XML tags: `Element::new(Tag::…)` with `.ours()` for Codync's own words and `.data()` for outside ones, `prompt::note(NoteKind::…)` for a note; no `[Codync: …]`, `[Task]`, `«…»` or other bracket header, and no Codync tag written by hand. A new purpose gets a `Tag` (docs/architecture/prompt-format.md). A file in PROMPT_PENDING may keep only its counted old lines until it moves over; lower its count when you take some out.",
+    message: "Text the host adds to an agent prompt is built by `crate::prompt` as XML tags: `Element::new(Tag::…)` with `.ours()` for Codync's own words and `.data()` for outside ones, `prompt::note(NoteKind::…)` for a note; no `[Codync: …]`, `[Task]`, `«…»` or other bracket header, and no Codync tag written by hand. A new purpose gets a `Tag` (docs/architecture/prompt-format.md).",
+  },
+  {
+    name: 'hidden-unicode',
+    run: (src) => src.grep(HIDDEN_UNICODE, ['.'], ['-I'], '-P').map(escapeHidden),
+    message: 'Take out the invisible or reordering character (zero-width space, bidi override or isolate, word joiner, BOM, tag character): it hides or reorders text a reviewer reads (trojan source). Write it as an escape (`\\u202e`) where code needs one (docs/guides/security-check.md#tools).',
+  },
+  {
+    name: 'secret-files',
+    run: (src) => src.list(SECRET_FILES).filter((file) => !/(^|\/)\.env(\.[\w-]+)?\.example$/.test(file)),
+    message: 'Unstage the file: .env files, private keys, keystores, provisioning profiles and token files stay out of git (local secrets live in the git-ignored .env.<env>, docs/reference/secrets.md). A template is named .env.<env>.example.',
+  },
+  {
+    name: 'tool-test-git',
+    run: (src) => toolTestGit(src),
+    message: "A tool test's git runs in its scratch repository only: clear the GIT_* variables a git hook sets (GIT_DIR, GIT_INDEX_FILE, …) from the test's environment or pass git a cleared env, else `git -C <scratch>` still acts on the real repository; and give commits their identity with `-c user.name=… -c user.email=…` or GIT_AUTHOR_*/GIT_COMMITTER_*, never `git config user.*` (docs/guides/test-stack.md#tests-never-touch-the-real-repository).",
   },
   {
     name: 'build-number',
     staged: true,
     run: (src) => src.stagedDiff(['apps/project.yml', '*.pbxproj'])
       .filter((line) => /^[+-](?![+-]{2} ).*CURRENT_PROJECT_VERSION/.test(line)),
-    message: 'Leave CURRENT_PROJECT_VERSION alone: Xcode Cloud sets the iOS build number. Bump the version with tools/bump-version.py (CLAUDE.md, versioning).',
+    message: 'Leave CURRENT_PROJECT_VERSION alone: Xcode Cloud sets the iOS build number. Bump the version with tools/bump-version.py (AGENTS.md, versioning).',
   },
 ]
 
 const SUPPRESS = String.raw`@Suppress(Lint)?\(`
+
+/**
+ * Zero-width space, bidi embeddings, overrides and isolates, invisible operators and word joiner, BOM, and tag
+ * characters, as UTF-8 bytes (git's PCRE runs without UTF mode). Joiners (U+200C/D: emoji, Indic and Persian text)
+ * and the LRM/RLM marks (RTL text) are left alone: they don't reorder or hide code.
+ */
+const HIDDEN_UNICODE = String.raw`\xE2\x80[\x8B\xAA-\xAE]|\xE2\x81[\xA0-\xA4\xA6-\xA9]|\xEF\xBB\xBF|\xF3\xA0[\x80\x81]`
+/** A finding line with its hidden characters written out, so the log shows where they are. */
+const escapeHidden = (line) => line.replace(/[\u200b\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|\udb40[\udc00-\udc7f]/g,
+  (c) => `\\u{${c.codePointAt(0).toString(16)}}`)
+/** File names that hold secrets: env files, private keys and certificates, keystores, profiles and token files. */
+const SECRET_FILES = ['.env', '.env.*', '.dev.vars', '*.pem', '*.p8', '*.p12', '*.pfx', '*.key', '*.ppk', '*.jks', '*.keystore',
+  '*.mobileprovision', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'token', '*.token', 'credentials.json', 'service-account*.json']
+  .map((name) => `**/${name}`)
 
 /** The bracket headers and quote marks the host's prompts used before `host/src/prompt` (docs/architecture/prompt-format.md). */
 const PROMPT_LEGACY = String.raw`\[Codync[: ]|\[Task\]( [A-Za-z"\\{]|["\\]|$)|«|»|\[The user|\[Your chat|\[Group chat|\[Attached files|\[sent files|\[Selected:|\[codync-network\]|\[Login for|\[Connection setup`
@@ -59,39 +121,17 @@ const PROMPT_OWN = ['host/src/prompt/*', 'host/crates/memory/src/compaction.rs',
 /** The tag names, read from the `Variant => "name",` lines of `tag.rs`'s `tags!` list. */
 const PROMPT_TAGS = 'host/src/prompt/tag.rs'
 const promptTags = (src) => [...src.read(PROMPT_TAGS).matchAll(/^\s*[A-Z]\w* => "([a-z_]+)",$/gm)].map((m) => m[1])
-/**
- * Files that still hold old-format prompt lines (or tags written by hand), with how many: each waits for the rest of
- * the XML migration (docs/architecture/prompt-format.md#migration), which takes its count to zero and its entry out.
- * A count may only go down, so no file adds another. What is left is PR 3's: the system prompt and the crates.
- */
-const PROMPT_PENDING = {
-  'host/crates/network/src/reach.rs': { lines: 2, until: 'PR 3' },
-}
-
-/** Old-format prompt lines and hand-written tags, past each file's PROMPT_PENDING count; comment lines aside. */
+/** Old-format prompt lines and hand-written tags; comment lines aside. */
 const promptFormat = (src) => {
   if (!src.exists(PROMPT_TAGS)) return []
   const tags = promptTags(src)
   if (!tags.length) return [`${PROMPT_TAGS}: no tag names read from its tags! list`]
   const pattern = `${PROMPT_LEGACY}|</?(${tags.join('|')})([ >/]|$)`
   const paths = [...PROMPT_PATHS, ...PROMPT_OWN.map((own) => `:(exclude,glob)${own}`)]
-  const byFile = new Map()
-  for (const line of src.grep(pattern, paths)) {
-    const [, file, text] = line.match(/^(.+?):\d+:(.*)$/) ?? []
-    if (!file || /^\s*(\/\/|#|\*)/.test(text)) continue
-    byFile.set(file, [...(byFile.get(file) ?? []), line])
-  }
-  const findings = []
-  for (const [file, lines] of byFile) {
-    const allowed = PROMPT_PENDING[file]?.lines ?? 0
-    if (lines.length > allowed) findings.push(...(allowed ? [`${file}: ${lines.length} lines, PROMPT_PENDING allows ${allowed}`] : []), ...lines)
-  }
-  // Whole-tree runs also hold each count to what is left, so a migrated line can't come back.
-  for (const [file, { lines }] of Object.entries(PROMPT_PENDING)) {
-    const found = byFile.get(file)?.length ?? 0
-    if (src.files([file]).length && src.exists(file) && found < lines) findings.push(`${file}: ${found} old-format lines left, PROMPT_PENDING says ${lines}: lower it${found ? '' : ' (take the entry out)'}`)
-  }
-  return findings
+  return src.grep(pattern, paths).filter((line) => {
+    const [, , text] = line.match(/^(.+?):\d+:(.*)$/) ?? []
+    return text !== undefined && !/^\s*(\/\/|#|\*)/.test(text)
+  })
 }
 
 /** A gradient's direction as `start>end`, in iOS `UnitPoint` names. */
@@ -152,6 +192,78 @@ const suppressWithoutReason = (src) => {
   return findings
 }
 
+/** The e2e code: tests and the scripts that boot and drive them. Playwright's `waitForTimeout` is ESLint's (apps/desktop). */
+const E2E_PATHS = ['tools/ci-e2e-*.sh', 'tools/ci-ios-hang-samples.sh', 'tools/maestro-run*.mjs', 'tools/android-emulator.mjs',
+  'tools/agent-upstream', 'apps/maestro/*.mjs', 'apps/maestro/*.js', 'apps/desktop/e2e', 'apps/android/app/src/androidTest',
+  '.github/workflows/*e2e*.yml']
+const FIXED_SLEEP = String.raw`(^|[^A-Za-z0-9_.])(sleep [0-9$"(]|sleep\(|setTimeout\()|\.sleep\(|SystemClock\.sleep|Thread\.sleep|(^|[^A-Za-z0-9_.])delay\(|usleep|Task\.sleep`
+/** The lines in `paths` matching `pattern` with no `<excuse>` reason on them or on the line above. */
+const unexcused = (src, pattern, paths, excuse) => {
+  const findings = []
+  const matches = new RegExp(pattern)
+  let previous = ''
+  for (const line of src.grep(pattern, paths, ['-B1'])) {
+    if (line === '--') { previous = ''; continue }
+    const match = line.match(/^(.+?)([:-])(\d+)\2(.*)$/)
+    if (!match) continue
+    const [, , kind, , text] = match
+    if (kind === ':' && matches.test(text) && !text.includes(excuse) && !previous.includes(excuse)) findings.push(line)
+    previous = text
+  }
+  return findings
+}
+/** A sleep line in the e2e code with no `sleep-ok:` reason. */
+const fixedSleep = (src) => unexcused(src, FIXED_SLEEP, E2E_PATHS, 'sleep-ok:')
+
+/** Where agents are told how to wait: the workflows, the skills and the guides. */
+const WAIT_RULE_PATHS = ['.claude/workflows', '.agents/skills', 'docs/guides']
+/** Ways of waiting for CI that wake the model for nothing: watching commands, a long sleep, the gate's old `--wait`. */
+const CI_POLL = String.raw`gh pr checks[^|;&]*--watch|gh run watch|gh event listen|(^|[^A-Za-z0-9_.])sleep +([3-9][0-9]|[0-9]{3,})|pr-gate\.py[^|;&]*--wait|--wait [0-9]`
+/** A CI-polling line in the agents' instructions with no `watch-ok:` reason. */
+const ciPolling = (src) => unexcused(src, CI_POLL, WAIT_RULE_PATHS, 'watch-ok:')
+
+/** An `extendedWaitUntil` that waits for something to show (`visible:`) for less than `MAESTRO_MIN_WAIT_MS`, not
+ * `optional`, with no `wait-ok:` reason in its block or on the line above. */
+const maestroShortWaits = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap((file) => {
+  const lines = src.read(file).split('\n')
+  const indent = (line) => line.length - line.trimStart().length
+  return lines.flatMap((line, i) => {
+    const start = line.match(/^(\s*)(-\s+)?extendedWaitUntil:\s*(#.*)?$/)
+    if (!start) return []
+    const own = start[1].length + (start[2]?.length ?? 0)
+    const block = []
+    for (const next of lines.slice(i + 1)) {
+      if (next.trim() && indent(next) <= own) break
+      block.push(next)
+    }
+    const timeout = block.map((b) => b.match(/^\s*timeout:\s*(\d+)/)).find(Boolean)
+    const short = timeout && Number(timeout[1]) < MAESTRO_MIN_WAIT_MS
+    const shows = block.some((b) => /^\s*visible:/.test(b))
+    const excused = block.some((b) => /^\s*optional:\s*true/.test(b) || b.includes('wait-ok:')) || [line, lines[i - 1] ?? ''].some((l) => l.includes('wait-ok:'))
+    return short && shows && !excused ? [`${file}:${i + 1}:timeout ${timeout[1]}`] : []
+  })
+})
+
+/** The tool tests and fixtures: the ones that build scratch repositories. */
+const TOOL_TESTS = ['tools/**/*-test.mjs', 'tools/**/*-test.py', 'tools/**/*-fixture.mjs']
+const GIT_CALL = /(?:execFileSync|spawnSync|spawn|execFile)\(\s*['"]git['"]|\[\s*['"]git['"]/
+// The file deletes the GIT_* variables from its own environment (a filter that builds a copy clears nothing by itself).
+const CLEARS_GIT = /\bdelete process\.env\[|\bdel os\.environ\[|\bos\.environ\.pop\(/
+// An env that is the caller's own: `process.env`, a spread of it, or `os.environ`.
+const CALLER_ENV = /\benv\s*[:=]\s*(\{\s*\.\.\.process\.env\b|process\.env\b|(dict\()?os\.environ\b)/
+const IDENTITY_WRITE = /['"]config['"],\s*['"]user\.|git config (--\S+ )?user\./
+/** A git call with the caller's GIT_* variables (none cleared in the file, and no env of its own or the caller's), or a
+ * `config user.*` write. */
+const toolTestGit = (src) => src.list(TOOL_TESTS).flatMap((file) => {
+  const lines = src.read(file).split('\n')
+  const clears = lines.some((line) => CLEARS_GIT.test(line))
+  return lines.flatMap((line, i) => {
+    const call = lines.slice(i, i + 3).join(' ')
+    const inherits = !clears && GIT_CALL.test(line) && (!/\benv\s*[:=]/.test(call) || CALLER_ENV.test(call))
+    return inherits || IDENTITY_WRITE.test(line) ? [`${file}:${i + 1}:${line.trim()}`] : []
+  })
+})
+
 const tooLong = (src, files, limit) => src.files(files).flatMap((file) => {
   const lines = src.read(file).split('\n').length - 1
   return lines > limit ? [`${file}: ${lines} lines (limit ${limit})`] : []
@@ -159,9 +271,9 @@ const tooLong = (src, files, limit) => src.files(files).flatMap((file) => {
 
 /** What the checks read: the working tree, or with `staged` the index and only the files the commit changes. */
 const source = (cwd, staged) => {
-  const git = (args, { emptyOnNoMatch = false } = {}) => {
+  const git = (args, { emptyOnNoMatch = false, env } = {}) => {
     try {
-      return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 << 20 })
+      return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 << 20, env: env && { ...process.env, ...env } })
     } catch (error) {
       // git grep exits 1 when nothing matches.
       if (emptyOnNoMatch && error.status === 1) return ''
@@ -169,23 +281,44 @@ const source = (cwd, staged) => {
     }
   }
   const lines = (text) => text.split('\n').filter(Boolean)
+  /** Whether `file` is in the working tree, a dangling symlink included. */
+  const present = (file) => {
+    try {
+      lstatSync(join(cwd, file))
+      return true
+    } catch {
+      return false
+    }
+  }
   const merging = staged && git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { emptyOnNoMatch: true }) !== ''
   /** The files matching `paths` the commit changes; in a merge only those that differ from both sides. */
   const changed = (paths) => {
-    const ours = lines(git(['diff', '--cached', '--name-only', '--diff-filter=d', '--', ...paths]))
+    // NUL-separated: a line-per-file list quotes names with spaces or non-ASCII, which then match no path.
+    const names = (args) => git(['diff', '--cached', '--name-only', '-z', ...args, '--', ...paths]).split('\0').filter(Boolean)
+    const ours = names(['--diff-filter=d'])
     if (!merging) return ours
-    const theirs = new Set(lines(git(['diff', '--cached', '--name-only', 'MERGE_HEAD', '--', ...paths])))
+    const theirs = new Set(names(['MERGE_HEAD']))
     return ours.filter((file) => theirs.has(file))
   }
   return {
     /** The files of `paths` to check (paths without glob characters): all, or the changed ones when staged. */
     files: (paths) => (staged ? changed(paths) : paths),
-    /** `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. */
-    grep(pattern, paths, extra = []) {
-      if (!staged) return lines(git(['grep', '--untracked', '-n', ...extra, '-E', pattern, '--', ...paths], { emptyOnNoMatch: true }))
+    /** Tracked and new files matching the glob `paths`, or the staged changed ones. */
+    list: (paths) => {
+      const specs = paths.map((path) => `:(glob)${path}`)
+      return staged ? changed(specs) : lines(git(['ls-files', '--cached', '--others', '--exclude-standard', '--', ...specs])).filter(present)
+    },
+    /**
+     * `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. A `-P` pattern
+     * runs in the C locale: under a UTF-8 one git turns on PCRE's UTF mode, where `\xE2` is the character U+00E2, not
+     * a byte.
+     */
+    grep(pattern, paths, extra = [], syntax = '-E') {
+      const options = { emptyOnNoMatch: true, env: syntax === '-P' ? { LC_ALL: 'C' } : undefined }
+      if (!staged) return lines(git(['grep', '--untracked', '-n', ...extra, syntax, pattern, '--', ...paths], options))
       const files = changed(paths)
       if (!files.length) return []
-      return lines(git(['--literal-pathspecs', 'grep', '--cached', '-n', ...extra, '-E', pattern, '--', ...files], { emptyOnNoMatch: true }))
+      return lines(git(['--literal-pathspecs', 'grep', '--cached', '-n', ...extra, syntax, pattern, '--', ...files], options))
     },
     /** Whether `file` is in the working tree, or in the index when staged. */
     exists: (file) => (staged ? git(['ls-files', '--', file]).trim() !== '' : existsSync(join(cwd, file))),

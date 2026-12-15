@@ -5,6 +5,7 @@
 //! (`profile`), ends this. The description stays the user's: it holds standing instructions.
 
 use crate::hub::Hub;
+use crate::prompt::{Element, Tag};
 use crate::store::Store;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -77,7 +78,7 @@ fn user_prompt(turns: &[Turn]) -> String {
         .map(|t| format!("User: {}\nBot: {}", t.user.trim(), t.agent.trim()))
         .collect::<Vec<_>>()
         .join("\n\n");
-    format!("Conversations so far, oldest first:\n\n{body}")
+    Element::new(Tag::ChatSnapshot).ours("Conversations so far, oldest first:").data(&body).to_string()
 }
 
 fn parse(raw: &str) -> Option<String> {

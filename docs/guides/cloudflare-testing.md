@@ -12,17 +12,17 @@ there.
 |---|---|---|
 | `cloud/` on a branch (a worktree) | that worktree's own local Cloudflare Worker (`wrangler dev --env local`, a local D1, its own port); `npm run dev` in `apps/desktop` starts one for the sandbox by itself | `npm run e2e` (a real host, a fake agent, test tokens), [real phones against a local cloud](#real-phones-against-a-local-cloud), and for cloud computers `npm run e2e:cloud` or `npm run cloud:stack` ([cloud computer testing](cloud-computer-testing.md)) |
 | only the apps or the host | the dev cloud as deployed | Codync Dev builds, or a worktree sandbox with `npm run dev -- --cloud` |
-| `cloud/` merged into `dev` | `dev-api.codync.dev` | `npm run deploy:dev` from a clean tree at `origin/dev` right after its pull request merges (migrations first), so `dev-api` always runs what `dev` has ([releasing cloud changes](environments-and-deployment.md#releasing-cloud-changes)) |
-| `cloud/` released | `api.codync.dev` | `tools/release-deploy.py cloud` (`npm run deploy:main` and its checks) from the release PR's gated head right before its merge into `main` (`release-pr` runs it), so no host ships ahead of its cloud |
-| `relay/` (push) or `discord/` | their tests (`npm test`); each has one production Cloudflare Worker that dev phones and hosts share too, with no dev env | `npm run deploy` from the merged `main` right after the merge into `main` (`release-pr` does it), then check the real path ([releasing Cloudflare Worker changes](environments-and-deployment.md#releasing-cloudflare-worker-changes)); nothing deploys them after a merge into `dev` |
+| `cloud/` merged into `dev` | `dev-api.codync.dev` | CI deploys it after the push to `dev` (migrations first, routes checked: `cloudflare-deploy.yml`), so `dev-api` always runs what `dev` has ([deploying from CI](environments-and-deployment.md#deploying-from-ci)) |
+| `cloud/` released | `api.codync.dev` | CI deploys it after the merge into `main`, and Auto Tag tags the release only once that succeeded, so no host ships ahead of its cloud |
+| `relay/` (push) or `discord/` | their tests (`npm test`); each has one production Cloudflare Worker that dev phones and hosts share too, with no dev env | CI deploys them after the merge into `main` (the same run as `cloud/`), then check the real path ([releasing Cloudflare Worker changes](environments-and-deployment.md#releasing-cloudflare-worker-changes)); nothing deploys them after a merge into `dev` |
 
 - **A worktree sandbox picks by itself**: `npm run dev` gives the sandbox its own local cloud when the branch changes
   `cloud/` against `origin/dev` (committed or not; not on Windows yet), and leaves the dev cloud off otherwise; `--local-cloud` and `--cloud`
   choose one outright ([worktree sandboxes](dev-app.md#worktree-sandboxes)). The local cloud keeps its D1 and device
   certificate key in the sandbox folder, so pairings and the sandbox's account outlast a restart; it has no cloud
   computers unless started by hand with a provider key (`npm run cloud:stack`, [cloud computer testing](cloud-computer-testing.md)).
-- **Never from a branch**: `npm run deploy:dev`, `wrangler d1 migrations apply codync-dev --remote` or
-  `wrangler secret put … --env dev`. A branch's Cloudflare Worker on dev breaks what everyone else is testing, and the next deploy
+- **Never from a branch, never by hand**: `npm run deploy:dev`, `wrangler d1 migrations apply codync-dev --remote` or
+  `wrangler secret put … --env dev` (CI deploys and migrates; only a secret or binding goes in by hand). A branch's Cloudflare Worker on dev breaks what everyone else is testing, and the next deploy
   from `dev` takes it away again without a word. Something that must be on dev before its change merges (a binding, a
   secret) goes there only when the owner says so, and the change records it.
 - **A local Cloudflare Worker belongs to its worktree**: its D1 sits in a temporary folder or the worktree's `.wrangler/` and goes

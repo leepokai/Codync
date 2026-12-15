@@ -123,6 +123,53 @@ On managed computers, the keeper record also carries this revision. A path-only 
 See [remote edit details](../guides/connector-verification.md#editing-a-custom-remote-connector).
 Registry connectors are still refused.
 
+## Remote sign-in lifetime
+
+A remote connector's OAuth sign-in (`host/src/market/oauth.rs`) asks for the scopes the MCP server's resource
+metadata lists, plus `offline_access` (with `prompt=consent`, OpenID Connect §11) when the authorization server
+offers it and the list lacks it (MCP SEP-2207). Some servers give a refresh token only for that scope (Ory Hydra,
+behind Composio); without it the sign-in ended with its first access token, about an hour later. The bridge
+(`codync-host mcp remote`) asks the host for the URL and a fresh token before every message; a token a minute from
+expiring, or one the server just answered 401 to, is renewed with the refresh token, one renewal at a time per host.
+A token with no refresh token is used until it expires. The sign-in ends, and the connector shows as signed out until
+the user signs in again, when there is no refresh token left to use, the server refuses the refresh token
+(`invalid_grant`…), or it no longer knows Codync's client (its registration is then dropped too). Each end is logged
+(`connector sign-in ended`) and reported as `connector_sign_in_ended` with its `reason`; a server that can't be reached
+or answers 5xx keeps the sign-in. The agent reads "Sign in to … in Extensions first." and can ask with
+`request_connection`. On a Codync Cloud computer the keeper holds the tokens and renews them itself
+(`host/src/keeper/proxy.rs`), as early, and a token with no refresh token there too only once it has expired; once
+the keeper drops a sign-in it can't renew, the host's next `connectorTarget` after a 401 signs it out with reason
+`keeper`.
+
+PostHog (`oauth.posthog.com`) rotates refresh tokens: each refresh returns a new one, and the old one used more than
+two minutes later revokes every token of that sign-in (`REFRESH_TOKEN_REUSE_PROTECTION`); its access tokens last an
+hour and an unused refresh token 30 days. A `revoked` end on PostHog is that, or a sign-in ended on PostHog's side.
+
+## Connection health
+
+A remote connector whose server refuses its credential would otherwise look healthy: a custom URL connector with its
+own `Authorization` header lists `auth: "none"` whatever its server answers. So the host records each remote
+connector's last connection outcome (`host/src/market/health.rs`): `ok`, `rejected` or `failed`, with the HTTP status,
+an error the host writes from that status (never the server's text or a URL), the time, and the connection's
+`authRevision`. It lives in the plain key-value table (`connector_health`), not the vault: it holds no secret.
+
+- **The bridge reports it.** `connectorTarget` also returns `health`, the recorded state. After a message, the
+  `codync-host mcp remote` bridge works out what the server said: a 401 or 403 still answered after the stale-token
+  retry is `rejected`, any other error status or an unreachable server `failed`, a success `ok`. Only when that differs
+  from what the host recorded does it call `connectorHealth {id, authRevision, state, status}` (loopback only; awaited
+  before the agent's reply is written, with a 10 s limit, and only when the state changed). A report carries the health epoch (how many times the host cleared the connector's outcome) that `connectorTarget` returned when its request started, so a request begun before a sign-in or new key can't mark the new one refused when it ends later; the host ignores a report whose epoch moved. Errors that say nothing about the server (the host unreachable, an
+  edited connection) are not reported, and a report for an older revision is ignored.
+- **An ended sign-in records it too**: `oauth::end` records `rejected`.
+- **It clears** when the user signs in again (`connectorSignInFinish`, a device sign-in), saves new values
+  (`credentialUpdateConnector`, which then verifies), installs the connector again, or removes it; a URL or header
+  edit moves the revision, so the old outcome isn't shown.
+
+The `connectors` listing carries `health` (`{state, status, error, at}` or null) and `needsReconnect`: true when the
+OAuth sign-in ended or the health is `rejected`. Every client shows **Reconnect** for it on the library row and the
+connector's page: an OAuth connector signs in again, a key connector opens the key editor (`credentialUpdateConnector`,
+over the E2E channel from a phone), and one with nothing to re-enter is checked again. `auth` keeps its old meaning.
+A change is reported as `connector_health_changed` (`from` `rejected` to `ok` is a server taking the same credential back; after a Reconnect the recorded state is cleared first, so its first success is not reported).
+
 ## Conversation requests
 
 The built-in `connectors` MCP offers search_connectors, list_connectors,
@@ -137,7 +184,10 @@ acknowledgement in the original conversation. Repeated completed submissions
 return the completed entry. Verification failures remain pending so the user can
 correct credentials and retry. Current clients offer no way to cancel a request
 (it stays until it's done); `cancel: true` remains for older clients, and a
-cancelled request rejects submissions.
+cancelled request rejects submissions. A password, login, connector or app request nobody
+answers in 24 hours is marked `expired` (`market::requests::watch_age`, checked at host start
+and every ten minutes; `connection_request_expired`), so it stops counting as a card that waits
+on the user and clients show it as Expired.
 
 The host posts one more kind itself, `agent` (`market/agent_sign_in.rs`): when a bot's
 own agent (Claude Code…) refuses a turn because it needs signing in, the chat gets a
@@ -171,10 +221,12 @@ or `op://` reference) as one vault record. Bots use `list_logins` (site and
 username only) and `request_login {site, reason}`, which becomes a login card; the
 user saves username and password there (or in Credentials → Sign-ins), and the bot
 is resumed with the login's id. The `computer` tool `type_login {login, field}`
-types it into the focused field through the screen helper and returns only a
-screenshot. Before typing, the helper's `focusedField` reports the front app, the
-page URL (macOS AX `AXWebArea`/`AXURL`, Linux AT-SPI `DocURL`) and whether the field
-is a password field. The host refuses unless the page host is the site or a
+types it into the focused field and returns only the outcome (or, with Linux's
+portal tools, a screenshot). Before typing, the focused field is read: the app, the
+page URL (macOS AX `AXWebArea`/`AXURL`, through the screen helper's `focusedField`;
+Linux AT-SPI `DocURL` and Windows the UI Automation documents around the field, both read
+by the host: [computer use](computer-use.md#tools)) and whether the field is a password
+field. Anything that can't be read refuses. The host refuses unless the page host is the site or a
 subdomain (or, without a page, the app name equals the site), and types a password
 only into a password field. Clients manage logins with `credentialLogins`,
 `credentialSaveLogin` and `credentialRemoveLogin`; no endpoint returns a password.

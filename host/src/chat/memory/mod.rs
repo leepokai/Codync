@@ -20,7 +20,6 @@ pub use api::call;
 pub use dates::ymd;
 pub use dream::{BATCH as DREAM_BATCH, DreamEvent, IDLE_MINUTES as DREAM_IDLE_MINUTES, spawn_dreamer};
 pub use import::{add_facts, import_old_memory};
-pub use tools::READS as MEMORY_READS;
 pub use tools::{INSTRUCTIONS, MEMORY_OFF, call as tool_call, tools};
 
 use rusqlite::OptionalExtension;
@@ -72,8 +71,8 @@ pub fn opening(store: &Store, cfg: &BotConfig) -> String {
             String::new()
         }
     };
-    let work_only = work_only(cfg).map(|line| format!("\n{line}")).unwrap_or_default();
-    format!("{memory}{work_only}\n\n{}\n{UPDATES}", files::index(store, cfg, None))
+    let work_only = work_only(cfg).map(|line| format!("\n\n{line}")).unwrap_or_default();
+    format!("{memory}{work_only}\n\n{}\n\n{UPDATES}", files::index(store, cfg, None))
 }
 
 /// How a session hears of memory changed elsewhere after its opening (`change_notice`).

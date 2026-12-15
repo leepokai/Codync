@@ -120,6 +120,7 @@ struct ThreadChatView: View {
     @State private var artifact: ArtifactTarget?
     @State private var pushedChat: PushedChat?
     @State private var viewingImage: ImageViewing?
+    @State private var previewing: FilePreviewing?
     /// What the last look at its pull request answered (`refreshThreadPr`), with the task's own `pr` when asked.
     @State private var shownPull: (answer: ShownPull, asked: PullRequest?)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -175,8 +176,9 @@ struct ThreadChatView: View {
             }
             .threadRename($renaming)
             .imageViewer($viewingImage)
+            .filePreviewer($previewing)
             .rewindDialog($rewinding)
-            .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil)
+            .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil && previewing == nil)
             .codyncSheet(item: $artifact) { ArtifactView(target: $0) }
             .conversationDestination($pushedChat, model: model)
             .codyncSheet(item: $details) { request in
@@ -293,7 +295,7 @@ struct ThreadChatView: View {
 
     /// One of the user's own messages in a thread they can write to, on a computer that rewinds.
     private func rewindable(_ e: Entry) -> Bool {
-        e.botId != botId && e.isRewindable && takesMessages(current) && model.rewinds && model.mismatch == nil
+        e.botId != botId && e.isRewindable && takesMessages(current) && model.rewinds
     }
 
     /// The thread's chat rows (`ChatItem.thread`) with the state above them and the working line under them.
@@ -337,6 +339,11 @@ struct ThreadChatView: View {
                 PermissionCard(entry: e, hostName: model.hostName, answering: model.answering[e.id], respond: { model.respond(e, option: $0) }, showsEnding: false)
             }
             .padding(.top, 12)
+        case .conversation(let entries):
+            ConversationLinkRow(entries: entries) { id in
+                Analytics.shared.capture(.conversationOpened(found: model.bots[id] != nil))
+                if model.bots[id] != nil { pushedChat = PushedChat(id: id) }
+            }
         case .routineRuns:
             // Routine lines are written in the bot's chat alone.
             EmptyView()
@@ -359,11 +366,7 @@ struct ThreadChatView: View {
                     ChatRow(entry: e, groupStart: groupStart, chat: bot, openTrace: {},
                             rewind: rewindable(e) ? { rewinding = RewindTarget(entry: e, thread: current.workThread(of: botId)) } : nil,
                             openArtifact: { artifact = ArtifactTarget(botId: botId, id: $0.id, title: $0.title) },
-                            openPlanVersion: { plan = PlanTarget(taskId: current.id, version: $0) },
-                            openConversation: { id in
-                                Analytics.shared.capture(.conversationOpened(found: model.bots[id] != nil))
-                                if model.bots[id] != nil { pushedChat = PushedChat(id: id) }
-                            })
+                            openPlanVersion: { plan = PlanTarget(taskId: current.id, version: $0) })
                 }
             }
         }
@@ -403,7 +406,7 @@ struct ThreadChatView: View {
         if takesMessages(task) {
             Composer(botId: botId, replyingTo: .constant(nil), queued: queued, stopThread: { confirmingStop = true })
                 .disabled(model.isOffline)
-        } else if let line = task.readOnlyLine {
+        } else if let line = task.readOnlyLine(routineRunsTalk: model.routineRunsTalk) {
             HStack(spacing: 8) {
                 Text(L10n.tr(line)).font(.footnote).foregroundStyle(Palette.tertiary)
                 if task.status.isLive {

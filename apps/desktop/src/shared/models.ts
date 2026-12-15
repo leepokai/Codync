@@ -1,9 +1,11 @@
+import type { NotificationLevel } from './alerts'
 import type { ArtifactCard } from './artifacts'
 import type { CallLine } from './calls'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
 import { chatDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
 import { normalizeLimits, type Limit } from './limits.ts'
+import { planUnavailableOf, type PlanUnavailable } from './plans.ts'
 import { normalizeMaxThreads, normalizeOutside, normalizeGroupChats, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type GroupChat, type WorkTask } from './work.ts'
 
 // Wire types for codync-host (see host/src/api/). Field names match the
@@ -76,10 +78,14 @@ export interface Bot {
   /** The computer's box for threads without a bot: an agent on its own. Never a bot to the user. */
   plain: boolean
   notify?: boolean | null
+  /** This bot's level on every device; unset follows each device's own. */
+  notificationLevel?: NotificationLevel | null
   connectors: string[]
   skills: string[]
   /** The `/` commands of the agent it runs on now, as the agent lists them; none for a group. */
   agentCommands: AgentCommand[]
+  /** Why side questions (`/side`) don't run for it on this computer (no OS sandbox holds its agent); null where they do. */
+  sideUnavailable: string | null
   /** The bot can see and operate the computer's desktop. */
   computer: boolean
   /** The bot can create bots (which can too) and change any bot's setup (the built-in `manage` tools); null from an older host. */
@@ -164,6 +170,9 @@ export interface Bot {
   sharedFolders: Record<string, string[]> | null
   /** Git is on the bot's computer; a host that doesn't say counts as having it. */
   gitInstalled: boolean
+  /** Why its chat offers no plan mode on this computer (its Plan item shows unavailable and says this); null where it
+   * does, and from a host before it. */
+  planUnavailable: PlanUnavailable | null
   /** How it stands outside its chat (`outsideStatus`); null from a host before it. `status` is the chat's alone. */
   outside: OutsideStatus | null
   unread: number
@@ -213,6 +222,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     threadCompaction: raw.threadCompaction ?? null,
     agentStep: raw.agentStep ?? null,
     agentCommands: raw.agentCommands ?? [],
+    sideUnavailable: raw.sideUnavailable ?? null,
     resting: raw.resting ?? [],
     devServers: (raw.devServers ?? []).map(normalizeDevServer),
     pinned: raw.pinned ?? false,
@@ -223,6 +233,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     hidden: raw.hidden ?? false,
     plain: raw.plain === true,
     notify: raw.notify ?? null,
+    notificationLevel: raw.notificationLevel ?? null,
     connectors: raw.connectors ?? [],
     skills: raw.skills ?? [],
     computer: raw.computer ?? false,
@@ -268,6 +279,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     worktreeMode: raw.worktreeMode ?? null,
     sharedFolders: raw.sharedFolders ?? null,
     gitInstalled: raw.gitInstalled ?? true,
+    planUnavailable: planUnavailableOf(raw.planUnavailable),
     outside: normalizeOutside(raw.outside),
     unread: raw.unread ?? 0,
     waiting: raw.waiting ?? 0,
@@ -452,6 +464,8 @@ export interface SharedFile extends Attachment {
   sha256: string
   /** A sound the chat plays in place, as the host stamps it; missing (an older host) means a plain file card. */
   playsInChat?: boolean
+  /** How the app shows it in place, as the host stamps it; missing means download only. */
+  preview?: 'pdf' | 'text'
 }
 
 export const isImageName = (name: string) =>
@@ -489,6 +503,8 @@ export interface ConversationLink {
   name: string
   /** queued | sent | completed | failed | cancelled */
   status: string
+  /** The other bot asked; this chat's bot got the request. */
+  incoming?: boolean
 }
 
 /** When Codync summarizes a bot's chat ahead of time: a preset, or at a size in tokens. */
@@ -575,6 +591,8 @@ export interface ToolLabel {
 
 export interface EntryData {
   conversation?: ConversationLink
+  /** notice: why a turn ended early (`cancelled`: the user stopped it). */
+  stopReason?: string
   /** notice: the agent summarized its context; kept out of the chat. */
   compaction?: Compaction
   /** notice: the bot's chat starts over with this handoff (see `HandoffNotice`). */
@@ -645,6 +663,8 @@ export interface EntryData {
   ownWords?: boolean
   /** decision: the bot's chat answered a thread's card for the user, on their word in their message `message`. */
   forUser?: { message?: string }
+  /** permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again to the next one: its new card is below. */
+  askedAgain?: boolean
   command?: string
   detail?: string
   cwd?: string
@@ -987,12 +1007,17 @@ export interface Hello {
   threadFolders?: boolean
   /** A bot's `maxThreads` may be null: no limit on its threads at once. */
   unlimitedThreads?: boolean
+  /** The most a bot's `maxThreads` may be; a host without it takes up to 6. */
+  maxThreadsLimit?: number
   /** Work rows name their thread's `model` (and `loginProfile`), which `setThreadModel` switches. */
   threadModel?: boolean
   /** `setThreadModel` also switches the thread's agent and login (`backend`, `loginProfile`). */
   threadAgent?: boolean
   /** A thread can be renamed (`renameWork`). */
   renameThreads?: boolean
+  /** A routine's run takes messages like any thread (`talk` false only before its thread is there). Absent from
+   *  older hosts, whose runs take none. */
+  routineRunsTalk?: boolean
   /** A bot whose every agent rests sends its turn again once the first resets (`setAutoResend`; on by default).
    *  Absent from older hosts. */
   autoResend?: boolean
@@ -1002,6 +1027,8 @@ export interface Hello {
   threadFollow?: boolean
   /** Plan threads: `/plan`, `readPlan`, and plan rows on `work` (`plans.ts`). */
   planThreads?: boolean
+  /** `registerDevice` takes a `level` and a bot takes `notificationLevel`. */
+  notificationLevels?: boolean
   /** A thread's permissions, Fast mode and compaction change in its model panel (`setThreadOptions`; work rows carry
    *  `fastMode` and `compaction`), and Thread settings have their own (`threadMode`, `threadFastMode`,
    *  `threadCompaction`). */
@@ -1158,6 +1185,7 @@ export interface BotDraft {
   section?: string | null
   hidden?: boolean
   notify?: boolean | null
+  notificationLevel?: NotificationLevel | null
   connectors?: string[]
   skills?: string[]
   computer?: boolean
@@ -1175,7 +1203,7 @@ export interface BotDraft {
   dreamBatch?: number
   /** Left out where the bot has none: the host keeps what it has. */
   compaction?: CompactionThreshold
-  /** The most threads at once, 1 to 6 or null for no limit; left out for a host before the box. */
+  /** The most threads at once, 1 to 99 or null for no limit; left out for a host before the box. */
   maxThreads?: number | null
   /** Left out for a host before worktrees, and for one with `worktreeMode`. */
   threadWorktrees?: boolean
@@ -1219,6 +1247,7 @@ export function draftOf(bot: Bot): BotDraft {
     pinned: bot.pinned,
     hidden: bot.hidden,
     notify: bot.notify ?? null,
+    notificationLevel: bot.notificationLevel ?? null,
     connectors: bot.connectors,
     skills: bot.skills,
     computer: bot.computer,

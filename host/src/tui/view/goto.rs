@@ -88,9 +88,11 @@ pub(super) fn goto(buf: &mut Buffer, area: Rect, app: &mut App, g: &super::super
                         Action::AutoResend => on_off(app.auto_resend),
                         // The computer's choice now.
                         Action::ThreadKeep(days) if app.thread_keep_days == Some(*days) => "✓",
+                        Action::NotifyLevel(level) if app.notification_level == *level => "✓",
                         Action::ComputerName => app.host.as_str(),
                         Action::Language => language.as_ref(),
                         Action::ThinkingDetails => on_off(Some(super::super::details::enabled())),
+                        Action::RoutineRuns => on_off(Some(super::super::routine_runs::shown())),
                         _ => key,
                     };
                     rput(buf, inner.right(), y, hint, t.dim.patch(base));

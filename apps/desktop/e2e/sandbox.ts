@@ -141,11 +141,24 @@ export async function connect(options: { timeout?: number } = {}): Promise<{ bro
   throw new Error('The sandbox app has no window open.')
 }
 
+/**
+ * On CI's burn-in, slows the app down while this connection is open: each repeat of a test takes the next rate of
+ * CODYNC_E2E_CPU_THROTTLE ("1,2,4"), since a race only shows at some speeds (docs/guides/test-stack.md#burn-in). Not in
+ * the run's global setup, which runs in no test.
+ */
+async function slowDown(page: Page) {
+  const rates = process.env.CODYNC_E2E_CPU_THROTTLE?.split(',').map(Number).filter(Boolean) ?? []
+  if (!rates.length || process.env.TEST_WORKER_INDEX === undefined) return
+  const rate = rates[test.info().repeatEachIndex % rates.length]
+  await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate })
+}
+
 /** Attaches to the sandbox app's main window, ready for a spec. */
 export async function attach(): Promise<{ browser: Browser; page: Page }> {
   // A spec stopped by its timeout while the host was frozen never thawed it.
   thawHost()
   const { browser, page } = await connect()
+  await slowDown(page)
   await setPref(page, 'githubStarAsk', { kind: 'done' }) // Its sheet would cover what a test clicks.
   await setPref(page, 'kofiAsk', { asked: 3, day: 0 }) // So would the Ko-fi invitation's, on a sandbox used for days.
   // A sandbox in no account (started without a Clerk test account, as a fork's CI run is) would open on the welcome: it goes on
@@ -203,9 +216,16 @@ export function useEnglish() {
 
 /** Sets `prefs` for the test; the function it returns puts back what the sandbox had. */
 export async function withPrefs(page: Page, prefs: Record<string, unknown>) {
-  const keys = Object.keys(prefs)
+  const restore = await keepPrefs(page, Object.keys(prefs))
+  for (const [key, value] of Object.entries(prefs)) await setPref(page, key, value)
+  return restore
+}
+
+/** Notes the sandbox's `keys` for a test that changes them through the app (a list option picked in its menu); the
+ * function it returns puts them back. The sandbox keeps its prefs between runs, so a choice left behind changes every
+ * later spec that relies on the default (Group by bot left by one broke plan-threads' folder grouping). */
+export async function keepPrefs(page: Page, keys: string[]) {
   const saved = await page.evaluate((keys) => keys.map((key) => localStorage.getItem(key)), keys)
-  for (const key of keys) await setPref(page, key, prefs[key])
   return async () => {
     for (const [i, key] of keys.entries()) {
       await page.evaluate(([key, value]) => {
@@ -242,6 +262,26 @@ export async function workBot(page: Page, name: string, backend = 'custom') {
   })
   await api(page, 'updateBot', { id: bot.id, mode: 'ask' })
   return bot
+}
+
+/** Why bot `botId`'s chat has no plan mode on this computer (`planUnavailable`: the OS sandbox can't hold its agent
+ * there, as on a CI runner without one), or null where it has. */
+export async function planUnavailable(page: Page, botId: string) {
+  return (await api<{ bot: { planUnavailable?: { reason: string; text: string } | null } }>(page, 'updateBot', { id: botId })).bot.planUnavailable ?? null
+}
+
+/** Picks the `/` list's Plan in the chat's box where the bot has no plan mode: it shows `text` (the host's words) in
+ * a dialog instead of filling in, and the dialog's OK closes it, leaving the draft as it was. */
+export async function expectPlanUnavailable(page: Page, pick: () => Promise<void>, text: string) {
+  const plan = page.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name: /Plan/ })
+  await expect(plan).toContainText('Not available here')
+  const before = await page.locator('.composer:not(.thread-chat .composer) .composer-input').getAttribute('data-value')
+  await pick()
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog).toContainText(text)
+  await dialog.getByRole('button', { name: 'OK' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.locator('.composer:not(.thread-chat .composer) .composer-input')).toHaveAttribute('data-value', before ?? '')
 }
 
 /** Has a `workBot` add the task `title`, whose thread works until it is stopped (`stopWork`), and waits for it. */
@@ -480,9 +520,23 @@ export async function animationsDone(locator: Locator) {
   })
 }
 
-/** Emulates a `width` × `height` window (layout only, not the OS window's bounds), then waits `settleMs` for the app's
-    resize observers to re-render. Clear it with `Emulation.clearDeviceMetricsOverride` when the spec ends. */
-export async function setViewport(cdp: CDPSession, width: number, height: number, settleMs = 250) {
+/** Saves the part of `target` the window shows as a PNG at `path`. Use it, never `locator.screenshot()`: for an element that
+ * doesn't fit the window Chromium lays the whole page out at that element's size first, and a capture that then gets no
+ * frame leaves the app at that size for every spec after it. */
+export async function shoot(target: Locator, path?: string) {
+  await target.scrollIntoViewIfNeeded()
+  const box = await target.boundingBox()
+  if (!box) throw new Error('Nothing to shoot: the element is not on the page.')
+  const page = target.page()
+  await page.screenshot({ path, clip: box })
+}
+
+/** Emulates a `width` × `height` window (layout only, not the OS window's bounds), then waits two painted frames for the
+    app's resize observers to re-render. Clear it with `Emulation.clearDeviceMetricsOverride` when the spec ends. */
+export async function setViewport(cdp: CDPSession, width: number, height: number) {
   await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
-  await new Promise((done) => setTimeout(done, settleMs))
+  await cdp.send('Runtime.evaluate', {
+    expression: 'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))',
+    awaitPromise: true,
+  })
 }

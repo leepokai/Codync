@@ -135,22 +135,32 @@ fn a_request_between_bots_links_to_their_conversation_and_says_how_it_stands() {
         entry_lines(&mut out, app, &app.bots["a"], &link_entry(status), &HashMap::new(), 80);
         out
     };
-    let lines = |out: &Built| out.lines.iter().map(|l| l.to_string().trim_end().to_owned()).collect::<Vec<_>>();
+    let line = |out: &Built| out.lines[0].to_string().trim_end().to_owned();
     let open = render(&app, "sent");
-    assert_eq!(lines(&open), [" · Talking with Owen ›", "   Review feat/login · Working"]);
-    assert!(matches!(open.buttons.as_slice(), [(_, 3, _, Click::Conversation(a)), (_, 3, _, Click::Conversation(b))]
-        if a == "c" && b == "c"));
+    assert_eq!(open.lines.len(), 1, "who, never what");
+    assert_eq!(line(&open), " · Messaged Owen · Working ›");
+    assert!(matches!(open.buttons.as_slice(), [(_, 3, _, Click::Conversation(a))] if a == "c"));
     assert_eq!(open.messages.len(), 1);
-    assert_eq!(lines(&render(&app, "completed")), [" · Conversation with Owen ›", "   Review feat/login · Replied"]);
+    assert_eq!(line(&render(&app, "completed")), " · Messaged Owen ›");
     let failed = render(&app, "failed");
-    assert_eq!(lines(&failed)[1], "   Review feat/login · Didn't complete");
+    assert_eq!(line(&failed), " × Messaged Owen ›");
     assert_eq!(failed.lines[0].spans[0].style, theme().red);
+
+    let mut asked = link_entry("completed");
+    asked.data["conversation"]["incoming"] = true.into();
+    let mut out = Built::default();
+    entry_lines(&mut out, &app, &app.bots["a"], &asked, &HashMap::new(), 80);
+    assert_eq!(line(&out), " · Message from Owen ›");
+    let first = link_entry("completed");
+    let mut run = Built::default();
+    conversation_line(&mut run, &app, &app.bots["a"], &[&first, &asked], 80);
+    assert_eq!(line(&run), " · 2 messages with Owen ›");
 
     // The conversation itself: not in the roster, a card waiting in it shows on the line.
     app.on_msg(super::super::super::app::Msg::Event(serde_json::json!({"type": "bot", "bot": {"id": "c",
         "name": "Egan ⇄ Reviewer", "kind": "group", "members": ["a"], "waiting": 1,
         "conversation": {"peer": {"id": "reviewer@desk", "name": "Reviewer on desk"}}}})));
-    assert_eq!(lines(&render(&app, "sent")), [" ◆ Talking with Owen ›", "   Review feat/login · Waiting for you"]);
+    assert_eq!(line(&render(&app, "sent")), " ◆ Messaged Owen · Waiting for you ›");
     assert!(app.roster().iter().all(|b| b.id != "c"), "a conversation isn't listed");
     assert_eq!(app.author_name(Some("reviewer@desk")), "Reviewer on desk");
 

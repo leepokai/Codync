@@ -34,9 +34,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import com.codync.android.core.LinkState
 import com.codync.android.core.Login
 import com.codync.android.core.LoginSeat
-import com.codync.android.core.MAX_THREADS
-import com.codync.android.core.threadsOfStep
-import com.codync.android.core.threadsStep
+import com.codync.android.core.NotificationLevel
 import com.codync.android.core.login
 import com.codync.android.core.restOf
 import com.codync.android.core.ScreenState
@@ -73,10 +71,10 @@ import androidx.compose.ui.semantics.semantics
         CardSection("Workspace", fold = "bot.workspace") {
             computerRow(state, online); placeRows(state, store, draft, change) { folders = true }
         }
-        BotLimits(draft, change)
+        BotLimits(state, draft, change)
         ProjectAgentSettingsCard(state, store, bot)
         CardSection("Activity", fold = "bot.activity") {
-            notifyRow(draft, change)
+            notifyRow(state, draft, change)
             if (!inDetails) computerUseRow(state, draft, change)
             manageTeamRow(state, draft, change); reachRows(state, draft, change)
         }
@@ -166,7 +164,7 @@ private fun CardRows.agentRows(state: AppState, store: AppStore, draft: BotDraft
             mode = draft.mode, setMode = { change(draft.copy(mode = it)) },
             // Only where Codync summarizes the bot's chat (the host sends a choice).
             compaction = draft.compaction?.let { c -> CompactionControl(c, bot) { change(draft.copy(compaction = it)) } },
-            loginProfile = draft.loginProfile, store = store) {
+            loginProfile = draft.loginProfile, store = store, botId = bot?.id) {
                 bot?.restOf(draft.login)?.let { Text(tr(it.line(RelativeTime.clock(it.until))), style = Type.caption, color = Palette.secondary) }
                 backends(state).firstOrNull { it.text("id") == draft.backend && !it.available }?.text("installHint")?.takeIf(String::isNotBlank)?.let {
                     Text(it, style = Type.caption, color = Palette.warning)
@@ -185,20 +183,9 @@ private fun CardRows.agentRows(state: AppState, store: AppStore, draft: BotDraft
     threadSettingsRow(state, store, draft, change, bot)
 }
 
-/** Where the bot works and how many of its threads work at once. */
+/** Where the bot works. */
 private fun CardRows.placeRows(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, chooseFolder: () -> Unit) {
     if (state.botProjects) projectRows(state.bots.firstOrNull { it.id == draft.id }, draft, state.worktreeFill, change, chooseFolder) else workspaceRows(state, draft, change, chooseFolder)
-    // Only from a host that has the box (its bots say).
-    draft.maxThreads?.let { count ->
-        // Unlimited is the step past six, from a host that has it.
-        val top = if (state.unlimitedThreads) MAX_THREADS + 1 else MAX_THREADS
-        row {
-            ValueRow("Threads at once") {
-                Stepper(threadsStep(count), 1..top, { change(draft.copy(maxThreads = threadsOfStep(it))) },
-                    label = { if (it > MAX_THREADS) tr("Unlimited") else "$it" })
-            }
-        }
-    }
     // Only where it matters (a project folder in a git repository: a bot's own folder keeps all its work in one
     // place) and the host has it.
     if (!state.botProjects) draft.threadWorktrees?.takeIf { state.bots.firstOrNull { it.id == draft.id }?.let { it.gitRepo && !it.managedWorkspace } == true }?.let { on ->
@@ -242,8 +229,17 @@ private fun CardRows.workspaceRows(state: AppState, draft: BotDraft, change: (Bo
     }
 }
 
-private fun CardRows.notifyRow(draft: BotDraft, change: (BotDraft) -> Unit) =
+private fun CardRows.notifyRow(state: AppState, draft: BotDraft, change: (BotDraft) -> Unit) {
     row { SwitchRow("Notifications", "Get notified when this bot finishes or needs you", draft.notify != false, { change(draft.copy(notify = it)) }) }
+    if (draft.notify == false || !state.notificationLevels) return
+    row {
+        ValueRow("Notification level") {
+            NotificationLevelMenu(draft.notificationLevel, NotificationLevel.entries - NotificationLevel.Off, "Notification level", follow = true) {
+                change(draft.copy(notificationLevel = it?.wire))
+            }
+        }
+    }
+}
 
 private fun CardRows.computerUseRow(state: AppState, draft: BotDraft, change: (BotDraft) -> Unit) {
     val screen = state.screen ?: return
@@ -253,9 +249,8 @@ private fun CardRows.computerUseRow(state: AppState, draft: BotDraft, change: (B
 /** What turning on "Use the computer" does on this computer, or what it needs first. */
 private fun computerUseDetail(screen: ScreenState): String = when {
     !screen.controlReady -> "Let this bot use apps. On that computer, open Codync → Settings → Computer access to set up permissions first."
-    screen.enabled -> "Let this bot see the screen and use the mouse and keyboard. You can watch and take over from your phone."
-    screen.computerUse -> "Let this bot see the screen and use the mouse and keyboard."
-    else -> "Let this bot see the screen and use the mouse and keyboard. On that computer, open Codync → Settings → Computer access to set up permissions first."
+    screen.available -> "Let this bot see the screen and use the mouse and keyboard. You can watch and take over from your phone."
+    else -> "Let this bot see the screen and use the mouse and keyboard."
 }
 
 // Only from a host that has it (its bots say).

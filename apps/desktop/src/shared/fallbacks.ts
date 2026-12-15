@@ -165,6 +165,33 @@ export function fallbackPhrase(state: FallbackState, name: (login: Login, own: b
     : { key: `Using {to} while {own} ${restPhrase(rest.reason)}`, values: { to, own } }
 }
 
+/** Why a head can't answer, in a word or two: "Signed out", "Rate limited"… (a usage limit says when it resets beside it). */
+export function restReason(reason: FallbackReason): string {
+  switch (reason) {
+    case 'usageLimit': return 'Usage limit'
+    case 'outOfCredits': return 'Out of credits'
+    case 'rateLimited': return 'Rate limited'
+    case 'overloaded': return 'Overloaded'
+    case 'signedOut': return 'Signed out'
+    case 'notStarting': return "Couldn't start"
+    default: return "Can't answer"
+  }
+}
+
+/** The model panel's one-line status on a fallback (the whole sentence is `fallbackPhrase`): the head's model where the
+ *  step runs the head's login on another (`defaultModel`: the agent's default), why it can't answer (a key), and when it
+ *  resets or that it is back. The login it stands in for shows as its icon, not its name. */
+export interface FallbackShort { model: string | null; reason: string; detail: FallbackPhrase | null }
+
+export function fallbackShort(state: FallbackState, now: number, defaultModel = 'Default'): FallbackShort {
+  const model = sameLogin(state.step, state.head) ? chainModel(state.head.model) ?? defaultModel : null
+  if (state.headBack) return { model, reason: 'Recovered', detail: { key: 'Your next message goes back to it', values: {} } }
+  const rest = state.headRest && state.headRest.until > now ? state.headRest : null
+  if (!rest) return { model, reason: "Can't answer", detail: null }
+  const detail = rest.reason === 'usageLimit' ? { key: 'Resets {time}', values: { time: clockTime(rest.until, now) } } : null
+  return { model, reason: restReason(rest.reason), detail }
+}
+
 /** The Agent card's first line while the bot runs on a fallback (`fallbackPhrase`); null on its own agent. */
 export function stepBannerPhrase(bot: Bot, name: (login: Login, own: boolean) => string, now: number, defaultModel = 'Default'): FallbackPhrase | null {
   const state = chatFallback(bot, now)
@@ -183,14 +210,6 @@ export function resendPhrase(resend: Resend, now: number): FallbackPhrase {
 /** A model that reached its own limit, and the one carrying on: "Fable reached its weekly limit; Opus carries on". */
 export const modelFallbackPhrase = (change: ModelFallback): FallbackPhrase =>
   ({ key: '{from} reached its weekly limit; {to} carries on', values: { from: change.from, to: change.to } })
-
-/** The list with the fallback at `index` moved `by` places (clamped to the ends). */
-export function moveFallback(list: Fallback[], index: number, by: number): Fallback[] {
-  const next = [...list]
-  const [moved] = next.splice(index, 1)
-  if (moved) next.splice(Math.max(0, Math.min(next.length, index + by)), 0, moved)
-  return next
-}
 
 /** Thread settings on: its threads start on the bot's own agent, model and fallbacks, and in its mode, Fast mode (on its
  * own agent only) and compaction, for the user to change (on a custom command, which the threads' picker doesn't offer,

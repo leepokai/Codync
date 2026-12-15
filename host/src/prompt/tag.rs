@@ -89,6 +89,20 @@ tags! {
     AgentProfileUpdate => "agent_profile_update",
     /// The chat's recent messages, for a side question about them.
     ChatSnapshot => "chat_snapshot",
+    /// A voice call's transcript, for the job that titles it.
+    CallTranscript => "call_transcript",
+    /// What the voice of a call knows before it speaks: the bot, its memory, its chat.
+    CallBackground => "call_background",
+    /// Who the bot is: its name and description, the first part of a session's instructions.
+    AgentProfile => "agent_profile",
+    /// Codync's instructions to a session, one Markdown section each.
+    CodyncInstructions => "codync_instructions",
+    /// The skills a bot can use.
+    BotSkills => "bot_skills",
+    /// The bot's memory as a session opens with it: `MEMORY.md` and the index of its notes.
+    BotMemory => "bot_memory",
+    /// A session's instructions ahead of its first message, for a harness with no system prompt.
+    BotProfile => "bot_profile",
 }
 
 impl Tag {

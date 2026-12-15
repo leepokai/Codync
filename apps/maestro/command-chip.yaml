@@ -1,6 +1,7 @@
 # A skill picked from the / list sits in the box as one capsule (its `/<id>` and space, drawn on the capsule's fill);
 # Backspace over its space and its end takes it out whole; words typed after it go out as `/<skill id> words`, and the
-# sent bubble leads with the same capsule. Fast mode is no / command, so the list has no row for it. Backspace at the start of words keeping them (the caret can't be placed there from here) is in
+# sent bubble leads with the same capsule, inline in the words' run: their wrapped lines go back to the bubble's edge
+# under it, not indented beside it (command-chip-bubble.png). Fast mode is no / command, so the list has no row for it. Backspace at the start of words keeping them (the caret can't be placed there from here) is in
 # the unit tests (SlashCommandsTests). Run as side-question.yaml says, with the composer tag.
 appId: com.pokai.Codync.ios.dev
 tags:
@@ -49,7 +50,11 @@ onFlowComplete:
     timeout: 20000
 - waitForAnimationToEnd
 - tapOn: ${output.skill.name}
-- inputText: "merge these"
+# Long enough to wrap in the bubble; Android types about one character a second, so keep it short of Maestro's 120 s.
+- inputText: "merge these files and say which pages were blank"
+# iOS types as a hardware keyboard, which hides the simulator's: touch the field and let the keyboard settle first, or
+# the tap on Send lands on the returning keyboard's Return.
+- tapOn: ".*merge these.*"
 - waitForAnimationToEnd
 - tapOn: "Send"
 - extendedWaitUntil:
@@ -59,6 +64,6 @@ onFlowComplete:
     file: command-chip.js
     env:
       VERIFY: "true"
-- assertVisible: "/${output.skill.id}"
-- assertVisible: ".*merge these.*"
 - takeScreenshot: command-chip-bubble
+# The bubble reads as typed, the capsule's `/<skill id>` and the words in one element.
+- assertVisible: "/${output.skill.id} merge these.*"

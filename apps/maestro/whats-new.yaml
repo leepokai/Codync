@@ -2,12 +2,10 @@
 # highlight's title and body under its clip, scrolls to the last one, closes, and stays away on the next launch. The
 # titles and bodies are the current announcement's (announcements.json): they change with it, as does the play button
 # asserted for a highlight with a film. Whether the clips play and their corners are round is checked by eye. The
-# phone must already be signed in and paired, so run it apart from `welcome`. The iPhone gets its last seen version
-# from the launch argument (`-<key>` reaches UserDefaults for that launch only), Android from its preference file,
-# written before the run:
-#   adb shell run-as com.pokai.Codync.android.dev sh -c 'mkdir -p shared_prefs && echo "<map><string name=\"whatsNewSeen\">0.0.0</string></map>" > shared_prefs/codync-whats-new.xml'
+# phone must already be signed in and paired, so run it apart from `welcome`. Each phone gets its last seen version
+# for that launch only: the iPhone from the launch argument (`-<key>` reaches UserDefaults), Android from the launch
+# intent's `whatsNewSeen` extra:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags whats-new apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, "What's new" never shows (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - whats-new
@@ -27,6 +25,8 @@ tags:
     commands:
       - launchApp:
           appId: com.pokai.Codync.android.dev
+          arguments:
+            whatsNewSeen: "0.0.0"
 - extendedWaitUntil:
     visible: "What's new"
     timeout: 30000

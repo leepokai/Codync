@@ -69,7 +69,7 @@ struct AccessRenewalTests {
                                 cloud: URL(string: "https://cloud.test"))
         computer.color = "blue"
         computer.route = .directOnly
-        computer.notifications = false
+        computer.notificationLevel = .off
         storage.computers = [computer]
         let accounts = AccountStore(storage: storage, cloud: cloud) { computer in
             BotStore(computer: computer, storage: storage) { _ in FakeRemote(.connecting) }
@@ -101,7 +101,7 @@ struct AccessRenewalTests {
         #expect(accounts.pendingAccess[id] == nil)
         #expect(storage.computers.first?.color == "blue")
         #expect(storage.computers.first?.route == .directOnly)
-        #expect(storage.computers.first?.notifications == false)
+        #expect(storage.computers.first?.notificationLevel == .off)
         #expect(storage.computers.first?.urls == computer.urls)
     }
 

@@ -4,6 +4,7 @@
 pub mod agents;
 pub mod auth;
 pub mod bot;
+pub mod bypass_to_turbo;
 pub mod elicitation;
 pub mod fallback;
 pub mod gear;

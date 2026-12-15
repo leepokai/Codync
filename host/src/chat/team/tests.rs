@@ -222,6 +222,7 @@ async fn message_roundtrip_wakes_the_sender_and_keeps_user_messages_separate() {
         assert_eq!(link.data["text"], "BLOCK review these changes");
         assert_eq!(link.data["conversation"]["id"], f.conversation(&receipt).as_str());
         assert_eq!(link.data["conversation"]["name"], other);
+        assert_eq!(link.data["conversation"]["incoming"], other == "a", "only the asked bot's");
     }
     // The conversation holds the request, then b's answer: its last words there, shown once.
     let conversation = f.conversation(&receipt);
@@ -354,6 +355,48 @@ async fn stopping_the_conversation_cancels_its_requests_and_tells_the_sender() {
     f.shutdown().await;
 }
 
+/// A Stop that lands while the recipient takes a request up still finds it: the request ends cancelled, `begin` hands
+/// its turn nothing to run and the sender's place comes back once.
+#[tokio::test]
+async fn a_request_stopped_while_it_starts_never_runs() {
+    let f = Fixture::new();
+    let running = f.message("BLOCK running work").unwrap();
+    f.until(|| f.prompts().len() == 1).await;
+    let waiting = f.message("must never run").unwrap();
+    let id = waiting["requestId"].as_str().unwrap();
+    let (starting, asked) = f.hub.team.mark_started(id).expect("still open");
+    f.stop(&waiting);
+    assert!(f.hub.team.taken_up(id, starting, asked).is_none(), "begin hands its turn nothing to run");
+    assert!(f.hub.team.begin(id).is_none());
+    f.until(|| f.hub.team.0.locked().messages == 0).await;
+    assert!(f.ended(&running, "cancelled"));
+    assert!(f.ended(&waiting, "cancelled"));
+    f.until(|| f.idle("b")).await;
+    assert!(f.prompts().iter().all(|p| !p.contains("must never run")));
+    f.shutdown().await;
+}
+
+/// A link whose update started before a Stop (the recipient taking the request up) shows the request's status as it
+/// is when written, not the older one it started with.
+#[tokio::test]
+async fn a_link_shows_the_requests_status_when_written() {
+    let f = Fixture::new();
+    let running = f.message("BLOCK running work").unwrap();
+    f.until(|| f.prompts().len() == 1).await;
+    f.stop(&running);
+    f.until(|| f.ended(&running, "cancelled")).await;
+    let link = f.links(&running)[0].id.clone();
+    f.hub
+        .edit_entry(&link, |e| {
+            e.data["conversation"]["status"] = json!("sent");
+            Ok(true)
+        })
+        .unwrap();
+    conversation::show_status(&f.hub, &f.request(&running).id, &[link]);
+    assert!(f.ended(&running, "cancelled"));
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn replies_that_arrive_while_the_sender_works_are_one_turn() {
     let f = Fixture::new();
@@ -405,6 +448,22 @@ async fn requests_keep_their_order_and_each_reply_goes_to_its_sender() {
     assert!(a.contains("reply: BLOCK first message") && a.contains("reply: second message"), "{a}");
     assert!(!a.contains("message from c"));
     assert_eq!(f.finals("c"), ["Relayed: reply: message from c"]);
+    f.shutdown().await;
+}
+
+/// A Stop can reach the chat before the room hands it the request's turn: one already ended gets no turn.
+#[tokio::test]
+async fn a_request_ended_before_its_turn_began_is_not_asked() {
+    let f = Fixture::new();
+    f.hub.groups.set_member_timeout(Duration::from_millis(50));
+    let first = f.message("BLOCK first message").unwrap();
+    f.until(|| f.prompts().len() == 1).await;
+    let second = f.message("second message").unwrap();
+    f.until(|| f.status_of(&second) == "sent").await;
+    drop(f.hub.team.take(second["requestId"].as_str().unwrap()));
+    std::fs::write(f.dir.join("b/release"), "").unwrap();
+    f.until(|| f.ended(&first, "completed") && f.idle("a") && f.idle("b")).await;
+    assert!(!f.prompts().iter().any(|prompt| prompt.contains("second message")), "{:?}", f.prompts());
     f.shutdown().await;
 }
 
@@ -670,14 +729,57 @@ async fn a_reply_the_room_stopped_waiting_for_still_reaches_its_sender() {
     };
     let read = |text: &str| f.prompts_of("a").iter().any(|prompt| prompt.contains(text));
     // The sender's turn there runs on, past the room's patience.
-    send_reply(&f.hub, "a", Some(&conversation.id), reply("r1", "BLOCK on this one"));
+    send_reply(&f.hub, "a", Some(&conversation.id), None, reply("r1", "BLOCK on this one"));
     f.until(|| read("BLOCK on this one")).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     // The next reply's turn waits behind it, longer than the room waits for it.
-    send_reply(&f.hub, "a", Some(&conversation.id), reply("r2", "pong from c"));
+    send_reply(&f.hub, "a", Some(&conversation.id), None, reply("r2", "pong from c"));
     tokio::time::sleep(Duration::from_millis(500)).await;
     std::fs::write(f.dir.join("a").join("release"), "").unwrap();
     f.until(|| read("pong from c")).await;
+    f.shutdown().await;
+}
+
+/// A routine run's answer that a network rule holds to a ceiling goes to the chat as before, whose reply turn works
+/// under it; the run's thread is only told where it went, never given the answer.
+#[tokio::test]
+async fn a_runs_answer_under_a_ceiling_goes_to_the_chat() {
+    let f = Fixture::new();
+    let thread = BotConfig { thread_of: Some("a".into()), ..f.hub.store.bot("a").unwrap().unwrap().config };
+    let thread = BotConfig { id: "thread-r".into(), ..thread };
+    f.hub.store.save_bot(&thread).unwrap();
+    let run = json!([{"id": "r", "title": "Nightly", "brief": "x", "status": "working", "order": 1, "createdAt": 0,
+        "startedAt": 1, "thread": "thread-r", "source": {"kind": "routine", "id": "n", "run": "n1"}}]);
+    f.hub.store.kv_set("work.a", &run.to_string()).unwrap();
+    let reply = BotReply { outcome: Ok("SECRET pong".into()), ..BotReply::with_access(Access::Ask) };
+    send_reply(&f.hub, "a", None, Some("r"), reply);
+    let told = || -> Vec<String> {
+        let history = f.hub.store.history("thread-r", i64::MAX, 20).unwrap();
+        history.iter().filter_map(|e| e.data["text"].as_str().map(str::to_owned)).collect()
+    };
+    f.until(|| !told().is_empty()).await;
+    let told = told();
+    assert!(told.iter().any(|t| t.contains("went to your chat")), "{told:?}");
+    assert!(!told.iter().any(|t| t.contains("SECRET")), "the run never reads it: {told:?}");
+    f.shutdown().await;
+}
+
+/// A routine run's request the recipient can't take (its actor has gone) is refused in the run's own tool call, and
+/// the run waits for no answer to it: nothing would ever come.
+#[tokio::test]
+async fn a_runs_refused_request_leaves_it_waiting_for_nothing() {
+    let f = Fixture::new();
+    let thread = BotConfig { thread_of: Some("a".into()), ..f.hub.store.bot("a").unwrap().unwrap().config };
+    let thread = BotConfig { id: "thread-r".into(), ..thread };
+    f.hub.store.save_bot(&thread).unwrap();
+    let run = json!([{"id": "r", "title": "Nightly", "brief": "x", "status": "working", "order": 1, "createdAt": 0,
+        "startedAt": 1, "thread": "thread-r", "source": {"kind": "routine", "id": "n", "run": "n1"}}]);
+    f.hub.store.kv_set("work.a", &run.to_string()).unwrap();
+    f.hub.team.start_turn("thread-r", 0);
+    f.hub.stop_actor("b");
+    let sent = call(&f.hub, "a", "thread-r", "message_bot", &json!({"botId": "b", "message": "ping"}));
+    assert!(sent.is_err_and(|e| e.to_string().contains("isn't running")));
+    assert!(!crate::chat::work::run_reply::waits(&f.hub, "thread-r"), "it waits for nothing");
     f.shutdown().await;
 }
 
@@ -694,6 +796,9 @@ async fn a_reply_is_kept_until_the_turn_that_reads_it_starts() {
     let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
     let conversation = conversation::between(&f.hub, &bot("a"), Side::Bot(&bot("b"))).unwrap();
     f.hub.groups.set_member_timeout(Duration::from_millis(50));
+    // A turn of the sender's in the conversation runs long: the reply has to wait behind it.
+    f.send_to(&conversation.id, "@a BLOCK in the room").await;
+    f.until(|| f.prompts_of("a").len() == 2).await;
     let reply = BotReply {
         request_id: "r".into(),
         quote: "ping".into(),
@@ -703,7 +808,7 @@ async fn a_reply_is_kept_until_the_turn_that_reads_it_starts() {
         access: Access::Allow,
         entry: Some(notice.id.clone()),
     };
-    send_reply(&f.hub, "a", Some(&conversation.id), reply);
+    send_reply(&f.hub, "a", Some(&conversation.id), None, reply);
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(f.hub.store.kv_get(&relaying_key(&notice.id)).is_some(), "its turn hasn't started");
     std::fs::write(f.dir.join("a").join("release"), "").unwrap();

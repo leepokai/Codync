@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -28,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -69,8 +71,12 @@ private const val NEWEST = 6
     bot: Bot?, seats: List<LoginSeat>, pickSeat: (Login) -> Unit, notes: List<Pair<String, Color>> = emptyList(),
     mode: String? = null, setMode: ((String) -> Unit)? = null, compaction: CompactionControl? = null,
     status: (@Composable () -> Unit)? = null,
-    seatNote: (Login) -> String? = { null }, readOnly: Boolean = false, locked: String? = null, modifier: Modifier = Modifier) {
-    val models = rememberModelCatalog(state, store::agentModels, backend, loginProfile)
+    seatNote: (Login) -> String? = { null }, readOnly: Boolean = false, locked: String? = null,
+    /** The saved bot or thread bot whose permissions this panel changes; null for a plan thread, a fallback's own settings or a draft. */
+    botId: String? = null, modifier: Modifier = Modifier) {
+    // A plan thread reads permissions as Read only and a fallback only shows its settings: neither asks for bot-only modes.
+    val scopedBotId = botId?.takeIf { setMode != null && !readOnly && locked == null }
+    val models = rememberModelCatalog(state, store::agentModels, backend, loginProfile, scopedBotId)
     val catalog = models.catalog
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
@@ -94,7 +100,9 @@ private const val NEWEST = 6
     val ownModes = if (locked == null || bot == null) null else state.modelLists[modelListKey(bot.backend, bot.loginProfile)]
     val showsFast = setFast != null && if (locked != null && bot != null) ownModes.showsFast(bot.backend, fast == true, bot)
         else catalog.showsFast(backend, fast == true, bot)
-    fun pick(id: String) { if (id != value) choose(id.ifEmpty { null }, emptyMap()) }
+    // A pick ends the search's typing: the keyboard goes, so Back then closes the panel instead of only the keyboard.
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun pick(id: String) { keyboard?.hide(); if (id != value) choose(id.ifEmpty { null }, emptyMap()) }
     // The one in use is never folded away.
     LaunchedEffect(catalog == null) { if (found.drop(NEWEST).any { it.first == value }) showsOlder = true }
 
@@ -134,7 +142,7 @@ private const val NEWEST = 6
             }
         }
         // While searching, the list gets the room the keyboard leaves.
-        if (!searching) SettingsCard(catalog, model, options, { choose(model, it) }, mode, setMode, if (showsFast) setFast else null,
+        if (!searching) SettingsCard(catalog, models.modeCatalog, model, options, { choose(model, it) }, mode, setMode, if (showsFast) setFast else null,
             fast == true, bot?.fastModeRefusal, compaction, readOnly,
             locked, ownModes)
         if (!searching && notes.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
@@ -152,7 +160,9 @@ private const val NEWEST = 6
     val addsLogin = agentBackends(state).firstOrNull { it.id == backend && it.loginProfiles != null }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DropdownMenu({
+        // The chip takes what the row has left and ellipsizes, so a long name ("Claude Code (not installed) · …") never
+        // squeezes Search out of the row.
+        Box(Modifier.weight(1f)) { DropdownMenu({
             seats.map { seat ->
                 MenuItem(seat.name, selected = seat.login == current, verbatim = true, detail = seatNote(seat.login)) { if (seat.login != current) pickSeat(seat.login) }
             } +
@@ -163,8 +173,7 @@ private const val NEWEST = 6
                 Text(seats.firstOrNull { it.login == current }?.name ?: backend, style = Type.subheadline, color = Palette.secondary, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
             }
-        }
-        Spacer(Modifier.weight(1f))
+        } }
         if (loadingFirst) Spinner(14.dp, Modifier.semantics { contentDescription = "Loading available models" })
         IconButton(if (searching) "Close search" else "Search models", if (searching) "xmark" else "magnifyingglass", action = toggleSearch)
     }
@@ -191,7 +200,7 @@ private const val NEWEST = 6
  * summarized ([compaction], middle) and the permission control (right, when [setMode] is given): one card, none when
  * there's nothing to set.
  */
-@Composable private fun SettingsCard(catalog: AgentModels?, model: String?, options: Map<String, String>, setOptions: (Map<String, String>) -> Unit,
+@Composable private fun SettingsCard(catalog: AgentModels?, modeCatalog: AgentModels?, model: String?, options: Map<String, String>, setOptions: (Map<String, String>) -> Unit,
     mode: String?, setMode: ((String) -> Unit)?, setFast: ((Boolean) -> Unit)?, fast: Boolean, refusal: String?,
     compaction: CompactionControl?, readOnly: Boolean, locked: String?, ownModes: AgentModels?) {
     val settings: List<ModelOption> = catalog.settings(model)
@@ -224,6 +233,6 @@ private const val NEWEST = 6
             }
             refusal?.let { Text(tr(it), style = Type.caption, color = Palette.secondary) }
         }
-        PanelMenus(compaction, mode, catalog, setMode, readOnly, locked, ownModes)
+        PanelMenus(compaction, mode, modeCatalog, setMode, readOnly, locked, ownModes)
     }
 }

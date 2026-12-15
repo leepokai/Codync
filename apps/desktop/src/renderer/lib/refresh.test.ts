@@ -217,10 +217,25 @@ test('a computer that turns the channel handshake down shows which side to updat
     store.start()
     await new Promise((r) => setImmediate(r))
     assert.deepEqual(store.mismatch, mismatch)
+    assert.equal(store.hostSupported, false, 'nothing that calls the computer is offered')
     // The notice stands in for the computer's bots, not an offline banner.
     assert.equal(store.connection.kind, 'online')
     store.retire()
   }
+})
+
+test('controls that call the computer wait for its hello, and stay away on one that needs an update', async () => {
+  const answered = async (version: string) => {
+    const store = sync({ call: async () => ({ version, name: 'Test', backends: [] }), stream: () => () => {} })
+    assert.equal(store.hostSupported, false, 'no hello yet')
+    store.start()
+    await new Promise((r) => setImmediate(r))
+    const supported = store.hostSupported
+    store.retire()
+    return supported
+  }
+  assert.equal(await answered(MIN_HOST), true)
+  assert.equal(await answered('2.50.0'), false, 'below MIN_HOST: the update notice shows instead')
 })
 
 /**

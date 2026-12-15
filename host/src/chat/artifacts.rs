@@ -211,11 +211,16 @@ async fn publish(hub: &Arc<Hub>, bot: &str, actor: &str, args: &Value) -> Result
     };
     let id = existing.as_ref().map_or_else(|| uuid::Uuid::new_v4().to_string(), |artifact| artifact.id.clone());
     // From the folder of the actor that publishes: a thread's may be a worktree of its own.
-    let folder = hub.store.bot(actor)?.map_or_else(|| row.config.cwd.clone(), |actor| actor.config.cwd);
-    let (dest, source) = (html_path(bot, &id)?, Path::new(&folder).join(source));
-    let (size, sha256) = tokio::task::spawn_blocking(move || write(&dest, &source))
-        .await?
-        .map_err(|e| Refused::error("unreadable", format!("{e:#}")))?;
+    let actor_cfg = hub.store.bot(actor)?.map_or_else(|| row.config.clone(), |actor| actor.config);
+    let (dest, source) = (html_path(bot, &id)?, Path::new(&actor_cfg.cwd).join(source));
+    // A sandboxed agent doesn't publish a file its sandbox hides from it.
+    let reader = crate::sandbox::reader(&hub.store, &actor_cfg);
+    let (size, sha256) = tokio::task::spawn_blocking(move || {
+        crate::sandbox::check_read(reader.as_ref(), &source)?;
+        write(&dest, &source)
+    })
+    .await?
+    .map_err(|e| Refused::error("unreadable", format!("{e:#}")))?;
     let now = now_ms();
     let mut artifact = Artifact {
         id,

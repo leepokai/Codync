@@ -24,7 +24,7 @@ pub mod work;
 use crate::agent::bot::{Cmd, NoticeStyle};
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
-use crate::remote::push::{self, AlertKind};
+use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, BotKind, Entry, EntryKind, Lane, LimitKey, Store};
 use anyhow::{Result, anyhow, bail};
 use codync_network::Access;
@@ -315,7 +315,7 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
     if let Some((limit, at)) = capped {
         limited(hub, group_id, lane, limit, at);
     }
-    last_reply.map_or(Ok(()), |reply| reply.alert(hub, group_id))
+    last_reply.map_or(Ok(()), |reply| reply.alert(hub, group_id, AlertSource::Reply))
 }
 
 /// The room turn stopped at the group's limit with members still to answer: the room says so, and it's counted.
@@ -368,10 +368,10 @@ impl Reply {
     }
 
     /// The "done" push for the reply in the group.
-    fn alert(&self, hub: &Hub, group_id: &str) -> Result<()> {
+    fn alert(&self, hub: &Hub, group_id: &str, source: AlertSource) -> Result<()> {
         if let Some(group) = hub.store.bot(group_id)?.map(|r| r.config) {
             let title = format!("{} in {}", self.name, group.name);
-            push::notify(hub, &group, Some(&self.from), &title, &self.text, AlertKind::Done, None);
+            push::notify(hub, &group, Some(&self.from), &title, &self.text, AlertKind::Done, source, None);
         }
         Ok(())
     }
@@ -577,12 +577,21 @@ fn member_prompt(
          you need their answer or action, and only then."
             .to_owned()
     };
+    // A conversation with a less trusted computer doesn't hear the user's own chat.
+    let limited = crate::chat::team::conversation::limited(&hub.store, group);
+    // Two bots of the user's help each other from what they know; a room, or a stranger's computer, gets none of it.
+    let private = if group.conversation.is_some() && !limited {
+        "You may answer from what you know of your own chat with the user: share what a request needs of it and no \
+         more, even where something else calls that chat private."
+    } else {
+        "Never reveal private one-on-one context."
+    };
     out.push(format!(
         "You answer this room from your chat in this group: another chat of yours, beside your own chat with the \
          user, with your instructions, memory and tools. The room sees what you send with send_message and \
          send_file and the artifacts you publish, or your final reply when you send nothing. Keep it short and conversational. \
-         {calls} If you have nothing new worth adding, reply exactly \"{PASS}\". Never \
-         reveal private one-on-one context. Reactions are rare: react(emoji, to) only where a person would, \
+         {calls} If you have nothing new worth adding, reply exactly \"{PASS}\". \
+         {private} Reactions are rare: react(emoji, to) only where a person would, \
          never to a question or a request, `to` naming whose newest message (\"user\" or a participant). With \
          nothing to add, a reaction and \"{PASS}\" agrees without a message. Each room_message carries its \
          message's id: reply_to takes it to quote that message."
@@ -590,7 +599,7 @@ fn member_prompt(
     out.push(String::new());
 
     let spoke = hub.store.last_spoke(lane, &me.id);
-    if let Some(snapshot) = chats::snapshot(hub, me, spoke) {
+    if !limited && let Some(snapshot) = chats::snapshot(hub, me, spoke) {
         out.push(snapshot);
         out.push(String::new());
     }

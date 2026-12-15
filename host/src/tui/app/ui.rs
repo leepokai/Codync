@@ -1,5 +1,6 @@
 //! The screen's state: panes, overlays and their forms, and where clicks land.
 
+use crate::analytics::reported::LevelPick;
 use crate::store::LimitKey;
 use ratatui::layout::Rect;
 use std::collections::BTreeMap;
@@ -67,16 +68,19 @@ pub enum Action {
     AutoResend,
     /// "Delete old threads" set to these days (0: keep forever).
     ThreadKeep(u32),
+    /// "Notifications" set to this level on this terminal.
+    NotifyLevel(LevelPick),
     ComputerName,
     ResetCredentials,
     Language,
     ThinkingDetails,
+    RoutineRuns,
     Keys,
     McpAccess,
     Appearance(super::super::appearance::Appearance),
 }
 
-pub const ACTIONS: [(&str, &str, Action); 29] = [
+pub const ACTIONS: [(&str, &str, Action); 34] = [
     ("New bot…", "n", Action::NewBot),
     ("New group chat…", "m", Action::NewGroup),
     ("Extensions: agents, connectors, skills…", "A", Action::Market),
@@ -92,6 +96,10 @@ pub const ACTIONS: [(&str, &str, Action); 29] = [
     ("Delete old threads: After 7 days", "", Action::ThreadKeep(7)),
     ("Delete old threads: After 30 days", "", Action::ThreadKeep(30)),
     ("Delete old threads: After 90 days", "", Action::ThreadKeep(90)),
+    ("Notifications: Off", "", Action::NotifyLevel(LevelPick::Off)),
+    ("Notifications: All", "", Action::NotifyLevel(LevelPick::All)),
+    ("Notifications: Important", "", Action::NotifyLevel(LevelPick::Important)),
+    ("Notifications: Only when needed", "", Action::NotifyLevel(LevelPick::Needed)),
     ("Computer name", "", Action::ComputerName),
     ("Pair phone…", "P", Action::Pair),
     ("Network: your other computers…", "N", Action::Network),
@@ -106,6 +114,7 @@ pub const ACTIONS: [(&str, &str, Action); 29] = [
     ("Appearance: Dark", "", Action::Appearance(super::super::appearance::Appearance::Dark)),
     ("App language…", "", Action::Language),
     ("Show thinking details", "", Action::ThinkingDetails),
+    ("Show routine runs", "", Action::RoutineRuns),
     ("Keys", "?", Action::Keys),
 ];
 
@@ -148,12 +157,6 @@ pub enum ConfirmAct {
     KeepBothMemories {
         bot: String,
         turn_on: BothOn,
-    },
-    /// Forgets a fact: its line taken out of the layer's `MEMORY.md`.
-    ForgetMemoryLine {
-        bot: String,
-        shared: bool,
-        line: String,
     },
     /// Deletes a memory note, over the content with hash `base`.
     DeleteMemoryFile {
@@ -292,6 +295,7 @@ pub enum Field {
     /// When Codync summarizes the chat's (or with Thread settings the threads') conversation.
     Compaction(Scope),
     Notify,
+    NotifyLevel,
     Computer,
     Team,
     Network,
@@ -310,7 +314,7 @@ pub enum Scope {
     Threads,
 }
 
-pub const FIELDS: [Field; 45] = [
+pub const FIELDS: [Field; 46] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -336,10 +340,10 @@ pub const FIELDS: [Field; 45] = [
     Field::SharedFolders,
     Field::WorktreeMode,
     Field::Folder,
-    Field::MaxThreads,
     Field::ThreadWorktrees,
     // Limits: the bot's brakes, together (docs/features/usage-limits.md#usage-brakes): near the usage limit, then on
     // work without the user. A group's are in its own form.
+    Field::MaxThreads,
     Field::SlowNearLimit,
     Field::PauseNearLimit,
     Field::Limit(LimitKey::BackgroundNearLimit),
@@ -353,6 +357,7 @@ pub const FIELDS: [Field; 45] = [
     Field::Limit(LimitKey::CreatedRoutines),
     Field::Limit(LimitKey::WatchdogWakes),
     Field::Notify,
+    Field::NotifyLevel,
     Field::Computer,
     Field::Team,
     Field::Network,
@@ -427,6 +432,7 @@ pub struct Form {
     /// A shared folder's name being typed.
     pub shared_name: Editor,
     pub notify: bool,
+    pub notification_level: Option<crate::store::NotificationLevel>,
     pub computer: bool,
     /// `None`: the host has no Manage the team.
     pub manage_team: Option<bool>,
@@ -568,6 +574,8 @@ pub enum Overlay {
     /// The login shell's variables an API key login profile can import, over its key form.
     KeyImport(KeyImport),
     Skill(SkillSheet),
+    /// An installed connector's page, over the Extensions sheet.
+    Connector(super::super::manage::ConnectorPage),
     Analytics(AnalyticsSheet),
     Network(Box<NetworkSheet>),
     Mcp(Box<super::super::manage::McpSheet>),

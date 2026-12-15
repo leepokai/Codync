@@ -77,6 +77,24 @@ fun fallbackStatusPhrase(to: String, own: String, rest: HeadRest?, back: Boolean
     else -> FallbackPhrase("Using {to} while {own} ${Resting(reason = rest.reason).phrase}", mapOf("to" to to, "own" to own))
 }
 
+/**
+ * The model menu's one-line status on a fallback (the whole sentence is [fallbackStatusPhrase]): [model] the head's where the
+ * step runs on the head's own login, [reason] why it can't answer as a key ("Usage limit", "Signed out"), and [detail] when it
+ * resets (a usage limit) or that it is back. The login it stands in for shows as its icon, not its name.
+ */
+data class FallbackShort(val model: String?, val reason: String, val detail: FallbackPhrase?)
+
+/** [fallbackShort]'s fields for a step on [on] standing in for [head] (on [headModel]; [default]: the agent's default). */
+fun fallbackShort(on: Login, head: Login, headModel: String?, rest: HeadRest?, back: Boolean, default: String, clock: (Long) -> String): FallbackShort {
+    val model = if (on == head) chainModel(headModel) ?: default else null
+    return when {
+        back -> FallbackShort(model, "Recovered", FallbackPhrase("Your next message goes back to it", emptyMap()))
+        rest == null -> FallbackShort(model, "Can't answer", null)
+        else -> FallbackShort(model, Resting(reason = rest.reason).reasonName,
+            FallbackPhrase("Resets {time}", mapOf("time" to clock(rest.until))).takeIf { rest.reason == "usageLimit" })
+    }
+}
+
 /** A model family as a sentence names it: "fable" → "Fable". */
 fun modelFamilyName(family: String): String = family.replaceFirstChar { it.uppercase() }
 
@@ -181,14 +199,18 @@ data class Resting(val agent: String = "", val until: Long = 0, val reason: Stri
         "notStarting" -> "couldn't start"
         else -> "can't answer"
     }
+
+    /** Why it rests, in a word or two: "Usage limit", "Signed out"… */
+    val reasonName: String get() = when (reason) {
+        "usageLimit" -> "Usage limit"
+        "outOfCredits" -> "Out of credits"
+        "rateLimited" -> "Rate limited"
+        "overloaded" -> "Overloaded"
+        "signedOut" -> "Signed out"
+        "notStarting" -> "Couldn't start"
+        else -> "Can't answer"
+    }
 }
 
 /** Most fallbacks a bot has (the host refuses more). */
 const val MAX_FALLBACKS = 3
-
-/** The list with the fallback at [index] moved one place up ([by] -1) or down (+1); unchanged at either end. */
-fun List<Fallback>.moved(index: Int, by: Int): List<Fallback> {
-    val to = index + by
-    if (index !in indices || to !in indices) return this
-    return toMutableList().apply { add(to, removeAt(index)) }
-}

@@ -8,7 +8,9 @@
 # apart from `welcome`. The flow renames and forgets on the account, so seed again before each phone, one at a time:
 #   maestro --device "<simulator udid or adb serial>" test --include-tags network \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, it fails at once (2026-12-11, not yet fixed).
+# maestro-run: not in CI: needs the account's cloud assistant apps from a Codync cloud (a sandbox's `--local-cloud`
+# with seeded `assistant_clients` rows, as apps/desktop/e2e/cloud-assistants.spec.ts does) and a letter waiting; CI's
+# host runs with CODYNC_CLOUD=off.
 appId: com.pokai.Codync.ios.dev
 tags:
   - network

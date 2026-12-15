@@ -62,7 +62,7 @@ onFlowComplete:
     file: thread-command-chip.js
     env:
       VERIFY: "true"
-- assertVisible: "/${output.skill.id}"
-- assertVisible: ".*merge these.*"
+# The bubble reads as typed, the capsule's `/<skill id>` and the words in one element.
+- assertVisible: "/${output.skill.id} merge these"
 - takeScreenshot: thread-command-chip-bubble
 - runFlow: subflows/thread-back.yaml

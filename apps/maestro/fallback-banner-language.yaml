@@ -1,12 +1,10 @@
 # The fallback banner and the own agent's rest line in the app's language (#461), on the bot `fallback-banner.js` makes:
 # its Kimi Code signed out, Codex carrying on. Both phones, already paired to the host, showing Simplified Chinese: the
-# iPhone gets it from the launch argument below; set the Android app's locale first with
-# `adb shell cmd locale set-app-locales com.pokai.Codync.android.dev --locales zh-CN` (`--locales ""` resets it), so run
-# it apart from the English flows:
+# iPhone from its system language in the launch argument below, Android from its launch intent's `appLanguage` extra
+# (both for that launch only):
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags language \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
 #     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/relay_agent.py" apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, the fallback bot never shows (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - language
@@ -32,6 +30,8 @@ onFlowComplete:
     commands:
       - launchApp:
           appId: com.pokai.Codync.android.dev
+          arguments:
+            appLanguage: "zh-Hans"
 - tapOn: ${output.bot.name}
 - tapOn: "${output.bot.name}，查看详情"
 - tapOn: "设置"

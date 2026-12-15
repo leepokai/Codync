@@ -238,6 +238,12 @@ pub enum Reported {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<VoiceNoteFailure>,
     },
+    FilePreviewOpened {
+        kind: PreviewKind,
+        outcome: PreviewOutcome,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<PreviewFailure>,
+    },
     /// `ask`: which invitation (1 for the first); older clients don't say.
     KofiInviteShown {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -312,8 +318,9 @@ pub enum Reported {
     BotUnhidden {
         source: UnhideSource,
     },
-    DesktopNotificationsSet {
-        on: bool,
+    /// A desktop app or terminal UI picked how much it notifies (`off`, `all`, `important`, `needed`).
+    NotificationLevelSet {
+        level: LevelPick,
     },
     /// The message box took a picked skill out whole: its chip, or Backspace at the end of a skill's `/<id>` word.
     /// Where it stood (`start` | `text`); never which skill.
@@ -328,6 +335,20 @@ pub enum Reported {
     DesktopNotificationOpened {
         kind: AlertKind,
     },
+    /// Settings → Chat → Show routine runs was switched on this device: off hides routines' run lines in the chats.
+    RoutineRunsShown {
+        on: bool,
+    },
+    /// A bot's fallbacks (or its threads') were put in another order in its settings form: how.
+    FallbackReordered {
+        via: ReorderVia,
+    },
+    /// The Plan command was picked in a chat whose bot has no plan mode here (`planUnavailable`): why (the host's
+    /// `reason`) and where it was picked (`menu`); never the folder or the text.
+    PlanUnavailable {
+        reason: PlanReason,
+        at: PlanPickedAt,
+    },
 }
 
 // Value lists. A value a newer client adds arrives as `other` instead of being refused.
@@ -341,6 +362,16 @@ pub enum AlertKind {
     Failed,
     #[serde(other)]
     Other,
+}
+
+/// What a computer's notifications were set to (`Reported::NotificationLevelSet`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LevelPick {
+    Off,
+    All,
+    Important,
+    Needed,
 }
 
 /// Where a hidden bot was shown again from (`Reported::BotUnhidden`).
@@ -359,6 +390,43 @@ pub enum UnhideSource {
 pub enum ChipPlace {
     Start,
     Text,
+    #[serde(other)]
+    Other,
+}
+
+/// How a list was put in another order (`Reported::FallbackReordered`): a row dragged, stepped with the keyboard, or
+/// moved with a screen reader's action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReorderVia {
+    Drag,
+    Keyboard,
+    Accessibility,
+    #[serde(other)]
+    Other,
+}
+
+/// Why a bot has no plan mode here (`Reported::PlanUnavailable`; the host's `sandbox::Why`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanReason {
+    Agent,
+    Computer,
+    TempFolder,
+    AgentFolder,
+    DataFolder,
+    #[serde(other)]
+    Other,
+}
+
+/// Where a client found plan mode unavailable (`Reported::PlanUnavailable`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanPickedAt {
+    /// The composer's + menu (the phones).
+    Menu,
+    /// The `/` list's Plan, or a bare `/plan` sent.
+    Command,
     #[serde(other)]
     Other,
 }
@@ -920,6 +988,34 @@ pub enum VoiceNoteFailure {
     Other,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewKind {
+    Pdf,
+    Text,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewOutcome {
+    Opened,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Why a preview failed: the file didn't arrive whole, or its content can't be shown (damaged, locked, not UTF-8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewFailure {
+    Load,
+    Content,
+    #[serde(other)]
+    Other,
+}
+
 /// Why a computer couldn't be added to the account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1039,6 +1135,10 @@ mod tests {
                 json!({"event": "voice_note_played", "app": "desktop", "outcome": "failed", "error": "load"}),
                 Event::VoiceNotePlayed,
             ),
+            (
+                json!({"event": "file_preview_opened", "app": "desktop", "kind": "pdf", "outcome": "failed", "error": "content"}),
+                Event::FilePreviewOpened,
+            ),
             (json!({"event": "screen_viewed", "app": "tui", "screen": "bot_details"}), Event::ScreenViewed),
             (
                 json!({"event": "remote_screen_paused", "app": "desktop", "screen": "bot_computer"}),
@@ -1153,17 +1253,23 @@ mod tests {
             (json!({"event": "bot_unhidden", "app": "tui", "source": "palette"}), Event::BotUnhidden),
             (json!({"event": "skill_chip_removed", "app": "tui", "place": "text"}), Event::SkillChipRemoved),
             (
+                json!({"event": "plan_unavailable", "app": "desktop", "reason": "temp_folder", "at": "menu"}),
+                Event::PlanUnavailable,
+            ),
+            (
                 json!({"event": "command_bubble_unresolved", "app": "desktop", "where": "thread"}),
                 Event::CommandBubbleUnresolved,
             ),
             (
-                json!({"event": "desktop_notifications_set", "app": "desktop", "on": true}),
-                Event::DesktopNotificationsSet,
+                json!({"event": "notification_level_set", "app": "desktop", "level": "important"}),
+                Event::NotificationLevelSet,
             ),
             (
                 json!({"event": "desktop_notification_opened", "app": "desktop", "kind": "needs_input"}),
                 Event::DesktopNotificationOpened,
             ),
+            (json!({"event": "routine_runs_shown", "app": "tui", "on": false}), Event::RoutineRunsShown),
+            (json!({"event": "fallback_reordered", "app": "desktop", "via": "keyboard"}), Event::FallbackReordered),
             (
                 json!({"event": "join_offer_answered", "app": "desktop", "outcome": "kept_out"}),
                 Event::JoinOfferAnswered,

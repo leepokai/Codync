@@ -21,6 +21,8 @@
 pub mod agent_sign_in;
 pub mod composio;
 pub mod connector_update;
+pub mod details;
+pub mod health;
 pub mod logins;
 pub mod oauth;
 pub mod passwords;
@@ -112,6 +114,17 @@ impl Connector {
         self.auth_revision = uuid::Uuid::new_v4().to_string();
     }
 
+    /// Its URL without credentials, query or fragment, which can carry a key.
+    pub fn public_url(&self) -> Option<String> {
+        self.url.as_deref().and_then(|raw| reqwest::Url::parse(raw).ok()).map(|mut url| {
+            let _ = url.set_username("");
+            let _ = url.set_password(None);
+            url.set_query(None);
+            url.set_fragment(None);
+            url.to_string()
+        })
+    }
+
     /// ACP `McpServer`. Remote servers run through this host's `remote` proxy (`codync-host mcp remote`),
     /// which keeps sign-in tokens fresh and works with agents that only speak stdio.
     /// A remote server still waiting for sign-in is left out.
@@ -132,8 +145,10 @@ impl Connector {
         Some(crate::mcp::acp_server(&self.id, exe, &["remote", "--connector", &self.id], port))
     }
 
-    /// What clients see: everything but the secret values.
+    /// What clients see: everything but the secret values. `needsReconnect` here is a sign-in that ended;
+    /// `health::annotate` adds a server that refused the key.
     pub fn public(&self) -> Value {
+        let signed_out = self.oauth.as_ref().is_some_and(|o| !o.signed_in());
         json!({
             "id": self.id,
             "name": self.name,
@@ -141,16 +156,14 @@ impl Connector {
             "registryName": self.registry_name,
             "kind": if self.command.is_some() { "local" } else { "remote" },
             "command": self.command.clone(),
-            "url": self.url.as_deref().and_then(|raw| reqwest::Url::parse(raw).ok()).map(|mut url| {
-                let _ = url.set_username(""); let _ = url.set_password(None);
-                url.set_query(None); url.set_fragment(None); url.to_string()
-            }),
+            "url": self.public_url(),
             "keys": self.env.keys().chain(self.headers.keys()).collect::<Vec<_>>(),
             "auth": match &self.oauth {
                 None => "none",
                 Some(o) if o.signed_in() => "signedIn",
                 Some(_) => "signedOut",
             },
+            "needsReconnect": signed_out,
             // Set up with a token before Codync could sign in to it (GitHub): it can switch.
             "canSignIn": self.oauth.is_none() && self.url.as_deref().is_some_and(oauth::offers_sign_in),
         })
@@ -336,6 +349,7 @@ fn add_connector(store: &crate::store::Store, mut c: Connector) -> Result<Value>
         {
             c.id.clone_from(&existing.id);
             *existing = c;
+            health::clear(store, &existing.id);
             return Ok(existing.public());
         }
         c.id = unique_id(&c.name, &all.iter().map(|c| c.id.clone()).collect::<Vec<_>>());

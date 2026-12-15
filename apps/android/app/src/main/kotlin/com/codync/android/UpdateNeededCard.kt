@@ -45,6 +45,13 @@ internal val AppState.mismatch: VersionMismatch? get() {
         ?: if (unreadable && host != null && AppVersion.isBelow(BuildConfig.VERSION_NAME, host)) VersionMismatch.UpdateApp(host) else null
 }
 
+/**
+ * The computer has answered and works with this app ([mismatch] null): the controls that call the host (sections, the
+ * lead, a queued message's actions, Select Text, rewind, the Library, renaming the computer) wait for this, so a host
+ * below `MIN_HOST` offers nothing that would fail (iOS `BotStore.hostSupported`).
+ */
+internal val AppState.hostSupported: Boolean get() = hello != null && mismatch == null
+
 /** The time to judge `update` by, read again when a requested update's wait is over, so one that never finished is offered again. */
 @Composable internal fun rememberHostUpdateNow(update: HostUpdate?): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }

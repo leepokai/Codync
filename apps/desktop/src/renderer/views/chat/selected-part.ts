@@ -1,13 +1,4 @@
 import { useRef, type FocusEvent, type MouseEvent, type PointerEvent, type SyntheticEvent } from 'react'
-import { isBelow } from '../../../shared/compat.ts'
-
-/** The first host that takes a reply to a part of a message (`send`'s `replyPart`). */
-const REPLY_PART_HOST = '2.48.1'
-
-/** Whether the computer's host quotes a selected part; an older one drops it and quotes the whole message. */
-export function canReplyToPart(hostVersion: string | undefined): boolean {
-  return !!hostVersion && !isBelow(hostVersion, REPLY_PART_HOST)
-}
 
 /**
  * The text the user selected inside one message (`row`), which a reply then quotes in place of the whole message.

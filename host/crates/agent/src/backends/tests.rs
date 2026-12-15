@@ -181,7 +181,7 @@ fn a_uvx_build_is_not_known_to_be_on_this_computer() {
     write_cli(&dir.0, "uvx");
     let _path = TestSearchPath::set(dir.0.clone());
     let runtime = tokio::runtime::Runtime::new().expect("a runtime");
-    let here = |distribution: serde_json::Value| {
+    let here = |distribution: Value| {
         let build = registry::Candidate::Build(json!({"id": "a", "version": "1", "distribution": distribution}));
         runtime.block_on(build.on_computer())
     };

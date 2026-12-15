@@ -162,6 +162,11 @@ mod tests {
         hub.store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
         let configured = models(&hub, "probe-only-uvx", None).await;
         hub.store.set_session("uses-uvx", Some("s1")).unwrap();
+        // Its agent may have been changed while the last one's session is still there.
+        let changed = models(&hub, "probe-only-uvx", None).await;
+        let ran_unused = ran_unused || ran.exists();
+        // A bot that ran on it before the host noted so: the next start of the host does.
+        crate::agent::auth::seed_used(&hub.store).await;
         let used = models(&hub, "probe-only-uvx", None).await;
         drop(search_path);
         std::fs::remove_file(data.join("registry.json")).unwrap();
@@ -176,6 +181,7 @@ mod tests {
         }
         assert!(!ran_unused, "neither npx nor uvx ran");
         assert!(configured.is_err(), "a bot that never started on it hasn't installed it");
+        assert!(changed.is_err(), "a session says nothing of the agent a running host's bot is on");
         assert_eq!(used.unwrap()["models"][0]["id"], "default-flash", "a bot runs on it");
     }
 

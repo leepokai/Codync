@@ -1,7 +1,14 @@
-//! Which agents a bot has run on their registry build. uv's cache isn't read, so this is what tells a uvx agent in use
-//! from one nobody started; it also keeps the model list of an agent in use readable when its build has an update.
+//! Which agents a bot has run on their registry build (`kv` `agent.used.<backend>`). uv's cache isn't read, so this is
+//! what tells a uvx agent in use from one nobody started; it also keeps the model list of an agent in use readable when
+//! its build has an update.
 
-use crate::store::{BotRow, Store};
+use crate::store::Store;
+use codync_agent::backends;
+use codync_agent::registry::Candidate;
+use std::collections::BTreeSet;
+
+/// Set once the agents in use before Codync noted them were, so that runs on one start only.
+const SEEDED: &str = "agent.usedSeeded";
 
 fn key(backend: &str) -> String {
     format!("agent.used.{backend}")
@@ -14,23 +21,46 @@ pub(crate) fn note(store: &Store, backend: &str) {
     }
 }
 
-/// A bot has run on `backend`'s registry build: noted, or a bot on it holds a session (it last started before
-/// Codync noted this).
+/// A bot has run on `backend`'s registry build.
 pub(super) fn by_a_bot(store: &Store, backend: &str) -> bool {
     store.kv_get(&key(backend)).is_some()
-        || [store.bots(), store.thread_bots()]
-            .into_iter()
-            .flatten()
-            .flatten()
-            .any(|row| holds_session(store, &row, backend))
 }
 
-fn holds_session(store: &Store, row: &BotRow, backend: &str) -> bool {
-    row.session_id.is_some()
-        && row.config.backend == backend
-        && row.config.command.as_deref().is_none_or(|c| c.trim().is_empty())
-        // Its session is of the fallback it moved to.
-        && !crate::agent::bot::on_fallback(store, &row.config.id)
+/// `candidates` hold nothing but the registry build: no CLI of the agent's own runs instead.
+pub(super) fn only_builds(candidates: &[Candidate]) -> bool {
+    candidates.iter().all(|c| matches!(c, Candidate::Build(_)))
+}
+
+/// Once, before any bot starts or changes: notes the registry agents whose bots hold a session, as they ran before
+/// Codync noted it.
+pub async fn seed(store: &Store) {
+    if store.kv_get(SEEDED).is_some() {
+        return;
+    }
+    for backend in holding_sessions(store) {
+        if backends::launch_candidates_async(&backend).await.is_ok_and(|launch| only_builds(&launch.candidates)) {
+            note(store, &backend);
+        }
+    }
+    if let Err(e) = store.kv_set(SEEDED, "1") {
+        tracing::warn!(error = format!("{e:#}"), "couldn't record that the agents in use were noted");
+    }
+}
+
+/// The agents of the bots and threads that hold a session of their own agent. Left out: a bot with its own command, one
+/// on a fallback (the session is the fallback's), and one cut off mid-turn, whose agent may have been changed since
+/// the session began: its next start is noted.
+fn holding_sessions(store: &Store) -> BTreeSet<String> {
+    let rows = [store.bots(), store.thread_bots()].into_iter().flatten().flatten();
+    rows.filter(|row| {
+        let id = &row.config.id;
+        row.session_id.is_some()
+            && row.config.command.as_deref().is_none_or(|c| c.trim().is_empty())
+            && !crate::agent::bot::on_fallback(store, id)
+            && !crate::agent::bot::resumable(store, id)
+    })
+    .map(|row| row.config.backend)
+    .collect()
 }
 
 #[cfg(test)]
@@ -39,22 +69,21 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn a_bot_counts_once_its_agent_ran() {
+    fn a_bot_counts_once_its_own_agent_ran() {
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
-        let bot = |id: &str, command: &str| {
-            let cfg = json!({"id": id, "name": id, "backend": "fast-agent", "cwd": "/tmp", "command": command});
+        for (id, backend, command, session) in [
+            ("ran", "ran", "", Some("s")),
+            ("never-started", "never-started", "", None),
+            ("own-command", "own-command", "my-agent", Some("s")),
+            ("on-fallback", "on-fallback", "", Some("s")),
+            ("mid-turn", "mid-turn", "", Some("s")),
+        ] {
+            let cfg = json!({"id": id, "name": id, "backend": backend, "cwd": "/tmp", "command": command});
             store.save_bot(&serde_json::from_value(cfg).unwrap()).unwrap();
-        };
-        bot("b1", "");
-        bot("b2", "my-agent");
-        store.set_session("b2", Some("s")).unwrap();
-        assert!(!by_a_bot(&store, "fast-agent"), "one never started, one on its own command");
-        store.set_session("b1", Some("s")).unwrap();
-        assert!(by_a_bot(&store, "fast-agent"));
-        assert!(!by_a_bot(&store, "minion-code"));
-        store.kv_set("fallback.on.b1", "claude").unwrap();
-        assert!(!by_a_bot(&store, "fast-agent"), "its session is the fallback's");
-        note(&store, "fast-agent");
-        assert!(by_a_bot(&store, "fast-agent"));
+            store.set_session(id, session).unwrap();
+        }
+        store.kv_set("fallback.on.on-fallback", "claude").unwrap();
+        store.kv_set("turn.inflight.mid-turn", &crate::store::now_ms().to_string()).unwrap();
+        assert_eq!(holding_sessions(&store), BTreeSet::from(["ran".to_owned()]));
     }
 }

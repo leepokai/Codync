@@ -202,8 +202,11 @@ pub fn users(store: &Store, backend: &str) -> Vec<String> {
         return Vec::new();
     }
     let uses = |cfg: &BotConfig| {
+        // The hidden owner box of threads without a bot keeps a default agent but picks nothing: every thread there
+        // names its own, so counting the box would refuse that agent's uninstall for good, with a bot no list shows
+        // and nobody can move off it.
         !cfg.is_group()
-            && (!cfg.backend.is_empty() && backends::agent_id(&cfg.backend) == canonical
+            && ((!cfg.plain && !cfg.backend.is_empty() && backends::agent_id(&cfg.backend) == canonical)
                 || cfg.fallback_steps().any(|step| backends::agent_id(&step.backend) == canonical)
                 || cfg.dream_models.keys().any(|agent| backends::agent_id(agent) == canonical))
     };
@@ -434,6 +437,25 @@ mod tests {
         assert_eq!(users(&store, "claude"), ["Ada", "Ben", "Cid", "Tess"]);
         assert_eq!(users(&store, "codex"), ["Dee"]);
         assert_eq!(users(&store, "gemini"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_hidden_owner_of_threads_without_a_bot_never_holds_an_agent() {
+        let store = Store::open(Path::new(":memory:")).expect("store");
+        let save = |cfg: &BotConfig| store.save_bot(cfg).expect("saved");
+        // What `plain::owner()` makes: hidden, plain, named "Agents", on the default agent.
+        save(&bot("owner", "Agents", &json!({"backend": "claude", "plain": true, "hidden": true})));
+        assert_eq!(users(&store, "claude"), Vec::<String>::new(), "a box nobody can move holds nothing");
+        // Its threads still name their own agent, so a pick there does hold it.
+        let thread = bot(
+            &format!("{}y", crate::store::THREAD_PREFIX),
+            "Tess",
+            &json!({"backend": "claude", "threadOf": "owner"}),
+        );
+        save(&thread);
+        assert_eq!(users(&store, "claude"), ["Tess"]);
+        store.delete_bot(&thread.id).expect("deleted");
+        assert_eq!(users(&store, "claude"), Vec::<String>::new(), "the box still holds nothing");
     }
 
     #[test]

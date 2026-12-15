@@ -86,7 +86,7 @@ impl Actor {
         Ok(())
     }
 
-    // Finish the replay prefix (not live output) before commands, timers or turn completions can replace the link.
+    // Apply the replay prefix before commands, timers or turn completions can replace the link.
     async fn apply_kept_replay(&mut self) {
         while let Some(conn) = self.conn.as_mut().filter(|conn| conn.acp.replaying(&conn.rx)) {
             let Ok(inc) = conn.rx.try_recv() else { break };

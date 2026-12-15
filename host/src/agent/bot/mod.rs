@@ -526,7 +526,7 @@ impl Actor {
     /// The running turn is over, with every steer answered (`turn_ended`): it finishes or goes on with the next agent.
     async fn on_turn_done(&mut self, done: Done, done_tx: &mpsc::UnboundedSender<Done>) {
         self.restore_locked(crate::analytics::LockRestoreReason::TurnEnded).await;
-        // Updates before the prompt response are already queued; apply them without waiting for live output.
+        // Apply the updates queued before the prompt response, then return to live output.
         let queued = self.conn.as_ref().map_or(0, |conn| conn.rx.len());
         for _ in 0..queued {
             let Some(inc) = self.conn.as_mut().and_then(|conn| conn.rx.try_recv().ok()) else { break };

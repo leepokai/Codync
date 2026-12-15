@@ -121,7 +121,7 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   `session/prompt` answer, and the turn goes on with what the agent says next (a thread's task finishes and reports
   once, as if nothing happened). An idle record is taken the same way (`take_idle`), with no turn: what the agent
   said meanwhile (a background command's end, a reply, a request) is replayed to this host. The actor applies the
-  finite replay before handling commands, timer ticks, or turn completions; it doesn't wait for live output to end.
+  finite replay before handling commands, timer ticks, or turn completions. Live output follows the regular event loop.
 - A turn the user stopped as the host stops loses its in-flight mark, shim or not, so no host resumes what the user
   stopped (`leave_running`).
 - Messages the user queued behind a turn stay `queued` across the restart: once the actors run, the next host hands

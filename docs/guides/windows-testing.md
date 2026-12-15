@@ -214,7 +214,7 @@ none), and the VM reaches every IPv4 address of the Mac. Run the standalone daem
 2. The Windows daemon has no control socket, so keep its `ssh` stdin on a FIFO and write commands into it:
 
    ```sh
-   mkfifo win.in; (sleep 100000 > win.in &)
+   mkfifo win.in; (sleep 100000 > win.in &)   # watch-ok: holds the FIFO open, waits for nothing
    ssh codync-win ".\codync-network.exe --dir C:\Users\codync\net --connector private join '<invite>' win" < win.in > win.log &
    echo peers > win.in; echo 'send terminal@desk hello' > win.in      # answers land in win.log
    ```

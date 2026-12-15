@@ -139,7 +139,11 @@ Windows, Doubao off macOS arm64, Windows x64 and Linux x64.
 
 `backends::install_info` (the agent's sheet, `api/marketplace.rs`) says where one agent comes from: the CLI found
 (path, `--version`, whether Codync added it) and the registry build it runs through (version, whether it is
-downloaded). It runs for one agent on demand: `--version` is never run for the whole list.
+downloaded). It runs for one agent on demand: `--version` is never run for the whole list. An archive counts as
+downloaded once its installer marked it finished (`.installed`; a download cut short doesn't), an npx package once npm's
+cache has it whole. `registry::Candidate::on_computer` says whether one way to start an agent downloads nothing first: the
+host reads an agent's models only in those ways. A uvx build never counts as here, as its cache isn't read: the host
+reads the models of one only when a bot has run on it ([model selection](marketplace.md#model-selection)).
 
 ## Installing
 

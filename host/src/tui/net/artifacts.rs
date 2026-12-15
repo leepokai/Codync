@@ -2,7 +2,7 @@
 //! Downloads or opened in this computer's browser. Progress and the outcome come as `Msg::FileDownload`.
 
 use super::Client;
-use super::files::{Download, Partial, decode_chunk, downloads, place};
+use super::files::{Download, Partial, decode_chunk, place};
 use crate::chat::artifacts::{Artifact, MAX_ARTIFACT};
 use crate::chat::files::digest_hex;
 use crate::tui::app::Msg;
@@ -112,7 +112,7 @@ async fn deliver(
     let html = &copy.html;
     match to {
         ArtifactTo::Downloads => {
-            let dir = artifact_downloads(client)?;
+            let dir = client.export_downloads()?;
             let partial = Partial(dir.join(format!(".codync-{id}.partial")));
             let mut file = tokio::fs::OpenOptions::new().write(true).create_new(true).open(&partial.0).await?;
             file.write_all(html).await?;
@@ -138,16 +138,6 @@ async fn deliver(
             })
         }
     }
-}
-
-fn artifact_downloads(
-    #[cfg_attr(not(test), expect(unused_variables, reason = "test destination"))] client: &Client,
-) -> Result<PathBuf> {
-    #[cfg(test)]
-    if let Some(dir) = &client.artifact_export_dir {
-        return Ok(dir.clone());
-    }
-    downloads()
 }
 
 fn artifact_browser(

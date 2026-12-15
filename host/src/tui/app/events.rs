@@ -289,6 +289,7 @@ impl App {
             }
             Msg::Term(id, v) => self.on_term(&id, &v),
         }
+        self.invalidate_stale_thread_reviews();
     }
 
     fn on_event(&mut self, v: &Value) {
@@ -995,6 +996,7 @@ impl App {
 
     fn remove_bot(&mut self, id: &str) {
         self.discard_bot_artifacts(id);
+        self.thread_recalls.retain(|key, _| !key.belongs_to_bot(id));
         self.invalidate_scoped_modes_for(id);
         self.pending_bot_deletions.remove(id);
         self.replayed_legacy_alerts.remove(id);

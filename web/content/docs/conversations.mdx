@@ -203,6 +203,8 @@ After the host restores a backup, the terminal reloads the thread you have open 
 
 If the draft came from editing a queued message, Enter first checks the original message on the same computer. If the backup put it back in the queue, the host takes it out again without adding another copy to your draft. Once the terminal says the draft is ready, press Enter to send. If the original already went out or the terminal can't confirm what happened, it keeps your draft without sending it.
 
+When a task moves to a new thread and leaves a recalled edit behind, **Draft kept** appears in the new thread, even if it is read-only. Press `V` to review the saved text and file names, `f` to save available files to Downloads, or `d` and then `d` again to discard only the saved edit. If there is more than one saved edit, use Tab to switch between them. This does not change the new thread's message box. A local file that is no longer at its original path, a symbolic link, or a recalled file no longer on the host can't be saved.
+
 If you close a thread with a draft or follow a line from it to the chat, press `d` to discard the draft and continue, or Esc to keep it. If a restore removes the line while the confirmation is open, the terminal shows **Draft kept**. Press Esc to return to the thread, then `i` to edit again.
 
 A thread message awaiting confirmation stays on your device after a backup restore or if its copy on the computer is removed before its send finishes. Choose **Resend**, or press Enter again in the terminal, to retry the original message and attachments. If the current connection confirms the original message was removed, this sends it again. If the original is still there, the retry keeps that message.

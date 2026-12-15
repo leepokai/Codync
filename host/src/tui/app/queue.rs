@@ -235,11 +235,16 @@ impl App {
             return;
         };
         self.finish_thread_recall(id);
-        if connection != recall.connection && (self.stream_host.is_none() || self.replay_rev.is_none()) {
+        let host = recall.host.as_ref().map(|(host, computer)| (host.as_str(), computer.as_deref()));
+        if host != self.thread_draft_host()
+            || connection != recall.connection && (host.is_none() || self.replay_rev.is_none())
+        {
             self.thread_recall_answered(&recall, id, true);
             return;
         }
-        if let (Some(bot), Some(task)) = (to["botId"].as_str(), to["taskId"].as_str()) {
+        if let (Some(bot), Some(task)) = (to["botId"].as_str(), to["taskId"].as_str())
+            && self.bots.contains_key(bot)
+        {
             let settled_by_reply = self.thread_recalled(bot, task, &recall, id, text, files.clone());
             let settled_by_stream = self.thread_recall_answered(&recall, id, true);
             if settled_by_reply || settled_by_stream {
@@ -248,7 +253,11 @@ impl App {
             if connection != recall.connection {
                 self.track(Reported::ThreadRecallRecoveredAfterReconnect);
             }
-            self.flash("Back in the message box to edit");
+            let open = self.overlays.iter().any(|overlay| {
+                matches!(overlay, crate::tui::app::Overlay::Thread(sheet)
+                    if sheet.bot == bot && sheet.task == task && sheet.thread == recall.thread)
+            });
+            self.flash(if open { "Back in the message box to edit" } else { "Draft kept in the original thread" });
         }
     }
 

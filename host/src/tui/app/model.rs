@@ -299,6 +299,7 @@ pub struct ThreadRecall {
     pub seq: i64,
     pub epoch: u64,
     pub connection: u64,
+    pub host: Option<(String, Option<String>)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

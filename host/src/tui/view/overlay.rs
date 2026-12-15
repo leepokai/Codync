@@ -27,11 +27,11 @@ pub(super) fn overlays(f: &mut Frame<'_>, app: &mut App) {
     dim_all(buf);
     app.hits.clicks.clear();
     // Only the top overlay is live; draw it alone over the dimmed screen.
-    let ovs = std::mem::take(&mut app.overlays);
-    if let Some((top, underneath)) = ovs.split_last() {
-        overlay(buf, area, app, top, ThreadNavigationBlock::in_overlays(underneath));
+    if let Some(top) = app.overlays.pop() {
+        let block = ThreadNavigationBlock::in_overlays(&app.overlays);
+        overlay(buf, area, app, &top, block);
+        app.overlays.push(top);
     }
-    app.overlays = ovs;
 }
 
 fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay, block: Option<ThreadNavigationBlock>) {
@@ -72,6 +72,7 @@ fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay, block: Op
             put(buf, inner.x, inner.y, inner.width, &title, t.bold.patch(t.panel));
             put(buf, inner.x, inner.y + 4, inner.width, &format!(" esc {back} "), t.text.patch(t.btn));
         }
+        Overlay::MovedThreadDraft(review) => super::thread::moved_thread_draft(buf, area, app, review),
         Overlay::NewBot(n) => new_bot_view(buf, area, n),
         Overlay::Folder(p) => {
             let t = theme();

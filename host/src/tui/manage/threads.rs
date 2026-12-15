@@ -27,6 +27,7 @@ use crate::chat::work::pull::Pull;
 use serde::Deserialize as _;
 
 mod recalled_draft;
+pub(in crate::tui) use recalled_draft::MovedThreadDraft;
 use recalled_draft::{DraftRecall, DraftSend};
 
 /// Each thread's transcript by thread id, apart from every chat: its entries by `seq`, with the `rev` they came at.
@@ -128,6 +129,7 @@ pub(in crate::tui) struct ThreadEdit {
     request: Uuid,
     sheet: Uuid,
     bot: String,
+    task: String,
     seq: i64,
     rev: i64,
     nonce: String,
@@ -142,8 +144,26 @@ enum EditState {
     Uncertain,
 }
 
+#[derive(Clone, Hash, PartialEq, Eq, PartialOrd, Ord)]
+pub(in crate::tui) struct ThreadDraftKey {
+    bot: String,
+    task: String,
+    thread: String,
+}
+
+impl ThreadDraftKey {
+    fn new(bot: &str, task: &str, thread: &str) -> Self {
+        Self { bot: bot.into(), task: task.into(), thread: thread.into() }
+    }
+
+    pub(in crate::tui) fn belongs_to_bot(&self, bot: &str) -> bool {
+        self.bot == bot
+    }
+}
+
 #[derive(Default)]
 pub(in crate::tui) struct ThreadDraft {
+    version: Uuid,
     text: String,
     files: Vec<PathBuf>,
     uploaded: Vec<Value>,
@@ -163,7 +183,13 @@ impl ThreadDraft {
         }
     }
 
+    fn belongs_to(&self, host: Option<(&str, Option<&str>)>, thread: &str) -> bool {
+        !self.recalls.is_empty()
+            && self.recalls.iter().all(|recall| recall.same_host(host) && recall.thread() == thread)
+    }
+
     fn prepend(&mut self, draft: Self) {
+        self.version = Uuid::new_v4();
         self.text = crate::tui::app::refilled(&draft.text, &self.text);
         self.files.splice(0..0, draft.files);
         self.uploaded.splice(0..0, draft.uploaded);
@@ -318,6 +344,10 @@ impl ThreadSheet {
         })
     }
 
+    fn draft_key(&self) -> ThreadDraftKey {
+        ThreadDraftKey::new(&self.bot, &self.task, &self.thread)
+    }
+
     fn has_draft(&self) -> bool {
         !self.draft.text.is_empty() || !self.files.is_empty() || !self.uploaded.is_empty()
     }
@@ -438,24 +468,27 @@ impl App {
         }
         self.refresh_thread_pr(bot, &thread, task.pr.clone());
         let mut sheet = ThreadSheet::new(bot.to_owned(), task.id.clone(), thread);
-        if self.thread_drafts_confirmed()
-            && let Some(draft) = self.thread_recalls.remove(&(sheet.bot.clone(), sheet.thread.clone()))
-        {
-            draft.apply(&mut sheet);
+        if self.thread_drafts_confirmed() {
+            let host = self.stream_draft_owner();
+            restore_parked_draft(&mut self.thread_recalls, host.as_ref(), &mut sheet);
         }
         self.overlays.push(Overlay::Thread(sheet));
+    }
+
+    fn stream_draft_owner(&self) -> Option<(String, Option<String>)> {
+        self.thread_draft_host().map(|(host, computer)| (host.to_owned(), computer.map(str::to_owned)))
     }
 
     pub(in crate::tui) fn resume_parked_thread_drafts(&mut self) {
         if self.thread_recalls.is_empty() || !self.thread_drafts_confirmed() {
             return;
         }
+        let host = self.stream_draft_owner();
         for overlay in self.overlays.iter_mut().rev() {
             if let Overlay::Thread(sheet) = overlay
                 && sheet.sending.is_none()
-                && let Some(draft) = self.thread_recalls.remove(&(sheet.bot.clone(), sheet.thread.clone()))
             {
-                draft.apply(sheet);
+                restore_parked_draft(&mut self.thread_recalls, host.as_ref(), sheet);
             }
         }
     }
@@ -771,7 +804,7 @@ impl App {
     /// follows that one, so it reads the same attempt its heading and Stop are about.
     pub(in crate::tui) fn follow_threads(&mut self, bot: &str) {
         let Some(work) = self.bots.get(bot).map(|b| &b.work) else { return };
-        let host = self.thread_draft_host().map(|(host, computer)| (host.to_owned(), computer.map(str::to_owned)));
+        let host = self.stream_draft_owner();
         let host = host.as_ref().map(|(host, computer)| (host.as_str(), computer.as_deref()));
         let mut moved = Vec::new();
         for o in &mut self.overlays {
@@ -780,19 +813,24 @@ impl App {
                 && let Some(thread) = work.iter().find(|i| i.id == s.task).and_then(|i| i.thread.clone())
                 && thread != s.thread
             {
-                if !s.recalls.is_empty() && s.sending.is_none() && s.recalls.iter().all(|recall| recall.same_host(host))
+                if s.sending.is_none()
+                    && let Some(origin) = s.recalls.first().map(DraftRecall::thread)
+                    && s.recalls.iter().all(|recall| recall.thread() == origin && recall.same_host(host))
                 {
+                    let key = ThreadDraftKey::new(&s.bot, &s.task, origin);
                     for recall in &mut s.recalls {
                         recall.leave_thread();
                     }
                     let draft = ThreadDraft {
+                        version: Uuid::nil(),
                         text: std::mem::take(&mut s.draft).text,
                         files: std::mem::take(&mut s.files),
                         uploaded: std::mem::take(&mut s.uploaded),
                         recalled: s.recalled.take().is_some(),
                         recalls: std::mem::take(&mut s.recalls),
                     };
-                    self.thread_recalls.entry((s.bot.clone(), s.thread.clone())).or_default().prepend(draft);
+                    self.thread_recalls.entry(key).or_default().prepend(draft);
+                    s.typing = false;
                 }
                 moved.push((std::mem::replace(&mut s.thread, thread), s.thread.clone()));
                 (s.fetched, s.read_connection, s.pick) = (Fetched::Loading, None, None);
@@ -978,18 +1016,21 @@ impl App {
             seq: row.seq,
             epoch: self.mirror_epoch(),
             connection: self.mirror_connection(),
+            host: self.stream_draft_owner(),
         };
         let draft = !(s.draft.text.trim().is_empty() && s.files.is_empty() && s.uploaded.is_empty());
-        let origin = DraftRecall::new(self, &recall, &row.id);
+        let origin = DraftRecall::new(&recall, &row.id);
         let edit = send.map(|sent| ThreadEdit {
             request: recall.request,
             sheet: recall.sheet,
             bot: s.bot.clone(),
+            task: s.task.clone(),
             seq: row.seq,
             rev: row.rev.unwrap_or_default().max(sent.receipt.as_ref().map_or(0, |r| r.rev)),
             nonce: sent.nonce().to_owned(),
             receipt: sent.receipt.is_some(),
             draft: ThreadDraft {
+                version: Uuid::nil(),
                 text: sent.text.clone(),
                 files: sent.files.clone(),
                 uploaded: sent.uploaded.clone(),
@@ -1063,7 +1104,11 @@ impl App {
         }
         if let Some(s) = self.overlays.iter_mut().find_map(|overlay| match overlay {
             Overlay::Thread(s)
-                if s.sheet_id == edit.sheet && s.bot == edit.bot && s.thread == key.1 && s.sending.is_none() =>
+                if s.sheet_id == edit.sheet
+                    && s.bot == edit.bot
+                    && s.task == edit.task
+                    && s.thread == key.1
+                    && s.sending.is_none() =>
             {
                 Some(s)
             }
@@ -1071,7 +1116,10 @@ impl App {
         }) {
             edit.draft.apply(s);
         } else {
-            self.thread_recalls.entry((edit.bot, key.1.clone())).or_default().prepend(edit.draft);
+            self.thread_recalls
+                .entry(ThreadDraftKey::new(&edit.bot, &edit.task, &key.1))
+                .or_default()
+                .prepend(edit.draft);
         }
     }
 
@@ -1086,7 +1134,7 @@ impl App {
         text: &str,
         files: Vec<Value>,
     ) -> bool {
-        let origin = DraftRecall::new(self, recall, entry);
+        let origin = DraftRecall::new(recall, entry);
         let open = self
             .overlays
             .iter_mut()
@@ -1109,13 +1157,15 @@ impl App {
             }
             settled
         } else {
-            self.thread_recalls.entry((bot.to_owned(), recall.thread.clone())).or_default().prepend(ThreadDraft {
-                text: text.to_owned(),
-                uploaded: files,
-                recalled: true,
-                recalls: vec![origin],
-                files: Vec::new(),
-            });
+            self.thread_recalls.entry(ThreadDraftKey::new(bot, task, &recall.thread)).or_default().prepend(
+                ThreadDraft {
+                    text: text.to_owned(),
+                    uploaded: files,
+                    recalled: true,
+                    recalls: vec![origin],
+                    ..ThreadDraft::default()
+                },
+            );
             false
         }
     }
@@ -1126,7 +1176,9 @@ impl App {
 
     pub(in crate::tui) fn close_thread_overlays(&mut self) {
         let mut closed = Vec::new();
+        let mut downloads = Vec::new();
         let mut previous_was_thread = false;
+        let mut previous_was_review = false;
         self.overlays.retain(|overlay| {
             let is_thread = if let Overlay::Thread(s) = overlay {
                 closed.push((s.bot.clone(), s.thread.clone()));
@@ -1143,9 +1195,21 @@ impl App {
                             ..
                         })
                 );
+            let review = if let Overlay::MovedThreadDraft(review) = overlay {
+                downloads.extend(review.download_id().map(str::to_owned));
+                true
+            } else {
+                false
+            };
+            let review_prompt = previous_was_review
+                && matches!(overlay, Overlay::Confirm(Confirm { act: ConfirmAct::DiscardMovedThreadDraft, .. }));
             previous_was_thread = is_thread;
-            !is_thread && !is_thread_prompt
+            previous_was_review = review;
+            !is_thread && !is_thread_prompt && !review && !review_prompt
         });
+        for id in downloads {
+            self.stop_kept_download(Some(&id));
+        }
         for (bot, thread) in closed {
             self.forget_closed_thread(&bot, &thread);
         }
@@ -1261,6 +1325,12 @@ impl App {
         let task = s.task(self);
         let links = self.thread_links(&s);
         match k.code {
+            KeyCode::Char('V') if k.kind == crossterm::event::KeyEventKind::Press => {
+                let review = self.open_moved_thread_draft(&s);
+                self.overlays.push(Overlay::Thread(s));
+                self.overlays.extend(review.map(Overlay::MovedThreadDraft));
+                return None;
+            }
             KeyCode::Tab | KeyCode::BackTab => {
                 s.link = None;
                 s.step_pick(self, k.code == KeyCode::Tab);
@@ -1411,6 +1481,20 @@ pub(super) fn rename_fields(bot: String, task: &WorkTask) -> Fields {
         error: None,
         saving: false,
         submit: Submit::RenameThread { bot, task: task.id.clone() },
+    }
+}
+
+fn restore_parked_draft(
+    drafts: &mut HashMap<ThreadDraftKey, ThreadDraft>,
+    host: Option<&(String, Option<String>)>,
+    sheet: &mut ThreadSheet,
+) {
+    let key = sheet.draft_key();
+    let host = host.map(|(host, computer)| (host.as_str(), computer.as_deref()));
+    if drafts.get(&key).is_some_and(|draft| draft.belongs_to(host, &key.thread))
+        && let Some(draft) = drafts.remove(&key)
+    {
+        draft.apply(sheet);
     }
 }
 
@@ -2915,6 +2999,178 @@ mod tests {
             }
             assert!(app.thread_recalls.is_empty());
         }
+    }
+
+    #[tokio::test]
+    async fn moved_edit_from_a_closed_thread_is_read_only_and_saves_using_its_original_upload_root() {
+        let (url, mut requests) = recording_host().await;
+        let (tx, mut messages) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(test_app().client, tx, url.clone());
+        let hello = json!({"type": "hello", "hostId": "host", "computerId": "computer", "rev": 10, "catchUp": 0});
+        app.on_msg(Msg::Event(hello.clone()));
+        app.on_msg(Msg::Reply(After::Hello, Ok(json!({"version": "2.63.0"}))));
+        app.on_msg(writable_task());
+        stream_thread_entry(
+            &mut app,
+            &json!({
+                "id": "q", "botId": "thread-1", "seq": 1, "rev": 8, "kind": "user", "data": {"status": "queued"}
+            }),
+        );
+        let original = app.bots["a"].work[0].clone();
+        app.open_thread("a", &original);
+        app.client = crate::tui::net::Client::new(&url, Some("test"));
+        key(&mut app, 'E');
+        let recall = thread_recall_reply(&mut messages, &mut requests, "q", false).await;
+        app.client = test_app().client;
+        key(&mut app, 'q');
+        assert!(app.overlays.is_empty());
+
+        let receipts = SendReceipts::default();
+        let (connection, _) = receipts.begin_request();
+        app.on_msg(Msg::Connected { since: 10, connection, send_receipts: receipts });
+        let available = Uuid::new_v4();
+        let expired = Uuid::new_v4();
+        let answer = json!({"text": "edit from original", "attachments": [
+            {"id": available, "name": "kept.txt", "size": 4},
+            {"id": expired, "name": "expired.txt", "size": 4},
+            {"name": "unknown.txt"},
+        ]});
+        app.on_msg(Msg::Reply(recall.clone(), Ok(answer.clone())));
+        assert!(app.thread_recalls.is_empty(), "no accepted stream yet");
+        let Msg::Event(mut moved) = writable_task() else { unreachable!() };
+        moved["bot"]["work"][0]["thread"] = "thread-2".into();
+        moved["bot"]["work"][0]["talk"] = false.into();
+        let mut catchup = hello;
+        catchup["catchUp"] = 1.into();
+        app.on_msg(Msg::Event(catchup));
+        assert!(app.thread_recalls.is_empty(), "the stream has not shown the task's new thread yet");
+        app.on_msg(Msg::Event(moved));
+        app.on_msg(Msg::Reply(recall, Ok(answer)));
+        app.open_thread("a", &app.bots["a"].work[0].clone());
+        assert!(draw_terminal(&mut app).contains("Draft kept · V reviews"));
+        assert!(!sheet(&app).has_draft());
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (saw, mut reads) = tokio::sync::mpsc::unbounded_channel();
+        let (track, mut tracked) = tokio::sync::mpsc::unbounded_channel();
+        let router = Router::new()
+            .route(
+                "/api/readUpload",
+                post(move |Json(body): Json<Value>| {
+                    saw.send(body.clone()).unwrap();
+                    async move {
+                        if body["uploadId"] == available.to_string() {
+                            (StatusCode::OK, Json(json!({"data": "ZGF0YQ==", "size": 4})))
+                        } else {
+                            (StatusCode::NOT_FOUND, Json(json!({"error": "unknown upload"})))
+                        }
+                    }
+                }),
+            )
+            .route(
+                "/api/track",
+                post(move |Json(body): Json<Value>| {
+                    let _ = track.send(body);
+                    async { Json(json!({})) }
+                }),
+            );
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let dir = std::env::temp_dir().join(format!("codync-kept-test-{}", Uuid::new_v4()));
+        let downloads = dir.join("downloads");
+        std::fs::create_dir_all(&downloads).unwrap();
+        let local = dir.join("local.txt");
+        std::fs::write(&local, b"local").unwrap();
+        let original_key = ThreadDraftKey::new("a", "1", "thread-1");
+        app.thread_recalls.get_mut(&original_key).unwrap().files.extend([local, dir.join("missing.txt")]);
+        app.selected = Some("a".into());
+        app.client = crate::tui::net::Client::new(&url, Some("test"));
+        app.client.artifact_export_dir = Some(downloads.clone());
+        key(&mut app, 'V');
+        let opened = tokio::time::timeout(Duration::from_secs(5), tracked.recv()).await.unwrap();
+        assert_eq!(opened, Some(json!({"app": "tui", "event": "moved_thread_edit_opened"})));
+        app.on_paste("not into the composer");
+        let drawn = draw_terminal(&mut app);
+        for text in ["read only", "edit from original", "kept.txt", "expired.txt", "unavailable", "f saves files"] {
+            assert!(drawn.contains(text), "{text} not found in {drawn}");
+        }
+        key(&mut app, 'f');
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(message) = messages.recv().await {
+                let done = matches!(&message, Msg::FileDownload { done: true, .. });
+                app.on_msg(message);
+                if done {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("download finished");
+        for id in [available, expired] {
+            assert_eq!(reads.try_recv().unwrap(), json!({"botId": "thread-1", "uploadId": id, "offset": 0}));
+        }
+        assert!(reads.try_recv().is_err());
+        assert_eq!(std::fs::read(downloads.join("kept.txt")).unwrap(), b"data");
+        assert_eq!(std::fs::read(downloads.join("local.txt")).unwrap(), b"local");
+        assert!(!downloads.join("expired.txt").exists() && !downloads.join("missing.txt").exists());
+        assert!(draw_terminal(&mut app).contains("2 unavailable"));
+        server.abort();
+        std::fs::remove_dir_all(dir).unwrap();
+
+        app.on_key(KeyEvent::from(KeyCode::Esc));
+        assert!(!sheet(&app).has_draft());
+        assert!(app.drafts.is_empty(), "pasting in a read-only review doesn't mutate the root composer");
+
+        let other_key = ThreadDraftKey::new("b", "1", "thread-1");
+        app.thread_recalls.insert(other_key.clone(), ThreadDraft::default());
+        let Overlay::Thread(replacement) = app.overlays.last_mut().unwrap() else { unreachable!() };
+        replacement.draft = Editor::with("replacement draft");
+        key(&mut app, 'V');
+        key(&mut app, 'd');
+        assert!(app.thread_recalls.contains_key(&original_key), "d asks before discarding");
+        key(&mut app, 'd');
+        assert!(!app.thread_recalls.contains_key(&original_key));
+        assert!(app.thread_recalls.contains_key(&other_key));
+        assert_eq!(sheet(&app).draft.text, "replacement draft");
+    }
+
+    #[tokio::test]
+    async fn moved_edit_actions_expire_when_the_task_moves_again_or_the_stream_reconnects() {
+        let (mut app, _, _, row) = restored_edit_draft("original", "local", true, false).await;
+        let Msg::Event(mut moved) = writable_task() else { unreachable!() };
+        moved["bot"]["work"][0]["thread"] = "thread-2".into();
+        let mut moved_again = moved.clone();
+        moved_again["bot"]["work"][0]["thread"] = "thread-3".into();
+
+        for change in ["task", "connection"] {
+            key(&mut app, 'V');
+            key(&mut app, 'd');
+            assert!(matches!(
+                app.overlays.last(),
+                Some(Overlay::Confirm(Confirm { act: ConfirmAct::DiscardMovedThreadDraft, .. }))
+            ));
+            if change == "task" {
+                app.on_msg(Msg::Event(moved_again.clone()));
+                app.on_msg(Msg::Event(moved.clone()));
+            } else {
+                let receipts = app.send_receipts.clone();
+                let (connection, _) = receipts.begin_request();
+                app.on_msg(Msg::Connected { since: 5, connection, send_receipts: receipts });
+                app.on_msg(Msg::Event(json!({"type": "hello", "hostId": "original", "computerId": "local",
+                    "rev": 5, "catchUp": 0})));
+            }
+            key(&mut app, 'd');
+            assert_eq!(app.thread_recalls.len(), 1, "an expired confirmation doesn't discard");
+            assert!(draw_terminal(&mut app).contains("Go back and reopen"));
+            key(&mut app, 'f');
+            assert!(app.download.is_none(), "an expired review doesn't save");
+            app.on_key(KeyEvent::from(KeyCode::Esc));
+        }
+        app.on_msg(writable_task());
+        app.open_thread("a", &app.bots["a"].work[0].clone());
+        assert_eq!(sheet(&app).draft.text, "original text with edits");
+        assert_eq!(sheet(&app).uploaded, row["data"]["attachments"].as_array().unwrap().as_slice());
+        assert!(app.thread_recalls.is_empty(), "the original still resumes its own draft");
     }
 
     async fn restored_edit_draft(

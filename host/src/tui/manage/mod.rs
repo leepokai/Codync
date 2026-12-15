@@ -68,7 +68,7 @@ pub use scroll::Scroll;
 pub use skill::SkillSheet;
 pub(super) use threads::ThreadNavigationBlock;
 pub use threads::{Fetched, ThreadEntries, ThreadSheet};
-pub(in crate::tui) use threads::{ThreadDraft, ThreadEdit};
+pub(in crate::tui) use threads::{MovedThreadDraft, ThreadDraft, ThreadDraftKey, ThreadEdit};
 pub use when::complete_zone;
 pub use work::{CutIn, DetailRow, DetailSection, Offers, WorkAct, giving_way};
 pub(in crate::tui) use workflow_edit::{Lane, step_rows};

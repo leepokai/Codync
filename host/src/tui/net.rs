@@ -26,7 +26,7 @@ pub(in crate::tui) enum SendMode {
     ThreadEdit { link: ThreadWrite, fresh: Option<FreshThreadNonce> },
 }
 
-static ONE_THREAD_WRITE: LazyLock<reqwest::Client> = LazyLock::new(|| {
+static ONE_THREAD_REQUEST: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
         .retry(reqwest::retry::never())
         .redirect(reqwest::redirect::Policy::none())
@@ -228,9 +228,9 @@ impl Client {
         let token = self.token().ok_or(NOT_INSTALLED)?;
         let original_nonce = std::mem::replace(&mut body["clientNonce"], fresh.nonce.as_str().into());
         let request =
-            self.request(&ONE_THREAD_WRITE, method, &token, &body).build().map_err(|e| self.post_error(&e))?;
+            self.request(&ONE_THREAD_REQUEST, method, &token, &body).build().map_err(|e| self.post_error(&e))?;
         let res = if fresh.mark_attempt() {
-            match ONE_THREAD_WRITE.execute(request).await {
+            match ONE_THREAD_REQUEST.execute(request).await {
                 Ok(response) => response,
                 Err(error) => {
                     if error.is_connect() {
@@ -253,11 +253,12 @@ impl Client {
 
     async fn thread_write(&self, link: &ThreadWrite, method: &str, body: &Value) -> Result<Value, String> {
         let token = self.token().ok_or(NOT_INSTALLED)?;
-        let request = self.request(&ONE_THREAD_WRITE, method, &token, body).build().map_err(|e| self.post_error(&e))?;
+        let request =
+            self.request(&ONE_THREAD_REQUEST, method, &token, body).build().map_err(|e| self.post_error(&e))?;
         if !link.receipts.start_thread_write(link.connection, || {}) {
             return Err("The host connection changed. Your draft was kept.".into());
         }
-        let res = ONE_THREAD_WRITE.execute(request).await.map_err(|e| self.post_error(&e))?;
+        let res = ONE_THREAD_REQUEST.execute(request).await.map_err(|e| self.post_error(&e))?;
         self.read_reply(method, token, res).await
     }
 

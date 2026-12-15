@@ -10,7 +10,7 @@ use ratatui::text::{Line, Span};
 
 use super::super::app::{App, Bot, Entry, Folder, Kind, WorkStatus, WorkTask, nested, tilde};
 use super::super::l10n::{fill, tr};
-use super::super::manage::{Fetched, PlanLink, ThreadNavigationBlock, ThreadSheet};
+use super::super::manage::{Fetched, MovedThreadDraft, PlanLink, ThreadNavigationBlock, ThreadSheet};
 use super::super::md::{self, truncate};
 use super::buffer::{centered, frame_box, hline, put, put_line, rput, u};
 use super::chat::{composer_lines, file_names};
@@ -398,6 +398,12 @@ pub(super) fn thread_details(
     if s.can_edit(task) {
         bottom = thread_composer(buf, inner, app, s, foot);
     }
+    if app.has_moved_thread_draft(s) {
+        bottom = bottom.saturating_sub(1);
+        let action = if s.typing { tr("esc then V reviews") } else { tr("V reviews") };
+        let line = format!("{} · {action}", ThreadNavigationBlock::Draft.label());
+        put(buf, inner.x, bottom, inner.width, &line, t.amber.patch(t.panel));
+    }
     // Over them: what the thread's agent runs in the background, as a chat's capsule shows its tasks.
     if let Some((what, since)) = task.and_then(|task| task.background.as_ref()) {
         bottom = bottom.saturating_sub(1);
@@ -431,6 +437,67 @@ pub(super) fn thread_details(
     if let Some(at) = picked.filter(|&at| at >= start && at < start + h) {
         put(buf, body.x, body.y + u(at - start), 1, "▌", t.amber.patch(t.panel));
     }
+}
+
+pub(super) fn moved_thread_draft(buf: &mut Buffer, area: Rect, app: &App, review: &MovedThreadDraft) {
+    let t = theme();
+    let label = ThreadNavigationBlock::Draft.label();
+    let inner =
+        frame_box(buf, centered(area, 82, area.height.saturating_sub(4)), t.text, t.panel, Some((&label, t.text)));
+    if inner.height < 4 {
+        return;
+    }
+    let bottom = inner.bottom() - 1;
+    let Some(draft) = app.reviewed_thread_draft(review, app.overlays.last()) else {
+        put(
+            buf,
+            inner.x,
+            inner.y,
+            inner.width,
+            &tr("Draft changed. Go back and reopen Draft kept."),
+            t.amber.patch(t.panel),
+        );
+        put(buf, inner.x, bottom, inner.width, &tr("esc back"), t.dim.patch(t.panel));
+        return;
+    };
+    let (position, total) = review.position();
+    let title = tr("Original thread draft · read only");
+    let title = if total > 1 { format!("{title} · {position}/{total}") } else { title.into_owned() };
+    put(buf, inner.x, inner.y, inner.width, &title, t.bold.patch(t.panel));
+    let w = usize::from(inner.width);
+    let wrap = |text: String, style| md::wrap(&[Span::styled(text, style)], w, &[], &[]);
+    let plain: String = draft.kept_text().chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect();
+    let mut lines = wrap(plain.replace('\t', "    "), t.text.patch(t.panel));
+    let mut saves = false;
+    for (name, file) in draft.kept_files() {
+        use crate::tui::net::files::DraftFile;
+        let status = match file {
+            Some(DraftFile::Local(_)) => tr("local file"),
+            Some(DraftFile::Upload { .. }) => tr("original thread file"),
+            None => tr("unavailable · invalid attachment metadata"),
+        };
+        saves |= file.is_some();
+        let name: String = name.chars().filter(|c| !c.is_control()).collect();
+        lines.extend(wrap(format!("↳ {name} · {status}"), t.secondary.patch(t.panel)));
+    }
+    let page = usize::from(inner.height - 2);
+    let max = lines.len().saturating_sub(page);
+    review.scroll.max.set(max);
+    review.scroll.page.set(page);
+    for (i, line) in lines.iter().skip(review.scroll.pos.min(max)).take(page).enumerate() {
+        put_line(buf, inner.x, inner.y + 1 + u(i), inner.width, line);
+    }
+    let mut keys = vec![tr("esc back"), tr("d discards")];
+    if saves {
+        keys.push(tr("f saves files"));
+    }
+    if total > 1 {
+        keys.push(tr("tab ⇧tab another"));
+    }
+    if max > 0 {
+        keys.push(tr("↑↓ scroll"));
+    }
+    put(buf, inner.x, bottom, inner.width, &keys.join(" · "), t.dim.patch(t.panel));
 }
 
 /// The transcript's lines, oldest first, with what the thread put in the bot's chat (a card, answered or not, a file, a

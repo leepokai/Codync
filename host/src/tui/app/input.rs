@@ -18,6 +18,15 @@ impl App {
             let _ = sh.input.send(s.as_bytes().to_vec());
             return;
         }
+        if matches!(
+            self.overlays.last(),
+            Some(
+                Overlay::MovedThreadDraft(_)
+                    | Overlay::Confirm(Confirm { act: ConfirmAct::DiscardMovedThreadDraft, .. })
+            )
+        ) {
+            return;
+        }
         let s = s.replace("\r\n", "\n").replace('\r', "\n");
         // A file dragged onto the terminal while writing to a thread that takes files: attach it there.
         let takes_files = matches!(self.overlays.last(), Some(Overlay::Thread(sheet))

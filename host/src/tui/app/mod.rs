@@ -213,8 +213,8 @@ pub struct App {
     pub uploaded: HashMap<String, Vec<Value>>,
     /// Each draft's text as the last recall left it: ↑ there brings back the message before (`recallQueued`).
     pub recalled_text: HashMap<String, String>,
-    /// Local drafts parked by bot and thread, retained on restore but not on another computer.
-    pub(in crate::tui) thread_recalls: HashMap<(String, String), super::manage::ThreadDraft>,
+    /// Local drafts parked by bot, task and thread, retained on restore but not on another computer.
+    pub(in crate::tui) thread_recalls: HashMap<super::manage::ThreadDraftKey, super::manage::ThreadDraft>,
     pending_thread_recalls: queue::PendingThreadRecalls,
     /// Copies of pending sends being edited, held independently of the RPC spinner.
     pub(in crate::tui) thread_edits: HashMap<(u64, String, String), super::manage::ThreadEdit>,

@@ -182,6 +182,7 @@ pub enum ConfirmAct {
     DiscardThreadDraft {
         entry: Option<String>,
     },
+    DiscardMovedThreadDraft,
     DeleteWorkflow(String),
     RejectWorkflowStep(String),
     /// Takes `bot`'s chat back to the user's message `entry` (`rewind`).
@@ -193,7 +194,7 @@ pub enum ConfirmAct {
 
 impl ConfirmAct {
     pub(in crate::tui) fn confirmation_letter(&self) -> Option<char> {
-        matches!(self, Self::DiscardThreadDraft { .. }).then_some('d')
+        matches!(self, Self::DiscardThreadDraft { .. } | Self::DiscardMovedThreadDraft).then_some('d')
     }
 
     pub(super) fn confirms(&self, key: KeyEvent) -> bool {
@@ -551,6 +552,7 @@ pub enum Overlay {
     LeadAgent(usize),
     Confirm(Confirm),
     ThreadDraftKept,
+    MovedThreadDraft(super::super::manage::MovedThreadDraft),
     NewBot(NewBot),
     Folder(FolderPicker),
     Form(Box<Form>),

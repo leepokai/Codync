@@ -147,6 +147,7 @@ impl App {
                         }
                         ConfirmAct::StopWork { bot, task } => self.stop_work(bot, task),
                         ConfirmAct::DiscardThreadDraft { entry } => self.discard_thread_draft(entry.as_deref()),
+                        ConfirmAct::DiscardMovedThreadDraft => self.discard_moved_thread_draft(),
                         ConfirmAct::DeleteWorkflow(id) => {
                             self.call(
                                 "deleteWorkflow",
@@ -183,6 +184,7 @@ impl App {
             Overlay::Group(g) => self.group_key(g, k),
             Overlay::Memory(m) => self.memory_key(m, k),
             Overlay::Thread(s) => self.thread_key(s, k),
+            Overlay::MovedThreadDraft(review) => self.moved_thread_draft_key(review, k),
             Overlay::Plan(p) => self.plan_key(p, k),
             Overlay::CutIn(c) => self.cut_in_key(c, k),
             Overlay::AllWork(p) => self.all_work_key(p, k),

@@ -303,10 +303,12 @@ chat's own queue: nothing here is a second copy of it.
   If the task changed threads, the Host refuses it before touching the queue. An older Host that doesn't know
   the method leaves the original queued and the app asks for an update. Sending a recalled edit uses guarded
   uploads and send even on the original connection; a refusal keeps the text and files on the device.
-  On desktop, if an edited send fails and the task moves to another thread, **Draft kept** in the replacement
-  opens the failed edit separately from the composer, even on a read-only thread. Its recalled files are read
+  On desktop and in the terminal, when a task moves and leaves a recalled edit behind, **Draft kept** in the
+  replacement opens the edit separately from the composer, even on a read-only thread. Recalled files are read
   from the original thread, not from the task's new thread; the user can save available files or discard a
-  selected edit without sending anything.
+  selected edit without sending anything. In the terminal, press `V` to review it. The terminal keeps local
+  attachments by path, not by copying their bytes: a deleted or moved file, a non-regular file (including a
+  symbolic link), or a recalled upload no longer on the host can't be saved.
   On the phones, a successful reply can fill the original draft after a stream reconnect, once the new stream
   confirms the same host and mirror. The app does not ask a second time or fill from a reply predating a restore or replacement.
   On iPhone and Android, an explicit **Resend** of an edit starts a new send only if the accepted thread confirms a failed

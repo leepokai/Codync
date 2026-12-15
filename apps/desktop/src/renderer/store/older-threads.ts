@@ -46,7 +46,8 @@ export class OlderThreads {
   /** Listed as last read (the mirror's copy, or before a reconnect): still shown, so the Threads list keeps its order,
    *  until the first page asked again replaces them. */
   stale = false
-  private loading = false
+  private loading: Set<string> | null = null
+  private readonly confirmed = new Set<string>()
   private epoch = 0
 
   private readonly changed: () => void
@@ -82,7 +83,8 @@ export class OlderThreads {
     this.kept.clear()
     this.more = true
     this.started = false
-    this.loading = false
+    this.loading = null
+    this.confirmed.clear()
     this.stale = stale
   }
 
@@ -91,8 +93,20 @@ export class OlderThreads {
     return [...this.kept.values(), ...this.rows.filter((t) => !this.kept.has(key(t)))]
   }
 
+  /** Only a current page can authorize a write; rows kept for display cannot. */
+  currentTask(botId: string, taskId: string) {
+    const id = key({ botId, id: taskId })
+    if (this.stale || this.dropped.has(id) || !this.confirmed.has(id)) return
+    return this.rows.find((t) => t.botId === botId && t.id === taskId)
+  }
+
   /** A bot's `work` changed from `was` to `now`: an ended thread it no longer carries stays listed, as it last read. */
   keep(botId: string, was: WorkTask[] | undefined, now: WorkTask[]) {
+    for (const { id } of [...(was ?? []), ...now]) {
+      const task = key({ botId, id })
+      this.confirmed.delete(task)
+      this.loading?.add(task)
+    }
     const left = (was ?? []).filter((t) => t.endedAt !== null && !now.some((w) => w.id === t.id) && !this.dropped.has(key({ botId, id: t.id })))
     for (const t of left) this.kept.set(key({ botId, id: t.id }), { ...t, botId })
     if (left.length) this.changed()
@@ -128,15 +142,17 @@ export class OlderThreads {
 
   /** The next page, asked with `before` the oldest row's `endedAt` (none for the first, stale rows counting for none);
    *  the first after a `reset` replaces the stale rows. */
-  async loadNext(ask: (before: number | undefined) => Promise<unknown>) {
-    if (this.loading || !this.more) return
-    this.loading = true
+  async loadNext(ask: (before: number | undefined) => Promise<unknown>, current = () => true) {
+    if (this.loading || !this.more) return false
+    const changedWork = new Set<string>()
+    this.loading = changedWork
     this.started = true
     const epoch = this.epoch
     const ended = this.stale ? [] : this.rows.flatMap((t) => (t.endedAt === null ? [] : [t.endedAt]))
     try {
-      const page = parseOlderThreads(await ask(ended.length ? Math.min(...ended) : undefined))
-      if (epoch !== this.epoch) return
+      const answer = await ask(ended.length ? Math.min(...ended) : undefined)
+      if (epoch !== this.epoch || !current()) return false
+      const page = parseOlderThreads(answer)
       if (this.stale) {
         this.stale = false
         this.rows = []
@@ -144,15 +160,18 @@ export class OlderThreads {
       const have = new Set(this.rows.map(key))
       const added = page.threads.filter((t) => !have.has(key(t)) && !this.dropped.has(key(t)))
       this.rows = [...this.rows, ...added]
+      for (const task of added) if (!changedWork.has(key(task))) this.confirmed.add(key(task))
       // A page that adds nothing would ask for itself again: stop there.
       this.more = page.more && added.length > 0
       this.changed()
+      return true
     } catch (e) {
+      if (epoch !== this.epoch || !current()) return false
       // ponytail: a failed page stops paging until the next reset (a reconnect), so a list end in view can't loop on it.
-      if (epoch === this.epoch) this.more = false
+      this.more = false
       throw e
     } finally {
-      if (epoch === this.epoch) this.loading = false
+      if (epoch === this.epoch) this.loading = null
     }
   }
 }

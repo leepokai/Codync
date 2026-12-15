@@ -142,6 +142,8 @@ export class BotSync extends BotMirror {
 
   protected afterEventCatchUp() {}
 
+  protected afterBotEvent() {}
+
   completionIdsFor(bot: Bot): string[] | undefined {
     if (bot.hidden) return []
     if (bot.completionReplyId === undefined) {
@@ -864,6 +866,7 @@ export class BotSync extends BotMirror {
         }
         if (catchUpLeft === 0 && bot.completionReplyId === undefined && !bot.hidden) this.liveLegacyBots.add(bot.id)
         this.putHostBot(bot)
+        this.afterBotEvent()
         this.onRosterChanged?.()
         if (unseen(bot) > 0) this.acknowledgeVisible(bot.id)
         // A thread on screen whose row says something new (never amber: answering is what clears that).

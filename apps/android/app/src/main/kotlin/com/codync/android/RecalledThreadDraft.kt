@@ -141,9 +141,11 @@ internal fun AppStore.retryRecalledThreadDraft(
             val outcome = try {
                 writeCheckedThreadDraft(send, taskId, check, prepareSend = {
                     check.requireCurrent()
-                    removal = state.value.threadSendEvidence[send.nonce] as? ThreadSendEvidence.Removed
-                    val prepared = mutableState.updateAndGet { it.retryingThreadSend(taskId, send.nonce)
-                        .preparingThreadRetry(taskId, send.nonce, check.sync, fresh) }
+                    val prepared = mutableState.updateAndGet { current ->
+                        removal = current.threadSendEvidence[send.nonce] as? ThreadSendEvidence.Removed
+                        current.retryingThreadSend(taskId, send.nonce)
+                            .preparingThreadRetry(taskId, send.nonce, check.sync, fresh)
+                    }
                     attempt = prepared.threadSends[taskId].orEmpty().first { it.nonce == fresh || it.nonce == send.nonce }
                     persistDrafts()
                     requireSavedDraft(requireNotNull(prepared.threadAttempt(attempt.nonce)))

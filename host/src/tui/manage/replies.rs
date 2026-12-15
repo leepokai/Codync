@@ -13,7 +13,8 @@ impl App {
         if let Reply::Library { epoch, .. }
         | Reply::ThreadEntries { epoch, .. }
         | Reply::ThreadSent { epoch, .. }
-        | Reply::ThreadSendChecked { epoch, .. } = &r
+        | Reply::ThreadSendChecked { epoch, .. }
+        | Reply::ThreadDraftChecked { epoch, .. } = &r
             && !self.accepts_mirror_reply(*epoch)
         {
             return;
@@ -95,6 +96,9 @@ impl App {
             Reply::ThreadSent { request, connection, .. } => self.thread_sent(request, connection, Ok(&v)),
             Reply::ThreadSendChecked { request, connection, .. } => {
                 self.thread_send_checked(request, connection, Ok(&v));
+            }
+            Reply::ThreadDraftChecked { request, connection, recalled, .. } => {
+                self.thread_draft_checked(request, connection, recalled, Ok(&v));
             }
             Reply::Plan(task) => self.plan_read(&task, Ok(&v)),
             Reply::DevServerLogs(id) => {
@@ -416,6 +420,9 @@ impl App {
             Reply::ThreadSent { request, connection, .. } => self.thread_sent(*request, *connection, Err(e)),
             Reply::ThreadSendChecked { request, connection, .. } => {
                 self.thread_send_checked(*request, *connection, Err(&e));
+            }
+            Reply::ThreadDraftChecked { request, connection, recalled, .. } => {
+                self.thread_draft_checked(*request, *connection, *recalled, Err(&e));
             }
             Reply::Plan(task) => self.plan_read(task, Err(&e)),
             Reply::DevServerLogs(id) => self.dev_server_logs(id, Err(e)),

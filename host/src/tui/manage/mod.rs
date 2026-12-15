@@ -137,6 +137,12 @@ pub enum Reply {
         epoch: u64,
         connection: u64,
     },
+    ThreadDraftChecked {
+        request: uuid::Uuid,
+        epoch: u64,
+        connection: u64,
+        recalled: bool,
+    },
     /// `readPlan` for a plan thread’s sheet, by the plan’s task id.
     Plan(String),
     /// A registry page: the search it lists and the cursor it was asked at (`None`: the first page).

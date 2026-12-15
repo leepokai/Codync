@@ -515,6 +515,10 @@ impl App {
             && self.confirmed_thread_connection().is_some_and(|c| self.rpc_mirror_connection() == Some(c))
     }
 
+    pub(in crate::tui) fn thread_draft_host(&self) -> Option<(&str, Option<&str>)> {
+        Some((self.stream_host.as_deref()?, self.stream_computer.as_deref()))
+    }
+
     pub(in crate::tui) fn thread_read_connection(&self) -> Option<u64> {
         let connection = self.send_receipts.thread_read_connection()?;
         if self.replaying_mirror()
@@ -534,8 +538,10 @@ impl App {
         after: After,
     ) -> tokio::task::AbortHandle {
         let body = match &mode {
-            SendMode::Normal => super::net::old_host::outgoing(&self.host_version, "send", body).1,
-            SendMode::ThreadRetry(_) => body,
+            SendMode::Normal | SendMode::ThreadEdit { guarded: false, .. } => {
+                super::net::old_host::outgoing(&self.host_version, "send", body).1
+            }
+            SendMode::ThreadRetry(_) | SendMode::ThreadEdit { guarded: true, .. } => body,
         };
         self.client.spawn_send(mode, body, files, after, self.tx.clone())
     }

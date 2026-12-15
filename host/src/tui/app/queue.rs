@@ -232,7 +232,7 @@ impl App {
             return;
         }
         if let (Some(bot), Some(task)) = (to["botId"].as_str(), to["taskId"].as_str()) {
-            let settled_by_reply = self.thread_recalled(bot, task, &recall, text, files.clone());
+            let settled_by_reply = self.thread_recalled(bot, task, &recall, id, text, files.clone());
             let settled_by_stream = self.thread_recall_answered(&recall, id, true);
             if settled_by_reply || settled_by_stream {
                 self.track(Reported::ThreadRecallSettledPendingSend);

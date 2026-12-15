@@ -26,6 +26,9 @@ use crate::analytics::reported::{Link, Reported};
 use crate::chat::work::pull::Pull;
 use serde::Deserialize as _;
 
+mod recalled_draft;
+use recalled_draft::{DraftRecall, DraftSend};
+
 /// Each thread's transcript by thread id, apart from every chat: its entries by `seq`, with the `rev` they came at.
 #[derive(Default)]
 pub struct ThreadEntries(HashMap<String, BTreeMap<i64, (i64, Entry)>>);
@@ -145,10 +148,12 @@ pub(in crate::tui) struct ThreadDraft {
     files: Vec<PathBuf>,
     uploaded: Vec<Value>,
     recalled: bool,
+    recalls: Vec<DraftRecall>,
 }
 
 impl ThreadDraft {
     fn apply(self, sheet: &mut ThreadSheet) {
+        sheet.recalls.extend(self.recalls);
         sheet.files.splice(0..0, self.files);
         if self.recalled {
             refill(sheet, &self.text, self.uploaded);
@@ -163,6 +168,7 @@ impl ThreadDraft {
         self.files.splice(0..0, draft.files);
         self.uploaded.splice(0..0, draft.uploaded);
         self.recalled |= draft.recalled;
+        self.recalls.extend(draft.recalls);
     }
 }
 
@@ -178,6 +184,7 @@ pub(in crate::tui) struct ThreadSend {
     receipt: Option<ThreadReceipt>,
     removed_on: Option<u64>,
     fresh_nonce: Option<FreshThreadNonce>,
+    recalls: usize,
     task: Option<AbortHandle>,
 }
 
@@ -242,6 +249,7 @@ pub struct ThreadSheet {
     pub uploaded: Vec<Value>,
     /// The draft's text as the last recall left it: ↑ there brings back the message before (`recallQueued`).
     pub recalled: Option<String>,
+    pub(in crate::tui) recalls: Vec<DraftRecall>,
     /// The send in flight or retained for retry.
     pub(in crate::tui) sending: Option<Box<ThreadSend>>,
     /// The line of what the thread put in the bot's chat that `↵` shows there (`tab` picks one): that entry's id.
@@ -279,6 +287,7 @@ impl ThreadSheet {
             files: Vec::new(),
             uploaded: Vec::new(),
             recalled: None,
+            recalls: Vec::new(),
             sending: None,
             pick: None,
             link: None,
@@ -340,6 +349,7 @@ impl ThreadSheet {
         self.uploaded.retain(|file| !sent.uploaded.contains(file));
         if self.draft.text == sent.text {
             self.draft.clear();
+            self.recalls.drain(..sent.recalls.min(self.recalls.len()));
         }
     }
 
@@ -761,6 +771,8 @@ impl App {
     /// follows that one, so it reads the same attempt its heading and Stop are about.
     pub(in crate::tui) fn follow_threads(&mut self, bot: &str) {
         let Some(work) = self.bots.get(bot).map(|b| &b.work) else { return };
+        let host = self.thread_draft_host().map(|(host, computer)| (host.to_owned(), computer.map(str::to_owned)));
+        let host = host.as_ref().map(|(host, computer)| (host.as_str(), computer.as_deref()));
         let mut moved = Vec::new();
         for o in &mut self.overlays {
             if let Overlay::Thread(s) = o
@@ -768,6 +780,20 @@ impl App {
                 && let Some(thread) = work.iter().find(|i| i.id == s.task).and_then(|i| i.thread.clone())
                 && thread != s.thread
             {
+                if !s.recalls.is_empty() && s.sending.is_none() && s.recalls.iter().all(|recall| recall.same_host(host))
+                {
+                    for recall in &mut s.recalls {
+                        recall.leave_thread();
+                    }
+                    let draft = ThreadDraft {
+                        text: std::mem::take(&mut s.draft).text,
+                        files: std::mem::take(&mut s.files),
+                        uploaded: std::mem::take(&mut s.uploaded),
+                        recalled: s.recalled.take().is_some(),
+                        recalls: std::mem::take(&mut s.recalls),
+                    };
+                    self.thread_recalls.entry((s.bot.clone(), s.thread.clone())).or_default().prepend(draft);
+                }
                 moved.push((std::mem::replace(&mut s.thread, thread), s.thread.clone()));
                 (s.fetched, s.read_connection, s.pick) = (Fetched::Loading, None, None);
                 s.scroll.set(0);
@@ -876,6 +902,11 @@ impl App {
             self.flash("Sending…");
             return;
         }
+        let edit = match self.check_thread_draft(s) {
+            DraftSend::Normal => None,
+            DraftSend::Edit { link, restored } => Some((link, restored)),
+            DraftSend::Wait => return,
+        };
         let retry = s.sending.as_ref().filter(|sent| {
             sent.text.trim() == text
                 && sent.returned_files == s.files.len()
@@ -901,6 +932,11 @@ impl App {
         let files = std::mem::take(&mut s.files);
         let request = Uuid::new_v4();
         let after = After::Sheet(Reply::ThreadSent { request, epoch: self.mirror_epoch(), connection });
+        let mode = if let Some((link, restored)) = edit {
+            SendMode::ThreadEdit { link, guarded: restored || retry.is_some(), fresh: fresh_nonce.clone() }
+        } else {
+            mode
+        };
         let task = self.send_message(mode, body, files.clone(), after);
         s.sending = Some(Box::new(ThreadSend {
             text: s.draft.text.clone(),
@@ -913,6 +949,7 @@ impl App {
             receipt: None,
             removed_on: None,
             fresh_nonce,
+            recalls: s.recalls.len(),
             task: Some(task),
         }));
         s.scroll.set(0);
@@ -932,21 +969,23 @@ impl App {
     /// `E`: the thread's last waiting message comes back to its box to edit.
     fn on_thread_recall(&mut self, s: &ThreadSheet) {
         let queued = self.thread_entries.queued(&s.thread);
-        let last = queued.last();
-        let send = s
-            .sending
-            .as_ref()
-            .filter(|sent| sent.confirmation_thread() == s.thread && last.is_some_and(|row| sent.matches(row)));
+        let Some(&row) = queued.last() else {
+            self.flash("No message waiting");
+            return;
+        };
+        let send = s.sending.as_ref().filter(|sent| sent.confirmation_thread() == s.thread && sent.matches(row));
         let recall = ThreadRecall {
             request: Uuid::new_v4(),
             sheet: s.sheet_id,
             send_request: send.map(|sent| sent.request),
             thread: s.thread.clone(),
+            seq: row.seq,
             epoch: self.mirror_epoch(),
             connection: self.mirror_connection(),
         };
         let draft = !(s.draft.text.trim().is_empty() && s.files.is_empty() && s.uploaded.is_empty());
-        let edit = last.zip(send).map(|(row, sent)| ThreadEdit {
+        let origin = DraftRecall::new(self, &recall, &row.id);
+        let edit = send.map(|sent| ThreadEdit {
             request: recall.request,
             sheet: recall.sheet,
             bot: s.bot.clone(),
@@ -959,13 +998,13 @@ impl App {
                 files: sent.files.clone(),
                 uploaded: sent.uploaded.clone(),
                 recalled: false,
+                recalls: vec![origin],
             },
             state: EditState::Waiting,
         });
-        let entry = last.map(|row| row.id.clone());
-        if self.recall(json!({"botId": s.bot, "taskId": s.task}), entry.clone(), draft, Some(recall))
+        let entry = row.id.clone();
+        if self.recall(json!({"botId": s.bot, "taskId": s.task}), Some(entry.clone()), draft, Some(recall))
             && let Some(edit) = edit
-            && let Some(entry) = entry
         {
             self.thread_edits.insert((self.mirror_epoch(), s.thread.clone(), entry), edit);
         }
@@ -1047,9 +1086,11 @@ impl App {
         bot: &str,
         task: &str,
         recall: &ThreadRecall,
+        entry: &str,
         text: &str,
         files: Vec<Value>,
     ) -> bool {
+        let origin = DraftRecall::new(self, recall, entry);
         let open = self
             .overlays
             .iter_mut()
@@ -1066,14 +1107,18 @@ impl App {
             if settled {
                 s.finish_send();
             }
-            refill(s, text, files);
+            if !s.recalls.iter().any(|held| held.same_entry(&origin)) {
+                refill(s, text, files);
+                s.recalls.push(origin);
+            }
             settled
         } else {
             self.thread_recalls.entry((bot.to_owned(), recall.thread.clone())).or_default().prepend(ThreadDraft {
                 text: text.to_owned(),
                 uploaded: files,
                 recalled: true,
-                ..ThreadDraft::default()
+                recalls: vec![origin],
+                files: Vec::new(),
             });
             false
         }
@@ -1197,6 +1242,9 @@ impl App {
             _ => {
                 s.draft.key(k);
             }
+        }
+        if !s.has_draft() && s.sending.is_none() {
+            s.recalls.clear();
         }
     }
 
@@ -1577,6 +1625,7 @@ mod tests {
             receipt: None,
             removed_on: None,
             fresh_nonce: None,
+            recalls: 0,
             task: Some(tokio::spawn(std::future::pending::<()>()).abort_handle()),
         }));
     }
@@ -2485,6 +2534,7 @@ mod tests {
                 receipt: None,
                 removed_on: None,
                 fresh_nonce: None,
+                recalls: 0,
                 task: Some(tokio::spawn(std::future::pending::<()>()).abort_handle()),
             }));
             app.overlays.push(Overlay::Thread(thread));
@@ -2760,6 +2810,160 @@ mod tests {
                 assert!(!sheet(&app).has_draft(), "even identical IDs on a replacement computer don't match");
             }
             assert!(app.thread_recalls.is_empty());
+        }
+    }
+
+    async fn restored_edit_draft(
+        host: &str,
+        computer: &str,
+        moved: bool,
+        bring_back: bool,
+    ) -> (App, UnboundedReceiver<Msg>, UnboundedReceiver<String>, Value) {
+        let (url, mut requests) = recording_host().await;
+        let (tx, mut replies) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(test_app().client, tx, url.clone());
+        app.on_msg(Msg::Event(json!({"type": "hello", "hostId": "original", "computerId": "local",
+            "rev": 10, "catchUp": 0})));
+        app.on_msg(Msg::Reply(After::Hello, Ok(json!({"version": "2.63.0"}))));
+        app.on_msg(writable_task());
+        app.overlays.push(Overlay::Thread(ThreadSheet::new("a".into(), "1".into(), "thread-1".into())));
+        let upload = json!({"id": "uploaded", "name": "saved.txt"});
+        let row = json!({"id": "original-entry", "botId": "thread-1", "seq": 12, "rev": 9, "kind": "user", "turn": 1,
+            "data": {"text": "original text", "status": "queued", "clientNonce": "original-nonce",
+                     "attachments": [upload]}});
+        stream_thread_entry(&mut app, &row);
+        app.client = crate::tui::net::Client::new(&url, Some("test"));
+        key(&mut app, 'E');
+        let recall = thread_recall_reply(&mut replies, &mut requests, "original-entry", false).await;
+        stream_thread_entry(&mut app, &recalled_tombstone(&row, 11));
+        app.on_msg(Msg::Reply(recall, Ok(json!({"text": "original text", "attachments": [upload]}))));
+        app.on_paste(" with edits");
+
+        app.client = test_app().client;
+        app.on_msg(Msg::Rewind(SendReceipts::for_connection(1)));
+        app.on_msg(Msg::Connected { since: 0, connection: 1, send_receipts: app.send_receipts.clone() });
+        app.on_msg(Msg::Event(json!({"type": "hello", "hostId": host, "computerId": computer,
+            "rev": 9, "catchUp": 2})));
+        if moved {
+            move_task(&mut app);
+        } else {
+            app.on_msg(writable_task());
+        }
+        if bring_back {
+            stream_thread_entry(&mut app, &row);
+            app.on_key(KeyEvent::from(KeyCode::Enter));
+        } else {
+            app.on_msg(Msg::Event(json!({"type": "workflow"})));
+        }
+        assert!(sheet(&app).sending.is_none(), "ordinary Enter cannot send during restored catch-up");
+        app.on_msg(Msg::ReplayComplete);
+        app.client = crate::tui::net::Client::new(&url, Some("test"));
+        (app, replies, requests, row)
+    }
+
+    async fn draft_check_reply(replies: &mut UnboundedReceiver<Msg>) -> After {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Msg::Reply(after @ After::Sheet(Reply::ThreadDraftChecked { .. }), _) =
+                    replies.recv().await.expect("a draft check reply")
+                {
+                    break after;
+                }
+            }
+        })
+        .await
+        .expect("the draft check returned")
+    }
+
+    #[tokio::test]
+    async fn restored_edit_enter_checks_the_original_entry_before_sending() {
+        for outcome in ["queued", "sent", "missing", "uncertain", "steered"] {
+            let (mut app, mut replies, mut requests, mut row) =
+                restored_edit_draft("original", "local", false, outcome != "missing").await;
+            app.on_key(KeyEvent::from(KeyCode::Enter));
+            assert!(sheet(&app).sending.is_none(), "{outcome}: Enter starts a read, not a send");
+            let request = next_request(&mut requests).await;
+            assert!(request.starts_with("POST /api/history "));
+            assert!(request.to_ascii_lowercase().contains("authorization: bearer test"));
+            let (_, body) = request.split_once("\r\n\r\n").unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(body).unwrap(),
+                json!({"botId": "thread-1", "beforeSeq": 13, "limit": 1})
+            );
+            let check = draft_check_reply(&mut replies).await;
+            let stale_check = check.clone();
+            if outcome == "sent" {
+                row["data"]["status"] = "sent".into();
+                row["rev"] = 10.into();
+            } else if outcome == "missing" {
+                row["id"] = "unrelated-with-the-same-text".into();
+                row["data"]["status"] = "sent".into();
+                row["data"]["clientNonce"] = "unrelated".into();
+            }
+            app.on_msg(Msg::Reply(
+                check,
+                if outcome == "uncertain" { Err("history unavailable".into()) } else { Ok(json!({"entries": [row]})) },
+            ));
+            if matches!(outcome, "queued" | "steered") {
+                let request = next_request(&mut requests).await;
+                assert!(request.starts_with("POST /api/recallQueued "));
+                let (_, body) = request.split_once("\r\n\r\n").unwrap();
+                assert_eq!(serde_json::from_str::<Value>(body).unwrap()["entryId"], "original-entry");
+                let answer = if outcome == "queued" {
+                    json!({"text": "original text", "attachments": [{"id": "uploaded", "name": "saved.txt"}]})
+                } else {
+                    json!({"refused": "sending"})
+                };
+                app.on_msg(Msg::Reply(draft_check_reply(&mut replies).await, Ok(answer)));
+            }
+            assert_eq!(sheet(&app).draft.text, "original text with edits");
+            assert_eq!(sheet(&app).uploaded, [json!({"id": "uploaded", "name": "saved.txt"})]);
+            assert!(sheet(&app).sending.is_none(), "{outcome}: settling the original never submits");
+            app.on_msg(Msg::Reply(stale_check, Ok(json!({"entries": []}))));
+            app.on_key(KeyEvent::from(KeyCode::Enter));
+            if matches!(outcome, "queued" | "missing") {
+                let request = next_request(&mut requests).await;
+                assert!(request.starts_with("POST /api/sendToExpectedThread "));
+                let (_, body) = request.split_once("\r\n\r\n").unwrap();
+                let body: Value = serde_json::from_str(body).unwrap();
+                assert_eq!(body["text"], "original text with edits");
+                assert_eq!(body["attachments"], json!(["uploaded"]));
+                assert_eq!(body["expectedThreadId"], "thread-1");
+                assert_ne!(body["clientNonce"], "original-nonce");
+            } else {
+                assert!(sheet(&app).sending.is_none(), "{outcome}: never post a second send");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn restored_edit_enter_never_checks_on_a_replacement_or_sends_into_a_moved_thread() {
+        for (host, computer, moved) in
+            [("replacement", "local", false), ("original", "other", false), ("original", "local", true)]
+        {
+            let (mut app, _, mut requests, _) = restored_edit_draft(host, computer, moved, true).await;
+            app.on_key(KeyEvent::from(KeyCode::Enter));
+            assert!(sheet(&app).sending.is_none());
+            assert!(requests.try_recv().is_err());
+            if moved {
+                assert_eq!(sheet(&app).thread, "thread-2");
+                assert!(!sheet(&app).has_draft());
+                app.on_paste("a new message");
+                app.on_key(KeyEvent::from(KeyCode::Enter));
+                let request = next_request(&mut requests).await;
+                assert!(request.starts_with("POST /api/send "));
+                assert!(request.contains(r#""expectedThreadId":"thread-2""#));
+                assert!(!request.contains("original text") && !request.contains("uploaded"));
+                app.client = test_app().client;
+                deliver_thread_send(&mut app);
+                app.on_msg(writable_task());
+                app.open_thread("a", &app.bots["a"].work[0].clone());
+                assert_eq!(sheet(&app).draft.text, "original text with edits");
+                assert_eq!(sheet(&app).uploaded[0]["id"], "uploaded");
+            } else {
+                assert_eq!(sheet(&app).draft.text, "original text with edits");
+                assert_eq!(sheet(&app).uploaded[0]["id"], "uploaded");
+            }
         }
     }
 

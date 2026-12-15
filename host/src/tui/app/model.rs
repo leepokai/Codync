@@ -285,6 +285,7 @@ pub struct ThreadRecall {
     pub sheet: uuid::Uuid,
     pub send_request: Option<uuid::Uuid>,
     pub thread: String,
+    pub seq: i64,
     pub epoch: u64,
     pub connection: u64,
 }

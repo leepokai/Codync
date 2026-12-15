@@ -302,6 +302,9 @@ chat's own queue: nothing here is a second copy of it.
   entryId}`** brings it back to the thread's box to edit, as in a chat ([turns](context-and-memory.md#turns)).
   On the phones, a successful reply can fill the original draft after a stream reconnect, once the new stream
   confirms the same host and mirror. The app does not ask a second time or fill from a reply predating a restore or replacement.
+  The terminal keeps the queue entry's identity with an Edit draft. After a backup restore, Enter first checks
+  the original thread on the same computer. If the original is queued again, the host takes that exact entry back
+  before the draft can send. If it was sent or cannot be confirmed, the draft stays in the composer without sending.
   With no turn running the message
   starts one. The statuses are the chat's: `queued`, `sent`, `cancelled`, `failed`.
 - **What the chat passes on** (`tell_thread`) is a message in the thread too, the host's (`from: host`, `relay: true`):

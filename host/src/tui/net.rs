@@ -21,6 +21,21 @@ use crate::api::{SEND_TO_EXPECTED_THREAD, UPLOAD_TO_EXPECTED_THREAD};
 pub(in crate::tui) enum SendMode {
     Normal,
     ThreadRetry(Option<FreshThreadNonce>),
+    ThreadEdit { link: ThreadWrite, guarded: bool, fresh: Option<FreshThreadNonce> },
+}
+
+static ONE_THREAD_WRITE: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    reqwest::Client::builder()
+        .retry(reqwest::retry::never())
+        .redirect(reqwest::redirect::Policy::none())
+        .pool_max_idle_per_host(0)
+        .build()
+        .expect("TLS setup failed: install the ca-certificates package")
+});
+
+pub(in crate::tui) struct ThreadWrite {
+    pub connection: u64,
+    pub receipts: SendReceipts,
 }
 
 #[derive(Clone)]
@@ -186,22 +201,20 @@ impl Client {
         }
     }
 
-    async fn send_thread_replacement(&self, mut body: Value, fresh: &FreshThreadNonce) -> Result<Value, String> {
+    async fn send_thread_replacement(
+        &self,
+        mut body: Value,
+        fresh: &FreshThreadNonce,
+        allow_original_retry: bool,
+    ) -> Result<Value, String> {
         // No layer may replay a fresh nonce after the connection that justified it goes away.
-        static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
-            reqwest::Client::builder()
-                .retry(reqwest::retry::never())
-                .redirect(reqwest::redirect::Policy::none())
-                .pool_max_idle_per_host(0)
-                .build()
-                .expect("TLS setup failed: install the ca-certificates package")
-        });
         let method = SEND_TO_EXPECTED_THREAD;
         let token = self.token().ok_or(NOT_INSTALLED)?;
         let original_nonce = std::mem::replace(&mut body["clientNonce"], fresh.nonce.as_str().into());
-        let request = self.request(&HTTP, method, &token, &body).build().map_err(|e| self.post_error(&e))?;
+        let request =
+            self.request(&ONE_THREAD_WRITE, method, &token, &body).build().map_err(|e| self.post_error(&e))?;
         let res = if fresh.mark_attempt() {
-            match HTTP.execute(request).await {
+            match ONE_THREAD_WRITE.execute(request).await {
                 Ok(response) => response,
                 Err(error) => {
                     if error.is_connect() {
@@ -212,12 +225,32 @@ impl Client {
                     return Err(self.post_error(&error));
                 }
             }
-        } else {
+        } else if allow_original_retry {
             // The proof expired before the nonce was promoted.
             body["clientNonce"] = original_nonce;
             self.post(method, &token, &body).await?
+        } else {
+            return Err("The host connection changed. Your draft was kept.".into());
         };
         self.read_reply(method, token, res).await
+    }
+
+    async fn thread_write(&self, link: &ThreadWrite, method: &str, body: &Value) -> Result<Value, String> {
+        let token = self.token().ok_or(NOT_INSTALLED)?;
+        let request = self.request(&ONE_THREAD_WRITE, method, &token, body).build().map_err(|e| self.post_error(&e))?;
+        if !link.receipts.start_thread_write(link.connection, || {}) {
+            return Err("The host connection changed. Your draft was kept.".into());
+        }
+        let res = ONE_THREAD_WRITE.execute(request).await.map_err(|e| self.post_error(&e))?;
+        self.read_reply(method, token, res).await
+    }
+
+    pub(super) fn spawn_thread_recall(&self, link: ThreadWrite, body: Value, after: After, tx: UnboundedSender<Msg>) {
+        let client = self.clone();
+        tokio::spawn(async move {
+            let reply = client.thread_write(&link, "recallQueued", &body).await;
+            let _ = tx.send(Msg::Reply(after, reply));
+        });
     }
 
     fn request(&self, http: &reqwest::Client, method: &str, token: &str, body: &Value) -> reqwest::RequestBuilder {
@@ -344,7 +377,10 @@ impl Client {
         let c = self.clone();
         let (send_method, upload_method) = match &mode {
             SendMode::Normal => ("send", "upload"),
-            SendMode::ThreadRetry(_) => (SEND_TO_EXPECTED_THREAD, UPLOAD_TO_EXPECTED_THREAD),
+            SendMode::ThreadRetry(_) | SendMode::ThreadEdit { guarded: true, .. } => {
+                (SEND_TO_EXPECTED_THREAD, UPLOAD_TO_EXPECTED_THREAD)
+            }
+            SendMode::ThreadEdit { guarded: false, .. } => ("send", "upload"),
         };
         tokio::spawn(async move {
             let upload = async {
@@ -366,7 +402,10 @@ impl Client {
                         if let Some(thread) = body.get("expectedThreadId") {
                             part["expectedThreadId"] = thread.clone();
                         }
-                        c.call(upload_method, &part).await?;
+                        match &mode {
+                            SendMode::ThreadEdit { link, .. } => c.thread_write(link, upload_method, &part).await?,
+                            _ => c.call(upload_method, &part).await?,
+                        };
                         if done {
                             break;
                         }
@@ -380,10 +419,13 @@ impl Client {
                 if !all.is_empty() {
                     body["attachments"] = all.into();
                 }
-                if let SendMode::ThreadRetry(Some(fresh)) = &mode {
-                    c.send_thread_replacement(body, fresh).await
-                } else {
-                    c.call(send_method, &body).await
+                match &mode {
+                    SendMode::ThreadRetry(Some(fresh)) => c.send_thread_replacement(body, fresh, true).await,
+                    SendMode::ThreadEdit { fresh: Some(fresh), .. } => {
+                        c.send_thread_replacement(body, fresh, false).await
+                    }
+                    SendMode::ThreadEdit { link, .. } => c.thread_write(link, send_method, &body).await,
+                    _ => c.call(send_method, &body).await,
                 }
             };
             let _ = tx.send(Msg::Reply(after, upload.await));

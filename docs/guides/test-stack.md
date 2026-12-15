@@ -47,6 +47,11 @@ What stops an outside contributor's code from reading this Mac at all is that it
 
 Run them one at a time: never start a test binary several times in parallel, or several copies of the suite, not even to hunt a flake. Repeat it one run after another, a few times at most. On 2026-11-04 parallel repeats left about 200 `claude -p /usage` processes behind, using 55 GB on a 32 GB Mac, and froze it.
 
+A host test that restarts its host waits for the turn to be over first (the bot's `status` is `idle`), not for its reply
+to show: the reply shows a little before the turn's end is saved. On Windows `common::stop` kills the host at once, so one
+stopped in between rightly resumes the turn and the agent gets a prompt the test didn't expect (`fallback_resend_e2e`,
+flaky 11 times in a week on Windows alone, December 2026).
+
 `tests/iphone_reconnect_e2e.rs` drives the iPhone's own store and channel (`HostRestartCatchUpTests.swift` in `apps/ios/Kit`, run with `tools/xcodebuild.sh` on a simulator) through `private-relay/` against a host it restarts, with 30 chats and five days of history, and checks the phone stays on the relay, its catch-up after each restart holds only what is new, and no relayed device link overflows. It needs macOS, Xcode and Node, so it runs in CI on the release pull request into `main` and every night ([phones in CI](#phones-in-ci)), or when asked, after `npm ci` in `private-relay`: `CODYNC_IOS_SIMULATOR=<udid> cargo test --test iphone_reconnect_e2e -- --ignored`.
 
 ### Tests never touch the real repository

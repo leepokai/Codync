@@ -57,7 +57,10 @@ onFlowComplete:
     visible: "reply: group"
     timeout: 30000
 - takeScreenshot: bot-conversation-open
-- tapOn: "Back"
+# The topmost Back: Android's keyboard, when it's still open, has one of its own, which only closes the keyboard.
+- tapOn:
+    text: "Back"
+    index: 0
 - extendedWaitUntil:
     visible: "Relayed: ${output.answer}"
     timeout: 15000

@@ -42,7 +42,21 @@ impl ArtifactExports {
     }
 
     pub(super) fn retain_version(&mut self, artifact: &Artifact) {
-        self.copies.retain(|(_, held)| held.artifact.id != artifact.id || held.artifact == *artifact);
+        self.copies.retain_mut(|(_, held)| {
+            if held.artifact.id != artifact.id {
+                return true;
+            }
+            if held.artifact.bot_id != artifact.bot_id
+                || held.artifact.size != artifact.size
+                || held.artifact.sha256 != artifact.sha256
+            {
+                return false;
+            }
+            if held.artifact != *artifact {
+                Arc::make_mut(held).artifact = artifact.clone();
+            }
+            true
+        });
         if let Some(active) = &self.active
             && active.artifact == artifact.id
             && active.version.as_ref().is_some_and(|current| current != artifact)

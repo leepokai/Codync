@@ -25,10 +25,11 @@ pub enum ArtifactTo {
     Browser,
 }
 
+#[derive(Clone)]
 pub struct ArtifactCopy {
     pub artifact: Artifact,
     identity: Option<(String, String)>,
-    html: Vec<u8>,
+    html: Arc<[u8]>,
     token_hash: [u8; 32],
 }
 
@@ -198,7 +199,12 @@ async fn read(
         html.extend_from_slice(&decode_chunk(&response, size, offset)?);
         if html.len() as u64 == size {
             ensure!(digest_hex(&Sha256::digest(&html)) == meta.sha256, "artifact integrity check failed; try again");
-            return Ok(Arc::new(ArtifactCopy { artifact: meta, identity, html, token_hash: token_hash(&token) }));
+            return Ok(Arc::new(ArtifactCopy {
+                artifact: meta,
+                identity,
+                html: html.into(),
+                token_hash: token_hash(&token),
+            }));
         }
         let status = Ok(format!("Loading {}: {}/{size} bytes · f cancels", meta.title, html.len()));
         let _ = tx.send(Msg::FileDownload { id: id.to_owned(), status, done: false });

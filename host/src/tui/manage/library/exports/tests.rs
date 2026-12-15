@@ -1,7 +1,7 @@
 use super::*;
 use crate::LockExt;
 use crate::chat::files::digest_hex;
-use crate::tui::app::Msg;
+use crate::tui::app::{Msg, Overlay};
 use crate::tui::net::Client;
 use axum::{Json, Router, http::StatusCode, routing::post};
 use base64::Engine as _;
@@ -16,6 +16,7 @@ use tokio::time::timeout;
 
 struct Host {
     report: Vec<u8>,
+    title: &'static str,
     rev: i64,
     denied: bool,
     reads: usize,
@@ -24,7 +25,7 @@ struct Host {
 impl Host {
     fn artifact(&self) -> Value {
         json!({
-            "id": "report", "botId": "bot", "title": "Report", "size": self.report.len(),
+            "id": "report", "botId": "bot", "title": self.title, "size": self.report.len(),
             "sha256": digest_hex(&Sha256::digest(&self.report)), "rev": self.rev,
             "updatedAt": self.rev, "createdAt": 1
         })
@@ -49,7 +50,13 @@ impl Drop for Fixture {
 
 impl Fixture {
     async fn start() -> Self {
-        let host = Arc::new(Mutex::new(Host { report: b"<p>Original</p>".to_vec(), rev: 30, denied: false, reads: 0 }));
+        let host = Arc::new(Mutex::new(Host {
+            report: b"<p>Original</p>".to_vec(),
+            title: "Report",
+            rev: 30,
+            denied: false,
+            reads: 0,
+        }));
         let reading = Arc::clone(&host);
         let listing = Arc::clone(&host);
         let (track, analytics) = unbounded_channel();
@@ -88,7 +95,9 @@ impl Fixture {
         let mut fixture = Self { app, messages, analytics, host, server, dir };
         fixture.connect("host", "computer");
         fixture.app.open_library();
-        fixture.until(|app| matches!(app.overlays.last(), Some(crate::tui::app::Overlay::Library(library)) if library.items.is_some())).await;
+        fixture
+            .until(|app| matches!(app.overlays.last(), Some(Overlay::Library(library)) if library.items.is_some()))
+            .await;
         fixture
     }
 
@@ -163,6 +172,59 @@ async fn offline_library_keys_save_and_open_a_report_without_reading_the_host_ag
         .unwrap();
         assert_eq!(event, json!({"event": "artifact_offline_export_used", "app": "tui"}));
     }
+}
+
+#[tokio::test]
+async fn offline_library_uses_the_accepted_new_title_for_unchanged_html() {
+    for from_library in [true, false] {
+        let mut f = Fixture::start().await;
+        f.export(KeyCode::Char('f')).await;
+        let renamed = {
+            let mut host = f.host.locked();
+            host.title = "Renamed report";
+            host.rev = 41;
+            host.artifact()
+        };
+        if from_library {
+            f.app.on_key(KeyEvent::from(KeyCode::Esc));
+            f.app.open_library();
+            f.until(|app| {
+                let Some(Overlay::Library(library)) = app.overlays.last() else { return false };
+                library
+                    .items
+                    .iter()
+                    .flatten()
+                    .any(|item| matches!(item, LibraryItem::Artifact(artifact) if artifact.title == "Renamed report"))
+            })
+            .await;
+        } else {
+            f.app.on_msg(Msg::Event(json!({"type": "artifact", "artifact": renamed, "rev": 41})));
+        }
+        f.disconnect();
+        f.app.on_key(KeyEvent::from(KeyCode::Esc));
+        f.app.open_library();
+        f.export(KeyCode::Char('f')).await;
+        f.export(KeyCode::Enter).await;
+        assert_eq!(f.bytes("Renamed report.html"), b"<p>Original</p>");
+        assert_eq!(f.bytes("browser/Renamed report.html"), b"<p>Original</p>");
+        assert_eq!(f.host.locked().reads, 1);
+    }
+}
+
+#[tokio::test]
+async fn offline_library_withholds_cached_html_when_the_digest_changes() {
+    let mut f = Fixture::start().await;
+    f.export(KeyCode::Char('f')).await;
+    let updated = {
+        let mut host = f.host.locked();
+        host.report = b"<p>Modified</p>".to_vec();
+        host.rev = 41;
+        host.artifact()
+    };
+    f.app.on_msg(Msg::Event(json!({"type": "artifact", "artifact": updated, "rev": 41})));
+    f.disconnect();
+    f.expect_withheld();
+    assert_eq!(f.host.locked().reads, 1);
 }
 
 #[tokio::test]

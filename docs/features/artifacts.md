@@ -10,8 +10,9 @@ discarded rename only in a Library reply and not yet in the event stream. On the
 iPhone, and Android, reconnect catch-up or a fresh Library read can refresh artifact titles and their
 cards when the restored host's event cursor has already caught up.
 The terminal, desktop, iPhone, and Android can export a loaded copy offline when it matches the
-known version. Android also checks the publish time on the card that opened the viewer. Reconnecting
-refreshes artifact details before exporting a newer version.
+known version. When the terminal receives a new title for the same verified HTML, it uses that
+title on offline exports. Android also checks the publish time on the card that opened the viewer.
+Reconnecting refreshes artifact details before exporting updated HTML.
 
 ## Bots
 

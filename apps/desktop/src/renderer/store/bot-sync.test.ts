@@ -194,3 +194,25 @@ test('a change that waited over 5 seconds for the window is reported once', asyn
   assert.deepEqual(reported, [{ event: 'window_fell_behind', seconds: 12 }])
   analytics.connect(null)
 })
+
+test('a closed stream hands over nothing more, and one that ends on an event that fails still says it ended', async () => {
+  let data: (line: string) => void = () => {}
+  let end = () => {}
+  const client = new HostClient({ call: () => new Promise(() => {}), stream: (_path, onData, onEnd) => {
+    data = onData
+    end = () => onEnd(null)
+    return () => {}
+  } })
+  const line = JSON.stringify({ type: 'name', name: 'Mac' })
+  const handled: string[] = []
+  const close = client.events(0, 'desktop', (event) => handled.push(event.type), () => {})
+  data(line)
+  close()
+  await waitingTasks()
+  assert.deepEqual(handled, [])
+  let ended = false
+  client.events(0, 'desktop', () => { throw new Error('unreadable') }, () => { ended = true })
+  data(line)
+  assert.throws(end, /unreadable/)
+  assert.equal(ended, true)
+})

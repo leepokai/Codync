@@ -33,8 +33,8 @@ private struct ArtifactShareSheet: ViewModifier {
     }
 }
 
-/// An artifact full size, in a web view of its own: close, the title (tap to rename) and share on top, and a box at the
-/// bottom for messages about the artifact, which go to the bot as replies to its card. The viewer stays open, and a
+/// An artifact full size, in a web view of its own: close, the title (tap to rename) and share in the sheet's system bar,
+/// and a box at the bottom for messages about the artifact, which go to the bot as replies to its card. The viewer stays open, and a
 /// version the bot publishes meanwhile replaces the one shown.
 struct ArtifactView: View {
     let target: ArtifactTarget
@@ -51,8 +51,7 @@ struct ArtifactView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // The sheet's grabber takes taps in its top ~30 pt, so the centred title (tap to rename) sits below them.
-            header.padding(.top, 16)
+            header
             content
         }
         .safeAreaInset(edge: .bottom) {
@@ -70,25 +69,18 @@ struct ArtifactView: View {
         }
         .artifactShareSheet($sharing)
         .tracked(.screenViewed(.artifact))
-        .codyncDialog("Couldn't open the artifact",
+        .notice("Couldn't open the artifact",
                       isPresented: Binding(get: { shareError != nil }, set: { if !$0 { shareError = nil } }),
-                      message: shareError, cancel: "OK") { [] }
+                      message: shareError)
     }
 
+    /// The sheet's system bar: the system Close, the title (tap to rename) and share as a system glass button.
     private var header: some View {
-        ScreenHeader {
-            IconButton("Close artifact", systemImage: "xmark") { dismiss() }
-        } title: {
-            Button { renaming = artifact } label: {
-                Text(title)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(1)
-                    .padding(.horizontal, 48)
-            }
-            .buttonStyle(PressScale())
-            .disabled(artifact == nil)
-            .accessibilityHint(L10n.tr("Rename artifact"))
+        ModalHeader {
+            Button { renaming = artifact } label: { Text(title) }
+                .buttonStyle(.plain)
+                .disabled(artifact == nil)
+                .accessibilityHint(L10n.tr("Rename artifact"))
         } trailing: {
             IconButton("Share artifact", systemImage: "square.and.arrow.up") { share() }
                 .disabled(model.artifacts.html[target.id] == nil)

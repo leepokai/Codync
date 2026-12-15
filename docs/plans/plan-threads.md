@@ -83,7 +83,7 @@ Two traps the research turned up:
   started from the chat). The terminal has no new-thread page; `/plan` is its way in.
 - **The lead bot asks**: when it judges a piece of work needs a plan first, `open_plan` posts a card in its chat
   (**Open plan thread** / **Not now**). Only the yes opens the plan thread, with the same `Planning · <title>` notice;
-  Not now ends the card and nothing opens. Only the lead bot lists the tool.
+  Not now ends the card and nothing opens. The card alerts as one that needs the user. Only the lead bot lists the tool.
 
 A plan thread opened from the chat starts with the chat's last messages (the `/side` snapshot, and the message a
 `/plan` replies to), shown in the thread as one folded **From the chat** block (the first user message's
@@ -145,7 +145,9 @@ the card's press (`respondDecision`, or the option typed) and `/start`, both the
 - **Snapshot**: kept on the plan task as `context`, given in the thread's instructions every session, so a session that
   starts over is told it again.
 - **Copy**: `copy_of` holds the user's folder when the agent works on a copy (`setup.cwd` is the copy).
-- **Start card**: `start_card` holds the open card's entry id.
+- **Start card**: `start_card` holds the last start card's entry id. Whether it is still open is read from the card
+  itself (`plan::open_start_card`): a host restart expires the card without the plan hearing of it
+  (`plan_work_answered` `restart`), and the plan then reads open, not Needs you, and may propose again.
 
 ### Seats, dispatch and status
 
@@ -194,6 +196,23 @@ thread is told the plan alone, so it must stand on its own.
 Every layer follows from `BotConfig::plan`, never from the bot's mode, so the bot's approvals never loosen a plan
 thread.
 
+**On a computer with the OS sandbox** (macOS Seatbelt; Linux bubblewrap, else Landlock from ABI 3, Linux 6.2, which
+stops read-only files being truncated: stock Ubuntu 24.04 refuses bubblewrap, so Landlock is its sandbox; never for a
+home or project inside a temporary folder, which stays writable: `crate::sandbox::usable_in`),
+every agent but Hermes and Cline (whose tools run in their shared gateway or hub, outside the sandbox:
+`footprint::sandbox_gap`) plans in
+the user's folder under `PlanReadOnly` ([codync-sandbox](codync-sandbox.md)): the kernel refuses
+every write outside temp folders and the agent's own state, and nothing else holds it. The agent starts and works as
+its bot's does, in the bot's mode (never its read-only or `plan` mode; a bot in Antigravity's Turbo plans in its
+Default stand-in, as the launch flag is never given to a plan thread: `turbo_process_allowed`), without the layers below: no read-only config
+(1), no mode switch (2), and its permission requests reach the user as any thread's do, never answered by the gate (3)
+(`plan::sandboxed`; the owner's rule that Codync never answers an agent's requests for it). The hold is `sandbox` on
+the wire. A project inside a temporary folder can't be held there, so its plan works on a throwaway copy (4) in the
+cache folder, under `PlanReadOnly` too, with the user's folder hidden from the agent (`plan::copied_from`); on Linux
+Landlock, which can't hide a folder inside a writable temporary one, that copy runs unsandboxed with the layers below.
+The layers below are what holds it where the sandbox can't run (Windows, Linux
+with neither), and there the plan's row carries `sandboxReason`, which every client shows under the read-only line.
+
 **1. The agent's config at session start** (`codync_agent::readonly`):
 
 - Claude Code: the session's `_meta.settings` add `permissions.deny` for `Edit`, `Write`, `MultiEdit`, `NotebookEdit`
@@ -203,7 +222,8 @@ thread.
 - OpenCode: `OPENCODE_CONFIG_CONTENT` sets `permission: {edit: deny, bash: ask, webfetch: ask}`, so every command asks.
 
 **2. The agent's read-only mode** (`Modes::under(None, Ceiling::ReadOnly)`, rank 0; else the agent's ask mode): set
-before every turn (`sync_plan_mode`). A `current_mode_update` that leaves it mid-turn is noted, counted as
+before every turn (`sync_plan_mode`). A `plan` mode may refuse more than writes: Antigravity's refuses MCP tools, so
+its plan threads can't `save_plan` here (they can in the sandbox). A `current_mode_update` that leaves it mid-turn is noted, counted as
 `plan_mode_restored`, and set back at the next permission request or turn. Claude's ExitPlanMode is a `switch_mode`
 permission request, which the gate denies.
 
@@ -225,11 +245,12 @@ Deny picks the agent's `reject_once` option (else `reject_always`, else `cancell
 **4. A throwaway copy** for an agent nothing above can hold (`Hold::Copy`): the plan thread's folder is a copy of the
 user's (`plan::copy`, under the cache folder's `codync-plan-copies`, or `CODYNC_PLAN_COPIES`, which test hosts point
 into their own folder): a git folder with commits gets a clone of its
-own (`--shared`, its remote removed, so its refs, stash and config aren't the user's) checked out at `git stash create`
-(its uncommitted tracked changes included, untracked files not), any other folder a
+own (`--no-hardlinks`, its remote removed, so its refs, stash, config and objects aren't the user's: the sandbox hides the user's folder) checked out at `git stash create`
+(its uncommitted tracked changes included, untracked files not; run on a copy of the user's index that keeps its
+time, so another git command holding `index.lock` there, such as the bot's folder being saved, doesn't stop it), any other folder a
 plain copy without `node_modules`, `target`, `build`, `.build` (at most 20,000 files and 500 MB). The agent is told
 the folder is a copy and names the user's. The working thread runs in the user's folder. The copy is removed with the
-plan. Its git commands drop inherited `GIT_*` variables (`git::blocking_command`), as every host git call does.
+plan. A copy that can't be made refuses the plan thread (`plan_open_refused` `reason: copy`). Its git commands drop inherited `GIT_*` variables (`git::blocking_command`), as every host git call does.
 
 **The command classifier** (`plan::classify::readonly_command`, pure, unit-tested; fails closed): shell words, a pipe
 only when every stage passes; refused: `;`, `&`, `&&`, `||`, newlines, redirection, substitution (`$(`, backticks),
@@ -291,7 +312,9 @@ Not on the list on purpose: `sed`, `awk`, `xargs`, interpreters, package manager
 
 ### What each agent gets
 
-`codync_agent::readonly::hold` (wire `hold`), from a spike on 2026-12-05 against the real agents:
+`codync_agent::readonly::hold` (wire `hold`), from a spike on 2026-12-05 against the real agents, where the OS sandbox
+can't run; with it, every agent is `sandbox` (`plan::hold_of`). The upstream check's `plan` scenario allows every card
+a real agent raises and finds its write refused and its `save_plan` landed (`tools/agent-upstream/scenarios.mjs`):
 
 | Agent | Hold | What holds it | What the spike found |
 | --- | --- | --- | --- |
@@ -299,7 +322,7 @@ Not on the list on purpose: `sed`, `awk`, `xargs`, interpreters, package manager
 | Codex | `mode` | `read-only` mode + `sandbox_mode = "read-only"` + gate | `codex sandbox` with read-only blocked writes at the OS level; a full turn wasn't run (no login on the test computer) |
 | Copilot CLI 1.0.120 | `mode` | its `plan` mode + gate | Plan mode blocks writes to the repo itself; asks for unclear commands |
 | OpenCode 2.4.4 | `gate` | config + gate (its `plan` mode alone ran `touch` without asking) | With the config every command asks; refusing one also fails a parallel one |
-| Antigravity (antigravity-acp 1.5.2) | `gate` | gate | No read-only mode; its default asks for everything, `ls` too; the command is in `rawInput.CommandLine` |
+| Antigravity (antigravity-acp 1.5.2; 1.5.29) | `gate` | gate | No read-only mode at first; its default asks for everything, `ls` too; the command is in `rawInput.CommandLine`. Its `plan` mode (1.5.28 on) refuses MCP tools and its `call_mcp_tool` asks as `execute` with no command, so without the sandbox its plan threads can't save their plan |
 | Gemini CLI, Qwen Code, Kimi, Cursor, Goose, DeepSeek, Grok, Kilo, Hermes, pi, custom commands and any other | `copy` | a throwaway copy + gate | Not tested (no login on the test computer); none is trusted to ask before every write |
 
 An agent moves from `copy` to `gate` or `mode` only once tested. A plan thread's fallbacks are only agents that can
@@ -406,12 +429,12 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 | Event | Properties |
 | --- | --- |
 | `plan_opened` | `via` (`command`, `bot`), `agent`, `hold` (`mode`, `gate`, `copy`), `snapshot` (lines carried) |
-| `plan_open_refused` | `reason` (`group`, `not_a_bot`, `limit`, `ceiling`, `not_lead`, `invalid`) |
+| `plan_open_refused` | `reason` (`group`, `not_a_bot`, `limit`, `ceiling`, `not_lead`, `invalid`, `copy`: the throwaway copy of its folder couldn't be made) |
 | `plan_saved` | `version`, `size` (`small`, `medium`, `large`) |
 | `plan_request_gated` | `kind`, `verdict` (`allowed`, `denied`), `reason` (`kind`, `no_command`, `not_listed`, `operator`, `flag`, `data_folder`, `script`, `background`), `browser` (an ego-browser command) |
 | `plan_mode_restored` | `agent` (it left its read-only mode mid-session) |
 | `plan_work_proposed` | `version`, `parts` |
-| `plan_work_answered` | `outcome` (`started`, `not_yet`, `changes`, `superseded`) |
+| `plan_work_answered` | `outcome` (`started`, `not_yet`, `changes`, `superseded`, `stopped`, `restart`) |
 | `plan_work_started` | `via` (`card`, `command`), `threads`, `version` |
 | `plan_viewed` (iOS, Android, desktop) | `version` |
 | `plan_link_opened` (iOS, Android) | `to` (`working`, `plan`), `stacked` |

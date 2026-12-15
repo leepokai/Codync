@@ -8,6 +8,8 @@ struct InstalledView: View {
     @State private var removing: Removal?
     @State private var signingIn: String?
     @State private var viewingSkill: SkillRef?
+    @State private var viewingConnector: InstalledConnector?
+    @State private var editingKeys: InstalledConnector?
 
     private struct Removal: Identifiable {
         let id: String
@@ -28,6 +30,8 @@ struct InstalledView: View {
         }
         .background(Palette.background)
         .codyncSheet(item: $viewingSkill) { SkillSheet(skill: $0) }
+        .codyncSheet(item: $viewingConnector) { InstalledConnectorSheet(id: $0.id, store: model) }
+        .codyncSheet(item: $editingKeys) { ConnectorCredentialEditor(connector: $0) { Task { await model.refreshPlugins() } } }
         .signInCodeDialog(signInFlow.codePrompt)
     }
 
@@ -39,17 +43,16 @@ struct InstalledView: View {
             if !model.installedConnectors.isEmpty {
                 CardSection("Connectors") {
                     ForEach(model.installedConnectors) { c in
-                        InstalledRow(title: c.name, subtitle: c.needsSignIn ? "Sign in so bots can use it"
-                            : c.canSignIn == true ? "Sign in instead of using a saved token" : c.command ?? c.url ?? c.description) {
-                            if c.kind == "composio" {
-                                AppLogo(url: c.logo, name: c.name, size: 32)
-                            } else {
-                                ServiceLogo(website: nil, name: c.name, registryName: c.registryName, size: 32)
-                            }
+                        InstalledRow(title: c.name, subtitle: c.rowSubtitle, open: model.opensConnectorPage ? { viewingConnector = c } : nil) {
+                            InstalledConnectorLogo(connector: c, size: 32)
                         } accessory: {
                             if signingIn == c.id {
                                 Spinner()
-                            } else if c.needsSignIn || c.canSignIn == true {
+                            } else if c.needsReconnecting {
+                                Button(L10n.tr("Reconnect")) { reconnect(c) }
+                                    .buttonStyle(PrimaryButtonStyle())
+                                    .controlSize(.small)
+                            } else if c.canSignIn == true {
                                 Button(L10n.tr("Sign in")) { signIn(c.id) }
                                     .buttonStyle(PrimaryButtonStyle())
                                     .controlSize(.small)
@@ -74,7 +77,7 @@ struct InstalledView: View {
                 }
             }
         }
-        .codyncDialog(
+        .confirmation(
             L10n.tr("Remove {name}?").replacingOccurrences(of: "{name}", with: removing?.name ?? ""),
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
             message: removing.map { $0.isSkill ? "Bots stop using this skill." : "Bots lose this connector, and the keys saved for it are deleted." }
@@ -89,6 +92,15 @@ struct InstalledView: View {
                     }
                 }
             }]
+        }
+    }
+
+    /// The row's Reconnect: sign in again, type new keys, or open the page to check it again.
+    private func reconnect(_ c: InstalledConnector) {
+        switch c.reconnectAction {
+        case .signIn: signIn(c.id)
+        case .enterKeys: editingKeys = c
+        case .checkAgain: viewingConnector = c
         }
     }
 

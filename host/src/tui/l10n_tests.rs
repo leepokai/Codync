@@ -264,7 +264,6 @@ fn event_box_words_read_in_traditional_chinese() {
         ("Waiting: {agent} usage near limit", "等待中：{agent} 用量接近上限"),
         ("Start anyway", "仍然開始"),
         ("Slow down near usage limit", "接近用量上限時放慢"),
-        ("Read only: a routine's run", "唯讀：例行任務的執行"),
         ("Read only: another bot's request", "唯讀：另一個 bot 的請求"),
         ("Was cut in on; starts again", "被插隊，會重新開始"),
         ("First", "先做"),

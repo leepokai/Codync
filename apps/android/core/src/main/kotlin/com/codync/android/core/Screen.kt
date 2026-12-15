@@ -30,12 +30,12 @@ data class ScreenState(
     val userControl: Boolean = false,
     /** The bot using the computer right now. */
     val agentBot: String? = null,
-    /** Bots with computer use can act here (Windows: always; elsewhere Remote screen is on). */
+    /** Bots with computer use can act here now (Windows and Linux X11/Sway: always; elsewhere once Codync Screen runs with its grants). */
     val computerUse: Boolean = false,
     val viewers: Int = 0,
 ) {
     val available: Boolean get() = enabled && connected && capture
-    val controlReady: Boolean get() = if (platform == "windows") computerUse else available && input
+    val controlReady: Boolean get() = computerUse
     val mainDisplay: ScreenDisplay? get() = displays.firstOrNull { it.main } ?: displays.firstOrNull()
 
     /** Remote clients explain setup; only the computer itself can request OS permissions. */

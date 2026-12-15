@@ -6,6 +6,67 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.63.0
+### zh-Hant
+- 在 Mac 和 Linux 上，計畫 thread 改由作業系統沙箱保持唯讀：agent 照 Bot 自己的權限工作，仍無法更改你的檔案，Antigravity 的計畫 thread 也能存下計畫了。點「規劃中 · 唯讀」可以看到是什麼保持它唯讀；電腦無法使用沙箱時會說明原因。
+- /side 問題改在作業系統沙箱裡、照 Bot 自己的權限模式回答：可以讀專案來回答，但不能改任何東西；要使用工具時會出現一般的權限卡片等你按，10 分鐘沒回答就停止。電腦或 agent 無法用沙箱時（例如 Windows、Hermes），/ 清單裡的 Side question 會說明原因。
+- 例行任務的執行現在跟一般 thread 一樣：可以直接寫訊息給它、改名、換模型或權限。執行中寫的話會附在它的結果裡。
+- Google Antigravity 新增 Turbo 權限：用 agy 官方的 --dangerously-skip-permissions 啟動，不再詢問。Codync 不再代 Antigravity 按「允許」：原本設成 Bypass permissions 的 bot 能用 Turbo 就改用 Turbo，不能用的改回 Antigravity 的預設模式，聊天裡會說明。
+- Permissions 設成「問我」或「自動核准」的 Codex bot，現在照 Codex 自己的設定開始（例如 Default 或 Read-only），不再被 Codync 設成 Auto review；選了 Codex 模式或 Auto 的照舊。新增 Codex 的 Default 模式可選。Codex 問你的選擇題，以及使用 Codync 工具前的詢問，現在會出現成卡片等你回答，不再被自動略過。
+- Artifact 頁面頂部的關閉和分享按鈕改用系統原生的玻璃按鈕，跟其他面板一致。
+- 修正：以 / 指令或技能開頭的訊息，文字換行後會整段縮排在標籤右邊；現在換行會回到泡泡左邊。
+- 修正：剛換掉機器人的 agent 時打開它的聊天，輸入框旁的模型選項有時會把舊的 agent 存回去。
+- 修正：在機器人詳細資料往下捲很遠後切換分頁，頁面有時一片空白。
+- 記憶頁直接顯示完整的 MEMORY.md，點一下就能編輯；筆記改用資料夾整理。Bot 會在對話之間自己把記憶分好主題、合併重複的內容。需要更新到這一版才能繼續使用。
+- 每台電腦的推播通知可以選等級：關閉、全部、重要、只在要我處理時。沒在等的消息會靜靜送到通知中心。單一 Bot 也能在編輯頁指定自己的通知等級。
+- 機器人問你問題時，不再多推一則「Task complete」。
+- Linux 電腦用 X11 或 Sway 時，bot 不用開遠端畫面也能使用電腦（Ubuntu 22.04 也可以）。
+- 主機重新啟動時，agent 正在等你回答的權限或問題卡片會在下方重新詢問，舊卡片標示「已在下方重新詢問」，不再留下無法回答的卡片。
+- Bot 分享的 PDF 與文字檔，點一下就能直接在 App 裡看，不用先下載。
+- 「同時幾個 thread」現在預設無上限，也可以改成指定數量（1–99），直接輸入數字；設定移到 Limits 第一列。
+- 機器人問你的問題、要你登入或輸入密碼時，現在都會亮黃點、算進 App 圖示的數字，回答後才消失；密碼和連接器的要求 24 小時沒回會過期。修正電腦重啟後 plan 一直顯示「需要你」。
+- 輸入框和訊息裡的指令標籤前面加上來源圖示（例如 Claude Code 的標誌），樣子和電腦版一致。
+- 送出訊息時，泡泡往上移的動畫放慢一點、更順，不再像跳一下。
+- 機器人之間的訊息現在是一個對話：從聊天裡的那一行點進去就能看，也能自己加入發言。需要更新到這一版才能繼續使用。
+- 同一個機器人的 thread 可以直接互傳訊息，不必經過聊天；收到的訊息標示來自哪個 thread。Limits 新增「限制 thread 之間的訊息」。
+- 同一個例行任務連續執行時，聊天裡只顯示一行並標上次數。
+- 設定的「聊天」新增「顯示例行任務執行」：關閉後，例行任務每次執行留在聊天裡的那一行會隱藏，結果回覆和需要你處理的失敗仍會顯示。
+- thread 的模型面板底部現在可以直接改權限模式、Fast 和摘要時機，跟聊天的一樣；開啟「Thread 設定」時改的是所有 thread 的設定，聊天不受影響。Thread 設定也有自己的權限模式、Fast 和摘要時機。
+- 確認對話框（刪除、停止、登出、重新開始等）與錯誤提示改用 iPhone 系統的對話框；點對話框外面即可取消。
+- Thread 頁面上，工作的分支或資料夾改到右上角「⋯」選單（取代「複製資料夾路徑」），點一下就複製路徑；輸入框那一列不再被擠掉。
+- 在電腦或其他裝置刪掉一個機器人時，iPhone 上開著的那個聊天會回到列表，不再停在空白頁。
+- 模型面板上方的備援提示縮成一行：被代替的登入用它的圖示表示，只寫原因與重置時間，旁邊直接「切回」，不再重複寫出 email。
+- 在「連接器與技能」點一下已安裝的連接器，就能看到它的來源、登入方式、工具和最近的錯誤；金鑰被拒或登入結束時會顯示「重新連線」，不再看起來正常。
+### en-US
+- On a Mac and on Linux, plan threads are now held read only by the OS sandbox: the agent works with the bot's own permissions and still can't change your files, and Antigravity's plan threads save their plan again. Tap "Planning · read only" to see what holds it; where the computer can't run the sandbox, it says why.
+- /side questions now run in the OS sandbox in the bot's own permission mode: they can read your project to answer but can't change anything. When the mode asks to use a tool, you get the usual approval card; one left unanswered for 10 minutes stops the question. Where the sandbox can't hold the agent (Windows, Hermes), the Side question entry in the / list says why.
+- A routine's run is now a thread like any other: you can write to it, rename it, or change its model or permissions. What you write while it runs is quoted in its result.
+- Google Antigravity gets Turbo: Codync starts agy with its own --dangerously-skip-permissions, so it doesn't ask. Codync no longer approves Antigravity's requests for it: bots set to Bypass permissions move to Turbo where it can run, else to Antigravity's Default mode, and the chat says so.
+- Codex bots set to Ask me or Approve automatically now start in the mode Codex's own config gives them (such as Default or Read-only), not in an Auto review Codync picked; bots set to Auto or a Codex mode work as before. Codex's Default mode can now be picked. Questions Codex asks you, and its asks before using a Codync tool, now wait on a card for your answer instead of being skipped.
+- The artifact viewer's Close and Share buttons are now the system glass buttons, like every other sheet.
+- Fixed: opening a bot's chat right after its agent was changed could make the model chip save the old agent back.
+- Fixed: a message starting with a / command or skill indented every wrapped line beside its tag; lines now wrap back to the bubble's left edge.
+- Fixed: switching tabs in a bot's details after scrolling far down could leave the page blank.
+- Memory now shows the whole MEMORY.md, one tap to edit, with notes in folders. Between chats the bot sorts it by topic and merges repeats itself. This version is required.
+- Each computer's notifications now have a level: Off, All, Important or Only when needed. What you aren't waiting for arrives silently. Bots can have their own.
+- A bot's question no longer also sends "Task complete".
+- On Linux with X11 or Sway, bots can use the computer with remote screen off (Ubuntu 22.04 included).
+- When the host restarts while the agent waits on your answer, its permission or question card is asked again below, and the old card reads "Asked again below" instead of being left unanswerable.
+- Tap a PDF or text file a bot shared to read it in the app, without downloading it first.
+- Threads at once is now unlimited by default, or any number from 1 to 99 typed in directly; the setting moved to the top of Limits.
+- Questions, sign-ins and password requests from your bots now show the amber dot and count on the app icon until you answer them; password and connector requests expire after 24 hours. Fixed a plan staying on Needs you after your computer restarted.
+- Commands in the message box and in your messages now show their source's icon, such as the Claude Code logo, as on the computer.
+- A message you send now glides up a little more slowly instead of seeming to jump.
+- Messages between bots are now a conversation: open it from its line in the chat, and join in yourself. This version is required to keep using Codync.
+- Threads of one bot can now message each other directly, without going through the chat; each message says which thread sent it. Limits gets Limit messages between threads.
+- A routine that runs again and again now takes one line in the chat, with a count.
+- Settings › Chat has Show routine runs: turn it off to hide the line each routine run leaves in the chat. The run's reply and a failure that needs you still show.
+- A thread's model panel now ends in the same controls as the chat's: change its permissions, Fast mode and when it's summarized right there. With Thread settings on, a change goes to all the bot's threads; the chat stays as it is. Thread settings get their own permissions, Fast mode and summarizing.
+- Confirmations (delete, stop, sign out, start over and the like) and error notices now use the iPhone's system dialogs; tap outside one to cancel.
+- On a thread's page, the branch or folder it works in moved to the ⋯ menu at the top right (in place of Copy folder path); tap it to copy the path. The message box's row no longer gets cut off.
+- When a bot is deleted on your computer or another device, its chat open on the iPhone now goes back to the list instead of staying blank.
+- The fallback note at the top of the model panel is now one line: the login it stands in for shows as its icon, with the reason, its reset time and Switch back, without repeating the email.
+- Tap an installed connector in Connectors & skills to see where it came from, how it signs in, its tools and its last error. A connector whose key was refused or whose sign-in ended now shows Reconnect instead of looking fine.
 ## 2.60.0
 ### zh-Hant
 - 計劃 thread 裡要你選擇的卡片，現在一律排在最下面，不會被 agent 後來寫的內容擠到上面。

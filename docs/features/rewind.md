@@ -7,7 +7,7 @@ stops a running turn, is described at the end.
 ## Scope
 
 - A bot's own chat, and the thread of a task the user may write to (their own threads and the bot's tasks: `talk`).
-- Not a group chat, a bot's chats in groups, or a read-only thread (a routine's run, another bot's request): the API
+- Not a group chat, a bot's chats in groups, or a read-only thread (a routine's run): the API
   refuses them (`api/bots.rs`, `rewind` / `rewindPoint`, a thread named by `botId` + `taskId` as for `steer`).
   A thread whose task ended has no actor running: it is started for the rewind and stopped again after
   (`work::wake` / `work::rest`), unless a message reopened the task meanwhile.
@@ -19,7 +19,9 @@ stops a running turn, is described at the end.
 1. `Cmd::Rewind` checks the message. A running turn is stopped (`cancel_turn`); the rewind waits in `rewinding` and
    runs from `next_in_queue` once the turn has ended, so nothing the ending turn writes is left behind. A second
    rewind before that replaces the first (which fails with `superseded`).
-2. `Store::rewind_entries` marks every entry of the chat from that `seq` on `removed: true, rewound: true` in one
+2. `Store::rewind_entries` marks every entry of the chat from that `seq` on, except those of an earlier `turn` (a
+   message queued while the turn before ran is stored before that turn's later steps and reply, which stay; the host's
+   turn-0 messages after a sign-in go), `removed: true, rewound: true` in one
    transaction, each with a new `rev`, and `Hub::rewind_entries` emits them under the emit lock. Clients already hide
    `removed` entries (the `unqueue` tombstone), so sync needs no new event and older apps hide them too; every host
    read of the chat (`history`, recaps, dreaming, search, Library) skips them.
@@ -64,13 +66,40 @@ bot's own folder. The confirm dialog says so in one line.
 
 - Desktop: **Rewind to here** (`clock.arrow.circlepath`) beside Reply in a user message's hover actions and in its
   right-click menu; in a thread, beside the message on hover and in its menu. `RewindDialog.tsx` asks, with **Rewind**
-  and, when offered, **Rewind with folder**. Gated on the host version (`shared/rewind.ts`, 2.57.2).
+  and, when offered, **Rewind with folder**. Shown once the host answered with a version this app works with (`store.hostSupported`); its `minHost` (2.58.1) is past 2.57.2, the first host with `rewind`.
 - iPhone / Android: **Rewind to here** in the message's long-press menu (`.contextActions` / `contextActions`), the same
   dialog (`RewindDialog.swift`, `Rewind.kt`). The composer shows a draft put back from elsewhere.
 - Terminal: pick a message (`v`) in a bot's own chat, then `z`; Enter rewinds the chat, `f` the folder too
   (`tui/app/rewind.rs`, gated on the host version; a group says it can't). Not in the terminal's thread view, which
   has no message picking to point at one of the user's messages; a thread is rewound from the desktop or a phone.
 - Analytics: `chat_rewound` from the host with `outcome`, `folder`, `removed`, `stopped`, `thread`.
+
+## Up after a Stop
+
+Right after a Stop, ↑ in the empty message box of a bot's own chat brings back the message the Stop interrupted, as
+↑ brings back a queued message ([composer](../guides/composer.md)), so it can be changed and sent again.
+
+- When: no turn runs, the chat's newest entry (by `seq`) is that Stop's "Stopped." notice (`stopReason: cancelled`),
+  and no message is queued (a queued one comes back first, as before). Anything after the notice, a new message or a
+  task's report, ends it; a turn that ended on its own never qualifies, so a message answered in full never comes
+  back. No time limit.
+- What the host does (`recallStopped`, `Actor::recall_stopped`): it finds the messages the stopped turn was given (the
+  actor's `turn_entries`, so a batch comes back whole, also one Send now moved ahead) and rewinds from the earliest
+  stored of them, down to their lowest turn, without the folder. A turn the
+  user's messages didn't start (a compaction, a routine) has none, and neither has an older Stop's notice once the
+  messages after it were taken back. The stopped message, the partial reply and tool
+  steps of that turn, the queued messages the Stop dropped (*Not sent — stopped*) and the notice leave the chat; the
+  session goes and the next message opens a new one with the recap, as any rewind. The answer is `recallQueued`'s
+  (`{text, attachments, replyTo?, pasted?}`): the words of every message taken back, oldest first and a blank line
+  apart, their files, the first one's quote and what was pasted. Otherwise `{refused: "gone"}`.
+- **What changed stays**: files the agent edited before the Stop are not put back (the folder is never touched); use
+  **Rewind with folder** for that.
+- Clients: desktop (`store.recallStopped`, `stopNotice` in `shared/recall.ts`) and the terminal chat
+  (`recalls_stopped` / `recall_stopped` in `tui/app/queue.rs`; otherwise ↑ in an empty box scrolls), both gated on a
+  2.63.0 host. Not in threads: a thread's Stop ends its task, so ↑ there only recalls queued messages. Not on the
+  iPhone or Android, which have no ↑ key.
+- Analytics: `chat_rewound` with `via: up_after_stop`, `messages` (the user's messages taken back), `draftMerged`, and
+  `reason: not_stopped` when nothing qualified.
 
 ## Double Esc
 

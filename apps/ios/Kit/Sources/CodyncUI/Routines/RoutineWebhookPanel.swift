@@ -36,7 +36,7 @@ struct RoutineWebhookPanel: View {
             }
         }
         .task(id: routineId) { await load(rotate: false) }
-        .codyncDialog("Replace the key?", isPresented: $confirmRotate,
+        .confirmation("Replace the key?", isPresented: $confirmRotate,
                       message: "Senders using the current key stop working until they get the new one.") {
             [DialogAction("Replace key", destructive: true) { Task { await load(rotate: true) } }]
         }

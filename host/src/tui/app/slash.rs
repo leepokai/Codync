@@ -143,11 +143,15 @@ impl App {
             action: SlashAction::DevServers,
         });
         let side =
-            self.bot().filter(|bot| !bot.group && crate::compat::at_least(&self.host_version, SIDE_SINCE)).map(|_| {
+            self.bot().filter(|bot| !bot.group && crate::compat::at_least(&self.host_version, SIDE_SINCE)).map(|bot| {
+                // Where no OS sandbox holds the bot's agent, the row says why (the host's words, as on every client).
+                let detail = bot.side_unavailable.clone();
                 SlashCommand {
                     name: "side".into(),
                     title: "Side question".into(),
-                    detail: "Ask one question about the chat so far, without tools or a new turn".into(),
+                    detail: detail.unwrap_or_else(|| {
+                        "Ask one question about the chat so far, read only, without a new turn".into()
+                    }),
                     action: SlashAction::Side,
                 }
             });
@@ -460,6 +464,19 @@ mod tests {
 
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    #[tokio::test]
+    async fn the_side_row_says_why_where_no_sandbox_holds_the_bot() {
+        let why = "Side questions run in the OS sandbox, which can't hold this bot's agent here: no sandbox.";
+        let mut app = app_with(&json!({"id": "b", "name": "Bot", "sideUnavailable": why}));
+        app.drafts.insert("b".into(), super::Editor::with("/side"));
+        let side = app.slash_commands().into_iter().find(|c| c.name == "side").expect("listed");
+        assert_eq!(side.detail, why, "the host's words, as on every client");
+        let mut app = app_with(&json!({"id": "b", "name": "Bot"}));
+        app.drafts.insert("b".into(), super::Editor::with("/side"));
+        let side = app.slash_commands().into_iter().find(|c| c.name == "side").expect("listed");
+        assert_eq!(side.detail, "Ask one question about the chat so far, read only, without a new turn");
     }
 
     #[tokio::test]

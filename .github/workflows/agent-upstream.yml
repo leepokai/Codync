@@ -12,7 +12,7 @@ on:
     - cron: "23 5 * * *"
   workflow_dispatch:
   pull_request:
-    paths: ["tools/agent-upstream/**", ".github/workflows/agent-upstream.yml", "host/crates/agent/**", "host/src/agent/**"]
+    paths: ["tools/agent-upstream/**", ".github/workflows/agent-upstream.yml", "host/crates/agent/**", "host/src/agent/**", "host/crates/sandbox/**", "host/src/sandbox/**", "host/src/chat/work/plan/**"]
 
 permissions:
   contents: read
@@ -32,7 +32,7 @@ jobs:
       - name: Install Rust (rust-toolchain.toml)
         working-directory: host
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
           shared-key: agent-upstream
@@ -50,7 +50,8 @@ jobs:
       # ships there, else by the install script of the host's catalog (host/crates/agent/src/backends/catalog.rs).
       - name: Install the agents' CLIs
         run: |
-          npm install -g @anthropic-ai/claude-code @openai/codex @github/copilot @earendil-works/pi-coding-agent @deepseek-ai/dsh @xai-official/grok
+          npm install -g @anthropic-ai/claude-code @openai/codex @github/copilot @earendil-works/pi-coding-agent @deepseek-ai/dsh @xai-official/grok @google/gemini-cli @qwen-code/qwen-code @kilocode/cli @moonshot-ai/kimi-code cline
+          curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | CONFIGURE=false bash
           curl -fsSL https://omp.sh/install | sh -s -- --binary
           curl -fsSL https://opencode.ai/install | bash
           curl -fsSL https://hermes-agent.nousresearch.com/install.sh -o /tmp/hermes-install.sh && bash /tmp/hermes-install.sh < /dev/null

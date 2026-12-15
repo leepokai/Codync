@@ -107,7 +107,7 @@ async fn bots_publish_update_and_the_apps_read_and_rename_artifacts() {
     host.call("send", json!({"botId": bot, "text": "update-artifact", "replyTo": card["id"]})).await;
     let update = cards(&host, bot, 2, 2).await.remove(1);
     let prompt = std::fs::read_to_string(cwd.join("last-prompt.txt")).unwrap();
-    assert!(prompt.contains(&format!("this is about your artifact \"Weekly report\" (id {id})")), "{prompt}");
+    assert!(prompt.contains(&format!("This is about your artifact \"Weekly report\" (id {id})")), "{prompt}");
     assert_eq!(update["data"]["artifact"]["id"], id, "the same artifact, not a second one");
     assert_eq!(html(&host, bot, id).await, "<h1>Weekly report</h1><p>Updated</p>");
     let artifacts = library(&host, bot).await;
@@ -206,7 +206,7 @@ async fn a_group_chat_posts_its_artifact_card_in_the_room() {
     // The viewer's message box in the group: the member's room line says which artifact it is about.
     let in_room = host.call("send", json!({"botId": group, "text": "looks good", "replyTo": card["id"]})).await;
     assert_eq!(in_room["entry"]["data"]["replyTo"]["artifact"], id, "{in_room}");
-    let about = format!("this is about your artifact \"Room report\" (id {id})");
+    let about = format!("This is about your artifact \"Room report\" (id {id})");
     let waited = tokio::time::timeout(Duration::from_secs(30), async {
         while !std::fs::read_to_string(cwd.join("last-prompt.txt")).is_ok_and(|prompt| prompt.contains(&about)) {
             tokio::time::sleep(Duration::from_millis(50)).await;
@@ -220,9 +220,9 @@ async fn a_group_chat_posts_its_artifact_card_in_the_room() {
     assert_eq!(about["entry"]["data"]["replyTo"]["text"], "Artifact: Room report", "{about}");
 }
 
-/// Another bot's request keeps the artifact in the bot's Library, with no card in either chat.
+/// Another bot's request is answered in their conversation: the artifact's card goes there, not in either bot's chat.
 #[tokio::test]
-async fn other_bots_requests_post_no_artifact_card() {
+async fn another_bots_request_posts_its_artifact_card_in_their_conversation() {
     let host = Host::start().await;
     let (cwd, bot) = artifact_bot(&host).await;
     let bot = bot.as_str();
@@ -232,15 +232,19 @@ async fn other_bots_requests_post_no_artifact_card() {
     host.call("send", json!({"botId": caller, "text": "warm up"})).await;
     tokio::time::sleep(Duration::from_millis(800)).await;
     host.call("send", json!({"botId": caller, "text": format!("DELEGATE {bot} make-artifact")})).await;
-    let answer = answer_until(&cwd, |answer| answer["published"] == true).await;
-    assert!(answer["card"].as_str().is_some_and(|card| card.starts_with("not posted")), "{answer}");
+    answer_until(&cwd, |answer| answer["published"] == true).await;
     let items = library(&host, bot).await;
     assert_eq!(items.len(), 1, "{items:?}");
-    assert!(items.iter().all(|i| i["artifact"]["entryId"].is_null()), "{items:?}");
+    let card = items[0]["artifact"]["entryId"].as_str().expect("its card");
     for chat in [bot, caller] {
         let entries = host.call("history", json!({"botId": chat})).await["entries"].as_array().unwrap().clone();
         assert!(entries.iter().all(|e| e["data"]["artifact"].is_null()), "no card in {chat}");
     }
+    let sync = common::snapshot(&host.base, &host.token).await;
+    let entries = sync["entries"].as_array().unwrap();
+    let posted = entries.iter().find(|e| e["id"] == card).expect("the card is synced");
+    let conversation = sync["bots"].as_array().unwrap().iter().find(|b| b["conversation"].is_object());
+    assert_eq!(posted["botId"], conversation.expect("their conversation")["id"]);
 }
 
 /// The fixture's answer to its first call once `ready` holds for it.

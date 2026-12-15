@@ -303,7 +303,7 @@ fn chat_of(hub: &Hub, caller: &str) -> Result<Option<String>> {
         let group = crate::chat::group::chats::answering(hub, caller);
         return group.map(|group| Some(group.id)).ok_or_else(elsewhere);
     }
-    if hub.runtime(caller).lane.is_some_and(|lane| lane.chat != caller) || hub.team.answering(caller) {
+    if hub.runtime(caller).lane.is_some_and(|lane| lane.chat != caller) {
         return Err(elsewhere());
     }
     Ok(None)
@@ -500,16 +500,13 @@ mod tests {
 
     #[test]
     fn a_follow_up_is_set_only_from_a_chat_of_the_bots_and_comes_back_there() {
-        use crate::chat::team::Turn;
         let (hub, _) = hub();
         let elsewhere = |caller: &str| kept::outcome(&chat_of(&hub, caller), "set") == "elsewhere";
         assert!(!elsewhere("bot"), "no turn running");
         hub.set_runtime("bot", |r| r.lane = Some(Lane::main("bot")));
-        hub.team.start_turn("bot", Turn::Chat(0));
+        hub.team.start_turn("bot", 0);
         assert_eq!(chat_of(&hub, "bot").ok(), Some(None), "a turn in its own chat comes back there");
-        hub.team.start_turn("bot", Turn::Request);
-        assert!(elsewhere("bot"), "answering another bot's request");
-        hub.team.start_turn("bot", Turn::Chat(0));
+        hub.team.start_turn("bot", 0);
         hub.set_runtime("bot", |r| r.lane = Some(Lane::main("room")));
         assert!(elsewhere("bot"), "its own actor in a room");
 

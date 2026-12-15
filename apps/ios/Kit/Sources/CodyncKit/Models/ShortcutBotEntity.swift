@@ -17,7 +17,7 @@ public struct ShortcutBotEntity: AppEntity {
     public func reference(in storage: SharedStore.Context) -> BotReference? {
         guard let url = URL(string: id), let ref = storage.reference(from: url),
               storage.computers.contains(where: { $0.id == ref.computerId }),
-              storage.bots.contains(where: { $0.computerId == ref.computerId && $0.bot.id == ref.botId && !$0.bot.hidden }) else { return nil }
+              storage.bots.contains(where: { $0.computerId == ref.computerId && $0.bot.id == ref.botId && !$0.bot.hidden && !$0.bot.isConversation }) else { return nil }
         return ref
     }
 }
@@ -58,7 +58,7 @@ public struct ShortcutBotQuery: EntityStringQuery {
     }
 
     private static func entity(_ snapshot: BotSnapshot, among computers: [Computer], in storage: SharedStore.Context) -> ShortcutBotEntity? {
-        guard !snapshot.bot.hidden, let computer = computers.first(where: { $0.id == snapshot.computerId }) else { return nil }
+        guard !snapshot.bot.hidden, !snapshot.bot.isConversation, let computer = computers.first(where: { $0.id == snapshot.computerId }) else { return nil }
         let ref = BotReference(accountId: storage.accountID, computerId: computer.id, botId: snapshot.bot.id)
         return ShortcutBotEntity(id: storage.botURL(ref).absoluteString, name: snapshot.bot.name, computerName: computer.name)
     }

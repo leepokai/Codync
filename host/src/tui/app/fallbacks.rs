@@ -8,7 +8,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent};
 
-use super::{App, Bot, Entry, FIELDS, Field, Form, Overlay, cycle};
+use super::{App, Bot, Entry, FIELDS, Field, Form, Overlay, Scope, cycle};
 use crate::agent::fallback::MAX_FALLBACKS;
 use crate::store::Fallback;
 
@@ -82,12 +82,15 @@ impl App {
         true
     }
 
-    /// Thread settings on: its threads start on the bot's own agent, model and fallbacks (on a custom command, which a
-    /// step can't be, on the first agent one can); off: no threads' agent or chain.
+    /// Thread settings on: its threads start on the bot's own agent, model, fallbacks, permissions, Fast mode and
+    /// summarize setting (on a custom command, which a step can't be, on the first agent one can); off: no threads'
+    /// agent or chain, and the chat's settings.
     pub(super) fn toggle_thread_settings(&mut self, f: &mut Form) {
         if f.thread_agent.take().is_some() {
             f.thread_fallbacks.clear();
-        } else if f.backend != "custom" {
+            return;
+        }
+        if f.backend != "custom" {
             let model = f.model.text.trim();
             f.thread_agent = Some(Fallback {
                 backend: f.backend.clone(),
@@ -97,10 +100,14 @@ impl App {
                 ..Fallback::default()
             });
             f.thread_fallbacks.clone_from(&f.fallbacks);
+            self.want_scoped_modes(&f.bot_id, &f.backend, f.login_profile.as_deref());
         } else if let Some(backend) = self.step_agents().into_iter().next() {
             self.want_models(&backend, None);
+            self.want_scoped_modes(&f.bot_id, &backend, None);
             f.thread_agent = Some(Fallback { backend, ..Fallback::default() });
         }
+        let same = f.agent_of(Scope::Threads).0 == f.backend;
+        f.threads = f.chat.for_threads(same);
     }
 
     /// ←/→ on Threads' agent: the next agent a step can be on, on its default login; a threads' fallback there goes.
@@ -115,6 +122,7 @@ impl App {
         let head = Fallback { backend: backend.clone(), ..Fallback::default() };
         f.thread_fallbacks = crate::agent::fallback::chain::behind_step(std::mem::take(&mut f.thread_fallbacks), &head);
         self.want_models(&backend, None);
+        self.want_scoped_modes(&f.bot_id, &backend, None);
         f.thread_agent = Some(Fallback { backend, ..Fallback::default() });
     }
 
@@ -138,6 +146,7 @@ impl App {
         let head = agent.clone();
         f.thread_fallbacks = crate::agent::fallback::chain::behind_step(std::mem::take(&mut f.thread_fallbacks), &head);
         self.want_models(&head.backend, head.login_profile.as_deref());
+        self.want_scoped_modes(&f.bot_id, &head.backend, head.login_profile.as_deref());
     }
 
     /// The step "+ add" adds, on the agent's default model: the chain's own agent on a login the chain doesn't have

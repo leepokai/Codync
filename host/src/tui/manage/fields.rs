@@ -94,6 +94,15 @@ impl App {
                     Reply::ConnectorInstalled,
                 );
             }
+            Submit::ConnectorKeys(id) => {
+                if values.is_empty() {
+                    f.saving = false;
+                    f.error = Some("Type at least one key.".into());
+                    return;
+                }
+                let body = json!({"id": id, "fields": values});
+                self.sheet("credentialUpdateConnector", body, Reply::ConnectorKeysSaved(id.clone()));
+            }
             Submit::Import => self.sheet("importConnectors", json!({"config": values["config"]}), Reply::FieldsSaved),
             Submit::Handoff(entry) => {
                 self.sheet("editHandoff", json!({"entryId": entry, "text": values["text"]}), Reply::FieldsSaved);

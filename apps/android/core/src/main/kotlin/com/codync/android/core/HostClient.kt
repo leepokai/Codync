@@ -18,6 +18,8 @@ data class Bot(
     val name: String = "",
     val kind: String = "agent",
     val members: List<String> = emptyList(),
+    /** Set on a conversation between two bots, a `group` the lists don't show; null for any other chat. */
+    val conversation: BotConversation? = null,
     val description: String = "",
     val avatarColor: String = "blue",
     val avatarShape: String = "blob",
@@ -37,6 +39,8 @@ data class Bot(
     val fastModeSupport: String = "unknown",
     val fastModeIssue: String? = null,
     val notify: Boolean? = null,
+    /** This bot's level on every device (a [NotificationLevel] wire name); null follows each device's own. */
+    val notificationLevel: String? = null,
     val connectors: List<String> = emptyList(),
     val skills: List<String> = emptyList(),
     val computer: Boolean = false,
@@ -112,12 +116,19 @@ data class Bot(
     val threadAgent: Fallback? = null,
     /** With Thread settings on, the threads' fallbacks; null from an older host (no Thread settings there). */
     val threadFallbacks: List<Fallback>? = null,
+    /** With Thread settings on, the threads' permissions (a mode id), Fast mode and summarizing; each null: the chat's
+     *  (Fast mode only on the chat's agent). */
+    val threadMode: String? = null,
+    val threadFastMode: Boolean? = null,
+    val threadCompaction: Compaction? = null,
     /** The fallback it runs on right now; null on its own agent. */
     val agentStep: AgentStep? = null,
     /** Agents of its chain resting now. */
     val resting: List<Resting> = emptyList(),
     /** The `/` commands of the agent it runs on now. Empty from an older host, and for a group. */
     val agentCommands: List<AgentCommand> = emptyList(),
+    /** Why side questions (`/side`) don't run for it on this computer (no OS sandbox holds its agent); null where they do. */
+    val sideUnavailable: String? = null,
     /** What it keeps running on the computer. Empty from an older host, and for a group. */
     val devServers: List<DevServer> = emptyList(),
     /** Its box ([WorkTask]): every live or waiting task in dispatch order, then the ones ended in the last day. Empty from a host before the box, and for a group. */

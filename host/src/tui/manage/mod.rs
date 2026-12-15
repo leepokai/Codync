@@ -5,8 +5,8 @@
 mod agent;
 mod all_work;
 mod analytics;
-mod bot_chat;
 mod computer;
+mod connector;
 mod dev_servers;
 mod fields;
 mod gear;
@@ -40,6 +40,8 @@ mod workflows;
 
 pub use all_work::{AllWork, AllWorkRow};
 pub use analytics::AnalyticsSheet;
+pub use connector::{Connection, ConnectorPage};
+pub(in crate::tui) use connector::{connection, last_error, reconnect, setup_rows, tools_title};
 pub use dev_servers::{DevServer, DevServerSummary, DevServersSheet, LogsView, summary as dev_server_summary};
 pub use fields::{handoff_fields, name_fields};
 pub use gear::{Gear, GearRow};
@@ -73,9 +75,7 @@ pub use workflows::{WorkflowAdd, WorkflowDetail, WorkflowEdit, WorkflowPage, Wor
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
 
-use std::cell::Cell;
-
-use super::app::{After, App, Editor, Entry};
+use super::app::{After, App, Editor};
 
 /// Quick reactions, as the other apps offer them.
 pub const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "🎉", "👀", "✅"];
@@ -87,9 +87,11 @@ pub enum Reply {
     DevServerLogs(String),
     Memory(String),
     MemorySaved(String),
+    /// A layer's `MEMORY.md`, for the memory sheet to show.
+    MemoryMain(String),
     /// A note the bot's memory sheet has open.
     MemoryFile(String),
-    /// One of the user's own edits to that bot's memory (`editMemoryLine`, `saveMemoryFile`, …).
+    /// One of the user's own edits to that bot's memory (`saveMemoryFile`, `deleteMemoryFile`, …).
     MemoryEdited(String),
     /// A note fetched to open in its editor.
     MemoryNote(String),
@@ -111,11 +113,6 @@ pub enum Reply {
     Mcp(String, Option<String>, u64),
     /// A routine's webhook URL and key: copied as a ready-to-run curl.
     Webhook,
-    /// A bot conversation's fetched history.
-    BotChat {
-        bot: String,
-        peer: String,
-    },
     /// A voice call's own messages, by call id.
     CallEntries(String),
     /// A thread's transcript (`threadEntries`), by thread id.
@@ -133,6 +130,10 @@ pub enum Reply {
     Skills,
     /// A skill's instructions, for the details sheet with that id.
     SkillDetails(String),
+    /// An installed connector's page (`connectorDetails`), by the connector's id and the page's check number.
+    ConnectorDetails(String, u64),
+    /// `credentialUpdateConnector` from a connector's key form (its id): saved like `FieldsSaved`, then its page checks again.
+    ConnectorKeysSaved(String),
     Auth(String),
     /// A setup terminal opened: the login profile it signs in, or whether it installs (and runs on without the screen).
     Setup {
@@ -163,6 +164,7 @@ pub enum Reply {
     },
     SignIn,
     Models(super::app::ModelKey),
+    ScopedModes(super::app::ScopedModeKey),
     Downloaded,
     /// Something changed: every open sheet loads again.
     Changed,
@@ -186,19 +188,6 @@ pub enum WorkflowReply {
     Run(String),
     Deleted,
     Versions(String),
-}
-
-/// A read-only conversation between `bot` and `peer`, scrolled from the bottom.
-pub struct BotChatSheet {
-    pub bot: String,
-    pub peer: String,
-    /// The host's history; `None` while it loads.
-    pub fetched: Option<Vec<Entry>>,
-    /// Lines up from the bottom.
-    pub scroll: usize,
-    /// Set by the last draw, for clamping the scroll and paging.
-    pub max_scroll: Cell<usize>,
-    pub page: Cell<usize>,
 }
 
 /// A bot's Library tab: its artifacts and the files shared in its chat, newest first.
@@ -327,6 +316,8 @@ pub enum Submit {
     AgentEnv(String),
     Connection(Box<super::connections::Connection>),
     Connector(Value),
+    /// New values for an installed connector's saved keys (its id), for Reconnect.
+    ConnectorKeys(String),
     Import,
     /// A handoff card's text (the card's entry id).
     Handoff(String),
@@ -506,6 +497,73 @@ impl App {
     /// Whether that model list came with Fast mode.
     pub(in crate::tui) fn has_fast_mode(&self, backend: &str, login_profile: Option<&str>) -> bool {
         self.fast_mode.contains(&Self::model_key(backend, login_profile))
+    }
+
+    /// The key a bot- or thread-scoped permission list is kept under.
+    pub(in crate::tui) fn scoped_mode_key(
+        bot_id: &str,
+        backend: &str,
+        login_profile: Option<&str>,
+    ) -> super::app::ScopedModeKey {
+        (bot_id.to_owned(), backend.to_owned(), login_profile.filter(|s| !s.is_empty()).map(str::to_owned))
+    }
+
+    /// Loads `bot_id`'s permission modes for `backend` (on `login_profile`, if any), kept apart from shared lists.
+    pub(in crate::tui) fn want_scoped_modes(&mut self, bot_id: &str, backend: &str, login_profile: Option<&str>) {
+        let key = Self::scoped_mode_key(bot_id, backend, login_profile);
+        if !bot_id.is_empty() && !backend.is_empty() && !self.scoped_modes.contains_key(&key) {
+            self.scoped_modes.insert(key.clone(), None);
+            self.sheet(
+                "agentModels",
+                json!({"backend": backend, "loginProfile": key.2, "botId": bot_id}),
+                Reply::ScopedModes(key),
+            );
+        }
+    }
+
+    /// Re-fetches `bot_id`'s permission modes when opening its settings or thread sheet so eligibility is fresh.
+    pub(in crate::tui) fn refresh_scoped_modes(&mut self, bot_id: &str, backend: &str, login_profile: Option<&str>) {
+        let key = Self::scoped_mode_key(bot_id, backend, login_profile);
+        self.scoped_modes.remove(&key);
+        self.want_scoped_modes(bot_id, backend, login_profile);
+    }
+
+    /// Drops cached scoped permission modes for `bot_id` and its threads when its state or eligibility changes.
+    pub(in crate::tui) fn invalidate_scoped_modes_for(&mut self, bot_id: &str) {
+        let mut ids: Vec<String> = vec![bot_id.to_owned()];
+        if let Some(bot) = self.bots.get(bot_id) {
+            ids.extend(bot.work.iter().filter_map(|t| t.thread.clone()));
+        }
+        self.scoped_modes.retain(|(id, ..), _| !ids.iter().any(|target| target == id));
+    }
+
+    /// Re-requests scoped permission modes for any open bot settings form or thread sheet affected by an
+    /// invalidation (`bot_id == None` refreshes all open forms/sheets, e.g., after a network or setup change).
+    pub(in crate::tui) fn refresh_open_scoped_modes(&mut self, bot_id: Option<&str>) {
+        let mut targets: Vec<(String, String, Option<String>)> = Vec::new();
+        for overlay in &self.overlays {
+            match overlay {
+                super::app::Overlay::Form(f) if bot_id.is_none_or(|id| id == f.bot_id) => {
+                    targets.push((f.bot_id.clone(), f.backend.clone(), f.login_profile.clone()));
+                    if let Some(agent) = &f.thread_agent {
+                        targets.push((f.bot_id.clone(), agent.backend.clone(), agent.login_profile.clone()));
+                    }
+                }
+                super::app::Overlay::Thread(sheet) if bot_id.is_none_or(|id| id == sheet.bot) => {
+                    if let Some(task) =
+                        self.bots.get(&sheet.bot).and_then(|b| b.work.iter().find(|t| t.id == sheet.task))
+                        && let Some(p) = self.thread_options_of(task)
+                    {
+                        let scope_id = task.thread.as_deref().unwrap_or(&sheet.bot).to_owned();
+                        targets.push((scope_id, p.agent.clone(), p.login_profile.clone()));
+                    }
+                }
+                _ => {}
+            }
+        }
+        for (scope_id, backend, login_profile) in targets {
+            self.want_scoped_modes(&scope_id, &backend, login_profile.as_deref());
+        }
     }
 
     /// Loads the models `backend` (on `login_profile`, if any) offers, once per run.

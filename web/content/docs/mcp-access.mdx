@@ -16,6 +16,8 @@ The same levels cover messaging a bot (the way a [cloud assistant](/docs/cloud-a
 
 A thread keeps the level it was started at. An app can't act on a thread that works more freely than the app is allowed to.
 
+A thread an app starts stays at the level you gave that app, even on a bot set to ask nothing: if you gave the app Ask, every request its thread makes comes to you as an approval. The bot's own chat and its other threads can't do the work for it at a higher level either: the thread can't ask the chat, write to the bot's memory or have another thread act for it, and what it finishes stays in the thread.
+
 ## Set it up on the desktop
 
 Open **Computers**, then **MCP access** under the computer, for the apps you gave a token. Coding agents on this computer that use Codync's MCP server without a token (**Sessions on this computer**, Auto at first; any program you run can act as one, so lower it if that matters to you) and **Cloud assistants** are on the **Network** page's access rules.

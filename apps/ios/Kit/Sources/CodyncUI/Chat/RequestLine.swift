@@ -46,7 +46,9 @@ enum Request {
         guard e.kind == "permission", let status = e.data.status, status != "pending" else { return nil }
         let chosen = e.data.options?.first { $0.optionId == e.data.selected }
         let name = nativeName(chosen)
-        return "\(status):\(chosen?.kind ?? "")\(name.isEmpty ? "" : ":\(name)")"
+        // A card asked again after a restart reads unlike a plainly expired one, so the two don't fold together.
+        let again = e.data.askedAgain == true ? ":again" : ""
+        return "\(status)\(again):\(chosen?.kind ?? "")\(name.isEmpty ? "" : ":\(name)")"
     }
 
     /// The agent's own name for an option, trimmed; empty when it sent none.
@@ -83,7 +85,7 @@ enum Request {
             default: L10n.tr("Answered")
             }
         case "cancelled": return L10n.tr("Cancelled")
-        default: return L10n.tr("Expired — the agent moved on")
+        default: return d.askedAgain == true ? L10n.tr("Asked again below") : L10n.tr("Expired — the agent moved on")
         }
     }
 

@@ -22,6 +22,7 @@ mod link_failure;
 mod observe;
 mod refused;
 pub mod reported;
+mod sandbox;
 mod session;
 mod side;
 mod turns;
@@ -31,23 +32,28 @@ pub use dream::{
     refusal as memory_refusal,
 };
 pub use event::Event;
+#[cfg(unix)]
+pub use lifecycle::screen_peer_refused;
 pub use lifecycle::{
-    DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, cloud_keeper_checked,
-    cloud_sleep_asked, device_paired, discovery_failed, handshake_failed, host_started, join_from_phone_answered,
-    login_path_checked, phone_connected, push_trimmed, remote_screen_finished,
+    DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, alert_pushed, alert_skipped,
+    cloud_keeper_checked, cloud_sleep_asked, computer_refused, device_paired, discovery_failed, handshake_failed,
+    host_started, join_from_phone_answered, login_path_checked, login_typed, phone_connected, push_trimmed,
+    remote_screen_finished,
 };
 pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
 pub use refused::{Refused, category};
 pub use reported::track;
-pub use side::{SideEnd, side_answered, side_asked};
+pub use sandbox::{sandbox_failed, sandbox_lock_restored, sandbox_started};
+pub use side::{SideCard, SideEnd, SideUnavailable, side_answered, side_asked, side_card, side_unavailable};
 pub use turns::{
-    Carried, CompactBy, CompactionFailure, IdleStop, IdleTimer, NetworkWait, Recall, Resend, Retired, Returned, Steer,
-    StepKind, TurnEnd, TurnOutcome, TurnSource, agent_command_sent, agent_fell_back, agent_retired, agent_returned,
-    agent_server_started, agent_skills_remarked, agent_switched_by_user, chat_model_picked, context_compacted,
-    context_compaction_failed, fallback_flapped, handoff_carried, memory_notice, message_steered, model_fell_back,
-    network_wait, opencode_logins_imported, plugin_skills_checked, queued_message_recalled, resend, skill_command_sent,
-    stop_forced, thread_phase_invalid, turn_finished,
+    Carried, CompactBy, CompactionFailure, ConversationStart, IdleStop, IdleTimer, Missed, NetworkWait, Recall, Resend,
+    Retired, Returned, Steer, StepKind, TurboLaunch, TurboTurn, TurnEnd, TurnOutcome, TurnSource, agent_command_sent,
+    agent_fell_back, agent_idle_held, agent_retired, agent_returned, agent_server_started, agent_skills_remarked,
+    agent_switched_by_user, chat_model_picked, context_compacted, context_compaction_failed,
+    conversation_session_started, fallback_flapped, fallback_missed, handoff_carried, memory_notice, message_steered,
+    model_fell_back, network_wait, opencode_logins_imported, plugin_skills_checked, queued_message_recalled, resend,
+    skill_command_sent, stop_forced, thread_phase_invalid, turbo_launch, turn_finished,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";
@@ -103,11 +109,56 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
     capture(hub, Event::NetworkFailed, Map::from_iter([("stage".into(), stage.into())]));
 }
 
+/// What became of a message the user queued behind a turn as the last host stopped (`queued_message_restored`).
+#[derive(Clone, Copy, Debug)]
+pub enum QueuedRestore {
+    /// Handed to its bot's actor, in its place in the queue.
+    Sent,
+    /// Its chat is gone (a deleted bot, a group) or its actor doesn't run: marked failed.
+    NoBot,
+    /// A thread whose task ended since: nothing to answer it in, marked failed.
+    TaskEnded,
+}
+
+/// Reports what became of a message queued as the last host stopped; never its text.
+pub fn queued_message_restored(hub: &Hub, outcome: QueuedRestore) {
+    let (outcome, reason) = match outcome {
+        QueuedRestore::Sent => ("sent", None),
+        QueuedRestore::NoBot => ("failed", Some("no_bot")),
+        QueuedRestore::TaskEnded => ("failed", Some("task_ended")),
+    };
+    let mut p = Map::from_iter([("outcome".into(), outcome.into())]);
+    if let Some(reason) = reason {
+        p.insert("reason".into(), reason.into());
+    }
+    capture(hub, Event::QueuedMessageRestored, p);
+}
+
+/// A card the agent's own request raised (`card_asked_again`'s `kind`).
+#[derive(Clone, Copy, Debug)]
+pub enum CardKind {
+    /// Its `session/request_permission`.
+    Permission,
+    /// Its question (an elicitation).
+    Question,
+}
+
+/// Reports a card marked asked again after a host restart; never its text.
+pub fn card_asked_again(hub: &Hub, kind: CardKind) {
+    let kind = match kind {
+        CardKind::Permission => "permission",
+        CardKind::Question => "question",
+    };
+    capture(hub, Event::CardAskedAgain, Map::from_iter([("kind".into(), kind.into())]));
+}
+
 /// Where a bot's mode didn't reach one of its sessions (`approvals_sync_failed`'s `stage`).
 #[derive(Clone, Copy, Debug)]
 pub enum ApprovalsStage {
-    /// At host start a thread wasn't approved as its bot is (a change the last process didn't pass on); fixed then.
-    Stale,
+    /// At host start a thread wasn't approved as its bot is (a change the last process didn't pass on); fixed then,
+    /// before its actor starts. `freer`: the stale row's mode asked nothing while its bot's asks, the case that would
+    /// matter were a thread ever to run from a stale row.
+    Stale { freer: bool },
     /// A change of the bot's couldn't be saved to its threads.
     Save,
     /// A running turn's agent didn't switch to the new mode; it is switched again before its next turn.
@@ -115,17 +166,26 @@ pub enum ApprovalsStage {
     /// A bot's stored mode was an agent's that its new agent lacks, and it was rewritten to the stand-in it runs in, so
     /// every client shows the mode in effect.
     StandIn,
+    /// A session taken over from the last host came without its modes (a host older than the fix that keeps them),
+    /// so the bot's mode was asked for as it is rather than refused.
+    Unread,
 }
 
 /// Reports a bot's mode that didn't reach one of its sessions; never a name or the error's text.
 pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
+    let mut p = Map::new();
     let stage = match stage {
-        ApprovalsStage::Stale => "stale",
+        ApprovalsStage::Stale { freer } => {
+            p.insert("freer".into(), freer.into());
+            "stale"
+        }
         ApprovalsStage::Save => "save",
         ApprovalsStage::Switch => "switch",
         ApprovalsStage::StandIn => "stand_in",
+        ApprovalsStage::Unread => "unread",
     };
-    capture(hub, Event::ApprovalsSyncFailed, Map::from_iter([("stage".into(), stage.into())]));
+    p.insert("stage".into(), stage.into());
+    capture(hub, Event::ApprovalsSyncFailed, p);
 }
 
 /// Reports how one of Codync's own actions was approved, with whether the bot's mode asks nothing (`free`): a card
@@ -354,6 +414,19 @@ impl Analytics {
         *self.enabled.locked() = on;
         Ok(())
     }
+
+    /// Drains queued analytics events in tests without spawning the flush worker.
+    #[cfg(test)]
+    pub(crate) fn take_events(&self) -> Vec<Value> {
+        let mut rx = self.rx.locked().take().expect("analytics queue unread");
+        let mut events = Vec::new();
+        while let Ok(msg) = rx.try_recv() {
+            if let Msg::Event(event) = msg {
+                events.push(event);
+            }
+        }
+        events
+    }
 }
 
 /// Saves the owner's choice; a host that isn't running reads it when it starts (`Analytics::load`).
@@ -379,9 +452,38 @@ fn platform_of(hub: &Hub, key: &str) -> &'static str {
 /// Queues one event unless the owner turned analytics off. Signed in to a Codync account,
 /// events are linked to that account; otherwise to this install's random id. Both get a
 /// person profile.
-pub fn capture(hub: &Hub, event: Event, mut properties: Map<String, Value>) {
+pub fn capture(hub: &Hub, event: Event, properties: Map<String, Value>) {
+    if let Some(pending) = prepare(hub, event, properties) {
+        pending.send();
+    }
+}
+
+/// An event built now (its timestamp and identity) but sent only once its outcome is known, from a task that has
+/// no `Hub`: `send` it when the thing happened, drop it when it didn't.
+pub struct Pending {
+    tx: mpsc::UnboundedSender<Msg>,
+    event: Value,
+}
+
+impl Pending {
+    pub fn send(self) {
+        let _ = self.tx.send(Msg::Event(self.event));
+    }
+}
+
+#[cfg(test)]
+impl Pending {
+    /// A pending event and a check that reports whether it was sent.
+    pub fn probe() -> (Self, impl FnMut() -> bool) {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        (Self { tx, event: Value::Null }, move || rx.try_recv().is_ok())
+    }
+}
+
+/// `capture`, held back: `None` when the owner turned analytics off.
+pub fn prepare(hub: &Hub, event: Event, mut properties: Map<String, Value>) -> Option<Pending> {
     if !hub.analytics.state() {
-        return;
+        return None;
     }
     let account = hub.cloud.status().owner.map(|o| o.user_id);
     if let Some(user) = &account
@@ -395,10 +497,15 @@ pub fn capture(hub: &Hub, event: Event, mut properties: Map<String, Value>) {
         }
     }
     properties.insert("$process_person_profile".into(), true.into());
-    queue(hub, event.name(), account.as_deref().unwrap_or(&hub.host_id), properties);
+    let event = event_json(hub, event.name(), account.as_deref().unwrap_or(&hub.host_id), properties);
+    Some(Pending { tx: hub.analytics.tx.clone(), event })
 }
 
-fn queue(hub: &Hub, event: &str, distinct_id: &str, mut properties: Map<String, Value>) {
+fn queue(hub: &Hub, event: &str, distinct_id: &str, properties: Map<String, Value>) {
+    let _ = hub.analytics.tx.send(Msg::Event(event_json(hub, event, distinct_id, properties)));
+}
+
+fn event_json(hub: &Hub, event: &str, distinct_id: &str, mut properties: Map<String, Value>) -> Value {
     properties.extend([
         ("$lib".into(), "codync-host".into()),
         ("app_version".into(), env!("CARGO_PKG_VERSION").into()),
@@ -409,14 +516,14 @@ fn queue(hub: &Hub, event: &str, distinct_id: &str, mut properties: Map<String, 
         ("computer".into(), computer_tag(&hub.identity.computer_id()).into()),
         ("$session_id".into(), hub.analytics.session.locked().id(SystemTime::now()).to_string().into()),
     ]);
-    let _ = hub.analytics.tx.send(Msg::Event(json!({
+    json!({
         "event": event,
         "distinct_id": distinct_id,
         // When it happened, not when its batch left; the uuid makes a resent batch count once.
         "timestamp": chrono::Utc::now().to_rfc3339(),
         "uuid": uuid::Uuid::new_v4().to_string(),
         "properties": properties,
-    })));
+    })
 }
 
 /// A computer's analytics key: a hash of its id, so a phone's `computer_paired` joins the

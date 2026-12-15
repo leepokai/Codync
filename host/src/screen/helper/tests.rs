@@ -227,3 +227,51 @@ fn a_helper_that_keeps_exiting_is_retried_less_often_and_reported_once_per_strea
     assert!(!restarts.exited(quick));
     assert!(restarts.exited(quick), "a new streak is reported again");
 }
+
+type Reports = Arc<Mutex<Vec<(PeerSide, crate::screen::peer::Refusal, u64)>>>;
+
+/// A screen whose refusal reports land in the returned list instead of analytics.
+fn screen_recording_refusals() -> (Arc<Screen>, Reports) {
+    let screen = screen();
+    let reports = Reports::default();
+    let sink = reports.clone();
+    let set = screen.on_refused.set(Box::new(move |side, reason, count| sink.locked().push((side, reason, count))));
+    assert!(set.is_ok());
+    (screen, reports)
+}
+
+/// A process that keeps knocking on `screen.sock` is reported once, then as one count per interval.
+#[test]
+fn a_peer_refused_over_and_over_is_reported_once_per_interval() {
+    use crate::screen::peer::Refusal;
+    let (screen, reports) = screen_recording_refusals();
+    for _ in 0..50 {
+        screen.refused(Refusal::NotOurs);
+    }
+    assert_eq!(*reports.locked(), [(PeerSide::Host, Refusal::NotOurs, 1)]);
+    // Another reason is its own report.
+    screen.refused(Refusal::Unidentified);
+    assert_eq!(reports.locked().len(), 2);
+
+    let long_ago = Instant::now().checked_sub(REFUSAL_REPORT_EVERY).unwrap();
+    screen.refusals.locked().get_mut(&Refusal::NotOurs).unwrap().reported = Some(long_ago);
+    screen.refused(Refusal::NotOurs);
+    assert_eq!(reports.locked().last(), Some(&(PeerSide::Host, Refusal::NotOurs, 50)));
+}
+
+/// The hosts a helper refused before reaching this one arrive in its `refused` notification.
+#[tokio::test]
+async fn a_helpers_refused_hosts_are_reported() {
+    use crate::screen::peer::Refusal;
+    let (screen, reports) = screen_recording_refusals();
+    let mut peer = connect_helper(&screen, &json!({"capture": true})).await;
+    let refused = json!({"jsonrpc": "2.0", "method": "refused", "params": {"reason": "wrong_signature", "count": 4}});
+    peer.write_all(format!("{refused}\n").as_bytes()).await.unwrap();
+    for _ in 0..50 {
+        if !reports.locked().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(*reports.locked(), [(PeerSide::Helper, Refusal::WrongSignature, 4)]);
+}

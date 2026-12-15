@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { fill } from '@shared/fill'
 import { canRecall } from '@shared/recall'
 import type { Entry } from '@shared/models'
 import { isLive, threadEntries, type WorkTask } from '@shared/work'
@@ -57,6 +58,24 @@ export function ThreadReadFailed({ error, retry }: { error: string | null; retry
 /** What the host told the thread (its task and brief), folded under one line. */
 export function Told({ entry }: { entry: Entry }) {
   return <Folded label="What it was told" text={entry.data.text ?? ''} />
+}
+
+/** What the thread was told later (a new brief, another thread's message, which says whose it is above its words):
+ * a quote, not something the user typed. */
+export function ToldQuote({ entry }: { entry: Entry }) {
+  const tr = useTr()
+  const from = entry.data.fromThread
+  return (
+    <VStack align="stretch" gap={4} className="chat-row group-start">
+      {from ? (
+        <HStack gap={4}>
+          <Icon name="arrow.turn.down.right" size={11} />
+          <Text size="caption" tone="tertiary">{fill(tr('From thread {name}'), { name: from.title })}</Text>
+        </HStack>
+      ) : null}
+      <Text as="div" size="footnote" tone="secondary" className="selectable work-thread-quote">{entry.data.text ?? ''}</Text>
+    </VStack>
+  )
 }
 
 /** Text the thread started with but nobody typed to it here, folded under `label` (a phrase to look up). */

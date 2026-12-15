@@ -14,6 +14,7 @@ mod encoding;
 mod input;
 mod link;
 mod negotiation;
+mod peer;
 mod portal;
 mod portal_input;
 mod sessions;
@@ -26,6 +27,7 @@ use anyhow::{Context, Result, anyhow};
 use backend::{Backend, Display};
 use input::{Event, Press};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, PoisonError};
@@ -75,11 +77,35 @@ async fn main() -> Result<()> {
     gst::init().context("starting GStreamer")?;
     // Starting the helper must not display a system dialog. Setup explicitly opens a session.
     let backend = Arc::new(Mutex::new(None));
+    // The host that started us: the only one we talk to (`peer.rs`).
+    let host = std::os::unix::process::parent_id();
+    let mut refused: HashMap<peer::Refusal, u64> = HashMap::new();
+    let mut logged = peer::RefusalLog::default();
     loop {
+        if std::os::unix::process::parent_id() != host {
+            tracing::info!("codync-host that started us is gone; quitting");
+            return Ok(());
+        }
         match UnixStream::connect(data_dir().join("screen.sock")).await {
             Ok(sock) => {
+                if let Err(reason) = peer::check_host(&sock, host) {
+                    let count = refused.entry(reason).or_default();
+                    *count += 1;
+                    if logged.should_log(reason, std::time::Instant::now()) {
+                        tracing::warn!(
+                            reason = reason.name(),
+                            count = *count,
+                            "refused a process on screen.sock that isn't our codync-host"
+                        );
+                    }
+                    drop(sock);
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    continue;
+                }
                 tracing::info!("connected to codync-host");
-                if let Err(error) = serve(sock, &backend).await {
+                // A refusal after this host is the start of a new streak: log it at once.
+                logged = peer::RefusalLog::default();
+                if let Err(error) = serve(sock, &backend, std::mem::take(&mut refused)).await {
                     tracing::warn!(error = format!("{error:#}"), "host link ended");
                 }
             }
@@ -89,7 +115,11 @@ async fn main() -> Result<()> {
     }
 }
 
-async fn serve(sock: UnixStream, backend: &Arc<Mutex<Option<Backend>>>) -> Result<()> {
+async fn serve(
+    sock: UnixStream,
+    backend: &Arc<Mutex<Option<Backend>>>,
+    refused: HashMap<peer::Refusal, u64>,
+) -> Result<()> {
     let (out, outbox) = mpsc::unbounded_channel::<Value>();
     let helper = Arc::new(Helper {
         backend: backend.clone(),
@@ -100,6 +130,9 @@ async fn serve(sock: UnixStream, backend: &Arc<Mutex<Option<Backend>>>) -> Resul
         out: out.clone(),
         rt: tokio::runtime::Handle::current(),
     });
+    for (reason, count) in refused {
+        let _ = helper.notify("refused", json!({"reason": reason.name(), "count": count}));
+    }
     helper.send_status().await;
     let watched = helper.clone();
     let status_task = tokio::spawn(async move {
@@ -192,7 +225,6 @@ async fn handle(h: &Arc<Helper>, method: &str, p: &Value) -> Result<Value> {
             json!({})
         }
         "uiTree" => a11y::frontmost(&display()?).await?,
-        "focusedField" => a11y::focused_field().await?,
         "openApp" => {
             input::open_app(
                 &backend,

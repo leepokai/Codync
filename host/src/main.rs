@@ -5,6 +5,7 @@ mod agent;
 mod analytics;
 mod analytics_cli;
 mod api;
+mod ask;
 mod background;
 mod chat;
 mod cloud_cli;
@@ -27,6 +28,7 @@ mod pair_cli;
 mod prompt;
 mod remote;
 mod routines;
+mod sandbox;
 mod screen;
 mod send_cli;
 mod service;
@@ -410,6 +412,11 @@ fn main() -> Result<()> {
     if std::env::args_os().nth(1).is_some_and(|arg| arg == workflows::SCRIPT_WORKER_ARG) {
         return workflows::script_worker();
     }
+    // `sandbox-run <policy> -- <program…>`, which the host puts in front of a sandboxed agent's command line: it
+    // becomes the program, so it runs before any runtime threads exist.
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == sandbox::RUN_ARG) {
+        sandbox::run_args(&std::env::args_os().skip(2).collect::<Vec<_>>());
+    }
     host_main()
 }
 
@@ -614,6 +621,7 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     agent::shim::enable(&hub).await;
     // Before any actor starts, as each takes its own.
     hub.adoptions.restore(&hub).await;
+    agent::bypass_to_turbo::run(&hub).await;
     hub.start()?;
     network::start(&hub).await;
     analytics::host_started(&hub, service::started_by_service(), bind.is_loopback());

@@ -31,7 +31,7 @@ mod acp_read;
 mod command;
 mod reading;
 
-pub use reading::{Outcome, Stage, busy};
+pub use reading::{Outcome, Stage, busy, profile_key};
 
 use crate::acp::{Acp, Incoming};
 use futures::future::BoxFuture;

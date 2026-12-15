@@ -58,13 +58,21 @@ test('a click on the voice note plays or pauses it; only its bar seeks', async (
     const play = player.getByTitle('Play')
     const pause = player.getByTitle('Pause')
     await expect(player).toBeVisible()
-    // The play button plays; a click on the player's clock pauses.
+    const bar = player.locator('input.file-card-progress')
+    const elapsed = async () => Number(await bar.inputValue())
+    // The play button plays and the playhead moves (the button alone turns before any sound does, and a CI runner
+    // has no sound device); a click on the player's clock pauses, and the playhead stays where it stopped.
     await play.click()
     await expect(pause).toBeVisible()
+    await expect.poll(elapsed, { intervals: [100] }).toBeGreaterThan(0)
     await player.locator('.file-card-detail').click()
     await expect(play).toBeVisible()
+    const stopped = await elapsed()
+    expect(stopped).toBeGreaterThan(0)
+    // eslint-disable-next-line no-restricted-syntax -- checks that the playhead does NOT move in this time
+    await page.waitForTimeout(600)
+    expect(await elapsed()).toBe(stopped)
     // Beside the bar, above its 12 px box, the click still plays rather than seeking.
-    const bar = player.locator('input.file-card-progress')
     const box = (await bar.boundingBox())!
     const playerBox = (await player.boundingBox())!
     await page.mouse.click(box.x + box.width * 0.75, playerBox.y + 1)
@@ -72,9 +80,9 @@ test('a click on the voice note plays or pauses it; only its bar seeks', async (
     await pause.click()
     await expect(play).toBeVisible()
     // On the bar itself, a click moves the playhead and leaves the note paused.
-    const before = Number(await bar.inputValue())
+    const before = await elapsed()
     await bar.click({ position: { x: box.width * 0.75, y: box.height / 2 } })
-    await expect.poll(async () => Number(await bar.inputValue())).toBeGreaterThan(before + 1)
+    await expect.poll(elapsed).toBeGreaterThan(before + 1)
     await expect(play).toBeVisible()
   } finally {
     if (botId) await api(page, 'deleteBot', { botId })

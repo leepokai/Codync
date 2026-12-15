@@ -1,12 +1,13 @@
 """ACP fixture using the real built-in stdio chat MCP, including resumed sessions. `share-image` shares a real PNG."""
 import json
 import os
-import re
 import subprocess
 import struct
 import sys
 import zlib
 from pathlib import Path
+
+from prompt_tags import check, first
 
 sessions = {}
 
@@ -37,8 +38,8 @@ def prompt(message):
         assert any(tool['name'] == 'send_file' for tool in tools)
         text = params['prompt'][0]['text']
         # Quotes the message it answers, by the id that leads it in the bot's own chat, or its room line (`reply_to`).
-        asked = re.search(r'^\[Codync: message ([^\]]+)\]$', text, re.M) or re.search(r'^\[([0-9a-f-]{36})\] User: ', text, re.M)
-        quote = {'reply_to': asked.group(1)} if asked else {}
+        asked = first(check(text), 'user_message') or first(text, 'room_message', **{'from': 'user'})
+        quote = {'reply_to': asked.get('id')} if asked else {}
         results = []
         if 'share-image' in text:
             Path(session['cwd'], 'chart.png').write_bytes(png(400, 300))

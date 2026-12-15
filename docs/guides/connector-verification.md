@@ -100,6 +100,13 @@ not a released-build certification.
 - With `--network`, resolve Context7 through the live MCP Registry, install its
   registry-selected pinned npm package, and verify MCP initialization/tool listing.
 
+Not covered by the script yet: a key-header remote connector whose server answers 401 showing
+`needsReconnect`, and `connectorDetails` (the installed connector page). Unit tests cover them:
+`host/src/mcp/remote_health_tests.rs` (the bridge reports a refused key once and a working one clears it),
+`host/src/api/connector_credentials_tests.rs` (Reconnect shows until a new key is saved),
+`host/src/market/details.rs` (a page never carries a saved value) and `host/src/market/health.rs`
+([connection health](../features/connector-credentials.md#connection-health)).
+
 ## Limits and known gaps
 
 This checks the shared host API and MCP execution paths. It does not drive the

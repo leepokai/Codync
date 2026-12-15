@@ -21,6 +21,12 @@ test('only a settled approval has an ending, and the answer is part of it', () =
   assert.notEqual(settledAs(entry('answered', 'a')), settledAs(entry('answered', 'r')))
 })
 
+test('a card asked again after a restart does not fold with a plainly expired one', () => {
+  const expired = (askedAgain?: boolean) => ({ kind: 'permission', data: { status: 'expired', askedAgain } }) as unknown as Entry
+  assert.notEqual(settledAs(expired(true)), settledAs(expired()))
+  assert.equal(settledAs(expired(true)), settledAs(expired(true)))
+})
+
 test('a request of no kind takes its symbol from its verb', () => {
   assert.equal(requestIcon('execute', '`date`'), 'terminal')
   assert.equal(requestIcon('other', 'memory-search_history: search_history'), 'magnifyingglass')
@@ -59,6 +65,8 @@ test('an approval option reads as the agent named it; a blank name falls back to
   assert.equal(permissionOutcomeLabel('answered', 'never', options, tr), '«Never allowed»')
   assert.equal(permissionOutcomeLabel('answered', 'gone', options, tr), '«Answered»')
   assert.equal(permissionOutcomeLabel('cancelled', undefined, options, tr), '«Cancelled»')
+  assert.equal(permissionOutcomeLabel('expired', undefined, options, tr), '«Expired»')
+  assert.equal(permissionOutcomeLabel('expired', undefined, options, tr, true), '«Asked again below»', 'asked again after a restart')
 
   const missing = [{ optionId: 'a1', name: null, kind: 'allow_once' }] as unknown as typeof options
   assert.equal(permissionOptionLabel(missing[0], tr), '«Allow once»')

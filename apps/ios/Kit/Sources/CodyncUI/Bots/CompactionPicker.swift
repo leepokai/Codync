@@ -21,7 +21,7 @@ struct CompactionPicker: View {
         .accessibilityValue(label)
         .accessibilityHint(L10n.tr(Self.explanation))
         .help(Text(verbatim: "\(L10n.tr("Summarize long chats")): \(label)\n\(L10n.tr(Self.explanation))"))
-        .codyncDialog("Custom size", isPresented: $typing, message: "Thousands of tokens, rounded to 10K, up to what the model holds.",
+        .textPrompt("Custom size", isPresented: $typing, message: "Thousands of tokens, rounded to 10K, up to what the model holds.",
                       field: DialogField(range.map { "\($0.min / 1000)–\($0.max / 1000)" } ?? "", text: $typed, keyboard: .numbersAndPunctuation)) {
             let tokens = TokenRange.typed(typed)
             return [DialogAction("Save", enabled: tokens != nil) {

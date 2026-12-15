@@ -34,6 +34,13 @@ struct SlashCommand: Identifiable, Equatable {
     }
 }
 
+/// A piece of a sent message's text (`SlashCommands.sentPieces`): its words, or a command word drawn as its capsule,
+/// showing `label`, starting at character `start`.
+enum SentPiece: Equatable {
+    case text(String)
+    case capsule(SlashCommand, label: String, start: Int)
+}
+
 extension AgentCommand.Source {
     /// The symbol an agent's command of this source shows; none for the agent's own commands and skills, which show its
     /// logo (docs/design/visual-language.md, "Slash commands").
@@ -92,12 +99,11 @@ enum SlashCommands {
 
     /// Built-in commands, then the skills the bot has on (a group's: any member's), whose name or
     /// title holds `query`, then a bot's agent's own commands whose name holds it. `members` are a group's bots;
-    /// `hostVersion` is the computer's host's; `plans`, whether it opens plan threads (`hello.planThreads`).
-    /// Mid-text (`place`), only the skills (the agent's own among them), and none on a host that reads a skill only at a
-    /// message's start. `inThread`: a task's thread, where Codync's own commands (`/side`, `/new`, `/plan`, the bot's own
+    /// `plans`: whether the computer opens plan threads (`hello.planThreads`).
+    /// Mid-text (`place`), only the skills (the agent's own among them). `inThread`: a task's thread, where Codync's own commands (`/side`, `/new`, `/plan`, the bot's own
     /// chat's) don't run, so only the skills and the agent's commands are there (the desktop's `chatCommands`).
     static func list(for bot: Bot?, members: [Bot] = [], query: String, place: SlashTrigger.Place = .wholeDraft,
-                     skills: [InstalledSkill], hostVersion: String? = nil, plans: Bool = false, inThread: Bool = false) -> [SlashCommand] {
+                     skills: [InstalledSkill], plans: Bool = false, inThread: Bool = false) -> [SlashCommand] {
         guard let bot else { return [] }
         let owners = bot.isGroup ? members : [bot]
         let own = skills.filter { skill in owners.contains { $0.skills.contains(skill.id) } }.map {
@@ -113,9 +119,9 @@ enum SlashCommands {
                          logo: $0.source.symbol == nil ? bot.runningAgent : nil)
         }).filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
         if place == .midText {
-            return readsMidText(hostVersion) ? own.filter(matches) + agent.filter(\.isSkill) : []
+            return own.filter(matches) + agent.filter(\.isSkill)
         }
-        return ((inThread ? [] : builtIn(bot, hostVersion: hostVersion, plans: plans)) + own).filter(matches) + agent
+        return ((inThread ? [] : builtIn(bot, plans: plans)) + own).filter(matches) + agent
     }
 
     /// The list in runs by where each command comes from: Codync (`agent` nil), or the agent that lists it.
@@ -131,33 +137,53 @@ enum SlashCommands {
     }
 
     /// A draft that is just a built-in command (`/new`): sending it runs the command.
-    static func builtIn(for bot: Bot?, draft: String, hostVersion: String? = nil, plans: Bool = false) -> SlashCommand? {
+    static func builtIn(for bot: Bot?, draft: String, plans: Bool = false) -> SlashCommand? {
         guard let bot, let name = query(draft.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
-        return builtIn(bot, hostVersion: hostVersion, plans: plans).first { $0.name == name }
+        return builtIn(bot, plans: plans).first { $0.name == name }
     }
 
-    /// `/<name> rest` (or just `/<name>`) for one of `commands`: drawn as one capsule leading a sent bubble, while the
-    /// text itself stays as typed.
-    static func leading(_ text: String, commands: [SlashCommand]) -> (command: SlashCommand, rest: String)? {
-        guard text.hasPrefix("/") else { return nil }
-        let body = text.dropFirst()
-        let name = body.prefix { !$0.isWhitespace }
-        let after = body[name.endIndex...]
-        guard !name.isEmpty, after.isEmpty || after.hasPrefix(" "),
-              let command = commands.first(where: { $0.name == name }) else { return nil }
-        return (command, String(after.dropFirst()))
+    /// A sent message's text as its bubble draws it, in one run so the words wrap under a leading capsule: the words, and
+    /// each command word of `marks` (`capsuleWords`) as its capsule with what it shows, the title leading the text and the
+    /// name later on (desktop `sentPieces`). A title's spaces don't break, so a line never ends inside the capsule.
+    static func sentPieces(_ text: String, marks: [Range<Int>], commands: [SlashCommand]) -> [SentPiece] {
+        let chars = Array(text)
+        var pieces: [SentPiece] = [], done = 0
+        for mark in marks {
+            let name = String(chars[mark].dropFirst())
+            guard let command = commands.first(where: { $0.name == name }) else { continue }
+            if done < mark.lowerBound { pieces.append(.text(String(chars[done..<mark.lowerBound]))) }
+            let label = mark.lowerBound == 0 ? command.title.replacingOccurrences(of: " ", with: "\u{00A0}") : name
+            pieces.append(.capsule(command, label: label, start: mark.lowerBound))
+            done = mark.upperBound
+        }
+        if done < chars.count { pieces.append(.text(String(chars[done...]))) }
+        return pieces
     }
 
     /// Backspace at the end of a word drawn as a capsule (`capsuleWords`) takes the whole word, as the desktop's capsule
-    /// goes: `new` is `old` less that word's last character. The text without the word, and where the caret goes (in
-    /// characters).
-    static func wholeCommandDeleted(old: String, new: String, commands: [SlashCommand], later: Bool) -> (text: String, caret: Int)? {
+    /// goes: `new` is `old` less one run of characters that takes that word's last character but not its start. Two
+    /// backspaces the field reports as one change (a busy main thread, a hardware keyboard's quick presses: the capsule's
+    /// space and its end) count too. `caret` is where the field put the caret after the change (in characters of `new`):
+    /// the text alone can't tell which run went (`/pdf f` less `f ` or less ` f`, `/pdf /pdf` less either word), so the run
+    /// must start there; nil (no caret known) takes the first run that fits. The text without the word or that run, and
+    /// where the caret goes (in characters).
+    static func wholeCommandDeleted(old: String, new: String, caret: Int?, commands: [SlashCommand], later: Bool) -> (text: String, caret: Int)? {
         let before = Array(old), after = Array(new)
-        guard after.count == before.count - 1 else { return nil }
-        let cut = zip(before, after).enumerated().first { $1.0 != $1.1 }?.offset ?? after.count
-        guard Array(before[..<cut] + before[(cut + 1)...]) == after,
-              let word = capsuleWords(old, commands: commands, later: later).first(where: { $0.upperBound - 1 == cut }) else { return nil }
-        return (String(before[..<word.lowerBound] + before[word.upperBound...]), word.lowerBound)
+        let count = before.count - after.count
+        guard count > 0 else { return nil }
+        // Where the run may start: from the end both share back to their first difference (`/pdf foo` less `f ` or
+        // less ` f` both read `/pdfoo`), so a run that ends a capsule is found even when it isn't the leftmost one.
+        let first = zip(before, after).prefix { $0 == $1 }.count
+        let last = after.count - zip(before.reversed(), after.reversed()).prefix { $0 == $1 }.count
+        guard last <= first else { return nil }
+        for word in capsuleWords(old, commands: commands, later: later) {
+            let earliest = max(last, word.lowerBound + 1, word.upperBound - count)
+            let cut = caret ?? earliest
+            if earliest <= cut, cut <= min(first, word.upperBound - 1) {
+                return (String(before[..<word.lowerBound] + after[cut...]), word.lowerBound)
+            }
+        }
+        return nil
     }
 
     /// The `/<name>` words of `text` drawn as capsules, as character offsets (the desktop's `draftPieces`, the host's
@@ -189,7 +215,7 @@ enum SlashCommands {
     @MainActor static func all(for botId: String, in model: BotStore, inThread: Bool = false) -> [SlashCommand] {
         let bot = model.bots[botId]
         return list(for: bot, members: bot.map(model.members(of:)) ?? [], query: "", skills: model.installedSkills,
-                    hostVersion: model.hostVersion?.version, plans: model.startsPlans, inThread: inThread)
+                    plans: model.startsPlans, inThread: inThread)
     }
 
     /// The bot whose commands a sent message's capsules stand for: a thread's entry carries the thread's id, so in a
@@ -201,39 +227,20 @@ enum SlashCommands {
         all(for: botId(of: entry, in: thread), in: model, inThread: thread != nil)
     }
 
-    /// The first host that answers `/side` off to the side; an older one would run it as a turn of the bot's.
-    static let sideHost = "2.55.0"
-
-    /// The first host that reads a `/<skill id>` later in a message too; an older one reads only one starting it.
-    static let midTextSkillHost = "2.57.1"
-
-    /// The first host that draws `/new`'s *New session* divider; with an older one only the bot menu's confirmed New
-    /// session shows, since nothing in the chat would show `/new` ran.
-    static let newSessionHost = "2.57.3"
-
-    /// Whether the computer's host reads a skill later in a message (one whose version isn't known yet counts as new).
-    static func readsMidText(_ hostVersion: String?) -> Bool {
-        !(hostVersion.map { AppVersion.isBelow($0, midTextSkillHost) } ?? false)
-    }
-
     /// In a bot's own chat, a side question, a new session and, on a computer that has them (`plans`), a plan thread; a
     /// group has none. Fast mode isn't one: the model panel and the bot's settings set it.
-    private static func builtIn(_ bot: Bot, hostVersion: String?, plans: Bool) -> [SlashCommand] {
+    private static func builtIn(_ bot: Bot, plans: Bool) -> [SlashCommand] {
         if bot.isGroup { return [] }
-        // A host command: one read-only question from the chat so far; a group has no single chat to ask about.
-        let side = hostVersion.map({ !AppVersion.isBelow($0, sideHost) }) ?? true
-            ? [SlashCommand(name: "side", icon: "questionmark.circle", title: "Side question",
-                            detail: "Ask one question about the chat so far, without tools or a new turn",
-                            action: .side)]
-            : []
+        // A host command: one read-only question from the chat so far, in the OS sandbox; a group has no single chat to
+        // ask about. Where no sandbox holds the bot's agent, the row says why (the host's words, as on every client).
+        let side = SlashCommand(name: "side", icon: "questionmark.circle", title: "Side question",
+                                detail: bot.sideUnavailable ?? "Ask one question about the chat so far, read only, without a new turn",
+                                action: .side)
         // The bot menu's New session, typed: no confirm, typing it is the ask.
-        let newSession = hostVersion.map({ !AppVersion.isBelow($0, newSessionHost) }) ?? true
-            ? [SlashCommand(name: "new", icon: "arrow.counterclockwise", title: "New session",
-                            detail: "Start over with a fresh context; the messages above stay in the chat",
-                            action: .newSession)]
-            : []
+        let newSession = SlashCommand(name: "new", icon: "arrow.counterclockwise", title: "New session",
+                                      detail: "Start over with a fresh context; the messages above stay in the chat", action: .newSession)
         // A host command too: a thread that plans with the user, read only, before any work starts.
-        return side + newSession + (plans ? [plan] : [])
+        return [side, newSession] + (plans ? [plan] : [])
     }
 
     /// `/plan <topic>`: a plan thread on the topic, opened with the chat's last messages.

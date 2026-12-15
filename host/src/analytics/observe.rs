@@ -106,6 +106,9 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             } else {
                 p.insert("agent".into(), b["backend"].clone());
                 p.insert("model".into(), b["model"].clone());
+                if codync_agent::turbo::is_mode(b["backend"].as_str().unwrap_or_default(), b["mode"].as_str()) {
+                    p.insert("turbo".into(), true.into());
+                }
             }
             Event::BotCreated
         }
@@ -153,6 +156,23 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             p.insert("default".into(), b["model"]["id"].as_str().is_none_or(str::is_empty).into());
             p.insert("options".into(), b["model"]["options"].as_object().map_or(0, Map::len).into());
             Event::ThreadModelSwitched
+        }
+        // What changed (the mode as the agent's own word for it, never content), or `follow`: its bot's again.
+        "setThreadOptions" => {
+            p.insert("follow".into(), (b["follow"] == true).into());
+            if let Some(mode) = b["mode"].as_str() {
+                p.insert("mode".into(), mode.into());
+            }
+            if let Some(fast) = b["fastMode"].as_bool() {
+                p.insert("fastMode".into(), fast.into());
+            }
+            if !b["compaction"].is_null() {
+                p.insert(
+                    "compaction".into(),
+                    Threshold::deserialize(&b["compaction"]).unwrap_or_default().kind().into(),
+                );
+            }
+            Event::ThreadOptionsSet
         }
         // Never the name: only how long it is.
         "renameWork" => {
@@ -235,6 +255,11 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         "removeConnector" => Event::ConnectorRemoved,
         "updateConnector" => Event::ConnectorUpdated,
         "connectorSignIn" => Event::ConnectorSigninStarted,
+        // Asked before every message a remote connector's bridge sends: an event only when the sign-in ended (`failed`).
+        "connectorTarget" => Event::ConnectorSignInEnded,
+        "connectorDetails" => Event::ConnectorDetailsOpened,
+        // Sent only on a change, and recorded only when it is one (`answered`).
+        "connectorHealth" => Event::ConnectorHealthChanged,
         "installSkill" => {
             p.insert("custom".into(), (!b["source"].is_string()).into());
             Event::SkillInstalled
@@ -358,6 +383,20 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     if !fields.iter().any(|f| f == "worktreeMode") {
                         fields.push("worktreeMode".into());
                         fields.sort();
+                    }
+                }
+                // Whether the pick turned Antigravity's Turbo on or off (its threads' mode too).
+                if let Ok(after) = crate::hub::patched(&row.config, b) {
+                    let turbo = |cfg: &BotConfig, mode: Option<&str>| codync_agent::turbo::is_mode(&cfg.backend, mode);
+                    let (was, is) =
+                        (turbo(&row.config, row.config.mode.as_deref()), turbo(&after, after.mode.as_deref()));
+                    if fields.iter().any(|f| f == "mode") && was != is {
+                        p.insert("turbo".into(), is.into());
+                    }
+                    let was = turbo(&row.config, row.config.thread_mode.as_deref());
+                    let is = turbo(&after, after.thread_mode.as_deref());
+                    if fields.iter().any(|f| f == "threadMode") && was != is {
+                        p.insert("threadTurbo".into(), is.into());
                     }
                 }
                 // Which kind of threshold the user picked, never its size.
@@ -498,15 +537,36 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
             p.insert("loginChanged".into(), (answer["loginChanged"] == true).into());
             // A thread on a fallback: its step's model switched, or the thread went back to the login picked.
             p.insert("onFallback".into(), answer["onFallback"].as_str().unwrap_or("no").into());
+            // With Thread settings on, the pick leads the threads' chain now.
+            p.insert("threadSettings".into(), (answer["threadSettings"] == true).into());
         }
         Event::ThreadRenamed => {
             p.insert("outcome".into(), "renamed".into());
+        }
+        // Whether it went to the thread alone or to the bot's Thread settings.
+        Event::ThreadOptionsSet => {
+            p.insert("outcome".into(), "set".into());
+            p.insert("applied".into(), answer["applied"].clone());
         }
         Event::WorkMessaged => {
             p.insert("outcome".into(), "sent".into());
             for key in ["reopened", "queued"] {
                 p.insert(key.into(), answer[key].clone());
             }
+        }
+        Event::ConnectorSignInEnded => return None,
+        Event::ConnectorHealthChanged if answer["changed"] != true => return None,
+        Event::ConnectorHealthChanged => {
+            for key in ["state", "from", "status", "connector"] {
+                p.insert(key.into(), answer[key].clone());
+            }
+        }
+        // Fixed names and a flag only: never the URL, command, keys or tool names.
+        Event::ConnectorDetailsOpened => {
+            for key in ["source", "signIn", "needsReconnect"] {
+                p.insert(key.into(), answer[key].clone());
+            }
+            p.insert("tools".into(), answer["error"].is_null().into());
         }
         // A follow-up that began or was cancelled before the user's ✕ arrived: nothing was dropped.
         Event::FollowUpCancelled if answer["gone"] == true => return None,
@@ -537,6 +597,12 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
             Some((Event::NetworkFailed, p))
         }
         Event::CredentialsReset | Event::ComputerRenamed | Event::BotsExported => Some(refused(event, p, "other")),
+        Event::ConnectorSignInEnded => {
+            let ended = error.downcast_ref::<crate::market::oauth::SignInEnded>()?;
+            p.insert("connector".into(), ended.connector.clone().into());
+            p.insert("reason".into(), serde_json::json!(ended.reason));
+            Some((event, p))
+        }
         // Its own event, so `connector_installed` keeps counting only installs.
         Event::ConnectorInstalled if p.get("connector").and_then(Value::as_str) != Some("composio") => {
             let category = error.downcast_ref::<crate::market::InstallRefused>().map_or("other", |e| e.category);
@@ -559,6 +625,7 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
         Event::LoginProfileChanged
         | Event::WorkMessaged
         | Event::ThreadModelSwitched
+        | Event::ThreadOptionsSet
         | Event::ThreadRenamed
         | Event::ArtifactPublished
         | Event::TeamManaged => Some(refused(event, p, crate::analytics::category(error))),

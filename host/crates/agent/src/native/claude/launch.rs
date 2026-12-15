@@ -1,18 +1,20 @@
 //! The command line one session's Claude Code starts with, from what an ACP client asks of the session
-//! (`session/new`, `session/load` or `session/resume`): its folder, MCP servers, more folders, and Codync's `_meta`
+//! (`session/new`, `session/load`, `session/resume` or `session/fork`): its folder, MCP servers, more folders, and Codync's `_meta`
 //! (`systemPrompt.append`, `claudeCode.options.settings` and `extraArgs`; see `acp::claude::session_meta`).
 
 use serde_json::{Map, Value, json};
 
-/// Whether the session starts new or continues one Claude Code saved.
+/// Whether the session starts new, continues one Claude Code saved, or begins as a copy of one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Start {
+pub enum Start<'a> {
     New,
     Resume,
+    /// A new session holding this one's conversation; that one stays as it is, even in the middle of a turn.
+    Fork(&'a str),
 }
 
 /// The arguments for `claude` running session `id`.
-pub fn args(id: &str, start: Start, params: &Value, bypass_allowed: bool) -> Vec<String> {
+pub fn args(id: &str, start: Start<'_>, params: &Value, bypass_allowed: bool) -> Vec<String> {
     let mut args: Vec<String> = [
         "-p",
         "--input-format",
@@ -30,6 +32,9 @@ pub fn args(id: &str, start: Start, params: &Value, bypass_allowed: bool) -> Vec
     match start {
         Start::New => args.extend(["--session-id".to_owned(), id.to_owned()]),
         Start::Resume => args.extend(["--resume".to_owned(), id.to_owned()]),
+        Start::Fork(source) => {
+            args.extend(["--resume", source, "--fork-session", "--session-id", id].map(str::to_owned));
+        }
     }
     // Lets a client switch to `bypassPermissions` later; it doesn't start in it. Claude Code refuses it to root outside a sandbox.
     if bypass_allowed {
@@ -127,6 +132,13 @@ fn pairs(list: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fork_resumes_its_source_under_an_id_of_its_own() {
+        let args = args("s2", Start::Fork("s1"), &json!({"cwd": "/w"}), false);
+        let flags = ["--resume", "s1", "--fork-session", "--session-id", "s2"];
+        assert!(args.windows(flags.len()).any(|w| w == flags));
+    }
 
     #[test]
     fn a_session_carries_codyncs_prompt_settings_servers_and_flags() {

@@ -8,7 +8,7 @@ import { attach, openPage } from './sandbox.ts'
 // `CODYNC_CLOUD_URL=<its url> npm run dev -- --cdp --cloud` (docs/guides/cloud-computer-testing.md).
 // CODYNC_E2E_BOAT_KEY, a key that cloud's Boat takes (the one in BOAT_API_KEY_FILE), adds saving,
 // replacing and removing it; CODYNC_E2E_INSTABOX_KEY (the one in INSTABOX_API_KEY_FILE) does the same for InstaBox.
-// Run with `--trace off`: a trace would keep the pasted keys.
+// Run with `--trace off`: a trace would keep the pasted keys. Skipped in CI: a provider outage would fail unrelated PRs.
 
 type Offer = { available?: boolean; cloudComputers?: unknown[]; providers?: { provider: string; credential: unknown }[] }
 type Bridge = { codync: { cloud: { request(m: string, p: string, b: unknown, s: boolean): Promise<{ ok: boolean; value?: unknown }> } } }
@@ -51,8 +51,9 @@ async function openNewComputer(page: Page) {
   }
 }
 
-/** Skips unless the cloud offers this account Codync Cloud and it has no cloud computer; then forgets its keys. */
+/** Skips in CI, and unless the cloud offers this account Codync Cloud and it has no cloud computer; then forgets its keys. */
 async function noComputers(page: Page, provider: string) {
+  test.skip(!!process.env.CI, 'Sends test keys to the real providers: not in CI.')
   const offer = await cloud(page, 'GET', 'v1/cloud-computers')
   const value = offer.value as Offer | undefined
   const listed = value?.providers?.some((p) => p.provider === provider)

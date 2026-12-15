@@ -27,10 +27,11 @@ tags:
     commands:
       - launchApp:
           appId: com.pokai.Codync.android.dev
-- openLink: codync-dev://plugins
-- extendedWaitUntil:
-    visible: "Extensions"
-    timeout: 20000
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: codync-dev://plugins
+      EXPECT: "Extensions"
 # The tab, not the "Connectors & skills" row above the search that shows once anything is installed.
 - tapOn:
     text: "Connectors"
@@ -89,8 +90,9 @@ tags:
 - tapOn: "Search agents, connectors and skills"
 - inputText: "github-mcp-server"
 - pressKey: Enter
-- extendedWaitUntil:
-    visible: "Connect AI assistants to GitHub.*"
+# The registry's order changes: GitHub's own server isn't always first.
+- scrollUntilVisible:
+    element: "Connect AI assistants to GitHub.*"
     timeout: 20000
 - tapOn: "Connect AI assistants to GitHub.*"
 - extendedWaitUntil:

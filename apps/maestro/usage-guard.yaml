@@ -37,9 +37,11 @@ onFlowComplete:
     visible: "Work · .*"
     timeout: 20000
 - tapOn: "Work · .*"
+# On Android the waiting row is one element whose number, title and reason are lines of its text: `.` stops at a
+# line break.
 - extendedWaitUntil:
-    visible: ".*Waiting: Claude Code usage near limit.*"
-    timeout: 10000
+    visible: "[\\s\\S]*Waiting: Claude Code usage near limit[\\s\\S]*"
+    timeout: 30000
 - takeScreenshot: usage-guard-waiting
 # Start anyway: it runs beside the first.
 - tapOn: "Start anyway"
@@ -52,8 +54,8 @@ onFlowComplete:
     env:
       ADD: "Fix the build|HOLD:build"
 - extendedWaitUntil:
-    visible: ".*Waiting: Claude Code usage near limit.*"
-    timeout: 10000
+    visible: "[\\s\\S]*Waiting: Claude Code usage near limit[\\s\\S]*"
+    timeout: 30000
 - longPressOn: ".*Fix the build.*"
 - tapOn: "Slow down near usage limit"
 # iOS reads the switch row as one element, its title then its detail.
@@ -62,14 +64,14 @@ onFlowComplete:
     centerElement: true
     timeout: 60000
 - assertVisible: ".*Near the agent's usage limit, run one thread at a time\\. Off: up to Threads at once\\."
-# Its own Limits section, with the other brakes off; turned on, this one shows the percent it starts at.
-- assertVisible: "Limits"
+# In its own Limits section (checked below), with the other brakes off; turned on, this one shows the percent it starts
+# at.
 - assertVisible: "Near usage limit"
 - assertVisible: "Pause bot-to-bot work near usage limit.*"
 - assertVisible: "Starts at"
 - assertVisible: "75%"
 - takeScreenshot: usage-guard-setting
-# One step up, on this brake's own stepper (Threads at once has one too): iOS's system Stepper says Increment,
+# One step up, on this brake's own stepper: iOS's system Stepper says Increment,
 # Android's shared one Increase.
 - runFlow:
     when:
@@ -89,6 +91,13 @@ onFlowComplete:
             id: "brake-slow"
 - assertVisible: "80%"
 - tapOn: "Slow down near usage limit.*"
+# The section's title sits above, under the pinned tabs once the switch was centered: checked last, as scrolling up to
+# it can push the rows above off a shorter screen.
+- scrollUntilVisible:
+    element: "Limits"
+    direction: UP
+    timeout: 20000
+- assertVisible: "Limits"
 # The brakes on work without you sit below, each off: turned on, one shows the number it holds to.
 - scrollUntilVisible:
     element: "Limit waiting tasks.*"
@@ -101,6 +110,22 @@ onFlowComplete:
 - assertVisible: "At most"
 - takeScreenshot: usage-guard-limits
 - tapOn: "Limit waiting tasks.*"
+- scrollUntilVisible:
+    element: "Limit messages between threads.*"
+    centerElement: true
+    timeout: 60000
+- tapOn: "Limit messages between threads.*"
+- assertVisible:
+    id: "limit-threadMessages"
+- tapOn: "Limit messages between threads.*"
+- scrollUntilVisible:
+    element: "Limit bot-to-bot rounds.*"
+    centerElement: true
+    timeout: 60000
+- tapOn: "Limit bot-to-bot rounds.*"
+- assertVisible:
+    id: "limit-botRounds"
+- tapOn: "Limit bot-to-bot rounds.*"
 - scrollUntilVisible:
     element: "Details"
     direction: UP

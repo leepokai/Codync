@@ -181,7 +181,7 @@ logic locally.
 ### What Codync does today
 
 - Claude gets the bot's instructions and memory cards as its system prompt (`_meta.systemPrompt`).
-- Every other harness gets them as a `<bot-profile>` block in the first message of a new session
+- Every other harness gets them as a `<bot_profile>` block in the first message of a new session
   (`host/src/agent/bot/turn.rs`). Compaction bumps the epoch and asks dreaming to run, but the profile isn't sent
   again. If a harness drops that first message when it compacts, the bot loses its instructions and memory cards,
   and memory written meanwhile reaches it only in a new session. M1 adds the re-send.
@@ -282,7 +282,7 @@ fallback for 1–2 character terms. Embeddings wait for the trigger above, with 
 **Harnesses:**
 
 1. Instructions: ACP `systemPrompt` (append) when the agent advertises it; otherwise `_meta.systemPrompt` for Claude;
-   otherwise the first-message `<bot-profile>`, plus a replacing update after a detected compaction.
+   otherwise the first-message `<bot_profile>`, plus a replacing update after a detected compaction.
 2. File access: `additionalDirectories` with both folders. Harnesses that can't reach them get `read_memory` and
    `edit_memory` on Codync's memory MCP server.
 3. Built-in memory: survey each harness and turn its own memory off for personal bots, as for Claude Code.

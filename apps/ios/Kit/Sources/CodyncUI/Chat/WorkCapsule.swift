@@ -57,7 +57,7 @@ struct WorkCapsule: View {
 extension View {
     /// Asks once before a task is stopped.
     func stopWorkDialog(isPresented: Binding<Bool>, stop: @escaping () -> Void) -> some View {
-        codyncDialog("Stop this task?", isPresented: isPresented, message: "What it already changed stays.") {
+        confirmation("Stop this task?", isPresented: isPresented, message: "What it already changed stays.") {
             [DialogAction("Stop", destructive: true, action: stop)]
         }
     }

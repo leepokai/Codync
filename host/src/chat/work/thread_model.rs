@@ -12,7 +12,7 @@
 
 use super::archive;
 use super::tasks::{self, Model, Setup, Task};
-use super::thread::{Refused, writable};
+use super::thread::Refused;
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::agent::fallback::login;
@@ -20,6 +20,7 @@ use crate::hub::Hub;
 use crate::store::BotConfig;
 use anyhow::Result;
 use serde_json::Value;
+use std::sync::Arc;
 
 /// An agent and the login it runs on (none: its default one), as the user picks them.
 pub struct Agent {
@@ -44,6 +45,8 @@ pub struct Switched {
     pub login: bool,
     /// What the switch did to a fallback its thread was on.
     pub on_fallback: OnFallback,
+    /// With Thread settings on, the pick leads the threads' chain now (`thread_chain::lead`).
+    pub thread_settings: bool,
 }
 
 /// What a switch did to the fallback its thread was on (`onFallback` in analytics).
@@ -69,15 +72,20 @@ impl OnFallback {
 }
 
 /// Puts `bot`'s task `id` on `pick`; its thread, if it has one, runs on it from now on.
-pub fn set_model(hub: &Hub, bot: &str, id: &str, pick: &Pick) -> Result<Switched> {
+pub fn set_model(hub: &Arc<Hub>, bot: &str, id: &str, pick: &Pick) -> Result<Switched> {
     // Read once, before the box's lock: whether the agent is installed and its logins signed in (a model alone stays
     // on the login the thread runs on).
     let agents = if matches!(pick, Pick::Model(_, None)) { Vec::new() } else { codync_agent::backends::list() };
-    set_on(hub, bot, id, pick, &agents)
+    let (mut switched, head) = set_on(hub, bot, id, pick, &agents)?;
+    if let Some(head) = head {
+        switched.thread_settings = super::thread_chain::lead(hub, bot, &head)?;
+    }
+    Ok(switched)
 }
 
-/// [`set_model`] with the computer's `agents` (`backends::list`).
-fn set_on(hub: &Hub, bot: &str, id: &str, pick: &Pick, agents: &[Value]) -> Result<Switched> {
+/// [`set_model`] with the computer's `agents` (`backends::list`): what changed, and the head of the thread's chain now
+/// for a model picked (none for Follow the bot).
+fn set_on(hub: &Hub, bot: &str, id: &str, pick: &Pick, agents: &[Value]) -> Result<(Switched, Option<BotConfig>)> {
     if let Pick::Model(model, _) = pick {
         model.check()?;
     }
@@ -91,7 +99,6 @@ fn set_on(hub: &Hub, bot: &str, id: &str, pick: &Pick, agents: &[Value]) -> Resu
     // reaches either that row or the actor it started.
     let switched = tasks::change(hub, bot, |tasks| {
         let task = tasks::find(tasks, id)?;
-        writable(task)?;
         let thread = task.thread.as_deref().and_then(|t| hub.store.bot(t).ok().flatten()).filter(|row| !row.deleted);
         // What it runs on now: on a fallback, that step.
         let running = thread.as_ref().map(|row| running(hub, &row.config));
@@ -99,7 +106,10 @@ fn set_on(hub: &Hub, bot: &str, id: &str, pick: &Pick, agents: &[Value]) -> Resu
         // A plan thread in the user's own folder takes only an agent that can be held read only there.
         let plan_in_place = task.kind == tasks::Kind::Plan && task.copy_of.is_none();
         let backend = setup.over(&chain).backend;
-        if plan_in_place && !codync_agent::readonly::hold(&backend).in_place() {
+        if plan_in_place
+            && !crate::chat::work::plan::hold_of(&backend, thread.as_ref().map_or("", |row| row.config.cwd.as_str()))
+                .in_place()
+        {
             anyhow::bail!(
                 "{} can't be held read only in this folder: pick another agent for this plan thread",
                 crate::agent::fallback::name(&backend)
@@ -110,15 +120,16 @@ fn set_on(hub: &Hub, bot: &str, id: &str, pick: &Pick, agents: &[Value]) -> Resu
         } else {
             check(hub, &task.setup.over(&chain), &setup.over(&chain), agents)?
         };
+        let head = matches!(pick, Pick::Model(..)).then(|| setup.over(&chain));
         task.setup = setup;
-        Ok(switched)
+        Ok((switched, head))
     })?;
     hub.emit_bot(bot);
     Ok(switched)
 }
 
 /// Thread `thread` as it runs now: the fallback step it is on, else its own agent.
-fn running(hub: &Hub, thread: &BotConfig) -> BotConfig {
+pub(super) fn running(hub: &Hub, thread: &BotConfig) -> BotConfig {
     crate::agent::fallback::effective(thread, crate::agent::bot::kept_step(&hub.store, thread))
 }
 
@@ -263,6 +274,7 @@ fn check(hub: &Hub, was: &BotConfig, run: &BotConfig, agents: &[Value]) -> Resul
         agent: run.backend != was.backend,
         login: login::of(run) != login::of(was),
         on_fallback: OnFallback::No,
+        thread_settings: false,
     };
     if switched.login {
         let profile = crate::agent::login_profiles::of_bot(&hub.store, &run.backend, run);

@@ -10,6 +10,8 @@ import threading
 import time
 import uuid
 
+from prompt_tags import has
+
 lock = threading.RLock()
 sessions_file = pathlib.Path("sessions.json")
 sessions = json.loads(sessions_file.read_text()) if sessions_file.exists() else {}
@@ -36,7 +38,7 @@ def answer_late(answer):
 def prompt(request, stop):
     sid = request["params"]["sessionId"]
     text = request["params"]["prompt"][0]["text"]
-    resumed = "[Codync restarted" in text
+    resumed = "Codync restarted" in text
     with lock:
         if resumed:
             log("resume_prompt", sid, text)
@@ -47,7 +49,7 @@ def prompt(request, stop):
             temp.write_text(json.dumps(sessions))
             temp.replace(sessions_file)
     log("resumed" if resumed else "started", sid, text)
-    if "VERIFY_ROUTINE_TOOLS" in text and "Scheduled routine:" not in text:
+    if "VERIFY_ROUTINE_TOOLS" in text and not has(text, "routine"):
         try:
             verify_routine_tools()
             log("tools_verified", sid, "Routine MCP lifecycle")

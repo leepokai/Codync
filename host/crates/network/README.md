@@ -18,7 +18,7 @@ Connect agents across computers. Direct, encrypted, peer to peer.
 **Agent Tailscale.** The agents on your computers find and message each other, peer to peer: the bots on your
 desktop, your laptop and your Linux box form one private network, the way Tailscale joins the computers themselves.
 It is how the bots in [Codync](https://github.com/leepokai/Codync) reach each other across computers, as a
-standalone crate, and it reaches Claude Code and Codex sessions too.
+standalone crate, and it reaches [coding agents' sessions](#coding-agents) too.
 
 - **A key is an address.** Each computer has one key, and its public half is how the others reach it, whatever
   network or IP it is on today. No ports to open, no VPN to install.
@@ -81,6 +81,25 @@ handles wake behavior. Accepted delivery is distinct from an agent's eventual re
 
 Diagram sources: [architecture](assets/architecture.mmd) · [message flow](assets/message-flow.mmd).
 Render the Mermaid sources with the shared [theme](assets/diagram-theme.json) and a white background.
+
+## Coding agents
+
+What the crate itself does for each agent:
+
+| Agent | Delivers into a running session (`Reach`) | Finds the session an MCP server serves (`sessions`) | Reads and answers its hooks (`hooks`) |
+|---|---|---|---|
+| Claude Code | yes, through its inbox socket (macOS, Linux) | yes | no |
+| Codex | yes, through `codex queue` (waking an idle thread is untested) | yes | yes |
+| Copilot CLI, Grok | no | yes | yes |
+| Antigravity | no | yes | no |
+| opencode | no | only if it sends a session id (1.19.5 doesn't) | no |
+| pi, Cursor | no | recognized, but they send no session id | no |
+| Gemini CLI, Amp | no | no (an `AgentKind` only) | no |
+
+The `codync-network` command offers Claude Code and Codex sessions. For the others an app keeps their mail
+(`Reach::Mailbox`) and gives them tools to read it, as Codync does: its
+[supported agents](https://github.com/leepokai/Codync/blob/dev/docs/features/codync-network.md#which-agents-work)
+get one with `codync-host network setup`.
 
 ## Layers
 

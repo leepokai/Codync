@@ -10,11 +10,14 @@
 //! the user and bots. Bots act through the computer-use driver (`cua.rs`), which Codync Screen
 //! starts on macOS and the host starts on Windows and Linux.
 //!
-//! Helper protocol: newline-delimited JSON-RPC 2.0 over the socket.
+//! Helper protocol: newline-delimited JSON-RPC 2.0 over the socket, and only with the helper Codync
+//! ships: each side checks who the other is before a byte is read ([`peer`]).
 //! - helper → host notifications
 //!   - `status` [`HelperStatus`]
 //!   - `session {session, state: "connected" | "closed"}`
 //!   - `candidate {session, candidate}`: ordered ICE candidates and completion for trickle sessions
+//!   - `refused {reason, count}`: right after connecting, the hosts it refused since the last report
+//!     ([`peer::Refusal`]), for `screen_peer_refused`
 //!   - `stats {session, localType, localAddress, localProtocol, remoteType, remoteAddress, rttMs, fractionLost,
 //!     packetsLost, packetsSent, availableBitrate, fps, width, height, qualityLimitation, pli, keyframes}`, every
 //!     field optional: at ICE connected and every few seconds after ([`quality::Sample`])
@@ -25,9 +28,11 @@
 //!     bandwidth ([`quality::Profile`]; `maxLongEdge` 0 = no cap)
 //!   - `candidate {session, candidate}` → `{}`: apply one candidate after answering.
 //!   - `close {session}`, `closeAll {}`
-//!   - `focusedField {pid?}` → `{app, pid, url?, secure}`: the focused control of that app (the
-//!     frontmost one by default), for `type_login`
-//!   - macOS: `driver {}` → `{socket}`: starts the computer-use driver if it isn't running
+//!   - macOS: `focusedField {pid?}` → `{app, pid, url?, secure}`: the focused control of that app
+//!     (the frontmost one by default), for `type_login` (Linux and Windows read it in the host:
+//!     `focus_linux.rs`, `focus_windows.rs`)
+//!   - macOS: `driverTools {}` → `{tools}` and `driverCall {name, arguments}` → MCP `CallToolResult`: the
+//!     computer-use driver's MCP `tools/list` and `tools/call`, which Codync Screen runs on a pipe only it holds
 //!   - Linux, for bots on desktops the driver doesn't support (`helper_tools.rs`):
 //!     `screenshot {display, width, height}` → `{data}` (base64 JPEG, exactly that size);
 //!     `input {display, event}` → `{}` (display points); `uiTree {display}` → `{app, tree}`;
@@ -39,10 +44,19 @@
 
 mod computer;
 mod cua;
+#[cfg(target_os = "linux")]
+mod focus_linux;
+#[cfg(any(target_os = "linux", test))]
+mod focus_tree;
+#[cfg(windows)]
+mod focus_windows;
 mod helper;
 #[cfg(target_os = "linux")]
 mod helper_tools;
 mod lock;
+mod login;
+#[cfg(unix)]
+mod peer;
 mod permissions;
 mod protocol;
 #[cfg_attr(all(windows, not(test)), expect(dead_code, reason = "Windows has no screen helper to report stats yet"))]
@@ -51,10 +65,15 @@ mod signaling;
 mod viewer;
 
 pub use computer::{computer, computer_tools, read_only as computer_tool_reads};
+#[cfg(unix)]
+pub use helper::PeerSide;
 pub use helper::serve_helpers;
 #[cfg(target_os = "linux")]
 pub use helper::supervise_linux_helper;
 pub use lock::WAIT;
+pub use login::Outcome as LoginOutcome;
+#[cfg(unix)]
+pub use peer::Refusal as PeerRefusal;
 pub use viewer::{IceConfig, watch_viewer};
 
 use crate::LockExt;
@@ -68,6 +87,10 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 use tokio::sync::{broadcast, watch};
+
+/// Reports a refused peer on `screen.sock`: which side refused, why, how many times.
+#[cfg(unix)]
+type RefusalReport = Box<dyn Fn(PeerSide, peer::Refusal, u64) + Send + Sync>;
 
 /// Lets the UI react to an action before the follow-up screenshot.
 #[cfg(target_os = "linux")]
@@ -179,6 +202,15 @@ pub struct Screen {
     next_link: AtomicU64,
     #[cfg_attr(windows, expect(dead_code, reason = "Windows has no screen helper yet"))]
     helper_generation: watch::Sender<u64>,
+    /// Linux: the pid of the `codync-screen` this host started, the only helper it takes (0: none).
+    #[cfg(target_os = "linux")]
+    helper_pid: std::sync::atomic::AtomicU32,
+    /// Reports a refused peer (`screen_peer_refused`); set by [`serve_helpers`].
+    #[cfg(unix)]
+    on_refused: std::sync::OnceLock<RefusalReport>,
+    /// The peers this host refused, by reason, so a retrying one is reported now and then.
+    #[cfg(unix)]
+    refusals: Mutex<HashMap<peer::Refusal, helper::RefusalTally>>,
 }
 
 impl Screen {
@@ -195,6 +227,12 @@ impl Screen {
             driver: cua::Driver::default(),
             next_link: AtomicU64::new(1),
             helper_generation,
+            #[cfg(target_os = "linux")]
+            helper_pid: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(unix)]
+            on_refused: std::sync::OnceLock::new(),
+            #[cfg(unix)]
+            refusals: Mutex::default(),
         }
     }
 
@@ -218,6 +256,7 @@ impl Screen {
         let st = self.status.locked().clone();
         let connected = self.link.locked().is_some();
         let viewers = self.sessions.locked().values().filter(|v| v.started()).count();
+        let computer_use = self.computer_use();
         let c = self.control.locked();
         json!({
             "enabled": self.enabled(),
@@ -229,7 +268,7 @@ impl Screen {
             "displays": st.displays,
             "userControl": c.user.is_some(),
             "agentBot": c.agent.as_ref().map(|h| h.bot.as_str()),
-            "computerUse": self.computer_use(),
+            "computerUse": computer_use,
             "viewers": viewers,
         })
     }

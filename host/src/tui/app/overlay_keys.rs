@@ -18,6 +18,7 @@ impl App {
         let mut bots: Vec<&Bot> = self
             .bots
             .values()
+            .filter(|b| !b.conversation)
             .filter(|b| want.is_none_or(|m| b.roster_mark() == m))
             .filter(|b| fuzzy(q, &[&b.name, &b.backend]) || contains(q, &[&b.cwd, &b.last_message]))
             .collect();
@@ -69,6 +70,7 @@ impl App {
             Action::AutoOrder => self.toggle_auto_order(),
             Action::AutoResend => self.toggle_auto_resend(),
             Action::ThreadKeep(days) => self.set_thread_keep(days),
+            Action::NotifyLevel(level) => self.pick_notification_level(level),
             Action::ComputerName => self.ask_computer_name(),
             Action::ResetCredentials => self.ask_reset_credentials(),
             Action::AboutAnalytics => self.overlays.push(Overlay::Analytics(AnalyticsSheet::default())),
@@ -85,8 +87,16 @@ impl App {
             } else {
                 "Thinking details off"
             }),
+            Action::RoutineRuns => self.toggle_routine_runs(),
             Action::Keys => self.overlays.push(Overlay::Help(Editor::default())),
         }
+    }
+
+    /// Show routine runs: this terminal's chats draw routines' run lines, or leave them out.
+    fn toggle_routine_runs(&mut self) {
+        let on = super::super::routine_runs::toggle();
+        self.track(Reported::RoutineRunsShown { on });
+        self.flash(if on { "Routine runs show in the chats" } else { "Routine runs hidden from the chats" });
     }
 
     pub(super) fn overlay_key(&mut self, k: KeyEvent) {
@@ -114,9 +124,7 @@ impl App {
                             self.track(Reported::MemoryBothOnAnswered { confirmed: true });
                             self.call("updateBot", json!({"id": bot, turn_on.key(): true}), changed);
                         }
-                        ConfirmAct::ForgetMemoryLine { .. } | ConfirmAct::DeleteMemoryFile { .. } => {
-                            self.memory_confirmed(&c.act);
-                        }
+                        ConfirmAct::DeleteMemoryFile { .. } => self.memory_confirmed(&c.act),
                         ConfirmAct::DeleteRoutine(bot, id) => {
                             self.call("deleteRoutine", json!({"botId": bot, "id": id}), changed);
                         }
@@ -125,7 +133,13 @@ impl App {
                             json!({"botId": bot, "id": id, "rotate": true}),
                             After::Sheet(Reply::Webhook),
                         ),
-                        ConfirmAct::RemoveConnector(id) => self.call("removeConnector", json!({"id": id}), changed),
+                        ConfirmAct::RemoveConnector(id) => {
+                            self.call("removeConnector", json!({"id": id}), changed);
+                            // Its page, under the question, goes with it.
+                            if matches!(self.overlays.last(), Some(Overlay::Connector(p)) if p.id == *id) {
+                                self.overlays.pop();
+                            }
+                        }
                         ConfirmAct::RemoveSkill(id) => self.call("removeSkill", json!({"id": id}), changed),
                         ConfirmAct::ResetCredentials => self.ask_delete_credentials(),
                         ConfirmAct::DeleteCredentials => {
@@ -166,7 +180,6 @@ impl App {
             Overlay::ProjectFiles(s) => self.project_files_key(s, k),
             Overlay::Group(g) => self.group_key(g, k),
             Overlay::Memory(m) => self.memory_key(m, k),
-            Overlay::BotChat(c) => Self::bot_chat_key(c, k),
             Overlay::Thread(s) => self.thread_key(s, k),
             Overlay::Plan(p) => self.plan_key(p, k),
             Overlay::CutIn(c) => self.cut_in_key(c, k),
@@ -182,6 +195,7 @@ impl App {
             Overlay::Fields(f) => self.fields_key(f, k),
             Overlay::KeyImport(i) => self.key_import_key(i, k),
             Overlay::Skill(s) => self.skill_key(s, k),
+            Overlay::Connector(p) => self.connector_key(p, k),
             Overlay::Analytics(s) => s.key(k),
             Overlay::Network(n) => self.network_key(n, k),
             Overlay::Mcp(s) => self.mcp_key(s, k),

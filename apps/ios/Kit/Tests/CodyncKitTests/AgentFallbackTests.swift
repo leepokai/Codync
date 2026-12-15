@@ -347,6 +347,23 @@ private let claudeJSON = #"{"id":"claude","name":"Claude Code","available":true,
     #expect(english(FallbackRun(on: on, head: head).status(name: name)) == "Using codex while claude can't answer")
 }
 
+@Test func theStatusRowSaysInShortWhyTheHeadRests() {
+    let soon = Date.now.addingTimeInterval(3600)
+    let ms = Int64(soon.timeIntervalSince1970 * 1000)
+    let on = AgentLogin(backend: "codex"), head = AgentLogin(backend: "claude")
+    let limit = FallbackRun(on: on, head: head, headRest: HeadRest(until: ms, reason: "usageLimit")).shortStatus()
+    #expect(limit.model == nil && limit.reason == "Usage limit")
+    #expect(limit.detail == FallbackPhrase(key: "Resets {time}", values: ["time": RelativeTime.clock(soon)]))
+    let signedOut = FallbackRun(on: on, head: head, headRest: HeadRest(until: ms, reason: "signedOut")).shortStatus()
+    #expect(signedOut.reason == "Signed out" && signedOut.detail == nil, "only a usage limit says a time")
+    let over = FallbackRun(on: on, head: head, headRest: HeadRest(until: 1, reason: "usageLimit"))
+    #expect(over.isBack() && over.shortStatus().reason == "Recovered")
+    #expect(FallbackRun(on: on, head: head).shortStatus().reason == "Can't answer")
+    // A step on the head's own login says which of its models rests.
+    let models = FallbackRun(on: head, head: head, headRest: HeadRest(until: ms, reason: "usageLimit"), models: ("sonnet", "opus"))
+    #expect(models.shortStatus().model == "opus")
+}
+
 @Test func aModelRestingOnItsOwnLeavesTheLoginRunning() throws {
     let soon = Int64(Date.now.addingTimeInterval(3600).timeIntervalSince1970 * 1000)
     let b = try bot("""
@@ -389,4 +406,69 @@ private let claudeJSON = #"{"id":"claude","name":"Claude Code","available":true,
     var signedOut = agent
     signedOut.signedIn = false
     #expect(signedOut.suggestedLogins(taken: [AgentLogin(backend: "claude", loginProfile: "w")]).isEmpty)
+}
+
+@Test func threadPermissionsDecodeAsTheHostSendsThemAndAsNothingFromAnOlderHost() throws {
+    let task = { (json: String) in try JSONDecoder().decode(WorkTask.self, from: Data(json.utf8)) }
+    let full = try task(#"{"id": "a", "status": "working", "permissions": {"mode": "agent-full-access"}}"#)
+    #expect(full.permissions == WorkTask.Permissions(mode: "agent-full-access"))
+    let own = try task(#"{"id": "b", "status": "working", "permissions": {"mode": null, "own": true}}"#)
+    #expect(own.permissions == WorkTask.Permissions(mode: nil, own: true))
+    #expect(try task(#"{"id": "c", "status": "working"}"#).permissions == nil)
+    // Kept as it came, through the app's own copy.
+    let copy = try JSONDecoder().decode(WorkTask.self, from: JSONEncoder().encode(own))
+    #expect(copy.permissions == own.permissions)
+}
+
+@Test func aThreadsFastModeAndCompactionDecodeAndItsFooterSendsOnlyWhatChanged() throws {
+    let task = { (json: String) in try JSONDecoder().decode(WorkTask.self, from: Data(json.utf8)) }
+    let row = try task(#"{"id": "a", "status": "working", "permissions": {"mode": "plan", "own": true}, "fastMode": true, "compaction": 120000}"#)
+    #expect(row.fastMode && row.compaction == .tokens(120_000))
+    let old = try task(#"{"id": "b", "status": "working"}"#)
+    #expect(!old.fastMode && old.compaction == nil)
+    let copy = try JSONDecoder().decode(WorkTask.self, from: JSONEncoder().encode(row))
+    #expect(copy.fastMode == row.fastMode && copy.compaction == row.compaction)
+    let saved = ThreadOptions(row)
+    #expect(saved == ThreadOptions(mode: "plan", fastMode: true, compaction: .tokens(120_000)))
+    #expect(saved.changes(from: saved) == nil)
+    var edited = saved
+    edited.compaction = .early
+    let changes = try #require(edited.changes(from: saved))
+    let body = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(changes)) as? [String: Any])
+    #expect(body.keys.sorted() == ["compaction"] && body["compaction"] as? String == "early")
+    let follow = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(ThreadOptions.followBot)) as? [String: Any])
+    #expect(follow.keys.sorted() == ["follow"])
+}
+
+@Test func threadSettingsCarryTheirOwnOptionsCopiedFromTheChatAndShowTheChatsUntilSet() throws {
+    let saved = try bot(#"""
+    {"id":"b","backend":"claude","mode":"plan","fastMode":true,"compaction":"early","threadAgent":null,"threadFallbacks":[]}
+    """#)
+    let draft = BotDraft(saved)
+    #expect(draft.threadMode == nil && draft.threadFastMode == nil && draft.threadCompaction == nil)
+    var on = draft
+    on.setThreadSettings(true, backends: [])
+    #expect(on.threadMode == "plan" && on.threadFastMode == true && on.threadCompaction == .early)
+    let body = try updateBody(on)
+    #expect(body["threadMode"] as? String == "plan" && body["threadFastMode"] as? Bool == true && body["threadCompaction"] as? String == "early")
+    var older = draft
+    older.setThreadSettings(true, backends: [], options: false)
+    #expect(older.threadMode == nil && older.threadFastMode == nil && older.threadCompaction == nil)
+    #expect(try updateBody(older)["threadMode"] == nil, "an older host gets none")
+    var off = on
+    off.setThreadSettings(false, backends: [])
+    #expect(off.threadMode == nil && off.threadFastMode == nil && off.threadCompaction == nil)
+    // Unset, the card shows the chat's: Fast mode only on the chat's agent.
+    var followsChat = older
+    #expect(followsChat.threadsMode == "plan" && followsChat.threadsFastMode && followsChat.threadsCompaction == .early)
+    followsChat.setThreadAgent(AgentLogin(backend: "codex"))
+    #expect(!followsChat.threadsFastMode)
+    // Another agent's threads start without Fast mode.
+    var custom = draft
+    custom.backend = "custom"
+    let gemini = try JSONDecoder().decode(Backend.self, from: Data(#"{"id":"gemini","name":"Gemini","available":true,"command":"gemini","installHint":""}"#.utf8))
+    custom.setThreadSettings(true, backends: [gemini])
+    #expect(custom.threadFastMode == false && custom.threadMode == "plan")
+    let set = try bot(#"{"id":"b","backend":"claude","threadAgent":{"backend":"codex"},"threadFallbacks":[],"threadMode":"auto","threadFastMode":false,"threadCompaction":90000}"#)
+    #expect(set.threadMode == "auto" && set.threadFastMode == false && set.threadCompaction == .tokens(90_000))
 }

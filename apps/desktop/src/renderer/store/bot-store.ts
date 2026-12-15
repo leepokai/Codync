@@ -1,4 +1,5 @@
 import {
+  isGroup,
   isWorking,
   needsYou,
   normalizeBot,
@@ -19,7 +20,7 @@ import {
 import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
-import { pendingCards, type ThreadModel, type ThreadSetup } from '@shared/work'
+import { OLD_MAX_THREADS, type ThreadModel, type ThreadOptions, type ThreadSetup } from '@shared/work'
 import { normalizePlanText, type PlanText } from '@shared/plans'
 import type { Login } from '@shared/fallbacks'
 import type { HostClient } from '../client/host-client'
@@ -36,7 +37,7 @@ import { BotSections } from './bot-sections'
 import { DevServerCommands } from './dev-servers'
 import { BotSync, sleep } from './bot-sync'
 import { fileSize, filesToResend, type OutgoingFile } from './outgoing-files.ts'
-import { canRecall, refusalText, type RecallAnswer } from '@shared/recall'
+import { canRecall, canRecallStopped, refusalText, stopNotice, type RecallAnswer } from '@shared/recall'
 import { refilled } from '@shared/rewind'
 
 export { builtInBackendName, type Connection } from './bot-mirror'
@@ -322,9 +323,19 @@ export class BotStore extends BotSync {
     return this.hello?.planThreads === true
   }
 
+  /** The host filters notifications by level, and a bot can set its own. */
+  get notificationLevels() {
+    return this.hello?.notificationLevels === true
+  }
+
   /** A bot's threads at once may be Unlimited here (`maxThreads` null). */
   get unlimitedThreads() {
     return this.hello?.unlimitedThreads === true
+  }
+
+  /** The most a bot's threads at once may be set to here. */
+  get maxThreadsLimit() {
+    return this.hello?.maxThreadsLimit ?? OLD_MAX_THREADS
   }
 
   /** Bots have shared folders here, linked into each new worktree of a project. */
@@ -357,9 +368,20 @@ export class BotStore extends BotSync {
     return this.hello?.threadFollow === true
   }
 
+  /** A thread's permissions, Fast mode and compaction change in its model panel here (`setThreadOptions`), and Thread
+   *  settings have their own. */
+  get changesThreadOptions() {
+    return this.hello?.threadOptions === true
+  }
+
   /** A thread can be renamed here (`renameWork`). */
   get renamesThreads() {
     return this.hello?.renameThreads === true
+  }
+
+  /** A routine's run takes messages here like any thread (`hello.routineRunsTalk`). */
+  get routineRunsTalk() {
+    return this.hello?.routineRunsTalk === true
   }
 
   /** A routine can name the folder its runs work in here (`saveRoutine` with `folder`). */
@@ -555,16 +577,25 @@ export class BotStore extends BotSync {
         this.lastError = trNow(refusalText(res.refused))
         return
       }
-      const text = refilled(res.text ?? '', this.composerDrafts.get(draftKey))
-      this.composerDrafts.set(draftKey, text)
-      const back: OutgoingFile[] = (res.attachments ?? []).map((a) => ({
-        id: a.id, name: a.name, size: a.size, uploaded: true, data: attachmentCache.get(a.id) ?? new Uint8Array(),
-      }))
-      if (back.length) this.draftFiles.set(draftKey, [...back, ...this.draftFiles.get(draftKey)])
-      if (res.pasted?.length) this.recalledPasted.set(draftKey, [...(this.recalledPasted.get(draftKey) ?? []), ...res.pasted])
-      if (res.replyTo && !thread) restoreReply?.(res.replyTo)
-      this.lastRecall = { draftKey, at: Date.now(), text, via }
+      this.refill(res, { thread, draftKey, via, restoreReply })
     })
+  }
+
+  /** A message back from the computer goes to the box `draftKey`: its words before what was there, its files with
+   *  the box's (still on the computer, sent again by id), what was pasted with the next send, and its quote to the
+   *  caller (`restoreReply`). */
+  private refill(res: RecallAnswer, { thread, draftKey, via, restoreReply }: {
+    thread?: ThreadRef; draftKey: string; via: 'button' | 'key'; restoreReply?: (quote: ReplyQuote) => void
+  }) {
+    const text = refilled(res.text ?? '', this.composerDrafts.get(draftKey))
+    this.composerDrafts.set(draftKey, text)
+    const back: OutgoingFile[] = (res.attachments ?? []).map((a) => ({
+      id: a.id, name: a.name, size: a.size, uploaded: true, data: attachmentCache.get(a.id) ?? new Uint8Array(),
+    }))
+    if (back.length) this.draftFiles.set(draftKey, [...back, ...this.draftFiles.get(draftKey)])
+    if (res.pasted?.length) this.recalledPasted.set(draftKey, [...(this.recalledPasted.get(draftKey) ?? []), ...res.pasted])
+    if (res.replyTo && !thread) restoreReply?.(res.replyTo)
+    this.lastRecall = { draftKey, at: Date.now(), text, via }
   }
 
   /** ↑ in a box: `last`, the last message queued there, comes back to edit; false when none waits, the host can't or
@@ -572,6 +603,27 @@ export class BotStore extends BotSync {
   recallLast(last: Entry | undefined, opts: { thread?: ThreadRef; draftKey: string; restoreReply?: (quote: ReplyQuote) => void }): boolean {
     if (!last || !canRecall(this.hostVersion?.version) || this.answering.has(last.id) || last.data.steering) return false
     this.recallQueued(last, { ...opts, via: 'key' })
+    return true
+  }
+
+  /** ↑ in the empty box of `bot`'s own chat right after a Stop (`recallStopped`): the message the Stop interrupted,
+   *  with those it dropped from the queue, comes back to the box by a rewind that leaves the folder; false when the
+   *  chat wasn't just stopped (anything came after the Stop), the box holds words (a ↑ again after one that filled it
+   *  never takes an older stopped turn back) or the host can't. */
+  recallStopped(bot: Bot | null | undefined, { draftKey, restoreReply }: { draftKey: string; restoreReply?: (quote: ReplyQuote) => void }): boolean {
+    if (!bot || isGroup(bot) || isWorking(bot) || !canRecallStopped(this.hostVersion?.version)) return false
+    if (this.composerDrafts.get(draftKey).trim()) return false
+    const stopped = stopNotice(this.allEntries(bot.id))
+    if (!stopped) return false
+    const draftMerged = this.draftFiles.get(draftKey).length > 0
+    this.answer(stopped, 'recall', async (c) => {
+      const res = await c.call<RecallAnswer>('recallStopped', { botId: bot.id, draftMerged })
+      if (res.refused) {
+        this.lastError = trNow('Nothing stopped to bring back.')
+        return
+      }
+      this.refill(res, { draftKey, via: 'key', restoreReply })
+    })
     return true
   }
 
@@ -854,6 +906,12 @@ export class BotStore extends BotSync {
     return this.queueThreadSave(botId, taskId, (c) => c.call('setThreadModel', { botId, taskId, follow: true }))
   }
 
+  /** Changes one thread's permissions (`mode`), Fast mode or compaction, only the one named: the thread's own, or with
+   *  Thread settings on the bot's threads' (the chat stays); `follow` drops what the thread keeps of its own. */
+  setThreadOptions(botId: string, taskId: string, options: ThreadOptions): Promise<boolean> {
+    return this.queueThreadSave(botId, taskId, (c) => c.call('setThreadOptions', { botId, taskId, ...options }))
+  }
+
   /** The save of each thread's model sent last (`botId/taskId`), which the next one waits for. */
   private threadSaves = new Map<string, Promise<boolean>>()
 
@@ -890,11 +948,6 @@ export class BotStore extends BotSync {
   /** Puts a stopped or failed task back in the box, last. */
   retryWork(botId: string, taskId: string) {
     this.perform((c) => c.call('retryWork', { botId, taskId }))
-  }
-
-  /** The history between a bot and one peer. Never upserted: old notices would break `loadOlder`'s paging. */
-  async botConversation(botId: string, peerId: string): Promise<Entry[]> {
-    return (await this.ready()).botConversation(botId, peerId)
   }
 
   /** What `backend` already has in the user's home, not the Codync skills and connectors a bot passes on. */
@@ -1018,17 +1071,21 @@ export class BotStore extends BotSync {
     }
   }
 
-  async loadOlder(botId: string) {
+  /** The page of entries before the loaded ones; whether it brought any (false when there was none to ask for or it
+   * failed). */
+  async loadOlder(botId: string): Promise<boolean> {
     // Held while everything is fetched again, like `canLoadOlder`.
-    if (!this.client || this.refetched || this.historyComplete.has(botId)) return
+    if (!this.client || this.refetched || this.historyComplete.has(botId)) return false
     const first = this.allEntries(botId).find((e) => e.seq > 0 && e.seq !== Number.MAX_SAFE_INTEGER)?.seq ?? Number.MAX_SAFE_INTEGER
     try {
       const older = await this.client.history(botId, first, 100)
       if (older.length < 100) this.historyComplete.add(botId)
       for (const e of older) this.upsert(e)
       this.changed()
+      return older.length > 0
     } catch (error) {
       console.warn('history failed', error)
+      return false
     }
   }
 
@@ -1041,13 +1098,16 @@ export class BotStore extends BotSync {
     return answer && normalizePullRequest(answer.pr)
   }
 
-  /** The card waiting in the bot's chat for task `taskId` (`pendingCards`: the one its row reads), older pages loaded
+  /** The card waiting in the bot's chat for task `taskId` (the one its host names, `work[].card`), older pages loaded
    * until it is there (`CARD_PAGES` at most). */
   async cardOf(botId: string, taskId: string): Promise<Entry | undefined> {
-    let found = pendingCards(this.allEntries(botId)).get(taskId)
+    const id = this.bots.get(botId)?.work.find((t) => t.id === taskId)?.card?.id
+    if (!id) return undefined
+    const find = () => this.allEntries(botId).find((e) => e.id === id)
+    let found = find()
     for (let page = 0; !found && page < CARD_PAGES && this.canLoadOlder(botId); page++) {
       await this.loadOlder(botId)
-      found = pendingCards(this.allEntries(botId)).get(taskId)
+      found = find()
     }
     return found
   }

@@ -65,7 +65,8 @@ can be traced from the events around it:
   terminal UI); crashes are already caught.
 - **Display preferences send nothing.** A device's own look (Settings › Appearance: theme, text
   size, usage icons, agent logos, agent portrait; thinking details) has no outcome or failure to
-  trace, so switching one is not an event.
+  trace, so switching one is not an event. Settings › Chat's Show routine runs is the exception
+  (`routine_runs_shown`): it hides lines from the chats rather than restyling them.
 - The *Rules* above apply: feature use only, never content. List each new event and property in
   [analytics events](../reference/analytics-events.md), and check they arrive in PostHog
   (`env = dev`) during the change's e2e test.
@@ -95,7 +96,7 @@ Every bug fix leaves a way to see in PostHog whether the bug still happens in th
   was told first, by size; `kind: move` after the user moved the bot to another folder), `agent_switched_by_user` (the user moved a bot's chat or a thread with a conversation to another
   agent or login profile: the agent, `loginProfile` when on one; a thread's switch also counts in `thread_model_switched`), `agent_retired` (an agent stopped between
   turns to give back its processes, or because it dropped Codync's MCP servers, and why; an idle stop also says what set
-  its wait and how many minutes it was), `opencode_logins_imported` (an OpenCode 1.x login handed to the registry
+  its wait and how many minutes it was), `agent_idle_held` (an idle agent kept running, sessions and all, for something it runs detached; once per process), `opencode_logins_imported` (an OpenCode 1.x login handed to the registry
   2.x build standing in for it, or why it couldn't be) and `agent_server_started` (whether Antigravity started on
   `agy acp` or on its registry build, and why not `agy`), the phone channel
   reports pairing and daily phone connections, and the host reports its own start. Each event

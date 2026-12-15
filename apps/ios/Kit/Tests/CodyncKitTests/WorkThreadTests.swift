@@ -16,7 +16,8 @@ private func entry(_ id: String, seq: Int64, kind: String = "agent", data: Strin
     @Test func theHostSaysWhichTasksTakeAMessage() throws {
         let work = try bot(#","work":[{"id":"a","status":"working","thread":"thread-1","talk":true,"folder":"/Users/kai/site"},{"id":"b","status":"done","thread":"thread-2","source":{"kind":"routine","id":"r1"}},{"id":"c","status":"working","thread":"thread-3","talk":"yes","source":{"kind":"request"}},{"id":"d","status":"waiting"}]"#).work
         #expect(work.map(\.talk) == [true, false, false, false])
-        #expect(work.map(\.readOnlyLine) == [nil, "Read only: a routine's run", "Read only: another bot's request", nil])
+        #expect(work.map { $0.readOnlyLine(routineRunsTalk: false) } == [nil, "Read only: a routine's run", "Read only: another bot's request", nil])
+        #expect(work[1].readOnlyLine(routineRunsTalk: true) == nil, "a current host's run without a thread yet says nothing")
         #expect(work[0].folder == "/Users/kai/site")
         #expect(work[0].workThread(of: "b1") == WorkThread(botId: "b1", taskId: "a", threadId: "thread-1"))
         #expect(work[0].workThread(of: "b1")?.draftKey == "b1/item/a")
@@ -43,6 +44,13 @@ private func entry(_ id: String, seq: Int64, kind: String = "agent", data: Strin
         // Whichever side holds the computer's copy: a transcript read again after the send failed, too.
         #expect([local, other].mergingThreadEntries([hosts]).map(\.id) == ["e5", "local-n2"])
         #expect([hosts].mergingThreadEntries([local, other]).map(\.id) == ["e5", "local-n2"])
+    }
+
+    @Test func anotherThreadsMessageIsNeverWhatTheThreadWasTold() throws {
+        let sibling = try entry("e1", seq: 1, kind: "user", data: #"{"text":"I split auth.rs.","from":"host","fromThread":{"taskId":"t7","title":"Refactor"}}"#)
+        #expect(sibling.data.fromThread?.title == "Refactor")
+        #expect([sibling].threadTranscript.told == nil)
+        #expect([sibling].threadTranscript.rest == [sibling])
     }
 
     @Test func aTaskSaysWhereItWorks() {

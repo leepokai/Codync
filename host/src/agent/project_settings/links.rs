@@ -98,6 +98,9 @@ pub(crate) struct Planned {
     /// The link Codync makes for it, relative to the bot's folder; none when it makes none: kept, `.mcp.json`, or
     /// linked already by a link of the user's own.
     pub link: Option<String>,
+    /// A second link, for the agent its file stands in for (`Item::stands_in_for`) when the bot's own file hides
+    /// it: the project's `AGENTS.md` at `.claude/CLAUDE.md`, under the bot's own `CLAUDE.md`.
+    pub stand_in: Option<String>,
 }
 
 /// What is at a link's place in the bot's folder.
@@ -130,11 +133,13 @@ fn place(own: &Path, at: &str, source: &Path, record: &Record, claimed: &HashSet
 /// reads both.
 pub(crate) fn plan(own: &Path, project: &Path, record: &Record) -> Vec<Planned> {
     let mut claimed = HashSet::new();
-    project_config::find(project)
+    let found = project_config::find(project);
+    let shown: HashSet<String> = found.iter().map(|f| f.path.clone()).collect();
+    found
         .into_iter()
         .map(|found| {
             if found.item.kind == Kind::McpServers {
-                return Planned { found, status: Status::Linked, link: None };
+                return Planned { found, status: Status::Linked, link: None, stand_in: None };
             }
             let source = found.source(project);
             let at = |place_at: &str, claimed: &HashSet<String>| place(own, place_at, &source, record, claimed);
@@ -153,9 +158,26 @@ pub(crate) fn plan(own: &Path, project: &Path, record: &Record) -> Vec<Planned> 
                 Status::Layered => claimed.insert(found.item.layer.unwrap_or_default().to_owned()),
                 Status::Kept => false,
             };
-            Planned { found, status, link }
+            let stand_in = stand_in(&found, &shown, &|place_at| at(place_at, &claimed));
+            if let Some(place_at) = &stand_in {
+                claimed.insert(place_at.clone());
+            }
+            Planned { found, status, link, stand_in }
         })
         .collect()
+}
+
+/// Where a file that stands in for another (`AGENTS.md` for `CLAUDE.md`) is also linked: at that file's layer, when
+/// the project has no file of that name and the bot's folder has its own there, so the agent that reads the stand-in
+/// only in its place would miss it. Not when the bot has only its own of this one (`AGENTS.md`, no `CLAUDE.md`):
+/// the agent reads that file, and a link at the layer would hide it. `shown` holds the project's file paths.
+fn stand_in(found: &Found, shown: &HashSet<String>, at: &dyn Fn(&str) -> Place) -> Option<String> {
+    let instead = found.item.stands_in_for?;
+    let layer = project_config::item_at(instead)?.layer?;
+    if shown.contains(instead) {
+        return None; // the agent reads the project's own file of that name
+    }
+    (at(instead) == Place::Taken && at(layer) == Place::Free).then(|| layer.to_owned())
 }
 
 /// What [`apply`] did.
@@ -173,8 +195,12 @@ pub(super) fn apply(own: &Path, project: Option<&Path>, record: &mut Record) -> 
     let planned = project.map(|p| plan(own, p, record)).unwrap_or_default();
     let wanted: Vec<Link> = planned
         .iter()
-        .filter_map(|p| {
-            Some(Link { path: p.link.clone()?, target: p.found.source(project.expect("a plan has a project")) })
+        .flat_map(|p| {
+            let target = p.found.source(project.expect("a plan has a project"));
+            [&p.link, &p.stand_in]
+                .into_iter()
+                .flatten()
+                .map(move |path| Link { path: path.clone(), target: target.clone() })
         })
         .collect();
     for old in std::mem::take(&mut record.links) {
@@ -442,6 +468,64 @@ mod tests {
             [("CLAUDE.md", Status::Layered, Some(".claude/CLAUDE.md")), (".claude/CLAUDE.md", Status::Kept, None)]
         );
         assert_eq!(std::fs::read_to_string(own.join(".claude/CLAUDE.md")).unwrap(), "CLAUDE.md");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_projects_agents_md_reaches_claude_code_under_the_bots_own_claude_md() {
+        let dir = temp();
+        let (own, project) = (dir.join("own"), dir.join("project"));
+        std::fs::remove_file(project.join("CLAUDE.md")).unwrap();
+        let mut record = Record::default();
+        // No CLAUDE.md of the bot's own: Claude Code reads the linked AGENTS.md itself.
+        apply(&own, Some(&project), &mut record).unwrap();
+        assert!(!record.has(".claude/CLAUDE.md"), "{:?}", paths(&record));
+        // The bot's own CLAUDE.md hides it: the project's AGENTS.md also goes under it, and the bot's file stays.
+        std::fs::write(own.join("CLAUDE.md"), "bot's own").unwrap();
+        let linked = apply(&own, Some(&project), &mut record).unwrap().linked;
+        let agents = linked.iter().find(|p| p.found.path == "AGENTS.md").expect("AGENTS.md planned");
+        assert_eq!((agents.status, agents.stand_in.as_deref()), (Status::Linked, Some(".claude/CLAUDE.md")));
+        assert_eq!(std::fs::read_to_string(own.join(".claude/CLAUDE.md")).unwrap(), "AGENTS.md");
+        assert_eq!(std::fs::read_to_string(own.join("CLAUDE.md")).unwrap(), "bot's own");
+        assert!(std::fs::read_to_string(own.join(".git/info/exclude")).unwrap().contains("/.claude/CLAUDE.md\n"));
+        // The bot's own file gone: so is the second link.
+        std::fs::remove_file(own.join("CLAUDE.md")).unwrap();
+        apply(&own, Some(&project), &mut record).unwrap();
+        assert!(std::fs::symlink_metadata(own.join(".claude/CLAUDE.md")).is_err());
+        assert_eq!(paths(&record), [".claude/skills/review", "AGENTS.md"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_projects_claude_md_wins_over_its_agents_md_under_the_bots_own() {
+        let dir = temp();
+        let (own, project) = (dir.join("own"), dir.join("project"));
+        std::fs::write(own.join("CLAUDE.md"), "bot's own").unwrap();
+        let linked = plan(&own, &project, &Record::default());
+        let agents = linked.iter().find(|p| p.found.path == "AGENTS.md").expect("AGENTS.md planned");
+        assert_eq!(agents.stand_in, None, "Claude Code reads the project's CLAUDE.md, layered");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_bots_own_agents_md_stays_the_one_claude_code_reads() {
+        let dir = temp();
+        let (own, project) = (dir.join("own"), dir.join("project"));
+        std::fs::remove_file(project.join("CLAUDE.md")).unwrap();
+        // Claude Code reads the bot's own AGENTS.md while the folder has no CLAUDE.md, `.claude/CLAUDE.md` included:
+        // a link there would hide the bot's file behind the project's.
+        std::fs::write(own.join("AGENTS.md"), "bot's own").unwrap();
+        let mut record = Record::default();
+        let linked = apply(&own, Some(&project), &mut record).unwrap().linked;
+        let agents = linked.iter().find(|p| p.found.path == "AGENTS.md").expect("AGENTS.md planned");
+        assert_eq!((agents.status, agents.stand_in.as_deref()), (Status::Kept, None));
+        assert!(std::fs::symlink_metadata(own.join(".claude/CLAUDE.md")).is_err());
+        // With a CLAUDE.md of its own too, Claude Code reads that one: the project's AGENTS.md goes under it.
+        std::fs::write(own.join("CLAUDE.md"), "bot's own").unwrap();
+        let linked = apply(&own, Some(&project), &mut record).unwrap().linked;
+        let agents = linked.iter().find(|p| p.found.path == "AGENTS.md").expect("AGENTS.md planned");
+        assert_eq!((agents.status, agents.stand_in.as_deref()), (Status::Kept, Some(".claude/CLAUDE.md")));
+        assert_eq!(std::fs::read_to_string(own.join(".claude/CLAUDE.md")).unwrap(), "AGENTS.md");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

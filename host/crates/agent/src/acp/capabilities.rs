@@ -84,7 +84,8 @@ impl Capabilities {
 
 /// Whether `method` opens a session.
 pub fn opens_session(method: &str) -> bool {
-    method == "session/new" || [Reopen::Load, Reopen::Resume].iter().any(|r| r.method() == method)
+    matches!(method, "session/new" | "session/fork")
+        || [Reopen::Load, Reopen::Resume].iter().any(|r| r.method() == method)
 }
 
 /// How a session reopens.

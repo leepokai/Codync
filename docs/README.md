@@ -11,13 +11,15 @@ Source review, a passing build, local integration tests and production acceptanc
 | See where the product is heading | [Roadmap](roadmap.md) |
 | Find a module or decide where a file belongs | [File structure](architecture/file-structure.md) |
 | Understand clients, host, cloud and data ownership | [Architecture](architecture/overview.md), [conversation runtime](architecture/conversation-runtime.md) |
+| Add or change text the host puts in an agent's prompt (notes, briefs, reports, tags) | [Prompt format](architecture/prompt-format.md) |
 | Change who may reach a computer (sign-in, accounts, pairing) | [Connections and accounts](architecture/connections.md) |
+| Change what an outside app, a thread or another bot may make a bot do, and at which level it runs | [Permissions](architecture/permissions.md) |
 | Change how a bot's agent process survives a host restart | [Agent shim](architecture/agent-shim.md) |
 | Change how Claude Code or Codex is driven (stream-json, app-server, Codync's own ACP adapter) | [Native adapters](architecture/native-adapters.md) |
 | Understand how a bot's chat, threads, event box, seats, locks and reports fit together | [Bots, threads and work](architecture/conversation-runtime.md#bots-threads-and-work), then [work](features/work.md) |
 | Work on the macOS, Linux and Windows desktop app (Electron) | [Desktop app](architecture/desktop-app.md), [desktop styles](guides/desktop-styles.md) |
 | Build, install, restart and run checks | [Development](guides/development.md), [Codync Dev beside production](guides/dev-app.md), [build cache for new worktrees](guides/build-cache.md), [Xcode build cache](guides/xcode-build-cache.md) |
-| Review, test and land a finished change | [After every change](guides/clean-code.md#after-every-change-review-e2e-cleanup), [after-change tiers](guides/after-change-tiers.md), [test stack](guides/test-stack.md) |
+| Make, review, test and land a code change | [After code change](guides/after-code-change.md), [into dev](guides/clean-code.md#into-dev-through-a-pull-request), [test stack](guides/test-stack.md) |
 | Add or change interface text in any language | [Interface languages](guides/localization.md) |
 | Write or refactor code in any module | [Clean code](guides/clean-code.md), [host logging levels](guides/logging.md) |
 | Change something users see or do (keep the codync.dev manual current) | [User docs](guides/user-docs.md) |
@@ -56,6 +58,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [codync-network and cloud assistants: design](design/codync-network.md) (why iroh, connectors and relays, trust, addresses, quiet letters, the connector's choices, next steps)
 - [Context and memory](features/context-and-memory.md)
 - [Usage limits](features/usage-limits.md) (which agents show, how each one is read, and which can't be; the rule for brakes: off by default, in the bot's Limits section, adjustable; every brake listed)
+- [Thread communication](design/thread-communication.md) (when threads need to talk, why not codync-network or the agents' own messaging, research and sources)
 - [Bot memory and compaction](design/bot-memory.md) (design; storage, gate and dreaming built, compaction to come)
 - [Bot memory research](design/bot-memory-research.md) (files vs. database, embeddings, open-source systems, harness instructions)
 - [Bot workspaces](features/bot-workspaces.md)
@@ -89,9 +92,14 @@ Source review, a passing build, local integration tests and production acceptanc
 
 ## Plans
 
+- [Cloud review and CI automation](plans/review-and-ci-flow.md) (review on the pull request, Cloudflare deploys and release follow-up from CI; in progress)
+- [Review flow retrospective](plans/review-retro-2026-12-27.md) (what to measure on 2026-12-27, how, and the decisions it revisits)
 - [Personal agent: daily and project work](plans/personal-agent-experience.md) (the roadmap's first milestone; in progress) and [bots, projects and threads](plans/bots-projects-threads.md) (built; open questions left)
 - [Learning from DeepSeek's Super-agent](plans/superagent-lessons.md) (built except §2; §4 built, then reverted)
 - [Idle stop and the prompt cache](plans/idle-and-prompt-cache.md) (partly built)
+- [Host handoff state](plans/host-handoff-state.md) (the database as the source of truth for what a restarted host takes over: every in-memory field classified, approval cards as stored actions, a kill-and-restart harness; approved, phases 0–1 in progress)
+- [Auto agent routing](plans/agent-auto-routing.md) (a decision model picks, per message, the first agent in the user's order that can handle it; a superset of fallbacks; decided, not built)
+- [Codync sandbox](plans/codync-sandbox.md) (one OS sandbox for plan threads and a per-bot Sandbox setting: Seatbelt on macOS, bubblewrap or else Landlock on Linux; part 1, the `codync-sandbox` crate, built, the host and the apps next)
 - [Plan threads](plans/plan-threads.md) (a read-only thread that plans with the user and keeps the plan, turned into a working thread when the user agrees; built)
 - [Thread lifecycle and mailbox](plans/thread-lifecycle-and-mailbox.md) (a thread's phases from queued to archive, and a durable inbox/outbox between a thread and its chat; proposed)
 - [Bot messaging limits](plans/bot-messaging-limits.md) (what the `message_bot` slots, hops and usage guard each protect against; slots bound only requests waiting to start, built; the rest proposed)
@@ -100,6 +108,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Require sign-in](plans/require-sign-in.md) (built; [optional sign-in](plans/optional-sign-in.md) changed it)
 - [Optional sign-in](plans/optional-sign-in.md) (signed-out phones, computers in no account, the relay only within an account; built, the rollout steps remain)
 - [Windows remote screen](plans/windows-remote-screen.md) (a screen helper for Windows; planned)
+- [Computer use and remote screen, split](plans/computer-use-split.md) (bots' computer control in a `codync-computer` crate, remote screen in optional helpers, the screen.sock protocol as shared fixtures, per-computer capabilities; proposed)
 - [Android parity and acceptance](plans/android-app.md)
 - [Event box](plans/event-box.md) (a bot's long work as tasks in a box, taken by a bounded number of its threads; built, stage by stage)
 - [codync-network and cloud assistants: what's left](plans/codync-network-next.md) (network screens in every app, access rules, Codync's own relays, and the rest, in build order)
@@ -109,6 +118,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Voice calls owned by the host](plans/voice-architecture.md) (shipped), with the [voice call transcripts](plans/voice-call-transcripts.md) it superseded and [CallKit](plans/callkit.md) (built, then taken out)
 - [Threads, kept for the team plan](plans/threads-for-teams.md) (reply threads removed in 2.20.1; what they were)
 - [UI and device access follow-up, 2026-10-22](plans/2026-10-22-ui-and-device-access.md) (a dated task ledger)
+- [Web client](plans/web-client.md) (Codync in a browser: the desktop renderer with a browser bridge, every computer over the relay's encrypted channel, at app.codync.dev; proposed)
 - [Cloud agent infra](plans/cloud-agent-infra.md) (the roadmap's cloud track: coding agents in the cloud as dependable as on the user's computer; proposed)
 - [Codync Cloud](plans/codync-cloud.md) (a cloud computer Codync runs on the user's own cloud provider account, Boat, InstaBox or E2B, bring your own cloud; phase 1 built), its [provider survey](plans/codync-cloud-providers.md), [Boat trial log](plans/codync-cloud-boat-trial.md) and a not-adopted alternative for [updates](plans/codync-cloud-updates.md)
 
@@ -144,7 +154,7 @@ docs/
 └── screenshots/               # Existing README images (frozen: new README and doc figures go in images/; review evidence goes in the PR description)
 ```
 
-Service-local entry points remain in [cloud/README.md](../cloud/README.md) and [relay/README.md](../relay/README.md). Repository-wide development rules remain in [AGENTS.md](../AGENTS.md) and [CLAUDE.md](../CLAUDE.md).
+Service-local entry points remain in [cloud/README.md](../cloud/README.md) and [relay/README.md](../relay/README.md). Repository-wide development rules are in [AGENTS.md](../AGENTS.md), the one file both Codex and Claude Code read; the repository has no `CLAUDE.md`.
 
 ## Maintaining these docs
 

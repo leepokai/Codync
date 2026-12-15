@@ -6,7 +6,8 @@ e2e); use the VM for a full e2e, or when a change or a bug depends on Windows it
 `cmd.exe`, `.cmd` shims, the service, timing). The VM slows the whole Mac down: start it for the
 check and stop it as soon as the check is done.
 
-Host CI runs `cargo nextest run --workspace --profile ci` on every OS (`host/.config/nextest.toml`):
+Host CI runs `cargo nextest run --workspace --profile ci` on every OS (`host/.config/nextest.toml`), in an empty
+home of its own ([`tools/temp-home.mjs`](test-stack.md#tests-never-see-the-real-home)):
 each test runs in its own process, so fixture hosts no longer contend on process-global memory scan
 locks and Windows runs them in parallel too. A test that fails and then passes on a retry is
 reported as FLAKY instead of failing the run: fix it rather than lean on the retry. The tests the
@@ -28,7 +29,9 @@ Windows architectures without requiring Mac signing secrets or running Linux pac
 ## The VM
 
 - **UTM "Codync Windows"**: Windows 11 ARM64 (use the ARM64 build for native checks, x64 for Prism emulation),
-  8 GB / 4 cores / 64 GB NVMe, account `codync` / `codync`, signs in automatically.
+  8 GB / 4 cores / 64 GB NVMe, account `codync` / `codync`, signs in automatically. Stuck on the lock
+  screen with an expired password: `ssh codync-win 'Set-LocalUser -Name codync -PasswordNeverExpires $true'`,
+  then sign in over VNC.
 - **Start / stop** from the Mac, never through UTM's window:
   `osascript -e 'tell application "UTM" to start virtual machine named "Codync Windows"'`
   (`stop … by force` only when a normal stop hangs; `query ip of …` works). `utmctl` fails with
@@ -224,6 +227,15 @@ none), and the VM reaches every IPv4 address of the Mac. Run the standalone daem
 
 `RUST_LOG` needs a `tracing-subscriber` the daemon doesn't have: add one in a scratch worktree when a connection
 has to be traced (`iroh=debug,noq_proto=trace` shows each packet and why it was dropped).
+
+## The sandbox's escape tests
+
+`codync-sandbox`'s Windows backend (MXC) runs only on Windows 11 24H2/25H2 with the August 2026 update or later; the
+VM (26H2, build 26300.9974 on 2026-12-13) has it. Cross-build the tests on the Mac (`cargo test -p codync-sandbox
+--target x86_64-pc-windows-gnu --no-run`, with the toolchain and `CC_x86_64_pc_windows_gnu` above), copy
+`escapes_windows-*.exe` in, and start it with `schtasks /it` with `CODYNC_TEST_MXC=1`, not over SSH: SSH runs in
+session 0, where PowerShell and x64 programs (the test binary itself, under Prism) can't start in the container.
+What they cover and what was measured: [Codync sandbox, part 4](../plans/codync-sandbox.md#4-windows-built).
 
 ## Reproducing Windows conditions on the Mac
 

@@ -892,8 +892,8 @@ mod tests {
         let hub = temp_hub();
         let fake = Arc::new(FakeCloud::default());
         let base = fake_cloud(fake.clone()).await;
-        hub.store.add_push_ticket("t1", "signed out", None, Some("ctx"), "iPhone").unwrap();
-        hub.store.add_push_ticket("t2", "still in", None, Some("ctx"), "Pixel").unwrap();
+        hub.store.add_push_ticket("t1", "signed out", None, Some("ctx"), "iPhone", None).unwrap();
+        hub.store.add_push_ticket("t2", "still in", None, Some("ctx"), "Pixel", None).unwrap();
         let state = |signed_out_ago: i64| {
             json!({"owner": {"userId": "user_1"}, "grants": [], "requests": [],
                    "signedOutDevices": [{"deviceKey": "signed out", "signedOutAgo": signed_out_ago}]})
@@ -904,7 +904,7 @@ mod tests {
         assert_eq!(tickets(), ["t2"]);
         // Signed out a minute ago; signing back in, the new ticket can reach this computer before the cloud clears
         // the mark.
-        hub.store.add_push_ticket("t3", "signed out", None, Some("ctx"), "iPhone").unwrap();
+        hub.store.add_push_ticket("t3", "signed out", None, Some("ctx"), "iPhone", None).unwrap();
         *fake.state.locked() = state(60_000);
         pull(&hub, &base).await.unwrap();
         assert_eq!(tickets(), ["t2", "t3"], "a ticket sent after signing out keeps its alerts");

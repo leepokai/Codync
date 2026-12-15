@@ -106,7 +106,9 @@ fn save(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result<Value> {
         2_000..10_000 => "medium",
         _ => "large",
     };
-    let properties = json!({"version": plan.version, "size": size});
+    // Which agent saved it, and whether the OS sandbox held it: Antigravity's plan threads never saved before 2.63.0.
+    let agent = codync_agent::backends::agent_id(&cfg.backend);
+    let properties = json!({"version": plan.version, "size": size, "agent": agent, "sandbox": super::sandboxed(cfg)});
     analytics::capture(hub, Event::PlanSaved, properties.as_object().cloned().unwrap_or_default());
     hub.emit_bot(&bot);
     Ok(json!({"version": plan.version}))
@@ -116,7 +118,10 @@ fn save(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result<Value> {
 fn propose(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result<Value> {
     let (bot, task) = plan_of(hub, cfg, PROPOSE)?;
     let plan = hub.store.plan(&cfg.id, None)?.ok_or_else(|| anyhow!("save the plan with save_plan first"))?;
-    ensure!(task.start_card.is_none(), "a start card is already open: wait for the user's answer");
+    ensure!(
+        super::open_start_card(&hub.store, &task).is_none(),
+        "a start card is already open: wait for the user's answer"
+    );
     let parts: Vec<Part> = match args.get("parts").filter(|p| !p.is_null()) {
         Some(parts) => serde_json::from_value(parts.clone()).map_err(|e| anyhow!("parts: {e}"))?,
         None => Vec::new(),

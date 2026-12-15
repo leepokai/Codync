@@ -52,8 +52,8 @@ const MAX_MESSAGE_BYTES: usize = 32 * 1024;
 const DELIVERY_TIMEOUT: Duration = Duration::from_secs(10);
 /// `reply_to` in the send tools' input schemas.
 const REPLY_TO: &str = "Optional: the id of a message in this chat to quote above yours, so a late answer shows what it answers. \
-In your own chat a user message reaches you with its id ([Codync: message <id>]); in a group's room each line starts \
-with its message's [<id>]. search_history returns older ones, yours included. \
+In your own chat a user message reaches you with its id (the id of its user_message tag); in a group's room each \
+room_message tag carries its message's id. search_history returns older ones, yours included. \
 Leave it out when you answer the message you were just sent.";
 
 pub fn tools() -> Value {

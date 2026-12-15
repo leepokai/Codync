@@ -18,6 +18,8 @@ mod script;
 pub mod start;
 pub mod tools;
 
+pub(super) use copy::stash_commit;
+
 use super::tasks::{self, Kind, Setup, Source, Status, Task};
 use super::worktree::PlaceChoice;
 use super::{MAX_BRIEF, MAX_TITLE, dispatch};
@@ -29,6 +31,7 @@ use anyhow::{Context as _, Result, anyhow, ensure};
 use codync_agent::readonly::{self, Hold};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
+use std::path::Path;
 use std::sync::Arc;
 
 pub use prompts::PLAN as PROMPT;
@@ -60,6 +63,8 @@ pub enum Refused {
     Ceiling,
     NotLead,
     Invalid,
+    /// The throwaway copy of its folder couldn't be made.
+    Copy,
 }
 
 /// Counts `plan_open_refused` and answers the error that says why.
@@ -118,14 +123,13 @@ pub fn open(hub: &Arc<Hub>, bot: &str, opening: Opening) -> Result<String> {
         ));
     }
     let checked = (|| {
-        let full = |cwd: &str| std::path::Path::new(cwd).is_absolute();
+        let full = |cwd: &str| Path::new(cwd).is_absolute();
         ensure!(opening.setup.cwd.as_deref().is_none_or(full), "a thread's folder is a full path");
         let run = opening.setup.over(&crate::agent::fallback::threads(&cfg));
         crate::hub::validate(&run)?;
         Ok(run.backend)
     })();
     let agent = checked.map_err(|error| refuse(hub, Refused::Invalid, &format!("{error:#}")))?;
-    let hold = readonly::hold(&agent);
     let title: String = opening
         .title
         .lines()
@@ -144,8 +148,8 @@ pub fn open(hub: &Arc<Hub>, bot: &str, opening: Opening) -> Result<String> {
         ..Task::waiting(&title, brief, None, None, 0)
     };
     let folder = task.existing_folder(&cfg)?;
-    // The gate denies every path in Codync's data folder, so a thread held in place there couldn't read its own files.
-    if hold.in_place() && classify::may_name_data_folder(&folder) {
+    let hold = hold_of(&agent, &folder);
+    if gate_cant_read(hold, &folder) {
         return Err(refuse(
             hub,
             Refused::Invalid,
@@ -153,7 +157,9 @@ pub fn open(hub: &Arc<Hub>, bot: &str, opening: Opening) -> Result<String> {
         ));
     }
     if !hold.in_place() {
-        let copied = copy::make(&folder, &task.id).with_context(|| format!("copying {folder} for the plan thread"))?;
+        let copied = copy::make(&folder, &task.id)
+            .with_context(|| format!("copying {folder} for the plan thread"))
+            .map_err(|error| refuse(hub, Refused::Copy, &format!("{error:#}")))?;
         task.copy_of = Some(folder);
         task.setup.cwd = Some(copied);
     }
@@ -250,13 +256,35 @@ pub(super) fn prepare_thread(thread: &mut BotConfig, task: &Task) {
     }
     thread.plan = true;
     let on_copy = copy::is_copy(&thread.cwd);
-    thread.fallbacks.retain(|f| on_copy || readonly::hold(&f.backend).in_place());
+    let cwd = thread.cwd.clone();
+    thread.fallbacks.retain(|f| on_copy || hold_of(&f.backend, &cwd).in_place());
+}
+
+/// What holds agent `backend` read only in a plan thread on this computer: the OS sandbox where it works (every agent
+/// in the user's folder, in its usual mode and permission requests), else the agent's own layer with the gate
+/// (`codync_agent::readonly`). Not in a `folder` inside a temporary folder (the sandbox leaves those writable), nor for
+/// an agent whose tools run outside its process (`codync_agent::footprint::sandbox_gap`).
+pub fn hold_of(backend: &str, folder: &str) -> Hold {
+    if crate::sandbox::usable_for(backend, Path::new(folder)) { Hold::Sandbox } else { readonly::hold(backend) }
+}
+
+/// Whether a plan held by `hold` in `folder` couldn't read its own files: the gate denies every path in Codync's data
+/// folder, while the OS sandbox has no gate and keeps the thread's folder readable (`sandbox::build`), and a copy lives
+/// outside it.
+fn gate_cant_read(hold: Hold, folder: &str) -> bool {
+    matches!(hold, Hold::Mode | Hold::Gate) && classify::may_name_data_folder(folder)
+}
+
+/// Whether plan thread `cfg` runs in the OS sandbox, which alone holds it: its agent keeps its own mode and its
+/// requests reach the user as any thread's do, never answered by the gate.
+pub fn sandboxed(cfg: &BotConfig) -> bool {
+    crate::sandbox::Profile::of(cfg) == crate::sandbox::Profile::PlanReadOnly
 }
 
 /// Whether plan thread `cfg` may run a turn on its agent now: one that only a copy holds never runs in the user's
 /// folder (a fallback, or an agent switched to since it opened).
 pub fn holdable(cfg: &BotConfig) -> bool {
-    !cfg.plan || copy::is_copy(&cfg.cwd) || readonly::hold(&cfg.backend).in_place()
+    !cfg.plan || copy::is_copy(&cfg.cwd) || hold_of(&cfg.backend, &cfg.cwd).in_place()
 }
 
 /// What plan thread `cfg` is told in its instructions, beside a thread's own: how it plans, a copy's folder, and the
@@ -293,10 +321,20 @@ pub(super) fn row_fields(store: &Store, task: &Task, status: Status) -> Map<Stri
         row.insert("hold".into(), json!(Hold::Copy));
     }
     if let Some(thread) = task.thread.as_deref() {
+        let thread_cfg = store.bot(thread).ok().flatten().map(|row| row.config);
         if task.copy_of.is_none()
-            && let Some(row_cfg) = store.bot(thread).ok().flatten()
+            && let Some(cfg) = &thread_cfg
         {
-            row.insert("hold".into(), json!(readonly::hold(&row_cfg.config.backend)));
+            row.insert("hold".into(), json!(hold_of(&cfg.backend, &cfg.cwd)));
+        }
+        // Why the OS sandbox doesn't hold it here, so every client can say so (and how to fix it, on Linux).
+        let (backend, mut folder) = thread_cfg.map(|cfg| (cfg.backend, cfg.cwd)).unwrap_or_default();
+        // A copy the sandbox doesn't hold (Landlock) says why: its original is in a temporary folder.
+        if let Some(original) = task.copy_of.as_ref().filter(|_| !crate::sandbox::holds_copies()) {
+            folder.clone_from(original);
+        }
+        if let Some(reason) = crate::sandbox::unavailable_for(&backend, Path::new(&folder)) {
+            row.insert("sandboxReason".into(), reason.into());
         }
         if let Ok(Some(plan)) = store.plan(thread, None) {
             row.insert(
@@ -305,7 +343,7 @@ pub(super) fn row_fields(store: &Store, task: &Task, status: Status) -> Map<Stri
             );
         }
     }
-    if task.start_card.is_some() {
+    if open_start_card(store, task).is_some() {
         row.insert("startCard".into(), true.into());
     } else if is_open(task) && status != Status::NeedsYou {
         // A plan that waits on the user (its start card, a question's card) reads needsYou: `planOpen` only marks a done one.
@@ -409,6 +447,13 @@ pub(super) fn plan_task(store: &Store, bot: &str, id: &str) -> Option<Task> {
 }
 
 /// The plan task of plan thread `cfg`, working or not: a plan thread has one task for good.
+/// The user's folder plan thread `cfg` works on a throwaway copy of, if it does.
+pub fn copied_from(store: &Store, cfg: &BotConfig) -> Option<std::path::PathBuf> {
+    // One that's gone (a temporary folder emptied) has nothing left to hide, and a missing path to hide inside a
+    // writable folder would stop the sandbox from starting.
+    task_of(store, cfg)?.copy_of.map(std::path::PathBuf::from).filter(|original| original.exists())
+}
+
 pub(super) fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     let bot = cfg.thread_of.as_deref()?;
     tasks::load(store, bot).into_iter().find(|t| t.kind == Kind::Plan && t.thread.as_deref() == Some(&cfg.id))
@@ -420,9 +465,15 @@ pub(super) fn is_open(task: &Task) -> bool {
     task.kind == Kind::Plan && task.status == Status::Done && task.started.is_empty()
 }
 
-/// Whether `status` asks the user for something: a plan whose start card is open needs them.
-pub(super) fn needs_you(task: &Task, status: Status) -> Status {
-    if task.kind == Kind::Plan && task.start_card.is_some() && !status.live() { Status::NeedsYou } else { status }
+/// Plan `task`'s start card while it waits for the user. The card itself says so: `start_card` still names one that
+/// expired without the plan hearing of it (a host restart).
+pub(super) fn open_start_card(store: &Store, task: &Task) -> Option<Entry> {
+    task.start_card.as_deref().and_then(|card| store.entry(card)).filter(Entry::waits_on_user)
+}
+
+/// Whether plan `task`, between turns, waits on the user to answer its start card.
+pub(super) fn awaits_start(store: &Store, task: &Task) -> bool {
+    task.kind == Kind::Plan && !task.status.live() && open_start_card(store, task).is_some()
 }
 
 #[cfg(test)]

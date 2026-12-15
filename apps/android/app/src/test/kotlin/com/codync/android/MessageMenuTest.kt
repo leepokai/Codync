@@ -2,6 +2,7 @@ package com.codync.android
 
 import com.codync.android.core.Computer
 import com.codync.android.core.Entry
+import com.codync.android.core.VersionMismatch
 import com.codync.android.design.MenuItem
 import com.codync.android.design.ReactionPick
 import kotlinx.serialization.json.buildJsonObject
@@ -49,11 +50,11 @@ class MessageMenuTest {
         assertFalse(MessageMenu.offersSelectText(entry("Plan", artifact = true), replyable = true))
     }
 
-    @Test fun `Select Text waits for a host that takes a part`() {
+    @Test fun `Select Text waits for the computer's hello`() {
         fun host(version: String?) = AppState(Computer("fixture", "Studio", "fixture"), hello = version?.let { buildJsonObject { put("version", it) } })
-        assertFalse(host("2.48.0").supportsReplyPart)
-        assertTrue(host("2.48.1").supportsReplyPart)
+        assertTrue(host(VersionMismatch.MIN_HOST).supportsReplyPart)
         assertFalse(host(null).supportsReplyPart)
+        assertFalse("a host below MIN_HOST would drop the part", host("2.48.0").supportsReplyPart)
     }
 
     @Test fun `a sent message has no Show what it did`() {

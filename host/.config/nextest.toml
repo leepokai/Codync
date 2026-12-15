@@ -9,11 +9,9 @@ fail-fast = false
 # Report a test after a minute; stop one that hangs after five.
 slow-timeout = { period = "60s", terminate-after = 5 }
 
-# The commit hook's run (`.githooks/pre-commit`): as CI.
-[profile.precommit]
-inherits = "ci"
-# Each end-to-end test starts hosts and agents of its own, so one per core put the load past 100 on a 12-core
-# Mac and filled its memory while other work ran. The commit hook runs them two cores each.
-[[profile.precommit.overrides]]
-filter = "kind(test)"
-threads-required = 2
+# The sandbox's escape tests return early, printing `skipped: <why>`, where the computer can't enforce a sandbox
+# (Windows without MXC, Linux without bubblewrap or Landlock): show their output even when they pass, so a skip
+# reads as one in the log instead of as a pass.
+[[profile.ci.overrides]]
+filter = 'package(codync-sandbox) & (binary(escapes) | binary(escapes_windows))'
+success-output = "immediate"

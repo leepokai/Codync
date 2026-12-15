@@ -11,10 +11,18 @@ internal object AppLanguageStore {
     private const val KEY = "appLanguage"
     private val catalogs = mutableMapOf<AppLanguage, Map<String, String>>()
     private fun prefs(context: Context) = context.getSharedPreferences("codync-language", Context.MODE_PRIVATE)
+    /** This launch's own language (the launch intent's `appLanguage` extra), as the iPhone's `-appLanguage` argument: never saved. */
+    @Volatile private var launchLanguage: AppLanguage? = null
 
-    fun get(context: Context): AppLanguage = AppLanguage.fromStored(prefs(context).getString(KEY, null))
+    fun get(context: Context): AppLanguage = launchLanguage ?: AppLanguage.fromStored(prefs(context).getString(KEY, null))
+
+    /** The language a launch asks for (`zh-Hant`, `it`, …), for as long as this process runs. */
+    fun launch(stored: String) {
+        launchLanguage = AppLanguage.fromStored(stored)
+    }
 
     fun set(context: Context, language: AppLanguage) {
+        launchLanguage = null
         prefs(context).edit().putString(KEY, language.stored).apply()
         WidgetStore.refreshLanguage()
     }

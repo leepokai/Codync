@@ -9,22 +9,45 @@ Required, and checked by CI (the "PR validation" check fails until this is fille
 Keep every item and tick its box. When one doesn't apply, tick it anyway and add "N/A: <why>" after it.
 Screenshots and logs: mask every token, key, recovery code, OAuth code and email (at most a prefix like cdy_mcp_••••).
 CI fails a PR that commits images or videos outside the asset folders, or carries a secret here or in its added lines.
-A PR merges once CI passes and Greptile's confidence score on its latest commit is 4/5 or more.
-For a feature, reaching that score is part of the PR.
+It also fails a PR that changes a client's UI files and ticks the UI change item with no image or video in this
+description: paste one, or write "N/A: <why>" on that item when nothing visible changes.
+A PR merges once CI passes, Greptile's confidence score on its latest commit is 4/5 or more (5/5 when it touches
+a sensitive path listed in tools/pr-gate.py), and every Greptile, Codex and Claude comment is answered: `Fixed in <sha>: …`, or `False positive: …` with evidence (a P2 may stay, with why), its thread then resolved.
+For a feature, reaching that is part of the PR.
+
+CI fails a PR into dev whose title isn't a Conventional Commit subject (`fix(host): keep the queue`, 72 characters
+at most).
+
+A `fix:` PR also runs the Prove check: its tests must fail without its fix (docs/guides/test-stack.md#the-prove-check).
+When no test can show that, write a line `Prove: N/A: <why>` under Notes.
 -->
 
 - [ ] Ran the change end to end on a real host plus every client it touches (not only builds and unit tests), headless where the tool allows
-- [ ] Ran CI's checks for the parts touched (host: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`; desktop: `npm run typecheck && npm test`; Android: the Gradle checks; iOS: the Kit tests)
+- [ ] Ran the tests of what changed locally; the full checks pass in this PR's CI
 - [ ] UI change: the same change lands in iOS, Android, desktop and the terminal UI (or says which client is unaffected and why), with screenshots pasted into this description (Ctrl+V or drag), never committed to the repo
 - [ ] iPhone or Android change: lands in both apps and was checked on the iOS Simulator and the Android emulator
 - [ ] Platform code, packaging or the desktop main process: tested on macOS, Linux and Windows (say which ran)
 - [ ] New feature: PostHog events added, docs (`docs/`, `web/content/docs/`) updated
-- [ ] Made with Claude Code: ran the `after-change` workflow (`.claude/workflows/after-change.js`) from the change's worktree and pasted its final report below
+- [ ] Made with Claude Code: ran the `after-code-change` workflow (`.claude/workflows/after-code-change.js`) from the change's worktree and pasted its final report below
 - [ ] Targets `dev`, not `main`
 
 ### Notes
 
-<!-- Optional: the after-change report, or anything else the reviewer should know. -->
+<!-- Optional: the after-code-change report, or anything else the reviewer should know. -->
+
+## Evidence
+
+<!--
+One row per claim this PR makes. Evidence is something a tool printed or recorded: the command, its output and the
+commit sha; a CI run link; a screenshot or Maestro report. A sentence saying you checked is not evidence. A claim
+without evidence stays in the table marked "unverified". Mask tokens, keys and emails.
+A fix claims: the problem exists, the test fails without the fix, passes with it, the reproduction was walked in the
+app, the other checks are green. A feature: the acceptance criteria written before the work, one row each.
+-->
+
+| Claim | Evidence | Who ran it |
+|---|---|---|
+|  |  |  |
 
 ## What's New: iPhone
 

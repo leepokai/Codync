@@ -129,6 +129,11 @@ pub fn needs_node(agent: &Value) -> bool {
     d["npx"].is_object() && binary(d).is_none()
 }
 
+/// The arguments this machine's downloadable build of `agent` starts with, when it has one.
+pub fn binary_args(agent: &Value) -> Option<String> {
+    binary(&agent["distribution"]).map(args_of)
+}
+
 fn args_of(v: &Value) -> String {
     v["args"]
         .as_array()

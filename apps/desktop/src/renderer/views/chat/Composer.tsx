@@ -139,11 +139,10 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   const mentionMenu = useComposerMenu(draft, draft.length, suggestions, mention, (m) => returnMentions(m, draft))
 
   const trigger = caret && caret.start !== caret.end ? null : slashTrigger(draft, caret?.end ?? draft.length)
-  const hostVersion = store.hostVersion?.version
-  const allCommands = slashCommands(bot, '', plugins.installedSkills, members, hostVersion, store.hasPlanThreads)
+  const allCommands = slashCommands(bot, '', plugins.installedSkills, members, store.hasPlanThreads)
   const offered = chatCommands(allCommands, !!thread)
-  const capsules = capsulesOf(offered, hostVersion)
-  const commands = trigger === null ? [] : offeredAt(matching(offered, trigger.query), trigger.place, hostVersion)
+  const capsules = capsulesOf(offered)
+  const commands = trigger === null ? [] : offeredAt(matching(offered, trigger.query), trigger.place)
 
   const run = (command: SlashCommand) => {
     if (!bot) return
@@ -168,7 +167,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   const commandMenu = useComposerMenu(draft, trigger?.end ?? -1, commands, run, (c) => returnRuns(c, trigger?.query ?? ''))
 
   const submit = () => {
-    const command = files.length || thread ? null : builtInCommand(bot, draft, hostVersion, store.hasPlanThreads)
+    const command = files.length || thread ? null : builtInCommand(bot, draft, store.hasPlanThreads)
     if (!command && !canSend) return
     // Sent once the words still on their way are in the box, with what was typed.
     if (dictation.busy) return dictation.finish(submitLater)

@@ -79,24 +79,28 @@ impl Actor {
         let root = files::root(self.cfg.owner());
         let cwd = PathBuf::from(&self.cfg.cwd);
         let tx = self.files.tx.clone();
+        // A sandboxed agent doesn't get a file through Codync that its sandbox hides from it.
+        let reader = crate::sandbox::reader(&self.cfg);
         tokio::spawn(async move {
             let flag = cancelled.clone();
-            let result =
-                tokio::task::spawn_blocking(move || files::snapshot(&root, &cwd, &source, name.as_deref(), &flag))
-                    .await;
+            let result = tokio::task::spawn_blocking(move || {
+                crate::sandbox::check_read(reader.as_ref(), &cwd.join(&source))?;
+                files::snapshot(&root, &cwd, &source, name.as_deref(), &flag)
+            })
+            .await;
             let result = result.map_err(anyhow::Error::from).and_then(std::convert::identity);
             let _ = tx.send(Completed { epoch, text, quote, cancelled, reply, result });
         });
     }
 
     /// A file goes where `send_message` would: the bot's own chat, or the room its group chat answers. A routine's run
-    /// and another bot's request reply with their last text instead.
+    /// replies with its last text instead.
     fn can_send_file(&self) -> Result<()> {
         self.turn_writes()?;
-        if self.in_routine() || self.in_request() {
+        if self.in_routine() {
             return Err(Refused::error(
                 "not_here",
-                "send_file isn't available in a routine's run or another bot's request: mention the file's path in your reply",
+                "send_file isn't available in a routine's run: mention the file's path in your reply",
             ));
         }
         Ok(())
@@ -121,11 +125,9 @@ impl Actor {
 
     /// A published artifact's card (`chat::artifacts`, its entry's `data`): a message of the turn, like a shared file.
     /// A routine's run posts it too: its lane is the bot's own chat, and that is where the user reads what the run
-    /// published (`#380`). A group chat's goes in the room it answers, as its messages do. Another bot's request leaves
-    /// the artifact in the Library with no card.
+    /// published (`#380`). A group chat's goes in the room it answers, as its messages do.
     pub(super) fn post_artifact(&mut self, data: Value) -> Result<String> {
         self.turn_writes()?;
-        ensure!(!self.in_request(), "artifact cards don't go to another bot's request");
         let text = data["text"].as_str().unwrap_or_default().to_owned();
         self.close_seg();
         let entry =

@@ -20,11 +20,11 @@ test('a screen is available once it is on, running and allowed to record', () =>
   assert.equal(displayToShow(ready, null)?.id, 1)
 })
 
-test('bots can use the computer once control is allowed too, or when Windows says so', () => {
+test('bots can use the computer when the host says so, Remote screen or not', () => {
   assert.equal(controlReady(ready), true)
-  assert.equal(controlReady({ ...ready, input: false }), false)
+  assert.equal(controlReady({ ...ready, computerUse: false }), false, 'Codync Screen without its grants')
+  assert.equal(controlReady({ ...ready, enabled: false, connected: false, computerUse: true }), true, 'Linux X11 with Remote screen off')
   assert.equal(controlReady({ ...ready, platform: 'windows', enabled: false, computerUse: true }), true)
-  assert.equal(controlReady({ ...ready, platform: 'windows', computerUse: false }), false)
 })
 
 test('guidance names what is missing, in the phrases the apps already translate', () => {

@@ -8,6 +8,13 @@ use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+/// Who changes a bot: a client saving its bot form, or the host itself (a chat's agent pick, a bot's own tools).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Form,
+    Host,
+}
+
 impl Hub {
     /// Makes `cfg` ready to save over `before` (none: a new bot). Called under `emit_lock`, with the save: its login
     /// profile can't be removed in between (`login_profiles::remove`).
@@ -37,6 +44,8 @@ impl Hub {
         cfg.id = uuid::Uuid::new_v4().to_string();
         cfg.created_at = crate::store::now_ms();
         cfg.position = self.new_bot_position()?;
+        // Only the host makes two bots' conversation.
+        cfg.conversation = None;
         // No name yet (Grok Bot's flow): it gets one after its first few conversations.
         cfg.auto_name = !cfg.is_group() && cfg.name.trim().is_empty();
         if cfg.auto_name {
@@ -88,6 +97,12 @@ impl Hub {
         self.update_bot_if(patch, |_| Ok(()))
     }
 
+    /// Applies `patch` from a client's bot form (`updateBot`): the one save that can carry an old copy of the bot, so
+    /// the one whose putting an agent straight back is reported (`agent_flip`).
+    pub fn save_bot_form(self: &Arc<Self>, patch: &Value) -> Result<Value> {
+        self.apply_bot_patch(patch, |_| Ok(()), Source::Form)
+    }
+
     /// Applies `patch` like [`Self::update_bot`], but runs `check` on the live row inside the same `emit_lock` as
     /// the write: a caller that waited on an approval card can refuse a stale edit without another read-then-write
     /// window.
@@ -96,14 +111,29 @@ impl Hub {
         patch: &Value,
         check: impl FnOnce(&crate::store::BotRow) -> Result<()>,
     ) -> Result<Value> {
+        self.apply_bot_patch(patch, check, Source::Host)
+    }
+
+    fn apply_bot_patch(
+        self: &Arc<Self>,
+        patch: &Value,
+        check: impl FnOnce(&crate::store::BotRow) -> Result<()>,
+        source: Source,
+    ) -> Result<Value> {
         let id = patch["id"].as_str().ok_or_else(|| anyhow!("id required"))?.to_owned();
         // Read, check, merge and save under one lock: a section rename in between would otherwise be written back.
-        let (before, cfg) = {
+        let (before, cfg, reverted) = {
             let _g = self.emit_lock.locked();
             let row = self.store.bot(&id)?.filter(|b| !b.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
             check(&row)?;
             let mut cfg = patch::patched(&row.config, patch)?;
-            if cfg.is_group() {
+            // A conversation is its two sides: they and its name aren't the user's to change.
+            cfg.conversation.clone_from(&row.config.conversation);
+            if cfg.conversation.is_some() {
+                if cfg.members != row.config.members || cfg.name != row.config.name || !cfg.is_group() {
+                    return Err(anyhow!("a conversation between two bots can't be renamed or have its bots changed"));
+                }
+            } else if cfg.is_group() {
                 cfg.members = crate::chat::group::valid_members(&self.store, &cfg.id, &cfg.members)?;
             }
             // Only the host makes the box of threads without a bot (`chat::work::plain`).
@@ -111,9 +141,22 @@ impl Hub {
             self.settle_config(&mut cfg, Some(&row.config))?;
             crate::agent::own_memory::settle(&mut cfg, &row.config, patch);
             self.store.save_bot(&cfg)?;
-            (row.config, cfg)
+            // Noted in save order, under the save's lock; every change is noted, a form's revert alone reported.
+            let flipped = cfg.backend != row.config.backend
+                && super::agent_flip::reverted(&id, &row.config.backend, &cfg.backend);
+            (row.config, cfg, flipped && source == Source::Form)
         };
+        if cfg.backend != before.backend {
+            tracing::info!(bot = %id, from = %before.backend, to = %cfg.backend, "a bot's agent changed");
+        }
         projects::changed(self, &before.projects, &cfg.projects);
+        if reverted {
+            let properties = serde_json::Map::from_iter([("agent".to_owned(), cfg.backend.clone().into())]);
+            crate::analytics::capture(self, crate::analytics::Event::BotAgentReverted, properties);
+        }
+        if cfg.name != before.name && !cfg.is_group() {
+            crate::chat::team::conversation::renamed(self, &id);
+        }
         crate::agent::project_settings::offer(self, Some(&before), &cfg);
         if let Some(open) = patch["reachableByAssistants"].as_bool() {
             crate::access::set_open_to_cloud(&self.store, &id, open)?;
@@ -138,6 +181,10 @@ impl Hub {
             if cfg.fallbacks != before.fallbacks
                 || cfg.thread_agent != before.thread_agent
                 || cfg.thread_fallbacks != before.thread_fallbacks
+                || cfg.thread_mode != before.thread_mode
+                || cfg.thread_fast_mode != before.thread_fast_mode
+                || cfg.thread_compaction != before.thread_compaction
+                || cfg.fast_mode != before.fast_mode
                 || cfg.computer != before.computer
                 || cfg.manage_team != before.manage_team
                 || cfg.compaction != before.compaction
@@ -310,6 +357,34 @@ mod tests {
         hub.update_bot(&json!({"id": thread, "name": "renamed"})).expect("a resting thread takes the change");
         assert!(!hub.has_actor(&thread), "it rests: its next wake reads the saved config");
         assert_eq!(hub.store.bot(&thread).expect("read").expect("row").config.name, "renamed");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn only_a_form_save_putting_the_agent_back_is_reported() {
+        let dir = std::env::temp_dir().join(format!("codync-flip-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let store = crate::store::Store::open(&dir.join("t.db")).expect("store");
+        let (picked, form) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
+        for id in [&picked, &form] {
+            store.save_bot(&fixture(id, &dir)).expect("save bot");
+        }
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).expect("identity");
+        // Not started: the analytics queue stays here to be read.
+        let hub = Hub::new(store, "test".into(), identity, "test".into(), 0);
+        let set = |id: &str, agent: &str| json!({"id": id, "backend": agent});
+
+        // A chat's agent pick switched back and forth is the user's own choice.
+        hub.update_bot(&set(&picked, "custom")).expect("picked");
+        hub.update_bot(&set(&picked, "fixture")).expect("picked back");
+        // A form opened before the host's change writes the old agent back.
+        hub.update_bot(&set(&form, "custom")).expect("changed");
+        hub.save_bot_form(&set(&form, "fixture")).expect("stale form saved");
+
+        let sent = crate::analytics::tests::drained(&hub);
+        let reverted: Vec<_> = sent.iter().filter(|e| e["event"] == "bot_agent_reverted").collect();
+        assert_eq!(reverted.len(), 1, "only the form's revert counts");
+        assert_eq!(reverted[0]["properties"]["agent"], "fixture");
         let _ = std::fs::remove_dir_all(dir);
     }
 

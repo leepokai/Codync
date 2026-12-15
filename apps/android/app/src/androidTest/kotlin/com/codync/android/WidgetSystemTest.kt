@@ -160,6 +160,7 @@ class WidgetSystemTest {
         return values
     }
     private fun waitFor(root: View, expected: String) = runBlocking {
+        // sleep-ok: poll interval of a loop that checks the widget text under withTimeout.
         withTimeout(30_000) { while (expected !in texts(root)) delay(100) }
     }
     private fun snapshot(name: String, container: ViewGroup) {

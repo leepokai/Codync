@@ -65,9 +65,17 @@ name), the bot's own wins. Codync never overwrites or moves it, nor a link someo
   too: each place goes to the first file that claims it, in the table's order, so with a `CLAUDE.md` of the bot's own
   the project's root `CLAUDE.md` takes `.claude/CLAUDE.md` and the project's `.claude/CLAUDE.md` is kept out (*Not
   used: the bot has its own*; Claude Code reads one file there).
+- **`AGENTS.md` for Claude Code**: Claude Code reads `AGENTS.md` only in a folder without a `CLAUDE.md` (the crate's
+  `Item::stands_in_for`). When the project has `AGENTS.md` and no `CLAUDE.md` and the bot's folder has a `CLAUDE.md`
+  of its own, Codync also links the project's `AGENTS.md` at `.claude/CLAUDE.md` (if that place is free), so Claude
+  Code reads it under the bot's own; that holds whether the project's `AGENTS.md` is linked by name or kept out by
+  an `AGENTS.md` of the bot's own (`links::plan`, `Planned::stand_in`). Without a `CLAUDE.md` of the bot's own there
+  is no second link: Claude Code reads the `AGENTS.md` in the bot's folder, the project's link or the bot's own.
+  Settings show the file's status by its name (linked, or *Not used: the bot has its own*).
 - **Kept** where the agent reads one: `AGENTS.md` (Codex reads one per folder), `.claude/settings.json` (Claude Code
   has no project-level slot under it; key by key merging would need a copy), a skill of the same name. The project's
-  isn't linked; settings show it as *Not used: the bot has its own*.
+  isn't linked by that name (a kept `AGENTS.md` can still go under the bot's own `CLAUDE.md`, above); settings show it
+  as *Not used: the bot has its own*.
 - **MCP server names**: Codync's servers (`chat`, `memory`, …), the bot's connectors and the bot's own `.mcp.json`
   keep their names; a project server named like one of them goes to the session as `project-<name>`. Settings show
   the new name.

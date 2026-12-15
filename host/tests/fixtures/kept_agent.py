@@ -4,8 +4,14 @@
 # A turn resumed after a restart (Codync's resume prompt) just says "Resumed.".
 # "... bg" starts `sleep 300` in a session of its own (its pid in bg.pid) and ends the turn; once the file `ping`
 # appears, the agent asks a permission outside any turn and notes the answer in `pinged`.
+# With the file `limit` there, a turn fails after `release` as Claude's adapter reports a usage limit; so does the
+# resume. With the file `broken` there, a process exits as soon as it starts.
 # "... quota" streams Antigravity's quota notice, waits for `release` and answers `refusal`.
+# Run with the argument "modes", its sessions list Manual and Bypass permissions (opening in Manual) and each mode
+# switch is noted in modes.log.
 import json, os, subprocess, sys, threading, time
+
+from prompt_tags import check, unwrap
 
 def send(m):
     sys.stdout.write(json.dumps(m) + "\n")
@@ -13,6 +19,10 @@ def send(m):
 
 with open("agent.pid", "a") as f:
     f.write(f"{os.getpid()}\n")
+
+# With the file `broken` there, the process exits at once, as an agent that can't start does.
+if os.path.exists("broken"):
+    sys.exit(1)
 
 sid = "s1"
 answers = {}
@@ -36,9 +46,15 @@ def ping():
     with open("pinged", "w") as f:
         f.write(json.dumps(ev.answer))
 
+def limited(rid):
+    send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32603,
+        "message": "Internal error: You've hit your limit \u00b7 resets 3pm (Asia/Taipei)", "data": {"errorKind": "rate_limit"}}})
+
 def turn(rid, text):
     stop = "end_turn"
     if "Codync restarted" in text:
+        if os.path.exists("limit"):
+            return limited(rid)
         say("Resumed.")
     elif text.endswith("bg"):
         bg = subprocess.Popen(["sleep", "300"], start_new_session=True)
@@ -68,6 +84,8 @@ def turn(rid, text):
         if text.endswith("tool"):
             send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
                 "sessionUpdate": "tool_call", "toolCallId": "t2", "title": "Check", "kind": "read", "status": "completed"}}})
+        if os.path.exists("limit"):
+            return limited(rid)
         say("Finished.")
     send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": stop}})
 
@@ -84,9 +102,17 @@ for line in sys.stdin:
     if meth == "initialize":
         send({"jsonrpc": "2.0", "id": m["id"], "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}}})
     elif meth in ("session/new", "session/load"):
-        send({"jsonrpc": "2.0", "id": m["id"], "result": {"sessionId": sid} if meth == "session/new" else {}})
+        result = {"sessionId": sid} if meth == "session/new" else {}
+        if "modes" in sys.argv[1:]:
+            result["modes"] = {"currentModeId": "default", "availableModes": [
+                {"id": "default", "name": "Manual"}, {"id": "bypassPermissions", "name": "Bypass permissions"}]}
+        send({"jsonrpc": "2.0", "id": m["id"], "result": result})
+    elif meth == "session/set_mode":
+        with open("modes.log", "a") as f:
+            f.write(m["params"]["modeId"] + "\n")
+        send({"jsonrpc": "2.0", "id": m["id"], "result": {}})
     elif meth == "session/prompt":
-        text = "".join(b.get("text", "") for b in m["params"]["prompt"])
+        text = unwrap(check("".join(b.get("text", "") for b in m["params"]["prompt"])))
         threading.Thread(target=turn, args=(m["id"], text)).start()
     elif "id" in m:
         send({"jsonrpc": "2.0", "id": m["id"], "result": {}})

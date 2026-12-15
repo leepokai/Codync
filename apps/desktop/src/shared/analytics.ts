@@ -2,6 +2,7 @@
 // only the catalog's events and properties (docs/reference/analytics-events.md): feature use,
 // never content.
 
+import type { DeviceLevel } from './alerts'
 import type { AlertAnalyticsKind } from './alerts'
 import type { AccessPage } from './computer-access'
 
@@ -93,6 +94,8 @@ export type AnalyticsEvent =
   | { event: 'screen_viewed'; screen: Screen }
   | { event: 'remote_screen_paused'; screen: 'bot_computer' | 'remote_screen' }
   | { event: 'image_preview_opened' }
+  | { event: 'file_preview_opened'; kind: 'pdf' | 'text'; outcome: 'opened' }
+  | { event: 'file_preview_opened'; kind: 'pdf' | 'text'; outcome: 'failed'; error: 'load' | 'content' }
   | { event: 'image_preview_action'; action: ImageAction; from: ImageFrom; outcome: 'done' | 'failed'; error?: ImageFailure }
   /** A connector's detail sheet opened; nothing connects until Connect. */
   | { event: 'connector_detail_opened'; from: ConnectorFrom; state: 'not_connected' | 'connected' | 'needs_sign_in' | 'needs_runtime' }
@@ -102,8 +105,13 @@ export type AnalyticsEvent =
   | { event: 'conversation_find_opened' }
   | { event: 'conversation_find_searched'; found: boolean }
   | { event: 'quote_opened'; found: boolean }
+  /** A routine's line in the chat was opened; `count`: how many runs it stands for. */
+  | { event: 'routine_notice_opened'; count: number }
+  | { event: 'routine_runs_shown'; on: boolean }
   /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat. */
   | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' }
+  /** A conversation between two bots opened, from its row in a chat or the bot's list of what it does. */
+  | { event: 'conversation_opened'; from: 'row' | 'work'; found: boolean }
   | { event: 'group_task_opened'; found: boolean }
   /** A chat's `Planning · …` notice opened its plan thread: `panel` beside the chat, else (gone from the bot's work) on Threads. */
   | { event: 'plan_notice_opened'; panel: boolean }
@@ -157,7 +165,7 @@ export type AnalyticsEvent =
   | { event: 'hidden_section_toggled'; open: boolean }
   /** A hidden bot was shown again from its row's menu in the Hidden section. */
   | { event: 'bot_unhidden'; source: 'list' }
-  | { event: 'desktop_notifications_set'; on: boolean }
+  | { event: 'notification_level_set'; level: DeviceLevel }
   /** The message box took a picked skill's chip out: where it stood, never which skill. */
   | { event: 'skill_chip_removed'; place: 'start' | 'text' }
   /** A sent message starting with a `/command` found no bot to read its commands from, so its bubble drew them as text. */

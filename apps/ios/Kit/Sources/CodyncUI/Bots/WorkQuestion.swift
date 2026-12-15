@@ -35,7 +35,7 @@ extension View {
         return stopWorkDialog(isPresented: shown(question, .stop)) {
             if let asked { asked.store.stopWork(asked.bot.id, task: asked.task.id) }
         }
-        .codyncDialog(L10n.fill(L10n.tr("Let \"{title}\" cut in"), ["title": asked?.task.title ?? ""]), isPresented: shown(question, .cutIn),
+        .confirmation(L10n.fill(L10n.tr("Let \"{title}\" cut in"), ["title": asked?.task.title ?? ""]), isPresented: shown(question, .cutIn),
                       message: "Every thread is busy. Pick the task that gives way: its thread closes and the task starts again later.") {
             (asked.map { WorkSections($0.bot.work).givingWay } ?? []).map { giving in
                 DialogAction(cutInChoice(giving)) {

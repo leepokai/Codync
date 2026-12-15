@@ -2,8 +2,11 @@ package com.codync.android
 
 import com.codync.android.core.Bot
 import com.codync.android.core.Computer
+import com.codync.android.core.HostRoute
+import com.codync.android.core.LinkState
 import com.codync.android.core.NotificationDot
 import com.codync.android.core.StatusGroup
+import com.codync.android.core.VersionMismatch
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -187,18 +190,23 @@ class RosterSectionsTest {
             menu.children.orEmpty().map { it.shownTitle(translate) })
     }
 
-    @Test fun sectionControlsWaitForAHostThatKeepsSections() {
+    @Test fun sectionAndLeadControlsWaitForTheComputersHello() {
         fun host(version: String?) = AppState(Computer("fixture", "Studio", "fixture"), hello = version?.let { buildJsonObject { put("version", it) } })
-        assertFalse(host("2.31.2").supportsSections)
-        assertTrue(host("2.32.0").supportsSections)
-        assertTrue(host("2.32.1-dev").supportsSections)
+        assertTrue(host(VersionMismatch.MIN_HOST).supportsSections)
+        assertTrue(host(VersionMismatch.MIN_HOST).supportsLeadChoice)
         assertFalse(host(null).supportsSections)
+        assertFalse(host(null).supportsLeadChoice)
     }
 
-    @Test fun leadChoiceWaitsForAHostThatLetsTheLeadChange() {
-        fun host(version: String?) = AppState(Computer("fixture", "Studio", "fixture"), hello = version?.let { buildJsonObject { put("version", it) } })
-        assertFalse(host("2.32.9").supportsLeadChoice)
-        assertTrue(host("2.33.0").supportsLeadChoice)
-        assertFalse(host(null).supportsLeadChoice)
+    @Test fun aHostBelowMinHostOffersNoControlThatWouldFail() {
+        val old = AppState(Computer("fixture", "Studio", "fixture"), hello = buildJsonObject { put("version", "2.31.0") })
+        assertFalse(old.hostSupported)
+        assertFalse(old.supportsSections)
+        assertFalse(old.supportsLeadChoice)
+        assertFalse(old.supportsQueueActions)
+        assertFalse(old.supportsReplyPart)
+        assertFalse(old.rewinds)
+        assertFalse(canRename(old.copy(connection = LinkState.Ready(HostRoute.Direct))))
+        assertTrue(canRename(old.copy(hello = buildJsonObject { put("version", VersionMismatch.MIN_HOST) }, connection = LinkState.Ready(HostRoute.Direct))))
     }
 }

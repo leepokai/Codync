@@ -1,6 +1,6 @@
 # Going on without an account leads to pairing, directly (docs/plans/optional-sign-in.md).
-# On a signed-in simulator, run `xcrun simctl keychain <device> reset` first: clearing the app's state keeps the
-# iPhone's sign-in (docs/guides/test-stack.md).
+# Clearing the app's state keeps the iPhone's sign-in in the simulator's Keychain: tools/maestro-run.mjs empties it
+# first (`xcrun simctl keychain <device> reset`; docs/guides/test-stack.md).
 appId: com.pokai.Codync.ios.dev
 tags:
   - smoke
@@ -20,6 +20,11 @@ tags:
       - launchApp:
           appId: com.pokai.Codync.android.dev
           clearState: true
+# A fresh install's welcome brings its buttons in a beat after launch, and on a busy CI simulator the tap's one read of
+# the screen (19-47 s) came before them, so it gave up with them on screen (2026-12-13): wait for them first.
+- extendedWaitUntil:
+    visible: "Continue without an account"
+    timeout: 60000
 - tapOn: "Continue without an account"
 # The install page first; the line is on the scan page, under its sign-in buttons.
 - tapOn: "Continue"

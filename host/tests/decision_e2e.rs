@@ -217,7 +217,12 @@ async fn a_typed_number_selects_the_twelfth_option_and_reaches_the_bot_with_it()
     host.status(&bot, "idle").await;
     let prompts = host.prompts();
     assert_eq!(prompts.len(), 2);
-    assert!(prompts[1].contains("[Selected: Choice 12]") && prompts[1].contains("Choose?"), "{}", prompts[1]);
+    assert!(
+        prompts[1].contains(r"<decision_answer>\nSelected:\nChoice 12\n</decision_answer>")
+            && prompts[1].contains("Choose?"),
+        "{}",
+        prompts[1]
+    );
 }
 
 #[tokio::test]
@@ -266,16 +271,35 @@ async fn the_users_own_words_answer_the_open_card() {
 }
 
 #[tokio::test]
-async fn a_quoted_message_expires_the_open_card_and_runs_only_the_new_message() {
+async fn a_quoted_message_answers_the_open_card_and_keeps_its_quote() {
     let host = Host::start().await;
     let bot = host.bot().await;
     let card = open_card(&host, &bot, "ASK Which?|Left|Right").await;
     let asked = host.wait_for(&bot, "user", |e| e["data"]["text"] == "ASK Which?|Left|Right").await;
     host.call("send", json!({"botId":bot,"text":"Left","replyTo":asked["id"]})).await;
-    host.wait_for(&bot, "notice", |e| e["id"] == card["id"] && e["data"]["status"] == "expired").await;
+    let answered = host.wait_for(&bot, "notice", |e| e["id"] == card["id"] && e["data"]["status"] == "answered").await;
+    assert_eq!(answered["data"]["selected"], "Left");
+    let said = host.wait_for(&bot, "user", |e| e["data"]["decisionId"] == card["id"]).await;
+    assert_eq!(said["data"]["replyTo"]["id"], asked["id"], "the user's own quote stays");
     host.status(&bot, "idle").await;
-    assert_eq!(host.prompts().len(), 2);
+    let prompts = host.prompts();
+    assert_eq!(prompts.len(), 2);
+    assert!(prompts[1].contains("Answers your card:") && prompts[1].contains("Which?"), "{}", prompts[1]);
     assert!(!host.post("respondDecision", json!({"entryId":card["id"],"option":"Left"})).await.status().is_success());
+}
+
+#[tokio::test]
+async fn a_message_with_only_files_answers_the_open_card_with_their_names() {
+    let host = Host::start().await;
+    let bot = host.bot().await;
+    let card = open_card(&host, &bot, "ASK Which?|Left|Right").await;
+    let upload = "11111111-2222-4333-8444-555555555555";
+    let chunk = json!({"botId":bot,"uploadId":upload,"name":"plan.txt","offset":0,"data":"aGk=","done":true});
+    host.call("upload", chunk).await;
+    host.call("send", json!({"botId":bot,"text":"","attachments":[upload]})).await;
+    let answered = host.wait_for(&bot, "notice", |e| e["id"] == card["id"] && e["data"]["status"] == "answered").await;
+    assert_eq!(answered["data"]["selected"], "plan.txt");
+    host.status(&bot, "idle").await;
 }
 
 #[tokio::test]
@@ -360,4 +384,38 @@ async fn answering_a_choice_keeps_an_unanswered_permission_in_needs_input() {
     host.call("respondPermission", json!({"entryId":permission["id"],"optionId":"allow"})).await;
     host.status(&bot, "idle").await;
     assert_eq!(host.prompts().len(), 2, "the choice is the next turn");
+}
+
+/// The alert kinds a message's turn sent, the bot's lead status set first for `open_plan`.
+async fn alerts_of(ask: &str) -> Vec<String> {
+    let host = common::host::Host::start().await;
+    let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
+    let new = json!({"name": "Ada", "backend": "custom", "command": common::python_agent(&agent)});
+    let bot = host.call("createBot", new).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    host.call("setLead", json!({"botId": bot})).await;
+    let mut events = host.events().await;
+    host.call("send", json!({"botId": bot, "text": ask})).await;
+    let mut kinds = Vec::new();
+    let mut replied = false;
+    loop {
+        // Once the reply is final, a second without news ends the turn's alerts.
+        let wait = Duration::from_secs(if replied { 1 } else { 20 });
+        let Ok(Some(event)) = tokio::time::timeout(wait, events.recv()).await else { break };
+        replied |= event["entry"]["data"]["final"] == true;
+        if event["type"] == "alert" {
+            kinds.push(event["alert"]["kind"].as_str().expect("an alert names its kind").to_owned());
+        }
+    }
+    assert!(replied, "the turn never replied to {ask}");
+    kinds
+}
+
+#[tokio::test]
+async fn a_turn_that_left_a_card_open_alerts_only_that_it_needs_the_user() {
+    assert_eq!(alerts_of("ASK Ship now or wait?|Ship now|Wait").await, ["needsInput"]);
+    assert_eq!(alerts_of(r#"CHAT open_plan {"title": "Ship", "brief": "Plan the release"}"#).await, ["needsInput"]);
+    // A login card sends no alert of its own, so the turn that raised it says the user is needed.
+    let login = r#"CONNECTORS request_login {"site": "example.com", "reason": "To read the board"}"#;
+    assert_eq!(alerts_of(login).await, ["needsInput"]);
+    assert_eq!(alerts_of("REPORT").await, ["done"], "a turn that asks nothing still says it is done");
 }

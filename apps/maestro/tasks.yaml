@@ -5,7 +5,7 @@
 # one out, and Cut in asks which working task gives way: that one returns to the event box. Stop on the capsule asks
 # once. A thread's approval card is in the chat and says which task it comes from (`Work · <title>`); its row on the
 # Threads tab opens the thread, where the card is answered, and its report comes back as the bot's message. A routine's
-# run opens read only, with Stop. The sign-in card of an agent the thread needs signing in to is in the chat too, its
+# run takes a message, as any thread. The sign-in card of an agent the thread needs signing in to is in the chat too, its
 # row in the details names the agent and opens its thread, which shows the card, and the task goes on once a turn of
 # that agent ends well (it is signed in). A stopped task is tried again from Recent, and Threads at once in Settings moves the ceiling. A row
 # reads as one element on iPhone
@@ -129,7 +129,7 @@ onFlowComplete:
 - tapOn: ${output.bot.name}
 - extendedWaitUntil:
     visible: "Work · .*"
-    timeout: 20000
+    timeout: 60000
 - takeScreenshot: tasks-capsule
 # It opens the bot's details: one thread of three runs, and the threads not in use show.
 - tapOn: "Work · .*"
@@ -204,9 +204,9 @@ onFlowComplete:
     visible: "1 / 1"
     timeout: 10000
 - assertNotVisible: "Free"
+# Not centered: when the details fit on the screen the row can't come to its middle, and the scroll fails (CI).
 - scrollUntilVisible:
     element: ".*Fix the build.*"
-    centerElement: true
 - assertVisible: "Event box"
 - assertVisible: "1(, Write the docs.*)?"
 - assertVisible: "2(, Fix the build.*)?"
@@ -248,7 +248,9 @@ onFlowComplete:
 - tapOn: "Stop"
 - assertVisible: "Stop this task\\?"
 - assertVisible: "What it already changed stays."
-- tapOn: "Cancel"
+# A confirmation has no Cancel button (the system sheet's way, on Android too): a tap outside it closes it.
+- tapOn:
+    point: "50%,45%"
 - assertVisible: "Work · .*"
 - tapOn: "Stop"
 - tapOn:
@@ -267,7 +269,7 @@ onFlowComplete:
 - scrollUntilVisible:
     element: "1 / 1"
     direction: UP
-# Threads at once, in Settings, is the ceiling Threads counts against (the system stepper on iPhone, ours on Android).
+# Threads at once, in Settings, is the ceiling Threads counts against (a number typed into its field).
 # The page is still settling after Try again moved the row. Each scroll here waits for the page to settle, which on a
 # busy emulator takes most of the default 20 s for the few it needs.
 - waitForAnimationToEnd
@@ -276,18 +278,11 @@ onFlowComplete:
     element: "Threads at once"
     centerElement: true
     timeout: 60000
-# The iPhone's stepper names its buttons by identifier (their text is the value); ours on Android by label.
+# The number is typed in (a new bot would be Unlimited; this one is at 1).
 - runFlow:
-    when:
-      platform: iOS
-    commands:
-      - tapOn:
-          id: "Increment"
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - tapOn: "Increase"
+    file: subflows/threads-at-once.yaml
+    env:
+      NUMBER: "2"
 - scrollUntilVisible:
     element: "Details"
     direction: UP
@@ -313,7 +308,7 @@ onFlowComplete:
       ADD: "Run the suite|PERMISSION"
 - extendedWaitUntil:
     visible: "Work · Run the suite"
-    timeout: 20000
+    timeout: 60000
 - assertVisible: "Run the tests"
 - takeScreenshot: tasks-card
 # Its row on the Threads tab opens its thread, where the card is the chat's own row and is answered.
@@ -339,22 +334,23 @@ onFlowComplete:
 - assertNotVisible: "Stop"
 # A task's choice card is in the chat too, saying where it comes from, without the row for the user's own words
 # (typing doesn't answer a task): an option answers it.
+# The choice reaches the thread as the user's own message, so what it reports is its answer to that.
 - runScript:
     file: tasks.js
     env:
       ADD: "Pick a branch|ASK"
 - extendedWaitUntil:
     visible: "Work · Pick a branch"
-    timeout: 20000
+    timeout: 60000
 - assertVisible: "Which\\?"
 - assertNotVisible: "Something else"
 - takeScreenshot: tasks-choice
 - tapOn:
     id: decision-option-0
 - extendedWaitUntil:
-    visible: "Relayed: Report Pick a branch.*"
+    visible: "Relayed: Thread A: same session.*"
     timeout: 20000
-# A routine's run is read only: its thread has no composer, says why, and Stop (asking first) ends the run.
+# A routine's run is a thread like any other: it takes the user's message, and Stop (asking first) ends the run.
 - runScript:
     file: tasks.js
     env:
@@ -370,10 +366,16 @@ onFlowComplete:
     text: "Today .*"
     below: ".*Digest.*"
 - extendedWaitUntil:
-    visible: "Read only: a routine.s run"
+    visible: "Message this thread"
     timeout: 10000
-- assertNotVisible: "Message this thread"
-- takeScreenshot: tasks-read-only
+- assertNotVisible: "Read only: a routine.s run"
+- tapOn: "Message this thread"
+- inputText: "skip staging"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "skip staging"
+    timeout: 10000
+- takeScreenshot: tasks-routine-run
 - tapOn: "Stop"
 - tapOn:
     text: "Stop"
@@ -390,9 +392,10 @@ onFlowComplete:
     file: tasks.js
     env:
       SIGN_IN: "Log in"
+# The chat's agent starts first, which on a CI runner can take most of a minute.
 - extendedWaitUntil:
     visible: "Work · Log in"
-    timeout: 20000
+    timeout: 60000
 - assertVisible: "Kimi Code"
 - takeScreenshot: tasks-sign-in
 - tapOn: "Work · (Needs you.*)?"

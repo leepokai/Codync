@@ -73,6 +73,7 @@ class LiveVoiceSpeechTest {
                             assertEquals(callId, voice.id); break
                         }
                         assertNull(store.state.value.error)
+                        // sleep-ok: poll interval of a loop that checks the call state under withTimeout.
                         delay(100)
                     }
                 } }

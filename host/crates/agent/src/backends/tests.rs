@@ -305,6 +305,26 @@ async fn a_list_asked_for_during_the_first_registry_download_holds_what_it_adds(
 
 #[cfg(unix)]
 #[tokio::test]
+async fn the_refresh_loop_leaves_reading_the_saved_registry_to_its_task_and_lists_wait_for_it() {
+    let _path = TestSearchPath::set(std::env::temp_dir());
+    registry::set_cache(Some(json!({"agents": [{"id": "saved"}]})));
+    let moment = std::time::Duration::from_millis(50);
+
+    let refresh = registry::refresh_loop();
+    let early = tokio::time::timeout(moment, registry::first_download()).await;
+    // Dropped at the first of the two to end, so the loop's download never gets to replace the registry.
+    let waited = tokio::select! {
+        waited = tokio::time::timeout(std::time::Duration::from_secs(4), registry::first_download()) => waited,
+        () = refresh => unreachable!("the loop never ends"),
+    };
+    registry::set_first_download(false);
+    registry::set_cache(None);
+    assert!(early.is_err(), "nothing is read before the loop's task runs");
+    assert!(waited.is_ok(), "a saved registry ends the wait without a download");
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn antigravity_launch_candidates_plus_command_for_env_has_no_duplicate_acp_args() {
     let dir = TempDir::new();
     let agy = write_versioned_cli(&dir.0, "agy", "1.5.25");

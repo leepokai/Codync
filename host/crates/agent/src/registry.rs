@@ -61,8 +61,8 @@ pub(crate) fn set_cache(registry: Option<Value>) {
     *CACHE.locked() = registry;
 }
 
-/// For a test: what [`refresh_loop`] notes as its first download starts and ends.
-#[cfg(test)]
+/// For a test: what [`refresh_loop`] notes as its first download starts and ends (its caller is Unix only).
+#[cfg(all(test, unix))]
 pub(crate) fn set_first_download(running: bool) {
     FIRST_DOWNLOAD.send_replace(running);
 }
@@ -75,13 +75,21 @@ pub(crate) async fn first_download() {
     }
 }
 
-/// Keeps the registry fresh. The first download counts as running from this call on, not from the first poll.
+/// Keeps the registry fresh. The first download counts as running from this call on, not from the first poll, until
+/// a saved copy turns out to make waiting for it needless.
 pub fn refresh_loop() -> impl Future<Output = ()> + Send {
-    FIRST_DOWNLOAD.send_replace(agents().is_empty());
+    FIRST_DOWNLOAD.send_replace(true);
     refresh_forever()
 }
 
 async fn refresh_forever() {
+    match tokio::task::spawn_blocking(agents).await {
+        Ok(saved) if !saved.is_empty() => {
+            FIRST_DOWNLOAD.send_replace(false);
+        }
+        Ok(_) => {}
+        Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't read the saved ACP registry"),
+    }
     loop {
         match fetch().await {
             Ok(v) => {

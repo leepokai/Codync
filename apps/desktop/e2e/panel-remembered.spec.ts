@@ -109,6 +109,16 @@ test('in a window too narrow for both, coming back shows the conversation, and t
     await expect(page.locator('.window-bar-title')).toContainText(a)
     await expect(conversation(page)).not.toHaveAttribute('inert', '')
     await page.screenshot({ path: info.outputPath('narrow-conversation-first.png') })
+    // Widening the window in place doesn't bring it back by itself.
+    const width = () => conversation(page).evaluate((el) => el.clientWidth)
+    const narrow = await width()
+    await setViewport(cdp, 1300, 800)
+    await expect.poll(width).toBeGreaterThan(narrow + 400)
+    await animationsDone(page.locator('.chat-view'))
+    await expect(sidePanel(page)).toHaveCount(0)
+    await page.screenshot({ path: info.outputPath('widened-in-place.png') })
+    await setViewport(cdp, 760, 700)
+    await expect.poll(width).toBe(narrow)
     // One press opens it over the conversation, one closes it.
     await toggle(page).click()
     await expect(sidePanel(page)).toBeVisible()

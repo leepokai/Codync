@@ -537,8 +537,14 @@ mod tests {
         assert_eq!(saved["result"], json!("Listo: informe generado."), "the run row keeps its output");
         assert_eq!(saved["streamed"]["segments"], json!(2), "both of the run's turns are accounted");
         assert_eq!(saved["streamed"]["chars"], json!(83));
-        let archived = crate::service::data_dir().join("routine-results").join("run-s1.md");
+        assert_eq!(saved["archivePending"], json!(true), "the archive waits for the scheduler's blocking worker");
+        let dir = std::env::temp_dir().join(format!("codync-sources-archive-{}", uuid::Uuid::new_v4()));
+        hub.routines.archive_results(&hub.store, &dir).await;
+        let archived = dir.join("run-s1.md");
         assert_eq!(std::fs::read_to_string(&archived).expect("archived on disk"), "Listo: informe generado.");
-        let _ = std::fs::remove_file(archived);
+        let state: serde_json::Value =
+            serde_json::from_str(&hub.store.kv_read("routines.v1").expect("read").expect("state")).expect("json");
+        assert_eq!(state["runs"][0]["archivePending"], json!(null), "cleared once archived");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

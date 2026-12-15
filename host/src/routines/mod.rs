@@ -95,6 +95,10 @@ pub struct Run {
     pub started_at: Option<i64>,
     #[serde(default)]
     report_pending: bool,
+    /// The result still waits for its durable copy in `routine-results/` (`runner.rs` writes it on a blocking
+    /// worker from the scheduler, backing off and retrying until it lands).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archive_pending: bool,
     #[serde(default)]
     result: Option<String>,
     /// How many earlier tries of the same work failed before acting (`retry.rs`).
@@ -204,6 +208,7 @@ pub struct Routines {
     state: Mutex<State>,
     scheduler: Mutex<Option<tokio::task::JoinHandle<()>>>,
     stopping: std::sync::atomic::AtomicBool,
+    archiving: runner::Archiving,
     /// Bumped whenever the webhook set the relay registers (`hooks()`) changes.
     hooks_rev: tokio::sync::watch::Sender<u64>,
     following: follow_up::Following,
@@ -215,6 +220,7 @@ impl Default for Routines {
             state: Mutex::default(),
             scheduler: Mutex::default(),
             stopping: std::sync::atomic::AtomicBool::default(),
+            archiving: runner::Archiving::default(),
             hooks_rev: tokio::sync::watch::channel(0).0,
             following: follow_up::Following::default(),
         }
@@ -315,7 +321,7 @@ impl Routines {
         next.runs.reverse();
         next.runs.retain(|run| {
             // A failure the user can still retry keeps its event (at most one per routine).
-            if run.status.active() || run.report_pending || run.retryable {
+            if run.status.active() || run.report_pending || run.archive_pending || run.retryable {
                 return true;
             }
             kept += 1;
@@ -580,6 +586,7 @@ fn new_run(r: &Routine, event: Value, delivery_id: Option<String>) -> Run {
         delivery_id,
         started_at: None,
         report_pending: false,
+        archive_pending: false,
         result: None,
         streamed: None,
         attempt: 0,

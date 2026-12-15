@@ -148,6 +148,37 @@ fn runs_saved_before_streaming_fingerprints_have_none() {
 }
 
 #[test]
+fn pending_archives_survive_pruning_and_older_rows_default_to_none_pending() {
+    let r = routine();
+    let mut saved = serde_json::to_value(new_run(&r, Value::Null, None)).unwrap();
+    assert_eq!(saved.get("archivePending"), None, "nothing pending stays off the wire");
+    saved.as_object_mut().unwrap().remove("archivePending");
+    let older: Run = serde_json::from_value(saved).unwrap();
+    assert!(!older.archive_pending, "rows written before the flag default to false");
+
+    let (store, routines) = seeded();
+    let mut pending = new_run(&r, Value::Null, None);
+    pending.status = Status::Succeeded;
+    pending.finished_at = Some(now_ms());
+    pending.result = Some("not yet on disk".into());
+    pending.archive_pending = true;
+    let pending_id = pending.id.clone();
+    routines
+        .change(&store, |s| {
+            s.runs.push(pending);
+            for n in 0..MAX_FINISHED_RUNS {
+                let mut old = s.runs[0].clone();
+                old.id = format!("old-{n}");
+                old.archive_pending = false;
+                s.runs.push(old);
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert!(routines.run(&pending_id).is_some(), "a run whose archive hasn't landed isn't pruned");
+}
+
+#[test]
 fn a_delivery_while_a_retry_waits_is_queued() {
     let (store, routines) = seeded();
     let mut waiting = new_run(&routine(), json!({"text": "first"}), None);

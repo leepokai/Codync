@@ -2,12 +2,17 @@
 //! when it reaches the front; the durable outbox reports its outcome separately, so
 //! restarting never needs to rerun the work merely to tell the user how it went.
 use super::{
-    Arc, Completion, Context, EntryKind, Hub, Lane, LockExt, Result, Routine, Routines, Run, Status, Store, Value,
-    cancel_run, default_timeout, json, may_run, new_run, now_ms, retry,
+    Arc, Completion, Context, EntryKind, Hub, Lane, LockExt, Mutex, Result, Routine, Routines, Run, Status, Store,
+    Value, cancel_run, default_timeout, json, may_run, new_run, now_ms, retry,
 };
 use crate::prompt::{Element, Tag};
 use crate::remote::push::{AlertKind, AlertSource};
-use std::{sync::atomic::Ordering, time::Duration};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::atomic::Ordering,
+    time::{Duration, Instant},
+};
 
 pub struct Prepared {
     pub prompt: String,
@@ -194,6 +199,7 @@ impl Routines {
                 r.detail.clone_from(&done.detail);
                 r.result.clone_from(&result);
                 r.report_pending = r.result.is_some() || failed;
+                r.archive_pending = r.result.is_some();
                 r.streamed.clone_from(&done.streamed);
                 if failed {
                     withdrawn = retry::after_failure(s, i, safe, now);
@@ -204,9 +210,6 @@ impl Routines {
             }
             Ok(withdrawn)
         })?;
-        if let Some(text) = result {
-            archive_result(id, &text);
-        }
         retry::withdraw(hub, &withdrawn);
         Ok(())
     }
@@ -292,6 +295,48 @@ impl Routines {
         Ok(())
     }
 
+    /// Writes the results waiting for their durable copy off the async workers (`spawn_blocking`). `archive_pending`
+    /// clears only once the file is on disk: a full or read-only disk backs off and keeps the flag, so later ticks
+    /// (and the next host start) try again without rerunning the routine.
+    pub(crate) async fn archive_results(&self, store: &Store, dir: &Path) {
+        let pending: Vec<Run> = {
+            let state = self.state.locked();
+            let now = Instant::now();
+            state
+                .runs
+                .iter()
+                .filter(|r| r.archive_pending && r.result.is_some() && self.archiving.due(&r.id, now))
+                .cloned()
+                .collect()
+        };
+        for run in pending {
+            let Some(text) = run.result.clone() else { continue };
+            let (id, target) = (run.id.clone(), dir.to_path_buf());
+            let written = match tokio::task::spawn_blocking(move || archive_result_to(&target, &id, &text)).await {
+                Ok(written) => written.map_err(anyhow::Error::from),
+                Err(error) => Err(anyhow::Error::from(error)),
+            };
+            match written {
+                Ok(()) => {
+                    self.archiving.done(&run.id);
+                    let cleared = self.change(store, |s| {
+                        if let Some(r) = s.runs.iter_mut().find(|r| r.id == run.id) {
+                            r.archive_pending = false;
+                        }
+                        Ok(())
+                    });
+                    if let Err(error) = cleared {
+                        tracing::warn!(run_id = %run.id, error = format!("{error:#}"), "couldn't mark a routine run's result archived");
+                    }
+                }
+                Err(error) => {
+                    let (attempt, retry_in_secs) = self.archiving.failed(&run.id);
+                    tracing::warn!(error = format!("{error:#}"), run_id = %run.id, attempt, retry_in_secs, "couldn't archive a routine run's result; will retry");
+                }
+            }
+        }
+    }
+
     /// The queued runs to start now: all but retries still waiting for their time, and those already in a box.
     fn due(&self, now: i64) -> Vec<Run> {
         let state = self.state.locked();
@@ -363,7 +408,7 @@ pub fn start(hub: &Arc<Hub>) {
             if hub.routines.stopping() {
                 break;
             }
-            if let Err(error) = tick(&hub) {
+            if let Err(error) = tick(&hub).await {
                 tracing::error!(error = format!("{error:#}"), "routine scheduler failed");
             }
         }
@@ -371,11 +416,12 @@ pub fn start(hub: &Arc<Hub>) {
     *hub.routines.scheduler.locked() = Some(task);
 }
 
-fn tick(hub: &Arc<Hub>) -> Result<()> {
+async fn tick(hub: &Arc<Hub>) -> Result<()> {
     hub.update_keep_awake();
     if let Err(error) = hub.routines.publish(hub) {
         tracing::error!(error = format!("{error:#}"), "routine result publication will retry");
     }
+    hub.routines.archive_results(&hub.store, &crate::service::data_dir().join("routine-results")).await;
     let now = now_ms();
     hub.routines.schedule_due(&hub.store, now)?;
     hub.routines.send_due_follow_ups(hub, now)?;
@@ -408,18 +454,46 @@ fn run_prompt(routine: &Routine, event: &str) -> String {
         .to_string()
 }
 
-/// The run's output on disk, past the run row's retention: a run whose streamed reply never
-/// reached the chat (a corrupted session, a crash before the entries landed) still has its
-/// result here.
-fn archive_result(run_id: &str, text: &str) {
-    archive_result_to(&crate::service::data_dir().join("routine-results"), run_id, text);
+/// Waits between archive retries after a failure (a full or read-only disk): quick at first, then once a minute
+/// so a stuck disk isn't hammered on every scheduler tick.
+const ARCHIVE_RETRY_SECS: [u64; 5] = [1, 2, 5, 15, 60];
+
+/// What only the running host knows about archiving results: when each failed run may be tried again. Not
+/// persisted: a restart tries every `archive_pending` run on its first tick.
+#[derive(Default)]
+pub(super) struct Archiving {
+    retries: Mutex<HashMap<String, ArchiveRetry>>,
 }
 
-fn archive_result_to(dir: &std::path::Path, run_id: &str, text: &str) {
-    let written = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(dir.join(format!("{run_id}.md")), text));
-    if let Err(error) = written {
-        tracing::warn!(error = format!("{error:#}"), run_id, "couldn't archive the routine run's result");
+struct ArchiveRetry {
+    attempt: u32,
+    next_at: Instant,
+}
+
+impl Archiving {
+    fn due(&self, id: &str, now: Instant) -> bool {
+        self.retries.locked().get(id).is_none_or(|r| r.next_at <= now)
     }
+
+    fn failed(&self, id: &str) -> (u32, u64) {
+        let mut retries = self.retries.locked();
+        let attempt = retries.get(id).map_or(1, |r| r.attempt.saturating_add(1));
+        let index = (attempt as usize).saturating_sub(1).min(ARCHIVE_RETRY_SECS.len() - 1);
+        let delay = ARCHIVE_RETRY_SECS[index];
+        retries.insert(id.to_owned(), ArchiveRetry { attempt, next_at: Instant::now() + Duration::from_secs(delay) });
+        (attempt, delay)
+    }
+
+    fn done(&self, id: &str) {
+        self.retries.locked().remove(id);
+    }
+}
+
+/// The run's output on disk, past the run row's retention: a run whose streamed reply never
+/// reached the chat (a corrupted session, a crash before the entries landed) still has its
+/// result here. Called on a blocking worker (`spawn_blocking`), never on an async one.
+fn archive_result_to(dir: &Path, run_id: &str, text: &str) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir).and_then(|()| std::fs::write(dir.join(format!("{run_id}.md")), text))
 }
 
 #[cfg(test)]
@@ -458,8 +532,9 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_finished_run_archives_its_result() {
+    async fn a_finished_run_marks_its_archive_pending_and_the_scheduler_writes_it() {
         let hub = test_hub("complete");
+        let dir = std::env::temp_dir().join(format!("codync-archive-complete-{}", uuid::Uuid::new_v4()));
         let routine = super::super::tests::routine();
         hub.routines
             .change(&hub.store, |s| {
@@ -486,10 +561,86 @@ mod tests {
                 &Ran { timed_out: false, thread: None },
             )
             .unwrap();
-        assert_eq!(hub.routines.state.locked().runs[0].result.as_deref(), Some("GO: warmup clean"));
-        assert_eq!(hub.routines.state.locked().runs[0].streamed.as_ref().unwrap().segments, 1);
-        let archived = crate::service::data_dir().join("routine-results").join(format!("{id}.md"));
-        assert_eq!(std::fs::read_to_string(archived).unwrap(), "GO: warmup clean");
+        let archived = dir.join(format!("{id}.md"));
+        {
+            let state = hub.routines.state.locked();
+            assert_eq!(state.runs[0].result.as_deref(), Some("GO: warmup clean"));
+            assert_eq!(state.runs[0].streamed.as_ref().unwrap().segments, 1);
+            assert!(state.runs[0].archive_pending, "complete only marks the archive pending");
+            assert!(!archived.exists(), "complete never touches the disk on the caller's worker");
+        }
+        hub.routines.archive_results(&hub.store, &dir).await;
+        assert!(!hub.routines.state.locked().runs[0].archive_pending);
+        assert_eq!(std::fs::read_to_string(&archived).unwrap(), "GO: warmup clean");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_archive_backs_off_and_retries_after_a_restart() {
+        // A regular file blocking `routine-results/` (ENOTDIR/EEXIST) fails `create_dir_all` even
+        // as root (unlike `chmod 0o555`, which UID 0 bypasses).
+        let base = std::env::temp_dir().join(format!("codync-archive-enotdir-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&base).unwrap();
+        let blocker = base.join("routine-results");
+        std::fs::write(&blocker, b"not a directory").unwrap();
+        let dir = base.join("routine-results");
+
+        let hub = test_hub("archive-enotdir");
+        let routine = super::super::tests::routine();
+        hub.routines
+            .change(&hub.store, |s| {
+                let mut run = new_run(&routine, Value::Null, None);
+                run.status = Status::Running;
+                s.routines.push(routine);
+                s.runs.push(run);
+                Ok(())
+            })
+            .unwrap();
+        let id = hub.routines.state.locked().runs[0].id.clone();
+        hub.routines
+            .complete(
+                &hub,
+                &id,
+                &Completion {
+                    status: Status::Succeeded,
+                    detail: None,
+                    text: Some("recovered after the disk failure".into()),
+                    streamed: None,
+                },
+                &Ran { timed_out: false, thread: None },
+            )
+            .expect("a failed archive never fails the run's completion");
+
+        hub.routines.archive_results(&hub.store, &dir).await;
+        assert!(hub.routines.state.locked().runs[0].archive_pending, "the failed write stays pending");
+        assert!(!dir.join(format!("{id}.md")).exists());
+        assert!(!hub.routines.archiving.due(&id, Instant::now()), "a failure backs off instead of retrying every tick");
+        assert_eq!(hub.routines.archiving.retries.locked().get(&id).map(|r| r.attempt), Some(1));
+        hub.routines.archive_results(&hub.store, &dir).await;
+        assert_eq!(hub.routines.archiving.retries.locked().get(&id).map(|r| r.attempt), Some(1), "still backing off");
+
+        // A host restart forgets the in-memory backoff and picks the durable flag up on its first pass.
+        let restored = Routines::default();
+        restored.restore(&hub.store).unwrap();
+        assert!(restored.run(&id).unwrap().archive_pending);
+        assert!(restored.archiving.due(&id, Instant::now()));
+        std::fs::remove_file(&blocker).unwrap();
+        restored.archive_results(&hub.store, &dir).await;
+
+        assert!(!restored.run(&id).unwrap().archive_pending, "cleared only once written");
+        assert_eq!(std::fs::read_to_string(dir.join(format!("{id}.md"))).unwrap(), "recovered after the disk failure");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn archive_backoff_grows_to_a_minute_cap() {
+        let archiving = Archiving::default();
+        assert!(archiving.due("run-1", Instant::now()));
+        let delays: Vec<u64> = (0..7).map(|_| archiving.failed("run-1").1).collect();
+        assert_eq!(delays, [1, 2, 5, 15, 60, 60, 60]);
+        assert!(!archiving.due("run-1", Instant::now()));
+        archiving.done("run-1");
+        assert!(archiving.due("run-1", Instant::now()));
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -499,6 +650,7 @@ mod tests {
         // the run stopped early. The streamed fingerprint survives publication, so the audit
         // can tell this from a quiet run that did nothing.
         let hub = test_hub("partial");
+        let dir = std::env::temp_dir().join(format!("codync-archive-partial-{}", uuid::Uuid::new_v4()));
         let routine = super::super::tests::routine();
         hub.routines
             .change(&hub.store, |s| {
@@ -521,23 +673,25 @@ mod tests {
             )
             .unwrap();
         hub.routines.publish(&hub).unwrap();
+        hub.routines.archive_results(&hub.store, &dir).await;
         let state = hub.routines.state.locked();
         let run = &state.runs[0];
         assert!(run.result.is_none());
+        assert!(!run.archive_pending, "no final text: nothing to archive");
         let streamed = run.streamed.as_ref().expect("the fingerprint of what streamed stays on the row");
         assert_eq!(streamed.segments, 1);
         assert!(streamed.chars > 0);
-        let archived = crate::service::data_dir().join("routine-results").join(format!("{id}.md"));
-        assert!(!archived.exists(), "no final text: nothing to archive, the fingerprint carries the trace");
+        assert!(!dir.join(format!("{id}.md")).exists(), "the fingerprint carries the trace");
     }
 
     #[test]
     fn the_archived_result_lands_on_disk_verbatim() {
         let dir = std::env::temp_dir().join(format!("codync-archive-{}", uuid::Uuid::new_v4()));
-        archive_result_to(&dir, "run-1", "line one\nline two\n");
+        archive_result_to(&dir, "run-1", "line one\nline two\n").unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("run-1.md")).unwrap(), "line one\nline two\n");
-        archive_result_to(&dir, "run-1", "second version");
+        archive_result_to(&dir, "run-1", "second version").unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("run-1.md")).unwrap(), "second version", "a retry overwrites");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

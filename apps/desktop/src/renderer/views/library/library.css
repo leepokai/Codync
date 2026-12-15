@@ -52,7 +52,9 @@
   pointer-events: none;
 }
 
-/* The artifact over its chat: the chat's own chrome on top, the artifact under it, the message box floating below. */
+/* The artifact over its chat: the chat's own chrome on top, the artifact running under it (blurred by the chrome's edge,
+   its page starting below the chrome's 60px: `ARTIFACT_HEADER_HEIGHT` in `shared/artifact-viewer-inset.ts`), the message box
+   floating below. */
 .artifact-layer {
   position: absolute;
   inset: 0;
@@ -61,14 +63,14 @@
 }
 .artifact-body {
   position: absolute;
-  inset: 60px 0 0;
+  inset: 0;
 }
 .artifact-state {
   height: 100%;
   display: grid;
   place-content: center;
   text-align: center;
-  padding: 0 24px;
+  padding: 60px 24px 0;
 }
 .artifact-share {
   width: 32px;

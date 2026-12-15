@@ -52,6 +52,7 @@ struct KeptTurns {
 pub(super) struct KeptLive {
     link: Weak<Acp>,
     left: usize,
+    late_budget: usize,
     handoff: KeptHandoff,
 }
 
@@ -83,7 +84,8 @@ impl KeptLive {
     fn rearm(&mut self, conn: Option<&Conn>) -> bool {
         let Some(conn) = conn.filter(|conn| self.on_link(Some(conn))) else { return false };
         if self.left == 0 {
-            self.left = conn.rx.len().min(LIVE_HANDOFF_BATCH);
+            self.left = conn.rx.len().min(self.late_budget);
+            self.late_budget -= self.left;
         }
         self.left > 0
     }
@@ -167,11 +169,12 @@ impl Actor {
         if self.finish_kept_failure(&mut handoff.turns).await {
             return self.resume_after_kept_frames(handoff, true).await;
         }
-        let left = self.apply_buffered_live(&mut handoff.turns).await.min(LIVE_HANDOFF_BATCH);
+        let left = self.apply_buffered_live(&mut handoff.turns).await;
         if left > 0
             && let Some(conn) = &self.conn
         {
-            self.kept_live = Some(KeptLive { link: Arc::downgrade(&conn.acp), left, handoff });
+            self.kept_live =
+                Some(KeptLive { link: Arc::downgrade(&conn.acp), left, late_budget: LIVE_HANDOFF_BATCH, handoff });
             return;
         }
         let fell_back = self.finish_kept_failure(&mut handoff.turns).await;
@@ -288,7 +291,7 @@ impl Actor {
         } else {
             self.on_incoming(None).await;
         }
-        // Saving the last frame can yield to the reader. Recheck before releasing the queue.
+        // Saving the last frame can yield to the reader. Recheck within the remaining budget.
         if kept.rearm(self.conn.as_ref()) {
             self.kept_live = Some(kept);
             return;
@@ -411,7 +414,7 @@ impl Actor {
     /// the agent is stopped as before, and why is logged and reported (`turn_kept` `failed`).
     pub(super) async fn leave_running(&mut self) -> bool {
         if let Some(KeptLive { handoff, .. }) = self.kept_live.take() {
-            handoff.report(&self.hub, handoff.dispatch.as_ref().is_some_and(work::ReplayDispatch::deferred));
+            handoff.report(&self.hub, false);
         }
         if self.turn.is_some() && (self.stop_requested || self.cancel_deadline.is_some()) {
             // What the user stopped (or a rewind did) ends with this host, whether its agent runs in a shim or not:
@@ -1100,12 +1103,26 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[tokio::test]
+    async fn a_steady_live_backlog_releases_dispatch_before_the_inbox_empties() {
+        Box::pin(kept_live_backlog(BacklogEnd::Busy)).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn shutdown_reports_adoption_without_resuming_deferred_dispatch() {
+        Box::pin(kept_live_backlog(BacklogEnd::Shutdown)).await;
+    }
+
+    #[cfg(unix)]
     enum BacklogEnd {
         Stop,
         Close,
         Replace,
         Drain,
         LateReply,
+        Busy,
+        Shutdown,
     }
 
     #[cfg(unix)]
@@ -1119,11 +1136,20 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ca-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
         let hub = hub();
         let cfg = turbo_cfg("thread", &dir, Some("owner"), false);
-        hub.store.save_bot(&bot("owner", "Owner", &dir.to_string_lossy())).unwrap();
+        let owner = crate::store::BotConfig { max_threads: Some(1), ..bot("owner", "Owner", &dir.to_string_lossy()) };
+        hub.store.save_bot(&owner).unwrap();
         hub.store.save_bot(&cfg).unwrap();
         work::put_working_for_test(&hub.store, "owner", &cfg.id);
         let mut requests = hub.attach_bot_for_test(&cfg.id);
         let late = matches!(end, BacklogEnd::LateReply);
+        let busy = matches!(end, BacklogEnd::Busy);
+        let shutting_down = matches!(end, BacklogEnd::Shutdown);
+        if busy || shutting_down {
+            let mut tasks = thread_tasks(&hub);
+            tasks.push(json!({"id": "i2", "title": "Follow-up", "brief": DEPENDENT, "status": "waiting",
+                "after": "i1", "order": 2, "createdAt": 1}));
+            hub.store.kv_set_json("work.owner", &tasks).unwrap();
+        }
         let message = late.then(|| messages::post(&hub, &cfg, json!({"text": "next question"})).unwrap());
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
         let actor = &mut fixture.actor;
@@ -1139,9 +1165,16 @@ mod tests {
                 "_meta": {"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}}}, "tools": {}, "sent": [],
         }))
         .unwrap();
-        let (mut frames, commands_at) =
-            if late { (Vec::new(), 4) } else { (Vec::from(reply_frames(4, "first", FIRST_REPLY)), 7) };
-        for seq in commands_at..commands_at + 65 {
+        let mut frames = Vec::new();
+        if !late {
+            frames.extend(reply_frames(4, "first", FIRST_REPLY));
+        }
+        if shutting_down {
+            frames.extend(reply_frames(7, "second", SECOND_REPLY));
+        }
+        let commands_at = 4 + u64::try_from(frames.len()).unwrap();
+        let commands = if busy { 129 } else { 65 };
+        for seq in commands_at..commands_at + commands {
             frames.push(session_update(
                 seq,
                 SID,
@@ -1151,13 +1184,13 @@ mod tests {
         if late {
             kept.init.as_object_mut().unwrap().remove("_meta");
             frames.extend(reply_frames(69, "first", FIRST_REPLY));
-        } else if !matches!(end, BacklogEnd::Close) {
+        } else if !matches!(end, BacklogEnd::Close | BacklogEnd::Busy | BacklogEnd::Shutdown) {
             frames.extend(reply_frames(72, "second", SECOND_REPLY));
         }
         let shim = tokio::spawn(buffered_live_shim(listener, [], frames, None));
         let Attached { acp, mut inbox, .. } = attach(&kept, None, "thread").await.unwrap();
         tokio::time::timeout(Duration::from_secs(5), acp.request("test/barrier", json!({}))).await.unwrap().unwrap();
-        let delayed = late.then(|| {
+        let delayed = (late || busy).then(|| {
             let (sender, delayed_inbox) = mpsc::unbounded_channel();
             while let Ok(update) = inbox.try_recv() {
                 sender.send(update).unwrap();
@@ -1170,7 +1203,13 @@ mod tests {
         Box::pin(actor.apply_kept_replay(&kept)).await;
         let conn = actor.conn.as_ref().expect("the unread backlog must keep its connection");
         assert!(Arc::ptr_eq(&conn.acp, &acp) && !conn.rx.is_empty());
-        assert!(work::defer_replay_dispatch(&hub, "thread"), "dispatch is still held after the first batch");
+        assert!(work::replay_holds_dispatch(&hub, "thread"), "dispatch is still held after the first batch");
+        if busy || shutting_down {
+            work::dispatch(&hub, "owner");
+            assert_eq!(thread_tasks(&hub)[1]["status"], "waiting", "the pass is deferred behind the handoff");
+        } else {
+            assert!(work::defer_replay_dispatch(&hub, "thread"));
+        }
 
         if let Some(message) = message {
             assert!(actor.on_cmd(requests.try_recv().unwrap(), &done_tx).await);
@@ -1191,7 +1230,8 @@ mod tests {
             actor.turn_ended(done, &done_tx).await;
             assert_eq!(thread_tasks(&hub)[0]["result"], "done");
         } else {
-            assert_final_replies(&hub, &[FIRST_REPLY]);
+            let replies: &[_] = if shutting_down { &[FIRST_REPLY, SECOND_REPLY] } else { &[FIRST_REPLY] };
+            assert_final_replies(&hub, replies);
             match end {
                 BacklogEnd::Stop => {
                     assert!(actor.on_cmd(super::super::Cmd::Stop, &done_tx).await);
@@ -1218,6 +1258,19 @@ mod tests {
                     drain_live_inbox(actor, &done_tx).await;
                     assert_final_replies(&hub, &[FIRST_REPLY, SECOND_REPLY]);
                 }
+                BacklogEnd::Busy => {
+                    Box::pin(feed_steady_live_updates(actor, &done_tx, &delayed.unwrap())).await;
+                    assert_eq!(thread_tasks(&hub)[1]["status"], "working", "dispatch resumed despite unread updates");
+                    assert!(Arc::ptr_eq(&actor.conn.as_ref().unwrap().acp, &acp));
+                    assert!(!actor.is_agent_command("/still-live"));
+                    drain_live_inbox(actor, &done_tx).await;
+                    assert!(actor.is_agent_command("/still-live"), "unread updates still have normal delivery");
+                }
+                BacklogEnd::Shutdown => {
+                    hub.shutdown().await;
+                    assert!(!actor.leave_running().await);
+                    assert_eq!(thread_tasks(&hub)[1]["status"], "waiting", "shutdown didn't dispatch the follow-up");
+                }
                 BacklogEnd::LateReply => unreachable!("this case has a queued message"),
             }
         }
@@ -1225,8 +1278,51 @@ mod tests {
         actor.kill_agent().await;
         tokio::time::timeout(Duration::from_secs(5), shim).await.unwrap().unwrap();
         std::fs::remove_dir_all(dir).unwrap();
-        let events = hub.analytics.take_events();
-        assert_idle_adoption(&events, false, true, matches!(end, BacklogEnd::Drain | BacklogEnd::LateReply));
+        let mut events = hub.analytics.take_events();
+        if shutting_down {
+            events.retain(|event| event["event"] != "turn_kept" || event["properties"]["outcome"] == "adopted");
+        }
+        assert_idle_adoption(
+            &events,
+            false,
+            !shutting_down,
+            matches!(end, BacklogEnd::Drain | BacklogEnd::LateReply | BacklogEnd::Shutdown),
+        );
+    }
+
+    #[cfg(unix)]
+    async fn feed_steady_live_updates(
+        actor: &mut Actor,
+        done_tx: &mpsc::UnboundedSender<Done>,
+        sender: &mpsc::UnboundedSender<Incoming>,
+    ) {
+        use super::super::test_support::SID;
+
+        let conn = actor.conn.as_ref().unwrap();
+        let buffered = conn.rx.len();
+        assert!(buffered > LIVE_HANDOFF_BATCH, "the initial snapshot spans more than one batch");
+        let limit = buffered + LIVE_HANDOFF_BATCH;
+        for i in 1..=limit {
+            let inc = actor.conn.as_mut().unwrap().rx.try_recv().unwrap();
+            let commands = if i == limit {
+                json!([{"name": "still-live", "description": "delivered after handoff"}])
+            } else {
+                json!([])
+            };
+            sender
+                .send(incoming_update(&session_update(
+                    0,
+                    SID,
+                    &json!({"sessionUpdate": "available_commands_update", "availableCommands": commands}),
+                )))
+                .unwrap();
+            actor.receive_live(Some(inc), done_tx).await;
+            if i < buffered {
+                assert!(work::replay_holds_dispatch(&actor.hub, &actor.cfg.id), "the initial snapshot is not drained");
+            }
+        }
+        assert!(!work::replay_holds_dispatch(&actor.hub, &actor.cfg.id), "non-reply updates kept renewing the hold");
+        assert_eq!(actor.conn.as_ref().unwrap().rx.len(), buffered, "the inbox never emptied");
     }
 
     #[cfg(unix)]

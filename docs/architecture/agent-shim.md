@@ -124,12 +124,15 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   finite replay before handling commands, timer ticks, or prompt completions. A completed automatic reply that ran
   as a turn of its own is saved before the next reply begins. It can report the task it was already working on,
   but the dispatcher cannot assign the next task to that thread until replay is over. The actor doesn't release the
-  link or start another prompt during replay. When idle at the boundary, it handles the live frames already in its
-  inbox before returning to the dispatcher and the event loop. The actor saves each completed live reply before
-  handling the next start. The actor limits live catch-up during adoption. After the first batch it processes
-  one frame at a time alongside commands and timer ticks. It renews the bounded batch if more frames are already
-  queued on that same link, including replies that arrived while it was saving the last frame. A later reply can
-  supply the task's report. A reply still running keeps the link and the user's message waits behind it.
+  link or start another prompt during replay. When idle at the boundary, it applies up to 64 live frames before
+  entering the event loop. If that batch leaves a backlog, the handoff takes a snapshot of the frames still
+  buffered on the same link and processes them one at a time alongside commands and timer ticks. It can take up
+  to 64 additional frames in total, including replies that arrive while it saves the last frame. The allowance
+  does not refill: once catch-up ends, dispatch can resume and unread frames return to normal live handling.
+  The actor saves each completed live reply before handling the next start. A later reply can supply the task's
+  report. A reply still running keeps the link and the user's message waits behind it.
+- If the actor shuts down during the live handoff, it clears the dispatch hold without running another scheduling
+  pass. The adoption report still records what was recovered, but counts a deferred dispatch only if it ran again.
 - A turn the user stopped as the host stops loses its in-flight mark, shim or not, so no host resumes what the user
   stopped (`leave_running`).
 - Messages the user queued behind a turn stay `queued` across the restart: once the actors run, the next host hands

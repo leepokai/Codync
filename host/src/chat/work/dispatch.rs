@@ -325,10 +325,6 @@ pub(crate) fn defer_replay_dispatch(hub: &Hub, thread: &str) -> bool {
 }
 
 impl ReplayDispatch {
-    pub(crate) fn deferred(&self) -> bool {
-        self.thread.as_ref().is_some_and(|thread| self.hub.work.replay_dispatch.locked().get(thread) == Some(&true))
-    }
-
     fn unhold(&mut self) -> bool {
         self.thread.take().and_then(|thread| self.hub.work.replay_dispatch.locked().remove(&thread)).unwrap_or(false)
     }

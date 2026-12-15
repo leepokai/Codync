@@ -3,7 +3,7 @@
 use super::decisions::Picked;
 use super::{
     Actor, Admitted, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, PAUSED_NOTICE, Queued, RESUME_PROMPT,
-    StartedBy,
+    Seg, StartedBy,
 };
 use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
@@ -14,6 +14,7 @@ use crate::hub::BotStatus;
 use crate::prompt::{self, NoteKind};
 use crate::store::{EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow};
+use codync_agent::acp::StoppedPrompt;
 use codync_network::Access;
 use serde_json::json;
 use std::time::Instant;
@@ -472,6 +473,14 @@ impl Actor {
         }
         if let (Some(c), Some(sid)) = (&self.conn, &self.turn_session) {
             let _ = c.acp.session(sid).cancel().await;
+            let unspoken = self.agent_text.is_empty() && self.tools.is_empty() && matches!(self.seg, Seg::None);
+            if unspoken
+                && c.sessions.answers_early_stops_late()
+                && let (Some(id), Some(sent)) = (self.prompt_id, self.prompt_sent)
+            {
+                let (session, cwd) = (sid.clone(), self.cfg.cwd.clone());
+                c.acp.end_late_stop(StoppedPrompt { id, session, cwd, sent });
+            }
         }
     }
 

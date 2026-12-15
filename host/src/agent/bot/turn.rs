@@ -15,7 +15,7 @@ use crate::store::{BotConfig, Entry, EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::{self, Incoming, StopReason};
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::mpsc;
 
 /// Leads a `<bot_profile>` sent again after a compaction, so the agent drops an older copy it may still hold.
@@ -346,6 +346,7 @@ impl Actor {
             .ok_or_else(|| anyhow!(super::PAUSED_BEFORE_PROMPT))?;
         // Written before this returns, so a Stop right after is sent after the prompt. A broken pipe must not
         // strand the actor and every later pause behind this admitted write.
+        let sent = SystemTime::now();
         let written = tokio::time::timeout(crate::hub::PROMPT_WRITE_TIMEOUT, acp.session(&sid).prompt(prompt)).await;
         let Ok(answer) = written else {
             if let Some(conn) = self.conn.take() {
@@ -361,6 +362,7 @@ impl Actor {
         let answer = answer?;
         drop(admission);
         self.prompt_id = Some(answer.id());
+        self.prompt_sent = Some(sent);
         if std::mem::take(&mut self.relay.handing_off) {
             self.handed_off(true);
         }
@@ -465,6 +467,7 @@ impl Actor {
     /// Clears what the last turn left for the one beginning: everything its end reads that no prompt sets.
     pub(super) fn reset_turn_state(&mut self) {
         self.prompt_id = None;
+        self.prompt_sent = None;
         self.turn_turbo = false;
         self.turn_memory_revision.clear();
         self.told = None;

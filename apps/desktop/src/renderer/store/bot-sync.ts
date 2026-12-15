@@ -348,7 +348,7 @@ export class BotSync extends BotMirror {
         for (const task of event.bot.work) if (task.thread && clearsOnOpen(task.dot)) this.acknowledgeVisible(task.thread)
         break
       case 'botDeleted':
-        this.forgetDrafts(event.id)
+        this.forgetConversations(event.id)
         this.bots.delete(event.id)
         this.entries.delete(event.id)
         this.floors.delete(event.id)

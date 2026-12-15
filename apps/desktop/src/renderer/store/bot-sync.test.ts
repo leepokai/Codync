@@ -216,3 +216,16 @@ test('a closed stream hands over nothing more, and one that ends on an event tha
   assert.throws(end, /unreadable/)
   assert.equal(ended, true)
 })
+
+test("a conversation's side panel is kept as it was left, and goes with its deleted bot", () => {
+  const { store, receive } = storeWithAlerts()
+  const panels = store.sidePanels
+  panels.set('a', { open: true, filled: true })
+  panels.set('a/thread/t', { open: true })
+  panels.set('ab', { open: true })
+  panels.set('ab', { open: false })
+  assert.deepEqual(['a', 'a/thread/t', 'ab', 'new'].map((id) => [panels.get(id).open, panels.get(id).filled]), [[true, true], [true, false], [false, false], [false, false]])
+  panels.set('ab', { open: true })
+  receive({ type: 'botDeleted', id: 'a', rev: 2 })
+  assert.deepEqual(['a', 'a/thread/t', 'ab'].map((id) => panels.get(id).open), [false, false, true])
+})

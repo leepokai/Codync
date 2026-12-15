@@ -171,8 +171,10 @@ pub(super) fn held(hub: &Hub, task: &Task) -> bool {
 /// Whether a turn of `id` runs. `over`: the actor whose turn is ending as this is asked (its status still says it
 /// works).
 fn turn_runs(hub: &Hub, id: &str, over: Option<&str>) -> bool {
-    over != Some(id)
-        && (hub.thread_turn(id).is_some() || matches!(hub.runtime(id).status, BotStatus::Working | BotStatus::NeedsYou))
+    replay_holds_dispatch(hub, id)
+        || over != Some(id)
+            && (hub.thread_turn(id).is_some()
+                || matches!(hub.runtime(id).status, BotStatus::Working | BotStatus::NeedsYou))
 }
 
 fn can_end(hub: &Hub, id: &str, over: Option<&str>) -> bool {
@@ -284,7 +286,54 @@ pub fn dispatch(hub: &Arc<Hub>, bot: &str) {
     run(hub, bot, || None);
 }
 
+pub(crate) struct ReplayDispatch {
+    hub: Arc<Hub>,
+    owner: String,
+    thread: Option<String>,
+}
+
+pub(crate) fn replay_holds_dispatch(hub: &Hub, thread: &str) -> bool {
+    hub.work.replay_dispatch.locked().contains_key(thread)
+}
+
+pub(crate) fn hold_replay_dispatch(hub: &Arc<Hub>, cfg: &BotConfig) -> Option<ReplayDispatch> {
+    let owner = cfg.thread_of.as_ref().filter(|_| cfg.in_box())?;
+    hub.work.replay_dispatch.locked().insert(cfg.id.clone(), false);
+    Some(ReplayDispatch { hub: hub.clone(), owner: owner.clone(), thread: Some(cfg.id.clone()) })
+}
+
+pub(crate) fn defer_replay_dispatch(hub: &Hub, thread: &str) -> bool {
+    if let Some(deferred) = hub.work.replay_dispatch.locked().get_mut(thread) {
+        *deferred = true;
+        return true;
+    }
+    false
+}
+
+impl ReplayDispatch {
+    fn unhold(&mut self) -> bool {
+        self.thread.take().and_then(|thread| self.hub.work.replay_dispatch.locked().remove(&thread)).unwrap_or(false)
+    }
+
+    pub(crate) fn resume(mut self) -> bool {
+        let deferred = self.unhold();
+        if deferred {
+            dispatch(&self.hub, &self.owner);
+        }
+        deferred
+    }
+}
+
+impl Drop for ReplayDispatch {
+    fn drop(&mut self) {
+        self.unhold();
+    }
+}
+
 pub(super) fn after_thread(hub: &Arc<Hub>, bot: &str, thread: &str, turn: Option<&Arc<()>>) {
+    if defer_replay_dispatch(hub, thread) {
+        return;
+    }
     run(hub, bot, || {
         let turn = turn?;
         if thread::unheard(&hub.store, thread) {

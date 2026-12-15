@@ -498,10 +498,17 @@ impl Hub {
     /// Stands in for bot `id`'s actor: what is sent to it arrives on the returned receiver.
     #[cfg(test)]
     pub fn attach_bot_for_test(&self, id: &str) -> tokio::sync::mpsc::UnboundedReceiver<Cmd> {
+        self.attach_bot_with_turn_for_test(id, Arc::default())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn attach_bot_with_turn_for_test(
+        &self,
+        id: &str,
+        thread_turn: bot::ThreadTurn,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<Cmd> {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-        self.bots
-            .locked()
-            .insert(id.into(), BotHandle { tx, task: tokio::spawn(async {}), thread_turn: Arc::default() });
+        self.bots.locked().insert(id.into(), BotHandle { tx, task: tokio::spawn(async {}), thread_turn });
         rx
     }
 

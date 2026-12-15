@@ -97,7 +97,7 @@ pub(crate) enum Keeping {
     /// This host stopped and left the agent running (`idle`: no turn ran).
     Left { idle: bool },
     /// This host took it over.
-    Adopted { idle: bool, reply_finished_before_queued_send: bool },
+    Adopted { idle: bool, replay: ReplayRecovery },
     /// It wasn't taken over: the agent was stopped and the turn resumed the old way, if at all.
     Failed(Unkept),
     /// This host stopped and didn't leave it running (`why`), mid-turn or idle (`idle`), with its thread's task still
@@ -105,6 +105,13 @@ pub(crate) enum Keeping {
     Stopped { why: Unkept, idle: bool, task: bool },
     /// Bots' agents run without shims on this host.
     Unavailable(Unavailable),
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ReplayRecovery {
+    pub reply_finished_before_queued_send: bool,
+    pub task_dispatch_deferred_by_replay: bool,
+    pub buffered_live_reply_preserved: bool,
 }
 
 /// Why a kept turn wasn't taken over.
@@ -213,8 +220,16 @@ pub(crate) fn report(hub: &Hub, keeping: Keeping, backend: Option<&str>) {
     if let Keeping::Stopped { task: true, .. } = keeping {
         props.insert("task".to_owned(), "working".into());
     }
-    if let Keeping::Adopted { idle: true, reply_finished_before_queued_send: true } = keeping {
-        props.insert("reply_finished_before_queued_send".to_owned(), true.into());
+    if let Keeping::Adopted { idle, replay } = keeping {
+        for (key, recovered) in [
+            ("reply_finished_before_queued_send", idle && replay.reply_finished_before_queued_send),
+            ("task_dispatch_deferred_by_replay", replay.task_dispatch_deferred_by_replay),
+            ("buffered_live_reply_preserved", replay.buffered_live_reply_preserved),
+        ] {
+            if recovered {
+                props.insert(key.to_owned(), true.into());
+            }
+        }
     }
     analytics::capture(hub, Event::TurnKept, props);
 }

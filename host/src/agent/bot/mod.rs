@@ -99,7 +99,7 @@ pub struct BotHandle {
 }
 
 // A token for the running turn, shared only by this actor and its handle.
-type ThreadTurn = Arc<Mutex<Option<Arc<()>>>>;
+pub(crate) type ThreadTurn = Arc<Mutex<Option<Arc<()>>>>;
 
 pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
     let (tx, rx) = mpsc::unbounded_channel();

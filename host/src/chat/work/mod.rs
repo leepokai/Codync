@@ -52,6 +52,7 @@ mod tools;
 mod watch;
 mod worktree;
 
+pub(crate) use dispatch::{ReplayDispatch, defer_replay_dispatch, hold_replay_dispatch, replay_holds_dispatch};
 pub use dispatch::{Wait, as_side, dispatch};
 pub use prompts::Writer;
 pub use prompts::{BRIEF, EACH_TURN, asked, in_thread, relayed, report_notice, report_prompt};
@@ -213,6 +214,8 @@ pub struct Work {
     added: Mutex<HashMap<String, Vec<String>>>,
     /// Held across each change to a box (`tasks::change`).
     boxes: Mutex<()>,
+    /// Threads applying shim replay, with whether a dispatcher pass was deferred for them.
+    replay_dispatch: Mutex<HashMap<String, bool>>,
     /// Bot → its box's next hourly look (`sweep`), while the box holds work.
     sweeps: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
     /// What the watchdog remembers of the threads it looks at (`watch`).

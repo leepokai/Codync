@@ -5,7 +5,8 @@
 
 use super::updates::Answer as CardAnswer;
 use super::{Actor, Conn, Done, HostTurn, Inflight, Seg};
-use crate::agent::shim::{self, Keeping, Kept, OpenSeg, Tie, Unkept};
+use crate::agent::shim::{self, Keeping, Kept, OpenSeg, ReplayRecovery, Tie, Unkept};
+use crate::chat::work;
 use crate::hub::BotStatus;
 use crate::store::{Lane, now_ms};
 use codync_agent::acp::{Acp, Answer, Attached, Incoming, StopReason};
@@ -25,7 +26,7 @@ impl Actor {
     pub(super) async fn take_over(&mut self, lane: Lane, kept: Option<Kept>, done_tx: &mpsc::UnboundedSender<Done>) {
         let Some(kept) = kept else { return self.resume_interrupted(lane, done_tx).await };
         match self.adopt_turn(&lane, &kept, done_tx).await {
-            Ok(()) => self.report_kept(Keeping::Adopted { idle: false, reply_finished_before_queued_send: false }),
+            Ok(replay) => self.report_kept(Keeping::Adopted { idle: false, replay }),
             Err(why) => {
                 tracing::warn!(bot = %self.cfg.id, ?why, "couldn't take over a kept turn");
                 self.drop_kept(&kept, why).await;
@@ -41,11 +42,7 @@ impl Actor {
     /// can't be, stopped.
     pub(super) async fn take_idle(&mut self, kept: &Kept) {
         match self.adopt_idle(kept).await {
-            Ok(reply_finished_before_queued_send) => shim::report(
-                &self.hub,
-                Keeping::Adopted { idle: true, reply_finished_before_queued_send },
-                Some(&kept.backend),
-            ),
+            Ok(replay) => shim::report(&self.hub, Keeping::Adopted { idle: true, replay }, Some(&kept.backend)),
             Err(why) => {
                 tracing::warn!(bot = %self.cfg.id, ?why, "couldn't take over a kept agent");
                 self.drop_kept(kept, why).await;
@@ -53,7 +50,7 @@ impl Actor {
         }
     }
 
-    async fn adopt_idle(&mut self, kept: &Kept) -> Result<bool, Unkept> {
+    async fn adopt_idle(&mut self, kept: &Kept) -> Result<ReplayRecovery, Unkept> {
         if kept.backend != self.cfg.backend {
             return Err(Unkept::AgentChanged);
         }
@@ -78,7 +75,7 @@ impl Actor {
         lane: &Lane,
         kept: &Kept,
         done_tx: &mpsc::UnboundedSender<Done>,
-    ) -> Result<(), Unkept> {
+    ) -> Result<ReplayRecovery, Unkept> {
         if kept.backend != self.cfg.backend {
             return Err(Unkept::AgentChanged);
         }
@@ -91,17 +88,18 @@ impl Actor {
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
         self.restore_turn(lane, kept, (prompt, turn), &marked);
         self.asked_again(&kept.cards);
-        self.apply_kept_replay().await;
+        let replay = self.apply_kept_replay().await;
         await_answer(answer, done_tx);
-        Ok(())
+        Ok(replay)
     }
 
     // Commit each reply in the finite prefix without draining live output, releasing the link or starting a turn.
-    async fn apply_kept_replay(&mut self) -> bool {
+    async fn apply_kept_replay(&mut self) -> ReplayRecovery {
+        let progression = work::hold_replay_dispatch(&self.hub, &self.cfg);
         self.kept_replay = Some(Replay::default());
         let mut release = None;
         let mut failure = None;
-        let mut recovered = false;
+        let mut recovery = ReplayRecovery::default();
         while let Some(conn) = self.conn.as_mut().filter(|conn| conn.acp.replaying(&conn.rx)) {
             let Ok(inc) = conn.rx.try_recv() else { break };
             // A later reply supersedes a retry of the one that failed; finish the failed turn before starting it.
@@ -117,7 +115,7 @@ impl Actor {
                 Err(error) => failure = Some(error),
                 Ok(result) => {
                     let queued_behind = self.queued_user_send();
-                    recovered |= queued_behind
+                    recovery.reply_finished_before_queued_send |= queued_behind
                         && completed
                         && !self.stop_requested
                         && StopReason::of(&result) == StopReason::EndTurn;
@@ -131,18 +129,38 @@ impl Actor {
             if let Some(done_tx) = self.done_tx.clone()
                 && Box::pin(self.fall_back(&error, &done_tx)).await
             {
-                return recovered;
+                recovery.task_dispatch_deferred_by_replay = progression.is_some_and(work::ReplayDispatch::resume);
+                return recovery;
             }
             release = self.finish_with_result(&Err(error), false).await;
         }
+        let ready_to_release = release.is_some() && self.can_release_replayed_turn();
+        self.apply_buffered_live().await;
+        recovery.buffered_live_reply_preserved = ready_to_release
+            && self.conn.as_ref().is_some_and(|conn| self.turn.is_some() || !conn.independent_turns.is_empty());
+        recovery.task_dispatch_deferred_by_replay = progression.is_some_and(work::ReplayDispatch::resume);
         if let Some(release) = release
-            && self.turn.is_none()
-            && !self.runs_in_background()
-            && self.hub.runtime(&self.cfg.id).pending_report.is_none()
+            && self.can_release_replayed_turn()
         {
             self.release_finished_turn(release).await;
         }
-        recovered
+        recovery
+    }
+
+    fn can_release_replayed_turn(&self) -> bool {
+        self.turn.is_none() && !self.runs_in_background() && self.hub.runtime(&self.cfg.id).pending_report.is_none()
+    }
+
+    async fn apply_buffered_live(&mut self) {
+        if self.turn.is_some() {
+            return;
+        }
+        // See what was already buffered before an idle release or queued command can replace the link.
+        let buffered = self.conn.as_ref().map_or(0, |conn| conn.rx.len());
+        for _ in 0..buffered {
+            let Some(inc) = self.conn.as_mut().and_then(|conn| conn.rx.try_recv().ok()) else { break };
+            self.on_incoming(Some(inc)).await;
+        }
     }
 
     fn replay_begins_reply(&self, inc: &Incoming) -> bool {
@@ -430,7 +448,7 @@ impl Actor {
 
     /// Whether this is a thread whose task still works.
     pub(super) fn task_works(&self) -> bool {
-        self.cfg.is_thread() && crate::chat::work::works_on(&self.hub.store, &self.cfg)
+        self.cfg.is_thread() && work::works_on(&self.hub.store, &self.cfg)
     }
 
     fn report_kept(&self, keeping: Keeping) {
@@ -559,43 +577,71 @@ mod tests {
     const FIRST_REPLY: &str = "Recovered task result";
     #[cfg(unix)]
     const SECOND_REPLY: &str = "Recovered follow-up result";
+    #[cfg(unix)]
+    const DEPENDENT: &str = "Read the dependent brief";
+
+    #[cfg(unix)]
+    enum Waiting {
+        None,
+        User,
+        Dependent,
+    }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn an_exited_legacy_shim_replays_its_reply_before_a_queued_send() {
-        Box::pin(final_replies_before_send(true, true, &[FIRST_REPLY])).await;
+        Box::pin(final_replies_before_send(true, Waiting::User, &[FIRST_REPLY])).await;
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn an_explicit_replay_prefix_applies_its_reply_before_a_queued_send() {
-        Box::pin(final_replies_before_send(false, true, &[FIRST_REPLY])).await;
+        Box::pin(final_replies_before_send(false, Waiting::User, &[FIRST_REPLY])).await;
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn two_automatic_replies_in_one_prefix_are_saved_separately_before_a_queued_send() {
-        Box::pin(final_replies_before_send(false, true, &[FIRST_REPLY, SECOND_REPLY])).await;
+        Box::pin(final_replies_before_send(false, Waiting::User, &[FIRST_REPLY, SECOND_REPLY])).await;
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn an_exited_legacy_shim_saves_both_complete_replies_before_a_queued_send() {
-        Box::pin(final_replies_before_send(true, true, &[FIRST_REPLY, SECOND_REPLY])).await;
+        Box::pin(final_replies_before_send(true, Waiting::User, &[FIRST_REPLY, SECOND_REPLY])).await;
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn an_exited_legacy_shim_replays_the_tasks_result_without_a_pending_report() {
-        Box::pin(final_replies_before_send(true, false, &[FIRST_REPLY])).await;
+        Box::pin(final_replies_before_send(true, Waiting::None, &[FIRST_REPLY])).await;
     }
 
     #[cfg(unix)]
-    async fn final_replies_before_send(legacy: bool, queued: bool, replies: &[&str]) {
+    #[tokio::test]
+    async fn a_dependent_task_gets_its_own_result_after_two_recovered_replies() {
+        Box::pin(final_replies_before_send(false, Waiting::Dependent, &[FIRST_REPLY, SECOND_REPLY])).await;
+    }
+
+    #[cfg(unix)]
+    fn reply_frames(seq: u64, id: &str, text: &str) -> [Value; 3] {
+        use super::super::test_support::SID;
+        [
+            task_update(seq, SID, id, "async_task_spawned", "taskType", "turn"),
+            session_update(
+                seq + 1,
+                SID,
+                &json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}),
+            ),
+            task_update(seq + 2, SID, id, "async_task_state_update", "state", "completed"),
+        ]
+    }
+
+    #[cfg(unix)]
+    async fn final_replies_before_send(legacy: bool, waiting: Waiting, replies: &[&str]) {
         use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
         use crate::chat::calls::context::tests::{bot, hub};
         use crate::chat::{messages, work};
-        use crate::store::EntryKind;
         use codync_network::Access;
 
         crate::agent::init_runtime();
@@ -607,13 +653,23 @@ mod tests {
         hub.store.save_bot(&cfg).unwrap();
         hub.set_runtime("owner", |r| r.status = BotStatus::Working);
         work::put_working_for_test(&hub.store, "owner", &cfg.id);
-        let mut requests = hub.attach_bot_for_test(&cfg.id);
+        let mut reports = hub.attach_bot_for_test("owner");
+        let mut fixture = turbo_test_actor(hub.clone(), cfg.clone(), &dir, Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        let mut requests = hub.attach_bot_with_turn_for_test(&cfg.id, actor.thread_turn.clone());
+        let queued = matches!(waiting, Waiting::User);
         let message = queued.then(|| messages::post(&hub, &cfg, json!({"text": "next question"})).unwrap());
-        if !queued {
+        if matches!(waiting, Waiting::Dependent) {
+            let mut tasks = thread_tasks(&hub);
+            tasks.push(json!({"id": "i2", "title": "Follow-up", "brief": DEPENDENT, "status": "waiting",
+                "after": "i1", "order": 2, "createdAt": 1}));
+            hub.store.kv_set_json("work.owner", &tasks).unwrap();
+            work::dispatch(&hub, "owner");
+            assert_eq!(thread_tasks(&hub)[1]["status"], "waiting");
+            assert!(requests.try_recv().is_err(), "the dependency really holds the brief");
+        } else if !queued {
             messages::save(&hub, &owner, json!({"text": "unrelated queued message"})).unwrap();
         }
-        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
-        let actor = &mut fixture.actor;
         actor.session_id = Some(SID.into());
         let (done_tx, mut done_rx) = mpsc::unbounded_channel();
         actor.done_tx = Some(done_tx.clone());
@@ -627,20 +683,11 @@ mod tests {
                 "_meta": {"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}}},
         }))
         .unwrap();
-        let mut replay = Vec::new();
-        for (seq, text) in (4..).step_by(3).zip(replies) {
-            let id = format!("reply-{seq}");
-            replay.extend([
-                task_update(seq, SID, &id, "async_task_spawned", "taskType", "turn"),
-                session_update(
-                    seq + 1,
-                    SID,
-                    &json!({"sessionUpdate": "agent_message_chunk",
-                    "content": {"type": "text", "text": text}}),
-                ),
-                task_update(seq + 2, SID, &id, "async_task_state_update", "state", "completed"),
-            ]);
-        }
+        let replay: Vec<_> = (4..)
+            .step_by(3)
+            .zip(replies)
+            .flat_map(|(seq, text)| reply_frames(seq, &format!("reply-{seq}"), text))
+            .collect();
         let shim = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
             let attach = BufReader::new(&mut stream).lines().next_line().await.unwrap().unwrap();
@@ -662,38 +709,60 @@ mod tests {
         });
 
         actor.take_idle(&kept).await;
-        let history = hub.store.history("thread", i64::MAX, 20).unwrap();
-        let finals: Vec<_> =
-            history.iter().filter(|e| e.kind == EntryKind::Agent.as_str() && e.data["final"] == true).collect();
-        assert_eq!(finals.iter().map(|e| e.data["text"].as_str().unwrap()).collect::<Vec<_>>(), replies);
-        assert!(finals.windows(2).all(|pair| pair[0].turn < pair[1].turn));
+        let last_reply = assert_final_replies(&hub, replies);
         assert!(done_rx.try_recv().is_err(), "the replay completions were already committed");
-
-        let expected = if let Some(message) = message {
-            assert_eq!(hub.store.entry(&message.id).unwrap().data["status"], "queued");
-            assert!(work::thread_works(&hub.store, "owner", "thread"));
-            assert!(!fixture.log.exists(), "no prompt went out before both replies were saved");
-            assert!(actor.on_cmd(requests.try_recv().unwrap(), &done_tx).await);
-            assert_eq!(hub.store.entry(&message.id).unwrap().data["status"], "sent");
-            let done = tokio::time::timeout(Duration::from_secs(5), done_rx.recv()).await.unwrap().unwrap();
-            actor.turn_ended(done, &done_tx).await;
-            let calls = std::fs::read_to_string(&fixture.log).unwrap();
-            let mut prompts = calls.lines().filter(|line| line.contains("session/prompt"));
-            assert!(prompts.next().unwrap().contains("next question"));
-            assert!(prompts.next().is_none());
-            "done"
-        } else {
-            FIRST_REPLY
+        let events = hub.analytics.take_events();
+        assert_idle_adoption(&events, queued, true);
+        let task_ends = events.iter().filter(|e| e["event"] == "work_finished").count();
+        let (expected, prompt) = match waiting {
+            Waiting::User => {
+                assert_eq!(task_ends, 0);
+                ("done", Some(("next question", message.unwrap().id)))
+            }
+            Waiting::None => (FIRST_REPLY, None),
+            Waiting::Dependent => {
+                assert_eq!(task_ends, 1);
+                assert_first_report(&mut reports);
+                let tasks = thread_tasks(&hub);
+                assert_eq!(tasks[0]["result"], FIRST_REPLY);
+                assert_eq!(tasks[1]["status"], "working", "the dependent must not settle on replay");
+                assert_eq!(tasks[1]["thread"], "thread");
+                let over = requests.try_recv().unwrap();
+                assert!(matches!(over, super::super::Cmd::TaskOver));
+                assert!(actor.on_cmd(over, &done_tx).await);
+                let send = requests.try_recv().unwrap();
+                let super::super::Cmd::Send { entry_id, .. } = &send else { panic!("expected the dependent brief") };
+                assert!(hub.store.entry(entry_id).unwrap().turn > last_reply, "the brief was saved after replay");
+                let entry_id = entry_id.clone();
+                assert!(requests.try_recv().is_err(), "the dependent was handed on only once");
+                Box::pin(run_prompt(actor, send, &entry_id, DEPENDENT, &fixture.log, &done_tx, &mut done_rx)).await;
+                assert_eq!(thread_tasks(&hub)[1]["result"], "done");
+                assert!(matches!(reports.try_recv().unwrap(), super::super::Cmd::TaskReport(report)
+                    if report.task == "i2" && report.outcome.as_ref().is_ok_and(|text| text == "done")));
+                (FIRST_REPLY, None)
+            }
         };
-        let tasks = hub.store.kv_get("work.owner").unwrap();
-        let tasks: Vec<Value> = serde_json::from_str(&tasks).unwrap();
-        assert_eq!(tasks.len(), 1);
-        let task = &tasks[0];
+        if let Some((prompt, entry_id)) = prompt {
+            assert!(work::thread_works(&hub.store, "owner", "thread"));
+            Box::pin(run_prompt(
+                actor,
+                requests.try_recv().unwrap(),
+                &entry_id,
+                prompt,
+                &fixture.log,
+                &done_tx,
+                &mut done_rx,
+            ))
+            .await;
+        }
+        let task = &thread_tasks(&hub)[0];
         assert_eq!(task["status"], "done", "{task}");
         assert_eq!(task["result"], expected, "{task}");
         let events = hub.analytics.take_events();
-        assert_idle_adoption(&events, queued);
-        assert_eq!(events.iter().filter(|e| e["event"] == "work_finished").count(), 1);
+        assert_eq!(
+            task_ends + events.iter().filter(|e| e["event"] == "work_finished").count(),
+            if matches!(waiting, Waiting::Dependent) { 2 } else { 1 },
+        );
 
         shim.await.unwrap();
         actor.kill_agent().await;
@@ -701,14 +770,172 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn assert_idle_adoption(events: &[Value], recovered: bool) {
+    fn thread_tasks(hub: &crate::hub::Hub) -> Vec<Value> {
+        serde_json::from_str(&hub.store.kv_get("work.owner").unwrap()).unwrap()
+    }
+
+    #[cfg(unix)]
+    fn assert_first_report(reports: &mut mpsc::UnboundedReceiver<super::super::Cmd>) {
+        assert!(matches!(reports.try_recv().unwrap(), super::super::Cmd::TaskReport(report)
+            if report.task == "i1" && report.outcome.as_ref().is_ok_and(|text| text == FIRST_REPLY)));
+        assert!(reports.try_recv().is_err(), "only the original task reported during replay");
+    }
+
+    #[cfg(unix)]
+    fn assert_final_replies(hub: &crate::hub::Hub, replies: &[&str]) -> i64 {
+        let history = hub.store.history("thread", i64::MAX, 20).unwrap();
+        let finals: Vec<_> = history.iter().filter(|e| e.kind == "agent" && e.data["final"] == true).collect();
+        assert_eq!(finals.iter().map(|e| e.data["text"].as_str().unwrap()).collect::<Vec<_>>(), replies);
+        assert!(finals.windows(2).all(|pair| pair[0].turn < pair[1].turn));
+        finals.last().unwrap().turn
+    }
+
+    #[cfg(unix)]
+    async fn run_prompt(
+        actor: &mut Actor,
+        send: super::super::Cmd,
+        entry_id: &str,
+        prompt: &str,
+        log: &std::path::Path,
+        done_tx: &mpsc::UnboundedSender<Done>,
+        done_rx: &mut mpsc::UnboundedReceiver<Done>,
+    ) {
+        assert_eq!(actor.hub.store.entry(entry_id).unwrap().data["status"], "queued");
+        assert!(!log.exists(), "no prompt went out before replay ended");
+        assert!(actor.on_cmd(send, done_tx).await);
+        assert_eq!(actor.hub.store.entry(entry_id).unwrap().data["status"], "sent");
+        let done = tokio::time::timeout(Duration::from_secs(5), done_rx.recv()).await.unwrap().unwrap();
+        actor.turn_ended(done, done_tx).await;
+        let calls = std::fs::read_to_string(log).unwrap();
+        let mut prompts = calls.lines().filter(|line| line.contains("session/prompt"));
+        assert!(prompts.next().unwrap().contains(prompt));
+        assert!(prompts.next().is_none(), "the prompt went out once");
+    }
+
+    #[cfg(unix)]
+    fn assert_idle_adoption(events: &[Value], recovered: bool, deferred: bool) {
         let mut kept = events.iter().filter(|event| event["event"] == "turn_kept");
         let mut expected = json!({"outcome": "adopted", "idle": true, "backend": "antigravity"});
         if recovered {
             expected["reply_finished_before_queued_send"] = true.into();
         }
+        if deferred {
+            expected["task_dispatch_deferred_by_replay"] = true.into();
+        }
         crate::analytics::assert_event_properties(kept.next().unwrap(), &expected);
         assert!(kept.next().is_none());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_buffered_live_start_after_replay_keeps_the_agent_and_the_queued_message() {
+        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::{bot, hub};
+        use crate::chat::messages;
+        use codync_network::Access;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("ca-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
+        let hub = hub();
+        let cfg = turbo_cfg("thread", &dir, Some("owner"), false);
+        hub.store.save_bot(&bot("owner", "Owner", &dir.to_string_lossy())).unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+        work::put_working_for_test(&hub.store, "owner", &cfg.id);
+        let mut requests = hub.attach_bot_for_test(&cfg.id);
+        let message = messages::post(&hub, &cfg, json!({"text": "next question"})).unwrap();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        actor.session_id = Some(SID.into());
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        actor.done_tx = Some(done_tx.clone());
+
+        let socket = dir.join("a.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let kept: Kept = serde_json::from_value(json!({
+            "socket": socket, "ack": 3, "session": SID, "backend": actor.cfg.backend, "command": "fixture",
+            "init": {"agentCapabilities": {"loadSession": true}}, "tools": {}, "sent": [],
+        }))
+        .unwrap();
+        let (finish_live, finished) = tokio::sync::oneshot::channel();
+        let shim = tokio::spawn(live_start_shim(listener, finished));
+        let Attached { acp, inbox, .. } = attach(&kept, None, "thread").await.unwrap();
+        // Its RPC answer is behind the live start on the same socket, so the frame is already in the inbox.
+        tokio::time::timeout(Duration::from_secs(5), acp.request("test/barrier", json!({}))).await.unwrap().unwrap();
+        assert!(acp.replaying(&inbox));
+        assert_eq!(inbox.len(), 4);
+        actor.restore_conn(Conn::new(acp.clone(), inbox, kept.init.clone(), &kept.command), &kept);
+
+        let recovered = tokio::time::timeout(Duration::from_secs(5), Box::pin(actor.apply_kept_replay()))
+            .await
+            .expect("adoption must not wait for the live turn to finish");
+        assert!(recovered.reply_finished_before_queued_send);
+        assert!(recovered.buffered_live_reply_preserved);
+        assert_final_replies(&hub, &[FIRST_REPLY]);
+        assert!(actor.agent_turn.is_some(), "the live start ran as a normal turn, not as replay");
+        assert!(std::sync::Arc::ptr_eq(&actor.conn.as_ref().unwrap().acp, &acp), "the shim link stayed in use");
+        assert!(done_rx.try_recv().is_err(), "the live turn isn't yet complete");
+
+        assert!(actor.on_cmd(requests.try_recv().unwrap(), &done_tx).await);
+        assert_eq!(hub.store.entry(&message.id).unwrap().data["status"], "queued");
+        assert!(!fixture.log.exists(), "the queued message did not start a replacement agent");
+        finish_live.send(()).unwrap();
+        for _ in 0..2 {
+            let inc = tokio::time::timeout(Duration::from_secs(5), actor.conn.as_mut().unwrap().rx.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            actor.on_incoming(Some(inc)).await;
+        }
+        let done = tokio::time::timeout(Duration::from_secs(5), done_rx.recv()).await.unwrap().unwrap();
+        actor.turn_ended(done, &done_tx).await;
+        assert_final_replies(&hub, &[FIRST_REPLY, "Live automatic reply"]);
+        assert_eq!(hub.store.entry(&message.id).unwrap().data["status"], "sent");
+        let done = tokio::time::timeout(Duration::from_secs(5), done_rx.recv()).await.unwrap().unwrap();
+        actor.turn_ended(done, &done_tx).await;
+        assert_eq!(thread_tasks(&hub)[0]["result"], "done");
+        tokio::time::timeout(Duration::from_secs(5), shim).await.unwrap().unwrap();
+        actor.kill_agent().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    async fn live_start_shim(listener: UnixListener, finished: tokio::sync::oneshot::Receiver<()>) {
+        let process =
+            tokio::process::Command::new("cat").stdin(std::process::Stdio::piped()).kill_on_drop(true).spawn().unwrap();
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        reader.read_line(&mut line).await.unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&line).unwrap()["t"], "attach");
+        write_frame(
+            reader.get_mut(),
+            &json!({"t": "hello", "version": 1, "pid": process.id().unwrap(), "next_id": 1,
+                "pending": [], "complete": true, "replay_boundary": true}),
+        )
+        .await;
+        for frame in reply_frames(4, "replayed", FIRST_REPLY) {
+            write_frame(reader.get_mut(), &frame).await;
+        }
+        write_frame(reader.get_mut(), &json!({"t": "replay_end"})).await;
+        line.clear();
+        reader.read_line(&mut line).await.unwrap();
+        let request: Value = serde_json::from_str(&line).unwrap();
+        let request: Value = serde_json::from_str(request["line"].as_str().unwrap()).unwrap();
+        assert_eq!(request["method"], "test/barrier");
+        let [started, chunk, ended] = reply_frames(7, "live", "Live automatic reply");
+        write_frame(reader.get_mut(), &started).await;
+        let answer = json!({"jsonrpc": "2.0", "id": request["id"], "result": {}});
+        write_frame(reader.get_mut(), &json!({"t": "line", "seq": 8, "line": answer.to_string()})).await;
+        finished.await.unwrap();
+        for (mut frame, seq) in [(chunk, 9), (ended, 10)] {
+            frame["seq"] = seq.into();
+            write_frame(reader.get_mut(), &frame).await;
+        }
+        line.clear();
+        reader.read_line(&mut line).await.unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&line).unwrap()["t"], "kill", "it retires only after the live turn");
+        write_frame(reader.get_mut(), &json!({"t": "closed"})).await;
+        drop(process);
     }
 
     #[cfg(unix)]
@@ -791,7 +1018,7 @@ mod tests {
         assert!(actor.conn.is_some(), "the kept agent was adopted");
         actor.tend_own_turn();
         assert!(requests.try_recv().is_err(), "the scheduler must see the replayed reply");
-        assert_idle_adoption(&hub.analytics.take_events(), false);
+        assert_idle_adoption(&hub.analytics.take_events(), false, false);
         assert_eq!(hub.runtime("thread").pending_report.is_some(), independent);
         assert_eq!(hub.runtime("thread").independent_reply, independent);
         assert_eq!(actor.agent_turn.is_some(), !independent);

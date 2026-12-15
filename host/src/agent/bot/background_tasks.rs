@@ -122,6 +122,7 @@ impl Actor {
         if !active
             && self.turn.is_none()
             && let Some(owner) = self.cfg.thread_of.as_deref().filter(|_| self.cfg.in_box())
+            && !work::defer_replay_dispatch(&self.hub, &self.cfg.id)
         {
             work::dispatch(&self.hub, owner);
         }
@@ -193,6 +194,7 @@ impl Actor {
             || !self.queue.is_empty()
             || self.runs_in_background()
             || self.kept_replay.is_some()
+            || work::replay_holds_dispatch(&self.hub, &self.cfg.id)
             || self.held()
         {
             return;

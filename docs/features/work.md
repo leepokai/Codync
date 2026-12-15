@@ -561,8 +561,9 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   (`settling`, `invalid`) rather than stopped; one that waits on something else (a usage limit's reset, the network,
   a sign-in) stops as before.
 - **A host restart** leaves the agent running in its shim while its task still works, the list with it, and the next
-  host takes it over
-  ([agents that outlive a host restart](../architecture/agent-shim.md)).
+  host takes it over. Each reply the agent finished while the host was away is saved on its own. A reply can report
+  the original task, but a task that follows gets its brief only after replay; an older reply cannot become the new
+  task's result ([agents that outlive a host restart](../architecture/agent-shim.md)).
 - **A stop.** The agent hears nothing of a stopped piece, so no turn of its own follows: when the stopped piece was
   the last that ran and no turn runs, the host asks the thread for its report (`settling`, `background_stopped`). Stopping the task while it waits between turns stops its agent and that work
   (`Actor::stop`).

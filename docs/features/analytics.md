@@ -101,10 +101,16 @@ target (2.63.0). Count daily unique users (UTC), filter to `env = main`, and bre
 | Fixed in 2.63.0: A failed task save queued a duplicate report request | `thread_settled` with `action = request_save_failed` |
 | Fixed in 2.63.0: Due report could run before shim replay was applied | `thread_background_state_restored` with `due_report_awaits_replay = true` |
 | Fixed in 2.63.0: A queued turn could discard a replayed reply | `turn_kept` with `outcome = adopted`, `idle = true`, and `reply_finished_before_queued_send = true` |
+| Fixed in 2.63.0: Work could advance between recovered replies | `turn_kept` with `outcome = adopted` and `task_dispatch_deferred_by_replay = true` |
+| Fixed in 2.63.0: Releasing a replayed turn could drop a buffered live reply | `turn_kept` with `outcome = adopted` and `buffered_live_reply_preserved = true` |
 
-The last insight counts users whose idle adoption finished at least one automatic reply in the finite shim replay
+The queued-turn insight counts users whose idle adoption finished at least one automatic reply in the finite shim replay
 while a user message was still queued for that thread. It measures the recovered case, not reply starts,
 adoptions with no matching queued message, or whether the queued message was later delivered.
+The work insight counts users for whom adoption deferred at least one dispatcher pass for a replaying thread and
+ran it at handoff. It does not say that a dependent task was waiting. The live-reply insight counts users for whom
+an already buffered live reply prevented immediate release after replay; it does not say that the live reply finished
+or that the release would otherwise have stopped the process.
 Use the shipped version in each name and include the corresponding commit in its description.
 [Background work fixes](https://github.com/leepokai/Codync/commit/ddd92a7240ca284f613460d1f303534b5c59857f)
 [Report persistence fix](https://github.com/leepokai/Codync/commit/97c4686987400c53f44ca7cb5dad1be0c2e92fde)

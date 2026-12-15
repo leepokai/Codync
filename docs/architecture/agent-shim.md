@@ -122,8 +122,11 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   once, as if nothing happened). An idle record is taken the same way (`take_idle`), with no turn: what the agent
   said meanwhile (a background command's end, a reply, a request) is replayed to this host. The actor applies the
   finite replay before handling commands, timer ticks, or prompt completions. A completed automatic reply that ran
-  as a turn of its own is saved before the next reply begins. The actor doesn't release the link or start another
-  prompt during replay. Live output follows the regular event loop.
+  as a turn of its own is saved before the next reply begins. It can report the task it was already working on,
+  but the dispatcher cannot assign the next task to that thread until replay is over. The actor doesn't release the
+  link or start another prompt during replay. When idle at the boundary, it handles the live frames already in its
+  inbox as live output before returning to the dispatcher and the event loop, so a reply that already started can
+  keep the link and the user's message waits behind it.
 - A turn the user stopped as the host stops loses its in-flight mark, shim or not, so no host resumes what the user
   stopped (`leave_running`).
 - Messages the user queued behind a turn stay `queued` across the restart: once the actors run, the next host hands

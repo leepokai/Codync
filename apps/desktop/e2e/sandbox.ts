@@ -136,7 +136,12 @@ export async function connect(options: { timeout?: number } = {}): Promise<{ bro
     .contexts()
     .flatMap((context) => context.pages())
     .find((p) => !p.url().startsWith('devtools://'))
-  if (page) return { browser, page }
+  if (page) {
+    // CI's burn-in slows the app down (docs/guides/test-stack.md#burn-in), for as long as this connection is open.
+    const rate = Number(process.env.CODYNC_E2E_CPU_THROTTLE || 1)
+    if (rate > 1) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate })
+    return { browser, page }
+  }
   await browser.close()
   throw new Error('The sandbox app has no window open.')
 }

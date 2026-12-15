@@ -1033,6 +1033,7 @@ for line in sys.stdin:
             announce: None,
             first_prompt: None,
             turn: None,
+            turn_epoch: None,
             queue: std::collections::VecDeque::new(),
             steers_in_flight: std::collections::HashMap::new(),
             held_done: None,

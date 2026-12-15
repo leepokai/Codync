@@ -1348,7 +1348,14 @@ mod turbo_tests {
         fixture.actor.hub.ceilings.set(&fixture.actor.cfg.id, access);
         fixture
             .actor
-            .start_turn(fixture.actor.lane.clone(), &[], "a restricted request", false, &done_tx)
+            .start_turn(
+                fixture.actor.lane.clone(),
+                &[],
+                "a restricted request",
+                false,
+                &done_tx,
+                fixture.actor.hub.pause.epoch(fixture.actor.cfg.owner()),
+            )
             .await
             .expect("restricted turn starts");
         wait_for_exit(old).await;
@@ -1425,7 +1432,14 @@ mod turbo_tests {
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         fixture
             .actor
-            .start_turn(thread, &[], "a restricted thread turn", false, &done_tx)
+            .start_turn(
+                thread,
+                &[],
+                "a restricted thread turn",
+                false,
+                &done_tx,
+                fixture.actor.hub.pause.epoch(fixture.actor.cfg.owner()),
+            )
             .await
             .expect("thread turn starts");
         wait_for_exit(old).await;
@@ -1454,7 +1468,14 @@ mod turbo_tests {
         // Unit tests never sandbox: the plan turn is refused, and the process that started outside it stops.
         let refused = fixture
             .actor
-            .start_turn(fixture.actor.lane.clone(), &[], "a plan turn", false, &done_tx)
+            .start_turn(
+                fixture.actor.lane.clone(),
+                &[],
+                "a plan turn",
+                false,
+                &done_tx,
+                fixture.actor.hub.pause.epoch(fixture.actor.cfg.owner()),
+            )
             .await
             .expect_err("a plan turn outside the sandbox is refused");
         assert!(format!("{refused:#}").contains("Plan mode isn't available"), "{refused:#}");
@@ -1478,7 +1499,14 @@ mod turbo_tests {
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         fixture
             .actor
-            .start_turn(fixture.actor.lane.clone(), &[], "a turn on the user's own command", false, &done_tx)
+            .start_turn(
+                fixture.actor.lane.clone(),
+                &[],
+                "a turn on the user's own command",
+                false,
+                &done_tx,
+                fixture.actor.hub.pause.epoch(fixture.actor.cfg.owner()),
+            )
             .await
             .expect("the turn starts");
         assert!(!fixture.actor.conn.as_ref().expect("a process").turbo, "the user's own flag isn't Turbo's");
@@ -1498,7 +1526,14 @@ mod turbo_tests {
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         fixture
             .actor
-            .start_turn(fixture.actor.lane.clone(), &[], "a turbo turn", false, &done_tx)
+            .start_turn(
+                fixture.actor.lane.clone(),
+                &[],
+                "a turbo turn",
+                false,
+                &done_tx,
+                fixture.actor.hub.pause.epoch(fixture.actor.cfg.owner()),
+            )
             .await
             .expect("turbo turn starts");
         assert!(fixture.actor.turn.is_some(), "the turn is running");
@@ -1605,7 +1640,14 @@ mod turbo_tests {
         fixture.actor.hub.ceilings.set(&fixture.actor.cfg.id, Access::Ask);
         fixture
             .actor
-            .start_turn(fixture.actor.lane.clone(), &[], "a restricted turn", false, &done_tx)
+            .start_turn(
+                fixture.actor.lane.clone(),
+                &[],
+                "a restricted turn",
+                false,
+                &done_tx,
+                fixture.actor.hub.pause.epoch(fixture.actor.cfg.owner()),
+            )
             .await
             .expect("restricted turn starts");
         wait_for_exit(old).await;
@@ -1629,7 +1671,14 @@ mod turbo_tests {
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         fixture
             .actor
-            .start_turn(fixture.actor.lane.clone(), &[], "a turbo turn that crashes", false, &done_tx)
+            .start_turn(
+                fixture.actor.lane.clone(),
+                &[],
+                "a turbo turn that crashes",
+                false,
+                &done_tx,
+                fixture.actor.hub.pause.epoch(fixture.actor.cfg.owner()),
+            )
             .await
             .expect("turbo turn starts");
         assert!(fixture.actor.turn_turbo);
@@ -1654,7 +1703,14 @@ mod turbo_tests {
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         fixture
             .actor
-            .start_turn(fixture.actor.lane.clone(), &[], "a turbo turn force-stopped", false, &done_tx)
+            .start_turn(
+                fixture.actor.lane.clone(),
+                &[],
+                "a turbo turn force-stopped",
+                false,
+                &done_tx,
+                fixture.actor.hub.pause.epoch(fixture.actor.cfg.owner()),
+            )
             .await
             .expect("turbo turn starts");
         assert!(fixture.actor.turn_turbo);
@@ -1680,7 +1736,14 @@ mod turbo_tests {
         fixture.actor.hub.ceilings.set(&fixture.actor.cfg.id, Access::Ask);
         fixture
             .actor
-            .start_turn(fixture.actor.lane.clone(), &[], "a restricted turn", false, &done_tx)
+            .start_turn(
+                fixture.actor.lane.clone(),
+                &[],
+                "a restricted turn",
+                false,
+                &done_tx,
+                fixture.actor.hub.pause.epoch(fixture.actor.cfg.owner()),
+            )
             .await
             .expect("restricted turn starts");
         assert!(!fixture.actor.turn_turbo);

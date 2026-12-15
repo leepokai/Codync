@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -164,6 +166,11 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     var question by remember { mutableStateOf<WorkQuestion?>(null) }
     var naming by remember { mutableStateOf<Naming?>(null) }
     var showingUsage by remember { mutableStateOf(false) }
+    var reviewingEdits by remember(store, bot.id, taskId, threadId) { mutableStateOf<MovedThreadEditScope?>(null) }
+    val recovery = threadId?.takeIf { online && onScreen }?.let { state.movedThreadEditScope(bot.id, taskId, it) }
+    val movedEdits = recovery?.let(state::movedThreadEdits).orEmpty()
+    val reviewing = reviewingEdits?.takeIf { it == recovery && movedEdits.isNotEmpty() }
+    LaunchedEffect(reviewing) { if (reviewing == null) reviewingEdits = null }
     // The plan sheet, on a version (null: the latest).
     var planShown by remember { mutableStateOf<PlanOpen?>(null) }
     var headerHeight by remember { mutableIntStateOf(0) }
@@ -208,6 +215,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             Modifier.onSizeChanged { headerHeight = it.height }.padding(top = top), showPlan = { planShown = PlanOpen(null) }, openThread = openThread)
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }
             .then(if (inDetails) Modifier else Modifier.imePadding().navigationBarsPadding())) {
+            if (movedEdits.isNotEmpty()) MovedThreadEditNotice { reviewingEdits = recovery }
             ThreadFooter(bot, task, state, store, threadId, queued, online) { confirming = true }
         }
     }) {
@@ -252,9 +260,58 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     WorkQuestionDialogs(question) { question = null }
     NameDialog(naming, "Thread name", { naming = null })
     CodyncSheet(showingUsage, { showingUsage = false }) { ThreadUsageSheet(bot, task, state) }
+    CodyncSheet(reviewing != null, { reviewingEdits = null }) {
+        if (reviewing != null) MovedThreadEditsSheet(reviewing, movedEdits, store)
+    }
     CodyncSheet(planShown, { planShown = null }) { PlanSheet(bot.id, task.id, it.version, task.planDoc?.version, store) }
     CodyncSheet(app, { app = null; setupEntry = null }) { ComposioConnectSheet(it, state, store, setupEntry) { store.refreshPlugins() } }
     CodyncSheet(connector, { connector = null; setupEntry = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Chat, setupEntry) }
+}
+
+@Composable private fun MovedThreadEditNotice(open: () -> Unit) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(Modifier.testTag("moved-thread-edit").plainButton(action = open).padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Symbol("doc.text", size = 15.dp, tint = Palette.secondary)
+            Text(tr("Draft kept"), style = Type.footnote, color = Palette.secondary)
+        }
+    }
+}
+
+private data class MovedEditFile(val nonce: String, val key: String)
+
+@Composable private fun MovedThreadEditsSheet(scope: MovedThreadEditScope, drafts: List<ComposerDraft>, store: AppStore) {
+    var deleting by remember(scope) { mutableStateOf<String?>(null) }
+    var sharing by remember(scope) { mutableStateOf<MovedEditFile?>(null) }
+    var shareFailed by remember(scope) { mutableStateOf(false) }
+    LaunchedEffect(scope, sharing) {
+        val request = sharing ?: return@LaunchedEffect
+        try { store.shareMovedThreadEditFile(scope, request.nonce, request.key) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { shareFailed = true }
+        finally { sharing = null }
+    }
+    Column(Modifier.fillMaxSize()) {
+        ModalHeader("Draft kept")
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            for (draft in drafts) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (draft.text.isNotEmpty()) SelectionContainer { Text(draft.text, style = Type.body, color = Palette.text) }
+                for (file in draft.files) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(file.name, Modifier.weight(1f), style = Type.subheadline, color = Palette.secondary)
+                    val request = MovedEditFile(draft.nonce, file.key)
+                    if (sharing == request) Spinner(20.dp)
+                    else IconButton(translator()("Share") + " " + file.name, "square.and.arrow.up", enabled = sharing == null) { sharing = request }
+                }
+                IconButton("Delete", "trash") { deleting = draft.nonce }
+            }
+        }
+    }
+    val nonce = deleting?.takeIf { id -> drafts.any { it.nonce == id } }
+    ConfirmationDialog("Discard the draft and its attachments?", nonce != null, { deleting = null }) {
+        listOfNotNull(nonce?.let { DialogAction("Delete", destructive = true) { store.discardMovedThreadEdit(scope, it) } })
+    }
+    NoticeDialog("Couldn't read this file", shareFailed, { shareFailed = false })
 }
 
 /**

@@ -1,8 +1,17 @@
 package com.codync.android
 
+import com.codync.android.core.Attachment
+import com.codync.android.core.HostFiles
 import com.codync.android.core.PendingSend
 import com.codync.android.core.SendStatus
 import com.codync.android.core.threadDraftKey
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 internal fun threadAttemptKey(nonce: String) = "/recalled-thread-send/$nonce"
 
@@ -41,3 +50,77 @@ internal fun AppState.visibleThreadSends(botId: String, taskId: String, threadId
         send.botId == botId && send.expectedThreadId == threadId &&
             threadAttempt(send.nonce)?.threadSendTarget?.let(::matchesThreadSendTarget) != false
     }
+
+internal data class MovedThreadEditScope(val replacement: ThreadDraftTarget, val sync: ThreadRetrySync)
+
+internal fun AppState.movedThreadEditScope(botId: String, taskId: String, threadId: String): MovedThreadEditScope? {
+    val sync = threadRetrySync() ?: return null
+    val host = historyHostId?.takeIf { it.isNotBlank() } ?: return null
+    if (threadId.isBlank() || threadDraftTask(botId, taskId)?.thread != threadId) return null
+    return MovedThreadEditScope(ThreadDraftTarget(computer.id, host, botId, taskId, threadId), sync)
+}
+
+internal fun AppState.movedThreadEdits(scope: MovedThreadEditScope): List<ComposerDraft> {
+    val replacement = scope.replacement
+    if (movedThreadEditScope(replacement.botId, replacement.taskId, replacement.threadId) != scope) return emptyList()
+    return threadSends[replacement.taskId].orEmpty().mapNotNull { send ->
+        if (send.status != SendStatus.Failed || send.botId != replacement.botId || threadEdits[send.nonce]?.action in busy) return@mapNotNull null
+        val draft = threadAttempt(send.nonce) ?: return@mapNotNull null
+        val original = draft.threadSendTarget ?: return@mapNotNull null
+        draft.takeIf {
+            original.threadId.isNotBlank() && original.threadId != replacement.threadId && original.threadId == send.expectedThreadId &&
+                original == replacement.copy(threadId = original.threadId)
+        }
+    }
+}
+
+internal fun AppState.discardingMovedThreadEdit(scope: MovedThreadEditScope, nonce: String): AppState =
+    if (movedThreadEdits(scope).any { it.nonce == nonce }) withoutThreadSend(scope.replacement.taskId, nonce) else this
+
+internal fun AppStore.discardMovedThreadEdit(scope: MovedThreadEditScope, nonce: String) {
+    val link = acceptedThreadDraftLink() ?: return
+    if (link.sync == scope.sync && link.isCurrent()) updateThreadReceipts { it.discardingMovedThreadEdit(scope, nonce) }
+}
+
+internal suspend fun AppStore.shareMovedThreadEditFile(
+    scope: MovedThreadEditScope, nonce: String, fileKey: String,
+    acceptedLink: () -> ThreadDraftLink? = { acceptedThreadDraftLink() },
+    open: (File) -> Unit = { attachments.open(it, it.name) },
+) {
+    val link = acceptedLink()?.takeIf { it.sync == scope.sync } ?: throw CancellationException()
+    fun currentEdit() = state.value.movedThreadEdits(scope).firstOrNull { it.nonce == nonce }
+    val draft = currentEdit() ?: throw CancellationException()
+    val file = draft.files.firstOrNull { it.key == fileKey } ?: throw CancellationException()
+    fun requireCurrent() {
+        if (!link.isCurrent() || currentEdit() != draft) throw CancellationException()
+    }
+    requireCurrent()
+    val folder = withContext(Dispatchers.IO) { attachments.shareFolder() }
+    var shared = false
+    try {
+        val destination = withContext(Dispatchers.IO) {
+            check(folder.mkdirs())
+            File(folder, AttachmentFiles.cleanName(file.name))
+        }
+        val upload = file.upload
+        if (upload == null) withContext(Dispatchers.IO) {
+            val source = File(file.path).canonicalFile
+            check(AttachmentFiles.inOutgoing(local.directory, source.path) && source.isFile && source.length() == file.size)
+            check(source.copyTo(destination).length() == file.size)
+        } else {
+            val original = requireNotNull(draft.threadSendTarget)
+            val files = HostFiles { method, body, timeout ->
+                withContext(Dispatchers.Main.immediate) {
+                    link.write(method, timeout) { requireCurrent(); body }
+                }
+            }
+            files.download(original.threadId, Attachment(upload, file.name, file.size), destination)
+        }
+        currentCoroutineContext().ensureActive()
+        requireCurrent()
+        open(destination)
+        shared = true
+    } finally {
+        if (!shared) withContext(NonCancellable + Dispatchers.IO) { folder.deleteRecursively() }
+    }
+}

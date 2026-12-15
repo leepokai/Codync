@@ -61,6 +61,47 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RestoredHistoryTest {
+    @Test fun sharingAMovedEditReadsTheOriginalUploadAndRejectsAnInvalidatedScope() =
+        withStore(query = { page() }, head = 310, chatOpen = false) {
+            val original = ThreadDraftTarget(id, "same-host", BOT, "task", "original-thread")
+            val replacement = WorkTask(original.taskId, "Task", WorkStatus.Working, thread = "replacement", talk = true)
+            val file = OutgoingFile("", "report.bin", 3, upload = UUID.randomUUID().toString())
+            val draft = ComposerDraft(original.draftKey, "Keep this edit", files = listOf(file),
+                threadRecalls = listOf(ThreadDraftRecall(original, "entry", 4))).asThreadAttempt(40)
+            applyMirrorBatch(listOf(MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 309, work = listOf(replacement)))))
+
+            withHistoryStream(310, 0) {
+                state.first { it.historyStream != null }
+                mutableState.update { it.copy(drafts = mapOf(draft.botId to draft)).restoringThreadAttempts() }
+                val scope = requireNotNull(state.value.movedThreadEditScope(BOT, replacement.id, requireNotNull(replacement.thread)))
+                var loseLinkAfterRead = false
+                var current = true
+                val link = ThreadDraftLink(scope.sync, { current }) { method, _, body ->
+                    assertEquals("readUpload", method)
+                    val request = body().jsonObject
+                    assertEquals(original.threadId, request.text("botId"))
+                    assertNull(request["taskId"])
+                    assertEquals(file.upload, request.text("uploadId"))
+                    if (loseLinkAfterRead) current = false
+                    buildJsonObject { put("size", 3); put("data", "YWJj") }
+                }
+                var shared: File? = null
+                try {
+                    shareMovedThreadEditFile(scope, draft.nonce, file.key, { link }) { shared = it }
+                    assertEquals(file.name, shared?.name)
+                    assertEquals("abc", withContext(Dispatchers.IO) { shared?.readText() })
+                } finally {
+                    withContext(Dispatchers.IO) { shared?.parentFile?.deleteRecursively() }
+                }
+                loseLinkAfterRead = true
+                val denied = runCatching {
+                    shareMovedThreadEditFile(scope, draft.nonce, file.key, { link }) { error("Stale export opened the share sheet") }
+                }
+                assertTrue(denied.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+                assertEquals(listOf(draft), state.value.movedThreadEdits(scope))
+            }
+        }
+
     @Test fun sharingTheMatchingCardUsesRetainedHtmlAfterTheEventStreamDrops() = withStore(query = { page() }) {
         val content = "<p>Offline report</p>"
         val report = Artifact("report", BOT, "Offline report", size = content.length.toLong(), sha256 = "cached", updatedAt = 20, rev = 20)

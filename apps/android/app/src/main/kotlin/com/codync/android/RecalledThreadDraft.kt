@@ -7,6 +7,7 @@ import com.codync.android.core.LinkState
 import com.codync.android.core.PendingSend
 import com.codync.android.core.SendStatus
 import com.codync.android.core.ThreadSendOutcome
+import com.codync.android.core.WorkTask
 import com.codync.android.core.threadDraftKey
 import java.io.IOException
 import java.util.UUID
@@ -41,10 +42,14 @@ private const val THREAD_DRAFT_RETRY_READY = "Message kept. Tap Resend again."
 
 internal fun AppState.threadDraftTarget(botId: String, taskId: String, threadId: String): ThreadDraftTarget? {
     val host = historyHostId?.takeIf { it.isNotBlank() } ?: return null
-    val bot = bots.firstOrNull { it.id == botId && !it.deleted } ?: return null
-    val task = bot.work.firstOrNull { it.id == taskId }
-        ?: olderThreads?.takeUnless { it.stale }?.of(botId)?.firstOrNull { it.id == taskId }
+    val task = threadDraftTask(botId, taskId)
     return ThreadDraftTarget(computer.id, host, botId, taskId, threadId).takeIf { task?.talk == true && task.thread == threadId }
+}
+
+internal fun AppState.threadDraftTask(botId: String, taskId: String): WorkTask? {
+    val bot = bots.firstOrNull { it.id == botId && !it.deleted } ?: return null
+    return bot.work.firstOrNull { it.id == taskId }
+        ?: olderThreads?.takeUnless { it.stale }?.of(botId)?.firstOrNull { it.id == taskId }
 }
 
 internal class ThreadDraftLink(

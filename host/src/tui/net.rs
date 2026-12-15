@@ -134,11 +134,19 @@ pub struct Client {
     token: Option<Arc<str>>,
     /// The stream's resume cursor (0 = full catch-up).
     pub rev: Arc<AtomicI64>,
+    #[cfg(test)]
+    pub(in crate::tui) artifact_export_dir: Option<PathBuf>,
 }
 
 impl Client {
     pub fn new(base: &str, token: Option<&str>) -> Self {
-        Self { base: base.trim_end_matches('/').into(), token: token.map(Into::into), rev: Arc::default() }
+        Self {
+            base: base.trim_end_matches('/').into(),
+            token: token.map(Into::into),
+            rev: Arc::default(),
+            #[cfg(test)]
+            artifact_export_dir: None,
+        }
     }
 
     pub(super) fn stream_covers(&self, rev: i64) -> bool {
@@ -528,10 +536,16 @@ impl Client {
                 let without_library = since.max(mirror_rev).max(rpc_revs.other);
                 let before_request = without_library.max(rpc_revs.library);
                 let url = format!("{}/events?since={since}&client=tui", c.base);
-                if let Some(token) = c.token()
-                    && let Ok(res) = crate::http().get(url).bearer_auth(token).send().await
-                    && res.status().is_success()
+                let response = match c.token() {
+                    Some(token) => crate::http().get(url).bearer_auth(token).send().await.ok(),
+                    None => None,
+                };
+                if response.as_ref().is_some_and(|res| artifacts::access_refused(res.status()))
+                    && tx.send(Msg::ArtifactAccessRefused).is_err()
                 {
+                    return;
+                }
+                if let Some(res) = response.filter(|res| res.status().is_success()) {
                     if tx.send(Msg::Online).is_err()
                         || tx.send(Msg::Connected { since, connection, send_receipts: send_receipts.clone() }).is_err()
                     {

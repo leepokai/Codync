@@ -47,6 +47,7 @@ pub use fields::{handoff_fields, name_fields};
 pub use gear::{Gear, GearRow};
 pub use gear_mcp::{Mcp, McpState, ago};
 pub use icons::icon_fields;
+pub(in crate::tui) use library::ArtifactExports;
 pub use library::{ArtifactTitles, LibraryItem};
 pub use login_keys::KeyImport;
 pub(in crate::tui) use market::{choice_label, missing_runtime};
@@ -453,11 +454,12 @@ impl App {
 
     /// `f` while a download runs: stops it.
     fn cancel_download(&mut self) -> bool {
-        let running = self.download.take().is_some();
-        if running {
+        if let Some(job) = self.download.take() {
+            self.finish_artifact_export(&job.id);
             self.flash("Download cancelled · f retries");
+            return true;
         }
-        running
+        false
     }
 
     /// Saves a message's files, or its artifact, to Downloads.

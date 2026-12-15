@@ -1,6 +1,10 @@
 //! A bot's Library (`docs/features/artifacts.md`): the artifacts it published and the files shared in its chat,
 //! newest first; also the newest titles artifact cards show, and opening or saving an artifact.
 
+mod exports;
+
+pub(in crate::tui) use exports::ArtifactExports;
+
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -106,8 +110,16 @@ impl App {
             return;
         };
         let bot = b.id.clone();
-        self.ask_library(&bot);
-        self.overlays.push(Overlay::Library(Library { bot, items: None, cursor: 0 }));
+        let mut cached = if self.online { Vec::new() } else { self.offline_library_artifacts(&bot) };
+        let items = if cached.is_empty() {
+            self.ask_library(&bot);
+            None
+        } else {
+            self.artifact_titles.retry.insert(bot.clone());
+            cached.sort_by_key(|item| std::cmp::Reverse(item.at()));
+            Some(cached)
+        };
+        self.overlays.push(Overlay::Library(Library { bot, items, cursor: 0 }));
     }
 
     fn ask_library(&self, bot: &str) {
@@ -127,6 +139,7 @@ impl App {
     }
 
     pub(in crate::tui) fn rewind_library(&mut self) {
+        self.discard_artifact_exports();
         self.artifact_titles = ArtifactTitles::default();
         for overlay in &mut self.overlays {
             if let Overlay::Library(library) = overlay {
@@ -185,15 +198,6 @@ impl App {
         }
     }
 
-    /// Reads the artifact's HTML into the browser or Downloads, in place of any download running.
-    pub(in crate::tui) fn fetch_artifact(&mut self, bot: &str, artifact: &str, to: ArtifactTo) {
-        self.download = Some(self.client.fetch_artifact(bot.to_owned(), artifact.to_owned(), to, self.tx.clone()));
-        self.flash(match to {
-            ArtifactTo::Browser => "Opening the artifact… · f cancels",
-            ArtifactTo::Downloads => "Saving the artifact… · f cancels",
-        });
-    }
-
     /// A card's title: the newest one known (a rename or a publish since), else the card's own.
     pub(in crate::tui) fn artifact_title(&self, e: &Entry) -> Option<String> {
         let card = &e.data["artifact"];
@@ -244,9 +248,11 @@ impl App {
         self.artifact_titles.retry.remove(bot);
         for item in &items {
             if let LibraryItem::Artifact(a) = item {
+                self.artifact_exports.retain_version(a);
                 self.artifact_titles.remember(a, connection);
             }
         }
+        self.artifact_exports.keep_library_artifacts(bot, &items);
         if title_revision_regressed {
             self.track(Reported::LibraryTitleRevisionRegressed);
         }
@@ -264,13 +270,18 @@ impl App {
     /// An `artifact` event (a publish or a rename): its cards' title, and the open Library lists it first.
     pub(in crate::tui) fn artifact_changed(&mut self, v: &Value) {
         let Ok(artifact) = serde_json::from_value::<Artifact>(v.clone()) else { return };
+        self.remember_artifact(&artifact);
+    }
+
+    fn remember_artifact(&mut self, artifact: &Artifact) {
         let connection = self.mirror_connection();
         let known = self.artifact_titles.artifacts.get(&artifact.id);
-        if known.is_some_and(|known| known.is_newer_than(&artifact, connection)) {
+        if known.is_some_and(|known| known.is_newer_than(artifact, connection)) {
             return;
         }
-        let title_revision_regressed = known.is_some_and(|known| known.title_revision_regressed(&artifact, connection));
-        self.artifact_titles.remember(&artifact, connection);
+        let title_revision_regressed = known.is_some_and(|known| known.title_revision_regressed(artifact, connection));
+        self.artifact_exports.retain_version(artifact);
+        self.artifact_titles.remember(artifact, connection);
         if title_revision_regressed {
             self.track(Reported::LibraryTitleRevisionRegressed);
         }

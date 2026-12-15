@@ -243,6 +243,7 @@ impl App {
                 }
             }
             Msg::Connected { since, connection, send_receipts } => {
+                self.revoke_artifact_export();
                 self.reset_send_checks(since);
                 self.stream_since = since;
                 self.send_receipt_connection = connection;
@@ -269,7 +270,21 @@ impl App {
                     self.flash(&status.unwrap_or_else(|error| format!("Download failed: {error}")));
                     if done {
                         self.download = None;
+                        self.finish_artifact_export(&id);
                     }
+                }
+            }
+            Msg::ArtifactRead { id, copy, accept } => {
+                let _ = accept.send(self.accept_artifact_read(&id, copy));
+            }
+            Msg::ArtifactReadRefused(id) => self.artifact_read_refused(&id),
+            Msg::ArtifactAccessRefused => {
+                self.discard_artifact_exports();
+                self.forget_offline_artifact_exports();
+            }
+            Msg::OfflineArtifactExported { host, computer } => {
+                if self.artifact_identity() == Some((host.as_str(), computer.as_str())) {
+                    self.record_offline_artifact_export();
                 }
             }
             Msg::Term(id, v) => self.on_term(&id, &v),
@@ -300,9 +315,12 @@ impl App {
                 if self.stream_host.as_deref() != host || self.stream_computer.as_deref() != computer {
                     self.discard_pending_thread_recalls();
                     self.thread_recalls.clear();
+                    self.discard_artifact_exports();
+                    self.forget_offline_artifact_exports();
                 }
                 self.stream_host = host.map(str::to_owned);
                 self.stream_computer = computer.map(str::to_owned);
+                self.report_offline_artifact_exports();
                 self.bot_deletions.clear();
                 self.completions_before_live.clear();
                 if self.catch_up_left.is_some() {
@@ -976,6 +994,7 @@ impl App {
     }
 
     fn remove_bot(&mut self, id: &str) {
+        self.discard_bot_artifacts(id);
         self.invalidate_scoped_modes_for(id);
         self.pending_bot_deletions.remove(id);
         self.replayed_legacy_alerts.remove(id);

@@ -223,6 +223,7 @@ pub struct App {
     pub download: Option<super::net::files::Download>,
     /// Each artifact's newest title, for its cards.
     pub artifact_titles: super::manage::ArtifactTitles,
+    pub(in crate::tui) artifact_exports: super::manage::ArtifactExports,
     sends: HashMap<String, PendingSend>,
     pub(in crate::tui) send_receipts: SendReceipts,
     send_receipt_connection: u64,
@@ -362,6 +363,7 @@ impl App {
         Self {
             download: None,
             artifact_titles: super::manage::ArtifactTitles::default(),
+            artifact_exports: super::manage::ArtifactExports::default(),
             client,
             tx,
             url,
@@ -488,6 +490,10 @@ impl App {
 
     pub(in crate::tui) fn mirror_epoch(&self) -> u64 {
         self.mirror_epoch
+    }
+
+    pub(in crate::tui) fn artifact_identity(&self) -> Option<(&str, &str)> {
+        self.stream_host.as_deref().zip(self.stream_computer.as_deref())
     }
 
     pub(in crate::tui) fn mirror_connection(&self) -> u64 {

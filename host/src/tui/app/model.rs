@@ -28,6 +28,17 @@ pub enum Msg {
         status: Result<String, String>,
         done: bool,
     },
+    ArtifactRead {
+        id: String,
+        copy: Arc<super::super::net::artifacts::ArtifactCopy>,
+        accept: tokio::sync::oneshot::Sender<bool>,
+    },
+    ArtifactReadRefused(String),
+    ArtifactAccessRefused,
+    OfflineArtifactExported {
+        host: String,
+        computer: String,
+    },
     Event(Value),
     Reply(After, Result<Value, String>),
     CompletionHistory {

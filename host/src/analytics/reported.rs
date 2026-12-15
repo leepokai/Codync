@@ -63,6 +63,7 @@ pub enum Reported {
     TuiStaleToastSuppressed,
     TuiLibraryRestoreDetected,
     LibraryTitleRevisionRegressed,
+    ArtifactOfflineExportUsed,
     ThreadSendRetainedAfterCursor,
     ThreadSendReplySupersededByRemoval,
     ThreadRecallSettledPendingSend,
@@ -1170,10 +1171,25 @@ mod tests {
             ("tui_library_restore_detected", Event::TuiLibraryRestoreDetected, "tui"),
             ("library_title_revision_regressed", Event::LibraryTitleRevisionRegressed, "tui"),
             ("library_title_revision_regressed", Event::LibraryTitleRevisionRegressed, "desktop"),
+            ("artifact_offline_export_used", Event::ArtifactOfflineExportUsed, "tui"),
+            ("artifact_offline_export_used", Event::ArtifactOfflineExportUsed, "desktop"),
         ] {
-            let body = json!({"event": name, "app": app, "title": "Artifact", "rev": 30, "botId": "bot"});
+            let body = json!({"event": name, "app": app, "title": "Artifact", "rev": 30,
+                "botId": "bot", "artifactId": "artifact", "path": "/file.html", "html": "report"});
             assert_eq!(read_json(&body), Some((event, json!({"app": app}))));
         }
+    }
+
+    #[test]
+    fn offline_artifact_export_keeps_the_standard_terminal_properties() {
+        let reports = crate::analytics::tests::queued(|hub| {
+            track(hub, &Track::body(App::Tui, Reported::ArtifactOfflineExportUsed)).unwrap();
+        });
+        let event = &reports[0];
+        assert_eq!(event["event"], "artifact_offline_export_used");
+        assert_eq!(event["properties"]["app"], "tui");
+        assert_eq!(event["properties"]["$os"], std::env::consts::OS);
+        assert_eq!(event["properties"]["app_version"], env!("CARGO_PKG_VERSION"));
     }
 
     #[test]

@@ -29,8 +29,7 @@ import { QueuedMessages } from './QueuedMessages'
 import { WorkCapsule } from './WorkCapsule'
 import { fill } from '@shared/fill'
 import { outsideQueue, waitingMessages } from './queued-messages'
-import { ChatSidePanel, useSidePanelWidth } from './ChatSidePanel'
-import { CONVERSATION_MIN } from './side-panel-width'
+import { ChatSidePanel, useSidePanel } from './ChatSidePanel'
 import { WindowBarSlots } from '../WindowBar'
 import { DetailsPanel, OpenConversation, OpenPanelThread, panelThreads, showPanelView, type DetailsTab } from './DetailsPanel'
 import { conversationTab, threadTab } from '@shared/panel-layout'
@@ -71,9 +70,6 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const [callLine, setCallLine] = useState<string | null>(null)
   const [editingGroup, setEditingGroup] = useState(false)
   const [templateDraft, setTemplateDraft] = useState<BotDraft | null>(null)
-  const [showSettings, setShowSettings] = useState(false)
-  // The docked panel covers the conversation.
-  const [panelFilled, setPanelFilled] = useState(false)
   const [calling, setCalling] = useState(false)
   const [callSpeaking, setCallSpeaking] = useState(false)
   const interruptCall = useRef<(() => void) | null>(null)
@@ -85,23 +81,17 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const [artifactId, setArtifactId] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
   const dock = useRef<HTMLDivElement>(null)
-  const [detailsWidth, setDetailsWidth] = usePref(prefs.detailsPanelWidth)
   // Beside the conversation whenever both fit, the conversation narrowing to make room; otherwise it covers it.
-  const panel = useSidePanelWidth(root, CONVERSATION_MIN, detailsWidth)
+  const panel = useSidePanel(root, botId)
+  const { change: changePanel, toggle: toggleDetails, uncover, beside } = panel
   // The chat window remounts this per conversation (`key`), so each one opened counts.
   useScreenViewed('chat')
 
   useDockHeight(root, dock)
 
-  const panelOpen = showSettings
-  const covers = !panel.beside
-  // Maximized, or with no room beside it, the panel fills the window; open, it covers the conversation.
-  const filled = panelFilled || covers
-  const covered = panelOpen && filled
   // Read only while the conversation shows.
-  useReading(store, botId, !covered)
+  useReading(store, botId, panel.reading)
   const bar = useContext(WindowBarSlots)
-  const toggleDetails = useCallback(() => setShowSettings((s) => !s), [])
   const devServers = devServerSummary(bot?.devServers ?? [])
   // The title's port leads to its row, whichever page the inspector was left on.
   const openFromTitle = useCallback(() => {
@@ -120,14 +110,13 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const openTrace = useCallback(() => setShowTrace(true), [])
   const openArtifact = useCallback((id: string) => {
     setArtifactId(id)
-    setPanelFilled(false)
-    if (covers) setShowSettings(false)
-  }, [covers])
+    uncover()
+  }, [uncover])
 
   const showDetails = useCallback((tab: DetailsTab) => {
     showPanelView(tab)
-    setShowSettings(true)
-  }, [])
+    changePanel({ open: true })
+  }, [changePanel])
   // A thread of this bot's (a `Planning · …` notice's) opens as a tab of the panel, beside the conversation.
   const openPanelThread = useCallback((taskId: string) => {
     const found = panelThreads(store.bots.get(botId)).some((t) => t.id === taskId)
@@ -152,9 +141,9 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   // The chat beside the panel at the card a task that needs the user waits on (the one its row reads).
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const openCard = useCallback((taskId: string) => {
-    if (covers) setShowSettings(false)
+    if (!beside) changePanel({ open: false })
     setReveal({ taskId })
-  }, [covers])
+  }, [beside, changePanel])
   const member = editingMember ? store.bots.get(editingMember) : undefined
 
   const shareBot = () => {
@@ -170,19 +159,19 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
       openArtifact={openArtifact}
       openCard={openCard}
       share={shareBot}
-      close={() => setShowSettings(false)}
+      close={() => changePanel({ open: false })}
     />
   )
 
   return (
     <div className="chat-view" ref={root}>
       {/* Covered by the maximized panel, it leaves the keyboard's reach too. */}
-      <div className="conversation" inert={covered}>
+      <div className="conversation" inert={panel.covered}>
         <div className="top-chrome">
           <div className="scroll-edge top top-fade" />
           {/* The window's bar holds the bot, what runs it, and the panel's toggle with the open panel's own buttons
               before it; nothing while another page covers the conversation. */}
-          {bar.end ? createPortal(<PanelBarButtons open={panelOpen && !!bot && !isGroup(bot)} filled={panelFilled} setFilled={covers ? undefined : setPanelFilled} share={shareBot} toggle={toggleDetails} />, bar.end) : null}
+          {bar.end ? createPortal(<PanelBarButtons open={panel.open && !!bot && !isGroup(bot)} filled={panel.filled} setFilled={panel.setFilled} share={shareBot} toggle={toggleDetails} />, bar.end) : null}
           {bar.title ? createPortal(<>
           <button className={`title-pill ${calling ? 'hidden-by-call' : ''}`} inert={calling} onClick={openFromTitle} aria-label={tr('{name}, view details').replaceAll('{name}', () => bot?.name ?? tr('Conversation'))} title={tr('View conversation details')}>
             <HStack as="span" gap={7}>
@@ -234,15 +223,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
         ) : null}
         {artifactId ? <ArtifactView botId={botId} artifactId={artifactId} close={() => setArtifactId(null)} /> : null}
       </div>
-      <ChatSidePanel
-        open={panelOpen}
-        filled={filled}
-        width={panel.width}
-        max={panel.max}
-        onResize={(w) => setDetailsWidth(panel.fit(w))}
-      >
-        {details}
-      </ChatSidePanel>
+      {panel.frame ? <ChatSidePanel {...panel.frame}>{details}</ChatSidePanel> : null}
       <RewindDialog target={rewinding} onClose={() => setRewinding(null)} />
       <Sheet open={callLine !== null} onClose={() => setCallLine(null)} width={620} height={560}>
         {callLine ? <CallConversationView botId={botId} lineId={callLine} /> : null}

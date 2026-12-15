@@ -6,8 +6,13 @@ export class Observable {
   #version = 0
   #scheduled = false
 
-  /** Coalesced to one notification per microtask, like SwiftUI's batched updates. */
+  /**
+   * Coalesced to one notification per microtask, like SwiftUI's batched updates. The version changes at once: a render
+   * before the notification already reads the new values, and React must not take it for one where nothing changed (it
+   * would drop that render's effects and never run them again).
+   */
   protected changed() {
+    this.#version++
     if (this.#scheduled) return
     this.#scheduled = true
     queueMicrotask(() => {
@@ -20,12 +25,12 @@ export class Observable {
    * `onChange` when the re-render waits, which resets an IME's composition (Korean typed as loose jamo, #761).
    */
   protected changedNow() {
+    this.#version++
     this.#notify()
   }
 
   #notify() {
     this.#scheduled = false
-    this.#version++
     for (const listener of [...this.#listeners]) listener()
   }
 

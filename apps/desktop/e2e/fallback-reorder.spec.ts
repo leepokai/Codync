@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { api, attach, hostAuth, openDetails, sandbox } from './sandbox.ts'
+import { animationsDone, api, attach, hostAuth, openDetails, sandbox } from './sandbox.ts'
 
 type Fallback = { backend: string }
 
@@ -54,6 +54,7 @@ test('fallbacks are dragged or moved with the keyboard into another place', asyn
     await expect.poll(saved).toEqual(['codex', 'gemini', 'grok'])
 
     // Escape while held puts it back.
+    await animationsDone(rows)
     const held = panel.locator(`[data-fallback-row="${await rows.nth(0).getAttribute('data-fallback-row')}"]`)
     const box = await held.locator('.fallback-number').boundingBox()
     if (!box) throw new Error('row not laid out')
@@ -66,6 +67,9 @@ test('fallbacks are dragged or moved with the keyboard into another place', asyn
     await page.mouse.up()
     await expect(rows.nth(0).locator('.model-picker-field')).toContainText('Codex')
     expect(await saved()).toEqual(['codex', 'gemini', 'grok'])
+    // The row slides back into its place: clicked while it still moves, another row can be under the pointer, and
+    // Playwright then scrolls the panel to retry.
+    await animationsDone(rows)
 
     // Drag-selecting in a row's model panel (a portal inside the row) lifts nothing.
     await rows.nth(0).locator('.model-picker-field').click()
@@ -82,9 +86,11 @@ test('fallbacks are dragged or moved with the keyboard into another place', asyn
     await expect(page.locator('.model-picker')).toHaveCount(0)
 
     // The list changing elsewhere while a row is held (another device took one out) keeps the rest when it's let go.
-    await page.mouse.move(box.x + 4, box.y + 4)
+    const again = await held.locator('.fallback-number').boundingBox()
+    if (!again) throw new Error('row not laid out')
+    await page.mouse.move(again.x + 4, again.y + 4)
     await page.mouse.down()
-    await page.mouse.move(box.x + 4, box.y + 20, { steps: 4 })
+    await page.mouse.move(again.x + 4, again.y + 20, { steps: 4 })
     await expect(held).toHaveClass(/held/)
     // Another device's save: straight to the host, not through this window.
     const added = await fetch(`http://127.0.0.1:${sandbox().port}/api/updateBot`, {
@@ -94,7 +100,7 @@ test('fallbacks are dragged or moved with the keyboard into another place', asyn
     })
     expect(added.ok).toBe(true)
     await expect(rows).toHaveCount(2)
-    await page.mouse.move(box.x + 4, box.y + 120, { steps: 8 })
+    await page.mouse.move(again.x + 4, again.y + 120, { steps: 8 })
     await page.mouse.up()
     await expect(rows).toHaveCount(2)
     // eslint-disable-next-line no-restricted-syntax -- checks a save does NOT come: the form autosaves 600 ms after a change

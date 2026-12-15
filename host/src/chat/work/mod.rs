@@ -1340,14 +1340,16 @@ mod tests {
         assert_eq!(tasks::load(&hub.store, "b1")[0].result, Some(result));
     }
 
-    #[tokio::test]
-    async fn a_report_request_retries_when_either_write_fails() {
+    #[test]
+    fn a_report_request_retries_when_either_write_fails() {
         use crate::chat::calls::context::tests::bot;
         use crate::remote::identity::Identity;
         use std::time::Instant;
 
         let dir = std::env::temp_dir().join(format!("codync-report-save-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let entered = runtime.enter();
         let db = dir.join("test.db");
         let hub =
             Hub::new(Store::open(&db).unwrap(), "h".into(), Identity::load_or_create(&dir).unwrap(), "t".into(), 0);
@@ -1396,7 +1398,12 @@ mod tests {
         assert!(tasks::load(&hub.store, "b1")[0].settling.is_some());
         assert_eq!(hub.store.history(&thread.id, i64::MAX, 10).unwrap().len(), 1);
         drop(connection);
+        let weak_hub = Arc::downgrade(&hub);
         drop(hub);
+        drop(entered);
+        // The queued pull request refresh holds the hub and its SQLite connection until runtime shutdown.
+        drop(runtime);
+        assert!(weak_hub.upgrade().is_none(), "no background task should retain the fixture database");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

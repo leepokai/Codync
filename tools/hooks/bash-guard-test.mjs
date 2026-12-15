@@ -119,7 +119,11 @@ for (const ok of [
   'gh run view 123 --log-failed',
   'git commit -m "docs: never gh run watch"',
   'echo "sleep 600"',
+  'mkfifo win.in; (sleep 100000 > win.in &)',
+  'sleep 600 & echo started',
 ]) check(!pollsCi(ok), `allows: ${ok}`)
+check(pollsCi('sleep 60 && echo done'), 'refuses a sleep before &&')
+check(pollsCi('sleep 60 2>&1'), 'refuses a sleep with a redirect')
 check(!pollsCi('sleep 600', { background: true }), 'allows a background sleep')
 check(pollsCi('gh run watch 1', { background: true }), 'refuses gh run watch in the background too')
 

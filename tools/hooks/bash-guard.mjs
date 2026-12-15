@@ -46,6 +46,8 @@ export const parse = (text) => {
   const commands = []
   let words = []
   let word = null
+  // The command ends in a lone `&`: the shell runs it in the background.
+  let background = false
   const add = (part) => { word = (word ?? '') + part }
   const endWord = () => {
     if (word !== null) words.push(word)
@@ -53,8 +55,9 @@ export const parse = (text) => {
   }
   const endCommand = () => {
     endWord()
-    if (words.length) commands.push(words)
+    if (words.length) commands.push(Object.assign(words, { background }))
     words = []
+    background = false
   }
   // A `$( … )` starting at `i`: its commands count, and its text stays in the word.
   const substitution = (i) => {
@@ -104,6 +107,8 @@ export const parse = (text) => {
         }
       }
     } else if (';&|()`'.includes(c)) {
+      // `a & b`, not `a && b`, `2>&1` or `&> log`.
+      background = c === '&' && !'&<>'.includes(text[i - 1] ?? '') && !'&>'.includes(text[i + 1] ?? '')
       endCommand()
       i++
     } else if (/\s/.test(c)) {
@@ -145,7 +150,7 @@ export const programs = (text, vars = {}) => parse(text).flatMap((words) => {
     k++
     while (words[k]?.startsWith('-')) k++
   }
-  return k < words.length ? [{ name: basename(words[k]), args: words.slice(k + 1), vars: own }] : []
+  return k < words.length ? [{ name: basename(words[k]), args: words.slice(k + 1), vars: own, background: words.background }] : []
 })
 
 /** Why `command` would match its own shell, or null. */
@@ -258,8 +263,8 @@ const unwrapTimeout = (program) => {
 
 /** Why `command` polls CI or waits on time, or null. `background`: the Bash tool's run_in_background. */
 export const pollsCi = (command, { background = false } = {}) => {
-  for (const { name, args } of programs(command).map(unwrapTimeout)) {
-    if (name === 'sleep' && !background && sleepSeconds(args) >= 30) {
+  for (const { name, args, background: own } of programs(command).map(unwrapTimeout)) {
+    if (name === 'sleep' && !background && !own && sleepSeconds(args) >= 30) {
       return `A foreground \`sleep ${args.join(' ')}\` waits on time and wakes you for nothing new.`
     }
     if (name !== 'gh') continue

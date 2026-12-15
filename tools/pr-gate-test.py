@@ -374,17 +374,13 @@ def watched(states, events=None, budget=3600, hold=0):
         return {**s}
 
     logs = []
-    gate.state, gate.gh_text = next_state, lambda *a: logs.append(a) or "\n".join(f"line {i}" for i in range(500))
-    out, cwd = io.StringIO(), os.getcwd()
+    gate.state, gate.gh_text = next_state, lambda *a, **k: logs.append(a) or "\n".join(f"line {i}" for i in range(500))
+    out = io.StringIO()
     with tempfile.TemporaryDirectory() as scratch:
-        os.chdir(scratch)
-        try:
-            code = gate.watch(934, None, False, budget, events, "python3 tools/pr-gate.py 934 --watch", out, hold)
-            saved = {p.name: p.read_bytes() for p in pathlib.Path(".codync").iterdir()}
-            here = str(pathlib.Path.cwd())
-        finally:
-            os.chdir(cwd)
-    return code, out.getvalue().replace(here, "<dir>"), events, logs, saved
+        gate.DETAILS = pathlib.Path(scratch) / "gate"
+        code = gate.watch(934, None, False, budget, events, "python3 tools/pr-gate.py 934 --watch", out, hold)
+        saved = {p.name: p.read_bytes() for p in gate.DETAILS.iterdir()}
+    return code, out.getvalue().replace(str(gate.DETAILS), "<dir>"), events, logs, saved
 
 
 waiting = {**full, "ci": "pending", "failing": [], "running": [1], "greptile": {**full["greptile"], "current": False}}
@@ -394,7 +390,7 @@ code, out, events, logs, saved = watched([waiting, failed, waiting, full])
 assert code == 1 and out.count("\n") == 1, out
 # Paths are absolute: a step's shell may be anywhere by the time it reads them.
 assert out == ('GATE not_ready pr=934 head=e751abc ci=fail score=5/4 unhandled=2 why=ci,unhandled '
-               'failing="host / test -> <dir>/.codync/gate-934-job7.log; lint -> no log" details=<dir>/.codync/gate-934.json\n'), out
+               'failing="host / test -> <dir>/gate-934-job7.log; lint -> no log" details=<dir>/gate-934.json\n'), out
 # Unsettled: the 5-minute re-check; after a failed call, the 30 s retry.
 assert events.waits == [gate.RECHECK, gate.POLL, gate.RECHECK], events.waits
 # The log tail is capped (60 lines, 4 KB) and only the failing job's log is read, once.
@@ -410,7 +406,7 @@ assert gate.tail("a\n" + "b" * 5000 + "\nlast" ) == "last"
 # The budget ends while unsettled: exit 2 with what it waits for and the exact command to run again.
 code, out, *_ = watched([waiting], budget=0)
 assert code == 2 and out == ('GATE waiting pr=934 head=e751abc ci=pending score=-/4 unhandled=2 waiting=ci,greptile '
-                             'details=<dir>/.codync/gate-934.json rerun="python3 tools/pr-gate.py 934 --watch"\n'), out
+                             'details=<dir>/gate-934.json rerun="python3 tools/pr-gate.py 934 --watch"\n'), out
 code, out, *_ = watched([failed], budget=0)
 assert code == 3 and out.startswith('GATE error pr=934 error="HTTP 502" ') and "rerun=" in out, out
 # A moved head and fork runs awaiting approval end the watch at once.
@@ -422,12 +418,30 @@ assert code == 5 and out.startswith("GATE awaiting_approval "), out
 code, out, *_ = watched([{**base, "pr": 934, "head": head, "failing": [], "failing_jobs": [], "mergeable": "CONFLICTING",
                           "ready": False, "settled": True}])
 assert code == 1 and " why=conflict " in out, out
-# --hold: a settled verdict waits once for an event (a reviewer's answer), then is checked again.
+# --hold: a settled verdict waits once for an event (a reviewer's answer), then is checked again; the hold also caps an
+# unsettled wait.
 code, out, events, *_ = watched([full, full], hold=180)
 assert code == 1 and len(events.waits) == 1 and 179 < events.waits[0] <= 180, events.waits
 heard = Events()
 heard.heard = True
 assert watched([full], events=heard, hold=180)[0] == 1 and heard.waits == []
+clock = [0.0]
+
+
+class Timed(Events):
+    """Events whose waits pass on a clock of their own."""
+
+    def wait(self, seconds):
+        super().wait(seconds)
+        clock[0] += seconds
+
+
+real_time, gate.time = gate.time, type("Clock", (), {"monotonic": staticmethod(lambda: clock[0])})
+try:
+    code, _, events, *_ = watched([waiting, waiting, waiting], events=Timed(), hold=180)
+finally:
+    gate.time = real_time
+assert code == 2 and events.waits == [180], events.waits
 # Only a failed job's log is read: a passing job of the same name in another workflow has none to give.
 red = {"__typename": "CheckRun", "name": "test", "workflowName": "Host", "conclusion": "FAILURE", "status": "COMPLETED",
        "detailsUrl": "https://github.com/x/actions/runs/1/job/11"}
@@ -447,6 +461,28 @@ except gate.subprocess.CalledProcessError as e:
     assert e.returncode == 124 and "timed out" in e.stderr
 finally:
     gate.subprocess.run = saved_run
+# The details folder is the user's own: a symlink planted there (an outside branch's) is refused, never written through.
+with tempfile.TemporaryDirectory() as scratch:
+    target = pathlib.Path(scratch) / "elsewhere"
+    target.mkdir()
+    gate.DETAILS = pathlib.Path(scratch) / "gate"
+    gate.DETAILS.symlink_to(target)
+    try:
+        gate.details_dir()
+        raise AssertionError("wrote through a symlink")
+    except SystemExit as e:
+        assert "not a folder of this user's" in str(e)
+    gate.DETAILS.unlink()
+    assert gate.details_dir().is_dir() and oct(gate.DETAILS.stat().st_mode & 0o777) == "0o700"
+    # The log downloads share what's left of the time: with none left they say where to read the log, and the verdict
+    # is still written.
+    calls = []
+    gate.gh_text = lambda *a, **k: calls.append(k) or "x"
+    saved_logs = gate.save_logs("t", [{"check": "a", "job": 1, "url": "u1"}, {"check": "b", "job": 2, "url": "u2"}],
+                                gate.time.monotonic() + 30)
+    assert len(calls) == 2 and all(0 < k["timeout"] <= 30 for k in calls), calls
+    gate.save_logs("t", [{"check": "a", "job": 1, "url": "u1"}], gate.time.monotonic())
+    assert "no time left" in (gate.DETAILS / "t-job1.log").read_text() and len(calls) == 2
 # Quotes in a check name can't close the field.
 assert gate.quoted('a "b"\nc') == "\"a 'b' c\""
 

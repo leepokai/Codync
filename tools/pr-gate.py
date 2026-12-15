@@ -28,12 +28,12 @@ evidence): there is no deferring it. `unhandled` lists what's left, the worst fi
 arrives (`gh event listen`; every 30 s instead when that preview feature fails) and every 5 minutes regardless (a reply,
 a resolved thread or a Greptile score edit sends no event), retries a failed GitHub call itself, and prints one line
 only once the gate settles, the head moves, fork runs need an approval or --budget SECONDS (480: a foreground shell
-call's 10 minutes, with room for the last check) run out; that line's `rerun=` is the exact command to run again on
-exit 2 or 3 (a wrong command line exits 64). --hold SECONDS keeps a settled verdict back until a pull request event
-(a reviewer answering a reply) or SECONDS pass. The full state goes
-to .codync/gate-<pr>.json, each failing job's log tail (its last 60 lines, 4 KB at most) to a file beside it.
+call's 10 minutes, with room for the last check and the logs) run out; that line's `rerun=` is the exact command to run again on
+exit 2 or 3 (a wrong command line exits 64). --hold SECONDS waits at most that long, and keeps a settled verdict back until a pull
+request event (a reviewer answering a reply). The full state goes
+to gate-<pr>.json in a temp folder of this user's (codync-gate-<uid>), each failing job's log tail (its last 60 lines, 4 KB at most) to a file beside it.
 --run <id> --watch waits for one workflow run the same way (a deploy after a merge): exit 0 it succeeded, 1 it failed
-(its failed jobs' log tails beside .codync/run-<id>.json), 2 the budget ran out. --approve-ci SHA pins the gate to SHA, a commit whose whole
+(its failed jobs' log tails beside run-<id>.json), 2 the budget ran out. --approve-ci SHA pins the gate to SHA, a commit whose whole
 diff has had its security check (docs/guides/security-check.md), and approves fork CI runs awaiting approval while
 the PR's head is SHA.
 A pull request into main (a release) also needs the iPhone's macOS checks, which pull requests into dev never run
@@ -54,8 +54,10 @@ import os
 import pathlib
 import re
 import shlex
+import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -150,17 +152,23 @@ SETTLE = 20
 TAIL_LINES, TAIL_BYTES = 60, 4096
 # Lines kept after a log's last `##[error]`.
 AFTER_ERROR = 5
-DETAILS = pathlib.Path(".codync")
+# Where the details and log tails go: a folder of this user's, never the working directory, which may be an outside
+# contributor's worktree whose files (a committed `.codync` symlink) would steer the writes off it.
+DETAILS = pathlib.Path(tempfile.gettempdir()) / f"codync-gate-{getattr(os, 'getuid', lambda: 'user')()}"
+# Seconds past the budget the failed jobs' logs may take, all together: the budget plus this stays inside a foreground
+# shell call's 10 minutes, and the verdict is printed even when they run out.
+LOG_ROOM = 60
 EVENTS = ("com.github.pull_request.review.submitted.v1", "com.github.pull_request.state.changed.v1",
           "com.github.pull_request.head.changed.v1", "com.github.pull_request.merge_conflict.v1",
           "com.github.pull_request.check_suite.status.changed.v1")
 
 
-def gh_text(*args):
+def gh_text(*args, timeout=None):
+    limit = GH_TIMEOUT if timeout is None else timeout
     try:
-        return subprocess.run(["gh", *args], check=True, capture_output=True, text=True, timeout=GH_TIMEOUT).stdout
+        return subprocess.run(["gh", *args], check=True, capture_output=True, text=True, timeout=limit).stdout
     except subprocess.TimeoutExpired as e:
-        raise subprocess.CalledProcessError(124, e.cmd, stderr=f"gh timed out after {GH_TIMEOUT} s") from e
+        raise subprocess.CalledProcessError(124, e.cmd, stderr=f"gh timed out after {limit:.0f} s") from e
 
 
 def gh(*args):
@@ -486,17 +494,31 @@ def tail(text, lines=TAIL_LINES, limit=TAIL_BYTES):
 LOG_PREFIX = re.compile(r"^[^\t\n]*\t[^\t\n]*\t(\d{4}-\d\d-\d\dT[\d:.]+Z )?", re.M)
 
 
-def save_logs(stem, jobs):
-    """Each failed job's log tail (its failed steps) in a file beside the details: [{check, job, path}]."""
+def details_dir():
+    """DETAILS, made private to this user: a symlink or someone else's folder there is refused, never written through."""
+    DETAILS.mkdir(mode=0o700, exist_ok=True)
+    st = os.lstat(DETAILS)
+    if not stat.S_ISDIR(st.st_mode) or (hasattr(os, "getuid") and st.st_uid != os.getuid()):
+        raise SystemExit(f"pr-gate.py: {DETAILS} is not a folder of this user's; remove it")
+    return DETAILS
+
+
+def save_logs(stem, jobs, until):
+    """Each failed job's log tail (its failed steps) in a file beside the details: [{check, job, path}]. The downloads
+    share the time left until `until` (time.monotonic()); a log with no time left says where to read it."""
     out = []
     for j in jobs:
+        left = until - time.monotonic()
         try:
-            text = gh_text("run", "view", "--repo", REPO, "--job", str(j["job"]), "--log-failed")
+            if left <= 1:
+                raise subprocess.CalledProcessError(124, "gh", stderr="no time left in the budget")
+            text = gh_text("run", "view", "--repo", REPO, "--job", str(j["job"]), "--log-failed",
+                           timeout=min(GH_TIMEOUT, left))
         except subprocess.CalledProcessError as e:
             text = f"(log not read: {(e.stderr or str(e)).strip()}; open {j['url']})"
         path = DETAILS / f"{stem}-job{j['job']}.log"
         path.write_text(tail(LOG_PREFIX.sub("", text)) + "\n")
-        out.append({"check": j["check"], "job": j["job"], "path": str(path.resolve())})
+        out.append({"check": j["check"], "job": j["job"], "path": str(path)})
     return out
 
 
@@ -605,10 +627,11 @@ def listener(pr):
 
 def watch(pr, expected, require_proven, budget, events, rerun, out=sys.stdout, hold=0):
     """Wait, silent, until the gate settles, the head moves, fork runs need an approval or `budget` seconds pass; then
-    write the details and print one line. A failed GitHub call is retried here, never reported mid-budget. `hold`:
-    a settled verdict waits up to that many seconds more for an event (a reviewer answering a reply), then re-checks."""
+    write the details and print one line. A failed GitHub call is retried here, never reported mid-budget. `hold`: the
+    whole wait lasts at most that many seconds, and a settled verdict waits in it for an event (a reviewer answering a
+    reply) before a last check."""
     start = time.monotonic()
-    deadline = start + budget
+    deadline = start + (min(budget, hold) if hold else budget)
     while True:
         try:
             s = state(pr, expected, require_proven)
@@ -616,17 +639,15 @@ def watch(pr, expected, require_proven, budget, events, rerun, out=sys.stdout, h
             s = {"pr": pr, "error": (e.stderr or str(e)).strip()}
         code = exit_code(s)
         left = deadline - time.monotonic()
-        held = hold - (time.monotonic() - start)
-        if code in (0, 1) and held > 0 and not events.heard and left > 0:
-            events.wait(min(held, left))
+        if hold and code in (0, 1) and not events.heard and left > 0:
+            events.wait(left)
             hold = 0
             continue
         if code not in (2, 3) or left <= 0:
             break
         events.wait(min(RECHECK if code == 2 and events.alive else POLL, left))
-    DETAILS.mkdir(exist_ok=True)
-    details = (DETAILS / f"gate-{pr}.json").resolve()
-    s["logs"] = save_logs(f"gate-{pr}", s["failing_jobs"]) if code == 1 else []
+    details = details_dir() / f"gate-{pr}.json"
+    s["logs"] = save_logs(f"gate-{pr}", s["failing_jobs"], deadline + LOG_ROOM) if code == 1 else []
     s["events"] = "listening" if events.alive else "polling"
     details.write_text(json.dumps(s, indent=2) + "\n")
     print(gate_line(s, code, details, rerun), file=out)
@@ -657,9 +678,8 @@ def watch_run(run, budget, rerun, out=sys.stdout):
             break
         time.sleep(min(POLL, left))
     code = 3 if "error" in s else 2 if not done else 0 if s["conclusion"] == "success" else 1
-    DETAILS.mkdir(exist_ok=True)
-    details = (DETAILS / f"run-{run}.json").resolve()
-    s["logs"] = save_logs(f"run-{run}", s["failing_jobs"]) if code == 1 else []
+    details = details_dir() / f"run-{run}.json"
+    s["logs"] = save_logs(f"run-{run}", s["failing_jobs"], deadline + LOG_ROOM) if code == 1 else []
     details.write_text(json.dumps(s, indent=2) + "\n")
     parts = [f"RUN {s['conclusion'] if done else STATUS[code]}", f"run={run}"]
     if "error" in s:

@@ -35,4 +35,3 @@ __pycache__/
 # Local scratch: Playwright MCP captures and task notes
 /.playwright-mcp/
 /work/
-.codync/

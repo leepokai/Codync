@@ -5,6 +5,7 @@ import { registerHooks } from 'node:module'
 import { test, type TestContext } from 'node:test'
 import type { HostAlert } from '@shared/alerts'
 import type { HostEvent, HostTransport } from '../client/host-client'
+import { waitingTasks } from '../../shared/test-support/waiting-tasks.ts'
 
 registerHooks({ resolve(specifier, context, nextResolve) {
   if (specifier.startsWith('@shared/')) return nextResolve(new URL(`../../shared/${specifier.slice(8)}.ts`, import.meta.url).href, context)
@@ -158,23 +159,19 @@ async function streaming(t: TestContext) {
   const store = new BotSync({ id: 'c1', name: 'Mac', signKey: '', urls: [] }, false, () => transport, MIN_HOST)
   t.after(() => store.retire())
   store.start()
-  // Two timers: the tasks waiting now always run before the second, however slow the computer.
-  const tasks = async () => {
-    for (let round = 0; round < 2; round++) await new Promise((resolve) => setTimeout(resolve, 5))
-  }
-  await tasks()
+  await waitingTasks()
   data({ type: 'hello', hostId: 'h1', rev: 0, catchUp: 0 })
-  await tasks()
+  await waitingTasks()
   const entry = (n: number) => ({ type: 'entry', entry: { id: `e${n}`, botId: 'b1', seq: n, rev: n, kind: 'assistant', text: `${n}`, data: {} } })
-  return { store, tasks, send: (n: number, sentAt?: number) => data(entry(n), sentAt), end: () => end() }
+  return { store, send: (n: number, sentAt?: number) => data(entry(n), sentAt), end: () => end() }
 }
 
 test('messages that came in while the window was busy draw it once, all of them and in order', async (t) => {
-  const { store, send, tasks } = await streaming(t)
+  const { store, send } = await streaming(t)
   let draws = 0
   store.subscribe(() => draws++)
   for (let n = 1; n <= 100; n++) setImmediate(() => send(n))
-  await tasks()
+  await waitingTasks()
   assert.deepEqual(store.allEntries('b1').map((e) => e.seq), Array.from({ length: 100 }, (_, i) => i + 1))
   assert.equal(draws, 1)
 })
@@ -187,13 +184,13 @@ test('a stream that ends hands over what it still had', async (t) => {
 })
 
 test('a change that waited over 5 seconds for the window is reported once', async (t) => {
-  const { send, tasks } = await streaming(t)
+  const { send } = await streaming(t)
   const reported: unknown[] = []
   analytics.connect((event) => Promise.resolve(void reported.push(event)))
   send(1, Date.now() - 1_000)
   send(2, Date.now() - 12_000)
   send(3, Date.now() - 13_000)
-  await tasks()
+  await waitingTasks()
   assert.deepEqual(reported, [{ event: 'window_fell_behind', seconds: 12 }])
   analytics.connect(null)
 })

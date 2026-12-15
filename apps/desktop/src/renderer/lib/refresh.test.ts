@@ -5,6 +5,7 @@ import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 import type { BotStore } from '../store/bot-store'
 import type { HostTransport } from '../client/host-client'
+import { waitingTasks } from '../../shared/test-support/waiting-tasks.ts'
 
 registerHooks({ resolve(specifier, context, nextResolve) {
   if (specifier.startsWith('@shared/')) return nextResolve(new URL(`../../shared/${specifier.slice(8)}.ts`, import.meta.url).href, context)
@@ -34,9 +35,10 @@ function deferred() {
   return { promise, resolve }
 }
 
-/** Once the window took in what its streams just sent (two timers: what waits now runs before the second). */
-async function takenIn() {
-  for (let round = 0; round < 2; round++) await new Promise((resolve) => setTimeout(resolve))
+/** Sends events down a stream, each done once the window took it in. */
+const sender = (onData: (line: string) => void) => (event: object) => {
+  onData(JSON.stringify(event))
+  return waitingTasks()
 }
 
 test('refresh is visible immediately, ignores repeat shortcuts, and waits for computers and cloud', async () => {
@@ -118,7 +120,7 @@ test("another device's auto order switch shows here", async () => {
   const ready = deferred()
   const store = sync({
     call: async () => ({ version: '2.58.1', name: 'Test', backends: [], autoOrder: false }),
-    stream: (_path, onData) => { send = (event) => { onData(JSON.stringify(event)); return takenIn() }; ready.resolve(); return () => {} },
+    stream: (_path, onData) => { send = sender(onData); ready.resolve(); return () => {} },
   })
   store.start()
   await ready.promise
@@ -133,7 +135,7 @@ test("Show bot threads' status switched on another device shows here; a host wit
   const ready = deferred()
   const store = sync({
     call: async () => ({ version: '2.58.1', name: 'Test', backends: [], botThreadStatus: false }),
-    stream: (_path, onData) => { send = (event) => { onData(JSON.stringify(event)); return takenIn() }; ready.resolve(); return () => {} },
+    stream: (_path, onData) => { send = sender(onData); ready.resolve(); return () => {} },
   })
   store.start()
   await ready.promise
@@ -159,7 +161,7 @@ test("another device's choice of when old threads are deleted shows here", async
   const ready = deferred()
   const store = sync({
     call: async () => ({ version: '2.58.1', name: 'Test', backends: [], threadKeepDays: 0 }),
-    stream: (_path, onData) => { send = (event) => { onData(JSON.stringify(event)); return takenIn() }; ready.resolve(); return () => {} },
+    stream: (_path, onData) => { send = sender(onData); ready.resolve(); return () => {} },
   })
   store.start()
   await ready.promise
@@ -183,7 +185,7 @@ test('a relaunch lists the threads as they last read until the hello and first p
   const ready = deferred()
   const store = sync({
     call: async () => ({ version: '2.58.1', name: 'Test', backends: [], botThreadStatus: true }),
-    stream: (_path, onData) => { send = (event) => { onData(JSON.stringify(event)); return takenIn() }; ready.resolve(); return () => {} },
+    stream: (_path, onData) => { send = sender(onData); ready.resolve(); return () => {} },
   })
   store.start()
   await ready.promise
@@ -197,7 +199,7 @@ test('a relaunch lists the threads as they last read until the hello and first p
   const opened = deferred()
   const again = sync({
     call: async () => ({ version: '2.58.1', name: 'Test', backends: [], botThreadStatus: true }),
-    stream: (_path, onData) => { relaunched = (event) => { onData(JSON.stringify(event)); return takenIn() }; opened.resolve(); return () => {} },
+    stream: (_path, onData) => { relaunched = sender(onData); opened.resolve(); return () => {} },
   })
   assert.equal(again.showsBotThreadStatus, true, 'sorted by the switch as it last read, before any hello')
   assert.deepEqual(again.olderThreads.shown.map((t) => [t.id, t.startedBy]), [['old', 'Claude']])
@@ -255,7 +257,7 @@ function syncOverStaleCache(stamp = 'older/2.0.0', hello: object = {}) {
   let opened = deferred()
   const store = sync({
     call: async () => ({ version: '2.58.1', name: 'Test', backends: [], ...hello }),
-    stream: (path, onData) => { streams.push({ path, send: (event) => { onData(JSON.stringify(event)); return takenIn() } }); opened.resolve(); return () => {} },
+    stream: (path, onData) => { streams.push({ path, send: sender(onData) }); opened.resolve(); return () => {} },
   })
   const nextStream = async () => { await opened.promise; opened = deferred(); return streams[streams.length - 1] }
   return { store, nextStream, kept: { type: 'entry', entry: entry('kept', 2, 77) }, ids: () => store.allEntries('b1').map((e) => e.id) }

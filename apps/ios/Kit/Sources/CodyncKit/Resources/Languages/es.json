@@ -3023,5 +3023,6 @@
   "Original message checked. Tap Send to send your edits.": "Se verificó el mensaje original. Toca Enviar para enviar tus cambios.",
   "The original message was already sent. Your draft was kept.": "El mensaje original ya se había enviado. Se conservó tu borrador.",
   "The original message was taken back again. Tap Send to send your edits.": "Se volvió a retirar el mensaje original de la cola. Toca Enviar para enviar tus cambios.",
-  "Couldn't confirm the original message. Your message was kept.": "No se pudo verificar el mensaje original. Se conservó tu mensaje."
+  "Couldn't confirm the original message. Your message was kept.": "No se pudo verificar el mensaje original. Se conservó tu mensaje.",
+  "The original message was taken back again. Tap Resend to send your edits.": "Se volvió a retirar el mensaje original de la cola. Toca Reenviar para enviar tus cambios."
 }

@@ -3023,5 +3023,6 @@
   "Original message checked. Tap Send to send your edits.": "Исходное сообщение проверено. Нажмите «Отправить», чтобы отправить изменения.",
   "The original message was already sent. Your draft was kept.": "Исходное сообщение уже было отправлено. Черновик сохранён.",
   "The original message was taken back again. Tap Send to send your edits.": "Исходное сообщение снова убрано из очереди. Нажмите «Отправить», чтобы отправить изменения.",
-  "Couldn't confirm the original message. Your message was kept.": "Не удалось проверить исходное сообщение. Ваше сообщение сохранено."
+  "Couldn't confirm the original message. Your message was kept.": "Не удалось проверить исходное сообщение. Ваше сообщение сохранено.",
+  "The original message was taken back again. Tap Resend to send your edits.": "Исходное сообщение снова убрано из очереди. Нажмите «Отправить снова», чтобы отправить изменения."
 }

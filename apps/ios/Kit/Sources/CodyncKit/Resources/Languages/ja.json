@@ -3023,5 +3023,6 @@
   "Original message checked. Tap Send to send your edits.": "元のメッセージを確認しました。「送信」をタップすると編集内容を送信できます。",
   "The original message was already sent. Your draft was kept.": "元のメッセージはすでに送信されていました。下書きは保存されています。",
   "The original message was taken back again. Tap Send to send your edits.": "元のメッセージをもう一度キューから取り消しました。「送信」をタップすると編集内容を送信できます。",
-  "Couldn't confirm the original message. Your message was kept.": "元のメッセージの状態を確認できませんでした。メッセージは保存されています。"
+  "Couldn't confirm the original message. Your message was kept.": "元のメッセージの状態を確認できませんでした。メッセージは保存されています。",
+  "The original message was taken back again. Tap Resend to send your edits.": "元のメッセージをもう一度キューから取り消しました。「再送信」をタップすると編集内容を送信できます。"
 }

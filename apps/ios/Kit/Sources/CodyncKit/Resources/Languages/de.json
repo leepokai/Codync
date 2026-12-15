@@ -3023,5 +3023,6 @@
   "Original message checked. Tap Send to send your edits.": "Die ursprüngliche Nachricht wurde geprüft. Tippe auf „Senden“, um deine Änderungen zu senden.",
   "The original message was already sent. Your draft was kept.": "Die ursprüngliche Nachricht wurde bereits gesendet. Dein Entwurf wurde behalten.",
   "The original message was taken back again. Tap Send to send your edits.": "Die ursprüngliche Nachricht wurde erneut aus der Warteschlange genommen. Tippe auf „Senden“, um deine Änderungen zu senden.",
-  "Couldn't confirm the original message. Your message was kept.": "Die ursprüngliche Nachricht konnte nicht überprüft werden. Deine Nachricht wurde behalten."
+  "Couldn't confirm the original message. Your message was kept.": "Die ursprüngliche Nachricht konnte nicht überprüft werden. Deine Nachricht wurde behalten.",
+  "The original message was taken back again. Tap Resend to send your edits.": "Die ursprüngliche Nachricht wurde erneut aus der Warteschlange genommen. Tippe auf „Erneut senden“, um deine Änderungen zu senden."
 }

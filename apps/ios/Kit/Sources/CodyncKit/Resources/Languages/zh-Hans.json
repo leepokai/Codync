@@ -3023,5 +3023,6 @@
   "Original message checked. Tap Send to send your edits.": "已核对原消息。点按「发送」以发送编辑后的内容。",
   "The original message was already sent. Your draft was kept.": "原消息已发送。已保留草稿。",
   "The original message was taken back again. Tap Send to send your edits.": "已再次撤回队列中的原消息。点按「发送」以发送编辑后的内容。",
-  "Couldn't confirm the original message. Your message was kept.": "无法确认原消息的状态。已保留你的消息。"
+  "Couldn't confirm the original message. Your message was kept.": "无法确认原消息的状态。已保留你的消息。",
+  "The original message was taken back again. Tap Resend to send your edits.": "已再次撤回队列中的原消息。点按「重新发送」以发送编辑后的内容。"
 }

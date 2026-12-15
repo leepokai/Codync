@@ -3,15 +3,18 @@
 prompt with its mode and the prompt text. With a `planless` file in its folder, a prompt moves the session to
 Full access by itself (the way Claude leaves Plan once the plan is approved); with a `stuck` file it refuses
 every mode switch; with a `limit` file every prompt fails the way Claude's adapter reports a usage limit. With
-`--noauto` it has no Auto review and starts in Full access, as an agent whose own mode approves every tool call."""
+`--noauto` it has no Auto review and starts in Full access, as an agent whose own mode approves every tool call. With
+`--brief` it repeats only the user's words, after `fresh session · ` when the prompt carried the bot's profile (a
+session's first), so a phone's chat stays one screen long."""
 
 import json
 import os
 import sys
 
-from prompt_tags import check, unwrap
+from prompt_tags import check, has, strip_tags, unwrap
 
 noauto = "--noauto" in sys.argv
+brief = "--brief" in sys.argv
 mode = "agent-full-access" if noauto else "read-only"
 
 
@@ -60,6 +63,8 @@ for line in sys.stdin:
         text = " ".join(b.get("text", "") for b in params.get("prompt", []))
         # Echoed without the tag around each user message, so the answer reads as the message did.
         text = unwrap(check(text))
+        if brief:
+            text = ("fresh session · " if has(text, "bot_profile") else "") + strip_tags(text)
         update = {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"mode {mode} · {text}"}}
         send({"method": "session/update", "params": {"sessionId": "s1", "update": update}})
         if os.path.exists("planless"):

@@ -101,6 +101,7 @@ jobs:
     name: iPhone simulator · ${{ matrix.shard }} of ${{ strategy.job-total }}
     needs: [ios-app, ios-host]
     runs-on: xcode-27
+    # ios-e2e-nightly.yml must grant whatever this asks for, or the nightly run never starts.
     permissions:
       contents: read
       pull-requests: read

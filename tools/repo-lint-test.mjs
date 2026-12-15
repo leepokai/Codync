@@ -108,6 +108,18 @@ try {
   write('tools/pr-gate.py', 'time.sleep(30)\n')
   check(!names().includes('fixed-sleep'), `lets a reasoned sleep and other code sleep: ${names()}`)
   for (const path of ['tools/ci-e2e-x.sh', 'apps/android/app/src/androidTest/T.kt', 'tools/pr-gate.py']) rmSync(join(repo, path))
+  // The agents' instructions wait for CI through pr-gate.py --watch; a line naming a polling command says why.
+  for (const poll of ['gh pr checks 1 --watch', 'gh run watch <id> --exit-status', 'gh event listen --resource x',
+    'sleep 60', 'python3 tools/pr-gate.py <n> --wait 540 --approve-ci <sha>', '${gate} 12 --wait 540']) {
+    write('.claude/workflows/w.js', `const step = \`run \\\`${poll}\\\` and wait\`\n`)
+    check(names().includes('ci-polling'), `flags ${poll} in a workflow: ${names()}`)
+  }
+  write('.claude/workflows/w.js', '// watch-ok: the rule names what it forbids\nconst RULE = `never gh run watch`\n')
+  write('.agents/skills/a/SKILL.md', 'Wait with `python3 tools/pr-gate.py <n> --watch`; then sleep 5 is fine.\n')
+  write('docs/guides/g.md', 'Never `sleep 600` in the foreground. <!-- watch-ok: the rule names what it forbids -->\n')
+  write('docs/other/g.md', 'gh run watch\n')
+  check(!names().includes('ci-polling'), `lets the gate's --watch, a reasoned line and other docs pass: ${names()}`)
+  for (const path of ['.claude/workflows/w.js', '.agents/skills/a/SKILL.md', 'docs/guides/g.md', 'docs/other/g.md']) rmSync(join(repo, path))
   // A Maestro flow that waits for a passing notice, or waits under 10 s for something to show, fails; a probe
   // (`optional`), a reasoned short wait, a wait for something to go and a comment naming the notice pass.
   write('apps/maestro/a.yaml', '- runFlow:\n    commands:\n      - assertVisible: "Copied"\n')

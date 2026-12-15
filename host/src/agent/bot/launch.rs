@@ -206,6 +206,9 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
                 if let Some(old) = superseded {
                     old.acp.kill().await;
                 }
+                if server == Server::Registry {
+                    crate::agent::auth::note_used(&hub.store, &cfg.backend);
+                }
                 let report = trail.started(server);
                 if cfg.backend == "antigravity" {
                     backends::antigravity::note_launch(cfg.login_profile.as_deref(), report.as_ref());
@@ -590,6 +593,7 @@ mod tests {
         assert_eq!(conn.init["agentInfo"]["name"].as_str(), Some("antigravity-acp"));
         let ran = std::fs::read_to_string(&args_log).unwrap_or_default();
         assert!(!ran.contains("--app-data-dir"), "agy never ran for a login it can't read: {ran}");
+        assert!(hub.store.kv_get("agent.used.antigravity").is_some(), "a bot ran on the registry build");
         conn.acp.kill().await;
         // Once signed in through agy, agy serves it.
         std::fs::write(slot.join("antigravity-acp/antigravity-oauth-token"), "tok").expect("agy token");

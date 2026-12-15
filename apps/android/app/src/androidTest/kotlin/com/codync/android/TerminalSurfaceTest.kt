@@ -66,11 +66,12 @@ class TerminalSurfaceTest {
     private fun awaitTyping(renderer: TerminalRenderer) {
         compose.waitUntil(5_000) { renderer.view.hasWindowFocus() }
         script(renderer, "document.addEventListener('keydown', () => { window.fixtureProbe = true }, true)")
-        assertTrue("A typed key must reach the page and the host", pollUntil(15_000) {
+        assertTrue("A typed key must reach the page and the host", pollUntil(30_000) {
             script(renderer, "window.fixtureProbe = false")
             val before = inputs.size
             InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_Z)
-            pollUntil(1_000) { inputs.size > before && script(renderer, "window.fixtureProbe").jsonPrimitive.boolean }
+            // Long enough that a probe not here by then is lost, not late: a late one would count as the test's own.
+            pollUntil(5_000) { inputs.size > before && script(renderer, "window.fixtureProbe").jsonPrimitive.boolean }
         })
         inputs.clear()
     }

@@ -75,6 +75,7 @@ pub fn enabled_skills<'a>(store: &Store, cfg: &'a BotConfig) -> Cow<'a, [String]
     }
     store
         .bot(cfg.owner())
+        .inspect_err(|_| tracing::warn!("couldn't read the saved skill owner; using configured skills"))
         .ok()
         .flatten()
         .filter(|row| !row.deleted)

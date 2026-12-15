@@ -37,7 +37,7 @@ impl RpcError {
         Self { code: INTERNAL_ERROR, message: message.into(), data: Some(json!({"errorKind": kind})) }
     }
 
-    fn json(&self) -> Value {
+    pub(super) fn json(&self) -> Value {
         let mut e = json!({"code": self.code, "message": self.message});
         if let Some(data) = &self.data {
             e["data"] = data.clone();

@@ -137,10 +137,11 @@ impl Actor {
         }
         let after = self.idle_stop().after;
         let release = plan(&conn.loaded, conn.started, conn.sessions.close, conn.spent, after, Instant::now());
-        if release == Release::Nothing
-            || (release == Release::Agent(Retired::Idle) && self.idle_compaction_ahead())
-            || background_work(&conn.acp).await
-        {
+        if release == Release::Nothing || (release == Release::Agent(Retired::Idle) && self.idle_compaction_ahead()) {
+            return;
+        }
+        if background_work(&conn.acp).await {
+            self.report_idle_held();
             return;
         }
         if release == Release::Agent(Retired::Idle) && self.task_works() && !self.held() {
@@ -154,6 +155,13 @@ impl Actor {
                 }
             }
             Release::Nothing => {}
+        }
+    }
+
+    fn report_idle_held(&mut self) {
+        let Some(conn) = self.conn.as_mut() else { return };
+        if !std::mem::replace(&mut conn.idle_held, true) {
+            crate::analytics::agent_idle_held(&self.hub, &self.cfg.backend);
         }
     }
 
@@ -233,6 +241,12 @@ impl Actor {
         if conn.sessions.reopen().is_none() {
             return;
         }
+        // Settings the sandbox only puts back after a turn are taken as they are when the process starts: one that
+        // lived on between turns could leave a change there the next baseline would keep.
+        if conn.locks.as_ref().is_some_and(|l| !l.is_empty()) {
+            self.retire(Retired::SandboxTurnEnded).await;
+            return;
+        }
         let alone = conn.loaded.keys().all(|s| s == sid) && self.queue.is_empty();
         if alone && !background_work(&conn.acp).await {
             self.retire(Retired::RoutineFinished).await;
@@ -273,6 +287,16 @@ impl Actor {
         let Some(conn) = self.conn.take() else { return };
         conn.acp.kill().await;
         self.background_lost();
+        if let Some(locks) = conn.locks {
+            crate::sandbox::restore(&self.hub, &self.cfg.id, locks, crate::sandbox::Ran::Thread).await;
+        }
+    }
+
+    /// Puts back the locked paths the agent's sandbox couldn't block (Linux) after a turn.
+    pub(super) async fn restore_locked(&self) {
+        if let Some(locks) = self.conn.as_ref().and_then(|c| c.locks.clone()) {
+            crate::sandbox::restore(&self.hub, &self.cfg.id, locks, crate::sandbox::Ran::Thread).await;
+        }
     }
 
     /// Closes a session the agent can reopen when it's next needed, like one a turn failed in (see

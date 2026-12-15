@@ -115,7 +115,7 @@ fn failure(code: Option<i32>, answered: bool, tail: &str) -> Option<String> {
 
 /// Tells the host, which puts it in the chat. A host that can't be reached leaves it in the log.
 async fn report(args: &Args, stage: Stage, error: &str) {
-    let token = std::fs::read_to_string(crate::service::data_dir().join("token")).unwrap_or_default();
+    let token = crate::mcp::local_token();
     let body = json!({"botId": args.bot, "name": args.name, "stage": stage, "error": error});
     let sent = crate::mcp::host_call(args.port, token.trim(), "projectMcpFailed", &body, Duration::from_secs(10)).await;
     if let Err(error) = sent {

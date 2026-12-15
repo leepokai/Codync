@@ -16,6 +16,7 @@ struct LibraryView: View {
     @State private var renaming: Artifact?
     @State private var sharing: ArtifactFile?
     @State private var viewing: ImageViewing?
+    @State private var previewing: FilePreviewing?
 
     var body: some View {
         let items = files + model.artifacts.artifacts(of: botId).map(ChatLibraryItem.init)
@@ -50,8 +51,9 @@ struct LibraryView: View {
         }
         .artifactShareSheet($sharing)
         .imageViewer($viewing)
-        // The picture viewer presents a download that finishes while it's open.
-        .fileExportSheet(model, botId: botId, active: viewing == nil)
+        .filePreviewer($previewing)
+        // An open viewer presents a download that finishes meanwhile.
+        .fileExportSheet(model, botId: botId, active: viewing == nil && previewing == nil)
     }
 
     @ViewBuilder private func row(_ item: ChatLibraryItem) -> some View {
@@ -67,12 +69,23 @@ struct LibraryView: View {
                  MenuItem("Share artifact", icon: "square.and.arrow.up") { share(artifact) }]
             }
         case .file(let file, let entryId):
-            Button { download(file, entryId: entryId) } label: {
+            let preview = { previewing = FilePreviewing(file: file, entryId: entryId, botId: botId) }
+            let row = Button { if file.preview != nil { preview() } else { download(file, entryId: entryId) } } label: {
                 LibraryRow(title: file.name, detail: FileDownloadCard.detail(model.fileDownloads.states[file.id], size: file.size)) {
                     symbol(AttachmentIcon.symbol(file.name))
                 }
             }
             .buttonStyle(.plain)
+            if file.preview != nil {
+                row.contextActions {
+                    [MenuItem("Preview", icon: "eye", action: preview),
+                     MenuItem(model.fileDownloads.isDownloading(file.id) ? "Cancel download" : "Download", icon: "arrow.down.to.line") {
+                         download(file, entryId: entryId)
+                     }]
+                }
+            } else {
+                row
+            }
         case .attachment(let file, _) where file.isImage:
             // No message here: the viewer's menu is just Copy image and Copy name.
             Button { viewing = ImageViewing(source: .sent(file, botId: botId)) } label: {

@@ -148,9 +148,17 @@ fun isAudioName(name: String) = name.substringAfterLast('.', "").lowercase() in 
 /** The largest shared image the phone fetches whole to show. */
 private const val INLINE_BYTES = 20L * 1024 * 1024
 
+/** What a shared file's preview shows. */
+enum class FilePreview(val wire: String) { Pdf("pdf"), Text("text") }
+
 /** A file a bot shared: immutable on the computer, checked against its SHA-256 once downloaded. */
 /** [playsInChat]: a sound the chat plays in place, as the computer stamps it; missing (an older computer) means a plain file card. */
-@Serializable data class SharedFile(val id: String, val name: String, val size: Long, val sha256: String, val playsInChat: Boolean = false) {
+@Serializable data class SharedFile(val id: String, val name: String, val size: Long, val sha256: String, val playsInChat: Boolean = false,
+    /** How the computer says this file can be shown in the app (`pdf`, `text`); missing means download only. */
+    val preview: String? = null) {
+    /** [preview] as this app knows it: a kind it doesn't is download only. */
+    val previewKind: FilePreview? get() = FilePreview.entries.firstOrNull { it.wire == preview }
+
     /** An image small enough to show in the chat. */
     val showsAsImage: Boolean get() = isImageName(name) && size <= INLINE_BYTES
 

@@ -1,11 +1,13 @@
 //! The screen helper's socket: accepting helpers, JSON-RPC requests to them, and the Linux helper process.
 //! Windows has no screen helper yet, so nothing listens there.
 
+use super::HELPER_TIMEOUT;
+#[cfg(unix)]
+use super::Screen;
 #[cfg(unix)]
 use super::protocol::HelperStatus;
 #[cfg(unix)]
 use super::quality::Profile;
-use super::{HELPER_TIMEOUT, Screen};
 use crate::LockExt;
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -13,7 +15,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use std::time::Instant;
 #[cfg(unix)]
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -33,6 +35,13 @@ pub(super) struct Link {
 
 impl Link {
     pub(super) async fn request(&self, method: &str, params: Value) -> Result<Value> {
+        // Permission dialogs wait for a person; normal helper calls should still fail quickly.
+        let timeout = if method == "requestPermission" { Duration::from_mins(2) } else { HELPER_TIMEOUT };
+        self.request_within(method, params, timeout).await
+    }
+
+    /// A request that may take up to `timeout` (a computer-use driver call).
+    pub(super) async fn request_within(&self, method: &str, params: Value, timeout: Duration) -> Result<Value> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.pending.locked().insert(id, tx);
@@ -41,8 +50,6 @@ impl Link {
             self.pending.locked().remove(&id);
             bail!("the screen helper disconnected");
         }
-        // Permission dialogs wait for a person; normal helper calls should still fail quickly.
-        let timeout = if method == "requestPermission" { Duration::from_mins(2) } else { HELPER_TIMEOUT };
         match tokio::time::timeout(timeout, rx).await {
             Ok(Ok(Ok(v))) => Ok(v),
             Ok(Ok(Err(message))) => Err(anyhow!(message)),
@@ -56,11 +63,48 @@ impl Link {
 }
 
 #[cfg(windows)]
-pub async fn serve_helpers(_screen: Arc<Screen>) {}
+pub async fn serve_helpers(_hub: Arc<crate::hub::Hub>) {}
 
-/// Accepts screen helpers on `~/.codync/screen.sock`. The newest connection wins.
+/// Which side of `screen.sock` refused the other.
 #[cfg(unix)]
-pub async fn serve_helpers(screen: Arc<Screen>) {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PeerSide {
+    /// The host refused a helper.
+    Host,
+    /// The helper refused a host, reported once it reached the real one.
+    Helper,
+}
+
+/// How often the host logs and reports one kind of refused peer: a process that retries every few
+/// seconds (a helper left over from another build) would otherwise fill the log and analytics.
+#[cfg(unix)]
+const REFUSAL_REPORT_EVERY: Duration = Duration::from_mins(10);
+
+/// The peers refused for one reason.
+#[cfg(unix)]
+#[derive(Default)]
+pub(super) struct RefusalTally {
+    /// Refused since the last report.
+    unreported: u64,
+    reported: Option<Instant>,
+}
+
+/// Accepts screen helpers on `~/.codync/screen.sock`. The newest connection that passes
+/// [`super::peer`]'s check wins; one that fails is closed unread and never displaces the current helper.
+#[cfg(unix)]
+pub async fn serve_helpers(hub: Arc<crate::hub::Hub>) {
+    let screen = hub.screen.clone();
+    let reporter = Arc::downgrade(&hub);
+    let _ = screen.on_refused.set(Box::new(move |side, reason, count| {
+        if let Some(hub) = reporter.upgrade() {
+            crate::analytics::screen_peer_refused(&hub, side, reason, count);
+        }
+    }));
+    let unverified = super::peer::unverified_allowed();
+    if unverified {
+        tracing::warn!("taking any screen helper: CODYNC_SCREEN_HELPER_UNVERIFIED is set (development e2e only)");
+    }
     let path = crate::service::data_dir().join("screen.sock");
     let _ = std::fs::remove_file(&path);
     let listener = match UnixListener::bind(&path) {
@@ -82,7 +126,15 @@ pub async fn serve_helpers(screen: Arc<Screen>) {
         match listener.accept().await {
             Ok((stream, _)) => {
                 failing = false;
-                tokio::spawn(run_link(screen.clone(), stream));
+                #[cfg(target_os = "linux")]
+                let spawned = Some(screen.helper_pid.load(Ordering::Relaxed)).filter(|&pid| pid != 0);
+                #[cfg(not(target_os = "linux"))]
+                let spawned = None;
+                let checked = if unverified { Ok(()) } else { super::peer::check_helper(&stream, spawned) };
+                match checked {
+                    Ok(()) => drop(tokio::spawn(run_link(screen.clone(), stream))),
+                    Err(reason) => screen.refused(reason),
+                }
             }
             Err(error) => {
                 if std::mem::replace(&mut failing, true) {
@@ -138,16 +190,21 @@ pub async fn supervise_linux_helper(screen: Arc<Screen>) {
                 );
             }
             child = None;
+            screen.helper_pid.store(0, Ordering::Relaxed);
         }
         if !screen.enabled() {
             if let Some((mut c, _)) = child.take() {
                 let _ = c.kill().await;
+                screen.helper_pid.store(0, Ordering::Relaxed);
             }
             restarts = Restarts::default();
             next_start = Instant::now();
         } else if child.is_none() && Instant::now() >= next_start {
             match tokio::process::Command::new(&program).kill_on_drop(true).spawn() {
-                Ok(c) => child = Some((c, Instant::now())),
+                Ok(c) => {
+                    screen.helper_pid.store(c.id().unwrap_or(0), Ordering::Relaxed);
+                    child = Some((c, Instant::now()));
+                }
                 Err(error) => {
                     if restarts.exited(Duration::ZERO) {
                         tracing::warn!(
@@ -299,6 +356,19 @@ fn handle_message(screen: &Arc<Screen>, link: &Arc<Link>, msg: &Value) -> bool {
             }
             false
         }
+        (Some("refused"), _) => {
+            let params = &msg["params"];
+            if let Some(reason) = params["reason"].as_str().and_then(super::peer::Refusal::parse) {
+                let count = params["count"].as_u64().unwrap_or(1);
+                tracing::warn!(
+                    ?reason,
+                    count,
+                    "the screen helper refused processes posing as codync-host before reaching this one"
+                );
+                screen.report_refusal(PeerSide::Helper, reason, count);
+            }
+            false
+        }
         (Some("stats"), _) => {
             let Some(session) = msg["params"]["session"].as_str() else { return false };
             let sample = match serde_json::from_value(msg["params"].clone()) {
@@ -354,6 +424,30 @@ fn tune(screen: Arc<Screen>, link: Arc<Link>, session: String, previous: Profile
 
 #[cfg(unix)]
 impl Screen {
+    /// A peer this host refused: logged and reported, the first right away and then the count since,
+    /// at most once per [`REFUSAL_REPORT_EVERY`] for each reason (refusals after the last report of a
+    /// burst go uncounted).
+    fn refused(&self, reason: super::peer::Refusal) {
+        let count = {
+            let mut tallies = self.refusals.locked();
+            let tally = tallies.entry(reason).or_default();
+            tally.unreported += 1;
+            if tally.reported.is_some_and(|at| at.elapsed() < REFUSAL_REPORT_EVERY) {
+                return;
+            }
+            tally.reported = Some(Instant::now());
+            std::mem::take(&mut tally.unreported)
+        };
+        tracing::warn!(?reason, count, "refused a process on screen.sock that isn't Codync's screen helper");
+        self.report_refusal(PeerSide::Host, reason, count);
+    }
+
+    fn report_refusal(&self, side: PeerSide, reason: super::peer::Refusal, count: u64) {
+        if let Some(report) = self.on_refused.get() {
+            report(side, reason, count);
+        }
+    }
+
     /// Nothing from a previous helper carries over to the next one.
     fn reset_helper_state(&self) {
         self.end_viewers(&mut self.sessions.locked(), |_, _| true);

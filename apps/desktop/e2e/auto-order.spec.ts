@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { api, attach, openPage, steerBot } from './sandbox.ts'
+import { api, attach, frames, openPage, steerBot } from './sandbox.ts'
 
 /** Whether the sidebar shows `upper` above `lower`. */
 async function above(page: Page, upper: string, lower: string): Promise<boolean> {
@@ -59,8 +59,12 @@ test('with "Sort by last active" on, a bot with a new message rises; off, the or
 
     await setAutoOrder(page, false)
     await api(page, 'send', { botId: ids[0], text: 'hi' })
-    // eslint-disable-next-line no-restricted-syntax -- checks that nothing moves the bot while the reply lands: no state to wait for.
-    await page.waitForTimeout(3000)
+    // The finished reply is what would have moved it (the host reorders on `final`, not on the first word).
+    await expect.poll(async () => {
+      const { entries } = await api<{ entries: { kind: string; data: { final?: boolean } }[] }>(page, 'history', { botId: ids[0], limit: 10 })
+      return entries.some((e) => e.kind === 'agent' && e.data.final === true)
+    }, { timeout: 20_000 }).toBe(true)
+    await frames(page, 5)
     expect(await above(page, lower, upper)).toBe(true)
   } finally {
     if (was !== undefined) await api(page, 'setAutoOrder', { enabled: was }).catch(() => {})

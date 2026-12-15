@@ -13,6 +13,44 @@ fn outside_window(floor: Option<i64>, held: bool, e: &Entry) -> bool {
     !held && floor.is_some_and(|f| e.seq < f)
 }
 
+#[derive(PartialEq, Eq)]
+struct WorkScopeKey<'a> {
+    id: &'a str,
+    thread: Option<&'a str>,
+    is_plan: bool,
+    talk: bool,
+    started_by: Option<&'a str>,
+    permissions: Option<(&'a str, Option<&'a str>)>,
+}
+
+fn thread_agent_key(b: &Bot) -> Option<(&str, Option<&str>, Option<&str>)> {
+    b.thread_agent.as_ref().map(|a| (a.backend.as_str(), a.login_profile.as_deref(), a.command.as_deref()))
+}
+
+fn work_scope_keys(b: &Bot) -> impl Iterator<Item = WorkScopeKey<'_>> {
+    b.work.iter().map(|t| WorkScopeKey {
+        id: t.id.as_str(),
+        thread: t.thread.as_deref(),
+        is_plan: t.is_plan(),
+        talk: t.talk,
+        started_by: t.started_by.as_deref(),
+        permissions: t.permissions.as_ref().map(|p| (p.agent.as_str(), p.login_profile.as_deref())),
+    })
+}
+
+/// Whether a `"bot"` event changes something that gates bot- or thread-scoped permission modes (such as Turbo),
+/// so routine activity/status/unread updates never drop an already-loaded Turbo choice in an open editor.
+fn bot_scoped_eligibility_changed(old: &Bot, new: &Bot) -> bool {
+    old.backend != new.backend
+        || old.login_profile != new.login_profile
+        || old.group != new.group
+        || old.offered_to_network != new.offered_to_network
+        || old.reachable_by_assistants != new.reachable_by_assistants
+        || thread_agent_key(old) != thread_agent_key(new)
+        || old.work.len() != new.work.len()
+        || !work_scope_keys(old).eq(work_scope_keys(new))
+}
+
 impl App {
     pub fn on_msg(&mut self, m: Msg) {
         match m {
@@ -89,8 +127,16 @@ impl App {
                 }
             }
             Some("screen") => self.screen = v["screen"].clone(),
-            Some("network") => self.network_changed(&v["network"]),
-            Some("agentSetups") => self.setups_changed(&v["setups"], true),
+            Some("network") => {
+                self.scoped_modes.clear();
+                self.network_changed(&v["network"]);
+                self.refresh_open_scoped_modes(None);
+            }
+            Some("agentSetups") => {
+                self.scoped_modes.clear();
+                self.setups_changed(&v["setups"], true);
+                self.refresh_open_scoped_modes(None);
+            }
             Some("cloud") => self.cloud = v["cloud"].clone(),
             Some("name") => {
                 if let Some(name) = v["name"].as_str() {
@@ -153,6 +199,7 @@ impl App {
     fn upsert_bot(&mut self, v: &Value) {
         let Some(id) = v["id"].as_str() else { return };
         if v["deleted"].as_bool().unwrap_or(false) {
+            self.invalidate_scoped_modes_for(id);
             if let Some(gone) = self.bots.remove(id) {
                 self.threads_ended(&gone.work, &[]);
             }
@@ -186,6 +233,15 @@ impl App {
             }
         }
         let old = self.bots.insert(new.id.clone(), new.clone());
+        if old.as_ref().is_none_or(|old| bot_scoped_eligibility_changed(old, &new)) {
+            if let Some(old) = &old {
+                for thread in old.work.iter().filter_map(|t| t.thread.as_deref()) {
+                    self.scoped_modes.retain(|(id, ..), _| id != thread);
+                }
+            }
+            self.invalidate_scoped_modes_for(&new.id);
+            self.refresh_open_scoped_modes(Some(&new.id));
+        }
         let Some(old) = old else { return };
         self.threads_ended(&old.work, &new.work);
         self.follow_threads(&new.id);

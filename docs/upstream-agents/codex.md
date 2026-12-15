@@ -13,6 +13,7 @@ here are Codex's own behavior; the adapter is ours, so a defect of the adapter i
 | Sets no tool timeout for Codync's servers, so Codex's 300 s default drops a call without telling the server | `host/src/chat/manage.rs`: `APPROVAL_TIMEOUT` is 270 s (approval cards); `request_decision` and `ask_chat` return at once and never wait | none | A per-server timeout, or Codex sends `notifications/cancelled` |
 | Sent 429s and overloads as reply text, not as errors (codex-acp; not re-checked since the adapter reads `turn/completed`'s `codexErrorInfo`) | **Not patched**: only `usageLimitExceeded` moves a Codex bot to its fallback ([agent fallbacks](../features/agent-fallback.md)) | [#647](https://github.com/agentclientprotocol/codex-acp/issues/647) | When fixed, map the new categories in `host/src/agent/fallback/reason.rs` |
 | Starts each MCP server in a process group of its own, so killing the agent's group left them running under PPID 1 | `host/crates/agent/src/process.rs`: the agent leads a session of its own (`own_tree`), and stopping it ends every group in that session (`end_groups` in `process_unix.rs`) | none: a program may lead a group of its own | Keep: it also covers any MCP server that does the same |
+| Exits without ending what it started itself: a `git ls-remote` whose server didn't answer outlived `app-server` (the upstream check's `resume`, 2026-12) | `host/crates/agent/src/process.rs` (`stop_nested`): the adapter ends what is left in Codex's session before the host would kill the adapter ([stopping](../architecture/native-adapters.md#stopping)) | none: a program may leave a child running | Keep: it also covers anything else Codex leaves in its session |
 | `session/new` can't start an ephemeral thread (ACP has no ephemeral option), so a background job's session (dreaming, naming, call titles) is saved like a chat and lists in the user's Codex and ChatGPT history (Codync #346) | `host/src/chat/oneshot.rs`: `session/delete` when the job ends, which the adapter turns into `thread/archive`: the thread leaves the history, its rollout file stays under `~/.codex/sessions` | none: ACP has no ephemeral option on `session/new` | `session/new` takes an ephemeral option: start the job's session with it and drop the delete |
 | Drops a message it took into a running turn (`_session/steering` answered `injected`) when it then ends that turn on its own, as it does when the user refuses a card: the message reads as sent and is never answered (found 2026-11-21 with codex-acp on 6.2 Sol; the adapter now steers with `turn/steer` and hasn't been re-checked) | `host/src/agent/bot/steer.rs`: `requeue_unheard` puts a message the agent wrote nothing after back first in line when its turn ends `cancelled` without a Stop. Still lost: one whose card came from the step already under way when it joined (text or a tool call after it counts as the agent's word on it; ACP doesn't say which step read it) | none | Codex keeps steered input across a turn it ends itself |
 | The Codex CLI deletes the current credentials as soon as a new sign-in starts | `host/src/agent/term/mod.rs`: no Login step while signed in | none | The CLI keeps them until the new login succeeds |
@@ -35,9 +36,16 @@ the agent restarted and reopened its session, 4–107 minutes after the previous
 that keeps the prefix, but too few and too small to build on: `Adapter::resume_reads_cache` stays off for Codex
 ([idle stop and the prompt cache](../plans/idle-and-prompt-cache.md)).
 
-## Read only (plan threads)
+## Opening mode and questions
 
-Checked 2026-12-05 (`hold: mode`): no logged-in Codex on the test computer, so no ACP turn ran. `codex sandbox` with
-`-c sandbox_mode="read-only"` blocked writes at the OS level; a plan thread starts with that config and the `read-only`
-mode. An approval it asks to run a command outside the sandbox goes through the host's gate (only read-only commands
-pass).
+Checked 2026-12-13 on codex-cli 0.177.4 (`app-server`, a fresh `CODEX_HOME`): `thread/start` without
+`approvalPolicy`, `approvalsReviewer` or `sandbox` answers with the mode Codex's own config gives the thread:
+`on-request`, reviewer `user`, `readOnly` in a folder the config doesn't trust and `workspaceWrite` in one it does
+(Codex's Default); with `approvalsReviewer: "auto_review"` it is Auto review. The adapter sends none of the three, so a
+session opens in Codex's own mode and the host switches it to the bot's (`session/set_config_option`, sent with the
+next `turn/start`). `item/tool/requestUserInput` (where Codex offers the tool; outside Plan mode only with
+the `default_mode_request_user_input` feature) has 1 to 3 questions, each with options; the tool tells the model to go on with its best judgment when the
+answers come back empty, which is what Codex gets for the questions the user left unanswered.
+The upstream check's `question` scenario (codex only) asks one through a real Codex and checks the option pressed on the card reaches the model.
+Its `opening-mode` scenario checks from what Codex tells the model that a bot on Ask me works in Read-only in an
+untrusted folder and in Codex's Default in a trusted one, and a bot on Auto in Auto review.

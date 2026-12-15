@@ -8,6 +8,11 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+/** What a flow never waits for: notices that show for a moment (iOS `ImageViewer`'s `Copied`, the copy buttons' label). */
+const MAESTRO_TRANSIENT = ['Copied', "Couldn't copy image"]
+/** The shortest `extendedWaitUntil` for something to show. */
+const MAESTRO_MIN_WAIT_MS = 10000
+
 /** The checks. `grep` ones list `path:line:text` matches of `pattern` in `paths`; `run` ones return findings. */
 export const CHECKS = [
   {
@@ -18,9 +23,32 @@ export const CHECKS = [
     message: 'Log an error as `error = format!("{e:#}")`: `%e` / `?e` drop anyhow\'s context chain (AGENTS.md, language & style; docs/guides/logging.md).',
   },
   {
+    name: 'maestro-transient-text',
+    // POSIX classes: git grep's -E has no `\s`.
+    // Quoted or not, alone or in a regex (`".*Copied.*"`), with a trailing comment or none.
+    pattern: `^[[:space:]]*(-[[:space:]]*)?(assertVisible|visible|text|tapOn):[[:space:]]*["']?(\\.\\*)?(${MAESTRO_TRANSIENT.join('|').replaceAll("'", '.')})(\\.\\*)?["']?[[:space:]]*(#.*)?$`,
+    paths: ['apps/maestro/*.yaml'],
+    message: 'A Maestro flow never waits for a notice that shows for a moment ("Copied" lasts 1.5 s, less than one screen read on a busy CI phone): check what the action did instead, such as pasting what was copied (docs/guides/test-stack.md#flaky-specs).',
+  },
+  {
+    name: 'maestro-short-wait',
+    run: (src) => maestroShortWaits(src),
+    message: `A Maestro \`extendedWaitUntil\` for something to show gives it at least ${MAESTRO_MIN_WAIT_MS} ms: it returns as soon as it shows, and a CI phone takes several times longer than this Mac. A probe that may find nothing is \`optional: true\`; a shorter wait the flow needs says why on a \`wait-ok: <reason>\` comment in its block or the line above (docs/guides/test-stack.md#flaky-specs).`,
+  },
+  {
     name: 'suppress-reason',
     run: (src) => suppressWithoutReason(src),
     message: 'Say why on a `//` comment on the same line or the line above the @Suppress / @SuppressLint (docs/guides/clean-code.md#lint-rules).',
+  },
+  {
+    name: 'fixed-sleep',
+    run: (src) => fixedSleep(src),
+    message: 'An e2e wait is triggered by an event, never by time: poll the condition with a timeout (Playwright `expect.poll` / `toPass`, Maestro `extendedWaitUntil`, shell `until <check>; do …; done` under `timeout`, Kotlin `waitUntil(timeoutMs) { … }`, a Node `until(check, ms)`). A sleep that is the poll interval of such a loop, or a duration the product itself needs, says why on a `sleep-ok: <reason>` comment on its line or the line above (docs/guides/test-stack.md#flaky-specs).',
+  },
+  {
+    name: 'ci-polling',
+    run: (src) => ciPolling(src),
+    message: 'Tell agents to wait for CI with `python3 tools/pr-gate.py <pr> --watch --approve-ci <sha>` (one run: `--run <id> --watch`), rerunning the `rerun=` command it prints on exit 2: `gh pr checks --watch`, `gh run watch`, a bare `gh event listen`, a `sleep` of 30 s or more and the gate\'s old `--wait` wake the model for nothing (docs/guides/clean-code.md#waiting-for-ci). A line that must name one (the rule itself) says why with `watch-ok:` on it or the line above.',
   },
   {
     name: 'agent-file-length',
@@ -51,6 +79,11 @@ export const CHECKS = [
     name: 'secret-files',
     run: (src) => src.list(SECRET_FILES).filter((file) => !/(^|\/)\.env(\.[\w-]+)?\.example$/.test(file)),
     message: 'Unstage the file: .env files, private keys, keystores, provisioning profiles and token files stay out of git (local secrets live in the git-ignored .env.<env>, docs/reference/secrets.md). A template is named .env.<env>.example.',
+  },
+  {
+    name: 'tool-test-git',
+    run: (src) => toolTestGit(src),
+    message: "A tool test's git runs in its scratch repository only: clear the GIT_* variables a git hook sets (GIT_DIR, GIT_INDEX_FILE, …) from the test's environment or pass git a cleared env, else `git -C <scratch>` still acts on the real repository; and give commits their identity with `-c user.name=… -c user.email=…` or GIT_AUTHOR_*/GIT_COMMITTER_*, never `git config user.*` (docs/guides/test-stack.md#tests-never-touch-the-real-repository).",
   },
   {
     name: 'build-number',
@@ -159,6 +192,78 @@ const suppressWithoutReason = (src) => {
   }
   return findings
 }
+
+/** The e2e code: tests and the scripts that boot and drive them. Playwright's `waitForTimeout` is ESLint's (apps/desktop). */
+const E2E_PATHS = ['tools/ci-e2e-*.sh', 'tools/ci-ios-hang-samples.sh', 'tools/maestro-run*.mjs', 'tools/android-emulator.mjs',
+  'tools/agent-upstream', 'apps/maestro/*.mjs', 'apps/maestro/*.js', 'apps/desktop/e2e', 'apps/android/app/src/androidTest',
+  '.github/workflows/*e2e*.yml']
+const FIXED_SLEEP = String.raw`(^|[^A-Za-z0-9_.])(sleep [0-9$"(]|sleep\(|setTimeout\()|\.sleep\(|SystemClock\.sleep|Thread\.sleep|(^|[^A-Za-z0-9_.])delay\(|usleep|Task\.sleep`
+/** The lines in `paths` matching `pattern` with no `<excuse>` reason on them or on the line above. */
+const unexcused = (src, pattern, paths, excuse) => {
+  const findings = []
+  const matches = new RegExp(pattern)
+  let previous = ''
+  for (const line of src.grep(pattern, paths, ['-B1'])) {
+    if (line === '--') { previous = ''; continue }
+    const match = line.match(/^(.+?)([:-])(\d+)\2(.*)$/)
+    if (!match) continue
+    const [, , kind, , text] = match
+    if (kind === ':' && matches.test(text) && !text.includes(excuse) && !previous.includes(excuse)) findings.push(line)
+    previous = text
+  }
+  return findings
+}
+/** A sleep line in the e2e code with no `sleep-ok:` reason. */
+const fixedSleep = (src) => unexcused(src, FIXED_SLEEP, E2E_PATHS, 'sleep-ok:')
+
+/** Where agents are told how to wait: the workflows, the skills and the guides. */
+const WAIT_RULE_PATHS = ['.claude/workflows', '.agents/skills', 'docs/guides']
+/** Ways of waiting for CI that wake the model for nothing: watching commands, a long sleep, the gate's old `--wait`. */
+const CI_POLL = String.raw`gh pr checks[^|;&]*--watch|gh run watch|gh event listen|(^|[^A-Za-z0-9_.])sleep +([3-9][0-9]|[0-9]{3,})|pr-gate\.py[^|;&]*--wait|--wait [0-9]`
+/** A CI-polling line in the agents' instructions with no `watch-ok:` reason. */
+const ciPolling = (src) => unexcused(src, CI_POLL, WAIT_RULE_PATHS, 'watch-ok:')
+
+/** An `extendedWaitUntil` that waits for something to show (`visible:`) for less than `MAESTRO_MIN_WAIT_MS`, not
+ * `optional`, with no `wait-ok:` reason in its block or on the line above. */
+const maestroShortWaits = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap((file) => {
+  const lines = src.read(file).split('\n')
+  const indent = (line) => line.length - line.trimStart().length
+  return lines.flatMap((line, i) => {
+    const start = line.match(/^(\s*)(-\s+)?extendedWaitUntil:\s*(#.*)?$/)
+    if (!start) return []
+    const own = start[1].length + (start[2]?.length ?? 0)
+    const block = []
+    for (const next of lines.slice(i + 1)) {
+      if (next.trim() && indent(next) <= own) break
+      block.push(next)
+    }
+    const timeout = block.map((b) => b.match(/^\s*timeout:\s*(\d+)/)).find(Boolean)
+    const short = timeout && Number(timeout[1]) < MAESTRO_MIN_WAIT_MS
+    const shows = block.some((b) => /^\s*visible:/.test(b))
+    const excused = block.some((b) => /^\s*optional:\s*true/.test(b) || b.includes('wait-ok:')) || [line, lines[i - 1] ?? ''].some((l) => l.includes('wait-ok:'))
+    return short && shows && !excused ? [`${file}:${i + 1}:timeout ${timeout[1]}`] : []
+  })
+})
+
+/** The tool tests and fixtures: the ones that build scratch repositories. */
+const TOOL_TESTS = ['tools/**/*-test.mjs', 'tools/**/*-test.py', 'tools/**/*-fixture.mjs']
+const GIT_CALL = /(?:execFileSync|spawnSync|spawn|execFile)\(\s*['"]git['"]|\[\s*['"]git['"]/
+// The file deletes the GIT_* variables from its own environment (a filter that builds a copy clears nothing by itself).
+const CLEARS_GIT = /\bdelete process\.env\[|\bdel os\.environ\[|\bos\.environ\.pop\(/
+// An env that is the caller's own: `process.env`, a spread of it, or `os.environ`.
+const CALLER_ENV = /\benv\s*[:=]\s*(\{\s*\.\.\.process\.env\b|process\.env\b|(dict\()?os\.environ\b)/
+const IDENTITY_WRITE = /['"]config['"],\s*['"]user\.|git config (--\S+ )?user\./
+/** A git call with the caller's GIT_* variables (none cleared in the file, and no env of its own or the caller's), or a
+ * `config user.*` write. */
+const toolTestGit = (src) => src.list(TOOL_TESTS).flatMap((file) => {
+  const lines = src.read(file).split('\n')
+  const clears = lines.some((line) => CLEARS_GIT.test(line))
+  return lines.flatMap((line, i) => {
+    const call = lines.slice(i, i + 3).join(' ')
+    const inherits = !clears && GIT_CALL.test(line) && (!/\benv\s*[:=]/.test(call) || CALLER_ENV.test(call))
+    return inherits || IDENTITY_WRITE.test(line) ? [`${file}:${i + 1}:${line.trim()}`] : []
+  })
+})
 
 const tooLong = (src, files, limit) => src.files(files).flatMap((file) => {
   const lines = src.read(file).split('\n').length - 1

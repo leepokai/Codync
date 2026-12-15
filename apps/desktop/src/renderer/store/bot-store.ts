@@ -1,4 +1,5 @@
 import {
+  isGroup,
   isWorking,
   needsYou,
   normalizeBot,
@@ -36,7 +37,7 @@ import { BotSections } from './bot-sections'
 import { DevServerCommands } from './dev-servers'
 import { BotSync, sleep } from './bot-sync'
 import { fileSize, filesToResend, type OutgoingFile } from './outgoing-files.ts'
-import { canRecall, refusalText, type RecallAnswer } from '@shared/recall'
+import { canRecall, canRecallStopped, refusalText, stopNotice, type RecallAnswer } from '@shared/recall'
 import { refilled } from '@shared/rewind'
 
 export { builtInBackendName, type Connection } from './bot-mirror'
@@ -378,6 +379,11 @@ export class BotStore extends BotSync {
     return this.hello?.renameThreads === true
   }
 
+  /** A routine's run takes messages here like any thread (`hello.routineRunsTalk`). */
+  get routineRunsTalk() {
+    return this.hello?.routineRunsTalk === true
+  }
+
   /** A routine can name the folder its runs work in here (`saveRoutine` with `folder`). */
   get routinesHaveFolders() {
     return this.hello?.routineFolder === true
@@ -587,16 +593,25 @@ export class BotStore extends BotSync {
         this.lastError = trNow(refusalText(res.refused))
         return
       }
-      const text = refilled(res.text ?? '', this.composerDrafts.get(draftKey))
-      this.composerDrafts.set(draftKey, text)
-      const back: OutgoingFile[] = (res.attachments ?? []).map((a) => ({
-        id: a.id, name: a.name, size: a.size, uploaded: true, data: attachmentCache.get(a.id) ?? new Uint8Array(),
-      }))
-      if (back.length) this.draftFiles.set(draftKey, [...back, ...this.draftFiles.get(draftKey)])
-      if (res.pasted?.length) this.recalledPasted.set(draftKey, [...(this.recalledPasted.get(draftKey) ?? []), ...res.pasted])
-      if (res.replyTo && !thread) restoreReply?.(res.replyTo)
-      this.lastRecall = { draftKey, at: Date.now(), text, via }
+      this.refill(res, { thread, draftKey, via, restoreReply })
     })
+  }
+
+  /** A message back from the computer goes to the box `draftKey`: its words before what was there, its files with
+   *  the box's (still on the computer, sent again by id), what was pasted with the next send, and its quote to the
+   *  caller (`restoreReply`). */
+  private refill(res: RecallAnswer, { thread, draftKey, via, restoreReply }: {
+    thread?: ThreadRef; draftKey: string; via: 'button' | 'key'; restoreReply?: (quote: ReplyQuote) => void
+  }) {
+    const text = refilled(res.text ?? '', this.composerDrafts.get(draftKey))
+    this.composerDrafts.set(draftKey, text)
+    const back: OutgoingFile[] = (res.attachments ?? []).map((a) => ({
+      id: a.id, name: a.name, size: a.size, uploaded: true, data: attachmentCache.get(a.id) ?? new Uint8Array(),
+    }))
+    if (back.length) this.draftFiles.set(draftKey, [...back, ...this.draftFiles.get(draftKey)])
+    if (res.pasted?.length) this.recalledPasted.set(draftKey, [...(this.recalledPasted.get(draftKey) ?? []), ...res.pasted])
+    if (res.replyTo && !thread) restoreReply?.(res.replyTo)
+    this.lastRecall = { draftKey, at: Date.now(), text, via }
   }
 
   /** ↑ in a box: `last`, the last message queued there, comes back to edit; false when none waits, the host can't or
@@ -604,6 +619,27 @@ export class BotStore extends BotSync {
   recallLast(last: Entry | undefined, opts: { thread?: ThreadRef; draftKey: string; restoreReply?: (quote: ReplyQuote) => void }): boolean {
     if (!last || !canRecall(this.hostVersion?.version) || this.answering.has(last.id) || last.data.steering) return false
     this.recallQueued(last, { ...opts, via: 'key' })
+    return true
+  }
+
+  /** ↑ in the empty box of `bot`'s own chat right after a Stop (`recallStopped`): the message the Stop interrupted,
+   *  with those it dropped from the queue, comes back to the box by a rewind that leaves the folder; false when the
+   *  chat wasn't just stopped (anything came after the Stop), the box holds words (a ↑ again after one that filled it
+   *  never takes an older stopped turn back) or the host can't. */
+  recallStopped(bot: Bot | null | undefined, { draftKey, restoreReply }: { draftKey: string; restoreReply?: (quote: ReplyQuote) => void }): boolean {
+    if (!bot || isGroup(bot) || isWorking(bot) || !canRecallStopped(this.hostVersion?.version)) return false
+    if (this.composerDrafts.get(draftKey).trim()) return false
+    const stopped = stopNotice(this.allEntries(bot.id))
+    if (!stopped) return false
+    const draftMerged = this.draftFiles.get(draftKey).length > 0
+    this.answer(stopped, 'recall', async (c) => {
+      const res = await c.call<RecallAnswer>('recallStopped', { botId: bot.id, draftMerged })
+      if (res.refused) {
+        this.lastError = trNow('Nothing stopped to bring back.')
+        return
+      }
+      this.refill(res, { draftKey, via: 'key', restoreReply })
+    })
     return true
   }
 

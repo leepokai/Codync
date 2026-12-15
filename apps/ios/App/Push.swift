@@ -270,12 +270,11 @@ final class LiveActivities {
 
     /// A call the app was closed in the middle of leaves its fields on the activity: they go, and an activity with
     /// nothing else to show ends.
+    /// ActivityKit is read off the main actor, as in `observe`.
     private func endLeftoverCalls() {
-        let over = Activity<BotActivityAttributes>.activities
-            .filter { $0.content.state.call != nil && !CallActivity.isLive(botId: $0.attributes.botId) }.map(\.id)
-        guard !over.isEmpty else { return }
         Task.detached {
-            for activity in Activity<BotActivityAttributes>.activities where over.contains(activity.id) {
+            for activity in Activity<BotActivityAttributes>.activities where activity.content.state.call != nil {
+                guard await !CallActivity.isLive(botId: activity.attributes.botId) else { continue }
                 await CallActivity.callEnded(on: activity, dismissNow: true)
             }
         }
@@ -283,16 +282,22 @@ final class LiveActivities {
 
     private func observe(_ activity: Activity<BotActivityAttributes>, client: HostClient) {
         requests[activity.id]?.cancel()
-        requests[activity.id] = Task {
-            if let token = activity.pushToken { await Self.register(token, activity: activity, client: client) }
-            for await token in activity.pushTokenUpdates {
-                guard !Task.isCancelled else { return }
-                await Self.register(token, activity: activity, client: client)
-            }
+        // Off the main actor: ActivityKit's getters (`pushToken`) wait on its own queue, which on the CI simulator
+        // held the main thread for minutes (every hang sample of release run 48946038905 sat there).
+        let id = activity.id
+        requests[id] = Task.detached { await Self.watchTokens(id, client: client) }
+    }
+
+    private nonisolated static func watchTokens(_ id: String, client: HostClient) async {
+        guard let activity = Activity<BotActivityAttributes>.activities.first(where: { $0.id == id }) else { return }
+        if let token = activity.pushToken { await register(token, activity: activity, client: client) }
+        for await token in activity.pushTokenUpdates {
+            guard !Task.isCancelled else { return }
+            await register(token, activity: activity, client: client)
         }
     }
 
-    private static func register(_ token: Data, activity: Activity<BotActivityAttributes>, client: HostClient) async {
+    private nonisolated static func register(_ token: Data, activity: Activity<BotActivityAttributes>, client: HostClient) async {
         for attempt in 0..<3 {
             do {
                 try Task.checkCancellation()

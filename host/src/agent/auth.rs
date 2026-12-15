@@ -33,8 +33,9 @@ mod agent;
 mod model_cache;
 mod models;
 mod proxied;
+mod used;
 pub use agent::authenticate;
-use agent::start;
+use agent::{NotDownloaded, start, start_downloaded};
 pub(crate) use agent::{Started, authenticate_account, start_with};
 pub use codync_agent::acp::auth::{Method, MethodKind};
 use codync_agent::acp::auth::{methods, reported_login};
@@ -44,6 +45,7 @@ pub use model_cache::{
 };
 pub use models::{InFlight, custom_models, models};
 pub(crate) use proxied::through_keeper;
+pub(crate) use used::{note as note_used, seed as seed_used};
 
 /// What the last check found for one backend.
 #[derive(Clone, Debug, Default, Serialize)]
@@ -193,14 +195,25 @@ pub fn launch_reads_vault(store: &Store, backend: &str, login_profile: Option<&s
 
 /// Whether [`launch_env`] sets variable `name`, answered from the saved names alone (no vault, no grant).
 pub fn launch_sets(store: &Store, backend: &str, login_profile: Option<&str>, name: &str) -> bool {
-    let saved = || saved_env(store, backend).unwrap_or_default().iter().any(|k| k == name);
-    match crate::agent::login_profiles::vars(store, backend, login_profile) {
-        Some(own) => {
-            own.iter().any(|k| k == name)
-                || (!crate::agent::login_profiles::login_keys(backend).contains(&name) && saved())
-        }
-        None => saved(),
-    }
+    !launch_sets_of(store, backend, login_profile, &[name]).is_empty()
+}
+
+/// Which of `names` [`launch_env`] sets, as [`launch_sets`] answers for each, the saved names read once.
+pub fn launch_sets_of<'a>(
+    store: &Store,
+    backend: &str,
+    login_profile: Option<&str>,
+    names: &[&'a str],
+) -> Vec<&'a str> {
+    let saved = saved_env(store, backend).unwrap_or_default();
+    let in_saved = |name: &str| saved.iter().any(|k| k == name);
+    let own = crate::agent::login_profiles::vars(store, backend, login_profile);
+    let login_keys = crate::agent::login_profiles::login_keys(backend);
+    let sets = |name: &str| match &own {
+        Some(own) => own.iter().any(|k| k == name) || (!login_keys.contains(&name) && in_saved(name)),
+        None => in_saved(name),
+    };
+    names.iter().copied().filter(|name| sets(name)).collect()
 }
 
 /// Names of the variables saved in `slot` (values never leave the host), proxied ones too.

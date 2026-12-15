@@ -21,6 +21,7 @@ if (typeof CLEANUP !== 'undefined') {
   }).bot
   // Below where the system hands out ports, so none is taken for one of its own.
   const first = 20000 + Math.floor(Math.random() * 10000)
+  // sleep-ok: the fixture process holds its ports until the host kills it.
   const listen = `import socket,time\nheld=[]\nfor p in range(${first},${first + 9}):\n s=socket.socket();s.bind(('127.0.0.1',p));s.listen();held.append(s)\ntime.sleep(3600)`
   api('chatCall', { botId: bot.id, name: 'start_dev_server', arguments: { name: `many${tag}`, command: `python3 -c "${listen}"` } })
   output.bot = { name, id: bot.id }

@@ -18,7 +18,7 @@ export const FULL_TOTAL_LINES = 1000
 
 // Paths that steer agents, or run on CI, on commit, or while building: the same patterns as tools/pr-security-scan.py's
 // STEERS_AGENTS and RUNS_CODE, which plan-test.mjs checks they stay.
-export const STEERS_AGENTS = new RegExp(String.raw`(^|/)(CLAUDE\.md|AGENTS\.md|SKILL\.md)$|(^|/)\.(claude|agents|cursor)/|^\.github/copilot|^\.github/triagers\.json$`)
+export const STEERS_AGENTS = new RegExp(String.raw`(^|/)(CLAUDE\.md|AGENTS\.md|SKILL\.md|REVIEW\.md|greptile\.json)$|(^|/)\.(claude|agents|cursor|greptile)/|^\.github/copilot|^\.github/triagers\.json$`)
 export const RUNS_CODE = new RegExp(String.raw`^\.github/|^\.githooks/|(^|/)tools/|(^|/)package(-lock)?\.json$|(^|/)Cargo\.(toml|lock)$|` +
   String.raw`(^|/)[^/]+\.gradle(\.kts)?$|(^|/)gradle(-wrapper)?\.properties$|(^|/)libs\.versions\.toml$|(^|/)rust-toolchain(\.toml)?$|` +
   String.raw`(^|/)\.cargo/|(^|/)\.npmrc$|(^|/)wrangler\.(toml|jsonc?)$|(^|/)[^/]+\.config\.[cm]?[jt]s$|` +
@@ -60,7 +60,7 @@ const SHAPE = {
   standard: { security: 'two', afterCodeChangeAtLeast: 'standard' },
   full: { security: 'two', afterCodeChangeAtLeast: 'standard' },
 }
-const shaped = (base, tier, reasons) => ({ ...base, tier, ...SHAPE[tier], reasons })
+const shaped = (base, tier, reasons) => ({ steersAgents: false, ...base, tier, ...SHAPE[tier], reasons })
 
 /**
  * One item's plan. `meta`: for a PR {state, isDraft, headRefOid, files: [{path, additions, deletions}], additions, deletions, changedFiles}, for an issue
@@ -68,13 +68,15 @@ const shaped = (base, tier, reasons) => ({ ...base, tier, ...SHAPE[tier], reason
  */
 export const planItem = (kind, number, meta) => {
   const item = { kind, number }
-  if (meta.state !== 'OPEN') return { ...item, skip: `${kind} is ${String(meta.state).toLowerCase()}`, reasons: [] }
+  // A skipped item is never read, so it steers nothing; the workflow's schema wants the field on every item.
+  const skipped = (skip) => ({ ...item, skip, steersAgents: false, reasons: [] })
+  if (meta.state !== 'OPEN') return skipped(`${kind} is ${String(meta.state).toLowerCase()}`)
   if (kind === 'issue') {
     const linked = (meta.closedByPullRequestsReferences ?? []).map((p) => `#${Number(p.number)} (${String(p.state).toLowerCase()})`)
     return shaped({ ...item, linked }, 'lite',
       ['issue: its text is checked by one lens, and its fix is our own code, so after-code-change runs at the tier its diff picks'])
   }
-  if (meta.isDraft) return { ...item, skip: 'pr is a draft: not ready for review', reasons: [] }
+  if (meta.isDraft) return skipped('pr is a draft: not ready for review')
   const files = meta.files ?? []
   const paths = files.map((f) => f.path)
   const lines = (f) => (f.additions ?? 0) + (f.deletions ?? 0)
@@ -88,7 +90,9 @@ export const planItem = (kind, number, meta) => {
   const why = fullBy(paths)
   if (codeLines > FULL_CODE_LINES || total > FULL_TOTAL_LINES) why.push(`large: ${size}`)
   if ((meta.changedFiles ?? 0) > files.length) why.push(`${meta.changedFiles} files, more than GitHub lists`)
-  const base = { ...item, head_sha: meta.headRefOid, size, hasTest }
+  // Paths GitHub didn't list could be anything, so they count.
+  const steersAgents = paths.some((p) => STEERS_AGENTS.test(p)) || (meta.changedFiles ?? 0) > files.length
+  const base = { ...item, head_sha: meta.headRefOid, size, hasTest, steersAgents }
   if (why.length) return shaped(base, 'full', why.map((w) => `full: ${w}`))
   if (codeLines <= LITE_CODE_LINES && total <= LITE_TOTAL_LINES && files.length <= LITE_FILES && areas.length <= 1) {
     return shaped(base, 'lite', [`lite: ${size}`])

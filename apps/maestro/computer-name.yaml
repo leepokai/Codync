@@ -58,7 +58,18 @@ onFlowComplete:
 - tapOn: "Rename…"
 - assertVisible: "Computer name"
 - assertVisible: "Leave it empty to use the hostname."
-- eraseText
+# The field holds the hostname, which on an iPhone CI runner (61 characters) is longer than eraseText's default 50.
+# Android's runner names are short, and eraseText: 255 there times out (Maestro's 120 s deadline, 2026-12-13).
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - eraseText: 255
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - eraseText
 - inputText: "Phone Mac"
 - tapOn: "Save"
 - extendedWaitUntil:

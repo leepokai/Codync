@@ -48,6 +48,7 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
   `ReplayEnd` before sending live output. The host reads that frame within the same handshake deadline as `Hello`.
   When taking over a pending report from an older shim, the host sends a second `Attach` on the same connection.
   The second `Hello` delimits the first replay, and the host ignores the repeated lines that follow it.
+  When the agent already exited, the older shim ends its final replay with `Closed`.
 - The agent's requests that no host answered (a permission card, a question) are sent again to every host that
   attaches, until one answers. The leaving host records the cards they wait on (`Kept::cards`); the next host expires
   them at start (`expire_pending`) and, once it has taken the agent over, marks them `askedAgain` ("Asked again

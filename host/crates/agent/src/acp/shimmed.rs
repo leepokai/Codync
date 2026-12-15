@@ -178,9 +178,9 @@ impl Acp {
         anyhow::ensure!(hello.complete, "the agent's shim dropped output no one read");
         let legacy = require_replay && !hello.replay_boundary;
         let wait_for_replay = hello.replay_boundary || legacy;
-        if legacy {
-            // The old shim sends its first replay before it reads the second Attach.
-            write.write_all(&frame(&ToShim::Attach { version: VERSION, ack })).await?;
+        // A legacy shim may close its write loop after sending its complete final replay.
+        if legacy && let Err(error) = write.write_all(&frame(&ToShim::Attach { version: VERSION, ack })).await {
+            tracing::debug!(error = format!("{error:#}"), "legacy shim could not accept a second attach");
         }
         let pending = Pending::default();
         let answer = adopt.filter(|id| hello.pending.contains(id)).map(|id| {
@@ -311,6 +311,7 @@ fn read_shim(
         let mut calls = calls::Calls::default();
         let mut tail = VecDeque::<String>::with_capacity(exit::STDERR_TAIL_LINES);
         let mut legacy_repeated = false;
+        let mut received_close = false;
         while let Ok(Some(msg)) = lines.next_line().await {
             match serde_json::from_str::<FromShim>(&msg) {
                 Ok(FromShim::Line { seq, line }) => {
@@ -325,7 +326,10 @@ fn read_shim(
                     tracing::debug!(target: "agent", stderr = %line);
                     exit::push_tail(&mut tail, line);
                 }
-                Ok(FromShim::Closed) => break,
+                Ok(FromShim::Closed) => {
+                    received_close = true;
+                    break;
+                }
                 Ok(message @ (FromShim::ReplayEnd | FromShim::Hello(_))) => {
                     if let Some(replay) =
                         replayed.take_if(|replay| replay.legacy == matches!(message, FromShim::Hello(_)))
@@ -346,6 +350,10 @@ fn read_shim(
         {
             let mut numbers = numbers.locked();
             numbers.read(0, inbox.send(Incoming::Closed { stderr_tail }).is_ok());
+            if received_close && let Some(replay) = replayed.take_if(|replay| replay.legacy) {
+                numbers.live = 0;
+                let _ = replay.ready.send(());
+            }
         }
         closed.send_replace(true);
     })

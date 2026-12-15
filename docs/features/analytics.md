@@ -99,7 +99,7 @@ target (2.63.0). Count daily unique users (UTC), filter to `env = main`, and bre
 | Fixed in 2.63.0: Separate workflow turn dropped a background task report request | `thread_background_workflow_report_recovered` |
 | Fixed in 2.63.0: Host restart forgot an independent reply or pending report | `thread_background_state_restored` |
 | Fixed in 2.63.0: A failed task save queued a duplicate report request | `thread_settled` with `action = request_save_failed` |
-| Fixed in 2.63.0: Host asked for a report before replaying the agent's reply | `thread_background_state_restored` with `due_report_awaits_replay = true` |
+| Fixed in 2.63.0: Due report could run before shim replay was applied | `thread_background_state_restored` with `due_report_awaits_replay = true` |
 
 The final two insights count a rolled-back request and a due report awaiting replay, respectively.
 Use the shipped version in each name and include the corresponding commit in its description.

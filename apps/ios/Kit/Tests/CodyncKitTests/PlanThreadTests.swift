@@ -38,11 +38,20 @@ private func bot(_ work: [WorkTask]) throws -> Bot {
     #expect(newer.kind == .work && newer.planDoc == nil && newer.fromPlan == nil)
 }
 
-@Test func anOlderHostsPlanHoldStillReadsAsAPlanTheOSSandboxHolds() throws {
-    // A host before sandbox-only plans named other holds and why the sandbox was missing: the row still reads.
-    let old = try row(#"{"id":"p","title":"Auth","status":"working","kind":"plan","hold":"gate","sandboxReason":"bubblewrap isn't installed"}"#)
+@Test(arguments: [#""mode""#, #""gate""#, #""copy""#, #""vault""#, #""""#, "7", "null", nil])
+func aPlanItsHostDoesntSayTheSandboxHoldsNeverClaimsIt(hold: String?) throws {
+    // Hosts before 2.64.0 also held plans by the agent's mode, Codync's checks or a copy, or named no hold.
+    let field = hold.map { #","hold":\#($0),"sandboxReason":"bubblewrap isn't installed""# } ?? ""
+    let old = try row(#"{"id":"p","title":"Auth","status":"working","kind":"plan"\#(field)}"#)
     #expect(old.isPlan && old.title == "Auth")
-    #expect(WorkTask.planHoldExplanation.hasPrefix("The OS sandbox keeps it from changing your files"))
+    #expect(old.planHoldExplanation == nil)
+}
+
+@Test func aPlanTheSandboxHoldsSaysSoAlsoFromTheAppsOwnCopy() throws {
+    let held = try row(#"{"id":"p","title":"Auth","status":"working","kind":"plan","hold":"sandbox"}"#)
+    #expect(held.planHoldExplanation?.hasPrefix("The OS sandbox keeps it from changing your files") == true)
+    let kept = try JSONDecoder().decode(WorkTask.self, from: JSONEncoder().encode(held))
+    #expect(kept.planHoldExplanation == held.planHoldExplanation)
 }
 
 @Test func aBotSaysWhyItsChatOpensNoPlanThread() throws {

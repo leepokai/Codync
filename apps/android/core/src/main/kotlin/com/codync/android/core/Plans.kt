@@ -56,10 +56,12 @@ data class FromPlan(val task: String, val version: Int) {
 }
 
 /**
- * What a tap on a plan thread's read-only line says (a phrase to look up; iOS `WorkTask.planHoldExplanation`): a plan runs
- * only where the OS sandbox holds its agent ([PlanUnavailable] says why elsewhere).
+ * What a tap on a plan thread's read-only line says (a phrase to look up; iOS `WorkTask.planHoldExplanation`), only where
+ * the host says the OS sandbox holds it. Null for any other [WorkTask.hold] (a host before 2.64.0 also held plans without
+ * the sandbox) or none: the line then says only that the plan is read only.
  */
-const val PLAN_HOLD_EXPLANATION = "The OS sandbox keeps it from changing your files, and the agent works in its usual mode."
+val WorkTask.planHoldExplanation: String?
+    get() = if (hold == "sandbox") "The OS sandbox keeps it from changing your files, and the agent works in its usual mode." else null
 
 /**
  * Why a bot's chat opens no plan thread on this computer (the bot's `planUnavailable`, iOS `PlanUnavailable`): the OS

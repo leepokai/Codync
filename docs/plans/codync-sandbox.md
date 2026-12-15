@@ -104,8 +104,9 @@ for the first ones), not 1–6 ms: fine for an agent that starts once per sessio
 VM, so a native ARM64 or x64 build on real hardware should be faster. The Windows test's bound is
 sandboxed < plain + 200 ms.
 
-The crate isn't published (`publish = false`): only the host depends on it, and `codync-agent` stays free of it, so
-it doesn't have to be on crates.io first. It follows the agent crate's publishing pattern once its API settles.
+The crate ships like `codync-agent` ([crate releases](../guides/development.md#crate-releases)): mirrored read-only to
+[leepokai/codync-sandbox](https://github.com/leepokai/codync-sandbox) and published on crates.io with the release
+that carries it, 0.1.0 first. Only the host depends on it; `codync-agent` stays free of it.
 
 ### 2. Host integration: plan threads (built)
 

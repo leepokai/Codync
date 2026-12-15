@@ -16,6 +16,7 @@ on:
       - "apps/shared/**"
       - "host/**"
       - "tools/maestro-run.mjs"
+      - "tools/ci-burn-in.mjs"
       - "tools/ci-e2e-summary.mjs"
       - "tools/ci-e2e-*.sh"
       - "tools/ci-android-instrumented*"
@@ -30,6 +31,7 @@ on:
       - "apps/shared/**"
       - "host/**"
       - "tools/maestro-run.mjs"
+      - "tools/ci-burn-in.mjs"
       - "tools/ci-e2e-summary.mjs"
       - "tools/ci-e2e-*.sh"
       - "tools/ci-android-instrumented*"
@@ -58,13 +60,22 @@ jobs:
     timeout-minutes: 30
     outputs:
       sha: ${{ steps.commit.outputs.sha }}
+      jobs: ${{ steps.jobs.outputs.jobs }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2 # The merge commit's base, which the burn-in compares with.
           ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
       - id: commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      # The suite's shards (six, so each stays short: the long ones lost their runner more often), and on a pull
+      # request into dev that changes flows, jobs that burn those in (docs/guides/test-stack.md#burn-in).
+      - name: Plan the shards and the burn-in
+        id: jobs
+        env:
+          BURN_IN: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && '1' || '' }}
+        run: node tools/ci-burn-in.mjs android --shards 6 ${BURN_IN:+--burn-in}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -183,20 +194,20 @@ jobs:
           retention-days: 14
 
   android:
-    # "Android emulator · 3 of 6" on the checks page.
-    name: Android emulator · ${{ matrix.shard }} of ${{ strategy.job-total }}
+    # "Android emulator · 3 of 6" or "Android emulator · burn-in 1 of 1" on the checks page.
+    name: Android emulator · ${{ matrix.name }}
     needs: [android-build, host]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
-    # tasks.yaml alone takes 8 to 12 minutes on this emulator, and a failed flow runs twice.
-    timeout-minutes: 75
+    # tasks.yaml alone takes 8 to 12 minutes on this emulator, and a failed flow runs twice. A burn-in runs up to
+    # three flows three times each.
+    timeout-minutes: ${{ matrix.burnIn && 105 || 75 }}
     strategy:
       fail-fast: false
       matrix:
-        # Six, so each stays short: the long ones lost their runner more often.
-        shard: [1, 2, 3, 4, 5, 6]
+        include: ${{ fromJSON(needs.android-build.outputs.jobs) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -251,10 +262,10 @@ jobs:
           exit 1
       - name: Flows on an emulator
         env:
-          FLOWS: --all --shard ${{ matrix.shard }}/${{ strategy.job-total }} --results ${{ runner.temp }}/maestro-results.jsonl
+          FLOWS: ${{ matrix.args }} --results ${{ runner.temp }}/maestro-results.jsonl
           APK: ${{ runner.temp }}/apks/debug/app-debug.apk
           # Empty on a fork's pull request, which skips the flow that needs an account.
-          CODYNC_CLERK_SECRET_KEY: ${{ matrix.shard == 1 && secrets.CODYNC_CLERK_SECRET_KEY || '' }}
+          CODYNC_CLERK_SECRET_KEY: ${{ matrix.id == '1' && secrets.CODYNC_CLERK_SECRET_KEY || '' }}
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 36
@@ -279,13 +290,14 @@ jobs:
       - name: Summary
         if: always()
         env:
-          TITLE: Android emulator · ${{ matrix.shard }} of ${{ strategy.job-total }}
+          TITLE: Android emulator · ${{ matrix.name }}
           JOB_STATUS: ${{ job.status }}
-          ARTIFACT: android-e2e-shard-${{ matrix.shard }}
-        run: node tools/ci-e2e-summary.mjs --title "$TITLE" --job-status "$JOB_STATUS" --maestro "$RUNNER_TEMP/maestro-results.jsonl" --artifact "$ARTIFACT" >> "$GITHUB_STEP_SUMMARY"
+          ARTIFACT: android-e2e-shard-${{ matrix.id }}
+          BURN_IN: ${{ matrix.burnIn && '1' || '' }}
+        run: node tools/ci-e2e-summary.mjs ${BURN_IN:+--burn-in} --title "$TITLE" --job-status "$JOB_STATUS" --maestro "$RUNNER_TEMP/maestro-results.jsonl" --artifact "$ARTIFACT" >> "$GITHUB_STEP_SUMMARY"
       # Not in the script above: a cancelled or failed job never finishes it, and its account would stay in Clerk.
       - name: Delete the test account
-        if: always() && matrix.shard == 1
+        if: always() && matrix.id == '1'
         env:
           CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
         run: |
@@ -293,7 +305,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: android-e2e-shard-${{ matrix.shard }}
+          name: android-e2e-shard-${{ matrix.id }}
           # Maestro's report per flow (its commands, the screen when one failed), the screenshots the flows took,
           # the emulator's log and the host's.
           path: |

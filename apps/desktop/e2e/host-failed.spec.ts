@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { resolve } from 'node:path'
-import { attach } from './sandbox.ts'
+import { attach, shoot } from './sandbox.ts'
 
 // The window loads it from the dev server, which serves files under apps/ by path.
 const fixture = `/@fs${resolve(__dirname, 'host-failed-fixture.tsx')}`
@@ -21,7 +21,7 @@ test('a failed host shows its sad face, its error untouched in Chinese, and Try 
     await expect(screen.getByText(error, { exact: true })).toBeVisible()
     await expect(screen.getByText(/已安装/)).toHaveCount(0)
     await expect(screen.locator('.host-state-bot.is-failed canvas')).toBeVisible()
-    await screen.locator('.host-state-bot canvas').screenshot({ path: test.info().outputPath('failed-face.png') })
+    await shoot(screen.locator('.host-state-bot canvas'), test.info().outputPath('failed-face.png'))
     await screen.getByRole('button', { name: '再试一次' }).click()
   } finally {
     await page.evaluate(() => (window as unknown as { unmountFailedHost?: () => void }).unmountFailedHost?.())

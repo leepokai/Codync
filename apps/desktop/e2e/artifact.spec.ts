@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach } from './sandbox.ts'
+import { api, attach, shoot } from './sandbox.ts'
 
 // Publish through the real host/MCP path, so the viewer has the same card and reply target as a real artifact.
 test('artifact keyboard navigation preserves renaming, menus and the message box', async () => {
@@ -64,6 +64,42 @@ test('artifact keyboard navigation preserves renaming, menus and the message box
     await layer.locator('iframe').contentFrame().locator('h1').click()
     await layer.getByRole('button', { name: 'Close artifact', exact: true }).click()
     await expect(layer).toBeHidden()
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+// The viewer's header is the chat's blurred edge over the artifact: the page starts below it and scrolls under it.
+test('an artifact starts below the viewer header and scrolls under its blur', async () => {
+  const { browser, page } = await attach()
+  const name = `Artifact header ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/artifact_agent.py')
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    await api(page, 'send', { botId, text: 'tall-artifact' })
+    await page.locator('.roster-row', { hasText: name }).click()
+    await page.locator('.artifact-card').last().click()
+    const layer = page.locator('.artifact-layer')
+    const frame = layer.locator('iframe')
+    const header = await layer.locator('.top-chrome-row').boundingBox()
+    const body = await frame.boundingBox()
+    // The frame runs under the header, which blurs what passes beneath it.
+    expect(body?.y).toBe((await layer.boundingBox())?.y)
+    await expect(layer.locator('.top-chrome .scroll-edge')).toHaveCSS('backdrop-filter', 'blur(6px)')
+    // Unscrolled, the artifact's first line sits below the header.
+    const title = frame.contentFrame().getByRole('heading', { name: 'Tall report' })
+    await expect(title).toBeVisible()
+    const top = await title.boundingBox()
+    expect(top!.y).toBeGreaterThanOrEqual(header!.y + header!.height)
+    await shoot(layer, test.info().outputPath('artifact-top.png'))
+    await frame.contentFrame().locator('html').evaluate(() => window.scrollTo(0, 300))
+    await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => window.scrollY)).toBe(300)
+    await shoot(layer, test.info().outputPath('artifact-scrolled.png'))
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

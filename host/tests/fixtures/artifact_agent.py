@@ -48,6 +48,10 @@ def prompt(message):
             (cwd / 'report.html').write_text('<h1>Weekly report</h1>')
             results.append(call('publish_artifact', {'path':'report.html', 'title':'Weekly report'}))
             results.append(call('publish_artifact', {'path':'report.html'}))
+        elif 'tall-artifact' in text:
+            stripes = ''.join(f'<p style="background:hsl({i * 37 % 360} 80% 60%);padding:24px;margin:0">Row {i}</p>' for i in range(40))
+            (cwd / 'tall.html').write_text(f'<!doctype html><html><body style="margin:0;background:#eee"><h1 style="margin:0">Tall report</h1>{stripes}</body></html>')
+            results.append(call('publish_artifact', {'path':'tall.html', 'title':'Tall report'}))
         elif 'quiet-new' in text:
             (cwd / 'report.html').write_text('<h1>Weekly report</h1>')
             results.append(call('publish_artifact', {'path':'report.html', 'title':'Weekly report', 'notify':False}))

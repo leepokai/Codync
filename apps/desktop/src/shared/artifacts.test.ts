@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { artifactFrameURL, artifactQuote, followsUser, isArtifactURL, isArtifactViewer, readArtifactHTML, type Artifact } from './artifacts.ts'
+import { artifactFrameURL, artifactQuote, followsUser, isArtifactURL, isArtifactViewer, readArtifactHTML, underViewerHeader, type Artifact } from './artifacts.ts'
 import { FILE_CHUNK_SIZE } from './files.ts'
 
 function version(text: string, updatedAt: number) {
@@ -57,4 +57,16 @@ test('an artifact opens only what the user just followed in its viewer', () => {
   assert.equal(followsUser(900, 1_000, 1_100), false, 'a redirect on load right after the click that opened the viewer')
   assert.equal(followsUser(1_500, 1_000, 3_000), false, 'a script acting long after the last click')
   assert.equal(followsUser(0, 0, 10), false, 'no input yet')
+})
+
+const viewed = (html: string) => new TextDecoder().decode(underViewerHeader(new TextEncoder().encode(html)))
+
+test("the viewer's artifact starts below its header, keeping its doctype first", () => {
+  const page = viewed('\uFEFF <!DOCTYPE html>\n<html><body><h1>Top</h1></body></html>')
+  assert.match(page, /^ <!DOCTYPE html><style>html\{margin-top:60px!important;scroll-padding-top:60px\}<\/style>\n<html>/)
+  assert.ok(page.endsWith('<h1>Top</h1></body></html>'))
+})
+
+test("the viewer's artifact without a doctype gets the style first", () => {
+  assert.equal(viewed('<h1>Weekly report</h1>'), '<style>html{margin-top:60px!important;scroll-padding-top:60px}</style><h1>Weekly report</h1>')
 })

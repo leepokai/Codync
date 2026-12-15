@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import ts from 'typescript'
 import { existsSync, readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import type { HostAlert } from '@shared/alerts'
 import type { HostEvent, HostTransport } from '../client/host-client'
 
@@ -26,6 +26,8 @@ Object.assign(globalThis, {
 
 const { BotSync } = await import('./bot-sync.ts')
 const { HostClient, parseEvent } = await import('../client/host-client.ts')
+const { MIN_HOST } = await import('../../shared/compat.ts')
+const { analytics } = await import('./analytics.ts')
 
 /** A store whose host is never reached, and the alerts it passes on. */
 function storeWithAlerts() {
@@ -139,4 +141,59 @@ test("a thread's alert passes on unless that thread is on screen", () => {
   receive({ type: 'alert', alert: { ...alert('b'), threadId: 'thread-1' } })
   receive({ type: 'alert', alert: { ...alert('b'), threadId: 'thread-2' } })
   assert.deepEqual(passed.map((a) => a.threadId), ['thread-2'])
+})
+
+/** A store on a stream the test feeds, its `hello` answered. */
+async function streaming(t: TestContext) {
+  let data: (event: object, sentAt?: number) => void = () => {}
+  let end = () => {}
+  const transport: HostTransport = {
+    call: (method) => (method === 'hello' ? Promise.resolve({ name: 'Mac', version: MIN_HOST, backends: [] }) : new Promise(() => {})),
+    stream: (_path, onData, onEnd) => {
+      data = (event, sentAt) => onData(JSON.stringify(event), sentAt)
+      end = () => onEnd(null)
+      return () => {}
+    },
+  }
+  const store = new BotSync({ id: 'c1', name: 'Mac', signKey: '', urls: [] }, false, () => transport, MIN_HOST)
+  t.after(() => store.retire())
+  store.start()
+  // Two timers: the tasks waiting now always run before the second, however slow the computer.
+  const tasks = async () => {
+    for (let round = 0; round < 2; round++) await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+  await tasks()
+  data({ type: 'hello', hostId: 'h1', rev: 0, catchUp: 0 })
+  await tasks()
+  const entry = (n: number) => ({ type: 'entry', entry: { id: `e${n}`, botId: 'b1', seq: n, rev: n, kind: 'assistant', text: `${n}`, data: {} } })
+  return { store, tasks, send: (n: number, sentAt?: number) => data(entry(n), sentAt), end: () => end() }
+}
+
+test('messages that came in while the window was busy draw it once, all of them and in order', async (t) => {
+  const { store, send, tasks } = await streaming(t)
+  let draws = 0
+  store.subscribe(() => draws++)
+  for (let n = 1; n <= 100; n++) setImmediate(() => send(n))
+  await tasks()
+  assert.deepEqual(store.allEntries('b1').map((e) => e.seq), Array.from({ length: 100 }, (_, i) => i + 1))
+  assert.equal(draws, 1)
+})
+
+test('a stream that ends hands over what it still had', async (t) => {
+  const { store, send, end } = await streaming(t)
+  send(1)
+  end()
+  assert.equal(store.allEntries('b1').length, 1)
+})
+
+test('a change that waited over 5 seconds for the window is reported once', async (t) => {
+  const { send, tasks } = await streaming(t)
+  const reported: unknown[] = []
+  analytics.connect((event) => Promise.resolve(void reported.push(event)))
+  send(1, Date.now() - 1_000)
+  send(2, Date.now() - 12_000)
+  send(3, Date.now() - 13_000)
+  await tasks()
+  assert.deepEqual(reported, [{ event: 'window_fell_behind', seconds: 12 }])
+  analytics.connect(null)
 })

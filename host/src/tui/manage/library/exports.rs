@@ -126,7 +126,7 @@ impl App {
         let connection = self.mirror_connection();
         let identity = copy.identity();
         let artifact = &copy.artifact;
-        if !self.download.as_ref().is_some_and(|job| job.id == id)
+        if self.download.as_ref().is_none_or(|job| job.id != id)
             || !self.accepts_mirror_reply(active.epoch)
             || active.connection != self.rpc_mirror_connection()
             || identity.is_some_and(|identity| self.artifact_identity() != Some(identity))

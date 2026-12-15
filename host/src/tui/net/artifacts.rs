@@ -86,7 +86,7 @@ impl Client {
     ) -> Download {
         let (client, updates) = (self.clone(), tx.clone());
         Download::spawn(tx, move |id| async move {
-            if !client.token().is_some_and(|token| token_hash(&token) == copy.token_hash) {
+            if client.token().is_none_or(|token| token_hash(&token) != copy.token_hash) {
                 let _ = updates.send(Msg::ArtifactAccessRefused);
                 return Err(anyhow!(CONNECT_TO_OPEN));
             }

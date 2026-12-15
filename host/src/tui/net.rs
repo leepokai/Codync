@@ -384,11 +384,10 @@ impl Client {
         const MAX: u64 = 100 * 1024 * 1024;
         let c = self.clone();
         let (send_method, upload_method) = match &mode {
-            SendMode::Normal => ("send", "upload"),
             SendMode::ThreadRetry(_) | SendMode::ThreadEdit { guarded: true, .. } => {
                 (SEND_TO_EXPECTED_THREAD, UPLOAD_TO_EXPECTED_THREAD)
             }
-            SendMode::ThreadEdit { guarded: false, .. } => ("send", "upload"),
+            SendMode::Normal | SendMode::ThreadEdit { guarded: false, .. } => ("send", "upload"),
         };
         tokio::spawn(async move {
             let upload = async {

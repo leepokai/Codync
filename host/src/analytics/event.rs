@@ -32,6 +32,7 @@ pub enum Event {
     TuiParkedThreadDraftRetainedAfterRestore,
     TuiRestoredThreadDraftDeliveryBlocked,
     RestoredThreadDraftDeliveryBlocked,
+    MovedThreadEditOpened,
     HostStarted,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
@@ -668,6 +669,7 @@ impl Event {
             Self::TuiParkedThreadDraftRetainedAfterRestore => "tui_parked_thread_draft_retained_after_restore",
             Self::TuiRestoredThreadDraftDeliveryBlocked => "tui_restored_thread_draft_delivery_blocked",
             Self::RestoredThreadDraftDeliveryBlocked => "restored_thread_draft_delivery_blocked",
+            Self::MovedThreadEditOpened => "moved_thread_edit_opened",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",
             Self::LocalTokenRejected => "local_token_rejected",

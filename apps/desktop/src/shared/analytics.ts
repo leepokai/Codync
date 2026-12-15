@@ -85,6 +85,7 @@ export type AnalyticsEvent =
   | { event: 'thread_send_reply_superseded_by_removal' }
   | { event: 'thread_recall_recovered_after_reconnect' }
   | { event: 'restored_thread_draft_delivery_blocked' }
+  | { event: 'moved_thread_edit_opened' }
   | { event: 'onboarding_completed'; signed_in: boolean }
   | { event: 'computer_access_finished'; ready: boolean; onboarding: boolean }
   /** Setup reopened on a page saved before the app quit (it started over on its first page before 2.56.0). */

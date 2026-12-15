@@ -912,7 +912,7 @@ function recordArtifactOpens(t: TestContext) {
   Object.defineProperty(window, 'codync', { configurable: true, value: { artifacts: {
     openInBrowser: async (_id: string, bytes: Uint8Array) => { opened.push(new TextDecoder().decode(bytes)) },
   } } })
-  t.after(() => Reflect.deleteProperty(window, 'codync'))
+  t.after(() => { Reflect.deleteProperty(window, 'codync') })
   return opened
 }
 
@@ -1513,6 +1513,7 @@ async function startThreadEdit(t: TestContext, { legacy = false, text = reportTe
   }
   const calls: { method: string; body: Record<string, unknown> }[] = []
   const reads: DeferredCall<{ entries: Entry[] }>[] = []
+  const fileReads: DeferredCall<{ data: string; size: number }>[] = []
   const recalls: DeferredCall<RecallAnswer>[] = []
   const uploads: DeferredCall<object>[] = []
   const sends: DeferredCall<{ entry: Entry }>[] = []
@@ -1531,6 +1532,9 @@ async function startThreadEdit(t: TestContext, { legacy = false, text = reportTe
         case 'history':
           calls.push({ method, body })
           return new Promise<{ entries: Entry[] }>((reply, reject) => reads.push({ body, reply, reject }))
+        case 'readUpload':
+          calls.push({ method, body })
+          return new Promise<{ data: string; size: number }>((reply, reject) => fileReads.push({ body, reply, reject }))
         case 'recallQueued':
         case 'recallQueuedForEdit':
           calls.push({ method, body })
@@ -1550,8 +1554,10 @@ async function startThreadEdit(t: TestContext, { legacy = false, text = reportTe
       }
     }, computer, '2.63.0')
     connection.store.draftFiles = new DraftFiles(shelf, () => assert.fail('draft files lost'), () => assert.fail('draft files not saved'))
-    t.after(connection.store.watchThread(threadId))
-    return connection
+    let unwatch: (() => void) | undefined = connection.store.watchThread(threadId)
+    const closeOriginal = () => { unwatch?.(); unwatch = undefined }
+    t.after(closeOriginal)
+    return { ...connection, closeOriginal }
   }
   t.after(() => storage.clear())
   const previous = open()
@@ -1562,7 +1568,7 @@ async function startThreadEdit(t: TestContext, { legacy = false, text = reportTe
   assert.equal(previous.store.recallQueued(original, { thread, draftKey }), true)
   await nextTurn()
   assert.deepEqual(recalls[0]?.body, { ...thread, expectedThreadId: threadId, entryId: original.id, via: 'button', draftMerged: false })
-  return { open, previous, original, emit, calls, reads, recalls, uploads, sends, pages, thread, threadId, draftKey, computer }
+  return { open, previous, original, emit, calls, reads, fileReads, recalls, uploads, sends, pages, thread, threadId, draftKey, computer }
 }
 
 async function recalledEdit(t: TestContext, options?: Parameters<typeof startThreadEdit>[1]) {
@@ -2050,6 +2056,141 @@ test('an unstreamed edit recovered as Resend still checks its original after a r
   assert.equal(sends.length, 1)
   assert.equal(store.threadEntriesOf(threadId).find(({ id }) => id === pending.id), pending)
   assert.match(store.threadDraftStatus(draftKey) ?? '', /already sent/)
+})
+
+test('a failed Edit stays visible from the read-only replacement after closing the original thread', async (t) => {
+  const track = t.mock.method(analytics, 'track', (_event: AnalyticsEvent) => {})
+  const { previous: { store, send, closeOriginal }, emit, original, draft, files, recalls, sends, calls, thread, threadId, draftKey } = await recalledEdit(t)
+  const replacement = 'replacement-thread'
+  assert.equal(await store.submitThreadDraft(thread, threadId, draftKey, draft, files), true)
+  const another = { ...original, id: 'another-entry', seq: 13, rev: 132,
+    data: { text: 'Another queued message', clientNonce: 'another-nonce', status: 'queued' } }
+  emit(another)
+  assert.equal(store.recallQueued(another, { thread, draftKey }), true)
+  await nextTurn()
+  recalls[1]!.reply({ text: 'Another edit', attachments: [] })
+  emit({ ...another, rev: 133, data: { ...another.data, removed: true, recalled: 1 } })
+  await nextTurn()
+  assert.equal(await store.submitThreadDraft(thread, threadId, draftKey, 'Another edit', store.draftFiles.get(draftKey)), true)
+  store.sendToThread(thread, threadId, 'Not an edit')
+  await nextTurn()
+  send({ type: 'bot', bot: { id: thread.botId, rev: 134, work: [
+    { id: thread.taskId, thread: replacement, status: 'done', talk: false },
+    { id: 'other-task', thread: replacement, status: 'done', talk: false },
+  ] } })
+  send({ type: 'bot', bot: { id: 'other-bot', rev: 135, work: [{ id: thread.taskId, thread: replacement, status: 'done', talk: false }] } })
+  assert.deepEqual(store.movedThreadEdits(thread, replacement), [], 'an in-flight send is not a saved failure')
+  closeOriginal()
+  for (const attempt of sends) attempt.reject(new HostError(409, 'thread moved'))
+  await nextTurn()
+  const failed = store.threadEntriesOf(threadId)
+  assert.equal(failed.length, 3)
+  assert.ok(failed.every(({ data }) => data.status === 'failed'))
+  store.composerDrafts.set(draftKey, 'replacement draft')
+  store.draftFiles.set(draftKey, [reportFile])
+  assert.deepEqual(store.movedThreadEdits(thread, replacement), failed.filter(({ data }) => data.text !== 'Not an edit'))
+  assert.deepEqual(store.movedThreadEdits(thread, threadId), [])
+  assert.deepEqual(store.movedThreadEdits({ ...thread, taskId: 'other-task' }, replacement), [])
+  assert.deepEqual(store.movedThreadEdits({ ...thread, botId: 'other-bot' }, replacement), [])
+  assert.deepEqual(track.mock.calls, [], 'discovering a retained edit does not count as opening it')
+  const recovery = store.openMovedThreadEdits(thread, replacement)
+  assert.ok(recovery)
+  assert.deepEqual(track.mock.calls.map(({ arguments: args }) => args), [[{ event: 'moved_thread_edit_opened' }]])
+  const selected = failed.find(({ data }) => data.text === draft)!
+  assert.deepEqual(selected.data.attachments, [reportAttachment])
+  recovery.discard(selected)
+  assert.deepEqual(recovery.entries().map(({ data }) => data.text), ['Another edit'])
+  assert.ok(!store.threadEntriesOf(threadId).includes(selected))
+  assert.ok(store.threadEntriesOf(threadId).some(({ data }) => data.text === 'Not an edit'))
+  assert.deepEqual(store.threadEntriesOf(replacement), [])
+  assert.equal(store.composerDrafts.get(draftKey), 'replacement draft')
+  assert.deepEqual(store.draftFiles.get(draftKey), [reportFile])
+  assert.deepEqual(calls.map(({ method }) => method),
+    ['recallQueuedForEdit', 'sendToExpectedThread', 'recallQueuedForEdit', 'sendToExpectedThread', 'send'])
+})
+
+test('a read-only archived replacement saves only the selected edit’s available original files', async (t) => {
+  const { previous: { store, connect, send, closeOriginal }, draft, files, uploads, sends, pages, fileReads, computer, thread, threadId, draftKey } = await recalledEdit(t)
+  const added = { ...reportFile, id: 'picked-file', name: 'picked.txt' }
+  const attached = [...files, added]
+  store.draftFiles.set(draftKey, attached)
+  const submitted = store.submitThreadDraft(thread, threadId, draftKey, draft, attached)
+  await nextTurn()
+  uploads[0]!.reply({})
+  assert.equal(await submitted, true)
+  closeOriginal()
+  sends[0]!.reject(new HostError(409, 'thread moved'))
+  await nextTurn()
+
+  const replacement = 'archived-replacement'
+  const archived = { id: thread.taskId, botId: thread.botId, thread: replacement, status: 'done', endedAt: 100, talk: false }
+  const [entry] = store.threadEntriesOf(threadId)
+  assert.ok(entry)
+  await connect(132, 1, 'host', computer)
+  send(writableThread(null, 132))
+  store.loadFirstOlderThreads()
+  await nextTurn()
+  pages[0]!.reply({ threads: [archived], more: false })
+  await nextTurn()
+  const recovery = store.openMovedThreadEdits(thread, replacement)
+  assert.ok(recovery)
+  assert.deepEqual(recovery.entries(), [entry])
+
+  const saved: string[] = []
+  const nativeWrites: Uint8Array[] = []
+  const nativeFiles: typeof window.codync.files = {
+    begin: async (file) => { saved.push(file.name); return file.name },
+    write: async (_handle, offset, data) => { assert.equal(offset, 0); nativeWrites.push(data) },
+    finish: async () => {},
+    cancel: async () => {},
+  }
+  Object.defineProperty(window, 'codync', { configurable: true, value: { files: nativeFiles } })
+  t.after(() => Reflect.deleteProperty(window, 'codync'))
+  const signal = new AbortController().signal
+  assert.equal(await recovery.saveFile(entry, 'other-file', signal), 'unavailable')
+  assert.equal(await recovery.saveFile(entry, added.id, signal), 'saved')
+  assert.equal(fileReads.length, 0, 'a picked file uses held bytes, not an upload ID guess')
+  const readOriginal = () => recovery.saveFile(entry, reportAttachment.id, signal)
+  const original = readOriginal()
+  assert.deepEqual(fileReads[0]?.body, { botId: threadId, uploadId: reportAttachment.id, offset: 0 })
+  fileReads[0]!.reply({ data: 'AEH/', size: 3 })
+  assert.equal(await original, 'saved')
+  assert.deepEqual(saved, [added.name, reportAttachment.name])
+  assert.deepEqual(nativeWrites, [added.data, reportFile.data])
+
+  const missing = readOriginal()
+  fileReads[1]!.reject(new HostError(404, 'No such upload'))
+  assert.equal(await missing, 'unavailable')
+  const interrupted = readOriginal()
+  await connect(132, 0, 'host', computer)
+  fileReads[2]!.reply({ data: 'AA==', size: 3 })
+  assert.equal(await interrupted, 'cancelled')
+  assert.equal(fileReads.length, 3, 'no next chunk or alternate scope after reconnect')
+  assert.deepEqual(saved, [added.name, reportAttachment.name])
+  assert.deepEqual(store.movedThreadEdits(thread, replacement), [], 'a cached archive row does not establish the relationship')
+  recovery.discard(entry)
+  assert.ok(store.threadEntriesOf(threadId).includes(entry))
+
+  store.loadFirstOlderThreads()
+  await nextTurn()
+  pages[1]!.reply({ threads: [archived], more: false })
+  await nextTurn()
+  assert.deepEqual(store.movedThreadEdits(thread, replacement), [entry])
+  assert.deepEqual(recovery.entries(), [], 'fresh acceptance does not reactivate actions from the old link')
+  const reopened = store.openMovedThreadEdits(thread, replacement)
+  assert.ok(reopened)
+  const moved = reopened.saveFile(entry, reportAttachment.id, signal)
+  send(writableThread('newer-replacement', 133))
+  fileReads[3]!.reply({ data: 'AEH/', size: 3 })
+  assert.equal(await moved, 'cancelled')
+  reopened.discard(entry)
+  assert.deepEqual(store.movedThreadEdits(thread, 'newer-replacement'), [entry])
+  assert.deepEqual(saved, [added.name, reportAttachment.name])
+  for (const [host, id] of [['host', 'different-computer'], ['replacement-host', computer]]) {
+    await connect(133, 1, host, id)
+    send(writableThread(replacement, 133))
+    assert.deepEqual(store.movedThreadEdits(thread, replacement), [])
+  }
 })
 
 for (const source of ['event', 'send reply']) {

@@ -54,6 +54,7 @@ import { PlanNotice } from './PlanNotice'
 import { lastQueued } from './queued-messages'
 import { OpenThread } from '../NavRail'
 import { Icon } from '../../components/Icon'
+import { MovedThreadEdits } from './MovedThreadEdits'
 import './chat.css'
 import './composer.css'
 import './chat-controls.css'
@@ -271,6 +272,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
           {artifactId ? null : (
             <>
               <BackgroundCapsule task={task} />
+              {!covered ? <MovedThreadEdits key={JSON.stringify([bot.id, task.id, threadId])} thread={thread} threadId={threadId} /> : null}
               {task.talk ? (
                 <Composer
                   botId={bot.id}

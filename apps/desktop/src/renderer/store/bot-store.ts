@@ -33,7 +33,7 @@ import { noteActiveDay } from '../lib/use-kofi-ask'
 import { analytics } from './analytics'
 import { updatePayload } from './bot-draft'
 import { BotExport } from './bot-import'
-import { FileDownloads } from './file-downloads'
+import { FileDownloads, type DownloadOutcome } from './file-downloads'
 import { BotSections } from './bot-sections'
 import { DevServerCommands } from './dev-servers'
 import { BotSync, sleep, type EventStream } from './bot-sync'
@@ -875,6 +875,7 @@ export class BotStore extends BotSync {
         if (!accepted || !sameDraftLink(this.acceptedThreadLink(), link)) return
         this.archivedDraftLink = link
         this.offerThreadRecalls()
+        this.changed()
         this.scheduleSave()
       })
       .catch((e: unknown) => this.setError(errorText(e)))
@@ -1160,12 +1161,16 @@ export class BotStore extends BotSync {
     return { stream, epoch: this.mirrorEpoch, computerId }
   }
 
+  private currentDraftTask(thread: ThreadRef, link: ThreadDraftLink) {
+    const bot = this.bots.get(thread.botId)
+    if (!bot) return
+    return bot.work.find(({ id }) => id === thread.taskId) ??
+      (sameDraftLink(this.archivedDraftLink, link) ? this.olderThreads.currentTask(thread.botId, thread.taskId) : undefined)
+  }
+
   private threadDraftLink(thread: ThreadRef, threadId: string): ThreadDraftLink | undefined {
     const link = this.acceptedThreadLink()
-    const bot = this.bots.get(thread.botId)
-    if (!link || !bot) return
-    const task = bot.work.find(({ id }) => id === thread.taskId) ??
-      (sameDraftLink(this.archivedDraftLink, link) ? this.olderThreads.currentTask(thread.botId, thread.taskId) : undefined)
+    const task = link && this.currentDraftTask(thread, link)
     if (task?.talk && task.thread === threadId) return link
   }
 
@@ -1175,6 +1180,61 @@ export class BotStore extends BotSync {
 
   private matchesThreadRecall(origin: RecalledThreadEntry, thread: ThreadRef, threadId: string, link: ThreadDraftLink) {
     return matchesRecallHost(origin, link) && origin.botId === thread.botId && origin.taskId === thread.taskId && origin.threadId === threadId
+  }
+
+  movedThreadEdits(thread: ThreadRef, threadId: string) {
+    const link = this.acceptedThreadLink()
+    return link ? this.movedThreadEditsOn(thread, threadId, link) : []
+  }
+
+  private movedThreadEditsOn(thread: ThreadRef, threadId: string, link: ThreadDraftLink) {
+    if (!threadId || !sameDraftLink(this.acceptedThreadLink(), link) || this.currentDraftTask(thread, link)?.thread !== threadId) return []
+    const edits: Entry[] = []
+    for (const [nonce, recalls] of this.threadEditSends) {
+      const original = recalls[0]
+      if (!original || original.threadId === threadId ||
+          !recalls.every((origin) => this.matchesThreadRecall(origin, thread, original.threadId, link))) continue
+      const local = this.threadEntriesOf(original.threadId).find((entry) =>
+        entry.botId === original.threadId && entry.id === localEntryId(nonce) && entry.data.clientNonce === nonce && entry.kind === 'user' &&
+        entry.rev === 0 && entry.data.status === 'failed' && !entry.data.removed)
+      if (local) edits.push(local)
+    }
+    return edits
+  }
+
+  openMovedThreadEdits(thread: ThreadRef, threadId: string) {
+    const link = this.acceptedThreadLink()
+    if (!link) return
+    const entries = () => this.movedThreadEditsOn(thread, threadId, link)
+    if (!entries().length) return
+    analytics.track({ event: 'moved_thread_edit_opened' })
+    return {
+      entries,
+      discard: (entry: Entry) => {
+        if (entries().includes(entry)) this.discardFromThread(entry)
+      },
+      saveFile: (entry: Entry, id: string, signal: AbortSignal) =>
+        this.saveMovedThreadEditFile(entry, id, link, () => !signal.aborted && entries().includes(entry)),
+    }
+  }
+
+  private async saveMovedThreadEditFile(entry: Entry, id: string, link: ThreadDraftLink, current: () => boolean): Promise<DownloadOutcome | 'unavailable'> {
+    if (!current()) return 'cancelled'
+    const attachment = entry.data.attachments?.find((file) => file.id === id)
+    const nonce = entry.data.clientNonce
+    const file = nonce ? this.outgoingFiles.get(nonce)?.find((file) => file.id === id) : undefined
+    if (!attachment || !file) return 'unavailable'
+    try {
+      // Recalled bytes may be cached for previews by ID alone. Read them from the original thread instead.
+      const bytes = file.uploaded ? await link.stream.client.readUpload(entry.botId, id, () => {
+        if (!current()) throw new DOMException('Draft changed', 'AbortError')
+      }) : file.data
+      if (!current()) return 'cancelled'
+      if (bytes.length !== attachment.size) return 'unavailable'
+      return this.fileDownloads.saveBytes(`${entry.id}/${id}`, attachment, bytes, current)
+    } catch {
+      return current() ? 'unavailable' : 'cancelled'
+    }
   }
 
   /** A restored Edit draft stays in the box until all its original queue entries have been checked. */

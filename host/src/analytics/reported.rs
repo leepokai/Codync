@@ -71,6 +71,7 @@ pub enum Reported {
     TuiParkedThreadDraftRetainedAfterRestore,
     TuiRestoredThreadDraftDeliveryBlocked,
     RestoredThreadDraftDeliveryBlocked,
+    MovedThreadEditOpened,
     OnboardingCompleted {
         #[serde(skip_serializing_if = "Option::is_none")]
         signed_in: Option<bool>,
@@ -1160,6 +1161,7 @@ mod tests {
             ("tui_parked_thread_draft_retained_after_restore", Event::TuiParkedThreadDraftRetainedAfterRestore, "tui"),
             ("tui_restored_thread_draft_delivery_blocked", Event::TuiRestoredThreadDraftDeliveryBlocked, "tui"),
             ("restored_thread_draft_delivery_blocked", Event::RestoredThreadDraftDeliveryBlocked, "desktop"),
+            ("moved_thread_edit_opened", Event::MovedThreadEditOpened, "desktop"),
         ] {
             let body = json!({"event": name, "app": app,
                 "text": "draft", "attachments": ["local file"], "threadId": "thread"});

@@ -227,7 +227,7 @@ const MERGE = theirs
 // Moving the main checkout is the session's call (its task may forbid it): the workflow's own merge agent never does.
 const PULL_MAIN = `Then \`git -C <main checkout> pull --ff-only origin dev\` (never --autostash; if it refuses, or your task forbids touching the main checkout, leave it and say so).`
 // How a step waits for CI (docs/guides/clean-code.md#waiting-for-ci): one silent command in the foreground (a step's
-// agent isn't woken when a background command ends: tried 2026-12-15), run again as it printed while it still waits.
+// agent isn't woken when a background command ends: tried 2026-12-15, docs/guides/clean-code.md#waiting-for-ci), run again as it printed while it still waits.
 const watch = (args) => `\`python3 ${TOOLS}/pr-gate.py ${args} --watch\` in the foreground with the shell's 10-minute timeout: it stays silent until there is something to decide, then prints one line (\`details=\`: the full state as JSON; \`failing=\`: each failing check's log tail file). While that line says \`waiting\` or \`error\` (exit 2 or 3), run its \`rerun=\` command again at once, nothing in between, never ending your turn while it waits`
 // A failing check's log is read through its tail file, never whole.
 const LOGS = 'each failing check\'s log tail, the file the gate\'s `failing=` names (when it doesn\'t show the cause, grep the job\'s log: `gh run view --job <job> --log-failed | grep -n -m 20 <pattern>`, never the whole log)'

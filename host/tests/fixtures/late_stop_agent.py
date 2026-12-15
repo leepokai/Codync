@@ -4,6 +4,7 @@ answers "Got it". Requests are logged to requests.jsonl."""
 
 import json
 import sys
+import time
 from datetime import datetime, timezone
 
 SID = "s1"
@@ -24,6 +25,8 @@ with open("requests.jsonl", "a") as log:
             info = {"name": "Kilo", "version": "7.8.40"}
             send({"id": message["id"], "result": {"protocolVersion": 1, "agentCapabilities": {}, "agentInfo": info}})
         elif method == "session/prompt":
+            # Python before 3.13 reads Windows' clock up to 20 ms behind the host, which Kilo's runtime doesn't.
+            time.sleep(0.05)
             updated = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
             if "HOLD-THIS" in message["params"]["prompt"][0]["text"]:
                 continue

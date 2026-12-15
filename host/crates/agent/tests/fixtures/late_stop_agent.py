@@ -4,6 +4,7 @@ every method received."""
 
 import json
 import sys
+import time
 from datetime import datetime, timezone
 
 mode = sys.argv[1]
@@ -23,6 +24,8 @@ for line in sys.stdin:
     if method == "session/prompt":
         prompt = message["id"]
         if mode != "untaken":
+            # Python before 3.13 reads Windows' clock up to 20 ms behind the host, which Kilo's runtime doesn't.
+            time.sleep(0.05)
             # A millisecond is as fine as Kilo tells it.
             updated = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
     elif method == "session/cancel":

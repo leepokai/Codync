@@ -19,9 +19,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 
-/** The letter [TerminalSurfaceTest.awaitTyping] types; no test types it. */
-private const val PROBE = "z"
-
 class TerminalSurfaceTest {
     @get:Rule val compose = createComposeRule()
     private val ready = AtomicReference<TerminalRenderer>()
@@ -55,8 +52,8 @@ class TerminalSurfaceTest {
         withContext(Dispatchers.Main) { renderer.write(bytes) }
     }
 
-    /** What the terminal sent the host, without the probes of [awaitTyping]. */
-    private fun received() = inputs.flatMap { it.toList() }.toByteArray().toString(Charsets.UTF_8).replace(PROBE, "")
+    /** Everything the terminal sent the host, since [awaitTyping] in a test that types. */
+    private fun received() = inputs.flatMap { it.toList() }.toByteArray().toString(Charsets.UTF_8)
     private fun receivedBytes() = received().toByteArray().size
 
     /**
@@ -64,6 +61,7 @@ class TerminalSurfaceTest {
      * After WebView takes the focus two things still lose keys, and neither announces its end: the keyboard service
      * changes its input connection (a letter goes to the old one), and the page drops key events until it is first
      * painted (Enter is gone, while the letters, committed as text, arrive).
+     * Its own letters are dropped here, once: one sent again later is a bug the tests must see.
      */
     private fun awaitTyping(renderer: TerminalRenderer) {
         compose.waitUntil(5_000) { renderer.view.hasWindowFocus() }
@@ -74,6 +72,7 @@ class TerminalSurfaceTest {
             InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_Z)
             pollUntil(1_000) { inputs.size > before && script(renderer, "window.fixtureProbe").jsonPrimitive.boolean }
         })
+        inputs.clear()
     }
 
     private fun editor(renderer: TerminalRenderer): android.view.inputmethod.InputConnection {

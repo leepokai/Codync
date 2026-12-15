@@ -165,8 +165,8 @@ mod tests {
         // Its agent may have been changed while the last one's session is still there.
         let changed = models(&hub, "probe-only-uvx", None).await;
         let ran_unused = ran_unused || ran.exists();
-        // A bot that ran on it before the host noted so: the next start of the host does.
-        crate::agent::auth::seed_used(&hub.store).await;
+        // What its first start on it notes (`auth/used.rs`).
+        hub.store.kv_set("agent.used.probe-only-uvx", "1").unwrap();
         let used = models(&hub, "probe-only-uvx", None).await;
         drop(search_path);
         std::fs::remove_file(data.join("registry.json")).unwrap();

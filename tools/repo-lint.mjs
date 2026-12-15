@@ -46,6 +46,11 @@ export const CHECKS = [
     message: 'An e2e wait is triggered by an event, never by time: poll the condition with a timeout (Playwright `expect.poll` / `toPass`, Maestro `extendedWaitUntil`, shell `until <check>; do …; done` under `timeout`, Kotlin `waitUntil(timeoutMs) { … }`, a Node `until(check, ms)`). A sleep that is the poll interval of such a loop, or a duration the product itself needs, says why on a `sleep-ok: <reason>` comment on its line or the line above (docs/guides/test-stack.md#flaky-specs).',
   },
   {
+    name: 'ci-polling',
+    run: (src) => ciPolling(src),
+    message: 'Tell agents to wait for CI with `python3 tools/pr-gate.py <pr> --watch --approve-ci <sha>` (one run: `--run <id> --watch`), rerunning the `rerun=` command it prints on exit 2: `gh pr checks --watch`, `gh run watch`, a bare `gh event listen`, a `sleep` of 30 s or more and the gate\'s old `--wait` wake the model for nothing (docs/guides/clean-code.md#waiting-for-ci). A line that must name one (the rule itself) says why with `watch-ok:` on it or the line above.',
+  },
+  {
     name: 'agent-file-length',
     run: (src) => tooLong(src, ['AGENTS.md'], 110),
     message: 'AGENTS.md holds only rules needed on every task: move reference detail into docs/ and leave a one-line pointer (AGENTS.md, keeping this file short).',
@@ -192,21 +197,30 @@ const E2E_PATHS = ['tools/ci-e2e-*.sh', 'tools/ci-ios-hang-samples.sh', 'tools/m
   'tools/agent-upstream', 'apps/maestro/*.mjs', 'apps/maestro/*.js', 'apps/desktop/e2e', 'apps/android/app/src/androidTest',
   '.github/workflows/*e2e*.yml']
 const FIXED_SLEEP = String.raw`(^|[^A-Za-z0-9_.])(sleep [0-9$"(]|sleep\(|setTimeout\()|\.sleep\(|SystemClock\.sleep|Thread\.sleep|(^|[^A-Za-z0-9_.])delay\(|usleep|Task\.sleep`
-const FIXED_SLEEP_LINE = new RegExp(FIXED_SLEEP)
-/** A sleep line in the e2e code with no `sleep-ok:` reason on it or the line above. */
-const fixedSleep = (src) => {
+/** The lines in `paths` matching `pattern` with no `<excuse>` reason on them or on the line above. */
+const unexcused = (src, pattern, paths, excuse) => {
   const findings = []
+  const matches = new RegExp(pattern)
   let previous = ''
-  for (const line of src.grep(FIXED_SLEEP, E2E_PATHS, ['-B1'])) {
+  for (const line of src.grep(pattern, paths, ['-B1'])) {
     if (line === '--') { previous = ''; continue }
     const match = line.match(/^(.+?)([:-])(\d+)\2(.*)$/)
     if (!match) continue
     const [, , kind, , text] = match
-    if (kind === ':' && FIXED_SLEEP_LINE.test(text) && !text.includes('sleep-ok:') && !previous.includes('sleep-ok:')) findings.push(line)
+    if (kind === ':' && matches.test(text) && !text.includes(excuse) && !previous.includes(excuse)) findings.push(line)
     previous = text
   }
   return findings
 }
+/** A sleep line in the e2e code with no `sleep-ok:` reason. */
+const fixedSleep = (src) => unexcused(src, FIXED_SLEEP, E2E_PATHS, 'sleep-ok:')
+
+/** Where agents are told how to wait: the workflows, the skills and the guides. */
+const WAIT_RULE_PATHS = ['.claude/workflows', '.agents/skills', 'docs/guides']
+/** Ways of waiting for CI that wake the model for nothing: watching commands, a long sleep, the gate's old `--wait`. */
+const CI_POLL = String.raw`gh pr checks[^|;&]*--watch|gh run watch|gh event listen|(^|[^A-Za-z0-9_.])sleep +([3-9][0-9]|[0-9]{3,})|pr-gate\.py[^|;&]*--wait|--wait [0-9]`
+/** A CI-polling line in the agents' instructions with no `watch-ok:` reason. */
+const ciPolling = (src) => unexcused(src, CI_POLL, WAIT_RULE_PATHS, 'watch-ok:')
 
 /** An `extendedWaitUntil` that waits for something to show (`visible:`) for less than `MAESTRO_MIN_WAIT_MS`, not
  * `optional`, with no `wait-ok:` reason in its block or on the line above. */

@@ -823,8 +823,11 @@ class RestoredHistoryTest {
             withHistoryStream(308, 0) {
                 val sync = requireNotNull(state.first { it.threadRetrySync() != null }.threadRetrySync())
                 val held = draft.copy(threadRecalls = draft.threadRecalls.map { it.copy(checkedOn = sync) }).asThreadAttempt(40)
-                updateDraft(held)
-                mutableState.update { it.restoringThreadAttempts().retryingThreadSend(task.id, held.nonce) }
+                mutableState.update {
+                    it.copy(drafts = it.drafts - draft.botId + (held.botId to held))
+                        .restoringThreadAttempts().retryingThreadSend(task.id, held.nonce)
+                }
+                persistDrafts()
                 val failed = original.copy(id = "failed-edit", seq = 34, rev = 308, data = buildJsonObject {
                     put("clientNonce", held.nonce); put("status", "failed")
                 })
@@ -832,12 +835,20 @@ class RestoredHistoryTest {
                 var crashCopy: ComposerDraft? = null
                 val link = ThreadDraftLink(sync, { true }) { method, _, payload ->
                     when (method) {
-                        "threadEntries" -> { payload(); page(failed) }
+                        "threadEntries" -> {
+                            val request = payload().jsonObject
+                            assertEquals(BOT, request.text("botId"))
+                            assertEquals(original.botId, request.text("threadId"))
+                            page(failed)
+                        }
                         "sendToExpectedThread" -> {
-                            val replacement = withContext(Dispatchers.IO) { requireNotNull(draftBook).read().single() }
+                            val saved = withContext(Dispatchers.IO) { requireNotNull(draftBook).read() }
+                            assertEquals("Only the replacement should be saved before dispatch", 1, saved.size)
+                            val replacement = saved.single()
                             val request = payload().jsonObject
                             assertEquals(replacement.nonce, request.text("clientNonce"))
                             assertEquals(original.botId, request.text("expectedThreadId"))
+                            assertEquals(WireJson.encodeToJsonElement(held.files.map { it.upload }), request["attachments"])
                             crashCopy = replacement
                             throw IOException("Reply lost")
                         }

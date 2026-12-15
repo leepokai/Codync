@@ -74,9 +74,16 @@ onFlowComplete:
     element: "Threads' agent"
     direction: UP
     centerElement: true
+# Only the summary row closes it, and only that row goes on past the login ("… · Default login profile · Default · Auto"):
+# the open picker's own button under it stops there, and a tap on that one opens the agent list instead.
 - tapOn:
-    text: "Claude Code( \\(not installed\\))? · .*"
+    text: "Claude Code( \\(not installed\\))? · [^·]* · .*"
     below: "Threads' agent"
+# The open list starts with its search field: gone, the picker has folded, and the heading the + is found by stays on
+# the screen.
+- extendedWaitUntil:
+    notVisible: "Search (agents|models)"
+    timeout: 10000
 - scrollUntilVisible:
     element: "Threads' fallbacks"
 # The threads' chain's +, beside its own heading under the threads' agent: the chat's is above (`rightOf` alone can

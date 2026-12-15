@@ -184,6 +184,10 @@ A thread works with its bot's **Permissions**, **Standard / Fast** and **Summari
 
 A thread can add to the bot's [memory](/docs/memory) but can't change or remove what's there; ask the bot in the chat for that, or edit it on the bot's **Memory** tab.
 
+After a backup restore, the desktop and phone apps check the original message before sending a thread draft from **Edit**.
+If the original is back in the queue, the app takes it out again and keeps the draft ready for another Send.
+If the original was already sent or the app cannot confirm its status, it keeps the edited draft and its attachments.
+
 Tasks run on your computer and pick up again after the host restarts. The bot can look up what a task was asked and what it found for 30 days, so you can ask it about earlier work.
 
 After the host restores a backup, the terminal reloads the thread you have open and keeps your draft and its attachments. If the restored backup has no task for that thread, you can still edit locally. You can keep typing after clearing the last character or attachment. Sending is available when the task returns and takes messages. Press Esc to leave the composer and `i` to edit a draft again.

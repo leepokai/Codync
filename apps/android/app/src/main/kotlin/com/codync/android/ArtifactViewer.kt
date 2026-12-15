@@ -78,10 +78,11 @@ internal data class OpenArtifact(val botId: String, val id: String, val title: S
     BackHandler(onBack = close)
     Column(Modifier.fillMaxSize().background(Palette.background).navigationBarsPadding().imePadding()) {
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val headerBottom = top + SCREEN_HEADER_HEIGHT
         // As the chat: the artifact runs under the status bar and the header, blurring away there (`ScrollEdge`), and
         // its page starts below them.
         GlassStage(Modifier.weight(1f).fillMaxWidth(), chrome = {
-            ScrollEdge(Edge.Top, top + SCREEN_HEADER_HEIGHT + 24.dp)
+            ScrollEdge(Edge.Top, headerBottom + 24.dp)
             // The iPhone's sheet bar: Close and share as glass buttons at the corners, the title (tap to rename) between them.
             Box(Modifier.padding(top = top)) {
                 FloatingScreenHeader({ HeaderButton("xmark", "Close artifact", action = close) }, {
@@ -99,7 +100,7 @@ internal data class OpenArtifact(val botId: String, val id: String, val title: S
                     gone -> ArtifactFailure(null)
                     // A newer version that couldn't be read leaves the one shown.
                     html != null -> {
-                        val page = remember(html, top) { underViewerHeader(html, (top + SCREEN_HEADER_HEIGHT).value) }
+                        val page = remember(html, headerBottom) { underViewerHeader(html, headerBottom.value) }
                         ArtifactWebView(open.id, page, interactive = true, gone = { gone = true }, Modifier.fillMaxSize())
                     }
                     failure != null -> ArtifactFailure(failure)

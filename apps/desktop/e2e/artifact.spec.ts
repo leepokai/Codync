@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Locator } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { api, attach, shoot } from './sandbox.ts'
@@ -70,10 +70,10 @@ test('artifact keyboard navigation preserves renaming, menus and the message box
   }
 })
 
-// The viewer's header is the chat's blurred edge over the artifact: the page starts below it and scrolls under it.
-test('an artifact starts below the viewer header and scrolls under its blur', async () => {
+// Publishes the fixture's artifact for `prompt` on a new bot, opens its viewer and runs `check` on it.
+async function inViewer(label: string, prompt: string, check: (layer: Locator) => Promise<void>) {
   const { browser, page } = await attach()
-  const name = `Artifact header ${Date.now()}`
+  const name = `${label} ${Date.now()}`
   let botId: string | undefined
   try {
     const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/artifact_agent.py')
@@ -81,10 +81,19 @@ test('an artifact starts below the viewer header and scrolls under its blur', as
       name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false,
     })
     botId = bot.id
-    await api(page, 'send', { botId, text: 'tall-artifact' })
+    await api(page, 'send', { botId, text: prompt })
     await page.locator('.roster-row', { hasText: name }).click()
     await page.locator('.artifact-card').last().click()
-    const layer = page.locator('.artifact-layer')
+    await check(page.locator('.artifact-layer'))
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+}
+
+// The viewer's header is the chat's blurred edge over the artifact: the page starts below it and scrolls under it.
+test('an artifact starts below the viewer header and scrolls under its blur', () =>
+  inViewer('Artifact header', 'tall-artifact', async (layer) => {
     const frame = layer.locator('iframe')
     const header = await layer.locator('.top-chrome-row').boundingBox()
     const body = await frame.boundingBox()
@@ -100,27 +109,11 @@ test('an artifact starts below the viewer header and scrolls under its blur', as
     await frame.contentFrame().locator('html').evaluate(() => window.scrollTo(0, 300))
     await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => window.scrollY)).toBe(300)
     await shoot(layer, test.info().outputPath('artifact-scrolled.png'))
-  } finally {
-    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
-    await browser.close()
-  }
-})
+  }))
 
 // Chromium has no obscured inset (WebKit's on the iPhone), so the viewer moves a page's own top bar below its header.
-test("an artifact's sticky top bar stays below the viewer header", async () => {
-  const { browser, page } = await attach()
-  const name = `Artifact sticky ${Date.now()}`
-  let botId: string | undefined
-  try {
-    const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/artifact_agent.py')
-    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
-      name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false,
-    })
-    botId = bot.id
-    await api(page, 'send', { botId, text: 'sticky-artifact' })
-    await page.locator('.roster-row', { hasText: name }).click()
-    await page.locator('.artifact-card').last().click()
-    const layer = page.locator('.artifact-layer')
+test("an artifact's sticky top bar stays below the viewer header", () =>
+  inViewer('Artifact sticky', 'sticky-artifact', async (layer) => {
     const frame = layer.locator('iframe').contentFrame()
     await expect(frame.getByText('Sticky bar')).toBeVisible()
     await frame.locator('html').evaluate(() => window.scrollTo(0, 600))
@@ -129,8 +122,4 @@ test("an artifact's sticky top bar stays below the viewer header", async () => {
     await expect.poll(() => frame.locator('#bar').evaluate((bar) => bar.getBoundingClientRect().top)).toBe(60)
     await expect(frame.locator('#inner')).toHaveCSS('top', '0px')
     await shoot(layer, test.info().outputPath('artifact-sticky.png'))
-  } finally {
-    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
-    await browser.close()
-  }
-})
+  }))

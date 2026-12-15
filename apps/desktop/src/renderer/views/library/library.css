@@ -53,7 +53,7 @@
 }
 
 /* The artifact over its chat: the chat's own chrome on top, the artifact running under it (blurred by the chrome's edge,
-   its page starting below the chrome's 60px: `ARTIFACT_HEADER_HEIGHT` in `shared/artifacts.ts`), the message box
+   its page starting below the chrome's 60px: `ARTIFACT_HEADER_HEIGHT` in `shared/artifact-viewer-inset.ts`), the message box
    floating below. */
 .artifact-layer {
   position: absolute;

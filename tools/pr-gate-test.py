@@ -67,7 +67,8 @@ newer = prove_run(49466594304, "SUCCESS", "58:44")
 assert gate.ci([cancelled, newer]) == ("pass", [])
 assert gate.ci([newer, cancelled]) == ("pass", [])
 # No newer success: cancelled is no pass. Alone, beside an older run's success, one that finished before the cancel (a
-# rerun of the older run), another job's or workflow's, a newer run that failed, was cancelled, skipped or still goes.
+# rerun of the older run), another job's or workflow's, a newer run that failed, was cancelled, skipped it without succeeding
+# as a whole, or still goes.
 assert gate.ci([cancelled]) == ("fail", ["prove"])
 assert gate.ci([cancelled, prove_run(49466591000, "SUCCESS", "58:44")]) == ("fail", ["prove"])
 assert gate.ci([cancelled, prove_run(49466594304, "SUCCESS", "53:00")]) == ("fail", ["prove"])
@@ -81,6 +82,20 @@ assert gate.ci([{**cancelled, "detailsUrl": ""}, newer]) == ("fail", ["prove"])
 # A real failure is never covered by a newer success, nor is a timeout.
 for conclusion in sorted(gate.FAILED - {"CANCELLED"}):
     assert gate.ci([prove_run(49466591616, conclusion, "53:29"), newer]) == ("fail", ["prove"]), conclusion
+
+# The newer run skipped the job (#1043: `Prove: N/A`, so no `proven`): the cancel is left out only when that whole run
+# succeeded, as a skipped job alone holds nothing. Still held: a run that failed, or goes on, an older run's skip, another job's.
+first, second = 49410546698, 49410566641
+gone, skip = prove_run(first, "CANCELLED", "37:09", name="proven"), prove_run(second, "SKIPPED", "37:37", name="proven")
+assert gate.ci([skip]) == ("pass", [])
+assert gate.ci([prove_run(first, "CANCELLED", "37:09"), prove_run(second, "SUCCESS", "37:37"), gone, skip], {second}) == ("pass", [])
+assert gate.ci([gone, skip], set()) == ("fail", ["proven"])
+assert gate.ci([gone, skip], {first}) == ("fail", ["proven"])
+assert gate.ci([gone, prove_run(first - 1, "SKIPPED", "37:37", name="proven")], {first - 1}) == ("fail", ["proven"])
+assert gate.ci([gone, prove_run(second, "SKIPPED", "37:37", name="other")], {second}) == ("fail", ["proven"])
+# A failure stays, whatever the newer run skipped.
+for conclusion in sorted(gate.FAILED - {"CANCELLED"}):
+    assert gate.ci([prove_run(first, conclusion, "37:09", name="proven"), skip], {second}) == ("fail", ["proven"]), conclusion
 
 # A release pull request needs the iPhone's macOS checks passed; one into dev never waits for them.
 kit = {"__typename": "CheckRun", "workflowName": "iOS Kit", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}

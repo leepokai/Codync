@@ -2,13 +2,15 @@
 """Merge gate for a pull request: CI on its head commit, Greptile's confidence score for that same commit, and every
 reviewer's finding answered.
 
-python3 tools/pr-gate.py <pr> [--wait SECONDS] [--approve-ci SHA] [--require-proven]
+python3 tools/pr-gate.py <pr> [--watch [--budget SECONDS]] [--approve-ci SHA] [--require-proven]
+python3 tools/pr-gate.py --run <run id> --watch [--budget SECONDS]
 
-Prints one JSON object. Exit 0: ready (mergeable, CI passed, Greptile scored the head commit `min_score` or higher,
+Prints one JSON object (with --watch, one GATE line: watch() below). Exit 0: ready (mergeable, CI passed, Greptile scored the head commit `min_score` or higher,
 nothing `unhandled`, no `title_problems`). Exit 1: settled but not ready (a check failed, a conflict with the
 base, a title into dev that isn't a Conventional Commit subject (tools/commit-msg.mjs), the score is lower, or a finding
 is unhandled). Exit 2: not settled (checks or workflow runs not finished, fork runs awaiting approval or just approved,
 or a reviewer hasn't reported yet). Exit 3: a GitHub call failed; rerun. Exit 4: the head is not --approve-ci's SHA.
+Exit 5: fork runs await an approval this call can't give: security-check the head, then rerun with --approve-ci SHA.
 It settles only once everything is in, so one round of fixes takes all of it: every check and workflow run on the head
 finished, also when one already failed, Greptile's review of the head and Codex's review. The Claude review's model
 run (ADVISORY) is waited for while it runs, but its failing or never running holds nothing: a missing or refused
@@ -22,7 +24,14 @@ its reviewer resolved itself. A review thread is handled once it has that reply 
 Greptile's "Comments Outside Diff" comment, which has no thread, once a pull request comment holds its link. A P0, P1
 or unrated finding counts only with a reply that starts `Fixed in <sha>` (it was real) or `False positive:` (with the
 evidence): there is no deferring it. `unhandled` lists what's left, the worst first, with its link and what to do.
---wait polls every 30 s until settled or SECONDS pass. --approve-ci SHA pins the gate to SHA, a commit whose whole
+--watch waits without waking the agent (docs/guides/clean-code.md#waiting-for-ci): it re-checks when a pull request event
+arrives (`gh event listen`; every 30 s instead when that preview feature fails) and every 5 minutes regardless (a reply,
+a resolved thread or a Greptile score edit sends no event), retries a failed GitHub call itself, and prints one line
+only once the gate settles, the head moves, fork runs need an approval or --budget SECONDS (540: a foreground shell
+call's 10 minutes) run out; that line's `rerun=` is the exact command to run again on exit 2 or 3. The full state goes
+to .codync/gate-<pr>.json, each failing job's log tail (its last 60 lines, 4 KB at most) to a file beside it.
+--run <id> --watch waits for one workflow run the same way (a deploy after a merge): exit 0 it succeeded, 1 it failed
+(its failed jobs' log tails beside .codync/run-<id>.json), 2 the budget ran out. --approve-ci SHA pins the gate to SHA, a commit whose whole
 diff has had its security check (docs/guides/security-check.md), and approves fork CI runs awaiting approval while
 the PR's head is SHA.
 A pull request into main (a release) also needs the iPhone's macOS checks, which pull requests into dev never run
@@ -42,8 +51,10 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import subprocess
 import sys
+import threading
 import time
 
 REPO = "leepokai/Codync"
@@ -123,8 +134,27 @@ THREADS = """query($owner: String!, $name: String!, $number: Int!, $endCursor: S
 REVIEWED = re.compile(r"\]\(https://github\.com/[^/\s]+/[^/\s]+/commit/([0-9a-f]{40})\)")
 
 
+# --watch (watch()): how long one call may wait, how often it re-checks with and without events, how long it lets a
+# burst of events (several check suites ending together) settle, and the cap on each failing job's log tail.
+BUDGET = 540
+RECHECK = 5 * 60
+POLL = 30
+SETTLE = 20
+TAIL_LINES, TAIL_BYTES = 60, 4096
+# Lines kept after a log's last `##[error]`.
+AFTER_ERROR = 5
+DETAILS = pathlib.Path(".codync")
+EVENTS = ("com.github.pull_request.review.submitted.v1", "com.github.pull_request.state.changed.v1",
+          "com.github.pull_request.head.changed.v1", "com.github.pull_request.merge_conflict.v1",
+          "com.github.pull_request.check_suite.status.changed.v1")
+
+
+def gh_text(*args):
+    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
+
+
 def gh(*args):
-    out = subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
+    out = gh_text(*args)
     return json.loads(out) if out.strip() else None
 
 
@@ -279,6 +309,13 @@ def infra_failing(rollup, failing):
     return out
 
 
+def failing_jobs(rollup, failing):
+    """Each failing check that is an Actions job, with its job id and page."""
+    return [{"check": c["name"], "job": int(job[1]), "url": c["detailsUrl"]} for c in rollup
+            if c.get("name") in failing and c.get("__typename") == "CheckRun"
+            and (job := JOB.search(c.get("detailsUrl") or ""))]
+
+
 def earlier_failures(runs):
     """The failed jobs of each run's attempts before its latest: a rerun that went green hides them from the rollup.
     An ADVISORY job's failure holds nothing (ci()), so an earlier one isn't listed either."""
@@ -347,6 +384,8 @@ def exit_code(s):
         return 3
     if s["head_moved"]:
         return 4
+    if not s["settled"] and s["awaiting_approval"]:
+        return 5
     return 0 if s["ready"] else 1 if s["settled"] else 2
 
 
@@ -377,7 +416,7 @@ def state(pr, expected, require_proven=False):
     paths = [p for f in files for p in (f["filename"], f.get("previous_filename")) if p]
     touched = sensitive(paths)
     s = {"pr": pr, "head": head, "head_moved": bool(expected) and head != expected, "mergeable": view["mergeable"],
-         "ci": checks, "failing": failing, "infra_failing": infra_failing(view["statusCheckRollup"], failing),
+         "ci": checks, "failing": failing, "failing_jobs": failing_jobs(view["statusCheckRollup"], failing), "infra_failing": infra_failing(view["statusCheckRollup"], failing),
          "earlier_failures": earlier_failures(runs), "missing": missing(view["statusCheckRollup"], view["baseRefName"], view["title"]),
          "title_problems": title_problems(view["title"], view["baseRefName"]),
          "proven": proven(view["statusCheckRollup"], paths), "require_proven": require_proven,
@@ -391,24 +430,219 @@ def state(pr, expected, require_proven=False):
     return s
 
 
+STATUS = {0: "ready", 1: "not_ready", 2: "waiting", 3: "error", 4: "head_moved", 5: "awaiting_approval"}
+# The most failing checks the line names; the details file has them all.
+SHOWN = 5
+
+
+def tail(text, lines=TAIL_LINES, limit=TAIL_BYTES):
+    """A log's `lines` lines that end a few past its last `##[error]` (the job's own cleanup comes after it), else its
+    last ones, cut to their last `limit` bytes at a line start."""
+    all_lines = text.splitlines()
+    errors = [i for i, line in enumerate(all_lines) if "##[error]" in line]
+    end = min(len(all_lines), errors[-1] + 1 + AFTER_ERROR) if errors else len(all_lines)
+    out = "\n".join(all_lines[max(0, end - lines):end]).encode()
+    if len(out) > limit:
+        out = out[-limit:]
+        out = out[out.find(b"\n") + 1:] if b"\n" in out[:-1] else out
+    return out.decode(errors="ignore")
+
+
+# `gh run view --log-failed` starts each line with the job, the step and a timestamp: bytes the tail is better spent on.
+LOG_PREFIX = re.compile(r"^[^\t\n]*\t[^\t\n]*\t(\d{4}-\d\d-\d\dT[\d:.]+Z )?", re.M)
+
+
+def save_logs(stem, jobs):
+    """Each failed job's log tail (its failed steps) in a file beside the details: {check: path}."""
+    out = {}
+    for j in jobs:
+        try:
+            text = gh_text("run", "view", "--repo", REPO, "--job", str(j["job"]), "--log-failed")
+        except subprocess.CalledProcessError as e:
+            text = f"(log not read: {(e.stderr or str(e)).strip()}; open {j['url']})"
+        path = DETAILS / f"{stem}-job{j['job']}.log"
+        path.write_text(tail(LOG_PREFIX.sub("", text)) + "\n")
+        out[j["check"]] = str(path)
+    return out
+
+
+def quoted(text):
+    """A value of the one-line report: one line, in double quotes it can't close."""
+    return '"' + " ".join(str(text).split()).replace('"', "'") + '"'
+
+
+def failing_field(names, logs):
+    shown = [f"{name} -> {logs.get(name, 'no log')}" for name in names[:SHOWN]]
+    more = [f"+{len(names) - SHOWN} more"] if len(names) > SHOWN else []
+    return quoted("; ".join(shown + more))
+
+
+def waiting_on(s):
+    """What an unsettled gate still waits for."""
+    out = ["ci"] if s["ci"] == "pending" or s["running"] or s["approved"] else []
+    out += ["release-checks"] if s["missing"] else []
+    out += ["greptile"] if not s["greptile"]["current"] else []
+    out += ["codex"] if s["codex_pending"] and not s["waited_out"] else []
+    return ",".join(out + (["mergeable"] if s["mergeable"] == "UNKNOWN" else [])) or "reviews"
+
+
+def gate_line(s, code, details, rerun):
+    """The one line --watch prints: the verdict and the numbers that decide the next step; the rest is in `details`."""
+    parts = [f"GATE {STATUS[code]}", f"pr={s['pr']}"]
+    if "error" in s:
+        parts.append(f"error={quoted(s['error'][:200])}")
+    else:
+        g = s["greptile"]
+        parts += [f"head={s['head'][:7]}", f"ci={s['ci']}",
+                  f"score={g['score'] if g['current'] else '-'}/{s['min_score']}", f"unhandled={len(s['unhandled'])}"]
+        if s["failing"]:
+            parts.append(f"failing={failing_field(s['failing'], s.get('logs', {}))}")
+        if code == 2:
+            parts.append(f"waiting={waiting_on(s)}")
+    parts.append(f"details={details}")
+    if code in (2, 3):
+        parts.append(f"rerun={quoted(rerun)}")
+    return " ".join(parts)
+
+
+class Listener:
+    """`gh event listen` on the pull request, only a hint to re-check sooner: events carry nothing the gate reads, and
+    some changes send none. When it can't run or its stream ends (a preview feature, off for some accounts), `alive`
+    turns false and watch() polls instead."""
+
+    def __init__(self, command):
+        self.hit = threading.Event()
+        self.alive = True
+        try:
+            self.proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                         stderr=subprocess.DEVNULL, text=True)
+        except OSError:
+            self.proc, self.alive = None, False
+            return
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for _ in self.proc.stdout:
+            self.hit.set()
+        self.alive = False
+        self.hit.set()
+
+    def wait(self, seconds):
+        """Up to `seconds`, less once an event arrives (then SETTLE more, so a burst of events re-checks once)."""
+        if not self.alive:
+            time.sleep(seconds)
+            return
+        end = time.monotonic() + seconds
+        if self.hit.wait(seconds) and self.alive:
+            time.sleep(max(0.0, min(SETTLE, end - time.monotonic())))
+        self.hit.clear()
+
+    def stop(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+
+
+def listener(pr):
+    return Listener(["gh", "event", "listen", "--resource", f"https://github.com/{REPO}/pull/{pr}",
+                     "--event", ",".join(EVENTS), "--follow"])
+
+
+def watch(pr, expected, require_proven, budget, events, rerun, out=sys.stdout):
+    """Wait, silent, until the gate settles, the head moves, fork runs need an approval or `budget` seconds pass; then
+    write the details and print one line. A failed GitHub call is retried here, never reported mid-budget."""
+    deadline = time.monotonic() + budget
+    while True:
+        try:
+            s = state(pr, expected, require_proven)
+        except subprocess.CalledProcessError as e:
+            s = {"pr": pr, "error": (e.stderr or str(e)).strip()}
+        code = exit_code(s)
+        left = deadline - time.monotonic()
+        if code not in (2, 3) or left <= 0:
+            break
+        events.wait(min(RECHECK if code == 2 and events.alive else POLL, left))
+    DETAILS.mkdir(exist_ok=True)
+    details = DETAILS / f"gate-{pr}.json"
+    s["logs"] = save_logs(f"gate-{pr}", s["failing_jobs"]) if code == 1 else {}
+    s["events"] = "listening" if events.alive else "polling"
+    details.write_text(json.dumps(s, indent=2) + "\n")
+    print(gate_line(s, code, details, rerun), file=out)
+    return code
+
+
+def run_state(run):
+    r = gh("api", f"repos/{REPO}/actions/runs/{run}", "--jq", "{id, name, status, conclusion, html_url, head_sha}")
+    failed = []
+    if r["status"] == "completed" and r["conclusion"] != "success":
+        jobs = gh("api", f"repos/{REPO}/actions/runs/{run}/jobs?per_page=100", "--jq", ".jobs") or []
+        failed = [{"check": j["name"], "job": j["id"], "url": j["html_url"]} for j in jobs
+                  if j.get("conclusion") in ("failure", "timed_out", "cancelled")]
+    return {**r, "failing_jobs": failed}
+
+
+def watch_run(run, budget, rerun, out=sys.stdout):
+    """--run: wait for one workflow run to finish, polling inside (runs send no event here), then print one line."""
+    deadline = time.monotonic() + budget
+    while True:
+        try:
+            s = run_state(run)
+        except subprocess.CalledProcessError as e:
+            s = {"id": run, "error": (e.stderr or str(e)).strip()}
+        done = s.get("status") == "completed"
+        left = deadline - time.monotonic()
+        if done or left <= 0:
+            break
+        time.sleep(min(POLL, left))
+    code = 3 if "error" in s else 2 if not done else 0 if s["conclusion"] == "success" else 1
+    DETAILS.mkdir(exist_ok=True)
+    details = DETAILS / f"run-{run}.json"
+    s["logs"] = save_logs(f"run-{run}", s["failing_jobs"]) if code == 1 else {}
+    details.write_text(json.dumps(s, indent=2) + "\n")
+    parts = [f"RUN {s['conclusion'] if done else STATUS[code]}", f"run={run}"]
+    if "error" in s:
+        parts.append(f"error={quoted(s['error'][:200])}")
+    else:
+        parts += [f"name={quoted(s['name'])}", f"url={s['html_url']}"]
+    if s["logs"]:
+        parts.append(f"failing={failing_field(list(s['logs']), s['logs'])}")
+    parts.append(f"details={details}")
+    if code in (2, 3):
+        parts.append(f"rerun={quoted(rerun)}")
+    print(" ".join(parts), file=out)
+    return code
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("pr", type=int)
-    p.add_argument("--wait", type=int, default=0, metavar="SECONDS")
+    p.add_argument("pr", type=int, nargs="?")
+    p.add_argument("--run", type=int, metavar="ID")
+    p.add_argument("--watch", action="store_true")
+    p.add_argument("--budget", type=int, metavar="SECONDS")
     p.add_argument("--approve-ci", metavar="SHA")
     p.add_argument("--require-proven", action="store_true")
     a = p.parse_args()
-    deadline = time.monotonic() + a.wait
-    while True:
+    if (a.pr is None) == (a.run is None):
+        p.error("give a pull request number or --run <id>")
+    if (a.run is not None or a.budget is not None) and not a.watch:
+        p.error("--run and --budget need --watch")
+    rerun = shlex.join(["python3", sys.argv[0], *sys.argv[1:]])
+    budget = BUDGET if a.budget is None else a.budget
+    if a.run is not None:
+        sys.exit(watch_run(a.run, budget, rerun))
+    if a.watch:
+        events = listener(a.pr)
         try:
-            s = state(a.pr, a.approve_ci, a.require_proven)
-        except subprocess.CalledProcessError as e:
-            # A transient GitHub error is retried while --wait allows, never reported as a gate result.
-            s = {"pr": a.pr, "error": (e.stderr or str(e)).strip()}
-        # Runs awaiting an approval this call may not give never start: stop instead of waiting them out.
-        if s.get("settled") or s.get("awaiting_approval") or time.monotonic() >= deadline:
-            break
-        time.sleep(30)
+            sys.exit(watch(a.pr, a.approve_ci, a.require_proven, budget, events, rerun))
+        finally:
+            events.stop()
+    try:
+        s = state(a.pr, a.approve_ci, a.require_proven)
+    except subprocess.CalledProcessError as e:
+        s = {"pr": a.pr, "error": (e.stderr or str(e)).strip()}
     print(json.dumps(s, indent=2))
     sys.exit(exit_code(s))
 

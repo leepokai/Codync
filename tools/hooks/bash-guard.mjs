@@ -5,6 +5,8 @@
 //   kills that shell and leaves the tool call hanging: once for 7.7 hours.
 // - `git commit --no-verify` skips the pre-commit checks CI would fail on anyway.
 // - Apple builds go through tools/xcodebuild.sh to build/dd only, so macOS never launches a stale copy.
+// - CI is waited for by `tools/pr-gate.py --watch`, never polled from the model: each wake re-reads the whole context
+//   (about 182k tokens a wake on 83 threads, 2026-12-15) for a few hundred bytes of news.
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -12,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 
 const PKILL_FIX = 'Stop it by port or PID instead: `node tools/stop-port.mjs <port>` (or `--sandbox` for this worktree\'s `npm run dev`), `kill <pid>` of a process you started, or `pkill -x <exact process name>`. If a pattern is unavoidable, bracket its first letter so it cannot match your own shell: `pkill -f "[s]erve --port 19398"`.'
 const NO_VERIFY_FIX = 'Fix what the pre-commit hook reports and commit again (docs/guides/development.md#pre-commit-checks); a check that is wrong gets fixed in .githooks/pre-commit, not skipped.'
+const WAIT_FIX = 'Wait without polling (docs/guides/clean-code.md#waiting-for-ci): a pull request\'s CI and reviews with `python3 tools/pr-gate.py <pr> --watch --approve-ci <sha>`, one workflow run with `python3 tools/pr-gate.py --run <id> --watch`; each prints one line once there is something to decide, and on exit 2 you run the `rerun=` command it printed. Anything else you started: run it with run_in_background, and you are told when it exits.'
 const XCODEBUILD_FIX = 'Build through `tools/xcodebuild.sh` (same arguments, shared compile cache) with `-derivedDataPath build/dd` (or `<worktree>/build/dd`): docs/guides/xcode-build-cache.md.'
 
 // `<<EOF`, `<<-'EOF'`: the body that follows is text, not commands.
@@ -235,7 +238,42 @@ export const strayXcodeBuild = (command) => {
   return null
 }
 
-const CHECKS = [[selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [strayXcodeBuild, XCODEBUILD_FIX]]
+const SECONDS = { '': 1, s: 1, m: 60, h: 3600, d: 86400 }
+/** The seconds a `sleep`'s arguments add up to (`30`, `1m`, `0.5h`). */
+const sleepSeconds = (args) => args.reduce((sum, arg) => {
+  const m = arg.match(/^(\d+(?:\.\d+)?|\.\d+)([smhd]?)$/)
+  return m ? sum + Number(m[1]) * SECONDS[m[2]] : sum
+}, 0)
+// `timeout`'s options that take the next word as their value.
+const TIMEOUT_VALUE_OPTIONS = new Set(['-s', '-k', '--signal', '--kill-after'])
+/** The program a `timeout <duration> <program> …` runs, else the program itself. */
+const unwrapTimeout = (program) => {
+  if (program.name !== 'timeout') return program
+  const { args } = program
+  let k = 0
+  while (args[k]?.startsWith('-')) k += TIMEOUT_VALUE_OPTIONS.has(args[k]) ? 2 : 1
+  return k + 1 < args.length ? { ...program, name: basename(args[k + 1]), args: args.slice(k + 2) } : program
+}
+
+/** Why `command` polls CI or waits on time, or null. `background`: the Bash tool's run_in_background. */
+export const pollsCi = (command, { background = false } = {}) => {
+  for (const { name, args } of programs(command).map(unwrapTimeout)) {
+    if (name === 'sleep' && !background && sleepSeconds(args) >= 30) {
+      return `A foreground \`sleep ${args.join(' ')}\` waits on time and wakes you for nothing new.`
+    }
+    if (name !== 'gh') continue
+    if (args[0] === 'pr' && args[1] === 'checks' && args.includes('--watch')) {
+      return '`gh pr checks --watch` reprints the whole check table every 10 s into this turn and knows nothing of the reviewers.'
+    }
+    if (args[0] === 'run' && args[1] === 'watch') return '`gh run watch` streams a run\'s progress into this turn.'
+    if (args[0] === 'event' && args[1] === 'listen') {
+      return '`gh event listen` on its own wakes you on every event and never on a reply, a resolved thread or a Greptile score edit.'
+    }
+  }
+  return null
+}
+
+const CHECKS = [[selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [pollsCi, WAIT_FIX]]
 
 const main = () => {
   let input
@@ -246,8 +284,9 @@ const main = () => {
   }
   const command = input?.tool_input?.command
   if (typeof command !== 'string') return
+  const background = input.tool_input.run_in_background === true
   for (const [check, fix] of CHECKS) {
-    const why = check(command)
+    const why = check(command, { background })
     if (why) {
       process.stderr.write(`${why} ${fix}\n`)
       process.exit(2)

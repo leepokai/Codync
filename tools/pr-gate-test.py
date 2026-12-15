@@ -215,7 +215,8 @@ assert decided(mergeable="CONFLICTING", ci="pending", codex_pending=True) == (Fa
 # A call that just approved fork runs is never ready: those runs haven't started.
 assert decided(approved=[1, 2]) == (False, False, 2)
 assert decided(running=[3]) == (False, False, 2)
-assert decided(awaiting_approval=[3]) == (False, False, 2)
+# Fork runs nobody approved never start: exit 5 says to security-check the head and approve it, not to wait.
+assert decided(awaiting_approval=[3]) == (False, False, 5)
 assert decided(mergeable="UNKNOWN") == (False, False, 2)
 assert decided(mergeable="CONFLICTING") == (False, True, 1)
 assert decided(ci="fail") == (False, True, 1)
@@ -289,4 +290,99 @@ assert gate.earlier_failures([{"id": 5, "name": "Claude review", "run_attempt": 
     {"check": "Claude review / flows", "run": 5, "attempt": 1, "kind": "test"},
     {"check": "Android e2e / review", "run": 6, "attempt": 1, "kind": "test"},
     {"check": "Android e2e / flows", "run": 6, "attempt": 1, "kind": "test"}]
+
+
+# --watch: one line, printed once the gate settles; GitHub errors and unsettled states stay silent until the budget ends.
+import contextlib
+import io
+import os
+import tempfile
+
+full = {**base, "pr": 934, "head": "e751abc" + "0" * 33, "ci": "fail", "failing": ["host / test", "lint"],
+        "failing_jobs": [{"check": "host / test", "job": 7, "url": "https://github.com/x/actions/runs/1/job/7"}],
+        "greptile": {"score": 5, "commit": head, "current": True}, "unhandled": [{"why": "no reply"}] * 2}
+full["ready"], full["settled"] = gate.decide(full)
+
+
+class Events:
+    """A Listener stand-in: no process, no waiting; counts the waits watch() asks for."""
+    alive = True
+
+    def __init__(self):
+        self.waits = []
+
+    def wait(self, seconds):
+        self.waits.append(seconds)
+
+
+def watched(states, events=None, budget=3600):
+    """watch() over `states` (a dict, or an exception to raise), in a scratch folder: (exit code, output, events)."""
+    events = events or Events()
+    feed = iter(states)
+
+    def next_state(*_):
+        s = next(feed)
+        if isinstance(s, Exception):
+            raise s
+        return {**s}
+
+    logs = []
+    gate.state, gate.gh_text = next_state, lambda *a: logs.append(a) or "\n".join(f"line {i}" for i in range(500))
+    out, cwd = io.StringIO(), os.getcwd()
+    with tempfile.TemporaryDirectory() as scratch:
+        os.chdir(scratch)
+        try:
+            code = gate.watch(934, None, False, budget, events, "python3 tools/pr-gate.py 934 --watch", out)
+            saved = {p.name: p.read_bytes() for p in pathlib.Path(".codync").iterdir()}
+        finally:
+            os.chdir(cwd)
+    return code, out.getvalue(), events, logs, saved
+
+
+waiting = {**full, "ci": "pending", "failing": [], "running": [1], "greptile": {**full["greptile"], "current": False}}
+waiting["ready"], waiting["settled"] = gate.decide(waiting)
+failed = gate.subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502")
+code, out, events, logs, saved = watched([waiting, failed, waiting, full])
+assert code == 1 and out.count("\n") == 1, out
+assert out == ('GATE not_ready pr=934 head=e751abc ci=fail score=5/4 unhandled=2 '
+               'failing="host / test -> .codync/gate-934-job7.log; lint -> no log" details=.codync/gate-934.json\n'), out
+# Unsettled: the 5-minute re-check; after a failed call, the 30 s retry.
+assert events.waits == [gate.RECHECK, gate.POLL, gate.RECHECK], events.waits
+# The log tail is capped (60 lines, 4 KB) and only the failing job's log is read, once.
+assert logs == [("run", "view", "--repo", gate.REPO, "--job", "7", "--log-failed")]
+tail = saved["gate-934-job7.log"]
+assert len(tail) <= gate.TAIL_BYTES + 1 and tail.count(b"\n") <= gate.TAIL_LINES and tail.endswith(b"line 499\n")
+assert gate.json.loads(saved["gate-934.json"])["unhandled"] == full["unhandled"]
+assert gate.LOG_PREFIX.sub("", "host / test\tRun tests\t2026-12-13T07:31:52.7812474Z error[E0308]: x\nplain") == "error[E0308]: x\nplain"
+cleanup = "\n".join(["build"] * 100 + ["boom", "##[error]exit 1"] + ["cleanup"] * 100)
+assert gate.tail(cleanup).splitlines()[-6:] == ["##[error]exit 1"] + ["cleanup"] * 5 and "boom" in gate.tail(cleanup)
+assert len(gate.tail("x" * 10000)) == gate.TAIL_BYTES
+assert gate.tail("a\n" + "b" * 5000 + "\nlast" ) == "last"
+# The budget ends while unsettled: exit 2 with what it waits for and the exact command to run again.
+code, out, *_ = watched([waiting], budget=0)
+assert code == 2 and out == ('GATE waiting pr=934 head=e751abc ci=pending score=-/4 unhandled=2 waiting=ci,greptile '
+                             'details=.codync/gate-934.json rerun="python3 tools/pr-gate.py 934 --watch"\n'), out
+code, out, *_ = watched([failed], budget=0)
+assert code == 3 and out.startswith('GATE error pr=934 error="HTTP 502" ') and "rerun=" in out, out
+# A moved head and fork runs awaiting approval end the watch at once.
+code, out, events, *_ = watched([{**full, "head_moved": True, "settled": True}])
+assert code == 4 and out.startswith("GATE head_moved ") and events.waits == []
+code, out, *_ = watched([{**waiting, "awaiting_approval": [9]}])
+assert code == 5 and out.startswith("GATE awaiting_approval "), out
+# Quotes in a check name can't close the field.
+assert gate.quoted('a "b"\nc') == "\"a 'b' c\""
+
+# The event listener: an event cuts the wait short; a listener that can't run (the preview off) turns to polling.
+gate.SETTLE = 0
+heard = gate.Listener([sys.executable, "-c", "print('event', flush=True); import time; time.sleep(30)"])
+start = gate.time.monotonic()
+heard.wait(20)
+assert gate.time.monotonic() - start < 10 and heard.alive
+heard.stop()
+dead = gate.Listener([sys.executable, "-c", "raise SystemExit(1)"])
+dead.hit.wait(10)
+assert not dead.alive
+assert not gate.Listener(["/nonexistent/gh"]).alive
+code, _, events, *_ = watched([waiting, full], events=type("Off", (Events,), {"alive": False})())
+assert events.waits == [gate.POLL], events.waits
 print("ok")

@@ -196,7 +196,8 @@ after a week; a copy left behind never fails the review.
 
 Fork CI runs are approved only for the head that was security-checked, or for a commit we pushed on top of it:
 `pr-gate.py --approve-ci <sha>` pins the gate to that commit, approves its waiting runs, and exits 4 for any other
-head (exit codes: 0 ready, 1 settled but not ready, 2 not settled, 3 a GitHub call failed). Greptile reviews each
+head (exit codes: 0 ready, 1 settled but not ready, 2 not settled, 3 a GitHub call failed, 5 fork runs await an
+approval this call can't give); `--watch` waits for it ([waiting for CI](clean-code.md#waiting-for-ci)). Greptile reviews each
 push itself; `@greptileai review` is commented once, and only when the head is stable and every check has finished.
 Replies we drafted to reviewer findings on someone else's PR are posted only after the maintainer reads them, so until
 then the gate lists those findings in `unhandled` and the PR doesn't merge.

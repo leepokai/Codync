@@ -13,8 +13,14 @@
     },
     "github-copilot-cli": {
       "backend": "copilot",
-      "version": "1.0.114",
-      "mode": "auto"
+      "version": "1.0.126",
+      "mode": "auto",
+      "known": {
+        "stop-early": {
+          "reason": "copilot --acp sometimes holds a cancel written right after the prompt until the model's first answer has streamed out (1.0.125 and 1.0.126), so the host's kill ends the turn, a row of docs/upstream-agents/copilot.md",
+          "match": "s to end \\(the host's kill, not the agent\\)"
+        }
+      }
     },
     "pi-acp": {
       "backend": "pi",

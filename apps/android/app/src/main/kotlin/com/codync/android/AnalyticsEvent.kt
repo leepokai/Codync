@@ -68,6 +68,7 @@ internal sealed class AnalyticsEvent(val name: String) {
     data object ThreadRecallRecoveredAfterReconnect : AnalyticsEvent("thread_recall_recovered_after_reconnect")
     data object ThreadEditOutboxRestored : AnalyticsEvent("thread_edit_outbox_restored")
     data object ThreadEditSendRecoveredAfterReconnect : AnalyticsEvent("thread_edit_send_recovered_after_reconnect")
+    data object MovedThreadEditOpened : AnalyticsEvent("moved_thread_edit_opened")
     data object ThreadEditOlderHostSettledPendingSend : AnalyticsEvent("thread_edit_older_host_settled_pending_send")
     data object RestoredThreadDraftDeliveryBlocked : AnalyticsEvent("restored_thread_draft_delivery_blocked")
     data object ThreadResendAfterRemoval : AnalyticsEvent("thread_resend_after_removal")

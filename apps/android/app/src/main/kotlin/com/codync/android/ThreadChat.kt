@@ -215,7 +215,10 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             Modifier.onSizeChanged { headerHeight = it.height }.padding(top = top), showPlan = { planShown = PlanOpen(null) }, openThread = openThread)
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }
             .then(if (inDetails) Modifier else Modifier.imePadding().navigationBarsPadding())) {
-            if (movedEdits.isNotEmpty()) MovedThreadEditNotice { reviewingEdits = recovery }
+            if (movedEdits.isNotEmpty()) MovedThreadEditNotice {
+                reviewingEdits = recovery
+                Analytics.capture(AnalyticsEvent.MovedThreadEditOpened)
+            }
             ThreadFooter(bot, task, state, store, threadId, queued, online) { confirming = true }
         }
     }) {

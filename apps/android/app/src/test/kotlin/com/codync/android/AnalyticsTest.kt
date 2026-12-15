@@ -63,6 +63,8 @@ class AnalyticsTest {
         assertEquals("{}", json(AnalyticsEvent.ThreadEditOutboxRestored))
         assertEquals("thread_edit_send_recovered_after_reconnect", AnalyticsEvent.ThreadEditSendRecoveredAfterReconnect.name)
         assertEquals("{}", json(AnalyticsEvent.ThreadEditSendRecoveredAfterReconnect))
+        assertEquals("moved_thread_edit_opened", AnalyticsEvent.MovedThreadEditOpened.name)
+        assertEquals("{}", json(AnalyticsEvent.MovedThreadEditOpened))
         assertEquals("thread_edit_older_host_settled_pending_send", AnalyticsEvent.ThreadEditOlderHostSettledPendingSend.name)
         assertEquals("{}", json(AnalyticsEvent.ThreadEditOlderHostSettledPendingSend))
         assertEquals("restored_thread_draft_delivery_blocked", AnalyticsEvent.RestoredThreadDraftDeliveryBlocked.name)

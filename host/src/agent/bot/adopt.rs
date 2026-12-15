@@ -182,12 +182,21 @@ impl Actor {
     }
 
     async fn apply_buffered_live(&mut self, release: &mut Option<TurnRelease>, recovery: &mut ReplayRecovery) -> bool {
-        if self.turn.is_some() {
-            return false;
+        loop {
+            let buffered = self.conn.as_ref().map_or(0, |conn| conn.rx.len());
+            if self.turn.is_some() || buffered == 0 {
+                return false;
+            }
+            if self.apply_kept_frames(KeptFrames::BufferedLive(buffered), release, recovery).await {
+                return true;
+            }
+            // Frames can arrive while saving a reply, before releasing the link or asking for a report.
+            if self.runs_in_background()
+                || (release.is_none() && self.hub.runtime(&self.cfg.id).pending_report.is_none())
+            {
+                return false;
+            }
         }
-        // See what was already buffered before an idle release or queued command can replace the link.
-        let buffered = self.conn.as_ref().map_or(0, |conn| conn.rx.len());
-        self.apply_kept_frames(KeptFrames::BufferedLive(buffered), release, recovery).await
     }
 
     fn same_session_reply_starts(&self, inc: &Incoming) -> bool {
@@ -936,21 +945,29 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn two_buffered_live_replies_finish_in_order_before_a_queued_send() {
-        Box::pin(two_buffered_live_replies(Waiting::User)).await;
+        Box::pin(two_buffered_live_replies(Waiting::User, false)).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_live_reply_arriving_while_saving_another_is_kept() {
+        Box::pin(two_buffered_live_replies(Waiting::User, true)).await;
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn a_background_job_ending_after_buffered_live_replies_still_requests_its_report() {
-        Box::pin(two_buffered_live_replies(Waiting::None)).await;
+        Box::pin(two_buffered_live_replies(Waiting::None, false)).await;
     }
 
     #[cfg(unix)]
-    async fn two_buffered_live_replies(waiting: Waiting) {
+    async fn two_buffered_live_replies(waiting: Waiting, late: bool) {
         use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
         use crate::chat::calls::context::tests::{bot, hub};
         use crate::chat::messages;
         use codync_network::Access;
+        use std::future::{Future, poll_fn};
+        use std::task::Poll;
 
         crate::agent::init_runtime();
         let dir = std::env::temp_dir().join(format!("ca-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
@@ -970,30 +987,57 @@ mod tests {
 
         let socket = dir.join("a.sock");
         let listener = UnixListener::bind(&socket).unwrap();
-        let kept: Kept = serde_json::from_value(json!({
+        let mut kept: Kept = serde_json::from_value(json!({
             "socket": socket, "ack": 3, "session": SID, "backend": actor.cfg.backend, "command": "fixture",
             "init": {"agentCapabilities": {"loadSession": true},
                 "_meta": {"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}}}, "tools": {}, "sent": [],
         }))
         .unwrap();
+        if late {
+            kept.init.as_object_mut().unwrap().remove("_meta");
+        }
         let mut buffered = Vec::new();
         if message.is_none() {
             buffered.push(task_update(4, SID, "job", "async_task_spawned", "taskType", "workflow"));
         }
         buffered.extend(reply_frames(5, "first", "First live reply"));
-        buffered.extend(reply_frames(8, "second", "Second live reply"));
+        let second = reply_frames(8, "second", "Second live reply");
+        if !late {
+            buffered.extend(second.iter().cloned());
+        }
         if message.is_none() {
             buffered.push(task_update(11, SID, "job", "async_task_state_update", "state", "stopped"));
         }
         let buffered_len = buffered.len();
         let shim = tokio::spawn(buffered_live_shim(listener, [], buffered, None));
-        let Attached { acp, inbox, .. } = attach(&kept, None, "thread").await.unwrap();
+        let Attached { acp, mut inbox, .. } = attach(&kept, None, "thread").await.unwrap();
         tokio::time::timeout(Duration::from_secs(5), acp.request("test/barrier", json!({}))).await.unwrap().unwrap();
-        assert!(!acp.replaying(&inbox), "both replies came after ReplayEnd");
+        assert!(!acp.replaying(&inbox), "the live input follows ReplayEnd");
         assert_eq!(inbox.len(), buffered_len);
+        let sender = late.then(|| {
+            let (sender, delayed_inbox) = mpsc::unbounded_channel();
+            while let Ok(update) = inbox.try_recv() {
+                sender.send(update).unwrap();
+            }
+            inbox = delayed_inbox;
+            sender
+        });
         actor.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), &kept);
 
-        let recovery = tokio::time::timeout(Duration::from_secs(5), Box::pin(actor.apply_kept_replay())).await.unwrap();
+        let mut adoption = Box::pin(actor.apply_kept_replay());
+        if let Some(sender) = sender {
+            poll_fn(|cx| {
+                assert!(adoption.as_mut().poll(cx).is_pending(), "the first reply is checking for detached work");
+                Poll::Ready(())
+            })
+            .await;
+            assert_eq!(hub.runtime("thread").status, BotStatus::Working);
+            for frame in second {
+                let line: Value = serde_json::from_str(frame["line"].as_str().unwrap()).unwrap();
+                sender.send(Incoming::Update(Update::parse(&line["params"]))).unwrap();
+            }
+        }
+        let recovery = tokio::time::timeout(Duration::from_secs(5), adoption).await.unwrap();
         assert_final_replies(&hub, &["First live reply", "Second live reply"]);
         assert!(actor.turn.is_none());
         assert!(done_rx.try_recv().is_err(), "no reply was left to finish a second time");
@@ -1016,7 +1060,7 @@ mod tests {
             assert_eq!(thread_tasks(&hub)[0]["result"], "done", "the queued prompt reported for the task");
         } else {
             assert!(actor.conn.is_some(), "the background job's report still needs the kept session");
-            assert!(hub.runtime("thread").background.is_empty());
+            assert_eq!(hub.runtime("thread").background.len(), 0);
             assert_eq!(hub.runtime("thread").pending_report.unwrap().why, work::SettleWhy::BackgroundStopped);
             assert!(requests.try_recv().is_err(), "no prompt was requested inside the handoff");
             actor.tend_own_turn();

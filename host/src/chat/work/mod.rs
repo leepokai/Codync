@@ -528,9 +528,11 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome, turn: Option<
     let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return false };
     let (owner, thread) = (bot.to_owned(), cfg.id.clone());
     let next = move |hub: &Arc<Hub>| dispatch::after_thread(hub, &owner, &thread, turn.as_ref());
+    let recovering = replay_holds_dispatch(hub, &cfg.id);
     let left = matches!(outcome, Outcome::Waiting { .. });
     let mut goes_on = false;
     let mut settled = None;
+    let mut pending = None;
     let mut asked = None;
     let ended = tasks::change(hub, bot, |tasks| {
         goes_on = thread::unheard(&hub.store, &cfg.id);
@@ -556,19 +558,29 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome, turn: Option<
                 if task.settling.is_none()
                     // A run's result may be nothing (`(pass)`); reopened, it reports as the bot's own work does.
                     && (!task.source.is_routine() || sources::run_over(task))
-                    && report_text(task, text.clone()).is_none()
-                    && ask_for_report(hub, cfg, SettleWhy::NoText) =>
+                    && report_text(task, text.clone()).is_none() =>
             {
-                task.settling = Some(Settling::now(SettleWhy::NoText));
-                settled = Some(SettleWhy::NoText);
-                goes_on = true;
-                return Ok(None);
+                let why = SettleWhy::NoText;
+                if recovering {
+                    pending = Some(PendingReport::new(task, why, std::time::Instant::now(), false));
+                } else if ask_for_report(hub, cfg, why) {
+                    task.settling = Some(Settling::now(why));
+                    settled = Some(why);
+                }
+                if pending.is_some() || settled.is_some() {
+                    goes_on = true;
+                    return Ok(None);
+                }
             }
             _ => {}
         }
         asked = task.settling.map(|s| s.why);
         Ok(end_claimed(tasks, &cfg.id, outcome))
     });
+    let deferred = pending.is_some() && ended.is_ok();
+    if deferred {
+        hub.set_runtime(&cfg.id, |runtime| runtime.pending_report = pending);
+    }
     if let Some(why) = settled {
         settled_event(hub, cfg, why, "asked");
     }
@@ -596,8 +608,8 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome, turn: Option<
             next(hub);
         }
     }
-    // Its agent stays for the request it was just sent, as for the work it left running.
-    goes_on && (left || settled.is_some())
+    // Its agent stays for the report it owes, as for the work it left running.
+    goes_on && (left || settled.is_some() || deferred)
 }
 
 /// Thread `cfg`'s task still works, but nothing of it runs or waits any more (`why`): the host asks it for its report
@@ -1298,6 +1310,34 @@ mod tests {
         let failed = task();
         assert_eq!((failed.status, failed.failure), (Status::Failed, Some(Failure::NoReport)));
         assert!(failed.result.is_some_and(|r| r.contains(&said)));
+    }
+
+    #[tokio::test]
+    async fn a_later_recovered_reply_cancels_the_need_for_a_report() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).unwrap();
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&thread).unwrap();
+        put_working_for_test(&hub.store, "b1", &thread.id);
+        let mut requests = hub.attach_bot_for_test(&thread.id);
+        let replay = hold_replay_dispatch(&hub, &thread).unwrap();
+
+        assert!(finished(&hub, &thread, Outcome::Done(None), None));
+        assert!(requests.try_recv().is_err(), "a silent recovered turn must not queue a report");
+        let report = hub.runtime(&thread.id).pending_report.unwrap();
+        assert_eq!(report.why, SettleWhy::NoText);
+        let result = "Recovered the task result.".to_owned();
+        assert!(!finished(&hub, &thread, Outcome::Done(Some(result.clone())), None));
+        replay.resume();
+
+        assert!(settle_pending(&hub, &thread, &report));
+        let transcript = hub.store.history(&thread.id, i64::MAX, 10).unwrap();
+        assert!(
+            transcript.iter().all(|entry| entry.data["workReport"].is_null()),
+            "the ended task must not be asked for a report"
+        );
+        assert_eq!(tasks::load(&hub.store, "b1")[0].result, Some(result));
     }
 
     #[tokio::test]

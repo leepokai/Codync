@@ -3017,5 +3017,11 @@
   "Each device's own setting": "各スマートフォン・コンピュータの設定に従う",
   "No alerts on this computer": "このコンピュータでは通知を表示しない",
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "Codync を入れたスマートフォンにも同じ通知が届くため、初期設定はオフです。チャットを開いている間は表示しません。",
-  "Quiet updates": "サイレント更新"
+  "Quiet updates": "サイレント更新",
+  "Couldn't confirm the original message. Your draft was kept.": "元のメッセージの状態を確認できませんでした。下書きは保存されています。",
+  "Couldn't send the files. Your draft was kept.": "ファイルを送信できませんでした。下書きは保存されています。",
+  "Original message checked. Tap Send to send your edits.": "元のメッセージを確認しました。「送信」をタップすると編集内容を送信できます。",
+  "The original message was already sent. Your draft was kept.": "元のメッセージはすでに送信されていました。下書きは保存されています。",
+  "The original message was taken back again. Tap Send to send your edits.": "元のメッセージをもう一度キューから取り消しました。「送信」をタップすると編集内容を送信できます。",
+  "Couldn't confirm the original message. Your message was kept.": "元のメッセージの状態を確認できませんでした。メッセージは保存されています。"
 }

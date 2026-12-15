@@ -407,7 +407,7 @@ extension BotStore {
 
     private func blockRecalledWriteRetry() {
         captureAnalytics(.restoredThreadDraftDeliveryBlocked)
-        lastError = L10n.tr("Couldn't confirm the original message. Your failed message was kept.")
+        lastError = L10n.tr("Couldn't confirm the original message. Your message was kept.")
     }
 
     /// Whether this computer starts a thread the user asks for; false before hello or on older hosts.

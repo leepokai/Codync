@@ -3017,5 +3017,11 @@
   "Each device's own setting": "Настройка каждого устройства",
   "No alerts on this computer": "Без уведомлений на этом компьютере",
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "Телефон с Codync получает те же уведомления, поэтому изначально выключено. Пока чат открыт, ничего не всплывает.",
-  "Quiet updates": "Тихие обновления"
+  "Quiet updates": "Тихие обновления",
+  "Couldn't confirm the original message. Your draft was kept.": "Не удалось проверить исходное сообщение. Черновик сохранён.",
+  "Couldn't send the files. Your draft was kept.": "Не удалось отправить файлы. Черновик сохранён.",
+  "Original message checked. Tap Send to send your edits.": "Исходное сообщение проверено. Нажмите «Отправить», чтобы отправить изменения.",
+  "The original message was already sent. Your draft was kept.": "Исходное сообщение уже было отправлено. Черновик сохранён.",
+  "The original message was taken back again. Tap Send to send your edits.": "Исходное сообщение снова убрано из очереди. Нажмите «Отправить», чтобы отправить изменения.",
+  "Couldn't confirm the original message. Your message was kept.": "Не удалось проверить исходное сообщение. Ваше сообщение сохранено."
 }

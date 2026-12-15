@@ -3017,5 +3017,11 @@
   "Each device's own setting": "L’impostazione di ogni dispositivo",
   "No alerts on this computer": "Nessun avviso su questo computer",
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "Un telefono con Codync riceve gli stessi avvisi, quindi all’inizio è disattivato. Non appare nulla con la chat aperta.",
-  "Quiet updates": "Aggiornamenti silenziosi"
+  "Quiet updates": "Aggiornamenti silenziosi",
+  "Couldn't confirm the original message. Your draft was kept.": "Impossibile verificare il messaggio originale. La tua bozza è stata conservata.",
+  "Couldn't send the files. Your draft was kept.": "Impossibile inviare i file. La tua bozza è stata conservata.",
+  "Original message checked. Tap Send to send your edits.": "Il messaggio originale è stato verificato. Tocca Invia per inviare le modifiche.",
+  "The original message was already sent. Your draft was kept.": "Il messaggio originale era già stato inviato. La tua bozza è stata conservata.",
+  "The original message was taken back again. Tap Send to send your edits.": "Il messaggio originale è stato rimosso di nuovo dalla coda. Tocca Invia per inviare le modifiche.",
+  "Couldn't confirm the original message. Your message was kept.": "Impossibile verificare il messaggio originale. Il tuo messaggio è stato conservato."
 }

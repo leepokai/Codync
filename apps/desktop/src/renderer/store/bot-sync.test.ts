@@ -1445,7 +1445,7 @@ for (const timing of ['event first', 'reply first', 'catch-up'] as const) {
       if (method === 'send') return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
       if (method === 'recallQueued') return new Promise<RecallAnswer>((reply, reject) => recalls.push({ body, reply, reject }))
       return { ...hostHello, version: '2.59.1' }
-    })
+    }, `recalling-pending-send-${timing}`)
     await connect(130, 0)
     send(writableThread(threadId, 130))
     t.after(store.watchThread(threadId))
@@ -1466,9 +1466,10 @@ for (const timing of ['event first', 'reply first', 'catch-up'] as const) {
 
     const draft = 'More notes'
     const draftFile = { ...reportFile, id: 'draft-file' }
+    await store.draftFiles.ready
     store.composerDrafts.set(draftKey, draft)
     store.draftFiles.set(draftKey, [draftFile])
-    store.recallQueued(row!, { thread, draftKey })
+    assert.equal(store.recallQueued(row!, { thread, draftKey }), true, store.threadDraftStatus(draftKey))
     await nextTurn()
     assert.deepEqual(recalls[0]?.body, { ...thread, entryId: queued.id, via: 'button', draftMerged: true })
     const recalled: Entry = { ...queued, rev: 132, data: { ...queued.data, status: 'cancelled', removed: true, recalled: 1710000000000 } }

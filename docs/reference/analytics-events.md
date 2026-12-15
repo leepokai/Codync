@@ -110,6 +110,7 @@ host answers and sends it once the host is up.
 | `phone_connected` | host | A paired phone connects, at most once per phone per UTC day | `platform`, `route` (`direct`/`relay`: how that first connection of the day came in) |
 | `channel_handshake_failed` | host | A phone's or desktop app's encrypted channel `hello` got no `welcome`, at most once per device and reason per UTC day | `reason` (`unsupported_version`: an app from before the X-Wing handshake (2.58.1); `malformed`; `bad_signature`), `platform` |
 | `channel_version_refused` | host `track` (desktop), iOS, Android | A computer refused this app's encrypted channel for a version, so the app shows an update notice | `needs` (`host`: the computer is from before the X-Wing handshake; `app`: this app is below the computer's `minApp`) |
+| `window_fell_behind` | host `track` (desktop) | A change from a computer waited over 5 s before the window took it in, once per run and computer: the window can't keep up with its bots, or hung (a computer that went to sleep in between counts too) | `seconds` (how long that one waited) |
 | `push_trimmed` | host | A notification's sealed text was over its size budget (APNs/FCM 4 KiB with the X-Wing ciphertext), so part was left out | `cut` (`faces`, or `body` when it was still too long without them) |
 | `notifications_answered` | iOS, Android | The system notification prompt was answered | `granted`, `source` (`settings`/`widgets`/`automatic`) |
 | `notification_opened` | iOS, Android | A Codync notification was tapped | `kind` (`done`/`needs_input`/`failed`) |

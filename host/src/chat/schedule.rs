@@ -1172,7 +1172,7 @@ mod tests {
             f.hub.store.scheduled_due("b", i64::MAX).unwrap().iter().any(|row| row.id == e.id),
             "it is due before the rewind"
         );
-        let rewound = f.hub.store.rewind_entries("b", e.seq).unwrap();
+        let rewound = f.hub.store.rewind_entries("b", e.seq, e.turn).unwrap();
         assert!(rewound.iter().any(|row| row.id == e.id), "the rewind took this row");
         let row = f.hub.store.entry(&e.id).unwrap();
         assert_eq!(row.data["status"], "scheduled");
@@ -1490,7 +1490,11 @@ mod tests {
             .await
             .unwrap();
         let id = made["entry"]["id"].as_str().unwrap().to_owned();
-        let rewound = f.hub.store.rewind_entries("b", made["entry"]["seq"].as_i64().unwrap()).unwrap();
+        let rewound = f
+            .hub
+            .store
+            .rewind_entries("b", made["entry"]["seq"].as_i64().unwrap(), made["entry"]["turn"].as_i64().unwrap())
+            .unwrap();
         assert!(rewound.iter().any(|row| row.id == id), "the rewind took this row");
         let again = f
             .call(

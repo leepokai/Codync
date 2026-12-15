@@ -43,11 +43,16 @@ onFlowComplete:
     text: "Voice note, .*"
     point: "4%,50%"
     waitToSettleTimeoutMs: 300
-# Three minutes long, so the pause below lands mid-play: on the CI emulator each step that reads the screen of a playing
-# note takes 10-30 s, and a shorter note had ended by then, so the tap played it again and the clock ran on.
+# Loaded: its clock shows, from 0:00. Fetching the note from the computer takes a few seconds on the CI emulator.
 - extendedWaitUntil:
-    visible: "Voice note, 0:(0[1-9]|[1-5][0-9]) / 3:00.*"
-    timeout: 10000
+    visible: "Voice note, [0-9]:[0-5][0-9] / 3:00.*"
+    timeout: 30000
+# The clock runs past 0:00. Not a 10 s deadline: on the CI emulator each read of a playing note's screen takes about
+# 10 s, so a 10 s wait got one read, taken as it started (0:00); two reads can pass a minute, hence the 1:xx-2:xx.
+# Three minutes long, so the pause below still lands mid-play, as these slow reads add up.
+- extendedWaitUntil:
+    visible: "Voice note, (0:(0[1-9]|[1-5][0-9])|[12]:[0-5][0-9]) / 3:00.*"
+    timeout: 30000
 - tapOn:
     text: "Voice note, .*"
     point: "4%,50%"

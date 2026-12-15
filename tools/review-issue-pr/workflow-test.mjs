@@ -1,6 +1,6 @@
 // Self-check for the review-issue-pr workflow's routing, with canned agent results: node tools/review-issue-pr/workflow-test.mjs
 import { readFileSync } from 'node:fs'
-import { planItem } from './plan.mjs'
+import { parseItems, planItem } from './plan.mjs'
 
 const src = readFileSync(new URL('../../.claude/workflows/review-issue-pr.js', import.meta.url), 'utf8')
   .replace('export const meta', 'const meta')
@@ -8,7 +8,10 @@ const AsyncFunction = (async () => {}).constructor
 const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', 'workflow', src)
 
 // Runs the workflow; each agent label gets the answer of the longest key it starts with (a function sees the prompt).
-const run = async (args, answers) => {
+const run = async (args, given) => {
+  // Unless a case answers for the planner itself, it answers: a standard tier that leaves what steers agents alone.
+  const planned = parseItems(typeof args === 'string' ? args : args.items).map((it) => ({ ...it, tier: 'standard', afterCodeChangeAtLeast: 'standard', steersAgents: false, reasons: [] }))
+  const answers = { plan: { items: planned }, ...given }
   const calls = []
   const prompts = {}
   const models = {}
@@ -38,19 +41,26 @@ const feature = { ...bug, kind: 'feature', excessive_reasons: ['feature'] }
 const real = { problem: 'real', evidence: 'e', test: 't', test_proves: false, greptile_ok: false, blocked: 'none', worktree: '/w', branch: 'pr-1' }
 const done = { pr: { merged: true }, blocked: null, next: 'merged' }
 const pr = { 'security:': clean, 'judge:': bug, 'confirm:': real, afterCodeChange: done, 'shortcut:': { status: 'merged', detail: '' } }
-const agents = ['plan', 'baseline', 'security:', 'judge:', 'confirm:', 'shortcut:']
+const agents = ['plan', 'baseline', 'security:', 'judge:', 'confirm:', 'shortcut:', 'vm-copy:']
 
 // A routine bug-fix PR without a test that proves it goes to after-code-change, which pushes to its branch and merges it.
 let x = await run('pr 1', pr)
 check(x.outcome === 'merged' && !x.ran('shortcut:'), `bug-fix PR merges through after-code-change: ${x.outcome}`)
 let passedTo = x.passed['after-code-change']
-check(passedTo.ship === undefined && passedTo.pr.number === 1 && passedTo.pr.head === head && passedTo.pr.headRef === 'fix/x', `after-code-change ships the author's branch from the checked head: ${JSON.stringify(passedTo.pr)}`)
+check(passedTo.ship === undefined && passedTo.externalPr.number === 1 && passedTo.externalPr.head === head && passedTo.externalPr.headRef === 'fix/x', `after-code-change ships the author's branch from the checked head: ${JSON.stringify(passedTo.externalPr)}`)
 check(passedTo.atLeast === 'standard' && !passedTo.tier, `other people's changes get at least the standard tier: ${passedTo.atLeast}`)
 check(x.results[0].drafts[0].text === 'thanks', 'the judge drafted the thank-you')
 check(passedTo.walk === true, 'after-code-change walks the reproduction even where no app test covers the diff (a TUI-only fix)')
 x = await run('pr 1', { ...pr, afterCodeChange: { ...done, pr: { merged: true, fixes: [{ replies: [{ thread: 'T1', text: 'fixed in abc' }] }] } } })
 check(x.results[0].drafts.some((d) => d.text === 'fixed in abc' && d.as.includes('T1')), `gate-fix replies to Greptile come back as drafts: ${JSON.stringify(x.results[0].drafts)}`)
 check(x.calls.every((c) => c.startsWith('workflow:') || agents.some((a) => c.startsWith(a))), `no fix, ship or draft agent: ${x.calls}`)
+// Its review over, the outside PR's copy in the codync-untrusted VM is deleted, by the name its worktree gives it.
+check(x.ran('vm-copy:pr#1') && x.prompts['vm-copy:pr#1'].includes('untrusted-vm.py remove pr-1`') && x.prompts['vm-copy:pr#1'].includes('3 included'), `the merged PR's VM copy is removed: ${x.calls}`)
+check(x.results[0].vmCopy.startsWith('left in the VM'), `a cleanup that didn't report is surfaced, not swallowed: ${x.results[0].vmCopy}`)
+x = await run('pr 1', { ...pr, 'vm-copy:': { removed: true, output: 'deleted' } })
+check(x.results[0].vmCopy === 'removed', `a removed copy is reported: ${x.results[0].vmCopy}`)
+x = await run('pr 1', { ...pr, 'vm-copy:': () => { throw new Error('VM is gone') } })
+check(x.outcome === 'merged' && x.results[0].vmCopy.includes('VM is gone'), `a failed cleanup keeps the review's outcome and names the failure: ${x.results[0].vmCopy}`)
 
 // The shortcut: every condition met merges the PR as it is, with no reviewer and no app.
 const proven = { ...pr, 'confirm:': { ...real, test_proves: true } }
@@ -68,7 +78,7 @@ for (const [what, args, change] of [
   ['security concerns', 'pr 1', { 'security:': concerns }],
   ['a sensitive path', 'pr 1', full],
   ['no test that proves it', 'pr 1', { 'confirm:': real }],
-  ['no plan', 'pr 1', { plan: null }],
+  ['no plan, approved', { items: 'pr 1', approved: [1] }, { plan: null }],
   ['a rule break', 'pr 1', { 'judge:': { ...bug, deviations: deviation } }],
   ['a defect in the approach', 'pr 1', { 'judge:': { ...bug, approach: 'needs_changes' } }],
   ['full e2e asked', { items: 'pr 1', e2e: 'full' }, {}],
@@ -77,6 +87,18 @@ for (const [what, args, change] of [
   x = await run(args, { ...short, ...change })
   check(!x.ran('shortcut:') && x.ran('workflow:'), `${what}: no shortcut, after-code-change: ${x.calls}`)
 }
+// An outside PR that changes what steers agents or reviewers waits for the maintainer, even a routine bug fix.
+const steering = { plan: { items: [planItem('pr', 1, { state: 'OPEN', isDraft: false, headRefOid: head, files: [{ path: '.greptile/config.json', additions: 1 }, { path: 'host/src/chat/a_tests.rs', additions: 2 }] })] } }
+for (const [what, change] of [['review settings', steering], ['no plan, so unknown', { plan: null }]]) {
+  x = await run('pr 1', { ...short, ...change })
+  check(x.outcome === 'ask' && !x.ran('confirm:') && !x.ran('workflow:'), `${what}: waits for the maintainer: ${x.outcome} ${x.calls}`)
+}
+x = await run('pr 1', { ...short, ...steering, 'security:': { ...clean, scan: [{ tool: 'gitleaks', where: 'a.ts:3', level: 'high', real: true, why: 'an AWS key' }] } })
+check(x.outcome === 'ask' && x.results[0].why.includes('gitleaks a.ts:3') && x.results[0].why.includes('steers agents'), `one ask names both holds: ${x.results[0].why}`)
+x = await run({ items: 'pr 1', approved: [1] }, { ...short, ...steering })
+check(x.outcome === 'merged' && x.ran('workflow:') && !x.ran('shortcut:'), `approved review settings go on without the shortcut: ${x.calls}`)
+x = await run('pr 1', { ...short, ...steering, 'security:': { ...clean, facts: { ...facts, external: false } } })
+check(x.outcome === 'merged', `the maintainer's own PR is not held: ${x.outcome}`)
 // The security scan: a high finding the lens judged real holds even a bug fix for the maintainer; a false positive or a
 // warning doesn't. Once approved, the finding goes on after-code-change's must-check list.
 const scanned = (level, real) => ({ ...clean, scan: [{ tool: 'gitleaks', where: 'a.ts:3', level, real, why: 'an AWS key' }] })
@@ -128,9 +150,10 @@ x = await run('pr 7', { ...pr, 'confirm:': { ...real, blocked: 'head_moved' } })
 check(x.outcome === 'unfinished' && !x.results[0].drafts, `head moved: ${x.outcome}`)
 x = await run('pr 16', { ...pr, 'confirm:': { ...real, blocked: 'leftover_work', detail: 'uncommitted fixes' } })
 check(x.outcome === 'unfinished' && x.results[0].why === 'uncommitted fixes', `leftover work is kept: ${x.outcome}`)
+check(!x.ran('vm-copy:'), 'an unfinished review keeps its VM copy for the rerun')
 x = await run('pr 17', { ...pr, 'confirm:': { ...real, blocked: 'conflict' } })
 check(x.outcome === 'changes' && x.results[0].drafts[0].as === 'request_changes', `dev conflict asks for changes: ${x.outcome}`)
-x = await run('pr 18', { ...short, 'confirm:': { ...real, problem: 'not_reproduced', reply: 'could not see it' } })
+x = await run('pr 1', { ...short, 'confirm:': { ...real, problem: 'not_reproduced', reply: 'could not see it' } })
 check(x.outcome === 'reply' && x.results[0].drafts[0].text === 'could not see it' && !x.ran('shortcut:') && !x.ran('workflow:'), `not seen on dev: stop and reply: ${x.outcome}`)
 x = await run('pr 18', { ...pr, 'judge:': { ...bug, approach: 'wrong' } })
 check(x.outcome === 'changes' && !x.ran('workflow:'), `a wrong approach goes back: ${x.outcome}`)
@@ -213,7 +236,7 @@ x = await run('pr 44', { ...pr, ...planOf(tier(44, 'lite', { headRefOid: 'c'.rep
 check(x.outcome === 'stop' && !x.ran('judge:') && x.results[0].why.includes('planned'), `head moved after planning stops: ${x.outcome}`)
 x = await run('pr 45, issue 46', { ...pr, ...planOf(planItem('pr', 45, { state: 'MERGED' }), planItem('issue', 46, { state: 'CLOSED' })) })
 check(x.outcome === 'skip,skip' && !x.ran('security:') && !x.ran('baseline'), `closed items are skipped before anything runs: ${x.calls}`)
-x = await run('pr 47', { ...pr, plan: null })
+x = await run({ items: 'pr 47', approved: [47] }, { ...pr, plan: null })
 check(x.outcome === 'merged' && x.ran('security:code') && x.passed['after-code-change'].atLeast === 'standard', 'no plan: the standard tier')
 
 // Early exit: already fixed, superseded or obsolete closes with a comment, no worktree.
@@ -248,11 +271,13 @@ check(!/`python3 tools\//.test(x.prompts['confirm:pr#60']) && x.prompts['confirm
 check(!x.prompts['confirm:pr#60'].includes('--is-ancestor'), 'only an approved rerun continues an earlier worktree')
 x = await run('pr 61', { ...pr, 'security:': { ...clean, facts: { ...facts, external: false } } })
 check(x.passed['after-code-change'].untrusted === undefined && !x.prompts['confirm:pr#61'].includes('untrusted-vm.py') && x.results[0].ranOn.startsWith('our own'), 'our own PR keeps the local flow')
+check(!x.ran('vm-copy:'), 'our own PR has no VM copy to remove')
 x = await run('pr 62', { ...pr, 'security:': { ...clean, facts: { ...facts, external: undefined } } })
 check(x.passed['after-code-change'].untrusted === true, 'an author nobody named counts as outside')
 x = await run({ items: 'pr 63', runOnMac: [{ number: 63, head }] }, pr)
 check(x.passed['after-code-change'].untrusted === undefined && !x.prompts['confirm:pr#63'].includes('untrusted-vm.py') && x.results[0].ranOn.includes('approved by the maintainer'), 'an approved outside PR runs on this Mac, and the report says the maintainer approved')
 check(x.prompts['confirm:pr#63'].includes(`merge-base --is-ancestor ${head} HEAD`), 'an approved rerun continues the earlier VM review\'s worktree instead of stopping on it as leftover work')
+check(x.ran('vm-copy:pr#63'), 'a PR approved for this Mac still drops the VM copy its first review made')
 // The approval is for the head the maintainer read: a commit pushed after it runs in the VM again.
 x = await run({ items: 'pr 66', runOnMac: [{ number: 66, head: 'b'.repeat(40) }] }, pr)
 check(x.passed['after-code-change'].untrusted === true && x.prompts['confirm:pr#66'].includes('untrusted-vm.py run') && x.results[0].ranOn.includes('VM'), `an approval of another head doesn't cover this one: ${x.results[0].ranOn}`)

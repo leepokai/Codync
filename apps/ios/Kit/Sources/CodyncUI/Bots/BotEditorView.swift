@@ -111,7 +111,7 @@ struct BotSettingsForm: View {
                          onAgentChange: { draft.setAgent($0) },
                          command: $draft.command,
                          installHint: model.hello?.backends.first { $0.id == draft.backend && !$0.available }?.installHint,
-                         restLine: bot?.rest(of: draft.login).map { L10n.tr($0.line) }, mode: $draft.mode,
+                         restLine: bot?.rest(of: draft.login).map { L10n.tr($0.line) }, mode: $draft.mode, botId: bot?.id,
                          compaction: compaction)
     }
 

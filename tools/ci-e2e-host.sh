@@ -17,8 +17,10 @@ mkdir -p "$HOME/.agents/skills/ci-brought"
 printf -- '---\nname: ci-brought\ndescription: A skill the agents bring by default\n---\n' > "$HOME/.agents/skills/ci-brought/SKILL.md"
 # An agent's install (`npm install -g`) fails at once, with no global folder to write to, so agent-install.yaml sees it
 # fail and nothing is installed; npx (connectors) still fetches.
+# CODYNC_SCREEN_HELPER_UNVERIFIED: remote-screen.yaml connects the unsigned stand-in screen helper (host/src/screen/peer.rs).
 npm_config_prefix=/nonexistent/codync-ci \
 CODYNC_HOME="$home" CODYNC_VAULT=folder CODYNC_CLOUD=off CODYNC_PATH_FIRST="$root/host/tests/fixtures/bin" \
+    CODYNC_SCREEN_HELPER_UNVERIFIED=1 \
     CODYNC_NET_PROBE="127.0.0.1:$port" CODYNC_DEFAULT_LOGIN_USAGE=off \
     nohup "$root/host/target/debug/codync-host" serve --port "$port" > "$home/host.log" 2>&1 &
 for _ in $(seq 1 60); do
@@ -27,7 +29,7 @@ for _ in $(seq 1 60); do
         printf '{"port":%s,"worktree":"%s"}\n' "$port" "$root" > "$home/sandbox.json"
         exit 0
     fi
-    sleep 1
+    sleep 1 # sleep-ok: the poll interval of this loop, which exits the moment /health answers.
 done
 cat "$home/host.log"
 exit 1

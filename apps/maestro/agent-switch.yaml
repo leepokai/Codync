@@ -29,6 +29,10 @@ onFlowComplete:
     commands:
       - launchApp:
           appId: com.pokai.Codync.android.dev
+# A slow CI runner lists the bots only well after launch.
+- extendedWaitUntil:
+    visible: ${output.bot.name}
+    timeout: 60000
 - tapOn: ${output.bot.name}
 - extendedWaitUntil:
     visible: ".*Context handoff pending.*"
@@ -46,5 +50,5 @@ onFlowComplete:
 - tapOn: ".*Context handed off.*"
 - extendedWaitUntil:
     visible: ${output.carried}
-    timeout: 5000
+    timeout: 10000
 - takeScreenshot: agent-switch-handed-off

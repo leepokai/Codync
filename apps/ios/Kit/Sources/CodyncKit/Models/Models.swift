@@ -427,6 +427,9 @@ public struct Hello: Codable, Sendable {
     /// The user may rename their threads (`renameWork`), and a thread's work row carries how full its context is.
     /// Missing on older hosts.
     public var renameThreads: Bool?
+    /// A routine's run takes messages like any thread (`talk` false only before its thread is there). Missing on
+    /// older hosts, whose runs take none.
+    public var routineRunsTalk: Bool?
     /// How many days after a thread last finished the computer deletes it, 0 never (`setThreadKeepDays`). Missing on
     /// older hosts, which don't list older threads (`olderThreads`) either.
     public var threadKeepDays: Int?
@@ -675,6 +678,16 @@ public struct BotDraft: Codable, Hashable, Sendable {
         guard var list = projects, let index = list.firstIndex(of: path) else { return }
         list.insert(list.remove(at: index), at: 0)
         projects = list
+    }
+
+    /// What an autosave sends for this draft, made from `loaded` (the bot as the form took it), when the host has
+    /// `saved` now: the draft's own edits on top of `saved`, or nil when nothing was edited here or `saved` has them
+    /// already. An unedited draft is never written back: a form that opened before the bot's agent changed would
+    /// otherwise put the old agent back (the `tasks` flow on CI, run 49073282365).
+    public func edits(from loaded: BotDraft, onto saved: BotDraft) -> BotDraft? {
+        guard self != loaded else { return nil }
+        let merged = rebased(from: loaded, onto: saved)
+        return merged == saved ? nil : merged
     }
 
     /// This draft with each field it hasn't changed from `base` (the bot as the form loaded it) taken from `fresh`

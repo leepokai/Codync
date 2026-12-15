@@ -77,6 +77,19 @@ impl Policy {
         self
     }
 
+    /// Whether the tree may read `path` (symlinks resolved), by the most specific of `readable`, `writable` and
+    /// `hidden` that holds it; for a trusted program outside acting on a path the tree named.
+    pub fn reads(&self, path: &Path) -> bool {
+        let Ok(path) = resolve(path) else { return false };
+        let Ok(policy) = self.resolved() else { return false };
+        let open = policy.readable.iter().chain(&policy.writable).map(|p| (p, true));
+        let rules = open.chain(policy.hidden.iter().map(|p| (p, false)));
+        rules
+            .filter(|(rule, _)| path.starts_with(rule))
+            .max_by_key(|(rule, _)| rule.components().count())
+            .is_none_or(|(_, readable)| readable)
+    }
+
     /// The policy with every path absolute and symlinks resolved, as the kernel sees them
     /// (`/tmp` is `/private/tmp` on macOS). A path that doesn't exist yet keeps its missing tail.
     pub(crate) fn resolved(&self) -> Result<Self, crate::Error> {
@@ -92,10 +105,13 @@ impl Policy {
     }
 }
 
-/// The per-user temporary folders every process expects to write: `$TMPDIR`, `/tmp`, and on macOS the user's
-/// `/var/folders/…` parent (it holds the user's cache folder `C` next to `T`).
+/// The per-user temporary folders every process expects to write: `$TMPDIR` (`%TEMP%` on Windows), `/tmp`, and on
+/// macOS the user's `/var/folders/…` parent (it holds the user's cache folder `C` next to `T`).
 pub fn temp_folders() -> Vec<PathBuf> {
-    let mut folders = vec![std::env::temp_dir(), PathBuf::from("/tmp")];
+    let mut folders = vec![std::env::temp_dir()];
+    if cfg!(unix) {
+        folders.push(PathBuf::from("/tmp"));
+    }
     if cfg!(target_os = "macos")
         && let Ok(temp) = std::env::temp_dir().canonicalize()
         && temp.starts_with("/private/var/folders")
@@ -118,7 +134,7 @@ pub(crate) fn resolve(path: &Path) -> Result<PathBuf, crate::Error> {
     let mut missing = Vec::new();
     loop {
         if let Ok(real) = existing.canonicalize() {
-            let mut out = real;
+            let mut out = plain(real);
             out.extend(missing.iter().rev());
             return Ok(out);
         }
@@ -128,6 +144,25 @@ pub(crate) fn resolve(path: &Path) -> Result<PathBuf, crate::Error> {
             return Ok(path.to_path_buf());
         }
     }
+}
+
+/// Windows' `canonicalize` answers with a verbatim `\\?\` path; the rules use the plain spelling every program
+/// opens (`C:\…`, `\\server\share\…`).
+#[cfg(windows)]
+fn plain(path: PathBuf) -> PathBuf {
+    let Some(text) = path.to_str() else { return path };
+    if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{unc}"));
+    }
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
+#[cfg(not(windows))]
+fn plain(path: PathBuf) -> PathBuf {
+    path
 }
 
 fn dedup(mut paths: Vec<PathBuf>) -> Vec<PathBuf> {
@@ -142,9 +177,28 @@ mod tests {
 
     #[test]
     fn resolving_a_missing_path_keeps_its_tail_under_the_real_parent() {
-        let tmp = std::env::temp_dir().canonicalize().unwrap();
+        let tmp = plain(std::env::temp_dir().canonicalize().unwrap());
         let missing = std::env::temp_dir().join("codync-sandbox-missing-a/b/settings.json");
         assert_eq!(resolve(&missing).unwrap(), tmp.join("codync-sandbox-missing-a/b/settings.json"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn verbatim_paths_become_plain() {
+        assert_eq!(plain(PathBuf::from(r"\\?\C:\Users\me")), PathBuf::from(r"C:\Users\me"));
+        assert_eq!(plain(PathBuf::from(r"\\?\UNC\server\share\a")), PathBuf::from(r"\\server\share\a"));
+        assert_eq!(plain(PathBuf::from(r"\\?\Volume{x}\a")), PathBuf::from(r"\\?\Volume{x}\a"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_most_specific_rule_says_what_reads() {
+        let policy = Policy::default().hide("/codync-x").reveal("/codync-x/node").write("/codync-x/bots/a");
+        assert!(!policy.reads(Path::new("/codync-x/token")));
+        assert!(policy.reads(Path::new("/codync-x/node/bin/node")));
+        assert!(policy.reads(Path::new("/codync-x/bots/a/notes.md")));
+        assert!(policy.reads(Path::new("/usr/bin/true")));
+        assert!(!policy.reads(Path::new("relative")));
     }
 
     #[test]
@@ -155,7 +209,8 @@ mod tests {
     #[test]
     fn read_only_writes_only_temp_folders() {
         let policy = Policy::read_only();
-        assert!(policy.writable.contains(&PathBuf::from("/tmp")));
+        assert!(policy.writable.contains(&std::env::temp_dir()));
+        assert_eq!(policy.writable.contains(&PathBuf::from("/tmp")), cfg!(unix));
         assert!(policy.locked.is_empty() && policy.hidden.is_empty());
     }
 }

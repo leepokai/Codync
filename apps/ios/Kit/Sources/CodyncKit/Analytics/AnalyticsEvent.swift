@@ -70,11 +70,18 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// A hidden bot was shown in the Bots list again, from its row's menu in the Hidden section.
     case botUnhidden(UnhideSource)
     /// The message box took a command out whole: Backspace at the end of its capsule (a skill's, or any command leading the
-    /// box). Where it stood; never which command.
-    case skillChipRemoved(ChipPlace)
+    /// box). Where it stood, and whether the field reported one character gone or several at once (two quick
+    /// Backspaces, which once broke the capsule into text); never which command.
+    case skillChipRemoved(ChipPlace, ChipDeletion)
     /// A sent message starting with a `/command` found no bot to read its commands from, so its bubble drew them as text
     /// (once a thread's: its entry carries the thread's id). Where the bubble was; never the text.
     case commandBubbleUnresolved(BubblePlace)
+    /// The bot of the open chat was deleted elsewhere (another device, the computer): the chat closes instead of
+    /// staying on as an empty page.
+    case openChatBotDeleted
+    /// The bot details sheet showed nothing: its scroll sat past the end of the page on screen (a short page picked
+    /// while a long one was scrolled far down).
+    case detailsPageOutOfView
     case linkOpened(Link)
     case voiceCallStarted(VoiceEngine)
     /// How one engine of a call fared, when it's replaced or the call ends: milliseconds until it was ready (nil:
@@ -104,6 +111,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case devServerAction(DevServerUse)
     /// A voice note started from its beginning, or which step broke (`nil`: it played); never which note.
     case voiceNotePlayed(VoiceNoteFailure?)
+    /// A shared PDF or text file shown in the app, or why it couldn't be (`nil`: it opened); never which file.
+    case filePreviewOpened(SharedFile.Preview, PreviewFailure?)
     /// Find in a conversation opened.
     case conversationFindOpened
     /// A search in the find bar settled: whether it found anything, never the text.
@@ -118,6 +127,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case routineNoticeOpened(count: Int)
     /// Settings › Chat › Show routine runs was switched on this device.
     case routineRunsShown(on: Bool)
+    /// A bot's fallbacks (or its threads') were put in another order in its settings form: dragged, or with VoiceOver.
+    case fallbackReordered(via: ReorderVia)
     /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
     case needsYouOpened(NeedsYouTarget)
     /// A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat.
@@ -128,6 +139,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// plan), and whether it opened over the thread the link is on, so Back returns there (Android opened it in that
     /// thread's place until 2.58.1).
     case planLinkOpened(PlanLink, stacked: Bool)
+    /// A Plan item (+ → Plan, or `/plan` in the list) chosen where the bot's chat opens no plan thread: why (the host's
+    /// `planUnavailable.reason`) and where. The host's own `plan_unavailable` counts its refusals (`at`: open, turn, switch).
+    case planUnavailable(reason: String, at: PlanUnavailableAt)
     /// A tap on a computer's heading in the bot list: what it did (fold its bots, or open its Workflows or Extensions).
     case computerHeadingTapped(ComputerHeadingTarget)
     /// The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not.
@@ -142,6 +156,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
 
     public enum Notifications: String, Sendable { case allowed, denied, notAsked = "not_asked" }
     public enum OnboardingStep: String, Sendable { case welcome, choose, install, scan, cloud }
+    public enum ReorderVia: String, Sendable { case drag, accessibility }
     public enum OnboardingVia: String, Sendable { case paired, account, cloud, skipped }
     public enum SignInProvider: String, Sendable { case apple, google, github }
     public enum SignInFailure: String, Sendable { case cancelled, verification, error }
@@ -178,6 +193,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     }
     /// Where a command capsule stood in the message box: leading it, or later in the text.
     public enum ChipPlace: String, Sendable { case start, text }
+    /// How many characters the field reported gone in the edit that took a capsule out.
+    public enum ChipDeletion: String, Sendable { case one, several }
     public enum BubblePlace: String, Sendable { case chat, thread }
     public enum ListOption: String, Sendable { case folder, bot, computer, status, activity }
     public enum Link: String, Sendable {
@@ -212,6 +229,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum PasteFailure: String, Sendable { case unreadable, tooLarge = "too_large" }
     public enum DevServerUse: String, Sendable { case open, copy }
     public enum VoiceNoteFailure: String, Sendable { case load, playback }
+    /// `load`: the file didn't arrive whole; `content`: damaged, locked or not UTF-8.
+    public enum PreviewFailure: String, Sendable { case load, content }
     /// One share: how it ended, how many files went, whether it had text, and whether its bot came from Recent.
     /// Codable: the share extension can't send analytics, so it leaves this for the app (`Analytics.queueShare`).
     public struct ShareSent: Codable, Equatable, Sendable {
@@ -234,6 +253,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum ComputerHeadingTarget: String, Sendable { case fold, workflows, extensions, reconnect }
     public enum OutsideThread: String, Sendable { case thread, reply }
     public enum PlanLink: String, Sendable { case working, plan }
+    /// `menu`: the + menu's Plan; `command`: `/plan` picked from the list, or sent bare.
+    public enum PlanUnavailableAt: String, Sendable { case menu, command }
     public enum NeedsYouTarget: String, Sendable { case thread, card, noCard = "no_card" }
     public enum UnhideSource: String, Sendable { case list }
     public enum VoiceEngine: String, Sendable { case onDevice = "on_device", openai, gemini, cloud }
@@ -402,6 +423,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .botUnhidden: "bot_unhidden"
         case .skillChipRemoved: "skill_chip_removed"
         case .commandBubbleUnresolved: "command_bubble_unresolved"
+        case .openChatBotDeleted: "open_chat_bot_deleted"
+        case .detailsPageOutOfView: "details_page_out_of_view"
         case .linkOpened: "link_opened"
         case .voiceCallStarted: "voice_call_started"
         case .voiceCallQuality: "voice_call_quality"
@@ -417,6 +440,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .whatsNewShown: "whats_new_shown"
         case .devServerAction: "dev_server_action"
         case .voiceNotePlayed: "voice_note_played"
+        case .filePreviewOpened: "file_preview_opened"
         case .conversationFindOpened: "conversation_find_opened"
         case .conversationFindSearched: "conversation_find_searched"
         case .quoteOpened: "quote_opened"
@@ -424,10 +448,12 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .groupTaskOpened: "group_task_opened"
         case .routineNoticeOpened: "routine_notice_opened"
         case .routineRunsShown: "routine_runs_shown"
+        case .fallbackReordered: "fallback_reordered"
         case .needsYouOpened: "needs_you_opened"
         case .outsideThreadOpened: "outside_thread_opened"
         case .planLinkOpened: "plan_link_opened"
         case .planViewed: "plan_viewed"
+        case .planUnavailable: "plan_unavailable"
         case .computerHeadingTapped: "computer_heading_tapped"
         case .memoryBothOnAnswered: "memory_both_on_answered"
         case .shareSent: "share_sent"
@@ -448,7 +474,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .signInStarted(provider), let .signedIn(provider): return ["provider": .string(provider.rawValue)]
         case let .signInFailed(provider, reason): return ["provider": .string(provider.rawValue), "reason": .string(reason.rawValue)]
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
-             .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .conversationFindOpened: return [:]
+             .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .conversationFindOpened, .openChatBotDeleted,
+             .detailsPageOutOfView: return [:]
         case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found),
              let .conversationOpened(found): return ["found": .bool(found)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
@@ -456,8 +483,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .needsYouOpened(target): return ["target": .string(target.rawValue)]
         case let .planViewed(version): return ["version": .int(version)]
+        case let .planUnavailable(reason, at): return ["reason": .string(reason), "at": .string(at.rawValue)]
         case let .routineNoticeOpened(count): return ["count": .int(count)]
         case let .routineRunsShown(on): return ["on": .bool(on)]
+        case let .fallbackReordered(via): return ["via": .string(via.rawValue)]
         case let .planLinkOpened(to, stacked): return ["to": .string(to.rawValue), "stacked": .bool(stacked)]
         case let .addToAccountFailed(reason): return ["reason": .string(reason.rawValue)]
         case let .imagePreviewAction(action, from, outcome):
@@ -504,7 +533,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .threadListMovedOnOpen(cause): return ["cause": .string(cause.rawValue)]
         case let .hiddenSectionToggled(open): return ["open": .bool(open)]
         case let .botUnhidden(source): return ["source": .string(source.rawValue)]
-        case let .skillChipRemoved(place): return ["place": .string(place.rawValue)]
+        case let .skillChipRemoved(place, deleted): return ["place": .string(place.rawValue), "deleted": .string(deleted.rawValue)]
         case let .commandBubbleUnresolved(place): return ["where": .string(place.rawValue)]
         case let .linkOpened(link): return ["link": .string(link.rawValue)]
         case let .voiceCallStarted(engine): return ["engine": .string(engine.rawValue)]
@@ -521,6 +550,11 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .voiceNotePlayed(failure):
             guard let failure else { return ["outcome": .string("played")] }
             return ["outcome": .string("failed"), "error": .string(failure.rawValue)]
+        case let .filePreviewOpened(kind, failure):
+            var p: [String: Analytics.Value] = ["kind": .string(kind.rawValue),
+                                                "outcome": .string(failure == nil ? "opened" : "failed")]
+            p["error"] = failure.map { .string($0.rawValue) }
+            return p
         case let .screenViewed(screen), let .remoteScreenPaused(screen): return ["screen": .string(screen.rawValue)]
         case let .draftFilesRestoreFailed(files): return ["files": .int(files)]
         case let .composerFilesPasted(from, files, failure):

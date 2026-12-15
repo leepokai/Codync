@@ -106,6 +106,9 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             } else {
                 p.insert("agent".into(), b["backend"].clone());
                 p.insert("model".into(), b["model"].clone());
+                if codync_agent::turbo::is_mode(b["backend"].as_str().unwrap_or_default(), b["mode"].as_str()) {
+                    p.insert("turbo".into(), true.into());
+                }
             }
             Event::BotCreated
         }
@@ -273,6 +276,9 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         "connectorSignIn" => Event::ConnectorSigninStarted,
         // Asked before every message a remote connector's bridge sends: an event only when the sign-in ended (`failed`).
         "connectorTarget" => Event::ConnectorSignInEnded,
+        "connectorDetails" => Event::ConnectorDetailsOpened,
+        // Sent only on a change, and recorded only when it is one (`answered`).
+        "connectorHealth" => Event::ConnectorHealthChanged,
         "installSkill" => {
             p.insert("custom".into(), (!b["source"].is_string()).into());
             Event::SkillInstalled
@@ -396,6 +402,20 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     if !fields.iter().any(|f| f == "worktreeMode") {
                         fields.push("worktreeMode".into());
                         fields.sort();
+                    }
+                }
+                // Whether the pick turned Antigravity's Turbo on or off (its threads' mode too).
+                if let Ok(after) = crate::hub::patched(&row.config, b) {
+                    let turbo = |cfg: &BotConfig, mode: Option<&str>| codync_agent::turbo::is_mode(&cfg.backend, mode);
+                    let (was, is) =
+                        (turbo(&row.config, row.config.mode.as_deref()), turbo(&after, after.mode.as_deref()));
+                    if fields.iter().any(|f| f == "mode") && was != is {
+                        p.insert("turbo".into(), is.into());
+                    }
+                    let was = turbo(&row.config, row.config.thread_mode.as_deref());
+                    let is = turbo(&after, after.thread_mode.as_deref());
+                    if fields.iter().any(|f| f == "threadMode") && was != is {
+                        p.insert("threadTurbo".into(), is.into());
                     }
                 }
                 // Which kind of threshold the user picked, never its size.
@@ -554,6 +574,19 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
             }
         }
         Event::ConnectorSignInEnded => return None,
+        Event::ConnectorHealthChanged if answer["changed"] != true => return None,
+        Event::ConnectorHealthChanged => {
+            for key in ["state", "from", "status", "connector"] {
+                p.insert(key.into(), answer[key].clone());
+            }
+        }
+        // Fixed names and a flag only: never the URL, command, keys or tool names.
+        Event::ConnectorDetailsOpened => {
+            for key in ["source", "signIn", "needsReconnect"] {
+                p.insert(key.into(), answer[key].clone());
+            }
+            p.insert("tools".into(), answer["error"].is_null().into());
+        }
         // A follow-up that began or was cancelled before the user's ✕ arrived: nothing was dropped.
         Event::FollowUpCancelled if answer["gone"] == true => return None,
         // A login profile's check that still finds it signed out is no sign-in.

@@ -219,7 +219,8 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
                 botId={botId}
                 reply={replyTo}
                 cancelReply={cancelReply}
-                recallLast={() => store.recallLast(lastQueued(hidingCalls(store.allEntries(botId))), { draftKey: botId, restoreReply: setReplyTo })}
+                recallLast={() => store.recallLast(lastQueued(hidingCalls(store.allEntries(botId))), { draftKey: botId, restoreReply: setReplyTo })
+                  || store.recallStopped(bot, { draftKey: botId, restoreReply: setReplyTo })}
                 onCall={!calling && bot ? () => setCalling(true) : null}
                 onInterrupt={callSpeaking ? () => interruptCall.current?.() : null}
               />

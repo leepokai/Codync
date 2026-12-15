@@ -1,6 +1,7 @@
 //! A remote connector behind a local stdio MCP server, with the sign-in the host gives it.
 
 use crate::LockExt;
+use crate::market::health::State;
 use anyhow::Result;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -11,8 +12,8 @@ use tokio::sync::mpsc;
 /// connector with the headers and fresh sign-in token the host gives it. Speaks streamable
 /// HTTP, and falls back to the older HTTP+SSE transport when the server doesn't.
 pub async fn serve_remote(connector: String, port: u16) -> Result<()> {
-    let token = std::fs::read_to_string(crate::service::data_dir().join("token")).unwrap_or_default();
-    let remote = Remote { port, token: token.trim().to_owned(), connector, endpoint: std::sync::Mutex::new(None) };
+    let token = super::local_token();
+    let remote = Remote::new(port, token.trim().to_owned(), connector);
     // Both transports answer through one writer: the SSE one answers from its own stream.
     let (tx, mut rx) = mpsc::unbounded_channel::<Value>();
     let writer = tokio::spawn(async move {
@@ -48,6 +49,7 @@ pub async fn serve_remote(connector: String, port: u16) -> Result<()> {
                 Err(e) => Err(e),
             },
         };
+        remote.report(&replies).await;
         let replies = replies.unwrap_or_else(|e| match msg.get("id").filter(|id| !id.is_null()) {
             // Only requests get an answer; a failed notification is dropped.
             Some(id) => {
@@ -76,6 +78,59 @@ struct Remote {
     // Sessions and legacy posting endpoints belong to the first connection this proxy used: the one the agent
     // initialized against.
     endpoint: std::sync::Mutex<Option<Connection>>,
+    /// What the host last said it has recorded about this connection (`market::health`).
+    heard: std::sync::Mutex<Heard>,
+}
+
+/// The host's recorded health of the connection, and that connection's revision, from its latest target.
+#[derive(Default)]
+struct Heard {
+    state: Option<State>,
+    revision: String,
+    /// How many times the host cleared this connector's outcome when the target was read.
+    epoch: Option<u64>,
+}
+
+/// What the server did with a message, in words the agent reads; `connectorHealth` reads only its kind and status.
+#[derive(Debug)]
+enum Upstream {
+    Answered { at: String, status: reqwest::StatusCode },
+    Unreachable { at: String, error: String },
+}
+
+impl std::fmt::Display for Upstream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Answered { at, status } => write!(f, "{at} answered {status}"),
+            Self::Unreachable { at, error } => write!(f, "can't reach {at}: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for Upstream {}
+
+fn answered(at: &str, status: reqwest::StatusCode) -> anyhow::Error {
+    Upstream::Answered { at: at.to_owned(), status }.into()
+}
+
+fn unreachable(at: &str, error: &reqwest::Error) -> anyhow::Error {
+    Upstream::Unreachable { at: at.to_owned(), error: error.to_string() }.into()
+}
+
+/// What a message's outcome says about the connection; none when it says nothing about the server (the host
+/// couldn't be asked, the user edited the connection, an answer that didn't parse).
+fn outcome(result: &Result<Vec<Value>>) -> Option<(State, Option<u16>)> {
+    let error = match result {
+        Ok(_) => return Some((State::Ok, None)),
+        Err(error) => error.downcast_ref::<Upstream>()?,
+    };
+    Some(match error {
+        Upstream::Answered { status, .. } if matches!(status.as_u16(), 401 | 403) => {
+            (State::Rejected, Some(status.as_u16()))
+        }
+        Upstream::Answered { status, .. } => (State::Failed, Some(status.as_u16())),
+        Upstream::Unreachable { .. } => (State::Failed, None),
+    })
 }
 
 /// The connector's saved URL and connection revision, from the host's target.
@@ -141,6 +196,43 @@ enum Edited {
 }
 
 impl Remote {
+    fn new(port: u16, token: String, connector: String) -> Self {
+        Self {
+            port,
+            token,
+            connector,
+            endpoint: std::sync::Mutex::new(None),
+            heard: std::sync::Mutex::new(Heard::default()),
+        }
+    }
+
+    /// Tells the host how the server answered when that isn't what it has recorded (`connectorHealth`). Awaited
+    /// before the reply goes out, so a check that stops this proxy right after (`connectorVerify`) still records it;
+    /// only a change waits, which is rare.
+    async fn report(&self, result: &Result<Vec<Value>>) {
+        let Some((state, status)) = outcome(result) else { return };
+        let (revision, epoch) = {
+            let mut heard = self.heard.locked();
+            if heard.state.unwrap_or(State::Ok) == state {
+                return;
+            }
+            heard.state = Some(state);
+            (heard.revision.clone(), heard.epoch)
+        };
+        let body =
+            json!({"id": self.connector, "authRevision": revision, "epoch": epoch, "state": state, "status": status});
+        let sent = crate::http()
+            .post(format!("http://127.0.0.1:{}/api/connectorHealth", self.port))
+            .bearer_auth(&self.token)
+            .json(&body)
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await;
+        if let Err(e) = sent {
+            eprintln!("couldn't tell the Codync host how the connector answered: {e}");
+        }
+    }
+
     /// The connector's URL and headers, with a fresh sign-in token (`stale` forces a refresh).
     async fn target(&self, stale: bool, edited: Edited) -> Result<Target> {
         let res = crate::http()
@@ -176,6 +268,11 @@ impl Remote {
                 reqwest::header::HeaderValue::from_str(v.as_str().unwrap_or_default())?,
             );
         }
+        *self.heard.locked() = Heard {
+            state: serde_json::from_value(target["health"].clone()).ok(),
+            revision: target["authRevision"].as_str().unwrap_or_default().to_owned(),
+            epoch: target["healthEpoch"].as_u64(),
+        };
         let base = target["base"].as_str().map(str::to_owned);
         Ok(Target { url: target["url"].as_str().unwrap_or_default().to_owned(), headers, base, moved })
     }
@@ -199,7 +296,7 @@ impl Remote {
             if let Some(s) = session.as_deref() {
                 req = req.header("mcp-session-id", s);
             }
-            let res = req.send().await.map_err(|e| anyhow::anyhow!("can't reach {url}: {e}"))?;
+            let res = req.send().await.map_err(|e| unreachable(&url, &e))?;
             if res.status() == reqwest::StatusCode::UNAUTHORIZED && !stale {
                 continue;
             }
@@ -220,7 +317,7 @@ impl Remote {
                 *session = Some(s.to_owned());
             }
             if !res.status().is_success() {
-                anyhow::bail!("{url} answered {}", res.status());
+                return Err(answered(&url, res.status()));
             }
             if !is_sse(&res) {
                 return Ok(Some(json_replies(&res.bytes().await?)?));
@@ -254,11 +351,14 @@ impl Remote {
                 .header("accept", "text/event-stream")
                 .send()
                 .await
-                .map_err(|e| anyhow::anyhow!("can't reach {url}: {e}"))?;
+                .map_err(|e| unreachable(&url, &e))?;
             if res.status() == reqwest::StatusCode::UNAUTHORIZED && !stale {
                 continue;
             }
-            if !res.status().is_success() || !is_sse(&res) {
+            if !res.status().is_success() {
+                return Err(answered(&url, res.status()));
+            }
+            if !is_sse(&res) {
                 anyhow::bail!("{url} speaks neither streamable HTTP nor SSE ({})", res.status());
             }
             let mut events = Events::new(res);
@@ -301,12 +401,12 @@ impl Remote {
                 .timeout(Duration::from_mins(1))
                 .send()
                 .await
-                .map_err(|e| anyhow::anyhow!("can't reach {endpoint}: {e}"))?;
+                .map_err(|e| unreachable(&endpoint, &e))?;
             if res.status() == reqwest::StatusCode::UNAUTHORIZED && !stale {
                 continue;
             }
             if !res.status().is_success() {
-                anyhow::bail!("{endpoint} answered {}", res.status());
+                return Err(answered(&endpoint, res.status()));
             }
             let body = res.bytes().await?;
             return Ok(json_replies(&body).unwrap_or_default());
@@ -374,6 +474,10 @@ fn sse_data(event: &str) -> Option<Value> {
 mod update_tests;
 
 #[cfg(test)]
+#[path = "remote_health_tests.rs"]
+mod health_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -389,6 +493,16 @@ mod tests {
         assert_eq!(at(grant, "/messages?sessionId=1"), "http://127.0.0.1:1/t/new/messages?sessionId=1");
         assert_eq!(at(grant, "messages?sessionId=1"), "http://127.0.0.1:1/t/new/messages?sessionId=1");
         assert_eq!(at(None, "/messages"), "http://127.0.0.1:1/messages", "any other computer: as the server named it");
+    }
+
+    #[test]
+    fn a_refused_key_is_told_apart_from_other_failures() {
+        let status = |code| Err(answered("https://example.com/mcp", reqwest::StatusCode::from_u16(code).unwrap()));
+        assert_eq!(outcome(&status(401)), Some((State::Rejected, Some(401))));
+        assert_eq!(outcome(&status(403)), Some((State::Rejected, Some(403))));
+        assert_eq!(outcome(&status(502)), Some((State::Failed, Some(502))));
+        assert_eq!(outcome(&Ok(vec![])), Some((State::Ok, None)));
+        assert_eq!(outcome(&Err(anyhow::anyhow!(SETTINGS_CHANGED))), None, "says nothing about the server");
     }
 
     #[test]

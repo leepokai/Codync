@@ -33,7 +33,7 @@ enum Relayed {
 
 /// Runs connector `connector` for `bot`'s chat on stdio until the agent closes it.
 pub async fn serve_local(connector: String, bot: Option<String>, port: u16) -> Result<()> {
-    let token = tokio::fs::read_to_string(crate::service::data_dir().join("token")).await.unwrap_or_default();
+    let token = tokio::task::spawn_blocking(super::local_token).await.unwrap_or_default();
     let token = token.trim();
     let mut agent = BufReader::new(tokio::io::stdin()).lines();
     let (stage, error, unanswered) = match start(&connector, token, port).await {

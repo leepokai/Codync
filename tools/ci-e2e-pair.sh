@@ -5,26 +5,14 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 export CODYNC_HOME
 CODYNC_HOME="$HOME/.codync-dev-$(basename "$root")"
-host="$root/host/target/debug/codync-host"
-port=19300
 pair() {
-  PAIRING_URL=$("$host" pair --port "$port" --json | jq -r .pairingUrl)
-  export PAIRING_URL
-  # A computer in no account asks before a phone comes in. Answer as a person would, not at once: the flow first checks
-  # the phone shows what to compare, which is gone the moment the computer says yes (it waits 90 seconds).
-  (
-    until code=$("$host" access --port "$port" list | grep -oE 'code [0-9]{6}' | head -1 | cut -d' ' -f2); do
-      sleep 2
-    done
-    sleep 20
-    "$host" access --port "$port" approve "$code" --phone-only
-  ) &
-  approver=$!
+  # The flow asks the host for the link right before it types it (signed-out-pairing.js), so
+  # every try has a fresh one.
   local status=0
   node "$root/tools/maestro-run.mjs" --flows signed-out-pairing.yaml || status=1
-  kill "$approver" 2>/dev/null || true
   return "$status"
 }
 
-# Once more with a new code when it fails: nothing else can run unpaired.
-pair || pair
+# Twice more with a new code when it fails: nothing else can run unpaired. When Maestro's driver didn't come up,
+# maestro-run.mjs boots the simulator again before returning, so the next try starts on a working one.
+pair || pair || pair

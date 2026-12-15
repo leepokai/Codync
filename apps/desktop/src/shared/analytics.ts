@@ -5,6 +5,7 @@
 import type { DeviceLevel } from './alerts'
 import type { AlertAnalyticsKind } from './alerts'
 import type { AccessPage } from './computer-access'
+import type { PlanUnavailableReason } from './plans'
 
 /** Screens, sheets and tabs, named the same on every client. */
 export type Screen =
@@ -94,6 +95,8 @@ export type AnalyticsEvent =
   | { event: 'screen_viewed'; screen: Screen }
   | { event: 'remote_screen_paused'; screen: 'bot_computer' | 'remote_screen' }
   | { event: 'image_preview_opened' }
+  | { event: 'file_preview_opened'; kind: 'pdf' | 'text'; outcome: 'opened' }
+  | { event: 'file_preview_opened'; kind: 'pdf' | 'text'; outcome: 'failed'; error: 'load' | 'content' }
   | { event: 'image_preview_action'; action: ImageAction; from: ImageFrom; outcome: 'done' | 'failed'; error?: ImageFailure }
   /** A connector's detail sheet opened; nothing connects until Connect. */
   | { event: 'connector_detail_opened'; from: ConnectorFrom; state: 'not_connected' | 'connected' | 'needs_sign_in' | 'needs_runtime' }
@@ -106,6 +109,8 @@ export type AnalyticsEvent =
   /** A routine's line in the chat was opened; `count`: how many runs it stands for. */
   | { event: 'routine_notice_opened'; count: number }
   | { event: 'routine_runs_shown'; on: boolean }
+  /** A bot's fallbacks (or its threads') were put in another order in its settings form. */
+  | { event: 'fallback_reordered'; via: 'drag' | 'keyboard' }
   /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat. */
   | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' }
   /** A conversation between two bots opened, from its row in a chat or the bot's list of what it does. */
@@ -166,11 +171,15 @@ export type AnalyticsEvent =
   | { event: 'notification_level_set'; level: DeviceLevel }
   /** The message box took a picked skill's chip out: where it stood, never which skill. */
   | { event: 'skill_chip_removed'; place: 'start' | 'text' }
+  /** The `/` list's Plan was picked where the bot has no plan mode here (`planUnavailable`): why, never the text. */
+  | { event: 'plan_unavailable'; reason: PlanUnavailableReason; at: 'menu' | 'command' }
   /** A sent message starting with a `/command` found no bot to read its commands from, so its bubble drew them as text. */
   | { event: 'command_bubble_unresolved'; where: 'chat' | 'thread' }
   | { event: 'desktop_notification_opened'; kind: AlertAnalyticsKind }
   /** A computer turned the encrypted channel's handshake down for a version (remote-relay.md §6.2): which side must update. */
   | { event: 'channel_version_refused'; needs: 'host' | 'app' }
+  /** A bot's change waited over 5 s for the window to take it in (once per run): the window can't keep up, or hung. */
+  | { event: 'window_fell_behind'; seconds: number }
 
 /** `track`'s body: the event with its properties, from the desktop app. */
 export const trackBody = (event: AnalyticsEvent) => ({ ...event, app: 'desktop' as const })

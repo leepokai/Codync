@@ -266,7 +266,9 @@ pub async fn finish(store: &Store, state: &str, code: Option<&str>, error: Optio
         ],
     )
     .await?;
-    update(store, &p.connector, Some(&p.resource), &p.revision, |c| store_tokens(c, &v))
+    let signed_in = update(store, &p.connector, Some(&p.resource), &p.revision, |c| store_tokens(c, &v))?;
+    market::health::clear(store, &p.connector);
+    Ok(signed_in)
 }
 
 async fn token_request(oauth: &OAuth, form: &[(&str, &str)]) -> Result<Value> {
@@ -381,6 +383,9 @@ fn end(store: &Store, c: &Connector, reason: Ended) -> Result<anyhow::Error> {
         sign_out(store, c)?;
     }
     tracing::warn!(connector = %c.id, ?reason, "connector sign-in ended");
+    if let Err(e) = market::health::record(store, &c.id, &c.auth_revision, market::health::State::Rejected, None) {
+        tracing::warn!(connector = %c.id, error = format!("{e:#}"), "couldn't record a connector's ended sign-in");
+    }
     let connector = c.registry_name.clone().unwrap_or_else(|| "custom".into());
     Ok(SignInEnded { reason, connector, message: signed_out(c).to_string() }.into())
 }
@@ -388,20 +393,31 @@ fn end(store: &Store, c: &Connector, reason: Ended) -> Result<anyhow::Error> {
 /// What the `remote` MCP proxy sends to connector `id`: its URL and headers, with a fresh token.
 /// `stale`: the server just said 401, so refresh even if the token looks valid. A cloud computer's keeper refreshes
 /// its own (`connector_keeper`).
+/// `health`: what's recorded about its connection, so the proxy reports only a change (`market::health`).
 pub async fn target(store: &Store, id: &str, stale: bool) -> Result<Value> {
+    // Read before the connector and its token: a sign-in that lands meanwhile makes this request's report stale, not
+    // the new sign-in's.
+    let epoch = market::health::epoch(store, id);
     let c = market::connectors(store)?.into_iter().find(|c| c.id == id).ok_or_else(|| anyhow!("unknown connector"))?;
+    let mut target = target_of(store, &c, stale).await?;
+    target["healthEpoch"] = epoch.into();
+    target["health"] = market::health::of(store, &c).map_or(Value::Null, |h| json!(h.state));
+    Ok(target)
+}
+
+async fn target_of(store: &Store, c: &Connector, stale: bool) -> Result<Value> {
     let url = c.url.clone().ok_or_else(|| anyhow!("{} isn't a remote connector", c.name))?;
     if crate::remote::managed::is_managed(store) {
         if let Some(o) = &c.oauth {
             if !o.signed_in() {
-                return Err(signed_out(&c));
+                return Err(signed_out(c));
             }
             // The keeper drops a sign-in it can't renew: the connector then shows as signed out, as anywhere else.
-            if stale && market::connector_keeper::sign_in_ended(store, &c)? {
-                return Err(end(store, &c, Ended::Keeper)?);
+            if stale && market::connector_keeper::sign_in_ended(store, c)? {
+                return Err(end(store, c, Ended::Keeper)?);
             }
         }
-        if let Some(target) = market::connector_keeper::target(store, &c, &url).await? {
+        if let Some(target) = market::connector_keeper::target(store, c, &url).await? {
             return Ok(target);
         }
     }
@@ -410,7 +426,7 @@ pub async fn target(store: &Store, id: &str, stale: bool) -> Result<Value> {
         headers.insert(k.clone(), market::passwords::resolve(store, v).await?);
     }
     if let Some(o) = &c.oauth {
-        let o = fresh(store, &c, &url, o, stale).await?;
+        let o = fresh(store, c, &url, o, stale).await?;
         headers.insert("Authorization".into(), format!("Bearer {}", o.access_token));
     }
     Ok(json!({"url":url,"connectorUrl":url,"headers":headers,"authRevision":c.auth_revision}))

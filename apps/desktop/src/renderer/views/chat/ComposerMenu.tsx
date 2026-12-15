@@ -54,7 +54,7 @@ export function useComposerMenu<T>(draft: string, at: number, items: T[], pick: 
 function ComposerMenu<T>({ menu, label, row, section, ownSection = '' }: {
   menu: ComposerMenuState<T>
   label: string
-  row: (item: T) => { key: string; icon: ReactNode; title: string; detail: string }
+  row: (item: T) => { key: string; icon: ReactNode; title: string; detail: string; unavailable?: boolean }
   section?: (item: T) => string | null
   ownSection?: string
 }) {
@@ -75,7 +75,7 @@ function ComposerMenu<T>({ menu, label, row, section, ownSection = '' }: {
     <div className={`composer-menu ${shown ? 'shown' : ''}`} inert={!open}>
       <div className="menu-panel" role="listbox" aria-label={label}>
         {list.map((item, i) => {
-          const { key, icon, title, detail } = row(item)
+          const { key, icon, title, detail, unavailable } = row(item)
           const group = groupOf(item)
           return (
             <Fragment key={key}>
@@ -87,7 +87,7 @@ function ComposerMenu<T>({ menu, label, row, section, ownSection = '' }: {
                 role="option"
                 aria-selected={i === menu.index}
                 data-highlighted={i === menu.index ? '' : undefined}
-                className={`menu-row ${i === menu.index ? 'highlight' : ''}`}
+                className={`menu-row ${i === menu.index ? 'highlight' : ''} ${unavailable ? 'unavailable' : ''}`}
                 title={detail || title}
                 onMouseEnter={() => menu.hover(i)}
                 // Keep the caret in the field.
@@ -118,6 +118,7 @@ export function CommandMenu({ menu, agentName }: { menu: ComposerMenuState<Slash
     icon: <CommandIcon icon={c.icon} size={12} color="var(--secondary)" />,
     title: c.action.kind === 'agent' ? c.title : tr(c.title),
     detail: c.action.kind === 'agent' ? c.detail : tr(c.detail),
+    unavailable: !!c.unavailable,
   })} />
 }
 

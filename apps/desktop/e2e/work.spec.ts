@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, claudeStatusline, keepPrefs, openDetails, openPage, sandbox, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
+import { api, attach, claudeStatusline, keepPrefs, openDetails, openPage, sandbox, shoot, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
 
 /** The prompts of the thread working task `title`, as the scripted agent logged them in the bot's folder. */
 const threadPrompts = (botId: string, title: string) =>
@@ -386,7 +386,7 @@ test('a message to a working thread waits with Send now and Remove, and one to a
   }
 })
 
-test("what the thread puts in the chat is answered in its open thread too, and a routine's run is read only", async () => {
+test("what the thread puts in the chat is answered in its open thread too, and a routine's run takes messages", async () => {
   const { browser, page } = await attach()
   const name = `Work thread card e2e ${Date.now()}`
   let botId: string | undefined
@@ -407,16 +407,27 @@ test("what the thread puts in the chat is answered in its open thread too, and a
     await expect(threadStatus(details)).toContainText('Working')
     await closeThread(details)
 
-    // A routine's run can be read and stopped, not written to.
+    // A routine's run is a thread like any other: it takes the user's messages.
     const { routine } = await api<{ routine: { id: string } }>(page, 'saveRoutine', { botId, name: 'Digest', instruction: HOLD, triggers: [{ type: 'webhook' }] })
     await api(page, 'runRoutine', { botId, id: routine.id })
     const run = await openThread(details, row(details, 'Threads', 'Digest'))
-    await expect(run.locator('.work-thread-read-only')).toHaveText("Read only: a routine's run")
-    await expect(run.getByRole('textbox', { name: 'Message this thread' })).toHaveCount(0)
-    await run.locator('.work-thread-read-only').getByRole('button', { name: 'Stop', exact: true }).click()
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Stop', exact: true }).click()
-    await expect(run.locator('.work-thread-read-only').getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
+    await expect(run.locator('.work-thread-read-only')).toHaveCount(0)
+    await typeInThread(details, 'skip staging tonight')
+    await expect(run.getByText('skip staging tonight')).toBeVisible()
+    // Its thread is told the user may write to it while it runs.
+    const prompts = () => readFileSync(join(sandbox().home, 'bots', botId!, 'workspace', 'prompts.jsonl'), 'utf8')
+    await expect.poll(() => prompts().includes('The user may also write to you here while you run')).toBe(true)
+    // And it is renamed from its row's menu as any thread is.
+    const runId = (await botState(page, botId)).work.find((t) => t.title === 'Digest')!.id
+    await openPage(page, 'Threads')
+    await page.locator('aside.sidebar [data-thread-row="Digest"]').first().click({ button: 'right' })
+    await page.locator('.anchored-panel[data-open]').getByRole('menuitem', { name: 'Rename', exact: true }).click()
+    const rename = page.getByRole('alertdialog', { name: 'Rename thread' })
+    await rename.getByRole('textbox', { name: 'Thread name' }).fill('Digest tonight')
+    await rename.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect.poll(async () => (await botState(page, botId!)).work.find((t) => t.id === runId)?.title).toBe('Digest tonight')
   } finally {
+    await openPage(page, 'Bots').catch(() => {})
     await cleanUp(page, botId)
     await browser.close()
   }
@@ -532,7 +543,7 @@ test("a thread the user started runs outside the limit and never gives way: the 
       const outline = await mine.locator('xpath=..').evaluate((el) => { const css = getComputedStyle(el); return { borderTopStyle: css.borderTopStyle, borderTopColor: css.borderTopColor } })
       expect(outline.borderTopStyle).toBe('dashed')
       expect(outline.borderTopColor).not.toBe('rgba(0, 0, 0, 0)')
-      await section(details, 'Threads').screenshot({ path: test.info().outputPath(`outside-${scheme}.png`) })
+      await shoot(section(details, 'Threads'), test.info().outputPath(`outside-${scheme}.png`))
     }
     await page.emulateMedia({ colorScheme: null })
     await expect(row(details, 'Threads', 'Long job').getByRole('button', { name: 'Outside the thread limit' })).toHaveCount(0)
@@ -1044,6 +1055,11 @@ test('Settings holds Instructions and Agent first, Threads at once is Unlimited 
     await threadsInput.fill('0')
     await threadsInput.press('Enter')
     await expect(threadsInput).toHaveValue('12')
+    // A click selects the number, so what's typed replaces it instead of landing beside it.
+    await threadsInput.click()
+    await page.keyboard.type('5')
+    await threadsInput.press('Enter')
+    await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(5)
     await limits.getByRole('tab', { name: 'Unlimited' }).click()
     await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(null)
     await openDetails(page, 'Details')
@@ -1092,7 +1108,7 @@ test('Settings holds Instructions and Agent first, Threads at once is Unlimited 
     expect((await botState(page, botId)).limits?.threadMessages).toEqual({ on: false, at: 20 })
     await usage.getByRole('switch').filter({ hasText: 'Limit messages between threads' }).click()
     await expect.poll(async () => (await botState(page, botId!)).limits?.threadMessages).toEqual({ on: true, at: 20 })
-    await usage.screenshot({ path: 'test-results/limits-section.png' })
+    await shoot(usage, 'test-results/limits-section.png')
   } finally {
     await cleanUp(page, botId)
     await browser.close()

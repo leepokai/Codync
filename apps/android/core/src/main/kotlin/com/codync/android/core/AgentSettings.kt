@@ -22,6 +22,16 @@ import kotlinx.serialization.Serializable
 @Serializable data class AgentModels(val models: List<AgentModel>, val currentModelId: String? = null, val fastMode: Boolean? = null, val defaultModelOptions: Boolean? = null,
     val modes: List<AgentMode>? = null) {
     val agentDefault: AgentModel? get() = models.firstOrNull { it.name.lowercase().startsWith("default") }
+    /**
+     * This list with [scoped]'s Turbo (Antigravity's launch flag, offered per bot under the id of a mode that never asks)
+     * where it lacks it: what a bot's permission menu lists, the agent's own modes as current as this list (iOS
+     * `addingTurbo`).
+     */
+    fun withTurbo(scoped: AgentModels?): AgentModels {
+        val turbo = scoped?.modes?.firstOrNull { it.id == "bypassPermissions" } ?: return this
+        if (modes?.any { it.id == turbo.id } == true) return this
+        return copy(modes = (modes ?: emptyList()) + turbo)
+    }
     fun options(selected: String?): List<ModelChoice> {
         val default = agentDefault
         val available = models.filter { it.id != default?.id }

@@ -139,10 +139,10 @@ fn put(hub: &Hub, thread: &str, args: &Value) -> Result<()> {
     Ok(())
 }
 
-/// Whether `thread` has a question no one answered yet, to its chat or another thread: its task waits for the
-/// answer.
+/// Whether `thread` has a question no one answered yet, to its chat, another thread or, from a routine's run, another
+/// bot (`run_reply`): its task waits for the answer.
 pub fn waits(hub: &Hub, thread: &str) -> bool {
-    hub.work.questions.locked().contains_key(thread)
+    hub.work.questions.locked().contains_key(thread) || super::run_reply::waits(hub, thread)
 }
 
 /// Where `answer_thread` went: `thread_answered`'s `outcome`.

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { canRecall } from '../src/shared/recall.ts'
+import { canRecall, canRecallStopped } from '../src/shared/recall.ts'
 import { api, attach, echoBot, heldMessage, hostStore, steerBot, typeMessage } from './sandbox.ts'
 
 type History = {
@@ -583,6 +583,49 @@ test('↑ recalls the last live queued row, never a scheduled row shown after it
     await expect(input).toHaveText('')
     await expect(scheduled).toBeVisible()
     await expect(queued).toHaveCount(1)
+  } finally {
+    if (botId) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})
+
+test('↑ right after a Stop brings the stopped message back with the one it dropped; not once the bot answered', async () => {
+  const { browser, page } = await attach()
+  const name = `Stop recall e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const { version } = await api<{ version: string }>(page, 'hello', {})
+    test.skip(!canRecallStopped(version), `the sandbox host (${version}) can't bring a stopped message back yet`)
+    const bot = await steerBot(page, name, 15)
+    botId = bot.id
+    await page.locator('.roster-row', { hasText: name }).click()
+    const transcript = page.locator('.transcript')
+    const input = page.locator('.composer .composer-input')
+
+    await typeMessage(page, 'rename the button')
+    await expect.poll(() => started(page, bot.id, 'rename the button')).toBe(true)
+    await typeMessage(page, 'and its label')
+    await expect(page.locator('.queued-row')).toHaveCount(1)
+    await page.locator('.composer').getByRole('button', { name: 'Stop', exact: true }).click()
+    await expect.poll(async () => (await api<History>(page, 'history', { botId })).entries.at(-1)?.data.text).toBe('Stopped.')
+
+    await input.click()
+    await page.keyboard.press('ArrowUp')
+    await expect(input).toHaveText('rename the button\n\nand its label')
+    await expect(transcript).not.toContainText('rename the button')
+    const { entries } = await api<History>(page, 'history', { botId })
+    expect(entries.filter((e) => e.data.text === 'rename the button')).toEqual([])
+
+    // Sent again and answered in full: ↑ no longer takes anything back.
+    await page.keyboard.press('Enter')
+    await expect(transcript.locator('.message.agent', { hasText: 'Done' })).toBeVisible({ timeout: 40_000 })
+    await input.click()
+    await page.keyboard.press('ArrowUp')
+    await expect(input).toHaveText('')
+    await expect(transcript).toContainText('rename the button')
   } finally {
     if (botId) {
       await api(page, 'stop', { botId }).catch(() => {})

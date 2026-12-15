@@ -4,7 +4,7 @@ import { isGroup, isWorkingIn, type Bot, type ReplyQuote } from '@shared/models'
 import { Icon } from '../../components/Icon'
 import { IconButton } from '../../components/Controls'
 import { RecordingPill } from '../../components/RecordingPill'
-import { Sheet, usePresence } from '../../components/Overlay'
+import { Dialog, Sheet, usePresence } from '../../components/Overlay'
 import { VoiceChatSettingsView } from '../settings/VoiceChatSettingsView'
 import { HStack, VStack } from '../../components/Stack'
 import { useModel } from '../../lib/observable'
@@ -109,6 +109,8 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   const empty = !draft.trim() && !files.length
   // A thread's first message waits for the computer's answer (`ThreadBox.send`).
   const [starting, setStarting] = useState(false)
+  /** Why Plan can't run here, shown once the unavailable Plan item is picked (the host's words). */
+  const [planWhy, setPlanWhy] = useState<string | null>(null)
   const canSend = !empty && !starting && (store.connection.kind === 'online' || (!thread && store.canQueue && !files.length))
   // "Schedule send…": an online 1:1 chat with a typed draft and no files (files and calls send immediately).
   const [scheduling, setScheduling] = useState(false)
@@ -164,8 +166,16 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   const run = (command: SlashCommand) => {
     if (!bot) return
     switch (command.action.kind) {
-      case 'side':
       case 'plan':
+        // Listed but unavailable here: say why instead of filling in (a `/plan` typed out still goes to the host).
+        if (command.unavailable) {
+          analytics.track({ event: 'plan_unavailable', reason: command.unavailable.reason, at: 'command' })
+          setPlanWhy(command.unavailable.text)
+          return
+        }
+        setDraft(`/${command.name} `)
+        break
+      case 'side':
         setDraft(`/${command.name} `)
         break
       case 'new':
@@ -358,6 +368,10 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
           }}
         />
       ) : null}
+      <Dialog open={planWhy !== null} title={tr('Plan')} message={planWhy} actions={[]} cancel="OK" onClose={() => {
+        setPlanWhy(null)
+        field.current?.focus()
+      }} />
     </VStack>
   )
 }

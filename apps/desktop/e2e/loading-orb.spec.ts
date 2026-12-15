@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { api, attach, openPage, withPrefs, workBot } from './sandbox.ts'
+import { api, attach, openPage, shoot, withPrefs, workBot } from './sandbox.ts'
 
 // Every loading state draws the app's own thinking orb (a halftone dot disc on a canvas), never a turning arc.
 
@@ -15,7 +15,7 @@ test("the Work capsule's working mark is the thinking orb, and no turning arc is
     const capsule = page.locator('.work-capsule')
     await expect(capsule).toContainText('Work ·')
     await expect(capsule.locator('.work-mark canvas')).toBeVisible()
-    await capsule.screenshot({ path: test.info().outputPath('work-capsule.png') })
+    await shoot(capsule, test.info().outputPath('work-capsule.png'))
     await page.screenshot({ path: test.info().outputPath('chat.png') })
     await expect(capsule.locator('.work-mark canvas')).toHaveCount(1)
     await expect(page.locator('svg.spinner')).toHaveCount(0)
@@ -52,7 +52,7 @@ test("a working thread is the thinking orb in the Threads panel, the Threads pag
     const x = async (mark: Locator) => (await mark.boundingBox())?.x
     // Polled: the panel is still sliding in when its rows first show.
     await expect.poll(async () => (await x(free.locator('.work-mark'))) === (await x(row.locator('.work-mark')))).toBe(true)
-    await page.locator('.details-panel').screenshot({ path: test.info().outputPath('threads-panel.png') })
+    await shoot(page.locator('.details-panel'), test.info().outputPath('threads-panel.png'))
 
     // The Threads page's row, then the thread's own header.
     await openPage(page, 'Threads')
@@ -87,7 +87,7 @@ test('a thread that needs you is the amber listening orb in the Work capsule and
     await expect(capsule.locator('.work-mark canvas')).toBeVisible()
     await expect(capsule.locator('.work-dot')).toHaveCount(0)
     await expectNeedsYouOrb(capsule.locator('.work-mark'))
-    await capsule.screenshot({ path: test.info().outputPath('needs-you-capsule.png') })
+    await shoot(capsule, test.info().outputPath('needs-you-capsule.png'))
 
     await capsule.locator('.work-capsule-open').click()
     const row = page.locator('.details-panel .work-row[data-work-status="needsYou"]', { hasText: 'Ask first' })

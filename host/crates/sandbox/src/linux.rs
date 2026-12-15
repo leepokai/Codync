@@ -37,8 +37,19 @@ pub(crate) fn abi() -> i64 {
     })
 }
 
+/// Bubblewrap where it can run; else Landlock, whose gaps then say what bubblewrap would close and why it can't.
 pub(crate) fn probe() -> Support {
-    support(abi())
+    match crate::bwrap::status() {
+        Ok(_) => crate::bwrap::support(),
+        Err(why) => match support(abi()) {
+            Support::Partial(mut reasons) => {
+                reasons.insert(0, format!("Landlock is used, as {why}"));
+                Support::Partial(reasons)
+            }
+            Support::Unsupported(reason) => Support::Unsupported(format!("{reason}, and {why}")),
+            Support::Full => Support::Full,
+        },
+    }
 }
 
 fn support(abi: i64) -> Support {
@@ -84,6 +95,17 @@ pub(crate) fn ruleset(policy: &Policy) -> Result<OwnedFd, Error> {
     let abi = abi();
     if abi < 1 {
         return Err(Error::Unsupported(support(abi).reason()));
+    }
+    // Same as under bubblewrap: a hidden path that doesn't exist yet inside a writable folder is refused, since the
+    // folder above it would get no grant of its own and every new file there would fail.
+    let missing = |h: &&PathBuf| fs::symlink_metadata(h).is_err();
+    if let Some(hidden) =
+        policy.hidden.iter().filter(missing).find(|h| policy.writable.iter().any(|w| h.starts_with(w)))
+    {
+        return Err(Error::Unenforceable(format!(
+            "{} doesn't exist and sits inside a writable folder, which Landlock can't keep from freezing",
+            hidden.display()
+        )));
     }
     let landlock = |e: landlock::RulesetError| Error::Landlock(e.to_string());
     let mut ruleset = Ruleset::default().set_compatibility(CompatLevel::BestEffort);

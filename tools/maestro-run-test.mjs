@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { failedFlows, narrow, outcomes, planRuns, readFlow, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
+import { driverLost, failedFlows, needsReboot, narrow, outcomes, planRuns, readFlow, repeated, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
 
 const flow = (env, clearsState = false, file = 'f.yaml', alone = false) => ({ file, tags: [], env, clearsState, alone })
 
@@ -52,6 +52,11 @@ assert.equal(setupReady('-e CHAIN_IOS=abc -e CHAIN_ANDROID=d-1\n'), true)
 assert.equal(setupReady('rea'), false)
 assert.equal(setupReady('ready\n'), true)
 
+// A burn-in runs each run again, in order; without --repeat, once.
+assert.deepEqual(repeated(['a', 'b'], '3'), ['a', 'b', 'a', 'b', 'a', 'b'])
+assert.deepEqual(repeated(['a']), ['a'])
+assert.throws(() => repeated(['a'], '0'), /--repeat is a whole number from 1/)
+
 // What CI narrows: the flows it can't run, one kind of state at a time, a shard.
 assert.equal(readFlow('# maestro-run: not in CI: needs a real account.\nappId: x\n---\n- launchApp\n').notInCI, true)
 assert.equal(read.notInCI, false)
@@ -91,3 +96,14 @@ assert.deepEqual(outcomes(['/f/a.yaml'], null, false), [{ flow: 'a.yaml', ok: fa
 assert.deepEqual(outcomes(['/f/a.yaml'], '<testsuite></testsuite>', false), [{ flow: 'a.yaml', ok: false, unreported: true }])
 
 console.log('maestro-run: ok')
+
+// A report whose driver went away mid-run asks for a fresh simulator; an ordinary failure doesn't.
+assert.equal(driverLost('<failure message="Unable to set permissions for app x: Failed to connect to /127.0.0.1:7001"/>'), true)
+assert.equal(driverLost('<failure message="Unable to launch app com.pokai.Codync.ios.dev"/>'), true)
+assert.equal(driverLost('<failure message="Assertion is false: &quot;4 / 12&quot; is visible"/>'), false)
+assert.equal(driverLost(null), false)
+// A retry gets a fresh boot even when the report names no driver error; the last attempt only when it does.
+const failedCheck = [{ flow: 'a.yaml', ok: false }]
+assert.equal(needsReboot(1, failedCheck, '<failure message="Assertion is false"/>'), true)
+assert.equal(needsReboot(0, failedCheck, '<failure message="Assertion is false"/>'), false)
+assert.equal(needsReboot(0, failedCheck, '<failure message="Failed to connect to /127.0.0.1:7001"/>'), true)

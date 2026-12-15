@@ -711,17 +711,10 @@ mod tests {
         actor.take_idle(&kept).await;
         let last_reply = assert_final_replies(&hub, replies);
         assert!(done_rx.try_recv().is_err(), "the replay completions were already committed");
-        let events = hub.analytics.take_events();
-        assert_idle_adoption(&events, queued, true);
-        let task_ends = events.iter().filter(|e| e["event"] == "work_finished").count();
         let (expected, prompt) = match waiting {
-            Waiting::User => {
-                assert_eq!(task_ends, 0);
-                ("done", Some(("next question", message.unwrap().id)))
-            }
+            Waiting::User => ("done", Some(("next question", message.unwrap().id))),
             Waiting::None => (FIRST_REPLY, None),
             Waiting::Dependent => {
-                assert_eq!(task_ends, 1);
                 assert_first_report(&mut reports);
                 let tasks = thread_tasks(&hub);
                 assert_eq!(tasks[0]["result"], FIRST_REPLY);
@@ -759,8 +752,15 @@ mod tests {
         assert_eq!(task["status"], "done", "{task}");
         assert_eq!(task["result"], expected, "{task}");
         let events = hub.analytics.take_events();
+        assert_idle_adoption(&events, queued, true);
+        let finished_before_adoption = events
+            .iter()
+            .take_while(|event| event["event"] != "turn_kept")
+            .filter(|event| event["event"] == "work_finished")
+            .count();
+        assert_eq!(finished_before_adoption, usize::from(!queued));
         assert_eq!(
-            task_ends + events.iter().filter(|e| e["event"] == "work_finished").count(),
+            events.iter().filter(|event| event["event"] == "work_finished").count(),
             if matches!(waiting, Waiting::Dependent) { 2 } else { 1 },
         );
 

@@ -35,6 +35,7 @@ impl App {
         match field {
             Field::LoginProfile => self.login_profiles(&f.backend).is_some(),
             Field::MaxThreads => f.max_threads.is_some(),
+            Field::NotifyLevel => f.notify && self.notification_levels,
             Field::ThreadWorktrees => f.thread_worktrees.is_some(),
             Field::SlowNearLimit => f.slow_near_limit.is_some(),
             Field::PauseNearLimit => f.pause_near_limit.is_some(),

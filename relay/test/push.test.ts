@@ -6,6 +6,11 @@ const base = { alert: { title: "Codync", body: "Needs you" }, threadId: "b1", ca
 assert.equal(alertAps({ ...base, mutableContent: true })["mutable-content"], 1);
 assert.equal("mutable-content" in alertAps(base), false);
 assert.equal("mutable-content" in alertAps({ ...base, mutableContent: false }), false);
+// A silent alert stays in the notification center without sound or waking the screen.
+assert.equal(alertAps(base).sound, "default");
+assert.equal("interruption-level" in alertAps(base), false);
+assert.equal(alertAps({ ...base, silent: true })["interruption-level"], "passive");
+assert.equal("sound" in alertAps({ ...base, silent: true }), false);
 assert.deepEqual(alertAps(base).alert, { title: "Codync", body: "Needs you" });
 console.log("push tests ok");
 

@@ -42,7 +42,7 @@ export const RULES = [
     specs: 'all',
   },
   // The standard tier. Unit tests run with the code they test; they pick no app test of their own.
-  { area: 'unit-tests', test: /(\.test\.[cm]?[jt]sx?$|(^|\/|_)tests?\.rs$|^host\/(crates\/[^/]+\/)?tests\/|Tests?\/[^/]+\.swift$|\/src\/(test|androidTest)\/)/ },
+  { area: 'unit-tests', test: /(\.test\.[cm]?[jt]sx?$|(^|\/|_)tests?\.rs$|\/src\/(.+\/)?tests\/[^/]+\.rs$|^host\/(crates\/[^/]+\/)?tests\/|Tests?\/[^/]+\.swift$|\/src\/(test|androidTest)\/)/ },
   { area: 'desktop-e2e', test: /^apps\/desktop\/e2e\/[^/]+\.spec\.ts$/, specs: 'self' },
   // The remote screen viewer, the layer it opens in (FadeLayer) and the stand-in screen helper its flow runs on.
   {

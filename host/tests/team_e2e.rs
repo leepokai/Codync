@@ -33,6 +33,12 @@ impl Host {
         host
     }
 
+    /// The host stops and starts again over the same folder, as an update does.
+    async fn restart(&mut self) {
+        common::stop(&mut self.child);
+        (self.child, self.base) = common::serve(&self.home).await;
+    }
+
     async fn call(&self, method: &str, body: Value) -> Value {
         let response = reqwest::Client::new()
             .post(format!("{}/api/{method}", self.base))
@@ -193,6 +199,61 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
     let prompts = host.fixture_log("lead", "prompts.jsonl");
     assert_eq!(prompts.len(), 2);
     assert!(prompts[1].as_str().unwrap().contains("reviewer replied to your message_bot request"));
+}
+
+/// A routine's run asks another bot: the answer comes back to the run's own thread, which waits for it, and the run's
+/// result is written from it. The lead's chat takes no reply turn.
+#[tokio::test]
+async fn a_routines_run_gets_its_answer_and_writes_its_result_from_it() {
+    let host = Host::start().await;
+    let lead = host.bot("lead").await;
+    let reviewer = host.bot("reviewer").await;
+    let routine = json!({"botId": lead, "name": "Ask reviewer", "instruction": format!("RUN_ASK {reviewer} ANSWER two findings"),
+        "triggers": [{"type": "webhook"}], "timeoutSeconds": 60});
+    let id = host.call("saveRoutine", routine).await["routine"]["id"].as_str().expect("an id").to_owned();
+    host.call("runRoutine", json!({"botId": lead, "id": id})).await;
+    let result = host.wait_for(&lead, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    assert_eq!(result["data"]["text"], "Result: two findings", "the run's result is written from the answer");
+    let lead_history = host.call("history", json!({"botId": lead})).await;
+    assert_eq!(finals(&lead_history), ["Result: two findings"], "no reply turn in the lead's chat");
+    let runs = host.call("routines", json!({"botId": lead})).await;
+    let run =
+        runs["runs"].as_array().expect("runs").iter().find(|r| r["routineId"] == id.as_str()).expect("the run").clone();
+    assert_eq!((&run["status"], &run["result"]), (&json!("succeeded"), &json!("Result: two findings")), "{run}");
+}
+
+/// A routine run's request a restart cut off still answers the run, not the bot's chat: the request keeps which run
+/// asked, and the run, ended by the restart, is reopened with it.
+#[tokio::test]
+async fn a_runs_request_cut_off_by_a_restart_answers_the_run() {
+    let mut host = Host::start().await;
+    let lead = host.bot("lead").await;
+    let reviewer = host.bot("reviewer").await;
+    let routine = json!({"botId": lead, "name": "Ask reviewer", "instruction": format!("RUN_ASK {reviewer} BLOCK hold"),
+        "triggers": [{"type": "webhook"}], "timeoutSeconds": 60});
+    let id = host.call("saveRoutine", routine).await["routine"]["id"].as_str().expect("an id").to_owned();
+    host.call("runRoutine", json!({"botId": lead, "id": id})).await;
+    let asked = || std::fs::read_to_string(common::folder(&host.home, "reviewer").join("prompts.jsonl"));
+    tokio::time::timeout(FLOW, async {
+        while !asked().is_ok_and(|p| p.contains("BLOCK hold")) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the reviewer took the request");
+    host.restart().await;
+    let cut = "couldn't finish your message_bot request";
+    let prompts =
+        || std::fs::read_to_string(common::folder(&host.home, "lead").join("prompts.jsonl")).unwrap_or_default();
+    tokio::time::timeout(FLOW, async {
+        while !prompts().lines().any(|p| p.contains(cut)) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the answer reached the lead");
+    let heard: Vec<String> = prompts().lines().filter(|p| p.contains(cut)).map(str::to_owned).collect();
+    assert!(heard.iter().all(|p| p.contains("not the user's words") && !p.contains("bot_replies")), "{heard:?}");
 }
 
 #[tokio::test]

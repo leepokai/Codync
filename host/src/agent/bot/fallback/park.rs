@@ -12,6 +12,11 @@ fn on_key(bot: &str) -> String {
     format!("fallback.on.{bot}")
 }
 
+/// Bot `bot` is on one of its fallbacks: its main session is that agent's.
+pub(crate) fn on_fallback(store: &Store, bot: &str) -> bool {
+    store.kv_get(&on_key(bot)).is_some()
+}
+
 /// `login`: the step's login (`fallback::login`), an agent's id when it runs on the computer's own.
 fn parked_key(bot: &str, login: &str) -> String {
     format!("fallback.session.{bot}.{login}")

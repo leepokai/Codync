@@ -20,6 +20,45 @@ pub struct SharedFile {
     /// every client follows one rule; missing (an older host) means a plain file card.
     #[serde(default, rename = "playsInChat")]
     pub plays_in_chat: bool,
+    /// How the apps show this file in place (`preview_of`); missing means it is only downloaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<Preview>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Preview {
+    Pdf,
+    /// Shown as its source, never run: HTML and SVG are text here.
+    Text,
+}
+
+const PREVIEW_PDF_BYTES: u64 = 20 * 1024 * 1024;
+const PREVIEW_TEXT_BYTES: u64 = 1024 * 1024;
+const TEXT_EXTENSIONS: &[&str] = &[
+    "txt", "md", "markdown", "log", "csv", "tsv", "json", "jsonl", "yaml", "yml", "toml", "xml", "ini", "conf", "html",
+    "htm", "svg", "css", "js", "mjs", "cjs", "ts", "tsx", "jsx", "swift", "kt", "kts", "java", "rs", "go", "py", "rb",
+    "c", "h", "cpp", "hpp", "cc", "m", "mm", "cs", "php", "sh", "bash", "zsh", "ps1", "sql", "diff", "patch",
+];
+
+fn preview_of(name: &str, size: u64) -> Option<Preview> {
+    let extension = name.rsplit_once('.')?.1.to_ascii_lowercase();
+    if extension == "pdf" {
+        (size <= PREVIEW_PDF_BYTES).then_some(Preview::Pdf)
+    } else {
+        (TEXT_EXTENSIONS.contains(&extension.as_str()) && size <= PREVIEW_TEXT_BYTES).then_some(Preview::Text)
+    }
+}
+
+/// Stamps `preview` on a message's shared files as it is read, so files shared by an older host have it too.
+pub fn stamp_previews(data: &mut serde_json::Value) {
+    let Some(files) = data.get_mut("files").and_then(serde_json::Value::as_array_mut) else { return };
+    for file in files {
+        let preview = file["name"].as_str().zip(file["size"].as_u64()).and_then(|(name, size)| preview_of(name, size));
+        if let (Some(preview), Some(file)) = (preview, file.as_object_mut()) {
+            file.insert("preview".into(), serde_json::json!(preview));
+        }
+    }
 }
 
 /// The largest sound a chat fetches whole to play.
@@ -111,7 +150,7 @@ pub fn snapshot(
     let final_path = path(root, &id)?;
     let partial = final_path.with_extension("partial");
     let mut owned = Snapshot {
-        meta: SharedFile { id, name: display, size: 0, sha256: String::new(), plays_in_chat: false },
+        meta: SharedFile { id, name: display, size: 0, sha256: String::new(), plays_in_chat: false, preview: None },
         path: partial.clone(),
         committed: false,
     };
@@ -130,6 +169,7 @@ pub fn snapshot(
     owned.path = final_path;
     owned.meta.sha256 = digest;
     owned.meta.plays_in_chat = plays_in_chat(&owned.meta.name, owned.meta.size);
+    owned.meta.preview = preview_of(&owned.meta.name, owned.meta.size);
     Ok(owned)
 }
 

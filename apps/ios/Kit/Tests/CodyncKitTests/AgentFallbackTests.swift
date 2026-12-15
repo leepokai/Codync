@@ -347,6 +347,23 @@ private let claudeJSON = #"{"id":"claude","name":"Claude Code","available":true,
     #expect(english(FallbackRun(on: on, head: head).status(name: name)) == "Using codex while claude can't answer")
 }
 
+@Test func theStatusRowSaysInShortWhyTheHeadRests() {
+    let soon = Date.now.addingTimeInterval(3600)
+    let ms = Int64(soon.timeIntervalSince1970 * 1000)
+    let on = AgentLogin(backend: "codex"), head = AgentLogin(backend: "claude")
+    let limit = FallbackRun(on: on, head: head, headRest: HeadRest(until: ms, reason: "usageLimit")).shortStatus()
+    #expect(limit.model == nil && limit.reason == "Usage limit")
+    #expect(limit.detail == FallbackPhrase(key: "Resets {time}", values: ["time": RelativeTime.clock(soon)]))
+    let signedOut = FallbackRun(on: on, head: head, headRest: HeadRest(until: ms, reason: "signedOut")).shortStatus()
+    #expect(signedOut.reason == "Signed out" && signedOut.detail == nil, "only a usage limit says a time")
+    let over = FallbackRun(on: on, head: head, headRest: HeadRest(until: 1, reason: "usageLimit"))
+    #expect(over.isBack() && over.shortStatus().reason == "Recovered")
+    #expect(FallbackRun(on: on, head: head).shortStatus().reason == "Can't answer")
+    // A step on the head's own login says which of its models rests.
+    let models = FallbackRun(on: head, head: head, headRest: HeadRest(until: ms, reason: "usageLimit"), models: ("sonnet", "opus"))
+    #expect(models.shortStatus().model == "opus")
+}
+
 @Test func aModelRestingOnItsOwnLeavesTheLoginRunning() throws {
     let soon = Int64(Date.now.addingTimeInterval(3600).timeIntervalSince1970 * 1000)
     let b = try bot("""

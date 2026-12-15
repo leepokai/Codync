@@ -1,11 +1,17 @@
-//! A Codex session's modes and config options in ACP's terms: the approval presets codex-acp offered (ids kept, so a
-//! bot's saved mode still names one), the models `model/list` gives, and the model's reasoning effort.
+//! A Codex session's modes and config options in ACP's terms: Codex's approval presets (codex-acp's ids kept, so a
+//! bot's saved mode still names one), the models `model/list` gives, and the model's reasoning effort. A thread opens
+//! in whatever Codex's own config gives it; one that matches no preset lists as [`CUSTOM`].
 
 use serde_json::{Value, json};
 
 pub const MODE: &str = "mode";
 pub const MODEL: &str = "model";
 pub const EFFORT: &str = "reasoning_effort";
+
+/// The mode a thread is in when Codex's config opened it in no preset (another approval policy, say): listed only on
+/// such a session, so it shows the mode it really runs in and can go back to it (Ask me, or after a ceiling's turn).
+/// Clients don't offer it ([`crate::modes::Modes::catalog`]): Ask me is that choice on every session.
+pub const CUSTOM: &str = crate::modes::CODEX_CUSTOM;
 
 /// One approval preset: how Codex asks, who reviews what it asks, and its sandbox.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,7 +27,7 @@ pub struct Preset {
     pub sandbox: &'static str,
 }
 
-pub const PRESETS: [Preset; 3] = [
+pub const PRESETS: [Preset; 4] = [
     Preset {
         id: "read-only",
         name: "Read-only",
@@ -29,6 +35,14 @@ pub const PRESETS: [Preset; 3] = [
         approval: "on-request",
         reviewer: "user",
         sandbox: "read-only",
+    },
+    Preset {
+        id: "workspace",
+        name: "Default",
+        description: "Codex edits files in the workspace and runs commands; going online or editing other files asks first",
+        approval: "on-request",
+        reviewer: "user",
+        sandbox: "workspace-write",
     },
     Preset {
         id: "agent",
@@ -53,23 +67,43 @@ impl Preset {
         PRESETS.into_iter().find(|p| p.id == id)
     }
 
-    /// The preset a thread runs in, from its `sandbox` policy as Codex reports it.
-    pub fn of_sandbox(policy: &Value) -> Self {
-        match policy["type"].as_str() {
-            Some("readOnly") => PRESETS[0],
-            Some("dangerFullAccess") => PRESETS[2],
-            _ => PRESETS[1],
+    /// The preset a thread runs in, from its approval policy, reviewer and sandbox as Codex reports them on opening
+    /// it; `None` when they match none (Codex's config set something else).
+    pub fn of(opened: &Value) -> Option<Self> {
+        let sandbox = opened["sandbox"]["type"].as_str();
+        PRESETS.into_iter().find(|p| {
+            opened["approvalPolicy"] == p.approval
+                && sandbox == Some(p.policy_type())
+                // Codex asks nobody under `never`, so whoever would review doesn't matter.
+                && (p.approval == "never" || opened["approvalsReviewer"] == p.reviewer)
+        })
+    }
+
+    /// The `type` of its `sandboxPolicy`.
+    fn policy_type(self) -> &'static str {
+        match self.sandbox {
+            "read-only" => "readOnly",
+            "danger-full-access" => "dangerFullAccess",
+            _ => "workspaceWrite",
         }
     }
 
-    /// `turn/start`'s `sandboxPolicy` for it.
-    pub fn sandbox_policy(self) -> Value {
-        match self.sandbox {
-            "read-only" => json!({"type": "readOnly"}),
-            "danger-full-access" => json!({"type": "dangerFullAccess"}),
-            _ => json!({"type": "workspaceWrite"}),
+    /// `turn/start`'s `sandboxPolicy` for it: none of Codex's own inside the app's sandbox (Seatbelt can't nest), else
+    /// the one the thread `opened` with where it is of the same type, so the writable folders and network access
+    /// Codex's config gave it stay.
+    fn sandbox_policy(self, opened: &Value) -> Value {
+        if crate::footprint::outer_sandbox() {
+            return json!({"type": "dangerFullAccess"});
         }
+        if opened["type"] == self.policy_type() { opened.clone() } else { json!({"type": self.policy_type()}) }
     }
+}
+
+/// `turn/start`'s `approvalPolicy`, `approvalsReviewer` and `sandboxPolicy` that put a thread in a mode; those Codex
+/// didn't report are left out.
+fn mode_params(approval: &Value, reviewer: &Value, sandbox: &Value) -> Value {
+    let fields = [("approvalPolicy", approval), ("approvalsReviewer", reviewer), ("sandboxPolicy", sandbox)];
+    Value::Object(fields.into_iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.to_owned(), v.clone())).collect())
 }
 
 /// What a session runs with now.
@@ -79,7 +113,13 @@ pub struct Config {
     models: Vec<Value>,
     pub model: String,
     pub effort: Option<String>,
-    pub mode: Preset,
+    /// `None`: the thread is in the [`CUSTOM`] mode it opened in.
+    pub mode: Option<Preset>,
+    /// The sandbox policy the thread opened with.
+    opened_sandbox: Value,
+    /// What puts the thread back in the [`CUSTOM`] mode it opened in ([`mode_params`]); `None` when it opened in a
+    /// preset.
+    custom: Option<Value>,
 }
 
 impl Config {
@@ -89,8 +129,39 @@ impl Config {
             models,
             model: opened["model"].as_str().unwrap_or_default().to_owned(),
             effort: opened["reasoningEffort"].as_str().map(str::to_owned),
-            mode: Preset::of_sandbox(&opened["sandbox"]),
+            mode: Preset::of(opened),
+            opened_sandbox: opened["sandbox"].clone(),
+            custom: Preset::of(opened)
+                .is_none()
+                .then(|| mode_params(&opened["approvalPolicy"], &opened["approvalsReviewer"], &opened["sandbox"])),
         }
+    }
+
+    /// Puts the thread in mode `id`: what `turn/start` sends for it ([`mode_params`]), `None` for a mode it lacks.
+    pub fn switch(&mut self, id: &str) -> Option<Value> {
+        if id == CUSTOM {
+            let params = self.custom.clone()?;
+            self.mode = None;
+            return Some(params);
+        }
+        let preset = Preset::by_id(id)?;
+        self.mode = Some(preset);
+        let sandbox = preset.sandbox_policy(&self.opened_sandbox);
+        Some(mode_params(&Value::from(preset.approval), &Value::from(preset.reviewer), &sandbox))
+    }
+
+    /// The modes it lists: Codex's presets, and [`CUSTOM`] when the thread opened in it.
+    fn modes(&self) -> Vec<Value> {
+        let mut modes: Vec<Value> =
+            PRESETS.iter().map(|p| json!({"id": p.id, "name": p.name, "description": p.description})).collect();
+        if self.custom.is_some() {
+            modes.push(json!({"id": CUSTOM, "name": "Custom", "description": "As Codex's config.toml sets it"}));
+        }
+        modes
+    }
+
+    fn mode_id(&self) -> &'static str {
+        self.mode.map_or(CUSTOM, |p| p.id)
     }
 
     fn current(&self) -> Option<&Value> {
@@ -113,18 +184,19 @@ impl Config {
 
     /// The `modes` and `configOptions` a session's answer carries.
     pub fn session_fields(&self) -> Value {
-        let modes: Vec<Value> =
-            PRESETS.iter().map(|p| json!({"id": p.id, "name": p.name, "description": p.description})).collect();
         json!({
-            "modes": {"currentModeId": self.mode.id, "availableModes": modes},
+            "modes": {"currentModeId": self.mode_id(), "availableModes": self.modes()},
             "configOptions": self.options(),
         })
     }
 
     /// ACP's `configOptions`: the preset, the model, and its reasoning effort where it has more than one.
     pub fn options(&self) -> Vec<Value> {
-        let presets: Vec<Value> =
-            PRESETS.iter().map(|p| json!({"value": p.id, "name": p.name, "description": p.description})).collect();
+        let presets: Vec<Value> = self
+            .modes()
+            .into_iter()
+            .map(|m| json!({"value": m["id"], "name": m["name"], "description": m["description"]}))
+            .collect();
         let mut models: Vec<Value> = self
             .models
             .iter()
@@ -136,7 +208,7 @@ impl Config {
         }
         let mut options = vec![
             json!({"id": MODE, "name": "Approval Preset", "category": "mode", "type": "select",
-                "currentValue": self.mode.id, "options": presets}),
+                "currentValue": self.mode_id(), "options": presets}),
             json!({"id": MODEL, "name": "Model", "category": "model", "type": "select", "currentValue": self.model,
                 "options": models}),
         ];
@@ -173,13 +245,57 @@ mod tests {
     }
 
     #[test]
-    fn a_thread_opens_in_the_preset_its_sandbox_says_with_codex_acps_ids() {
-        let opened = json!({"model": "gpt-6.1-sol", "sandbox": {"type": "readOnly"}});
-        let config = Config::new(&opened, models());
-        assert_eq!(config.mode.id, "read-only");
-        let modes = crate::modes::Modes::from_session(&config.session_fields(), "codex").expect("modes");
+    fn a_thread_opens_in_the_preset_codex_reports_with_codex_acps_ids() {
+        let opened = |approval: &str, reviewer: &str, sandbox: &str| {
+            json!({"model": "gpt-6.1-sol", "approvalPolicy": approval, "approvalsReviewer": reviewer,
+                "sandbox": {"type": sandbox, "networkAccess": false}})
+        };
+        let id = |o: &Value| Config::new(o, models()).mode.map(|p| p.id);
+        assert_eq!(id(&opened("on-request", "user", "readOnly")), Some("read-only"), "an untrusted folder");
+        assert_eq!(id(&opened("on-request", "user", "workspaceWrite")), Some("workspace"), "Codex's Default");
+        assert_eq!(id(&opened("on-request", "auto_review", "workspaceWrite")), Some("agent"));
+        assert_eq!(id(&opened("never", "auto_review", "dangerFullAccess")), Some("agent-full-access"));
+        let custom = Config::new(&opened("untrusted", "user", "workspaceWrite"), models());
+        assert_eq!(custom.mode, None);
+        let fields = custom.session_fields();
+        assert_eq!(fields["modes"]["currentModeId"], CUSTOM, "never shown as a preset it isn't in");
+        let modes = crate::modes::Modes::from_session(&fields, "codex").expect("modes");
         assert_eq!(modes.stand_in(crate::modes::AUTO).map(|m| m.id.as_str()), Some("agent"));
-        assert_eq!(Preset::of_sandbox(&json!({"type": "workspaceWrite"})).id, "agent");
+        let listed = Config::new(&opened("on-request", "user", "readOnly"), models()).session_fields();
+        assert!(listed["modes"]["availableModes"].as_array().unwrap().iter().all(|m| m["id"] != CUSTOM));
+    }
+
+    #[test]
+    fn switching_keeps_the_sandbox_codex_opened_with_where_it_is_the_same_kind() {
+        let sandbox = json!({"type": "workspaceWrite", "writableRoots": ["/extra"], "networkAccess": true});
+        let mut config = Config::new(
+            &json!({"model": "m", "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": sandbox}),
+            models(),
+        );
+        assert_eq!(config.switch("agent").expect("a preset")["sandboxPolicy"], sandbox);
+        assert_eq!(config.switch("read-only").expect("a preset")["sandboxPolicy"], json!({"type": "readOnly"}));
+        assert_eq!(config.switch(CUSTOM), None, "it opened in a preset");
+    }
+
+    #[test]
+    fn a_thread_that_opened_in_custom_can_go_back_to_it_after_a_preset() {
+        let sandbox = json!({"type": "workspaceWrite", "writableRoots": ["/extra"]});
+        let opened =
+            json!({"model": "m", "approvalPolicy": "untrusted", "approvalsReviewer": "user", "sandbox": sandbox});
+        let mut config = Config::new(&opened, models());
+        let full = config.switch("agent-full-access").expect("a preset");
+        assert_eq!(full["approvalPolicy"], "never");
+        let fields = config.session_fields();
+        assert_eq!(fields["modes"]["currentModeId"], "agent-full-access");
+        let mut modes = crate::modes::Modes::from_session(&fields, "codex").expect("modes");
+        modes.opening = Some(CUSTOM.to_owned());
+        let back = crate::modes::switch(Some(&modes), Some(crate::modes::ASK));
+        assert!(matches!(back, crate::modes::Switch::To(m) if m.id == CUSTOM), "Ask me goes back to it: {back:?}");
+        assert_eq!(
+            config.switch(CUSTOM),
+            Some(json!({"approvalPolicy": "untrusted", "approvalsReviewer": "user", "sandboxPolicy": sandbox}))
+        );
+        assert_eq!(config.session_fields()["modes"]["currentModeId"], CUSTOM);
     }
 
     #[test]

@@ -48,8 +48,9 @@ const AGENTS = {
   // UserPromptSubmit hook in its user settings holds the stop-hook scenario's message for 4 s, leaving a mark that it ran,
   // and a skill of the user's is one the commands scenario looks for.
   claude: ({ url, home }) => {
-    const hook = put(home, ".claude/hold.sh", `#!/bin/sh\ngrep -q ${markOf("stop-hook")} && touch "${home}/${CLAUDE_HOOK_RAN}" && sleep 4\nexit 0\n`);
+    const hook = put(home, ".claude/hold.sh", `#!/bin/sh\ngrep -q ${markOf("stop-hook")} && touch "${home}/${CLAUDE_HOOK_RAN}" && sleep 4\nexit 0\n`); // sleep-ok: the hook is the product under test: it must hold the message 4 s for the stop to land inside it.
     put(home, `.claude/skills/${CLAUDE_SKILL}/SKILL.md`, `---\nname: ${CLAUDE_SKILL}\ndescription: The upstream check's own skill\n---\nSay ok.\n`);
+    put(home, ".claude.json", JSON.stringify({ hasCompletedOnboarding: true, numStartups: 3, projects: {}, mcpServers: {} }));
     put(home, ".claude/settings.json", JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: `sh ${hook}` }] }] } }));
     return { ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: "aimock", CLAUDE_CODE_MAX_RETRIES: "0" };
   },
@@ -59,6 +60,8 @@ const AGENTS = {
     put(home, ".codex/config.toml", [
       'model = "gpt-5.1"', 'model_provider = "aimock"', 'preferred_auth_method = "apikey"', "",
       "[model_providers.aimock]", 'name = "aimock"', `base_url = "${url}/v1"`, 'env_key = "OPENAI_API_KEY"', 'wire_api = "responses"', "",
+      // Codex offers request_user_input outside Plan mode only with this feature: the `question` scenario needs it.
+      "[features]", "default_mode_request_user_input = true", "",
     ].join("\n"));
     return { CODEX_HOME: path.join(home, ".codex"), OPENAI_API_KEY: "aimock" };
   },
@@ -142,4 +145,47 @@ const AGENTS = {
     put(home, ".gemini/antigravity-acp/settings.json", JSON.stringify({ auth: { type: "gemini-api-key" }, modelProvider: "gemini" }));
     return { GEMINI_API_KEY: "aimock", GOOGLE_GEMINI_BASE_URL: url };
   },
+
+  // Gemini CLI on an API key (its settings' auth type), its Gemini client pointed at the mock. Folder trust off: Gemini
+  // starts no stdio MCP server (Codync's tools) in a folder it doesn't trust, a row of docs/upstream-agents/gemini-cli.md.
+  gemini: ({ url, home }) => {
+    put(home, ".gemini/settings.json", JSON.stringify({ security: { auth: { selectedType: "gemini-api-key" }, folderTrust: { enabled: false } }, general: { disableAutoUpdate: true } }));
+    return { GEMINI_API_KEY: "aimock", GOOGLE_GEMINI_BASE_URL: url };
+  },
+
+  // Qwen Code on its OpenAI-compatible auth type, with the endpoint, key and model from the environment.
+  qwen: ({ url, home }) => {
+    put(home, ".qwen/settings.json", JSON.stringify({ security: { auth: { selectedType: "openai" } }, model: { name: "mock" } }));
+    return { OPENAI_BASE_URL: `${url}/v1`, OPENAI_API_KEY: "aimock", OPENAI_MODEL: "mock" };
+  },
+
+  // Kilo is an OpenCode fork: the same config, in its own variable.
+  kilo: ({ url }) => ({
+    KILO_CONFIG_CONTENT: JSON.stringify({
+      model: "aimock/mock",
+      permission: { bash: "ask" },
+      provider: { aimock: { npm: "@ai-sdk/openai-compatible", name: "aimock", options: { baseURL: `${url}/v1`, apiKey: "aimock" }, models: { mock: { name: "mock", tool_call: true } } } },
+    }),
+    KILO_DISABLE_AUTOUPDATE: "1",
+    KILO_DISABLE_MODELS_FETCH: "1",
+  }),
+
+  // Kimi Code takes a model of its own from the environment (its env-model config), here on the OpenAI wire.
+  kimi: ({ url }) => ({
+    KIMI_MODEL_NAME: "mock", KIMI_MODEL_API_KEY: "aimock", KIMI_MODEL_PROVIDER_TYPE: "openai", KIMI_MODEL_BASE_URL: `${url}/v1`,
+    KIMI_CODE_NO_AUTO_UPDATE: "1",
+  }),
+
+  // Cline's OpenAI-compatible provider, saved by its own `cline auth` into the check's home. Its ACP server starts a
+  // session only after a sign-in, or with CLINE_API_KEY set (on the provider CLINE_PROVIDER names).
+  cline: ({ url, env }) => {
+    execFileSync("cline", ["auth", "-p", "openai", "-k", "aimock", "-m", "mock", "-b", `${url}/v1`], { env, stdio: "ignore", timeout: 120_000 });
+    return { CLINE_API_KEY: "aimock", CLINE_PROVIDER: "openai-compatible" };
+  },
+
+  // goose's OpenAI provider on the mock, the key from the environment rather than the keychain.
+  goose: ({ url }) => ({
+    GOOSE_PROVIDER: "openai", GOOSE_MODEL: "gpt-4o", OPENAI_HOST: url, OPENAI_API_KEY: "aimock", GOOSE_DISABLE_KEYRING: "1",
+    GOOSE_MODE: "approve", GOOSE_TELEMETRY_ENABLED: "false",
+  }),
 };

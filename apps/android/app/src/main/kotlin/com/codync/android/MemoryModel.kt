@@ -27,11 +27,19 @@ internal sealed interface MemoryEditOutcome {
     data class Failed(val message: String) : MemoryEditOutcome
 }
 
+internal enum class MemorySection { Yours, Bot, Dreams, Harness }
+
+internal const val MEMORY_MAIN = "MEMORY.md"
+
 /** One bot's memory (iOS `MemoryStore`): what it holds, and the user's own edits to it. */
 internal class MemoryModel(private val botId: String, private val store: AppStore) {
     var memory by mutableStateOf<BotMemory?>(null); private set
+    /** Each layer's `MEMORY.md`, by `shared`; empty where there's no file yet. */
+    var main by mutableStateOf(emptyMap<Boolean, String>()); private set
+    /** The page's tab, kept here since the tabs are pinned above the page. */
+    var section by mutableStateOf(MemorySection.Bot)
     var error by mutableStateOf<String?>(null)
-    /** What the last edit says once done: a cap passed, or the line that changed meanwhile. */
+    /** What the last edit says once done: a cap passed, or a file that changed meanwhile. */
     var notice by mutableStateOf<String?>(null)
     private var request = 0
 
@@ -39,7 +47,8 @@ internal class MemoryModel(private val botId: String, private val store: AppStor
         val asked = ++request
         try {
             val value = WireJson.decodeFromJsonElement<BotMemory>(store.hostCall("memory", buildJsonObject { put("botId", botId) }))
-            if (asked == request) { memory = value; error = null }
+            val texts = listOf(true, false).associateWith { fetch(MEMORY_MAIN, it).content.orEmpty() }
+            if (asked == request) { memory = value; main = texts; error = null }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) {
             // A host before 2.18.0 answers with its old memory listing, which has no layers or dreams.
@@ -48,28 +57,23 @@ internal class MemoryModel(private val botId: String, private val store: AppStor
         }
     }
 
-    /** A long-form note (or `MEMORY.md`) as it is now, with its versions. */
+    /** A note (or `MEMORY.md`) as it is now, with its versions. */
     suspend fun file(name: String, shared: Boolean): MemoryFileDetail? = try {
-        WireJson.decodeFromJsonElement<MemoryFileDetail>(store.hostCall("memoryFile", buildJsonObject {
-            put("botId", botId); put("file", name); put("shared", shared)
-        }))
+        fetch(name, shared)
     } catch (cancelled: CancellationException) { throw cancelled }
     catch (failure: Exception) { error = failure.message ?: "Couldn't open the note."; null }
 
-    /** Adds a line ([old] null), changes it, takes it out ([new] null), or moves it into note [to]. A line gone meanwhile
-     *  reloads with a notice. */
-    suspend fun line(shared: Boolean, old: String?, new: String?, to: String? = null): MemoryEditOutcome {
-        val outcome = edit("editMemoryLine", shared) { old?.let { put("old", it) }; new?.let { put("new", it) }; to?.let { put("to", it) } }
-        if (outcome is MemoryEditOutcome.Changed) notice = CHANGED_MEANWHILE
-        return outcome
-    }
+    private suspend fun fetch(name: String, shared: Boolean) =
+        WireJson.decodeFromJsonElement<MemoryFileDetail>(store.hostCall("memoryFile", buildJsonObject {
+            put("botId", botId); put("file", name); put("shared", shared)
+        }))
 
-    /** Saves a note from its description and body; [base] is the hash it was read at (null: a new note). */
-    suspend fun saveNote(shared: Boolean, name: String, base: String?, description: String, body: String) =
+    /** Saves a new note from its description and body. */
+    suspend fun create(shared: Boolean, name: String, base: String?, description: String, body: String) =
         edit("saveMemoryFile", shared) { put("file", name); put("base", base); put("description", description); put("body", body) }
 
-    /** Saves a file whole (`MEMORY.md`). */
-    suspend fun saveWhole(shared: Boolean, name: String, base: String?, content: String) =
+    /** Saves a file as it is; [base] is the hash it was read at (null: no file yet). */
+    suspend fun save(shared: Boolean, name: String, base: String?, content: String) =
         edit("saveMemoryFile", shared) { put("file", name); put("base", base); put("content", content) }
 
     suspend fun rename(shared: Boolean, name: String, base: String?, to: String) = settle(

@@ -154,6 +154,41 @@ fn claude_code_and_codex_start_only_through_codyncs_own_adapter() {
     }
 }
 
+/// What each way to start an agent would download first: its registry build that isn't here yet, also behind an
+/// installed CLI. Claude Code and Codex without their CLI have no way to start, so nothing promises a download.
+#[test]
+fn only_a_missing_registry_build_is_not_on_this_computer() {
+    let dir = TempDir::new();
+    write_cli(&dir.0, "cursor-agent");
+    let _path = TestSearchPath::set(dir.0.clone());
+    let binary = json!({registry::platform().expect("a platform with builds"): {"archive": "x", "cmd": "./x"}});
+    let builds = ["claude-acp", "codex-acp", "cursor", "unknown-agent"]
+        .map(|id| json!({"id": id, "version": "not-here", "distribution": {"binary": binary}}));
+    registry::set_cache(Some(json!({"agents": builds})));
+    let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+    let found = ["claude", "codex", "cursor", "unknown-agent"].map(|id| {
+        launch_candidates(id).ok().map(|ways| ways.iter().map(|way| runtime.block_on(way.on_computer())).collect())
+    });
+    registry::set_cache(None);
+    assert_eq!(found, [None, None, Some(vec![true, false]), Some(vec![false])]);
+}
+
+/// Whether a uvx package is in uv's cache isn't known, so it isn't said to be here. A build this computer can't run
+/// downloads nothing: its start says what it needs.
+#[test]
+fn a_uvx_build_is_not_known_to_be_on_this_computer() {
+    let dir = TempDir::new();
+    write_cli(&dir.0, "uvx");
+    let _path = TestSearchPath::set(dir.0.clone());
+    let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+    let here = |distribution: Value| {
+        let build = registry::Candidate::Build(json!({"id": "a", "version": "1", "distribution": distribution}));
+        runtime.block_on(build.on_computer())
+    };
+    assert!(!here(json!({"uvx": {"package": "a==1"}})));
+    assert!(here(json!({"npx": {"package": "a@1"}})), "no Node.js here");
+}
+
 #[test]
 fn doubao_uses_its_own_acp_server() {
     let h = harness("doubao").expect("Doubao is in the catalog");

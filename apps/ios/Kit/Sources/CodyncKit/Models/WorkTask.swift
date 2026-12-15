@@ -344,8 +344,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var started: [String]
     /// A working task started from a plan: that plan and the version.
     public var fromPlan: FromPlan?
-    /// What keeps a plan read only; nil for work, and where the host didn't say.
-    public var hold: PlanHold?
+    /// What holds a plan's agent read only, the host's word as sent (`planHoldExplanation` reads it); nil for work.
+    public var hold: String?
     /// A plan's start card is open (its status then reads `needsYou`).
     public var startCard: Bool
     /// A plan whose turn ended with no work started from it yet: still open, never done (the host's `planOpen`).
@@ -401,8 +401,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
                 startedBy: StartedBy? = nil, group: FromGroup? = nil, model: ThreadSetup.Model? = nil, loginProfile: String? = nil, background: [BackgroundTask] = [], pr: PullRequest? = nil,
                 context: Context? = nil, origin: ThreadOrigin? = nil, dot: NotificationDot? = nil, pinned: Bool = false,
                 permissions: Permissions? = nil, fastMode: Bool = false, compaction: CompactionThreshold? = nil, fallback: Fallback? = nil, phase: Phase? = nil, awaiting: Awaiting? = nil, kind: Kind = .work,
-                planDoc: PlanVersion? = nil, started: [String] = [], fromPlan: FromPlan? = nil, hold: PlanHold? = nil,
-                startCard: Bool = false, planOpen: Bool = false, card: Card? = nil) {
+                planDoc: PlanVersion? = nil, started: [String] = [], fromPlan: FromPlan? = nil,
+                hold: String? = nil, startCard: Bool = false, planOpen: Bool = false, card: Card? = nil) {
         self.id = id
         self.title = title
         self.status = status
@@ -500,7 +500,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         planDoc = (try? c.decodeIfPresent(PlanVersion.self, forKey: .planDoc)).flatMap { $0 }
         started = (try? c.decodeIfPresent([String].self, forKey: .started)).flatMap { $0 } ?? []
         fromPlan = (try? c.decodeIfPresent(FromPlan.self, forKey: .fromPlan)).flatMap { $0 }
-        hold = (try? c.decodeIfPresent(PlanHold.self, forKey: .hold)).flatMap { $0 }
+        hold = (try? c.decodeIfPresent(String.self, forKey: .hold)).flatMap { $0 }
         startCard = (try? c.decodeIfPresent(Bool.self, forKey: .startCard)).flatMap { $0 } ?? false
         planOpen = (try? c.decodeIfPresent(Bool.self, forKey: .planOpen)).flatMap { $0 } ?? false
     }
@@ -515,9 +515,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         return (text, first.startedAt)
     }
 
-    /// The user may rename it: the bot's own work and the threads the user started, not a routine's run or another
-    /// bot's request, whose owner named it.
-    public var canRename: Bool { source == nil }
+    /// The user may rename it: any thread, a routine's run too; not another bot's request, whose owner named it.
+    public var canRename: Bool { source?.kind != .request }
 
     /// It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card.
     public var asksInChat: Bool { status == .needsYou && wait?.kind != .limitReset }
@@ -768,9 +767,10 @@ public extension [WorkTask] {
 }
 
 public extension Bot {
-    /// How many threads a bot runs at once unless the user changed it.
+    /// The count Specific number starts at; a host that doesn't say its limit takes up to `olderMaxThreads`.
     static let defaultMaxThreads = 3
-    static let maxThreadsRange = 1...6
+    static let olderMaxThreads = 6
+    static let maxThreadsRange = 1...99
     /// The usage percents a usage brake may start at (the host's `BRAKE_PERCENTS`), in steps of `brakeStep`.
     static let brakePercents = 50...95
     static let brakeStep = 5
@@ -915,26 +915,15 @@ public extension Array where Element == Entry {
     }
 }
 
-/// How many threads a bot runs at once (`maxThreads`): 1 to 6, or no ceiling, `null` on the wire
-/// (`hello.unlimitedThreads`).
+/// How many threads a bot runs at once (`maxThreads`): 1 to 99, or no ceiling, `null` on the wire
+/// (`hello.unlimitedThreads`, the default).
 public enum ThreadLimit: Codable, Hashable, Sendable, ExpressibleByIntegerLiteral {
     case count(Int)
     case unlimited
 
     public init(integerLiteral count: Int) { self = .count(count) }
 
-    /// What a step of the settings' stepper stands for: 1 to 6, then Unlimited one step past on a host that has it.
-    public init(step: Int) { self = step > Bot.maxThreadsRange.upperBound ? .unlimited : .count(step) }
-
-    /// Where it sits on the settings' stepper.
-    public var step: Int {
-        switch self {
-        case .count(let count): count
-        case .unlimited: Bot.maxThreadsRange.upperBound + 1
-        }
-    }
-
-    /// How many may run at once (a host that doesn't say: three); nil with no ceiling.
+    /// How many may run at once (a host that doesn't say: three, as before the box); nil with no ceiling.
     public static func atOnce(_ limit: ThreadLimit?) -> Int? {
         switch limit ?? .count(Bot.defaultMaxThreads) {
         case .count(let count): count

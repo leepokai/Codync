@@ -57,6 +57,8 @@ pub struct Bot {
     pub fast_support: String,
     /// Why the agent refused it.
     pub fast_issue: Option<String>,
+    /// Why side questions don't run for it on this computer (`sideUnavailable`): `/side`'s row says so.
+    pub side_unavailable: Option<String>,
     pub pinned: bool,
     /// The computer's lead bot (`chat::lead`), placed like any bot; `*` makes another bot the lead.
     pub lead: bool,
@@ -68,6 +70,8 @@ pub struct Bot {
     /// Its roster section; `None` for none (the host trims and checks the name).
     pub section: Option<String>,
     pub notify: bool,
+    /// Its own notification level; `None`: each device's.
+    pub notification_level: Option<crate::store::NotificationLevel>,
     pub computer: bool,
     /// It creates bots and changes any bot's setup (`chat::manage`); `None` from a host without it.
     pub manage_team: Option<bool>,
@@ -182,6 +186,18 @@ pub struct Bot {
     pub shared_folders: BTreeMap<String, Vec<String>>,
     /// How its default project's agent config reaches the chat; `None` without one (or from an older host).
     pub project_settings: Option<ProjectSettings>,
+    /// Why its chat has no plan mode on this computer (`planUnavailable`); `None` where it has, and from an older host.
+    pub plan_unavailable: Option<PlanUnavailable>,
+}
+
+/// Why a bot's chat has no plan mode here (`planUnavailable`): the OS sandbox can't hold its agent in its folder.
+#[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct PlanUnavailable {
+    /// Why, for analytics (`agent`, `computer`, `temp_folder`, `agent_folder`, `data_folder`); one this terminal doesn't know reads
+    /// as `other`.
+    pub reason: crate::analytics::reported::PlanReason,
+    /// What the user reads, the host's words: "Plan mode isn't available here: …".
+    pub text: String,
 }
 
 /// A login of a bot's chain (an agent on one of its login profiles, or none: its default one) that rests
@@ -335,6 +351,7 @@ impl Bot {
             fast_mode: v["fastMode"].as_bool().unwrap_or(false),
             fast_support: v["fastModeSupport"].as_str().unwrap_or("unknown").to_owned(),
             fast_issue: v["fastModeIssue"].as_str().map(str::to_owned),
+            side_unavailable: v["sideUnavailable"].as_str().map(str::to_owned),
             pinned: v["pinned"].as_bool().unwrap_or(false),
             lead: v["lead"] == true,
             position: v["position"].as_i64().unwrap_or(0),
@@ -342,6 +359,7 @@ impl Bot {
             plain: v["plain"] == true,
             section: v["section"].as_str().map(str::to_owned),
             notify: v["notify"].as_bool().unwrap_or(true),
+            notification_level: serde_json::from_value(v["notificationLevel"].clone()).ok(),
             computer: v["computer"].as_bool().unwrap_or(false),
             manage_team: v["manageTeam"].as_bool(),
             offered_to_network: v["offeredToNetwork"].as_bool(),
@@ -432,6 +450,7 @@ impl Bot {
             worktree_mode: serde_json::from_value(v["worktreeMode"].clone()).ok(),
             shared_folders: serde_json::from_value(v["sharedFolders"].clone()).unwrap_or_default(),
             project_settings: ProjectSettings::parse(&v["projectSettings"]),
+            plan_unavailable: PlanUnavailable::deserialize(&v["planUnavailable"]).ok(),
         })
     }
 

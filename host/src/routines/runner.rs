@@ -6,7 +6,7 @@ use super::{
     default_timeout, json, may_run, new_run, now_ms, retry,
 };
 use crate::prompt::{Element, Tag};
-use crate::remote::push::AlertKind;
+use crate::remote::push::{AlertKind, AlertSource};
 use std::{sync::atomic::Ordering, time::Duration};
 
 pub struct Prepared {
@@ -278,7 +278,16 @@ impl Routines {
                 && let Some(kind) = kind
                 && let Some(bot) = hub.store.bot(&run.bot_id)?.filter(|b| !b.deleted)
             {
-                crate::remote::push::notify(hub, &bot.config, None, &bot.config.name, &text, kind, None);
+                crate::remote::push::notify(
+                    hub,
+                    &bot.config,
+                    None,
+                    &bot.config.name,
+                    &text,
+                    kind,
+                    AlertSource::Routine,
+                    None,
+                );
             }
         }
         Ok(())

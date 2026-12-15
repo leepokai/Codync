@@ -1,10 +1,12 @@
 """ACP fixture for rewinding a chat: it can reopen sessions (`session/load`), so a new session after a rewind is the
 host's choice. A prompt with `WRITE <name>` writes that file in the working directory; one with HOLD ends only when
-cancelled. Every reply is "Got: <the prompt's last line>". Every request is appended to `requests.jsonl`."""
+cancelled; one with SLOW answers after a second. Every reply is "Got: <the prompt's last line>".
+Every request is appended to `requests.jsonl`."""
 import json
 import re
 import sys
 import threading
+import time
 
 from prompt_tags import check, unwrap
 
@@ -51,6 +53,8 @@ for line in sys.stdin:
         if "HOLD" in text:
             held[session] = request["id"]
             continue
+        if "SLOW" in text:
+            time.sleep(1)
         reply(request["id"], session, text)
         continue
     else:

@@ -150,8 +150,8 @@ public final class AccountStore {
     }
 
     /// Saved with the computer on this device.
-    public func setNotifications(_ id: ComputerID, _ on: Bool) {
-        updateSaved(id) { $0.notifications = on ? nil : false }
+    public func setNotificationLevel(_ id: ComputerID, _ level: NotificationLevel) {
+        updateSaved(id) { $0.notificationLevel = level == .all ? nil : level }
     }
 
     private func updateSaved(_ id: ComputerID, _ change: (inout Computer) -> Void) {
@@ -450,6 +450,7 @@ public final class AccountStore {
         }
         store.onComputerChanged = { [weak self] computer in self?.computerChanged(computer) }
         store.onRosterChanged = { [weak self] in self?.rosterChanged() }
+        store.onBotDeleted = { [weak self] botId, elsewhere in self?.botDeleted(botId, on: id, elsewhere: elsewhere) }
         setHosting(store, id)
         stores[id] = store
         if isActive { store.setActive(true) }
@@ -489,6 +490,13 @@ public final class AccountStore {
         }
         if ordered != computers { Motion.animate { computers = ordered } }
         rosterChanged()
+    }
+
+    /// The open chat's bot is gone: back to the list, as Android does, not an empty page with no name.
+    private func botDeleted(_ botId: String, on computerId: ComputerID, elsewhere: Bool) {
+        guard !retired, let open = selection, open.computerId == computerId, open.botId == botId else { return }
+        selection = nil
+        if elsewhere { Analytics.shared.capture(.openChatBotDeleted) }
     }
 
     private func rosterChanged() {

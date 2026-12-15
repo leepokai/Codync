@@ -158,12 +158,45 @@ pub struct BotReply {
 }
 
 impl BotReply {
+    /// Builds a reply with the ceiling its sender holds for this computer; tests use it to drive the real queue path.
+    #[cfg(test)]
+    pub(crate) fn with_access(access: Access) -> Self {
+        Self {
+            request_id: "request".into(),
+            quote: "restricted".into(),
+            from_name: "Other".into(),
+            outcome: Ok("answer".into()),
+            hops: 0,
+            access,
+            entry: None,
+        }
+    }
+
     pub fn access(&self) -> Access {
         self.access
     }
 
     pub fn hops(&self) -> u8 {
         self.hops
+    }
+
+    /// The reply's words, as a routine run's thread shows them and hears them in its `<bot_reply>`
+    /// (`work::run_reply::framed`).
+    fn words(&self) -> String {
+        let (name, id, quote) = (&self.from_name, &self.request_id, &self.quote);
+        match &self.outcome {
+            Ok(text) => format!("{name} replied to your message_bot request {id} (\"{quote}\"):\n\n{text}"),
+            Err(detail) => format!("{name} couldn't finish your message_bot request {id} (\"{quote}\"): {detail}"),
+        }
+    }
+
+    /// What a routine run's thread is told of a reply a network rule holds to a ceiling, which goes to the chat.
+    fn withheld(&self) -> String {
+        let (name, id) = (&self.from_name, &self.request_id);
+        format!(
+            "{name} answered your message_bot request {id}, but a network rule holds its answer to a limit, so it went \
+             to your chat, which reads it under that limit, instead of this run. Finish without it and say so."
+        )
     }
 
     /// The reply as its sender reads it: a `<bot_reply>` saying whose and to which request, then the reply.
@@ -183,9 +216,22 @@ impl BotReply {
     }
 }
 
-/// Hands `reply` to `sender` where it asked: its chat in the conversation `origin`, while it is still in it, else its
-/// own chat.
-fn send_reply(hub: &Hub, sender: &str, origin: Option<&str>, reply: BotReply) {
+/// Hands `reply` to `sender` where it asked: the thread of its routine run `run` (`work::run_reply`), its chat in the
+/// conversation `origin`, while it is still in it, else its own chat. A reply a network rule holds to a ceiling goes
+/// to the chat, whose reply turn works under it: the run is only told where it went, so it stops waiting.
+fn send_reply(hub: &Hub, sender: &str, origin: Option<&str>, run: Option<&str>, reply: BotReply) {
+    if let Some(run) = run
+        && let Some(me) = hub.me()
+    {
+        let held = reply.access.is_ceiling();
+        let words = if held { reply.withheld() } else { reply.words() };
+        let taken = crate::chat::work::run_reply::answer(&me, sender, run, &reply.request_id, &words, reply.hops, held);
+        if taken && !held {
+            // In the run's thread now, which keeps it: a restart doesn't send it again.
+            relayed(hub, &[reply], &[]);
+            return;
+        }
+    }
     match origin.filter(|c| crate::chat::group::chats::member_of(hub, c, sender)) {
         Some(conversation) => crate::chat::group::speak::reply(hub, conversation, sender, reply),
         // A deleted sender has no chat to take the reply; the conversation already shows it.
@@ -272,6 +318,8 @@ enum Back {
     Local {
         sender: String,
         origin: Option<String>,
+        /// The routine run that asked (`work::run_reply`).
+        run: Option<String>,
     },
     Remote(remote::Return),
     Assistant {
@@ -338,16 +386,24 @@ impl MessageLifetime {
 
     /// Gives a local sender's place (`Requests::reserve_message_in`) back: from now on the recipient takes it up.
     fn start(&mut self) {
-        if !std::mem::replace(&mut self.started, true)
-            && let Back::Local { sender, .. } = &self.back
-        {
-            self.hub.team.release_message(sender);
-        }
-        if let Back::Assistant { request } = &self.back {
-            self.hub.assistant.started(request);
-        }
-        if let Some(entry) = &self.entry {
-            conversation::started(&self.hub, entry);
+        self.mark_started().apply();
+    }
+
+    /// Marks the request taken up. What that tells the others (the sender's place, the assistant, the conversation)
+    /// comes back to run once the open requests' lock is let go: it takes that lock and writes entries.
+    fn mark_started(&mut self) -> Starting {
+        let first = !std::mem::replace(&mut self.started, true);
+        Starting {
+            hub: self.hub.clone(),
+            release: match &self.back {
+                Back::Local { sender, .. } if first => Some(sender.clone()),
+                _ => None,
+            },
+            assistant: match &self.back {
+                Back::Assistant { request } => Some(request.clone()),
+                _ => None,
+            },
+            entry: self.entry.clone(),
         }
     }
 
@@ -371,7 +427,7 @@ impl MessageLifetime {
         };
         let cancelled = matches!(end, End::Cancelled(_));
         match &self.back {
-            Back::Local { sender, origin } => {
+            Back::Local { sender, origin, run } => {
                 let origin = origin.as_deref();
                 let access = self.entry.as_deref().map_or(Access::Allow, |e| conversation::carry(&self.hub, e, origin));
                 let reply = BotReply {
@@ -383,12 +439,37 @@ impl MessageLifetime {
                     access,
                     entry: self.entry.clone(),
                 };
-                send_reply(&self.hub, sender, origin, reply);
+                send_reply(&self.hub, sender, origin, run.as_deref(), reply);
             }
             Back::Remote(to) if cancelled => remote::cancelled(&self.hub, to, self.hops),
             Back::Remote(to) => remote::answer(&self.hub, to, &outcome, self.hops),
             Back::Assistant { request } if cancelled => assistant::cancelled(&self.hub, request),
             Back::Assistant { request } => assistant::answered(&self.hub, request, outcome),
+        }
+    }
+}
+
+/// What taking a request up tells the others, run outside the open requests' lock (`MessageLifetime::mark_started`).
+/// Each step is a no-op once the request ended, so a Stop that came first leaves it ended.
+struct Starting {
+    hub: Arc<Hub>,
+    /// The local sender whose place goes back.
+    release: Option<String>,
+    /// The assistant's request it answers.
+    assistant: Option<String>,
+    entry: Option<String>,
+}
+
+impl Starting {
+    fn apply(self) {
+        if let Some(sender) = &self.release {
+            self.hub.team.release_message(sender);
+        }
+        if let Some(request) = &self.assistant {
+            self.hub.assistant.started(request);
+        }
+        if let Some(entry) = &self.entry {
+            conversation::started(&self.hub, entry);
         }
     }
 }
@@ -601,8 +682,10 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
     let id = uuid::Uuid::new_v4().to_string();
     // The reply comes back where this was asked: a conversation the sender is in, or its own chat.
     let origin = conversation::at(hub, turn).map(|c| c.id);
+    // From a routine's run, the reply goes to its thread, which waits for it.
+    let run = crate::chat::work::run_reply::asking(hub, turn);
     // From here on the lifetime gives the reservation back, also when the message can't be saved.
-    let back = Back::Local { sender: source.id.clone(), origin: origin.clone() };
+    let back = Back::Local { sender: source.id.clone(), origin: origin.clone(), run: run.clone() };
     let mut lifetime = MessageLifetime::new(hub, &id, message, back, &target.name, hops);
     let conversation = conversation::between(hub, source, Side::Bot(&target))?;
     let new = conversation::New {
@@ -612,11 +695,19 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
         text: message,
         hops,
         origin: origin.as_deref(),
+        run: run.as_deref(),
     };
     lifetime.entry = Some(conversation::open(hub, &conversation.id, &new)?);
+    // Before it can be answered. One refused here gets no reply (its sender hears from this call): close the wait.
+    if run.is_some() {
+        crate::chat::work::run_reply::sent(hub, turn, &id);
+    }
     let who = format!("Another Codync bot, {},", source.name);
     let prompt = request_prompt(&who, &source.name, &source.id, &id, Access::Allow, message);
-    lifetime.deliver(&target.id, &conversation.id, Access::Allow, prompt)?;
+    if let Err(error) = lifetime.deliver(&target.id, &conversation.id, Access::Allow, prompt) {
+        crate::chat::work::run_reply::closed(hub, turn, &id);
+        return Err(error);
+    }
     Ok(json!({
         "requestId": id, "botId": target.id, "name": target.name, "status": RequestStatus::Queued,
         "note": "Queued. The reply comes back to you as a new turn where you asked: don't wait or poll for it.",

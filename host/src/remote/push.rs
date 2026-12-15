@@ -7,7 +7,7 @@
 use crate::LockExt;
 use crate::hub::{BotStatus, Hub, Runtime};
 use crate::remote::crypto;
-use crate::store::BotConfig;
+use crate::store::{BotConfig, NotificationLevel};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -21,6 +21,47 @@ pub enum AlertKind {
     Done,
     NeedsInput,
     Failed,
+}
+
+/// What an alert is news of: whether the user is waiting for it decides how loud a reply or report arrives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AlertSource {
+    /// An answer to the user's own message, in a chat, a thread they started or a room, or work started by it.
+    Reply,
+    /// The bot's report of work it did for the user.
+    Report,
+    /// A workflow's Notification node.
+    Workflow,
+    /// A routine's run.
+    Routine,
+    /// A follow-up the bot set itself.
+    FollowUp,
+    /// The watchdog's look at a stuck task.
+    Watchdog,
+    /// The bot going on after a thread answered or asked it something.
+    Continuation,
+    /// A group member speaking without the user having asked.
+    Unprompted,
+    /// A card waiting on the user.
+    Card,
+}
+
+impl AlertSource {
+    const fn awaited(self) -> bool {
+        matches!(self, Self::Reply | Self::Report | Self::Workflow)
+    }
+}
+
+/// Whether a device at `level` sounds for it. What needs the user and what failed always does; a quiet one still
+/// arrives, silently.
+fn sounds(level: NotificationLevel, kind: AlertKind, source: AlertSource) -> bool {
+    kind != AlertKind::Done
+        || match level {
+            NotificationLevel::All => true,
+            NotificationLevel::Important => source.awaited(),
+            NotificationLevel::Needed => false,
+        }
 }
 
 /// (bot id, kind) → last alert. Workflow steps keep a separate table so two steps on one bot don't swallow each other.
@@ -80,13 +121,14 @@ fn throttled_in(
     false
 }
 
-fn post(url: String, body: Value) {
+/// `sent` holds each batched notification's `alert_pushed`, sent only for the ones the relay accepts.
+fn post(url: String, body: Value, sent: Vec<Option<crate::analytics::Pending>>) {
     tokio::spawn(async move {
         match crate::http().post(&url).json(&body).timeout(Duration::from_secs(10)).send().await {
             Ok(r) if r.status().is_success() => {
                 if let Some(notifications) = body["notifications"].as_array() {
                     match r.json::<Value>().await {
-                        Ok(reply) => record_batch_results(notifications, &reply),
+                        Ok(reply) => record_batch_results(notifications, &reply, sent),
                         Err(error) => tracing::warn!(error = format!("{error:#}"), "invalid relay batch response"),
                     }
                 }
@@ -102,7 +144,7 @@ fn post(url: String, body: Value) {
     });
 }
 
-fn record_batch_results(notifications: &[Value], reply: &Value) {
+fn record_batch_results(notifications: &[Value], reply: &Value, mut sent: Vec<Option<crate::analytics::Pending>>) {
     for result in reply["results"].as_array().into_iter().flatten() {
         let Some(index) = result["index"].as_u64().and_then(|index| usize::try_from(index).ok()) else { continue };
         let Some(ticket) = notifications.get(index).and_then(|item| item["ticket"].as_str()) else { continue };
@@ -110,6 +152,8 @@ fn record_batch_results(notifications: &[Value], reply: &Value) {
             GONE.locked().push(ticket.to_owned());
         } else if result["status"] != 200 {
             tracing::warn!(status = ?result["status"], "relay rejected a batched notification");
+        } else if let Some(event) = sent.get_mut(index).and_then(Option::take) {
+            event.send();
         }
     }
 }
@@ -232,9 +276,23 @@ fn sealed_alert(hub: &Hub, bot: &BotConfig, from: Option<&str>, title: &str, sub
 /// The `alert` event: what a desktop app shows as a system notification, the same text a phone's push opens to.
 /// A workflow's alert names the workflow, so clicking it opens the workflow rather than the bot's chat.
 /// A thread's alert names its bot and the thread (`threadId`), so clicking it opens the thread.
-fn alert_event(bot: &BotConfig, title: &str, body: &str, kind: AlertKind, link: Option<&WorkflowLink>) -> Value {
+fn alert_event(
+    bot: &BotConfig,
+    title: &str,
+    body: &str,
+    kind: AlertKind,
+    source: AlertSource,
+    level: Option<NotificationLevel>,
+    link: Option<&WorkflowLink>,
+) -> Value {
     let (title, body) = alert_text(title, body);
-    let mut alert = json!({"botId": bot.owner(), "kind": kind, "title": title, "body": body});
+    // The device levels that sound for this one, the bot's own level already applied: a desktop app or terminal UI
+    // only looks its setting up.
+    let rings: Vec<_> = [NotificationLevel::All, NotificationLevel::Important, NotificationLevel::Needed]
+        .into_iter()
+        .filter(|device| sounds(level.unwrap_or(*device), kind, source))
+        .collect();
+    let mut alert = json!({"botId": bot.owner(), "kind": kind, "title": title, "body": body, "rings": rings});
     if bot.is_thread() {
         alert["threadId"] = bot.id.clone().into();
     }
@@ -244,24 +302,35 @@ fn alert_event(bot: &BotConfig, title: &str, body: &str, kind: AlertKind, link: 
     json!({"type": "alert", "alert": alert})
 }
 
-/// Whether `bot`'s alerts are off. A box thread's follow its bot (a thread's own `notify` is off: the cards it raises
-/// in a chat alert as that chat's); the box of threads without a bot is hidden and has none of its own, but its
-/// threads are the user's and alert.
-fn muted(hub: &Hub, bot: &BotConfig) -> bool {
+/// Who hears an alert of a bot's: no one, or every device, at the bot's own level (`None`: each device's own).
+enum Audience {
+    Muted,
+    Devices(Option<NotificationLevel>),
+}
+
+/// The audience of `bot`'s alerts. A box thread's follow its bot (a thread's own `notify` is off: the cards it raises in a chat alert
+/// as that chat's); the box of threads without a bot is hidden and has none of its own, but its threads are the
+/// user's and alert.
+fn audience(hub: &Hub, bot: &BotConfig) -> Audience {
+    let of = |muted: bool, level| if muted { Audience::Muted } else { Audience::Devices(level) };
     if !bot.in_box() {
-        return bot.notify == Some(false) || (bot.hidden && !bot.plain);
+        return of(bot.notify == Some(false) || (bot.hidden && !bot.plain), bot.notification_level);
     }
     match hub.store.bot(bot.owner()) {
-        Ok(Some(owner)) => !owner.config.plain && (owner.config.notify == Some(false) || owner.config.hidden),
-        Ok(None) => true,
+        Ok(Some(owner)) => {
+            let c = owner.config;
+            of(!c.plain && (c.notify == Some(false) || c.hidden), c.notification_level)
+        }
+        Ok(None) => Audience::Muted,
         Err(error) => {
             tracing::warn!(error = format!("{error:#}"), "couldn't read a thread's bot for its alert");
-            true
+            Audience::Muted
         }
     }
 }
 
 /// `bot` is the chat the alert opens; `from` is the member bot speaking when that chat is a group.
+#[expect(clippy::too_many_arguments, reason = "one alert's parts, each passed once by a handful of callers")]
 pub fn notify(
     hub: &Hub,
     bot: &BotConfig,
@@ -269,12 +338,11 @@ pub fn notify(
     title: &str,
     body: &str,
     kind: AlertKind,
+    source: AlertSource,
     link: Option<&WorkflowLink>,
 ) {
     purge_dead_tickets(hub);
-    if muted(hub, bot) {
-        return;
-    }
+    let Audience::Devices(level) = audience(hub, bot) else { return };
     // Only a thread the user started alerts: one a bot started shows its status mark and nothing else
     // ([notification dots](../../../docs/design/notification-dots.md)).
     if bot.in_box() && !crate::chat::work::user_started(&hub.store, bot) {
@@ -292,7 +360,7 @@ pub fn notify(
         return;
     }
     // Live only (no rev, so no catch-up replays it): a desktop app shows it if its user turned that on.
-    let _ = hub.events.send(alert_event(bot, title, body, kind, link));
+    let _ = hub.events.send(alert_event(bot, title, body, kind, source, level, link));
     if hub.phone_connected() {
         return;
     }
@@ -314,6 +382,7 @@ pub fn notify(
     }
     let computer_id = hub.identity.computer_id();
     let mut notifications = Vec::new();
+    let mut sent = Vec::new();
     for t in hub.store.push_tickets() {
         let mut data = json!({"botId": bot.owner(), "computerId": computer_id, "ctx": t.ctx});
         if bot.is_thread() {
@@ -338,17 +407,24 @@ pub fn notify(
                 Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't seal a notification"),
             }
         }
-        notifications.push(json!({
+        let level = level.or(t.level).unwrap_or(NotificationLevel::All);
+        let silent = !sounds(level, kind, source);
+        sent.push(crate::analytics::alert_pushed(hub, kind, source, level, silent));
+        let mut notification = json!({
             "ticket": t.ticket,
             "alert": {"title": "Codync", "body": generic},
             "mutableContent": true,
             "threadId": format!("{computer_id}:{}", bot.id),
             "category": kind,
             "data": data,
-        }));
+        });
+        if silent {
+            notification["silent"] = true.into();
+        }
+        notifications.push(notification);
     }
     if !notifications.is_empty() {
-        post(format!("{relay}/push-batch"), json!({"notifications": notifications}));
+        post(format!("{relay}/push-batch"), json!({"notifications": notifications}), sent);
     }
 }
 
@@ -360,7 +436,7 @@ pub fn live_activity_update(hub: &Hub, bot_id: &str, rt: &Runtime) {
     let tickets = if terminal { hub.store.take_activity_tickets(bot_id) } else { hub.store.activity_tickets(bot_id) };
     let activity = activity_payload(rt);
     for ticket in tickets {
-        post(format!("{relay}/push"), json!({"ticket": ticket, "liveActivity": activity}));
+        post(format!("{relay}/push"), json!({"ticket": ticket, "liveActivity": activity}), Vec::new());
     }
 }
 
@@ -392,6 +468,24 @@ mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::store::{EntryKind, Lane};
+
+    #[test]
+    fn only_notifications_the_relay_accepted_count_as_pushed() {
+        let notifications = vec![json!({"ticket": "a"}), json!({"ticket": "b"}), json!({"ticket": "c"})];
+        let (accepted, mut accepted_sent) = crate::analytics::Pending::probe();
+        let (rejected, mut rejected_sent) = crate::analytics::Pending::probe();
+        let (gone, mut gone_sent) = crate::analytics::Pending::probe();
+        let reply = json!({"results": [
+            {"index": 0, "status": 200},
+            {"index": 1, "status": 500},
+            {"index": 2, "status": 410},
+        ]});
+        record_batch_results(&notifications, &reply, vec![Some(accepted), Some(rejected), Some(gone)]);
+        assert!(accepted_sent());
+        assert!(!rejected_sent());
+        assert!(!gone_sent());
+        GONE.locked().retain(|t| t != "c");
+    }
 
     #[test]
     fn the_workers_dev_relay_is_reached_on_its_custom_domain() {
@@ -474,10 +568,15 @@ mod tests {
         let bot = bot("b1", "Bot", "/tmp");
         let link = WorkflowLink { workflow: "w1".into(), run: None, step: "s1".into(), node: String::new() };
         assert_eq!(
-            alert_event(&bot, "Flow", "Ship it?", AlertKind::NeedsInput, Some(&link))["alert"]["workflowId"],
+            alert_event(&bot, "Flow", "Ship it?", AlertKind::NeedsInput, AlertSource::Card, None, Some(&link))["alert"]
+                ["workflowId"],
             "w1"
         );
-        assert!(alert_event(&bot, "Bot", "done", AlertKind::Done, None)["alert"].get("workflowId").is_none());
+        assert!(
+            alert_event(&bot, "Bot", "done", AlertKind::Done, AlertSource::Reply, None, None)["alert"]
+                .get("workflowId")
+                .is_none()
+        );
     }
 
     #[test]
@@ -502,5 +601,97 @@ mod tests {
         assert_eq!(payload["event"], "update");
         assert_eq!(payload["contentState"]["startedAt"], 1.0);
         assert_eq!(payload["staleDate"].as_i64().unwrap() - payload["timestamp"].as_i64().unwrap(), 900);
+    }
+
+    #[test]
+    fn a_level_holds_the_sound_of_what_the_user_is_not_waiting_for_and_never_of_what_needs_them() {
+        use NotificationLevel::{All, Important, Needed};
+        for source in [
+            AlertSource::Reply,
+            AlertSource::Report,
+            AlertSource::Workflow,
+            AlertSource::Routine,
+            AlertSource::FollowUp,
+            AlertSource::Watchdog,
+            AlertSource::Continuation,
+            AlertSource::Unprompted,
+            AlertSource::Card,
+        ] {
+            for level in [All, Important, Needed] {
+                assert!(sounds(level, AlertKind::NeedsInput, source), "{level:?} {source:?}");
+                assert!(sounds(level, AlertKind::Failed, source), "{level:?} {source:?}");
+            }
+            let waited = matches!(source, AlertSource::Reply | AlertSource::Report | AlertSource::Workflow);
+            assert!(sounds(All, AlertKind::Done, source), "{source:?}");
+            assert_eq!(sounds(Important, AlertKind::Done, source), waited, "{source:?}");
+            assert!(!sounds(Needed, AlertKind::Done, source), "{source:?}");
+        }
+    }
+
+    /// The relay's requests, answered one at a time.
+    async fn relay(hub: &Hub) -> tokio::sync::mpsc::UnboundedReceiver<Value> {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
+        let url = format!("http://{}", listener.local_addr().expect("its address"));
+        hub.store.kv_set("relay_url", &url).expect("the relay is saved");
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut request = Vec::new();
+                let mut chunk = [0; 4096];
+                while let Ok(n) = socket.read(&mut chunk).await {
+                    request.extend_from_slice(&chunk[..n]);
+                    let body = request.windows(4).position(|w| w == b"\r\n\r\n").map(|at| &request[at + 4..]);
+                    if let Some(body) = body.and_then(|b| serde_json::from_slice::<Value>(b).ok()) {
+                        let _ = tx.send(body);
+                        break;
+                    }
+                    if n == 0 {
+                        break;
+                    }
+                }
+                // Closed after each answer: a pooled connection the mock already dropped would lose the next push.
+                let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: 2\r\n\r\n{}").await;
+            }
+        });
+        rx
+    }
+
+    async fn next(pushes: &mut tokio::sync::mpsc::UnboundedReceiver<Value>) -> Value {
+        tokio::time::timeout(Duration::from_secs(10), pushes.recv()).await.expect("in time").expect("pushed")
+    }
+
+    #[tokio::test]
+    async fn each_phone_hears_an_alert_at_its_own_level_and_a_bots_level_beats_it() {
+        use NotificationLevel::{All, Important, Needed};
+        let hub = hub();
+        let mut pushes = relay(&hub).await;
+        for (ticket, level) in [("old-app", None), ("important", Some(Important)), ("needed", Some(Needed))] {
+            hub.store.add_push_ticket(ticket, ticket, None, None, "Phone", level).expect("registered");
+        }
+        let silent = |batch: &Value| -> Vec<(String, bool)> {
+            batch["notifications"]
+                .as_array()
+                .expect("a batch")
+                .iter()
+                .map(|n| (n["ticket"].as_str().unwrap_or_default().to_owned(), n["silent"] == true))
+                .collect()
+        };
+        let tickets = |quiet: [bool; 3]| {
+            ["old-app", "important", "needed"].iter().map(|t| (*t).to_owned()).zip(quiet).collect::<Vec<_>>()
+        };
+        let mut b = bot("level-1", "Bot", "/tmp");
+        notify(&hub, &b, None, "Bot", "Done.", AlertKind::Done, AlertSource::Routine, None);
+        assert_eq!(silent(&next(&mut pushes).await), tickets([false, true, true]));
+
+        b.id = "level-2".into();
+        b.notification_level = Some(All);
+        notify(&hub, &b, None, "Bot", "Done.", AlertKind::Done, AlertSource::Routine, None);
+        assert_eq!(silent(&next(&mut pushes).await), tickets([false, false, false]));
+
+        b.id = "level-3".into();
+        b.notification_level = Some(Needed);
+        notify(&hub, &b, None, "Bot", "Done.", AlertKind::Done, AlertSource::Reply, None);
+        assert_eq!(silent(&next(&mut pushes).await), tickets([true, true, true]));
     }
 }

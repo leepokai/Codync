@@ -11,7 +11,7 @@ pub use crate::chat::work::Status as WorkStatus;
 use crate::chat::work::Wait;
 use crate::chat::work::pull::Pull;
 use crate::hub::Dot;
-use crate::store::DEFAULT_THREADS;
+
 pub use crate::store::MAX_THREADS;
 
 /// An open plan's row line between its turns (a catalog phrase).
@@ -135,8 +135,9 @@ pub struct WorkTask {
     pub started: Vec<String>,
     /// The plan a working thread was started from (`fromPlan`).
     pub from_plan: Option<FromPlan>,
-    /// What keeps a plan's agent from changing anything (`hold`).
-    pub hold: Option<Hold>,
+    /// The OS sandbox holds a plan's agent, its host's word (`hold: "sandbox"`). A host before 2.64.0 also held plans
+    /// without it, or named no hold: nothing is said of a sandbox then.
+    pub sandboxed: bool,
     /// A plan's start card waits for the user (`startCard`).
     pub start_card: bool,
     /// A plan whose turn ended with no work started from it yet: still open, never done (`planOpen`).
@@ -182,31 +183,9 @@ pub struct FromPlan {
     pub version: i64,
 }
 
-/// What keeps a plan thread's agent read only (`work[].hold`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Hold {
-    /// The agent's own read-only mode, and Codync's check.
-    Mode,
-    /// Codync answers every request the agent makes.
-    Gate,
-    /// The agent can't be held: it works on a throwaway copy of the folder.
-    Copy,
-}
-
-impl Hold {
-    /// What holds it, as the apps explain the read-only line (a catalog phrase).
-    pub fn explained(self) -> &'static str {
-        match self {
-            Self::Mode => "The agent's read-only mode and Codync's check keep it from changing anything.",
-            Self::Gate => "Codync answers every request it makes: only reading and read-only commands go through.",
-            Self::Copy => {
-                "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes \
-                 reaches your files."
-            }
-        }
-    }
-}
+/// What keeps a plan thread's agent read only, as the apps explain its read-only line (a catalog phrase), where the OS
+/// sandbox does (`WorkTask::sandboxed`).
+pub const PLAN_HOLD: &str = "The OS sandbox keeps it from changing your files, and the agent works in its usual mode.";
 
 /// The words for a working thread's `phase` (and whom it waits on, `awaiting`), as every client says them.
 fn phase_words(phase: &Value, awaiting: &Value) -> Option<&'static str> {
@@ -329,7 +308,7 @@ impl WorkTask {
                 .filter_map(|id| id.as_str().map(str::to_owned))
                 .collect(),
             from_plan: FromPlan::deserialize(&v["fromPlan"]).ok(),
-            hold: Hold::deserialize(&v["hold"]).ok(),
+            sandboxed: v["hold"] == "sandbox",
             start_card: v["startCard"] == true,
             plan_open: v["planOpen"] == true,
             card: TaskCard::deserialize(&v["card"]).ok(),
@@ -344,12 +323,6 @@ impl WorkTask {
     /// The share of its thread's context window in use, 0 to 100, when its agent says.
     pub fn context_percent(&self) -> Option<u64> {
         self.context.map(|(used, size)| crate::chat::work::context_use::percent(used, size))
-    }
-
-    /// The user may rename it (`renameWork`): the bot's own work and the user's threads, not a routine's run or another
-    /// bot's request, whose owner named it.
-    pub fn can_rename(&self) -> bool {
-        self.source.is_none()
     }
 
     /// When it goes out again by itself, while it waits for a usage limit to reset (`wait.kind` `limitReset`).
@@ -432,7 +405,8 @@ impl WorkTask {
     }
 }
 
-/// A bot's `maxThreads`: at most 1 to 6 threads at once, or no ceiling (`null` on the wire, `hello.unlimitedThreads`).
+/// A bot's `maxThreads`: at most 1 to `hello.maxThreadsLimit` (6 before it) threads at once, or no ceiling (`null` on
+/// the wire, `hello.unlimitedThreads`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Threads {
     AtMost(u8),
@@ -440,7 +414,7 @@ pub enum Threads {
 }
 
 impl Threads {
-    /// A bot's `maxThreads` field (`None` when it has none), held to 1 to 6; none from a host before the box.
+    /// A bot's `maxThreads` field (`None` when it has none), held to 1 to 99; none from a host before the box.
     pub(in crate::tui) fn parse(v: Option<&Value>) -> Option<Self> {
         match v? {
             Value::Null => Some(Self::Unlimited),
@@ -450,17 +424,23 @@ impl Threads {
         }
     }
 
-    /// Where it sits on the settings' stepper: Unlimited is the step past six.
-    pub fn step(self) -> u8 {
+    /// The other choice of the settings' pair: Unlimited, or a number (3 to begin with).
+    pub fn toggled(self) -> Self {
         match self {
-            Self::AtMost(n) => n,
-            Self::Unlimited => MAX_THREADS + 1,
+            Self::AtMost(_) => Self::Unlimited,
+            Self::Unlimited => Self::AtMost(3),
         }
     }
 
-    /// What a step of the settings' stepper stands for.
-    pub fn of_step(step: u8) -> Self {
-        if step > MAX_THREADS { Self::Unlimited } else { Self::AtMost(step) }
+    /// A digit typed after the number (`None` is Backspace), up to `top`: past it the digit starts again; never 0.
+    pub fn typed(self, digit: Option<u8>, top: u8) -> Self {
+        let Self::AtMost(n) = self else { return self };
+        let next = match digit {
+            Some(d) if u16::from(n) * 10 + u16::from(d) <= u16::from(top) => n * 10 + d,
+            Some(d) => d,
+            None => n / 10,
+        };
+        Self::AtMost(next.clamp(1, top))
     }
 
     /// As the host reads it: Unlimited is null.
@@ -472,9 +452,12 @@ impl Threads {
     }
 }
 
+/// What a host that sends no `maxThreads` counts as (it had 3 before the setting).
+const FROM_OLD_HOST: u8 = 3;
+
 /// How many threads a bot with this `maxThreads` may run at once; `None` with no ceiling.
 pub fn threads_at_once(max_threads: Option<Threads>) -> Option<usize> {
-    match max_threads.unwrap_or(Threads::AtMost(DEFAULT_THREADS)) {
+    match max_threads.unwrap_or(Threads::AtMost(FROM_OLD_HOST)) {
         Threads::AtMost(n) => Some(usize::from(n)),
         Threads::Unlimited => None,
     }
@@ -678,8 +661,8 @@ mod tests {
         assert_eq!(Threads::parse(None), None, "a host from before the box");
         assert_eq!(parse(Value::Null), Some(Threads::Unlimited), "no ceiling");
         assert_eq!(
-            (parse(json!(2)), parse(json!(0)), parse(json!(9))),
-            (Some(AtMost(2)), Some(AtMost(1)), Some(AtMost(6)))
+            (parse(json!(2)), parse(json!(0)), parse(json!(200))),
+            (Some(AtMost(2)), Some(AtMost(1)), Some(AtMost(99)))
         );
         assert_eq!(parse(json!("many")), None);
         assert_eq!(
@@ -696,8 +679,13 @@ mod tests {
         assert!(!can_cut_in(&three[..3], None), "nothing waits");
         assert!(!can_cut_in(&three, Some(Threads::Unlimited)), "no ceiling: never full");
         assert_eq!(
-            (Threads::Unlimited.step(), AtMost(6).step(), Threads::of_step(7), Threads::of_step(6)),
-            (7, 6, Threads::Unlimited, AtMost(6))
+            (
+                Threads::Unlimited.toggled(),
+                AtMost(6).toggled(),
+                AtMost(5).typed(Some(2), 99),
+                AtMost(5).typed(None, 99)
+            ),
+            (AtMost(3), Threads::Unlimited, AtMost(52), AtMost(1))
         );
         assert_eq!((Threads::Unlimited.to_wire(), AtMost(4).to_wire()), (Value::Null, json!(4)));
     }

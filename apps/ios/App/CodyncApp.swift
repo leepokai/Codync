@@ -188,6 +188,8 @@ final class AppStore {
         }
         CrashReports.shared.start()
         contextID = storage.id
+        // First: adopting pairings saves computers, which would drop an old switch.
+        SharedStore.Context.convertPushSwitches()
         let rescan = Self.adoptSignedOutPairings(into: storage)
         // Accounts Clerk hasn't restored by launch keep their computers' push on.
         SharedStore.Context.splitPushSwitch(from: .standard,
@@ -401,11 +403,14 @@ final class AppStore {
         if accounts.computers.contains(where: { $0.id == id }) { accounts.forget(id) }
     }
 
-    /// A computer's push switch: saved here, then the computer is told to alert this iPhone or to stop.
-    func setNotifications(_ id: ComputerID, _ on: Bool) {
-        accounts.setNotifications(id, on)
-        if let store = accounts.store(for: id) { PushRegistrar.shared.syncDevice(with: store) }
-        Analytics.shared.capture(.settingChanged(.push, on: on))
+    /// A computer's notification level: saved here, then the computer is told what to send this iPhone, or to stop.
+    func setNotificationLevel(_ id: ComputerID, _ level: NotificationLevel) {
+        accounts.setNotificationLevel(id, level)
+        let store = accounts.store(for: id)
+        if let store { PushRegistrar.shared.syncDevice(with: store) }
+        // A computer without levels only has the switch.
+        Analytics.shared.capture(store?.hello?.notificationLevels == true
+            ? .notificationLevelSet(level) : .settingChanged(.push, on: level != .off))
     }
 
     func setIconBadge(_ on: Bool) {

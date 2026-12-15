@@ -18,17 +18,17 @@ export type WorkStatus = 'waiting' | 'working' | 'needsYou' | 'done' | 'failed' 
 const STATUSES: readonly string[] = ['waiting', 'working', 'needsYou', 'done', 'failed', 'stopped'] satisfies WorkStatus[]
 const WAITS: readonly string[] = ['next', 'behind', 'after', 'usage', 'limitReset'] satisfies WorkWait['kind'][]
 
-/** The most threads a bot may run at once. */
-export const MAX_THREADS = 6
+/** The most threads a bot may run at once (`hello.maxThreadsLimit`). */
+export const MAX_THREADS = 99
+/** What a host without `hello.maxThreadsLimit` takes at most. */
+export const OLD_MAX_THREADS = 6
 /** How many a bot runs at once unless the user changed it: what a client counts with when the host names none. */
 export const DEFAULT_THREADS = 3
-/** A bot's `maxThreads`: 1 to 6, `unlimited` (`null` from a host with `hello.unlimitedThreads`), or null from a host
+/** A bot's `maxThreads`: 1 to 99, `unlimited` (`null` from a host with `hello.unlimitedThreads`), or null from a host
  * before the box. */
 export type MaxThreads = number | 'unlimited' | null
-/** The editor's stepper runs 1 to 6, then Unlimited one step past (a draft's `null`) on a host that has it. */
-export const UNLIMITED_STEP = MAX_THREADS + 1
-export const threadsStep = (draft: number | null) => draft ?? UNLIMITED_STEP
-export const threadsOfStep = (step: number) => (step > MAX_THREADS ? null : step)
+/** What switching Threads at once to a specific number starts at. */
+export const SEEDED_THREADS = 3
 
 /** Why a task waits: a thread to come free, tasks ahead of it, the task it follows, the agent's usage limit, or (every
  *  agent of its chain resting) a limit to reset, when its messages go out again. */
@@ -249,10 +249,10 @@ function contextOf(raw: unknown): { context?: WorkContext } {
   return typeof used === 'number' && typeof size === 'number' && size > 0 ? { context: { used, size } } : {}
 }
 
-/** The user may rename it (`renameWork`): the bot's own work and the user's threads, not a routine's run or another
- * bot's request, whose owner named it. */
+/** The user may rename it (`renameWork`): any thread, a routine's run too; not another bot's request, whose owner
+ * named it. */
 export function canRename(task: WorkTask): boolean {
-  return !task.source
+  return task.source?.kind !== 'request'
 }
 
 /** It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card. */
@@ -451,7 +451,7 @@ export function backgroundLabel(task: WorkTask): { text: string; since: number }
   return { text, since: first.startedAt }
 }
 
-/** `bot.maxThreads`, within 1 to 6, or `unlimited` for `null`; null from a host before the box (no field). */
+/** `bot.maxThreads`, within 1 to 99, or `unlimited` for `null`; null from a host before the box (no field). */
 export const normalizeMaxThreads = (raw: unknown): MaxThreads =>
   raw === null ? 'unlimited' : typeof raw === 'number' ? Math.min(MAX_THREADS, Math.max(1, Math.round(raw))) : null
 
@@ -832,12 +832,14 @@ export function cardAsk(card: TaskCard, tr: Translate): string {
 }
 
 /** Why a thread that takes no message is read only, as a catalog key: its result has an owner already. Null for an
- * task that takes messages, and for the bot's own (nothing to explain). */
-export function readOnlyReason(task: Pick<WorkTask, 'talk' | 'source'>): string | null {
+ * task that takes messages, and for the bot's own (nothing to explain). `routineRunsTalk`: the host's routine runs
+ * take messages (`hello.routineRunsTalk`), so one that takes none just has no thread yet. */
+export function readOnlyReason(task: Pick<WorkTask, 'talk' | 'source'>, routineRunsTalk: boolean): string | null {
   if (task.talk) return null
   switch (task.source?.kind) {
+    // Only a host from before routine runs took messages.
     case 'routine':
-      return "Read only: a routine's run"
+      return routineRunsTalk ? null : "Read only: a routine's run"
     case 'request':
       return "Read only: another bot's request"
     default:

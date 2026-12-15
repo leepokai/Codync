@@ -154,6 +154,7 @@ pub(super) fn chosen_line(out: &mut Built, e: &Entry) {
             ("✓", t.green, format!("{chosen} · {}", tr("Answered for you")))
         }
         (Some(Status::Answered), Some(chosen)) => ("✓", t.green, chosen.to_owned()),
+        _ if e.data["askedAgain"] == true => ("·", t.dim, tr("Asked again below").into_owned()),
         _ => ("·", t.dim, tr("No answer — the bot moved on").into_owned()),
     };
     out.lines.push(Line::from(vec![
@@ -274,6 +275,8 @@ pub(super) fn decided_line(out: &mut Built, e: &Entry) {
             ("✓", t.green, outcome_label(&name, &kind))
         }
         (Some("answered"), Some((_, name, kind))) => ("×", t.red, outcome_label(&name, &kind)),
+        // The last host's card, whose request the agent sent again to this one: its new card is below.
+        (Some("expired"), _) if e.data["askedAgain"] == true => ("·", t.dim, tr("Asked again below").into_owned()),
         (Some("expired"), _) => ("·", t.dim, tr("Expired — the agent moved on").into_owned()),
         _ => ("·", t.dim, tr("Cancelled").into_owned()),
     };
@@ -310,6 +313,30 @@ mod tests {
         };
         assert!(line(json!({"forUser": {"message": "m1"}})).contains("B · Answered for you"));
         assert!(!line(json!({})).contains("Answered for you"));
+    }
+
+    /// The last host's card, whose request the agent sent again after a restart, points to its new card.
+    #[test]
+    fn a_card_asked_again_after_a_restart_says_so() {
+        use serde_json::json;
+        let line = |kind: &str, data: serde_json::Value| {
+            let entry = json!({"id": "p", "botId": "a", "seq": 1, "kind": kind, "data": data});
+            let (_, e) = Entry::parse(&entry).expect("an entry parses");
+            let mut out = Built::default();
+            if kind == "permission" {
+                decided_line(&mut out, &e);
+            } else {
+                chosen_line(&mut out, &e);
+            }
+            out.lines[0].to_string()
+        };
+        let again = tr("Asked again below");
+        let permission =
+            |more: bool| json!({"status": "expired", "title": "Run it", "options": [], "askedAgain": more});
+        assert!(line("permission", permission(true)).contains(&*again));
+        assert!(!line("permission", permission(false)).contains(&*again));
+        let question = json!({"decision": true, "status": "expired", "question": "Which?", "askedAgain": true});
+        assert!(line("notice", question).contains(&*again));
     }
 
     #[tokio::test]

@@ -1,5 +1,6 @@
 import Foundation
 import os
+import Synchronization
 
 /// Which Chinese writing the interface uses. Traditional is its own table, not a conversion of Simplified.
 public enum ChineseScript: Sendable {
@@ -49,14 +50,25 @@ public enum AppLanguage: String, CaseIterable, Sendable, Identifiable, Hashable 
         return shared
     }
 
-    public static func preference(in store: UserDefaults = defaults) -> AppLanguage {
+    /// `defaults`, built once: every `L10n.tr` asks for the choice, and building the App Group's UserDefaults for each
+    /// string held the main thread for seconds on a long screen (the iPhone CI's "main thread busy" hangs, 2026-12-12).
+    /// The choice itself is read each time, so the widget extension follows a change the app makes while it runs.
+    private static let kept = Mutex<UserDefaults>(defaults)
+
+    /// The choice in `store`; without one, the app's own (`defaults`).
+    public static func preference(in store: UserDefaults? = nil) -> AppLanguage {
         _ = LanguageUpdates.shared.revision
-        return AppLanguage(rawValue: store.string(forKey: storageKey) ?? "") ?? .system
+        if let store { return stored(in: store) }
+        return kept.withLock { stored(in: $0) }
     }
 
-    public static func setPreference(_ language: AppLanguage, in store: UserDefaults = defaults) {
-        store.set(language.rawValue, forKey: storageKey)
+    public static func setPreference(_ language: AppLanguage, in store: UserDefaults? = nil) {
+        (store ?? defaults).set(language.rawValue, forKey: storageKey)
         LanguageUpdates.shared.changed()
+    }
+
+    private static func stored(in store: UserDefaults) -> AppLanguage {
+        AppLanguage(rawValue: store.string(forKey: storageKey) ?? "") ?? .system
     }
 
     public static func systemIsChinese(languages: [String] = Locale.preferredLanguages) -> Bool {

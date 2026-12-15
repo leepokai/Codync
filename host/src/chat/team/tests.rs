@@ -133,8 +133,14 @@ impl Fixture {
     }
 
     pub(super) async fn until(&self, condition: impl Fn() -> bool) {
-        // Generous: Windows runners need several seconds to run 16 queued turns.
-        tokio::time::timeout(Duration::from_secs(30), async {
+        self.until_within(Duration::from_secs(30), condition).await;
+    }
+
+    /// Like `until`, with its own deadline. Starting an agent can run out its whole handshake budget
+    /// (20 s with a fallback left, 180 s for the last one), so a test whose two agents both fail to start
+    /// has a legitimate worst case far past the shared cap, and a loaded machine reaches it.
+    pub(super) async fn until_within(&self, wait: Duration, condition: impl Fn() -> bool) {
+        tokio::time::timeout(wait, async {
             while !condition() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
@@ -1508,7 +1514,9 @@ async fn a_lead_notice_whose_agents_both_fail_to_start_drops_the_review() {
     let fallback = exit_after_handshake("fallback");
     configure_lead_with_fallback(&f, &primary, &fallback);
     let refusal = refuse_from_b_at_eight_hops(&f, "neither agent starts");
-    f.until(|| !f.hub.team.refusal_open(refusal)).await;
+    // Both candidates are started only to fail: the worst case is the two handshake budgets
+    // (20 s + 180 s), so this wait is longer than the fixture's shared one.
+    f.until_within(Duration::from_secs(300), || !f.hub.team.refusal_open(refusal)).await;
     assert_eq!(f.hub.team.take_permit("b"), None, "a notice that never started keeps no approval");
     f.shutdown().await;
 }

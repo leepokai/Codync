@@ -105,3 +105,32 @@ test('an artifact starts below the viewer header and scrolls under its blur', as
     await browser.close()
   }
 })
+
+// Chromium has no obscured inset (WebKit's on the iPhone), so the viewer moves a page's own top bar below its header.
+test("an artifact's sticky top bar stays below the viewer header", async () => {
+  const { browser, page } = await attach()
+  const name = `Artifact sticky ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/artifact_agent.py')
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    await api(page, 'send', { botId, text: 'sticky-artifact' })
+    await page.locator('.roster-row', { hasText: name }).click()
+    await page.locator('.artifact-card').last().click()
+    const layer = page.locator('.artifact-layer')
+    const frame = layer.locator('iframe').contentFrame()
+    await expect(frame.getByText('Sticky bar')).toBeVisible()
+    await frame.locator('html').evaluate(() => window.scrollTo(0, 600))
+    await expect.poll(() => frame.locator('html').evaluate(() => window.scrollY)).toBe(600)
+    // Stuck to the page's top, it sits just below the header; one stuck inside its own scrolling box stays put.
+    await expect.poll(() => frame.locator('#bar').evaluate((bar) => bar.getBoundingClientRect().top)).toBe(60)
+    await expect(frame.locator('#inner')).toHaveCSS('top', '0px')
+    await shoot(layer, test.info().outputPath('artifact-sticky.png'))
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})

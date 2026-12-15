@@ -82,9 +82,12 @@ All four clients show the same things; layout follows each platform.
     system Close, share as a system glass button); Android draws them as glass buttons at the same corners.
     The artifact runs under the header, which blurs it there as it scrolls (the chat's soft scroll edge: the iPhone's
     system bar, Android's `ScrollEdge` in a `GlassStage`, the desktop's `.scroll-edge`), and its page starts below the
-    header: the iPhone through the web view's content inset, Android and the desktop through a top margin the viewer
-    adds after the page's doctype (`underViewerHeader`; the card and the saved or shared file are unchanged). Android
-    draws the viewer's web view in a software layer, since a hardware-drawn one goes blank inside the blur's backdrop.
+    header: the iPhone through the web view's content inset, Android and the desktop through what the viewer adds after
+    the page's doctype (`artifact-viewer-inset.ts`, mirrored by Android's `ArtifactViewerInset.kt`; the card and the
+    saved or shared file are unchanged): a top margin, and a script that moves what the page pins to its top
+    (`position: fixed`, or `sticky` against the page's own scroll, at `top: 0`) below the header, as WebKit does by itself
+    on the iPhone; a bar sticky inside its own scrolling box stays put. Android draws the viewer's web view in a hardware
+    layer, since drawn straight into the blur's backdrop it left parts of the page unpainted.
   - Desktop: the viewer takes focus when it opens, so `Tab` reaches its close key and `Escape` closes it back to the
     chat. A field (the title being renamed, the message box) and the share menu keep `Escape` for themselves: there it
     only cancels that, and the artifact stays open.

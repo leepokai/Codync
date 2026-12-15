@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { artifactFrameURL, artifactQuote, followsUser, isArtifactURL, isArtifactViewer, readArtifactHTML, underViewerHeader, type Artifact } from './artifacts.ts'
+import { artifactFrameURL, artifactQuote, followsUser, isArtifactURL, isArtifactViewer, readArtifactHTML, type Artifact } from './artifacts.ts'
+import * as artifacts from './artifacts.ts'
 import { FILE_CHUNK_SIZE } from './files.ts'
 
 function version(text: string, updatedAt: number) {
@@ -59,14 +60,21 @@ test('an artifact opens only what the user just followed in its viewer', () => {
   assert.equal(followsUser(0, 0, 10), false, 'no input yet')
 })
 
-const viewed = (html: string) => new TextDecoder().decode(underViewerHeader(new TextEncoder().encode(html)))
+const viewed = (html: string) => new TextDecoder().decode(artifacts.underViewerHeader(new TextEncoder().encode(html)))
+const INSET_STYLE = '<style>html{margin-top:60px!important;scroll-padding-top:60px}</style><script>'
 
 test("the viewer's artifact starts below its header, keeping its doctype first", () => {
   const page = viewed('\uFEFF <!DOCTYPE html>\n<html><body><h1>Top</h1></body></html>')
-  assert.match(page, /^ <!DOCTYPE html><style>html\{margin-top:60px!important;scroll-padding-top:60px\}<\/style>\n<html>/)
-  assert.ok(page.endsWith('<h1>Top</h1></body></html>'))
+  assert.ok(page.startsWith(` <!DOCTYPE html>${INSET_STYLE}`))
+  assert.ok(page.endsWith('</script>\n<html><body><h1>Top</h1></body></html>'))
 })
 
-test("the viewer's artifact without a doctype gets the style first", () => {
-  assert.equal(viewed('<h1>Weekly report</h1>'), '<style>html{margin-top:60px!important;scroll-padding-top:60px}</style><h1>Weekly report</h1>')
+test("the viewer's artifact without a doctype gets the inset first", () => {
+  const page = viewed('<h1>Weekly report</h1>')
+  assert.ok(page.startsWith(INSET_STYLE))
+  assert.ok(page.endsWith('</script><h1>Weekly report</h1>'))
+})
+
+test("the viewer's script moves what the page pins to its top by the header's height", () => {
+  assert.match(viewed(''), /const inset = '60px'/)
 })

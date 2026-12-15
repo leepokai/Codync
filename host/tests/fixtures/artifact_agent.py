@@ -52,6 +52,14 @@ def prompt(message):
             stripes = ''.join(f'<p style="background:hsl({i * 37 % 360} 80% 60%);padding:24px;margin:0">Row {i}</p>' for i in range(40))
             (cwd / 'tall.html').write_text(f'<!doctype html><html><body style="margin:0;background:#eee"><h1 style="margin:0">Tall report</h1>{stripes}</body></html>')
             results.append(call('publish_artifact', {'path':'tall.html', 'title':'Tall report'}))
+        elif 'sticky-artifact' in text:
+            # A page with its own bar stuck to the top, and one stuck inside a box that scrolls on its own.
+            rows = ''.join(f'<p style="padding:20px;margin:0">Line {i}</p>' for i in range(40))
+            (cwd / 'sticky.html').write_text('<!doctype html><html><body style="margin:0;min-height:100vh">'
+                '<nav id="bar" style="position:sticky;top:0;background:#203060;color:white;padding:14px">Sticky bar</nav>'
+                '<div style="height:120px;overflow:auto"><div id="inner" style="position:sticky;top:0">Inner bar</div>'
+                '<p style="height:400px">Inner</p></div>' + rows + '</body></html>')
+            results.append(call('publish_artifact', {'path':'sticky.html', 'title':'Sticky report'}))
         elif 'quiet-new' in text:
             (cwd / 'report.html').write_text('<h1>Weekly report</h1>')
             results.append(call('publish_artifact', {'path':'report.html', 'title':'Weekly report', 'notify':False}))

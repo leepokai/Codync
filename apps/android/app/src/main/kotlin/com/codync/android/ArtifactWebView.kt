@@ -45,9 +45,10 @@ private class ArtifactView(context: Context, id: String, interactive: Boolean, o
         settings.setSupportMultipleWindows(false)
         isVerticalScrollBarEnabled = false
         isHorizontalScrollBarEnabled = false
-        // Drawn twice, as itself and into a GlassStage's backdrop (the viewer's header blur, the chat's edges): a
-        // hardware-drawn WebView paints one of the two only and goes blank as it scrolls; a software layer draws in both.
-        setLayerType(LAYER_TYPE_SOFTWARE, null)
+        // Under the viewer's blurred header the WebView is drawn twice, as itself and into the GlassStage's backdrop.
+        // Drawn straight, parts of the page stayed unpainted after a scroll; a software layer squeezed its text. In a
+        // hardware layer (one texture, drawn in both places) it paints whole.
+        if (interactive) setLayerType(LAYER_TYPE_HARDWARE, null)
         if (!interactive) importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -71,20 +72,6 @@ private class ArtifactView(context: Context, id: String, interactive: Boolean, o
         shown = html
         loadDataWithBaseURL("https://$origin/", html, "text/html", "UTF-8", null)
     }
-}
-
-/** A doctype and the space before it: a style put before it would drop the page into quirks mode. */
-private val DOCTYPE = Regex("^\\uFEFF?\\s*<!doctype[^>]*>", RegexOption.IGNORE_CASE)
-
-/**
- * The viewer's copy of an artifact's HTML (the desktop's `underViewerHeader`): the page starts [inset] CSS pixels (dp)
- * down, below the header it runs under, so its top shows at rest and scrolls under the header's blur. The style goes
- * after the doctype, which keeps the page's rendering mode; what is shared stays as it was.
- */
-internal fun underViewerHeader(html: String, inset: Float): String {
-    val px = "${inset.toInt()}px"
-    val doctype = DOCTYPE.find(html)?.value.orEmpty()
-    return doctype + "<style>html{margin-top:$px!important;scroll-padding-top:$px}</style>" + html.substring(doctype.length)
 }
 
 private val LINK_SCHEMES = listOf("http", "https", "mailto", "tel")

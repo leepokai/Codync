@@ -22,24 +22,8 @@ export const ARTIFACT_SCHEME = 'codync-artifact'
 export const artifactFrameURL = (id: string, version: number, preview: boolean) =>
   `${ARTIFACT_SCHEME}://${id}/?v=${version}${preview ? '&preview' : ''}`
 
-/** How tall the viewer's header is (`.artifact-layer` in `library.css`): the artifact runs under it, blurred there. */
-const ARTIFACT_HEADER_HEIGHT = 60
-
-/** A doctype and the space before it (the decoder already dropped a byte order mark): a style put before it would drop the
-    page into quirks mode. */
-const DOCTYPE = /^\s*<!doctype[^>]*>/i
-
-/**
- * The viewer's copy of an artifact's HTML: the page starts below the header, so its top shows there and scrolls under the
- * header's blur (a margin on the root, which the page's background fills like the rest of the canvas). The style goes
- * after the doctype, which keeps the page's rendering mode; the file saved or opened in the browser stays as it was.
- */
-export function underViewerHeader(html: Uint8Array): Uint8Array {
-  const text = new TextDecoder().decode(html)
-  const style = `<style>html{margin-top:${ARTIFACT_HEADER_HEIGHT}px!important;scroll-padding-top:${ARTIFACT_HEADER_HEIGHT}px}</style>`
-  const doctype = DOCTYPE.exec(text)?.[0] ?? ''
-  return new TextEncoder().encode(doctype + style + text.slice(doctype.length))
-}
+/** The viewer's copy of an artifact's page, which starts below its header (`artifact-viewer-inset.ts`). */
+export { underViewerHeader } from './artifact-viewer-inset.ts'
 
 /** An artifact frame's address, a card's or the viewer's. */
 export const isArtifactURL = (url: string | undefined): url is string => !!url?.startsWith(`${ARTIFACT_SCHEME}:`)

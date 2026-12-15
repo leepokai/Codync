@@ -70,4 +70,18 @@ private class ArtifactView(context: Context, id: String, interactive: Boolean, o
     }
 }
 
+/** A doctype and the space before it: a style put before it would drop the page into quirks mode. */
+private val DOCTYPE = Regex("^\\uFEFF?\\s*<!doctype[^>]*>", RegexOption.IGNORE_CASE)
+
+/**
+ * The viewer's copy of an artifact's HTML (the desktop's `underViewerHeader`): the page starts [inset] CSS pixels (dp)
+ * down, below the header it runs under, so its top shows at rest and scrolls under the header's blur. The style goes
+ * after the doctype, which keeps the page's rendering mode; what is shared stays as it was.
+ */
+internal fun underViewerHeader(html: String, inset: Float): String {
+    val px = "${inset.toInt()}px"
+    val doctype = DOCTYPE.find(html)?.value.orEmpty()
+    return doctype + "<style>html{margin-top:$px!important;scroll-padding-top:$px}</style>" + html.substring(doctype.length)
+}
+
 private val LINK_SCHEMES = listOf("http", "https", "mailto", "tel")

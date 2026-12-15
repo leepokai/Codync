@@ -25,6 +25,14 @@ status=0
 run --state clearing "$@" || status=1
 # Unpaired, the rest can't run: each still gets a line in the job summary, saying why.
 if tools/ci-e2e-pair.sh; then
+  # The iPhone simulator's ActivityKit deadlocks the app's main thread once the flows pile up Live Activities (every flow
+  # after that fails on "main thread busy"), and no flow looks at one: the app's own switch goes off.
+  if [ "$(uname)" = Darwin ]; then
+    app=com.pokai.Codync.ios.dev
+    data=$(xcrun simctl get_app_container booted "$app" data)
+    xcrun simctl terminate booted "$app" || true
+    xcrun simctl spawn booted defaults write "$data/Library/Preferences/$app" liveActivitiesEnabled -bool NO
+  fi
   run --state keeping "$@" || status=1
 else
   run --state keeping --not-run "pairing the phone with the host failed" "$@" || true

@@ -77,6 +77,12 @@ impl Capabilities {
         self.is_opencode() && !self.never_ends_refused_turns()
     }
 
+    /// Kilo stops a turn cancelled before its first word, but may answer its prompt only a minute later
+    /// ([`Acp::end_late_stop`](super::Acp::end_late_stop)).
+    pub fn answers_early_stops_late(&self) -> bool {
+        self.name.as_deref() == Some("Kilo")
+    }
+
     fn is_opencode(&self) -> bool {
         self.name.as_deref() == Some("OpenCode")
     }
@@ -154,6 +160,7 @@ mod tests {
         assert!(!opencode("dev").never_ends_refused_turns());
         let kilo = Capabilities::from_initialize(&json!({"agentInfo": {"name": "Kilo", "version": "1.0.0"}}));
         assert!(!kilo.never_ends_refused_turns());
+        assert!(kilo.answers_early_stops_late() && !opencode("2.2.6").answers_early_stops_late());
         assert!(!Capabilities::from_initialize(&json!({})).never_ends_refused_turns());
         assert!(opencode("2.2.6").drops_servers() && !opencode("1.19.5").drops_servers() && !kilo.drops_servers());
     }

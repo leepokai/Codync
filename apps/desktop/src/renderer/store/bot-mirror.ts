@@ -25,6 +25,7 @@ import { HOST_UPDATE_WAIT, hostVersionLine, offerHostUpdate, type HostUpdate, ty
 import { Observable } from '../lib/observable'
 import { ComposerDrafts } from '@shared/composer-drafts'
 import { DraftFiles, indexedDbShelf } from './draft-files'
+import { SidePanels } from './side-panels'
 import { analytics } from './analytics'
 import { canLoadHistory } from '@shared/mirror-window'
 import { wireMaxThreads } from '@shared/work'
@@ -119,6 +120,7 @@ export class BotMirror extends Observable {
   readonly composerDrafts: ComposerDrafts
   /** The files of each draft, kept with it as its text is. */
   readonly draftFiles: DraftFiles
+  readonly sidePanels = new SidePanels()
   lastError: string | null = null
   /** Set when `lastError` must not open the generic failure dialog. */
   quietError = false
@@ -180,8 +182,9 @@ export class BotMirror extends Observable {
 
   // MARK: drafts (text and files together)
 
-  /** A deleted bot's drafts: its chat's, artifacts' and threads'. */
-  protected forgetDrafts(botId: string) {
+  /** What this device keeps of a deleted bot's conversations: the drafts of its chat, artifacts and threads, and how their side panels were left. */
+  protected forgetConversations(botId: string) {
+    this.sidePanels.removeBot(botId)
     this.composerDrafts.removeBot(botId)
     this.draftFiles.removeBot(botId)
   }

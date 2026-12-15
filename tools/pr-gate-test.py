@@ -53,6 +53,34 @@ assert gate.ci([ok, {**claude_review, "status": "IN_PROGRESS", "conclusion": ""}
 assert gate.ci([ok, {**claude_review, "workflowName": "CI"}]) == ("fail", ["review"])
 assert gate.ci([ok, {**claude_review, "name": "post"}]) == ("fail", ["post"])
 
+# A run cancelled for a newer one on the same head stays in the rollup (#1042: opened, then edited a second later). It is
+# left out only when that newer run's same job succeeded.
+def prove(run, conclusion, done, name="prove", workflow="Prove"):
+    return {"__typename": "CheckRun", "workflowName": workflow, "name": name, "status": "COMPLETED" if conclusion else "IN_PROGRESS",
+            "conclusion": conclusion, "completedAt": f"2026-12-15T04:{done}Z",
+            "detailsUrl": f"https://github.com/leepokai/Codync/actions/runs/{run}/job/{run}1"}
+
+
+cancelled = prove(49466591616, "CANCELLED", "53:29")
+newer = prove(49466594304, "SUCCESS", "58:44")
+assert gate.ci([cancelled, newer]) == ("pass", [])
+assert gate.ci([newer, cancelled]) == ("pass", [])
+# No newer success: cancelled is no pass. Alone, beside an older run's success, one that finished before the cancel (a
+# rerun of the older run), another job's or workflow's, a newer run that failed, was cancelled, skipped or still goes.
+assert gate.ci([cancelled]) == ("fail", ["prove"])
+assert gate.ci([cancelled, prove(49466591000, "SUCCESS", "58:44")]) == ("fail", ["prove"])
+assert gate.ci([cancelled, prove(49466594304, "SUCCESS", "53:00")]) == ("fail", ["prove"])
+assert gate.ci([cancelled, prove(49466594304, "SUCCESS", "58:44", name="proven")]) == ("fail", ["prove"])
+assert gate.ci([cancelled, prove(49466594304, "SUCCESS", "58:44", workflow="CI")]) == ("fail", ["prove"])
+assert gate.ci([cancelled, prove(49466594304, "FAILURE", "58:44")]) == ("fail", ["prove", "prove"])
+assert gate.ci([cancelled, prove(49466594304, "CANCELLED", "58:44")]) == ("fail", ["prove", "prove"])
+assert gate.ci([cancelled, prove(49466594304, "SKIPPED", "58:44")]) == ("fail", ["prove"])
+assert gate.ci([cancelled, prove(49466594304, "", "58:44")])[0] == "pending"
+assert gate.ci([{**cancelled, "detailsUrl": ""}, newer]) == ("fail", ["prove"])
+# A real failure is never covered by a newer success, nor is a timeout.
+for conclusion in sorted(gate.FAILED - {"CANCELLED"}):
+    assert gate.ci([prove(49466591616, conclusion, "53:29"), newer]) == ("fail", ["prove"]), conclusion
+
 # A release pull request needs the iPhone's macOS checks passed; one into dev never waits for them.
 kit = {"__typename": "CheckRun", "workflowName": "iOS Kit", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}
 shards = [{**kit, "workflowName": "iOS e2e", "name": f"iPhone simulator · {i} of 3"} for i in (1, 2, 3)]

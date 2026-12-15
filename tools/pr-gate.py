@@ -114,6 +114,7 @@ INFRA_ANNOTATION = re.compile(r"Dependency download failed|status code 429|Too M
                               r"|Temporary failure in name resolution")
 TEST_ANNOTATION = re.compile(r"lost communication")
 JOB = re.compile(r"/job/(\d+)")
+RUN = re.compile(r"/actions/runs/(\d+)/")
 THREADS = """query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     reviewThreads(first: 100, after: $endCursor) {
@@ -231,6 +232,21 @@ def min_score(base, touched):
     return SENSITIVE_SCORE if base != "main" and touched else MIN_SCORE
 
 
+def superseded(check, rollup):
+    """Whether a cancelled check run was replaced: the same job of the same workflow succeeded on this head in a newer
+    run, and after it was cancelled. Two events at once (a pull request opened, then edited) start two runs, the workflow's
+    `concurrency` cancels the first, and the rollup keeps both. Only a success counts, and only a cancelled run is ever
+    left out: a failure holds whatever came after it."""
+    run = RUN.search(check.get("detailsUrl") or "")
+    if check.get("conclusion") != "CANCELLED" or not run:
+        return False
+    return any(c.get("__typename") == "CheckRun" and c.get("conclusion") == "SUCCESS"
+               and (c.get("workflowName"), c.get("name")) == (check.get("workflowName"), check.get("name"))
+               and (newer := RUN.search(c.get("detailsUrl") or "")) and int(newer[1]) > int(run[1])
+               and (c.get("completedAt") or "") >= (check.get("completedAt") or "~")
+               for c in rollup)
+
+
 def ci(rollup):
     """("pass" | "fail" | "pending", failing check names); Greptile's own check is the score, not CI."""
     failing, pending, seen = [], False, False
@@ -246,7 +262,8 @@ def ci(rollup):
                 failing.append(name)
         elif c.get("status") != "COMPLETED":
             pending = True
-        elif c.get("conclusion") in FAILED and (c.get("workflowName"), name) not in ADVISORY:
+        elif (c.get("conclusion") in FAILED and (c.get("workflowName"), name) not in ADVISORY
+              and not superseded(c, rollup)):
             failing.append(name)
     # A failure is reported once nothing is left pending, so one round of fixes takes all of them.
     return ("pending" if pending or not seen else "fail" if failing else "pass"), failing

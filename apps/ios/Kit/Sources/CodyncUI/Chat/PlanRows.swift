@@ -50,23 +50,31 @@ struct PlanContextFold: View {
 }
 
 /// Under a plan thread's title: `Planning · read only`, with how the thread stands as its mark; a tap says what holds
-/// the agent: the OS sandbox, the only place a plan runs.
+/// the agent, where the host says the OS sandbox does (no tap elsewhere).
 struct PlanReadOnlyLine: View {
     let task: WorkTask
     @State private var explaining = false
 
     var body: some View {
-        Button { explaining = true } label: {
-            HStack(spacing: 6) {
-                WorkMark(status: task.status)
-                Text(L10n.tr(WorkTask.planReadOnlyLine)).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(1)
+        Group {
+            if let explanation = task.planHoldExplanation {
+                Button { explaining = true } label: { line }
+                    .buttonStyle(PressScale())
+                    .notice("Read only", isPresented: $explaining, message: explanation)
+            } else {
+                line.accessibilityElement(children: .ignore)
             }
         }
-        .buttonStyle(PressScale())
         .accessibilityLabel(L10n.tr(WorkTask.planReadOnlyLine))
         .accessibilityValue(L10n.tr(task.status.word))
         .accessibilityIdentifier("plan-read-only")
-        .notice("Read only", isPresented: $explaining, message: WorkTask.planHoldExplanation)
+    }
+
+    private var line: some View {
+        HStack(spacing: 6) {
+            WorkMark(status: task.status)
+            Text(L10n.tr(WorkTask.planReadOnlyLine)).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(1)
+        }
     }
 }
 

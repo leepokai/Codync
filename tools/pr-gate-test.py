@@ -299,6 +299,7 @@ assert gate.kind(steps(gradle), [exit1, download]) == "infra"
 # shards, the flows' own doing) even on a step that installs.
 assert gate.kind(steps(gradle), [exit1]) == "test"
 assert gate.kind(steps("Flows on an emulator"), [exit1]) == "test"
+assert gate.kind(steps("Run the specs"), [exit1]) == "test"  # desktop-e2e.yml's shards and burn-in
 assert gate.kind(steps("Install"), [exit1]) == "test"
 assert gate.kind(steps("Run node tools/download-check.mjs"), [exit1]) == "test"
 assert gate.kind(steps(gradle), [exit1, note("status code 429", level="warning")]) == "test"

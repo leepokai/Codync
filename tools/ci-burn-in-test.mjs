@@ -1,0 +1,83 @@
+// Checks tools/ci-burn-in.mjs: which tests a pull request burns in, what it leaves out and says so, and the job matrix.
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { SUITES, jobs, markdown, pick } from './ci-burn-in.mjs'
+
+// A git hook runs this with GIT_DIR and friends pointing at the real repository: cleared, or the scratch one isn't used.
+for (const name of Object.keys(process.env)) if (name.startsWith('GIT_')) delete process.env[name]
+
+const { desktop, android } = SUITES
+const specs = (files) => new Map(Object.entries(files).map(([name, text]) => [`${name}.spec.ts`, text]))
+const edit = (path, added = false) => ({ path, added })
+const one = "test('x', async () => {})\n"
+
+// Only the changed tests, new ones first; a file outside the suite's folder picks nothing.
+const plain = pick(desktop, [edit('apps/desktop/e2e/b.spec.ts'), edit('apps/desktop/e2e/c.spec.ts', true), edit('apps/desktop/src/a.ts')], specs({ a: one, b: one, c: one }))
+assert.deepEqual(plain, { run: ['c.spec.ts', 'b.spec.ts'], leftOut: [], jobs: 1 })
+assert.deepEqual(pick(desktop, [edit('apps/desktop/src/a.ts')], specs({ a: one })), { run: [], leftOut: [], jobs: 0 })
+
+// A helper of a few tests picks them; one many share, or a subflow of theirs, is named as left to the whole suite.
+const helped = specs({ a: "import { x } from './phone.ts'\n", b: "import './sandbox'\n", c: "import './sandbox.ts'\n", d: "import './sandbox.ts'\n", e: "import './sandbox.ts'\n", f: "import './my-phone.ts'\n" })
+assert.deepEqual(pick(desktop, [edit('apps/desktop/e2e/phone.ts')], helped).run, ['a.spec.ts'])
+const shared = pick(desktop, [edit('apps/desktop/e2e/sandbox.ts')], helped)
+assert.deepEqual(shared.run, [])
+assert.match(markdown(desktop, shared), /nothing to run\n\n\*\*Not burned in:\*\*\n- `apps\/desktop\/e2e\/sandbox\.ts`: a helper 4 tests share/)
+assert.deepEqual(pick(android, [edit('apps/maestro/queue.js')], new Map([['queue.yaml', '- runScript: queue.js\n'], ['a.yaml', '- runScript: a.js\n']])).run, ['queue.yaml'])
+
+// A flow CI can't run is left out, and said so.
+const cloud = pick(android, [edit('apps/maestro/cloud.yaml', true)], new Map([['cloud.yaml', '# maestro-run: not in CI: needs a key.\nappId: x\n---\n- launchApp\n']]))
+assert.deepEqual([cloud.run, cloud.jobs], [[], 0])
+assert.match(markdown(android, cloud), /`apps\/maestro\/cloud\.yaml`: not in CI/)
+
+// A long file fills several jobs (Playwright splits its repeats); past the limit the rest is listed, not dropped.
+const long = specs({ work: one.repeat(33), z: one, big: one.repeat(40) })
+const capped = pick(desktop, ['work', 'z', 'big'].map((n) => edit(`apps/desktop/e2e/${n}.spec.ts`)), long)
+assert.deepEqual([capped.run, capped.jobs], [['big.spec.ts', 'z.spec.ts'], 4])
+assert.match(markdown(desktop, capped), /`apps\/desktop\/e2e\/work\.spec\.ts`: over the burn-in's limit/)
+
+// A name that could reach a shell stops the plan instead of running or being skipped in silence.
+for (const name of ['a b', '$(id)', 'a;b', '-g', '../x']) {
+  assert.throws(() => pick(desktop, [edit(`apps/desktop/e2e/${name}.spec.ts`)], specs({ [name]: one })), /name a test with letters/)
+}
+
+// The matrix: the suite's shards as ever, then the burn-in's.
+assert.deepEqual(jobs(android, 2, null).map((j) => [j.name, j.args, j.burnIn]), [['1 of 2', '--all --shard 1/2', false], ['2 of 2', '--all --shard 2/2', false]])
+const burn = jobs(desktop, 2, plain).at(-1)
+assert.equal(burn.name, 'burn-in 1 of 1')
+assert.match(burn.args, /^e2e\/c\.spec\.ts e2e\/b\.spec\.ts --repeat-each=10 --retries=0 .*--shard=1\/1$/)
+assert.equal(jobs(android, 6, { run: ['a.yaml', 'b.yaml'], jobs: 1 }).at(-1).args, '--flows a.yaml,b.yaml --shard 1/1 --retries 0 --repeat 3')
+
+// End to end on a merge commit's diff: an edited and a new spec run, a deleted one doesn't.
+const repo = mkdtempSync(join(tmpdir(), 'burn-in-'))
+try {
+  const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args])
+  const write = (name, text) => {
+    mkdirSync(dirname(join(repo, name)), { recursive: true })
+    writeFileSync(join(repo, name), text)
+  }
+  git('init', '-q')
+  write('apps/desktop/e2e/gone.spec.ts', one)
+  write('apps/desktop/e2e/edited.spec.ts', one)
+  write('apps/desktop/e2e/same.spec.ts', one)
+  git('add', '.')
+  git('commit', '-qm', 'base')
+  rmSync(join(repo, 'apps/desktop/e2e/gone.spec.ts'))
+  write('apps/desktop/e2e/edited.spec.ts', `${one}// more\n`)
+  write('apps/desktop/e2e/new.spec.ts', one)
+  git('add', '-A')
+  git('commit', '-qm', 'change')
+  const out = join(repo, 'out')
+  const summary = join(repo, 'summary')
+  execFileSync(process.execPath, [resolve(import.meta.dirname, 'ci-burn-in.mjs'), 'desktop', '--shards', '2', '--burn-in'], { cwd: repo, env: { ...process.env, GITHUB_OUTPUT: out, GITHUB_STEP_SUMMARY: summary } })
+  const planned = JSON.parse(readFileSync(out, 'utf8').replace(/^jobs=/, ''))
+  assert.equal(planned.length, 3)
+  assert.match(planned[2].args, /^e2e\/new\.spec\.ts e2e\/edited\.spec\.ts --repeat/)
+  assert.match(readFileSync(summary, 'utf8'), /2 changed test files, 10 times each, no retry/)
+} finally {
+  rmSync(repo, { recursive: true, force: true })
+}
+
+console.log('ci-burn-in: ok')

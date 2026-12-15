@@ -7,6 +7,7 @@ import com.codync.android.core.ArtifactCard
 import com.codync.android.core.Bot
 import com.codync.android.core.Computer
 import com.codync.android.core.Entry
+import com.codync.android.core.HostError
 import com.codync.android.core.LibraryItem
 import com.codync.android.core.MirrorEvent
 import com.codync.android.core.OutgoingFile
@@ -345,7 +346,96 @@ class RestoredHistoryTest {
         }
     }
 
-    private enum class OriginalDelivery { Queued, Sent, Unconfirmed, Absent, Steered }
+    private enum class FreshEdit { Supported, OlderHost, UploadRefused, SendRefused }
+
+    @Test fun aFreshQueuedEditUsesOnlyGuardedWrites() {
+        for (mode in FreshEdit.entries) withStore(query = { page() }, head = 310, chatOpen = false) {
+            val thread = "thread-1"
+            val task = WorkTask("task-1", "Fix login", WorkStatus.Working, thread = thread, talk = true)
+            val key = threadDraftKey(BOT, task.id)
+            val data = WireJson.parseToJsonElement(
+                """{"text":"Original","status":"queued","clientNonce":"original","attachments":[{"id":"original-upload","name":"report.bin","size":3}]}""",
+            ).jsonObject
+            val original = row(31, rev = 309).copy(botId = thread, data = data)
+            applyMirrorBatch(listOf(MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 308, work = listOf(task)))))
+            watchThread(thread)
+            mutableState.update { it.copy(threadEntries = mapOf(thread to emptyList())) }
+            val localFile = withContext(Dispatchers.IO) {
+                File(AttachmentFiles.outgoingFolder(local.directory), "notes").apply { writeText("notes") }
+            }
+            val draft = ComposerDraft(key, "Keep typing", listOf(OutgoingFile(localFile.path, "notes.txt", 5)))
+            updateDraft(draft)
+            val calls = mutableListOf<String>()
+            withHistoryStream(310, 0) {
+                state.first { it.threadRetrySync() != null }
+                if (mode == FreshEdit.OlderHost) {
+                    val pending = PendingSend("original", BOT, "Original", 40, status = SendStatus.Sending, expectedThreadId = thread)
+                    mutableState.update { it.holdingThreadSend(task.id, pending) }
+                }
+                receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(thread, original)))
+                val link = ThreadDraftLink(requireNotNull(state.value.threadRetrySync()), { true }) { method, _, payload ->
+                    calls += method
+                    val request = payload().jsonObject
+                    assertEquals(BOT, request.text("botId"))
+                    assertEquals(task.id, request.text("taskId"))
+                    assertEquals(thread, request.text("expectedThreadId"))
+                    when (method) {
+                        "recallQueuedForEdit" -> {
+                            assertEquals(original.id, request.text("entryId"))
+                            assertEquals("true", request.text("draftMerged"))
+                            if (mode == FreshEdit.OlderHost) throw HostError(404, "unknown method")
+                            JsonObject(original.data - "status")
+                        }
+                        "uploadToExpectedThread" -> {
+                            assertEquals("notes.txt", request.text("name"))
+                            if (mode == FreshEdit.UploadRefused) throw HostError(404, "unknown method")
+                            JsonObject(emptyMap())
+                        }
+                        "sendToExpectedThread" -> {
+                            assertEquals("Original\n\nKeep typing", request.text("text"))
+                            val uploads = request.getValue("attachments") as JsonArray
+                            assertEquals(2, uploads.size)
+                            assertEquals("original-upload", uploads[0].jsonPrimitive.content)
+                            if (mode == FreshEdit.SendRefused) throw HostError(404, "unknown method")
+                            sentThreadEntry(original, requireNotNull(request.text("clientNonce")))
+                        }
+                        else -> error("Unexpected call: $method")
+                    }
+                }
+                recallQueued(original, key, BOT, task.id, acceptedLink = { link })
+                actions[queuedKey(original)]?.join()
+                assertEquals(listOf("recallQueuedForEdit"), calls)
+                if (mode == FreshEdit.OlderHost) {
+                    assertEquals(THREAD_EDIT_UPDATE_REQUIRED, state.value.error)
+                    assertEquals(listOf(original), state.value.threadEntries[thread])
+                    assertEquals(draft, state.value.drafts[key])
+                    assertNull(state.value.lastRecall)
+                    assertNull(state.value.threadSends[task.id])
+                } else {
+                    val recalled = state.value.drafts.getValue(key)
+                    sendToThread(BOT, task.id, thread, key, recalled.text, acceptedLink = { link })
+                    actions[threadDraftSendKey(key)]?.join()
+                    val writes = listOf("recallQueuedForEdit", "uploadToExpectedThread")
+                    if (mode == FreshEdit.UploadRefused) {
+                        assertEquals(writes, calls)
+                        assertEquals(recalled, state.value.drafts[key])
+                        assertEquals(THREAD_EDIT_UPDATE_REQUIRED, state.value.threadDraftNotice?.message)
+                    } else {
+                        assertEquals(writes + "sendToExpectedThread", calls)
+                        assertNull(state.value.drafts[key])
+                    }
+                    if (mode == FreshEdit.SendRefused) {
+                        val held = state.value.threadSends.getValue(task.id).single()
+                        assertEquals(recalled.nonce, held.nonce)
+                        assertEquals(thread, held.expectedThreadId)
+                        assertEquals(THREAD_EDIT_UPDATE_REQUIRED, held.error)
+                    } else assertNull(state.value.threadSends[task.id])
+                }
+            }
+        }
+    }
+
+    private enum class OriginalDelivery { Queued, Sent, Unconfirmed, Absent, Steered, OlderHost }
 
     @Test fun sendingAPersistedQueuedEditChecksTheExactOriginalAfterRestore() {
         for (delivery in OriginalDelivery.entries) withStore(query = { page() }, head = 310, chatOpen = false) {
@@ -369,10 +459,12 @@ class RestoredHistoryTest {
                                 else -> page(original)
                             }
                         }
-                        "recallQueued" -> {
+                        "recallQueuedForEdit" -> {
                             assertEquals(BOT, request.text("botId"))
                             assertEquals(task.id, request.text("taskId"))
+                            assertEquals(thread, request.text("expectedThreadId"))
                             assertEquals(original.id, request.text("entryId"))
+                            if (delivery == OriginalDelivery.OlderHost) throw HostError(404, "unknown method")
                             if (delivery == OriginalDelivery.Steered) body("refused" to "sending")
                             else JsonObject(original.data - "status")
                         }
@@ -393,7 +485,8 @@ class RestoredHistoryTest {
                 }
                 submit()
                 val maySend = delivery == OriginalDelivery.Queued || delivery == OriginalDelivery.Absent
-                val read = if (delivery in listOf(OriginalDelivery.Queued, OriginalDelivery.Steered)) listOf("history", "recallQueued")
+                val recaptures = listOf(OriginalDelivery.Queued, OriginalDelivery.Steered, OriginalDelivery.OlderHost)
+                val read = if (delivery in recaptures) listOf("history", "recallQueuedForEdit")
                     else listOf("history")
                 assertEquals(read, requests)
                 assertEquals(0, cleared)
@@ -404,6 +497,7 @@ class RestoredHistoryTest {
                 assertEquals(when {
                     maySend -> THREAD_DRAFT_READY
                     delivery == OriginalDelivery.Sent -> THREAD_DRAFT_ALREADY_SENT
+                    delivery == OriginalDelivery.OlderHost -> THREAD_EDIT_UPDATE_REQUIRED
                     else -> THREAD_DRAFT_UNCONFIRMED
                 }, state.value.threadDraftNotice?.message)
 

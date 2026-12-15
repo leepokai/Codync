@@ -220,7 +220,7 @@ extension BotStore {
         if let thread {
             guard entry.botId == thread.threadId, entry.isQueued, !entry.isToldToThread,
                   !entry.id.isEmpty, entry.seq > 0, entry.seq < Int64.max, let hostId,
-                  !threadDraftBusy(key),
+                  !threadDraftBusy(thread),
                   (composerDraftRecalls[key] ?? []).allSatisfy({ matchesRecallScope($0, thread: thread) }) else { return }
             source = ThreadDraftRecall(computerId: computer.id, hostId: hostId, thread: thread, entryId: entry.id, seq: entry.seq)
         } else {
@@ -250,8 +250,15 @@ extension BotStore {
                 let link = try await self.readyForThreadWrite()
                 try checkMirror()
                 try checkTarget()
-                back = try await link.client.recallQueued(botId: thread.botId, entryId: entry.id, taskId: thread.taskId,
-                                                          draftMerged: merged, threadWriteLink: link.generation)
+                do {
+                    back = try await self.recallThreadForEdit(thread, entryId: entry.id, draftMerged: merged, link: link)
+                } catch RecalledDraftBlock.hostNeedsUpdate {
+                    if let hold, !hold.previouslyHeld, let local = self.localThreadSend(hold.nonce, thread: thread.threadId) {
+                        self.releaseRefusedThreadRecall(local, nonce: hold.nonce)
+                    }
+                    self.blockRecalledDraft(.hostNeedsUpdate)
+                    return
+                }
                 try checkMirror()
                 // A new stream may confirm the same mirror; its generation is not the reply's identity.
                 let current = try await self.readyForThreadWrite()

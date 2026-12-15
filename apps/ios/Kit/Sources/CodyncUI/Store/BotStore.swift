@@ -134,7 +134,7 @@ public final class BotStore {
     var composerDrafts: [String: String] = [:]
     @ObservationIgnored var composerDraftRecalls: [String: [ThreadDraftRecall]] = [:]
     @ObservationIgnored var checkedDraftRecalls: [ThreadDraftRecall: RecalledDraftEvidence] = [:]
-    var submittingThreadDrafts: Set<String> = []
+    var submittingThreadDrafts: Set<WorkThread> = []
     @ObservationIgnored var recalledDraftVersions: [String: UUID] = [:]
     /// Files going out with each draft's next message (`BotStore+DraftFiles`).
     var composerFiles: [String: [OutgoingFile]] = [:]

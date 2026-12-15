@@ -203,6 +203,7 @@ extension BotStore {
         case .bot(let received):
             let bot = putHostBot(received)
             dropEndedThreads()
+            releaseReplacedThreadComposers()
             bump(bot.rev)
             onBotUpdated?(bot)
             onRosterChanged?()
@@ -292,9 +293,9 @@ extension BotStore {
     private func resetMirror() {
         iconsRevision = -1
         resetArtifacts()
-        composerDrafts = composerDrafts.filter { composerDraftRecalls[$0.key] != nil || hasAttemptedThreadDraft($0.key) }
+        composerDrafts = composerDrafts.filter { composerDraftRecalls[$0.key] != nil || hasHeldEdit(forDraftKey: $0.key) }
         persistComposerDrafts()
-        removeComposerFiles { composerDraftRecalls[$0] == nil && !hasAttemptedThreadDraft($0) }
+        removeComposerFiles { composerDraftRecalls[$0] == nil && !hasHeldEdit(forDraftKey: $0) }
         bots = [:]
         dropSyncedChatEntries()
         threadEntries = threadEntries.mapValues { rows in
@@ -396,6 +397,7 @@ extension BotStore {
         }
         historyLinkGeneration = link
         historyStream = eventStream
+        releaseReplacedThreadComposers()
         settleRecalledThreadReceipts()
         // `rosterIsCurrent` turned true even if no bot changed.
         onRosterChanged?()

@@ -104,6 +104,13 @@ reconnect** in *Bug fixes*. Count daily unique users (UTC) of `thread_recall_rec
 in `env = main`, broken down by `app` and `app_version`. It counts a successful reply that restores
 or parks a draft after the accepted stream confirms its original computer, Host and thread.
 
+For #606's iPhone Edit sends, name the *Bug fixes* insight
+**Fixed in 2.63.0: Queued thread edit send stayed unconfirmed after reconnect**. Count daily unique
+users (UTC) of `thread_edit_send_recovered_after_reconnect` with `env = main` and `$lib = codync-ios`, broken
+down by `app_version`. A later accepted stream must confirm the attempted send in its original
+thread and settle the local pending message. Count this once per settled send, not for a recovered
+recall or an unverified reply. Include the fix commit in the insight description.
+
 For #606's parked terminal drafts, name the insight **Fixed in 2.63.0: Restoring a backup hid a
 parked thread draft**. Count daily unique users (UTC) of `tui_parked_thread_draft_retained_after_restore`
 in `env = main` and `app = tui`, broken down by `app_version`. The event counts a confirmed restore

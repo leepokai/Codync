@@ -4,7 +4,7 @@ import Foundation
 struct RecalledThreadSend {
     enum State {
         case writing
-        case reply(Entry, ThreadDraftStamp)
+        case reply(Entry)
         case failed
     }
 
@@ -13,16 +13,17 @@ struct RecalledThreadSend {
     // The original composer copy, if it has not been handed off to the outbox alone.
     var snapshot: RecalledDraftSnapshot?
     var checkedOn: ThreadDraftStamp
+    var sentOn: ThreadDraftStamp
     var state: State = .writing
 }
 
 extension BotStore {
-    func hasAttemptedThreadDraft(_ key: String) -> Bool {
+    func hasHeldEdit(forDraftKey key: String) -> Bool {
         recalledThreadSends.values.contains { $0.thread.draftKey == key }
     }
 
-    func threadDraftBusy(_ key: String) -> Bool {
-        submittingThreadDrafts.contains(key) || hasAttemptedThreadDraft(key)
+    func threadDraftBusy(_ thread: WorkThread) -> Bool {
+        submittingThreadDrafts.contains(thread) || recalledThreadSends.values.contains { $0.thread == thread }
     }
 
     func visibleThreadEntries(in thread: String?, fetched: [Entry]) -> [Entry] {
@@ -35,13 +36,26 @@ extension BotStore {
     }
 
     func noteRecalledDraftChange(_ key: String) {
-        if threadDraftBusy(key) { recalledDraftVersions[key] = UUID() }
+        if composerDraftRecalls[key] != nil { recalledDraftVersions[key] = UUID() }
     }
 
-    func releaseRecalledComposer(_ attempt: RecalledThreadSend) {
+    @discardableResult
+    func releaseRecalledComposer(_ attempt: RecalledThreadSend) -> Bool {
         let key = attempt.thread.draftKey
-        if let snapshot = attempt.snapshot, matchesDraftSnapshot(snapshot, recalls: attempt.recalls, key: key) {
-            clearComposerDraft(key)
+        guard let snapshot = attempt.snapshot, matchesDraftSnapshot(snapshot, recalls: attempt.recalls, key: key) else { return false }
+        clearComposerDraft(key)
+        return true
+    }
+
+    func releaseReplacedThreadComposers() {
+        guard acceptedDraftStamp != nil else { return }
+        // The exact attempted copy is already in the outbox; only that copy can vacate the shared draft slot.
+        for (nonce, attempt) in recalledThreadSends {
+            let thread = attempt.thread
+            guard let replacement = currentDraftTask(thread)?.thread, replacement != thread.threadId,
+                  attempt.recalls.allSatisfy({ matchesRecallScope($0, thread: thread) }),
+                  releaseRecalledComposer(attempt) else { continue }
+            recalledThreadSends[nonce]?.snapshot = nil
         }
     }
 
@@ -57,42 +71,47 @@ extension BotStore {
         let local = beginRecalledThreadSend(entry, nonce: nonce)
         Task {
             defer {
-                submittingThreadDrafts.remove(thread.draftKey)
+                submittingThreadDrafts.remove(thread)
                 if localThreadSend(nonce, thread: thread.threadId) == nil { outgoingFiles[nonce] = nil }
             }
             let link = draft.link
             do {
                 try requireCurrentDraft(draft, thread: thread)
-                let ids = try await uploadEditedFiles(nonce, thread: thread, guarded: draft.guarded, link: link) {
+                let ids = try await uploadEditedFiles(nonce, thread: thread, link: link) {
                     try self.requireCurrentDraft(draft, thread: thread)
                 }
                 try requireCurrentDraft(draft, thread: thread)
                 guard holdsThreadSend(local) else { return }
                 recalledThreadSends[nonce] = RecalledThreadSend(thread: thread, recalls: draft.recalls, snapshot: draft.snapshot,
-                                                               checkedOn: link.draftStamp)
-                try await writeEditedMessage(local, thread: thread, nonce: nonce, attachments: ids, guarded: draft.guarded, link: link)
+                                                               checkedOn: link.draftStamp, sentOn: link.draftStamp)
+                try await writeEditedMessage(local, thread: thread, nonce: nonce, attachments: ids, link: link)
             } catch {
                 guard holdsThreadSend(local) else { return }
                 if let reason = initialEditRefusal(error) {
-                    recalledThreadSends[nonce] = nil
-                    discard(local, in: thread)
-                    blockRecalledDraft(reason)
+                    let transferred = recalledThreadSends[nonce].map { $0.snapshot == nil } == true
+                    if transferred {
+                        markEditedSendFailed(local, nonce: nonce)
+                    } else {
+                        recalledThreadSends[nonce] = nil
+                        discard(local, in: thread)
+                    }
+                    if !transferred || isCurrentDraftTarget(thread) { blockRecalledDraft(reason) }
                 } else {
                     let timedOut = (error as? HostError)?.isTransient == true
                     await failEditedWrite(local, thread: thread, nonce: nonce, link: link, transferDraft: timedOut)
-                    if !timedOut, recalledThreadSends[nonce] != nil { blockRecalledWriteRetry() }
+                    if !timedOut, recalledThreadSends[nonce] != nil, isCurrentDraftTarget(thread) { blockRecalledWriteRetry() }
                 }
             }
         }
     }
 
     func retryRecalledThreadSend(_ entry: Entry, thread: WorkThread, nonce: String, attempt: RecalledThreadSend) {
-        guard !submittingThreadDrafts.contains(thread.draftKey), !checkingRecalledThreadReplies.contains(nonce) else { return }
+        guard thread == attempt.thread, !submittingThreadDrafts.contains(thread), !checkingRecalledThreadReplies.contains(nonce) else { return }
         guard let stamp = acceptedDraftStamp, holdsRecalledTarget(thread, recalls: attempt.recalls) else { return blockRecalledWriteRetry() }
-        submittingThreadDrafts.insert(thread.draftKey)
+        submittingThreadDrafts.insert(thread)
         let local = beginRecalledThreadSend(entry, nonce: nonce)
         Task {
-            defer { submittingThreadDrafts.remove(thread.draftKey) }
+            defer { submittingThreadDrafts.remove(thread) }
             do {
                 let link = try await readyForThreadWrite()
                 guard link.draftStamp == stamp else { throw RecalledDraftBlock.unconfirmed }
@@ -100,7 +119,10 @@ extension BotStore {
             } catch {
                 guard holdsThreadSend(local) else { return }
                 failThreadSend(local)
-                blockRecalledWriteRetry()
+                if isCurrentDraftTarget(thread) {
+                    if (error as? RecalledDraftBlock) == .hostNeedsUpdate { blockRecalledDraft(.hostNeedsUpdate) }
+                    else { blockRecalledWriteRetry() }
+                }
             }
         }
     }
@@ -134,14 +156,7 @@ extension BotStore {
             }
         }
 
-        let ids: [String]?
-        do {
-            ids = try await uploadEditedFiles(nonce, thread: thread, guarded: true, link: link, requireCurrent: requireCurrent)
-        } catch RecalledDraftBlock.hostNeedsUpdate {
-            failThreadSend(local)
-            blockRecalledDraft(.hostNeedsUpdate)
-            return
-        }
+        let ids = try await uploadEditedFiles(nonce, thread: thread, link: link, requireCurrent: requireCurrent)
         try requireCurrent()
         if confirmAcceptedEditEvent(local, nonce: nonce, stamp: link.draftStamp) { return }
 
@@ -151,7 +166,7 @@ extension BotStore {
         let sendingNonce = replacement ?? nonce
         recalledThreadSends[sendingNonce]?.state = .writing
         do {
-            try await writeEditedMessage(sending, thread: thread, nonce: sendingNonce, attachments: ids, guarded: true, link: link)
+            try await writeEditedMessage(sending, thread: thread, nonce: sendingNonce, attachments: ids, link: link)
             if replacement != nil { captureAnalytics(.threadResendAfterRemoval) }
         } catch is ThreadWriteLinkChanged {
             if replacement != nil, holdsThreadSend(sending) {
@@ -165,17 +180,17 @@ extension BotStore {
         } catch HostError.http(404, "unknown method") {
             recalledThreadSends[sendingNonce]?.state = .failed
             if holdsThreadSend(sending) { failThreadSend(sending) }
-            blockRecalledDraft(.hostNeedsUpdate)
+            if isCurrentDraftTarget(thread) { blockRecalledDraft(.hostNeedsUpdate) }
         } catch {
             await failEditedWrite(sending, thread: thread, nonce: sendingNonce, link: link, transferDraft: false)
         }
     }
 
-    private func uploadEditedFiles(_ nonce: String, thread: WorkThread, guarded: Bool, link: ThreadWriteLink,
+    private func uploadEditedFiles(_ nonce: String, thread: WorkThread, link: ThreadWriteLink,
                                    requireCurrent: @escaping @MainActor @Sendable () throws -> Void) async throws -> [String]? {
         do {
             return try await uploadOutgoing(nonce, botId: thread.botId, taskId: thread.taskId, expectedThreadId: thread.threadId,
-                                            guarded: guarded, threadWriteLink: link.generation, with: link.client, beforeChunk: requireCurrent)
+                                            guarded: true, threadWriteLink: link.generation, with: link.client, beforeChunk: requireCurrent)
         } catch let reason as RecalledDraftBlock {
             throw reason
         } catch HostError.http(404, "unknown method") {
@@ -197,12 +212,13 @@ extension BotStore {
     }
 
     private func writeEditedMessage(_ local: Entry, thread: WorkThread, nonce: String, attachments: [String]?,
-                                    guarded: Bool, link: ThreadWriteLink) async throws {
+                                    link: ThreadWriteLink) async throws {
+        recalledThreadSends[nonce]?.sentOn = link.draftStamp
         let reply = try await link.client.send(botId: thread.botId, text: local.data.text ?? "", clientNonce: nonce,
                                                attachments: attachments, taskId: thread.taskId, expectedThreadId: thread.threadId,
-                                               guarded: guarded, threadWriteLink: link.generation)
+                                               guarded: true, threadWriteLink: link.generation)
         guard holdsThreadSend(local) else { return }
-        recalledThreadSends[nonce]?.state = .reply(reply, link.draftStamp)
+        recalledThreadSends[nonce]?.state = .reply(reply)
         if let stamp = acceptedDraftStamp { await settleRecalledThreadReceipt(nonce, on: stamp) }
     }
 
@@ -246,49 +262,44 @@ extension BotStore {
         }
         let thread = attempt.thread
         guard holdsRecalledTarget(thread, recalls: attempt.recalls) else {
-            markEditedSendFailed(local, nonce: nonce)
-            blockRecalledWriteRetry()
+            failEditedConfirmation(local, nonce: nonce)
             return
         }
         let generation: Int?
         do { generation = try await client.threadWriteGeneration() }
         catch { return }
         let link = ThreadWriteLink(client: client, stream: stamp.stream, epoch: stamp.epoch, generation: generation)
-        guard acceptedDraftStamp == stamp, historyLinkGeneration == generation else { return }
+        guard acceptedDraftStamp == stamp, historyLinkGeneration == generation, recalledThreadSends[nonce] != nil else { return }
         guard holdsRecalledTarget(thread, recalls: attempt.recalls) else {
-            markEditedSendFailed(local, nonce: nonce)
-            blockRecalledWriteRetry()
+            failEditedConfirmation(local, nonce: nonce)
             return
         }
         if confirmAcceptedEditEvent(local, nonce: nonce, stamp: stamp) { return }
-        guard case let .reply(reply, sentOn) = attempt.state else { return }
+        guard case let .reply(reply) = attempt.state else { return }
         do {
-            let row = try await checkedEditReply(reply, sentOn: sentOn, link: link, nonce: nonce, thread: thread)
-            if sentOn != stamp {
+            let row = try await checkedEditReply(reply, sentOn: attempt.sentOn, link: link, nonce: nonce, thread: thread)
+            if attempt.sentOn != stamp {
                 guard await stillHasThreadWriteGeneration(link) else { return }
             }
             guard holdsThreadSend(local), acceptedDraftStamp == stamp else { return }
             guard holdsRecalledWriteScope(link, thread: thread, recalls: attempt.recalls) else {
-                markEditedSendFailed(local, nonce: nonce)
-                blockRecalledWriteRetry()
+                failEditedConfirmation(local, nonce: nonce)
                 return
             }
             if confirmAcceptedEditEvent(local, nonce: nonce, stamp: stamp) { return }
             if let row, row.data.removed != true, !threadEntryWasRemoved(row), threadSendEvidence[nonce] != .removed {
-                if confirmThreadSend(local, nonce: nonce) { putThreadEntry(row, thread: thread.threadId) }
+                if confirmRecalledThreadSend(local, nonce: nonce, on: stamp) { putThreadEntry(row, thread: thread.threadId) }
             } else {
                 if let row, row.data.removed == true, !threadEntryWasRemoved(row) {
                     receiveLiveThreadEntry(row, thread: thread.threadId)
                 }
-                markEditedSendFailed(local, nonce: nonce)
-                blockRecalledWriteRetry()
+                failEditedConfirmation(local, nonce: nonce)
             }
         } catch is ThreadWriteLinkChanged {
             // The next accepted stream may still be able to verify the reply.
         } catch {
             guard await stillHasThreadWriteGeneration(link), acceptedDraftStamp == stamp, holdsThreadSend(local) else { return }
-            markEditedSendFailed(local, nonce: nonce)
-            blockRecalledWriteRetry()
+            failEditedConfirmation(local, nonce: nonce)
         }
     }
 
@@ -306,7 +317,15 @@ extension BotStore {
         guard case let .live(thread, id, _, observed) = threadSendEvidence[nonce], observed == stamp, thread == local.botId,
               let row = threadEntries[thread]?.first(where: { $0.id == id }), row.data.removed != true,
               row.matchesEditedThreadSend(thread: thread, nonce: nonce), !threadEntryWasRemoved(row) else { return false }
-        return confirmThreadSend(local, nonce: nonce)
+        return confirmRecalledThreadSend(local, nonce: nonce, on: stamp)
+    }
+
+    private func confirmRecalledThreadSend(_ local: Entry, nonce: String, on stamp: ThreadDraftStamp) -> Bool {
+        guard acceptedDraftStamp == stamp, let attempt = recalledThreadSends[nonce],
+              localThreadSend(nonce, thread: attempt.thread.threadId) != nil,
+              confirmThreadSend(local, nonce: nonce) else { return false }
+        if attempt.sentOn.stream != stamp.stream { captureAnalytics(.threadEditSendRecoveredAfterReconnect) }
+        return true
     }
 
     private func stillHasThreadWriteGeneration(_ link: ThreadWriteLink) async -> Bool {
@@ -315,8 +334,15 @@ extension BotStore {
     }
 
     private func markEditedSendFailed(_ local: Entry, nonce: String) {
+        guard recalledThreadSends[nonce] != nil, localThreadSend(nonce, thread: local.botId) != nil else { return }
         recalledThreadSends[nonce]?.state = .failed
         failThreadSend(local)
+    }
+
+    private func failEditedConfirmation(_ local: Entry, nonce: String) {
+        guard let thread = recalledThreadSends[nonce]?.thread else { return }
+        markEditedSendFailed(local, nonce: nonce)
+        if isCurrentDraftTarget(thread) { blockRecalledWriteRetry() }
     }
 
     private func blockRecalledWriteRetry() {

@@ -95,12 +95,12 @@ use the original methods. A restored edit checks its original before writing.
 Apps older than 2.39.0 don't read `removed`: a queued message taken back on a newer client (`unqueue`) stays in their
 chat as *Not sent — stopped*. Nothing breaks and the message never went out, so it raises no floor.
 
-`recallQueued` (2.59.1) still serves chat Edit and older apps. Newer apps use `recallQueuedForEdit` for thread Edit
-and for taking back an original that a restore put back in the queue. It requires the original `expectedThreadId`
-along with `botId` and `taskId`, checks the task's current thread before asking its actor to recall, and otherwise has
-the same permissions, request fields and answer as `recallQueued`. Older Hosts return `unknown method` without
-changing the queue. The app asks for a Host update and does not retry through `recallQueued`. Both methods leave
-the same tombstone (`removed` with a `recalled` timestamp) on success. This raises no floor.
+`recallQueued` (2.59.1) serves chat Edit and older apps. Desktop, iPhone, Android and the terminal use
+`recallQueuedForEdit` for thread Edit and for taking back an original that a restore put back in the queue.
+The method requires `botId`, `taskId` and `expectedThreadId`. The host checks the current thread before asking
+its actor to recall the message. The permissions and reply are the same as for `recallQueued`, including
+the `removed` tombstone with its `recalled` timestamp on success. An older host returns `unknown method`
+before changing the queue, and the app asks for a host update. The method is an additive change.
 
 `recallStopped` (2.63.0) is a new method: the desktop and terminal call it on ↑ after a Stop only on a host at 2.63.0
 or newer (older: ↑ keeps its old meaning). The entries it takes back are a rewind's. It raises no floor.

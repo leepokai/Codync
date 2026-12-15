@@ -29,4 +29,8 @@ class RecallQueuedTest {
         assertEquals("Handing it to the bot. Try again in a moment.", refusalText(back.refused!!))
         assertEquals("a refusal this app doesn't know reads as gone", RecallRefused.Gone, read("""{"refused":"somethingNew"}""").refused)
     }
+
+    @Test fun aChatRecallDoesNotRequireThreadIdentity() {
+        assertEquals(setOf("botId", "entryId", "via", "draftMerged"), queuedEditRequest("bot", "entry", true).keys)
+    }
 }

@@ -41,7 +41,7 @@ extension BotStore {
     func removeComposerDrafts(for botId: String) {
         let gone = { (key: String) in
             (key == botId || key.hasPrefix("\(botId)/"))
-                && !self.hasAttemptedThreadDraft(key)
+                && !self.hasHeldEdit(forDraftKey: key)
                 && self.composerDraftRecalls[key]?.contains { $0.hostId != self.hostId || $0.computerId != self.computer.id } != true
         }
         composerDrafts = composerDrafts.filter { !gone($0.key) }
@@ -61,13 +61,13 @@ extension BotStore {
     func sendComposerDraft(to botId: String, draft key: String? = nil, replyTo: ReplyQuote? = nil,
                            thread: WorkThread? = nil) -> Bool {
         let key = key ?? botId
-        guard !retired, !threadDraftBusy(key) else { return false }
-        if let thread, thread.draftKey != key, threadDraftBusy(thread.draftKey) { return false }
+        guard !retired else { return false }
+        if let thread, botId != thread.botId || key != thread.draftKey || threadDraftBusy(thread) { return false }
         let text = composerDraft(for: key)
         let files = composerFiles(for: key)
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty else { return false }
         if let recalls = composerDraftRecalls[key], !recalls.isEmpty {
-            if let thread, botId == thread.botId, key == thread.draftKey {
+            if let thread {
                 submitRecalledDraft(text, files: files, thread: thread, recalls: recalls)
             } else {
                 blockRecalledDraft(.unconfirmed)
@@ -76,6 +76,7 @@ extension BotStore {
         }
         let pasted = composerPasted[key] ?? []
         if let thread {
+            guard isCurrentDraftTarget(thread) else { return false }
             send(text, to: thread, files: files)
         } else {
             send(text, to: botId, replyTo: replyTo, nonce: UUID().uuidString, files: files, pasted: pasted)

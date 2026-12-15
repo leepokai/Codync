@@ -36,6 +36,7 @@ data class ThreadDraftNotice(val key: String, val message: String)
 internal const val THREAD_DRAFT_UNCONFIRMED = "Couldn't confirm the original message. Your draft was kept."
 internal const val THREAD_DRAFT_ALREADY_SENT = "The original message was already sent. Your draft was kept."
 internal const val THREAD_DRAFT_READY = "Draft kept. Tap Send again."
+internal const val THREAD_EDIT_UPDATE_REQUIRED = "Update Codync on that computer."
 private const val THREAD_DRAFT_RETRY_READY = "Message kept. Tap Resend again."
 
 internal fun AppState.threadDraftTarget(botId: String, taskId: String, threadId: String): ThreadDraftTarget? {
@@ -80,7 +81,7 @@ internal fun AppStore.sendRecalledThreadDraft(
         val send = PendingSend(draft.nonce, botId, draft.text.trim(), System.currentTimeMillis(),
             files = draft.files, pasted = draft.pasted, expectedThreadId = threadId)
         var dispatched = false
-        val outcome = writeCheckedThreadDraft(send, taskId, check, guarded = recalls.any { it.checkedOn == check.sync }) {
+        val outcome = writeCheckedThreadDraft(send, taskId, check) {
             dispatched = true
             lastSentNonce = send.nonce
             mutableState.update { it.copy(drafts = it.drafts - key, threadSendRecalls = it.threadSendRecalls + (send.nonce to recalls))
@@ -110,7 +111,7 @@ internal fun AppStore.retryRecalledThreadDraft(
             }
             var attempt = send
             val fresh = UUID.randomUUID().toString()
-            val outcome = writeCheckedThreadDraft(send, taskId, check, guarded = true) {
+            val outcome = writeCheckedThreadDraft(send, taskId, check) {
                 val prepared = mutableState.updateAndGet { it.retryingThreadSend(taskId, send.nonce)
                     .preparingThreadRetry(taskId, send.nonce, check.sync, fresh) }
                 attempt = prepared.threadSends[taskId].orEmpty().first { it.nonce == fresh || it.nonce == send.nonce }
@@ -156,12 +157,12 @@ private suspend fun AppStore.withThreadDraftCheck(
     }
 }
 
-private suspend fun AppStore.writeCheckedThreadDraft(send: PendingSend, taskId: String, check: ThreadDraftCheck, guarded: Boolean,
+private suspend fun AppStore.writeCheckedThreadDraft(send: PendingSend, taskId: String, check: ThreadDraftCheck,
     beforeSend: () -> PendingSend,
 ): ThreadSendOutcome {
     var attempt = send
     return try {
-        val entry = HostClient.writeThreadMessage(send, taskId, guarded, attachments::cache, check::write) {
+        val entry = HostClient.writeThreadMessage(send, taskId, guarded = true, attachments::cache, check::write) {
             beforeSend().also { attempt = it }
         }
         check.requireScope()
@@ -170,7 +171,7 @@ private suspend fun AppStore.writeCheckedThreadDraft(send: PendingSend, taskId: 
         throw cancelled
     } catch (error: Exception) {
         val message = if (error is HostError && error.status == 404 && error.message == "unknown method")
-            "Update Codync on that computer." else error.message ?: "Couldn't send."
+            THREAD_EDIT_UPDATE_REQUIRED else error.message ?: "Couldn't send."
         ThreadSendOutcome.Failed(attempt.copy(status = SendStatus.Failed, error = message))
     }
 }
@@ -224,9 +225,14 @@ private class ThreadDraftCheck(private val store: AppStore, private val target: 
     }
 
     private suspend fun recapture(original: ThreadDraftRecall) {
-        val answer = write("recallQueued", 240_000) {
-            threadRecallRequest(target.botId, target.taskId, original.entryId, merged = true)
-        }.jsonObject
+        val answer = try {
+            write("recallQueuedForEdit", 240_000) {
+                queuedEditRequest(target.botId, original.entryId, merged = true, taskId = target.taskId, expectedThreadId = target.threadId)
+            }.jsonObject
+        } catch (error: HostError) {
+            if (error.status == 404 && error.message == "unknown method") throw ThreadDraftBlocked(THREAD_EDIT_UPDATE_REQUIRED)
+            throw error
+        }
         requireCurrent()
         if (answer.text("refused") == "sent") throw ThreadDraftBlocked(THREAD_DRAFT_ALREADY_SENT)
         require(answer.confirmedQueueRecall())

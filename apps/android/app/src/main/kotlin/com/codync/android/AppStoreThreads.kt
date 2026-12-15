@@ -35,24 +35,31 @@ sealed interface ThreadSendEvidence {
 internal suspend fun AppStore.loadThread(botId: String, threadId: String) {
     // Held before the computer answers, so entries arriving meanwhile are kept and merged.
     mutableState.update { it.copy(threadEntries = it.threadEntries + (threadId to it.threadEntries[threadId].orEmpty())) }
-    val epoch = state.value.threadHistoryEpoch
-    val entries = entriesOf(hostCall("threadEntries", body("botId" to botId, "threadId" to threadId), 20_000))
-    receiveThreadHistory(threadId, epoch, entries)
+    val link = if (state.value.drafts.values.any { draft ->
+            draft.threadSendTarget?.let { it.botId == botId && it.threadId == threadId } == true
+        }) waitForReady { _, _ -> acceptedThreadDraftLink() } else null
+    val epoch = link?.sync?.epoch ?: state.value.threadHistoryEpoch
+    val request = body("botId" to botId, "threadId" to threadId)
+    val entries = entriesOf(link?.write?.invoke("threadEntries", 20_000) { request } ?: hostCall("threadEntries", request, 20_000))
+    receiveThreadHistory(threadId, epoch, entries, link)
 }
 
-internal suspend fun AppStore.receiveThreadHistory(threadId: String, epoch: Int, entries: List<Entry>) {
+internal suspend fun AppStore.receiveThreadHistory(threadId: String, epoch: Int, entries: List<Entry>, link: ThreadDraftLink? = null) {
     historyChanges.withLock {
-        updateThreadReceipts { it.receivingThreadHistory(threadId, epoch, entries) }
+        if (link != null && (!link.isCurrent() || state.value.threadRetrySync() != link.sync)) {
+            throw CancellationException("Thread history link changed")
+        }
+        updateThreadReceipts(streamReceipt = link != null) { it.receivingThreadHistory(threadId, epoch, entries, accepted = link != null) }
     }
 }
 
-internal fun AppState.receivingThreadHistory(threadId: String, epoch: Int, entries: List<Entry>): AppState {
+internal fun AppState.receivingThreadHistory(threadId: String, epoch: Int, entries: List<Entry>, accepted: Boolean = false): AppState {
     if (threadHistoryEpoch != epoch) throw CancellationException("Thread history was reset")
     val held = threadEntries[threadId] ?: return this
     val current = entries.filter { it.botId == threadId && !threadEntryWasRemoved(it) }
     return copy(threadEntries = threadEntries + (threadId to mergeThreadEntries(held, current)),
         threadHistoryRevision = maxOf(threadHistoryRevision, current.maxOfOrNull { it.rev } ?: 0))
-        .observingThreadSends(threadId, current, live = false)
+        .observingThreadSends(threadId, current, live = false, acceptedHistory = accepted)
 }
 
 internal val AppState.threadRevisionForHello: Long
@@ -119,7 +126,7 @@ internal fun AppStore.showThread(threadId: String) {
 /** A thread chat of [threadId] left the screen (its tab hid, or it closed): what comes now stays unread. */
 internal fun AppStore.hideThread(threadId: String) = threadViews.hide(threadId)
 
-internal fun AppStore.receiveThreads(events: List<MirrorEvent>) = updateThreadReceipts { it.receivingThreadEvents(events) }
+internal fun AppStore.receiveThreads(events: List<MirrorEvent>) = updateThreadReceipts(streamReceipt = true) { it.receivingThreadEvents(events) }
 
 internal fun AppState.receivingThreadEvents(events: List<MirrorEvent>): AppState {
     val threadEvents = events.filterIsInstance<MirrorEvent.ThreadEntryChanged>()
@@ -162,9 +169,9 @@ internal fun AppStore.sendToThread(
 }
 
 internal fun AppStore.retryThreadSend(taskId: String, send: PendingSend, acceptedLink: () -> ThreadDraftLink? = { acceptedThreadDraftLink() }) {
-    val recalls = state.value.threadSendRecalls[send.nonce]
-    if (recalls != null) {
-        retryRecalledThreadDraft(taskId, send, recalls, acceptedLink)
+    val attempt = state.value.threadAttempt(send.nonce)
+    if (attempt != null) {
+        retryRecalledThreadDraft(taskId, send, attempt, acceptedLink)
         return
     }
     val before = mutableState.getAndUpdate { it.retryingThreadSend(taskId, send.nonce) }
@@ -231,7 +238,7 @@ private suspend fun AppStore.retryRemovedThreadSend(taskId: String, send: Pendin
 }
 
 /** Commit a receipt before releasing its local files. */
-internal fun AppStore.updateThreadReceipts(update: (AppState) -> AppState): AppState {
+internal fun AppStore.updateThreadReceipts(streamReceipt: Boolean = false, update: (AppState) -> AppState): AppState {
     val before = state.value
     val after = mutableState.updateAndGet(update)
     if (before.threadSendEvidence.any { (nonce, evidence) ->
@@ -244,21 +251,29 @@ internal fun AppStore.updateThreadReceipts(update: (AppState) -> AppState): AppS
     val confirmed = before.threadSends.flatMap { (taskId, sends) ->
         sends.filter { send -> after.threadSends[taskId].orEmpty().none { it.nonce == send.nonce } }
     }
-    val files = confirmed.flatMap { it.files }
-    if (files.isNotEmpty()) contextScope.launch {
-        try { withContext(Dispatchers.IO) { files.forEach(attachments::discard) } }
-        catch (cancelled: CancellationException) { throw cancelled }
-        catch (error: Exception) { showError(error) }
+    val settledAttempts = confirmed.mapNotNull { before.threadAttempt(it.nonce) }
+    if (settledAttempts.isNotEmpty()) persistDrafts()
+    if (streamReceipt) for (attempt in settledAttempts) {
+        if (attempt.threadSendOn != before.threadRetrySync()) Analytics.capture(AnalyticsEvent.ThreadEditSendRecoveredAfterReconnect)
     }
+    val files = confirmed.flatMap { it.files }
+    if (files.isNotEmpty()) contextScope.launch { discardUnownedThreadFiles(files) }
     return after
 }
 
 /** A message to [taskId]'s thread that didn't go is dropped. */
 internal fun AppStore.discardThreadSend(taskId: String, nonce: String) {
     if (state.value.threadEdits[nonce]?.action in state.value.busy) return
-    val files = state.value.threadSends[taskId].orEmpty().firstOrNull { it.nonce == nonce }?.files.orEmpty()
-    mutableState.update { it.withoutThreadSend(taskId, nonce) }
-    if (files.isNotEmpty()) contextScope.launch(Dispatchers.IO) { files.forEach(attachments::discard) }
+    updateThreadReceipts { it.withoutThreadSend(taskId, nonce) }
+}
+
+private suspend fun AppStore.discardUnownedThreadFiles(files: List<OutgoingFile>) {
+    draftWriter?.join()
+    val owned = (pendingFiles() + savedDrafts.values.flatMap { it.files } + state.value.threadSends.values.flatten().flatMap { it.files })
+        .mapTo(mutableSetOf()) { it.key }
+    try { withContext(Dispatchers.IO) { files.filterNot { it.key in owned }.forEach(attachments::discard) } }
+    catch (cancelled: CancellationException) { throw cancelled }
+    catch (error: Exception) { showError(error) }
 }
 
 /** A message waiting in [taskId]'s thread goes now, as a chat's does ([steer]); the caller names the bot's task, never its thread. */
@@ -296,20 +311,23 @@ internal fun AppState.preparingThreadRetry(taskId: String, nonce: String, sync: 
     val held = threadAttempt(taskId, nonce) ?: return this
     if (threadRetrySync() != sync || threadSendEvidence[nonce] != ThreadSendEvidence.Removed) return this
     val sends = threadSends.getValue(taskId).map { if (it == held) held.copy(nonce = freshNonce) else it }
-    val recalls = threadSendRecalls[nonce]
+    val attempt = threadAttempt(nonce)
+    val drafts = if (attempt == null) drafts else drafts - attempt.botId +
+        (threadAttemptKey(freshNonce) to attempt.copy(botId = threadAttemptKey(freshNonce), nonce = freshNonce))
     return copy(threadSends = threadSends + (taskId to sends), threadSendEvidence = threadSendEvidence - nonce,
-        threadSendRecalls = if (recalls == null) threadSendRecalls else threadSendRecalls - nonce + (freshNonce to recalls))
+        drafts = drafts)
 }
 
 internal fun AppState.withoutThreadSend(taskId: String, nonce: String): AppState {
     val held = threadSends[taskId].orEmpty()
-    val thread = held.firstOrNull { it.nonce == nonce }?.expectedThreadId
+    val send = held.firstOrNull { it.nonce == nonce } ?: return this
+    val thread = send.expectedThreadId
     val rest = held.filterNot { it.nonce == nonce }
     val pending = if (rest.isEmpty()) threadSends - taskId else threadSends + (taskId to rest)
     val removals = if (thread != null && pending.values.none { sends -> sends.any { it.expectedThreadId == thread } })
         threadSendRemovals - thread else threadSendRemovals
     return copy(threadSends = pending, threadSendEvidence = threadSendEvidence - nonce, threadSendRemovals = removals,
-        threadEdits = threadEdits - nonce, threadSendRecalls = threadSendRecalls - nonce)
+        threadEdits = threadEdits - nonce, drafts = drafts - threadAttemptKey(nonce))
 }
 
 // A tombstone does not say who recalled the row; only this Edit's reply may replace its local copy.
@@ -317,7 +335,8 @@ private fun AppState.settlingThreadSend(taskId: String, nonce: String): AppState
     if (nonce in threadEdits) this else withoutThreadSend(taskId, nonce)
 
 internal fun Entry.confirmsThreadSend(threadId: String?, nonce: String): Boolean =
-    matchesThreadSend(threadId, nonce) && !isRemoved
+    matchesThreadSend(threadId, nonce) && !isRemoved && !isToldToThread &&
+        (status == null || status == "queued" || status == "sent" || status == "completed")
 
 private fun Entry.matchesThreadSend(threadId: String?, nonce: String): Boolean =
     botId == threadId && kind == "user" && nonce.isNotEmpty() && clientNonce == nonce
@@ -326,8 +345,11 @@ private val Entry.isQueueRecall: Boolean
     get() = kind == "user" && isRemoved &&
         (data["recalled"] as? JsonPrimitive)?.let { !it.isString && it.doubleOrNull?.isFinite() == true } == true
 
-private fun AppState.observingThreadSends(threadId: String, rows: List<Entry>, live: Boolean): AppState {
-    if (threadSends.values.none { sends -> sends.any { it.expectedThreadId == threadId } }) return this
+private fun AppState.observingThreadSends(threadId: String, rows: List<Entry>, live: Boolean, acceptedHistory: Boolean = false): AppState {
+    val matching = threadSends.mapValues { (_, sends) -> sends.filter { send ->
+        send.expectedThreadId == threadId && threadAttempt(send.nonce)?.threadSendTarget?.let(::matchesThreadSendTarget) != false
+    } }.filterValues { it.isNotEmpty() }
+    if (matching.isEmpty()) return this
     val held = threadEntries[threadId].orEmpty().associateBy { it.id }
     val batch = mergeThreadEntries(emptyList(), rows)
     val latest = batch.associate { it.id to (held[it.id] ?: it) }
@@ -360,10 +382,11 @@ private fun AppState.observingThreadSends(threadId: String, rows: List<Entry>, l
     }.toMap()
     val recalls = if (!live) emptyMap() else batch.filter { it.isQueueRecall && it == latest[it.id] }.associateBy { it.id }
     if (receipts.isEmpty() && removedIds.isEmpty() && recalls.isEmpty()) return state
-    return threadSends.entries.fold(state) { current, (taskId, sends) ->
-        sends.filter { it.expectedThreadId == threadId }.fold(current) { updated, send ->
+    return matching.entries.fold(state) { current, (taskId, sends) ->
+        sends.fold(current) { updated, send ->
+            val attempt = updated.threadAttempt(send.nonce)
             val evidence = receipts[send.nonce]?.let {
-                if (live) ThreadSendEvidence.Live(threadId, it.id, it.rev) else ThreadSendEvidence.History
+                if (live || acceptedHistory && attempt != null) ThreadSendEvidence.Live(threadId, it.id, it.rev) else ThreadSendEvidence.History
             }
             val previous = updated.threadSendEvidence[send.nonce]
             val witnessed = threadSendEvidence[send.nonce] as? ThreadSendEvidence.Live
@@ -373,9 +396,11 @@ private fun AppState.observingThreadSends(threadId: String, rows: List<Entry>, l
                 removedIds[send.nonce]?.takeUnless { it in witnessedIds }?.let { recalls[it] }
             } else null
             when {
-                recall != null && (recall.clientNonce == null || recall.clientNonce == send.nonce) ->
-                    updated.copy(threadSendEvidence = updated.threadSendEvidence + (send.nonce to ThreadSendEvidence.Removed))
-                        .settlingThreadSend(taskId, send.nonce)
+                recall != null && (recall.clientNonce == null || recall.clientNonce == send.nonce) -> {
+                    val removed = updated.copy(threadSendEvidence = updated.threadSendEvidence + (send.nonce to ThreadSendEvidence.Removed))
+                    if (attempt == null) removed.settlingThreadSend(taskId, send.nonce)
+                    else if (send.nonce in updated.threadEdits) removed else removed.holdingThreadSend(taskId, send.copy(status = SendStatus.Failed))
+                }
                 evidence is ThreadSendEvidence.Live && previous is ThreadSendEvidence.Live && evidence.rev < previous.rev -> updated
                 evidence is ThreadSendEvidence.Live && send.status == SendStatus.Failed && send.nonce !in updated.threadEdits ->
                     updated.withoutThreadSend(taskId, send.nonce)
@@ -391,6 +416,9 @@ private fun AppState.observingThreadSends(threadId: String, rows: List<Entry>, l
 
 internal fun AppState.finishingThreadSend(taskId: String, nonce: String, epoch: Int, outcome: ThreadSendOutcome): AppState {
     val send = threadSends[taskId].orEmpty().firstOrNull { it.nonce == nonce && it.status == SendStatus.Sending } ?: return this
+    if (threadAttempt(nonce)?.threadSendTarget?.let(::matchesThreadSendTarget) == false) {
+        return holdingThreadSend(taskId, send.copy(status = SendStatus.Failed))
+    }
     val liveReceipt = threadSendEvidence[nonce] is ThreadSendEvidence.Live
     if (threadHistoryEpoch != epoch) {
         return if (liveReceipt) settlingThreadSend(taskId, nonce)

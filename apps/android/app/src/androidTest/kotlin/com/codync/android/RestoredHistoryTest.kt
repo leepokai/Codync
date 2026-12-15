@@ -26,6 +26,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -613,7 +614,7 @@ class RestoredHistoryTest {
             val held = state.value.threadSends.getValue(task.id).single()
             assertEquals(SendStatus.Failed, held.status)
             assertEquals(draft.files, held.files)
-            assertEquals(original.id, state.value.threadSendRecalls.getValue(held.nonce).single().entryId)
+            assertEquals(original.id, state.value.threadAttempt(held.nonce)?.threadRecalls?.single()?.entryId)
             assertTrue(applyMirrorBatch(listOf(hello(305))))
             applyMirrorBatch(listOf(MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 304, work = listOf(task)))))
             withHistoryStream(305, 0) {
@@ -629,6 +630,69 @@ class RestoredHistoryTest {
                 assertEquals(listOf("history"), requests)
                 assertEquals(listOf(held), state.value.threadSends[task.id])
                 assertEquals(THREAD_DRAFT_ALREADY_SENT, state.value.threadDraftNotice?.message)
+            }
+        }
+
+    @Test fun anUnacknowledgedEditRetainsItsFilesAndNonceInAFreshStore() =
+        withStore(query = { page() }, head = 310, chatOpen = false) {
+            val (task, original, draft) = restoredQueuedDraft()
+            val localFile = withContext(Dispatchers.IO) {
+                File(AttachmentFiles.outgoingFolder(local.directory), "reopened-notes").apply { writeText("notes") }
+            }
+            val files = draft.files + OutgoingFile(localFile.path, "notes.txt", 5)
+            updateDraft(draft.copy(files = files))
+            val written = CompletableDeferred<JsonObject>()
+            withHistoryStream(308, 0) {
+                state.first { it.threadRetrySync() != null }
+                val link = ThreadDraftLink(requireNotNull(state.value.threadRetrySync()), { true }) { method, _, payload ->
+                    val request = payload().jsonObject
+                    when (method) {
+                        "history" -> page()
+                        "uploadToExpectedThread" -> JsonObject(emptyMap())
+                        "sendToExpectedThread" -> {
+                            written.complete(request)
+                            awaitCancellation()
+                        }
+                        else -> error("Unexpected call: $method")
+                    }
+                }
+                repeat(2) { index ->
+                    sendToThread(BOT, task.id, original.botId, draft.botId, draft.text, acceptedLink = { link })
+                    if (index == 0) actions[threadDraftSendKey(draft.botId)]?.join() else {
+                        val sending = requireNotNull(actions[threadDraftSendKey(draft.botId)])
+                        assertEquals(draft.nonce, written.await().text("clientNonce"))
+                        draftWriter?.join()
+                        val saved = withContext(Dispatchers.IO) { DraftBook(local.directory, id).read().single() }
+                        assertEquals(draft.nonce, saved.nonce)
+                        assertEquals(files, saved.files)
+                        sending.cancelAndJoin()
+                    }
+                }
+            }
+
+            val parent = Job()
+            val fresh = AppStore(application, local, state.value.computer, local.contextId, 0, parent, {}, {})
+            try {
+                fresh.open()
+                val recovered = fresh.state.value.threadSends.getValue(task.id).single()
+                assertEquals(draft.nonce, recovered.nonce)
+                assertEquals(SendStatus.Failed, recovered.status)
+                assertEquals(draft.text, recovered.text)
+                assertEquals(files, recovered.files)
+                assertTrue(fresh.pendingFiles().containsAll(files))
+                assertNull(fresh.state.value.drafts[draft.botId])
+                assertTrue(localFile.isFile)
+                assertTrue(fresh.actions.isEmpty())
+
+                fresh.discardThreadSend(task.id, recovered.nonce)
+                fresh.draftWriter?.join()
+                assertTrue(withContext(Dispatchers.IO) { DraftBook(local.directory, id).read().isEmpty() })
+                assertNull(fresh.state.value.threadSends[task.id])
+                // sleep-ok: poll for attachment cleanup within the fixture timeout.
+                withTimeout(2_000) { while (localFile.isFile) delay(10) }
+            } finally {
+                fresh.retire(unregister = false)
+                parent.cancel()
             }
         }
 

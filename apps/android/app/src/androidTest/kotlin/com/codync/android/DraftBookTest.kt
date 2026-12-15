@@ -48,6 +48,23 @@ class DraftBookTest {
         assertEquals(listOf(draft), DraftBook(root, computer).read())
     }
 
+    @Test fun anAttemptReplacesOnlyTheComposerSnapshotItSent() {
+        val book = DraftBook(root, computer)
+        val original = ThreadDraftRecall(ThreadDraftTarget(computer, "host", "bot", "task", "thread"), "entry", 3)
+        val draft = ComposerDraft(original.target.draftKey, text = "Send once", threadRecalls = listOf(original))
+        val attempt = draft.asThreadAttempt(40)
+        book.save(listOf(draft, attempt))
+        assertEquals(listOf(attempt), DraftBook(root, computer).recover(emptySet()))
+
+        val newer = draft.copy(text = "Keep typing")
+        book.save(listOf(newer, attempt))
+        val restored = DraftBook(root, computer).recover(emptySet())
+        val composer = restored.first { it.botId == draft.botId }
+        assertNotEquals(draft.nonce, composer.nonce)
+        assertEquals(newer.copy(nonce = composer.nonce), composer)
+        assertEquals(attempt, restored.last())
+    }
+
     @Test fun aDraftFileWhoseCopyIsGoneIsLeftOutAndCounted() {
         val outgoing = File(root, "outgoing").apply { mkdirs() }
         val kept = File(outgoing, "kept").apply { writeText("a") }

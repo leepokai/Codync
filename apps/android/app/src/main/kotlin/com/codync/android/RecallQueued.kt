@@ -158,9 +158,12 @@ internal suspend fun AppStore.recallThreadQueued(
     } catch (error: Exception) {
         if (error is HostError && error.status == 404 && error.message == "unknown method") {
             if (nonce != null && nonce !in before.threadEdits) historyChanges.withLock {
-                updateThreadReceipts { now ->
+                val released = updateThreadReceipts { now ->
                     val current = currentSync(now) == sync && now.threadDraftTarget(botId, taskId, entry.botId) == target
                     now.releasingUnsupportedThreadEdit(taskId, nonce, entry.botId, current)
+                }
+                if (released.threadSends[taskId].orEmpty().none { it.nonce == nonce }) {
+                    Analytics.capture(AnalyticsEvent.ThreadEditOlderHostSettledPendingSend)
                 }
             }
             throw IOException(THREAD_EDIT_UPDATE_REQUIRED)
@@ -187,6 +190,7 @@ internal fun AppState.threadEditNonce(taskId: String, botId: String, entry: Entr
     threadSends[taskId].orEmpty().singleOrNull { send ->
         val receipt = threadSendEvidence[send.nonce] as? ThreadSendEvidence.Live
         send.botId == botId && send.expectedThreadId == entry.botId &&
+            threadAttempt(send.nonce)?.threadSendTarget?.let(::matchesThreadSendTarget) != false &&
             (entry.confirmsThreadSend(entry.botId, send.nonce) || entry.clientNonce == null && receipt?.matches(entry) == true)
     }?.nonce
 

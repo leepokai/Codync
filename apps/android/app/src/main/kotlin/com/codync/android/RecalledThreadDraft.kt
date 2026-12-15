@@ -78,17 +78,33 @@ internal fun AppStore.sendRecalledThreadDraft(
             showThreadDraftNotice(key, THREAD_DRAFT_READY)
             return@withThreadDraftCheck
         }
+        if (savedDrafts[key] != draft) {
+            persistDrafts()
+            requireSavedDraft(draft)
+        }
         val send = PendingSend(draft.nonce, botId, draft.text.trim(), System.currentTimeMillis(),
             files = draft.files, pasted = draft.pasted, expectedThreadId = threadId)
+        val attempt = draft.asThreadAttempt(send.createdAt).copy(threadSendOn = check.sync)
         var dispatched = false
-        val outcome = writeCheckedThreadDraft(send, taskId, check) {
-            dispatched = true
-            lastSentNonce = send.nonce
-            mutableState.update { it.copy(drafts = it.drafts - key, threadSendRecalls = it.threadSendRecalls + (send.nonce to recalls))
-                .holdingThreadSend(taskId, send) }
-            persistDrafts()
-            onQueued()
-            send
+        val outcome = try {
+            writeCheckedThreadDraft(send, taskId, check, prepareSend = {
+                check.requireCurrent()
+                check(state.value.threadAttempt(send.nonce) == null)
+                updateDraft(attempt)
+                requireSavedDraft(attempt)
+            }) {
+                lastSentNonce = send.nonce
+                mutableState.update { it.copy(drafts = it.drafts - key).holdingThreadSend(taskId, send) }
+                dispatched = true
+                persistDrafts()
+                onQueued()
+                send
+            }
+        } finally {
+            if (!dispatched && state.value.threadAttempt(send.nonce) == attempt) {
+                mutableState.update { it.copy(drafts = it.drafts - attempt.botId) }
+                persistDrafts()
+            }
         }
         if (dispatched) finishThreadDelivery(taskId, outcome, send.nonce, check.sync.epoch)
         else showThreadDraftNotice(key, (outcome as? ThreadSendOutcome.Failed)?.send?.error ?: THREAD_DRAFT_UNCONFIRMED)
@@ -96,35 +112,62 @@ internal fun AppStore.sendRecalledThreadDraft(
 }
 
 internal fun AppStore.retryRecalledThreadDraft(
-    taskId: String, send: PendingSend, originals: List<ThreadDraftRecall>, acceptedLink: () -> ThreadDraftLink?,
+    taskId: String, send: PendingSend, saved: ComposerDraft, acceptedLink: () -> ThreadDraftLink?,
 ) {
     val thread = send.expectedThreadId ?: return
     val key = threadDraftKey(send.botId, taskId)
     action(threadDraftSendKey(key)) {
-        fun held(now: AppState) = send in now.threadSends[taskId].orEmpty() && send.status == SendStatus.Failed &&
-            now.threadSendRecalls[send.nonce] == originals && now.threadEdits[send.nonce]?.action !in now.busy
-        withThreadDraftCheck(send.botId, taskId, thread, key, originals, acceptedLink, ::held) { check, recalls ->
-            if (recalls != originals) {
-                mutableState.update { it.copy(threadSendRecalls = it.threadSendRecalls + (send.nonce to recalls)) }
+        if (send.status != SendStatus.Failed) return@action
+        var attempt = send
+        fun held(now: AppState) = attempt in now.threadSends[taskId].orEmpty() &&
+            now.threadAttempt(attempt.nonce) != null && now.threadEdits[attempt.nonce]?.action !in now.busy
+        withThreadDraftCheck(send.botId, taskId, thread, key, saved.threadRecalls, acceptedLink, ::held) { check, recalls ->
+            if (recalls != saved.threadRecalls) {
+                updateDraft(saved.copy(threadRecalls = recalls))
                 showThreadDraftNotice(key, THREAD_DRAFT_RETRY_READY)
                 return@withThreadDraftCheck
             }
-            var attempt = send
             val fresh = UUID.randomUUID().toString()
-            val outcome = writeCheckedThreadDraft(send, taskId, check) {
-                val prepared = mutableState.updateAndGet { it.retryingThreadSend(taskId, send.nonce)
-                    .preparingThreadRetry(taskId, send.nonce, check.sync, fresh) }
-                attempt = prepared.threadSends[taskId].orEmpty().first { it.nonce == fresh || it.nonce == send.nonce }
-                if (attempt.nonce == fresh) {
-                    lastSentNonce = fresh
-                    Analytics.capture(AnalyticsEvent.ThreadResendAfterRemoval)
+            var dispatched = false
+            val outcome = try {
+                writeCheckedThreadDraft(send, taskId, check, prepareSend = {
+                    check.requireCurrent()
+                    val prepared = mutableState.updateAndGet { it.retryingThreadSend(taskId, send.nonce)
+                        .preparingThreadRetry(taskId, send.nonce, check.sync, fresh) }
+                    attempt = prepared.threadSends[taskId].orEmpty().first { it.nonce == fresh || it.nonce == send.nonce }
+                    persistDrafts()
+                    requireSavedDraft(requireNotNull(prepared.threadAttempt(attempt.nonce)))
+                }) {
+                    mutableState.update { now ->
+                        val record = requireNotNull(now.threadAttempt(attempt.nonce))
+                        now.copy(drafts = now.drafts + (record.botId to record.copy(threadSendOn = check.sync)))
+                    }
+                    dispatched = true
+                    if (attempt.nonce == fresh) {
+                        lastSentNonce = fresh
+                        Analytics.capture(AnalyticsEvent.ThreadResendAfterRemoval)
+                    }
+                    attempt
                 }
-                attempt
+            } finally {
+                if (!dispatched && attempt.nonce == fresh) {
+                    mutableState.update { it.restoringUnsentThreadRetry(taskId, attempt, send, saved, check.sync) }
+                    persistDrafts()
+                    attempt = send
+                }
             }
-            if (attempt.status == SendStatus.Sending) finishThreadDelivery(taskId, outcome, attempt.nonce, check.sync.epoch)
+            val settled = if (outcome is ThreadSendOutcome.Failed) {
+                ThreadSendOutcome.Failed(attempt.copy(status = SendStatus.Failed, error = outcome.send.error))
+            } else outcome
+            if (attempt.status == SendStatus.Sending) finishThreadDelivery(taskId, settled, attempt.nonce, check.sync.epoch)
             else showThreadDraftNotice(key, (outcome as? ThreadSendOutcome.Failed)?.send?.error ?: THREAD_DRAFT_UNCONFIRMED)
         }
     }
+}
+
+private suspend fun AppStore.requireSavedDraft(draft: ComposerDraft) {
+    draftWriter?.join()
+    if (savedDrafts[draft.botId] != draft) throw ThreadDraftBlocked("Couldn't save this draft. Retry to send it.")
 }
 
 private fun AppStore.showThreadDraftNotice(key: String, message: String?) {
@@ -141,9 +184,9 @@ private suspend fun AppStore.withThreadDraftCheck(
 ) {
     showThreadDraftNotice(key, null)
     try {
-        val target = state.value.threadDraftTarget(botId, taskId, threadId) ?: throw IOException(THREAD_DRAFT_UNCONFIRMED)
-        val link = acceptedLink() ?: throw IOException(THREAD_DRAFT_UNCONFIRMED)
-        if (key != threadDraftKey(botId, taskId) || originals.any { it.target != target }) throw IOException(THREAD_DRAFT_UNCONFIRMED)
+        val target = state.value.threadDraftTarget(botId, taskId, threadId) ?: throw ThreadDraftBlocked(THREAD_DRAFT_UNCONFIRMED)
+        val link = acceptedLink() ?: throw ThreadDraftBlocked(THREAD_DRAFT_UNCONFIRMED)
+        if (key != target.draftKey || originals.any { it.target != target }) throw ThreadDraftBlocked(THREAD_DRAFT_UNCONFIRMED)
         val check = ThreadDraftCheck(this, target, link, stillCurrent)
         check.requireCurrent()
         ready(check, originals.map { check.confirm(it) })
@@ -158,11 +201,11 @@ private suspend fun AppStore.withThreadDraftCheck(
 }
 
 private suspend fun AppStore.writeCheckedThreadDraft(send: PendingSend, taskId: String, check: ThreadDraftCheck,
-    beforeSend: () -> PendingSend,
+    prepareSend: suspend () -> Unit, beforeSend: () -> PendingSend,
 ): ThreadSendOutcome {
     var attempt = send
     return try {
-        val entry = HostClient.writeThreadMessage(send, taskId, guarded = true, attachments::cache, check::write) {
+        val entry = HostClient.writeThreadMessage(send, taskId, guarded = true, attachments::cache, check::write, prepareSend) {
             beforeSend().also { attempt = it }
         }
         check.requireScope()

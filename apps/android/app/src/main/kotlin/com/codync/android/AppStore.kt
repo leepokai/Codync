@@ -115,8 +115,10 @@ class AppStore internal constructor(
             savedDrafts = restored.associateBy { it.botId }
             val threads = mirror.threadList()
             mutableState.update {
-                it.copy(drafts = restored.associateBy { draft -> draft.botId }, cachedBotThreadStatus = threads.botThreadStatus, olderThreads = threads.olderThreads)
+                it.copy(drafts = savedDrafts, cachedBotThreadStatus = threads.botThreadStatus, olderThreads = threads.olderThreads)
+                    .restoringThreadAttempts()
             }
+            state.value.threadSends.values.flatten().forEach { _ -> Analytics.capture(AnalyticsEvent.ThreadEditOutboxRestored) }
         }
         draftBook = book
         keepThreadList()

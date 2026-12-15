@@ -229,16 +229,18 @@ object HostClient {
     ): Entry {
         val call: suspend (String, Long, () -> JsonElement) -> JsonElement =
             write ?: { method, timeout, body -> channel.call(method, body(), timeout) }
-        return writeThreadMessage(send, taskId, guarded, cache, call, beforeSend)
+        return writeThreadMessage(send, taskId, guarded, cache, call, beforeSend = beforeSend)
     }
 
     suspend fun writeThreadMessage(send: PendingSend, taskId: String, guarded: Boolean,
         cache: (String, OutgoingFile) -> Unit, write: suspend (String, Long, () -> JsonElement) -> JsonElement,
+        prepareSend: suspend () -> Unit = {},
         beforeSend: () -> PendingSend,
     ): Entry {
         val files = HostFiles { method, body, timeout -> write(method, timeout) { body } }
         val attachments = files.uploadMessageFiles(send, cache, taskId, guarded)
         val method = if (guarded) "sendToExpectedThread" else "send"
+        prepareSend()
         val reply = write(method, 30_000) { beforeSend().body(attachments, taskId) }
         return Entry.decode(reply.jsonObject.getValue("entry").jsonObject)
     }

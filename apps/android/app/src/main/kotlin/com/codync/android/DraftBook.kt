@@ -7,6 +7,7 @@ import com.codync.android.core.WireJson
 import java.io.File
 import java.util.UUID
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -17,7 +18,9 @@ import kotlinx.serialization.json.jsonObject
 data class ComposerDraft(val botId: String, val text: String = "",
     val files: List<OutgoingFile> = emptyList(), val nonce: String = UUID.randomUUID().toString(),
     /** What of [text] was pasted (a recalled message's), sent marked so memory never takes it as the user's words. */
-    val pasted: List<String> = emptyList(), val threadRecalls: List<ThreadDraftRecall> = emptyList())
+    val pasted: List<String> = emptyList(), val threadRecalls: List<ThreadDraftRecall> = emptyList(),
+    val threadSendAt: Long? = null,
+    @Transient internal val threadSendOn: ThreadRetrySync? = null)
 
 /** One bounded draft book per account/computer; a draft's nonce also identifies its durable send. */
 class DraftBook(private val directory: File, computerId: String) {
@@ -40,7 +43,14 @@ class DraftBook(private val directory: File, computerId: String) {
 
     /** A crash between pending-send commit and draft removal cannot offer the same draft twice: [queued] are the nonces already sent or queued. */
     @Synchronized fun recover(queued: Set<String>): List<ComposerDraft> {
-        val drafts = read().filter { it.nonce !in queued }
+        val saved = read()
+        val attempts = saved.threadAttempts()
+        val drafts = saved.unshadowedBy(attempts).mapNotNull { draft ->
+            if (draft.threadSendAt != null) return@mapNotNull draft
+            if (draft.threadRecalls.isEmpty() && draft.nonce in queued) return@mapNotNull null
+            if (attempts[draft.nonce]?.threadSendTarget?.draftKey != draft.botId) draft
+            else draft.copy(nonce = UUID.randomUUID().toString())
+        }
         save(drafts)
         return drafts
     }
@@ -51,8 +61,9 @@ class DraftBook(private val directory: File, computerId: String) {
      */
     @Synchronized fun withoutMissingFiles(drafts: List<ComposerDraft>): Pair<List<ComposerDraft>, Int> {
         // A file on the computer (`upload`) has no copy here to lose.
-        val kept = drafts.map { draft -> draft.copy(files = draft.files.filter { it.upload != null || File(it.path).isFile }) }
-            .filter { it.text.isNotEmpty() || it.files.isNotEmpty() }
+        val kept = drafts.map { draft ->
+            if (draft.threadSendAt != null) draft else draft.copy(files = draft.files.filter { it.upload != null || File(it.path).isFile })
+        }.filter { it.text.isNotEmpty() || it.files.isNotEmpty() || it.threadSendAt != null }
         val lost = drafts.sumOf { it.files.size } - kept.sumOf { it.files.size }
         if (lost > 0) save(kept)
         return kept to lost
@@ -61,7 +72,7 @@ class DraftBook(private val directory: File, computerId: String) {
     @Synchronized fun save(drafts: Collection<ComposerDraft>) {
         validate(drafts)
         if (drafts.isEmpty()) { file.delete(); return }
-        val bytes = WireJson.encodeToString(drafts.toList()).toByteArray()
+        val bytes = WireJson.encodeToString(drafts.unshadowedBy(drafts.threadAttempts())).toByteArray()
         require(bytes.size <= MAX_BYTES) { "The saved drafts are too large." }
         val output = file.startWrite()
         try { output.write(bytes); file.finishWrite(output) }
@@ -69,11 +80,14 @@ class DraftBook(private val directory: File, computerId: String) {
     }
 
     fun validate(drafts: Collection<ComposerDraft>, checkPaths: Boolean = true) {
-        require(drafts.size <= 64) { "Too many drafts. Send or clear an older draft first." }
+        require(drafts.unshadowedBy(drafts.threadAttempts()).size <= 64) { "Too many drafts. Send or clear an older draft first." }
         require(drafts.map { it.botId }.distinct().size == drafts.size) { "The saved drafts contain duplicate conversations." }
         for (draft in drafts) {
             require(draft.botId.isNotBlank() && draft.botId.length <= 128)
             require(UUID.fromString(draft.nonce).toString() == draft.nonce) { "A saved draft has an invalid message ID." }
+            if (draft.threadSendAt != null) {
+                require(draft.botId == threadAttemptKey(draft.nonce) && draft.threadSendTarget != null)
+            }
             require(draft.text.toByteArray().size <= TEXT_BYTES) { "Draft messages must be 64 KiB or smaller." }
             require(draft.files.size <= 20) { "Choose at most 20 files for one message." }
             for (attachment in draft.files) {
@@ -96,4 +110,14 @@ class DraftBook(private val directory: File, computerId: String) {
         /** Deletes a computer's drafts. */
         fun delete(directory: File, computerId: String) { bookFile(directory, computerId).delete() }
     }
+}
+
+private fun Collection<ComposerDraft>.threadAttempts() = filter { it.threadSendTarget != null }.associateBy { it.nonce }
+
+// The composer stays in memory until the guarded write starts; only the identical copy is shadowed on disk.
+private fun Collection<ComposerDraft>.unshadowedBy(attempts: Map<String, ComposerDraft>) = filterNot { draft ->
+    val attempt = attempts[draft.nonce]
+    val at = attempt?.threadSendAt
+    draft.threadSendAt == null && attempt?.threadSendTarget?.draftKey == draft.botId && at != null &&
+        attempt.copy(threadSendOn = null) == draft.asThreadAttempt(at)
 }

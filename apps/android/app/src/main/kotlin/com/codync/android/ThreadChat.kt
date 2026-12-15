@@ -157,7 +157,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     val thread = threadTranscript(all)
     // As in a chat: while the thread's turn runs, what the user wrote waits over the composer, not among the rows.
     val queued = thread.queue(live)
-    val items = threadChatItems(all, state.entries.filter { it.botId == bot.id }, threadId, state.threadSends[taskId].orEmpty(), live)
+    val items = threadChatItems(all, state.entries.filter { it.botId == bot.id }, threadId, state.visibleThreadSends(bot.id, taskId, threadId), live)
     val details by ThinkingDetails.enabled.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     var confirming by remember { mutableStateOf(false) }

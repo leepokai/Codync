@@ -815,7 +815,7 @@ mod tests {
         hub.store.save_bot(&owner).unwrap();
         hub.store.save_bot(&thread).unwrap();
         crate::chat::work::put_working_for_test(&hub.store, &owner.id, &thread.id);
-        let (observed, mut commands) = tokio::sync::mpsc::unbounded_channel();
+        let (observed, mut commands) = mpsc::unbounded_channel();
         hub.observe_send_for_test(move |_, bot, cmd| {
             if matches!(cmd, Cmd::Recall { .. }) {
                 let _ = observed.send(bot.to_owned());
@@ -858,11 +858,10 @@ mod tests {
                 assert!(ask.draft_merged);
                 reply.send(Err(RecallRefused::Sending)).unwrap();
             };
-            let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-                tokio::join!(phone.call(5, method, body), respond)
-            })
-            .await
-            .expect("the actor answers the recall");
+            let (result, ()) =
+                timeout(Duration::from_secs(5), async { tokio::join!(phone.call(5, method, body), respond) })
+                    .await
+                    .expect("the actor answers the recall");
             assert_eq!(result["ok"], json!({"refused": "sending"}));
             assert_eq!(commands.try_recv().unwrap(), thread.id);
         }

@@ -420,11 +420,6 @@ code, out, *_ = watched([{**base, "pr": 934, "head": head, "failing": [], "faili
 assert code == 1 and " why=conflict " in out, out
 # --hold: a settled verdict waits once for an event (a reviewer's answer), then is checked again; the hold also caps an
 # unsettled wait.
-code, out, events, *_ = watched([full, full], hold=180)
-assert code == 1 and len(events.waits) == 1 and 179 < events.waits[0] <= 180, events.waits
-heard = Events()
-heard.heard = True
-assert watched([full], events=heard, hold=180)[0] == 1 and heard.waits == []
 clock = [0.0]
 
 
@@ -436,11 +431,35 @@ class Timed(Events):
         clock[0] += seconds
 
 
-real_time, gate.time = gate.time, type("Clock", (), {"monotonic": staticmethod(lambda: clock[0])})
-try:
-    code, _, events, *_ = watched([waiting, waiting, waiting], events=Timed(), hold=180)
-finally:
-    gate.time = real_time
+def timed(states, events=None, **kw):
+    """watched() on a clock that only the waits move."""
+    real_time, gate.time = gate.time, type("Clock", (), {"monotonic": staticmethod(lambda: clock[0])})
+    try:
+        return watched(states, events=events or Timed(), **kw)
+    finally:
+        gate.time = real_time
+
+
+code, out, events, *_ = timed([full, full], hold=180)
+assert code == 1 and events.waits == [180], events.waits
+
+
+class Dropped(Timed):
+    """The event stream drops 10 s in, with no event: the wait returns early, and later ones sleep through."""
+
+    def wait(self, seconds):
+        if not self.waits:
+            seconds = 10
+            self.alive = False
+        super().wait(seconds)
+
+
+code, _, events, *_ = timed([full, full], events=Dropped(), hold=180)
+assert code == 1 and events.waits == [10, 170], events.waits
+heard = Events()
+heard.heard = True
+assert watched([full], events=heard, hold=180)[0] == 1 and heard.waits == []
+code, _, events, *_ = timed([waiting, waiting, waiting], hold=180)
 assert code == 2 and events.waits == [180], events.waits
 # Only a failed job's log is read: a passing job of the same name in another workflow has none to give.
 red = {"__typename": "CheckRun", "name": "test", "workflowName": "Host", "conclusion": "FAILURE", "status": "COMPLETED",
@@ -452,7 +471,7 @@ usage = gate.subprocess.run([sys.executable, str(pathlib.Path(__file__).with_nam
                             capture_output=True, text=True)
 assert usage.returncode == 64, usage
 # A gh call that hangs is a failed call (retried), never a stall.
-gate.GH_TIMEOUT = 0.01
+gate.GH_TIMEOUT, gate.STOP = 5, None
 saved_run, gate.subprocess.run = gate.subprocess.run, lambda *a, **k: (_ for _ in ()).throw(gate.subprocess.TimeoutExpired("gh", 0.01))
 try:
     real_gh_text("api", "x")
@@ -477,12 +496,17 @@ with tempfile.TemporaryDirectory() as scratch:
     # The log downloads share what's left of the time: with none left they say where to read the log, and the verdict
     # is still written.
     calls = []
-    gate.gh_text = lambda *a, **k: calls.append(k) or "x"
-    saved_logs = gate.save_logs("t", [{"check": "a", "job": 1, "url": "u1"}, {"check": "b", "job": 2, "url": "u2"}],
-                                gate.time.monotonic() + 30)
-    assert len(calls) == 2 and all(0 < k["timeout"] <= 30 for k in calls), calls
-    gate.save_logs("t", [{"check": "a", "job": 1, "url": "u1"}], gate.time.monotonic())
-    assert "no time left" in (gate.DETAILS / "t-job1.log").read_text() and len(calls) == 2
+    saved_run = gate.subprocess.run
+    gate.gh_text, gate.subprocess.run = real_gh_text, lambda *a, **k: calls.append(k["timeout"]) or type("R", (), {"stdout": "x"})()
+    try:
+        gate.STOP = gate.time.monotonic() + 30
+        gate.save_logs("t", [{"check": "a", "job": 1, "url": "u1"}, {"check": "b", "job": 2, "url": "u2"}])
+        assert len(calls) == 2 and all(0 < c <= 30 for c in calls), calls
+        gate.STOP = gate.time.monotonic()
+        gate.save_logs("t", [{"check": "a", "job": 1, "url": "u1"}])
+        assert "no time left" in (gate.DETAILS / "t-job1.log").read_text() and len(calls) == 2
+    finally:
+        gate.subprocess.run, gate.STOP = saved_run, None
 # Quotes in a check name can't close the field.
 assert gate.quoted('a "b"\nc') == "\"a 'b' c\""
 

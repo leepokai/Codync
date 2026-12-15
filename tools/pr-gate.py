@@ -155,16 +155,20 @@ AFTER_ERROR = 5
 # Where the details and log tails go: a folder of this user's, never the working directory, which may be an outside
 # contributor's worktree whose files (a committed `.codync` symlink) would steer the writes off it.
 DETAILS = pathlib.Path(tempfile.gettempdir()) / f"codync-gate-{getattr(os, 'getuid', lambda: 'user')()}"
-# Seconds past the budget the failed jobs' logs may take, all together: the budget plus this stays inside a foreground
-# shell call's 10 minutes, and the verdict is printed even when they run out.
+# Seconds past the budget the last check and the failed jobs' logs may take, all together: the budget plus this stays
+# inside a foreground shell call's 10 minutes, and the verdict is printed even when they run out.
 LOG_ROOM = 60
+# When set (time.monotonic()), no gh call runs past it: watch() sets it to its budget's end plus LOG_ROOM.
+STOP = None
 EVENTS = ("com.github.pull_request.review.submitted.v1", "com.github.pull_request.state.changed.v1",
           "com.github.pull_request.head.changed.v1", "com.github.pull_request.merge_conflict.v1",
           "com.github.pull_request.check_suite.status.changed.v1")
 
 
-def gh_text(*args, timeout=None):
-    limit = GH_TIMEOUT if timeout is None else timeout
+def gh_text(*args):
+    limit = GH_TIMEOUT if STOP is None else min(GH_TIMEOUT, STOP - time.monotonic())
+    if limit <= 1:
+        raise subprocess.CalledProcessError(124, ["gh", *args], stderr="no time left in the budget")
     try:
         return subprocess.run(["gh", *args], check=True, capture_output=True, text=True, timeout=limit).stdout
     except subprocess.TimeoutExpired as e:
@@ -503,17 +507,13 @@ def details_dir():
     return DETAILS
 
 
-def save_logs(stem, jobs, until):
+def save_logs(stem, jobs):
     """Each failed job's log tail (its failed steps) in a file beside the details: [{check, job, path}]. The downloads
-    share the time left until `until` (time.monotonic()); a log with no time left says where to read it."""
+    share the time left before STOP; a log with no time left says where to read it."""
     out = []
     for j in jobs:
-        left = until - time.monotonic()
         try:
-            if left <= 1:
-                raise subprocess.CalledProcessError(124, "gh", stderr="no time left in the budget")
-            text = gh_text("run", "view", "--repo", REPO, "--job", str(j["job"]), "--log-failed",
-                           timeout=min(GH_TIMEOUT, left))
+            text = gh_text("run", "view", "--repo", REPO, "--job", str(j["job"]), "--log-failed")
         except subprocess.CalledProcessError as e:
             text = f"(log not read: {(e.stderr or str(e)).strip()}; open {j['url']})"
         path = DETAILS / f"{stem}-job{j['job']}.log"
@@ -630,8 +630,10 @@ def watch(pr, expected, require_proven, budget, events, rerun, out=sys.stdout, h
     write the details and print one line. A failed GitHub call is retried here, never reported mid-budget. `hold`: the
     whole wait lasts at most that many seconds, and a settled verdict waits in it for an event (a reviewer answering a
     reply) before a last check."""
+    global STOP
     start = time.monotonic()
     deadline = start + (min(budget, hold) if hold else budget)
+    STOP = deadline + LOG_ROOM
     while True:
         try:
             s = state(pr, expected, require_proven)
@@ -640,14 +642,16 @@ def watch(pr, expected, require_proven, budget, events, rerun, out=sys.stdout, h
         code = exit_code(s)
         left = deadline - time.monotonic()
         if hold and code in (0, 1) and not events.heard and left > 0:
-            events.wait(left)
+            # A stream that drops is no answer: wait out the rest of the hold.
+            while not events.heard and (left := deadline - time.monotonic()) > 0:
+                events.wait(left)
             hold = 0
             continue
         if code not in (2, 3) or left <= 0:
             break
         events.wait(min(RECHECK if code == 2 and events.alive else POLL, left))
     details = details_dir() / f"gate-{pr}.json"
-    s["logs"] = save_logs(f"gate-{pr}", s["failing_jobs"], deadline + LOG_ROOM) if code == 1 else []
+    s["logs"] = save_logs(f"gate-{pr}", s["failing_jobs"]) if code == 1 else []
     s["events"] = "listening" if events.alive else "polling"
     details.write_text(json.dumps(s, indent=2) + "\n")
     print(gate_line(s, code, details, rerun), file=out)
@@ -666,7 +670,9 @@ def run_state(run):
 
 def watch_run(run, budget, rerun, out=sys.stdout):
     """--run: wait for one workflow run to finish, polling inside (runs send no event here), then print one line."""
+    global STOP
     deadline = time.monotonic() + budget
+    STOP = deadline + LOG_ROOM
     while True:
         try:
             s = run_state(run)
@@ -679,7 +685,7 @@ def watch_run(run, budget, rerun, out=sys.stdout):
         time.sleep(min(POLL, left))
     code = 3 if "error" in s else 2 if not done else 0 if s["conclusion"] == "success" else 1
     details = details_dir() / f"run-{run}.json"
-    s["logs"] = save_logs(f"run-{run}", s["failing_jobs"], deadline + LOG_ROOM) if code == 1 else []
+    s["logs"] = save_logs(f"run-{run}", s["failing_jobs"]) if code == 1 else []
     details.write_text(json.dumps(s, indent=2) + "\n")
     parts = [f"RUN {s['conclusion'] if done else STATUS[code]}", f"run={run}"]
     if "error" in s:

@@ -232,18 +232,23 @@ def min_score(base, touched):
     return SENSITIVE_SCORE if base != "main" and touched else MIN_SCORE
 
 
+def run_id(check):
+    """The id of the Actions run a check run belongs to, 0 when it has none; a newer run has a higher one."""
+    run = RUN.search(check.get("detailsUrl") or "")
+    return int(run[1]) if run else 0
+
+
 def superseded(check, rollup):
     """Whether a cancelled check run was replaced: the same job of the same workflow succeeded on this head in a newer
     run, and after it was cancelled. Two events at once (a pull request opened, then edited) start two runs, the workflow's
     `concurrency` cancels the first, and the rollup keeps both. Only a success counts, and only a cancelled run is ever
     left out: a failure holds whatever came after it."""
-    run = RUN.search(check.get("detailsUrl") or "")
+    run = run_id(check)
     if check.get("conclusion") != "CANCELLED" or not run:
         return False
     return any(c.get("__typename") == "CheckRun" and c.get("conclusion") == "SUCCESS"
                and (c.get("workflowName"), c.get("name")) == (check.get("workflowName"), check.get("name"))
-               and (newer := RUN.search(c.get("detailsUrl") or "")) and int(newer[1]) > int(run[1])
-               and (c.get("completedAt") or "") >= (check.get("completedAt") or "~")
+               and run_id(c) > run and (c.get("completedAt") or "") >= (check.get("completedAt") or "~")
                for c in rollup)
 
 

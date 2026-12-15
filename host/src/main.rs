@@ -622,6 +622,7 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     // Before any actor starts, as each takes its own.
     hub.adoptions.restore(&hub).await;
     agent::bypass_to_turbo::run(&hub).await;
+    agent::auth::seed_used(&hub.store).await;
     hub.start()?;
     network::start(&hub).await;
     analytics::host_started(&hub, service::started_by_service(), bind.is_loopback());

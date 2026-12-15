@@ -12,7 +12,7 @@ mod tried;
 pub(super) use handoff::carries_session;
 pub(crate) use handoff::{owe_move, owe_switch};
 pub(super) use park::resume_step;
-pub(crate) use park::{kept_step, leave_fallback};
+pub(crate) use park::{kept_step, leave_fallback, on_fallback};
 
 use super::held::Held;
 use super::{Actor, Done, NoticeStyle};

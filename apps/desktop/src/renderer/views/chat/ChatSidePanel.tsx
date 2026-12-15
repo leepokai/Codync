@@ -96,6 +96,7 @@ export function useSidePanel(view: RefObject<HTMLElement | null>, id: string | n
   const open = state.open && !putAway
   // Maximized, or with no room beside it, the panel fills the window; open, it covers the conversation.
   const filled = state.filled || !beside
+  const covered = open && filled
   const change = useCallback((next: Partial<SidePanelState>) => {
     if (next.open !== undefined) setPutAway(false)
     panels.set(key, next)
@@ -103,9 +104,11 @@ export function useSidePanel(view: RefObject<HTMLElement | null>, id: string | n
   return {
     ...state, open, change, beside,
     toggle: useCallback(() => change({ open: !open }), [change, open]),
-    covered: open && filled,
+    covered,
+    /** Shows the conversation: the panel goes back beside it, or closes when there is no room. */
+    uncover: useCallback(() => change(beside ? { filled: false } : { filled: false, open: false }), [change, beside]),
     /** The conversation can be read: not before the first measure says whether the panel covers it. */
-    reading: measured && !(open && filled),
+    reading: measured && !covered,
     setFilled: beside ? (on: boolean) => change({ filled: on }) : undefined,
     /** `ChatSidePanel`'s; null until measured. */
     frame: measured ? { open, filled, width, max, onResize: (w: number) => setWanted(fit(w)) } : null,

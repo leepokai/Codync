@@ -83,7 +83,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const dock = useRef<HTMLDivElement>(null)
   // Beside the conversation whenever both fit, the conversation narrowing to make room; otherwise it covers it.
   const panel = useSidePanel(root, botId)
-  const { change: changePanel, toggle: toggleDetails, beside } = panel
+  const { change: changePanel, toggle: toggleDetails, uncover, beside } = panel
   // The chat window remounts this per conversation (`key`), so each one opened counts.
   useScreenViewed('chat')
 
@@ -110,8 +110,8 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const openTrace = useCallback(() => setShowTrace(true), [])
   const openArtifact = useCallback((id: string) => {
     setArtifactId(id)
-    changePanel(beside ? { filled: false } : { filled: false, open: false })
-  }, [beside, changePanel])
+    uncover()
+  }, [uncover])
 
   const showDetails = useCallback((tab: DetailsTab) => {
     showPanelView(tab)

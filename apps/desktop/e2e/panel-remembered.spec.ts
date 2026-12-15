@@ -6,11 +6,19 @@ import { animationsDone, api, attach, echoBot, holdTask, openPage, planUnavailab
 const toggle = (page: Page) => page.getByRole('button', { name: 'Conversation details', exact: true })
 const maximize = (page: Page) => page.getByRole('button', { name: 'Maximize panel', exact: true })
 const conversation = (page: Page) => page.locator('.detail:not([hidden]) .chat-view > .conversation').first()
+const PREFS = { listHidden: false, detailsPanelWidth: 400, panelLayout: [{ tabs: ['details'], shown: 'details' }] }
 
 /** The chat shown is `name`'s: its title is in the window's bar. */
 async function show(page: Page, name: string) {
   await rosterRow(page, name).click()
   await expect(page.locator('.window-bar-title')).toContainText(name)
+}
+
+/** The same for the thread `title`, on the Threads page. */
+async function showThread(page: Page, title: string) {
+  await animationsDone(page.locator('[data-thread-row]'))
+  await page.locator(`[data-thread-row="${title}"]`).click()
+  await expect(page.locator('.window-bar-title')).toContainText(title)
 }
 
 /** Clicks `row` and notes, for every frame of the next 500 ms, how far from the window's edge the panel sits and the
@@ -30,7 +38,7 @@ const framesOf = (row: Locator) => row.evaluate(async (el: HTMLElement) => {
 test('each bot keeps its panel as it was left: open, maximized or closed', async ({}, info) => {
   const { browser, page } = await attach()
   const cdp = await page.context().newCDPSession(page)
-  const restore = await withPrefs(page, { listHidden: false, detailsPanelWidth: 400, panelLayout: [{ tabs: ['details'], shown: 'details' }] })
+  const restore = await withPrefs(page, PREFS)
   const [a, b] = ['A', 'B'].map((n) => `Panel ${n} ${Date.now()}`) as [string, string]
   const ids: string[] = []
   try {
@@ -83,7 +91,7 @@ test('each bot keeps its panel as it was left: open, maximized or closed', async
 test('in a window too narrow for both, coming back shows the conversation, and the panel again once there is room', async ({}, info) => {
   const { browser, page } = await attach()
   const cdp = await page.context().newCDPSession(page)
-  const restore = await withPrefs(page, { listHidden: false, sidebarWidth: 240, detailsPanelWidth: 400, panelLayout: [{ tabs: ['details'], shown: 'details' }] })
+  const restore = await withPrefs(page, { ...PREFS, sidebarWidth: 240 })
   const [a, b] = ['A', 'B'].map((n) => `Narrow ${n} ${Date.now()}`) as [string, string]
   const ids: string[] = []
   try {
@@ -129,14 +137,9 @@ test('in a window too narrow for both, coming back shows the conversation, and t
 test("each thread keeps its panel as it was left, apart from its bot's chat", async ({}, info) => {
   const { browser, page } = await attach()
   const cdp = await page.context().newCDPSession(page)
-  const restore = await withPrefs(page, { listHidden: false, detailsPanelWidth: 400, panelLayout: [{ tabs: ['details'], shown: 'details' }] })
+  const restore = await withPrefs(page, PREFS)
   const name = `Panel threads ${Date.now()}`
   let botId: string | undefined
-  const thread = async (title: string) => {
-    await animationsDone(page.locator('[data-thread-row]'))
-    await page.locator(`[data-thread-row="${title}"]`).click()
-    await expect(page.locator('.window-bar-title')).toContainText(title)
-  }
   const [one, two] = [`First ${name}`, `Second ${name}`]
   try {
     await setViewport(cdp, 1300, 800)
@@ -146,13 +149,13 @@ test("each thread keeps its panel as it was left, apart from its bot's chat", as
     await openPage(page, 'Bots')
     await show(page, name)
     await openPage(page, 'Threads')
-    await thread(one)
+    await showThread(page, one)
     await toggle(page).click()
     await maximize(page).click()
     await expect(conversation(page)).toHaveAttribute('inert', '')
-    await thread(two)
+    await showThread(page, two)
     await expect(sidePanel(page)).toHaveCount(0)
-    await thread(one)
+    await showThread(page, one)
     await expect(sidePanel(page)).toBeVisible()
     await expect(conversation(page)).toHaveAttribute('inert', '')
     await page.screenshot({ path: info.outputPath('thread-still-maximized.png') })
@@ -161,11 +164,11 @@ test("each thread keeps its panel as it was left, apart from its bot's chat", as
     await openPage(page, 'Bots')
     await expect(sidePanel(page)).toHaveCount(0)
     await openPage(page, 'Threads')
-    await thread(one)
+    await showThread(page, one)
     await expect(sidePanel(page)).toBeVisible()
     await toggle(page).click()
-    await thread(two)
-    await thread(one)
+    await showThread(page, two)
+    await showThread(page, one)
     await expect(sidePanel(page)).toHaveCount(0)
   } finally {
     await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
@@ -181,7 +184,7 @@ test("each thread keeps its panel as it was left, apart from its bot's chat", as
 test('a reply under a maximized panel stays unread on coming back, until the conversation shows', async () => {
   const { browser, page } = await attach()
   const cdp = await page.context().newCDPSession(page)
-  const restore = await withPrefs(page, { listHidden: false, detailsPanelWidth: 400, panelLayout: [{ tabs: ['details'], shown: 'details' }] })
+  const restore = await withPrefs(page, PREFS)
   const [a, b] = ['A', 'B'].map((n) => `Unread ${n} ${Date.now()}`) as [string, string]
   const ids: string[] = []
   const dot = () => rosterRow(page, a).locator('[data-dot="unread"]')
@@ -218,31 +221,26 @@ test("a thread without a bot keeps its panel's tabs but its terminals, and a thr
   const cdp = await page.context().newCDPSession(page)
   const name = `Panel tabs kept ${Date.now()}`
   const plain = `Plain ${name}`
-  const restore = await withPrefs(page, { listHidden: false, detailsPanelWidth: 400, panelLayout: [{ tabs: ['details'], shown: 'details' }] })
+  const restore = await withPrefs(page, PREFS)
   let botId: string | undefined
   let started: { botId: string; taskId: string } | undefined
-  const thread = async (title: string) => {
-    await animationsDone(page.locator('[data-thread-row]'))
-    await page.locator(`[data-thread-row="${title}"]`).click()
-    await expect(page.locator('.window-bar-title')).toContainText(title)
-  }
   try {
     await setViewport(cdp, 1300, 800)
     botId = (await workBot(page, name)).id
     await holdTask(page, botId, name)
     started = await api<{ botId: string; taskId: string }>(page, 'startThread', { text: plain, setup: { backend: 'devin' } })
     await openPage(page, 'Threads')
-    await thread(plain)
+    await showThread(page, plain)
     await toggle(page).click()
     for (const view of ['Browser', 'Terminal']) {
       await sidePanel(page).getByRole('button', { name: 'Open a view', exact: true }).click()
       await sidePanel(page).locator('.panel-choice', { hasText: view }).click()
     }
     await expect(sidePanel(page).getByRole('tab')).toHaveText(['Browser', 'Terminal'])
-    await thread(name)
+    await showThread(page, name)
     await toggle(page).click()
     await maximize(page).click()
-    await thread(plain)
+    await showThread(page, plain)
     await expect(sidePanel(page).getByRole('tab')).toHaveText(['Browser'])
 
     // The other thread, left maximized on the Threads page, as a tab of its bot's panel: only its conversation.
@@ -271,13 +269,8 @@ test("a plan thread's panel opens on its plan once, and stays closed once the us
   const cdp = await page.context().newCDPSession(page)
   const name = `Panel plan ${Date.now()}`
   const topic = `Topic ${Date.now()} PLAN:save`
-  const restore = await withPrefs(page, { listHidden: false, detailsPanelWidth: 400, panelLayout: [{ tabs: ['details'], shown: 'details' }] })
+  const restore = await withPrefs(page, PREFS)
   let botId: string | undefined
-  const thread = async (title: string) => {
-    await animationsDone(page.locator('[data-thread-row]'))
-    await page.locator(`[data-thread-row="${title}"]`).click()
-    await expect(page.locator('.window-bar-title')).toContainText(title)
-  }
   try {
     await setViewport(cdp, 1300, 800)
     botId = (await workBot(page, name)).id
@@ -286,15 +279,15 @@ test("a plan thread's panel opens on its plan once, and stays closed once the us
     await api(page, 'send', { botId, text: `/plan ${topic}`, clientNonce: `panel-plan-${Date.now()}` })
     await expect.poll(async () => (await api<{ bot: { work: { title: string; planDoc?: object }[] } }>(page, 'updateBot', { id: botId })).bot.work.some((t) => t.title === topic && t.planDoc), { timeout: 20_000 }).toBe(true)
     await openPage(page, 'Threads')
-    await thread(topic)
+    await showThread(page, topic)
     await expect(sidePanel(page).locator('.plan-panel')).toBeVisible()
-    await thread(name)
-    await thread(topic)
+    await showThread(page, name)
+    await showThread(page, topic)
     await expect(sidePanel(page).locator('.plan-panel')).toBeVisible()
     await toggle(page).click()
     await expect(sidePanel(page)).toHaveCount(0)
-    await thread(name)
-    await thread(topic)
+    await showThread(page, name)
+    await showThread(page, topic)
     await expect(page.getByRole('button', { name: 'Plan', exact: true })).toBeVisible()
     await expect(sidePanel(page)).toHaveCount(0)
   } finally {

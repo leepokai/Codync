@@ -152,7 +152,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   // An artifact opens over the conversation, so the panel stops covering it.
   const openArtifact = (id: string) => {
     setArtifactId(id)
-    changePanel(panel.beside ? { filled: false } : { filled: false, open: false })
+    panel.uncover()
   }
 
   const row = (it: ChatItem) => {

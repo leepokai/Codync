@@ -1381,7 +1381,8 @@ mod turbo_tests {
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
         let old = pid(&fixture);
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
-        fixture.actor.queue.push_back(Queued::BotReply(reply(access)));
+        let admitted = fixture.actor.queued(Queued::BotReply(reply(access)));
+        fixture.actor.queue.push_back(admitted);
         fixture.actor.next_in_queue(&done_tx).await;
         wait_for_exit(old).await;
         let log = wait_for_prompts(&fixture.log, 1, "restricted reply").await;
@@ -1405,7 +1406,8 @@ mod turbo_tests {
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
         let old = pid(&fixture);
         let turn = group_turn(&fixture, access);
-        fixture.actor.queue.push_back(Queued::Group(turn));
+        let admitted = fixture.actor.queued(Queued::Group(turn));
+        fixture.actor.queue.push_back(admitted);
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         fixture.actor.next_in_queue(&done_tx).await;
         wait_for_exit(old).await;

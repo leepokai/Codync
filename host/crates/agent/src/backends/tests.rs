@@ -231,10 +231,19 @@ fn antigravity_listing_and_candidates_agree_on_minimum_cli_version() {
     let dir = TempDir::new();
     let agy = write_versioned_cli(&dir.0, "agy", "1.4.9");
     let _path = TestSearchPath::set(dir.0.clone());
-    registry::set_cache(Some(json!({"agents": [{"id": "antigravity-acp"}]})));
+    let antigravity_entry = || list().into_iter().find(|item| item["id"] == "antigravity").unwrap();
 
-    // An older agy still means Antigravity is set up, as before `agy acp`: it runs on the registry build.
-    let old_entry = list().into_iter().find(|item| item["id"] == "antigravity").unwrap();
+    // Until the registry's first download ends there is no build for an older agy to run on.
+    registry::set_cache(Some(json!({"agents": []})));
+    let early_entry = antigravity_entry();
+    assert_eq!((&early_entry["installed"], &early_entry["available"]), (&json!(true), &json!(false)));
+    assert!(launch_candidates("antigravity").is_err());
+
+    // With it, an older agy still means Antigravity is set up, as before `agy acp`: it runs on the registry build.
+    registry::set_cache(Some(json!({"agents": [{"id": "antigravity-acp", "distribution": {"binary": {
+        registry::platform().unwrap(): {"archive": "x", "cmd": "./x"}
+    }}}]})));
+    let old_entry = antigravity_entry();
     assert_eq!(old_entry["installed"], true);
     assert_eq!(old_entry["available"], true);
     assert_eq!(old_entry["path"], agy.to_string_lossy().as_ref());
@@ -256,7 +265,9 @@ fn antigravity_listing_and_candidates_agree_on_minimum_cli_version() {
     assert_eq!(LaunchTrail::new("codex", None).gave_up(), None, "one server, nothing to report");
 
     let _ = write_versioned_cli(&dir.0, "agy", "1.5.25");
-    let new_entry = list().into_iter().find(|item| item["id"] == "antigravity").unwrap();
+    // An agy with `agy acp` needs no build.
+    registry::set_cache(Some(json!({"agents": []})));
+    let new_entry = antigravity_entry();
     assert_eq!(new_entry["installed"], true);
     assert_eq!(new_entry["available"], true);
     assert_eq!(new_entry["path"], agy.to_string_lossy().as_ref());

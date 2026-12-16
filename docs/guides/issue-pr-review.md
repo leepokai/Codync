@@ -62,10 +62,10 @@ maintainer's own PR.
 The community triagers the maintainer recognizes are listed in [`.github/triagers.json`](../../.github/triagers.json),
 one object each: `login` (GitHub handle), `id` (the permanent numeric GitHub user ID, so a later username change
 can't impersonate a listed triager) and `added` (month). The list on `origin/dev` is the one that counts, and **only
-`@leepokai` may edit it**: an external pull request that touches it is flagged as sensitive by
-`tools/pr-security-scan.py` and held for the maintainer. It is a file because `leepokai/Codync` is a personal
-repository, which has no GitHub Triage role, and listing people beats granting them Write access or moving the
-repository to an organization.
+`@leepokai` may edit it**: an external pull request that touches it fails CI's
+[outside-files check](security-check.md#build-and-dependency-changes-from-outside) and the review sends it back to its
+author. It is a file because `leepokai/Codync` is a personal repository, which has no GitHub Triage role, and listing
+people beats granting them Write access or moving the repository to an organization.
 
 Triagers review issues and pull requests and comment with concrete evidence (commit hashes, version numbers, merged
 PRs or reproduction notes) and a recommendation (close as fixed or duplicate, ask for details, …). The maintainer, or
@@ -176,8 +176,9 @@ outside tests and lockfiles, or many subsystems at once; new dependencies; chang
 agent instructions (`CLAUDE.md`, `AGENTS.md`, `.github/triagers.json`, `.claude/`, `.agents/`, `REVIEW.md`, `.greptile/`,
 `greptile.json`), trust boundaries (device permissions,
 approvals, pairing, relay, vault, crypto), `cloud/` or `relay/`; a protocol change or `minApp` bump; multi-computer
-work nobody asked for; or a design the maintainer wouldn't write. A feature PR from outside is the author's to
-finish: they bring Greptile to 4/5 or more (5/5 on a sensitive path), answer every reviewer finding, and validate it end to end themselves. The maintainer reviews it after
+work nobody asked for; or a design the maintainer wouldn't write. An outside PR's dependency, CI, build or
+agent-instruction change doesn't wait: it goes back to its author first (outcome `changes`, [below](#outcomes)). A
+feature PR from outside is the author's to finish: they bring Greptile to 4/5 or more (5/5 on a sensitive path), answer every reviewer finding, and validate it end to end themselves. The maintainer reviews it after
 that; we don't fix its Greptile findings, security concerns or other defects for them. Once the maintainer says yes, rerun with
 `approved: [<number>]`. In the same session `resumeFromRunId` reuses the security check and judgment, so use it only
 while the PR's head is unchanged: after a push it would replay the old head's check, and a fresh run is needed.

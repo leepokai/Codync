@@ -219,6 +219,22 @@ fn a_hooks_folder_named_in_the_config_stays_empty_before_it_exists() {
 }
 
 #[test]
+fn a_folder_both_revealed_and_writable_takes_new_files() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("revealed-writable");
+    // An outside app's thread in a bot's own folder (inside Codync's hidden data folder): its folder and `.git` are
+    // revealed (a plan thread reads them) and written.
+    let project = f.hidden.join("revealed/project");
+    fs::create_dir_all(project.join(".git")).unwrap();
+    let git = project.join(".git");
+    let policy = f.policy().reveal(&project).reveal(&git).write(&project).write(&git);
+    let (ok, out, _) = run(&policy, &project, "echo ok > made.txt && mkdir src && echo ok > .git/HEAD");
+    assert!(ok, "the folder takes new files: {out}");
+}
+
+#[test]
 fn a_locked_symlink_cant_be_swapped_for_a_folder_of_the_trees() {
     if !usable() {
         return;

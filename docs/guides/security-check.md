@@ -177,8 +177,9 @@ goes in our own pull request, never pushed onto theirs.
 **What it blocks**: every path `tools/pr-security-scan.py` flags (`STEERS_AGENTS` and `RUNS_CODE`, one list that
 `tools/review-issue-pr/plan.mjs` mirrors), added, changed, removed or renamed, in any letter case:
 
-- dependencies: lockfiles (`package-lock.json`, `Cargo.lock`, `bun.lock`, `yarn.lock`, `pnpm-lock.yaml`,
-  `Package.resolved`), `Cargo.toml`, `Package.swift`, Gradle files, `libs.versions.toml` and the Gradle wrapper,
+- dependencies: lockfiles (`package-lock.json`, `npm-shrinkwrap.json`, `Cargo.lock`, `bun.lock`, `yarn.lock`,
+  `pnpm-lock.yaml`, `Package.resolved`) and package-manager settings (`bunfig.toml`, `.yarnrc`, `.pnpmfile.cjs`,
+  `pnpm-workspace.yaml`), `Cargo.toml`, `Package.swift`, Gradle files, `libs.versions.toml` and the Gradle wrapper,
   vendored crates (`host/vendor/`), `.npmrc`, toolchain files;
 - build-time code and settings: `build.rs`, `buildSrc/`, `binding.gyp`, `*.config.{js,ts,mjs,cjs}` (Vite, Next,
   ESLint, Playwright, …), `apps/project.yml` and the Xcode project and schemes, `wrangler.toml`, Makefiles, shell
@@ -189,12 +190,12 @@ goes in our own pull request, never pushed onto theirs.
 - what steers agents and reviewers: `AGENTS.md`, `CLAUDE.md`, `SKILL.md`, `REVIEW.md`, `greptile.json`,
   `.mcp.json`, `.claude/`, `.agents/`, `.codex/`, `.cursor/`, `.greptile/`, `.github/triagers.json`.
 
-A `package.json` is read key by key, between where the PR left `dev` (the merge base) and its head: only the scripts
-npm runs by itself (`pre…`/`post…` hooks, `install`, `prepare`, `prepublish(Only)`, `publish`, `pack`, `uninstall`,
-`version`, `dependencies`) and the dependency fields (`dependencies`, `devDependencies`, `optionalDependencies`,
-`peerDependencies(Meta)`, `bundle(d)Dependencies`, `overrides`, `resolutions`, `workspaces`, `packageManager`)
-count, so a PR may still edit, say, the `test` script's list of folders. A new or removed `package.json`, or one in a
-blocked folder, is blocked whole.
+A `package.json` is compared key by key, between where the PR left `dev` (the merge base) and its head: every change
+counts but one to a script npm runs only when asked (any but the `pre…`/`post…` hooks, `install`, `prepare`,
+`prepublish(Only)`, `publish`, `pack`, `uninstall`, `version` and `dependencies`), so a PR may still edit, say, the
+`test` script's list of folders; a key the check doesn't know (electron-builder's `build` hooks, bun's
+`trustedDependencies`, a version) counts. A new or removed `package.json`, or one in a blocked folder, is blocked whole.
+A path is also tried as a folder, so a symlink named `.cargo` or `.githooks` is blocked too.
 
 **How it stays safe**: `pull_request_target`, so the script and the list are `dev`'s copy and a fork can't edit them
 for its own run; a read-only token, no secrets; the PR's files, the merge base and each `package.json` come from the

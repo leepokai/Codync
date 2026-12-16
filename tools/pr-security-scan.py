@@ -31,7 +31,7 @@ RUNS_CODE = re.compile(
     r"(^|/)\.cargo/|(^|/)\.npmrc$|(^|/)wrangler\.(toml|jsonc?)$|(^|/)[^/]+\.config\.[cm]?[jt]s$|"
     r"(^|/)Package\.(swift|resolved)$|project\.yml$|\.(sh|ps1|bat|cmd)$|^\.gitleaks\.toml$|^\.semgrepignore$|"
     r"(^|/)build\.rs$|(^|/)buildSrc/|(^|/)gradlew$|(^|/)gradle/wrapper/|(^|/)binding\.gyp$|"
-    r"(^|/)(yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|\.yarnrc(\.yml)?)$|^host/vendor/|^packaging/|\.xcodeproj/|\.xcworkspace/|"
+    r"(^|/)(yarn\.lock|\.yarnrc(\.yml)?|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.pnpmfile\.cjs|bun\.lockb?|bunfig\.toml|npm-shrinkwrap\.json)$|^host/vendor/|^packaging/|\.xcodeproj/|\.xcworkspace/|"
     r"(^|/)Makefile$|\.mk$|(^|/)\.git(attributes|modules)$|(^|/)\.(husky|devcontainer|vscode)/|(^|/)lefthook[^/]*$|"
     r"(^|/)\.envrc$|(^|/)\.pre-commit-config\.yaml$"
 )

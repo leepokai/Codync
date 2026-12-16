@@ -73,7 +73,7 @@ check(x.prompts['confirm:pr#1'].includes('Prove check'), 'a PR with a test is co
 check(x.prompts['shortcut:pr#1'].includes('--require-proven'), 'the shortcut merges only a proven fix')
 const concerns = { ...clean, verdict: 'concerns', findings: [{ where: 'a.rs:1', severity: 'medium', summary: 'unbounded retries', evidence: 'loop {}' }] }
 const deviation = [{ rule: 'docs kept current', where: 'docs/x.md', why: 'stale' }]
-const full = { plan: { items: [planItem('pr', 1, { state: 'OPEN', isDraft: false, headRefOid: head, files: [{ path: 'tools/x.py', additions: 1 }, { path: 'host/src/chat/a_tests.rs', additions: 2 }] })] } }
+const full = { plan: { items: [planItem('pr', 1, { state: 'OPEN', isDraft: false, headRefOid: head, files: [{ path: 'host/src/remote/x.rs', additions: 1 }, { path: 'host/src/chat/a_tests.rs', additions: 2 }] })] } }
 for (const [what, args, change] of [
   ['security concerns', 'pr 1', { 'security:': concerns }],
   ['a sensitive path', 'pr 1', full],
@@ -89,14 +89,27 @@ for (const [what, args, change] of [
 }
 // An outside PR that changes what steers agents or reviewers waits for the maintainer, even a routine bug fix.
 const steering = { plan: { items: [planItem('pr', 1, { state: 'OPEN', isDraft: false, headRefOid: head, files: [{ path: '.greptile/config.json', additions: 1 }, { path: 'host/src/chat/a_tests.rs', additions: 2 }] })] } }
-for (const [what, change] of [['review settings', steering], ['no plan, so unknown', { plan: null }]]) {
+const unlisted = { plan: { items: [planItem('pr', 1, { state: 'OPEN', isDraft: false, headRefOid: head, changedFiles: 200, files: [{ path: 'host/src/chat/a_tests.rs', additions: 2 }] })] } }
+for (const [what, change] of [['files GitHub did not list', unlisted], ['no plan, so unknown', { plan: null }]]) {
   x = await run('pr 1', { ...short, ...change })
   check(x.outcome === 'ask' && !x.ran('confirm:') && !x.ran('workflow:'), `${what}: waits for the maintainer: ${x.outcome} ${x.calls}`)
 }
 x = await run('pr 1', { ...short, ...steering, 'security:': { ...clean, scan: [{ tool: 'gitleaks', where: 'a.ts:3', level: 'high', real: true, why: 'an AWS key' }] } })
 check(x.outcome === 'ask' && x.results[0].why.includes('gitleaks a.ts:3') && x.results[0].why.includes('steers agents'), `one ask names both holds: ${x.results[0].why}`)
-x = await run({ items: 'pr 1', approved: [1] }, { ...short, ...steering })
-check(x.outcome === 'merged' && x.ran('workflow:') && !x.ran('shortcut:'), `approved review settings go on without the shortcut: ${x.calls}`)
+x = await run({ items: 'pr 1', approved: [1] }, { ...short, ...unlisted })
+check(x.outcome === 'merged' && x.ran('workflow:') && !x.ran('shortcut:'), `an approved PR with unlisted files goes on without the shortcut: ${x.calls}`)
+// An outside PR touching what CI's outside-files check blocks goes back to its author, asking for an issue: approved or
+// not, since CI fails it either way. Nothing of it is confirmed or run.
+const lockfile = { plan: { items: [planItem('pr', 1, { state: 'OPEN', isDraft: false, headRefOid: head, files: [{ path: 'host/Cargo.lock', additions: 5 }, { path: 'host/src/a.rs', additions: 2 }] })] } }
+for (const [what, args, change] of [['agent settings', 'pr 1', steering], ['a lockfile', 'pr 1', lockfile], ['approved', { items: 'pr 1', approved: [1] }, steering]]) {
+  x = await run(args, { ...short, ...change })
+  const reply = x.results[0].drafts?.[0]
+  check(x.outcome === 'changes' && !x.ran('confirm:') && !x.ran('workflow:') && reply?.as === 'request_changes' && reply.text.includes('open an issue'),
+    `${what}: sent back asking for an issue: ${x.outcome} ${x.calls} ${JSON.stringify(reply)}`)
+}
+check(x.results[0].drafts[0].text.includes('`.greptile/config.json`'), `the reply names the file: ${x.results[0].drafts[0].text}`)
+x = await run('pr 1', { ...short, ...lockfile, 'security:': { ...clean, facts: { ...facts, external: false } } })
+check(x.outcome === 'merged', `the maintainer's lockfile change goes on: ${x.outcome}`)
 x = await run('pr 1', { ...short, ...steering, 'security:': { ...clean, facts: { ...facts, external: false } } })
 check(x.outcome === 'merged', `the maintainer's own PR is not held: ${x.outcome}`)
 // The security scan: a high finding the lens judged real holds even a bug fix for the maintainer; a false positive or a
@@ -215,7 +228,7 @@ check(threw, 'kindless item rejected')
 
 // Tiers (tools/review-issue-pr/plan.mjs): the planner's answer shapes each item's run.
 // Plans come from the real planner, fed canned GitHub metadata: one small file for lite, a tooling path for full.
-const PATHS = { lite: [{ path: 'host/src/chat/a.rs', additions: 10 }], full: [{ path: 'tools/x.py', additions: 1 }] }
+const PATHS = { lite: [{ path: 'host/src/chat/a.rs', additions: 10 }], full: [{ path: 'host/src/remote/x.rs', additions: 1 }] }
 const tier = (number, t, meta = {}) => planItem('pr', number, { state: 'OPEN', isDraft: false, headRefOid: head, files: PATHS[t], ...meta })
 const planOf = (...p) => ({ plan: { items: p } })
 check(tier(1, 'lite').tier === 'lite' && tier(1, 'full').tier === 'full', 'the canned plans have the tiers they are named for')

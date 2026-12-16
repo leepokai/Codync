@@ -53,9 +53,13 @@ assert check([modified(desktop)], base, {desktop: with_changes(scripts__postinst
 assert check([modified(desktop)], base, {desktop: with_changes(scripts__pretest="node evil.js")}) == [desktop]
 assert check([modified(desktop)], base, {desktop: with_changes(dependencies__lodash="4.17.21")}) == [desktop]
 assert check([modified(desktop)], base, {desktop: with_changes(packageManager="pnpm@9.0.0")}) == [desktop]
-# Editing an ordinary script or the description passes: only what runs by itself or installs counts.
+# Editing an ordinary script passes, or adding or removing one: npm runs it only when asked.
 assert check([modified(desktop)], base, {desktop: with_changes(scripts__test="node --test src/**/*.test.ts")}) == []
-assert check([modified(desktop)], base, {desktop: with_changes(description="Codync's desktop app")}) == []
+assert check([modified(desktop)], base, {desktop: with_changes(scripts__lint="eslint .")}) == []
+# Any other key counts, known or not: electron-builder's hooks, bun's trusted packages, the version, a description.
+for key, value in [("build", {"afterSign": "x.js"}), ("trustedDependencies", ["x"]), ("version", "2.0.0"),
+                   ("description", "Codync's desktop app"), ("pnpm", {"onlyBuiltDependencies": ["x"]})]:
+    assert check([modified(desktop)], base, {desktop: with_changes(**{key: value})}) == [desktop], key
 # A new or deleted package.json is all install-time; one that doesn't parse can't be passed.
 assert check([{"filename": "web/new/package.json", "status": "added"}], {}, {"web/new/package.json": "{}"}) \
     == ["web/new/package.json"]
@@ -82,7 +86,11 @@ for path in ["apps/desktop/package-lock.json", "marketing/app-store-screenshots/
              ".github/actions/a/action.yml", ".gitattributes", ".gitmodules", ".cargo/config.toml",
              "host/rust-toolchain.toml", ".vscode/tasks.json", ".devcontainer/devcontainer.json", "Makefile",
              "AGENTS.md", "web/AGENTS.md", "CLAUDE.md", "REVIEW.md", ".greptile/config.json", ".claude/settings.json",
-             ".agents/skills/x/SKILL.md", ".mcp.json", ".codex/config.toml", "ci/run.sh", ".GitHooks/pre-commit"]:
+             ".agents/skills/x/SKILL.md", ".mcp.json", ".codex/config.toml", "ci/run.sh", ".GitHooks/pre-commit",
+             "apps/desktop/npm-shrinkwrap.json", "marketing/app-store-screenshots/bunfig.toml", "web/.pnpmfile.cjs",
+             "pnpm-workspace.yaml", ".yarnrc.yml",
+             # Symlinks named like a blocked folder.
+             "host/.cargo", ".githooks", "apps/desktop/tools", ".claude"]:
     for status in ("added", "modified", "removed"):
         assert check([{"filename": path, "status": status}]) == [path], (path, status)
 # A rename out of a blocked path counts, as does one into it.

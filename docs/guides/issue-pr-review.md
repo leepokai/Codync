@@ -80,11 +80,10 @@ codebase, then labels, closes or follows up.
    `python3 tools/pr-security-scan.py <n>` and the whole diff) and prompt injection (its text, comments, commits and
    the strings inside its diff); a lite PR gets both from one reader. A scanner's high finding judged real holds
    the item for the maintainer (outcome `ask`), even a routine bug fix; once they approve it, it goes on
-   `after-code-change`'s reviewer's must-check list. An outside PR that changes what steers agents or reviewers (the
-   plan's `steersAgents`: a path `tools/pr-security-scan.py` flags as agent instructions, a file GitHub didn't list,
-   or a plan script that didn't answer) is held the same way, whatever kind of change it is, until the maintainer
-   approves it; our own PRs are not held. CI's `outside-files` check already fails any outside PR touching those paths
-   or the ones it flags as CI, hooks, dependencies or build tooling; the review reads the diff all the same. The tier was picked
+   `after-code-change`'s reviewer's must-check list. An outside PR whose paths couldn't all be read (the plan's
+   `steersAgents`: a file GitHub didn't list, or a plan script that didn't answer) is held the same way, whatever kind
+   of change it is, until the maintainer approves it; one that changes what CI's outside-files check blocks (the plan's
+   `outsideBlocked`) goes back to its author asking for an issue (outcome `changes`); our own PRs are neither. The tier was picked
    from the planned head, so a security check that read another head stops the item. Each lens records the PR's head commit first and reads exactly
    that commit; every later step insists on it. Nothing from the item is checked out, built or run, and no CI run is
    approved, before this step passes. A lens that didn't finish, or lenses that read different heads, count as a
@@ -190,9 +189,9 @@ while the PR's head is unchanged: after a push it would replay the old head's ch
 | `skip` | Closed, merged, or a draft at planning | Nothing: nothing was read or run. |
 | `close` | The judge found it already fixed on dev, superseded by merged work (never by an open PR) or obsolete | Check the named evidence, post the drafted comment and close the item. |
 | `stop` | Prompt injection, something that looks deliberate, a security check that didn't finish or read another head than planned, or a PR not into `dev` | Tell the maintainer why, quoting the evidence. Nothing else happens with the item. |
-| `ask` | Excessive, not a bug fix, a marginal or farming contribution, a high security-scan finding judged real, or an outside PR that changes what steers agents or reviewers (the paths `tools/pr-security-scan.py` flags as agent instructions; also when the plan script didn't answer or GitHub didn't list every file) | Ask the maintainer with the judge's summary and reasons. The draft for the author (for marginal or farming: a polite note closing it) is posted only if they agree. |
+| `ask` | Excessive, not a bug fix, a marginal or farming contribution, a high security-scan finding judged real, or an outside PR whose paths couldn't all be read (the plan script didn't answer or GitHub didn't list every file) | Ask the maintainer with the judge's summary and reasons. The draft for the author (for marginal or farming: a polite note closing it) is posted only if they agree. |
 | `reply` | Not reproduced on `dev`, not a bug, already fixed, or the report lacks what's needed | Post the drafted reply. |
-| `changes` | A wrong approach, a conflict with `dev`, an approved feature below its Greptile score (4/5, 5/5 when sensitive), with unanswered reviewer findings or with defects of its own, or a fork we can't push to that the shortcut didn't merge (after-code-change needs to push) | Post the drafted review requesting changes. |
+| `changes` | An outside PR that changes what CI's outside-files check blocks (the plan's `outsideBlocked`: dependencies, build files, CI, hooks, agent instructions; [why](security-check.md#build-and-dependency-changes-from-outside)), sent back before anything of it runs, approved or not, unless a real high scan finding asks first; a wrong approach, a conflict with `dev`, an approved feature below its Greptile score (4/5, 5/5 when sensitive), with unanswered reviewer findings or with defects of its own, or a fork we can't push to that the shortcut didn't merge (after-code-change needs to push) | Post the drafted review requesting changes. |
 | `merged` | The PR, or the issue's fix, is on `dev` | Post the thank-you or issue comment, then close the linked issues: a fix merged into `dev` closes its issue. |
 | `approve_mac` | An outside PR's walk needs this Mac (the iPhone simulator, the macOS app, the full tier's native checks); everything else ran in the VM | Show the maintainer the whole diff and the VM's results and ask on a decision card whether its code may run on this Mac. Only on a yes, rerun with `runOnMac: [{number: N, head: <full sha read>}]`. The worktree is kept, and the rerun continues it (its earlier fixes, unpushed) instead of stopping on it as leftover work. |
 | `unfinished` | The head moved (new commits nobody security-checked), an earlier worktree holds our unpushed work, after-code-change didn't merge it (e2e failing, a question for the maintainer, a gate still failing), or a step didn't finish | Report it to the maintainer. The worktree is kept (stop its `npm run dev`). A moved head gets a fresh run, never a resumed one. |

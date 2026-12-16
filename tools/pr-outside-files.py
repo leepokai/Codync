@@ -5,8 +5,8 @@ tools/pr-security-scan.py flags (STEERS_AGENTS, RUNS_CODE). Those changes are th
 the moment a branch is built, so the author opens an issue and the maintainer makes them
 (docs/guides/security-check.md#build-and-dependency-changes-from-outside).
 
-A package.json is read key by key: only its install-time scripts (`pre…`/`post…` hooks, install, prepare, …) and
-dependency fields count, so a PR may still edit, say, the `test` script's list of folders.
+A package.json is compared key by key: any change counts but one to a script npm doesn't run by itself, so a PR may
+still edit, say, the `test` script's list of folders.
 
 PR_NUMBER=<n> PR_AUTHOR=<login> GITHUB_REPOSITORY=<owner/repo> GH_TOKEN=<token> python3 tools/pr-outside-files.py
 
@@ -36,10 +36,6 @@ PACKAGE_JSON = re.compile(r"(^|/)package\.json$", re.I)
 # npm runs these by itself: on install, pack and publish, and `pre<x>`/`post<x>` around any `npm run <x>`.
 AUTO_SCRIPTS = {"install", "prepare", "prepublish", "prepublishOnly", "publish", "pack", "uninstall", "version",
                 "dependencies"}
-# What decides which packages get installed, from where, and by which tool.
-DEPENDENCY_KEYS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies",
-                   "peerDependenciesMeta", "bundleDependencies", "bundledDependencies", "overrides", "resolutions",
-                   "workspaces", "packageManager")
 ISSUES = "https://github.com/{repo}/issues/new/choose"
 GUIDE = "https://github.com/{repo}/blob/dev/CONTRIBUTING.md#build-and-dependency-changes"
 
@@ -59,15 +55,21 @@ def shown(path):
 
 def blocked_path(path):
     """True when the path is blocked whatever changed in it. A package.json is blocked whole only in a folder that is
-    (tools/, .github/, packaging/, …); elsewhere its keys decide."""
+    (tools/, .github/, packaging/, …); elsewhere its keys decide. A path is also tried as a folder: a symlink named
+    `.cargo` or `.githooks` is the folder to whoever builds."""
     if PACKAGE_JSON.search(path):
         folder = path.rsplit("/", 1)[0] + "/" if "/" in path else ""
-        return bool(STEERS_AGENTS.search(folder + "_") or RUNS_CODE.search(folder + "_"))
+        return blocked(folder + "_")
+    return blocked(path) or blocked(path + "/")
+
+
+def blocked(path):
     return bool(STEERS_AGENTS.search(path) or RUNS_CODE.search(path))
 
 
 def install_time(manifest):
-    """The parts of a parsed package.json that install or run something by themselves."""
+    """A parsed package.json without the scripts npm only runs when asked: everything else installs, configures the
+    tools or runs by itself."""
     if not isinstance(manifest, dict):
         raise Incomplete("a package.json isn't a JSON object")
     scripts = manifest.get("scripts") or {}
@@ -75,11 +77,11 @@ def install_time(manifest):
         raise Incomplete("a package.json's scripts aren't an object")
     auto = {name: value for name, value in scripts.items()
             if name in AUTO_SCRIPTS or name.startswith(("pre", "post"))}
-    return {"scripts": auto, **{key: manifest.get(key) for key in DEPENDENCY_KEYS}}
+    return {**manifest, "scripts": auto}
 
 
 def package_changes(before, after):
-    """The install-time keys that differ between two package.json texts (None for a file that isn't there)."""
+    """The keys that count and differ between two package.json texts (None for a file that isn't there)."""
     try:
         old = install_time(json.loads(before)) if before is not None else None
         new = install_time(json.loads(after)) if after is not None else None
@@ -87,9 +89,9 @@ def package_changes(before, after):
         raise Incomplete(f"a package.json doesn't parse: {e}") from e
     if old is None or new is None:
         return ["the whole file"]
-    keys = sorted({*old["scripts"], *new["scripts"]})
-    changed = [f"scripts.{name}" for name in keys if old["scripts"].get(name) != new["scripts"].get(name)]
-    return changed + [key for key in DEPENDENCY_KEYS if old[key] != new[key]]
+    scripts = sorted({*old["scripts"], *new["scripts"]})
+    changed = [f"scripts.{name}" for name in scripts if old["scripts"].get(name) != new["scripts"].get(name)]
+    return changed + sorted(key for key in {*old, *new} - {"scripts"} if old.get(key) != new.get(key))
 
 
 def problems(files, read):
@@ -101,12 +103,12 @@ def problems(files, read):
         whole = [p for p in paths if blocked_path(p)]
         if whole:
             found.append((whole[0], "runs at install or build time, changes dependencies, CI or hooks, or steers agents"))
-        elif PACKAGE_JSON.search(f["filename"]) or any(PACKAGE_JSON.search(p) for p in paths[1:]):
+        elif any(PACKAGE_JSON.search(p) for p in paths):
             before = read(paths[-1], "base") if f["status"] != "added" else None
             after = read(f["filename"], "head") if f["status"] != "removed" else None
             changed = package_changes(before, after)
             if changed:
-                found.append((f["filename"], f"changes install-time scripts or dependencies ({', '.join(changed)})"))
+                found.append((f["filename"], f"changes install-time scripts, dependencies or settings ({', '.join(changed)})"))
     return found
 
 

@@ -199,7 +199,8 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
 - **Across a host restart.** The running turn is kept (`kv` `fallback.tried.<bot>`: its messages, their words and the
   agents it failed on) until it ends, so a turn the next host takes over, or resumes after a crash, moves on as before.
   What the agents before the restart had done is not kept: the takeover summary of a resumed turn covers what happened
-  since.
+  since. A turn that waits to go out again (for a limit's reset or the network) is not resumed too: the write that keeps
+  it also clears its running mark (`turn.inflight.<bot>`), before its notice shows, so a host killed there sends it once.
 - **A turn the agent began by itself** (about work it left in the background) has no prompt of its own: when it fails
   with a reason, the next agent is asked to check what was left and report. Codync's Claude adapter puts the reason on
   that turn's end (`error` on `async_task_state_update`, as a prompt's error answer).
@@ -440,7 +441,7 @@ All additive (no `minApp` change):
   `resend: {at, state}`; `modelFallback: {agent, from, to, resetsAt}` (a weekly limit only; another reason goes as the text alone).
 - Analytics: `agent_fell_back {agent, reason, done_bytes}`; `chat_model_picked {agent, onFallback, onCommand}`; `agent_returned {agent,
   trigger}`; `fallback_flapped {agent, reason}`; `model_fell_back {agent, from, to}`; `network_wait {outcome: waiting | resent | cancelled, agent, reason, restsEnded}`; `resend {outcome: scheduled | sent |
-  cancelled, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model)
+  cancelled | resumed_too, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model)
   or catch-up (`window_known`: a recap sized to the agent's window); `turn_finished` once per agent the turn ran on.
   Both carry `loginProfile: true` when a login profile is involved (the step left or the one taking over; never
   which), which tells a move to another login profile of the same agent from one to another agent.

@@ -158,9 +158,9 @@ export interface TaskCard {
  * runs in the background (never taken for stuck), it waits on someone, or the host asked it for its report. */
 export type ThreadPhase = 'turn' | 'background' | 'awaiting' | 'settling'
 /** Whom a thread in the `awaiting` phase waits on. */
-export type ThreadAwaiting = 'user' | 'chat' | 'thread' | 'resend'
+export type ThreadAwaiting = 'user' | 'chat' | 'thread' | 'bot' | 'resend'
 const PHASES: readonly string[] = ['turn', 'background', 'awaiting', 'settling'] satisfies ThreadPhase[]
-const AWAITING: readonly string[] = ['user', 'chat', 'thread', 'resend'] satisfies ThreadAwaiting[]
+const AWAITING: readonly string[] = ['user', 'chat', 'thread', 'bot', 'resend'] satisfies ThreadAwaiting[]
 
 /** How full a thread's conversation is (ACP `usage_update`): tokens in its context and its window's size. */
 export interface WorkContext {
@@ -769,6 +769,7 @@ export function phaseWords(task: Pick<WorkTask, 'phase' | 'awaiting'>): string |
         case 'user': return 'Needs you'
         case 'chat': return "Waiting for the chat's answer"
         case 'thread': return 'Waiting for another thread'
+        case 'bot': return 'Waiting for another bot'
         case 'resend': return 'Waiting to resend'
         default: return null
       }

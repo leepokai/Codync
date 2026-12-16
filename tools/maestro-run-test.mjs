@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { driverLost, failedFlows, needsReboot, narrow, outcomes, planRuns, readFlow, repeated, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
+import { driverLost, failedFlows, needsReboot, narrow, outcomes, planRuns, readFlow, reduceMotionBack, repeated, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
 
 const flow = (env, clearsState = false, file = 'f.yaml', alone = false) => ({ file, tags: [], env, clearsState, alone })
 
@@ -25,6 +25,11 @@ assert.match(read.env.TASK_AGENT, /host\/tests\/fixtures\/work_agent\.py$/)
 assert.equal('HOST_PORT' in read.env, false)
 // clearState named only in a comment doesn't clear.
 assert.equal(readFlow('# welcome, whose clearState undoes that\nappId: x\n---\n- launchApp\n').clearsState, false)
+
+// After the flows that clear the app, a simulator's Reduce Motion goes back to what it was, unset included.
+assert.deepEqual(reduceMotionBack(null), ['delete', 'com.apple.Accessibility', 'ReduceMotionEnabled'])
+assert.deepEqual(reduceMotionBack('0\n'), ['write', 'com.apple.Accessibility', 'ReduceMotionEnabled', '-bool', 'false'])
+assert.equal(reduceMotionBack('1\n').at(-1), 'true')
 
 // Flows naming one variable for different scripts go in runs of their own; those that clear state come last.
 const runs = planRuns([flow({ FIXTURE_AGENT: '/a' }, false, 'a'), flow({}, true, 'w'), flow({ FIXTURE_AGENT: '/b' }, false, 'b'), flow({ FIXTURE_AGENT: '/a', TASK_AGENT: '/t' }, false, 'c')])

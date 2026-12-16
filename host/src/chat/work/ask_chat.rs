@@ -9,7 +9,7 @@
 //! chat answers with `answer_thread`'s `forUser`, only on the user's word in their message this turn (`Cmd::AnswerForUser`).
 
 use super::tasks;
-use super::tell::{self, Ended, Passed};
+use super::tell::{self, Ended, Passed, Words};
 use super::thread::Refused;
 use super::{MAX_BRIEF, prompts};
 use crate::LockExt;
@@ -220,19 +220,23 @@ fn route(hub: &Arc<Hub>, chat: &str, args: &Value) -> Result<Route> {
         let thread = thread.ok_or_else(|| Refused::error("no_card", "that task has no thread working on it"))?;
         return Ok(Route::Card { task: id.to_owned(), thread, answer: answer.to_owned(), message });
     }
-    // Closed before the answer goes out: the turn it starts in the thread must not find it still open.
-    let open = thread.as_ref().is_some_and(|thread| {
-        let mut questions = hub.work.questions.locked();
-        questions.get(thread).is_some_and(|w| w.task == id && matches!(w.on, On::Chat))
-            && questions.remove(thread).is_some()
-    });
-    if !open && thread.is_some_and(|thread| super::tools::awaits_card(hub, bot, &thread)) {
+    let is_open = |w: &Waiting| w.task == id && matches!(w.on, On::Chat);
+    let asked = thread.as_ref().is_some_and(|thread| hub.work.questions.locked().get(thread).is_some_and(is_open));
+    if !asked && thread.as_ref().is_some_and(|thread| super::tools::awaits_card(hub, bot, thread)) {
         let why = "that thread waits on the user (its card in your chat), not on you: words passed on don't answer \
                    it. If the user gave you their answer in the message you're answering, call again with forUser: \
                    true; else tell them it waits for their choice";
         return Err(Refused::error("awaits_user", why));
     }
-    let status = tell::tell(hub, bot, id, answer, true, Passed::Told, Ended::Refuse)?.status();
+    let mut open = false;
+    let close = || {
+        let mut questions = hub.work.questions.locked();
+        open = thread
+            .as_ref()
+            .is_some_and(|thread| questions.get(thread).is_some_and(is_open) && questions.remove(thread).is_some());
+    };
+    let words = Words { text: answer, now: true, passed: Passed::Told, ended: Ended::Refuse };
+    let status = tell::tell_closing(hub, bot, id, &words, close)?.status();
     if open {
         counted(hub, Event::ChatAnswered, Closed::Answered);
     }

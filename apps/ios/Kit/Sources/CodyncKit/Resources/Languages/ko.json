@@ -2764,6 +2764,7 @@
   "Refuse the bot's requests to other bots while this many wait to start.": "이만큼의 요청이 시작을 기다리는 동안 다른 봇에 보내는 요청을 거절합니다.",
   "From thread {name}": "스레드 “{name}”에서",
   "Waiting for another thread": "다른 스레드의 답을 기다리는 중",
+  "Waiting for another bot": "다른 봇의 답을 기다리는 중",
   "Limit messages between threads": "스레드 간 메시지 제한",
   "One task's thread can't send the bot's other threads more than this many messages.": "한 작업의 스레드는 봇의 다른 스레드에 이 수보다 많은 메시지를 보낼 수 없습니다.",
   "Limit waiting tasks": "대기 중 작업 제한",

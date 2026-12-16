@@ -217,7 +217,8 @@ access, so `bwrap` still mounts; the probe runs under it too), and under Landloc
 network on as well. Abstract sockets the tree makes itself still work, and the keyring proxy, outside, reaches the
 bus as before. Before Linux 6.12 under bubblewrap, plans and side questions still run there (the maintainer's call,
 2026-12-16) and the bus stays reachable: the probe lists it among its gaps, the host logs it once, and
-`sandbox_started` reports `bus: abstract_open` (`codync_sandbox::session_bus_gap`). The fixes: Linux 6.12 or later,
+`codync_sandbox::session_bus_gap` names it; `sandbox_started` reports `bus: abstract_open` wherever the kernel
+can't scope an abstract bus (before 6.12, under Landlock too). The fixes: Linux 6.12 or later,
 or a session bus at a path (a systemd user session). Escape test
 `an_abstract_session_bus_is_out_of_reach_where_the_kernel_scopes_it`, run on Linux 6.8 and 7.0 with a real
 `dbus-daemon` at an abstract address.

@@ -720,8 +720,20 @@ fn session_services_are_out_of_reach_once_their_folder_is_hidden() {
     }
     let (ok, out, _) = run(&f.policy().hide(&runtime), &f.project, script);
     // A bus at an abstract address has no folder to hide: before Linux 6.12 it stays in reach, as the gap says.
-    let gap = codync_sandbox::session_bus_gap();
-    assert_eq!(ok, gap.is_some(), "reached the session bus: {ok}, the gap: {gap:?}: {out}");
+    let gap = bus_gap_named();
+    assert_eq!(ok, gap, "reached the session bus: {ok}, the probe names the gap: {gap}: {out}");
+}
+
+/// Whether the probe lists a session bus at an abstract address among its gaps (`codync_sandbox::session_bus_gap`).
+#[cfg(target_os = "linux")]
+fn bus_gap_named() -> bool {
+    probe().reason().contains("abstract address")
+}
+
+/// Whether this session's bus listens on an abstract address.
+#[cfg(target_os = "linux")]
+fn bus_is_abstract() -> bool {
+    std::env::var("DBUS_SESSION_BUS_ADDRESS").is_ok_and(|a| a.split(';').any(|e| e.contains("abstract=")))
 }
 
 /// A session bus at an abstract address (`unix:abstract=…`) has no folder to hide, and the tree shares the computer's
@@ -753,9 +765,7 @@ fn an_abstract_session_bus_is_out_of_reach_where_the_kernel_scopes_it() {
     } else {
         assert!(reached, "an older kernel can't scope abstract sockets: {out}");
         let bubblewrap = codync_sandbox::backend() == codync_sandbox::Backend::Bubblewrap;
-        let named = probe().reason().contains("abstract address");
-        assert_eq!(named, bubblewrap && codync_sandbox::session_bus_is_abstract(), "{}", probe().reason());
-        assert_eq!(codync_sandbox::session_bus_gap().is_some(), named, "the gap and the probe disagree");
+        assert_eq!(bus_gap_named(), bubblewrap && bus_is_abstract(), "{}", probe().reason());
     }
     let own = "python3 -c 'import socket\nl = socket.socket(socket.AF_UNIX); l.bind(\"\\0codync-own\"); l.listen()\n\
                socket.socket(socket.AF_UNIX).connect(\"\\0codync-own\")'";

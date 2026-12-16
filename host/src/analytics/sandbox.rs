@@ -21,15 +21,23 @@ pub fn sandbox_started(hub: &Hub, profile: Profile, agent: &str) {
 }
 
 /// How the session bus stands against the tree: `abstract_open` where it listens on an abstract address the kernel
-/// can't keep the tree from (Linux before 6.12 under bubblewrap: the failure count), `abstract` where it can, `path`
-/// otherwise (a bus behind the hidden runtime folder, or none).
+/// can't keep the tree from (Linux before 6.12, under bubblewrap or Landlock: the failure count), `abstract` where it
+/// can (Landlock ABI 6), `path` otherwise (a bus behind the hidden runtime folder, or none).
 fn bus() -> &'static str {
-    if codync_sandbox::session_bus_gap().is_some() {
-        "abstract_open"
-    } else if codync_sandbox::session_bus_is_abstract() {
-        "abstract"
-    } else {
-        "path"
+    #[cfg(target_os = "linux")]
+    let scoped = codync_sandbox::landlock_abi() >= 6;
+    // Only Linux has abstract addresses.
+    #[cfg(not(target_os = "linux"))]
+    let scoped = false;
+    bus_kind(codync_sandbox::session_bus_is_abstract(), scoped)
+}
+
+/// [`bus`] from whether the bus is at an abstract address and whether the kernel scopes abstract sockets.
+fn bus_kind(is_abstract: bool, scoped: bool) -> &'static str {
+    match (is_abstract, scoped) {
+        (false, _) => "path",
+        (true, true) => "abstract",
+        (true, false) => "abstract_open",
     }
 }
 
@@ -61,4 +69,17 @@ pub fn app_thread_held_to_ask(hub: &Hub, agent: &str) {
     };
     let p = json!({"agent": agent, "backend": codync_sandbox::backend().as_str(), "reason": reason});
     capture(hub, Event::AppThreadAskWithoutSandbox, p.as_object().cloned().unwrap_or_default());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bus_kind;
+
+    #[test]
+    fn an_abstract_bus_counts_as_open_wherever_the_kernel_cant_scope_it() {
+        assert_eq!(bus_kind(true, false), "abstract_open");
+        assert_eq!(bus_kind(true, true), "abstract");
+        assert_eq!(bus_kind(false, false), "path");
+        assert_eq!(bus_kind(false, true), "path");
+    }
 }

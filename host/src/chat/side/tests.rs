@@ -450,3 +450,171 @@ async fn a_threads_slash_side_is_an_ordinary_message() {
     hub.shutdown().await;
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// Holds the global search-path override for a mock `agy` CLI across awaits.
+struct MockAgy {
+    script: PathBuf,
+    _search_path: codync_agent::backends::TestSearchPath,
+}
+
+impl MockAgy {
+    fn create(dir: &Path) -> Self {
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let script = bin.join("mock_agy_side.py");
+        let body = r#"import json, sys
+turbo = "--dangerously-skip-permissions" in sys.argv
+current_mode = "default"
+switches = 0
+def send(value):
+    print(json.dumps({"jsonrpc": "2.0", **value}), flush=True)
+for line in sys.stdin:
+    msg = json.loads(line)
+    method, rid = msg.get("method"), msg.get("id")
+    if rid is None:
+        continue
+    params = msg.get("params", {})
+    if method == "initialize":
+        caps = {"loadSession": True, "sessionCapabilities": {"resume": {}, "close": {}, "load": {}, "list": {}}}
+        info = {"name": "Antigravity ACP Server", "version": "1.5.25"}
+        send({"id": rid, "result": {"protocolVersion": 1, "agentCapabilities": caps, "agentInfo": info}})
+    elif method == "session/list":
+        send({"id": rid, "result": {"sessions": []}})
+    elif method == "session/new":
+        opts = [
+            {"value": "default", "name": "Default"},
+            {"value": "accept-edits", "name": "Accept edits"},
+            {"value": "plan", "name": "Plan"},
+            {"value": "auto", "name": "Auto"},
+        ]
+        modes = {"currentModeId": current_mode, "availableModes": [{"id": o["value"], "name": o["name"]} for o in opts]}
+        config = [{"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": current_mode, "options": opts}]
+        send({"id": rid, "result": {"sessionId": "side-session", "modes": modes, "configOptions": config}})
+    elif method == "session/set_config_option":
+        current_mode = params["value"]
+        switches += 1
+        send({"id": rid, "result": {}})
+    elif method == "session/set_mode":
+        current_mode = params["modeId"]
+        switches += 1
+        send({"id": rid, "result": {}})
+    elif method == "session/prompt":
+        text = f"turbo={turbo} mode={current_mode} switches={switches}"
+        send({"method": "session/update", "params": {"sessionId": "side-session", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}}})
+        send({"id": rid, "result": {"stopReason": "end_turn"}})
+    else:
+        send({"id": rid, "result": {}})
+"#;
+        std::fs::write(&script, body).unwrap();
+        let agy = bin.join(if cfg!(windows) { "agy.cmd" } else { "agy" });
+        #[cfg(windows)]
+        {
+            std::fs::write(
+                &agy,
+                format!(
+                    "@echo off\r\nif \"%1\"==\"--version\" (echo 1.5.25 & exit /b 0)\r\npython -X utf8 -u \"{}\" %*\r\n",
+                    script.display()
+                ),
+            )
+            .unwrap();
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::write(
+                &agy,
+                format!(
+                    "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 1.5.25; exit 0; fi\nexec python3 -X utf8 -u '{}' \"$@\"\n",
+                    script.display()
+                ),
+            )
+            .unwrap();
+            for path in [&script, &agy] {
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
+        let search_path = codync_agent::backends::TestSearchPath::set(bin);
+        Self { script, _search_path: search_path }
+    }
+
+    fn custom_command(&self) -> String {
+        codync_agent::shell::python(&self.script)
+    }
+}
+
+/// An Antigravity bot in Turbo (`bypassPermissions`) inherits `--dangerously-skip-permissions` on `/side` when the
+/// official `agy` CLI serves it and no ceiling holds it, while background jobs and ceiling-held turns stay without
+/// Turbo, and non-Turbo modes switch as usual.
+#[tokio::test]
+async fn an_antigravity_side_question_inherits_turbo_and_respects_ceilings_and_background_jobs() {
+    let dir = temp();
+    let cwd = dir.join("a");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let mock = MockAgy::create(&dir);
+    let mut cfg: BotConfig = serde_json::from_value(json!({
+        "id": "a", "name": "Agy", "backend": "antigravity", "cwd": cwd,
+        "mode": codync_agent::modes::BYPASS, "notify": false,
+    }))
+    .unwrap();
+    let hub = hub(&dir, &cfg);
+
+    let answer = crate::chat::oneshot::side(&hub, &cfg, SYSTEM, "what's done?", Profile::Off).await.unwrap();
+    assert_eq!(
+        answer, "turbo=True mode=default switches=0",
+        "Turbo /side launches agy with --dangerously-skip-permissions"
+    );
+
+    let background = crate::chat::oneshot::one_shot(&hub, &cfg, SYSTEM, "name this bot").await.unwrap();
+    assert_eq!(background, "turbo=False mode=default switches=0", "background jobs never inherit Turbo");
+
+    hub.ceilings.set(&cfg.id, codync_network::Access::Ask);
+    let held = crate::chat::oneshot::side(&hub, &cfg, SYSTEM, "what's done?", Profile::Off).await.unwrap();
+    assert_eq!(held, "turbo=False mode=default switches=0", "a ceiling blocks Turbo on /side");
+    hub.ceilings.set(&cfg.id, codync_network::Access::Allow);
+
+    for expected_mode in ["auto", "accept-edits"] {
+        cfg.mode = Some(expected_mode.into());
+        let answer = crate::chat::oneshot::side(&hub, &cfg, SYSTEM, "what's done?", Profile::Off).await.unwrap();
+        assert_eq!(answer, format!("turbo=False mode={expected_mode} switches=1"), "non-Turbo mode {expected_mode}");
+    }
+
+    hub.ceilings.set(&cfg.id, codync_network::Access::Ask);
+    cfg.mode = Some("auto".into());
+    let held_auto = crate::chat::oneshot::side(&hub, &cfg, SYSTEM, "what's done?", Profile::Off).await.unwrap();
+    assert_eq!(held_auto, "turbo=False mode=default switches=0", "an Ask ceiling lowers Auto on /side too");
+    hub.ceilings.set(&cfg.id, codync_network::Access::Allow);
+
+    drop(mock);
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// When an Antigravity bot is in Turbo (`bypassPermissions`) without the official CLI (a custom command or registry
+/// fallback), `/side` does not pass Turbo's flag and switches to Antigravity's stand-in (`auto`) instead of staying in
+/// `default`; a ceiling still holds it to the ceiling's mode.
+#[tokio::test]
+async fn an_antigravity_turbo_side_question_falls_back_to_its_stand_in_without_the_official_cli() {
+    let dir = temp();
+    let cwd = dir.join("a");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let mock = MockAgy::create(&dir);
+    let cfg: BotConfig = serde_json::from_value(json!({
+        "id": "a", "name": "Agy", "backend": "antigravity", "cwd": cwd,
+        "command": mock.custom_command(),
+        "mode": codync_agent::modes::BYPASS, "notify": false,
+    }))
+    .unwrap();
+    let hub = hub(&dir, &cfg);
+
+    let answer = crate::chat::oneshot::side(&hub, &cfg, SYSTEM, "what's done?", Profile::Off).await.unwrap();
+    assert_eq!(answer, "turbo=False mode=auto switches=1", "stand-in mode is auto, not default");
+
+    hub.ceilings.set(&cfg.id, codync_network::Access::Ask);
+    let held = crate::chat::oneshot::side(&hub, &cfg, SYSTEM, "what's done?", Profile::Off).await.unwrap();
+    assert_eq!(held, "turbo=False mode=default switches=0", "an Ask ceiling keeps it in default");
+    hub.ceilings.set(&cfg.id, codync_network::Access::Allow);
+
+    drop(mock);
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).ok();
+}

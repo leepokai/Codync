@@ -10,7 +10,7 @@ use crate::store::BotConfig;
 use anyhow::{Context as _, Result, anyhow, bail};
 use codync_agent::acp::{self, Acp, Incoming};
 use codync_agent::events::{Event, Update};
-use codync_agent::modes::{Modes, Switch};
+use codync_agent::modes::{Ceiling, Modes, Switch};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
@@ -85,7 +85,8 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
     let candidates = crate::agent::bot::launch_commands(cfg).await?;
     let workspace = cwd.as_str();
     let started = crate::agent::bot::start_first(hub, cfg, candidates, &env, |candidate, mut env, _| async move {
-        let (cmd, server) = crate::agent::bot::resolve_candidate(cfg, candidate, &env, |_| {}).await?;
+        let (mut cmd, server) = crate::agent::bot::resolve_candidate(cfg, candidate, &env, |_| {}).await?;
+        let turbo_flag = profile.is_some() && crate::agent::bot::apply_turbo_flag(cfg, hub, server, &mut cmd);
         let mut command = [cmd.acp()];
         if profile.is_some() {
             // The bot's folder is the user's: its settings there stay as they are.
@@ -96,7 +97,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         if let Some(policy) = policy {
             command[0] = crate::sandbox::wrap_command(&std::env::current_exe()?, &command[0], policy, &mut env)?;
         }
-        crate::agent::bot::start_agent(
+        match crate::agent::bot::start_agent(
             &cfg.backend,
             server,
             &command[0],
@@ -106,6 +107,22 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
             crate::agent::bot::Background::Unreported,
         )
         .await
+        {
+            Ok(mut conn) => {
+                // Only the flag Codync added is Turbo's, and a sandbox wrapper quotes the line before `Conn::new`.
+                conn.turbo = turbo_flag;
+                if turbo_flag {
+                    crate::analytics::turbo_launch(hub, crate::analytics::TurboLaunch::Started);
+                }
+                Ok(conn)
+            }
+            Err(e) => {
+                if turbo_flag {
+                    crate::analytics::turbo_launch(hub, crate::analytics::TurboLaunch::Failed(&e));
+                }
+                Err(e)
+            }
+        }
     })
     .await;
     let mut conn = match started {
@@ -150,7 +167,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         };
         // A side question works in the bot's own mode, as its chat does.
         if profile.is_some() {
-            bots_mode(&acp, cfg, &sid, &session).await?;
+            bots_mode(&acp, hub, cfg, &sid, &session, conn.turbo).await?;
         }
         let prompt =
             async { acp.session(&sid).prompt(json!([{"type": "text", "text": text}])).await?.response().await };
@@ -215,23 +232,53 @@ async fn next_card(cards: Option<&mut Waiting>, agent: &str) -> Outcome {
 }
 
 /// Puts side question session `sid` (listed as `session`) in the mode `cfg`'s bot works in, as its chat does
-/// (`agent::bot::modes`): the agent's own mode of that name, else its stand-in, never a freer one. Turbo (a launch
-/// flag) and Codync's own Approve automatically aren't modes the agent has: it stays in the mode it opened in, and
-/// asks the user about what that mode asks about.
-async fn bots_mode(acp: &Acp, cfg: &BotConfig, sid: &str, session: &Value) -> Result<()> {
-    let wanted = cfg
-        .mode
-        .as_deref()
-        .filter(|m| *m != codync_agent::modes::APPROVE && !codync_agent::turbo::is_mode(&cfg.backend, Some(m)));
+/// (`agent::bot::modes`): Turbo when the process launched with its flag (`turbo`), else the agent's own mode of that
+/// name or its stand-in, never freer than the bot's mode or any ceiling holding it. Codync's own Approve
+/// automatically isn't a mode the agent has: it stays in the mode it opened in, and asks the user about what that
+/// mode asks about.
+async fn bots_mode(acp: &Acp, hub: &Hub, cfg: &BotConfig, sid: &str, session: &Value, turbo: bool) -> Result<()> {
+    let wants_turbo = codync_agent::turbo::is_mode(&cfg.backend, cfg.mode.as_deref());
+    let ceiling = crate::agent::bot::ceiling(hub.ceilings.access(&cfg.id));
+    if wants_turbo {
+        if turbo && !crate::agent::bot::turbo_process_allowed(cfg, hub) {
+            crate::analytics::turbo_launch(hub, crate::analytics::TurboLaunch::Refused("ceiling_boundary"));
+            bail!("Turbo is not allowed for this side question; a ceiling holds this bot.");
+        }
+        if turbo {
+            return Ok(());
+        }
+        if ceiling.is_none() {
+            crate::analytics::turbo_launch(hub, crate::analytics::TurboLaunch::Refused("cli_unavailable"));
+        }
+    }
     let modes = Modes::from_session(session, &cfg.backend);
-    let mode = match codync_agent::modes::switch(modes.as_ref(), wanted) {
-        Switch::Stay => return Ok(()),
-        Switch::To(mode) | Switch::StandIn(mode) => mode,
-        Switch::Missing => bail!(
-            "{} doesn't have {}, the mode this bot works in, so it didn't answer.",
-            crate::agent::fallback::name(&cfg.backend),
-            wanted.unwrap_or_default()
-        ),
+    let mode = if let Some(ceiling) = ceiling {
+        let wanted =
+            if wants_turbo { None } else { cfg.mode.as_deref().filter(|m| *m != codync_agent::modes::APPROVE) };
+        let fits = modes.as_ref().and_then(|m| m.under(wanted, ceiling));
+        let asks = match (fits, ceiling) {
+            (None, Ceiling::Auto) => modes.as_ref().and_then(|m| m.under(wanted, Ceiling::Ask)),
+            _ => None,
+        };
+        let Some(mode) = fits.or(asks) else {
+            crate::analytics::network_failed(hub, crate::analytics::NetworkStage::Ceiling);
+            bail!(
+                "{} has no mode careful enough for what this computer's network rules allow, so it didn't answer.",
+                crate::agent::fallback::name(&cfg.backend)
+            );
+        };
+        mode
+    } else {
+        let wanted = cfg.mode.as_deref().filter(|m| *m != codync_agent::modes::APPROVE);
+        match codync_agent::modes::switch(modes.as_ref(), wanted) {
+            Switch::Stay => return Ok(()),
+            Switch::To(mode) | Switch::StandIn(mode) => mode,
+            Switch::Missing => bail!(
+                "{} doesn't have {}, the mode this bot works in, so it didn't answer.",
+                crate::agent::fallback::name(&cfg.backend),
+                wanted.unwrap_or_default()
+            ),
+        }
     };
     let listed = modes.as_ref();
     if listed.and_then(|m| m.current.as_deref()) == Some(mode.id.as_str()) {

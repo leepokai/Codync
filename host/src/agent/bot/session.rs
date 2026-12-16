@@ -205,16 +205,8 @@ impl Actor {
         progress: impl Fn(&str),
     ) -> Result<Conn> {
         let (mut cmd, server) = resolve_candidate(&self.cfg, candidate, &env, progress).await?;
-        // Turbo is a launch flag on the official CLI only: the registry fallback has no such flag and a custom
-        // command is the user's own. The bot's mode and this turn's ceiling are checked again before every turn.
-        let turbo_flag =
-            server == codync_agent::backends::Server::Cli && super::modes::turbo_process_allowed(&self.cfg, &self.hub);
-        if turbo_flag {
-            if !cmd.args.is_empty() {
-                cmd.args.push(' ');
-            }
-            cmd.args.push_str(codync_agent::turbo::SKIP_PERMISSIONS);
-        }
+        // The bot's mode and this turn's ceiling are checked again before every turn.
+        let turbo_flag = super::modes::apply_turbo_flag(&self.cfg, &self.hub, server, &mut cmd);
         let mut command = [cmd.acp()];
         // A user-scope `codync` network server the agent loads knows it serves a bot.
         env.push((crate::mcp::BOT_ENV.into(), self.cfg.id.clone()));

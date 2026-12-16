@@ -22,11 +22,31 @@ use std::time::Duration;
 
 /// Whether the bot's own setup still permits a Turbo process. A ceiling set by the next queued turn is as much a
 /// boundary as the bot's mode: the flag can only run while this computer allows automatic approval for this bot.
-pub(super) fn turbo_process_allowed(cfg: &BotConfig, hub: &Hub) -> bool {
+pub(crate) fn turbo_process_allowed(cfg: &BotConfig, hub: &Hub) -> bool {
     !cfg.plan
         && codync_agent::turbo::is_mode(&cfg.backend, cfg.mode.as_deref())
         && cfg.command.as_deref().is_none_or(|command| command.trim().is_empty())
         && hub.ceilings.allows_automatic_approval(&cfg.id)
+}
+
+/// Adds Antigravity's Turbo flag (`--dangerously-skip-permissions`) to `cmd` when `server` is the official CLI and
+/// `cfg` is allowed a Turbo process. Returns whether the flag was added.
+pub(crate) fn apply_turbo_flag(
+    cfg: &BotConfig,
+    hub: &Hub,
+    server: Server,
+    cmd: &mut codync_agent::registry::Cmd,
+) -> bool {
+    // Turbo is a launch flag on the official CLI only: the registry fallback has no such flag and a custom
+    // command is the user's own.
+    let turbo = server == Server::Cli && turbo_process_allowed(cfg, hub);
+    if turbo {
+        if !cmd.args.is_empty() {
+            cmd.args.push(' ');
+        }
+        cmd.args.push_str(codync_agent::turbo::SKIP_PERMISSIONS);
+    }
+    turbo
 }
 
 /// Whether the official `agy` CLI can serve `login_profile`, without spawning a process to check auth.
@@ -70,7 +90,7 @@ pub(super) fn crosses_turbo(before: &BotConfig, after: &BotConfig) -> bool {
 const MID_TURN_SWITCH: Duration = Duration::from_secs(10);
 
 /// The mode a network rule holds a turn to: `Allow` and `Deny` hold none (a denied sender gets no turn).
-fn ceiling(access: codync_network::Access) -> Option<Ceiling> {
+pub(crate) fn ceiling(access: codync_network::Access) -> Option<Ceiling> {
     match access {
         codync_network::Access::Ask => Some(Ceiling::Ask),
         codync_network::Access::Auto => Some(Ceiling::Auto),

@@ -184,19 +184,23 @@ pub(super) async fn serves(agent: &RunningAgent) -> bool {
 pub(crate) async fn agent_blocks_reopen(acp: &Acp, backend: &str, command: &str) -> Result<bool> {
     let own_program = own_program().context("couldn't identify the host program")?;
     let programs = agent_programs(backend, command);
-    retry_reopen_scan(async || {
+    let (own_program, programs) = (own_program.as_str(), programs.as_slice());
+    retry_reopen_scan(move || async move {
         let listening = tokio::task::spawn_blocking(ports::listening)
             .await
             .context("couldn't join the listening port scan")?
             .context("couldn't read listening ports")?;
         let tree = acp.job_processes().await.context("couldn't read the agent's process list")?;
-        Ok(shell_server_blocks_reopen(&tree, &own_program, &programs, &listening, acp.pid(), command))
+        Ok(shell_server_blocks_reopen(&tree, own_program, programs, &listening, acp.pid(), command))
     })
     .await
 }
 
 #[cfg(any(windows, test))]
-async fn retry_reopen_scan(scan: impl AsyncFn() -> Result<bool>) -> Result<bool> {
+async fn retry_reopen_scan<F>(scan: impl Fn() -> F + Send) -> Result<bool>
+where
+    F: Future<Output = Result<bool>> + Send,
+{
     match scan().await {
         Ok(blocks_reopen) => Ok(blocks_reopen),
         Err(error) => {
@@ -345,38 +349,41 @@ async fn agent_tree(agent: &RunningAgent) -> Result<Vec<JobProcess>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
     #[tokio::test]
     async fn reopening_retries_a_failed_server_scan_once() {
-        let attempts = Cell::new(0);
-        let found = retry_reopen_scan(async || {
-            attempts.set(attempts.get() + 1);
-            if attempts.get() == 1 {
-                bail!("couldn't read listening ports");
-            }
-            Ok(true)
-        })
-        .await;
-        assert!(found.unwrap());
-        assert_eq!(attempts.get(), 2);
+        tokio::spawn(async {
+            let attempts = AtomicUsize::new(0);
+            let found = retry_reopen_scan(|| async {
+                if attempts.fetch_add(1, Relaxed) == 0 {
+                    bail!("couldn't read listening ports");
+                }
+                Ok(true)
+            })
+            .await;
+            assert!(found.unwrap());
+            assert_eq!(attempts.load(Relaxed), 2);
 
-        attempts.set(0);
-        let unavailable = retry_reopen_scan(async || {
-            attempts.set(attempts.get() + 1);
-            bail!("couldn't read the agent's process list");
-        })
-        .await;
-        assert!(unavailable.is_err());
-        assert_eq!(attempts.get(), 2);
+            attempts.store(0, Relaxed);
+            let unavailable = retry_reopen_scan(|| async {
+                attempts.fetch_add(1, Relaxed);
+                bail!("couldn't read the agent's process list");
+            })
+            .await;
+            assert!(unavailable.is_err());
+            assert_eq!(attempts.load(Relaxed), 2);
 
-        attempts.set(0);
-        let clear = retry_reopen_scan(async || {
-            attempts.set(attempts.get() + 1);
-            Ok(false)
+            attempts.store(0, Relaxed);
+            let clear = retry_reopen_scan(|| async {
+                attempts.fetch_add(1, Relaxed);
+                Ok(false)
+            })
+            .await;
+            assert!(!clear.unwrap());
+            assert_eq!(attempts.load(Relaxed), 1);
         })
-        .await;
-        assert!(!clear.unwrap());
-        assert_eq!(attempts.get(), 1);
+        .await
+        .unwrap();
     }
 }

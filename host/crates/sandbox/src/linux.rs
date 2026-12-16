@@ -60,6 +60,9 @@ fn support(abi: i64) -> Support {
         "files kept read-only inside writable folders (git hooks, agent settings) are put back after each turn \
          instead of blocked"
             .to_string(),
+        "hidden sockets stay reachable: the programs listening on them (the session's services, container daemons) \
+         can act outside the sandbox"
+            .to_string(),
     ];
     if abi < 2 {
         reasons.push("moving files between folders fails (Linux 5.19 lifts this)".into());
@@ -240,5 +243,6 @@ mod tests {
         assert!(reasons.iter().any(|r| r.contains("truncated")));
         let Support::Partial(reasons) = support(6) else { panic!() };
         assert!(!reasons.iter().any(|r| r.contains("truncated")));
+        assert!(reasons.iter().any(|r| r.contains("sockets")), "no Landlock version limits connecting to a socket");
     }
 }

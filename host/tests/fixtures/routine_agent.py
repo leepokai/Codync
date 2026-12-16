@@ -40,6 +40,8 @@ def log(event, sid, text):
 
 
 def answer_late(answer):
+    while not pathlib.Path("open-session").exists():
+        time.sleep(0.01)  # sleep-ok: poll interval
     held.add(answer["result"]["sessionId"])
     log("late", answer["result"]["sessionId"], "")
     send(answer)
@@ -216,12 +218,11 @@ for line in sys.stdin:
         if fixture_modes:
             answer["result"]["modes"] = fixture_modes
         if "--slow-new" in sys.argv and not pathlib.Path("slowed").exists():
-            # The first session ever opens 4 s late (its tools starting), and is logged as it does, unless the agent
-            # is stopped first.
+            # The first session ever opens (its tools starting) only once `open-session` exists, and is logged as it
+            # does, unless the agent is stopped first.
             pathlib.Path("slowed").touch()
-            late = threading.Timer(4, answer_late, args=(answer,))
-            late.daemon = True
-            late.start()
+            log("opening", "", "")
+            threading.Thread(target=answer_late, args=(answer,), daemon=True).start()
         elif "--hang-new" not in sys.argv:  # an agent stuck starting never answers
             held.add(answer["result"]["sessionId"])
             send(answer)

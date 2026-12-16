@@ -17,7 +17,7 @@ use codync_sandbox::{Policy, Snapshot, Support};
 use std::path::Path;
 use std::sync::Arc;
 
-pub(crate) use policy::build;
+pub(crate) use policy::{build, runtime_dirs};
 pub(crate) use run::{RUN_ARG, run_args};
 pub(crate) use token::{ENV as TOKEN_ENV, Grant, Kind as GrantKind, check as check_token, token_for};
 
@@ -395,6 +395,11 @@ pub(crate) fn unavailable_for(
     }
     if let Support::Unsupported(reason) = support() {
         return Some(Unavailable::new(Why::Computer, reason));
+    }
+    if codync_agent::footprint::footprint(backend, &[]).keyring
+        && let Some(gap) = codync_sandbox::keyring_gap()
+    {
+        return Some(Unavailable::new(Why::Computer, gap));
     }
     let copy = crate::chat::work::plan::copy::is_copy(&folder.to_string_lossy());
     let folder = canonical(folder);

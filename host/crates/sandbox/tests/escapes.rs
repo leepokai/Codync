@@ -510,6 +510,9 @@ fn bubblewrap_kills_the_tree_when_the_thread_that_spawned_it_ends() {
 /// Where [`exec_helper`] runs its script, when this test binary is started as a helper.
 const HELPER_PROJECT: &str = "CODYNC_TEST_EXEC_PROJECT";
 const HELPER_SCRIPT: &str = "CODYNC_TEST_EXEC_SCRIPT";
+/// A folder the helper's policy hides, and whether it asks for the keyring.
+const HELPER_HIDE: &str = "CODYNC_TEST_EXEC_HIDE";
+const HELPER_KEYRING: &str = "CODYNC_TEST_EXEC_KEYRING";
 
 /// Not a check of its own: started by the test below as the helper an app puts in front of a sandboxed command line
 /// (Codync's `codync-host sandbox-run`), it runs its script with [`codync_sandbox::exec`]. Run as a test, it does
@@ -519,7 +522,9 @@ fn exec_helper() {
     let (Some(project), Some(script)) = (std::env::var_os(HELPER_PROJECT), std::env::var_os(HELPER_SCRIPT)) else {
         return;
     };
-    let policy = Policy::default().write(PathBuf::from(project));
+    let mut policy = Policy::default().write(PathBuf::from(project));
+    policy.hidden.extend(std::env::var_os(HELPER_HIDE).map(PathBuf::from));
+    policy.keyring = std::env::var_os(HELPER_KEYRING).is_some();
     let argv: Vec<OsString> = vec!["/bin/sh".into(), "-c".into(), script];
     panic!("exec failed: {}", codync_sandbox::exec(&policy, &argv));
 }
@@ -693,4 +698,119 @@ fn host_names_resolve_with_the_network_on() {
     let script = "perl -MSocket -MSys::Hostname -e 'exit(scalar(gethostbyname(hostname())) ? 0 : 1)'";
     let (ok, out, _) = run(&f.policy().network(Network::On), &f.project, script);
     assert!(ok, "network on: {out}");
+}
+
+/// The user's session services stay out of reach once their runtime folder is hidden, as the host's policy hides it.
+#[cfg(target_os = "linux")]
+#[test]
+fn session_services_are_out_of_reach_once_their_folder_is_hidden() {
+    if !usable() || codync_sandbox::backend() == codync_sandbox::Backend::Landlock {
+        return;
+    }
+    let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|dir| dir.join("bus").exists())
+    else {
+        eprintln!("skipped: no session bus");
+        return;
+    };
+    let f = Fixture::new("session-bus");
+    let script = "busctl --user list";
+    if !run(&f.policy(), &f.project, script).0 {
+        eprintln!("skipped: busctl can't reach the session bus here");
+        return;
+    }
+    let (ok, out, _) = run(&f.policy().hide(&runtime), &f.project, script);
+    assert!(!ok, "reached the session bus: {out}");
+}
+
+/// A tree that asks for the keyring, with the session's runtime folder hidden, reaches the bus only through the
+/// filtering proxy: the secret store answers, the service manager doesn't.
+#[cfg(target_os = "linux")]
+#[test]
+fn only_the_keyring_is_in_reach_on_the_session_bus() {
+    if !bubblewrap() {
+        return;
+    }
+    let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|dir| dir.join("bus").exists())
+    else {
+        eprintln!("skipped: no session bus");
+        return;
+    };
+    if let Some(gap) = codync_sandbox::keyring_gap() {
+        eprintln!("skipped: {gap}");
+        return;
+    }
+    // `gdbus`, as libsecret talks: `busctl`'s sd-bus starts in a way the proxy refuses.
+    let ping =
+        |name: &str, path: &str| format!("gdbus call --session -d {name} -o {path} -m org.freedesktop.DBus.Peer.Ping");
+    let systemd = ping("org.freedesktop.systemd1", "/org/freedesktop/systemd1");
+    let secrets = ping("org.freedesktop.secrets", "/org/freedesktop/secrets");
+    let outside =
+        |script: &str| Command::new("/bin/sh").args(["-c", script]).output().is_ok_and(|o| o.status.success());
+    if !outside(&systemd) {
+        eprintln!("skipped: gdbus can't reach the service manager here");
+        return;
+    }
+    let f = Fixture::new("keyring-proxy");
+    let helper = |script: &str, keyring: bool| {
+        let mut command = Command::new(std::env::current_exe().expect("test binary"));
+        command
+            .args(["--exact", "exec_helper", "--nocapture", "--test-threads=1"])
+            .env(HELPER_PROJECT, &f.project)
+            .env(HELPER_SCRIPT, script)
+            .env(HELPER_HIDE, &runtime);
+        if keyring {
+            command.env(HELPER_KEYRING, "1");
+        }
+        command
+    };
+    let output = |mut command: Command| {
+        let out = command.output().expect("helper");
+        (
+            out.status.success(),
+            format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)),
+        )
+    };
+    let inside = |script: &str| output(helper(script, true));
+    let (ok, out) = inside(&systemd);
+    assert!(!ok, "reached the service manager: {out}");
+    let (ok, out) =
+        inside("gdbus call --session -d org.freedesktop.DBus -o /org/freedesktop/DBus -m org.freedesktop.DBus.GetId");
+    assert!(ok, "the bus is out of reach: {out}");
+    if outside(&secrets) {
+        let (ok, out) = inside(&secrets);
+        assert!(ok, "the secret store is out of reach: {out}");
+    } else {
+        eprintln!("no secret store answers here: only the service manager's refusal was checked");
+    }
+    // Another tree, which didn't ask for the keyring, finds no proxy while this one's runs.
+    let mut asking = helper("sleep 3", true).spawn().expect("helper");
+    let proxies = || {
+        fs::read_dir(&runtime)
+            .expect("runtime")
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with("codync-keyring-"))
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !proxies() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(proxies(), "the proxy never started");
+    let (ok, out) = output(helper(
+        &format!("ls -d /tmp/codync-keyring-* {}/codync-keyring-* 2>/dev/null", runtime.display()),
+        false,
+    ));
+    asking.wait().expect("helper");
+    assert!(!ok, "another tree found the keyring proxy: {out}");
+}
+
+/// [`codync_sandbox::wrap`] refuses the keyring under bubblewrap instead of dropping it: only `exec` runs its proxy.
+#[cfg(target_os = "linux")]
+#[test]
+fn wrap_refuses_the_keyring_under_bubblewrap() {
+    if !bubblewrap() {
+        return;
+    }
+    let mut policy = Policy::read_only();
+    policy.keyring = true;
+    assert!(wrap(&policy, &["/bin/true".into()]).is_err(), "wrap dropped the keyring");
 }

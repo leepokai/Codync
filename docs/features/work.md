@@ -598,10 +598,11 @@ which says whose move it is (`next`). The host derives it each time it is read f
 that holds: `settling` (saved on the task, `Task::settling`), `awaiting` (`user`: a card or a sign-in, runtime
 `needsYou`; `chat`: its `ask_chat` question waits for the bot's answer; `thread`: it waits for
 [another thread](#threads-talking-to-each-other)'s message; `resend`: its turn waits for a usage limit's reset or
-the network), `turn` (a turn runs, or a message waits for one), `background` (work its turn left runs). The wire row
-carries `phase`, `awaiting` and `next` (`thread` | `user` | `chat` | `otherThread` | `host`), additive; `work_status` too. Every client
+the network), `turn` (a turn runs, or a message waits for one), `background` (work its turn left runs), then `awaiting`
+with `bot`: a routine run between turns waits for another bot's answer to its `message_bot`. The wire row
+carries `phase`, `awaiting` and `next` (`thread` | `user` | `chat` | `otherThread` | `otherBot` | `host`), additive; `work_status` too. Every client
 shows it as the working task's line, between turns: **In the background**, **Needs you**, **Waiting for the chat's
-answer**, **Waiting for another thread**, **Waiting to resend**, **Writing its report**; during a turn the activity, as before.
+answer**, **Waiting for another thread**, **Waiting for another bot**, **Waiting to resend**, **Writing its report**; during a turn the activity, as before.
 
 - **`settling`.** When nothing of a thread runs or waits and it hasn't reported, the host asks it for its report once,
   right then (`work::settle`, `prompts::settle`: the chat sees only that message, so it says everything again):

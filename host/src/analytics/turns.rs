@@ -289,6 +289,7 @@ pub fn resend(hub: &Hub, state: Resend) {
         Resend::Scheduled { past_sign_in: false } => json!({"outcome": "scheduled"}),
         Resend::Sent => json!({"outcome": "sent"}),
         Resend::Cancelled => json!({"outcome": "cancelled"}),
+        Resend::ResumedToo => json!({"outcome": "resumed_too"}),
     };
     capture(hub, Event::Resend, obj(p));
 }
@@ -302,6 +303,8 @@ pub enum Resend {
     },
     Sent,
     Cancelled,
+    /// A failure: the host starts with a turn it both resumes and sends again, so the agent gets it twice.
+    ResumedToo,
 }
 
 /// How a turn the network went down under stands (`network_wait`).

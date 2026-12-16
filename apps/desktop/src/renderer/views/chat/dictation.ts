@@ -177,7 +177,8 @@ export class Dictation extends Observable {
 
   /**
    * Opens the microphone once the host has the provider's key, so nothing said is lost to a missing
-   * one, and only then listens (the pill shows), so nothing said before the microphone is open is lost.
+   * one, and listens (the pill shows, its timer runs) from the first sound it delivers: an open microphone can take a
+   * second or more to, and what was said before would be lost, or the recording be shorter than its timer said.
    */
   private async record(recording: Recording, generation: number) {
     try {
@@ -191,10 +192,10 @@ export class Dictation extends Observable {
       const stop = await this.platform.microphone((pcm, level) => {
         recording.pcm.push(pcm)
         this.level = level
+        if (!this.listening && recording === this.recording) this.listen()
       })
       if (generation !== this.generation) return stop()
       recording.stopMic = stop
-      this.listen()
     } catch (e) {
       if (generation === this.generation) this.fail(messageOf(e))
     }

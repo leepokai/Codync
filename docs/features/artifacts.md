@@ -87,7 +87,8 @@ All four clients show the same things; layout follows each platform.
     `ArtifactViewerInset.kt`; the card and the saved or shared file are unchanged): a top margin, and a script that moves
     what the page pins to its top (`position: fixed`, or `sticky` against the page's own scroll, at `top: 0`) below the
     header, as WebKit does by itself on the iPhone; a bar sticky inside its own scrolling box, or fixed inside a box that
-    holds it (a transform, a filter, containment), stays put. A page sized to the window (`html, body { height: 100% }`)
+    holds it (a transform, a filter, containment), stays put. A box the page places from its window's top with no
+    positioned ancestor (`position: absolute`, such as a full-page `main` at `inset: 0`) moves down too. A page sized to the window (`html, body { height: 100% }`)
     shrinks by the header so its bottom stays in view, and what the script writes goes back before each recheck, so a
     later class, media query or the page's own value takes effect. Android draws the viewer's web view in a hardware
     layer, since drawn straight into the blur's backdrop it left parts of the page unpainted.

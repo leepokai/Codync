@@ -137,9 +137,10 @@ test('a provider without a key opens settings without an error or microphone', a
   assert.equal(s.dictation.busy, false)
 })
 
-test('with a provider it shows listening only once the microphone is open', async () => {
+test('with a provider it shows listening only once the open microphone delivers sound', async () => {
   let open: (stop: () => void) => void = () => {}
-  const s = setup({ provider: () => 'openai', microphone: () => new Promise((done) => (open = done)) })
+  let hear: (pcm: Int16Array, level: number) => void = () => {}
+  const s = setup({ provider: () => 'openai', microphone: (out) => new Promise((done) => { open = done; hear = out }) })
   s.dictation.start(s.box())
   await settle()
   assert.equal(s.dictation.listening, false)
@@ -147,8 +148,13 @@ test('with a provider it shows listening only once the microphone is open', asyn
   assert.equal(s.dictation.busy, true)
   open(() => {})
   await settle()
+  assert.equal(s.dictation.listening, false, 'open, and silent so far')
+  hear(new Int16Array(2048), 0.5)
   assert.equal(s.dictation.listening, true)
   assert.ok(s.dictation.startedAt > 0)
+  s.dictation.cancel()
+  hear(new Int16Array(2048), 0.5)
+  assert.equal(s.dictation.listening, false, 'a late sound starts nothing')
 })
 
 test('stopped or cancelled while the microphone opens, it lets the microphone go and never listens', async () => {

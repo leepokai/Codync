@@ -642,21 +642,45 @@ pub fn works_on(store: &Store, cfg: &BotConfig) -> bool {
 }
 
 /// Adds the turn thread `cfg` just finished to its routine run's streamed fingerprint, so a run
-/// that took several turns (background work, a requested report) keeps all of them.
+/// that took several turns (background work, a requested report) keeps all of them. When the box's
+/// time limit ([`sources::watch`]) already ended the task while this turn was still closing, the
+/// cut-off turn's fingerprint goes onto the run row directly.
 pub fn account_streamed(hub: &Hub, cfg: &BotConfig, streamed: &crate::routines::Streamed) {
     if !cfg.is_thread() || streamed.segments == 0 {
         return;
     }
     let Some(bot) = cfg.thread_of.as_deref() else { return };
+    let mut timed_out = None;
     let changed = tasks::change(hub, bot, |tasks| {
-        let Some(task) = tasks::of_thread_mut(tasks, &cfg.id).filter(|task| task.source.is_routine()) else {
-            return Ok(false);
-        };
-        task.streamed.get_or_insert_with(crate::routines::Streamed::default).merge(streamed);
-        Ok(true)
+        if let Some(task) = tasks::of_thread_mut(tasks, &cfg.id).filter(|task| task.source.is_routine()) {
+            task.streamed.get_or_insert_with(crate::routines::Streamed::default).merge(streamed);
+            return Ok(true);
+        }
+        timed_out = tasks
+            .iter()
+            .find(|task| {
+                task.thread.as_deref() == Some(cfg.id.as_str())
+                    && !task.restarted
+                    && task.failure == Some(Failure::TimedOut)
+            })
+            .and_then(|task| match &task.source {
+                Source::Routine { run, .. } => Some(run.clone()),
+                _ => None,
+            });
+        Ok(false)
     });
-    if let Err(error) = changed {
-        tracing::warn!(thread = %cfg.id, error = format!("{error:#}"), "couldn't record the routine run's streamed text");
+    match changed {
+        Ok(true) => {}
+        Ok(false) => {
+            if let Some(run) = timed_out
+                && let Err(error) = hub.routines.account_streamed(&hub.store, &run, streamed)
+            {
+                tracing::warn!(run, thread = %cfg.id, error = format!("{error:#}"), "couldn't record the timed-out run's streamed text");
+            }
+        }
+        Err(error) => {
+            tracing::warn!(thread = %cfg.id, error = format!("{error:#}"), "couldn't record the routine run's streamed text");
+        }
     }
 }
 

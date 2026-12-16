@@ -3,7 +3,7 @@
 //! restarting never needs to rerun the work merely to tell the user how it went.
 use super::{
     Arc, Completion, Context, EntryKind, Hub, Lane, LockExt, Mutex, Result, Routine, Routines, Run, Status, Store,
-    Value, cancel_run, default_timeout, json, may_run, new_run, now_ms, retry,
+    Streamed, Value, cancel_run, default_timeout, json, may_run, new_run, now_ms, retry,
 };
 use crate::prompt::{Element, Tag};
 use crate::remote::push::{AlertKind, AlertSource};
@@ -200,7 +200,12 @@ impl Routines {
                 r.result.clone_from(&result);
                 r.report_pending = r.result.is_some() || failed;
                 r.archive_pending = r.result.is_some();
-                r.streamed.clone_from(&done.streamed);
+                // A turn cut off by `watch` can account its last segments before `complete` saves the
+                // run; those segments aren't in `done.streamed`, so they merge rather than overwrite.
+                match (&mut r.streamed, &done.streamed) {
+                    (Some(kept), Some(late)) => kept.merge(late),
+                    (slot, incoming) => slot.clone_from(incoming),
+                }
                 if failed {
                     withdrawn = retry::after_failure(s, i, safe, now);
                 }
@@ -212,6 +217,20 @@ impl Routines {
         })?;
         retry::withdraw(hub, &withdrawn);
         Ok(())
+    }
+
+    /// A run in a thread whose time limit fired while its turn was still open was already completed by
+    /// `chat::work::sources::watch`; the cut-off turn's fingerprint arrives once `finish_turn` closes it.
+    pub(crate) fn account_streamed(&self, store: &Store, id: &str, streamed: &Streamed) -> Result<()> {
+        if streamed.segments == 0 {
+            return Ok(());
+        }
+        self.change(store, |s| {
+            if let Some(run) = s.runs.iter_mut().find(|r| r.id == id) {
+                run.streamed.get_or_insert_with(Streamed::default).merge(streamed);
+            }
+            Ok(())
+        })
     }
 
     pub fn disable_bot(&self, store: &Store, bot: &str) -> Result<()> {
@@ -295,9 +314,25 @@ impl Routines {
         Ok(())
     }
 
-    /// Writes the results waiting for their durable copy off the async workers (`spawn_blocking`). `archive_pending`
-    /// clears only once the file is on disk: a full or read-only disk backs off and keeps the flag, so later ticks
-    /// (and the next host start) try again without rerunning the routine.
+    /// Hands pending result archives to one background pass ([`Self::archive_results`]) and returns at once, so a
+    /// slow disk never delays scheduling routines or sending follow-ups. Returns whether a new pass started.
+    pub(crate) fn schedule_archiving(hub: &Arc<Hub>, dir: &Path) -> bool {
+        let Ok(pass) = Arc::clone(&hub.routines.archiving.pass).try_lock_owned() else { return false };
+        let weak = Arc::downgrade(hub);
+        let dir = dir.to_path_buf();
+        tokio::spawn(async move {
+            let _pass = pass;
+            if let Some(hub) = weak.upgrade() {
+                hub.routines.archive_results(&hub.store, &dir).await;
+            }
+        });
+        true
+    }
+
+    /// Writes the results waiting for their durable copy off the async workers (`spawn_blocking`), one pass at a
+    /// time ([`Self::schedule_archiving`]). `archive_pending` clears only once the file is on disk: a full or
+    /// read-only disk backs off and keeps the flag, so later passes (and the next host start) try again without
+    /// rerunning the routine.
     pub(crate) async fn archive_results(&self, store: &Store, dir: &Path) {
         let pending: Vec<Run> = {
             let state = self.state.locked();
@@ -408,6 +443,7 @@ pub fn start(hub: &Arc<Hub>) {
             if hub.routines.stopping() {
                 break;
             }
+            hub.update_keep_awake();
             if let Err(error) = tick(&hub).await {
                 tracing::error!(error = format!("{error:#}"), "routine scheduler failed");
             }
@@ -417,11 +453,10 @@ pub fn start(hub: &Arc<Hub>) {
 }
 
 async fn tick(hub: &Arc<Hub>) -> Result<()> {
-    hub.update_keep_awake();
     if let Err(error) = hub.routines.publish(hub) {
         tracing::error!(error = format!("{error:#}"), "routine result publication will retry");
     }
-    hub.routines.archive_results(&hub.store, &crate::service::data_dir().join("routine-results")).await;
+    Routines::schedule_archiving(hub, &crate::service::data_dir().join("routine-results"));
     let now = now_ms();
     hub.routines.schedule_due(&hub.store, now)?;
     hub.routines.send_due_follow_ups(hub, now)?;
@@ -463,6 +498,8 @@ const ARCHIVE_RETRY_SECS: [u64; 5] = [1, 2, 5, 15, 60];
 #[derive(Default)]
 pub(super) struct Archiving {
     retries: Mutex<HashMap<String, ArchiveRetry>>,
+    /// Held by the one archive pass in flight (`schedule_archiving`).
+    pass: Arc<tokio::sync::Mutex<()>>,
 }
 
 struct ArchiveRetry {
@@ -569,9 +606,94 @@ mod tests {
             assert!(state.runs[0].archive_pending, "complete only marks the archive pending");
             assert!(!archived.exists(), "complete never touches the disk on the caller's worker");
         }
-        hub.routines.archive_results(&hub.store, &dir).await;
-        assert!(!hub.routines.state.locked().runs[0].archive_pending);
+        assert!(Routines::schedule_archiving(&hub, &dir));
+        wait_archived(&hub, &id).await;
         assert_eq!(std::fs::read_to_string(&archived).unwrap(), "GO: warmup clean");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    async fn wait_archived(hub: &Hub, id: &str) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while hub.routines.run(id).is_some_and(|r| r.archive_pending) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the background pass archives the run");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn only_one_archive_pass_runs_at_a_time() {
+        let hub = test_hub("single-flight");
+        let dir = std::env::temp_dir().join(format!("codync-archive-single-{}", uuid::Uuid::new_v4()));
+        let in_flight = Arc::clone(&hub.routines.archiving.pass).try_lock_owned().expect("no pass running");
+        assert!(!Routines::schedule_archiving(&hub, &dir), "a pass is already in flight");
+        drop(in_flight);
+        assert!(Routines::schedule_archiving(&hub, &dir), "the next pass starts once the guard is free");
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while Arc::clone(&hub.routines.archiving.pass).try_lock_owned().is_err() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the pass releases its guard when it finishes");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_slow_archive_never_holds_up_scheduling_or_follow_ups() {
+        let hub = test_hub("tick-archive");
+        let dir = std::env::temp_dir().join(format!("codync-archive-tick-{}", uuid::Uuid::new_v4()));
+        let mut bot = crate::chat::calls::context::tests::bot("bot", "Mika", "/tmp");
+        bot.max_threads = Some(0);
+        hub.store.save_bot(&bot).unwrap();
+        let mut rx = hub.attach_bot_for_test("bot");
+
+        let routine = super::super::tests::routine();
+        let now = now_ms();
+        let follow_up = super::super::FollowUp {
+            id: "fu-due".into(),
+            bot_id: "bot".into(),
+            at: now - 1,
+            note: "Check the deploy".into(),
+            created_at: now - 60_000,
+            chain: 0,
+            group: None,
+        };
+        let mut finished = new_run(&routine, Value::Null, None);
+        finished.status = Status::Succeeded;
+        finished.finished_at = Some(now - 1_000);
+        finished.result = Some("late archive".into());
+        finished.report_pending = true;
+        finished.archive_pending = true;
+        let finished_id = finished.id.clone();
+        hub.routines
+            .change(&hub.store, |s| {
+                let mut due_routine = routine;
+                due_routine.next_runs = vec![Some(now - 1)];
+                s.routines.push(due_routine);
+                s.runs.push(finished);
+                s.follow_ups.push(follow_up);
+                Ok(())
+            })
+            .unwrap();
+
+        // A stuck disk holds the single-flight guard for the whole tick.
+        let stuck = Arc::clone(&hub.routines.archiving.pass).try_lock_owned().expect("no pass running");
+        tick(&hub).await.unwrap();
+
+        let state = hub.routines.state.locked();
+        assert_eq!(state.routines[0].next_runs[0], Some(now + 59_999), "the due schedule fired");
+        let run = state.runs.iter().find(|r| r.id == finished_id).expect("run kept");
+        assert!(!run.report_pending, "chat publication didn't wait for the archive");
+        assert!(run.archive_pending, "the stuck pass hasn't archived it yet");
+        assert!(state.runs.iter().any(|r| r.boxed && r.status == Status::Pending), "the due run is in the bot's box");
+        drop(state);
+        assert!(matches!(rx.try_recv(), Ok(crate::agent::bot::Cmd::FollowUp(id)) if id == "fu-due"));
+
+        drop(stuck);
+        assert!(Routines::schedule_archiving(&hub, &dir));
+        wait_archived(&hub, &finished_id).await;
+        assert_eq!(std::fs::read_to_string(dir.join(format!("{finished_id}.md"))).unwrap(), "late archive");
         let _ = std::fs::remove_dir_all(dir);
     }
 

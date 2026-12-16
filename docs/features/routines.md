@@ -223,9 +223,11 @@ still opening can't stay open unknown to the host; one that can't keeps running 
 sessions it has. A run's outcome is
 saved before it is reported, and a failure notice has a stable transcript ID, so a
 restart never reports it twice. Failed reporting retries without rerunning the agent.
-The latest 1000 terminal runs are retained globally, plus active, unpublished and retryable runs;
-the panel returns the latest 200 runs per bot. Deduplication lasts while the
-corresponding run record is retained.
+The latest 1000 terminal runs are retained globally, plus active, unpublished, retryable runs and runs still
+waiting for their durable copy in `routine-results/<run_id>.md` (written off the scheduler tick by one background
+pass at a time, backing off on failure until it lands); the panel returns the latest 200 runs per bot. Each run row
+keeps a fingerprint of what its turns streamed (`streamed`), including the last segments of a turn the time limit
+cut off. Deduplication lasts while the corresponding run record is retained.
 
 Intervals retain their original cadence; missed deadlines coalesce into one
 pending wake, including when a prior run is still active. Enabled time schedules

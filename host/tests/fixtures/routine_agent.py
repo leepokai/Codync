@@ -57,6 +57,10 @@ def prompt(request, stop):
             log("tools_failed", sid, repr(error))
             send({"id": request["id"], "error": {"code": -32000, "message": str(error)}})
             return
+    stream_first = re.search(r"STREAM_FIRST\[([^]]+)\]", text)
+    if stream_first:
+        send({"method": "session/update", "params": {"sessionId": sid, "update": {
+            "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": stream_first[1]}}}})
     block = re.search(r"BLOCK\[([^]]+)\]", text)
     if block:
         while not pathlib.Path("release-" + block[1]).exists():

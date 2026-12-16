@@ -256,6 +256,8 @@ pub(super) fn begin(hub: &Hub, bot: &str, task: &mut Task) -> Result<Begin> {
 }
 
 /// `thread` took a routine run: when the routine's time limit passes it is stopped and the run fails.
+/// The run completes before its cut-off turn finishes closing; [`super::account_streamed`] merges that
+/// turn's last streamed segments into the run row when `finish_turn` flushes them.
 pub(super) fn watch(hub: &Arc<Hub>, bot: &str, thread: &str, task: &Task) {
     let Source::Routine { run, .. } = &task.source else { return };
     // Unit tests drive the dispatcher without a runtime.
@@ -546,5 +548,55 @@ mod tests {
             serde_json::from_str(&hub.store.kv_read("routines.v1").expect("read").expect("state")).expect("json");
         assert_eq!(state["runs"][0]["archivePending"], json!(null), "cleared once archived");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_timed_out_box_run_keeps_what_its_cut_off_turn_streamed() {
+        for late_first in [false, true] {
+            let hub = crate::chat::calls::context::tests::hub();
+            let bot = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+            hub.store.save_bot(&bot).expect("saved");
+            let thread = BotConfig { id: "t1".into(), thread_of: Some("b1".into()), ..bot };
+            hub.store.save_bot(&thread).expect("saved");
+            let routine = json!({"id": "r", "botId": "b1", "name": "Check", "instruction": "x", "triggers": [],
+                "enabled": true, "createdAt": 0, "updatedAt": 0, "nextRuns": [], "webhookKey": "k", "deleted": false});
+            let run = json!({"id": "run-cut", "routineId": "r", "botId": "b1", "status": "running", "createdAt": 0,
+                "startedAt": 1, "finishedAt": null, "detail": null, "event": null, "deliveryId": null, "boxed": true});
+            hub.store.kv_set("routines.v1", &json!({"routines": [routine], "runs": [run]}).to_string()).expect("saved");
+            hub.routines.restore(&hub.store).expect("restored");
+            let task = json!({"id": "task-cut", "title": "Check", "brief": "x", "status": "working", "order": 1,
+                "createdAt": 0, "startedAt": 1, "thread": "t1",
+                "source": {"kind": "routine", "id": "r", "run": "run-cut"}});
+            hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([task]).to_string()).expect("saved");
+
+            let mut earlier = routines::Streamed::default();
+            earlier.account("Primer tramo.");
+            super::super::account_streamed(&hub, &thread, &earlier);
+
+            // `watch` ends the task and reports it while the thread's turn is still open.
+            let ended = tasks::change(&hub, "b1", |tasks| Ok(time_out(tasks, "task-cut", "t1")))
+                .expect("box saved")
+                .expect("the run times out");
+
+            let mut cut_off = routines::Streamed::default();
+            cut_off.account("Lanzo la generación y actualizo el estado.");
+            if late_first {
+                // The turn closes between `time_out` and `deliver`: `complete` merges rather than overwrites.
+                super::super::account_streamed(&hub, &thread, &cut_off);
+            }
+            assert!(deliver(&hub, "b1", &ended));
+            if !late_first {
+                // The turn closes after `deliver`: `account_streamed` still reaches the finished run.
+                super::super::account_streamed(&hub, &thread, &cut_off);
+            }
+
+            let saved = hub.routines.run("run-cut").expect("run row kept");
+            assert!(saved.status == routines::Status::Failed, "late_first={late_first}");
+            assert_eq!(saved.detail.as_deref(), Some(routines::TIMED_OUT));
+            let streamed = saved.streamed.expect("the cut-off turn's fingerprint survives");
+            assert_eq!(streamed.segments, 2, "late_first={late_first}");
+            assert_eq!(streamed.chars, earlier.chars + cut_off.chars, "late_first={late_first}");
+            assert_eq!(streamed.tail, cut_off.tail, "late_first={late_first}");
+        }
     }
 }

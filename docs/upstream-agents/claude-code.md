@@ -36,8 +36,8 @@ every scenario in `tools/agent-upstream/scenarios.mjs`, so a release that change
   `stop-stream`. Against the host from before the fix (`cbc05a25d`), `stop-hook` and `stop-early` took 15.1 s and the
   steered message ran after the Stop; after it, `stop-early` still took 15 s in 2 of 8 runs, when the `interrupt` found the
   message still queued.
-- The system-prompt and compaction-summary rows: `compaction` (`/compact`, its notice with a summary, then the next
-  turn in the same session).
+- The system-prompt and compaction-summary rows: `compaction` (`/compact` after one turn and after six, its notice
+  with a summary, then the next turn in the same session).
 - The usage-limit row: `limit` (a 429 with the Agent SDK's wording; the check sets `CLAUDE_CODE_MAX_RETRIES=0`).
 - The MCP tool-search row: `mcp` (`read_memory` must be in the first request's tools).
 - The background row (#774): `background`, in a thread, whose session reports such work.

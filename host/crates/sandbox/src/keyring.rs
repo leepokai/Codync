@@ -60,12 +60,23 @@ impl Drop for Proxy {
     }
 }
 
+/// The user's runtime folder, the one a caller hides from every tree (it holds the bus): `XDG_RUNTIME_DIR`, or
+/// `/run/user/<uid>` where a service manager left it unset (a host under `dbus-run-session`).
+fn runtime_dir() -> Option<PathBuf> {
+    // SAFETY: `getuid` has no preconditions and can't fail.
+    let uid = unsafe { libc::getuid() };
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_dir())
+        .or_else(|| Some(PathBuf::from(format!("/run/user/{uid}"))).filter(|dir| dir.is_dir()))
+}
+
 /// The session bus's address outside the sandbox, if this session has one.
 fn session_bus() -> Option<OsString> {
     if let Some(address) = std::env::var_os("DBUS_SESSION_BUS_ADDRESS").filter(|a| !a.is_empty()) {
         return Some(address);
     }
-    let bus = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("bus");
+    let bus = runtime_dir()?.join("bus");
     bus.exists().then(|| {
         let mut address = OsString::from("unix:path=");
         address.push(bus);
@@ -77,25 +88,21 @@ fn bin() -> Option<PathBuf> {
     SYSTEM_BINS.iter().map(PathBuf::from).find(|p| p.is_file())
 }
 
-/// Why a tree that asks for the keyring can't reach it here, if it can't: a session bus with no proxy to filter it.
+/// Why a tree that asks for the keyring can't reach it here, if it can't: a session bus behind a runtime folder, with
+/// no proxy to filter it.
 pub(crate) fn gap() -> Option<String> {
-    (session_bus().is_some() && bin().is_none()).then(|| {
+    (session_bus().is_some() && runtime_dir().is_some() && bin().is_none()).then(|| {
         format!("xdg-dbus-proxy isn't installed (`{INSTALL}`), which lets an agent's sign-in reach the keyring here")
     })
 }
 
-/// Starts the proxy in a new private folder in the user's runtime folder, once it listens; `None` when this session has
-/// no bus. The runtime folder is the one place a caller hides from every tree (it holds the bus itself), so only the
-/// tree this proxy is for, which gets its folder bound back, reaches it; a shared temporary folder would hand it to
-/// every tree.
+/// Starts the proxy in a new private folder in the user's runtime folder, once it listens. The runtime folder is the
+/// one place a caller hides from every tree (it holds the bus itself), so only the tree this proxy is for, which gets
+/// its folder bound back, reaches it; a shared temporary folder would hand it to every tree. `None` when this session
+/// has no bus, or no runtime folder: then nothing hides the bus, and the tree reaches it as it is.
 pub(crate) fn start() -> Result<Option<Proxy>, Error> {
-    let Some(bus) = session_bus() else { return Ok(None) };
+    let (Some(bus), Some(runtime)) = (session_bus(), runtime_dir()) else { return Ok(None) };
     let Some(bin) = bin() else { return Err(Error::Unsupported(gap().unwrap_or_default())) };
-    let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|dir| dir.is_dir()) else {
-        return Err(Error::Unsupported(
-            "the keyring proxy needs the session's runtime folder (XDG_RUNTIME_DIR)".into(),
-        ));
-    };
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
     let dir = runtime.join(format!("codync-keyring-{}-{nanos}", std::process::id()));
     std::fs::DirBuilder::new().mode(0o700).create(&dir).map_err(|e| Error::Io(dir.clone(), e))?;

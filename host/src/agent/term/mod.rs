@@ -176,6 +176,7 @@ impl Terms {
             home(),
             cols,
             rows,
+            None,
         )
     }
 
@@ -192,6 +193,7 @@ impl Terms {
             cwd.to_owned(),
             cols,
             rows,
+            None,
         )
     }
 
@@ -224,12 +226,22 @@ impl Terms {
             },
             Step::Shell => bail!("a shell opens from its bot"),
         };
+        // An install's baseline, read before its command runs: what the computer runs now may be the user's own copy.
+        // Off the async worker, since it walks the PATH.
+        let cli_before = match step {
+            Step::Install => {
+                let backend = backend.to_owned();
+                tokio::task::spawn_blocking(move || backends::cli_path(&backend)).await.ok().flatten()
+            }
+            Step::Node | Step::Login | Step::Shell => None,
+        };
         let key = Key { agent: backend.to_owned(), step, profile: None, tab: None };
-        self.spawn(key, command_line(&command), Some(&command), home(), cols, rows)
+        self.spawn(key, command_line(&command), Some(&command), home(), cols, rows, cli_before)
     }
 
     /// Runs `builder` in `cwd` on a new PTY, its `banner` (the command) shown first, or returns the open terminal for
-    /// `key`.
+    /// `key`. `cli_before` is an install's: the CLI the computer ran before it, read by [`start`](Self::start).
+    #[expect(clippy::too_many_arguments, reason = "one terminal's parts, each passed once by its four callers")]
     fn spawn(
         self: &Arc<Self>,
         key: Key,
@@ -238,9 +250,8 @@ impl Terms {
         cwd: PathBuf,
         cols: u16,
         rows: u16,
+        cli_before: Option<PathBuf>,
     ) -> Result<String> {
-        // An install's baseline, read before its command runs: what the computer runs now may be the user's own copy.
-        let cli_before = if key.step == Step::Install { backends::cli_path(&key.agent) } else { None };
         let mut map = self.locked_open();
         // One at a time: a second ask, from this client or another, gets the one already running.
         if let Some((id, _)) = map.iter().find(|(_, t)| t.key == key && t.output.locked().exit.is_none()) {
@@ -490,6 +501,7 @@ mod tests {
                 home(),
                 80,
                 24,
+                None,
             )
             .unwrap();
         let term = terms.get(&id).unwrap();
@@ -515,7 +527,7 @@ mod tests {
     #[cfg(unix)]
     fn install(terms: &Arc<Terms>, agent: &str, command: &str) -> String {
         let key = Key { agent: agent.into(), step: Step::Install, profile: None, tab: None };
-        terms.spawn(key, command_line(command), Some(command), home(), 80, 24).unwrap()
+        terms.spawn(key, command_line(command), Some(command), home(), 80, 24, None).unwrap()
     }
 
     #[cfg(unix)]

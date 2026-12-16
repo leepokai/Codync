@@ -300,6 +300,8 @@ pub enum Reported {
     /// A desktop reply showed a `**` as it is, outside code (once per app session): a bold that failed to pair up.
     /// Bold opening on a code span (`**`x` text**`) did, fixed in 2.58.3.
     MarkdownMarkerShown,
+    /// A release's notes were opened in the desktop app's Settings > Updates ([release history](../../docs/features/release-history.md)).
+    ReleaseNotesOpened,
     /// A bot dragged on the desktop's Bots list was dropped on another computer's row, which it can't join.
     /// `grouped: false` is the merged-list bug fixed in 2.56.2 (Group by computer off kept computers apart): it stays at 0.
     BotDragRefused {
@@ -1249,6 +1251,7 @@ mod tests {
                 Event::ThreadsHeadingMark,
             ),
             (json!({"event": "markdown_marker_shown", "app": "desktop"}), Event::MarkdownMarkerShown),
+            (json!({"event": "release_notes_opened", "app": "desktop"}), Event::ReleaseNotesOpened),
             (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
             (
                 json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),

@@ -93,6 +93,8 @@ export type AnalyticsEvent =
   | { event: 'voice_note_played'; outcome: 'played' }
   | { event: 'voice_note_played'; outcome: 'failed'; error: 'load' | 'playback' }
   | { event: 'screen_viewed'; screen: Screen }
+  /** A release's notes were opened in Settings > Updates, which app version they describe never included. */
+  | { event: 'release_notes_opened' }
   | { event: 'remote_screen_paused'; screen: 'bot_computer' | 'remote_screen' }
   | { event: 'image_preview_opened' }
   | { event: 'file_preview_opened'; kind: 'pdf' | 'text'; outcome: 'opened' }

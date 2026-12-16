@@ -322,3 +322,78 @@
   word-break: break-all;
   margin: 0 20px 12px;
 }
+
+/* Updates: the release history under the update controls, one foldable version per release. */
+.release-history {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+.release-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+}
+.release-list {
+  display: flex;
+  flex-direction: column;
+}
+.release-entry + .release-entry {
+  border-top: 1px solid var(--border);
+}
+.release-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 6px;
+  margin: 0 -6px;
+  border-radius: var(--radius-s);
+  transition: background-color var(--hover);
+}
+.release-summary:hover {
+  background: var(--field);
+}
+.release-spacer {
+  flex: 1;
+}
+.release-date {
+  color: var(--secondary);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.release-badge {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--field);
+  color: var(--secondary);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.release-badge.available {
+  background: var(--accent-fill);
+  color: var(--background);
+}
+.release-chevron {
+  flex: none;
+  transition: transform var(--layout);
+}
+.release-chevron.open {
+  transform: rotate(180deg);
+}
+.release-notes {
+  padding: 0 6px 12px;
+}
+.release-notes .md-body {
+  font-size: var(--text-callout);
+}
+.release-error {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}

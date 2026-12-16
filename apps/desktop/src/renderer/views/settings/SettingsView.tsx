@@ -21,6 +21,7 @@ import { UpdateButton, useUpdates } from '../UpdateButton'
 import { appUpdateDetail } from '../../lib/host-update'
 import { ComputersView } from './ComputersView'
 import { NetworkView } from './NetworkView'
+import { ReleaseHistory } from './ReleaseHistory'
 import { errorText, isMac, thisMac } from './parts'
 import { UsageSection } from './UsageLimits'
 import { VoiceChatSettingsView } from './VoiceChatSettingsView'
@@ -383,6 +384,7 @@ function UpdateSettings() {
             : []),
         ]}
       </CardSection>
+      <ReleaseHistory installedVersion={window.codync.appVersion} availableVersion={updates.availableVersion} />
     </CardForm>
   )
 }

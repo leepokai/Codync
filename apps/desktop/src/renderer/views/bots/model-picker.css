@@ -1,7 +1,7 @@
 /* The model's panel (ModelPicker): a rail of agents, the models under a search field, the effort column, and a footer
    of speed, summarizing and permissions. Columns part on hairlines; the rail and the footer take a quiet fill. */
 .model-picker {
-  width: 380px;
+  width: 420px;
   max-height: var(--available-height);
   display: flex;
   flex-direction: column;
@@ -142,8 +142,19 @@
 .model-picker-row > * {
   flex: none;
 }
-.model-picker-row > .truncate {
+.model-picker-row > .truncate,
+.model-picker-row > .model-picker-label {
   flex: 0 1 auto;
+  min-width: 0;
+}
+.model-picker-row.with-provider {
+  padding: 5px 8px;
+}
+.model-picker-label {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
 }
 .model-picker-row:not([aria-disabled]):hover,
 .model-picker-row[aria-expanded='true'] {

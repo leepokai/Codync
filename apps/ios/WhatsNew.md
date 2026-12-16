@@ -16,8 +16,8 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Reorder a bot's fallbacks by touching and holding a row and dragging it; each row has its own trash button, and "In use" stays with its agent.
 - On Windows 11, plan threads are now held read only by the OS sandbox too. Plan mode is offered only where the sandbox holds the agent (a Mac, Windows 11, most Linux computers; not for agents that hand work to other programs, such as Hermes and Cline): elsewhere it no longer falls back to the agent's read-only mode or a copy, and the Plan item shows it's unavailable and says why.
 - An open artifact now runs under its title bar and blurs away behind it as you scroll, like the chat; when it opens, the top of the page still shows in full below the bar.
-
 - A routine's runs in a row now share one counted line however far apart they are (twice a day, say), such as "Routine · Check in (13)", under the time of its latest run.
+
 ## 2.63.0
 ### zh-Hant
 - 在 Mac 和 Linux 上，計畫 thread 改由作業系統沙箱保持唯讀：agent 照 Bot 自己的權限工作，仍無法更改你的檔案，Antigravity 的計畫 thread 也能存下計畫了。點「規劃中 · 唯讀」可以看到是什麼保持它唯讀；電腦無法使用沙箱時會說明原因。

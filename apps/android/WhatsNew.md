@@ -17,8 +17,8 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Hold and drag to reorder fallbacks.
 - Windows 11 plan threads run in the OS sandbox too; where it can't hold the agent, Plan is unavailable and says why.
 - An open artifact now runs under its title bar and blurs away behind it as you scroll, like the chat; when it opens, the top of the page still shows in full below the bar.
-
 - A routine's runs in a row share one counted line, however far apart.
+
 ## 2.63.0
 ### zh-Hant
 - 在 Mac 和 Linux 上，計畫 thread 和 /side 問題由作業系統沙箱保持唯讀，照 Bot 的權限工作，要求會成為卡片；Antigravity 的計畫也能存下了。無法用沙箱時會說明原因。

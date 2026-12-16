@@ -199,6 +199,7 @@ impl Terms {
         backend: &str,
         step: Step,
         method: Option<&str>,
+        login_mode: backends::LoginMode,
         cols: u16,
         rows: u16,
     ) -> Result<String> {
@@ -217,7 +218,7 @@ impl Terms {
             Step::Login => match method {
                 Some(m) => crate::agent::auth::terminal_command(backend, m)
                     .ok_or_else(|| anyhow!("That sign-in option is gone; check {name} again"))?,
-                None => backends::login_command(backend).await?,
+                None => backends::login_command_for(backend, login_mode).await?,
             },
             Step::Shell => bail!("a shell opens from its bot"),
         };

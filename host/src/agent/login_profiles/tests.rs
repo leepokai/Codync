@@ -220,7 +220,14 @@ async fn an_api_key_profile_sets_its_variables_and_never_shows_their_values() {
     assert!(env.contains(&("MY_KEY".into(), "secret".into())) && env.contains(&(PROFILE_VAR.into(), id.clone())));
     assert!(reads_vault(&store, "cursor", Some(&id)) && !reads_vault(&store, "cursor", None));
     assert_eq!(super::env(&store, "claude", Some(&id)).expect("another agent's").0, Vec::new());
-    assert!(login_command(&store, &id).await.is_err(), "its variables never show in a sign-in terminal");
+    assert!(
+        login_command(&store, &id, backends::LoginMode::Remote).await.is_err(),
+        "its variables never show in a sign-in terminal"
+    );
+    assert!(
+        login_command(&store, &id, backends::LoginMode::LocalBrowser).await.is_err(),
+        "local browser mode also refuses API key profiles"
+    );
     assert_eq!(vars(&store, "cursor", Some(&id)), Some(set.vars.clone()));
 
     // A refused prompt outranks having a key, until new keys come.
@@ -310,4 +317,37 @@ fn a_slot_that_cant_be_set_up_reports_its_agent_and_why() {
     assert_eq!(sent[0]["event"], "login_profile_setup_failed");
     assert_eq!(sent[0]["properties"]["agent"], "claude");
     assert_eq!(sent[0]["properties"]["reason"], "permission");
+}
+
+#[tokio::test]
+async fn codex_account_login_command_wraps_slot_env_for_local_and_remote_modes() {
+    let dir = std::env::temp_dir().join(format!("codync-codex-login-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let stub = dir.join(if cfg!(windows) { "codex.cmd" } else { "codex" });
+    std::fs::write(&stub, "#!/bin/sh\n").expect("stub codex");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).expect("chmod stub");
+    }
+    let _path = backends::TestSearchPath::set(dir.clone());
+
+    let store = store_with(&[("c1", "codex")]);
+    let slot = crate::service::data_dir().join("login-profiles").join("codex").join("c1");
+    let slot_str = slot.to_string_lossy();
+
+    let local = login_command(&store, "c1", backends::LoginMode::LocalBrowser).await.expect("local profile command");
+    assert!(local.contains("CODEX_HOME="), "local profile command sets CODEX_HOME: {local}");
+    assert!(local.contains(slot_str.as_ref()), "local profile command points at slot: {local}");
+    assert!(local.contains(&format!("{PROFILE_VAR}=c1")), "local profile command tags profile id: {local}");
+    assert!(local.contains("OPENAI_API_KEY"), "local profile command clears host OPENAI_API_KEY: {local}");
+    assert!(local.ends_with(" login"), "local profile command uses browser OAuth: {local}");
+    assert!(!local.contains("--device-auth"), "local profile command avoids --device-auth: {local}");
+
+    let remote = login_command(&store, "c1", backends::LoginMode::Remote).await.expect("remote profile command");
+    assert!(remote.contains("CODEX_HOME="), "remote profile command sets CODEX_HOME: {remote}");
+    assert!(remote.contains(slot_str.as_ref()), "remote profile command points at slot: {remote}");
+    assert!(remote.ends_with(" login --device-auth"), "remote profile command keeps --device-auth: {remote}");
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

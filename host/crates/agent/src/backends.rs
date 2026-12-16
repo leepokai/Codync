@@ -174,8 +174,22 @@ pub struct Harness {
     /// Shell command that signs in, run in a setup terminal (`{bin}` = the CLI); `None` when only the
     /// agent's own ACP sign-in methods reach the session Codync runs.
     pub login: Option<&'static str>,
+    /// Optional sign-in command for local desktop sessions that can complete browser OAuth callbacks
+    /// (`{bin}` = the CLI); falls back to [`Self::login`] when `None`.
+    pub login_local: Option<&'static str>,
     /// How to tell whether it's signed in without starting it.
     pub signed_in: Option<SignInCheck>,
+}
+
+/// How a CLI sign-in command runs when a harness supports both local browser OAuth and a remote/headless flow
+/// (for example, Codex `login` vs `login --device-auth`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LoginMode {
+    /// Device-code or terminal-only flow for phones, SSH sessions, and headless hosts.
+    #[default]
+    Remote,
+    /// Standard browser OAuth flow when this computer has a local desktop session for localhost callbacks.
+    LocalBrowser,
 }
 
 /// A [`Harness::local`] that starts with this runs the app's own binary, whose `agent-native <harness> <cli>`
@@ -186,6 +200,14 @@ impl Harness {
     /// A backend id is this harness's: its own id or its registry entry's.
     fn answers_to(&self, id: &str) -> bool {
         self.id == id || self.registry == Some(id)
+    }
+
+    /// The sign-in command template for `mode`, falling back to [`Self::login`] when no local variant exists.
+    pub fn login_template(&self, mode: LoginMode) -> Option<&'static str> {
+        match mode {
+            LoginMode::LocalBrowser => self.login_local.or(self.login),
+            LoginMode::Remote => self.login,
+        }
     }
 }
 
@@ -428,14 +450,21 @@ fn registry_cli(h: &Harness) -> Option<Value> {
 /// Codync's own sign-in command for `id` can run now.
 pub fn login_available(id: &str) -> bool {
     harness(id).is_some_and(|h| {
-        h.login.is_some_and(|login| installed_cli(h).is_some() || !login.contains("{bin}") || registry_cli(h).is_some())
+        h.login
+            .or(h.login_local)
+            .is_some_and(|login| installed_cli(h).is_some() || !login.contains("{bin}") || registry_cli(h).is_some())
     })
 }
 
-/// Codync's own sign-in command for `id`, with `{bin}` resolved.
+/// Codync's own sign-in command for `id`, with `{bin}` resolved, using the remote/headless flow.
 pub async fn login_command(id: &str) -> anyhow::Result<String> {
+    login_command_for(id, LoginMode::Remote).await
+}
+
+/// Codync's own sign-in command for `id` in `mode`, with `{bin}` resolved.
+pub async fn login_command_for(id: &str, mode: LoginMode) -> anyhow::Result<String> {
     let (h, login) = harness(id)
-        .and_then(|h| h.login.map(|login| (h, login)))
+        .and_then(|h| h.login_template(mode).map(|login| (h, login)))
         .ok_or_else(|| anyhow::anyhow!("no sign-in command for {id}"))?;
     let bin = match installed_cli(h) {
         Some(p) => shell::quote(&p.to_string_lossy()),
@@ -446,6 +475,40 @@ pub async fn login_command(id: &str) -> anyhow::Result<String> {
         },
     };
     Ok(login.replace("{bin}", &bin))
+}
+
+/// Whether this computer appears to have an interactive local desktop session where a CLI sign-in can
+/// open a browser and complete localhost OAuth callbacks.
+pub fn local_browser_available() -> bool {
+    let env: Vec<(String, String)> = std::env::vars().collect();
+    host_can_open_browser(std::env::consts::OS, &env)
+}
+
+/// Pure environment check behind [`local_browser_available`], taking `os` (`std::env::consts::OS`)
+/// and environment pairs so desktop, SSH, and headless cases are tested on every platform.
+pub fn host_can_open_browser(os: &str, env: &[(String, String)]) -> bool {
+    let env_value = |name: &str| {
+        env.iter()
+            .rev()
+            .find(|(k, _)| k == name || (os == "windows" && k.eq_ignore_ascii_case(name)))
+            .map(|(_, v)| v.trim())
+    };
+    let has_non_empty = |name: &str| env_value(name).is_some_and(|v| !v.is_empty());
+    let is_truthy = |name: &str| {
+        env_value(name).is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("yes"))
+    };
+
+    if has_non_empty("SSH_CONNECTION") || has_non_empty("SSH_CLIENT") || has_non_empty("SSH_TTY") {
+        return false;
+    }
+    if is_truthy("CODYNC_HEADLESS") || is_truthy("NO_BROWSER") {
+        return false;
+    }
+    match os {
+        "windows" | "macos" => true,
+        "linux" => has_non_empty("DISPLAY") || has_non_empty("WAYLAND_DISPLAY"),
+        _ => false,
+    }
 }
 
 /// Where this harness's CLI is installed: on `PATH`, inside the `WorkBuddy` app, or `agy` in `~/.local/bin`.

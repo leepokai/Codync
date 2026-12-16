@@ -349,3 +349,61 @@ async fn antigravity_launch_candidates_plus_command_for_env_has_no_duplicate_acp
     assert_eq!(with_slot.program.matches(" acp").count(), 1);
     assert_eq!(with_slot.program.matches("--app-data-dir antigravity-acp").count(), 1);
 }
+
+#[tokio::test]
+async fn codex_login_command_uses_browser_oauth_locally_and_device_auth_remotely() {
+    let dir = TempDir::new();
+    write_cli(&dir.0, "codex");
+    let _path = TestSearchPath::set(dir.0.clone());
+
+    let local = login_command_for("codex", LoginMode::LocalBrowser).await.expect("local codex login command");
+    assert!(local.ends_with(" login"), "local Codex sign-in runs browser OAuth: {local}");
+    assert!(!local.contains("--device-auth"), "local Codex sign-in must not force --device-auth: {local}");
+
+    let remote = login_command_for("codex", LoginMode::Remote).await.expect("remote codex login command");
+    assert!(remote.ends_with(" login --device-auth"), "remote Codex sign-in keeps --device-auth: {remote}");
+
+    let default = login_command("codex").await.expect("default codex login command");
+    assert_eq!(default, remote, "legacy login_command keeps the remote/headless default");
+}
+
+#[tokio::test]
+async fn harnesses_without_local_override_keep_their_default_login_command() {
+    let dir = TempDir::new();
+    write_cli(&dir.0, "claude");
+    let _path = TestSearchPath::set(dir.0.clone());
+
+    let local = login_command_for("claude", LoginMode::LocalBrowser).await.expect("local claude login command");
+    let remote = login_command_for("claude", LoginMode::Remote).await.expect("remote claude login command");
+    assert_eq!(local, remote);
+    assert!(local.ends_with(" auth login"), "{local}");
+}
+
+#[test]
+fn host_can_open_browser_distinguishes_desktop_ssh_and_headless_environments() {
+    let pairs = |vars: &[(&str, &str)]| -> Vec<(String, String)> {
+        vars.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+    };
+
+    assert!(host_can_open_browser("windows", &[]));
+    assert!(host_can_open_browser("macos", &[]));
+    assert!(host_can_open_browser("linux", &pairs(&[("DISPLAY", ":0")])));
+    assert!(host_can_open_browser("linux", &pairs(&[("WAYLAND_DISPLAY", "wayland-0")])));
+
+    assert!(!host_can_open_browser("linux", &[]), "headless Linux without display");
+    assert!(!host_can_open_browser("linux", &pairs(&[("DISPLAY", "   ")])), "blank DISPLAY is headless");
+    assert!(!host_can_open_browser("freebsd", &pairs(&[("DISPLAY", ":0")])), "unsupported OS falls back to remote");
+
+    assert!(!host_can_open_browser("windows", &pairs(&[("SSH_CONNECTION", "192.0.2.1 50000 192.0.2.2 22")])));
+    assert!(
+        !host_can_open_browser("windows", &pairs(&[("ssh_connection", "192.0.2.1 50000 192.0.2.2 22")])),
+        "Windows env names are case-insensitive"
+    );
+    assert!(!host_can_open_browser("macos", &pairs(&[("SSH_CLIENT", "192.0.2.1 50000 22")])));
+    assert!(!host_can_open_browser("linux", &pairs(&[("DISPLAY", ":0"), ("SSH_TTY", "/dev/pts/0")])));
+
+    assert!(!host_can_open_browser("macos", &pairs(&[("CODYNC_HEADLESS", "1")])));
+    assert!(host_can_open_browser("macos", &pairs(&[("CODYNC_HEADLESS", "0")])), "explicit 0 stays interactive");
+    assert!(!host_can_open_browser("linux", &pairs(&[("DISPLAY", ":0"), ("NO_BROWSER", "true")])));
+    assert!(host_can_open_browser("windows", &pairs(&[("NO_BROWSER", "false")])));
+}

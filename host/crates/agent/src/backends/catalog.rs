@@ -40,6 +40,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://claude.ai/install.ps1 | iex\"",
         }),
         login: Some("{bin} auth login"),
+        login_local: None,
         signed_in: Some(SignInCheck::Cli { args: "auth status", ok: claude_signed_in }),
     },
     Harness {
@@ -54,6 +55,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://chatgpt.com/codex/install.ps1 | iex\"",
         }),
         login: Some("{bin} login --device-auth"),
+        login_local: Some("{bin} login"),
         signed_in: Some(SignInCheck::Codex),
     },
     Harness {
@@ -68,6 +70,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm 'https://cursor.com/install?win32=true' | iex\"",
         }),
         login: Some("NO_OPEN_BROWSER=1 {bin} login"),
+        login_local: None,
         signed_in: Some(SignInCheck::Cli { args: "status", ok: says_logged_in }),
     },
     Harness {
@@ -79,6 +82,7 @@ pub const HARNESSES: &[Harness] = &[
         setup: "Install pi (npm install -g @earendil-works/pi-coding-agent), run `pi` and type /login.",
         install: Some(Install::Npm("@earendil-works/pi-coding-agent")),
         login: Some("{bin}"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -94,6 +98,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"& ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Binary\"",
         }),
         login: Some("{bin} login"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -105,6 +110,7 @@ pub const HARNESSES: &[Harness] = &[
         setup: "Install OpenCode (curl -fsSL https://opencode.ai/install | bash) and run `opencode auth login`.",
         install: Some(Install::Script("curl -fsSL https://opencode.ai/install | bash")),
         login: Some("{bin} auth login"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -119,6 +125,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://x.ai/cli/install.ps1 | iex\"",
         }),
         login: Some("{bin} login --device-auth"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -130,6 +137,7 @@ pub const HARNESSES: &[Harness] = &[
         setup: "Install Gemini CLI (npm install -g @google/gemini-cli) and run `gemini` to sign in with Google.",
         install: Some(Install::Npm("@google/gemini-cli")),
         login: Some("NO_BROWSER=true {bin}"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -144,6 +152,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "winget install --id GitHub.Copilot -e",
         }),
         login: Some("{bin} login --device-code"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -158,6 +167,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.ps1 | iex\"",
         }),
         login: Some("{bin}"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -172,6 +182,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"iex (irm https://hermes-agent.nousresearch.com/install.ps1)\"",
         }),
         login: Some("{bin} acp --setup"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -185,6 +196,7 @@ pub const HARNESSES: &[Harness] = &[
             "curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | bash",
         )),
         login: Some("{bin} configure"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -199,6 +211,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://code.kimi.com/kimi-code/install.ps1 | iex\"",
         }),
         login: Some("{bin} login"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -213,6 +226,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://app.factory.ai/cli/windows | iex\"",
         }),
         login: Some("{bin}"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -227,6 +241,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://ampcode.com/install.ps1 | iex\"",
         }),
         login: Some("{bin} login"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -238,6 +253,7 @@ pub const HARNESSES: &[Harness] = &[
         setup: "Install Kilo CLI (npm install -g @kilocode/cli) and run `kilo auth login`.",
         install: Some(Install::Npm("@kilocode/cli")),
         login: Some("{bin} auth login"),
+        login_local: None,
         signed_in: Some(SignInCheck::Cli { args: "profile --json", ok: exit_ok }),
     },
     Harness {
@@ -249,6 +265,7 @@ pub const HARNESSES: &[Harness] = &[
         setup: "Install Cline CLI (npm install -g cline) and run `cline auth`.",
         install: Some(Install::Npm("cline")),
         login: Some("{bin} auth"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -260,6 +277,7 @@ pub const HARNESSES: &[Harness] = &[
         setup: "Install Auggie (npm install -g @augmentcode/auggie) and run `auggie login`.",
         install: Some(Install::Npm("@augmentcode/auggie")),
         login: Some("{bin} login"),
+        login_local: None,
         signed_in: Some(SignInCheck::Cli { args: "account status", ok: exit_ok }),
     },
     Harness {
@@ -271,6 +289,7 @@ pub const HARNESSES: &[Harness] = &[
         setup: "Install Mistral Vibe (curl -LsSf https://mistral.ai/vibe/install.sh | bash) and run `vibe --setup`.",
         install: Some(Install::Script("curl -LsSf https://mistral.ai/vibe/install.sh | bash")),
         login: Some("vibe --setup"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -282,6 +301,7 @@ pub const HARNESSES: &[Harness] = &[
         setup: "Install DeepSeek Harness (npm install -g @deepseek-ai/dsh) and save your DeepSeek API key in `dsh web` under Settings → Models, or as DEEPSEEK_API_KEY in ~/.dsh/.env.",
         install: Some(Install::Npm("@deepseek-ai/dsh")),
         login: Some("{bin} web"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -296,6 +316,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm 'https://cli.kiro.dev/install.ps1' | iex\"",
         }),
         login: Some("{bin} login"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -310,6 +331,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://cli.devin.ai/install.ps1 | iex\"",
         }),
         login: Some("{bin} auth login"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -324,6 +346,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://qoder.com/install.ps1 | iex\"",
         }),
         login: Some("{bin} login"),
+        login_local: None,
         signed_in: Some(SignInCheck::Cli { args: "status -o json", ok: qoder_signed_in }),
     },
     Harness {
@@ -335,6 +358,7 @@ pub const HARNESSES: &[Harness] = &[
         setup: "Install CodeBuddy Code (npm install -g @tencent-ai/codebuddy-code) and sign in with `codebuddy`.",
         install: Some(Install::Npm("@tencent-ai/codebuddy-code")),
         login: Some("{bin}"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -348,6 +372,7 @@ pub const HARNESSES: &[Harness] = &[
         setup: "Install WorkBuddy from https://www.workbuddy.ai and sign in from Codync.",
         install: None,
         login: None,
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -359,6 +384,7 @@ pub const HARNESSES: &[Harness] = &[
         setup: "Install MiniMax Code (npm install -g @minimax-ai/code) and run `mcode login`.",
         install: Some(Install::Npm("@minimax-ai/code")),
         login: Some("{bin} login"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -373,6 +399,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"iex (irm 'https://junie.jetbrains.com/install.ps1')\"",
         }),
         login: Some("{bin}"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -389,6 +416,7 @@ pub const HARNESSES: &[Harness] = &[
         // Signing in with `agy` doesn't sign in its ACP server, which keeps its own sign-in
         // (`~/.gemini/antigravity-acp/settings.json`): only the server's own methods do.
         login: None,
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -403,6 +431,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://ai.snowflake.com/static/cc-scripts/install.ps1 | iex\"",
         }),
         login: Some("{bin}"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -417,6 +446,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://downloads.poolside.ai/pool/install.ps1 | iex\"",
         }),
         login: Some("{bin} login"),
+        login_local: None,
         signed_in: None,
     },
     Harness {
@@ -429,6 +459,7 @@ pub const HARNESSES: &[Harness] = &[
         setup: "Install Doubao CLI (npm install -g @bytedance/doubao-cli) and run `doubao login`.",
         install: Some(Install::Npm("@bytedance/doubao-cli")),
         login: Some("{bin} login"),
+        login_local: None,
         signed_in: Some(SignInCheck::Cli { args: "auth status", ok: exit_ok }),
     },
 ];

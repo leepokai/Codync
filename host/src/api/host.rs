@@ -256,12 +256,17 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let (cols, rows) = term_size(&b);
             // Node.js belongs to the computer, not to one agent.
             let backend = if step == crate::agent::term::Step::Node { "" } else { str_arg(&b, "backend")? };
+            let login_mode = if step == crate::agent::term::Step::Login {
+                resolve_login_mode(caller, &b["loginMode"], backends::local_browser_available())?
+            } else {
+                backends::LoginMode::Remote
+            };
             let term = match b["loginProfile"].as_str().filter(|_| step == crate::agent::term::Step::Login) {
                 Some(id) => {
-                    let command = crate::agent::login_profiles::login_command(&hub.store, id).await?;
+                    let command = crate::agent::login_profiles::login_command(&hub.store, id, login_mode).await?;
                     hub.terms.sign_in_account(backend, id, &command, cols, rows)?
                 }
-                None => hub.terms.start(backend, step, b["method"].as_str(), cols, rows).await?,
+                None => hub.terms.start(backend, step, b["method"].as_str(), login_mode, cols, rows).await?,
             };
             json!({"term": term})
         }
@@ -460,6 +465,30 @@ fn login_profile_arg(b: &Value) -> Result<Option<&str>> {
     }
 }
 
+/// Which CLI sign-in flow `agentSetup` runs for `caller`: local desktop callers with a browser get
+/// standard browser OAuth (`LoginMode::LocalBrowser`), while phones, SSH sessions, and headless hosts
+/// stay on device-code/terminal flows (`LoginMode::Remote`). Clients may override via `loginMode`
+/// (`"browser"` from this computer, or `"device"` from any caller).
+fn resolve_login_mode(caller: &Caller, requested: &Value, host_browser: bool) -> Result<backends::LoginMode> {
+    match requested {
+        Value::Null => {
+            if matches!(caller, Caller::Local) && host_browser {
+                Ok(backends::LoginMode::LocalBrowser)
+            } else {
+                Ok(backends::LoginMode::Remote)
+            }
+        }
+        Value::String(mode) if mode == "device" => Ok(backends::LoginMode::Remote),
+        Value::String(mode) if mode == "browser" => {
+            if !matches!(caller, Caller::Local) {
+                bail!("`loginMode` `browser` is only available on this computer");
+            }
+            Ok(backends::LoginMode::LocalBrowser)
+        }
+        _ => bail!("`loginMode` must be `browser` or `device`"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -471,6 +500,47 @@ mod tests {
         assert_eq!(login_profile_arg(&json!({"backend": "gemini", "loginProfile": ""})).unwrap(), None);
         assert_eq!(login_profile_arg(&json!({"backend": "gemini", "loginProfile": "prof-1"})).unwrap(), Some("prof-1"));
         assert!(login_profile_arg(&json!({"backend": "gemini", "loginProfile": 123})).is_err());
+    }
+
+    #[test]
+    fn resolve_login_mode_selects_browser_only_for_local_desktop_or_explicit_local_override() {
+        let device = Caller::Device { key: "k".into(), scopes: vec![crate::store::Scope::Control] };
+        let pairing = Caller::Pairing { key: "p".into() };
+
+        assert_eq!(
+            resolve_login_mode(&Caller::Local, &Value::Null, true).expect("local desktop"),
+            backends::LoginMode::LocalBrowser
+        );
+        assert_eq!(
+            resolve_login_mode(&Caller::Local, &Value::Null, false).expect("headless local"),
+            backends::LoginMode::Remote
+        );
+        assert_eq!(
+            resolve_login_mode(&device, &Value::Null, true).expect("remote device"),
+            backends::LoginMode::Remote
+        );
+        assert_eq!(
+            resolve_login_mode(&pairing, &Value::Null, true).expect("pairing caller"),
+            backends::LoginMode::Remote
+        );
+        assert_eq!(
+            resolve_login_mode(&Caller::Local, &json!("device"), true).expect("explicit device locally"),
+            backends::LoginMode::Remote
+        );
+        assert_eq!(
+            resolve_login_mode(&device, &json!("device"), true).expect("explicit device remotely"),
+            backends::LoginMode::Remote
+        );
+        assert_eq!(
+            resolve_login_mode(&Caller::Local, &json!("browser"), false).expect("explicit local browser override"),
+            backends::LoginMode::LocalBrowser
+        );
+        assert!(
+            resolve_login_mode(&device, &json!("browser"), true).is_err(),
+            "remote devices cannot ask the host to open a browser"
+        );
+        assert!(resolve_login_mode(&Caller::Local, &json!("other"), true).is_err());
+        assert!(resolve_login_mode(&Caller::Local, &json!(123), true).is_err());
     }
 
     #[cfg(unix)]

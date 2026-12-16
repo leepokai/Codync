@@ -1,7 +1,7 @@
 // Makes the bot `fallback-edit.yaml` opens, on the host the phone is paired with (HOST_PORT and HOST_TOKEN, passed with
-// `-e`): on Kimi Code, with Codex on the model "e2e-model" and Gemini CLI as its fallbacks. `STEP=saved` checks the
-// chain after the edit: Codex back on its default model, still first; `STEP=added`, a third step after them. `CLEANUP`,
-// when the flow completes, deletes the bot.
+// `-e`): on Kimi Code, with four fallbacks: Codex on the model "e2e-model", Gemini CLI, Grok Build and Factory Droid.
+// `STEP=saved` checks the chain after the edit: Codex back on its default model, still first; `STEP=added`, a fifth step
+// after them. `CLEANUP`, when the flow completes, deletes the bot.
 const api = (method, body) => {
   const res = http.post(`http://127.0.0.1:${HOST_PORT}/api/${method}`, {
     headers: { Authorization: `Bearer ${HOST_TOKEN}`, 'Content-Type': 'application/json' },
@@ -14,7 +14,7 @@ const api = (method, body) => {
 if (typeof CLEANUP !== 'undefined') {
   if (output.bot) api('deleteBot', { botId: output.bot.id })
 } else if (typeof STEP !== 'undefined') {
-  const expected = STEP === 'added' ? /^codex:,gemini:,[^,:]+:$/ : /^codex:,gemini:$/
+  const expected = STEP === 'added' ? /^codex:,gemini:,grok:,droid:,devin:$/ : /^codex:,gemini:,grok:,droid:$/
   // The details sheet saves a moment after the tap (its autosave waits for edits to settle): read until it lands.
   for (let tries = 0; ; tries++) {
     const chain = api('updateBot', { id: output.bot.id }).bot.fallbacks.map((f) => `${f.backend}:${f.model || ''}`).join(',')
@@ -25,9 +25,10 @@ if (typeof CLEANUP !== 'undefined') {
   }
 } else {
   const name = `Fallback edit ${Math.random().toString(36).slice(2, 6)}`
+  const step = (backend, model = null) => ({ backend, model, modelOptions: {} })
   const bot = api('createBot', {
     name, backend: 'kimi', connectors: [], skills: [], notify: false,
-    fallbacks: [{ backend: 'codex', model: 'e2e-model', modelOptions: {} }, { backend: 'gemini', model: null, modelOptions: {} }],
+    fallbacks: [step('codex', 'e2e-model'), step('gemini'), step('grok'), step('droid')],
   }).bot
   output.bot = { name, id: bot.id }
 }

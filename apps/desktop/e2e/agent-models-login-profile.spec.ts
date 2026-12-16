@@ -130,6 +130,8 @@ test('main and fallback model dropdowns refresh with the selected loginProfile a
 // One login of the chain comes again on each model it doesn't run yet, until its models run out; a row's model list
 // greys out the models other steps run on its login.
 test("+ adds a login the chain has on its next model, until they run out, and a row can't pick a model in use", async () => {
+  // Three adds, each waiting for the form's save, and two reloads.
+  test.setTimeout(90_000)
   const { browser, page } = await attach()
   const previousLanguage = await page.evaluate(() => localStorage.getItem('appLanguage'))
   type Handle = { unmount: () => void; savedFallbacks: () => string[] }
@@ -176,9 +178,9 @@ test("+ adds a login the chain has on its next model, until they run out, and a 
     // In the first row, the models the head and the other row run on Pro #7 can't be picked.
     await root.locator('.fallback-row').first().locator('.model-picker-field').click()
     const list = page.locator('.model-picker[data-open] .model-picker-list')
-    await expect(list.getByRole('option', { name: 'Gemini 4 Neon' })).toBeDisabled()
+    await expect(list.getByRole('option', { name: /^Gemini 4 Neon/ })).toBeDisabled()
     await expect(list.getByRole('option', { name: /^Default/ })).toBeDisabled()
-    await expect(list.getByRole('option', { name: 'Gemini 4 Argon' })).toBeEnabled()
+    await expect(list.getByRole('option', { name: /^Gemini 4 Argon/ })).toBeEnabled()
     await page.keyboard.press('Escape')
   } finally {
     await page

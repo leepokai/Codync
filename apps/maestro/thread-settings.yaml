@@ -103,6 +103,8 @@ onFlowComplete:
 - tapOn:
     text: "Add fallback"
     below: "Threads' agent"
+# Devin, the stand-in CLI every sandbox and CI host has (host/tests/fixtures/bin).
+- tapOn: "Devin"
 - runScript:
     file: thread-settings.js
     env:

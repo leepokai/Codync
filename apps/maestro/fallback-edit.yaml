@@ -1,5 +1,5 @@
 # A fallback is edited in place (#377): its row opens on the step's agent and model, like the bot's own, another model
-# is picked, and the step keeps its place in the chain; + then adds a step already open on its pickers. The phone must
+# is picked, and the step keeps its place in the chain; + then adds a fifth step already open on its pickers. The phone must
 # already be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so
 # run it apart from `welcome`, whose clearState undoes that; the flow makes its own bot there:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags fallbacks \
@@ -54,10 +54,11 @@ onFlowComplete:
 # summary goes on past the login profile to the model.
 - tapOn: "Codex.* · Default(?! login profile).*"
 - tapOn: "Add fallback"
-# The new step opens on its agent and model without a tap.
-- extendedWaitUntil:
-    visible: "Default"
-    timeout: 10000
+# + lists what it can add: Devin, the stand-in CLI every sandbox and CI host has (host/tests/fixtures/bin).
+- tapOn: "Devin"
+# The new step, the last one, opens on its agent and model without a tap.
+- scrollUntilVisible:
+    element: "Default"
 - runScript:
     file: fallback-edit.js
     env:

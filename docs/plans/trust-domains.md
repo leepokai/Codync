@@ -105,7 +105,9 @@ A **trust domain** is a set of senders the host treats as one party: inside it n
 | **One coding agent session**, **one cloud assistant**, **one other computer** | as today | their rows and network rules, unchanged ([open decision 5](#open-decisions)) |
 
 The 2026-12-17 decisions name outside apps. Sessions and cloud assistants start threads over the same MCP tools, so
-this plan treats them as apps, each its own domain (proposed, open decision 5). Another computer keeps its network
+this plan treats them as apps, each its own domain (proposed, open decision 5). That needs a key of its own per
+session: `StartedBy` gains the sender's kind and a session's address, since `client` alone is `local` for every session
+without a token, and "no check inside one app" would take them all for one. Another computer keeps its network
 rules as they are: a request from there still holds every later turn of its conversation to its ceiling
 ([ceilings](../features/codync-network.md#ceilings-auto-and-ask)), and the rule that the user's own chat is shared only
 with computers at `allow` stays (that conversation never starts as a copy of the chat). Only an app's thread asking
@@ -121,9 +123,9 @@ its own bot's chat may get the chat's private content (decided).
 | `message_bot` from a thread only for a routine's run (`work::acting_as`, `work::run_reply`) | from any thread; the answer goes back to that thread |
 | An app's thread below Allow can't reach a thread without a ceiling, and an app's `thread_send` is refused above its level (`access::within`, `mode_escalation_denied`) | its message is delivered, held to `min`; `thread_steer`, `thread_interrupt` and answering cards keep `within` |
 | Two apps' threads at the same level talk freely | only through an app-to-app rule, a card first |
-| Overlap notice: the higher of two levels is told, the lower isn't | the later-started thread is told, as at one level; an app's thread only about a thread it may list ([below](#who-sees-whom)) |
-| A turn under a ceiling can't call `ask_chat`, `message_bot` or `answer_thread` (`UNDER_CEILING`) | it can, and what it sends carries its level ([below](#what-a-held-turn-sends-on)) |
-| Sessions without a token are one principal (`local`) | each session its own domain, keyed by its address (`Sender::Session`) |
+| Overlap notice: the higher of two levels is told, the lower isn't | proposed: the later-started thread is told, as at one level; where that is an app's thread that may not list the other, the other is told instead ([below](#who-sees-whom)) |
+| A turn under a ceiling can't call `ask_chat`, `message_bot` or `answer_thread` (`UNDER_CEILING`) | an app's thread, and a turn held by a message's level, can; what it sends carries the level ([below](#what-a-held-turn-sends-on)). A turn held by its conversation still can't |
+| Sessions without a token are one principal (`local`) | proposed ([open decision 5](#open-decisions)): each session its own domain, keyed by its address (`Sender::Session`) |
 | Network rules, letter ceilings, conversations with other computers | unchanged |
 
 ## How the host does it
@@ -164,14 +166,15 @@ Proposed throughout, unless marked decided.
 ### Messages that arrive while a turn runs
 
 - **Joining the running turn** (`steer`: `Actor::hand_to_agent`, `_session/steering`) only when the message's level is
-  at or above the turn's ceiling: the turn is already as strict as the message needs. "Fix login" running a turn at
-  Ask for X takes your next message into that turn; your turn at Allow doesn't take X's message.
+  at or above the turn's ceiling: the turn is already as strict as the message needs. Your turn at Allow
+  never takes X's message at Ask. While "Fix login" runs a turn at Ask for X, your message waits as any does; Send now
+  hands it into that turn, where it is worked on at Ask too.
 - **Never stopping a turn for it.** A message below the running turn's ceiling waits and runs as a turn of its own
-  once that turn ends, as a message from another thread already never stops a turn (`work::never_interrupts`). That
-  covers an app's `thread_send` with `mode: "steer"`, which today may join or stop the user's running turn.
-- **Several messages**: in the order they came. Consecutive ones with the same level are one turn, as today's user
+  once that turn ends, as a message from another thread already never stops a turn (`work::never_interrupts`). An
+  app's `thread_send` with `mode: "steer"` follows both rules.
+- **Several messages waiting**: in the order they came. Consecutive ones with the same level are one turn, as today's user
   messages are; a different level starts a new turn, as another computer's replies already do (`Queued::BotReply`
-  batches only replies at one level). Your message is never merged into a turn held for X.
+  batches only replies at one level). So your waiting message and X's never open one turn together.
 - **The task stays open** while such a message waits (`thread::unheard` counts every queued message), so a thread
   doesn't report before it has handled it. If that turn is the task's last, its last message is the report
   ([below](#what-a-held-turn-sends-on)).
@@ -190,9 +193,9 @@ Every way a held turn's words leave it carries its level, or is refused:
 | A routine run's result | posted as the routine's message, no turn: nothing to hold |
 | `add_task`, `edit_memory`, routines, follow-ups, dev servers, skills, the bot's profile, `manage` | refused, as under every ceiling (`UNDER_CEILING`) |
 
-`UNDER_CEILING` (`chat/team/ceilings.rs`) gains `ask_chat`, `message_bot` and `answer_thread` for turns whose ceiling
-comes from a message's level only. A turn held by its conversation (another computer's network rule, app X ⇄ bot B)
-keeps today's list, so what is asked there stops there. The refusal text (`Ceilings::check_tool`) and the prompt's caution
+`UNDER_CEILING` (`chat/team/ceilings.rs`) gains `ask_chat`, `message_bot` and `answer_thread` for a turn held
+by its thread's own level (an app's thread) or by a message's. A turn held by its conversation (another computer's
+network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops there. The refusal text (`Ceilings::check_tool`) and the prompt's caution
 (`team::caution`, "a computer the user trusts less") also name an outside app.
 
 ### Asking the bot's chat (decided)
@@ -236,8 +239,9 @@ keeps today's list, so what is asked there stops there. The refusal text (`Ceili
   which already lets the app itself see them (`threads::sees`): a title is the user's words. The scope limits what is
   listed, not what is delivered: a message to a thread whose id X has (it wrote to X's thread first) goes
   through. Another app's threads are listed only once a rule lets them through ([open decision 4](#open-decisions)).
-- The overlap notice follows the same lines: the later-started thread is told, as at one level today, and an app's
-  thread is told only about a thread it may list. A thread that isn't told can still be told by the other.
+- The overlap notice follows the same lines: the later-started thread is told, as at one level today. When
+  that one is an app's thread that may not list the other, the notice goes to the other instead; between two apps that
+  may not list each other, neither is told and whoever merges second resolves it.
 
 ### App-to-app rules (decided; the details proposed)
 
@@ -288,7 +292,9 @@ keeps today's list, so what is asked there stops there. The refusal text (`Ceili
 ## The sandbox
 
 Stage 0 is built: #1036 (merged 2026-12-14) runs an outside app's threads below Allow in the OS sandbox, with a token
-scoped to the thread; where the sandbox can't run, an Auto thread's turns run at Ask. The rest of the sandbox plan is
+scoped to the thread; where the sandbox can't run, an Auto thread's turns run at Ask. That plan's principle, outside text sandboxed at every
+level, doesn't reach this computer's threads and chats, which run outside the sandbox: a message from an app, at Allow
+too, is held there by its level only. The rest of the sandbox plan is
 [sandbox for outside sources](external-sandbox.md). Whether these stages wait for it is
 [open decision 6](#open-decisions).
 
@@ -342,7 +348,7 @@ Feature use only, never content:
 
 0. **Sandbox for app threads**: built (#1036).
 1. **Levels on messages** (host): stamp levels, the turn's ceiling from them, the queue and steering rules, the
-   restart mark; `above` and `one_way` give way to `min`, between this computer's threads and app threads both ways.
+   restart mark; `StartedBy` tells sessions apart (open decision 5); `above` and `one_way` give way to `min`, between this computer's threads and app threads both ways.
    Minor; `hello.messageLevels`.
 2. **This computer's threads ask**: `ask_chat` from the user's threads, `answer_thread` to them, `message_bot` from every
    thread with `thread_reply`, one conversation per pair with each request naming its thread, the prompt rule.

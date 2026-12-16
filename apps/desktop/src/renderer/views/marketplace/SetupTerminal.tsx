@@ -6,9 +6,9 @@ import { HStack, Spacer } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
 import { useHostTerminal } from '../../components/use-host-terminal'
-import { useStore } from '../../store/context'
+import { useApp, useStore } from '../../store/context'
 import type { Backend } from '@shared/models'
-import { market, type AuthMethod } from './market-models'
+import { loginModeForSetup, market, type AuthMethod } from './market-models'
 import { ScreenHeader } from './pieces'
 import { useTr } from '../../lib/use-language'
 
@@ -26,10 +26,13 @@ export function SetupTerminalView({ backend, method, loginProfile, back }: {
   back: () => void
 }) {
   const tr = useTr()
+  const app = useApp()
   const store = useStore()
   const surface = useRef<HTMLDivElement>(null)
-  const { exitCode, error } = useHostTerminal(surface, [backend.id, method?.id, loginProfile].join('/'), {
-    open: (client, cols, rows) => market.agentSetup(client, backend.id, 'login', method?.id ?? null, cols, rows, loginProfile),
+  // Not `store.isLoopback`: a store attached over SSH is loopback too, through its tunnel.
+  const loginMode = loginModeForSetup(store === app.local)
+  const { exitCode, error } = useHostTerminal(surface, [backend.id, method?.id, loginProfile, loginMode].join('/'), {
+    open: (client, cols, rows) => market.agentSetup(client, backend.id, 'login', method?.id ?? null, cols, rows, loginProfile, loginMode),
     // Leaving the screen ends whatever is still running.
     closeOnLeave: true,
     onExit: () => void store.refreshBackends(),

@@ -131,12 +131,29 @@ async fn local_desktop_codex_sign_in_uses_browser_oauth_for_default_and_login_pr
     );
     host.call("termClose", json!({"term": second_term})).await;
 
-    // 3. Explicit `loginMode: "device"` opts back into `--device-auth` even on a local desktop.
+    // 3. Explicit `loginMode: "device"` opts back into `--device-auth` even on a local desktop (e.g. SSH tunnel).
     let third = host.call("agentSetup", json!({"backend": "codex", "step": "login", "loginMode": "device"})).await;
     let third_term = third["term"].as_str().expect("third term id").to_owned();
     let calls = wait_for_invocations(&log, 3).await;
     assert_eq!(calls[2].args, "login --device-auth", "explicit device mode keeps --device-auth");
     host.call("termClose", json!({"term": third_term})).await;
+
+    // 4. Explicit `loginMode: "device"` on a Codex login profile preserves `CODEX_HOME` and `--device-auth`.
+    let fourth = host
+        .call(
+            "agentSetup",
+            json!({"backend": "codex", "step": "login", "loginProfile": profile_id, "loginMode": "device"}),
+        )
+        .await;
+    let fourth_term = fourth["term"].as_str().expect("fourth term id").to_owned();
+    let calls = wait_for_invocations(&log, 4).await;
+    assert_eq!(calls[3].args, "login --device-auth", "explicit device mode keeps --device-auth on login profiles");
+    assert_eq!(
+        Path::new(&calls[3].codex_home),
+        expected_slot.as_path(),
+        "device-mode login profile sign-in must still target the profile slot"
+    );
+    host.call("termClose", json!({"term": fourth_term})).await;
 }
 
 #[tokio::test]

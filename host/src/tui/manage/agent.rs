@@ -205,6 +205,10 @@ impl App {
         if let Some(m) = method {
             body["method"] = m.into();
         }
+        // `--url` can reach a remote host over an SSH tunnel (loopback there), so keep sign-in on device auth.
+        if step == "login" && !self.on_this_computer {
+            body["loginMode"] = "device".into();
+        }
         let install = matches!(step, "install" | "node");
         self.sheet("agentSetup", body, Reply::Setup { login_profile: None, install });
         self.flash("Opening the terminal…");
@@ -264,8 +268,11 @@ impl App {
             return;
         }
         let (cols, rows) = crossterm::terminal::size().unwrap_or((80, 24));
-        let body =
+        let mut body =
             json!({"backend": backend, "step": "login", "loginProfile": login_profile, "cols": cols, "rows": rows});
+        if !self.on_this_computer {
+            body["loginMode"] = "device".into();
+        }
         self.sheet("agentSetup", body, Reply::Setup { login_profile: Some(login_profile.to_owned()), install: false });
         self.flash("Opening the terminal…");
     }
@@ -637,5 +644,75 @@ mod tests {
         assert!(matches!(app.overlays.last(), Some(Overlay::Fields(f))
             if matches!(&f.submit, Submit::LoginProfileKeys { login_profile, .. } if login_profile == "k3")));
         assert!(app.shell.is_none());
+    }
+
+    #[tokio::test]
+    async fn remote_tui_sign_in_requests_device_login_mode() {
+        use crate::LockExt as _;
+        use axum::{Json, Router, extract::Path, routing::post};
+        use std::sync::{Arc, Mutex};
+
+        let calls: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let seen = calls.clone();
+        let router = Router::new().route(
+            "/api/{method}",
+            post(move |Path(method): Path<String>, Json(body): Json<Value>| {
+                let seen = seen.clone();
+                async move {
+                    seen.locked().push(json!({"method": method, "body": body}));
+                    Json(json!({"term": "t1"}))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let url = format!("http://{}", listener.local_addr().expect("addr"));
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.expect("serve") });
+
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(crate::tui::net::Client::new(&url, Some("fixture")), tx, url);
+        app.backends = vec![json!({
+            "id": "codex",
+            "installed": true,
+            "signedIn": false,
+            "loginProfileSignIn": "terminal",
+            "loginProfiles": [{"id": "a1", "kind": "account", "signedIn": false}]
+        })];
+
+        let size = json!({"cols": 80, "rows": 24});
+        app.on_this_computer = false;
+        app.start_setup("codex", "login", None, &size);
+        app.sign_in_login_profile("codex", "a1");
+        app.start_setup("codex", "install", None, &size);
+        app.on_this_computer = true;
+        app.start_setup("codex", "login", None, &size);
+
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while calls.locked().len() < 4 {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("four agentSetup calls recorded");
+
+        let recorded = calls.locked().clone();
+        let find = |pred: fn(&Value) -> bool| recorded.iter().find(|c| pred(c)).expect("matching call");
+        let remote_default = find(|c| {
+            c["body"]["step"] == "login"
+                && c["body"].get("loginProfile").is_none()
+                && c["body"].get("loginMode").is_some()
+        });
+        assert_eq!(remote_default["body"]["loginMode"], "device");
+        let remote_profile = find(|c| c["body"]["loginProfile"] == "a1");
+        assert_eq!(remote_profile["body"]["loginMode"], "device");
+        let remote_install = find(|c| c["body"]["step"] == "install");
+        assert!(remote_install["body"].get("loginMode").is_none(), "install never sends loginMode");
+        let local_default = find(|c| {
+            c["body"]["step"] == "login"
+                && c["body"].get("loginProfile").is_none()
+                && c["body"].get("loginMode").is_none()
+        });
+        assert_eq!(local_default["body"]["backend"], "codex");
+
+        server.abort();
     }
 }

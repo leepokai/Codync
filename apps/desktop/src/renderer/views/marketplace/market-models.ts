@@ -230,6 +230,15 @@ export interface AgentAuth {
 
 /** What a setup terminal on the computer runs. */
 export type SetupStep = 'install' | 'node' | 'login'
+export type LoginMode = 'browser' | 'device'
+
+/**
+ * `loginMode` for a `login` `agentSetup`: remote/SSH computers ask for `device` explicitly because an SSH tunnel
+ * reaches the remote host on loopback (`Caller::Local`), while this computer leaves it unset so the host uses browser
+ * OAuth when a desktop browser is available (and still falls back when headless).
+ */
+export const loginModeForSetup = (onThisComputer: boolean): LoginMode | undefined =>
+  onThisComputer ? undefined : 'device'
 
 const s = (n: number) => n * 1000
 
@@ -284,8 +293,25 @@ export const market = {
 
   // Agent setup terminals
   /** The first sign-in through a registry build can download it. */
-  agentSetup: async (c: HostClient, backend: string, step: SetupStep, method: string | null, cols: number, rows: number, loginProfile?: string) =>
-    (await c.call<{ term: string }>('agentSetup', { backend, step, method, loginProfile, cols, rows }, s(300))).term,
+  agentSetup: async (
+    c: HostClient,
+    backend: string,
+    step: SetupStep,
+    method: string | null,
+    cols: number,
+    rows: number,
+    loginProfile?: string,
+    loginMode?: LoginMode,
+  ) =>
+    (await c.call<{ term: string }>('agentSetup', {
+      backend,
+      step,
+      method,
+      loginProfile,
+      ...(loginMode ? { loginMode } : {}),
+      cols,
+      rows,
+    }, s(300))).term,
   agentAuth: (c: HostClient, backend: string) => c.call<AgentAuth>('agentAuth', { backend }, s(300)),
   agentAuthenticate: (c: HostClient, backend: string, method: string) => c.call<AgentAuth>('agentAuthenticate', { backend, method }, s(660)),
   setAgentEnv: (c: HostClient, backend: string, vars: Record<string, string>) => c.call<AgentAuth>('setAgentEnv', { backend, vars }, s(300)),

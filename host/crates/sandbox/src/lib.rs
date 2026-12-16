@@ -344,7 +344,7 @@ pub fn keyring_gap() -> Option<String> {
 /// address has none, and only Linux 6.12's Landlock scope keeps a tree from it. A plain sentence that names the fixes.
 pub fn session_bus_gap() -> Option<String> {
     #[cfg(target_os = "linux")]
-    if backend() == Backend::Bubblewrap && !linux::scopes_abstract_sockets() && keyring::bus_is_abstract() {
+    if backend() == Backend::Bubblewrap && bwrap::abstract_bus_open() {
         return Some(
             "this session's bus listens on an abstract address, which the sandbox can't keep an agent from on Linux \
              before 6.12; update the kernel to 6.12 or later, or run the session bus at a path (a systemd user \

@@ -77,10 +77,8 @@ pub(crate) fn status() -> &'static Result<PathBuf, String> {
         // where user namespaces are off: the scope's `no_new_privs` drops its setuid) counts as one that can't run.
         let mut command = Command::new(&bin);
         command.args(PROBE).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
-        let scope = match crate::linux::abstract_scope() {
-            Ok(scope) => scope,
-            Err(e) => return Err(format!("the abstract-socket scope couldn't be set up ({e})")),
-        };
+        let scope = crate::linux::abstract_scope()
+            .map_err(|e| format!("the abstract-socket scope couldn't be set up ({e})"))?;
         if let Some(scope) = &scope {
             crate::linux::restrict_in_child(&mut command, scope);
         }
@@ -105,7 +103,7 @@ pub(crate) fn support() -> Support {
         "settings files that don't exist yet (an agent's or git's) are removed after each turn instead of refused"
             .to_string(),
     ];
-    if !crate::linux::scopes_abstract_sockets() && crate::keyring::bus_is_abstract() {
+    if abstract_bus_open() {
         reasons.push(
             "this session's bus listens on an abstract address, which the sandbox can't keep an agent from before \
              Linux 6.12: through it an agent could have programs run outside the sandbox (update the kernel, or run \
@@ -114,6 +112,11 @@ pub(crate) fn support() -> Support {
         );
     }
     Support::Partial(reasons)
+}
+
+/// Whether this session's bus is at an abstract address that this kernel can't scope out of a tree (before Linux 6.12).
+pub(crate) fn abstract_bus_open() -> bool {
+    !crate::linux::scopes_abstract_sockets() && crate::keyring::bus_is_abstract()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

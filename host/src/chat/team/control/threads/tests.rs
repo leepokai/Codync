@@ -126,10 +126,13 @@ async fn an_apps_thread_runs_at_its_level_after_a_restart_too_and_says_who_start
     put_task(&hub, "b1", "full", "thread-c", Some(("a", Level::Allow)), json!({}));
     put_task(&hub, "b1", "users", "thread-d", None, json!({}));
     let access = |t: &str| work::access_of(&hub, &hub.store.bot(t).unwrap().unwrap().config);
+    // Auto only where the OS sandbox holds the thread's agent, which the unit tests' host never runs: Ask here.
     assert_eq!(
         (access("thread-a"), access("thread-b"), access("thread-c"), access("thread-d")),
-        (Access::Ask, Access::Auto, Access::Allow, Access::Allow)
+        (Access::Ask, Access::Ask, Access::Allow, Access::Allow)
     );
+    let held = |t: &str| work::ceiling_of(&hub, &hub.store.bot(t).unwrap().unwrap().config).1;
+    assert!(held("thread-b") && !held("thread-a") && !held("thread-c"), "only Auto is held, and said so");
     let row = &work::wire(&hub, &bot_cfg("b1"))[0];
     assert_eq!(row["startedBy"]["label"], "App a");
     assert!(row.get("source").is_none(), "to an older app it is the user's thread");

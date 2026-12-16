@@ -152,6 +152,8 @@ pub enum Event {
     SandboxStartFailed,
     /// Locked paths a sandboxed agent changed were put back after its turn (Linux): how many.
     SandboxLockRestored,
+    /// An outside app's thread at Auto took a turn at Ask: the OS sandbox can't hold its agent here.
+    AppThreadAskWithoutSandbox,
     /// A dreaming run failed (`chat::memory::dream`): its category and how many runs in a row have (#772).
     DreamFailed,
     /// A dreaming run ended (`chat::memory::dream`): its outcome, what it wrote, how long it took.
@@ -383,6 +385,8 @@ pub enum Event {
     /// X-Wing handshake; `app`, this app is below the computer's `minApp`). Reported by the desktop through `track`,
     /// and by iOS and Android themselves.
     ChannelVersionRefused,
+    /// The desktop window took in a change over 5 s after it came (`seconds`).
+    WindowFellBehind,
     /// A thread's pull request was looked up and came out otherwise than its last look (`outcome`: `found`, `none`,
     /// `no_gh`, `signed_out`, `not_github`, `failed`; `source`: `reported`, `known`, `branch`; `state`).
     ThreadPrChecked,
@@ -742,6 +746,7 @@ impl Event {
             Self::SandboxStarted => "sandbox_started",
             Self::SandboxStartFailed => "sandbox_start_failed",
             Self::SandboxLockRestored => "sandbox_lock_restored",
+            Self::AppThreadAskWithoutSandbox => "app_thread_ask_without_sandbox",
             Self::DreamFailed => "dream_failed",
             Self::DreamRan => "dream_ran",
             Self::MemoryTool => "memory_tool",
@@ -840,6 +845,7 @@ impl Event {
             Self::ChannelHandshakeFailed => "channel_handshake_failed",
             Self::PushTrimmed => "push_trimmed",
             Self::ChannelVersionRefused => "channel_version_refused",
+            Self::WindowFellBehind => "window_fell_behind",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
             Self::ToolTitleFallback => "tool_title_fallback",

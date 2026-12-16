@@ -99,7 +99,8 @@ The thread page as it is, with:
   `P`), with the earlier versions in a version menu. Each save also leaves one compact row in the thread,
   `Plan saved · v3 · <title>`, which opens that version.
 - **A read-only line** under the title: `Planning · read only`; a tap says the OS sandbox holds it (and, on a copy,
-  which folder it plans for).
+  which folder it plans for), only where the row says `hold: "sandbox"`. From a host before 2.64.0, which also held
+  plans by `mode`, `gate` or `copy` or named no hold, the line stands alone and claims no sandbox.
 - **Cards stay in the plan thread.** Its choice cards (`request_decision`, the start card) are entries of the plan
   thread's own transcript, never posted in the bot's chat (`BotConfig::cards_in_chat` is false for a plan thread). A
   card is drawn after the other entries of the turn that posted it (the agent may go on after `request_decision`),
@@ -316,8 +317,8 @@ theirs (`users`).
 Additive; `hello.planThreads: true` on a host that has it.
 
 - `work[]` and `olderThreads` rows: `kind: "plan"` (absent for work), `planDoc: {version, title, savedAt}` (absent
-  until saved), `fromPlan: {task, version}` on a working task, `started: [task id]`, `hold: "sandbox"` (always;
-  still sent for apps that read it), `folder` (the user's, on a copy), `startCard: true` (while its card is open) and `planOpen: true` (its turn ended
+  until saved), `fromPlan: {task, version}` on a working task, `started: [task id]`, `hold: "sandbox"` (always
+  since 2.64.0; `mode`, `gate` or `copy` before; every client names the sandbox only on this word), `folder` (the user's, on a copy), `startCard: true` (while its card is open) and `planOpen: true` (its turn ended
   and no work started from it yet, with no card open: a row reads `needsYou` or `planOpen`, never both; `plan::row_fields` leaves `planOpen` out when the row's status is `needsYou`) on a plan.
 - Bots: `planUnavailable: {reason, text}` on a bot's own chat where plan mode isn't available (absent or `null`
   where it is): `reason` one of `agent`, `computer`, `temp_folder`, `agent_folder` (an app keeps one it doesn't
@@ -396,14 +397,16 @@ All additions; `minApp` doesn't move.
 - An app from before sees a plan thread as a thread the user started; its start card is an ordinary decision card it
   can answer. It doesn't show the plan, the links, the Plans label or the clipboard on a plan's row. A typed `/plan …` still works.
 - A new app on an older host: no `hello.planThreads`, so no `/plan` row or + menu item. An older host sends no
-  `planUnavailable`, so Plan shows as available and the host's own answer applies.
+  `planUnavailable`, so Plan shows as available and the host's own answer applies. Its plans may be held without the
+  sandbox (`hold`), so the read-only line then says nothing of one.
 - An app from before on this host shows Plan everywhere; where plan mode is unavailable the host refuses the `/plan`
   with why, in the chat.
 - `Task::kind` defaults to `work`, so stored boxes read as before.
 
 ## Known limits
 
-- No plan mode on Windows yet, nor on Linux without bubblewrap or Landlock 3, nor for the agents on the gaps list.
+- No plan mode on Windows while the host runs outside the signed-in session (a service, SSH), nor on Linux without
+  bubblewrap or Landlock 3, nor for the agents on the gaps list.
 - The sandbox limits files, not what the agent can reach: loopback servers, Unix sockets and the network stay open
   ([codync-sandbox](codync-sandbox.md)).
 - A git copy has no untracked files.

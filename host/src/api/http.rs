@@ -80,10 +80,10 @@ fn sandbox_grant(hub: &Hub, headers: &HeaderMap, peer: SocketAddr) -> Option<cra
     is_loopback(peer.ip()).then(|| crate::sandbox::check_token(&hub.token, given)).flatten()
 }
 
-/// `body` for `method` called with a sandboxed plan thread's `grant`: only the calls its servers make, always as
-/// that thread.
+/// `body` for `method` called with a sandboxed session's `grant`: only the calls its servers make, always as that
+/// session.
 fn scoped(grant: &crate::sandbox::Grant, method: &str, mut body: Value) -> Result<Value, ApiError> {
-    if !crate::sandbox::Grant::allows(method) {
+    if !grant.allows(method) {
         return Err(ApiError(StatusCode::FORBIDDEN, format!("a sandboxed session can't call {method}")));
     }
     if body.is_null() {
@@ -343,6 +343,18 @@ impl From<crate::routines::hooks::Refused> for ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_app_threads_token_reaches_the_host_only_as_that_thread() {
+        use crate::sandbox::{Grant, GrantKind};
+        let grant = Grant { bot: "thread-1".into(), kind: GrantKind::App };
+        for method in ["agentCall", "networkHook", "teamCall", "manageCall", "updateBot", "setAccessRules"] {
+            let refused = scoped(&grant, method, json!({})).err().map(|e| e.0);
+            assert_eq!(refused, Some(StatusCode::FORBIDDEN), "{method}");
+        }
+        let body = scoped(&grant, "chatCall", json!({"botId": "b1", "name": "send_message"})).ok().unwrap();
+        assert_eq!(body["botId"], "thread-1", "never as another bot");
+    }
 
     /// A hub on an in-memory store, with its identity in a temp folder the test removes.
     fn temp_hub() -> (Arc<Hub>, std::path::PathBuf) {

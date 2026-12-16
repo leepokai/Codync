@@ -55,7 +55,7 @@ pub use commands::{
     remark_saved as remark_agent_skills,
 };
 pub use compaction::{agents_own_size, offers_threshold};
-pub(crate) use fallback::{context_window, kept_step, leave_fallback, owe_move, owe_switch};
+pub(crate) use fallback::{context_window, kept_step, leave_fallback, on_fallback, owe_move, owe_switch};
 use inflight::Inflight;
 pub(crate) use inflight::{forget_running_turn, resumable};
 pub(crate) use launch::{
@@ -80,7 +80,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::mpsc;
 
 /// How a notice renders in the chat (wire values: `info` / `error`).
@@ -190,6 +190,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         detached_checked: Instant::now(),
         relay: fallback::Relay::default(),
         prompt_id: None,
+        prompt_sent: None,
         turn_turbo: false,
         rewinding: None,
     };
@@ -488,6 +489,8 @@ struct Actor {
     relay: fallback::Relay,
     /// The running turn's `session/prompt`, which a later host can wait on in its place (`adopt`).
     prompt_id: Option<i64>,
+    /// When this host sent that prompt (`None` for one it took over).
+    prompt_sent: Option<SystemTime>,
     /// Whether the running turn's chosen process carried Antigravity's Turbo launch flag, kept even if that process
     /// exits or is force-stopped before `report_turn`.
     turn_turbo: bool,
@@ -910,6 +913,7 @@ for line in sys.stdin:
             detached_checked: std::time::Instant::now(),
             relay: super::fallback::Relay::default(),
             prompt_id: None,
+            prompt_sent: None,
             turn_turbo: false,
             rewinding: None,
         };

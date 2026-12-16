@@ -3,12 +3,17 @@
 
 python3 tools/cleanup-dev-leftovers.py           lists what it would do (a dry run, the default)
 python3 tools/cleanup-dev-leftovers.py --apply   does it
+python3 tools/cleanup-dev-leftovers.py --after-merge <worktree>
+                                                 removes that worktree once its pull request is merged (an agent's
+                                                 last step after merging: see --after-merge below)
 
 Each step is safe to run again, and daily as a routine:
 
 1. Worktrees of this repository (Codync's task worktrees under ~/.codync*/worktrees, agents' under .claude/worktrees)
-   whose commits are all in origin/dev (merged, or applied as the same patches), with nothing uncommitted or untracked
-   (tracked files deleted don't count: the rest of a removal that stopped halfway), no git activity for --idle-hours,
+   whose commits are all in origin/dev (merged, or applied as the same patches), or whose HEAD GitHub says a merged
+   pull request into dev holds (its head, or a commit before it: squash-merged, or merged after dev was merged into
+   it), with nothing uncommitted or untracked (ignored build output doesn't count, nor tracked files deleted: the rest
+   of a removal that stopped halfway; what does is listed), no git activity for --idle-hours,
    no agent process working in them, and no task of a Codync host still running in them. What runs in them stops
    first; the shared folders linked into them are unlinked (never what they point to); git removes them, then their
    branch. A folder in those places that is no checkout any more (its `.git` went: a removal cut short) is deleted,
@@ -27,7 +32,13 @@ Each step is safe to run again, and daily as a routine:
 6. Temporary e2e output untouched for --stale-hours: Playwright's artifacts, tracing and profile folders and the e2e
    runs' own (`codync-e2e-*`) in the temporary folder, and Maestro's test output in ~/.maestro/tests.
 
---worktree <path> limits step 1 to that worktree (repeatable). --only <step>,<step> runs only those steps (`npm run dev -- --prune` runs worktrees,processes,simulators,devices first).
+--worktree <path> limits step 1 to that worktree (repeatable).
+
+--after-merge <path> is the command an agent runs right after it merged a worktree's pull request: it looks only at
+that worktree, idle hours waived, and removes it now when nothing else holds it (then stops what removed worktrees left
+running and prunes the sandboxes and test devices whose worktree is gone); when only its own agent or running task
+holds it, it leaves a process in the background that checks again every minute (for a day at most) and removes it once
+they ended. Its log: <the repository's git dir>/cleanup-after-merge.log. --only <step>,<step> runs only those steps (`npm run dev -- --prune` runs worktrees,processes,simulators,devices first).
 
 It never touches the main checkout, /Applications, a worktree outside those folders, or anything it can't read: what
 it can't decide on is left and said. Exits 1 when a step failed.
@@ -93,9 +104,12 @@ def git(cwd, *args, check=True):
 # --- What it reads -------------------------------------------------------------------------------------------------
 
 
+def git_common_dir(cwd):
+    return Path(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip())
+
+
 def main_checkout():
-    common = git(HERE, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
-    return Path(common).parent
+    return git_common_dir(HERE).parent
 
 
 def parse_worktrees(porcelain):
@@ -200,10 +214,11 @@ def deleted(line):
 
 
 def dirty(status):
-    """Whether `git status --porcelain` shows work of someone's: files Codync itself writes into a worktree don't count,
-    nor tracked files deleted and not staged (their content is in the commit; a removal that stopped halfway left them
-    so, and one that only deleted files still waits out the idle hours)."""
-    return any(line[3:] not in CODYNC_FILES and not deleted(line) for line in status.splitlines() if line.strip())
+    """The paths `git status --porcelain` shows work of someone's in (none: clean). Ignored files (build output) aren't
+    in it; files Codync itself writes into a worktree don't count, nor tracked files deleted and not staged (their
+    content is in the commit; a removal that stopped halfway left them so, and one that only deleted files still waits
+    out the idle hours)."""
+    return [line[3:] for line in status.splitlines() if line.strip() and line[3:] not in CODYNC_FILES and not deleted(line)]
 
 
 def merged(path, base):
@@ -212,6 +227,33 @@ def merged(path, base):
         return True
     cherry = git(path, "cherry", base, "HEAD").stdout.splitlines()
     return bool(cherry) and all(line.startswith("-") for line in cherry)
+
+
+def github_pulls(path, sha):
+    """The pull requests into dev GitHub merged that hold commit `sha`, as (number, head sha): none when GitHub doesn't
+    know the commit (never pushed) or can't be asked (no gh, offline), so the worktree stays."""
+    try:
+        done = run(["gh", "api", f"repos/{{owner}}/{{repo}}/commits/{sha}/pulls"], cwd=path, check=False)
+    except OSError:
+        return []
+    if done.returncode != 0:
+        return []
+    return [(p["number"], p["head"]["sha"]) for p in json.loads(done.stdout) if p.get("merged_at") and p["base"]["ref"] == "dev"]
+
+
+def merged_pull(path, pulls=github_pulls):
+    """The merged pull request into dev the worktree's HEAD is in, or None: its head is HEAD, or HEAD is an ancestor of
+    it, so nothing made after the merge is lost. A squash merge, and a branch that merged dev into itself, leave commits
+    `merged` can't find in dev; GitHub knows they went in."""
+    head = git(path, "rev-parse", "HEAD").stdout.strip()
+    for number, tip in pulls(path, head):
+        if tip == head:
+            return number
+        if git(path, "cat-file", "-e", f"{tip}^{{commit}}", check=False).returncode != 0:
+            git(path, "fetch", "--quiet", "origin", f"refs/pull/{number}/head", check=False)
+        if git(path, "merge-base", "--is-ancestor", head, tip, check=False).returncode == 0:
+            return number
+    return None
 
 
 # --- What it decides ------------------------------------------------------------------------------------------------
@@ -226,9 +268,10 @@ def worktree_verdict(facts, idle_limit):
     if facts["agent"]:
         return f"an agent works in it ({facts['agent']})"
     if facts["dirty"]:
-        return "uncommitted or untracked changes"
+        listed = ", ".join(facts["dirty"][:3]) + (f" and {len(facts['dirty']) - 3} more" if len(facts["dirty"]) > 3 else "")
+        return f"uncommitted or untracked changes ({listed})"
     if not facts["merged"]:
-        return "commits not in origin/dev"
+        return "commits not in origin/dev, and no merged pull request into dev has its HEAD"
     if facts["idle"] < idle_limit:
         return f"git used it {facts['idle']:.1f} h ago"
     return None
@@ -441,6 +484,23 @@ def remove_worktree(wt, main, procs):
         git(main, "branch", "-D", branch)
 
 
+def worktree_facts(wt, procs, live, base):
+    """What [`worktree_verdict`] decides on, read from the worktree `wt` (an entry of [`parse_worktrees`])."""
+    path = wt["path"]
+    working = [p for p in procs if is_agent(p) and (works_in(p, path) or runs_from(p, path))]
+    changes = dirty(git(path, "status", "--porcelain", "--untracked-files=all").stdout)
+    # GitHub is asked only when git can't tell: a clean worktree whose commits aren't in dev as they are.
+    in_dev = merged(path, base) or (not changes and merged_pull(path) is not None)
+    return {
+        "locked": wt["locked"],
+        "live_task": str(path) in live or path.name in live,
+        "agent": ", ".join(sorted({p["name"] for p in working})),
+        "dirty": changes,
+        "merged": in_dev,
+        "idle": idle_hours(path),
+    }
+
+
 def clean_worktrees(r, main, args, procs):
     git(main, "fetch", "--quiet", "origin", "dev", check=False)
     base = "origin/dev"
@@ -455,15 +515,7 @@ def clean_worktrees(r, main, args, procs):
         if wt["prunable"] or not (path / ".git").exists():
             continue  # no checkout any more: `half_removed` below
         try:
-            working = [p for p in procs if is_agent(p) and (works_in(p, path) or runs_from(p, path))]
-            facts = {
-                "locked": wt["locked"],
-                "live_task": str(path) in live or path.name in live,
-                "agent": ", ".join(sorted({p["name"] for p in working})),
-                "dirty": dirty(git(path, "status", "--porcelain", "--untracked-files=all").stdout),
-                "merged": merged(path, base),
-                "idle": idle_hours(path),
-            }
+            facts = worktree_facts(wt, procs, live, base)
         except Exception as error:  # noqa: BLE001 — what it can't read stays
             r.fail(f"kept {path}", error)
             continue
@@ -793,6 +845,101 @@ def remove(path):
         path.unlink(missing_ok=True)
 
 
+# --- After a merge -------------------------------------------------------------------------------------------------
+
+AFTER_MERGE_EVERY = 60
+AFTER_MERGE_FOR_HOURS = 24
+
+
+def after_merge_verdict(facts):
+    """What --after-merge does with a worktree: "remove", "wait" (only its agent or running task holds it), or the
+    reason it stays for good. Idle hours don't count: its pull request was just merged."""
+    now = {**facts, "idle": float("inf")}
+    if worktree_verdict(now, 0) is None:
+        return "remove"
+    reason = worktree_verdict({**now, "live_task": False, "agent": ""}, 0)
+    return reason or "wait"
+
+
+def after_merge_step(path, main):
+    """One look at the worktree `path` for --after-merge: "removed" or "gone" (another removed it first: a Codync host
+    removes its task's worktree), both then followed by what a removal leaves ("failed" when a step of it failed),
+    "wait", or why it stays."""
+    entry = next((wt for wt in parse_worktrees(git(main, "worktree", "list", "--porcelain").stdout) if wt["path"].resolve() == path), None)
+    r = Run(apply=True)
+    if entry is None or not (path / ".git").exists():
+        outcome = "gone"
+    else:
+        git(main, "fetch", "--quiet", "origin", "dev", check=False)
+        procs = processes()
+        verdict = after_merge_verdict(worktree_facts(entry, procs, live_task_paths(), "origin/dev"))
+        if verdict != "remove":
+            return verdict if verdict == "wait" else f"keep {path} ({entry['branch'] or 'detached'}): {verdict}"
+        r.do(f"remove worktree {path} and its branch {entry['branch']}", lambda: remove_worktree(entry, main, procs))
+        outcome = "removed"
+    after_removal(r, main)
+    return "failed" if r.failed else outcome
+
+
+def after_removal(r, main):
+    """What a removed worktree leaves: the programs still running out of it, its sandbox (with its Clerk account and
+    test devices) and simulators."""
+    steps = (("processes", lambda: clean_processes(r, main)), ("sandboxes", lambda: prune_sandboxes(r, main)), ("simulators", lambda: (clean_simulators(r), clean_avds(r))))
+    for name, step in steps:
+        print(f"== {name}")
+        try:
+            step()
+        except Exception as error:  # noqa: BLE001 — a step that fails doesn't stop the others
+            r.fail(name, error)
+
+
+def after_merge(path, main, waiting):
+    """--after-merge: removes the worktree `path` once its pull request is merged and nothing else holds it (see the
+    module docs). `waiting`: this is the background process, looking again every minute until it can, or the day is over."""
+    path = Path(path).resolve()
+    if not under(path, worktree_roots(main)):
+        print(f"{path} isn't in the folders this cleans (Codync's task worktrees, .claude/worktrees): nothing to do")
+        return 1
+    deadline = time.time() + AFTER_MERGE_FOR_HOURS * 3600
+    while True:
+        outcome = after_merge_step(path, main)
+        if outcome != "wait":
+            print({"gone": f"{path} is gone already", "removed": f"removed {path}"}.get(outcome, outcome), flush=True)
+            return 1 if outcome == "failed" else 0
+        if not waiting:
+            return wait_in_background(path, main)
+        if time.time() > deadline:
+            print(f"keep {path}: its agent or task was still at work after {AFTER_MERGE_FOR_HOURS} h (the daily cleanup takes it later)")
+            return 0
+        time.sleep(AFTER_MERGE_EVERY)
+
+
+def wait_in_background(path, main):
+    """Leaves --after-merge running on its own, out of this session, logging to the repository's git dir. It runs a
+    copy of this script there, in the main checkout: one running a program out of the worktree is what a Codync host
+    stops when the worktree's task ends, and what removing the worktree takes."""
+    common = git_common_dir(main)
+    log = common / "cleanup-after-merge.log"
+    with log.open("a") as out:
+        out.write(f"\n{time.ctime()}: waiting to remove {path}\n")
+        subprocess.Popen(
+            [sys.executable, "-I", str(lasting_copy(common)), "--after-merge", str(path), "--waiting"],
+            cwd=main, env=ENV, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True,
+        )
+    print(f"{path}: merged, with its agent or task still at work there: a background process removes it once they end (log: {log})")
+    return 0
+
+
+def lasting_copy(common):
+    """This script copied into the git dir `common` (replaced in one step: a waiter already running it keeps its own).
+    Run from there, its HERE is the main checkout."""
+    copy = common / "cleanup-after-merge.py"
+    staged = common / f"cleanup-after-merge.{os.getpid()}.tmp"
+    shutil.copyfile(Path(__file__).resolve(), staged)
+    staged.replace(copy)
+    return copy
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--apply", action="store_true", help="do it (default: only list what it would do)")
@@ -800,9 +947,13 @@ def main():
     parser.add_argument("--stale-hours", type=float, default=24, help="temporary e2e output newer than this stays")
     parser.add_argument("--only", help="comma-separated steps to run (default: all)")
     parser.add_argument("--worktree", action="append", help="look only at this worktree (repeatable; default: all)")
+    parser.add_argument("--after-merge", metavar="PATH", help="remove this worktree, its pull request just merged (see above)")
+    parser.add_argument("--waiting", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    r = Run(args.apply)
     main_dir = main_checkout()
+    if args.after_merge:
+        return after_merge(args.after_merge, main_dir, args.waiting)
+    r = Run(args.apply)
     steps = [
         ("worktrees", lambda: clean_worktrees(r, main_dir, args, processes())),
         ("processes", lambda: clean_processes(r, main_dir)),

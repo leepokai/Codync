@@ -80,7 +80,7 @@ impl Actor {
         let cwd = PathBuf::from(&self.cfg.cwd);
         let tx = self.files.tx.clone();
         // A sandboxed agent doesn't get a file through Codync that its sandbox hides from it.
-        let reader = crate::sandbox::reader(&self.cfg);
+        let reader = crate::sandbox::reader(&self.hub.store, &self.cfg);
         tokio::spawn(async move {
             let flag = cancelled.clone();
             let result = tokio::task::spawn_blocking(move || {

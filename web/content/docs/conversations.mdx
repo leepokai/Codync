@@ -198,6 +198,8 @@ On Linux without `bubblewrap` (Linux 6.2 and later), the system can't stop the a
 
 The sandbox doesn't stop what leaves the computer: a `git push` or a web request you allow on its card (or that a bot in Bypass runs) goes through, as in any thread. Nor does it stop the agent from talking to programs already running on your computer outside the sandbox, such as a Gradle daemon, a Jupyter server, your IDE or a tmux session: whatever those do for it isn't held read only. If you keep such programs running, review the plan thread's approval cards with that in mind.
 
+On Linux before 6.12 with `bubblewrap`, one more such program can stay in reach: the session bus, the channel your desktop's programs use to talk to each other, through which an agent could have your system run a command outside the sandbox. The sandbox hides it when it lives in a file (what most current systems with systemd do), but some older setups or ones without systemd put it at an "abstract" address, which has no file to hide. To check, run `echo $DBUS_SESSION_BUS_ADDRESS` and `uname -r` in the terminal Codync runs from: if the address contains `abstract=` and the kernel is older than 6.12, plan threads and side questions still run, but this channel stays open. To close it, update to Linux 6.12 or later, where the sandbox blocks it, or sign in with a systemd user session, which puts the bus in a file (`unix:path=/run/user/…/bus`). Until then, review the plan thread's approval cards with that in mind. Macs and Windows aren't affected.
+
 #### When plan mode isn't available
 
 Plan threads run only where the OS sandbox can hold them. Anywhere else, **Plan** shows as **Not available here**, and picking it, or typing `/plan`, says why:

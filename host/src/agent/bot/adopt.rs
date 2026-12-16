@@ -86,6 +86,7 @@ impl KeptLive {
         if self.left == 0 {
             self.left = conn.rx.len().min(self.late_budget);
             self.late_budget -= self.left;
+            self.left = self.left.max(conn.acp.queued_turn_start_prefix(&conn.rx));
         }
         self.left > 0
     }
@@ -291,7 +292,7 @@ impl Actor {
         } else {
             self.on_incoming(None).await;
         }
-        // Saving the last frame can yield to the reader. Recheck within the remaining budget.
+        // Saving the last frame can yield to the reader. Recheck for queued starts even past the remaining budget.
         if kept.rearm(self.conn.as_ref()) {
             self.kept_live = Some(kept);
             return;
@@ -874,7 +875,7 @@ mod tests {
                 assert!(actor.on_cmd(over, &done_tx).await);
                 let send = requests.try_recv().unwrap();
                 let super::super::Cmd::Send { entry_id, .. } = &send else { panic!("expected the dependent brief") };
-                assert!(hub.store.entry(entry_id).unwrap().turn > last_reply, "the brief was saved after replay");
+                assert!(hub.store.entry(entry_id).unwrap().turn > last_reply.turn, "the brief was saved after replay");
                 let entry_id = entry_id.clone();
                 assert!(requests.try_recv().is_err(), "the dependent was handed on only once");
                 Box::pin(run_prompt(actor, send, &entry_id, DEPENDENT, &fixture.log, &done_tx, &mut done_rx)).await;
@@ -931,12 +932,12 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn assert_final_replies(hub: &Hub, replies: &[&str]) -> i64 {
+    fn assert_final_replies(hub: &Hub, replies: &[&str]) -> crate::store::Entry {
         let history = hub.store.history("thread", i64::MAX, 20).unwrap();
         let finals: Vec<_> = history.iter().filter(|e| e.kind == "agent" && e.data["final"] == true).collect();
         assert_eq!(finals.iter().map(|e| e.data["text"].as_str().unwrap()).collect::<Vec<_>>(), replies);
         assert!(finals.windows(2).all(|pair| pair[0].turn < pair[1].turn));
-        finals.last().unwrap().turn
+        (*finals.last().unwrap()).clone()
     }
 
     #[cfg(unix)]
@@ -1015,7 +1016,7 @@ mod tests {
         let shim = tokio::spawn(buffered_live_shim(
             listener,
             reply_frames(4, "replayed", FIRST_REPLY),
-            vec![started],
+            [vec![started]],
             Some(finished),
         ));
         let Attached { acp, inbox, .. } = attach(&kept, None, "thread").await.unwrap();
@@ -1088,6 +1089,154 @@ mod tests {
     #[tokio::test]
     async fn a_reply_arriving_on_the_last_live_frame_waits_ahead_of_the_queue() {
         Box::pin(kept_live_backlog(BacklogEnd::LateReply)).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn queued_prompt_waits_for_reply_start_beyond_the_late_budget() {
+        Box::pin(reply_starts_beyond_late_budget(Waiting::User)).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn dependent_task_waits_for_reply_start_beyond_the_late_budget() {
+        Box::pin(reply_starts_beyond_late_budget(Waiting::Dependent)).await;
+    }
+
+    #[cfg(unix)]
+    async fn reply_starts_beyond_late_budget(waiting: Waiting) {
+        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::{bot, hub};
+        use crate::chat::messages;
+        use codync_network::Access;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("ca-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
+        let hub = hub();
+        let cfg = turbo_cfg("thread", &dir, Some("owner"), false);
+        hub.store.save_bot(&bot("owner", "Owner", &dir.to_string_lossy())).unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+        work::put_working_for_test(&hub.store, "owner", &cfg.id);
+        let mut reports = hub.attach_bot_for_test("owner");
+        let mut fixture = turbo_test_actor(hub.clone(), cfg.clone(), &dir, Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        let mut requests = hub.attach_bot_with_turn_for_test(&cfg.id, actor.thread_turn.clone());
+        let message = matches!(waiting, Waiting::User)
+            .then(|| messages::post(&hub, &cfg, json!({"text": "next question"})).unwrap());
+        if matches!(waiting, Waiting::Dependent) {
+            let mut tasks = thread_tasks(&hub);
+            tasks.push(json!({"id": "i2", "title": "Follow-up", "brief": DEPENDENT, "status": "waiting",
+                "after": "i1", "order": 2, "createdAt": 1}));
+            hub.store.kv_set_json("work.owner", &tasks).unwrap();
+        }
+        actor.session_id = Some(SID.into());
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        actor.done_tx = Some(done_tx.clone());
+
+        let socket = dir.join("a.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let kept: Kept = serde_json::from_value(json!({
+            "socket": socket, "ack": 3, "session": SID, "backend": actor.cfg.backend, "command": "fixture",
+            "init": {"agentCapabilities": {"loadSession": true},
+                "_meta": {"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}}}, "tools": {}, "sent": [],
+        }))
+        .unwrap();
+        let progress = |seq| task_update(seq, SID, "job", "async_task_progress", "description", "Still working");
+        let cap = u64::try_from(LIVE_HANDOFF_BATCH).unwrap();
+        let mut initial = reply_frames(4, "first", FIRST_REPLY).to_vec();
+        initial.extend((7..=4 + cap).map(progress));
+        let late_at = 6 + cap; // The first RPC barrier occupies the preceding sequence number.
+        let mut late = reply_frames(late_at, "second", SECOND_REPLY).to_vec();
+        late.extend((late_at + 3..late_at + cap).map(progress));
+        let third = "Last buffered automatic reply";
+        late.extend(reply_frames(late_at + cap, "third", third));
+        let shim = tokio::spawn(buffered_live_shim(listener, [], [initial, late], None));
+        let Attached { acp, inbox, .. } = attach(&kept, None, "thread").await.unwrap();
+        live_barrier(&acp).await;
+        actor.restore_conn(Conn::new(acp.clone(), inbox, kept.init.clone(), &kept.command), &kept);
+        actor.apply_kept_replay(&kept).await;
+        assert_final_replies(&hub, &[FIRST_REPLY]);
+        assert_eq!(actor.conn.as_ref().unwrap().rx.len(), 1, "one frame remains in the initial snapshot");
+        if message.is_some() {
+            assert!(actor.on_cmd(requests.try_recv().unwrap(), &done_tx).await);
+        } else {
+            assert_first_report(&mut reports);
+            work::dispatch(&hub, "owner");
+            assert_eq!(thread_tasks(&hub)[1]["status"], "waiting");
+        }
+
+        live_barrier(&acp).await;
+        for _ in 0..=LIVE_HANDOFF_BATCH {
+            let inc = actor.conn.as_mut().unwrap().rx.try_recv().unwrap();
+            actor.receive_live(Some(inc), &done_tx).await;
+        }
+        if let Some(message) = &message {
+            assert_eq!(hub.store.entry(&message.id).unwrap().data["status"], "queued", "the reply start is next");
+            assert!(!fixture.log.exists());
+        } else {
+            assert_eq!(thread_tasks(&hub)[1]["status"], "waiting", "the reply start is next");
+        }
+        assert_final_replies(&hub, &[FIRST_REPLY, SECOND_REPLY]);
+        assert!(work::replay_holds_dispatch(&hub, "thread"));
+        assert!(Arc::ptr_eq(&actor.conn.as_ref().unwrap().acp, &acp));
+        assert_eq!(actor.conn.as_ref().unwrap().rx.len(), 3);
+
+        let start = actor.conn.as_mut().unwrap().rx.try_recv().unwrap();
+        actor.receive_live(Some(start), &done_tx).await;
+        assert!(actor.kept_live.is_none(), "the handoff ends at the last start, not its completion");
+        assert!(actor.agent_turn.is_some());
+        assert!(!work::replay_holds_dispatch(&hub, "thread"));
+        if let Some(message) = &message {
+            assert_eq!(hub.store.entry(&message.id).unwrap().data["status"], "queued");
+            assert!(!fixture.log.exists(), "the active own turn now holds the queued prompt");
+        } else {
+            assert_eq!(thread_tasks(&hub)[1]["status"], "waiting", "the active own turn now holds the thread");
+        }
+        drain_live_inbox(actor, &done_tx).await;
+        let old_link_done = done_rx.try_recv().unwrap();
+        assert_eq!(old_link_done.as_ref().unwrap()["stopReason"], "end_turn");
+        assert!(Arc::ptr_eq(&actor.conn.as_ref().unwrap().acp, &acp));
+        assert!(!fixture.log.exists(), "the old link has finished but no prompt went out");
+        actor.turn_ended(old_link_done, &done_tx).await;
+        let last_reply = assert_final_replies(&hub, &[FIRST_REPLY, SECOND_REPLY, third]);
+        let reported_task = if let Some(message) = message {
+            let sent = hub.store.entry(&message.id).unwrap();
+            assert_eq!(sent.data["status"], "sent");
+            assert!(sent.rev > last_reply.rev, "the old link's reply was saved before sending the queued message");
+            let done = tokio::time::timeout(Duration::from_secs(5), done_rx.recv()).await.unwrap().unwrap();
+            actor.turn_ended(done, &done_tx).await;
+            let history = hub.store.history("thread", i64::MAX, 20).unwrap();
+            let after_send: Vec<_> = history.iter().filter(|e| e.rev > sent.rev && e.data["final"] == true).collect();
+            assert_eq!(after_send.len(), 1);
+            assert_eq!(after_send[0].data["text"], "done");
+            let calls = std::fs::read_to_string(&fixture.log).unwrap();
+            assert_eq!(calls.lines().filter(|line| line.contains("session/prompt")).count(), 1);
+            assert!(calls.contains("next question"));
+            assert_eq!(thread_tasks(&hub)[0]["result"], "done");
+            "i1"
+        } else {
+            assert_eq!(thread_tasks(&hub)[0]["result"], FIRST_REPLY);
+            assert_eq!(thread_tasks(&hub)[1]["status"], "working");
+            let over = requests.try_recv().unwrap();
+            assert!(matches!(over, super::super::Cmd::TaskOver));
+            assert!(actor.on_cmd(over, &done_tx).await);
+            let send = requests.try_recv().unwrap();
+            let super::super::Cmd::Send { entry_id, .. } = &send else { panic!("expected the dependent brief") };
+            assert!(hub.store.entry(entry_id).unwrap().rev > last_reply.rev, "the brief was saved after the old reply");
+            let entry_id = entry_id.clone();
+            assert!(requests.try_recv().is_err());
+            Box::pin(run_prompt(actor, send, &entry_id, DEPENDENT, &fixture.log, &done_tx, &mut done_rx)).await;
+            assert_eq!(thread_tasks(&hub)[1]["result"], "done");
+            "i2"
+        };
+        assert!(matches!(reports.try_recv().unwrap(), super::super::Cmd::TaskReport(report)
+            if report.task == reported_task && report.outcome.as_ref().is_ok_and(|text| text == "done")));
+        assert!(reports.try_recv().is_err());
+        let events = hub.analytics.take_events();
+        assert_idle_adoption(&events, false, true, true);
+        actor.kill_agent().await;
+        tokio::time::timeout(Duration::from_secs(5), shim).await.unwrap().unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(unix)]
@@ -1187,10 +1336,14 @@ mod tests {
         } else if !matches!(end, BacklogEnd::Close | BacklogEnd::Busy | BacklogEnd::Shutdown) {
             frames.extend(reply_frames(72, "second", SECOND_REPLY));
         }
-        let shim = tokio::spawn(buffered_live_shim(listener, [], frames, None));
+        let mut batches = vec![frames];
+        if busy {
+            batches.push(ordinary_live_batch(commands_at + commands + 1));
+        }
+        let shim = tokio::spawn(buffered_live_shim(listener, [], batches, None));
         let Attached { acp, mut inbox, .. } = attach(&kept, None, "thread").await.unwrap();
-        tokio::time::timeout(Duration::from_secs(5), acp.request("test/barrier", json!({}))).await.unwrap().unwrap();
-        let delayed = (late || busy).then(|| {
+        live_barrier(&acp).await;
+        let delayed = late.then(|| {
             let (sender, delayed_inbox) = mpsc::unbounded_channel();
             while let Ok(update) = inbox.try_recv() {
                 sender.send(update).unwrap();
@@ -1259,7 +1412,7 @@ mod tests {
                     assert_final_replies(&hub, &[FIRST_REPLY, SECOND_REPLY]);
                 }
                 BacklogEnd::Busy => {
-                    Box::pin(feed_steady_live_updates(actor, &done_tx, &delayed.unwrap())).await;
+                    Box::pin(leave_ordinary_updates_unread(actor, &done_tx, &acp)).await;
                     assert_eq!(thread_tasks(&hub)[1]["status"], "working", "dispatch resumed despite unread updates");
                     assert!(Arc::ptr_eq(&actor.conn.as_ref().unwrap().acp, &acp));
                     assert!(!actor.is_agent_command("/still-live"));
@@ -1291,38 +1444,36 @@ mod tests {
     }
 
     #[cfg(unix)]
-    async fn feed_steady_live_updates(
-        actor: &mut Actor,
-        done_tx: &mpsc::UnboundedSender<Done>,
-        sender: &mpsc::UnboundedSender<Incoming>,
-    ) {
+    fn ordinary_live_batch(seq: u64) -> Vec<Value> {
         use super::super::test_support::SID;
 
-        let conn = actor.conn.as_ref().unwrap();
-        let buffered = conn.rx.len();
+        let mut batch: Vec<_> = (seq..seq + LIVE_HANDOFF_BATCH as u64)
+            .map(|seq| task_update(seq, SID, "job", "async_task_progress", "description", "Still working"))
+            .collect();
+        batch.push(session_update(
+            seq + LIVE_HANDOFF_BATCH as u64,
+            SID,
+            &json!({"sessionUpdate": "available_commands_update",
+                "availableCommands": [{"name": "still-live", "description": "delivered after handoff"}]}),
+        ));
+        batch
+    }
+
+    #[cfg(unix)]
+    async fn leave_ordinary_updates_unread(actor: &mut Actor, done_tx: &mpsc::UnboundedSender<Done>, acp: &Acp) {
+        let buffered = actor.conn.as_ref().unwrap().rx.len();
         assert!(buffered > LIVE_HANDOFF_BATCH, "the initial snapshot spans more than one batch");
+        live_barrier(acp).await;
         let limit = buffered + LIVE_HANDOFF_BATCH;
         for i in 1..=limit {
             let inc = actor.conn.as_mut().unwrap().rx.try_recv().unwrap();
-            let commands = if i == limit {
-                json!([{"name": "still-live", "description": "delivered after handoff"}])
-            } else {
-                json!([])
-            };
-            sender
-                .send(incoming_update(&session_update(
-                    0,
-                    SID,
-                    &json!({"sessionUpdate": "available_commands_update", "availableCommands": commands}),
-                )))
-                .unwrap();
             actor.receive_live(Some(inc), done_tx).await;
-            if i < buffered {
-                assert!(work::replay_holds_dispatch(&actor.hub, &actor.cfg.id), "the initial snapshot is not drained");
+            if i < limit {
+                assert!(work::replay_holds_dispatch(&actor.hub, &actor.cfg.id));
             }
         }
         assert!(!work::replay_holds_dispatch(&actor.hub, &actor.cfg.id), "non-reply updates kept renewing the hold");
-        assert_eq!(actor.conn.as_ref().unwrap().rx.len(), buffered, "the inbox never emptied");
+        assert_eq!(actor.conn.as_ref().unwrap().rx.len(), 1, "the inbox never emptied");
     }
 
     #[cfg(unix)]
@@ -1415,7 +1566,7 @@ mod tests {
             buffered.push(task_update(11, SID, "job", "async_task_state_update", "state", "stopped"));
         }
         let buffered_len = buffered.len();
-        let shim = tokio::spawn(buffered_live_shim(listener, [], buffered, None));
+        let shim = tokio::spawn(buffered_live_shim(listener, [], [buffered], None));
         let Attached { acp, mut inbox, .. } = attach(&kept, None, "thread").await.unwrap();
         tokio::time::timeout(Duration::from_secs(5), acp.request("test/barrier", json!({}))).await.unwrap().unwrap();
         assert!(!acp.replaying(&inbox), "the live input follows ReplayEnd");
@@ -1481,10 +1632,15 @@ mod tests {
     }
 
     #[cfg(unix)]
+    async fn live_barrier(acp: &Acp) {
+        tokio::time::timeout(Duration::from_secs(5), acp.request("test/barrier", json!({}))).await.unwrap().unwrap();
+    }
+
+    #[cfg(unix)]
     async fn buffered_live_shim(
         listener: UnixListener,
         replay: impl IntoIterator<Item = Value>,
-        buffered: Vec<Value>,
+        batches: impl IntoIterator<Item = Vec<Value>>,
         later: Option<tokio::sync::oneshot::Receiver<[Value; 2]>>,
     ) {
         let process =
@@ -1504,17 +1660,19 @@ mod tests {
             write_frame(reader.get_mut(), &frame).await;
         }
         write_frame(reader.get_mut(), &json!({"t": "replay_end"})).await;
-        line.clear();
-        reader.read_line(&mut line).await.unwrap();
-        let request: Value = serde_json::from_str(&line).unwrap();
-        let request: Value = serde_json::from_str(request["line"].as_str().unwrap()).unwrap();
-        assert_eq!(request["method"], "test/barrier");
-        let last = buffered.last().unwrap()["seq"].as_u64().unwrap();
-        for frame in buffered {
-            write_frame(reader.get_mut(), &frame).await;
+        for batch in batches {
+            line.clear();
+            reader.read_line(&mut line).await.unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            let request: Value = serde_json::from_str(request["line"].as_str().unwrap()).unwrap();
+            assert_eq!(request["method"], "test/barrier");
+            let last = batch.last().unwrap()["seq"].as_u64().unwrap();
+            for frame in batch {
+                write_frame(reader.get_mut(), &frame).await;
+            }
+            let answer = json!({"jsonrpc": "2.0", "id": request["id"], "result": {}});
+            write_frame(reader.get_mut(), &json!({"t": "line", "seq": last + 1, "line": answer.to_string()})).await;
         }
-        let answer = json!({"jsonrpc": "2.0", "id": request["id"], "result": {}});
-        write_frame(reader.get_mut(), &json!({"t": "line", "seq": last + 1, "line": answer.to_string()})).await;
         if let Some(later) = later {
             for frame in later.await.unwrap() {
                 write_frame(reader.get_mut(), &frame).await;

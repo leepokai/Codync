@@ -126,9 +126,11 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   but the dispatcher cannot assign the next task to that thread until replay is over. The actor doesn't release the
   link or start another prompt during replay. When idle at the boundary, it applies up to 64 live frames before
   entering the event loop. If that batch leaves a backlog, the handoff takes a snapshot of the frames still
-  buffered on the same link and processes them one at a time alongside commands and timer ticks. It can take up
-  to 64 additional frames in total, including replies that arrive while it saves the last frame. The allowance
-  does not refill: once catch-up ends, dispatch can resume and unread frames return to normal live handling.
+  buffered on the same link and processes them one at a time alongside commands and timer ticks. Ordinary updates
+  alone get at most 64 additional frames. At the boundary, the actor also keeps the hold through the latest
+  automatic reply start already in that shim's inbox, reading the prefix in order, one frame per actor iteration.
+  Ordinary updates don't refill the allowance. Once catch-up ends, dispatch can resume and unread frames return
+  to normal live handling.
   The actor saves each completed live reply before handling the next start. A later reply can supply the task's
   report. A reply still running keeps the link and the user's message waits behind it.
 - If the actor shuts down during the live handoff, it clears the dispatch hold without running another scheduling

@@ -390,7 +390,9 @@ impl Acp {
                     let mut lines = BufReader::new(stdout).lines();
                     let mut calls = calls::Calls::default();
                     while let Ok(Some(line)) = lines.next_line().await {
-                        dispatch(&line, &mut calls, &tx, &pending, &requests_writer);
+                        if let Some(incoming) = dispatch(&line, &mut calls, &pending, &requests_writer) {
+                            let _ = tx.send(incoming);
+                        }
                     }
                 };
                 // Once the agent exited by itself, what it wrote last is read for a moment, not until stdout closes: a
@@ -557,18 +559,16 @@ pub struct Attached {
     pub answer: Option<Answer>,
 }
 
-/// Hands one line the agent wrote to whoever waits for it: a response to its request's waiter, anything else to
-/// `inbox`. Whether it went to `inbox`.
+/// Hands a response to its request's waiter and returns other messages for the inbox.
 fn dispatch(
     line: &str,
     calls: &mut calls::Calls,
-    inbox: &mpsc::UnboundedSender<Incoming>,
     pending: &Pending,
     requests_writer: &Weak<Writer>,
-) -> bool {
+) -> Option<Incoming> {
     let Ok(mut msg) = serde_json::from_str::<Value>(line) else {
         tracing::debug!(target: "agent", stdout = %line, "ignoring non-JSON output");
-        return false;
+        return None;
     };
     let method = msg["method"].as_str().map(str::to_owned);
     match (method, msg.get("id").cloned()) {
@@ -577,13 +577,13 @@ fn dispatch(
                 calls.permission(&mut msg["params"]);
             }
             let request = Request::new(id, method, msg["params"].clone(), requests_writer.clone());
-            inbox.send(Incoming::Request(request)).is_ok()
+            Some(Incoming::Request(request))
         }
         (Some(method), _) if method == "session/update" => {
             calls.update(&mut msg["params"]);
-            inbox.send(Incoming::Update(Update::parse(&msg["params"]))).is_ok()
+            Some(Incoming::Update(Update::parse(&msg["params"])))
         }
-        (Some(method), _) => inbox.send(Incoming::Notification { method, params: msg["params"].clone() }).is_ok(),
+        (Some(method), _) => Some(Incoming::Notification { method, params: msg["params"].clone() }),
         (None, Some(id)) => {
             if let Some(id) = id.as_i64()
                 && let Some(waiter) = pending.locked().remove(&id)
@@ -594,9 +594,9 @@ fn dispatch(
                 };
                 let _ = waiter.send(res);
             }
-            false
+            None
         }
-        _ => false,
+        _ => None,
     }
 }
 

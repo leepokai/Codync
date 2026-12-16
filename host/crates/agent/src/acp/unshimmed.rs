@@ -38,6 +38,10 @@ impl Acp {
         false
     }
 
+    pub fn queued_turn_start_prefix(&self, _inbox: &mpsc::UnboundedReceiver<Incoming>) -> usize {
+        0
+    }
+
     pub async fn detach(
         &self,
         _inbox: &mut mpsc::UnboundedReceiver<Incoming>,

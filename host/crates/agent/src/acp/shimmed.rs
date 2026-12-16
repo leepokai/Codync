@@ -3,6 +3,7 @@
 
 use super::{Acp, Answer, Attached, Incoming, Owner, Pending, STARTED, Sink, Writer, calls, dispatch, exit};
 use crate::LockExt;
+use crate::events::{Event, TaskChange, TaskKind, Update};
 use crate::shim::{ANSWER, FromShim, ToShim, VERSION, frame, stop_grace};
 use anyhow::{Context, Result};
 use std::collections::VecDeque;
@@ -63,18 +64,30 @@ struct Numbers {
     queued: VecDeque<Option<u64>>,
     /// Inbox messages queued since `ReplayEnd` or the last `Hello` of a legacy shim.
     live: usize,
+    /// Inbox messages queued after the most recent automatic turn start, even if it has been read.
+    after_turn_start: Option<usize>,
 }
 
 impl Numbers {
-    fn read(&mut self, seq: u64, queued: bool) {
+    fn read(&mut self, seq: u64, incoming: Option<Incoming>, inbox: &mpsc::UnboundedSender<Incoming>) {
         self.last = self.last.max(seq);
-        if queued {
-            self.live = self.live.saturating_add(1);
-            self.queued.push_back((seq > 0).then_some(seq));
-            if self.queued.len() > NUMBERED {
-                self.queued.pop_front();
-            }
+        let Some(incoming) = incoming else { return };
+        let starts_turn = matches!(&incoming, Incoming::Update(Update { event: Event::Task(task), .. })
+            if matches!(task.change, TaskChange::Started { kind: TaskKind::Turn, .. }));
+        if inbox.send(incoming).is_err() {
+            return;
         }
+        self.after_turn_start =
+            if starts_turn { Some(0) } else { self.after_turn_start.map(|after| after.saturating_add(1)) };
+        self.live = self.live.saturating_add(1);
+        self.queued.push_back((seq > 0).then_some(seq));
+        if self.queued.len() > NUMBERED {
+            self.queued.pop_front();
+        }
+    }
+
+    fn turn_start_prefix(&self, unread: usize) -> usize {
+        self.after_turn_start.map_or(0, |after| unread.saturating_sub(after))
     }
 
     fn replaying(&self, unread: usize) -> bool {
@@ -240,6 +253,12 @@ impl Acp {
         link.numbers.locked().replaying(inbox.len())
     }
 
+    /// How many FIFO messages to read from this shim's inbox to reach its latest unread automatic turn start.
+    pub fn queued_turn_start_prefix(&self, inbox: &mpsc::UnboundedReceiver<Incoming>) -> usize {
+        let Owner::Shim(link) = &self.owner else { return 0 };
+        link.numbers.locked().turn_start_prefix(inbox.len())
+    }
+
     /// The socket of the shim that holds it, if one does.
     pub fn socket(&self) -> Option<&Path> {
         match &self.owner {
@@ -319,8 +338,8 @@ fn read_shim(
                     if legacy_repeated && (seq == 0 || seq <= numbers.last) {
                         continue;
                     }
-                    let queued = dispatch(&line, &mut calls, &inbox, &pending, &writer);
-                    numbers.read(seq, queued);
+                    let incoming = dispatch(&line, &mut calls, &pending, &writer);
+                    numbers.read(seq, incoming, &inbox);
                 }
                 Ok(FromShim::Stderr { line }) => {
                     tracing::debug!(target: "agent", stderr = %line);
@@ -349,7 +368,7 @@ fn read_shim(
         let stderr_tail = tail.iter().cloned().collect::<Vec<_>>().join("\n");
         {
             let mut numbers = numbers.locked();
-            numbers.read(0, inbox.send(Incoming::Closed { stderr_tail }).is_ok());
+            numbers.read(0, Some(Incoming::Closed { stderr_tail }), &inbox);
             if received_close && let Some(replay) = replayed.take_if(|replay| replay.legacy) {
                 numbers.live = 0;
                 let _ = replay.ready.send(());
@@ -361,16 +380,22 @@ fn read_shim(
 
 #[cfg(test)]
 mod tests {
-    use super::Numbers;
+    use super::{Incoming, Numbers, Update, mpsc};
+    use serde_json::json;
+
+    fn notification() -> Incoming {
+        Incoming::Notification { method: "notice".into(), params: json!({}) }
+    }
 
     #[test]
     fn the_last_line_handled_is_the_one_before_the_first_unread_message() {
+        let (tx, _rx) = mpsc::unbounded_channel();
         let mut numbers = Numbers::default();
-        numbers.read(1, true);
+        numbers.read(1, Some(notification()), &tx);
         // A response: it reached its waiter, not the inbox.
-        numbers.read(2, false);
-        numbers.read(3, true);
-        numbers.read(4, true);
+        numbers.read(2, None, &tx);
+        numbers.read(3, Some(notification()), &tx);
+        numbers.read(4, Some(notification()), &tx);
         assert_eq!(numbers.handled(0), 4);
         assert_eq!(numbers.handled(1), 3);
         assert_eq!(numbers.handled(2), 2);
@@ -379,34 +404,73 @@ mod tests {
 
     #[test]
     fn an_app_that_attaches_starts_from_what_the_one_before_it_handled() {
+        let (tx, _rx) = mpsc::unbounded_channel();
         let mut numbers = Numbers { last: 57, acked: 57, ..Numbers::default() };
         // The agent's request the last app never answered, sent again: it reads no further.
-        numbers.read(0, true);
+        numbers.read(0, Some(notification()), &tx);
         assert_eq!(numbers.handled(1), 57);
         assert_eq!(numbers.handled(0), 57);
         assert_eq!(numbers.advanced(0), None, "the shim knows that much already");
-        numbers.read(58, true);
+        numbers.read(58, Some(notification()), &tx);
         assert_eq!(numbers.advanced(0), Some(58));
     }
 
     #[test]
     fn a_request_sent_again_doesnt_hold_back_what_was_handled() {
+        let (tx, _rx) = mpsc::unbounded_channel();
         let mut numbers = Numbers::default();
-        numbers.read(0, true);
-        numbers.read(5, true);
+        numbers.read(0, Some(notification()), &tx);
+        numbers.read(5, Some(notification()), &tx);
         assert_eq!(numbers.handled(2), 4);
-        numbers.read(6, false);
+        numbers.read(6, None, &tx);
         assert_eq!(numbers.handled(1), 4);
         assert_eq!(numbers.handled(0), 6);
     }
 
     #[test]
     fn live_messages_do_not_hold_the_replay_boundary() {
+        let (tx, _rx) = mpsc::unbounded_channel();
         let mut numbers = Numbers::default();
-        numbers.read(4, true);
+        numbers.read(4, Some(notification()), &tx);
         numbers.live = 0;
-        numbers.read(5, true);
+        numbers.read(5, Some(notification()), &tx);
         assert!(numbers.replaying(2), "the replayed update is still unread");
         assert!(!numbers.replaying(1), "only a live update is unread");
+    }
+
+    #[test]
+    fn the_latest_turn_start_is_counted_by_inbox_position_without_changing_ack_or_replay() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut numbers = Numbers { last: 3, acked: 3, ..Numbers::default() };
+        let task = |event, id| {
+            Some(Incoming::Update(Update::parse(&json!({
+                "sessionId": "session", "update": {"sessionUpdate": event, "asyncTaskId": id, "taskType": "turn"},
+            }))))
+        };
+        numbers.read(4, task("async_task_spawned", "replayed"), &tx);
+        numbers.read(5, None, &tx);
+        numbers.read(0, Some(notification()), &tx);
+        numbers.live = 0;
+        numbers.read(6, task("async_task_spawned", "live"), &tx);
+        numbers.read(7, None, &tx);
+        numbers.read(8, task("async_task_progress", "live"), &tx);
+        numbers.read(0, Some(Incoming::Closed { stderr_tail: String::new() }), &tx);
+        assert_eq!(numbers.turn_start_prefix(rx.len()), 3);
+        assert!(numbers.replaying(rx.len()));
+        assert_eq!(numbers.advanced(rx.len()), None);
+        rx.try_recv().unwrap();
+        assert_eq!(numbers.turn_start_prefix(rx.len()), 2);
+        assert_eq!(numbers.advanced(rx.len()), Some(5));
+        rx.try_recv().unwrap();
+        assert!(!numbers.replaying(rx.len()));
+        assert_eq!(numbers.turn_start_prefix(rx.len()), 1);
+        rx.close();
+        numbers.read(9, task("async_task_spawned", "not queued"), &tx);
+        assert_eq!(numbers.turn_start_prefix(rx.len()), 1);
+        rx.try_recv().unwrap();
+        assert_eq!(numbers.turn_start_prefix(rx.len()), 0);
+        assert_eq!(numbers.advanced(rx.len()), Some(7));
+        rx.try_recv().unwrap();
+        assert_eq!(numbers.advanced(rx.len()), Some(9));
     }
 }

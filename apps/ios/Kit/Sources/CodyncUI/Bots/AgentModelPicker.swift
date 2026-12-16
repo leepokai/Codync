@@ -28,12 +28,17 @@ struct AgentModelPicker: View {
     var compaction: Binding<CompactionThreshold>?
     /// Starts open on its choices (a fallback just added).
     var expanded = false
+    /// Logins listed but not to be picked now: their model list hasn't come, and their default model runs elsewhere.
+    var unavailable: Set<AgentLogin> = []
+    /// Models not to be picked ("" the agent's default): the chain's other steps run them on this login.
+    var taken: Set<String> = []
     private enum Stage { case closed, agents, models, settings }
     /// A row of the agent or model list.
     private struct Choice: Identifiable {
         let id: String
         let name: String
         let on: Bool
+        var note: String?
         let pick: () -> Void
     }
     @State private var stage = Stage.closed
@@ -181,14 +186,15 @@ struct AgentModelPicker: View {
                             HStack {
                                 Text(choice.name).lineLimit(2)
                                 Spacer(minLength: 0)
+                                if let note = choice.note { Text(L10n.tr(note)).font(.caption).foregroundStyle(Palette.secondary) }
                                 if choice.on {
                                     Image(systemName: "checkmark").font(.caption)
                                 }
                             }
-                            .foregroundStyle(Palette.text)
+                            .foregroundStyle(choice.note == nil ? Palette.text : Palette.secondary)
                             .padding(.vertical, 9).padding(.horizontal, 6)
                             .contentShape(Rectangle())
-                        }.buttonStyle(.plain).scrollEdgeBlur()
+                        }.buttonStyle(.plain).disabled(choice.note != nil).scrollEdgeBlur()
                     }
                     if found.isEmpty { Text(L10n.tr("No results")).font(.caption).foregroundStyle(Palette.secondary) }
                 }
@@ -203,7 +209,8 @@ struct AgentModelPicker: View {
 
     private var agentChoices: [Choice] {
         agents.map { seat in
-            Choice(id: "\(seat.login.backend)/\(seat.login.loginProfile ?? "")", name: seat.name, on: seat.login == current) {
+            Choice(id: "\(seat.login.backend)/\(seat.login.loginProfile ?? "")", name: seat.name, on: seat.login == current,
+                   note: unavailable.contains(seat.login) ? "Model list not loaded" : nil) {
                 if seat.login != current { onAgentChange?(seat.login) }
                 open(.models)
             }
@@ -218,7 +225,8 @@ struct AgentModelPicker: View {
 
     private var modelChoiceRows: [Choice] {
         modelChoices.map { id, name in
-            Choice(id: id, name: L10n.tr(name), on: id == value.wrappedValue) { value.wrappedValue = id; open(.settings) }
+            Choice(id: id, name: L10n.tr(name), on: id == value.wrappedValue,
+                   note: id != value.wrappedValue && taken.contains(id) ? "Already in this list" : nil) { value.wrappedValue = id; open(.settings) }
         }
     }
 

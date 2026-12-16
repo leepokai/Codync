@@ -145,7 +145,10 @@
 .model-picker-row > .truncate {
   flex: 0 1 auto;
 }
-.model-picker-row:not([aria-disabled]):hover,
+.model-picker-row:disabled {
+  opacity: 0.45;
+}
+.model-picker-row:not([aria-disabled], :disabled):hover,
 .model-picker-row[aria-expanded='true'] {
   background: var(--field);
 }

@@ -5,7 +5,7 @@
 //! else on its next turn: the user asked for it.
 
 use crate::agent::bot::Cmd;
-use crate::agent::fallback::{self, MAX_FALLBACKS};
+use crate::agent::fallback;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Fallback};
 use anyhow::{Result, bail};
@@ -64,7 +64,7 @@ fn head_command(cfg: &BotConfig, pick: &Pick) -> Option<String> {
 }
 
 /// `cfg`'s fallbacks once `pick` is its own agent: the agent it ran on before first (unless it is the pick's login),
-/// then the rest, without the pick's login, at most [`MAX_FALLBACKS`].
+/// then the rest, without the pick's login: nothing the user set up is dropped.
 fn with_own_behind(cfg: &BotConfig, pick: &Pick) -> Vec<Fallback> {
     let head = BotConfig {
         backend: pick.backend.clone(),
@@ -73,9 +73,7 @@ fn with_own_behind(cfg: &BotConfig, pick: &Pick) -> Vec<Fallback> {
         command: head_command(cfg, pick),
         ..cfg.clone()
     };
-    let mut steps = fallback::chain::behind(&head, cfg);
-    steps.truncate(MAX_FALLBACKS);
-    steps
+    fallback::chain::behind(&head, cfg)
 }
 
 #[cfg(test)]
@@ -106,7 +104,7 @@ mod tests {
         assert_eq!(steps[0].model.as_deref(), Some("opus"));
         // Another model of its own login: the chain stays as it is.
         assert_eq!(logins(with_own_behind(&bot(), &pick("claude", None, "sonnet"))), ["codex", "claude#profile-work"]);
-        // A login the chain doesn't have: the old own first, at most three behind it.
+        // A login the chain doesn't have: the old own first, every step behind it.
         let full = with_own_behind(&bot(), &pick("gemini", None, "g"));
         assert_eq!(logins(full), ["claude", "codex", "claude#profile-work"]);
         // A chain from one model to another on its own login: a pick of one of them keeps the others behind it.

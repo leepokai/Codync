@@ -2,14 +2,14 @@
 //! (`agent::fallback`). A login is an agent on one of its login profiles or (none) on its default one, the bot's own agent
 //! on another login profile included; a login comes again on another model (the host keeps each login and model once).
 //! ←/→ picks a fallback or the "+ add" slot after them; space adds the next step on the slot (the bot's own agent on a
-//! login the chain doesn't have first, suggested: the same session carries on) and cycles a fallback's model; `a` gives a
-//! fallback the next agent; `c` its agent's next login; `[`/`]` move it; `x` removes it. `A` on a failure notice that
-//! offers a fallback opens the field.
+//! login the chain doesn't have first, suggested: the same session carries on; then a login the chain has, on a model it
+//! doesn't run yet) and cycles a fallback's model, past the ones other steps run on its login; `a` gives a fallback the
+//! next agent; `c` its agent's next login; `[`/`]` move it; `x` removes it. There is no limit on how many. `A` on a
+//! failure notice that offers a fallback opens the field.
 
 use crossterm::event::{KeyCode, KeyEvent};
 
 use super::{App, Bot, Entry, FIELDS, Field, Form, Overlay, Scope, cycle};
-use crate::agent::fallback::MAX_FALLBACKS;
 use crate::store::Fallback;
 
 impl App {
@@ -31,8 +31,12 @@ impl App {
     /// A key on the Fallbacks field (or Thread settings' Threads' fallbacks); whether it was one of the field's.
     pub(super) fn fallback_key(&mut self, f: &mut Form, k: KeyEvent) -> bool {
         let len = chain(f).len();
-        let slots = len + usize::from(len < MAX_FALLBACKS);
-        let at = f.sub.min(slots.saturating_sub(1));
+        // The models of the chain's logins tell which are left to add.
+        for step in steps_but(f, None) {
+            self.want_models(&step.backend, step.login_profile.as_deref());
+        }
+        let slots = len + 1;
+        let at = f.sub.min(len);
         match k.code {
             KeyCode::Left | KeyCode::Right => {
                 f.sub = cycle(at, if k.code == KeyCode::Left { -1 } else { 1 }, slots.max(1));
@@ -43,28 +47,54 @@ impl App {
                     chain_mut(f).push(step);
                 }
             }
-            KeyCode::Char(' ') => self.cycle_step_model(&mut chain_mut(f)[at]),
+            KeyCode::Char(' ') => {
+                let taken = steps_but(f, Some(at));
+                let mut step = chain(f)[at].clone();
+                // The next model no other step runs on this login.
+                for _ in 0..self
+                    .models_for(&step.backend, step.login_profile.as_deref())
+                    .map_or(1, |m| m.as_ref().map_or(1, |l| l.len() + 1))
+                {
+                    self.cycle_step_model(&mut step);
+                    if !taken.iter().any(|t| same_step(t, &step)) {
+                        chain_mut(f)[at] = step;
+                        break;
+                    }
+                }
+            }
             KeyCode::Char('a') if at < len => {
                 // The agents after this step's, around to the ones before it.
                 let own = chain(f)[at].backend.clone();
                 let mut agents = self.step_agents();
                 let i = agents.iter().position(|a| *a == own);
                 agents.rotate_left(i.map_or(0, |i| i + 1));
-                let other = agents.into_iter().find(|a| *a != own);
-                if let Some(step) = other.map(|a| self.free_step(f, a)) {
+                let other = agents.into_iter().filter(|a| *a != own).find_map(|a| self.free_step(f, &a, Some(at)));
+                if let Some(step) = other {
                     self.want_models(&step.backend, step.login_profile.as_deref());
                     chain_mut(f)[at] = step;
                 }
             }
             KeyCode::Char('c') if at < len => {
-                // Its agent's next login: one the chain has comes again on another model.
-                let step = &chain(f)[at];
+                // Its agent's next login with a model left: its own model there, else one no other step runs on it.
+                let step = chain(f)[at].clone();
                 let logins = self.logins(&step.backend);
                 let i = logins.iter().position(|l| *l == step.login_profile).unwrap_or(0);
-                chain_mut(f)[at].login_profile.clone_from(&logins[cycle(i, 1, logins.len())]);
-                let backend = chain(f)[at].backend.clone();
-                let login_profile = chain(f)[at].login_profile.clone();
-                self.want_models(&backend, login_profile.as_deref());
+                let taken = steps_but(f, Some(at));
+                let next = (1..logins.len()).find_map(|d| {
+                    let login_profile = logins[cycle(i, d.cast_signed(), logins.len())].clone();
+                    let moved = Fallback { login_profile: login_profile.clone(), ..step.clone() };
+                    if taken.iter().any(|t| same_step(t, &moved)) {
+                        // Without the model's settings, which belonged to the one it left.
+                        self.free_on(&taken, &step.backend, login_profile.as_deref())
+                            .map(|free| Fallback { command: moved.command.clone(), ..free })
+                    } else {
+                        Some(moved)
+                    }
+                });
+                if let Some(next) = next {
+                    self.want_models(&next.backend, next.login_profile.as_deref());
+                    chain_mut(f)[at] = next;
+                }
             }
             KeyCode::Char('[') if at > 0 && at < len => {
                 chain_mut(f).swap(at, at - 1);
@@ -149,17 +179,18 @@ impl App {
         self.want_scoped_modes(&f.bot_id, &head.backend, head.login_profile.as_deref());
     }
 
-    /// The step "+ add" adds, on the agent's default model: the chain's own agent on a login the chain doesn't have
-    /// first, which resumes the same session with nothing lost, then the next agent with such a login, else the chain's
-    /// own agent again (space then picks another model on it).
+    /// The step "+ add" adds: the chain's own agent on a login the chain doesn't have first, which resumes the same session
+    /// with nothing lost, then the next agent with such a login, then a login the chain has on a model it doesn't run
+    /// yet (the chain's own agent first). None while every login runs all its models, or their lists haven't come.
     fn next_step(&self, f: &Form) -> Option<Fallback> {
         let own = head(f).0;
         let mut agents = self.step_agents();
         agents.sort_by_key(|a| a != own);
         let unused = agents.iter().find_map(|a| self.unused_logins(f, a).into_iter().next().map(|l| (a.clone(), l)));
-        let (backend, login_profile) =
-            unused.or_else(|| Some((agents.first()?.clone(), head(f).1.map(str::to_owned))))?;
-        Some(Fallback { backend, login_profile, ..Fallback::default() })
+        if let Some((backend, login_profile)) = unused {
+            return Some(Fallback { backend, login_profile, ..Fallback::default() });
+        }
+        agents.iter().find_map(|a| self.free_step(f, a, None))
     }
 
     /// What "+ add" on the focused chain suggests: the chain's own agent on another of its logins ("suggested · same
@@ -193,10 +224,31 @@ impl App {
         self.logins(backend).into_iter().filter(|l| !taken(l)).collect()
     }
 
-    /// A step on agent `backend`, on its default model: on its first login the chain doesn't have, else its first.
-    fn free_step(&self, f: &Form, backend: String) -> Fallback {
-        let login_profile = self.unused_logins(f, &backend).into_iter().next().unwrap_or_default();
-        Fallback { backend, login_profile, ..Fallback::default() }
+    /// A step on agent `backend` for the chain but step `but`: on its first login the chain doesn't have (its default
+    /// model), else on a login with a model no step runs yet. None while there is none, or its lists haven't come.
+    fn free_step(&self, f: &Form, backend: &str, but: Option<usize>) -> Option<Fallback> {
+        let taken = steps_but(f, but);
+        self.logins(backend)
+            .into_iter()
+            .find_map(|login_profile| self.free_on(&taken, backend, login_profile.as_deref()))
+    }
+
+    /// A step on `backend`'s login `login_profile` no step of `taken` is: the agent's default on a login `taken` doesn't
+    /// have, else its first listed model `taken` doesn't run yet, the default last. None when it runs them all, or the
+    /// list hasn't come.
+    fn free_on(&self, taken: &[Fallback], backend: &str, login_profile: Option<&str>) -> Option<Fallback> {
+        let on = |model: Option<String>| Fallback {
+            backend: backend.to_owned(),
+            login_profile: login_profile.map(str::to_owned),
+            model,
+            ..Fallback::default()
+        };
+        if !taken.iter().any(|t| t.backend == backend && t.login_profile.as_deref() == login_profile) {
+            return Some(on(None));
+        }
+        let listed = self.models_for(backend, login_profile).and_then(Option::as_ref).into_iter().flatten();
+        let models = listed.filter(|m| !m.name.to_lowercase().starts_with("default")).map(|m| Some(m.id.clone()));
+        models.chain([None]).map(on).find(|step| !taken.iter().any(|t| same_step(t, step)))
     }
 }
 
@@ -212,6 +264,25 @@ fn chain(f: &Form) -> &[Fallback] {
 
 fn chain_mut(f: &mut Form) -> &mut Vec<Fallback> {
     if threads(f) { &mut f.thread_fallbacks } else { &mut f.fallbacks }
+}
+
+/// The focused chain's steps but fallback `but`'s, its first agent's included (on its model).
+fn steps_but(f: &Form, but: Option<usize>) -> Vec<Fallback> {
+    let model = f.model.text.trim();
+    let first = f.thread_agent.clone().filter(|_| threads(f)).unwrap_or_else(|| Fallback {
+        backend: f.backend.clone(),
+        login_profile: f.login_profile.clone(),
+        model: (!model.is_empty()).then(|| model.to_owned()),
+        ..Fallback::default()
+    });
+    let rest = chain(f).iter().enumerate().filter(|(i, _)| Some(*i) != but).map(|(_, x)| x.clone());
+    std::iter::once(first).chain(rest).collect()
+}
+
+/// Whether two steps are one: the same login on the same model (the host's `step_key`; none, empty and `default` alike).
+fn same_step(a: &Fallback, b: &Fallback) -> bool {
+    let model = |f: &Fallback| f.model.clone().filter(|m| !m.is_empty() && m != "default");
+    a.backend == b.backend && a.login_profile == b.login_profile && model(a) == model(b)
 }
 
 /// The agent and login that chain starts at: the bot's own, or its threads'.
@@ -296,7 +367,7 @@ mod tests {
             json!({"id": "claude", "name": "Claude Code", "available": true, "installed": true, "loginProfiles": login_profiles}),
             json!({"id": "codex", "name": "Codex", "available": true, "installed": true}),
         ];
-        let bot = json!({"id": "b", "name": "Lead", "backend": "claude", "loginProfile": "a1",
+        let bot = json!({"id": "b", "name": "Lead", "backend": "claude", "loginProfile": "a1", "model": "opus",
             "agentStep": {"agent": "claude", "loginProfile": "a2", "step": 2},
             "resting": [{"agent": "claude", "loginProfile": "a1", "until": i64::MAX, "reason": "usageLimit"}]});
         app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
@@ -326,7 +397,38 @@ mod tests {
         assert_eq!(steps(&f), [claude(None), claude(Some("a2")), codex.clone()], "logins the chain doesn't have first");
         f.sub = 0;
         app.fallback_key(&mut f, key('a'));
-        assert_eq!(steps(&f)[0], codex.clone(), "another agent, on its first login: space picks another model there");
+        assert_eq!(steps(&f)[0], claude(None), "Codex runs its only login's default already, its list not in: none");
+        let listed = |ids: &[&str]| {
+            let model = |id: &str| super::super::AgentModel {
+                id: id.into(),
+                name: id.into(),
+                options: Vec::new(),
+                options_error: None,
+            };
+            Some(ids.iter().map(|id| model(id)).collect())
+        };
+        app.models.insert(("codex".into(), None), listed(&["o3"]));
+        app.fallback_key(&mut f, key('a'));
+        let on = |f: &Form| (f.fallbacks[0].backend.clone(), f.fallbacks[0].model.clone());
+        let on_last = |f: &Form| f.fallbacks.last().map(|x| (x.backend.clone(), x.model.clone())).expect("a step");
+        assert_eq!(on(&f), ("codex".into(), Some("o3".into())), "then a model its login doesn't run yet");
+        // Space cycles its models past the ones other steps run on its login, and "+ add" takes the next one left.
+        f.fallbacks[2].model = Some("o3".into());
+        f.fallbacks[0].model = None;
+        app.fallback_key(&mut f, key(' '));
+        assert_eq!(on(&f).1, None, "o3 runs in step 3: around to the default, the one free");
+        f.sub = 3;
+        app.fallback_key(&mut f, key(' '));
+        assert_eq!(steps(&f).len(), 4, "no limit on how many");
+        assert_eq!(steps(&f)[3], claude(None), "a login the chain doesn't have first");
+        // Every login used: the next is one that has a model left (Claude Code's on a1 runs only opus, in the head).
+        app.models.insert(("codex".into(), None), listed(&["o3", "o4"]));
+        f.sub = 4;
+        app.fallback_key(&mut f, key(' '));
+        assert_eq!(steps(&f)[4], claude(Some("a1")), "the head's login, on the agent's default");
+        f.sub = 5;
+        app.fallback_key(&mut f, key(' '));
+        assert_eq!(on_last(&f), ("codex".into(), Some("o4".into())), "then Codex on the model it doesn't run yet");
         f.fallbacks.truncate(1);
         f.fallbacks[0] = Fallback { backend: "claude".into(), login_profile: Some("a1".into()), ..Fallback::default() };
         let cfg = |f: &Form| {

@@ -43,7 +43,7 @@ export interface PickerStatus {
  * approved (right). Another model starts without settings.
  * `trigger`: a quiet chip in a message box's row, or a full-width row in a settings card.
  */
-export function ModelPicker({ backend, model, models, set, fast, seats, modes, readOnly = false, compaction, locked = null, status, trigger = 'chip', startOpen = false, children }: {
+export function ModelPicker({ backend, model, models, set, fast, seats, modes, readOnly = false, compaction, locked = null, status, trigger = 'chip', startOpen = false, taken = [], children }: {
   backend: string
   model: ModelPick
   models: AgentModelsState
@@ -66,6 +66,8 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   trigger?: 'chip' | 'row'
   /** Opens on mount (a fallback just added). */
   startOpen?: boolean
+  /** Models that can't be picked here ('' the agent's default): the chain's other steps run them on this login. */
+  taken?: string[]
   /** Under the model's settings: notes and fields of the place it's in (a custom command, why it rests). */
   children?: ReactNode
 }) {
@@ -93,7 +95,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
     const others = Object.fromEntries(Object.entries(model.options).filter(([key]) => key !== o.id))
     set({ id: model.id, options: level === undefined ? others : { ...others, [o.id]: level } })
   }
-  const choose = (id: string) => (id === value ? undefined : set({ id: id || null, options: {} }))
+  const choose = (id: string) => (id === value || taken.includes(id) ? undefined : set({ id: id || null, options: {} }))
   const close = () => {
     setOpen(false)
     setQuery('')
@@ -102,7 +104,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   const found = options.filter((o) => o.label.toLowerCase().includes(typed.toLowerCase()))
   // An agent that lists no models of its own runs one named by its ID: what is typed is offered as one.
   const listed = (models.catalog?.models.length ?? 0) > 0
-  const custom = typed && !options.some((o) => o.id === typed || o.label === typed) ? typed : null
+  const custom = typed && !taken.includes(typed) && !options.some((o) => o.id === typed || o.label === typed) ? typed : null
   const jump = (e: KeyboardEvent) => {
     const at = (e.metaKey || e.ctrlKey) && /^[1-9]$/.test(e.key) ? found[Number(e.key) - 1] : undefined
     if (!at) return
@@ -156,7 +158,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
         <div className="model-picker-columns" onKeyDown={jump}>
           <div className="model-picker-rail" role="toolbar" aria-label={tr('Agent')}>
             {seats.map((s) => (
-              <button key={s.key} className={`model-picker-agent${s.note ? ' resting' : ''}`} title={s.note ? `${s.name} · ${s.note}` : s.name} aria-label={s.name} aria-pressed={s.on} onClick={() => (s.on ? undefined : s.pick())}>
+              <button key={s.key} className={`model-picker-agent${s.note ? ' resting' : ''}`} title={s.note ? `${s.name} · ${s.note}` : s.name} aria-label={s.name} aria-pressed={s.on} disabled={s.disabled} onClick={() => (s.on ? undefined : s.pick())}>
                 <AgentIcon registry={store.agentRegistry(s.backend)} size={18} />
                 {s.badge ? <span className="model-picker-badge">{s.badge}</span> : null}
               </button>
@@ -182,7 +184,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
             </label>
             <div className="model-picker-list" role="listbox" aria-label={tr('Model')}>
               {found.map((o, i) => (
-                <button key={o.id} role="option" aria-selected={o.id === value} className="model-picker-row" onClick={() => choose(o.id)}>
+                <button key={o.id} role="option" aria-selected={o.id === value} className="model-picker-row" disabled={taken.includes(o.id)} title={taken.includes(o.id) ? tr('Already in this list') : undefined} onClick={() => choose(o.id)}>
                   <AgentIcon registry={store.agentRegistry(backend)} size={14} />
                   <Text size="callout" tone="text" truncate>{o.label}</Text>
                   {o.id === value ? check : null}

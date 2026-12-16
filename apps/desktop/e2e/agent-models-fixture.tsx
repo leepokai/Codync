@@ -61,6 +61,26 @@ const BACKENDS: Backend[] = [
   },
 ]
 
+/** The bot the panel edits: `setup` over the defaults. */
+function botOf(setup: Record<string, unknown>) {
+  return normalizeBot({
+    id: 'bot-1',
+    name: 'Model Refresh Bot',
+    backend: 'antigravity',
+    loginProfile: null,
+    fallbacks: [
+      { backend: 'antigravity', loginProfile: 'pro-7', model: null, modelOptions: {} },
+    ],
+    ...setup,
+    selfFallbacks: true,
+    threadFallbacks: null,
+    maxThreads: null,
+    threadWorktrees: null,
+    compaction: null,
+    manageTeam: null,
+  })
+}
+
 class FakeStore extends Observable {
   readonly computer = { id: 'e2e-computer', name: 'E2E PC' }
   readonly connection = { kind: 'online' as const }
@@ -69,26 +89,11 @@ class FakeStore extends Observable {
   readonly screen = null
   readonly calls: RecordedCall[] = []
   private readonly modelLists = new Map<string, AgentModels>()
-  readonly bots = new Map([
-    [
-      'bot-1',
-      normalizeBot({
-        id: 'bot-1',
-        name: 'Model Refresh Bot',
-        backend: 'antigravity',
-        loginProfile: null,
-        fallbacks: [
-          { backend: 'antigravity', loginProfile: 'pro-7', model: null, modelOptions: {} },
-        ],
-        selfFallbacks: true,
-        threadFallbacks: null,
-        maxThreads: null,
-        threadWorktrees: null,
-        compaction: null,
-        manageTeam: null,
-      }),
-    ],
-  ])
+  readonly bots: Map<string, ReturnType<typeof normalizeBot>>
+  constructor(setup: Record<string, unknown> = {}) {
+    super()
+    this.bots = new Map([['bot-1', botOf(setup)]])
+  }
   readonly hello = { backends: BACKENDS, home: '' }
 
   readonly client = {
@@ -141,8 +146,9 @@ class FakeApp extends Observable {
   readonly host = { dev: true }
 }
 
-export function mount() {
-  const store = new FakeStore()
+/** `setup`: what the bot has instead of the defaults above (its login, model, fallbacks). */
+export function mount(setup: Record<string, unknown> = {}) {
+  const store = new FakeStore(setup)
   const unmount = mountOverlay(
     'e2e-agent-models',
     <AppContext.Provider value={new FakeApp() as unknown as AppModel}>
@@ -157,5 +163,7 @@ export function mount() {
     calls: () => store.calls.filter((c) => c.method === 'agentModels').map((c) => c.body),
     /** The model settings the last autosave sent. */
     savedOptions: () => store.saves.at(-1)?.modelOptions ?? null,
+    /** The fallbacks the last autosave sent, as login/model. */
+    savedFallbacks: () => (store.saves.at(-1)?.fallbacks ?? []).map((f) => `${f.loginProfile ?? ''}/${f.model ?? ''}`),
   }
 }

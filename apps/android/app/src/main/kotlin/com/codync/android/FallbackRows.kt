@@ -117,9 +117,10 @@ private fun taken(own: Login, list: List<Fallback>, but: Int): List<Login> = lis
             Box(Modifier.weight(1f))
             val chain = taken(own, list, list.size)
             // Another login of its own agent first (it picks up the same session), then another installed agent, as on the other
-            // apps; its own login again on another model is picked in the new row's agent menu.
+            // apps; its own login again on another model is picked in the new row's agent menu. An agent turned off takes no
+            // new step, as the phones' loginSeats filter it: the bot keeps running the agent it has.
             val free = agentBackends(state)
-            val sameAgent = free.firstOrNull { it.id == own.backend }?.suggestedLogins(own, chain)?.firstOrNull()
+            val sameAgent = free.firstOrNull { it.id == own.backend && it.isEnabled }?.suggestedLogins(own, chain)?.firstOrNull()
             val agent = free.firstOrNull { it.available && it.isEnabled && it.id != own.backend }
                 ?: free.firstOrNull { it.available && it.isEnabled }
             val step = sameAgent?.let { Fallback(it.backend, loginProfile = it.loginProfile) } ?: agent?.stepOn(chain)
@@ -231,8 +232,9 @@ private fun Modifier.holdToDrag(enabled: Boolean, lift: () -> ContextDrag): Modi
         else before?.takeIf { it.backend == backend.id }?.let { backend.stepLogins(it.login) } ?: backend.stepLoginIds
     }
     val rest = bot?.restOf(fallback.login)
-    // The other logins of the chain's first agent, this step's own among them.
-    val suggested = agentBackends(state).firstOrNull { it.id == head.backend }?.suggestedLogins(head, taken).orEmpty() +
+    // The other logins of the chain's first agent, this step's own among them (none for an agent turned off, as the
+    // phones' loginSeats filter it: it takes no new step).
+    val suggested = agentBackends(state).firstOrNull { it.id == head.backend && it.isEnabled }?.suggestedLogins(head, taken).orEmpty() +
         listOfNotNull(fallback.login.takeIf { it.backend == head.backend })
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

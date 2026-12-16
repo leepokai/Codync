@@ -70,9 +70,10 @@ export interface AddChoice { step: Fallback; suggested: boolean }
 /** What the fallback editor's + offers: first the head's agent on its other signed-in logins the chain (`taken`) doesn't
  *  have, each on the head's model; then the head's own login again, on another model (the agent's default, for the user
  *  to pick: a plan that counts each model's usage apart, Opus then Sonnet); then every other installed agent, on its
- *  first login the chain doesn't have. None the chain has already. */
+ *  first login the chain doesn't have. None the chain has already, and nothing on an agent turned off: its own picks
+ *  keep running, but a new step is a new pick (the phones' `loginSeats` filter the same way). */
 export function addChoices(backends: Backend[], head: Step & { modelOptions?: Record<string, string> }, taken: Step[]): AddChoice[] {
-  const own = backends.find((b) => b.id === head.backend)
+  const own = backends.find((b) => b.id === head.backend && agentEnabled(b))
   // The computer's own login of the agent is offered only while it's signed in.
   const logins = own ? freeLogins(own, taken).filter((p) => p !== null || own.signedIn !== false) : []
   const suggested = logins.map((loginProfile) => ({ step: { backend: head.backend, loginProfile, model: head.model ?? null, modelOptions: head.modelOptions ?? {} }, suggested: true }))

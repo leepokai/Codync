@@ -442,10 +442,10 @@
 }
 
 .workflow-add {
-  min-height: 28px;
+  min-height: calc(28px * var(--scale));
   margin-left: 4px;
-  padding: 0 10px;
-  font-size: 13px;
+  padding: 0 calc(10px * var(--scale));
+  font-size: var(--text-callout);
 }
 
 .workflow-add-menu .menu-panel { max-height: min(400px, var(--available-height)); }
@@ -583,7 +583,7 @@
   min-height: 360px;
   height: min(62vh, 640px);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 13px;
+  font-size: var(--text-callout);
   line-height: 1.5;
 }
 

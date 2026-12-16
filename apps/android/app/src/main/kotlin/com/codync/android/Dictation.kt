@@ -29,6 +29,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
+/** An open microphone usually delivers its first sound well within this. */
+internal const val SOUND_LATE_MS = 500L
+
 /** What dictation asks of the computer and the phone (iOS `DictationService`), so a test can stand in for them. */
 internal class DictationService(
     /** The engine picked beside the mic: a provider, or null for on-device speech. */
@@ -38,6 +41,8 @@ internal class DictationService(
     val openMic: () -> MicSource,
     /** The computer's transcript of a recording, on the user's key. */
     val transcribe: suspend (ByteArray, VoiceProvider) -> String,
+    /** The open microphone's first sound took this many ms, [SOUND_LATE_MS] or more. */
+    val soundLate: (Long) -> Unit = { Analytics.capture(AnalyticsEvent.DictationSoundLate(it)) },
 )
 
 /** Dictation through this computer: its keys and transcription, and the phone's microphone. */
@@ -181,7 +186,7 @@ internal class Dictation(private val context: Context, private val scope: Corout
         val microphone = service.openMic()
         val take = Recording(provider, service)
         try {
-            microphone.start({ pcm, heard -> scope.launch { if (asked == generation && recording === take) { take.pcm.write(pcm); level = heard } } }) {
+            microphone.start({ pcm, heard -> scope.launch { if (asked == generation && recording === take) recorded(take, pcm, heard) } }) {
                 scope.launch { if (asked == generation) { failure = "The microphone isn't available."; stop() } }
             }
         } catch (cancelled: CancellationException) { throw cancelled }
@@ -192,6 +197,13 @@ internal class Dictation(private val context: Context, private val scope: Corout
         recording = take
         startedAt = clock()
         listening = true
+    }
+
+    private fun recorded(take: Recording, pcm: ByteArray, heard: Float) {
+        val delay = clock() - startedAt
+        if (take.pcm.size() == 0 && delay >= SOUND_LATE_MS) take.service.soundLate(delay)
+        take.pcm.write(pcm)
+        level = heard
     }
 
     private fun recognized(text: String, final: Boolean, asked: Int) {

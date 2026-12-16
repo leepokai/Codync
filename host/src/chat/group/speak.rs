@@ -261,6 +261,7 @@ pub(super) async fn run(
         }
     };
     let follow_up = what.kind == TurnKind::FollowUp;
+    let access = what.access;
     let since = hub.store.messages_after(lane, 0, 1)?.last().map_or(0, |e| e.seq);
     let answer = ask_member(hub, &group, lane, epoch, &member, what, asked).await;
     if follow_up {
@@ -308,7 +309,7 @@ pub(super) async fn run(
         captured(hub, kind, outcome, fell_back, 0);
         return answer.map(drop);
     };
-    let (named, last) = answer_once(hub, &group, lane, epoch, &member, since, asked).await?;
+    let (named, last) = answer_once(hub, &group, lane, epoch, &member, (since, access), asked).await?;
     captured(hub, kind, outcome, false, named);
     let source = if kind == Why::REPORT { AlertSource::Report } else { AlertSource::Unprompted };
     last.unwrap_or_else(|| Reply::of(&member, text)).alert(hub, group_id, source)
@@ -325,7 +326,7 @@ async fn answer_once(
     lane: &Lane,
     epoch: u64,
     speaker: &BotConfig,
-    since: i64,
+    (since, access): (i64, codync_network::Access),
     asked: &mut HashMap<String, i64>,
 ) -> Result<(usize, Option<Reply>)> {
     let members = members(hub, group);
@@ -354,7 +355,9 @@ async fn answer_once(
             super::limited(hub, &group.id, lane, LimitKey::GroupReplies, replies);
             break;
         }
-        if let Answer::Spoke(text) = ask_member(hub, group, lane, epoch, member, Asked::mentioned(), asked).await? {
+        let mut mentioned = Asked::mentioned();
+        mentioned.access = access;
+        if let Answer::Spoke(text) = ask_member(hub, group, lane, epoch, member, mentioned, asked).await? {
             replies += 1;
             last = Some(Reply::of(member, text));
         }

@@ -151,6 +151,16 @@ impl Actor {
         held_to_ask
     }
 
+    /// Computes the hold required by `entry_ids` on this thread (`Hold::FREE` for non-threads or group chats).
+    pub(super) fn entries_hold(&self, entry_ids: &[String]) -> crate::chat::team::Hold {
+        if !self.cfg.is_thread() || self.cfg.is_group_chat() {
+            return crate::chat::team::Hold::FREE;
+        }
+        let by = work::external::of_thread(&self.hub.store, &self.cfg);
+        let entries: Vec<Entry> = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).collect();
+        work::level::hold(by.as_ref(), entries.iter().map(|e| &e.data))
+    }
+
     /// Starts a turn in `lane` for the given user entries (none for a hidden turn).
     pub(super) async fn start_turn(
         &mut self,
@@ -161,9 +171,7 @@ impl Actor {
         done_tx: &mpsc::UnboundedSender<Done>,
     ) -> Result<()> {
         if !entry_ids.is_empty() && self.cfg.is_thread() && !self.cfg.is_group_chat() {
-            let by = work::external::of_thread(&self.hub.store, &self.cfg);
-            let entries: Vec<Entry> = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).collect();
-            self.turn_carried = Some(work::level::hold(by.as_ref(), entries.iter().map(|e| &e.data)));
+            self.turn_carried = Some(self.entries_hold(entry_ids));
         }
         self.begin_task_source();
         // A thread's own ceiling is only known now; retire a privileged process before any of its setup or prompt.
@@ -188,6 +196,7 @@ impl Actor {
         // A group chat's dreaming is its bot's: the user's words in the room reach it (`Cmd::Dream`).
         self.turn_text = if from_user { Some(text.to_owned()) } else { self.room_words() };
         self.turn_entries = if from_user { entry_ids.to_vec() } else { Vec::new() };
+        self.turn_all_entries = entry_ids.to_vec();
         // A room turn answers the user's message in the room; another turn, the messages it was given.
         let answered = self.active_group.as_ref().map_or(self.turn_entries.as_slice(), |g| g.answers.as_slice());
         let opens = self.prompt_call.take().filter(|call| crate::chat::calls::is_live(&self.hub.store, call));

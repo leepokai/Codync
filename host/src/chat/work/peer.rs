@@ -219,6 +219,11 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
         let reach = Reach { owner: &owner, sender: &sender_id };
         check_target(target, &reach, sent, owner.limits.cap(LimitKey::ThreadMessages))?;
         let thread = thread_of(&hub.store, target)?;
+        let target_label = if sees_title(hub, sender, target) {
+            format!("\"{}\"", target.title)
+        } else {
+            format!("thread {}", target.id)
+        };
         if !hub.ceilings.can_hold(&hub.store, &thread, level) {
             msg_level::record_cross_domain(
                 hub,
@@ -229,16 +234,28 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
                 "cant_hold",
             );
             let why = format!(
-                "\"{}\"'s agent has no mode careful enough to handle a message at {}: nothing was sent",
-                target.title,
+                "{target_label}'s agent has no mode careful enough to handle a message at {}: nothing was sent",
                 Level::of(level).word()
             );
             return Err(refused("cant_hold", why));
         }
-        // If we ask for a reply, check that our own agent can hold the level the answer would carry back.
+        // If we ask for a reply, check that the target may answer back and our own agent can hold its level.
         if reply {
             let back_domain = msg_level::domain_on_owner(hub, &owner, target_by.as_ref());
-            let back_level = access::stricter(back_domain.access(), level);
+            if !back_domain.sends() {
+                msg_level::record_cross_domain(
+                    hub,
+                    sender_by.as_ref(),
+                    target_by.as_ref(),
+                    "tell",
+                    back_domain,
+                    "refused",
+                );
+                let why =
+                    format!("{target_label}'s access rules don't allow it to send an answer back: send without reply");
+                return Err(refused("denied", why));
+            }
+            let back_level = access::stricter(back_domain.ceiling(), level);
             if back_level.is_ceiling() && !hub.ceilings.can_hold(&hub.store, me, back_level) {
                 msg_level::record_cross_domain(
                     hub,
@@ -249,8 +266,7 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
                     "cant_hold",
                 );
                 let why = format!(
-                    "your agent has no mode careful enough to handle \"{}\"'s answer at {}: send it without reply",
-                    target.title,
+                    "your agent has no mode careful enough to handle {target_label}'s answer at {}: send it without reply",
                     Level::of(back_level).word()
                 );
                 return Err(refused("cant_hold", why));
@@ -410,9 +426,9 @@ pub fn told_gone(hub: &Arc<Hub>, me: &BotConfig, thread: &str, data: Value) {
 }
 
 /// Thread `me`'s turn couldn't start because its agent has no mode careful enough for the ceiling on `entries`:
-/// marks those entries failed and tells any sending thread so (releasing its wait if it asked for a reply), while
-/// `me`'s own task goes on.
-pub fn cant_hold(hub: &Arc<Hub>, me: &BotConfig, entries: &[String]) {
+/// marks those entries failed and tells any working sending thread so (releasing its wait if it asked for a reply),
+/// while `me`'s own task goes on (or settles/restores if nothing else runs or waits on it).
+pub fn cant_hold(hub: &Arc<Hub>, me: &BotConfig, entries: &[String], idle: bool) {
     let tasks = tasks::load(&hub.store, me.owner());
     let my_task = tasks::of_thread(&tasks, &me.id);
     let my_id = my_task.map_or("", |t| t.id.as_str());
@@ -427,6 +443,9 @@ pub fn cant_hold(hub: &Arc<Hub>, me: &BotConfig, entries: &[String]) {
             continue;
         }
         let Some(sender_task) = tasks.iter().find(|t| t.id == sender_task_id) else { continue };
+        if sender_task.status != Status::Working {
+            continue;
+        }
         let Some(sender_thread) = sender_task.thread.as_deref() else { continue };
         let waits_on_me = hub
             .work
@@ -450,6 +469,20 @@ pub fn cant_hold(hub: &Arc<Hub>, me: &BotConfig, entries: &[String]) {
             }
         } else if let Ok(sender_cfg) = thread_of(&hub.store, sender_task) {
             let _ = post_to(hub, &sender_cfg, notice);
+        }
+    }
+    if idle {
+        let restored = tasks::change(hub, me.owner(), |tasks| {
+            let Some(task) = tasks::of_thread_mut(tasks, &me.id) else { return Ok(false) };
+            if task.source == super::Source::User {
+                task.status = Status::Done;
+                task.ended_at = Some(crate::store::now_ms());
+                return Ok(true);
+            }
+            Ok(false)
+        });
+        if matches!(restored, Ok(false)) {
+            super::settle(hub, me, super::SettleWhy::NoText);
         }
     }
 }
@@ -646,7 +679,8 @@ mod tests {
     async fn cant_hold_refuses_delivery_before_a_turn_starts() {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
         // Target thread's agent is known to have no modes of its own: refuses with `cant_hold`.
-        hub.ceilings.note_modes("thread-1", None);
+        let t1 = hub.store.bot("thread-1").unwrap().unwrap().config;
+        hub.ceilings.note_modes(&t1, None);
         assert_eq!(refusal(say(&hub, "thread-e", "a", false)), "cant_hold");
         assert!(hub.store.history("thread-1", i64::MAX, 10).expect("read").is_empty());
         // Local → local at Allow still goes through even with no modes.

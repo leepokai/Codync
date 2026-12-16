@@ -37,14 +37,17 @@ impl StartedBy {
     pub fn mark(&self, data: &mut Value, text: &str) {
         data["mcp"] = json!({"label": self.label, "client": self.client, "from": self.from});
         data["pasted"] = json!([text]);
-        super::level::stamp(data, self.level.access());
+        super::level::stamp(data, self.level.ceiling());
     }
 
     /// Who it is to the access rules: one trust domain ([`super::level`]).
     pub fn sender(&self) -> Option<Sender> {
         Sender::parse(&self.from).or_else(|| {
-            let local = [LOCAL, CLOUD].contains(&self.client.as_str()) || self.client.starts_with(CLOUD);
-            (!local).then(|| Sender::App(self.client.clone()))
+            let invalid = self.client.is_empty()
+                || self.client == "*"
+                || [LOCAL, CLOUD].contains(&self.client.as_str())
+                || self.client.starts_with(CLOUD);
+            (!invalid).then(|| Sender::App(self.client.clone()))
         })
     }
 }

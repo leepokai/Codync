@@ -142,7 +142,7 @@ fn read(data: &str) -> Option<Task> {
 }
 
 /// Thread bot `id` of `bot`'s, parked or not.
-pub(super) fn thread(store: &Store, bot: &str, id: &str) -> Option<BotConfig> {
+pub(crate) fn thread(store: &Store, bot: &str, id: &str) -> Option<BotConfig> {
     let row = store.bot(id).ok().flatten().filter(|r| !r.deleted).map(|r| r.config);
     row.or_else(|| store.parked_thread(id).ok().flatten()).filter(|c| c.thread_of.as_deref() == Some(bot))
 }

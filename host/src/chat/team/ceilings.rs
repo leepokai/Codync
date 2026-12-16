@@ -38,8 +38,9 @@ const UNDER_CEILING: [&str; 18] = [
 ];
 
 /// Messaging tools allowed in a turn held by its thread's own level or a message's level (not a conversation's or
-/// another computer's network rule): each carries the turn's level on (`docs/plans/trust-domains.md`).
-const MESSAGING_UNDER_CEILING: [&str; 3] = ["ask_chat", "message_bot", "answer_thread"];
+/// another computer's network rule): each carries the turn's level on (`docs/plans/trust-domains.md`). `message_bot`
+/// joins in Stage 2/3 once `chat::team` carries the turn's ceiling forward.
+const MESSAGING_UNDER_CEILING: [&str; 2] = ["ask_chat", "answer_thread"];
 
 /// Whether a network rule leaves a bot free to use a mode that asks nothing, including Antigravity's Turbo.
 pub fn access_allows_automatic_approval(access: Access) -> bool {
@@ -68,26 +69,33 @@ impl Hold {
         Self { own: access, carried: access, conversation: matches!(access, Access::Ask | Access::Auto) }
     }
 
+    /// Clamps `Access::Deny` to `Access::Ask` so a message/thread hold never fails open as unheld.
+    const fn clamp_ceiling(access: Access) -> Access {
+        match access {
+            Access::Deny => Access::Ask,
+            other => other,
+        }
+    }
+
     /// Held by a message, report or question carried into a turn: messaging tools stay open and carry `access` on.
     pub const fn message(access: Access) -> Self {
-        Self { own: Access::Allow, carried: access, conversation: false }
+        Self { own: Access::Allow, carried: Self::clamp_ceiling(access), conversation: false }
     }
 
     /// Held in a thread by its own level (`own`) and the messages it handles (`carried`).
     pub const fn thread(own: Access, carried: Access) -> Self {
-        Self { own, carried, conversation: false }
+        Self { own: Self::clamp_ceiling(own), carried: Self::clamp_ceiling(carried), conversation: false }
     }
 
     pub fn access(self) -> Access {
         crate::access::stricter(self.own, self.carried)
     }
 
-    /// Whether `self` is already at least as strict as `other` in both parts and overall ceiling: then a message
-    /// requiring `other` may join a turn running under `self` without widening its permissions.
+    /// Whether `self` is already at least as strict as `other` in both parts: then a message requiring `other` may
+    /// join a turn running under `self` without widening its permissions.
     pub fn covers(self, other: Self) -> bool {
         crate::access::stricter(self.own, other.own) == self.own
             && crate::access::stricter(self.carried, other.carried) == self.carried
-            && crate::access::stricter(self.access(), other.access()) == self.access()
     }
 
     /// Whether this hold came from a message (or report/question), not a conversation rule.
@@ -101,8 +109,9 @@ impl Hold {
 #[derive(Default)]
 pub struct Ceilings {
     holds: Mutex<HashMap<String, Hold>>,
-    /// Live session modes seen on each bot's agent: `Some(None)` when a session opened listing no modes at all.
-    modes: Mutex<HashMap<String, Option<Modes>>>,
+    /// Live session modes seen on each bot's current agent `(agent_key, modes)`: `Some(None)` when a session opened
+    /// listing no modes at all. Keyed by agent identity so fallbacks and `Reconfigure` never inherit stale modes.
+    modes: Mutex<HashMap<String, (String, Option<Modes>)>>,
 }
 
 impl Ceilings {
@@ -130,23 +139,24 @@ impl Ceilings {
     }
 
     /// Records the modes `bot`'s running session listed (`None` when it opened with none).
-    pub fn note_modes(&self, bot: &str, modes: Option<Modes>) {
-        self.modes.locked().insert(bot.to_owned(), modes);
+    pub fn note_modes(&self, bot: &BotConfig, modes: Option<Modes>) {
+        self.modes.locked().insert(bot.id.clone(), (agent_key(bot), modes));
     }
 
     /// Whether `bot` (or one of its fallback agents) is known to be able to hold `access`, or its modes aren't read
     /// yet. False only when every agent in its chain is known to lack a mode careful enough for `access`.
     pub fn can_hold(&self, store: &Store, bot: &BotConfig, access: Access) -> bool {
-        let Some(ceiling) = ceiling_of_access(access) else {
+        let Some(ceiling) = ceiling_of(access) else {
             return access == Access::Allow;
         };
-        let live = self.modes.locked().get(&bot.id).cloned();
-        if step_can_hold(store, bot, live.as_ref(), ceiling) {
+        let noted = self.modes.locked().get(&bot.id).cloned();
+        let live_for = |cfg: &BotConfig| noted.as_ref().filter(|(key, _)| *key == agent_key(cfg)).map(|(_, m)| m);
+        if step_can_hold(store, bot, live_for(bot), ceiling) {
             return true;
         }
         (1..=bot.fallbacks.len()).any(|step| {
             let next = crate::agent::fallback::effective(bot, step);
-            step_can_hold(store, &next, None, ceiling)
+            step_can_hold(store, &next, live_for(&next), ceiling)
         })
     }
 
@@ -224,12 +234,17 @@ impl Ceilings {
     }
 }
 
-fn ceiling_of_access(access: Access) -> Option<Ceiling> {
+/// The mode ceiling a network or message access level imposes: `Allow` and `Deny` hold none.
+pub fn ceiling_of(access: Access) -> Option<Ceiling> {
     match access {
         Access::Ask => Some(Ceiling::Ask),
         Access::Auto => Some(Ceiling::Auto),
         Access::Allow | Access::Deny => None,
     }
+}
+
+fn agent_key(cfg: &BotConfig) -> String {
+    format!("{}\0{}\0{}", cfg.backend, cfg.command.as_deref().unwrap_or(""), cfg.login_profile.as_deref().unwrap_or(""))
 }
 
 /// Whether `cfg`'s agent is known to hold `ceiling`, or its modes haven't been read yet.
@@ -366,16 +381,20 @@ mod tests {
         // Unknown modes: allowed until the session reports them.
         assert!(ceilings.can_hold(&store, &bot, Access::Ask));
         // Session opened with no modes: cannot hold Ask or Auto, still holds Allow.
-        ceilings.note_modes("t1", None);
+        ceilings.note_modes(&bot, None);
         assert!(!ceilings.can_hold(&store, &bot, Access::Ask));
         assert!(!ceilings.can_hold(&store, &bot, Access::Auto));
         assert!(ceilings.can_hold(&store, &bot, Access::Allow));
+        // Reconfiguring to another backend drops the stale modes of the old agent.
+        let mut switched = bot.clone();
+        switched.backend = "claude".into();
+        assert!(ceilings.can_hold(&store, &switched, Access::Ask));
         // Session with a careful mode: holds Ask and Auto.
         let modes = Modes::from_session(
             &json!({"modes": {"availableModes": [{"id": "default", "name": "Default"}, {"id": "bypassPermissions", "name": "Bypass"}]}}),
             "claude",
         );
-        ceilings.note_modes("t1", modes);
+        ceilings.note_modes(&bot, modes);
         assert!(ceilings.can_hold(&store, &bot, Access::Ask));
         assert!(ceilings.can_hold(&store, &bot, Access::Auto));
         // Session with only bypass: cannot hold Ask or Auto.
@@ -383,9 +402,12 @@ mod tests {
             &json!({"modes": {"availableModes": [{"id": "bypassPermissions", "name": "Bypass"}]}}),
             "claude",
         );
-        ceilings.note_modes("t1", only_bypass);
+        ceilings.note_modes(&bot, only_bypass);
         assert!(!ceilings.can_hold(&store, &bot, Access::Ask));
         ceilings.forget("t1");
         assert!(ceilings.can_hold(&store, &bot, Access::Ask), "forgotten modes are unknown again");
+        // Deny in a message/thread hold clamps to Ask (fail closed, never unheld Allow).
+        assert_eq!(Hold::message(Access::Deny).access(), Access::Ask);
+        assert_eq!(Hold::thread(Access::Deny, Access::Allow).access(), Access::Ask);
     }
 }

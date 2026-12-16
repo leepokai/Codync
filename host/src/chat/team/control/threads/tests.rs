@@ -285,7 +285,8 @@ async fn an_app_acts_only_on_threads_within_its_level_and_sends_under_min() {
     assert_eq!(entry.data["level"], "auto");
     assert_eq!(entry.data["mcp"]["label"], "App a");
     // If the target thread's agent is known to have no careful mode, `thread_send` refuses before delivery.
-    hub.ceilings.note_modes("thread-f", None);
+    let thread_f = hub.store.bot("thread-f").unwrap().unwrap().config;
+    hub.ceilings.note_modes(&thread_f, None);
     let mut blocked = free.clone();
     blocked["message"] = "cannot hold".into();
     assert_eq!(refused(&hub, &auto, "thread_send", blocked).await, Code::CapabilityDenied);

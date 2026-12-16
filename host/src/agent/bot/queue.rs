@@ -558,7 +558,11 @@ impl Actor {
                     // and what its conversation's other side may do, whoever the turn answers.
                     let held = crate::chat::team::conversation::ceiling(&self.hub.store, &turn.lane.chat);
                     let access = crate::access::stricter(turn.asked.access, held);
-                    self.hub.ceilings.set(&self.cfg.id, access);
+                    if !held.is_ceiling() && matches!(kind, TurnKind::Question | TurnKind::Report) {
+                        self.hub.ceilings.hold(&self.cfg.id, crate::chat::team::Hold::message(access));
+                    } else {
+                        self.hub.ceilings.set(&self.cfg.id, access);
+                    }
                     self.enforce_turn_turbo_boundary().await;
                     self.active_group = Some(turn);
                     match self.start_turn(lane, &[], &prompt, false, done_tx).await {
@@ -589,18 +593,11 @@ impl Actor {
             // turn so a user's waiting message and an outside app's never open one turn together.
             let Some(Queued::User { lane, entry_id, .. }) = self.queue.front() else { continue };
             let lane = lane.clone();
-            let by = self.cfg.is_thread().then(|| work::external::of_thread(&self.hub.store, &self.cfg)).flatten();
-            let entry_hold = |id: &str| {
-                self.hub
-                    .store
-                    .entry(id)
-                    .map_or(crate::chat::team::Hold::FREE, |e| work::level::hold(by.as_ref(), [&e.data]))
-            };
-            let first_hold = entry_hold(entry_id);
+            let first_hold = self.entries_hold(std::slice::from_ref(entry_id));
             let mut batch = Vec::new();
             while let Some(Queued::User { lane: l, entry_id: next_id, .. }) = self.queue.front()
                 && *l == lane
-                && entry_hold(next_id) == first_hold
+                && self.entries_hold(std::slice::from_ref(next_id)) == first_hold
             {
                 if let Some(Queued::User { entry_id, text, .. }) = self.queue.pop_front() {
                     batch.push((entry_id, text));
@@ -632,8 +629,12 @@ impl Actor {
             && self.hub.ceilings.held(&self.cfg.id).is_from_message()
             && crate::agent::fallback::reason::of(e) == Some(crate::agent::fallback::Reason::ModeMissing);
         let goes_on = if cant_hold {
-            let entries = std::mem::take(&mut self.turn_entries);
-            work::peer::cant_hold(&self.hub, &self.cfg, &entries);
+            let entries = std::mem::take(&mut self.turn_all_entries);
+            let idle = self.queue.is_empty()
+                && !self.runs_in_background()
+                && self.open_card.is_none()
+                && !work::ask_chat::waits(&self.hub, &self.cfg.id);
+            work::peer::cant_hold(&self.hub, &self.cfg, &entries, idle);
             None
         } else {
             self.end_task(|| Outcome::start_failed(e))

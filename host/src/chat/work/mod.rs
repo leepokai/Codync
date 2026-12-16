@@ -133,7 +133,7 @@ pub struct Report {
 impl Report {
     /// The ceiling the bot's chat turn for this report runs under (`Allow` when none).
     pub fn access(&self) -> codync_network::Access {
-        self.level.map_or(codync_network::Access::Allow, crate::access::Level::access)
+        self.level.map_or(codync_network::Access::Allow, crate::access::Level::ceiling)
     }
 }
 
@@ -569,19 +569,7 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
         asked = task.settling.map(|s| s.why);
         let carried = hub.ceilings.carried(&cfg.id);
         let mut ended = end_claimed(tasks, &cfg.id, outcome);
-        if carried.is_ceiling()
-            && let Some((ref mut task, _)) = ended
-        {
-            let lvl = Some(crate::access::Level::of(carried));
-            if let Some(report) = &mut task.report {
-                report.level = lvl;
-            }
-            if let Some(saved) = tasks.iter_mut().find(|t| t.id == task.id)
-                && let Some(report) = &mut saved.report
-            {
-                report.level = lvl;
-            }
-        }
+        stamp_report_level(tasks, &mut ended, carried);
         Ok(ended)
     });
     if let Some(why) = settled {
@@ -645,7 +633,10 @@ fn overdue(hub: &Arc<Hub>, bot: &str, thread: &str) {
             .and_then(|task| task.settling)
             .filter(|s| s.overdue(phase::busy(hub, thread), now_ms()));
         let Some(settling) = late else { return Ok(None) };
-        Ok(end_claimed(tasks, thread, Outcome::Done(None)).map(|over| (over, settling.why)))
+        let carried = hub.ceilings.carried(thread);
+        let mut over = end_claimed(tasks, thread, Outcome::Done(None));
+        stamp_report_level(tasks, &mut over, carried);
+        Ok(over.map(|over| (over, settling.why)))
     });
     match ended {
         Ok(Some((over, why))) => {
@@ -696,6 +687,23 @@ fn settled_event(hub: &Hub, cfg: &BotConfig, why: SettleWhy, action: &str) {
 type Over = (Task, Option<Worktree>);
 
 /// [`end`], with the ended task's worktree claimed.
+/// Keeps a turn's carried ceiling on the report of an ended task (both the returned snapshot and the saved box row).
+fn stamp_report_level(tasks: &mut [Task], ended: &mut Option<Over>, carried: codync_network::Access) {
+    if !carried.is_ceiling() {
+        return;
+    }
+    let Some((task, _)) = ended.as_mut() else { return };
+    let lvl = Some(crate::access::Level::of(carried));
+    if let Some(report) = &mut task.report {
+        report.level = lvl;
+    }
+    if let Some(saved) = tasks.iter_mut().find(|t| t.id == task.id)
+        && let Some(report) = &mut saved.report
+    {
+        report.level = lvl;
+    }
+}
+
 fn end_claimed(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Over> {
     let mut task = end(tasks, thread, outcome)?;
     let worktree = worktree::claim(tasks, &task.id);

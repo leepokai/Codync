@@ -29,7 +29,7 @@ pub fn stamp(data: &mut Value, level: Access) {
 /// or says one this host doesn't know, at Ask; any other message of this computer's at Allow.
 pub fn of(data: &Value) -> Access {
     match data[FIELD].as_str() {
-        Some(word) => Level::parse(word).map_or(Access::Ask, Level::access),
+        Some(word) => Level::parse(word).map_or(Access::Ask, Level::ceiling),
         None if outside(data) => Access::Ask,
         None => Access::Allow,
     }
@@ -47,6 +47,12 @@ fn sender(data: &Value) -> Option<Sender> {
         return None;
     }
     data["mcp"]["from"].as_str().or_else(|| data[super::peer::FROM]["app"]["from"].as_str()).and_then(Sender::parse)
+}
+
+/// Whether `data` is an outside app's `thread_send` into a thread from another domain (so it must never cancel a
+/// running turn that doesn't support `_session/steering`).
+pub fn is_cross_domain_mcp(by: Option<&StartedBy>, data: &Value) -> bool {
+    data["mcp"].is_object() && (by.is_none() || sender(data) != by.and_then(StartedBy::sender))
 }
 
 /// What holds a turn of the thread `by` started (none: this computer's) that handles the messages `entries`: the
@@ -75,9 +81,6 @@ pub fn domain_on_owner(hub: &Hub, owner: &BotConfig, by: Option<&StartedBy>) -> 
     let Some(by) = by else { return Level::Allow };
     let Some(who) = by.sender() else { return by.level };
     let rows = access::rows_for(hub, &who);
-    if rows.is_empty() {
-        return by.level;
-    }
     let handle = hub.network.handle_of(&owner.id);
     access::on_bot_in(&rows, &who, owner, handle.as_deref()).min(by.level)
 }

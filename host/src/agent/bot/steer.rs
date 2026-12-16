@@ -60,15 +60,12 @@ impl Actor {
         // A message whose level is stricter than the running turn's ceiling never joins or stops it: it waits and
         // runs in a turn of its own once this turn ends (`docs/plans/trust-domains.md`).
         let entry_data = self.hub.store.entry(&entry_id).map(|e| e.data);
+        let thread_by =
+            self.cfg.is_thread().then(|| crate::chat::work::external::of_thread(&self.hub.store, &self.cfg)).flatten();
         if self.turn.is_some()
             && let Some(data) = entry_data.as_ref()
         {
-            let by = self
-                .cfg
-                .is_thread()
-                .then(|| crate::chat::work::external::of_thread(&self.hub.store, &self.cfg))
-                .flatten();
-            let msg_hold = crate::chat::work::level::hold(by.as_ref(), [data]);
+            let msg_hold = crate::chat::work::level::hold(thread_by.as_ref(), [data]);
             if !self.hub.ceilings.held(&self.cfg.id).covers(msg_hold) {
                 analytics::message_steered(&self.hub, &self.cfg.backend, Steer::Held);
                 return;
@@ -77,9 +74,12 @@ impl Actor {
         if own && self.hand_to_agent(entry_id.clone(), &text) {
             return;
         }
-        // Another thread's message, or Codync's word of a conflict with one, never stops a turn: an agent that can't
-        // take it mid-turn reads it next.
-        if entry_data.as_ref().is_some_and(crate::chat::work::never_interrupts) {
+        // Another thread's message, a cross-domain app message, or Codync's word of a conflict never stops a turn:
+        // an agent that can't take it mid-turn reads it next.
+        if entry_data.as_ref().is_some_and(|data| {
+            crate::chat::work::never_interrupts(data)
+                || crate::chat::work::level::is_cross_domain_mcp(thread_by.as_ref(), data)
+        }) {
             return;
         }
         self.move_first(at);

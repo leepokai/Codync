@@ -143,8 +143,8 @@ pub async fn send(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value
         // counting a reopened thread of this app's toward its live cap.
         let sent = external::message(&hub2, &bot, &task, &message, &nonce, &started, |t| {
             if let Some(thread_id) = t.thread.as_deref()
-                && let Some(row) = hub2.store.bot(thread_id)?
-                && !hub2.ceilings.can_hold(&hub2.store, &row.config, ceiling.ceiling())
+                && let Some(thread_cfg) = work::archive::thread(&hub2.store, &bot, thread_id)
+                && !hub2.ceilings.can_hold(&hub2.store, &thread_cfg, ceiling.ceiling())
             {
                 work::level::record_cross_domain(
                     &hub2,

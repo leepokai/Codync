@@ -145,6 +145,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         turn_text: None,
         versions,
         turn_entries: Vec::new(),
+        turn_all_entries: Vec::new(),
         turn_call: None,
         turn_memory_revision: String::new(),
         told: None,
@@ -389,6 +390,8 @@ struct Actor {
     versions: crate::agent::versions::Saves,
     /// The user messages this turn answers (none when it isn't the user's).
     turn_entries: Vec<String>,
+    /// All entry ids passed to `start_turn` (including routine runs), so `cant_hold` can mark them failed.
+    turn_all_entries: Vec<String>,
     /// The voice call this turn answers while it lasts: its replies carry it (`chat::calls`).
     turn_call: Option<String>,
     /// The memory change this turn's notice told the agent about (see `memory::change_notice`).
@@ -870,6 +873,7 @@ for line in sys.stdin:
             turn_text: None,
             versions: crate::agent::versions::Saves::default(),
             turn_entries: Vec::new(),
+            turn_all_entries: Vec::new(),
             turn_call: None,
             turn_memory_revision: String::new(),
             told: None,

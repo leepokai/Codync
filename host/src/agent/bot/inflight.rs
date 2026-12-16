@@ -40,8 +40,8 @@ impl Inflight {
                     follow_up = Some(parts.next()?.parse().ok()?);
                 }
                 Self::HOLD if hold.is_none() => {
-                    let own = Level::parse(parts.next()?)?.access();
-                    let carried = Level::parse(parts.next()?)?.access();
+                    let own = Level::parse(parts.next()?)?.ceiling();
+                    let carried = Level::parse(parts.next()?)?.ceiling();
                     hold = Some(Hold::thread(own, carried));
                 }
                 _ => return None,

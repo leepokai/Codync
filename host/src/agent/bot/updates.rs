@@ -341,8 +341,8 @@ impl Actor {
         let Some(answer) = self.perms.remove(entry_id) else { return };
         // Defense-in-depth: refuse any option id not offered on the stored card (e.g., stripped `allow_always`).
         let option_id = option_id.filter(|id| {
-            self.hub.store.entry(entry_id).is_none_or(|e| {
-                e.data["options"].as_array().is_none_or(|opts| opts.iter().any(|o| o["optionId"] == id.as_str()))
+            self.hub.store.entry(entry_id).is_some_and(|e| {
+                e.data["options"].as_array().is_some_and(|opts| opts.iter().any(|o| o["optionId"] == id.as_str()))
             })
         });
         let mut status = if option_id.is_some() { "answered" } else { "cancelled" };

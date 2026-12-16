@@ -69,14 +69,7 @@ pub(super) fn crosses_turbo(before: &BotConfig, after: &BotConfig) -> bool {
 /// How long a running turn's switch to a mode the user just picked may hold the actor (`Actor::mode_changed`).
 const MID_TURN_SWITCH: Duration = Duration::from_secs(10);
 
-/// The mode a network rule holds a turn to: `Allow` and `Deny` hold none (a denied sender gets no turn).
-fn ceiling(access: codync_network::Access) -> Option<Ceiling> {
-    match access {
-        codync_network::Access::Ask => Some(Ceiling::Ask),
-        codync_network::Access::Auto => Some(Ceiling::Auto),
-        codync_network::Access::Allow | codync_network::Access::Deny => None,
-    }
-}
+use crate::chat::team::ceiling_of as ceiling;
 
 impl Actor {
     /// Records the session's modes from an agent answer or a `config_option_update`; the one it opened in stays.
@@ -95,10 +88,10 @@ impl Actor {
             if conn.turbo && turbo_process_allowed(&self.cfg, &self.hub) {
                 modes.current = Some(codync_agent::modes::BYPASS.into());
             }
-            self.hub.ceilings.note_modes(&self.cfg.id, Some(modes.clone()));
+            self.hub.ceilings.note_modes(&self.cfg, Some(modes.clone()));
             conn.modes.insert(sid.to_owned(), modes);
         } else if listing == Listing::Session && !conn.modes.contains_key(sid) {
-            self.hub.ceilings.note_modes(&self.cfg.id, None);
+            self.hub.ceilings.note_modes(&self.cfg, None);
         }
     }
 

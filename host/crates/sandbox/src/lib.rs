@@ -193,8 +193,9 @@ pub struct Guard {
 enum Child {
     /// Restricts itself with this Landlock ruleset.
     Landlock(std::os::fd::OwnedFd),
-    /// Installs this seccomp filter (the network off) before `bwrap` runs, or nothing.
-    Bubblewrap(Option<seccompiler::BpfProgram>),
+    /// Before `bwrap` runs: scopes abstract Unix sockets (Linux 6.12+) and installs the seccomp filter (the network
+    /// off), each where there is one.
+    Bubblewrap { scope: Option<std::os::fd::OwnedFd>, filter: Option<seccompiler::BpfProgram> },
 }
 
 impl Guard {
@@ -205,8 +206,14 @@ impl Guard {
         #[cfg(target_os = "linux")]
         match &self.child {
             Child::Landlock(ruleset) => linux::restrict_in_child(command, ruleset),
-            Child::Bubblewrap(Some(filter)) => bwrap::filter_in_child(command, filter),
-            Child::Bubblewrap(None) => {}
+            Child::Bubblewrap { scope, filter } => {
+                if let Some(scope) = scope {
+                    linux::restrict_in_child(command, scope);
+                }
+                if let Some(filter) = filter {
+                    bwrap::filter_in_child(command, filter);
+                }
+            }
         }
     }
 
@@ -226,9 +233,6 @@ impl Guard {
 /// is Linux's parent-death signal, which follows the thread that spawned `bwrap`, so the whole tree is killed when
 /// that thread ends. [`exec`], through a helper process, has no such limit.
 pub fn wrap(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
-    if argv.is_empty() {
-        return Err(Error::EmptyCommand);
-    }
     let support = probe();
     if let Support::Unsupported(reason) = support {
         return Err(Error::Unsupported(reason));
@@ -238,6 +242,14 @@ pub fn wrap(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
         return Err(Error::Unsupported(
             "the keyring is kept in reach only through `exec`, which runs its proxy".into(),
         ));
+    }
+    prepare(policy, argv)
+}
+
+/// [`wrap`] once its checks pass: resolves `policy` and turns it into the kernel's rules.
+fn prepare(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
+    if argv.is_empty() {
+        return Err(Error::EmptyCommand);
     }
     let policy = policy.resolved()?;
     let started = std::time::Instant::now();
@@ -298,12 +310,13 @@ fn run_bubblewrap(policy: &Policy, argv: &[OsString]) -> Error {
     } else {
         None
     };
-    // The proxy's folder is bound back in for this tree alone; the runtime folder around it stays hidden.
+    // The proxy's folder is bound back in for this tree alone; the runtime folder around it stays hidden. Without a
+    // proxy (no runtime folder to hide the bus behind) the tree keeps `keyring` and reaches the bus as it is.
     if let Some(proxy) = &proxy {
         policy.writable.push(proxy.dir().to_path_buf());
+        policy.keyring = false;
     }
-    policy.keyring = false;
-    let wrapped = match wrap(&policy, argv) {
+    let wrapped = match prepare(&policy, argv) {
         Ok(wrapped) => wrapped,
         Err(e) => return e,
     };
@@ -330,6 +343,31 @@ pub fn keyring_gap() -> Option<String> {
         return keyring::gap();
     }
     None
+}
+
+/// Why a tree with the network on can reach this session's bus, and through it the service manager (which runs
+/// programs outside the sandbox), if it can: Linux under bubblewrap hides the bus's folder, but a bus at an abstract
+/// address has none, and only Linux 6.12's Landlock scope keeps a tree from it. A plain sentence that names the fixes.
+pub fn session_bus_gap() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    if backend() == Backend::Bubblewrap && bwrap::abstract_bus_open() {
+        return Some(
+            "this session's bus listens on an abstract address, which the sandbox can't keep an agent from on Linux \
+             before 6.12; update the kernel to 6.12 or later, or run the session bus at a path (a systemd user \
+             session does)"
+                .into(),
+        );
+    }
+    None
+}
+
+/// Whether this session's bus listens on an abstract address (Linux), which no folder hides: [`session_bus_gap`] says
+/// whether the sandbox still keeps a tree from it.
+pub fn session_bus_is_abstract() -> bool {
+    #[cfg(target_os = "linux")]
+    return keyring::bus_is_abstract();
+    #[cfg(not(target_os = "linux"))]
+    return false;
 }
 
 /// The status a parent that waited on a tree exits with: the tree's code, or a shell's 128 + its signal.
@@ -388,7 +426,9 @@ fn wrap_resolved(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
     let snapshot = Snapshot::take(&at_risk(policy), &policy.writable)?;
     let env = policy.env.clone();
     if let Ok(bin) = bwrap::status() {
-        let child = Child::Bubblewrap(bwrap::filter(policy)?);
+        // A tree that keeps `keyring` here has no proxy: a bus at an abstract address is its way to the keyring.
+        let scope = if keyring::keeps_abstract_bus(policy) { None } else { linux::abstract_scope()? };
+        let child = Child::Bubblewrap { scope, filter: bwrap::filter(policy)? };
         return Ok(Wrapped { argv: bwrap::argv(bin, policy, argv)?, guard: Guard { env, snapshot, child } });
     }
     let child = Child::Landlock(linux::ruleset(policy)?);

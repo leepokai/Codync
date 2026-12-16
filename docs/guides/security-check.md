@@ -112,6 +112,8 @@ a Gradle plugin, a test, a git hook or a dependency slipped into a lockfile. Cod
 branch is built or tested, as the maintainer, with everything this Mac is signed into: `~/.ssh`, `~/.claude`,
 `~/.codex`, `~/.codync` and its token, the gh token, the keychain, `.env` files. A worktree sandbox separates only
 Codync's own data, not those.
+The hardest of these to spot never reach this Mac from an outside PR: CI fails one that touches them
+([below](#build-and-dependency-changes-from-outside)). Ordinary code and tests still run, so the rule below stays.
 
 **The rule.** An *outside* pull request (its author isn't the maintainer, `leepokai`; our own bots and agents open PRs
 as the maintainer) never runs on this Mac until the maintainer has read its diff and approved it on a card. Until then:
@@ -160,6 +162,48 @@ how much. All of it runs in the VM as `pr`, and only a folder directly in `/home
 the VM, the code can still use the internet, so it could fetch more code or send out what is in the VM, which is
 only the PR's own files. Cargo and npm caches in the VM are shared between PRs, so one PR could tamper with a later
 PR's run in the VM (not with this Mac); its results are evidence, the CI run on GitHub is the second opinion.
+
+## Build and dependency changes from outside
+
+An outside pull request may not change what runs while the project is installed or built, its dependencies, CI, git
+hooks, or what steers agents and reviewers. The *PR validation* workflow's `outside-files` job
+(`.github/workflows/pr-validation.yml` → `tools/pr-outside-files.py`) fails it, naming each file and asking the
+author to take it out and open an issue saying what they need; the maintainer makes that change in a pull request of
+their own, which the outside one then builds on. The maintainer's own pull requests (our bots and agents open theirs
+as the maintainer) skip it; anyone else's is checked, a bot's included. `tools/pr-gate.py` holds a merge on its
+failure as on any check's, and nothing bypasses it: a fix of ours that needs such a file (a version bump included)
+goes in our own pull request, never pushed onto theirs.
+
+**What it blocks**: every path `tools/pr-security-scan.py` flags (`STEERS_AGENTS` and `RUNS_CODE`, one list that
+`tools/review-issue-pr/plan.mjs` mirrors), added, changed, removed or renamed, in any letter case:
+
+- dependencies: lockfiles (`package-lock.json`, `Cargo.lock`, `bun.lock`, `yarn.lock`, `pnpm-lock.yaml`,
+  `Package.resolved`), `Cargo.toml`, `Package.swift`, Gradle files, `libs.versions.toml` and the Gradle wrapper,
+  vendored crates (`host/vendor/`), `.npmrc`, toolchain files;
+- build-time code and settings: `build.rs`, `buildSrc/`, `binding.gyp`, `*.config.{js,ts,mjs,cjs}` (Vite, Next,
+  ESLint, Playwright, …), `apps/project.yml` and the Xcode project and schemes, `wrangler.toml`, Makefiles, shell
+  and batch scripts, `packaging/`, every `tools/` folder (the desktop app's npm scripts and CI run them), `.cargo/`;
+- CI, hooks and editor automation: `.github/`, `.githooks/`, `.husky/`, lefthook, `.pre-commit-config.yaml`,
+  `.vscode/`, `.devcontainer/`, `.envrc`, `.gitattributes` (it can hide a file's diff) and `.gitmodules`, the
+  scanners' settings;
+- what steers agents and reviewers: `AGENTS.md`, `CLAUDE.md`, `SKILL.md`, `REVIEW.md`, `greptile.json`,
+  `.mcp.json`, `.claude/`, `.agents/`, `.codex/`, `.cursor/`, `.greptile/`, `.github/triagers.json`.
+
+A `package.json` is read key by key, between where the PR left `dev` (the merge base) and its head: only the scripts
+npm runs by itself (`pre…`/`post…` hooks, `install`, `prepare`, `prepublish(Only)`, `publish`, `pack`, `uninstall`,
+`version`, `dependencies`) and the dependency fields (`dependencies`, `devDependencies`, `optionalDependencies`,
+`peerDependencies(Meta)`, `bundle(d)Dependencies`, `overrides`, `resolutions`, `workspaces`, `packageManager`)
+count, so a PR may still edit, say, the `test` script's list of folders. A new or removed `package.json`, or one in a
+blocked folder, is blocked whole.
+
+**How it stays safe**: `pull_request_target`, so the script and the list are `dev`'s copy and a fork can't edit them
+for its own run; a read-only token, no secrets; the PR's files, the merge base and each `package.json` come from the
+GitHub API as data, and its code is never checked out or run. File names are printed with control characters
+replaced. It fails closed (exit 2) when GitHub lists fewer files than the PR changed (its 3000-file limit) or a
+`package.json` doesn't load or parse. `python3 tools/pr-outside-files-test.py` tests it.
+
+**What it doesn't replace**: the diff review and the [codync-untrusted VM](#running-outside-code). Source code and
+tests still run when the branch is built or tested, so the rule above holds for every outside PR.
 
 ## Risks found while working
 

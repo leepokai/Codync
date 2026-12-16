@@ -48,7 +48,14 @@ ends in `startup_failure`, with the reason only on the run's web page. The repos
 [policy](https://github.com/leepokai/Codync/settings/actions/rules/29122) (*Settings → Actions → Policies*) allows
 `pull_request_target`, `issues` and `workflow_dispatch` for the three workflows that never run a PR's code:
 `pr-validation.yml`, `issue-triage.yml` and `contributor.yml`. A new or renamed workflow that needs the event has to be
-added to the policy's paths, and a new trigger of those three to its events.
+added to the policy's paths, and a new trigger of those three to its events. That is why the outside-files check
+below is a job of `pr-validation.yml`, not a workflow of its own.
+
+An outside PR (its author isn't `leepokai`) also gets the *PR validation* `outside-files` job: it fails when the PR
+changes dependencies, lockfiles, build scripts and settings, CI, hooks or agent instructions, and asks the author to
+open an issue instead ([build and dependency changes from outside](security-check.md#build-and-dependency-changes-from-outside)).
+The review doesn't argue it away or push such a file onto their branch: a needed change of that kind is the
+maintainer's own PR.
 
 ## Triagers
 
@@ -76,7 +83,8 @@ codebase, then labels, closes or follows up.
    `after-code-change`'s reviewer's must-check list. An outside PR that changes what steers agents or reviewers (the
    plan's `steersAgents`: a path `tools/pr-security-scan.py` flags as agent instructions, a file GitHub didn't list,
    or a plan script that didn't answer) is held the same way, whatever kind of change it is, until the maintainer
-   approves it; our own PRs are not held. The tier was picked
+   approves it; our own PRs are not held. CI's `outside-files` check already fails any outside PR touching those paths
+   or the ones it flags as CI, hooks, dependencies or build tooling; the review reads the diff all the same. The tier was picked
    from the planned head, so a security check that read another head stops the item. Each lens records the PR's head commit first and reads exactly
    that commit; every later step insists on it. Nothing from the item is checked out, built or run, and no CI run is
    approved, before this step passes. A lens that didn't finish, or lenses that read different heads, count as a

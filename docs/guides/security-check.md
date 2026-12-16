@@ -171,7 +171,8 @@ hooks, or what steers agents and reviewers. The *PR validation* workflow's `outs
 author to take it out and open an issue saying what they need; the maintainer makes that change in a pull request of
 their own, which the outside one then builds on. The maintainer's own pull requests (our bots and agents open theirs
 as the maintainer) skip it; anyone else's is checked, a bot's included. `tools/pr-gate.py` holds a merge on its
-failure as on any check's, and nothing bypasses it: a fix of ours that needs such a file (a version bump included)
+failure as on any check's (the repository's ruleset requires no status checks, so only the gate does), and nothing
+bypasses it: a fix of ours that needs such a file (a version bump included)
 goes in our own pull request, never pushed onto theirs.
 
 **What it blocks**: every path `tools/pr-security-scan.py` flags (`STEERS_AGENTS` and `RUNS_CODE`, one list that

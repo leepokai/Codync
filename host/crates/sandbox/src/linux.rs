@@ -119,8 +119,10 @@ pub(crate) fn ruleset(policy: &Policy) -> Result<OwnedFd, Error> {
         }
         ruleset = ruleset.handle_access(AccessNet::from_all(TARGET)).map_err(landlock)?;
         ruleset = ruleset.scope(Scope::from_all(TARGET)).map_err(landlock)?;
-    } else {
-        // Abstract sockets (a session bus at an `abstract=` address) have no path to hide; Linux 6.12 scopes them.
+    } else if !policy.keyring {
+        // Abstract sockets (a session bus at an `abstract=` address) have no path to hide; Linux 6.12 scopes them. A tree
+        // that needs the keyring keeps them: Landlock runs no proxy, so the bus is its only way to the Secret Service
+        // (and one at a path stays in reach here anyway).
         ruleset = ruleset.scope(Scope::AbstractUnixSocket).map_err(landlock)?;
     }
     let mut created = ruleset.create().map_err(landlock)?;

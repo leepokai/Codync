@@ -246,6 +246,11 @@ pub fn wrap(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
             "the keyring is kept in reach only through `exec`, which runs its proxy".into(),
         ));
     }
+    prepare(policy, argv)
+}
+
+/// [`wrap`] once its checks pass: resolves `policy` and turns it into the kernel's rules.
+fn prepare(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
     let policy = policy.resolved()?;
     let started = std::time::Instant::now();
     let wrapped = wrap_resolved(&policy, argv)?;
@@ -305,12 +310,13 @@ fn run_bubblewrap(policy: &Policy, argv: &[OsString]) -> Error {
     } else {
         None
     };
-    // The proxy's folder is bound back in for this tree alone; the runtime folder around it stays hidden.
+    // The proxy's folder is bound back in for this tree alone; the runtime folder around it stays hidden. Without a
+    // proxy (no runtime folder to hide the bus behind) the tree keeps `keyring` and reaches the bus as it is.
     if let Some(proxy) = &proxy {
         policy.writable.push(proxy.dir().to_path_buf());
+        policy.keyring = false;
     }
-    policy.keyring = false;
-    let wrapped = match wrap(&policy, argv) {
+    let wrapped = match prepare(&policy, argv) {
         Ok(wrapped) => wrapped,
         Err(e) => return e,
     };
@@ -420,7 +426,9 @@ fn wrap_resolved(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
     let snapshot = Snapshot::take(&at_risk(policy), &policy.writable)?;
     let env = policy.env.clone();
     if let Ok(bin) = bwrap::status() {
-        let child = Child::Bubblewrap { scope: linux::abstract_scope()?, filter: bwrap::filter(policy)? };
+        // A tree that keeps `keyring` here has no proxy: the bus, even at an abstract address, is its way to the keyring.
+        let scope = if policy.keyring { None } else { linux::abstract_scope()? };
+        let child = Child::Bubblewrap { scope, filter: bwrap::filter(policy)? };
         return Ok(Wrapped { argv: bwrap::argv(bin, policy, argv)?, guard: Guard { env, snapshot, child } });
     }
     let child = Child::Landlock(linux::ruleset(policy)?);

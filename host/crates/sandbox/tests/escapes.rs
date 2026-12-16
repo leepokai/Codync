@@ -773,6 +773,35 @@ fn an_abstract_session_bus_is_out_of_reach_where_the_kernel_scopes_it() {
     assert!(ok, "the tree's own abstract socket is out of reach: {out}");
 }
 
+/// Under Landlock no keyring proxy runs, so a tree that asks for the keyring keeps an abstract session bus in reach (its
+/// one way to the Secret Service) while every other tree is scoped from it on Linux 6.12+.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_tree_that_needs_the_keyring_keeps_an_abstract_bus_under_landlock() {
+    use std::os::linux::net::SocketAddrExt;
+    use std::os::unix::net::{SocketAddr, UnixListener};
+    if !usable() || codync_sandbox::backend() != codync_sandbox::Backend::Landlock {
+        return;
+    }
+    let name = format!("codync-test-keyring-bus-{}", std::process::id());
+    let _bus = UnixListener::bind_addr(&SocketAddr::from_abstract_name(name.as_bytes()).expect("name")).expect("bind");
+    let script = format!("python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect(\"\\0{name}\")'");
+    let f = Fixture::new("keyring-abstract");
+    let reach = |keyring: bool| {
+        let mut command = Command::new(std::env::current_exe().expect("test binary"));
+        command
+            .args(["--exact", "exec_helper", "--nocapture", "--test-threads=1"])
+            .env(HELPER_PROJECT, &f.project)
+            .env(HELPER_SCRIPT, &script);
+        if keyring {
+            command.env(HELPER_KEYRING, "1");
+        }
+        command.output().expect("helper").status.success()
+    };
+    assert!(reach(true), "a tree that needs the keyring lost the bus");
+    assert_eq!(reach(false), codync_sandbox::landlock_abi() < 6, "the scope didn't follow the kernel");
+}
+
 /// A tree that asks for the keyring, with the session's runtime folder hidden, reaches the bus only through the
 /// filtering proxy: the secret store answers, the service manager doesn't.
 #[cfg(target_os = "linux")]

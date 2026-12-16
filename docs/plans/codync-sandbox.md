@@ -215,10 +215,13 @@ sandbox (`systemd-run --user`). From Linux 6.12 (Landlock ABI 6) the tree is kep
 outside it: under bubblewrap the helper sets Landlock's abstract-socket scope before `bwrap` runs (it handles no file
 access, so `bwrap` still mounts; the probe runs under it too), and under Landlock the ruleset scopes them with the
 network on as well. Abstract sockets the tree makes itself still work, and the keyring proxy, outside, reaches the
-bus as before. Before Linux 6.12 under bubblewrap, plans and side questions still run there (the maintainer's call,
+bus as before. One exception: an agent whose login may be in the keyring, where no proxy filters the bus for it
+(Landlock, which can't hide a bus at a path either; bubblewrap on a session with no runtime folder), keeps the bus as
+it is, abstract or not, since it is its only way to the Secret Service (`policy.keyring` left set; escape test
+`a_tree_that_needs_the_keyring_keeps_an_abstract_bus_under_landlock`). Before Linux 6.12 under bubblewrap, plans and side questions still run there (the maintainer's call,
 2026-12-16) and the bus stays reachable: the probe lists it among its gaps, the host logs it once, and
 `codync_sandbox::session_bus_gap` names it; `sandbox_started` reports `bus: abstract_open` wherever the kernel
-can't scope an abstract bus (before 6.12, under Landlock too). The fixes: Linux 6.12 or later,
+can't scope an abstract bus (before 6.12, under Landlock too) or doesn't for that agent (the exception above). The fixes: Linux 6.12 or later,
 or a session bus at a path (a systemd user session). Escape test
 `an_abstract_session_bus_is_out_of_reach_where_the_kernel_scopes_it`, run on Linux 6.8 and 7.0 with a real
 `dbus-daemon` at an abstract address.

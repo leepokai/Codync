@@ -64,6 +64,7 @@ const TIER = {
     security: { type: 'string', enum: ['single', 'two'] },
     hasTest: { type: 'boolean' },
     steersAgents: { type: 'boolean' },
+    outsideBlocked: { type: 'array', items: { type: 'string' }, description: 'the plan\'s outsideBlocked: paths CI\'s outside-files check fails an outside PR on' },
     afterCodeChangeAtLeast: { type: 'string', enum: ['standard', 'none'], description: 'none: after-code-change picks its own tier' },
     head_sha: { type: 'string' },
     linked: { type: 'array', items: { type: 'string' } },
@@ -355,6 +356,7 @@ const stopsAfterSecurity = (it, sec) => {
 }
 
 const draft = (it, text, as = 'comment') => (text ? [{ on: `#${it.number}`, as, text }] : [])
+const outsideFilesReply = (files) => `Thanks for this! Pull requests from outside the project can't change dependencies, build files, CI, git hooks or the instructions for AI agents and reviewers ([why](https://github.com/leepokai/Codync/blob/dev/CONTRIBUTING.md#build-and-dependency-changes)), and this one changes ${files.slice(0, 10).map((f) => `\`${f}\``).join(', ')}${files.length > 10 ? ` and ${files.length - 10} more` : ''}. Could you take those out of this pull request and [open an issue](https://github.com/leepokai/Codync/issues/new/choose) saying what you need? We'll make that change, and this pull request can then build on it.`
 
 // One item after its security check and judgment, to its outcome: { outcome, ...what led there }.
 const reviewItem = async (it, plan, sec, verdict, baseline) => {
@@ -370,6 +372,13 @@ const reviewItem = async (it, plan, sec, verdict, baseline) => {
     ...(sec.held?.length ? [`security scan: ${sec.held.map((f) => `${f.tool} ${f.where}: ${f.why}`).join('; ')}`] : []),
     ...(outside(it, sec) && plan.steersAgents ? [`it changes what steers agents or reviewers (or its paths couldn't be listed): ${plan.reasons.join(' ')}`] : []),
   ]
+  // An outside PR changing dependencies, build files, CI, hooks or agent instructions can't merge: CI's outside-files
+  // check fails it (docs/guides/security-check.md#build-and-dependency-changes-from-outside), and no approval or fix of
+  // ours changes that. It goes back to its author with a request to open an issue; only a real high scan finding is the maintainer's first.
+  const blocked = outside(it, sec) ? plan.outsideBlocked ?? [] : []
+  if (blocked.length && !(sec.held?.length && !approved.has(it.number))) {
+    return { outcome: 'changes', judge: verdict, why: `it changes files an outside PR can't: ${blocked.join(', ')}`, drafts: draft(it, outsideFilesReply(blocked), 'request_changes') }
+  }
   if (holds.length && !approved.has(it.number)) return { outcome: 'ask', judge: verdict, why: holds.join('; '), drafts: draft(it, verdict.drafts.decide) }
   const excessive = verdict.excessive_reasons
   const routine = verdict.kind === 'bug_fix' && !excessive.length && verdict.contribution === 'real'

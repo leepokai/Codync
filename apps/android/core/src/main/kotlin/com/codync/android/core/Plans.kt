@@ -1,15 +1,20 @@
 package com.codync.android.core
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.nullable
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 
-// Plan threads (docs/plans/plan-threads.md): a thread that reads and plans with the user, read only, saving its plan in
+// Plan threads (docs/plans/plan-threads.md): a thread that reads and plans with the user, held read only by the OS sandbox, saving its plan in
 // versions; work starts from it on the user's word. What a plan's row, its entries and `readPlan` carry.
 
 /** What a task is (its row's `kind`): work, or a plan thread's plan. One this app doesn't know reads as work. */
@@ -51,18 +56,36 @@ data class FromPlan(val task: String, val version: Int) {
 }
 
 /**
- * What keeps a plan thread read only (its row's `hold`), and the words a tap on its read-only line explains it with:
- * the agent's own read-only mode with Codync's check, Codync answering every request, or a throwaway copy of the folder.
+ * What a tap on a plan thread's read-only line says (a phrase to look up; iOS `WorkTask.planHoldExplanation`), only where
+ * the host says the OS sandbox holds it. Null for any other [WorkTask.hold] (a host before 2.64.0 also held plans without
+ * the sandbox) or none: the line then says only that the plan is read only.
+ */
+val WorkTask.planHoldExplanation: String?
+    get() = if (hold == "sandbox") "The OS sandbox keeps it from changing your files, and the agent works in its usual mode." else null
+
+/**
+ * Why a bot's chat opens no plan thread on this computer (the bot's `planUnavailable`, iOS `PlanUnavailable`): the OS
+ * sandbox can't hold its agent there. Its Plan items stay listed and show [text] instead of opening one. [reason] is the
+ * host's word (`agent`, `computer`, `temp_folder`, `agent_folder`, `data_folder`), kept as said, so one a newer host adds still holds
+ * the plan back; [text] is what the user reads ("Plan mode isn't available here: …").
  */
 @Serializable
-enum class PlanHold(val wire: String, val explanation: String) {
-    @SerialName("mode") Mode("mode", "The agent's read-only mode and Codync's check keep it from changing anything."),
-    @SerialName("gate") Gate("gate", "Codync answers every request it makes: only reading and read-only commands go through."),
-    @SerialName("copy") Copy("copy",
-        "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes reaches your files.");
-
+data class PlanUnavailable(val reason: String = "unknown", val text: String) {
     companion object {
-        fun of(wire: String?): PlanHold? = entries.firstOrNull { it.wire == wire }
+        /** The line under a Plan item it holds back (a phrase to look up). */
+        const val ITEM_DETAIL = "Not available here"
+    }
+}
+
+/** A bot's `planUnavailable`, lenient: one this app can't read (no text) is none, never a lost bot. */
+internal object PlanUnavailableSerializer : KSerializer<PlanUnavailable?> {
+    private val plain = PlanUnavailable.serializer().nullable
+    override val descriptor = plain.descriptor
+    override fun serialize(encoder: Encoder, value: PlanUnavailable?) = plain.serialize(encoder, value)
+    override fun deserialize(decoder: Decoder): PlanUnavailable? {
+        val json = decoder as? JsonDecoder ?: return plain.deserialize(decoder)
+        val fields = json.decodeJsonElement() as? JsonObject ?: return null
+        return runCatching { json.json.decodeFromJsonElement(PlanUnavailable.serializer(), fields) }.getOrNull()
     }
 }
 

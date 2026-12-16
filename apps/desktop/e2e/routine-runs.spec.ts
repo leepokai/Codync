@@ -1,6 +1,8 @@
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test, expect } from '@playwright/test'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, openGeneralSettings, openPage, setPref, workAgent } from './sandbox.ts'
+import { api, attach, openDetails, openGeneralSettings, openPage, sandbox, setPref, workAgent, workBot } from './sandbox.ts'
 
 type Listing = { runs: { routineId: string; status: string }[] }
 
@@ -58,6 +60,37 @@ test("a routine's quiet runs in a row are one counted line that opens it; a repl
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await page.evaluate(() => localStorage.removeItem('appLanguage'))
     await page.reload()
+    await browser.close()
+  }
+})
+
+test('a routine run that asked another bot says it waits for that bot, and ends with its answer', async () => {
+  const { browser, page } = await attach()
+  const name = `Run asks e2e ${Date.now()}`
+  const bots: string[] = []
+  try {
+    const peer = (await workBot(page, `Run peer e2e ${Date.now()}`)).id
+    bots.push(peer)
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name, backend: 'custom', command: fixtureCommand(join(workAgent, '../team_agent.py')), connectors: [], skills: [], notify: false,
+    })
+    bots.push(bot.id)
+    const { routine } = await api<{ routine: { id: string } }>(page, 'saveRoutine', { botId: bot.id, name: 'Ask round', instruction: `RUN_ASK ${peer} HOLD:ask`, triggers: [{ type: 'webhook' }] })
+    await api(page, 'runRoutine', { botId: bot.id, id: routine.id })
+    const run = async () => (await api<{ bot: { work: { title: string; status: string; result?: string; awaiting?: string }[] } }>(page, 'updateBot', { id: bot.id })).bot.work.find((t) => t.title === 'Ask round')
+
+    await page.locator('.roster-row', { hasText: name }).click()
+    const details = await openDetails(page, 'Details')
+    const row = details.locator('.work-row[data-work-status]', { hasText: 'Ask round' })
+    await expect(row).toContainText('Waiting for another bot', { timeout: 20_000 })
+    expect(await run()).toMatchObject({ status: 'working', awaiting: 'bot' })
+
+    writeFileSync(join(sandbox().home, 'bots', peer, 'workspace', 'release-ask'), '')
+    await expect.poll(async () => (await run())?.status, { timeout: 30_000 }).toBe('done')
+    expect((await run())?.result).toContain('Result: ')
+    await expect(row).not.toContainText('Waiting for another bot')
+  } finally {
+    for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
   }
 })

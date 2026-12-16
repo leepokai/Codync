@@ -158,9 +158,9 @@ export interface TaskCard {
  * runs in the background (never taken for stuck), it waits on someone, or the host asked it for its report. */
 export type ThreadPhase = 'turn' | 'background' | 'awaiting' | 'settling'
 /** Whom a thread in the `awaiting` phase waits on. */
-export type ThreadAwaiting = 'user' | 'chat' | 'thread' | 'resend'
+export type ThreadAwaiting = 'user' | 'chat' | 'thread' | 'bot' | 'resend'
 const PHASES: readonly string[] = ['turn', 'background', 'awaiting', 'settling'] satisfies ThreadPhase[]
-const AWAITING: readonly string[] = ['user', 'chat', 'thread', 'resend'] satisfies ThreadAwaiting[]
+const AWAITING: readonly string[] = ['user', 'chat', 'thread', 'bot', 'resend'] satisfies ThreadAwaiting[]
 
 /** How full a thread's conversation is (ACP `usage_update`): tokens in its context and its window's size. */
 export interface WorkContext {
@@ -249,10 +249,10 @@ function contextOf(raw: unknown): { context?: WorkContext } {
   return typeof used === 'number' && typeof size === 'number' && size > 0 ? { context: { used, size } } : {}
 }
 
-/** The user may rename it (`renameWork`): the bot's own work and the user's threads, not a routine's run or another
- * bot's request, whose owner named it. */
+/** The user may rename it (`renameWork`): any thread, a routine's run too; not another bot's request, whose owner
+ * named it. */
 export function canRename(task: WorkTask): boolean {
-  return !task.source
+  return task.source?.kind !== 'request'
 }
 
 /** It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card. */
@@ -769,6 +769,7 @@ export function phaseWords(task: Pick<WorkTask, 'phase' | 'awaiting'>): string |
         case 'user': return 'Needs you'
         case 'chat': return "Waiting for the chat's answer"
         case 'thread': return 'Waiting for another thread'
+        case 'bot': return 'Waiting for another bot'
         case 'resend': return 'Waiting to resend'
         default: return null
       }
@@ -832,12 +833,14 @@ export function cardAsk(card: TaskCard, tr: Translate): string {
 }
 
 /** Why a thread that takes no message is read only, as a catalog key: its result has an owner already. Null for an
- * task that takes messages, and for the bot's own (nothing to explain). */
-export function readOnlyReason(task: Pick<WorkTask, 'talk' | 'source'>): string | null {
+ * task that takes messages, and for the bot's own (nothing to explain). `routineRunsTalk`: the host's routine runs
+ * take messages (`hello.routineRunsTalk`), so one that takes none just has no thread yet. */
+export function readOnlyReason(task: Pick<WorkTask, 'talk' | 'source'>, routineRunsTalk: boolean): string | null {
   if (task.talk) return null
   switch (task.source?.kind) {
+    // Only a host from before routine runs took messages.
     case 'routine':
-      return "Read only: a routine's run"
+      return routineRunsTalk ? null : "Read only: a routine's run"
     case 'request':
       return "Read only: another bot's request"
     default:

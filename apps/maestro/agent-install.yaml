@@ -23,18 +23,11 @@ tags:
     commands:
       - launchApp:
           appId: com.pokai.Codync.android.dev
-- openLink: codync-dev://plugins
-# iOS asks whether the link may open the app.
-- extendedWaitUntil:
-    visible: "Open"
-    timeout: 4000
-    optional: true
-- tapOn:
-    text: "Open"
-    optional: true
-- extendedWaitUntil:
-    visible: "Extensions"
-    timeout: 20000
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: codync-dev://plugins
+      EXPECT: "Extensions"
 - scrollUntilVisible:
     element: "Kilo"
     centerElement: true

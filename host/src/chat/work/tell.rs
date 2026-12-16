@@ -4,7 +4,7 @@
 //! that did the work. What the chat posts to a thread is marked as its own ([`Passed`]).
 
 use super::tasks::{self, Kind, Status, Task};
-use super::thread::{Refused, bots_own, note, post_to, reopen, thread_of, writable};
+use super::thread::{Refused, bots_own, note, post_to, reopen, thread_of};
 use crate::agent::bot::Cmd;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry};
@@ -61,12 +61,30 @@ pub enum Ended {
 /// no running turn to answer from, so it takes the words as told and answers in its report. A plan thread never
 /// reports: an ended one answers the question as a working one does, and a waiting one refuses it.
 pub fn tell(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, now: bool, passed: Passed, ended: Ended) -> Result<Told> {
+    tell_closing(hub, bot, id, &Words { text, now, passed, ended }, || {})
+}
+
+/// What [`tell`] passes on, and how.
+pub(super) struct Words<'a> {
+    pub text: &'a str,
+    pub now: bool,
+    pub passed: Passed,
+    pub ended: Ended,
+}
+
+/// [`tell`] with an answer the thread waits for: `close` ends that wait under the box's lock, just before the answer is
+/// posted there. Before it, so the turn the answer starts doesn't find the wait still open; under one lock with it, so a
+/// turn that ends meanwhile (`work::finished`, which takes that lock) finds the answer waiting and never ends the task
+/// without it.
+pub(super) fn tell_closing(hub: &Arc<Hub>, bot: &str, id: &str, words: &Words, close: impl FnOnce()) -> Result<Told> {
+    let Words { text, now, passed, ended } = *words;
     let owner = hub.store.bot(bot)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
     let id = match ended {
         Ended::Reopen => out_of_archive(hub, &owner, id)?,
         Ended::Refuse => id.to_owned(),
     };
     let (told, steer) = tasks::change(hub, bot, |tasks| {
+        close();
         let id = goes_to(tasks, &id, ended)?;
         let task = tasks::find(tasks, &id)?;
         match task.status {
@@ -134,7 +152,6 @@ fn out_of_archive(hub: &Hub, owner: &BotConfig, id: &str) -> Result<String> {
 /// Whether the bot may have its ended `task` go on: its own work, which wasn't stopped.
 fn may_go_on(task: &Task) -> Result<()> {
     bots_own(task)?;
-    writable(task)?;
     if task.status == Status::Stopped {
         return Err(stopped(task));
     }
@@ -161,7 +178,6 @@ fn room_to_reopen(hub: &Hub, owner: &BotConfig, tasks: &[Task], seated: bool) ->
 /// thread when it ended, else `id` itself.
 fn goes_to(tasks: &[Task], id: &str, ended: Ended) -> Result<String> {
     let task = tasks.iter().find(|i| i.id == id).ok_or_else(|| anyhow!("no such task"))?;
-    writable(task)?;
     let next = match ended {
         Ended::Reopen => followed_by(tasks, task),
         Ended::Refuse => None,
@@ -187,24 +203,26 @@ pub(super) fn named(args: &Value) -> Result<&str> {
     named.ok_or_else(|| Refused::error("invalid", why.to_owned()))
 }
 
-/// What the bot's chat posts to a thread, as its transcript marks it: `from: host` and `relay`, with `ask` for a
-/// question.
+/// What the host posts to a thread for its bot, as its transcript marks it: `from: host` and `relay`, with `ask` for
+/// a question; `botReply` for another bot's answer to a routine run's `message_bot` (`super::run_reply`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Passed {
     /// Words passed on (`tell_thread`), which the task keeps.
     Told,
     /// The bot's question (`tell_thread`'s `reply`), which the thread's next message answers.
     Asked,
+    /// Another bot's answer to the `message_bot` request a routine's run sent (`super::run_reply`), never kept.
+    Replied,
 }
 
 impl Passed {
     /// `text` posted so.
     pub(super) fn data(self, text: &str) -> Value {
-        let mut data = json!({"text": text, "from": "host", "relay": true});
-        if self == Self::Asked {
-            data["ask"] = true.into();
+        match self {
+            Self::Told => json!({"text": text, "from": "host", "relay": true}),
+            Self::Asked => json!({"text": text, "from": "host", "relay": true, "ask": true}),
+            Self::Replied => json!({"text": text, "from": "host", "botReply": true}),
         }
-        data
     }
 
     /// How many of a task's kept words (`Task::relayed`) the words passed on among `posted` (transcript entries'
@@ -219,6 +237,9 @@ impl Passed {
 
     /// What a transcript entry's `data` the bot's chat posted is, if it posted it.
     pub fn of(data: &Value) -> Option<Self> {
+        if data["botReply"] == true {
+            return Some(Self::Replied);
+        }
         (data["relay"] == true).then(|| if data["ask"] == true { Self::Asked } else { Self::Told })
     }
 }
@@ -243,6 +264,7 @@ fn pass_on(
             note(&mut task.relayed, text);
             post_to(hub, thread, passed.data(text))
         }
+        Passed::Replied => post_to(hub, thread, passed.data(text)),
     }
 }
 
@@ -258,7 +280,7 @@ fn resume(hub: &Arc<Hub>, owner: &BotConfig, tasks: &mut [Task], id: &str, text:
     let task = tasks::find(tasks, id)?;
     reopen(hub, owner, task, &mut thread)?;
     task.hops = hops;
-    let passed = if task.kind == Kind::Plan { passed } else { Passed::Told };
+    let passed = if task.kind == Kind::Plan || passed == Passed::Replied { passed } else { Passed::Told };
     pass_on(hub, &owner.id, task, &thread, text, passed)?;
     Ok(Told::Reopened { kind: task.kind })
 }

@@ -2,17 +2,22 @@
 //!
 //! The bot's room may be busy for an hour on the user's last request, and a question about what it has found so far
 //! shouldn't wait in that queue or talk the bot into a new turn. `/side` takes the chat's recent messages as a
-//! snapshot and asks a throwaway agent of the bot's harness (see [`crate::chat::oneshot`]) — its own session in an
-//! empty folder, no tools (Claude Code), or on every other agent held read only with each request it sends refused,
-//! nothing kept: the answer lands in the chat as a notice, and the bot's own turn, session and memory never see it.
-//! An agent nothing holds read only says so instead of answering. The same text without the command is an ordinary
+//! snapshot and asks a throwaway agent of the bot's harness (see [`crate::chat::oneshot::side`]): its own session in
+//! the bot's folder, in the bot's own permission mode, inside the OS sandbox, which keeps everything of the user's
+//! read only (`crate::sandbox`, the policy a plan thread runs under). What that mode asks about is an approval card
+//! the user answers ([`cards`]); Codync never answers one. Nothing is kept: the answer lands in the chat as a notice,
+//! and the bot's own turn, session and memory never see it. Where the sandbox can't hold the bot's agent (no sandbox
+//! on this computer, an agent whose tools run outside its process, a folder inside a temporary one) side questions
+//! don't run, and every client says why (`sideUnavailable`). The same text without the command is an ordinary
 //! message, and a group has no single bot to ask.
 
+pub mod cards;
+
 use crate::agent::bot::NoticeStyle;
-use crate::analytics::SideEnd;
-use crate::chat::oneshot::{Held, Unheld};
+use crate::analytics::{SideEnd, SideUnavailable};
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
+use crate::sandbox::Profile;
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store};
 use anyhow::Result;
 use serde_json::json;
@@ -43,9 +48,50 @@ pub fn handle(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) {
     } else if question.is_empty() {
         notice(hub, cfg, "Write a question after `/side`.", NoticeStyle::Info);
     } else {
-        // A reply's quote may be older than the snapshot: the side agent needs it to know what "this" is.
-        start(hub, cfg, question, e.data["replyTo"]["text"].as_str());
+        match profile(&hub.store, cfg) {
+            // A reply's quote may be older than the snapshot: the side agent needs it to know what "this" is.
+            Ok(profile) => start(hub, cfg, profile, question, e.data["replyTo"]["text"].as_str()),
+            Err((text, why)) => {
+                crate::analytics::side_unavailable(hub, &cfg.backend, why);
+                notice(hub, cfg, &text, NoticeStyle::Info);
+            }
+        }
     }
+}
+
+/// Why `cfg`'s bot can't take side questions on this computer, as every client shows it (`sideUnavailable`), or
+/// `None` where it can.
+pub fn unavailable(store: &Store, cfg: &BotConfig) -> Option<String> {
+    profile(store, cfg).err().map(|(text, _)| text)
+}
+
+/// The sandbox profile a side question of `cfg`'s bot runs under, or why none holds it here. The unit tests' fixture
+/// agent stands in for a sandboxed one: the test binary can't run the sandbox (`crate::sandbox::support`).
+fn profile(store: &Store, cfg: &BotConfig) -> Result<Profile, (String, SideUnavailable)> {
+    use crate::sandbox::{Start, Why};
+    if cfg!(test) && cfg.backend == "fixture" {
+        return Ok(Profile::Off);
+    }
+    // Plan threads were walked in the Windows sandbox; side questions weren't yet, so they wait for that.
+    if cfg!(windows) {
+        return Err((
+            "Side questions run in the OS sandbox, which this Codync doesn't use for them on Windows yet.".into(),
+            SideUnavailable::NoSandbox,
+        ));
+    }
+    let folder = std::path::Path::new(&cfg.cwd);
+    let Some(u) =
+        crate::sandbox::unavailable_in(store, &cfg.backend, cfg.login_profile.as_deref(), folder, Start::InPlace)
+    else {
+        return Ok(Profile::SideReadOnly);
+    };
+    let why = match u.why {
+        Why::Computer => SideUnavailable::NoSandbox,
+        Why::Agent => SideUnavailable::Agent,
+        Why::TempFolder | Why::AgentFolder | Why::DataFolder => SideUnavailable::Folder,
+    };
+    let text = format!("Side questions run in the OS sandbox, which can't hold this bot's agent here: {}.", u.text);
+    Err((text, why))
 }
 
 /// The chat's last [`SNAPSHOT_LINES`] messages, oldest first: what the side agent and a plan thread opened from the
@@ -72,8 +118,9 @@ fn snapshot_of(store: &Store, bot_id: &str, limit: i64) -> Result<String> {
 
 /// What the side agent is told it is doing, as its system prompt.
 const SYSTEM: &str = "\
-Answer from the conversation so far, based on progress up to this snapshot. Do not call any tool. If the answer \
-needs information that is not in the conversation, say so. Never claim to have done anything.";
+Answer from the conversation so far, based on progress up to this snapshot. You may read files in the working \
+folder to answer, but you run read only: you can't change anything, so don't try. If the answer needs information \
+that is in neither the conversation nor those files, say so. Never claim to have done anything.";
 
 /// The side agent's one message: the snapshot (a `<chat_snapshot>`), the message the question replies to (if any, a
 /// `<replying_to>`), then the question (a `<user_message>`).
@@ -90,14 +137,15 @@ fn prompt(snapshot: &str, question: &str, quote: Option<&str>) -> String {
     [Some(snapshot.to_string()), quote, Some(question)].into_iter().flatten().collect::<Vec<_>>().join("\n\n")
 }
 
-/// Asks the throwaway agent `question` about the chat's snapshot and returns its answer and what held it.
-async fn ask(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str>) -> Result<(String, Held)> {
+/// Asks the side agent, under sandbox `profile`, `question` about the chat's snapshot and returns its answer.
+async fn ask(hub: &Arc<Hub>, cfg: &BotConfig, profile: Profile, question: &str, quote: Option<&str>) -> Result<String> {
     let snapshot = snapshot(&hub.store, &cfg.id)?;
-    crate::chat::oneshot::tool_less(hub, cfg, SYSTEM, &prompt(&snapshot, question, quote)).await
+    crate::chat::oneshot::side(hub, cfg, SYSTEM, &prompt(&snapshot, question, quote), profile).await
 }
 
-/// Answers `question` (a reply to `quote`) in the background, as a notice in `cfg`'s chat: the bot's own turn never sees it.
-fn start(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str>) {
+/// Answers `question` (a reply to `quote`) in the background, under sandbox `profile`, as a notice in `cfg`'s chat:
+/// the bot's own turn never sees it.
+fn start(hub: &Arc<Hub>, cfg: &BotConfig, profile: Profile, question: &str, quote: Option<&str>) {
     let hub = hub.clone();
     let cfg = cfg.clone();
     let question = question.to_owned();
@@ -105,17 +153,13 @@ fn start(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str>) {
     crate::analytics::side_asked(&hub, &cfg.backend);
     tokio::spawn(async move {
         let started = std::time::Instant::now();
-        let answer = ask(&hub, &cfg, &question, quote.as_deref()).await;
+        let answer = ask(&hub, &cfg, profile, &question, quote.as_deref()).await;
         let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let (text, style, end) = match &answer {
-            Ok((answer, held)) if !answer.trim().is_empty() => {
-                (answer.trim().to_owned(), NoticeStyle::Info, SideEnd::Answered(*held))
-            }
-            Ok((_, held)) => {
-                ("The side question got no answer.".to_owned(), NoticeStyle::Error, SideEnd::NoAnswer(*held))
-            }
-            Err(error) if error.downcast_ref::<Unheld>().is_some() => {
-                (error.to_string(), NoticeStyle::Info, SideEnd::Unheld)
+            Ok(answer) if !answer.trim().is_empty() => (answer.trim().to_owned(), NoticeStyle::Info, SideEnd::Answered),
+            Ok(_) => ("The side question got no answer.".to_owned(), NoticeStyle::Error, SideEnd::NoAnswer),
+            Err(error) if error.downcast_ref::<cards::Expired>().is_some() => {
+                (error.to_string(), NoticeStyle::Error, SideEnd::CardExpired)
             }
             Err(error) => {
                 tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "side question failed");

@@ -11,6 +11,7 @@ import { useTr } from '../../lib/use-language'
 import { useScreenViewed } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { AttachmentImage, AttachmentViewer, attachmentSymbol } from '../chat/Attachments'
+import { FilePreview } from '../chat/FilePreview'
 import { byteCount, downloadAction, downloadDetail } from '../chat/file-card'
 import { artifactShareItems, renameArtifact, TitleField } from './ArtifactParts'
 
@@ -122,17 +123,22 @@ function ArtifactRow({ artifact, open, onError }: { artifact: Artifact; open: ()
   )
 }
 
-/** A file the bot shared: saved like its card in the chat. */
+/** A file the bot shared: previewed and saved like its card in the chat. */
 function FileRow({ entryId, file }: { entryId: string; file: SharedFile }) {
   const store = useStore()
   const state = store.fileDownloads.states.get(file.id)
   const busy = state?.kind === 'downloading'
+  const [previewing, setPreviewing] = useState(false)
+  const name = <Name name={file.name} detail={downloadDetail(state, file)} failed={state?.kind === 'failed'} />
   return (
     <Row
       leading={<Icon name={attachmentSymbol(file.name)} size={16} color="var(--secondary)" />}
       trailing={<IconButton title={downloadAction(state)} icon={busy ? 'xmark' : 'arrow.down.to.line'} onClick={() => (busy ? store.fileDownloads.cancel(file.id) : void store.fileDownloads.save(store.client, entryId, file))} />}
     >
-      <Name name={file.name} detail={downloadDetail(state, file)} failed={state?.kind === 'failed'} />
+      {file.preview ? <>
+        <button className="library-row-open" onClick={() => setPreviewing(true)}>{name}</button>
+        <FilePreview entryId={entryId} file={file} open={previewing} close={() => setPreviewing(false)} />
+      </> : name}
     </Row>
   )
 }

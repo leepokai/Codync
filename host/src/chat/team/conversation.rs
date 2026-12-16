@@ -228,6 +228,10 @@ pub(super) struct Record {
     /// The conversation the asker asked from, where the answer goes; none: its own chat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
+    /// The routine run (its task's id) that asked, whose thread the answer goes to (`work::run_reply`); none: the
+    /// asker's chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
     /// The link rows' entry ids.
     #[serde(default)]
     pub links: Vec<String>,
@@ -247,6 +251,8 @@ pub(super) struct New<'a> {
     pub text: &'a str,
     pub hops: u8,
     pub origin: Option<&'a str>,
+    /// The routine run that asked ([`Record::run`]).
+    pub run: Option<&'a str>,
 }
 
 /// Writes `request` into `conversation` and a row linking to it into the chat of each side that is a bot here.
@@ -259,6 +265,7 @@ pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<S
         status: RequestStatus::Queued,
         hops: request.hops,
         origin: request.origin.map(str::to_owned),
+        run: request.run.map(str::to_owned),
         links: vec![],
         relaying: false,
         detail: None,
@@ -309,16 +316,27 @@ fn change(hub: &Hub, entry: &str, change: impl FnOnce(&mut Record)) -> Option<Re
         tracing::warn!(entry, error = format!("{error:#}"), "couldn't save a bot request");
     }
     let record = changed?;
-    for link in &record.links {
+    show_status(hub, entry, &record.links);
+    Some(record)
+}
+
+/// Shows request `entry`'s status on its `links`. Each link reads the status under the lock every save of the request
+/// takes (`Hub::edit_entry`), so a change that lands meanwhile (a Stop while the recipient takes it up) isn't written
+/// over by an older one.
+pub(super) fn show_status(hub: &Hub, entry: &str, links: &[String]) {
+    for link in links {
         let _ = hub.edit_entry(link, |e| {
-            if e.data["conversation"]["status"] == json!(record.status) {
+            let Some(status) = hub.store.entry(entry).and_then(|r| r.data.get("request")?.get("status").cloned())
+            else {
+                return Ok(false);
+            };
+            if e.data["conversation"]["status"] == status {
                 return Ok(false);
             }
-            e.data["conversation"]["status"] = json!(record.status);
+            e.data["conversation"]["status"] = status;
             Ok(true)
         });
     }
-    Some(record)
 }
 
 /// The recipient (or its computer) took the request.
@@ -577,7 +595,15 @@ mod tests {
         }
         let (ab, ac) =
             (between(&hub, &a, Side::Bot(&b)).expect("made"), between(&hub, &a, Side::Bot(&c)).expect("made"));
-        let new = New { id: "r1", from: Side::Bot(&a), to: Side::Bot(&b), text: "look", hops: 1, origin: Some(&ac.id) };
+        let new = New {
+            id: "r1",
+            from: Side::Bot(&a),
+            to: Side::Bot(&b),
+            text: "look",
+            hops: 1,
+            origin: Some(&ac.id),
+            run: None,
+        };
         let entry = open(&hub, &ab.id, &new).expect("asked");
         assert_eq!(carry(&hub, &entry, Some(&ac.id)), Access::Allow);
         // B heard from a less trusted computer while it worked on this.

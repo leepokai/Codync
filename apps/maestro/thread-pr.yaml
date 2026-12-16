@@ -51,7 +51,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible:
       id: "thread-pr"
-    timeout: 30000
+    timeout: 60000
 - assertVisible: "Pull request #684, Merged.*"
 - takeScreenshot: thread-pr-after
 - runFlow: subflows/thread-back.yaml

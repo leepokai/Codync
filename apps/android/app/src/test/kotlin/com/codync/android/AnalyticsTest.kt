@@ -23,6 +23,7 @@ class AnalyticsTest {
         assertEquals("""{"notifications":"not_asked","widgets":2}""", json(AnalyticsEvent.AppOpened(NotificationAccess.NotAsked, 2)))
         // A widget count the launcher couldn't give is left out, not sent as null.
         assertEquals("""{"notifications":"allowed"}""", json(AnalyticsEvent.AppOpened(NotificationAccess.Allowed, null)))
+        assertEquals("""{"level":"needed"}""", json(AnalyticsEvent.NotificationLevelSet(com.codync.android.core.NotificationLevel.Needed)))
         assertEquals("""{"setting":"live_activities","on":false}""", json(AnalyticsEvent.SettingChanged(PhoneSetting.LiveActivities, false)))
         assertEquals("""{"via":"link","computer":"fbfcd4f4fe9f876c"}""", json(AnalyticsEvent.ComputerPaired(PairedVia.Link, "tZ1WMzsVltt-fj7mUDwZsg")))
         assertEquals("{}", json(AnalyticsEvent.SignedOut))
@@ -34,6 +35,8 @@ class AnalyticsTest {
         assertEquals("""{"action":"copy"}""", json(AnalyticsEvent.DevServerAction(DevServerUse.Copy)))
         assertEquals("""{"outcome":"played"}""", json(AnalyticsEvent.VoiceNotePlayed(null)))
         assertEquals("""{"outcome":"failed","error":"load"}""", json(AnalyticsEvent.VoiceNotePlayed(VoiceNoteFailure.Load)))
+        assertEquals("dictation_sound_late", AnalyticsEvent.DictationSoundLate(900).name)
+        assertEquals("""{"delay_ms":900,"pill_shown":true}""", json(AnalyticsEvent.DictationSoundLate(900)))
         assertEquals("share_sent", AnalyticsEvent.ShareSent(ShareOutcome.Sent, 0, true, false).name)
         assertEquals("""{"outcome":"queued","files":0,"text":true,"recent":true}""", json(AnalyticsEvent.ShareSent(ShareOutcome.Queued, 0, true, true)))
         assertEquals("""{"outcome":"failed","error":"read","files":2,"text":false,"recent":false}""",
@@ -42,6 +45,8 @@ class AnalyticsTest {
         assertEquals("""{"from":"field","files":1,"outcome":"attached"}""", json(AnalyticsEvent.ComposerFilesPasted(PasteFrom.Field, 1)))
         assertEquals("""{"from":"menu","files":0,"outcome":"failed","error":"unreadable"}""",
             json(AnalyticsEvent.ComposerFilesPasted(PasteFrom.Menu, 0, PasteFailure.Unreadable)))
+        assertEquals("plan_unavailable", AnalyticsEvent.PlanUnavailable("agent", PlanUnavailableAt.Menu).name)
+        assertEquals("""{"reason":"temp_folder","at":"command"}""", json(AnalyticsEvent.PlanUnavailable("temp_folder", PlanUnavailableAt.Command)))
         assertEquals("draft_files_restore_failed", AnalyticsEvent.DraftFilesRestoreFailed(2).name)
         assertEquals("""{"files":2}""", json(AnalyticsEvent.DraftFilesRestoreFailed(2)))
         assertEquals("review_requested", AnalyticsEvent.ReviewRequested(5).name)

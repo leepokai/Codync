@@ -191,6 +191,8 @@ data class AppState(
     internal val startsThreadsWithoutBot: Boolean get() = startsThreads && hello?.get("threadsWithoutBot")?.jsonPrimitive?.booleanOrNull == true
     /** A routine here can name the folder its runs work in (`routineFolder`). */
     internal val routineFolders: Boolean get() = hello?.get("routineFolder")?.jsonPrimitive?.booleanOrNull == true
+    /** The computer takes a notification level, per device and per bot. */
+    internal val notificationLevels: Boolean get() = hello?.get("notificationLevels")?.jsonPrimitive?.booleanOrNull == true
     /** Bots have projects and a worktree mode, and live in their own folder (`hello.projects`). */
     internal val botProjects: Boolean get() = hello?.get("projects")?.jsonPrimitive?.booleanOrNull == true
     /** A bot's git projects can list shared folders, linked into each new worktree (`hello.worktreeFill`). */
@@ -221,6 +223,8 @@ data class AppState(
     internal val threadOptions: Boolean get() = hello?.get("threadOptions")?.jsonPrimitive?.booleanOrNull == true
     /** Whether a thread can be renamed here (`renameWork`); false before hello or on older hosts. */
     internal val renamesThreads: Boolean get() = hello?.get("renameThreads")?.jsonPrimitive?.booleanOrNull == true
+    /** Whether a routine's run takes messages here like any thread (`hello.routineRunsTalk`). */
+    internal val routineRunsTalk: Boolean get() = hello?.get("routineRunsTalk")?.jsonPrimitive?.booleanOrNull == true
     internal val home: String get() = hello?.get("home")?.jsonPrimitive?.contentOrNull.orEmpty()
 
     /** Connection alone cannot make a cached roster current before event catch-up. */

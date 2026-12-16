@@ -8,11 +8,11 @@ use crate::registry::{self, Cmd};
 use crate::shell;
 use semver::Version;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 const MIN_VERSION: Version = Version::new(1, 5, 5);
@@ -77,10 +77,41 @@ struct CliCache {
 }
 
 static CHECKED_CLI: Mutex<CliCache> = Mutex::new(CliCache { generation: 0, checked: None });
+type ObservedServer = (Server, Option<Fallback>);
+type ObservedServerMap = HashMap<Option<String>, ObservedServer>;
+static OBSERVED_SERVERS: LazyLock<Mutex<ObservedServerMap>> = LazyLock::new(Mutex::default);
+
+fn profile_key(login_profile: Option<&str>) -> Option<String> {
+    login_profile.map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
+}
+
+/// Records which server actually started Antigravity for `login_profile`, so eligibility checks know when a login
+/// fell back to the registry build (which lacks `--dangerously-skip-permissions`).
+pub fn note_launch(login_profile: Option<&str>, report: Option<&super::LaunchReport>) {
+    let Some(report) = report else { return };
+    let Some(server) = report.server else { return };
+    OBSERVED_SERVERS.locked().insert(profile_key(login_profile), (server, report.fallback));
+}
+
+/// The server last observed starting Antigravity for `login_profile`, if any.
+pub fn observed_server(login_profile: Option<&str>) -> Option<(Server, Option<Fallback>)> {
+    OBSERVED_SERVERS.locked().get(&profile_key(login_profile)).copied()
+}
+
+/// Drops any remembered server for `login_profile` (after sign-in or profile removal).
+pub fn forget_server(login_profile: Option<&str>) {
+    OBSERVED_SERVERS.locked().remove(&profile_key(login_profile));
+}
+
+/// Clears every remembered server outcome (when the CLI cache clears or test search path changes).
+pub fn clear_observed_servers() {
+    OBSERVED_SERVERS.locked().clear();
+}
 
 /// Clears the cached `agy` probe so the next lookup re-checks the search path.
 pub fn clear_cache() {
     clear_cache_in(&CHECKED_CLI);
+    clear_observed_servers();
 }
 
 fn clear_cache_in(cache: &Mutex<CliCache>) {
@@ -216,6 +247,19 @@ pub fn command(cli: &Cli) -> Cmd {
     Cmd { program: shell::quote(&cli.path.to_string_lossy()), args: String::new() }
 }
 
+/// Whether a file-backed login profile holds only the registry build's token, which `agy` can't read.
+/// Read-only: clears nothing on disk and spawns no process.
+pub fn registry_only_profile(env: &[(String, String)]) -> bool {
+    file_storage_slot(env).is_some_and(|slot| {
+        !crate::accounts::antigravity_cli_signed_in(&slot) && crate::accounts::antigravity_registry_signed_in(&slot)
+    })
+}
+
+/// Whether a file-backed login profile holds a token `agy` itself can read.
+pub fn cli_signed_in_profile(env: &[(String, String)]) -> bool {
+    file_storage_slot(env).is_some_and(|slot| crate::accounts::antigravity_cli_signed_in(&slot))
+}
+
 /// The launch of `server` on the login `env` holds: stale auth state cleared, and for `agy acp`
 /// (the installed CLI, or a registry build that is the same CLI) its `--gemini-dir`. Fails, so the
 /// registry build is tried next, when `agy` can't read the profile's login.
@@ -233,10 +277,7 @@ pub(super) fn prepare(server: Server, cmd: Cmd, env: &[(String, String)]) -> any
     if server != Server::Cli {
         return Ok(cmd);
     }
-    if let Some(slot) = file_storage_slot(env)
-        && !crate::accounts::antigravity_cli_signed_in(&slot)
-        && crate::accounts::antigravity_registry_signed_in(&slot)
-    {
+    if registry_only_profile(env) {
         return Err(RegistrySignIn.into());
     }
     Ok(acp_command(&cmd.program, home.as_deref()))
@@ -608,5 +649,43 @@ mod tests {
             assert_eq!(probe_cached(&cache, true, || Err(failed)), Err(failed));
         }
         assert_eq!(probe_cached(&cache, true, || Ok(found.clone())), Ok(found));
+    }
+
+    #[test]
+    fn profile_and_observed_server_helpers_track_registry_fallback() {
+        // Another test's search path clears the servers noted here when it ends.
+        let _path = super::super::search_path::TestSearchPath::set(std::env::temp_dir());
+        let slot = std::env::temp_dir().join(format!("codync-agy-pred-{}", uuid::Uuid::new_v4()));
+        let server = slot.join("antigravity-acp");
+        std::fs::create_dir_all(&server).expect("slot");
+        let env = profile(&slot.to_string_lossy());
+        assert!(!registry_only_profile(&env));
+        assert!(!cli_signed_in_profile(&env));
+
+        std::fs::write(server.join("acp_token.json"), "{}").expect("registry token");
+        assert!(registry_only_profile(&env));
+        assert!(!cli_signed_in_profile(&env));
+
+        std::fs::write(server.join("antigravity-oauth-token"), "tok").expect("agy token");
+        assert!(!registry_only_profile(&env));
+        assert!(cli_signed_in_profile(&env));
+
+        // Without file-storage forcing, default/Keychain profiles are not marked registry-only from disk alone.
+        let keychain = [("GEMINI_HOME".to_owned(), slot.to_string_lossy().into_owned())];
+        std::fs::remove_file(server.join("antigravity-oauth-token")).expect("rm");
+        assert!(!registry_only_profile(&keychain));
+
+        clear_observed_servers();
+        let reg = crate::backends::LaunchReport {
+            server: Some(Server::Registry),
+            fallback: Some(Fallback::SignedInWithRegistry),
+        };
+        note_launch(None, Some(&reg));
+        assert_eq!(observed_server(None), Some((Server::Registry, Some(Fallback::SignedInWithRegistry))));
+        assert_eq!(observed_server(Some("")), Some((Server::Registry, Some(Fallback::SignedInWithRegistry))));
+        assert_eq!(observed_server(Some("pro-7")), None);
+        forget_server(None);
+        assert_eq!(observed_server(None), None);
+        std::fs::remove_dir_all(&slot).expect("cleanup");
     }
 }

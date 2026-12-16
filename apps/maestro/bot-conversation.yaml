@@ -45,6 +45,10 @@ onFlowComplete:
     timeout: 15000
 - tapOn: "Ask everyone.*"
 - inputText: "anything else?"
+# Maestro's typing hides the iPhone keyboard; the next touch brings it back and lifts the composer, so the field is
+# touched first and Send once the keyboard has settled.
+- tapOn: "anything else\\?"
+- waitForAnimationToEnd
 - tapOn: "Send"
 - extendedWaitUntil:
     visible: "anything else?"
@@ -53,7 +57,10 @@ onFlowComplete:
     visible: "reply: group"
     timeout: 30000
 - takeScreenshot: bot-conversation-open
-- tapOn: "Back"
+# The topmost Back: Android's keyboard, when it's still open, has one of its own, which only closes the keyboard.
+- tapOn:
+    text: "Back"
+    index: 0
 - extendedWaitUntil:
     visible: "Relayed: ${output.answer}"
     timeout: 15000

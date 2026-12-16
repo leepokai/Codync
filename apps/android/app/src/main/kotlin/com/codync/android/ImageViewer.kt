@@ -43,8 +43,8 @@ import kotlinx.coroutines.launch
 @Composable internal fun SharedImageSheet(file: SharedFile?, entry: Entry, menu: MessageMenu, state: AppState, store: AppStore, dismiss: () -> Unit) {
     ImageSheet(file, { it.imageSource(entry.id, store) }, menu, state, store, dismiss,
         detail = { shown -> state.fileDownloads[shown.id]?.takeIf { it != FileDownloadState.Saved(FileDestination.Share) }?.let { detail(shown, it) } }) { shown ->
-        if (state.fileDownloads[shown.id] !is FileDownloadState.Downloading) ShareButton(entry, shown, store)
-        DownloadButton(entry, shown, state, store, inViewer = true)
+        if (state.fileDownloads[shown.id] !is FileDownloadState.Downloading) ShareButton(entry.id, entry.botId, shown, store)
+        DownloadButton(entry.id, entry.botId, shown, state, store, inViewer = true)
     }
 }
 
@@ -57,13 +57,7 @@ import kotlinx.coroutines.launch
     dismiss: () -> Unit, detail: (T) -> String? = { null }, trailing: @Composable RowScope.(T) -> Unit = {}) {
     val open = item != null
     LaunchedEffect(open) { if (open) Analytics.capture(AnalyticsEvent.ImagePreviewOpened) }
-    // The sheet lives in the chat row that opened it. A resize (split screen) can lay the chat out once without that row,
-    // which would drop the sheet, so the row stays composed while the picture is open.
-    val row = LocalPinnableContainer.current
-    DisposableEffect(open, row) {
-        val pinned = if (open) row?.pin() else null
-        onDispose { pinned?.release() }
-    }
+    PinWhileOpen(open)
     CodyncSheet(item, dismiss) { shown ->
         val picture = source(shown)
         val copy = rememberImageCopy(picture, store)
@@ -89,7 +83,17 @@ import kotlinx.coroutines.launch
 }
 
 /** The file's name as it is (never translated), and how its download goes. */
-@Composable private fun ViewerTitle(name: String, detail: String?) {
+/** A sheet lives in the row that opened it. A resize (split screen) can lay the chat out once without that row, which
+ *  would drop the sheet, so the row stays composed while it's open. */
+@Composable internal fun PinWhileOpen(open: Boolean) {
+    val row = LocalPinnableContainer.current
+    DisposableEffect(open, row) {
+        val pinned = if (open) row?.pin() else null
+        onDispose { pinned?.release() }
+    }
+}
+
+@Composable internal fun ViewerTitle(name: String, detail: String?) {
     Column {
         Text(name, style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
         if (detail != null) Text(detail, style = Type.caption2, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)

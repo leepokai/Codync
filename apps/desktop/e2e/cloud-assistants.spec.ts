@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { api, appPage, attach, d1, openPage, sandbox } from './sandbox.ts'
+import { api, appPage, attach, d1, openPage, sandbox, shoot } from './sandbox.ts'
 import { moveComputerTo } from './app-model.ts'
 import { fixtureCommand } from './fixture-command.ts'
 
@@ -46,7 +46,7 @@ test("the account's cloud assistants show on the Network page with their letters
     await api(page, 'send', { botId, text: 'TRY chatgpt@cloud A letter for the assistant' })
     await expect(gptRow).toContainText('1 letter waiting', { timeout: 20_000 })
     await expect(claude).not.toContainText('waiting')
-    if (process.env.SHOT) await settings.screenshot({ path: process.env.SHOT })
+    if (process.env.SHOT) await shoot(settings, process.env.SHOT)
 
     await claude.getByRole('button', { name: 'More' }).click()
     await page.getByRole('menuitem', { name: 'Rename…' }).click()

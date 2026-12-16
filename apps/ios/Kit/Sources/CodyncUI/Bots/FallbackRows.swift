@@ -2,7 +2,8 @@ import CodyncKit
 import SwiftUI
 
 // The Agent card's fallbacks (docs/features/agent-fallback.md): while the bot runs on one, a banner to switch back;
-// after Model, its fallbacks in order, each picked in place, moved and removed from its row's menu and added with +.
+// after Model, its fallbacks in order, each picked in place, touched and held to drag it to another place, removed with
+// its trash and added with +.
 // Edits change the draft, which saves like the rest of the form.
 
 /// The Agent card's first row while the bot runs on one of its fallbacks (`step`).
@@ -28,7 +29,7 @@ struct FallbackBanner: View {
 }
 
 /// The fallbacks (a header with ⓘ and +, a row per fallback, the caption). Each fallback is picked in place like the
-/// bot's own agent, and moved or removed from its menu.
+/// bot's own agent, touched and held to drag it to another place (VoiceOver: Move up / Move down), and removed with its trash.
 struct FallbackList: View {
     @Binding var draft: BotDraft
     /// The saved bot: the fallback it's on and the agents resting.
@@ -37,12 +38,25 @@ struct FallbackList: View {
     var threads = false
     @Environment(BotStore.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Each row's id, which stays with its step as it moves (a step has none of its own).
+    @State private var ids: [UUID]
     /// The step + just added: it opens on its pickers.
-    @State private var added: Int?
-    /// Bumped when a move or removal renumbers the rows, so each starts afresh on the step now in its place.
-    @State private var order = 0
+    @State private var added: UUID?
+    /// The row held and dragged, and the order it makes.
+    @State private var drag: RowDrag<UUID>?
+    @State private var heights: [UUID: CGFloat] = [:]
     @State private var explaining = false
     @State private var explainingLogins = false
+
+    private static let spacing: CGFloat = 12
+
+    init(draft: Binding<BotDraft>, bot: Bot?, threads: Bool = false) {
+        _draft = draft
+        self.bot = bot
+        self.threads = threads
+        let count = (threads ? draft.wrappedValue.threadFallbacks : draft.wrappedValue.fallbacks)?.count ?? 0
+        _ids = State(initialValue: (0..<count).map { _ in UUID() })
+    }
 
     private var key: WritableKeyPath<BotDraft, [BotFallback]?> { threads ? \.threadFallbacks : \.fallbacks }
     private var fallbacks: [BotFallback] { draft[keyPath: key] ?? [] }
@@ -77,29 +91,40 @@ struct FallbackList: View {
         return logins.isEmpty ? [] : model.loginSeats([agent], on: head) { _ in logins }
     }
 
+    /// The step the chat runs on, by its login and model, so "In use" goes with it when it moves; Thread settings' threads
+    /// each run their own.
+    private var running: BotFallback? {
+        guard !threads, let step = bot?.agentStep else { return nil }
+        return BotFallback(backend: step.agent, loginProfile: step.loginProfile, model: step.model)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Self.spacing) {
             header
             if fallbacks.isEmpty {
                 Text(L10n.tr("No fallbacks yet.")).foregroundStyle(Palette.secondary).transition(.opacity)
             }
-            // By place, not login: picking another agent keeps the row (and its open picker) where it is.
-            ForEach(Array(fallbacks.indices), id: \.self) { i in
-                // The chat's step; Thread settings' threads each run their own.
-                // By its place: two steps on one login are two models.
-                FallbackRow(fallback: step(i), number: i + 1, taken: taken(but: i), bot: bot, inUse: threads ? nil : bot?.agentStep?.step,
-                            expanded: added == i) { menu(at: i) }
-                    .id(order)
-                    .transition(.opacity)
-            }
+            rows
             Text(L10n.tr(threads
                     ? "If {agent} runs out of usage or can't answer, threads carry on with the next one."
                     : "If {agent} runs out of usage or can't answer, the bot carries on with the next one. Chat, memory and workspace carry over.")
-                .replacingOccurrences(of: "{agent}", with: model.backendName(head.backend)))
+                .replacingOccurrences(of: "{agent}", with: model.backendName(head.backend))
+                + (fallbacks.count > 1 ? " " + L10n.tr("Touch and hold to reorder.") : ""))
                 .font(.caption)
                 .foregroundStyle(Palette.secondary)
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+        // A row dragged down doesn't pull the sheet down with it.
+        .interactiveDismissDisabled(drag != nil)
+        .sensoryFeedback(.impact, trigger: drag?.held) { _, held in held != nil }
+        .sensoryFeedback(.selection, trigger: drag?.order) { old, new in old != nil && new != nil }
+        // The form reset elsewhere (another device's save too): its rows start afresh, and a row held now is let go
+        // where it was, so its drop can't reorder the old rows over the new list.
+        .onChange(of: fallbacks.count) { _, count in
+            guard ids.count != count else { return }
+            ids = (0..<count).map { _ in UUID() }
+            drag = nil
         }
         .codyncSheet(isPresented: $explaining) { FallbackInfoSheet() }
         .codyncSheet(isPresented: $explainingLogins) {
@@ -161,28 +186,87 @@ struct FallbackList: View {
     }
 
     private func append(_ step: BotFallback) {
-        added = fallbacks.count
+        let id = UUID()
+        ids.append(id)
+        added = id
         change { $0.append(step) }
+    }
+
+    /// A row per step, in the order being dragged while one is held; by its id, not its login: picking another agent keeps
+    /// the row (and its open picker) where it is.
+    @ViewBuilder private var rows: some View {
+        let shown = ids.count == fallbacks.count ? drag?.order ?? ids : []
+        VStack(alignment: .leading, spacing: Self.spacing) {
+            ForEach(Array(shown.enumerated()), id: \.element) { place, id in
+                if let i = ids.firstIndex(of: id) {
+                    let held = drag?.held == id
+                    FallbackRow(fallback: step(i), number: place + 1, taken: taken(but: i), bot: bot,
+                                inUse: running.map(fallbacks[i].sameStep) ?? false, expanded: added == id) { remove(id) }
+                        // Held, the row's picker and trash are off: the finger lifting at the drop is not their tap.
+                        .disabled(drag != nil)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[id] = $0 }
+                        .background(held ? Palette.surface : .clear, in: RoundedRectangle(cornerRadius: 12))
+                        .scaleEffect(held ? 1.03 : 1)
+                        .shadow(color: .black.opacity(held ? 0.15 : 0), radius: 12, y: 4)
+                        .offset(y: held ? drag?.offset ?? 0 : 0)
+                        .zIndex(held ? 1 : 0)
+                        // The held row follows the finger as it is; the others make way.
+                        .transaction { if held { $0.animation = nil } }
+                        .gesture(LongPressDrag(enabled: fallbacks.count > 1, lift: { lift(id) }, move: { moveHeld(to: $0) }, end: { drop($0) }))
+                        .accessibilityActions {
+                            if place > 0 { Button(L10n.tr("Move up")) { shift(id, by: -1) } }
+                            if place < shown.count - 1 { Button(L10n.tr("Move down")) { shift(id, by: 1) } }
+                        }
+                        .transition(.opacity)
+                }
+            }
+        }
+    }
+
+    private func lift(_ id: UUID) {
+        added = nil
+        drag = RowDrag(order: ids, held: id, heights: heights, spacing: Self.spacing)
+    }
+
+    private func moveHeld(to travel: CGFloat) {
+        guard var next = drag else { return }
+        let traded = next.move(to: travel)
+        withAnimation(traded ? Motion.reduced(Motion.layout, reduceMotion) : nil) { drag = next }
+    }
+
+    /// Let go (`true`): the rows take the order dragged; cancelled, they go back.
+    private func drop(_ released: Bool) {
+        if released, let order = drag?.order, order != ids { reorder(order, via: .drag) }
+        withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { drag = nil }
+    }
+
+    /// VoiceOver's Move up / Move down: one place.
+    private func shift(_ id: UUID, by offset: Int) {
+        guard let at = ids.firstIndex(of: id), ids.indices.contains(at + offset) else { return }
+        var next = ids
+        next.swapAt(at, at + offset)
+        reorder(next, via: .accessibility)
+    }
+
+    /// The steps in the rows' new order.
+    private func reorder(_ order: [UUID], via: AnalyticsEvent.ReorderVia) {
+        let from = order.compactMap { ids.firstIndex(of: $0) }
+        ids = order
+        change { list in list = from.map { list[$0] } }
+        Analytics.shared.capture(.fallbackReordered(via: via))
+    }
+
+    private func remove(_ id: UUID) {
+        guard let at = ids.firstIndex(of: id) else { return }
+        added = nil
+        ids.remove(at: at)
+        change { $0.remove(at: at) }
     }
 
     /// Step `i` in the draft, for its row.
     private func step(_ i: Int) -> Binding<BotFallback> {
         Binding(get: { fallbacks.indices.contains(i) ? fallbacks[i] : BotFallback(backend: "") },
                 set: { new in if draft[keyPath: key]?.indices.contains(i) == true { draft[keyPath: key]?[i] = new } })
-    }
-
-    private func menu(at i: Int) -> [MenuItem] {
-        var items: [MenuItem] = []
-        if i > 0 { items.append(MenuItem("Move up", icon: "arrow.up") { renumber { $0.swapAt(i, i - 1) } }) }
-        if i < fallbacks.count - 1 { items.append(MenuItem("Move down", icon: "arrow.down") { renumber { $0.swapAt(i, i + 1) } }) }
-        items.append(MenuItem("Remove", icon: "trash", destructive: true, divider: true) { renumber { $0.remove(at: i) } })
-        return items
-    }
-
-    private func renumber(_ edit: (inout [BotFallback]) -> Void) {
-        added = nil
-        order += 1
-        change(edit)
     }
 
     private func change(_ edit: (inout [BotFallback]) -> Void) {
@@ -193,17 +277,17 @@ struct FallbackList: View {
 }
 
 /// One fallback: its place, its agent's login and model picked in place like the bot's own, whether it's resting or in
-/// use, and its menu.
+/// use, and its trash.
 private struct FallbackRow: View {
     @Binding var fallback: BotFallback
     let number: Int
     /// The rest of the chain's logins.
     let taken: [AgentLogin]
     let bot: Bot?
-    /// The step the bot runs on right now (1: its first fallback), which shows "In use"; nil where none does.
-    let inUse: Int?
+    /// The bot runs on it right now.
+    let inUse: Bool
     let expanded: Bool
-    let menu: () -> [MenuItem]
+    let remove: () -> Void
     @Environment(BotStore.self) private var model
     /// The step as it was on its own agent while another is picked: picking that agent again brings back its model and login.
     @State private var own: BotFallback?
@@ -217,7 +301,6 @@ private struct FallbackRow: View {
             if let own, backend.id == own.backend { return backend.logins(for: own.login) }
             return backend.stepLogins
         }
-        let name = agents.first { $0.login == fallback.login }?.name ?? model.backendName(fallback.backend)
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 10) {
                 Text(L10n.tr("\(number)")).font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
@@ -231,7 +314,7 @@ private struct FallbackRow: View {
                                      fallback = step
                                  },
                                  expanded: expanded)
-                if inUse == number {
+                if inUse {
                     Text(L10n.tr("In use"))
                         .font(.caption.weight(.medium))
                         .foregroundStyle(Palette.text)
@@ -239,22 +322,9 @@ private struct FallbackRow: View {
                         .padding(.vertical, 3)
                         .background(Palette.bubbleUser, in: Capsule())
                 }
-                // A menu of one action (Remove, for the only fallback) shows as that action.
-                if menu().count == 1, let only = menu().first {
-                    IconButton(only.title, systemImage: only.icon ?? "trash") { only.action() }
-                        .padding(.vertical, -8)
-                } else {
-                    DropdownMenu { menu() } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(Palette.secondary)
-                            .frame(width: 36, height: 36)
-                            .contentShape(Rectangle())
-                    }
-                    // The 36pt target centered on the summary's first line.
+                // The 36pt target centered on the summary's first line.
+                IconButton("Remove", systemImage: "trash", action: remove)
                     .padding(.vertical, -8)
-                    .accessibilityLabel("\(name) fallback actions")
-                }
             }
             if let rest = bot?.rest(of: fallback.login) {
                 Text(L10n.tr(rest.line)).font(.caption).foregroundStyle(Palette.secondary)

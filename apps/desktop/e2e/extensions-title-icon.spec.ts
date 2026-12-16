@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { appPage, attach, openPage } from './sandbox.ts'
+import { appPage, attach, openPage, shoot } from './sandbox.ts'
 
 // The Extensions title wears the rail's own icon, and the computer capsule still sits beside it.
 test('the Extensions title leads with its rail icon, the computer capsule beside it', async () => {
@@ -22,7 +22,7 @@ test('the Extensions title leads with its rail icon, the computer capsule beside
       expect(t.x + t.width).toBeLessThanOrEqual(c.x + 1)
       for (const b of [i, c]) expect(Math.abs(b.y + b.height / 2 - (t.y + t.height / 2))).toBeLessThan(4)
       await expect(capsule).toHaveClass(/choice-picker|market-computer/)
-      await appPage(page).locator('.market-heading').screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/extensions-heading-${scheme}.png` : undefined })
+      await shoot(appPage(page).locator('.market-heading'), process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/extensions-heading-${scheme}.png` : undefined)
     }
   } finally {
     await page.emulateMedia({ colorScheme: null })

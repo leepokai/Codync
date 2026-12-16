@@ -3,8 +3,11 @@
 
 import { textOf } from "./model.mjs";
 
+// sleep-ok: the interval of the deadline polls below and in check.mjs, and the one window `stop-queued` checks nothing runs in.
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const TURN_TIMEOUT_SECONDS = 180;
+// An agent's first turn in a check also downloads its registry build (OpenCode's is 118 MB), at GitHub's speed that day.
+const INSTALL_TIMEOUT_SECONDS = 900;
 // A Stop ends a turn within this, the agent's own process included: past it the host's 15 s CANCEL_GRACE kill is what
 // ended the turn, so the agent ignored or lost the cancel.
 export const STOP_LIMIT_SECONDS = 8;
@@ -30,6 +33,8 @@ export function driver({ request, send, asked, backend, mode, home }) {
     backend,
     home,
     sleep,
+    /** Waits until the agent has begun its answer: an agent entry of the bot is in the chat. */
+    streaming: (botId) => t.until(async () => (await t.history(botId)).some((e) => e.kind === "agent"), "the answer to stream", 100),
     /** A new bot on the agent, in its asking mode unless `settings` say otherwise. */
     bot: async (settings = {}) => (await api("createBot", { name: "Upstream check", backend, ...(mode ? { mode } : {}), ...settings })).bot,
     history: async (botId) => (await api("history", { botId, limit: 500 })).entries,
@@ -38,6 +43,7 @@ export function driver({ request, send, asked, backend, mode, home }) {
     requests: (mark) => asked.filter((r) => r.mark === mark),
     /** Waits until `check` holds, polling every `every` ms, for at most a minute. */
     async until(check, what, every = 500) {
+      // sleep-ok: the poll interval of a loop that ends on `check` or its deadline.
       for (const end = Date.now() + 60_000; Date.now() < end; await sleep(every)) if (await check()) return;
       throw new Error(`timed out waiting for ${what}`);
     },
@@ -47,13 +53,18 @@ export function driver({ request, send, asked, backend, mode, home }) {
     /** Waits until the entry `entryId` has `status`. */
     entryStatus: (botId, entryId, status, what) => t.until(async () => (await t.history(botId)).find((e) => e.id === entryId)?.data.status === status, what),
     /** `text` sent with `codync-host send --wait`: `done` is its JSON answer once the turn ends, `endedAt` when that was. */
-    send(botId, text) {
+    send(botId, text, timeout = TURN_TIMEOUT_SECONDS) {
       const done = new Promise((resolve) => {
-        send(["--bot", botId, "--wait", "--timeout", String(TURN_TIMEOUT_SECONDS), "--json", text], (stdout) =>
+        send(["--bot", botId, "--wait", "--timeout", String(timeout), "--json", text], (stdout) =>
           resolve({ ...JSON.parse(stdout || "{}"), endedAt: Date.now() }),
         );
       });
       return { done };
+    },
+    /** Has the agent downloaded and answering, so no scenario's time limit counts its download. */
+    async installed() {
+      const answer = await t.send((await t.bot()).id, "CODYNC-WARM: hello", INSTALL_TIMEOUT_SECONDS).done;
+      if (answer.status !== "completed") throw new Error(`${backend} didn't answer its first message: ${answer.status} ${answer.error ?? ""}`);
     },
     /** Waits until the bot works on nothing. */
     idle: (botId) => t.until(async () => (await t.state(botId))?.status === "idle", "the bot to be idle"),
@@ -63,6 +74,7 @@ export function driver({ request, send, asked, backend, mode, home }) {
       const response = await request("/events?since=0", { signal: controller.signal });
       let text = "";
       const reader = response.body.getReader();
+      // sleep-ok: the event stream has no end marker once caught up: it is read for a moment, then cut.
       const end = setTimeout(() => controller.abort(), 1500);
       try {
         for (;;) {
@@ -95,7 +107,7 @@ export function driver({ request, send, asked, backend, mode, home }) {
             await api("respondPermission", { entryId: card.id, optionId: option.optionId });
             answered.add(card.id);
           }
-          await sleep(300);
+          await sleep(300); // sleep-ok: the poll interval for new permission cards.
         }
         return answered.size;
       })();
@@ -107,7 +119,7 @@ export function driver({ request, send, asked, backend, mode, home }) {
     async stopTurn(botId, sent) {
       const at = Date.now();
       await api("stop", { botId });
-      const answer = await Promise.race([sent.done, sleep(30_000).then(() => null)]);
+      const answer = await Promise.race([sent.done, sleep(30_000).then(() => null) /* sleep-ok: the deadline of the race, not a wait */]);
       if (!answer) throw new Error("the stopped turn didn't end within 30 s");
       const seconds = (answer.endedAt - at) / 1000;
       if (seconds < 0) throw new Error(`the turn ended ${answer.status} (${answer.stopReason}) before the Stop: ${answer.reply ?? ""}`);

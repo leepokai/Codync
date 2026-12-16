@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { standIn } from './app-model.ts'
-import { animationsDone, api, attach, echoBot, openPage, rosterRow, withPrefs } from './sandbox.ts'
+import { animationsDone, api, attach, echoBot, openPage, rosterRow, shoot, withPrefs } from './sandbox.ts'
 
 test('hidden bots sit in a folded Hidden section at the bottom of the list, open their chat and come back with Unhide', async ({}, info) => {
   const { browser, page } = await attach()
@@ -21,7 +21,7 @@ test('hidden bots sit in a folded Hidden section at the bottom of the list, open
     await expect(hidden.locator('[data-roster-row]')).toHaveCount(count)
     await expect(rosterRow(page, name)).toHaveCount(1)
     await expect(hidden.locator('.computer-roster-content')).toHaveAttribute('inert', '')
-    await page.locator('.sidebar').screenshot({ path: info.outputPath('hidden-folded.png') })
+    await shoot(page.locator('.sidebar'), info.outputPath('hidden-folded.png'))
 
     // Unfolded, its rows show dimmed; a click opens the bot's chat.
     await heading.click()
@@ -32,7 +32,7 @@ test('hidden bots sit in a folded Hidden section at the bottom of the list, open
     await expect(row).toHaveClass(/dimmed/)
     await row.click()
     await expect(row).toHaveAttribute('aria-current', 'true')
-    await page.locator('.sidebar').screenshot({ path: info.outputPath('hidden-unfolded.png') })
+    await shoot(page.locator('.sidebar'), info.outputPath('hidden-unfolded.png'))
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('openHiddenSections') ?? '[]'))).not.toEqual([])
 
     // Its menu has Unhide and New session, and nothing that places it in the list.

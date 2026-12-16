@@ -9,6 +9,8 @@ use tokio::task::JoinSet;
 
 /// Starts the host's background work. Answers the tasks that run the computer's agent CLIs, for [`stop_agent_checks`].
 pub fn start(hub: &Arc<Hub>) -> JoinSet<()> {
+    // First: the lists of agents below (the lead bot's default one) wait for its first download.
+    tokio::spawn(registry::refresh_loop());
     tokio::spawn({
         let hub = hub.clone();
         async move {
@@ -18,7 +20,6 @@ pub fn start(hub: &Arc<Hub>) -> JoinSet<()> {
         }
     });
     tokio::spawn(remark_agent_skills(hub.clone()));
-    tokio::spawn(registry::refresh_loop());
     tokio::spawn(crate::icons::cleanup_loop(hub.clone()));
     tokio::spawn(market::refresh_first_page());
     tokio::spawn(market::automatic_loop(hub.clone()));
@@ -36,7 +37,7 @@ pub fn start(hub: &Arc<Hub>) -> JoinSet<()> {
     agent_checks.spawn(crate::agent::auth::warm_models(hub.clone()));
     tokio::spawn(update::automatic_loop(hub.clone()));
     tokio::spawn(update::release_watch());
-    tokio::spawn(screen::serve_helpers(hub.screen.clone()));
+    tokio::spawn(screen::serve_helpers(hub.clone()));
     tokio::spawn(relay::run(hub.clone()));
     tokio::spawn(claim::run_ticket(hub.clone()));
     tokio::spawn(managed::sleep_loop(hub.clone()));

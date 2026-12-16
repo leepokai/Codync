@@ -31,9 +31,9 @@ onFlowComplete:
 - tapOn: ${output.bot.name}
 - tapOn: "Model"
 - runFlow: subflows/model-panel-shown.yaml
-# Why it runs on Codex, and the way back to Kimi Code.
+# One line: why it runs on Codex in short (the whole sentence its accessibility label), and the way back.
 - assertVisible: "Using Codex while Kimi Code is signed out"
-- assertVisible: "Switch back to Kimi Code"
+- assertVisible: "Switch back"
 # The fallback's panel: the permissions (the mode) are the bot's own, shown read-only, to change in Settings.
 - assertVisible:
     id: "locked-permissions"

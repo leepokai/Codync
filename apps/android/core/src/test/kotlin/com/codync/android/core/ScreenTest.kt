@@ -19,6 +19,8 @@ class ScreenTest {
         assertEquals(ScreenState(), ScreenState.decode(buildJsonObject {}))
         assertTrue(ScreenState(enabled = true, connected = true, platform = "linux", capture = true).accessGuidance.startsWith("Choose a screen"))
         assertTrue(ScreenState(platform = "windows", computerUse = true).controlReady)
+        // Linux X11 and Sway: the host runs the driver itself, Remote screen off.
+        assertTrue(ScreenState(platform = "linux", computerUse = true).controlReady)
         assertTrue(ScreenState().accessGuidance.startsWith("Remote screen is off."))
     }
 

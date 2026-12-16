@@ -124,6 +124,7 @@ class WorkWordsTest {
         assertEquals("In the background", line(ThreadPhase.Background))
         assertEquals("Waiting for the chat's answer", line(ThreadPhase.Awaiting, ThreadAwaiting.Chat))
         assertEquals("Waiting for another thread", line(ThreadPhase.Awaiting, ThreadAwaiting.Thread))
+        assertEquals("Waiting for another bot", line(ThreadPhase.Awaiting, ThreadAwaiting.Bot))
         assertEquals("Waiting to resend", line(ThreadPhase.Awaiting, ThreadAwaiting.Resend))
         assertEquals("Writing its report", line(ThreadPhase.Settling))
         assertEquals("a turn's activity says more", "Thinking…", line(ThreadPhase.Turn))
@@ -150,9 +151,11 @@ class WorkWordsTest {
 
     @Test fun `a thread that takes no message says whose it is, and the bot's own says nothing`() {
         val own = task(WorkStatus.Working)
-        assertEquals("Read only: a routine's run", readOnlyLine(own.copy(source = WorkSource(SourceKind.Routine, "r1"))))
-        assertEquals("Read only: another bot's request", readOnlyLine(own.copy(source = WorkSource(SourceKind.Request))))
-        assertNull(readOnlyLine(own))
+        val run = own.copy(source = WorkSource(SourceKind.Routine, "r1"))
+        assertEquals("Read only: a routine's run", readOnlyLine(run, routineRunsTalk = false))
+        assertNull("a current host's run without a thread yet says nothing", readOnlyLine(run, routineRunsTalk = true))
+        assertEquals("Read only: another bot's request", readOnlyLine(own.copy(source = WorkSource(SourceKind.Request)), routineRunsTalk = true))
+        assertNull(readOnlyLine(own, routineRunsTalk = false))
         assertEquals("Started by Cursor (MCP)", startedByLine(own.copy(startedBy = StartedBy("Cursor")), english))
         assertNull("the user's own thread says nothing", startedByLine(own, english))
     }

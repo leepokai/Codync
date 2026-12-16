@@ -1,4 +1,4 @@
-import type { CallError, RelayAbsence, RelayPresence, VersionRefusal } from '@shared/ipc'
+import type { CallError, RelayAbsence, RelayPresence, StreamData, VersionRefusal } from '@shared/ipc'
 import { parseAgentSetups, type AgentSetup } from '@shared/agent-setups'
 import {
   normalizeBot,
@@ -20,6 +20,7 @@ import { parseCallCue, type CallCue } from '@shared/calls'
 import type { NetworkView } from '@shared/network'
 import { parseThreadEntry } from '@shared/threads'
 import { trNow } from '../lib/tr-now.ts'
+import { inBatches } from './event-batch'
 
 /** How a client reaches a host API: loopback (the computer's own host or an SSH tunnel) or the relay (a cloud computer). */
 export type HostRoute = 'loopback' | 'direct' | 'relay'
@@ -51,8 +52,8 @@ export interface HostTransport {
   /** How it reaches the host, shown in the chat header. */
   readonly route?: HostRoute
   call(method: string, body: unknown, timeoutMs: number): Promise<unknown>
-  /** Each element is one event's JSON (what SSE puts after `data:`). */
-  stream(path: string, onData: (line: string) => void, onEnd: (error: HostError | null) => void): () => void
+  /** Each element is one event's JSON (what SSE puts after `data:`); `sentAt`, when the main process passed it on. */
+  stream(path: string, onData: StreamData, onEnd: (error: HostError | null) => void): () => void
   /** Each presence the relay tells of the computer, through the relay only. */
   onPresence?(cb: (presence: RelayPresence) => void): () => void
 }
@@ -74,7 +75,7 @@ export class LoopbackTransport implements HostTransport {
     }
   }
 
-  stream(path: string, onData: (line: string) => void, onEnd: (error: HostError | null) => void) {
+  stream(path: string, onData: StreamData, onEnd: (error: HostError | null) => void) {
     return window.codync.host.stream(`${this.baseURL}${path}`, this.token, onData, (error) =>
       onEnd(error ? new HostError(error.status, error.message) : null),
     )
@@ -112,7 +113,7 @@ export class ChannelTransport implements HostTransport {
     }
   }
 
-  stream(path: string, onData: (line: string) => void, onEnd: (error: HostError | null) => void) {
+  stream(path: string, onData: StreamData, onEnd: (error: HostError | null) => void) {
     return window.codync.channel.stream(this.computerId, this.signKey, path, onData, (error) => onEnd(error ? channelError(error) : null))
   }
 
@@ -292,13 +293,25 @@ export class HostClient {
     return this.transport.call(method, body, timeoutMs) as Promise<T>
   }
 
-  /** Catch-up since `since`, then live updates. */
-  events(since: number, client: string, onEvent: (e: HostEvent) => void, onEnd: (error: HostError | null) => void) {
+  /** Catch-up since `since`, then live updates; `late`, how long the event waited for the window (ms). */
+  events(since: number, client: string, onEvent: (e: HostEvent, late: number) => void, onEnd: (error: HostError | null) => void) {
     const query = new URLSearchParams({ since: String(since), client })
-    return this.transport.stream(`/events?${query}`, (line) => {
+    const batch = inBatches(({ line, sentAt }: { line: string; sentAt: number }) => {
       // One this app has no use for still counts toward the catch-up `hello` announced.
-      onEvent(parseEvent(line) ?? { type: 'skipped' })
-    }, onEnd)
+      onEvent(parseEvent(line) ?? { type: 'skipped' }, Date.now() - sentAt)
+    })
+    const close = this.transport.stream(`/events?${query}`, (line, sentAt = Date.now()) => batch.push({ line, sentAt }), (error) => {
+      try {
+        batch.flush()
+      } finally {
+        batch.close()
+        onEnd(error)
+      }
+    })
+    return () => {
+      batch.close()
+      close()
+    }
   }
 
   hello() {

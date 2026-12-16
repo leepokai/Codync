@@ -19,6 +19,15 @@ fn bot_with(cwd: &Path, id: &str, args: &str) -> BotConfig {
     .expect("valid bot")
 }
 
+/// The side agent runs in the bot's folder, where the fixture logs every prompt it gets: only side questions' prompts
+/// (the bot's own agent never got a turn).
+fn only_side_prompts(cwd: &Path) -> bool {
+    std::fs::read_to_string(cwd.join("prompts.jsonl"))
+        .unwrap_or_default()
+        .lines()
+        .all(|line| line.contains("Conversation so far"))
+}
+
 /// A host with one fixture bot. `start()` is what lets the hub order entries; no bot turn is queued here.
 fn hub(dir: &Path, cfg: &BotConfig) -> Arc<Hub> {
     let store = Store::open(&dir.join("test.db")).unwrap();
@@ -129,7 +138,7 @@ async fn a_side_question_runs_off_to_the_side_of_the_bot() {
     let text = answer.data["text"].as_str().unwrap();
     assert!(text.contains("reply:"), "the throwaway agent answered: {text}");
     assert_eq!(hub.runtime("a").status, BotStatus::Idle, "the bot's actor never got a turn");
-    assert!(!cwd.join("prompts.jsonl").exists(), "nothing was written to the bot's own session");
+    assert!(only_side_prompts(&cwd), "nothing was sent to the bot's own session");
     let entries = hub.store.history("a", i64::MAX, 100).unwrap();
     assert_eq!(entries.iter().filter(|e| e.kind == "agent").count(), 0, "no agent turn in the main transcript");
     hub.shutdown().await;
@@ -159,14 +168,15 @@ async fn an_empty_side_question_and_a_group_get_a_notice_not_an_agent_turn() {
         assert!(notice.data["text"].as_str().unwrap().contains(expected), "{}", notice.data["text"]);
     }
     assert_eq!(hub.runtime("a").status, BotStatus::Idle);
-    assert!(!cwd.join("prompts.jsonl").exists());
+    assert!(!cwd.join("prompts.jsonl").exists(), "no agent got a prompt");
     hub.shutdown().await;
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// The side agent is offered no tool at all: it tries one anyway, and the answer says the session had none.
+/// Claude Code's side session keeps its own tools (its permission mode says which ask), but no MCP server: Codync's
+/// tools stay out of reach, and Claude Code's own sandbox is off inside Codync's.
 #[tokio::test]
-async fn a_side_question_offers_its_agent_no_tool() {
+async fn a_side_question_keeps_the_agents_tools_but_none_of_codyncs() {
     let dir = temp();
     let cwd = dir.join("a");
     std::fs::create_dir_all(&cwd).unwrap();
@@ -177,58 +187,188 @@ async fn a_side_question_offers_its_agent_no_tool() {
         .unwrap();
 
     let answer = side_notice(&hub, "a").await.data["text"].as_str().unwrap().to_owned();
-    assert!(answer.contains("tools: none"), "the session was opened with no tools: {answer}");
+    assert!(answer.contains("tools: None"), "Claude Code's own tools aren't taken away: {answer}");
     assert!(answer.contains("servers: 0"), "no MCP server was offered: {answer}");
-    assert!(answer.contains("attempted: refused"), "the tool call got nowhere: {answer}");
+    assert!(answer.contains("attempted: refused"), "Codync's tools got nowhere: {answer}");
+    let session: Value =
+        serde_json::from_str(std::fs::read_to_string(cwd.join("sessions.jsonl")).unwrap().lines().last().unwrap())
+            .unwrap();
+    assert_eq!(session["params"]["cwd"], cwd.to_string_lossy().as_ref(), "it works in the bot's own folder");
+    let options = &session["params"]["_meta"]["claudeCode"]["options"];
+    assert_eq!(options["settings"]["sandbox"]["enabled"], false, "Claude Code's own sandbox is off: {options}");
+    assert_eq!(options["persistSession"], false, "nothing is kept");
     let entries = hub.store.history("a", i64::MAX, 100).unwrap();
     assert_eq!(entries.iter().filter(|e| e.kind == "agent").count(), 0, "and nothing was said by the agent");
     hub.shutdown().await;
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// The side notice a bot on the fixture agent started with `args` gets for a question that tries a tool,
-/// checking that the bot's own folder and actor stay untouched.
-async fn side_answer_on(args: &str) -> String {
+/// A host with a fixture bot on another agent (`args`) in `mode`, asked a side question that makes its agent ask
+/// permission for a tool.
+async fn side_on(args: &str, mode: Option<&str>) -> (Arc<Hub>, PathBuf) {
     let dir = temp();
     let cwd = dir.join("a");
     std::fs::create_dir_all(&cwd).unwrap();
-    let cfg = bot_with(&cwd, "a", args);
+    let mut cfg = bot_with(&cwd, "a", args);
+    cfg.mode = mode.map(str::to_owned);
     let hub = hub(&dir, &cfg);
     crate::api::dispatch(&hub, &Caller::Local, "send", json!({"botId": "a", "text": "/side TRY_TOOL what's done?"}))
         .await
         .unwrap();
+    (hub, dir)
+}
+
+/// The side question's approval card, once it shows.
+async fn side_card(hub: &Hub) -> Entry {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let entries = hub.store.history("a", i64::MAX, 100).unwrap();
+            if let Some(e) = entries.into_iter().find(|e| e.kind == "permission" && e.data["side"] == true) {
+                break e;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the side question's card shows")
+}
+
+async fn press(hub: &Arc<Hub>, card: &Entry, option: Option<&str>) -> Result<Value> {
+    crate::api::dispatch(hub, &Caller::Local, "respondPermission", json!({"entryId": card.id, "optionId": option}))
+        .await
+}
+
+/// What the side agent's mode asks about is an ordinary card in the chat that only the user answers: the agent hears
+/// their pick, and the answer follows. The bot's own actor never sees the card.
+#[tokio::test]
+async fn a_side_agents_request_is_a_card_the_user_answers() {
+    let (hub, dir) = side_on("--no-claude --modes", None).await;
+    let card = side_card(&hub).await;
+    assert_eq!(card.data["status"], "pending");
+    assert_eq!(card.data["options"][0]["optionId"], "allow", "the agent's own options");
+    assert_eq!(hub.bot_json(&hub.store.bot("a").unwrap().unwrap())["waiting"], 1, "the chat shows a card waits");
+    press(&hub, &card, Some("allow")).await.unwrap();
+
     let answer = side_notice(&hub, "a").await.data["text"].as_str().unwrap().to_owned();
-    assert!(!cwd.join("prompts.jsonl").exists(), "the bot's own folder and session saw nothing");
-    assert_eq!(hub.runtime("a").status, BotStatus::Idle);
+    assert!(answer.contains("asked: allowed"), "the agent heard the user's pick: {answer}");
+    let card = hub.store.entry(&card.id).unwrap();
+    assert_eq!((card.data["status"].as_str(), card.data["selected"].as_str()), (Some("answered"), Some("allow")));
+    assert_eq!(hub.runtime("a").status, BotStatus::Idle, "the bot's actor never got the card");
     hub.shutdown().await;
     std::fs::remove_dir_all(&dir).ok();
-    answer
 }
 
-/// An agent that keeps its own tools answers too: held in its read-only mode, every request it sends refused, never
-/// in the bot's own session.
+/// A press marks the card at once, whatever the side question does next, and a second press on it (two devices, a
+/// double tap, voice and a tap) changes nothing: the card stays answered with the first pick.
 #[tokio::test]
-async fn a_bot_on_another_agent_answers_held_read_only() {
-    let answer = side_answer_on("--no-claude --modes").await;
-    assert!(answer.contains("servers: 0"), "no MCP server was offered: {answer}");
-    assert!(answer.contains("attempted: refused"), "Codync's tools got nowhere: {answer}");
-    assert!(answer.contains("asked: refused"), "its own tool's request was refused: {answer}");
-    assert!(answer.contains("mode: plan switches: 1"), "it ran in its read-only mode: {answer}");
-    let answer = side_answer_on("--no-claude --modes=config").await;
-    assert!(answer.contains("mode: plan switches: 1"), "switched through its mode config option: {answer}");
-    let answer = side_answer_on("--no-claude --modes=plan").await;
-    assert!(answer.contains("mode: plan switches: 0"), "already read only, left as it was: {answer}");
+async fn a_pressed_side_card_is_answered_at_once_and_a_second_press_changes_nothing() {
+    let (hub, dir) = side_on("--no-claude --modes", None).await;
+    let card = side_card(&hub).await;
+    press(&hub, &card, Some("allow")).await.unwrap();
+    let now = hub.store.entry(&card.id).unwrap();
+    assert_eq!((now.data["status"].as_str(), now.data["selected"].as_str()), (Some("answered"), Some("allow")));
+    press(&hub, &card, Some("allow")).await.expect("a second press is already submitted, not an error");
+    let now = hub.store.entry(&card.id).unwrap();
+    assert_eq!((now.data["status"].as_str(), now.data["selected"].as_str()), (Some("answered"), Some("allow")));
+
+    let answer = side_notice(&hub, "a").await.data["text"].as_str().unwrap().to_owned();
+    assert!(answer.contains("asked: allowed"), "{answer}");
+    assert_eq!(hub.store.entry(&card.id).unwrap().data["status"], "answered");
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).ok();
 }
 
-/// An agent with no mode that holds it read only, and none known to ask before every change, never gets the
-/// question: its own tools might change something.
+/// A side agent that exits while its card waits ends the question: the card expires (it never reached the agent),
+/// and a press after that changes nothing.
 #[tokio::test]
-async fn a_bot_on_an_agent_nothing_holds_is_told_so() {
-    for args in ["--no-claude", "--no-claude --modes=auto"] {
-        let answer = side_answer_on(args).await;
-        assert!(answer.contains("can't answer side questions"), "{args}: {answer}");
-        assert!(!answer.contains("reply") && !answer.contains("tools:"), "{args}: the agent got no prompt: {answer}");
+async fn a_side_card_expires_when_its_agent_exits() {
+    let (hub, dir) = side_on("--no-claude --modes --exit-asking", None).await;
+    let card = side_card(&hub).await;
+    let notice = side_notice(&hub, "a").await;
+    assert!(notice.data["text"].as_str().unwrap().contains("failed"), "{}", notice.data["text"]);
+    assert_eq!(hub.store.entry(&card.id).unwrap().data["status"], "expired");
+    assert!(press(&hub, &card, Some("allow")).await.is_err(), "the question ended");
+    assert_eq!(hub.store.entry(&card.id).unwrap().data["status"], "expired");
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// Dismissing the card tells the agent `cancelled`, and the question still gets its answer.
+#[tokio::test]
+async fn a_dismissed_side_card_cancels_the_request() {
+    let (hub, dir) = side_on("--no-claude --modes", None).await;
+    let card = side_card(&hub).await;
+    press(&hub, &card, None).await.unwrap();
+    let answer = side_notice(&hub, "a").await.data["text"].as_str().unwrap().to_owned();
+    assert!(answer.contains("asked: refused"), "{answer}");
+    assert_eq!(hub.store.entry(&card.id).unwrap().data["status"], "cancelled");
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A card nobody answers expires after `cards::WAIT` and the side question stops, saying so; a late press finds no
+/// question waiting and changes nothing. Codync never picks an option for it.
+#[tokio::test]
+async fn an_unanswered_side_card_expires_and_stops_the_question() {
+    let (hub, dir) = side_on("--no-claude --modes", None).await;
+    let card = side_card(&hub).await;
+    let notice = side_notice(&hub, "a").await;
+    let text = notice.data["text"].as_str().unwrap();
+    assert!(text.contains("waited") && text.contains("no answer"), "{text}");
+    assert!(!text.contains("asked:"), "the agent got no answer from Codync: {text}");
+    let card_now = hub.store.entry(&card.id).unwrap();
+    assert_eq!((card_now.data["status"].as_str(), card_now.data["selected"].as_str()), (Some("expired"), None));
+    assert!(press(&hub, &card, Some("allow")).await.is_err(), "too late: the question ended");
+    assert_eq!(hub.store.entry(&card.id).unwrap().data["status"], "expired");
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The side agent works in the bot's own permission mode: switched to it when it opens in another, left alone when
+/// it opens in it, through a mode config option too.
+#[tokio::test]
+async fn a_side_agent_works_in_the_bots_own_mode() {
+    for (args, mode, expected) in [
+        ("--no-claude --modes", Some("plan"), "mode: plan switches: 1"),
+        ("--no-claude --modes=config", Some("plan"), "mode: plan switches: 1"),
+        ("--no-claude --modes", Some("auto"), "mode: auto switches: 0"),
+        ("--no-claude --modes=plan", Some("plan"), "mode: plan switches: 0"),
+    ] {
+        let (hub, dir) = side_on(args, mode).await;
+        let card = side_card(&hub).await;
+        press(&hub, &card, Some("allow")).await.unwrap();
+        let answer = side_notice(&hub, "a").await.data["text"].as_str().unwrap().to_owned();
+        assert!(answer.contains(expected), "{args} in {mode:?}: {answer}");
+        hub.shutdown().await;
+        std::fs::remove_dir_all(&dir).ok();
     }
+}
+
+/// Where the OS sandbox can't hold the bot's agent, side questions don't run: the notice and `sideUnavailable` say
+/// why, and no agent starts. (The unit tests' host never runs the sandbox; only the fixture agent stands in.)
+#[tokio::test]
+async fn without_a_sandbox_a_side_question_is_unavailable_and_says_why() {
+    let dir = temp();
+    let cwd = dir.join("a");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let mut cfg = bot(&cwd, "a");
+    cfg.backend = "codex".into();
+    let hub = hub(&dir, &cfg);
+    let row = hub.store.bot("a").unwrap().unwrap();
+    let why = hub.bot_json(&row)["sideUnavailable"].as_str().unwrap().to_owned();
+    assert!(why.starts_with("Side questions run in the OS sandbox"), "{why}");
+    crate::api::dispatch(&hub, &Caller::Local, "send", json!({"botId": "a", "text": "/side what's done?"}))
+        .await
+        .unwrap();
+    assert_eq!(side_notice(&hub, "a").await.data["text"], why.as_str(), "the same words on every client");
+    assert!(!cwd.join("prompts.jsonl").exists(), "no agent started");
+
+    let fixture = hub.store.bot("a").map(|_| bot(&cwd, "b")).unwrap();
+    hub.store.save_bot(&fixture).unwrap();
+    let row = hub.store.bot("b").unwrap().unwrap();
+    assert!(hub.bot_json(&row)["sideUnavailable"].is_null(), "absent where side questions run");
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[tokio::test]
@@ -290,7 +430,7 @@ async fn a_side_question_during_a_turn_leaves_the_queue_and_the_running_turn() {
         [(&queued.id, 6)],
         "the queue is untouched"
     );
-    assert!(!cwd.join("prompts.jsonl").exists(), "the bot's own agent got no turn");
+    assert!(only_side_prompts(&cwd), "the bot's own agent got no turn");
     hub.shutdown().await;
     std::fs::remove_dir_all(&dir).ok();
 }

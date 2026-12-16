@@ -135,8 +135,9 @@ pub struct WorkTask {
     pub started: Vec<String>,
     /// The plan a working thread was started from (`fromPlan`).
     pub from_plan: Option<FromPlan>,
-    /// What keeps a plan's agent from changing anything (`hold`).
-    pub hold: Option<Hold>,
+    /// The OS sandbox holds a plan's agent, its host's word (`hold: "sandbox"`). A host before 2.64.0 also held plans
+    /// without it, or named no hold: nothing is said of a sandbox then.
+    pub sandboxed: bool,
     /// A plan's start card waits for the user (`startCard`).
     pub start_card: bool,
     /// A plan whose turn ended with no work started from it yet: still open, never done (`planOpen`).
@@ -182,31 +183,9 @@ pub struct FromPlan {
     pub version: i64,
 }
 
-/// What keeps a plan thread's agent read only (`work[].hold`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Hold {
-    /// The agent's own read-only mode, and Codync's check.
-    Mode,
-    /// Codync answers every request the agent makes.
-    Gate,
-    /// The agent can't be held: it works on a throwaway copy of the folder.
-    Copy,
-}
-
-impl Hold {
-    /// What holds it, as the apps explain the read-only line (a catalog phrase).
-    pub fn explained(self) -> &'static str {
-        match self {
-            Self::Mode => "The agent's read-only mode and Codync's check keep it from changing anything.",
-            Self::Gate => "Codync answers every request it makes: only reading and read-only commands go through.",
-            Self::Copy => {
-                "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes \
-                 reaches your files."
-            }
-        }
-    }
-}
+/// What keeps a plan thread's agent read only, as the apps explain its read-only line (a catalog phrase), where the OS
+/// sandbox does (`WorkTask::sandboxed`).
+pub const PLAN_HOLD: &str = "The OS sandbox keeps it from changing your files, and the agent works in its usual mode.";
 
 /// The words for a working thread's `phase` (and whom it waits on, `awaiting`), as every client says them.
 fn phase_words(phase: &Value, awaiting: &Value) -> Option<&'static str> {
@@ -215,6 +194,7 @@ fn phase_words(phase: &Value, awaiting: &Value) -> Option<&'static str> {
         ("awaiting", Some("user")) => Some("Needs you"),
         ("awaiting", Some("chat")) => Some("Waiting for the chat's answer"),
         ("awaiting", Some("thread")) => Some("Waiting for another thread"),
+        ("awaiting", Some("bot")) => Some("Waiting for another bot"),
         ("awaiting", Some("resend")) => Some("Waiting to resend"),
         ("settling", _) => Some("Writing its report"),
         _ => None,
@@ -329,7 +309,7 @@ impl WorkTask {
                 .filter_map(|id| id.as_str().map(str::to_owned))
                 .collect(),
             from_plan: FromPlan::deserialize(&v["fromPlan"]).ok(),
-            hold: Hold::deserialize(&v["hold"]).ok(),
+            sandboxed: v["hold"] == "sandbox",
             start_card: v["startCard"] == true,
             plan_open: v["planOpen"] == true,
             card: TaskCard::deserialize(&v["card"]).ok(),
@@ -344,12 +324,6 @@ impl WorkTask {
     /// The share of its thread's context window in use, 0 to 100, when its agent says.
     pub fn context_percent(&self) -> Option<u64> {
         self.context.map(|(used, size)| crate::chat::work::context_use::percent(used, size))
-    }
-
-    /// The user may rename it (`renameWork`): the bot's own work and the user's threads, not a routine's run or another
-    /// bot's request, whose owner named it.
-    pub fn can_rename(&self) -> bool {
-        self.source.is_none()
     }
 
     /// When it goes out again by itself, while it waits for a usage limit to reset (`wait.kind` `limitReset`).

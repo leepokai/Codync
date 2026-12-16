@@ -11,7 +11,7 @@ use serde_json::json;
 
 use super::{After, App, Bot, Editor};
 use crate::agent::bot::CommandSource;
-use crate::analytics::reported::{ChipPlace, Reported};
+use crate::analytics::reported::{ChipPlace, PlanPickedAt, Reported};
 
 /// The first host that answers `/side` off to the side; an older one would run it as a turn of the bot's.
 const SIDE_SINCE: &str = "2.55.0";
@@ -23,6 +23,9 @@ const NEW_SESSION_SINCE: &str = "2.57.3";
 
 /// What `/new` says in the list, the same on every client.
 const NEW_SESSION_DETAIL: &str = "Start over with a fresh context; the messages above stay in the chat";
+
+/// What Plan says in the list where the bot has no plan mode here (`planUnavailable`), the same on every client.
+pub const PLAN_UNAVAILABLE_DETAIL: &str = "Not available here";
 
 /// What picking a command does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,11 +146,15 @@ impl App {
             action: SlashAction::DevServers,
         });
         let side =
-            self.bot().filter(|bot| !bot.group && crate::compat::at_least(&self.host_version, SIDE_SINCE)).map(|_| {
+            self.bot().filter(|bot| !bot.group && crate::compat::at_least(&self.host_version, SIDE_SINCE)).map(|bot| {
+                // Where no OS sandbox holds the bot's agent, the row says why (the host's words, as on every client).
+                let detail = bot.side_unavailable.clone();
                 SlashCommand {
                     name: "side".into(),
                     title: "Side question".into(),
-                    detail: "Ask one question about the chat so far, without tools or a new turn".into(),
+                    detail: detail.unwrap_or_else(|| {
+                        "Ask one question about the chat so far, read only, without a new turn".into()
+                    }),
                     action: SlashAction::Side,
                 }
             });
@@ -161,11 +168,17 @@ impl App {
                 detail: NEW_SESSION_DETAIL.into(),
                 action: SlashAction::NewSession,
             });
-        // A bot's own chat, on a host that has plan threads.
-        let plan = self.bot().filter(|bot| !bot.group && self.plan_threads).map(|_| SlashCommand {
+        // A bot's own chat, on a host that has plan threads; still listed where the bot has no plan mode here, as
+        // unavailable, so picking it says why.
+        let plan = self.bot().filter(|bot| !bot.group && self.plan_threads).map(|bot| SlashCommand {
             name: "plan".into(),
             title: "Plan".into(),
-            detail: "Plan it in a read-only thread before any work starts".into(),
+            detail: if bot.plan_unavailable.is_some() {
+                PLAN_UNAVAILABLE_DETAIL
+            } else {
+                "Plan it in a read-only thread before any work starts"
+            }
+            .into(),
             action: SlashAction::Plan,
         });
         servers.into_iter().chain(side).chain(new_session).chain(plan).collect()
@@ -376,6 +389,10 @@ impl App {
             KeyCode::Esc => self.slash_closed = self.selected.clone().map(|key| (key, typed)),
             KeyCode::Tab | KeyCode::Enter => {
                 let picked = &commands[sel];
+                if self.unavailable(picked) {
+                    self.plan_unavailable_picked();
+                    return true;
+                }
                 let fills = matches!(picked.action, SlashAction::Skill | SlashAction::Agent { .. });
                 if k.code == KeyCode::Enter && (place == SlashPlace::MidText || fills && query == picked.name) {
                     return false;
@@ -387,11 +404,13 @@ impl App {
         true
     }
 
-    /// A draft that is just a built-in command (`/new`) runs it instead of being sent.
-    /// Returns whether it did.
+    /// A draft that is just a built-in command (`/new`) runs it instead of being sent; a `/plan` the bot has no plan
+    /// mode for goes to the host, which says why. Returns whether it did.
     pub(super) fn built_in_command(&mut self, text: &str) -> bool {
         let Some(name) = text.strip_prefix('/') else { return false };
-        let Some(command) = self.built_in().into_iter().find(|c| c.name == name) else { return false };
+        let Some(command) = self.built_in().into_iter().find(|c| c.name == name && !self.unavailable(c)) else {
+            return false;
+        };
         self.run_slash(&command);
         true
     }
@@ -420,6 +439,18 @@ impl App {
         if let Some(key) = self.selected.clone() {
             self.drafts.insert(key, fill);
         }
+    }
+
+    /// Whether `command` is listed but can't run here: Plan, where the chat's bot has no plan mode (`planUnavailable`).
+    pub fn unavailable(&self, command: &SlashCommand) -> bool {
+        command.action == SlashAction::Plan && self.bot().is_some_and(|bot| bot.plan_unavailable.is_some())
+    }
+
+    /// The unavailable Plan was picked: the host's words say why (the draft stays), counted as `plan_unavailable`.
+    fn plan_unavailable_picked(&mut self) {
+        let Some(why) = self.bot().and_then(|bot| bot.plan_unavailable.clone()) else { return };
+        self.flash(&why.text);
+        self.track(Reported::PlanUnavailable { reason: why.reason, at: PlanPickedAt::Command });
     }
 
     /// Starting a `/` loads the computer's skills again, so the menu is current.
@@ -460,6 +491,19 @@ mod tests {
 
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    #[tokio::test]
+    async fn the_side_row_says_why_where_no_sandbox_holds_the_bot() {
+        let why = "Side questions run in the OS sandbox, which can't hold this bot's agent here: no sandbox.";
+        let mut app = app_with(&json!({"id": "b", "name": "Bot", "sideUnavailable": why}));
+        app.drafts.insert("b".into(), super::Editor::with("/side"));
+        let side = app.slash_commands().into_iter().find(|c| c.name == "side").expect("listed");
+        assert_eq!(side.detail, why, "the host's words, as on every client");
+        let mut app = app_with(&json!({"id": "b", "name": "Bot"}));
+        app.drafts.insert("b".into(), super::Editor::with("/side"));
+        let side = app.slash_commands().into_iter().find(|c| c.name == "side").expect("listed");
+        assert_eq!(side.detail, "Ask one question about the chat so far, read only, without a new turn");
     }
 
     #[tokio::test]
@@ -757,6 +801,33 @@ mod tests {
         app.plan_threads = true;
         assert!(app.built_in_command("/plan"), "a bare /plan fills in the topic");
         assert_eq!(app.draft().text, "/plan ");
+    }
+
+    #[tokio::test]
+    async fn plan_without_plan_mode_here_is_listed_unavailable_and_says_why_instead_of_filling_in() {
+        let text = "Plan mode isn't available here: this computer can't run the OS sandbox.";
+        let mut app = app_with(&json!({"id": "b", "name": "Bot", "fastModeSupport": "unsupported",
+            "planUnavailable": {"reason": "computer", "text": text}}));
+        app.plan_threads = true;
+        app.drafts.insert("b".into(), super::Editor::with("/pla"));
+        let listed = app.slash_commands();
+        let plan = listed.iter().find(|c| c.name == "plan").expect("still listed");
+        assert!(app.unavailable(plan), "drawn dimmed");
+        assert_eq!(plan.about(), "Plan · Not available here");
+        assert!(app.slash_key(key(KeyCode::Enter)), "Return takes the key");
+        assert_eq!(app.draft().text, "/pla", "nothing filled in");
+        assert_eq!(app.hint.as_ref().map(|(h, _)| h.as_str()), Some(text), "the host's words say why");
+        assert!(app.slash_key(key(KeyCode::Tab)), "so does Tab");
+        assert_eq!(app.draft().text, "/pla");
+        assert!(!app.built_in_command("/plan"), "a /plan typed out goes to the host, which says why");
+
+        let mut odd =
+            app_with(&json!({"id": "b", "name": "Bot", "planUnavailable": {"reason": "vault", "text": text}}));
+        odd.plan_threads = true;
+        let why = odd.bots["b"].plan_unavailable.clone().expect("a reason this terminal doesn't know still reads");
+        assert_eq!(why.reason, crate::analytics::reported::PlanReason::Other);
+        let plain = app_with(&json!({"id": "b", "name": "Bot", "planUnavailable": null}));
+        assert!(plain.bots["b"].plan_unavailable.is_none(), "plan mode works here");
     }
 
     #[tokio::test]

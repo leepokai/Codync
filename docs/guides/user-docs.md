@@ -11,7 +11,8 @@ A change a user can see or do differently updates the manual page that covers it
 other doc it makes stale: a new or renamed setting, button, command or flow, a new agent, a changed limit or
 number, a new privacy-relevant data flow. Add a page (file plus its `pages.ts` entry) when a feature fits none.
 The [after-code-change](after-code-change.md) workflow's last step, Docs, does this
-for every change it runs on, other people's PRs included.
+for every change it runs on, other people's PRs included, and writes in plain words the limits its walk and reviews
+confirmed that users meet (never an unverified one).
 The site deploys `main` to codync.dev and `dev` to a preview, so the manual goes live with the release that ships
 the change.
 

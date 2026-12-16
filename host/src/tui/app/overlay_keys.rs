@@ -70,6 +70,7 @@ impl App {
             Action::AutoOrder => self.toggle_auto_order(),
             Action::AutoResend => self.toggle_auto_resend(),
             Action::ThreadKeep(days) => self.set_thread_keep(days),
+            Action::NotifyLevel(level) => self.pick_notification_level(level),
             Action::ComputerName => self.ask_computer_name(),
             Action::ResetCredentials => self.ask_reset_credentials(),
             Action::AboutAnalytics => self.overlays.push(Overlay::Analytics(AnalyticsSheet::default())),
@@ -123,9 +124,7 @@ impl App {
                             self.track(Reported::MemoryBothOnAnswered { confirmed: true });
                             self.call("updateBot", json!({"id": bot, turn_on.key(): true}), changed);
                         }
-                        ConfirmAct::ForgetMemoryLine { .. } | ConfirmAct::DeleteMemoryFile { .. } => {
-                            self.memory_confirmed(&c.act);
-                        }
+                        ConfirmAct::DeleteMemoryFile { .. } => self.memory_confirmed(&c.act),
                         ConfirmAct::DeleteRoutine(bot, id) => {
                             self.call("deleteRoutine", json!({"botId": bot, "id": id}), changed);
                         }
@@ -134,7 +133,13 @@ impl App {
                             json!({"botId": bot, "id": id, "rotate": true}),
                             After::Sheet(Reply::Webhook),
                         ),
-                        ConfirmAct::RemoveConnector(id) => self.call("removeConnector", json!({"id": id}), changed),
+                        ConfirmAct::RemoveConnector(id) => {
+                            self.call("removeConnector", json!({"id": id}), changed);
+                            // Its page, under the question, goes with it.
+                            if matches!(self.overlays.last(), Some(Overlay::Connector(p)) if p.id == *id) {
+                                self.overlays.pop();
+                            }
+                        }
                         ConfirmAct::RemoveSkill(id) => self.call("removeSkill", json!({"id": id}), changed),
                         ConfirmAct::ResetCredentials => self.ask_delete_credentials(),
                         ConfirmAct::DeleteCredentials => {
@@ -190,6 +195,7 @@ impl App {
             Overlay::Fields(f) => self.fields_key(f, k),
             Overlay::KeyImport(i) => self.key_import_key(i, k),
             Overlay::Skill(s) => self.skill_key(s, k),
+            Overlay::Connector(p) => self.connector_key(p, k),
             Overlay::Analytics(s) => s.key(k),
             Overlay::Network(n) => self.network_key(n, k),
             Overlay::Mcp(s) => self.mcp_key(s, k),

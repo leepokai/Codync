@@ -80,7 +80,7 @@ test('a thread tied to a pull request opens it in the browser, after the thread'
   assert.deepEqual(did, ['link https://github.com/o/r/pull/7'])
 })
 
-test("the user's threads are renamed after Open thread where the computer can, a routine's run never", () => {
+test("the user's threads are renamed after Open thread where the computer can, a routine's run too", () => {
   const done = task('d', 'done', { thread: 'th' })
   const renamed: string[] = []
   const withRename = (t: WorkTask) => threadMenuItems(bot([t]), t, false, '', { ...menu(bot([t]), t).act, rename: () => renamed.push(t.id) })
@@ -90,7 +90,7 @@ test("the user's threads are renamed after Open thread where the computer can, a
   assert.deepEqual(renamed, ['d'])
   assert.ok(!menu(bot([done]), done).titles.includes('Rename'), 'an older host: none')
   const run = task('r', 'done', { thread: 'th', source: { kind: 'routine', id: 'nightly' } })
-  assert.ok(!withRename(run).map((i) => i.title).includes('Rename'))
+  assert.ok(withRename(run).map((i) => i.title).includes('Rename'))
 })
 
 test('a thread on a fallback switches back to the head of its chain', () => {

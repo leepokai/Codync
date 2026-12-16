@@ -1,6 +1,7 @@
 """Deterministic ACP agent for delegation tests; no provider or network access."""
 
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -79,10 +80,8 @@ def team_call(target, message):
 
 
 def chain():
-    """Hands the chain on to the bot in handoff.json, after the pause it asks for (seconds); what the turn replies."""
-    handoff = json.loads(pathlib.Path("handoff.json").read_text())
-    time.sleep(handoff.get("pause", 0))
-    response = team_call(handoff["target"], "CHAIN")
+    """Hands the chain on to the bot in handoff.json; what the turn replies."""
+    response = team_call(json.loads(pathlib.Path("handoff.json").read_text())["target"], "CHAIN")
     return "Chain stopped: " + response["content"][0]["text"] if response.get("isError") else "Chain forwarded"
 
 
@@ -136,7 +135,11 @@ def prompt(request):
                 "sessionId": session_id, "toolCall": {"toolCallId": "edit", "title": "Edit a file", "kind": "edit"},
                 "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}],
             }})
-            permission.wait(10)
+            # `--exit-asking`: the agent dies while its request waits on the user.
+            if "--exit-asking" in sys.argv:
+                time.sleep(0.5)
+                os._exit(0)
+            permission.wait(30)
             allowed = (permission_reply or {}).get("outcome", {}).get("optionId") == "allow"
             reply += f" asked: {'allowed' if allowed else 'refused'} mode: {current_mode} switches: {switches}"
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
@@ -145,6 +148,20 @@ def prompt(request):
     if "ROOM_DECISION" in text and has(text, "group_chat"):
         response = mcp_call("chat", "request_decision", {"question": "Which way?", "options": ["Left", "Right"]})
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Refused: " + response["content"][0]["text"]}})
+        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        return
+    # A routine's run: RUN_ASK <target> <message> asks another bot and ends the turn; the answer comes back to the
+    # run's thread as a <bot_reply> of its own, and the run's result uses it.
+    answered = re.search(r"replied to your message_bot request [^\n]*:\n+([^\n]+)", text)
+    if has(text, "bot_reply") and note(text, "bot_replies") is None and answered:
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Result: " + answered.group(1)}})
+        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        return
+    run_ask = re.search(r"^RUN_ASK (\S+) (.+)$", text, re.M)
+    if run_ask and not has(text, "bot_reply"):
+        response = team_call(run_ask.group(1), run_ask.group(2))
+        assert not response.get("isError"), response
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Asked " + run_ask.group(1)}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
     if note(text, "bot_replies") is not None:
@@ -236,8 +253,12 @@ def prompt(request):
             pass
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
-    if text.split("\n\n")[-1].startswith(("MANAGE ", "TEAM ", "CHAT ")):
-        helper, tool, arguments = text.split("\n\n")[-1].split(" ", 2)
+    # As with CHAIN and ASK: a note can follow the message, and a line naming an app can lead it.
+    last = strip_tags(text, "codync_note").split("\n\n")[-1]
+    tools = ("MANAGE ", "TEAM ", "CHAT ", "CONNECTORS ")
+    called = next((last[last.index(line) :] for line in last.split("\n") if line.startswith(tools)), None)
+    if called:
+        helper, tool, arguments = called.split(" ", 2)
         response = mcp_call(helper.lower(), tool, json.loads(arguments))
         reply = ("Refused: " if response.get("isError") else "Done: ") + response["content"][0]["text"]
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})

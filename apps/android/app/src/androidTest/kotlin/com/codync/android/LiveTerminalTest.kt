@@ -93,6 +93,7 @@ class LiveTerminalTest {
             compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Check again").fetchSemanticsNodes().size == 1 }
             runBlocking { withTimeout(10_000) {
                 while (true) {
+                    // sleep-ok: poll interval of a loop that checks whether the host closed the terminal, under withTimeout.
                     try { channel.call("termInput", body("term" to term, "data" to "")); delay(100) }
                     catch (error: HostError) { assertTrue(error.message.contains("gone")); break }
                 }
@@ -109,7 +110,15 @@ class LiveTerminalTest {
             assertEquals(term, afterRotation.jsonObject.getValue("term").jsonPrimitive.content)
             compose.onNodeWithText("Keyboard").performClick()
             instrumentation.waitForIdleSync()
-            android.os.SystemClock.sleep(500) // Wait for native IME attach before requesting its connection.
+            compose.waitUntil(5_000) { // Native IME attach is asynchronous: wait for a real input connection.
+                var attached = false
+                compose.runOnUiThread {
+                    val info = android.view.inputmethod.EditorInfo()
+                    attached = find(compose.activity.window.decorView)?.onCreateInputConnection(info) != null &&
+                        info.inputType != android.text.InputType.TYPE_NULL
+                }
+                attached
+            }
             val committed = CompletableDeferred<Boolean>()
             compose.runOnUiThread {
                 val view = requireNotNull(find(compose.activity.window.decorView))

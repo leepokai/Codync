@@ -136,15 +136,18 @@ impl Actor {
         }
     }
 
-    /// Holds an app's thread to its ceiling (`work::ceiling_of`) for the agent and folder it has now; whether it was
-    /// held to Ask for want of the sandbox. A group chat's ceiling is its room turn's (another computer's request), set
-    /// as the queue took the turn: not overwritten here.
+    /// Holds an app's thread to its ceiling (`work::ceiling_of`) combined with the level of the messages this turn
+    /// handles (`self.turn_carried`), for the agent and folder it has now; whether it was held to Ask for want of the
+    /// sandbox. A group chat's ceiling is its room turn's (another computer's request), set as the queue took the
+    /// turn: not overwritten here.
     pub(super) fn hold_to_ceiling(&self) -> bool {
         if !self.cfg.is_thread() || self.cfg.is_group_chat() {
             return false;
         }
-        let (access, held_to_ask) = work::ceiling_of(&self.hub, &self.cfg);
-        self.hub.ceilings.set(&self.cfg.id, access);
+        let (own, held_to_ask) = work::ceiling_of(&self.hub, &self.cfg);
+        let entries = self.turn_carried.unwrap_or(crate::chat::team::Hold::FREE);
+        let hold = work::level::for_thread(own, entries);
+        self.hub.ceilings.hold(&self.cfg.id, hold);
         held_to_ask
     }
 
@@ -157,6 +160,11 @@ impl Actor {
         hidden: bool,
         done_tx: &mpsc::UnboundedSender<Done>,
     ) -> Result<()> {
+        if !entry_ids.is_empty() && self.cfg.is_thread() && !self.cfg.is_group_chat() {
+            let by = work::external::of_thread(&self.hub.store, &self.cfg);
+            let entries: Vec<Entry> = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).collect();
+            self.turn_carried = Some(work::level::hold(by.as_ref(), entries.iter().map(|e| &e.data)));
+        }
         self.begin_task_source();
         // A thread's own ceiling is only known now; retire a privileged process before any of its setup or prompt.
         // The queue also checks before group turns and bot replies, where the ceiling comes with the queued item.
@@ -596,6 +604,7 @@ impl Actor {
             self.note_left_detached(running.clone());
         }
         self.turn = None;
+        self.turn_carried = None;
         self.reply_hops = None;
         let host_turn = self.end_host_turn(done.is_ok() && !stopped && stop_reason == "end_turn");
         self.set_inflight(false);

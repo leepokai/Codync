@@ -41,6 +41,8 @@ pub enum Cmd {
         prompt: String,
         /// The task's hops: a task added in that turn carries them on.
         hops: u8,
+        /// Carried ceiling for the chat turn (`Allow` for this computer's own threads).
+        access: codync_network::Access,
     },
     /// The thread this one waited for ended without answering (`chat::work::peer`): the message that says so.
     PeerGone {
@@ -188,6 +190,7 @@ pub(super) enum Queued {
     TaskAnswer {
         prompt: String,
         hops: u8,
+        access: codync_network::Access,
     },
     User {
         lane: Lane,

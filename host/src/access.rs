@@ -241,6 +241,27 @@ impl Sender {
         }
     }
 
+    /// How a row's `from` names it (`app:<id>`, `session:<address>`, `cloud:<client>`).
+    pub fn word(&self) -> String {
+        let (kind, id) = self.parts();
+        format!("{}{id}", kind.prefix())
+    }
+
+    /// The sender a row's `from` names, when it names one sender (not `*`, not another computer).
+    pub fn parse(word: &str) -> Option<Self> {
+        let row = Row::new(word, ANY, Level::Deny);
+        let who = row.who().to_owned();
+        if who.is_empty() || who == ANY {
+            return None;
+        }
+        match row.kind() {
+            Kind::Cloud => Some(Self::Cloud(who)),
+            Kind::Session => Some(Self::Session(who)),
+            Kind::App => Some(Self::App(who)),
+            Kind::Computer => None,
+        }
+    }
+
     /// What it gets where no row names it (`Kind::default_level`).
     pub fn default_level(&self) -> Level {
         self.parts().0.default_level()

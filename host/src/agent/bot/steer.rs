@@ -57,12 +57,29 @@ impl Actor {
         let Some(Queued::User { lane, text, .. }) = self.queue.get(at) else { return };
         let own = self.answers_user_in(lane);
         let text = text.clone();
+        // A message whose level is stricter than the running turn's ceiling never joins or stops it: it waits and
+        // runs in a turn of its own once this turn ends (`docs/plans/trust-domains.md`).
+        let entry_data = self.hub.store.entry(&entry_id).map(|e| e.data);
+        if self.turn.is_some()
+            && let Some(data) = entry_data.as_ref()
+        {
+            let by = self
+                .cfg
+                .is_thread()
+                .then(|| crate::chat::work::external::of_thread(&self.hub.store, &self.cfg))
+                .flatten();
+            let msg_hold = crate::chat::work::level::hold(by.as_ref(), [data]);
+            if !self.hub.ceilings.held(&self.cfg.id).covers(msg_hold) {
+                analytics::message_steered(&self.hub, &self.cfg.backend, Steer::Held);
+                return;
+            }
+        }
         if own && self.hand_to_agent(entry_id.clone(), &text) {
             return;
         }
         // Another thread's message, or Codync's word of a conflict with one, never stops a turn: an agent that can't
         // take it mid-turn reads it next.
-        if self.hub.store.entry(&entry_id).is_some_and(|e| crate::chat::work::never_interrupts(&e.data)) {
+        if entry_data.as_ref().is_some_and(crate::chat::work::never_interrupts) {
             return;
         }
         self.move_first(at);

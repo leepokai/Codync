@@ -25,6 +25,7 @@ mod dispatch;
 pub mod external;
 mod fill;
 mod leftovers;
+pub mod level;
 mod overlap;
 pub mod peer;
 mod phase;
@@ -124,6 +125,16 @@ pub struct Report {
     /// What the user wrote to its thread since its last report, word for word: not the thread's words.
     #[serde(default)]
     pub told: Vec<String>,
+    /// The carried level of the turn that wrote this report (`docs/plans/trust-domains.md`): none for this computer's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<crate::access::Level>,
+}
+
+impl Report {
+    /// The ceiling the bot's chat turn for this report runs under (`Allow` when none).
+    pub fn access(&self) -> codync_network::Access {
+        self.level.map_or(codync_network::Access::Allow, crate::access::Level::access)
+    }
 }
 
 /// How a thread's turn ended (from its actor).
@@ -556,7 +567,22 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
             _ => {}
         }
         asked = task.settling.map(|s| s.why);
-        Ok(end_claimed(tasks, &cfg.id, outcome))
+        let carried = hub.ceilings.carried(&cfg.id);
+        let mut ended = end_claimed(tasks, &cfg.id, outcome);
+        if carried.is_ceiling()
+            && let Some((ref mut task, _)) = ended
+        {
+            let lvl = Some(crate::access::Level::of(carried));
+            if let Some(report) = &mut task.report {
+                report.level = lvl;
+            }
+            if let Some(saved) = tasks.iter_mut().find(|t| t.id == task.id)
+                && let Some(report) = &mut saved.report
+            {
+                report.level = lvl;
+            }
+        }
+        Ok(ended)
     });
     if let Some(why) = settled {
         settled_event(hub, cfg, why, "asked");
@@ -644,7 +670,12 @@ pub fn works_on(store: &Store, cfg: &BotConfig) -> bool {
 /// Posts the host's request for thread `cfg`'s report (`why`) in its thread. Whether it could.
 fn ask_for_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) -> bool {
     let (said, told) = prompts::settle(why);
-    let data = json!({"text": said, "from": "host", crate::chat::prompt::TOLD: told});
+    let mut data = json!({"text": said, "from": "host", crate::chat::prompt::TOLD: told});
+    let carried = hub.ceilings.carried(&cfg.id);
+    if carried.is_ceiling() {
+        level::stamp(&mut data, carried);
+        data[level::CARRIED] = true.into();
+    }
     if let Err(error) = thread::post_to(hub, cfg, data) {
         host_error!(hub, "couldn't ask a thread for its report", thread = %cfg.id, error = format!("{error:#}"));
         return false;
@@ -755,6 +786,7 @@ fn end(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
         hops: task.hops,
         worktree: None,
         told: std::mem::take(&mut task.told),
+        level: None,
     });
     Some(task.clone())
 }

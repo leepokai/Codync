@@ -128,13 +128,14 @@ fn put(hub: &Hub, thread: &str, args: &Value) -> Result<()> {
         questions.insert(thread.to_owned(), Waiting { task: task.id.clone(), on: On::Chat });
     }
     let prompt = prompts::question(&task.title, &task.id, question);
+    let access = hub.ceilings.access(thread);
     // A task from a conversation asks there: that is where the bot knows what it was for.
     let conversation = task.chat.group().filter(|g| crate::chat::team::conversation::get(&hub.store, &g.id).is_some());
     if let Some(group) = conversation {
-        crate::chat::group::speak::question(hub, &group.id, cfg.owner(), prompt, task.hops);
+        crate::chat::group::speak::question(hub, &group.id, cfg.owner(), prompt, task.hops, access);
         return Ok(());
     }
-    hub.send_cmd(cfg.owner(), Cmd::TaskAnswer { prompt, hops: task.hops })
+    hub.send_cmd(cfg.owner(), Cmd::TaskAnswer { prompt, hops: task.hops, access })
         .inspect_err(|_| drop(hub.work.questions.locked().remove(thread)))?;
     Ok(())
 }
@@ -208,7 +209,12 @@ fn route(hub: &Arc<Hub>, chat: &str, args: &Value) -> Result<Route> {
     }
     super::tools::the_bots(hub, bot, id)?;
     let thread = tasks::thread_of_task(&hub.store, bot, id);
+    let level = hub.ceilings.access(chat);
     if args["forUser"] == true {
+        if level.is_ceiling() {
+            let why = "forUser isn't available in a held turn: only the user's own message answers their card";
+            return Err(Refused::error("held", why));
+        }
         // Only the user's own message, in their chat with the bot, answers for them: a turn the host started (a
         // report, a thread's question, the watchdog) has none.
         let message = Some(chat).filter(|chat| chat == bot).and_then(|chat| hub.runtime(chat).message);
@@ -222,6 +228,10 @@ fn route(hub: &Arc<Hub>, chat: &str, args: &Value) -> Result<Route> {
     }
     let is_open = |w: &Waiting| w.task == id && matches!(w.on, On::Chat);
     let asked = thread.as_ref().is_some_and(|thread| hub.work.questions.locked().get(thread).is_some_and(is_open));
+    if level.is_ceiling() && !asked {
+        let why = "in a held turn, answer_thread may only answer a thread's open question";
+        return Err(Refused::error("held", why));
+    }
     if !asked && thread.as_ref().is_some_and(|thread| super::tools::awaits_card(hub, bot, thread)) {
         let why = "that thread waits on the user (its card in your chat), not on you: words passed on don't answer \
                    it. If the user gave you their answer in the message you're answering, call again with forUser: \
@@ -235,7 +245,7 @@ fn route(hub: &Arc<Hub>, chat: &str, args: &Value) -> Result<Route> {
             .as_ref()
             .is_some_and(|thread| questions.get(thread).is_some_and(is_open) && questions.remove(thread).is_some());
     };
-    let words = Words { text: answer, now: true, passed: Passed::Told, ended: Ended::Refuse };
+    let words = Words { text: answer, now: true, passed: Passed::Told, ended: Ended::Refuse, level };
     let status = tell::tell_closing(hub, bot, id, &words, close)?.status();
     if open {
         counted(hub, Event::ChatAnswered, Closed::Answered);

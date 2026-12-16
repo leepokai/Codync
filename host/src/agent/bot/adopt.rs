@@ -167,9 +167,6 @@ impl Actor {
             turns: KeptTurns::default(),
         };
         self.apply_kept_frames(KeptFrames::Replay, &mut handoff.turns).await;
-        if self.finish_kept_failure(&mut handoff.turns).await {
-            return self.resume_after_kept_frames(handoff, true).await;
-        }
         let left = self.apply_buffered_live(&mut handoff.turns).await;
         if left > 0
             && let Some(conn) = &self.conn
@@ -252,7 +249,8 @@ impl Actor {
         let mut budget = LIVE_HANDOFF_BATCH;
         while budget > 0 {
             let buffered = self.conn.as_ref().map_or(0, |conn| conn.rx.len());
-            if self.turn.is_some() || buffered == 0 {
+            // A failed turn still holds its slot until fallback or a buffered successor takes it.
+            if buffered == 0 || (self.turn.is_some() && turns.failure.is_none()) {
                 return 0;
             }
             let batch = buffered.min(budget);
@@ -263,7 +261,7 @@ impl Actor {
             }
             // Frames can arrive while saving a reply, before releasing the link or asking for a report.
             let awaiting_report = self.hub.runtime(&self.cfg.id).pending_report.is_some();
-            if self.runs_in_background() || (turns.release.is_none() && turns.failure.is_none() && !awaiting_report) {
+            if turns.failure.is_none() && (self.runs_in_background() || (turns.release.is_none() && !awaiting_report)) {
                 return 0;
             }
         }
@@ -1515,6 +1513,65 @@ mod tests {
     #[tokio::test]
     async fn a_background_job_ending_after_buffered_live_replies_still_requests_its_report() {
         Box::pin(two_buffered_live_replies(Waiting::None, false)).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_buffered_reply_after_replay_supersedes_fallback() {
+        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::{bot, hub};
+        use crate::store::Fallback;
+        use codync_network::Access;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("ca-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
+        let hub = hub();
+        let mut cfg = turbo_cfg("thread", &dir, Some("owner"), false);
+        cfg.fallbacks.push(Fallback {
+            backend: "codex".into(),
+            command: Some(format!("python3 -X utf8 -u '{}'", dir.join("turbo_acp.py").display())),
+            ..Fallback::default()
+        });
+        hub.store.save_bot(&bot("owner", "Owner", &dir.to_string_lossy())).unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+        work::put_working_for_test(&hub.store, "owner", &cfg.id);
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        actor.session_id = Some(SID.into());
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        actor.done_tx = Some(done_tx);
+
+        let socket = dir.join("a.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let kept: Kept = serde_json::from_value(json!({
+            "socket": socket, "ack": 3, "session": SID, "backend": actor.cfg.backend, "command": "fixture",
+            "init": {"agentCapabilities": {"loadSession": true},
+                "_meta": {"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}}}, "tools": {}, "sent": [],
+        }))
+        .unwrap();
+        let replay = [
+            task_update(4, SID, "failed", "async_task_spawned", "taskType", "turn"),
+            session_update(
+                5,
+                SID,
+                &json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": "failed", "state": "failed",
+                    "error": {"code": -32603, "message": "You've hit your weekly limit", "data": {"errorKind": "rate_limit"}}}),
+            ),
+        ];
+        let live = Vec::from(reply_frames(6, "successor", SECOND_REPLY));
+        let shim = tokio::spawn(buffered_live_shim(listener, replay, [live], None));
+        let Attached { acp, inbox, .. } = attach(&kept, None, "thread").await.unwrap();
+        live_barrier(&acp).await;
+        assert_eq!(inbox.len(), 5, "the reply is already buffered beyond ReplayEnd");
+        actor.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), &kept);
+        tokio::time::timeout(Duration::from_secs(5), actor.apply_kept_replay(&kept)).await.unwrap();
+
+        let fell_back = hub.analytics.take_events().iter().any(|event| event["event"] == "agent_fell_back");
+        actor.kill_agent().await;
+        tokio::time::timeout(Duration::from_secs(5), shim).await.unwrap().unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(!fell_back, "the original agent already started the next reply");
+        assert_final_replies(&hub, &[SECOND_REPLY]);
     }
 
     #[cfg(unix)]

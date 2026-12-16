@@ -29,6 +29,7 @@ import com.codync.android.core.AgentBackend
 import com.codync.android.core.readyLogins
 import com.codync.android.core.AgentModels
 import com.codync.android.core.Bot
+import com.codync.android.core.chainModel
 import com.codync.android.core.Login
 import com.codync.android.core.ModeChoice
 import com.codync.android.core.LoginSeat
@@ -140,8 +141,18 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
                         Symbol("plus", size = 12.dp, tint = Palette.secondary)
                     }
                 } }
-                if (stage == PickerStage.Models && (backend == "custom" || (!models.loading && catalog?.models.isNullOrEmpty())))
-                    PlainTextField(value, { choose(it.ifEmpty { null }, emptyMap()) }, prompt = "Default", singleLine = true)
+                if (stage == PickerStage.Models && (backend == "custom" || (!models.loading && catalog?.models.isNullOrEmpty()))) {
+                    var typed by remember(backend, loginProfile, value) { mutableStateOf(value) }
+                    val currentKey = chainModel(value).orEmpty()
+                    val typedKey = chainModel(typed).orEmpty()
+                    val blocked = typedKey != currentKey && typedKey in taken
+                    PlainTextField(typed, { next ->
+                        typed = next
+                        val key = chainModel(next).orEmpty()
+                        if (key == currentKey || key !in taken) choose(next.ifEmpty { null }, emptyMap())
+                    }, prompt = "Default", singleLine = true)
+                    if (blocked) Text(tr("Already in this list"), style = Type.caption, color = Palette.secondary)
+                }
             }
             for (option in modelOptions) {
                 if (option.isReasoning) {

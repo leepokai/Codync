@@ -43,6 +43,8 @@ struct AgentModelPicker: View {
     }
     @State private var stage = Stage.closed
     @State private var query = ""
+    /// Local text for the custom-model field so typing through a blocked value doesn't overwrite the draft or lock edits.
+    @State private var typed = ""
     @Environment(BotStore.self) private var store
     @State private var models = AgentModelCatalog()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -163,7 +165,12 @@ struct AgentModelPicker: View {
             await models.load(store, backend: backend, loginProfile: loginProfile, botId: botId, animation: Motion.reduced(Motion.fade, reduceMotion))
         }
         .codyncSheet(item: $adding) { AgentSheet(initial: $0, opensLogins: true, loginProfile: loginProfile) }
-        .onAppear { if expanded, stage == .closed { stage = .settings } }
+        .onAppear {
+            typed = value.wrappedValue
+            if expanded, stage == .closed { stage = .settings }
+        }
+        .onChange(of: value.wrappedValue) { _, new in if typed != new { typed = new } }
+        .onChange(of: current) { _, _ in typed = value.wrappedValue }
     }
 
     private var searchResults: some View {
@@ -202,7 +209,21 @@ struct AgentModelPicker: View {
             .scrollEdges()
             .frame(maxHeight: 180)
             if stage == .models, backend == "custom" || (!models.loading && models.catalog?.models.isEmpty != false) {
-                TextField("Default", text: value).plainTextInput().fieldBox()
+                let typedKey = BotFallback.chainModel(typed) ?? ""
+                let currentKey = BotFallback.chainModel(value.wrappedValue) ?? ""
+                let blocked = typedKey != currentKey && taken.contains(typedKey)
+                TextField("Default", text: Binding(
+                    get: { typed },
+                    set: { next in
+                        typed = next
+                        let key = BotFallback.chainModel(next) ?? ""
+                        guard key == currentKey || !taken.contains(key) else { return }
+                        value.wrappedValue = next
+                    }
+                )).plainTextInput().fieldBox()
+                if blocked {
+                    Text(L10n.tr("Already in this list")).font(.caption).foregroundStyle(Palette.secondary)
+                }
             }
         }
     }

@@ -49,13 +49,17 @@ impl App {
             }
             KeyCode::Char(' ') if at < len => {
                 let taken = steps_but(f, Some(at));
-                let mut step = chain(f)[at].clone();
-                // The next model no other step runs on this login.
+                let original = chain(f)[at].clone();
+                let mut step = original.clone();
+                // The next model no other step runs on this login (staying on the current one keeps its settings).
                 for _ in 0..self
                     .models_for(&step.backend, step.login_profile.as_deref())
                     .map_or(1, |m| m.as_ref().map_or(1, |l| l.len() + 1))
                 {
                     self.cycle_step_model(&mut step);
+                    if same_step(&step, &original) {
+                        break;
+                    }
                     if !taken.iter().any(|t| same_step(t, &step)) {
                         chain_mut(f)[at] = step;
                         break;
@@ -435,10 +439,13 @@ mod tests {
         let on_last = |f: &Form| f.fallbacks.last().map(|x| (x.backend.clone(), x.model.clone())).expect("a step");
         assert_eq!(on(&f), ("codex".into(), Some("o3".into())), "then a model its login doesn't run yet");
         // Space cycles its models past the ones other steps run on its login, and "+ add" takes the next one left.
+        // Staying on the current model when no other is free keeps its model_options intact.
         f.fallbacks[2].model = Some("o3".into());
         f.fallbacks[0].model = None;
+        f.fallbacks[0].model_options.insert("effort".into(), "high".into());
         app.fallback_key(&mut f, key(' '));
         assert_eq!(on(&f).1, None, "o3 runs in step 3: around to the default, the one free");
+        assert_eq!(f.fallbacks[0].model_options.get("effort").map(String::as_str), Some("high"), "settings kept");
         f.sub = 3;
         app.fallback_key(&mut f, key(' '));
         assert_eq!(steps(&f).len(), 4, "no limit on how many");

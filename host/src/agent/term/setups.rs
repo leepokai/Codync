@@ -8,6 +8,7 @@ use crate::LockExt;
 use crate::hub::Hub;
 use serde::Serialize;
 use serde_json::json;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
@@ -80,6 +81,8 @@ impl Outcome {
 pub struct Finished {
     backend: String,
     step: Step,
+    /// An install's: the CLI the computer ran before it began.
+    pub(super) cli_before: Option<PathBuf>,
     pub(super) outcome: Outcome,
 }
 
@@ -126,7 +129,12 @@ impl Terms {
         } else {
             Outcome::Failed
         };
-        let _ = self.finished.send(Finished { backend: term.key.agent.clone(), step: term.key.step, outcome });
+        let _ = self.finished.send(Finished {
+            backend: term.key.agent.clone(),
+            step: term.key.step,
+            cli_before: term.cli_before.clone(),
+            outcome,
+        });
         self.emit_setups();
     }
 }
@@ -147,7 +155,7 @@ pub fn start(hub: &Arc<Hub>) {
                     }
                     // What the install left behind is now Codync's to uninstall for that agent.
                     if f.outcome == Outcome::Done && f.step == Step::Install && !f.backend.is_empty() {
-                        crate::agent::agents::record_install(&hub.store, &f.backend);
+                        crate::agent::agents::record_install(&hub.store, &f.backend, f.cli_before.as_deref());
                     }
                     let mut props = serde_json::Map::new();
                     props.insert("step".into(), json!(f.step));

@@ -68,6 +68,9 @@ pub struct Term {
     started: Instant,
     /// The command it runs, as shown to the user.
     banner: Option<String>,
+    /// An install's: the CLI the computer ran before it (none when it ran none), so what the install leaves is
+    /// recorded as Codync's only when it is what the computer runs now.
+    cli_before: Option<PathBuf>,
     input: mpsc::UnboundedSender<Input>,
     output: Mutex<Output>,
     /// `{"type":"output","data":<base64>}` and `{"type":"exit","code":n}`.
@@ -236,6 +239,8 @@ impl Terms {
         cols: u16,
         rows: u16,
     ) -> Result<String> {
+        // An install's baseline, read before its command runs: what the computer runs now may be the user's own copy.
+        let cli_before = if key.step == Step::Install { backends::cli_path(&key.agent) } else { None };
         let mut map = self.locked_open();
         // One at a time: a second ask, from this client or another, gets the one already running.
         if let Some((id, _)) = map.iter().find(|(_, t)| t.key == key && t.output.locked().exit.is_none()) {
@@ -255,6 +260,7 @@ impl Terms {
             key,
             started: Instant::now(),
             banner: banner.map(str::to_owned),
+            cli_before,
             input: tx,
             output: Mutex::new(Output { scrollback: vec![], exit: None, printed_at: Instant::now(), waiting: false }),
             events: broadcast::channel(256).0,

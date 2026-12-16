@@ -84,8 +84,10 @@ fn forget_managed(store: &Store, canonical: &str) {
 /// Records what an install Codync ran for `backend` left on this computer, so it can uninstall exactly that
 /// later. Called when an install step ends well; the PATH has been read again by then. An npm install runs
 /// through Codync's own npm (`node::uninstall_global`'s twin), so its prefix is Codync's global prefix --
-/// never inferred from whichever CLI `PATH` resolves now, which may be an older install elsewhere.
-pub fn record_install(store: &Store, backend: &str) {
+/// never inferred from whichever CLI `PATH` resolves now, which may be an older install elsewhere. A script's
+/// CLI is recorded only when the install is what the computer runs now (`cli_before`, read before it began):
+/// one the computer already ran first on `PATH` stays the user's, and Codync removes nothing it can't own.
+pub fn record_install(store: &Store, backend: &str, cli_before: Option<&Path>) {
     let (Some(h), Some(cli)) = (backends::harness_of(backend), backends::cli_path(backend)) else { return };
     let managed = match h.install {
         Some(Install::Npm(pkg)) => Managed {
@@ -94,12 +96,19 @@ pub fn record_install(store: &Store, backend: &str) {
             prefix: Some(crate::service::data_dir().join("node").join("global").to_string_lossy().into_owned()),
             paths: Vec::new(),
         },
-        Some(Install::Script(_) | Install::Scripts { .. }) => Managed {
-            kind: "script".into(),
-            package: None,
-            prefix: None,
-            paths: vec![cli.to_string_lossy().into_owned()],
-        },
+        Some(Install::Script(_) | Install::Scripts { .. }) => {
+            // The install's own copy only: a CLI the computer already ran is the user's, whatever the install left
+            // elsewhere.
+            if !cli_left_by_install(cli_before, Some(cli.as_path())) {
+                return;
+            }
+            Managed {
+                kind: "script".into(),
+                package: None,
+                prefix: None,
+                paths: vec![cli.to_string_lossy().into_owned()],
+            }
+        }
         None => return,
     };
     let _guard = CHANGING.locked();
@@ -108,6 +117,13 @@ pub fn record_install(store: &Store, backend: &str) {
     if let Err(error) = store.kv_set_json(MANAGED_KV, &map) {
         tracing::warn!(error = format!("{error:#}"), "couldn't record {backend}'s install");
     }
+}
+
+/// Whether an install's CLI (`now`, the one `PATH` resolves after it) is what the install put there, given the one
+/// the computer ran before it: absent before, or a different path after, is the install's; the same one is the
+/// computer's own and stays out of Codync's records.
+fn cli_left_by_install(before: Option<&Path>, now: Option<&Path>) -> bool {
+    now.is_some_and(|path| before != Some(path))
 }
 
 /// How a harness's CLI is installed, for [`kinds_for`].
@@ -394,6 +410,22 @@ mod tests {
             Vec::<&str>::new()
         );
         assert_eq!(kinds_for(None, false, false, None, Some(InstallKind::Npm), data_dir), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn only_a_cli_the_install_brought_is_recorded_as_codyncs() {
+        let own = Path::new("/usr/local/bin/agent");
+        let installed = Path::new("/home/u/.local/bin/agent");
+        // None before: the install put it there, so it is Codync's to remove.
+        assert!(cli_left_by_install(None, Some(installed)));
+        // The same CLI the computer already ran: a user's own copy, not the install's (it landed elsewhere, or
+        // overwrote nothing this lookup sees), so uninstall must not take it.
+        assert!(!cli_left_by_install(Some(own), Some(own)));
+        // Another path after: the install's copy is what the computer runs now.
+        assert!(cli_left_by_install(Some(own), Some(installed)));
+        // Nothing resolves after it: there is no CLI to record.
+        assert!(!cli_left_by_install(None, None));
+        assert!(!cli_left_by_install(Some(own), None));
     }
 
     #[test]

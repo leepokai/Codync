@@ -72,7 +72,7 @@ too, but falls back to a bubblewrap it ships (`codex-resources/bwrap`); Codync s
 | Rule order | Seatbelt applies the last matching rule: read-all, then each path rule from shallow to deep (the most specific wins), then locks last | Mounts shallow to deep: `--ro-bind / /`, then per path (hide, then lock, then write, then read at one depth) | Landlock only grants: rights are granted folder by folder down toward each path with a rule of its own | The more specific path wins (denied, read-only, writable); a rule follows the object that existed at the start |
 | Locked paths | `deny file-write*` on the path, and `deny file-write-unlink file-write-create` on each folder between it and its writable root (no renaming `.git` away, no moving a ready-made folder in) | An existing one whose nearest rule is a writable one is bound read-only (a write fails at once; one inside a hidden folder stays hidden), unless that root sits inside another writable root it could be renamed out of; that one, one that doesn't exist yet, or a folder renamed away from it, is **put back after each turn** (`Snapshot`) | Can't be denied inside a writable root: copied before the tree starts and **put back after each turn** (`Snapshot::restore`, never following a symlink) | An existing one whose nearest rule is writable is read-only; a missing one whose folder exists is denied; one whose folder is missing, or renamed away, is **put back after each turn** (`Snapshot`, through folders held open so they can't be swapped) |
 | Hidden paths | `deny file-read* file-write*`, and no connecting to a hidden socket | A folder becomes an empty tmpfs (mode `000`, or `111` when something inside is revealed), a file `/dev/null`; for one that doesn't exist yet, the nearest folder above it, unless hidden itself (revealed or writable inside a hidden one counts as not), becomes a tmpfs with its entries bound back, then read-only (nothing made there later is seen, as with Landlock); a hidden path behind a symlink in a writable folder, or one that doesn't exist yet inside a writable folder (a read-only tmpfs there would stop every save), fails the wrap (as Codex) | Not granted; their siblings are granted one by one (a new entry made later beside a hidden path isn't readable; `ls` of a folder holding a hidden path fails) | Denied (at the first missing part); one inside a writable root fails the wrap (renaming a folder above it would reveal it) |
-| Unix sockets | Only inside writable roots, ordered with the path rules (a writable folder inside a hidden one keeps its sockets; a Docker socket elsewhere is a process outside) | Hidden sockets can't be reached (the host hides the container daemons' sockets) | Not limited (Landlock scopes only abstract sockets) | Not limited by path (named pipes and AF_UNIX not measured) |
+| Unix sockets | Only inside writable roots, ordered with the path rules (a writable folder inside a hidden one keeps its sockets; a Docker socket elsewhere is a process outside) | Hidden sockets can't be reached (the host hides the container daemons' sockets and the user's runtime folder) | Not limited (Landlock scopes only abstract sockets) | Not limited by path (named pipes and AF_UNIX not measured) |
 | Network off | No network rules | Codex's seccomp filter (no socket but a Unix one, none of the calls that use one; no `ptrace`, `process_vm_*`, `request_key`, `io_uring`), installed before `bwrap` runs, where Codex installs it in a second stage inside; on x86-64 every x32 call is refused first (no network namespace stands behind the filter) | TCP only, Linux 6.7+; older kernels refuse `Network::Off` | Egress, ingress and host loopback denied |
 | Also | `F_MAKECOMPRESSED`/`F_TRANSFEREXTENTS` fcntls and `TIOCSTI` denied | no `TIOCSTI` (a new session), no capabilities | `no_new_privs` | No junctions, symlinks or hard links made inside; no ICMP; clipboard and input injection blocked |
 | Gaps (`Partial`) | none | locked paths that don't exist yet are put back, not refused | always: locks restored, not blocked; < 5.19 moving files between folders fails; < 6.2 read-only files can be truncated; < 6.7 no network off; and why bubblewrap isn't used | locked paths whose folder is renamed or missing are put back, not refused; no links; in session 0 (service, SSH) PowerShell and x64-on-ARM64 programs can't start |
@@ -150,7 +150,10 @@ policy:
 - hidden: Codync's data folder, with what the agent needs revealed (the host binary, Codync's Node and installed
   agents, the bot's own folder, the thread's worktree, shared memory); `~/.ssh` (but `known_hosts` and `config`),
   `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.config/gh`, `~/.netrc`,
-  `~/.git-credentials`, `~/.gnupg`, `~/.npmrc`, `~/.pypirc`, browser profiles, container daemons' sockets; other
+  `~/.git-credentials`, `~/.gnupg`, `~/.npmrc`, `~/.pypirc`, browser profiles, container daemons' sockets, the
+  user's runtime folder (`XDG_RUNTIME_DIR`, `/run/user/<uid>`: the session bus, the service manager, keyrings and
+  agents' sockets; `policy::runtime_dirs`; an agent whose login may be in the keyring gets the session's secret store
+  alone, see below); other
   agents' sign-in files (`footprint::others_credentials`: a Claude Code plan thread can't read `~/.codex/auth.json`);
   on a plan's throwaway copy, the user's folder it was copied from (`plan::copied_from`: the agent plans on the copy
   and can't write the original by its absolute path);
@@ -194,6 +197,24 @@ user's own credentials reachable where the agent's tools reach them (the macOS k
 socket), a plan thread can `git push`, call `gh` or send a request when the user allows it on its card (or its bot
 runs in Bypass): they are the user's call, as in any thread.
 
+**Programs already running outside** (an accepted trade-off, the maintainer's call of 2026-12-16): the sandbox decides
+which files the tree reads and writes, not every channel to a program that runs outside it, which acts with its own
+rights. Kept reachable for the agents' sake: the macOS keychain (Claude Code's and Antigravity's own logins are in it),
+Unix sockets and named pipes in the shared temporary folders and the agent's own folders, services on `localhost`, and
+under Landlock every Unix socket (Landlock can't limit them; the probe lists it among its gaps). Hidden whole, since no
+agent needs them: the user's runtime folder (`XDG_RUNTIME_DIR`, `/run/user/<uid>`, with the session bus, the service
+manager, keyrings and agents' sockets) and container daemons' sockets.
+
+**The keyring on Linux.** Antigravity, Codex, Copilot CLI and Goose may keep their login in the Secret Service
+(`codync_agent::footprint` `keyring`; the policy's `keyring`), on the session bus the runtime folder holds. Under
+bubblewrap the sandbox's helper starts `xdg-dbus-proxy` (Flatpak's filtering proxy) beside their tree, on a socket in
+a private folder inside the user's runtime folder (hidden from every other tree; a shared temporary folder
+would hand it to all of them), and points `DBUS_SESSION_BUS_ADDRESS` at it: the tree talks to
+`org.freedesktop.secrets` and to nothing else on the bus (`codync-sandbox`'s `keyring`). The proxy stops when the
+helper ends (`--fd`). Where the session has a bus and `xdg-dbus-proxy` isn't installed, those agents get no plan or
+side question (`unavailable_for`, `reason: computer`, naming `sudo apt install xdg-dbus-proxy`). Landlock can't hide
+the bus, so it needs no proxy. `busctl` (sd-bus) can't talk through the proxy; libsecret, libdbus and zbus can.
+
 **The MCP token.** Codync's MCP servers run inside, so they can't read `~/.codync/token` (it is hidden). The host
 gives each sandboxed plan thread's servers a token of their own (`CODYNC_TOKEN`, an HMAC of the host's token, so it
 survives a restart and nothing is stored), bound to that thread and allowed only `chatCall`, `memoryCall`,
@@ -231,7 +252,8 @@ Older kernels without bubblewrap have no plan mode.
 for an agent whose tools run in a process outside its own, shared by its other runs, which a sandboxed run would
 hand its commands to (`codync_agent::footprint::sandbox_gap`, `reason: agent`); on a computer where the sandbox can't
 run (Windows with the host in session 0, a service or SSH, where agents' Node and PowerShell can't start in the
-container; Linux with neither bubblewrap nor Landlock ABI 3; a home folder inside a temporary folder;
+container; Linux with neither bubblewrap nor Landlock ABI 3; Linux under bubblewrap with a session bus and no
+`xdg-dbus-proxy`, for an agent whose login may be in the keyring; a home folder inside a temporary folder;
 `CODYNC_SANDBOX=off`: `computer`); for a project inside a temporary folder where the sandbox can't hide the original
 from its copy (Landlock, and MXC, which refuses to: `temp_folder`); on Windows, for a project inside Codync's data
 folder, such as a bot's own folder (`data_folder`: Windows PowerShell can't make a folder its location when a folder

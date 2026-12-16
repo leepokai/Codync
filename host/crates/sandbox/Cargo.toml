@@ -1,6 +1,6 @@
 [package]
 name = "codync-sandbox"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.91"
 description = "Run a process tree under an OS sandbox: macOS Seatbelt, Linux bubblewrap or Landlock, Windows MXC; writable roots, locked and hidden paths"

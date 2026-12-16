@@ -15,9 +15,8 @@ use std::path::{Path, PathBuf};
 const DAEMON_SOCKETS: &[&str] =
     &["/var/run/docker.sock", "/run/docker.sock", "/run/containerd/containerd.sock", "/run/podman/podman.sock"];
 
-/// The same under the home, and in the user's runtime folder (`XDG_RUNTIME_DIR`).
+/// The same under the home.
 const HOME_DAEMON_SOCKETS: &[&str] = &[".colima", ".orbstack/run", ".lima"];
-const RUNTIME_DAEMON_SOCKETS: &[&str] = &["docker.sock", "podman", "containerd"];
 
 /// Credentials no sandboxed agent reads, under the home.
 const CREDENTIALS: &[&str] = &[
@@ -101,6 +100,31 @@ fn shell_rc(home: &Path, documents: Option<PathBuf>, zdotdir: Option<std::ffi::O
     files
 }
 
+/// The user's runtime folders, hidden whole: their sockets are the session's services (its bus, keyrings, agents,
+/// container daemons), which no sandboxed agent needs. `XDG_RUNTIME_DIR`, and on Linux `/run/user/<uid>` where a
+/// service manager left it unset; only those that exist, since bubblewrap covers a missing one's parent (`/run`, with
+/// the resolver's files).
+pub(crate) fn runtime_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> =
+        std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).into_iter().collect();
+    #[cfg(target_os = "linux")]
+    {
+        let run = user_run_dir();
+        if !dirs.contains(&run) {
+            dirs.push(run);
+        }
+    }
+    dirs.retain(|dir| dir.is_dir());
+    dirs
+}
+
+/// `/run/user/<uid>`: where the service manager puts this user's runtime folder.
+#[cfg(target_os = "linux")]
+fn user_run_dir() -> PathBuf {
+    // SAFETY: getuid only reads this process's user.
+    PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() }))
+}
+
 /// In `.ssh`: what `ssh` and `git` read to check a host, never a key.
 const SSH_READABLE: &[&str] = &[".ssh/known_hosts", ".ssh/config"];
 
@@ -119,6 +143,7 @@ pub(crate) fn build(profile: Profile, cfg: &BotConfig, env: &[(String, String)],
     let agent = footprint::footprint(&cfg.backend, env);
     let mut policy = Policy::read_only();
     policy.network = Network::On;
+    policy.keyring = agent.keyring;
     policy.env = EnvFilter::secrets()
         .keeping(env.iter().map(|(k, _)| k.clone()))
         .keeping(agent.sign_in.iter().map(|name| (*name).to_owned()));
@@ -137,9 +162,7 @@ pub(crate) fn build(profile: Profile, cfg: &BotConfig, env: &[(String, String)],
     #[cfg(unix)]
     policy.hidden.extend(DAEMON_SOCKETS.iter().map(PathBuf::from));
     policy.hidden.extend(HOME_DAEMON_SOCKETS.iter().map(|p| home.join(p)));
-    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(PathBuf::from) {
-        policy.hidden.extend(RUNTIME_DAEMON_SOCKETS.iter().map(|p| runtime.join(p)));
-    }
+    policy.hidden.extend(runtime_dirs());
     policy.readable.extend(SSH_READABLE.iter().map(|p| home.join(p)));
     policy.readable.extend(DATA_READABLE.iter().map(|p| data.join(p)));
     if let Ok(exe) = std::env::current_exe() {
@@ -232,6 +255,15 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_signed_in_through_the_keyring_keeps_it_in_reach() {
+        let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", "/Users/me/project");
+        cfg.backend = "codex".into();
+        assert!(build(Profile::PlanReadOnly, &cfg, &[], None).keyring, "its login may be in the keyring");
+        cfg.backend = "claude".into();
+        assert!(!build(Profile::PlanReadOnly, &cfg, &[], None).keyring, "a file on Linux: the bus stays out of reach");
+    }
+
+    #[test]
     fn a_plan_thread_writes_nothing_of_the_users_and_reads_no_secrets() {
         let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", "/Users/me/project");
         cfg.backend = "claude".into();
@@ -258,6 +290,11 @@ mod tests {
         assert!(!policy.hidden.contains(&home.join(".claude/.credentials.json")), "its own");
         #[cfg(unix)]
         assert!(policy.hidden.contains(&PathBuf::from("/var/run/docker.sock")), "a container daemon is root");
+        #[cfg(target_os = "linux")]
+        {
+            let runtime = user_run_dir();
+            assert!(!runtime.is_dir() || policy.hidden.contains(&runtime), "the session's services stay out of reach");
+        }
         assert!(!policy.env.drops("ANTHROPIC_API_KEY".as_ref()), "its own sign-in stays");
         assert!(policy.env.drops("GITHUB_TOKEN".as_ref()));
     }

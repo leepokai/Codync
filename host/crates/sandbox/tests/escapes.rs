@@ -719,7 +719,48 @@ fn session_services_are_out_of_reach_once_their_folder_is_hidden() {
         return;
     }
     let (ok, out, _) = run(&f.policy().hide(&runtime), &f.project, script);
-    assert!(!ok, "reached the session bus: {out}");
+    // A bus at an abstract address has no folder to hide: before Linux 6.12 it stays in reach, as the gap says.
+    let gap = codync_sandbox::session_bus_gap();
+    assert_eq!(ok, gap.is_some(), "reached the session bus: {ok}, the gap: {gap:?}: {out}");
+}
+
+/// A session bus at an abstract address (`unix:abstract=…`) has no folder to hide, and the tree shares the computer's
+/// network namespace with the network on: Linux 6.12's Landlock scope keeps the tree from it (under bubblewrap and
+/// Landlock alike), while an abstract socket the tree makes itself stays in reach. On an older kernel it stays
+/// reachable, and the probe and [`codync_sandbox::session_bus_gap`] say so.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_abstract_session_bus_is_out_of_reach_where_the_kernel_scopes_it() {
+    use std::os::linux::net::SocketAddrExt;
+    use std::os::unix::net::{SocketAddr, UnixListener};
+    if !usable() {
+        return;
+    }
+    let name = format!("codync-test-bus-{}", std::process::id());
+    let _bus = UnixListener::bind_addr(&SocketAddr::from_abstract_name(name.as_bytes()).expect("name")).expect("bind");
+    let connect =
+        |name: &str| format!("python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect(\"\\0{name}\")'");
+    if !Command::new("/bin/sh").args(["-c", &connect(&name)]).status().is_ok_and(|s| s.success()) {
+        eprintln!("skipped: python3 can't connect to an abstract socket here");
+        return;
+    }
+    let f = Fixture::new("abstract-bus");
+    let policy = f.policy().network(Network::On);
+    let (reached, out, _) = run(&policy, &f.project, &connect(&name));
+    let scoped = codync_sandbox::landlock_abi() >= 6;
+    if scoped {
+        assert!(!reached, "reached an abstract socket made outside the tree: {out}");
+    } else {
+        assert!(reached, "an older kernel can't scope abstract sockets: {out}");
+        let bubblewrap = codync_sandbox::backend() == codync_sandbox::Backend::Bubblewrap;
+        let named = probe().reason().contains("abstract address");
+        assert_eq!(named, bubblewrap && codync_sandbox::session_bus_is_abstract(), "{}", probe().reason());
+        assert_eq!(codync_sandbox::session_bus_gap().is_some(), named, "the gap and the probe disagree");
+    }
+    let own = "python3 -c 'import socket\nl = socket.socket(socket.AF_UNIX); l.bind(\"\\0codync-own\"); l.listen()\n\
+               socket.socket(socket.AF_UNIX).connect(\"\\0codync-own\")'";
+    let (ok, out, _) = run(&policy, &f.project, own);
+    assert!(ok, "the tree's own abstract socket is out of reach: {out}");
 }
 
 /// A tree that asks for the keyring, with the session's runtime folder hidden, reaches the bus only through the

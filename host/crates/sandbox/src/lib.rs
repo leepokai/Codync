@@ -193,8 +193,9 @@ pub struct Guard {
 enum Child {
     /// Restricts itself with this Landlock ruleset.
     Landlock(std::os::fd::OwnedFd),
-    /// Installs this seccomp filter (the network off) before `bwrap` runs, or nothing.
-    Bubblewrap(Option<seccompiler::BpfProgram>),
+    /// Before `bwrap` runs: scopes abstract Unix sockets (Linux 6.12+) and installs the seccomp filter (the network
+    /// off), each where there is one.
+    Bubblewrap { scope: Option<std::os::fd::OwnedFd>, filter: Option<seccompiler::BpfProgram> },
 }
 
 impl Guard {
@@ -205,8 +206,14 @@ impl Guard {
         #[cfg(target_os = "linux")]
         match &self.child {
             Child::Landlock(ruleset) => linux::restrict_in_child(command, ruleset),
-            Child::Bubblewrap(Some(filter)) => bwrap::filter_in_child(command, filter),
-            Child::Bubblewrap(None) => {}
+            Child::Bubblewrap { scope, filter } => {
+                if let Some(scope) = scope {
+                    linux::restrict_in_child(command, scope);
+                }
+                if let Some(filter) = filter {
+                    bwrap::filter_in_child(command, filter);
+                }
+            }
         }
     }
 
@@ -332,6 +339,31 @@ pub fn keyring_gap() -> Option<String> {
     None
 }
 
+/// Why a tree with the network on can reach this session's bus, and through it the service manager (which runs
+/// programs outside the sandbox), if it can: Linux under bubblewrap hides the bus's folder, but a bus at an abstract
+/// address has none, and only Linux 6.12's Landlock scope keeps a tree from it. A plain sentence that names the fixes.
+pub fn session_bus_gap() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    if backend() == Backend::Bubblewrap && !linux::scopes_abstract_sockets() && keyring::bus_is_abstract() {
+        return Some(
+            "this session's bus listens on an abstract address, which the sandbox can't keep an agent from on Linux \
+             before 6.12; update the kernel to 6.12 or later, or run the session bus at a path (a systemd user \
+             session does)"
+                .into(),
+        );
+    }
+    None
+}
+
+/// Whether this session's bus listens on an abstract address (Linux), which no folder hides: [`session_bus_gap`] says
+/// whether the sandbox still keeps a tree from it.
+pub fn session_bus_is_abstract() -> bool {
+    #[cfg(target_os = "linux")]
+    return keyring::bus_is_abstract();
+    #[cfg(not(target_os = "linux"))]
+    return false;
+}
+
 /// The status a parent that waited on a tree exits with: the tree's code, or a shell's 128 + its signal.
 #[cfg(target_os = "linux")]
 fn exit_code(status: std::process::ExitStatus) -> i32 {
@@ -388,7 +420,7 @@ fn wrap_resolved(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
     let snapshot = Snapshot::take(&at_risk(policy), &policy.writable)?;
     let env = policy.env.clone();
     if let Ok(bin) = bwrap::status() {
-        let child = Child::Bubblewrap(bwrap::filter(policy)?);
+        let child = Child::Bubblewrap { scope: linux::abstract_scope()?, filter: bwrap::filter(policy)? };
         return Ok(Wrapped { argv: bwrap::argv(bin, policy, argv)?, guard: Guard { env, snapshot, child } });
     }
     let child = Child::Landlock(linux::ruleset(policy)?);

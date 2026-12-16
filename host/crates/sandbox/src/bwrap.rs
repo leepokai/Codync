@@ -73,8 +73,18 @@ pub(crate) fn status() -> &'static Result<PathBuf, String> {
         };
         // The namespaces every sandbox uses: refused where unprivileged user namespaces are (Ubuntu 24.04's
         // AppArmor restriction, `kernel.unprivileged_userns_clone=0`, some containers).
-        let probe =
-            Command::new(&bin).args(PROBE).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).output();
+        // Under the same abstract-socket scope as a real tree, so a `bwrap` that can't run inside one (a setuid one
+        // where user namespaces are off: the scope's `no_new_privs` drops its setuid) counts as one that can't run.
+        let mut command = Command::new(&bin);
+        command.args(PROBE).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+        let scope = match crate::linux::abstract_scope() {
+            Ok(scope) => scope,
+            Err(e) => return Err(format!("the abstract-socket scope couldn't be set up ({e})")),
+        };
+        if let Some(scope) = &scope {
+            crate::linux::restrict_in_child(&mut command, scope);
+        }
+        let probe = command.output();
         match probe {
             Ok(out) if out.status.success() => Ok(bin),
             Ok(out) => {
@@ -89,12 +99,21 @@ pub(crate) fn status() -> &'static Result<PathBuf, String> {
     })
 }
 
-/// The one gap left with bubblewrap.
+/// The gaps left with bubblewrap.
 pub(crate) fn support() -> Support {
-    Support::Partial(vec![
+    let mut reasons = vec![
         "settings files that don't exist yet (an agent's or git's) are removed after each turn instead of refused"
-            .into(),
-    ])
+            .to_string(),
+    ];
+    if !crate::linux::scopes_abstract_sockets() && crate::keyring::bus_is_abstract() {
+        reasons.push(
+            "this session's bus listens on an abstract address, which the sandbox can't keep an agent from before \
+             Linux 6.12: through it an agent could have programs run outside the sandbox (update the kernel, or run \
+             the session bus at a path, as a systemd user session does)"
+                .into(),
+        );
+    }
+    Support::Partial(reasons)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

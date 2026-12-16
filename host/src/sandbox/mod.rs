@@ -315,6 +315,10 @@ fn probe_support() -> Support {
             "the home folder is inside a temporary folder, which the sandbox leaves writable".into(),
         );
     }
+    // The maintainer's call (2026-12-16): plans still run here, with the limit in the docs and the host's log.
+    if let Some(gap) = codync_sandbox::session_bus_gap() {
+        tracing::warn!(gap, "the sandbox can't keep agents from this session's bus");
+    }
     codync_sandbox::probe()
 }
 

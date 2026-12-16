@@ -16,8 +16,21 @@ pub fn sandbox_started(hub: &Hub, profile: Profile, agent: &str) {
     };
     // Whether the user's runtime folder (its session services) is out of the sandbox's reach: `none` where there is none.
     let runtime = if crate::sandbox::runtime_dirs().is_empty() { "none" } else { "hidden" };
-    let p = json!({"kind": profile.kind(), "agent": agent, "backend": codync_sandbox::backend().as_str(), "support": support, "runtime": runtime});
+    let p = json!({"kind": profile.kind(), "agent": agent, "backend": codync_sandbox::backend().as_str(), "support": support, "runtime": runtime, "bus": bus()});
     capture(hub, Event::SandboxStarted, p.as_object().cloned().unwrap_or_default());
+}
+
+/// How the session bus stands against the tree: `abstract_open` where it listens on an abstract address the kernel
+/// can't keep the tree from (Linux before 6.12 under bubblewrap: the failure count), `abstract` where it can, `path`
+/// otherwise (a bus behind the hidden runtime folder, or none).
+fn bus() -> &'static str {
+    if codync_sandbox::session_bus_gap().is_some() {
+        "abstract_open"
+    } else if codync_sandbox::session_bus_is_abstract() {
+        "abstract"
+    } else {
+        "path"
+    }
 }
 
 /// A sandbox under `profile` couldn't be set up, so its agent didn't start.

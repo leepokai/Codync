@@ -119,6 +119,9 @@ pub(crate) fn ruleset(policy: &Policy) -> Result<OwnedFd, Error> {
         }
         ruleset = ruleset.handle_access(AccessNet::from_all(TARGET)).map_err(landlock)?;
         ruleset = ruleset.scope(Scope::from_all(TARGET)).map_err(landlock)?;
+    } else {
+        // Abstract sockets (a session bus at an `abstract=` address) have no path to hide; Linux 6.12 scopes them.
+        ruleset = ruleset.scope(Scope::AbstractUnixSocket).map_err(landlock)?;
     }
     let mut created = ruleset.create().map_err(landlock)?;
     for (path, access) in grants(policy) {
@@ -127,6 +130,29 @@ pub(crate) fn ruleset(policy: &Policy) -> Result<OwnedFd, Error> {
         created = created.add_rule(PathBeneath::new(fd, access)).map_err(landlock)?;
     }
     Option::<OwnedFd>::from(created).ok_or_else(|| Error::Unsupported(support(abi).reason()))
+}
+
+/// Whether this kernel keeps a tree from connecting to abstract Unix sockets made outside it (Landlock ABI 6, Linux
+/// 6.12): they live in the network namespace, which a tree with the network on shares, so hiding a folder can't
+/// reach them.
+pub(crate) fn scopes_abstract_sockets() -> bool {
+    abi() >= 6
+}
+
+/// A ruleset that only scopes abstract Unix sockets, for a tree under bubblewrap: no file access is handled, so
+/// `bwrap` still mounts. `None` on a kernel without the scope.
+pub(crate) fn abstract_scope() -> Result<Option<OwnedFd>, Error> {
+    if !scopes_abstract_sockets() {
+        return Ok(None);
+    }
+    let landlock = |e: landlock::RulesetError| Error::Landlock(e.to_string());
+    let created = Ruleset::default()
+        .set_compatibility(CompatLevel::HardRequirement)
+        .scope(Scope::AbstractUnixSocket)
+        .map_err(landlock)?
+        .create()
+        .map_err(landlock)?;
+    Ok(Option::<OwnedFd>::from(created))
 }
 
 /// Restricts the child to `ruleset` right before it runs its program.

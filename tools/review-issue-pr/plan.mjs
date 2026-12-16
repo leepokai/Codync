@@ -18,11 +18,15 @@ export const FULL_TOTAL_LINES = 1000
 
 // Paths that steer agents, or run on CI, on commit, or while building: the same patterns as tools/pr-security-scan.py's
 // STEERS_AGENTS and RUNS_CODE, which plan-test.mjs checks they stay.
-export const STEERS_AGENTS = new RegExp(String.raw`(^|/)(CLAUDE\.md|AGENTS\.md|SKILL\.md|REVIEW\.md|greptile\.json)$|(^|/)\.(claude|agents|cursor|greptile)/|^\.github/copilot|^\.github/triagers\.json$`)
+export const STEERS_AGENTS = new RegExp(String.raw`(^|/)(CLAUDE\.md|AGENTS\.md|SKILL\.md|REVIEW\.md|greptile\.json|\.mcp\.json)$|(^|/)\.(claude|agents|codex|cursor|greptile)/|^\.github/copilot|^\.github/triagers\.json$`)
 export const RUNS_CODE = new RegExp(String.raw`^\.github/|^\.githooks/|(^|/)tools/|(^|/)package(-lock)?\.json$|(^|/)Cargo\.(toml|lock)$|` +
   String.raw`(^|/)[^/]+\.gradle(\.kts)?$|(^|/)gradle(-wrapper)?\.properties$|(^|/)libs\.versions\.toml$|(^|/)rust-toolchain(\.toml)?$|` +
   String.raw`(^|/)\.cargo/|(^|/)\.npmrc$|(^|/)wrangler\.(toml|jsonc?)$|(^|/)[^/]+\.config\.[cm]?[jt]s$|` +
-  String.raw`(^|/)Package\.(swift|resolved)$|project\.yml$|\.(sh|ps1)$|^\.gitleaks\.toml$|^\.semgrepignore$`)
+  String.raw`(^|/)Package\.(swift|resolved)$|project\.yml$|\.(sh|ps1|bat|cmd)$|^\.gitleaks\.toml$|^\.semgrepignore$|` +
+  String.raw`(^|/)build\.rs$|(^|/)buildSrc/|(^|/)gradlew$|(^|/)gradle/wrapper/|(^|/)binding\.gyp$|` +
+  String.raw`(^|/)(yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|\.yarnrc(\.yml)?)$|^host/vendor/|^packaging/|\.xcodeproj/|\.xcworkspace/|` +
+  String.raw`(^|/)Makefile$|\.mk$|(^|/)\.git(attributes|modules)$|(^|/)\.(husky|devcontainer|vscode)/|(^|/)lefthook[^/]*$|` +
+  String.raw`(^|/)\.envrc$|(^|/)\.pre-commit-config\.yaml$`)
 // Trust boundaries (docs/guides/security-check.md): device permissions, approvals, pairing, the vault, keys and
 // tokens, accounts and logins, crypto, signing, the relay, the cloud and the network between computers; a word in
 // any folder or file name counts.

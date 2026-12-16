@@ -379,6 +379,14 @@ export async function openLoginProfiles(page: Page, agent: { id: string }) {
   await openPage(page, 'Extensions')
   await page.getByRole('tab', { name: 'Login profiles' }).click()
   const card = page.locator(`[data-agent="${agent.id}"]`)
+  // Agents without a configured login are managed through their setup in the full catalog.
+  if (!(await card.isVisible())) {
+    const backend = (await agents(page)).find((b) => b.id === agent.id)
+    if (!backend) throw new Error(`The sandbox host does not offer ${agent.id}.`)
+    await page.getByRole('button', { name: 'Add agent', exact: true }).click()
+    await page.locator('.agent-card').getByText(backend.name, { exact: true }).click()
+    await page.getByRole('button', { name: /^Login profiles/ }).click()
+  }
   await card.scrollIntoViewIfNeeded()
   return card
 }

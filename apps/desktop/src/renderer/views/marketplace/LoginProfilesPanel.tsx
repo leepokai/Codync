@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
+import { Button, IconButton } from '../../components/Controls'
 import type { Backend } from '@shared/models'
 import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useStore } from '../../store/context'
 import { useTr } from '../../lib/use-language'
+import { useAgentVisibility } from '../bots/agent-visibility'
 import { AgentBrings } from './AgentBrings'
 import { AgentTile } from './AgentSheet'
 import { LoginProfileKeys } from './LoginProfileKeys'
@@ -15,42 +17,44 @@ import { SetupTerminalView } from './SetupTerminal'
 /** What a login profile's sheet shows: its sign-in terminal (an account) or its key form (an API key). */
 type ProfileRoute = { kind: 'signIn'; loginProfile: string } | { kind: 'keys'; loginProfile: string }
 
-/**
- * The Login profiles tab of Extensions: every agent here that takes login profiles, each with its default login and
- * its others, where they are added, named, signed in, given keys and removed. `focus` scrolls to one agent's (from a
- * bot's "Add login profile…" or the model panel). The agent's own setup (install, its default sign-in) stays in its
- * sheet, which `onAgent` opens.
- */
-export function LoginProfilesPanel({ agents, query, focus, focusLogin, onAgent }: {
-  agents: Backend[]
+/** The Login profiles tab, or one agent's profiles when opened directly from its setup or a model panel. */
+export function LoginProfilesPanel({ query, focus, focusLogin, onAdd, onBack, onAgent }: {
   query: string
   focus?: string
   focusLogin?: string
+  onAdd: () => void
+  onBack: () => void
   onAgent: (backend: Backend) => void
 }) {
   const store = useStore()
   const tr = useTr()
-  const list = useRef<HTMLDivElement>(null)
-  const shown = agents.filter((b) => b.loginProfiles !== undefined && (b.installed === true || b.available))
-  useEffect(() => {
-    if (focus) list.current?.querySelector(`[data-agent="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: 'start' })
-  }, [focus])
+  const { visible, setHidden } = useAgentVisibility()
+  const focused = store.hello?.backends.find((b) => b.id === focus && b.loginProfiles !== undefined)
+  const shown = visible.filter((b) => b.loginProfiles !== undefined && b.name.toLowerCase().includes(query.toLowerCase()))
+  const agents = focused ? [focused] : shown
   return (
-    <div ref={list} className="market-panel-scroll scroll-edges fade-in">
-      {shown.length === 0 ? (
-        <Text tone="secondary">{query ? tr('No agents match “{query}”.').replaceAll('{query}', query) : tr('No agent here takes login profiles yet.')}</Text>
-      ) : (
-        <div className="login-profiles-panel">
-          <Text size="footnote" tone="secondary">{tr('A bot picks its login profile under Agent in its settings. Bots that pick none use the default one.')}</Text>
-          {shown.map((b) => <AgentLogins key={`${store.computer.id}:${b.id}`} backend={b} startLogin={focus === b.id ? focusLogin : undefined} onAgent={() => onAgent(b)} />)}
-        </div>
-      )}
-    </div>
+    <>
+      <HStack gap={8}>
+        {focused ? <Button kind="secondary" onClick={onBack}>Back</Button> : null}
+        <Button kind="secondary" onClick={onAdd}>Add agent</Button>
+      </HStack>
+      <div className="market-panel-scroll scroll-edges fade-in">
+        {agents.length === 0 ? (
+          <Text tone="secondary">{query ? tr('No agents match “{query}”.').replaceAll('{query}', query) : tr('No agents yet.')}</Text>
+        ) : (
+          <div className="login-profiles-panel">
+            <Text size="footnote" tone="secondary">{tr('A bot picks its login profile under Agent in its settings. Bots that pick none use the default one.')}</Text>
+            {agents.map((b) => <AgentLogins key={JSON.stringify([store.computer.id, b.id])} backend={b}
+              startLogin={focused ? focusLogin : undefined} onAgent={() => onAgent(b)} onHide={focused ? undefined : () => setHidden(b.id, true)} />)}
+          </div>
+        )}
+      </div>
+    </>
   )
 }
 
 /** One agent's login profiles, with the sheets they open. */
-function AgentLogins({ backend, startLogin, onAgent }: { backend: Backend; startLogin?: string; onAgent: () => void }) {
+function AgentLogins({ backend, startLogin, onAgent, onHide }: { backend: Backend; startLogin?: string; onAgent: () => void; onHide?: () => void }) {
   const store = useStore()
   const tr = useTr()
   const [route, setRoute] = useState<ProfileRoute | null>(null)
@@ -88,7 +92,8 @@ function AgentLogins({ backend, startLogin, onAgent }: { backend: Backend; start
         title={(
           <HStack gap={10} align="center">
             <AgentTile registry={backend.registry ?? backend.id} icon={14} tile={24} radius={7} />
-            <Text size="body" weight="semibold" tone="text">{backend.name}</Text>
+            <Text size="body" weight="semibold" tone="text" grow>{backend.name}</Text>
+            {onHide ? <IconButton title="Hide from list" icon="eye.slash" onClick={onHide} /> : null}
           </HStack>
         )}
         own={{ status, checking, check: () => void check() }}

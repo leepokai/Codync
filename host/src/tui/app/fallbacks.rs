@@ -35,8 +35,8 @@ impl App {
         for step in steps_but(f, None) {
             self.want_models(&step.backend, step.login_profile.as_deref());
         }
-        let slots = len + 1;
-        let at = f.sub.min(len);
+        let slots = len + usize::from(self.next_step(f).is_some());
+        let at = f.sub.min(slots.saturating_sub(1));
         match k.code {
             KeyCode::Left | KeyCode::Right => {
                 f.sub = cycle(at, if k.code == KeyCode::Left { -1 } else { 1 }, slots.max(1));
@@ -47,7 +47,7 @@ impl App {
                     chain_mut(f).push(step);
                 }
             }
-            KeyCode::Char(' ') => {
+            KeyCode::Char(' ') if at < len => {
                 let taken = steps_but(f, Some(at));
                 let mut step = chain(f)[at].clone();
                 // The next model no other step runs on this login.
@@ -179,25 +179,37 @@ impl App {
         self.want_scoped_modes(&f.bot_id, &head.backend, head.login_profile.as_deref());
     }
 
+    /// Whether "+ add" has another login or model to add to the chain (`chat`: the bot's own, else Threads' fallbacks).
+    pub(in crate::tui) fn can_add_fallback(&self, f: &Form, chat: bool) -> bool {
+        self.next_step_for(f, !chat).is_some()
+    }
+
     /// The step "+ add" adds: the chain's own agent on a login the chain doesn't have first, which resumes the same session
     /// with nothing lost, then the next agent with such a login, then a login the chain has on a model it doesn't run
     /// yet (the chain's own agent first). None while every login runs all its models, or their lists haven't come.
     fn next_step(&self, f: &Form) -> Option<Fallback> {
-        let own = head(f).0;
+        self.next_step_for(f, threads(f))
+    }
+
+    fn next_step_for(&self, f: &Form, for_threads: bool) -> Option<Fallback> {
+        let own = head_for(f, for_threads).0;
         let mut agents = self.step_agents();
         agents.sort_by_key(|a| a != own);
-        let unused = agents.iter().find_map(|a| self.unused_logins(f, a).into_iter().next().map(|l| (a.clone(), l)));
+        let unused = agents
+            .iter()
+            .find_map(|a| self.unused_logins_for(f, a, for_threads).into_iter().next().map(|l| (a.clone(), l)));
         if let Some((backend, login_profile)) = unused {
             return Some(Fallback { backend, login_profile, ..Fallback::default() });
         }
-        agents.iter().find_map(|a| self.free_step(f, a, None))
+        let taken = steps_but_for(f, for_threads, None);
+        agents.iter().find_map(|a| self.logins(a).into_iter().find_map(|l| self.free_on(&taken, a, l.as_deref())))
     }
 
     /// What "+ add" on the focused chain suggests: the chain's own agent on another of its logins ("suggested · same
     /// session"); none when that agent has no login the chain doesn't have.
     pub(in crate::tui) fn suggested_step(&self, f: &Form) -> Option<Fallback> {
         let own = head(f).0;
-        let login = self.unused_logins(f, own).into_iter().next()?;
+        let login = self.unused_logins_for(f, own, threads(f)).into_iter().next()?;
         Some(Fallback { backend: own.to_owned(), login_profile: login, ..Fallback::default() })
     }
 
@@ -214,12 +226,13 @@ impl App {
             .collect()
     }
 
-    /// The logins of agent `backend` the focused chain, its first agent's included, doesn't have.
-    fn unused_logins(&self, f: &Form, backend: &str) -> Vec<Option<String>> {
-        let (own, own_login) = head(f);
+    /// The logins of agent `backend` the chain (`for_threads` or chat), its first agent's included, doesn't have.
+    fn unused_logins_for(&self, f: &Form, backend: &str, for_threads: bool) -> Vec<Option<String>> {
+        let (own, own_login) = head_for(f, for_threads);
+        let list = if for_threads { &f.thread_fallbacks } else { &f.fallbacks };
         let taken = |l: &Option<String>| {
             (own == backend && own_login == l.as_deref())
-                || chain(f).iter().any(|x| x.backend == backend && x.login_profile == *l)
+                || list.iter().any(|x| x.backend == backend && x.login_profile == *l)
         };
         self.logins(backend).into_iter().filter(|l| !taken(l)).collect()
     }
@@ -268,14 +281,19 @@ fn chain_mut(f: &mut Form) -> &mut Vec<Fallback> {
 
 /// The focused chain's steps but fallback `but`'s, its first agent's included (on its model).
 fn steps_but(f: &Form, but: Option<usize>) -> Vec<Fallback> {
+    steps_but_for(f, threads(f), but)
+}
+
+fn steps_but_for(f: &Form, for_threads: bool, but: Option<usize>) -> Vec<Fallback> {
     let model = f.model.text.trim();
-    let first = f.thread_agent.clone().filter(|_| threads(f)).unwrap_or_else(|| Fallback {
+    let first = f.thread_agent.clone().filter(|_| for_threads).unwrap_or_else(|| Fallback {
         backend: f.backend.clone(),
         login_profile: f.login_profile.clone(),
         model: (!model.is_empty()).then(|| model.to_owned()),
         ..Fallback::default()
     });
-    let rest = chain(f).iter().enumerate().filter(|(i, _)| Some(*i) != but).map(|(_, x)| x.clone());
+    let list = if for_threads { &f.thread_fallbacks } else { &f.fallbacks };
+    let rest = list.iter().enumerate().filter(|(i, _)| Some(*i) != but).map(|(_, x)| x.clone());
     std::iter::once(first).chain(rest).collect()
 }
 
@@ -287,7 +305,11 @@ fn same_step(a: &Fallback, b: &Fallback) -> bool {
 
 /// The agent and login that chain starts at: the bot's own, or its threads'.
 fn head(f: &Form) -> (&str, Option<&str>) {
-    match f.thread_agent.as_ref().filter(|_| threads(f)) {
+    head_for(f, threads(f))
+}
+
+fn head_for(f: &Form, for_threads: bool) -> (&str, Option<&str>) {
+    match f.thread_agent.as_ref().filter(|_| for_threads) {
         Some(agent) => (&agent.backend, agent.login_profile.as_deref()),
         None => (&f.backend, f.login_profile.as_deref()),
     }
@@ -429,6 +451,8 @@ mod tests {
         f.sub = 5;
         app.fallback_key(&mut f, key(' '));
         assert_eq!(on_last(&f), ("codex".into(), Some("o4".into())), "then Codex on the model it doesn't run yet");
+        // Every login's models used: "+ add" hides.
+        assert!(!app.can_add_fallback(&f, true), "nothing left to add");
         f.fallbacks.truncate(1);
         f.fallbacks[0] = Fallback { backend: "claude".into(), login_profile: Some("a1".into()), ..Fallback::default() };
         let cfg = |f: &Form| {

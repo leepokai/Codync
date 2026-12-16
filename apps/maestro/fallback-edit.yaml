@@ -53,12 +53,17 @@ onFlowComplete:
 # names the agent and its login profile ("… · Default login profile fallback actions", Android's "… actions"): the
 # summary goes on past the login profile to the model.
 - tapOn: "Codex.* · Default(?! login profile).*"
-- tapOn: "Add fallback"
-# + lists what it can add: Devin, the stand-in CLI every sandbox and CI host has (host/tests/fixtures/bin).
-- tapOn: "Devin"
-# The new step, the last one, opens on its agent and model without a tap.
+# Bring the Fallbacks header back into the middle so + is clear of the sheet's top bar.
 - scrollUntilVisible:
-    element: "Default"
+    element: "Fallbacks"
+    direction: UP
+    centerElement: true
+- tapOn: "Add fallback"
+# + lists what it can add, starting with the first available agent not in the chain.
+- tapOn: "${output.add.name}.*"
+# The new step, the fifth, opens on its agent and model without a tap.
+- scrollUntilVisible:
+    element: "Default(?! login profile).*"
 - runScript:
     file: fallback-edit.js
     env:

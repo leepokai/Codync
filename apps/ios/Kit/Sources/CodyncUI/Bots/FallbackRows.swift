@@ -142,8 +142,11 @@ struct FallbackList: View {
     private var addMenu: [MenuItem] {
         let chain = taken(but: fallbacks.count)
         let suggested = choices.filter(\.suggested), others = choices.filter { !$0.suggested }
+        // Which login, only for an agent signed in more than once.
         let named = { (step: BotFallback) in
-            model.loginSeats(model.hello?.backends.filter { $0.id == step.backend } ?? [], on: step.login) { _ in [step.loginProfile] }.first?.name ?? step.backend
+            let agent = model.hello?.backends.filter { $0.id == step.backend } ?? []
+            guard agent.contains(where: { $0.stepLogins.count > 1 }) else { return model.backendName(step.backend) }
+            return model.loginSeats(agent, on: step.login) { _ in [step.loginProfile] }.first?.name ?? step.backend
         }
         let suggestions = suggested.isEmpty ? [] : [MenuItem("Suggested", icon: "sparkles", enabled: false) {}]
             + suggested.map { c in MenuItem(named(c.step), verbatim: true) { append(c.step, open: false) } }

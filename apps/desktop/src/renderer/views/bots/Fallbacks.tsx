@@ -80,7 +80,8 @@ export function FallbacksRow({ draft, bot, onChange, threads = false }: { draft:
     update((l) => [...l, step])
   }
   const addItems = (): MenuItem[] => choices.map((c, i) => ({
-    title: name(c.step, Boolean(backends.find((b) => b.id === c.step.backend)?.loginProfiles)),
+    // Which login, only for an agent signed in more than once.
+    title: name(c.step, backends.some((b) => b.id === c.step.backend && agentLogins(b).length > 1)),
     verbatim: true,
     leading: <AgentIcon registry={store.agentRegistry(c.step.backend)} size={14} />,
     // A login the chain has says the model it would add.

@@ -132,7 +132,12 @@ private fun taken(head: Fallback, list: List<Fallback>, but: Int): List<Fallback
                 change(list + step)
             }
             val names = choices.map { it.step.login }.distinct()
-                .associateWith { login -> pickerSeats(agentBackends(state).filter { it.id == login.backend }, login) { listOf(login.loginProfile) }.firstOrNull()?.name ?: login.backend }
+                // Which login, only for an agent signed in more than once.
+                .associateWith { login ->
+                    val agent = agentBackends(state).filter { it.id == login.backend }
+                    if (agent.none { it.stepLoginIds.size > 1 }) agent.firstOrNull()?.name ?: login.backend
+                    else pickerSeats(agent, login) { listOf(login.loginProfile) }.firstOrNull()?.name ?: login.backend
+                }
             val unknown = tr("Model list not loaded")
             val suggested = tr("Suggested")
             val default = tr("Default")

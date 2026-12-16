@@ -37,6 +37,8 @@ mod windows;
 #[cfg(target_os = "linux")]
 mod bwrap;
 #[cfg(target_os = "linux")]
+mod keyring;
+#[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -263,6 +265,10 @@ pub fn exec(policy: &Policy, argv: &[OsString]) -> Error {
 #[cfg(unix)]
 pub fn exec(policy: &Policy, argv: &[OsString]) -> Error {
     use std::os::unix::process::CommandExt;
+    #[cfg(target_os = "linux")]
+    if backend() == Backend::Bubblewrap {
+        return run_bubblewrap(policy, argv);
+    }
     let wrapped = match wrap(policy, argv) {
         Ok(wrapped) => wrapped,
         Err(e) => return e,
@@ -270,15 +276,53 @@ pub fn exec(policy: &Policy, argv: &[OsString]) -> Error {
     let mut command = Command::new(&wrapped.argv[0]);
     command.args(&wrapped.argv[1..]);
     wrapped.guard.configure(&mut command);
-    let program = PathBuf::from(&wrapped.argv[0]);
+    Error::Io(PathBuf::from(&wrapped.argv[0]), command.exec())
+}
+
+/// [`exec`] under bubblewrap: spawns the tree, with the keyring proxy beside it when the policy asks for it, waits,
+/// stops the proxy, and exits with the tree's status.
+#[cfg(target_os = "linux")]
+fn run_bubblewrap(policy: &Policy, argv: &[OsString]) -> Error {
+    let mut policy = policy.clone();
+    let proxy = if policy.keyring {
+        match keyring::start(&std::env::temp_dir()) {
+            Ok(proxy) => proxy,
+            Err(e) => return e,
+        }
+    } else {
+        None
+    };
+    // The proxy's folder is bound in, so the tree reaches its socket even where its temporary folder is hidden.
+    if let Some(proxy) = &proxy {
+        policy.writable.push(proxy.dir().to_path_buf());
+    }
+    let wrapped = match wrap(&policy, argv) {
+        Ok(wrapped) => wrapped,
+        Err(e) => return e,
+    };
+    let mut command = Command::new(&wrapped.argv[0]);
+    command.args(&wrapped.argv[1..]);
+    wrapped.guard.configure(&mut command);
+    if let Some(proxy) = &proxy {
+        command.env("DBUS_SESSION_BUS_ADDRESS", proxy.address());
+    }
+    let status = command.status();
+    // `exit` runs no destructors: the proxy stops and its folder goes here.
+    drop(proxy);
+    match status {
+        Ok(status) => std::process::exit(exit_code(status)),
+        Err(e) => Error::Io(PathBuf::from(&wrapped.argv[0]), e),
+    }
+}
+
+/// Why a policy that asks for the keyring ([`Policy::keyring`]) can't get it on this computer, if it can't: Linux under
+/// bubblewrap with a session bus and no `xdg-dbus-proxy`. A plain sentence that names the fix.
+pub fn keyring_gap() -> Option<String> {
     #[cfg(target_os = "linux")]
     if backend() == Backend::Bubblewrap {
-        return match command.status() {
-            Ok(status) => std::process::exit(exit_code(status)),
-            Err(e) => Error::Io(program, e),
-        };
+        return keyring::gap();
     }
-    Error::Io(program, command.exec())
+    None
 }
 
 /// The status a parent that waited on a tree exits with: the tree's code, or a shell's 128 + its signal.

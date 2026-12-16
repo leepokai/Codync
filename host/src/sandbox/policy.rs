@@ -143,6 +143,7 @@ pub(crate) fn build(profile: Profile, cfg: &BotConfig, env: &[(String, String)],
     let agent = footprint::footprint(&cfg.backend, env);
     let mut policy = Policy::read_only();
     policy.network = Network::On;
+    policy.keyring = agent.keyring;
     policy.env = EnvFilter::secrets()
         .keeping(env.iter().map(|(k, _)| k.clone()))
         .keeping(agent.sign_in.iter().map(|name| (*name).to_owned()));
@@ -251,6 +252,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.canonicalize().unwrap()
+    }
+
+    #[test]
+    fn an_agent_signed_in_through_the_keyring_keeps_it_in_reach() {
+        let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", "/Users/me/project");
+        cfg.backend = "codex".into();
+        assert!(build(Profile::PlanReadOnly, &cfg, &[], None).keyring, "its login may be in the keyring");
+        cfg.backend = "claude".into();
+        assert!(!build(Profile::PlanReadOnly, &cfg, &[], None).keyring, "a file on Linux: the bus stays out of reach");
     }
 
     #[test]

@@ -114,6 +114,9 @@ pub struct Footprint {
     pub env: Vec<(String, String)>,
     /// Its own sign-in variables (names or `*` patterns), kept where a sandbox drops secret-looking ones.
     pub sign_in: Vec<&'static str>,
+    /// Its login may be in the OS keyring (the macOS Keychain; on Linux the Secret Service, reached over the session
+    /// bus), so a sandbox keeps that in reach.
+    pub keyring: bool,
 }
 
 /// The model providers' sign-in and endpoint variables, which an agent that may run on any of them reads.
@@ -166,6 +169,9 @@ pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
     // Paths of the agent's own, beyond [`STATE_LOCKED`], that it loads or runs later.
     let mut own_locked: Vec<PathBuf> = Vec::new();
     let set = |key: &str| var(key).is_some();
+    // Antigravity's `agy` keeps its default login in the keyring, Codex in its `keyring` and `auto` modes, Copilot CLI
+    // and Goose whenever one is running.
+    let keyring = matches!(backend, "antigravity" | "codex" | "copilot" | "goose");
     match backend {
         "claude" => {
             // A login profile's folder shares the rest with `~/.claude` through links, so both are written.
@@ -256,7 +262,7 @@ pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
     let mut locked: Vec<PathBuf> =
         state.iter().flat_map(|dir| STATE_LOCKED.iter().map(move |name| dir.join(name))).collect();
     locked.extend(own_locked);
-    Footprint { state, locked, env: out_env, sign_in }
+    Footprint { state, locked, env: out_env, sign_in, keyring }
 }
 
 /// Every [`PROJECT_LOCKED`] path in `root`, and [`GIT_DIR_LOCKED`] when `root` is a git folder itself.
@@ -398,6 +404,13 @@ mod tests {
         assert!(!hidden.contains(&home.join(".claude/.credentials.json")));
         let agy = footprint("antigravity", &[]);
         assert!(!others_credentials("antigravity", &agy.state).contains(&home.join(".gemini/oauth_creds.json")));
+    }
+
+    #[test]
+    fn an_agent_whose_login_may_be_in_the_keyring_says_so() {
+        assert!(footprint("antigravity", &[]).keyring, "agy's default login");
+        assert!(footprint("codex", &[]).keyring, "its keyring mode");
+        assert!(!footprint("claude", &[]).keyring, "a file on Linux");
     }
 
     #[test]

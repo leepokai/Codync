@@ -202,7 +202,7 @@ The sandbox doesn't stop what leaves the computer: a `git push` or a web request
 
 Plan threads run only where the OS sandbox can hold them. Anywhere else, **Plan** shows as **Not available here**, and picking it, or typing `/plan`, says why:
 
-- **The computer can't run the sandbox:** Windows before 11 24H2 or 25H2 with the August 2026 update, Codync running as a Windows service or over SSH (start it from your Windows sign-in), and Linux before 6.2 without `bubblewrap` (installing it, such as `sudo apt install bubblewrap`, adds it). Macs always can.
+- **The computer can't run the sandbox:** Windows before 11 24H2 or 25H2 with the August 2026 update, Codync running as a Windows service or over SSH (start it from your Windows sign-in), and Linux before 6.2 without `bubblewrap` (installing it, such as `sudo apt install bubblewrap`, adds it). On Linux with `bubblewrap`, Antigravity, Codex, Copilot CLI and Goose also need `xdg-dbus-proxy` (`sudo apt install xdg-dbus-proxy`) to reach their keyring sign-in. Macs always can.
 - **The agent can hand its work to a program outside the sandbox:** Hermes, Cline, Devin, Amp, Junie and Cortex Code can pass work to a background process, an IDE or a server the sandbox can't hold. Switch the bot to another agent to plan.
 - **The project is inside a temporary folder** and the computer's sandbox can't hide your folder from a copy (Linux without `bubblewrap`, Windows). Move the project out of the temporary folder.
 - **The project is inside a folder the agent writes**, such as its own settings folder.

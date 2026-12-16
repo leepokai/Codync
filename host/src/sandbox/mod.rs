@@ -385,6 +385,11 @@ pub(crate) fn unavailable_for(
     if let Support::Unsupported(reason) = support() {
         return Some(Unavailable::new(Why::Computer, reason));
     }
+    if codync_agent::footprint::footprint(backend, &[]).keyring
+        && let Some(gap) = codync_sandbox::keyring_gap()
+    {
+        return Some(Unavailable::new(Why::Computer, gap));
+    }
     let copy = crate::chat::work::plan::copy::is_copy(&folder.to_string_lossy());
     let folder = canonical(folder);
     if copy || is_temp(&folder) {

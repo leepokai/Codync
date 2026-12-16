@@ -104,10 +104,13 @@ def git(cwd, *args, check=True):
 # --- What it reads -------------------------------------------------------------------------------------------------
 
 
+def git_common_dir(cwd):
+    return Path(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip())
+
+
 def main_checkout():
     # The background --after-merge runs this file from the worktree it removes, in the main checkout.
-    common = git(HERE if HERE.exists() else Path.cwd(), "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
-    return Path(common).parent
+    return git_common_dir(HERE if HERE.exists() else Path.cwd()).parent
 
 
 def parse_worktrees(porcelain):
@@ -905,7 +908,7 @@ def after_merge(path, main, waiting):
 
 def wait_in_background(path, main):
     """Leaves --after-merge running on its own, out of this session, logging to the repository's git dir."""
-    log = Path(git(main, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()) / "cleanup-after-merge.log"
+    log = git_common_dir(main) / "cleanup-after-merge.log"
     with log.open("a") as out:
         out.write(f"\n{time.ctime()}: waiting to remove {path}\n")
         subprocess.Popen(

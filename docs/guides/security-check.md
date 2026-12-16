@@ -193,7 +193,8 @@ goes in our own pull request, never pushed onto theirs.
 A `package.json` is compared key by key, between where the PR left `dev` (the merge base) and its head: every change
 counts but one to a script npm runs only when asked (any but the `pre…`/`post…` hooks, `install`, `prepare`,
 `prepublish(Only)`, `publish`, `pack`, `uninstall`, `version` and `dependencies`), so a PR may still edit, say, the
-`test` script's list of folders; a key the check doesn't know (electron-builder's `build` hooks, bun's
+`test` script's list of folders, or its words about the package (`description`, `keywords`, `author`,
+`contributors`, `maintainers`, `homepage`, `repository`, `bugs`, `license`, `funding`); a key the check doesn't know (electron-builder's `build` hooks, bun's
 `trustedDependencies`, a version) counts. A new or removed `package.json`, or one in a blocked folder, is blocked whole.
 A path is also tried as a folder, so a symlink named `.cargo` or `.githooks` is blocked too.
 

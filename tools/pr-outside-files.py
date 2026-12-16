@@ -5,8 +5,8 @@ tools/pr-security-scan.py flags (STEERS_AGENTS, RUNS_CODE). Those changes are th
 the moment a branch is built, so the author opens an issue and the maintainer makes them
 (docs/guides/security-check.md#build-and-dependency-changes-from-outside).
 
-A package.json is compared key by key: any change counts but one to a script npm doesn't run by itself, so a PR may
-still edit, say, the `test` script's list of folders.
+A package.json is compared key by key: any change counts but one to a script npm doesn't run by itself or to words
+about the package (METADATA), so a PR may still edit, say, the `test` script's list of folders.
 
 PR_NUMBER=<n> PR_AUTHOR=<login> GITHUB_REPOSITORY=<owner/repo> GH_TOKEN=<token> python3 tools/pr-outside-files.py
 
@@ -36,6 +36,9 @@ PACKAGE_JSON = re.compile(r"(^|/)package\.json$", re.I)
 # npm runs these by itself: on install, pack and publish, and `pre<x>`/`post<x>` around any `npm run <x>`.
 AUTO_SCRIPTS = {"install", "prepare", "prepublish", "prepublishOnly", "publish", "pack", "uninstall", "version",
                 "dependencies"}
+# Words about the package that npm and the build tools never act on. Every other key counts, known or not.
+METADATA = {"description", "keywords", "author", "contributors", "maintainers", "homepage", "repository", "bugs",
+            "license", "funding"}
 ISSUES = "https://github.com/{repo}/issues/new/choose"
 GUIDE = "https://github.com/{repo}/blob/dev/CONTRIBUTING.md#build-and-dependency-changes"
 
@@ -91,7 +94,7 @@ def package_changes(before, after):
         return ["the whole file"]
     scripts = sorted({*old["scripts"], *new["scripts"]})
     changed = [f"scripts.{name}" for name in scripts if old["scripts"].get(name) != new["scripts"].get(name)]
-    return changed + sorted(key for key in {*old, *new} - {"scripts"} if old.get(key) != new.get(key))
+    return changed + sorted(key for key in {*old, *new} - {"scripts"} - METADATA if old.get(key) != new.get(key))
 
 
 def problems(files, read):

@@ -56,9 +56,11 @@ assert check([modified(desktop)], base, {desktop: with_changes(packageManager="p
 # Editing an ordinary script passes, or adding or removing one: npm runs it only when asked.
 assert check([modified(desktop)], base, {desktop: with_changes(scripts__test="node --test src/**/*.test.ts")}) == []
 assert check([modified(desktop)], base, {desktop: with_changes(scripts__lint="eslint .")}) == []
-# Any other key counts, known or not: electron-builder's hooks, bun's trusted packages, the version, a description.
+# So does editing words about the package, which nothing acts on.
+assert check([modified(desktop)], base, {desktop: with_changes(description="x", keywords=["codync"])}) == []
+# Any other key counts, known or not: electron-builder's hooks, bun's trusted packages, the version, the entry point.
 for key, value in [("build", {"afterSign": "x.js"}), ("trustedDependencies", ["x"]), ("version", "2.0.0"),
-                   ("description", "Codync's desktop app"), ("pnpm", {"onlyBuiltDependencies": ["x"]})]:
+                   ("main", "evil.js"), ("pnpm", {"onlyBuiltDependencies": ["x"]})]:
     assert check([modified(desktop)], base, {desktop: with_changes(**{key: value})}) == [desktop], key
 # A new or deleted package.json is all install-time; one that doesn't parse can't be passed.
 assert check([{"filename": "web/new/package.json", "status": "added"}], {}, {"web/new/package.json": "{}"}) \

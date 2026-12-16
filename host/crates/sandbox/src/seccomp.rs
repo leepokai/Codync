@@ -51,24 +51,28 @@ fn network_off() -> Result<seccompiler::BpfProgram, seccompiler::Error> {
     {
         rules.insert(nr, vec![]);
     }
-    let family = |op| -> Result<SeccompRule, seccompiler::Error> {
-        Ok(SeccompRule::new(vec![SeccompCondition::new(0, SeccompCmpArgLen::Dword, op, libc::AF_UNIX as u64)?])?)
-    };
-    rules.insert(libc::SYS_socket, vec![family(SeccompCmpOp::Ne)?]);
-    rules.insert(libc::SYS_socketpair, vec![family(SeccompCmpOp::Ne)?]);
+    refuse_sockets(&mut rules, &SeccompCmpOp::Ne, libc::AF_UNIX as u64)?;
     program(rules)
 }
 
 /// Codex's `NetworkSeccompMode::VmSocketRestricted`, for a tree with the network on: no VM socket, no `io_uring`.
 fn vm_sockets_off() -> Result<seccompiler::BpfProgram, seccompiler::Error> {
     let mut rules: BTreeMap<i64, Vec<SeccompRule>> = IO_URING.into_iter().map(|nr| (nr, vec![])).collect();
-    let vsock = || -> Result<SeccompRule, seccompiler::Error> {
-        let condition = SeccompCondition::new(0, SeccompCmpArgLen::Dword, SeccompCmpOp::Eq, libc::AF_VSOCK as u64)?;
-        Ok(SeccompRule::new(vec![condition])?)
-    };
-    rules.insert(libc::SYS_socket, vec![vsock()?]);
-    rules.insert(libc::SYS_socketpair, vec![vsock()?]);
+    refuse_sockets(&mut rules, &SeccompCmpOp::Eq, libc::AF_VSOCK as u64)?;
     program(rules)
+}
+
+/// Refuses `socket` and `socketpair` where the family (their first argument) compares to `family` by `op`.
+fn refuse_sockets(
+    rules: &mut BTreeMap<i64, Vec<SeccompRule>>,
+    op: &SeccompCmpOp,
+    family: u64,
+) -> Result<(), seccompiler::Error> {
+    for nr in [libc::SYS_socket, libc::SYS_socketpair] {
+        let condition = SeccompCondition::new(0, SeccompCmpArgLen::Dword, op.clone(), family)?;
+        rules.insert(nr, vec![SeccompRule::new(vec![condition])?]);
+    }
+    Ok(())
 }
 
 /// `rules` refused with EPERM, everything else allowed. On x86-64 no x32 call either: their numbers carry `X32_BIT`

@@ -141,7 +141,8 @@ pub struct Facts {
 }
 
 /// The phase `facts` make, the first that holds: the report asked for (its turn reports), a resend (a usage limit's
-/// wait shows as needing the user too), the user, the chat, a turn, background work, another bot's answer. None: nothing would move it.
+/// wait shows as needing the user too), the user, the chat, a turn, background work, another bot's answer. None:
+/// nothing would move it.
 pub fn decide(f: Facts) -> Option<Phase> {
     Some(if f.settling {
         Phase::Settling

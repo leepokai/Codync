@@ -13,10 +13,18 @@ read-only inside those roots, even for paths that don't exist yet (git hooks, an
 | Older Windows, others | none | Unsupported |
 
 It knows nothing of agents or apps. Codync builds the policy (which folders a bot may write, each agent's state
-folders, the lock and hide lists): see [Codync sandbox](../../../docs/plans/codync-sandbox.md).
+folders, the lock and hide lists): see [Codync sandbox](https://github.com/leepokai/Codync/blob/main/docs/plans/codync-sandbox.md).
 
 `cargo test -p codync-sandbox` runs the known escapes for real under this computer's backend (`tests/escapes.rs`;
 `tests/escapes_windows.rs` on Windows, from the signed-in user's session).
+
+## Status
+
+0.x, developed inside [Codync](https://github.com/leepokai/Codync), whose host runs plan threads' agents in it, and
+mirrored here read-only. The API changes with Codync. Report issues here; send pull requests to
+[Codync's `dev` branch](https://github.com/leepokai/Codync) (`host/crates/sandbox`).
+
+## License
 
 Apache-2.0. `vendor/codex/` is OpenAI Codex's, Apache-2.0, with its `LICENSE` and `NOTICE`. On Windows it links
 Microsoft's `mxc-sdk` (MIT).

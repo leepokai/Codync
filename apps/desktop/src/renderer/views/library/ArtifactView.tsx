@@ -40,6 +40,7 @@ export function ArtifactView({ botId, artifactId, close }: { botId: string; arti
       close()
     }}>
       <div className="top-chrome">
+        <div className="scroll-edge top top-fade" />
         <div className="top-chrome-row">
           <MacChatButton className="ringed" title="Close artifact" icon="xmark" direction={[-1, 0]} onClick={close} />
           <Spacer />

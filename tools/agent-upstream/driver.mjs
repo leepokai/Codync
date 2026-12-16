@@ -6,6 +6,8 @@ import { textOf } from "./model.mjs";
 // sleep-ok: the interval of the deadline polls below and in check.mjs, and the one window `stop-queued` checks nothing runs in.
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const TURN_TIMEOUT_SECONDS = 180;
+// An agent's first turn in a check also downloads its registry build (OpenCode's is 118 MB), at GitHub's speed that day.
+const INSTALL_TIMEOUT_SECONDS = 900;
 // A Stop ends a turn within this, the agent's own process included: past it the host's 15 s CANCEL_GRACE kill is what
 // ended the turn, so the agent ignored or lost the cancel.
 export const STOP_LIMIT_SECONDS = 8;
@@ -51,13 +53,18 @@ export function driver({ request, send, asked, backend, mode, home }) {
     /** Waits until the entry `entryId` has `status`. */
     entryStatus: (botId, entryId, status, what) => t.until(async () => (await t.history(botId)).find((e) => e.id === entryId)?.data.status === status, what),
     /** `text` sent with `codync-host send --wait`: `done` is its JSON answer once the turn ends, `endedAt` when that was. */
-    send(botId, text) {
+    send(botId, text, timeout = TURN_TIMEOUT_SECONDS) {
       const done = new Promise((resolve) => {
-        send(["--bot", botId, "--wait", "--timeout", String(TURN_TIMEOUT_SECONDS), "--json", text], (stdout) =>
+        send(["--bot", botId, "--wait", "--timeout", String(timeout), "--json", text], (stdout) =>
           resolve({ ...JSON.parse(stdout || "{}"), endedAt: Date.now() }),
         );
       });
       return { done };
+    },
+    /** Has the agent downloaded and answering, so no scenario's time limit counts its download. */
+    async installed() {
+      const answer = await t.send((await t.bot()).id, "CODYNC-WARM: hello", INSTALL_TIMEOUT_SECONDS).done;
+      if (answer.status !== "completed") throw new Error(`${backend} didn't answer its first message: ${answer.status} ${answer.error ?? ""}`);
     },
     /** Waits until the bot works on nothing. */
     idle: (botId) => t.until(async () => (await t.state(botId))?.status === "idle", "the bot to be idle"),

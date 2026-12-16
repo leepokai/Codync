@@ -22,6 +22,9 @@ export const ARTIFACT_SCHEME = 'codync-artifact'
 export const artifactFrameURL = (id: string, version: number, preview: boolean) =>
   `${ARTIFACT_SCHEME}://${id}/?v=${version}${preview ? '&preview' : ''}`
 
+/** The viewer's copy of an artifact's page, which starts below its header (`artifact-viewer-inset.ts`). */
+export { underViewerHeader } from './artifact-viewer-inset.ts'
+
 /** An artifact frame's address, a card's or the viewer's. */
 export const isArtifactURL = (url: string | undefined): url is string => !!url?.startsWith(`${ARTIFACT_SCHEME}:`)
 

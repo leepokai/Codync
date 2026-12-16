@@ -285,7 +285,7 @@ export function ThreadDetail({ roster, picked, pick, starting, start, openChat }
   if (of && task?.thread) {
     return (
       <StoreContext.Provider value={of.store}>
-        <ThreadChat key={`${refKey(of.ref)}/${task.id}`} bot={of.bot} task={task} openChat={() => openChat(of.ref)} />
+        <ThreadChat key={`${refKey(of.ref)}/${task.id}`} bot={of.bot} task={task} openChat={() => openChat(of.ref)} keepsPanel />
       </StoreContext.Provider>
     )
   }

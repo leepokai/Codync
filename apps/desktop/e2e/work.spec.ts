@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, claudeStatusline, keepPrefs, openDetails, openPage, sandbox, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
+import { api, attach, claudeStatusline, keepPrefs, openDetails, openPage, sandbox, shoot, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
 
 /** The prompts of the thread working task `title`, as the scripted agent logged them in the bot's folder. */
 const threadPrompts = (botId: string, title: string) =>
@@ -543,7 +543,7 @@ test("a thread the user started runs outside the limit and never gives way: the 
       const outline = await mine.locator('xpath=..').evaluate((el) => { const css = getComputedStyle(el); return { borderTopStyle: css.borderTopStyle, borderTopColor: css.borderTopColor } })
       expect(outline.borderTopStyle).toBe('dashed')
       expect(outline.borderTopColor).not.toBe('rgba(0, 0, 0, 0)')
-      await section(details, 'Threads').screenshot({ path: test.info().outputPath(`outside-${scheme}.png`) })
+      await shoot(section(details, 'Threads'), test.info().outputPath(`outside-${scheme}.png`))
     }
     await page.emulateMedia({ colorScheme: null })
     await expect(row(details, 'Threads', 'Long job').getByRole('button', { name: 'Outside the thread limit' })).toHaveCount(0)
@@ -1108,7 +1108,7 @@ test('Settings holds Instructions and Agent first, Threads at once is Unlimited 
     expect((await botState(page, botId)).limits?.threadMessages).toEqual({ on: false, at: 20 })
     await usage.getByRole('switch').filter({ hasText: 'Limit messages between threads' }).click()
     await expect.poll(async () => (await botState(page, botId!)).limits?.threadMessages).toEqual({ on: true, at: 20 })
-    await usage.screenshot({ path: 'test-results/limits-section.png' })
+    await shoot(usage, 'test-results/limits-section.png')
   } finally {
     await cleanUp(page, botId)
     await browser.close()

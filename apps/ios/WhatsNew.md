@@ -11,10 +11,12 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Bot 設定裡的備用 agent 改成按住整列拖曳排序，每列直接有垃圾桶可以刪除；「使用中」標記會跟著那個 agent 移動。
 - Windows 11 上的計畫 thread 現在也由作業系統沙箱保持唯讀。計畫模式只在沙箱保得住 agent 的電腦和 agent 上提供（Mac、Windows 11、大部分 Linux；Hermes、Cline 等會把工作交給其他程式的 agent 不提供）：其他地方不再用 agent 的唯讀模式或複本代替，「計畫」選項會標示無法使用並說明原因。
 - Artifact 頁面的內容現在會延伸到頂部標題列下方，往下捲時在標題列後面模糊淡出，跟聊天一樣；一打開時頁面最上方仍完整顯示在標題列下面。
+- 同一個 routine 連續的執行，不論相隔多久（例如一天兩次），都會合併成一行並顯示次數，例如「Routine · Check in (13)」，上方時間是最近一次執行的時間。
 ### en-US
 - Reorder a bot's fallbacks by touching and holding a row and dragging it; each row has its own trash button, and "In use" stays with its agent.
 - On Windows 11, plan threads are now held read only by the OS sandbox too. Plan mode is offered only where the sandbox holds the agent (a Mac, Windows 11, most Linux computers; not for agents that hand work to other programs, such as Hermes and Cline): elsewhere it no longer falls back to the agent's read-only mode or a copy, and the Plan item shows it's unavailable and says why.
 - An open artifact now runs under its title bar and blurs away behind it as you scroll, like the chat; when it opens, the top of the page still shows in full below the bar.
+- A routine's runs in a row now share one counted line however far apart they are (twice a day, say), such as "Routine · Check in (13)", under the time of its latest run.
 
 ## 2.63.0
 ### zh-Hant

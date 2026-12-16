@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, expect } from '@playwright/test'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, openDetails, openGeneralSettings, openPage, sandbox, setPref, workAgent, workBot } from './sandbox.ts'
+import { api, attach, hostStore, openDetails, openGeneralSettings, openPage, sandbox, setPref, workAgent, workBot } from './sandbox.ts'
 
 type Listing = { runs: { routineId: string; status: string }[] }
 
@@ -57,6 +57,45 @@ test("a routine's quiet runs in a row are one counted line that opens it; a repl
     await expect(lines).toHaveCount(0)
   } finally {
     await page.evaluate(() => localStorage.removeItem('showRoutineRuns')).catch(() => {})
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await page.evaluate(() => localStorage.removeItem('appLanguage'))
+    await page.reload()
+    await browser.close()
+  }
+})
+
+test("a twice-daily routine's runs, hours and days apart, are one counted line under one separator", async () => {
+  const { browser, page } = await attach()
+  const name = `Routine days e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    await setPref(page, 'appLanguage', 'en')
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name, backend: 'custom', command: fixtureCommand(workAgent), connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    const { routine } = await api<{ routine: { id: string } }>(page, 'saveRoutine', { botId, name: 'Check in', instruction: 'PASS', triggers: [{ type: 'webhook' }] })
+    for (let ran = 1; ran <= 3; ran++) {
+      await api(page, 'runRoutine', { botId, id: routine.id })
+      await expect.poll(async () => (await api<Listing>(page, 'routines', { botId })).runs.filter((r) => r.status === 'succeeded').length, { timeout: 30_000 }).toBe(ran)
+    }
+    // As a 2 AM / 5 PM routine leaves them: "Created routine" four days back, then each run 9 h or 15 h after the last.
+    hostStore((db) => {
+      const ids = (db.prepare('SELECT id FROM entries WHERE bot_id = ? ORDER BY seq').all(botId!) as { id: string }[]).map((r) => r.id)
+      let at = Date.now() - 4 * 24 * 3_600_000
+      ids.forEach((id, i) => {
+        if (i > 0) at += (i % 2 ? 9 : 15) * 3_600_000
+        db.prepare('UPDATE entries SET created_at = ?, updated_at = ? WHERE id = ?').run(at, at, id)
+      })
+    })
+    // The app's on-device copy still holds the old times: read the chat from the host again.
+    await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('codync-mirror-')).forEach((k) => localStorage.removeItem(k)))
+    await page.reload()
+    await page.locator('.roster-row', { hasText: name }).click()
+    await expect(page.locator('.chat-routine-notice', { hasText: 'Routine · ' })).toHaveText([/^Routine · Check in\s*\(3\)$/])
+    // One separator for "Created routine", one for the line, dated by its latest run.
+    await expect(page.locator('.time-separator')).toHaveCount(2)
+  } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await page.evaluate(() => localStorage.removeItem('appLanguage'))
     await page.reload()

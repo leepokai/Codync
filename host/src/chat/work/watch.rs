@@ -152,11 +152,40 @@ pub(super) struct Memory {
     /// Thread → when its bot was last woken for its churning, so a thread the bot passed on isn't asked again at
     /// every look (its calls don't stop being many and short just because they are legitimate).
     churned: HashMap<String, i64>,
-    /// Threads whose bot was told their task is past its time budget: once each, while the host runs.
+    /// Tasks whose bot was told they are past their time budget: once each, while the host runs. By task, not by
+    /// thread: a task added with `after` can take its predecessor's thread at once, and the new task has its own
+    /// warning coming.
     budgeted: HashSet<String>,
+    /// Task → the active time its looks have seen so far: the budget counts stretches in a turn or in background
+    /// work, never a wait, however long someone else holds the task.
+    active: HashMap<String, ActiveWork>,
     /// Thread → the reset time (`fallback::resend::pending`) its bot was woken for. The same wait doesn't wake it
     /// again; a death after the next one does — that is the news, as in the incident this is for.
     chain_wakes: HashMap<String, i64>,
+}
+
+/// One task's active time as the looks have seen it: closed stretches in `done_ms`, plus the current one from
+/// `since` while its thread works. A look is five minutes apart, so a stretch is counted to the look that saw it
+/// end, which is as fine as a soft budget needs.
+#[derive(Default)]
+struct ActiveWork {
+    done_ms: i64,
+    since: Option<i64>,
+}
+
+impl ActiveWork {
+    /// This look's `phase` at `now` (`awake`: since when the computer has been awake, so time asleep, when nothing
+    /// ran, is not counted either): the active milliseconds seen so far.
+    fn observe(&mut self, phase: Option<Phase>, awake: i64, now: i64) -> i64 {
+        if matches!(phase, Some(Phase::Turn | Phase::Background)) {
+            if self.since.is_none() {
+                let _ = self.since.insert(now);
+            }
+        } else if let Some(since) = self.since.take() {
+            self.done_ms += now - since.max(awake);
+        }
+        self.done_ms + self.since.map_or(0, |since| now - since.max(awake))
+    }
 }
 
 /// One of a bot's tasks that looks stuck, for a turn in its chat (`Cmd::Watchdog`).
@@ -212,7 +241,7 @@ pub(super) fn start(hub: &Arc<Hub>) {
 /// One look at every bot's working tasks; `awake`: since when the computer has been awake.
 fn look(hub: &Arc<Hub>, awake: i64) {
     let now = now_ms();
-    let (mut threads, mut cards) = (HashSet::new(), HashSet::new());
+    let (mut threads, mut cards, mut seen) = (HashSet::new(), HashSet::new(), HashSet::new());
     for bot in tasks::bots(&hub.store) {
         let Some(cfg) = hub.store.bot(&bot).ok().flatten().filter(|row| !row.deleted).map(|row| row.config) else {
             continue;
@@ -220,7 +249,12 @@ fn look(hub: &Arc<Hub>, awake: i64) {
         for task in tasks::load(&hub.store, &bot).into_iter().filter(|i| i.status == Status::Working) {
             let Some(thread) = task.thread.clone() else { continue };
             threads.insert(thread.clone());
+            seen.insert(task.id.clone());
             let phase = phase::of(hub, &task);
+            let active_ms = {
+                let mut memory = hub.work.watch.locked();
+                memory.active.entry(task.id.clone()).or_default().observe(phase, awake, now)
+            };
             if !hold_to_phase(hub, &bot, &task, &thread, phase, now) || !task.source.is_bot() {
                 continue;
             }
@@ -235,7 +269,7 @@ fn look(hub: &Arc<Hub>, awake: i64) {
             };
             if let Some((card, asks)) = overdue_card(&open, now) {
                 remind(hub, &cfg, card, &asks);
-            } else if !supervised(hub, &cfg, &task, &thread, phase, now) {
+            } else if !supervised(hub, &cfg, &task, &thread, phase, active_ms, now) {
                 act(hub, &cfg, &task, &thread, see(hub, &thread, phase, awake, now), now);
             }
         }
@@ -247,7 +281,8 @@ fn look(hub: &Arc<Hub>, awake: i64) {
     memory.phaseless.retain(|thread, _| threads.contains(thread));
     memory.reminded.retain(|card| cards.contains(card));
     memory.churned.retain(|thread, _| threads.contains(thread));
-    memory.budgeted.retain(|thread| threads.contains(thread));
+    memory.budgeted.retain(|task| seen.contains(task));
+    memory.active.retain(|task, _| seen.contains(task));
     memory.chain_wakes.retain(|thread, _| threads.contains(thread));
 }
 
@@ -255,7 +290,15 @@ fn look(hub: &Arc<Hub>, awake: i64) {
 /// (the incident this is for: a thread can wait hours so, looking for all the world as if it were working), and its
 /// task past its soft time budget while it actively works. Whether either applied — one wake a look, woken or held
 /// back; the thread's own steps are read another time.
-fn supervised(hub: &Hub, cfg: &BotConfig, task: &Task, thread: &str, phase: Option<Phase>, now: i64) -> bool {
+fn supervised(
+    hub: &Hub,
+    cfg: &BotConfig,
+    task: &Task,
+    thread: &str,
+    phase: Option<Phase>,
+    active_ms: i64,
+    now: i64,
+) -> bool {
     // A resend for a time (`pending`), not for the network: every agent of the chain rests for a limit. The network
     // being down is neither a chain's death nor anything the bot could act on, and the outage is plain to the user.
     if phase == Some(Phase::Awaiting(Await::Resend))
@@ -276,8 +319,9 @@ fn supervised(hub: &Hub, cfg: &BotConfig, task: &Task, thread: &str, phase: Opti
         }
         return true;
     }
-    if let Some(minutes) = over_budget(task, phase, now)
-        && !hub.work.watch.locked().budgeted.contains(thread)
+    if matches!(phase, Some(Phase::Turn | Phase::Background))
+        && let Some(minutes) = over_budget(active_ms)
+        && !hub.work.watch.locked().budgeted.contains(&task.id)
     {
         let evidence = format!(
             "it has been actively at work for {minutes} minutes without finishing, past the two-hour budget of a \
@@ -285,7 +329,7 @@ fn supervised(hub: &Hub, cfg: &BotConfig, task: &Task, thread: &str, phase: Opti
         );
         if let Some(action) = wake(hub, cfg, task, thread, &evidence, now) {
             if action == Action::Woke {
-                hub.work.watch.locked().budgeted.insert(thread.to_owned());
+                hub.work.watch.locked().budgeted.insert(task.id.clone());
             }
             analytics::capture(hub, Event::WatchdogFlagged, action.properties("over_budget"));
         }
@@ -294,16 +338,12 @@ fn supervised(hub: &Hub, cfg: &BotConfig, task: &Task, thread: &str, phase: Opti
     false
 }
 
-/// How long `task` has been actively at work past its soft budget, if it has: counted from when its thread started,
-/// but only while the work itself is what keeps it going — a turn or background work. Waiting on someone (the user,
-/// a reset, an answer) is not churning time away, however long it takes.
-fn over_budget(task: &Task, phase: Option<Phase>, now: i64) -> Option<i64> {
-    let started = task.started_at?;
-    if !matches!(phase, Some(Phase::Turn | Phase::Background)) {
-        return None;
-    }
-    let elapsed = now - started;
-    (elapsed >= BUDGET).then_some(elapsed / MINUTE)
+/// How many minutes of actively working `active_ms` is past its soft budget, if it is: the time in a turn or in
+/// background work as the looks saw it ([`ActiveWork`]), never a wait on someone (the user, a reset, an answer),
+/// however long that took — counting from when the task started would spend ten minutes of work and a three-hour
+/// wait as hours at work, and warn the moment the wait ends.
+fn over_budget(active_ms: i64) -> Option<i64> {
+    (active_ms >= BUDGET).then_some(active_ms / MINUTE)
 }
 
 /// Holds `task` of `bot` to its thread's `phase`: a report asked for and overdue fails the task (`work::overdue`); no
@@ -808,23 +848,69 @@ mod tests {
     }
 
     #[test]
-    fn the_budget_counts_active_work_not_waiting() {
-        let task = |started: Option<i64>| {
-            let mut row =
-                json!({"id": "i1", "title": "t", "brief": "b", "status": "working", "order": 1, "createdAt": 0});
-            if let Some(at) = started {
-                row["startedAt"] = json!(at);
-            }
-            serde_json::from_value::<Task>(row).expect("a task")
+    fn waiting_does_not_spend_the_budget() {
+        // Ten minutes of work, three hours waiting on the user, then work again: the wait is not work.
+        let mut work = ActiveWork::default();
+        let at = |minutes: i64| START + minutes * MINUTE;
+        assert_eq!(work.observe(Some(Phase::Turn), START, at(0)), 0);
+        assert_eq!(work.observe(Some(Phase::Turn), START, at(10)), 10 * MINUTE);
+        assert_eq!(work.observe(Some(Phase::Awaiting(Await::User)), START, at(10)), 10 * MINUTE);
+        assert_eq!(
+            work.observe(Some(Phase::Awaiting(Await::User)), START, at(190)),
+            10 * MINUTE,
+            "the user holds the clock"
+        );
+        assert_eq!(work.observe(Some(Phase::Turn), START, at(190)), 10 * MINUTE, "barely resumed");
+        assert_eq!(over_budget(work.observe(Some(Phase::Turn), START, at(200))), None, "twenty active minutes");
+        // Background work spends it, a limit's wait and its report's deadline don't.
+        assert_eq!(over_budget(work.observe(Some(Phase::Background), START, at(310))), Some(130));
+        assert_eq!(work.observe(Some(Phase::Awaiting(Await::Resend)), START, at(310)), 130 * MINUTE, "a limit does");
+        assert_eq!(work.observe(Some(Phase::Settling), START, at(400)), 130 * MINUTE, "its report's deadline does");
+        assert_eq!(work.observe(None, START, at(500)), 130 * MINUTE, "in no phase, nothing runs");
+        // Time asleep isn't work either.
+        let mut slept = ActiveWork::default();
+        assert_eq!(slept.observe(Some(Phase::Turn), START, START), 0);
+        assert_eq!(slept.observe(Some(Phase::Turn), at(180), at(190)), 10 * MINUTE, "three hours asleep");
+    }
+
+    #[test]
+    fn a_task_that_takes_a_budgeted_tasks_thread_gets_its_own_budget_warning() {
+        let hub = looping(None);
+        rests(&hub);
+        // Its work runs in the background, so no turn signal can wake anyone here: a held wait below is the
+        // budget's own attempt.
+        let build = crate::hub::BackgroundTask {
+            id: "b".into(),
+            kind: crate::hub::BackgroundKind::Shell,
+            name: "cargo build".into(),
+            activity: None,
+            started_at: 0,
         };
-        let active = task(Some(NOW - 150 * MINUTE));
-        assert_eq!(over_budget(&active, Some(Phase::Turn), NOW), Some(150));
-        assert_eq!(over_budget(&active, Some(Phase::Background), NOW), Some(150));
-        assert_eq!(over_budget(&active, Some(Phase::Awaiting(Await::User)), NOW), None, "the user holds the clock");
-        assert_eq!(over_budget(&active, Some(Phase::Awaiting(Await::Resend)), NOW), None, "a limit does");
-        assert_eq!(over_budget(&active, Some(Phase::Settling), NOW), None, "its report's deadline does");
-        assert_eq!(over_budget(&task(Some(NOW - 90 * MINUTE)), Some(Phase::Turn), NOW), None, "within budget");
-        assert_eq!(over_budget(&task(None), Some(Phase::Turn), NOW), None, "never started");
+        hub.set_runtime("thread-1", |rt| {
+            rt.status = BotStatus::Idle;
+            rt.background.push(build);
+        });
+        // The predecessor `i1` was already warned; its successor `i2` takes the same thread, past its own budget.
+        let task = json!({"id": "i2", "title": "Next", "brief": "x", "status": "working", "order": 1,
+            "createdAt": 0, "thread": "thread-1"});
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([task]).to_string()).expect("saved");
+        let mut memory = hub.work.watch.locked();
+        memory.budgeted.insert("i1".into());
+        memory.active.insert("i2".into(), ActiveWork { done_ms: 3 * HOUR, since: None });
+        drop(memory);
+        look(&hub, 0);
+        assert_eq!(
+            hub.work.watch.locked().skipped.get("thread-1"),
+            Some(&Skip::Rests),
+            "i2 is warned in its own right, the predecessor's warning is not its own"
+        );
+        // Once `i2` itself was warned, the look doesn't try again.
+        let mut memory = hub.work.watch.locked();
+        memory.budgeted.insert("i2".into());
+        memory.skipped.clear();
+        drop(memory);
+        look(&hub, 0);
+        assert!(hub.work.watch.locked().skipped.is_empty(), "once each");
     }
 
     /// A working task on `thread-1` whose turn waits to go out again: `row` is its `fallback.resend.thread-1`.

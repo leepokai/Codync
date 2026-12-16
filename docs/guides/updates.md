@@ -75,10 +75,12 @@ Below the update controls, **Settings → Updates** lists every published releas
 version picked out as **Installed** or **Available**. Selecting a release shows the notes GitHub published for it,
 including patch releases and older versions with no update pending, so the What's new announcement can stay reserved
 for highlights. The list is the public GitHub releases, read from `https://api.github.com/repos/leepokai/Codync/releases`
-and kept for six hours (`releaseHistoryCache`); the notes are drawn as Markdown with no HTML and only web or mail
-links can open. A failed request leaves the update controls alone and offers **Retry**. The code is
-`apps/desktop/src/renderer/lib/release-history.ts`, `apps/desktop/src/renderer/store/release-history.ts` and
-`apps/desktop/src/renderer/views/settings/ReleaseHistory.tsx` ([release history](../features/release-history.md)).
+and its `…/releases/latest` (the release the gate has approved for the phone apps), and kept for six hours
+(`releaseHistoryCache`); a release published while a store review still holds it is listed but never **Available**.
+The notes are drawn as Markdown with no HTML and only web or mail links can open. A failed request leaves the update
+controls alone and offers **Retry**. The code is `apps/desktop/src/renderer/lib/release-history.ts`,
+`apps/desktop/src/renderer/store/release-history.ts` and `apps/desktop/src/renderer/views/settings/ReleaseHistory.tsx`
+([release history](../features/release-history.md)).
 
 ### Recovering from a failed update
 

@@ -95,6 +95,9 @@ export type AnalyticsEvent =
   | { event: 'screen_viewed'; screen: Screen }
   /** A release's notes were opened in Settings > Updates, which app version they describe never included. */
   | { event: 'release_notes_opened' }
+  /** The release history's request ended: its list loaded, or GitHub was unreachable, refused, or answered something else. */
+  | { event: 'release_history_loaded'; outcome: 'loaded' }
+  | { event: 'release_history_loaded'; outcome: 'failed'; error: 'network' | 'http' | 'invalid' }
   | { event: 'remote_screen_paused'; screen: 'bot_computer' | 'remote_screen' }
   | { event: 'image_preview_opened' }
   | { event: 'file_preview_opened'; kind: 'pdf' | 'text'; outcome: 'opened' }

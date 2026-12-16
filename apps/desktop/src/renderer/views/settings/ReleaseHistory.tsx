@@ -21,10 +21,9 @@ export function ReleaseHistory({ installedVersion, availableVersion }: { install
   useEffect(() => releaseHistory.open(), [])
 
   const releases = store.releases
-  const newest = releases?.[0]?.version ?? null
-  // The updater's answer when it has one, else the newest published release above the one installed: the list says
-  // what is new even before the daily check asks.
-  const available = latestAvailable(installedVersion, newest, availableVersion)
+  // The updater's answer when it has one, else GitHub's latest above the one installed. A release still waiting on a
+  // store review is published but not latest, so it is never called available.
+  const available = latestAvailable(installedVersion, store.latest, availableVersion)
   const installed = parseVersion(installedVersion)?.join('.') ?? null
 
   useEffect(() => {

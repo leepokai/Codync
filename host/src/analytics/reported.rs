@@ -302,6 +302,12 @@ pub enum Reported {
     MarkdownMarkerShown,
     /// A release's notes were opened in the desktop app's Settings > Updates ([release history](../../docs/features/release-history.md)).
     ReleaseNotesOpened,
+    /// Settings > Updates' release history request ended: its list loaded, or it failed (`outcome`, `error`).
+    ReleaseHistoryLoaded {
+        outcome: ReleaseHistoryOutcome,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<ReleaseHistoryFailure>,
+    },
     /// A bot dragged on the desktop's Bots list was dropped on another computer's row, which it can't join.
     /// `grouped: false` is the merged-list bug fixed in 2.56.2 (Group by computer off kept computers apart): it stays at 0.
     BotDragRefused {
@@ -1023,6 +1029,27 @@ pub enum PreviewFailure {
     Other,
 }
 
+/// What came of Settings > Updates' release history request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReleaseHistoryOutcome {
+    Loaded,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Why the release history couldn't be read: GitHub was unreachable, refused the request, or answered something else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReleaseHistoryFailure {
+    Network,
+    Http,
+    Invalid,
+    #[serde(other)]
+    Other,
+}
+
 /// Why a computer couldn't be added to the account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1252,6 +1279,14 @@ mod tests {
             ),
             (json!({"event": "markdown_marker_shown", "app": "desktop"}), Event::MarkdownMarkerShown),
             (json!({"event": "release_notes_opened", "app": "desktop"}), Event::ReleaseNotesOpened),
+            (
+                json!({"event": "release_history_loaded", "app": "desktop", "outcome": "loaded"}),
+                Event::ReleaseHistoryLoaded,
+            ),
+            (
+                json!({"event": "release_history_loaded", "app": "desktop", "outcome": "failed", "error": "network"}),
+                Event::ReleaseHistoryLoaded,
+            ),
             (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
             (
                 json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),

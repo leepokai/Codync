@@ -14,13 +14,37 @@ export interface ReleaseEntry {
   notes: string
 }
 
-export interface ReleaseHistoryCache {
+/** The releases and the one GitHub marks latest, which is what the updater may offer. */
+export interface ReleaseHistory {
   releases: ReleaseEntry[]
+  /**
+   * GitHub's latest release, `major.minor.patch` or null. The release gate moves that mark only to a version both
+   * phone apps support, so a release still waiting on a store is published but not latest, and the updater won't
+   * offer it yet.
+   */
+  latest: string | null
+}
+
+export interface ReleaseHistoryCache extends ReleaseHistory {
   fetchedAt: number
+}
+
+/** Why the history couldn't be read: GitHub wasn't reachable, refused the request, or answered something else. */
+export type ReleaseHistoryFailure = 'network' | 'http' | 'invalid'
+
+export class ReleaseHistoryError extends Error {
+  readonly kind: ReleaseHistoryFailure
+  constructor(kind: ReleaseHistoryFailure, message: string) {
+    super(message)
+    this.kind = kind
+    this.name = 'ReleaseHistoryError'
+  }
 }
 
 /** The public releases of the desktop app (the same repository electron-updater checks). */
 export const RELEASES_URL = 'https://api.github.com/repos/leepokai/Codync/releases?per_page=100'
+/** The release GitHub marks latest: the one the release gate approved for the phone apps, and the updater's target. */
+export const RELEASES_LATEST_URL = 'https://api.github.com/repos/leepokai/Codync/releases/latest'
 export const RELEASES_PAGE = 'https://github.com/leepokai/Codync/releases'
 export const RELEASE_HISTORY_CACHE = 'releaseHistoryCache'
 /** Notes change when a release does, not within the hour; this also keeps the unauthenticated API (60 requests an
@@ -40,7 +64,7 @@ const VERSION_TAG = /^v(\d+\.\d+\.\d+)$/
  * an error, not an empty history.
  */
 export function parseReleaseHistory(value: unknown): ReleaseEntry[] {
-  if (!Array.isArray(value)) throw new Error('GitHub returned no release list.')
+  if (!Array.isArray(value)) throw new ReleaseHistoryError('invalid', 'GitHub returned no release list.')
   const releases: ReleaseEntry[] = []
   for (const item of value) {
     if (typeof item !== 'object' || item === null) continue
@@ -55,20 +79,35 @@ export function parseReleaseHistory(value: unknown): ReleaseEntry[] {
   return releases.sort((a, b) => compareVersions(b.version, a.version)).slice(0, MAX_RELEASES)
 }
 
-/** The releases GitHub published, or an error when the request or its answer failed. */
-export async function fetchReleaseHistory(fetchImpl: typeof fetch = fetch): Promise<ReleaseEntry[]> {
-  const response = await fetchImpl(RELEASES_URL, {
-    headers: { Accept: 'application/vnd.github+json' },
-    signal: AbortSignal.timeout(15_000),
-  })
-  if (!response.ok) throw new Error(`GitHub answered ${response.status}.`)
-  return parseReleaseHistory(await response.json())
+/** The version of GitHub's latest release, if the answer is one the desktop app ships. */
+export function parseLatestRelease(value: unknown): string | null {
+  if (typeof value !== 'object' || value === null) return null
+  const release = value as Record<string, unknown>
+  if (release.draft === true || release.prerelease === true) return null
+  const match = typeof release.tag_name === 'string' ? VERSION_TAG.exec(release.tag_name.trim()) : null
+  return match ? match[1]! : null
 }
 
-/** The release the panel calls available: the updater's when it has one, else the newest above the installed version. */
-export function latestAvailable(installedVersion: string, newest: string | null, availableVersion: string | null): string | null {
-  if (availableVersion) return parseVersion(availableVersion)?.join('.') ?? availableVersion
-  return newest && isBelow(installedVersion, newest) ? newest : null
+/** The releases GitHub published, and its latest, or an error when a request or its answer failed. */
+export async function fetchReleaseHistory(fetchImpl: typeof fetch = fetch): Promise<ReleaseHistory> {
+  // Both answer from the same API, so they are asked together; the latest one may be 404 on a repository with no
+  // releases yet, which is an empty history rather than a failure.
+  const [list, latest] = await Promise.all([
+    request(fetchImpl, RELEASES_URL, false),
+    request(fetchImpl, RELEASES_LATEST_URL, true),
+  ])
+  return { releases: parseReleaseHistory(list), latest: parseLatestRelease(latest) }
+}
+
+/**
+ * The release the panel calls available: the updater's when it has one, else GitHub's latest when that is above the
+ * installed version. A published release that is not latest (a store review still holds it) is never called available.
+ */
+export function latestAvailable(installedVersion: string, latestVersion: string | null, availableVersion: string | null): string | null {
+  const offered = availableVersion ?? latestVersion
+  if (!offered) return null
+  const version = parseVersion(offered)?.join('.') ?? null
+  return version && isBelow(installedVersion, version) ? version : null
 }
 
 /**
@@ -81,19 +120,20 @@ export function readReleaseHistoryCache(storage: Pick<Storage, 'getItem'> = loca
     if (!raw) return null
     const parsed: unknown = JSON.parse(raw)
     if (typeof parsed !== 'object' || parsed === null) return null
-    const { releases, fetchedAt } = parsed as Record<string, unknown>
+    const { releases, latest, fetchedAt } = parsed as Record<string, unknown>
     if (!Array.isArray(releases) || typeof fetchedAt !== 'number' || !Number.isFinite(fetchedAt)) return null
+    if (latest !== null && (typeof latest !== 'string' || !/^\d+\.\d+\.\d+$/.test(latest))) return null
     const entries = releases.map(releaseEntry)
     if (entries.some((entry) => entry === null)) return null
-    return { releases: (entries as ReleaseEntry[]).slice(0, MAX_RELEASES), fetchedAt }
+    return { releases: (entries as ReleaseEntry[]).slice(0, MAX_RELEASES), latest, fetchedAt }
   } catch {
     return null
   }
 }
 
-export function writeReleaseHistoryCache(releases: ReleaseEntry[], storage: Pick<Storage, 'setItem'> = localStorage, now = Date.now()) {
+export function writeReleaseHistoryCache(history: ReleaseHistory, storage: Pick<Storage, 'setItem'> = localStorage, now = Date.now()) {
   try {
-    storage.setItem(RELEASE_HISTORY_CACHE, JSON.stringify({ releases, fetchedAt: now } satisfies ReleaseHistoryCache))
+    storage.setItem(RELEASE_HISTORY_CACHE, JSON.stringify({ ...history, fetchedAt: now } satisfies ReleaseHistoryCache))
   } catch (error) {
     console.warn('release history: could not keep the list', error)
   }
@@ -105,4 +145,26 @@ function releaseEntry(value: unknown): ReleaseEntry | null {
   if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)) return null
   if (typeof notes !== 'string' || (date !== null && typeof date !== 'string')) return null
   return { version, date: date === null ? null : date, notes: notes.slice(0, MAX_NOTES) }
+}
+
+/** One answer's JSON; `missing` when a 404 is allowed (the latest release of a repository with no releases). */
+async function request(fetchImpl: typeof fetch, url: string, allowNotFound: boolean): Promise<unknown> {
+  let response: Response
+  try {
+    response = await fetchImpl(url, {
+      headers: { Accept: 'application/vnd.github+json' },
+      signal: AbortSignal.timeout(15_000),
+    })
+  } catch (error: unknown) {
+    throw new ReleaseHistoryError('network', `Could not reach GitHub: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (!response.ok) {
+    if (allowNotFound && response.status === 404) return null
+    throw new ReleaseHistoryError('http', `GitHub answered ${response.status}.`)
+  }
+  try {
+    return await response.json()
+  } catch {
+    throw new ReleaseHistoryError('invalid', 'GitHub answered with no JSON.')
+  }
 }

@@ -773,8 +773,9 @@ fn an_abstract_session_bus_is_out_of_reach_where_the_kernel_scopes_it() {
     assert!(ok, "the tree's own abstract socket is out of reach: {out}");
 }
 
-/// Under Landlock no keyring proxy runs, so a tree that asks for the keyring keeps an abstract session bus in reach (its
-/// one way to the Secret Service) while every other tree is scoped from it on Linux 6.12+.
+/// Under Landlock no keyring proxy runs, so a tree that asks for the keyring keeps a session bus at an abstract address in
+/// reach (its one way to the Secret Service), while every other tree, and that one when the bus is at a path, is scoped
+/// from abstract sockets on Linux 6.12+.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_tree_that_needs_the_keyring_keeps_an_abstract_bus_under_landlock() {
@@ -787,19 +788,24 @@ fn a_tree_that_needs_the_keyring_keeps_an_abstract_bus_under_landlock() {
     let _bus = UnixListener::bind_addr(&SocketAddr::from_abstract_name(name.as_bytes()).expect("name")).expect("bind");
     let script = format!("python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect(\"\\0{name}\")'");
     let f = Fixture::new("keyring-abstract");
-    let reach = |keyring: bool| {
+    let reach = |keyring: bool, bus: &str| {
         let mut command = Command::new(std::env::current_exe().expect("test binary"));
         command
             .args(["--exact", "exec_helper", "--nocapture", "--test-threads=1"])
             .env(HELPER_PROJECT, &f.project)
-            .env(HELPER_SCRIPT, &script);
+            .env(HELPER_SCRIPT, &script)
+            .env("DBUS_SESSION_BUS_ADDRESS", bus);
         if keyring {
             command.env(HELPER_KEYRING, "1");
         }
         command.output().expect("helper").status.success()
     };
-    assert!(reach(true), "a tree that needs the keyring lost the bus");
-    assert_eq!(reach(false), codync_sandbox::landlock_abi() < 6, "the scope didn't follow the kernel");
+    let open = codync_sandbox::landlock_abi() < 6;
+    let at_abstract = format!("unix:abstract={name}");
+    assert!(reach(true, &at_abstract), "a tree that needs the keyring lost a bus at an abstract address");
+    assert_eq!(reach(false, &at_abstract), open, "the scope didn't follow the kernel");
+    // With the bus at a path the abstract sockets around it (an X server's, say) stay scoped, keyring or not.
+    assert_eq!(reach(true, "unix:path=/nonexistent/bus"), open, "a bus at a path opened every abstract socket");
 }
 
 /// A tree that asks for the keyring, with the session's runtime folder hidden, reaches the bus only through the

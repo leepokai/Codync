@@ -90,6 +90,12 @@ pub(crate) fn bus_is_abstract() -> bool {
     session_bus().is_some_and(|address| is_abstract(&address.to_string_lossy()))
 }
 
+/// Whether a tree under `policy` with no keyring proxy keeps abstract sockets in reach: only one that needs the keyring,
+/// and only when the bus is at an abstract address (its one way to the Secret Service); any other keeps the scope.
+pub(crate) fn keeps_abstract_bus(policy: &crate::Policy) -> bool {
+    policy.keyring && bus_is_abstract()
+}
+
 /// Whether one of the bus `address`'s entries (`;`-separated, keys `,`-separated) is an abstract Unix socket.
 fn is_abstract(address: &str) -> bool {
     address.split(';').any(|entry| {

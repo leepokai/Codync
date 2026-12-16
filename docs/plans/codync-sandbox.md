@@ -216,8 +216,9 @@ outside it: under bubblewrap the helper sets Landlock's abstract-socket scope be
 access, so `bwrap` still mounts; the probe runs under it too), and under Landlock the ruleset scopes them with the
 network on as well. Abstract sockets the tree makes itself still work, and the keyring proxy, outside, reaches the
 bus as before. One exception: an agent whose login may be in the keyring, where no proxy filters the bus for it
-(Landlock, which can't hide a bus at a path either; bubblewrap on a session with no runtime folder), keeps the bus as
-it is, abstract or not, since it is its only way to the Secret Service (`policy.keyring` left set; escape test
+(Landlock, which can't hide a bus at a path either; bubblewrap on a session with no runtime folder), keeps abstract
+sockets in reach when the bus is at one, since it is its only way to the Secret Service (`keyring::keeps_abstract_bus`;
+with the bus at a path that tree keeps the scope; escape test
 `a_tree_that_needs_the_keyring_keeps_an_abstract_bus_under_landlock`). Before Linux 6.12 under bubblewrap, plans and side questions still run there (the maintainer's call,
 2026-12-16) and the bus stays reachable: the probe lists it among its gaps, the host logs it once, and
 `codync_sandbox::session_bus_gap` names it; `sandbox_started` reports `bus: abstract_open` wherever the kernel

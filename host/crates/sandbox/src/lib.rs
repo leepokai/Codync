@@ -233,9 +233,6 @@ impl Guard {
 /// is Linux's parent-death signal, which follows the thread that spawned `bwrap`, so the whole tree is killed when
 /// that thread ends. [`exec`], through a helper process, has no such limit.
 pub fn wrap(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
-    if argv.is_empty() {
-        return Err(Error::EmptyCommand);
-    }
     let support = probe();
     if let Support::Unsupported(reason) = support {
         return Err(Error::Unsupported(reason));
@@ -251,6 +248,9 @@ pub fn wrap(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
 
 /// [`wrap`] once its checks pass: resolves `policy` and turns it into the kernel's rules.
 fn prepare(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
+    if argv.is_empty() {
+        return Err(Error::EmptyCommand);
+    }
     let policy = policy.resolved()?;
     let started = std::time::Instant::now();
     let wrapped = wrap_resolved(&policy, argv)?;
@@ -426,8 +426,8 @@ fn wrap_resolved(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
     let snapshot = Snapshot::take(&at_risk(policy), &policy.writable)?;
     let env = policy.env.clone();
     if let Ok(bin) = bwrap::status() {
-        // A tree that keeps `keyring` here has no proxy: the bus, even at an abstract address, is its way to the keyring.
-        let scope = if policy.keyring { None } else { linux::abstract_scope()? };
+        // A tree that keeps `keyring` here has no proxy: a bus at an abstract address is its way to the keyring.
+        let scope = if keyring::keeps_abstract_bus(policy) { None } else { linux::abstract_scope()? };
         let child = Child::Bubblewrap { scope, filter: bwrap::filter(policy)? };
         return Ok(Wrapped { argv: bwrap::argv(bin, policy, argv)?, guard: Guard { env, snapshot, child } });
     }

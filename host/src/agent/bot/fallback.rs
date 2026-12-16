@@ -923,4 +923,47 @@ mod tests {
             assert!(!crate::agent::bot::resumable(store, &id), "so a restart doesn't resume it as well");
         }
     }
+
+    /// A sign-in that sends the turn just before its notice joins the wait used to make it wait, and go out, again.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_turn_sent_before_its_notice_joined_the_wait_doesnt_wait_again() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-resend-{}", uuid::Uuid::new_v4()));
+        let hub = crate::chat::calls::context::tests::hub();
+        let cfg = turbo_cfg("resends", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        actor.relay.attempt = Some(Attempt { lane: actor.lane.clone(), entries: vec!["e1".into()], text: "go".into() });
+        let notice = hub.add_entry(&actor.lane, EntryKind::Notice, 1, &json!({"text": "out of usage"}));
+        let notice = notice.expect("a notice").id;
+
+        // Nothing waits any more: the sign-in took the waiting turn and sent it.
+        actor.wait_for_reset(now_ms() + 3_600_000, Some(notice.clone()));
+        assert!(!fallback::resend::waits(&hub.store, &actor.cfg.id), "its messages went out already");
+        assert_eq!(hub.store.entry(&notice).expect("kept").data["resend"]["state"], "sent");
+    }
+
+    /// `resumed_too` is the bug of one turn both resumed and sent again, not a newer turn cut off while one waits.
+    #[tokio::test]
+    async fn only_a_waiting_turn_that_is_also_resumed_is_reported() {
+        crate::agent::init_runtime();
+        for (started_after, reported) in [(-1, 1), (1, 0)] {
+            let hub = crate::chat::calls::context::tests::hub();
+            let cfg = crate::chat::calls::context::tests::bot("b", "B", "/tmp");
+            hub.store.save_bot(&cfg).expect("saved");
+            let notice = hub.add_entry(&Lane::main("b"), EntryKind::Notice, 1, &json!({"text": "out of usage"}));
+            let notice = notice.expect("a notice");
+            let wait = json!({"at": now_ms() + 3_600_000, "entries": ["e1"], "notices": [notice.id]});
+            hub.store.kv_set_json("fallback.resend.b", &wait).expect("it waits");
+            let started = (notice.created_at + started_after).to_string();
+            hub.store.kv_set("turn.inflight.b", &started).expect("a turn runs");
+
+            crate::agent::bot::spawn(hub.clone(), cfg).task.abort();
+            let events = hub.analytics.take_events();
+            let twice = |e: &&Value| e["event"] == "resend" && e["properties"]["outcome"] == "resumed_too";
+            assert_eq!(events.iter().filter(twice).count(), reported, "{events:?}");
+        }
+    }
 }

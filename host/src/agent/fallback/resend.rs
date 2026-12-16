@@ -311,35 +311,4 @@ mod tests {
             serde_json::from_value(serde_json::json!({"at": 7, "entries": [], "notices": []})).unwrap();
         assert_eq!(older.until, Until::Time { at: 7 }, "a row saved before waits for the network still reads");
     }
-
-    #[tokio::test]
-    async fn a_turn_a_sign_in_sent_before_its_notice_showed_doesnt_wait_again() {
-        let hub = crate::chat::calls::context::tests::hub();
-        let notice = || {
-            let data = serde_json::json!({"text": "out of usage"});
-            let entry = hub.add_entry(&Lane::main("b"), crate::store::EntryKind::Notice, 1, &data);
-            entry.expect("a notice").id
-        };
-        let state = |id: &str| hub.store.entry(id).expect("kept").data["resend"]["state"].clone();
-        let at = now_ms() + 3_600_000;
-        let hold = || hold(&hub, "b", at, vec!["e1".into()], ("turn.inflight.b".into(), String::new()));
-
-        hold().expect("held");
-        let pending = saved(&hub.store, "b").expect("it waits");
-        fire(&hub, "b", &pending).expect("sent");
-        let late = notice();
-        told(&hub, "b", at, Some(late.clone())).expect("told");
-        assert!(!waits(&hub.store, "b"), "its messages went out already");
-        assert_eq!(state(&late), "sent");
-
-        hold().expect("held");
-        let started = now_ms();
-        let waiting = notice();
-        told(&hub, "b", at, Some(waiting.clone())).expect("told");
-        assert!(waits(&hub.store, "b"));
-        assert_eq!(state(&waiting), "pending");
-        assert!(told_since(&hub.store, "b", started), "the turn that waits");
-        let after = hub.store.entry(&waiting).expect("kept").created_at + 1;
-        assert!(!told_since(&hub.store, "b", after), "a later turn, running while that one waits");
-    }
 }

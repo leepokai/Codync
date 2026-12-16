@@ -29,6 +29,8 @@ tags! {
     CodyncNote => "codync_note",
     /// A user message in the bot's own chat, with its id.
     UserMessage => "user_message",
+    /// Who wrote a user message, when several people share the computer (`chat::senders`).
+    MessageSender => "message_sender",
     /// The message a user message replies to, inside `UserMessage`.
     ReplyingTo => "replying_to",
     /// A task's brief, as its thread is told it.

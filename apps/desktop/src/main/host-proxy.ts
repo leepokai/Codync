@@ -1,4 +1,6 @@
 import { app, ipcMain, type WebContents } from 'electron'
+import os from 'node:os'
+import { CODYNC_USER_HEADER, codyncUser } from '../shared/codync-user'
 import type { CallError } from '../shared/ipc'
 import { noteAnalyticsSetting } from './analytics'
 
@@ -17,13 +19,27 @@ function isLoopback(url: string) {
   }
 }
 
+/** The person at this app, for the host's sender profiles; read once. */
+const login = (() => {
+  let osUser: string | undefined
+  try {
+    osUser = os.userInfo().username
+  // eslint-disable-next-line no-restricted-syntax -- no OS user (a uid without a passwd entry) declares no login
+  } catch {}
+  return codyncUser(osUser)
+})()
+
 async function call(baseURL: string, token: string, method: string, body: unknown, timeoutMs: number): Promise<unknown> {
   if (!isLoopback(baseURL)) throw { status: 0, message: 'Not a loopback host.' } satisfies CallError
   let res: Response
   try {
     res = await fetch(`${baseURL}/api/${method}`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        ...(login ? { [CODYNC_USER_HEADER]: login } : {}),
+      },
       body: JSON.stringify(body ?? {}),
       signal: AbortSignal.timeout(timeoutMs),
     })

@@ -238,8 +238,8 @@ final class Dictation {
     }
 
     private func recorded(_ pcm: Data, level: Float, generation: Int) {
-        guard generation == self.generation, let heard = recording?.pcm else { return }
-        if heard.isEmpty {
+        guard generation == self.generation, let isFirst = recording?.pcm.isEmpty else { return }
+        if isFirst {
             let delay = Int(service.now().timeIntervalSince(startedAt) * 1000)
             if delay >= Self.soundLateMs { service.soundLate(delay) }
         }

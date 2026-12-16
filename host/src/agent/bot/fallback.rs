@@ -749,10 +749,8 @@ impl Actor {
             return self.offline_notice(data, text);
         }
         // Every agent rests: the turn waits for the first to recover and goes out again then (`fallback::resend`).
+        // The notice says so once it joins the wait (`wait_for_reset`): one a dead host left out of it says nothing.
         let resend = self.resend_at().filter(|at| self.hold_until(*at));
-        if let Some(at) = resend {
-            data["resend"] = json!(fallback::resend::Notice { at, state: fallback::resend::State::Pending });
-        }
         match fallback::reason::of(error) {
             Some(Reason::UsageLimit | Reason::OutOfCredits | Reason::RateLimited | Reason::Overloaded)
                 if self.base.fallbacks.is_empty() =>
@@ -919,6 +917,9 @@ mod tests {
             assert!(crate::agent::bot::resumable(store, &id), "the turn runs");
 
             actor.failure_notice(&anyhow::anyhow!("out of usage"), "The agent failed", "error");
+            let notices = hub.store.history(&id, i64::MAX, 10).expect("the chat reads");
+            let state = notices.iter().find_map(|e| e.data["resend"]["state"].as_str());
+            assert_eq!(state, (!offline).then_some("pending"), "its notice says when a limit's wait ends");
             assert!(fallback::resend::waits(store, &id), "its messages go out again");
             assert!(!crate::agent::bot::resumable(store, &id), "so a restart doesn't resume it as well");
         }

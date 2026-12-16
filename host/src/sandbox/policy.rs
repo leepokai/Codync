@@ -109,14 +109,20 @@ pub(crate) fn runtime_dirs() -> Vec<PathBuf> {
         std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).into_iter().collect();
     #[cfg(target_os = "linux")]
     {
-        // SAFETY: getuid only reads this process's user.
-        let run = PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() }));
+        let run = user_run_dir();
         if !dirs.contains(&run) {
             dirs.push(run);
         }
     }
     dirs.retain(|dir| dir.is_dir());
     dirs
+}
+
+/// `/run/user/<uid>`: where the service manager puts this user's runtime folder.
+#[cfg(target_os = "linux")]
+fn user_run_dir() -> PathBuf {
+    // SAFETY: getuid only reads this process's user.
+    PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() }))
 }
 
 /// In `.ssh`: what `ssh` and `git` read to check a host, never a key.
@@ -276,8 +282,7 @@ mod tests {
         assert!(policy.hidden.contains(&PathBuf::from("/var/run/docker.sock")), "a container daemon is root");
         #[cfg(target_os = "linux")]
         {
-            // SAFETY: getuid only reads this process's user.
-            let runtime = PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() }));
+            let runtime = user_run_dir();
             assert!(!runtime.is_dir() || policy.hidden.contains(&runtime), "the session's services stay out of reach");
         }
         assert!(!policy.env.drops("ANTHROPIC_API_KEY".as_ref()), "its own sign-in stays");

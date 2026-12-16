@@ -4,7 +4,7 @@
 
 use super::Reader;
 use super::config::{self, Config};
-use super::input;
+use super::input::{self, Skill};
 use super::question;
 use crate::acp::{AUTH_REQUIRED, Acp, Incoming, Request};
 use crate::events::{Event, ToolCall, ToolContent, TurnEnd, TurnOutcome};
@@ -51,9 +51,12 @@ enum Ended {
 pub struct Session {
     /// The thread's id, which is the ACP session's.
     pub id: String,
+    cwd: String,
     acp: Arc<Acp>,
     client: Arc<Client>,
     config: Mutex<Config>,
+    /// Enabled skills Codex reported from `skills/list`, refreshed on `skills/changed`.
+    skills: Mutex<Vec<Skill>>,
     /// What `turn/start` sends again after the client changed it (`None`: Codex's own).
     changed: Mutex<Changes>,
     /// The running turn's id.
@@ -106,10 +109,14 @@ impl Session {
             acp.notify("initialized", json!({})).await?;
             let opened = acp.request(start.method(), thread_params(start, params, history)).await?;
             let models = acp.request("model/list", json!({})).await.map(|m| m["data"].clone()).unwrap_or_default();
-            anyhow::Ok((opened, models))
+            let skills = acp.request("skills/list", json!({"cwds": [cwd]})).await.unwrap_or_else(|e| {
+                tracing::debug!(target: "agent", error = format!("{e:#}"), "listing Codex's skills");
+                Value::Null
+            });
+            anyhow::Ok((opened, models, skills))
         }
         .await;
-        let (opened, models) = match opened {
+        let (opened, models, skills) = match opened {
             Ok(opened) => opened,
             Err(e) => {
                 acp.kill_nested().await;
@@ -119,9 +126,11 @@ impl Session {
         let id = opened["thread"]["id"].as_str().unwrap_or_default().to_owned();
         let session = Arc::new(Self {
             id,
+            cwd: cwd.to_owned(),
             acp,
             client,
             config: Mutex::new(Config::new(&opened, models.as_array().cloned().unwrap_or_default())),
+            skills: Mutex::new(input::skills_from_list(&skills)),
             changed: Mutex::default(),
             turn: Mutex::default(),
             waiting: Mutex::default(),
@@ -142,9 +151,35 @@ impl Session {
 
     /// Sends the `/` commands, once the client has the session's answer.
     pub async fn announce(&self) {
-        self.send(json!({"sessionUpdate": "available_commands_update", "availableCommands": [
-            {"name": "compact", "description": "Summarize the conversation so far to free up context"}]}))
-            .await;
+        let update = {
+            let skills = self.skills.lock().await;
+            input::available_commands(&skills)
+        };
+        self.send(update).await;
+    }
+
+    /// Re-reads Codex's skills after `skills/changed` and sends `available_commands_update` again if they changed.
+    async fn refresh_skills(&self) {
+        let listed = match self.acp.request("skills/list", json!({"cwds": [&self.cwd], "forceReload": true})).await {
+            Ok(listed) => listed,
+            Err(e) => {
+                tracing::debug!(target: "agent", error = format!("{e:#}"), "refreshing Codex's skills");
+                return;
+            }
+        };
+        let updated = input::skills_from_list(&listed);
+        let changed = {
+            let mut skills = self.skills.lock().await;
+            if *skills == updated {
+                false
+            } else {
+                *skills = updated;
+                true
+            }
+        };
+        if changed {
+            self.announce().await;
+        }
     }
 
     async fn send(&self, update: Value) {
@@ -195,7 +230,8 @@ impl Session {
             self.acp.request("thread/compact/start", json!({"threadId": self.id})).await
         } else {
             let sent = std::mem::take(&mut *self.changed.lock().await);
-            let started = self.acp.request("turn/start", self.turn_params(prompt, &sent)).await;
+            let params = self.turn_params(prompt, &sent).await;
+            let started = self.acp.request("turn/start", params).await;
             if started.is_err() {
                 // Codex took none of it: the next turn sends it again, unless the client has changed it since.
                 self.changed.lock().await.keep_newer(sent);
@@ -230,8 +266,12 @@ impl Session {
     }
 
     /// `turn/start`'s params, with what the client `changed` since the last turn (Codex keeps it for later turns).
-    fn turn_params(&self, prompt: &Value, changed: &Changes) -> Value {
-        let mut params = json!({"threadId": self.id, "input": input::user_input(prompt)});
+    async fn turn_params(&self, prompt: &Value, changed: &Changes) -> Value {
+        let input = {
+            let skills = self.skills.lock().await;
+            input::turn_input(prompt, &skills)
+        };
+        let mut params = json!({"threadId": self.id, "input": input});
         for (key, value) in changed.mode.as_ref().and_then(Value::as_object).into_iter().flatten() {
             params[key] = value.clone();
         }
@@ -268,7 +308,11 @@ impl Session {
     /// Adds `prompt` to the running turn (`turn/steer`); with none running it waits for a prompt.
     pub async fn steer(&self, prompt: &Value) -> Result<Value, RpcError> {
         let Some(turn) = self.turn.lock().await.clone() else { return Ok(json!({"outcome": "promptRequired"})) };
-        let params = json!({"threadId": self.id, "expectedTurnId": turn, "input": input::user_input(prompt)});
+        let input = {
+            let skills = self.skills.lock().await;
+            input::turn_input(prompt, &skills)
+        };
+        let params = json!({"threadId": self.id, "expectedTurnId": turn, "input": input});
         match self.acp.request("turn/steer", params).await {
             Ok(_) => Ok(json!({"outcome": "injected"})),
             Err(e) => {
@@ -370,6 +414,11 @@ impl Session {
         while let Some(incoming) = inbox.recv().await {
             match incoming {
                 Incoming::Notification { method, params } => {
+                    if method == "skills/changed" {
+                        let session = self.clone();
+                        tokio::spawn(async move { session.refresh_skills().await });
+                        continue;
+                    }
                     if let Some(turn) = self.started(&method, &params).await {
                         // A cancel that came while the turn was starting stops it now.
                         let session = self.clone();

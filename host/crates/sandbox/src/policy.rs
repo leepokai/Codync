@@ -24,7 +24,8 @@ pub enum Network {
 pub struct Policy {
     /// Folders (or files) the tree may create, change and delete in.
     pub writable: Vec<PathBuf>,
-    /// Paths that stay read-only even inside a writable root, whether or not they exist yet.
+    /// Paths that stay read-only even inside a writable root, whether or not they exist yet. One that is a symlink
+    /// is locked both where it points and, but on Windows, as the link itself, which can't be replaced.
     pub locked: Vec<PathBuf>,
     /// Paths the tree can't read (nor write).
     pub hidden: Vec<PathBuf>,
@@ -102,7 +103,7 @@ impl Policy {
         let all = |paths: &[PathBuf]| paths.iter().map(|p| resolve(p)).collect::<Result<Vec<_>, _>>();
         Ok(Self {
             writable: dedup(all(&self.writable)?),
-            locked: dedup(all(&self.locked)?),
+            locked: dedup(all(&self.locked)?.into_iter().chain(links(&self.locked)?).collect()),
             hidden: dedup(all(&self.hidden)?),
             readable: dedup(all(&self.readable)?),
             network: self.network,
@@ -130,6 +131,21 @@ pub fn temp_folders() -> Vec<PathBuf> {
         folders.push(PathBuf::from("/var/tmp"));
     }
     folders
+}
+
+/// Those of `paths` that are symlinks, each as the link itself: its folder resolved, its own name kept. None on
+/// Windows, where a link can't be put back ([`crate::Snapshot`] refuses one), so locking it would stop the start.
+fn links(paths: &[PathBuf]) -> Result<Vec<PathBuf>, crate::Error> {
+    let mut links = Vec::new();
+    if cfg!(windows) {
+        return Ok(links);
+    }
+    for path in paths.iter().filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())) {
+        if let (Some(above), Some(name)) = (path.parent(), path.file_name()) {
+            links.push(resolve(above)?.join(name));
+        }
+    }
+    Ok(links)
 }
 
 /// `path` made absolute with symlinks resolved; the part that doesn't exist yet is appended unchanged.

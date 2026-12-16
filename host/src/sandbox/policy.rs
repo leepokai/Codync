@@ -194,6 +194,65 @@ pub(crate) fn build(profile: Profile, cfg: &BotConfig, env: &[(String, String)],
     policy
 }
 
+/// Locks in `policy` what the git config of the repository at `cwd` names that git runs or reads later outside the
+/// sandbox, where the agent could write it: its hooks folder (`core.hooksPath`, which may be any folder), the config
+/// files it reads, the files they include and its worktree config (`super::git_config`). A hooks folder that holds a
+/// writable root (`core.hooksPath = .`) gets each hook locked instead of the whole folder. A path git names through
+/// a symlink is locked where the link is too (`Policy::locked`), so it can't be swapped for a folder of the agent's.
+pub(crate) fn lock_git(policy: &mut Policy, cwd: &Path) -> Result<(), super::GitConfigUnread> {
+    let named = super::git_config::named(cwd).map_err(super::GitConfigUnread)?;
+    let roots: Vec<PathBuf> = policy.writable.iter().map(|root| real(root)).collect();
+    let writable = |path: &Path| roots.iter().any(|root| path.starts_with(root));
+    let mut locks = Vec::new();
+    for hooks in named.hooks {
+        if roots.iter().any(|root| root.starts_with(real(&hooks))) {
+            let names = super::git_config::HOOKS.iter().flat_map(|hook| hook_files(hook));
+            locks.extend(names.map(|name| hooks.join(name)));
+        } else {
+            locks.push(hooks);
+        }
+    }
+    locks.extend(named.files);
+    for path in locks {
+        // Where it is, and where it is named (a symlink there, which `codync_sandbox` locks as well).
+        let named_at = path.parent().map(|above| real(above).join(path.file_name().unwrap_or_default()));
+        if writable(&real(&path)) || named_at.is_some_and(|at| writable(&at)) {
+            policy.locked.push(path);
+        }
+    }
+    policy.locked.sort();
+    policy.locked.dedup();
+    Ok(())
+}
+
+/// How many of `paths` (locked paths put back) the git config of the repository at `cwd` names: inside its hooks
+/// folder, or one of its config files. None when that config can't be read.
+pub(crate) fn named_by_git(cwd: &Path, paths: &[PathBuf]) -> usize {
+    let Ok(named) = super::git_config::named(cwd) else { return 0 };
+    let hooks: Vec<PathBuf> = named.hooks.iter().map(|hooks| real(hooks)).collect();
+    let files: Vec<PathBuf> = named.files.iter().map(|file| real(file)).collect();
+    paths.iter().filter(|path| hooks.iter().any(|h| path.starts_with(h)) || files.contains(path)).count()
+}
+
+/// The files git may run for `hook`: Git for Windows also runs `<hook>.exe`.
+fn hook_files(hook: &str) -> Vec<String> {
+    let mut files = vec![hook.to_owned()];
+    if cfg!(windows) {
+        files.push(format!("{hook}.exe"));
+    }
+    files
+}
+
+/// `path` with links resolved as far as it exists, the rest appended as named.
+fn real(path: &Path) -> PathBuf {
+    for above in path.ancestors() {
+        if let (Ok(found), Ok(rest)) = (above.canonicalize(), path.strip_prefix(above)) {
+            return if rest.as_os_str().is_empty() { found } else { found.join(rest) };
+        }
+    }
+    path.to_path_buf()
+}
+
 /// The folders agent `backend` may write under the plan sandbox, besides the temporary folders: its own state and the
 /// sandbox's npm cache.
 pub(crate) fn writable_roots(backend: &str, env: &[(String, String)]) -> Vec<PathBuf> {
@@ -326,6 +385,74 @@ mod tests {
         assert!(policy.hidden.contains(&crate::service::data_dir()), "the host's token stays out of reach");
         let plan = build(Profile::PlanReadOnly, &cfg, &[], None);
         assert!(!plan.writable.contains(&worktree), "a plan thread's stays read only");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Runs git in `dir` for a test, with no hooks and a fixed author.
+    fn git(dir: &Path, args: &[&str]) {
+        let out = crate::git::blocking_command(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    fn app_thread(dir: &Path) -> Policy {
+        let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", &dir.to_string_lossy());
+        cfg.backend = "claude".into();
+        let mut policy = build(Profile::AppThread, &cfg, &[], None);
+        lock_git(&mut policy, dir).expect("its git config reads");
+        policy
+    }
+
+    #[test]
+    fn the_hooks_folder_and_config_files_a_repositorys_config_names_are_locked() {
+        let root = scratch("hooks-path");
+        let repo = root.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["init", "-q"]);
+        git(&repo, &["config", "core.hooksPath", ".githooks"]);
+        git(&repo, &["config", "extensions.worktreeConfig", "true"]);
+        git(&repo, &["config", "include.path", "shared.cfg"]);
+        git(&repo, &["config", "includeIf.onbranch:never.path", "../later.cfg"]);
+        git(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
+        let policy = app_thread(&repo);
+        assert!(policy.locked.contains(&repo.join(".githooks")), "named, not made yet: {:?}", policy.locked);
+        assert!(policy.locked.contains(&repo.join(".git/shared.cfg")), "an include, beside the file naming it");
+        assert!(policy.locked.contains(&repo.join("later.cfg")), "an include that doesn't apply yet");
+        assert!(policy.locked.contains(&repo.join(".git/config.worktree")));
+
+        // A linked worktree: its own config, and a relative hooks folder in its own checkout.
+        git(&repo, &["worktree", "add", "-q", "../wt"]);
+        let worktree = root.join("wt");
+        let policy = app_thread(&worktree);
+        assert!(policy.locked.contains(&worktree.join(".githooks")));
+        assert!(policy.locked.contains(&repo.join(".git/worktrees/wt/config.worktree")));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_hooks_folder_that_is_the_project_locks_each_hook_not_the_project() {
+        let root = scratch("hooks-dot");
+        git(&root, &["init", "-q"]);
+        git(&root, &["config", "core.hooksPath", "."]);
+        let policy = app_thread(&root);
+        assert!(
+            policy.locked.contains(&root.join("pre-commit")) && policy.locked.contains(&root.join("post-checkout"))
+        );
+        assert!(!policy.locked.contains(&root), "the project stays writable");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hooks_folder_nothing_in_the_sandbox_writes_isnt_locked() {
+        let root = scratch("hooks-outside");
+        git(&root, &["init", "-q"]);
+        git(&root, &["config", "core.hooksPath", "/usr/codync-hooks"]);
+        let policy = app_thread(&root);
+        assert!(!policy.locked.iter().any(|p| p.starts_with("/usr")), "read only already");
         std::fs::remove_dir_all(&root).unwrap();
     }
 

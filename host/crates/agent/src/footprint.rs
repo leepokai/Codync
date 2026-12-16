@@ -95,6 +95,14 @@ const CREDENTIALS: &[(&str, &[&str])] = &[
     (".codex/auth.json", &["codex"]),
     (".gemini/oauth_creds.json", &["gemini", "antigravity"]),
     (".gemini/google_accounts.json", &["gemini", "antigravity"]),
+    // Antigravity's own logins stored as files (`AGY_*_FORCE_FILE_*`): its ACP server's folder (`agy` and the legacy
+    // `.par`) and the `agy` CLI's. A login profile's are in Codync's data folder, hidden whole.
+    (".gemini/antigravity-acp/antigravity-oauth-token", &["antigravity"]),
+    (".gemini/antigravity-acp/jetski-cli-oauth-token", &["antigravity"]),
+    (".gemini/antigravity-acp/acp_token.json", &["antigravity"]),
+    (".gemini/antigravity-acp/acp_business_token.json", &["antigravity"]),
+    (".gemini/antigravity-cli/antigravity-oauth-token", &["antigravity"]),
+    (".gemini/antigravity-cli/jetski-cli-oauth-token", &["antigravity"]),
     (".qwen/oauth_creds.json", &["qwen"]),
     (".local/share/opencode/auth.json", &["opencode"]),
     (".config/github-copilot", &["copilot"]),
@@ -420,6 +428,26 @@ mod tests {
         assert!(!hidden.contains(&home.join(".claude/.credentials.json")));
         let agy = footprint("antigravity", &[]);
         assert!(!others_credentials("antigravity", &agy.state).contains(&home.join(".gemini/oauth_creds.json")));
+    }
+
+    /// Gemini CLI writes all of `~/.gemini` (it shares the folder), so nothing in it can be hidden from Gemini.
+    #[test]
+    fn antigravitys_token_files_are_hidden_from_agents_with_folders_of_their_own() {
+        let home = dirs::home_dir().expect("home");
+        let tokens = [
+            ".gemini/antigravity-acp/antigravity-oauth-token",
+            ".gemini/antigravity-acp/jetski-cli-oauth-token",
+            ".gemini/antigravity-acp/acp_token.json",
+            ".gemini/antigravity-acp/acp_business_token.json",
+        ]
+        .map(|token| home.join(token));
+        let claude = others_credentials("claude", &footprint("claude", &[]).state);
+        let codex = others_credentials("codex", &footprint("codex", &[]).state);
+        for token in &tokens {
+            assert!(claude.contains(token) && codex.contains(token), "{}", token.display());
+        }
+        let own = others_credentials("antigravity", &footprint("antigravity", &[]).state);
+        assert!(tokens.iter().all(|token| !own.contains(token)), "its own stay");
     }
 
     #[test]

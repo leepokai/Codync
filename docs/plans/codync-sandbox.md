@@ -154,7 +154,7 @@ policy:
   user's runtime folder (`XDG_RUNTIME_DIR`, `/run/user/<uid>`: the session bus, the service manager, keyrings and
   agents' sockets; `policy::runtime_dirs`; an agent whose login may be in the keyring gets the session's secret store
   alone, see below); other
-  agents' sign-in files (`footprint::others_credentials`: a Claude Code plan thread can't read `~/.codex/auth.json`);
+  agents' sign-in files (`footprint::others_credentials`: a Claude Code plan thread can't read `~/.codex/auth.json`, nor Antigravity's token files in `~/.gemini/antigravity-acp` and `~/.gemini/antigravity-cli`; Gemini CLI writes all of `~/.gemini`, so files there stay in its reach);
   on a plan's throwaway copy, the user's folder it was copied from (`plan::copied_from`: the agent plans on the copy
   and can't write the original by its absolute path);
 - locked: the agent's own settings and hooks in its state folder (Claude Code's `.claude.json` and Gemini's

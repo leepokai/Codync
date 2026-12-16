@@ -182,13 +182,19 @@ fn grants(policy: &Policy) -> Vec<(PathBuf, BitFlags<AccessFs>)> {
     // hidden path below one (`/dev/shm/x`) stays hidden. A hidden path that doesn't exist yet is kept too: what
     // appears there later must not be readable (its parent folder then gets no access of its own, as for any
     // hidden path).
-    let rules: Vec<(PathBuf, State)> = DEVICES
+    let mut rules: Vec<(PathBuf, State)> = DEVICES
         .iter()
         .map(|d| (PathBuf::from(d), State::Write))
         .chain(policy.readable.iter().map(|p| (p.clone(), State::Read)))
         .chain(policy.writable.iter().map(|p| (p.clone(), State::Write)))
         .chain(policy.hidden.iter().map(|p| (p.clone(), State::Hidden)))
         .collect();
+    // One rule per path, the last: an earlier one on the same path (a folder both readable and writable) would
+    // narrow the rights the folders above it share, leaving a writable folder unable to take new files.
+    let mut seen = std::collections::HashSet::new();
+    rules.reverse();
+    rules.retain(|(path, _)| seen.insert(path.clone()));
+    rules.reverse();
     let mut out = Vec::new();
     walk(Path::new("/"), &rules, &mut out);
     out

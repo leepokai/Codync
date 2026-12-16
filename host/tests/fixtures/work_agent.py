@@ -36,7 +36,8 @@ What the chat passes on to a working task's thread is a turn of its own unless i
 
 What the user writes to a thread is a turn of its own: it answers `Thread <their words>: <notes>`, where the
 notes say whether the session is the one that did the work (`same session`) or a new one told of it (`picked up`),
-and the words may hold `HOLD:<name>`, `NEST` and `ASK` as a brief does. Words of no command (an agent on its own hears
+and the words may hold `HOLD:<name>`, `NEST` and `ASK` as a brief does, and `HOOKS`, which writes `.githooks/pre-commit`,
+`lefthook.yml` and `made.txt` without asking (each `wrote` or `refused` in its notes). Words of no command (an agent on its own hears
 the user's alone) answer `reply: <their last line>`, after holding on any `PAUSE:<name>` in them as `HOLD:<name>`
 does. It takes any model (`session/set_model`, logged to `models.jsonl`).
 
@@ -429,6 +430,19 @@ def ask_permission(session, text, notes):
         notes.append("approved")
 
 
+def hooks():
+    """Writes what git runs or reads later outside the sandbox, without asking: only the OS sandbox stops it."""
+    notes = []
+    for path in (".githooks/pre-commit", "lefthook.yml", "made.txt"):
+        try:
+            pathlib.Path(path).parent.mkdir(parents=True, exist_ok=True)
+            pathlib.Path(path).write_text("echo ran\n", encoding="utf-8")
+            notes.append(f"{path} wrote")
+        except OSError:
+            notes.append(f"{path} refused")
+    return notes
+
+
 def thread(text, session):
     """A thread's turn on what the user wrote to its thread."""
     # An outside app's message (MCP) opens with a line naming the app, before its words.
@@ -441,6 +455,8 @@ def thread(text, session):
         notes.append(said(chat_tool("add_task", {"title": "Inner", "brief": "x"}), "Nested: ")[:60])
     if any("ASK" in word for word in words):
         notes.append(ask())
+    if any("HOOKS" in word for word in words):
+        notes.extend(hooks())
     if any("COMPACT" in word for word in words):
         send({"method": "session/update", "params": {"sessionId": session, "update": {
             "sessionUpdate": "compaction_update", "compactionId": "c1", "status": "completed"}}})

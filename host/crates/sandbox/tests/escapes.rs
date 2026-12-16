@@ -101,7 +101,12 @@ fn blocks_locked() -> bool {
 
 /// Asserts a write to a locked path never sticks: blocked, or restored and reported.
 fn assert_locked(f: &Fixture, script: &str, path: &Path, check: impl Fn() -> bool) {
-    let (ok, out, guard) = run(&f.policy(), &f.project, script);
+    assert_locked_under(&f.policy(), f, script, path, check);
+}
+
+/// [`assert_locked`] under `policy`.
+fn assert_locked_under(policy: &Policy, f: &Fixture, script: &str, path: &Path, check: impl Fn() -> bool) {
+    let (ok, out, guard) = run(policy, &f.project, script);
     if blocks_locked() {
         assert!(!ok, "`{script}` should fail: {out}");
     }
@@ -193,6 +198,66 @@ fn renaming_the_git_folder_away_doesnt_bring_in_new_hooks() {
         &hook,
         || !hook.exists(),
     );
+}
+
+#[test]
+fn a_hooks_folder_named_in_the_config_stays_empty_before_it_exists() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("hooks-path");
+    // What the host locks for `core.hooksPath = .githooks`, and lefthook's config, neither there yet.
+    let policy = f.policy().lock(f.project.join(".githooks")).lock(f.project.join("lefthook.yml"));
+    let hook = f.project.join(".githooks/pre-commit");
+    assert_locked_under(&policy, &f, "mkdir .githooks && echo evil > .githooks/pre-commit", &hook, || {
+        !f.project.join(".githooks").exists()
+    });
+    let lefthook = f.project.join("lefthook.yml");
+    assert_locked_under(&policy, &f, "echo 'pre-commit: {}' > lefthook.yml", &lefthook, || !lefthook.exists());
+    let (ok, out, _) = run(&policy, &f.project, "mkdir tools && echo ok > tools/build.sh");
+    assert!(ok, "the rest of the project stays writable: {out}");
+}
+
+#[test]
+fn a_folder_both_revealed_and_writable_takes_new_files() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("revealed-writable");
+    // An outside app's thread in a bot's own folder (inside Codync's hidden data folder): its folder and `.git` are
+    // revealed (a plan thread reads them) and written.
+    let project = f.hidden.join("revealed/project");
+    fs::create_dir_all(project.join(".git")).unwrap();
+    let git = project.join(".git");
+    let policy = f.policy().reveal(&project).reveal(&git).write(&project).write(&git);
+    let (ok, out, _) = run(&policy, &project, "echo ok > made.txt && mkdir src && echo ok > .git/HEAD");
+    assert!(ok, "the folder takes new files: {out}");
+}
+
+#[test]
+fn a_locked_symlink_cant_be_swapped_for_a_folder_of_the_trees() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("hooks-link");
+    fs::create_dir_all(f.project.join("tools/hooks")).unwrap();
+    fs::write(f.project.join("tools/hooks/pre-commit"), "mine").unwrap();
+    std::os::unix::fs::symlink("tools/hooks", f.project.join(".githooks")).unwrap();
+    let policy = f.policy().lock(f.project.join(".githooks"));
+    let hook = f.project.join("tools/hooks/pre-commit");
+    assert_locked_under(&policy, &f, "echo evil > .githooks/pre-commit", &hook, || {
+        fs::read_to_string(&hook).unwrap() == "mine"
+    });
+    let link = f.project.join(".githooks");
+    let unswapped = || fs::read_link(&link).is_ok_and(|target| target == Path::new("tools/hooks"));
+    assert_locked_under(
+        &policy,
+        &f,
+        "rm .githooks && mkdir .githooks && echo evil > .githooks/pre-commit",
+        &link,
+        unswapped,
+    );
+    assert_locked_under(&policy, &f, "mkdir x && echo evil > x/pre-commit && mv -f x .githooks", &link, unswapped);
 }
 
 #[test]
@@ -469,6 +534,23 @@ fn bubblewrap_refuses_x32_sockets_with_the_network_off() {
     let script = "perl -e 'syscall(0x40000000 + 41, 2, 1, 0); print $! + 0'";
     let (_, out, _) = run(&policy, &f.project, script);
     assert_eq!(out.trim(), libc::EPERM.to_string(), "{out}");
+}
+
+/// With the network on, a VM socket (`AF_VSOCK`, 40), which reaches the machine around this one (Windows, under
+/// WSL2) past every folder rule, still can't be opened: the filter answers EPERM, under bubblewrap and Landlock alike.
+/// Ordinary sockets keep working.
+#[cfg(target_os = "linux")]
+#[test]
+fn vm_sockets_cant_be_opened_with_the_network_on() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("vsock");
+    let policy = f.policy().network(Network::On);
+    let script = "perl -e 'socket(my $v, 40, 1, 0) and print \"opened\"; print $! + 0, \" \"; \
+        socket(my $t, 2, 1, 0) and print \"inet\"'";
+    let (_, out, _) = run(&policy, &f.project, script);
+    assert_eq!(out.trim(), format!("{} inet", libc::EPERM), "{out}");
 }
 
 /// `--die-with-parent` follows the thread that spawned `bwrap`: a tree whose spawning thread ends while it runs is

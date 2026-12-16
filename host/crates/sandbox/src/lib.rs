@@ -5,7 +5,7 @@
 //! | OS | Backend | |
 //! | --- | --- | --- |
 //! | macOS | Seatbelt (`sandbox-exec`), deny-default rules from Codex | [`Support::Full`] |
-//! | Linux with `bwrap` and user namespaces | bubblewrap, from Codex (+ its seccomp filter with the network off) | [`Support::Partial`]: locked paths that don't exist yet are restored, not refused |
+//! | Linux with `bwrap` and user namespaces | bubblewrap, from Codex (+ its seccomp filter: no socket but a Unix one with the network off, no VM socket with it on) | [`Support::Partial`]: locked paths that don't exist yet are restored, not refused |
 //! | Other Linux 5.13+ | Landlock | [`Support::Partial`]: locked paths are restored, not blocked; older ABIs lack more |
 //! | Windows 11 with MXC (24H2/25H2, August 2026 update+) | MXC `ProcessContainer`, through [`exec`] only | [`Support::Partial`]: locked paths whose folder is renamed or missing are restored, not refused; no links |
 //! | Older Windows, others | none | [`Support::Unsupported`] |
@@ -42,6 +42,8 @@ mod keyring;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "linux")]
+mod seccomp;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -191,11 +193,11 @@ pub struct Guard {
 /// What the child does between `fork` and `exec` (Linux).
 #[cfg(target_os = "linux")]
 enum Child {
-    /// Restricts itself with this Landlock ruleset.
-    Landlock(std::os::fd::OwnedFd),
-    /// Before `bwrap` runs: scopes abstract Unix sockets (Linux 6.12+) and installs the seccomp filter (the network
-    /// off), each where there is one.
-    Bubblewrap { scope: Option<std::os::fd::OwnedFd>, filter: Option<seccompiler::BpfProgram> },
+    /// Restricts itself with this Landlock ruleset and the seccomp filter ([`seccomp`]).
+    Landlock { ruleset: std::os::fd::OwnedFd, filter: seccompiler::BpfProgram },
+    /// Before `bwrap` runs: scopes abstract Unix sockets (Linux 6.12+, where there is a scope) and installs the
+    /// seccomp filter ([`seccomp`]).
+    Bubblewrap { scope: Option<std::os::fd::OwnedFd>, filter: seccompiler::BpfProgram },
 }
 
 impl Guard {
@@ -205,14 +207,15 @@ impl Guard {
         self.env.apply(command);
         #[cfg(target_os = "linux")]
         match &self.child {
-            Child::Landlock(ruleset) => linux::restrict_in_child(command, ruleset),
+            Child::Landlock { ruleset, filter } => {
+                linux::restrict_in_child(command, ruleset);
+                seccomp::install_in_child(command, filter);
+            }
             Child::Bubblewrap { scope, filter } => {
                 if let Some(scope) = scope {
                     linux::restrict_in_child(command, scope);
                 }
-                if let Some(filter) = filter {
-                    bwrap::filter_in_child(command, filter);
-                }
+                seccomp::install_in_child(command, filter);
             }
         }
     }
@@ -428,10 +431,10 @@ fn wrap_resolved(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
     if let Ok(bin) = bwrap::status() {
         // A tree that keeps `keyring` here has no proxy: a bus at an abstract address is its way to the keyring.
         let scope = if keyring::keeps_abstract_bus(policy) { None } else { linux::abstract_scope()? };
-        let child = Child::Bubblewrap { scope, filter: bwrap::filter(policy)? };
+        let child = Child::Bubblewrap { scope, filter: seccomp::filter(policy)? };
         return Ok(Wrapped { argv: bwrap::argv(bin, policy, argv)?, guard: Guard { env, snapshot, child } });
     }
-    let child = Child::Landlock(linux::ruleset(policy)?);
+    let child = Child::Landlock { ruleset: linux::ruleset(policy)?, filter: seccomp::filter(policy)? };
     Ok(Wrapped { argv: argv.to_vec(), guard: Guard { env, snapshot, child } })
 }
 

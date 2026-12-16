@@ -54,9 +54,10 @@ pub fn sandbox_failed(hub: &Hub, profile: Profile, error: &anyhow::Error) {
     capture(hub, Event::SandboxStartFailed, p.as_object().cloned().unwrap_or_default());
 }
 
-/// Locked paths an agent changed: `count` put back, `failed` that couldn't be.
-pub fn sandbox_lock_restored(hub: &Hub, count: usize, failed: usize) {
-    let p = json!({"count": count, "failed": failed, "backend": codync_sandbox::backend().as_str()});
+/// Locked paths an agent changed: `count` put back, `failed` that couldn't be, `git` of those put back what the
+/// repository's git config names (its hooks folder, a config file or an include).
+pub fn sandbox_lock_restored(hub: &Hub, count: usize, failed: usize, git: usize) {
+    let p = json!({"count": count, "failed": failed, "git": git, "backend": codync_sandbox::backend().as_str()});
     capture(hub, Event::SandboxLockRestored, p.as_object().cloned().unwrap_or_default());
 }
 
@@ -64,6 +65,9 @@ pub fn sandbox_lock_restored(hub: &Hub, count: usize, failed: usize) {
 fn failure(error: &anyhow::Error) -> &'static str {
     if let Some(e) = error.downcast_ref::<codync_sandbox::Error>() {
         return e.category();
+    }
+    if error.downcast_ref::<crate::sandbox::GitConfigUnread>().is_some() {
+        return "git_config";
     }
     if crate::sandbox::usable() { "other" } else { "unsupported" }
 }

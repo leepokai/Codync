@@ -327,7 +327,7 @@ const sendBack = (sec, repro, verdict, routine) => {
 const mergeAsIs = (it, sec, repro) => agent(`Merge pull request #${it.number} as it is if its gate passes. Change no code and push nothing. ${UNTRUSTED}
 ${PATHS}
 1. Wait for the gate: ${watch(it, sec, `${it.number} --require-proven --approve-ci ${sec.facts.head_sha}`)}; about 45 minutes in all. Once every check has finished, if Greptile still hasn't reviewed the head after 10 minutes, comment \`@greptileai review\` once. Exit 4: status head_moved.
-2. Exit 0: squash-merge exactly the checked commit, \`gh pr merge ${it.number} --squash --match-head-commit ${sec.facts.head_sha} --subject "<Conventional Commit subject> (#${it.number})"\`, then ${cleanup(repro.worktree, `pr-${it.number}`)}. Status merged.
+2. Exit 0: squash-merge exactly the checked commit, \`gh pr merge ${it.number} --squash --match-head-commit ${sec.facts.head_sha} --subject "<Conventional Commit subject> (#${it.number})"\`, then stop everything running from ${repro.worktree} (its \`npm run dev\` sandbox included) and run \`python3 -I <main checkout>/tools/cleanup-dev-leftovers.py --after-merge ${repro.worktree}\` from the main checkout, which removes it with its branch, sandbox, Clerk test account and simulator now that GitHub has the pull request merged at its head (exit 1, or a \`keep …\` line: report the cleanup as failed with its output). Status merged.
 Anything else (the gate fails or never settles, the merge is refused): status not_ready, and leave everything as it is.`,
   { label: `shortcut:${label(it)}`, phase: 'Merge', schema: SHORTCUT, model: 'sonnet' })
 

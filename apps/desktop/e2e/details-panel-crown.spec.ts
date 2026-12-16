@@ -1,15 +1,10 @@
-import { test, expect, type CDPSession, type Page } from '@playwright/test'
-import { api, attach, setPref } from './sandbox.ts'
+import { test, expect, type Page } from '@playwright/test'
+import { api, attach, setPref, setViewport } from './sandbox.ts'
 
 // The details panel shows a bot as a group's sheet shows it: its face, name and what runs it above the panes. Before,
 // that block was mounted only for a group, so a lead bot's crown — the button that opens the role explanation — was
 // never drawn in the panel, and the "the larger badge in details opens the lead agent role explanation" the docs
 // promise could not be reached. The roster's crown stays decorative (its row says "Lead agent").
-
-async function setViewport(cdp: CDPSession, width: number, height: number) {
-  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
-  await new Promise((done) => setTimeout(done, 250))
-}
 
 /** The bot `name`'s chat, with its details panel open (a new chat starts with it closed). */
 async function open(page: Page, name: string) {

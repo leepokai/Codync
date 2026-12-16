@@ -205,7 +205,8 @@ pub(crate) fn lock_git(policy: &mut Policy, cwd: &Path) -> Result<(), super::Git
     let writable = |path: &Path| roots.iter().any(|root| path.starts_with(root));
     let mut locks = Vec::new();
     for hooks in named.hooks {
-        if roots.iter().any(|root| root.starts_with(real(&hooks))) {
+        let real_hooks = real(&hooks);
+        if roots.iter().any(|root| root.starts_with(&real_hooks)) {
             locks
                 .extend(super::git_config::HOOKS.iter().flat_map(|hook| hook_files(hook)).map(|name| hooks.join(name)));
         } else {

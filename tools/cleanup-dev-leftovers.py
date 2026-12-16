@@ -109,8 +109,7 @@ def git_common_dir(cwd):
 
 
 def main_checkout():
-    # The background --after-merge runs this file from the worktree it removes, in the main checkout.
-    return git_common_dir(HERE if HERE.exists() else Path.cwd()).parent
+    return git_common_dir(HERE).parent
 
 
 def parse_worktrees(porcelain):
@@ -863,18 +862,28 @@ def after_merge_verdict(facts):
 
 
 def after_merge_step(path, main):
-    """One look at the worktree `path` for --after-merge: "remove" (done: what removing it ran exits 1 when a step
-    failed), "wait", "gone", or why it stays."""
+    """One look at the worktree `path` for --after-merge: "removed" or "gone" (another removed it first: a Codync host
+    removes its task's worktree), both then followed by what a removal leaves ("failed" when a step of it failed),
+    "wait", or why it stays."""
     entry = next((wt for wt in parse_worktrees(git(main, "worktree", "list", "--porcelain").stdout) if wt["path"].resolve() == path), None)
-    if entry is None or not (path / ".git").exists():
-        return "gone"
-    git(main, "fetch", "--quiet", "origin", "dev", check=False)
-    procs = processes()
-    verdict = after_merge_verdict(worktree_facts(entry, procs, live_task_paths(), "origin/dev"))
-    if verdict != "remove":
-        return verdict if verdict == "wait" else f"keep {path} ({entry['branch'] or 'detached'}): {verdict}"
     r = Run(apply=True)
-    r.do(f"remove worktree {path} and its branch {entry['branch']}", lambda: remove_worktree(entry, main, procs))
+    if entry is None or not (path / ".git").exists():
+        outcome = "gone"
+    else:
+        git(main, "fetch", "--quiet", "origin", "dev", check=False)
+        procs = processes()
+        verdict = after_merge_verdict(worktree_facts(entry, procs, live_task_paths(), "origin/dev"))
+        if verdict != "remove":
+            return verdict if verdict == "wait" else f"keep {path} ({entry['branch'] or 'detached'}): {verdict}"
+        r.do(f"remove worktree {path} and its branch {entry['branch']}", lambda: remove_worktree(entry, main, procs))
+        outcome = "removed"
+    after_removal(r, main)
+    return "failed" if r.failed else outcome
+
+
+def after_removal(r, main):
+    """What a removed worktree leaves: the programs still running out of it, its sandbox (with its Clerk account and
+    test devices) and simulators."""
     steps = (("processes", lambda: clean_processes(r, main)), ("sandboxes", lambda: prune_sandboxes(r, main)), ("simulators", lambda: (clean_simulators(r), clean_avds(r))))
     for name, step in steps:
         print(f"== {name}")
@@ -882,7 +891,6 @@ def after_merge_step(path, main):
             step()
         except Exception as error:  # noqa: BLE001 — a step that fails doesn't stop the others
             r.fail(name, error)
-    return "failed" if r.failed else "removed"
 
 
 def after_merge(path, main, waiting):
@@ -907,16 +915,29 @@ def after_merge(path, main, waiting):
 
 
 def wait_in_background(path, main):
-    """Leaves --after-merge running on its own, out of this session, logging to the repository's git dir."""
-    log = git_common_dir(main) / "cleanup-after-merge.log"
+    """Leaves --after-merge running on its own, out of this session, logging to the repository's git dir. It runs a
+    copy of this script there, in the main checkout: one running a program out of the worktree is what a Codync host
+    stops when the worktree's task ends, and what removing the worktree takes."""
+    common = git_common_dir(main)
+    log = common / "cleanup-after-merge.log"
     with log.open("a") as out:
         out.write(f"\n{time.ctime()}: waiting to remove {path}\n")
         subprocess.Popen(
-            [sys.executable, "-I", str(Path(__file__).resolve()), "--after-merge", str(path), "--waiting"],
+            [sys.executable, "-I", str(lasting_copy(common)), "--after-merge", str(path), "--waiting"],
             cwd=main, env=ENV, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True,
         )
     print(f"{path}: merged, with its agent or task still at work there: a background process removes it once they end (log: {log})")
     return 0
+
+
+def lasting_copy(common):
+    """This script copied into the git dir `common` (replaced in one step: a waiter already running it keeps its own).
+    Run from there, its HERE is the main checkout."""
+    copy = common / "cleanup-after-merge.py"
+    staged = common / f"cleanup-after-merge.{os.getpid()}.tmp"
+    shutil.copyfile(Path(__file__).resolve(), staged)
+    staged.replace(copy)
+    return copy
 
 
 def main():

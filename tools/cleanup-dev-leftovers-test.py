@@ -292,4 +292,37 @@ with tempfile.TemporaryDirectory() as scratch:
     mod.remove_worktree({"path": half, "branch": "codync/half"}, repo, [])
     assert not half.exists()
 
+    # --after-merge on a worktree another removed first (a Codync host removes its task's): what the removal left is
+    # still cleaned, and a step that fails says so.
+    cleaned = []
+    after = {name: getattr(mod, name) for name in ("clean_processes", "prune_sandboxes", "clean_simulators", "clean_avds")}
+    for name in after:
+        setattr(mod, name, lambda *_, n=name: cleaned.append(n))
+    try:
+        assert mod.after_merge_step(half, repo) == "gone" and cleaned == list(after), cleaned
+        mod.prune_sandboxes = lambda *_: 1 / 0
+        assert mod.after_merge_step(half, repo) == "failed"
+    finally:
+        for name, real in after.items():
+            setattr(mod, name, real)
+
+    # The background waiter runs a copy outside the worktree, in the main checkout: a host stops what runs a program
+    # out of a worktree, or works there, when its task ends, and removing the worktree would take the script.
+    started = []
+    # Only the script's own Popen is replaced: its git calls go through subprocess.run, which uses the real one.
+    mod.subprocess = type("Sub", (), {"Popen": staticmethod(lambda argv, **kw: started.append((argv, kw))), "__getattr__": lambda _, name: getattr(subprocess, name)})()
+    try:
+        assert mod.wait_in_background(unmerged, repo) == 0
+    finally:
+        mod.subprocess = subprocess
+    [(argv, kw)] = started
+    copy, real_repo = P(argv[2]), repo.resolve()
+    assert copy == real_repo / ".git/cleanup-after-merge.py" and argv[3:] == ["--after-merge", str(unmerged), "--waiting"], argv
+    assert P(kw["cwd"]).resolve() == real_repo and not mod.under(copy, [(unmerged.resolve(), 0)])
+    assert copy.read_bytes() == (ROOT / "tools/cleanup-dev-leftovers.py").read_bytes()
+    waiter_spec = importlib.util.spec_from_file_location("waiter", copy)
+    waiter = importlib.util.module_from_spec(waiter_spec)
+    waiter_spec.loader.exec_module(waiter)
+    assert waiter.HERE == real_repo and waiter.main_checkout().resolve() == real_repo, waiter.HERE
+
 print("cleanup-dev-leftovers: ok")

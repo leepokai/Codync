@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { driverLost, failedFlows, needsReboot, narrow, outcomes, planRuns, readFlow, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
+import { driverLost, failedFlows, needsReboot, narrow, outcomes, planRuns, readFlow, reduceMotionBack, repeated, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
 
 const flow = (env, clearsState = false, file = 'f.yaml', alone = false) => ({ file, tags: [], env, clearsState, alone })
 
@@ -25,6 +25,11 @@ assert.match(read.env.TASK_AGENT, /host\/tests\/fixtures\/work_agent\.py$/)
 assert.equal('HOST_PORT' in read.env, false)
 // clearState named only in a comment doesn't clear.
 assert.equal(readFlow('# welcome, whose clearState undoes that\nappId: x\n---\n- launchApp\n').clearsState, false)
+
+// After the flows that clear the app, a simulator's Reduce Motion goes back to what it was, unset included.
+assert.deepEqual(reduceMotionBack(null), ['delete', 'com.apple.Accessibility', 'ReduceMotionEnabled'])
+assert.deepEqual(reduceMotionBack('0\n'), ['write', 'com.apple.Accessibility', 'ReduceMotionEnabled', '-bool', 'false'])
+assert.equal(reduceMotionBack('1\n').at(-1), 'true')
 
 // Flows naming one variable for different scripts go in runs of their own; those that clear state come last.
 const runs = planRuns([flow({ FIXTURE_AGENT: '/a' }, false, 'a'), flow({}, true, 'w'), flow({ FIXTURE_AGENT: '/b' }, false, 'b'), flow({ FIXTURE_AGENT: '/a', TASK_AGENT: '/t' }, false, 'c')])
@@ -51,6 +56,11 @@ assert.equal(setupReady('-e CHAIN_IOS=abc -e CHAIN_AND'), false)
 assert.equal(setupReady('-e CHAIN_IOS=abc -e CHAIN_ANDROID=d-1\n'), true)
 assert.equal(setupReady('rea'), false)
 assert.equal(setupReady('ready\n'), true)
+
+// A burn-in runs each run again, in order; without --repeat, once.
+assert.deepEqual(repeated(['a', 'b'], '3'), ['a', 'b', 'a', 'b', 'a', 'b'])
+assert.deepEqual(repeated(['a']), ['a'])
+assert.throws(() => repeated(['a'], '0'), /--repeat is a whole number from 1/)
 
 // What CI narrows: the flows it can't run, one kind of state at a time, a shard.
 assert.equal(readFlow('# maestro-run: not in CI: needs a real account.\nappId: x\n---\n- launchApp\n').notInCI, true)

@@ -186,6 +186,18 @@ pub struct Bot {
     pub shared_folders: BTreeMap<String, Vec<String>>,
     /// How its default project's agent config reaches the chat; `None` without one (or from an older host).
     pub project_settings: Option<ProjectSettings>,
+    /// Why its chat has no plan mode on this computer (`planUnavailable`); `None` where it has, and from an older host.
+    pub plan_unavailable: Option<PlanUnavailable>,
+}
+
+/// Why a bot's chat has no plan mode here (`planUnavailable`): the OS sandbox can't hold its agent in its folder.
+#[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct PlanUnavailable {
+    /// Why, for analytics (`agent`, `computer`, `temp_folder`, `agent_folder`, `data_folder`); one this terminal doesn't know reads
+    /// as `other`.
+    pub reason: crate::analytics::reported::PlanReason,
+    /// What the user reads, the host's words: "Plan mode isn't available here: …".
+    pub text: String,
 }
 
 /// A login of a bot's chain (an agent on one of its login profiles, or none: its default one) that rests
@@ -438,6 +450,7 @@ impl Bot {
             worktree_mode: serde_json::from_value(v["worktreeMode"].clone()).ok(),
             shared_folders: serde_json::from_value(v["sharedFolders"].clone()).unwrap_or_default(),
             project_settings: ProjectSettings::parse(&v["projectSettings"]),
+            plan_unavailable: PlanUnavailable::deserialize(&v["planUnavailable"]).ok(),
         })
     }
 

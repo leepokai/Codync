@@ -192,6 +192,16 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     #expect(SlashCommands.list(for: group, members: [offered], query: "plan", skills: [], plans: true).isEmpty, "not in a group")
 }
 
+@Test func planStaysListedButSaysSoWhereTheChatOpensNoPlanThread() throws {
+    let held = try bot(#"{"id":"b","planUnavailable":{"reason":"computer","text":"Plan mode isn't available here: no sandbox."}}"#)
+    let plan = try #require(SlashCommands.list(for: held, query: "plan", skills: [], plans: true).first)
+    #expect(plan.action == .plan && plan.name == "plan")
+    #expect(plan.detail == "Not available here")
+    #expect(SlashCommands.builtIn(for: held, draft: "/plan", plans: true)?.action == .plan, "a bare /plan says why rather than going out")
+    let open = try bot(#"{"id":"b"}"#)
+    #expect(SlashCommands.list(for: open, query: "plan", skills: [], plans: true).first?.detail == SlashCommands.plan.detail)
+}
+
 @Test func aMentionStartsAfterASpaceAndAFullNameEndsIt() throws {
     let members = [try bot(#"{"id":"a","name":"Alpha"}"#), try bot(#"{"id":"t","name":"Alpha Two"}"#)]
     #expect(mentionQuery("@", members: members) == "")

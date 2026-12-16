@@ -24,9 +24,9 @@ onFlowComplete:
 - tapOn: "Work · .*"
 - assertVisible: "1 / 3"
 - tapOn: "Settings"
+# Not centered: the extra swipe that takes can throw the row under the sheet's pinned tabs, where a tap picks a tab.
 - scrollUntilVisible:
-    element: "Threads at once"
-    centerElement: true
+    element: "Unlimited"
     timeout: 60000
 # From 3, Unlimited is one tap of the pair (Unlimited / Specific number).
 - tapOn: "Unlimited"
@@ -63,8 +63,7 @@ onFlowComplete:
 - tapOn: "${output.bot.name}, view details"
 - tapOn: "Settings"
 - scrollUntilVisible:
-    element: "Threads at once"
-    centerElement: true
+    element: "Specific number"
     timeout: 60000
 - assertNotVisible: "At most"
 - tapOn: "Specific number"
@@ -84,7 +83,6 @@ onFlowComplete:
 - scrollUntilVisible:
     element:
       id: "threads-at-once"
-    centerElement: true
     timeout: 60000
 - tapOn:
     id: "threads-at-once"

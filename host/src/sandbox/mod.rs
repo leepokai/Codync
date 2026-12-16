@@ -10,15 +10,15 @@ mod run;
 mod token;
 
 use crate::hub::Hub;
-use crate::store::BotConfig;
+use crate::store::{BotConfig, Store};
 use anyhow::{Result, bail};
 use codync_sandbox::{Policy, Snapshot, Support};
 use std::path::Path;
 use std::sync::Arc;
 
-pub(crate) use policy::build;
+pub(crate) use policy::{build, runtime_dirs};
 pub(crate) use run::{RUN_ARG, run_args};
-pub(crate) use token::{ENV as TOKEN_ENV, Grant, check as check_token, token_for};
+pub(crate) use token::{ENV as TOKEN_ENV, Grant, Kind as GrantKind, check as check_token, token_for};
 
 /// Which sandbox a session runs under.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,19 +29,38 @@ pub(crate) enum Profile {
     PlanReadOnly,
     /// A side question (`chat::side`): the same read-only policy, in the bot's own folder.
     SideReadOnly,
+    /// An outside app's thread below Allow (one with a ceiling): its folder writable, but Codync's data folder (its
+    /// token among it) and the user's credentials out of sight, so its agent reaches the host only through its own
+    /// servers, as that thread.
+    AppThread,
 }
 
 impl Profile {
-    /// The profile `cfg`'s agent runs under on this computer: a plan thread read only where the sandbox works (else
-    /// the plan gate and the agents' own read-only holds, `codync_agent::readonly`), nothing otherwise.
+    /// The profile `cfg`'s agent runs under: a plan thread always read only (it gets no turn where the sandbox can't
+    /// hold it: [`unavailable_for`]), anything else unsandboxed.
     pub(crate) fn of(cfg: &BotConfig) -> Self {
-        // A throwaway copy is of a folder the sandbox leaves writable (in a temporary folder): its policy hides that
-        // original (`prepare`), which Landlock can't do inside a writable temporary folder without closing it.
-        let copy = crate::chat::work::plan::copy::is_copy(&cfg.cwd);
-        if cfg.plan && (!copy || holds_copies()) && usable_for(&cfg.backend, Path::new(&cfg.cwd)) {
-            Self::PlanReadOnly
-        } else {
-            Self::Off
+        if cfg.plan { Self::PlanReadOnly } else { Self::Off }
+    }
+
+    /// The profile thread `cfg`'s agent runs under: [`Profile::of`], or for an outside app's thread below Allow
+    /// [`Profile::AppThread`] where the sandbox can hold it. `Off` for such a thread means its ceiling can't be Auto
+    /// (`work::access_of`).
+    pub(crate) fn of_in(store: &Store, cfg: &BotConfig) -> Self {
+        let held =
+            crate::chat::work::external::of_thread(store, cfg).is_some_and(|by| by.level < crate::access::Level::Allow);
+        Self::with_app(store, cfg, held)
+    }
+
+    /// [`Profile::of_in`] once whether `cfg` is an outside app's thread below Allow (`held`) is known.
+    pub(crate) fn with_app(store: &Store, cfg: &BotConfig, held: bool) -> Self {
+        let holds = || {
+            let folder = Path::new(&cfg.cwd);
+            let login = cfg.login_profile.as_deref();
+            unavailable_in(store, &cfg.backend, login, folder, Start::InPlace).is_none() && locks_copied(cfg)
+        };
+        match Self::of(cfg) {
+            Self::Off if held && holds() => Self::AppThread,
+            profile => profile,
         }
     }
 
@@ -51,8 +70,18 @@ impl Profile {
             Self::Off => "off",
             Self::PlanReadOnly => "plan",
             Self::SideReadOnly => "side",
+            Self::AppThread => "app",
         }
     }
+}
+
+/// Whether the locked paths an outside app's thread `cfg` runs with can be copied before its agent starts, where the
+/// kernel can't keep them read only (Landlock, Windows: `codync_sandbox::snapshot_locked`). One too large to copy (a
+/// big `.idea`) leaves the thread outside the sandbox, at Ask, instead of its agent never starting.
+fn locks_copied(cfg: &BotConfig) -> bool {
+    // ponytail: copies them on each check (16 MiB at most, nothing on macOS or under bubblewrap); a size-only walk if
+    // that ever shows.
+    codync_sandbox::snapshot_locked(&build(Profile::AppThread, cfg, &[], None)).is_ok()
 }
 
 /// A sandboxed start, readied ([`ready`]): the policy the agent's command runs under, and the locked paths its
@@ -71,7 +100,7 @@ pub(crate) fn ready(
     env: &mut Vec<(String, String)>,
     original: Option<&Path>,
 ) -> Result<Ready> {
-    let ready = prepare(cfg, env, original).and_then(|policy| {
+    let ready = prepare(profile, cfg, env, original).and_then(|policy| {
         let locks = codync_sandbox::snapshot_locked(&policy).map_err(anyhow::Error::from)?;
         Ok(Ready { policy, locks: Arc::new(locks) })
     });
@@ -159,11 +188,16 @@ fn named(paths: &[std::path::PathBuf], home: Option<&Path>) -> String {
     names.join(", ")
 }
 
-/// Readies a sandboxed start of `cfg`'s agent: adds to its launch environment `env` what turns its own sandbox off,
-/// and returns the policy. Fails, so the agent doesn't start, where the sandbox can't run.
-pub(crate) fn prepare(cfg: &BotConfig, env: &mut Vec<(String, String)>, original: Option<&Path>) -> Result<Policy> {
+/// Readies a sandboxed start of `cfg`'s agent under `profile`: adds to its launch environment `env` what turns its own
+/// sandbox off, and returns the policy. Fails, so the agent doesn't start, where the sandbox can't run.
+pub(crate) fn prepare(
+    profile: Profile,
+    cfg: &BotConfig,
+    env: &mut Vec<(String, String)>,
+    original: Option<&Path>,
+) -> Result<Policy> {
     if let Support::Unsupported(reason) = support() {
-        bail!("This computer can't run the sandbox that holds the agent read only ({reason}), so it didn't start.");
+        bail!("This computer can't run the sandbox that holds the agent ({reason}), so it didn't start.");
     }
     let npm = policy::npm_cache();
     if let Err(e) = std::fs::create_dir_all(&npm) {
@@ -174,7 +208,7 @@ pub(crate) fn prepare(cfg: &BotConfig, env: &mut Vec<(String, String)>, original
         env.retain(|(k, _)| *k != key);
         env.push((key, value));
     }
-    let policy = build(cfg, env, original);
+    let policy = build(profile, cfg, env, original);
     // The Linux sandboxes skip a writable folder that doesn't exist, so one the agent makes on its first run (pi-acp's
     // `~/.pi/pi-acp`) is made now, where the folder above it is there.
     for dir in policy.writable.iter().filter(|d| !d.exists() && d.parent().is_some_and(Path::exists)) {
@@ -182,20 +216,33 @@ pub(crate) fn prepare(cfg: &BotConfig, env: &mut Vec<(String, String)>, original
             tracing::debug!(error = format!("{e:#}"), "couldn't make an agent's folder before its sandbox");
         }
     }
-    // A login profile's folders (its `CODEX_HOME`) aren't known before its launch environment: checked again here.
-    if let Some(reason) = inside_writable(Path::new(&cfg.cwd), &policy.writable) {
-        bail!("The sandbox can't hold the agent read only here ({reason}), so it didn't start.");
+    // An outside app's thread writes its folder: the refusal is about folders the agent writes besides it.
+    if let Some(reason) = launch_refusal(&cfg.cwd, &policy::writable_roots(&cfg.backend, env)) {
+        bail!("The sandbox can't hold the agent here ({reason}), so it didn't start.");
     }
     Ok(policy)
+}
+
+/// Why an agent starting in `cwd` with `writable` (its policy's writable folders) wouldn't be held read only, checked
+/// again as it starts: a login profile's folders (its `CODEX_HOME`) aren't known before its launch environment, and
+/// the sandbox leaves temporary folders writable (a plan in one runs on its copy, thrown away after).
+fn launch_refusal(cwd: &str, writable: &[std::path::PathBuf]) -> Option<String> {
+    let folder = canonical(Path::new(cwd));
+    if is_temp(&folder) && !crate::chat::work::plan::copy::is_copy(cwd) {
+        return Some(format!("{} is inside a temporary folder, which the sandbox leaves writable", folder.display()));
+    }
+    inside_writable(&folder, writable)
 }
 
 /// Gives `servers` (a session's MCP servers) that are Codync's own, run by `exe`, the token for `cfg` under `profile`:
 /// the data folder's token is hidden in the sandbox.
 pub(crate) fn give_token(secret: &str, profile: Profile, cfg: &BotConfig, exe: &Path, servers: &mut serde_json::Value) {
-    if profile == Profile::Off {
-        return;
-    }
-    let grant = Grant { bot: cfg.id.clone() };
+    let kind = match profile {
+        Profile::Off => return,
+        Profile::PlanReadOnly | Profile::SideReadOnly => GrantKind::Plan,
+        Profile::AppThread => GrantKind::App,
+    };
+    let grant = Grant { bot: cfg.id.clone(), kind };
     let token = token_for(secret, &grant);
     let exe = exe.to_string_lossy();
     for server in servers.as_array_mut().into_iter().flatten() {
@@ -214,11 +261,11 @@ pub(crate) fn give_token(secret: &str, profile: Profile, cfg: &BotConfig, exe: &
 
 /// The policy whose reads a trusted tool checks for `cfg` before acting on a path its agent named (`send_file`,
 /// `publish_artifact`): none when its agent isn't sandboxed.
-pub(crate) fn reader(cfg: &BotConfig) -> Option<Policy> {
-    match Profile::of(cfg) {
+pub(crate) fn reader(store: &Store, cfg: &BotConfig) -> Option<Policy> {
+    match Profile::of_in(store, cfg) {
         Profile::Off => None,
         // A copy's original holds the same files as the copy, so the host may read it for the thread.
-        Profile::PlanReadOnly | Profile::SideReadOnly => Some(build(cfg, &[], None)),
+        profile => Some(build(profile, cfg, &[], None)),
     }
 }
 
@@ -236,11 +283,16 @@ const SWITCH: &str = "CODYNC_SANDBOX";
 
 /// What this computer's kernel can enforce (cached), as far as the host uses it.
 pub(crate) fn support() -> Support {
+    static SUPPORT: std::sync::OnceLock<Support> = std::sync::OnceLock::new();
+    SUPPORT.get_or_init(probe_support).clone()
+}
+
+fn probe_support() -> Support {
     if cfg!(test) || std::env::var_os(SWITCH).is_some_and(|v| v == "off") {
         return Support::Unsupported(format!("turned off on this host ({SWITCH}=off)"));
     }
-    // Without a signed-in desktop (a service, SSH) agents' Node or PowerShell can't start in the container: plans keep
-    // the gate there rather than fail every turn.
+    // Without a signed-in desktop (a service, SSH) agents' Node or PowerShell can't start in the container: no plan mode
+    // there, rather than failing every turn.
     #[cfg(windows)]
     if codync_sandbox::without_desktop() {
         return Support::Unsupported(
@@ -249,7 +301,7 @@ pub(crate) fn support() -> Support {
                 .into(),
         );
     }
-    // Landlock before ABI 3 (Linux 6.2) can't stop a read-only file being truncated: plans keep the gate there.
+    // Landlock before ABI 3 (Linux 6.2) can't stop a read-only file being truncated: no plan mode there.
     #[cfg(target_os = "linux")]
     if codync_sandbox::backend() == codync_sandbox::Backend::Landlock && codync_sandbox::landlock_abi() < 3 {
         return Support::Unsupported(format!(
@@ -262,6 +314,10 @@ pub(crate) fn support() -> Support {
         return Support::Unsupported(
             "the home folder is inside a temporary folder, which the sandbox leaves writable".into(),
         );
+    }
+    // The maintainer's call (2026-12-16): plans still run here, with the limit in the docs and the host's log.
+    if let Some(gap) = codync_sandbox::session_bus_gap() {
+        tracing::warn!(gap, "the sandbox can't keep agents from this session's bus");
     }
     codync_sandbox::probe()
 }
@@ -278,31 +334,90 @@ pub(crate) fn holds_copies() -> bool {
     !cfg!(windows) && (!cfg!(target_os = "linux") || codync_sandbox::backend() != codync_sandbox::Backend::Landlock)
 }
 
-/// Why the sandbox can't hold a plan thread of agent `backend` working in `folder` read only on this computer, if it
-/// can't. The agent's own gap first: it stays whatever the computer installs.
-pub(crate) fn unavailable_for(backend: &str, folder: &Path) -> Option<String> {
-    if let Some(gap) = codync_agent::footprint::sandbox_gap(backend) {
-        return Some(gap.to_owned());
-    }
-    if let Support::Unsupported(reason) = support() {
-        return Some(reason);
-    }
-    if in_temp(folder) {
-        return Some(format!("{} is inside a temporary folder, which the sandbox leaves writable", folder.display()));
-    }
-    if cfg!(windows)
-        && let Some(gap) = in_hidden_data(folder, &crate::service::data_dir())
-    {
-        return Some(gap);
-    }
-    inside_writable(folder, &policy::writable_roots(backend, &[]))
+/// Why plan mode isn't offered (`plan_unavailable`'s `reason`, and what clients are told).
+#[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Why {
+    /// The agent runs its tools outside its own process (`codync_agent::footprint::sandbox_gap`).
+    Agent,
+    /// This computer can't run the sandbox ([`support`]).
+    Computer,
+    /// The folder is in a temporary folder and the sandbox can't hold a copy of it ([`holds_copies`]).
+    TempFolder,
+    /// The folder is inside one the agent writes (its `CODEX_HOME`, say).
+    AgentFolder,
+    /// Windows: the folder is inside Codync's data folder (a bot's own), which the sandbox hides ([`in_hidden_data`]).
+    DataFolder,
 }
 
-/// Windows: why a plan can't be held in `folder`, inside Codync's data folder `data` (a bot's own folder). Windows
-/// PowerShell can't make a folder its location when a folder above it is denied, even one revealed for reading
+/// Why the sandbox can't hold a plan of some agent in some folder, for the user to read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Unavailable {
+    pub why: Why,
+    pub text: String,
+}
+
+impl Unavailable {
+    fn new(why: Why, text: impl Into<String>) -> Self {
+        Self { why, text: text.into() }
+    }
+}
+
+/// How a run uses its folder, for [`unavailable_for`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Start {
+    /// A new plan thread: a folder in a temporary folder is planned on a copy outside it (`plan::copy`).
+    NewPlan,
+    /// A run in the folder as it is: a turn of a plan thread (on its copy or not), a side question.
+    InPlace,
+}
+
+/// Why the OS sandbox can't hold agent `backend` read only in `folder` on this computer, if it can't: a plan and a side
+/// question run only in it. `env` gives the agent's launch environment as far as it names its own folders
+/// ([`agent_folders`]), read only once the cheaper checks pass. The sandbox leaves temporary folders writable: a run
+/// there holds only on a plan's copy (`start` [`Start::NewPlan`] makes one, as a plan thread already on one runs),
+/// which the sandbox holds where it can hide the original.
+pub(crate) fn unavailable_for(
+    backend: &str,
+    folder: &Path,
+    start: Start,
+    env: impl FnOnce() -> Vec<(String, String)>,
+) -> Option<Unavailable> {
+    if let Some(gap) = codync_agent::footprint::sandbox_gap(backend) {
+        return Some(Unavailable::new(Why::Agent, gap));
+    }
+    if let Support::Unsupported(reason) = support() {
+        return Some(Unavailable::new(Why::Computer, reason));
+    }
+    if codync_agent::footprint::footprint(backend, &[]).keyring
+        && let Some(gap) = codync_sandbox::keyring_gap()
+    {
+        return Some(Unavailable::new(Why::Computer, gap));
+    }
+    let copy = crate::chat::work::plan::copy::is_copy(&folder.to_string_lossy());
+    let folder = canonical(folder);
+    if copy || is_temp(&folder) {
+        let on_copy = copy || start == Start::NewPlan;
+        return (!on_copy || !holds_copies()).then(|| {
+            let what = if copy { "this plan's original folder".to_owned() } else { folder.display().to_string() };
+            let text = format!("{what} is inside a temporary folder, which this computer's sandbox leaves writable");
+            Unavailable::new(Why::TempFolder, text)
+        });
+    }
+    if cfg!(windows)
+        && let Some(text) = in_hidden_data(&folder, &crate::service::data_dir())
+    {
+        return Some(Unavailable::new(Why::DataFolder, text));
+    }
+    inside_writable(&folder, &policy::writable_roots(backend, &env()))
+        .map(|text| Unavailable::new(Why::AgentFolder, text))
+}
+
+/// Windows: why a plan can't be held in `folder` (canonical), inside Codync's data folder `data` (a bot's own folder).
+/// Windows PowerShell can't make a folder its location when a folder above it is denied, even one revealed for reading
 /// (measured in MXC): it starts in `C:\`, so every relative path misses.
 fn in_hidden_data(folder: &Path, data: &Path) -> Option<String> {
-    is_inside(folder, data).then(|| {
+    folder.starts_with(canonical(data)).then(|| {
         format!(
             "{} is inside Codync's data folder, which the Windows sandbox hides, so PowerShell couldn't work in it",
             folder.display()
@@ -310,16 +425,35 @@ fn in_hidden_data(folder: &Path, data: &Path) -> Option<String> {
     })
 }
 
-/// Whether `path` is `folder` or inside it, symlinks resolved where they exist.
-fn is_inside(path: &Path, folder: &Path) -> bool {
-    let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
-    canonical(path).starts_with(canonical(folder))
+/// [`unavailable_for`] agent `backend` on `login_profile`, its own folders read from its saved launch settings.
+pub(crate) fn unavailable_in(
+    store: &Store,
+    backend: &str,
+    login_profile: Option<&str>,
+    folder: &Path,
+    start: Start,
+) -> Option<Unavailable> {
+    unavailable_for(backend, folder, start, || agent_folders(store, backend, login_profile))
 }
 
-/// Why `folder` can't be held read only, if a folder the sandbox leaves writable (the agent's own state, say
-/// `CODEX_HOME`) holds it.
+/// The variables of `backend`'s launch on `login_profile` that name its own folders (`CODEX_HOME`…), read without
+/// starting anything: what [`unavailable_for`] needs to know where the agent writes. The saved names are read once;
+/// only the values the launch sets are read from the vault.
+fn agent_folders(store: &Store, backend: &str, login_profile: Option<&str>) -> Vec<(String, String)> {
+    use crate::agent::auth;
+    auth::launch_sets_of(store, backend, login_profile, codync_agent::footprint::FOLDER_VARS)
+        .into_iter()
+        .filter_map(|name| {
+            let value = auth::launch_value(store, backend, login_profile, name).ok().flatten()?;
+            Some((name.to_owned(), value))
+        })
+        .collect()
+}
+
+/// Why `folder` (canonical) can't be held read only, if a folder the sandbox leaves writable (the agent's own state,
+/// say `CODEX_HOME`) holds it.
 fn inside_writable(folder: &Path, writable: &[std::path::PathBuf]) -> Option<String> {
-    writable.iter().find(|root| is_inside(folder, root)).map(|root| {
+    writable.iter().find(|root| folder.starts_with(canonical(root))).map(|root| {
         format!(
             "{} is inside {}, which the agent writes, so the sandbox leaves it writable",
             folder.display(),
@@ -328,15 +462,19 @@ fn inside_writable(folder: &Path, writable: &[std::path::PathBuf]) -> Option<Str
     })
 }
 
-/// Whether the sandbox holds a plan thread of agent `backend` working in `folder` read only.
-pub(crate) fn usable_for(backend: &str, folder: &Path) -> bool {
-    unavailable_for(backend, folder).is_none()
+/// `path` with its links resolved, as is where it doesn't exist.
+fn canonical(path: &Path) -> std::path::PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Whether `path` lies in a temporary folder every sandboxed agent may write (`Policy::read_only`).
-fn in_temp(path: &Path) -> bool {
-    let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
-    let path = canonical(path);
+/// Whether `path` lies in a temporary folder every sandboxed agent may write (`Policy::read_only`), where a plan
+/// works on a copy.
+pub(crate) fn in_temp(path: &Path) -> bool {
+    is_temp(&canonical(path))
+}
+
+/// [`in_temp`] for a path already canonical.
+fn is_temp(path: &Path) -> bool {
     path.is_absolute()
         && codync_sandbox::temp_folders().iter().any(|temp| path.starts_with(temp) || path.starts_with(canonical(temp)))
 }
@@ -400,7 +538,7 @@ mod tests {
         let data = std::env::temp_dir().join(format!("codync-data-{}", std::process::id()));
         let own = data.join("bots/b1/workspace");
         std::fs::create_dir_all(&own).unwrap();
-        assert!(in_hidden_data(&own, &data).is_some_and(|gap| gap.contains("PowerShell")));
+        assert!(in_hidden_data(&canonical(&own), &data).is_some_and(|gap| gap.contains("PowerShell")));
         assert_eq!(in_hidden_data(&std::env::temp_dir(), &data), None, "a project outside it");
         std::fs::remove_dir_all(&data).unwrap();
     }
@@ -410,20 +548,67 @@ mod tests {
         let mut cfg = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
         assert_eq!(Profile::of(&cfg), Profile::Off);
         cfg.plan = true;
-        assert_eq!(Profile::of(&cfg), Profile::Off, "a project in a temporary folder keeps the gate");
         cfg.cwd = dirs::home_dir().unwrap().to_string_lossy().into_owned();
-        assert_eq!(Profile::of(&cfg), if usable() { Profile::PlanReadOnly } else { Profile::Off });
+        assert_eq!(Profile::of(&cfg), Profile::PlanReadOnly);
+        // Unit tests never sandbox: there plan mode is unavailable, for the computer.
+        assert_eq!(
+            unavailable_for(&cfg.backend, Path::new(&cfg.cwd), Start::InPlace, Vec::new).map(|u| u.why),
+            Some(Why::Computer)
+        );
+    }
+
+    #[test]
+    fn an_agent_the_sandbox_cant_hold_is_unavailable_for_itself_before_the_computer() {
+        let home = dirs::home_dir().unwrap();
+        let why = |backend| unavailable_for(backend, &home, Start::InPlace, Vec::new).map(|u| u.why);
+        assert_eq!(why("hermes"), Some(Why::Agent));
+        assert_eq!(why("claude"), Some(Why::Computer));
     }
 
     #[cfg(unix)]
     #[test]
-    fn a_folder_inside_a_temporary_folder_is_never_held_by_the_sandbox() {
+    fn an_agent_doesnt_start_in_a_temporary_folder_or_one_it_writes_reached_through_a_link() {
+        let temp = std::env::temp_dir().join(format!("codync-launch-{}", std::process::id()));
+        std::fs::create_dir_all(&temp).unwrap();
+        let refused = launch_refusal(&temp.to_string_lossy(), &[]).expect("a temporary folder is writable");
+        assert!(refused.contains("temporary folder"), "{refused}");
+        // A link to a folder the agent writes is that folder: its real path is checked. Outside the temporary folders
+        // (the test home is in one): the build's own.
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join(format!("launch-{}", std::process::id()));
+        let own = base.join("own");
+        std::fs::create_dir_all(own.join("repo")).unwrap();
+        let link = base.join("link");
+        std::os::unix::fs::symlink(own.join("repo"), &link).unwrap();
+        let refused = launch_refusal(&link.to_string_lossy(), std::slice::from_ref(&own));
+        assert!(refused.as_ref().is_some_and(|r| r.contains("which the agent writes")), "{refused:?}");
+        assert_eq!(launch_refusal(&base.to_string_lossy(), std::slice::from_ref(&own)), None);
+        std::fs::remove_dir_all(&base).unwrap();
+        std::fs::remove_dir_all(&temp).unwrap();
+    }
+
+    #[test]
+    fn a_plan_threads_chain_keeps_only_agents_the_sandbox_holds_and_other_threads_keep_theirs() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let step = |backend: &str| crate::store::Fallback { backend: backend.into(), ..Default::default() };
+        let mut thread =
+            crate::chat::calls::context::tests::bot("t1", "Mika", &dirs::home_dir().unwrap().to_string_lossy());
+        thread.fallbacks = vec![step("hermes"), step("codex")];
+        crate::chat::work::plan::hold_fallbacks(&store, &mut thread);
+        assert_eq!(thread.fallbacks.len(), 2, "a thread that doesn't plan keeps its chain");
+        thread.plan = true;
+        crate::chat::work::plan::hold_fallbacks(&store, &mut thread);
+        // Hermes is never held; in unit tests no agent is (no sandbox runs here), elsewhere Codex stays.
+        assert!(thread.fallbacks.iter().all(|f| f.backend != "hermes"), "{:?}", thread.fallbacks);
+        assert!(usable() || thread.fallbacks.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_inside_a_temporary_folder_plans_on_a_copy() {
         let temp = std::env::temp_dir().join(format!("codync-in-temp-{}", std::process::id()));
         std::fs::create_dir_all(&temp).unwrap();
         assert!(in_temp(&temp));
         assert!(in_temp(Path::new("/tmp/project")));
-        assert!(!usable_for("claude", &temp));
-        assert!(unavailable_for("claude", &temp).is_some());
         assert!(!in_temp(&dirs::home_dir().unwrap()) || !usable());
         std::fs::remove_dir_all(&temp).unwrap();
     }

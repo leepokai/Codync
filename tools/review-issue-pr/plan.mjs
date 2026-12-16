@@ -18,11 +18,17 @@ export const FULL_TOTAL_LINES = 1000
 
 // Paths that steer agents, or run on CI, on commit, or while building: the same patterns as tools/pr-security-scan.py's
 // STEERS_AGENTS and RUNS_CODE, which plan-test.mjs checks they stay.
-export const STEERS_AGENTS = new RegExp(String.raw`(^|/)(CLAUDE\.md|AGENTS\.md|SKILL\.md|REVIEW\.md|greptile\.json)$|(^|/)\.(claude|agents|cursor|greptile)/|^\.github/copilot|^\.github/triagers\.json$`)
+export const STEERS_AGENTS = new RegExp(String.raw`(^|/)(CLAUDE\.md|AGENTS\.md|SKILL\.md|REVIEW\.md|greptile\.json|\.mcp\.json)$|(^|/)\.(claude|agents|codex|cursor|greptile)/|^\.github/copilot|^\.github/triagers\.json$`)
 export const RUNS_CODE = new RegExp(String.raw`^\.github/|^\.githooks/|(^|/)tools/|(^|/)package(-lock)?\.json$|(^|/)Cargo\.(toml|lock)$|` +
   String.raw`(^|/)[^/]+\.gradle(\.kts)?$|(^|/)gradle(-wrapper)?\.properties$|(^|/)libs\.versions\.toml$|(^|/)rust-toolchain(\.toml)?$|` +
   String.raw`(^|/)\.cargo/|(^|/)\.npmrc$|(^|/)wrangler\.(toml|jsonc?)$|(^|/)[^/]+\.config\.[cm]?[jt]s$|` +
-  String.raw`(^|/)Package\.(swift|resolved)$|project\.yml$|\.(sh|ps1)$|^\.gitleaks\.toml$|^\.semgrepignore$`)
+  String.raw`(^|/)Package\.(swift|resolved)$|project\.yml$|\.(sh|ps1|bat|cmd)$|^\.gitleaks\.toml$|^\.semgrepignore$|` +
+  String.raw`(^|/)build\.rs$|(^|/)buildSrc/|(^|/)gradlew$|(^|/)gradle/wrapper/|(^|/)binding\.gyp$|` +
+  String.raw`(^|/)(yarn\.lock|\.yarnrc(\.yml)?|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.pnpmfile\.cjs|bun\.lockb?|bunfig\.toml|npm-shrinkwrap\.json)$|^host/vendor/|^packaging/|\.xcodeproj/|\.xcworkspace/|` +
+  String.raw`(^|/)Makefile$|\.mk$|(^|/)\.git(attributes|modules)$|(^|/)\.(husky|devcontainer|vscode)/|(^|/)lefthook[^/]*$|` +
+  String.raw`(^|/)\.envrc$|(^|/)\.pre-commit-config\.yaml$|(^|/)electron-builder[^/]*$`)
+// Either list, any case: what tools/pr-outside-files.py blocks for an outside author.
+const OUTSIDE_BLOCKED = new RegExp(`${STEERS_AGENTS.source}|${RUNS_CODE.source}`, 'i')
 // Trust boundaries (docs/guides/security-check.md): device permissions, approvals, pairing, the vault, keys and
 // tokens, accounts and logins, crypto, signing, the relay, the cloud and the network between computers; a word in
 // any folder or file name counts.
@@ -92,7 +98,10 @@ export const planItem = (kind, number, meta) => {
   if ((meta.changedFiles ?? 0) > files.length) why.push(`${meta.changedFiles} files, more than GitHub lists`)
   // Paths GitHub didn't list could be anything, so they count.
   const steersAgents = paths.some((p) => STEERS_AGENTS.test(p)) || (meta.changedFiles ?? 0) > files.length
-  const base = { ...item, head_sha: meta.headRefOid, size, hasTest, steersAgents }
+  // What CI's outside-files check (tools/pr-outside-files.py) fails an outside PR on; a package.json there is read key by
+  // key, so only CI can say, and its plain paths alone are named (no text from the item reaches an agent).
+  const outsideBlocked = paths.filter((p) => plain(p) && !/(^|\/)package\.json$/i.test(p) && OUTSIDE_BLOCKED.test(p))
+  const base = { ...item, head_sha: meta.headRefOid, size, hasTest, steersAgents, outsideBlocked }
   if (why.length) return shaped(base, 'full', why.map((w) => `full: ${w}`))
   if (codeLines <= LITE_CODE_LINES && total <= LITE_TOTAL_LINES && files.length <= LITE_FILES && areas.length <= 1) {
     return shaped(base, 'lite', [`lite: ${size}`])

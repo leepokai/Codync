@@ -24,9 +24,28 @@ pub fn source_of(store: &Store, cfg: &BotConfig) -> Source {
 }
 
 /// The ceiling thread `cfg`'s turns are held to: an outside app's works at the level it was given, kept on its task
-/// across restarts (`Allow` for anything else).
+/// across restarts (`Allow` for anything else). Auto only where the OS sandbox holds its agent
+/// (`sandbox::Profile::AppThread`): elsewhere its turns run at Ask, where the user approves each of its requests.
 pub fn access_of(hub: &Hub, cfg: &BotConfig) -> Access {
-    super::external::of_thread(&hub.store, cfg).map_or(Access::Allow, |by| by.level.ceiling())
+    ceiling_of(hub, cfg).0
+}
+
+/// [`access_of`], and whether it was held to Ask for want of the sandbox.
+pub fn ceiling_of(hub: &Hub, cfg: &BotConfig) -> (Access, bool) {
+    let Some(by) = super::external::of_thread(&hub.store, cfg) else { return (Access::Allow, false) };
+    let given = by.level.ceiling();
+    if given != Access::Auto {
+        // Only Auto depends on the sandbox: the folder and agent checks behind the profile are skipped.
+        return (given, false);
+    }
+    // Auto is below Allow: the thread is held.
+    let ceiling = unsandboxed(given, crate::sandbox::Profile::with_app(&hub.store, cfg, true));
+    (ceiling, ceiling != given)
+}
+
+/// `ceiling`, held to Ask when the thread's agent runs outside the OS sandbox (`profile` Off).
+fn unsandboxed(ceiling: Access, profile: crate::sandbox::Profile) -> Access {
+    if ceiling == Access::Auto && profile == crate::sandbox::Profile::Off { Access::Ask } else { ceiling }
 }
 
 /// `work_added` for a task that came from `source`.
@@ -362,6 +381,16 @@ pub(super) fn settle_runs(hub: &Arc<Hub>) {
 mod tests {
     use super::*;
     use crate::store::Store;
+
+    #[test]
+    fn auto_holds_only_where_the_sandbox_holds_the_agent() {
+        use crate::sandbox::Profile;
+        assert_eq!(unsandboxed(Access::Auto, Profile::Off), Access::Ask, "outside the sandbox: Ask");
+        assert_eq!(unsandboxed(Access::Auto, Profile::AppThread), Access::Auto);
+        assert_eq!(unsandboxed(Access::Auto, Profile::PlanReadOnly), Access::Auto, "a plan thread is held too");
+        assert_eq!(unsandboxed(Access::Ask, Profile::Off), Access::Ask);
+        assert_eq!(unsandboxed(Access::Allow, Profile::Off), Access::Allow, "Allow has no ceiling");
+    }
 
     #[test]
     fn a_rows_title_is_the_first_line_cut_to_a_titles_length() {

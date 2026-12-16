@@ -6,6 +6,7 @@ import com.codync.android.core.Bot
 import com.codync.android.core.Computer
 import com.codync.android.core.Entry
 import com.codync.android.core.InstalledSkill
+import com.codync.android.core.PlanUnavailable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.*
@@ -47,6 +48,15 @@ class SlashCommandsTest {
         assertEquals(listOf("plan"), SlashCommands.list(bot, "pl", emptyList(), planThreads = true).map { it.name })
         assertTrue("a group opens none", SlashCommands.list(Bot("g", "Team", kind = "group"), "", emptyList(), planThreads = true).none { it.name == "plan" })
         assertTrue("no skill mid-text", SlashCommands.list(bot, "pl", emptyList(), place = SlashPlace.MidText, planThreads = true).isEmpty())
+    }
+
+    @Test fun `plan stays listed but says so where the chat opens no plan thread`() {
+        val held = Bot("b", "Bot", planUnavailable = PlanUnavailable("computer", "Plan mode isn't available here: no sandbox."))
+        val plan = SlashCommands.list(held, "plan", emptyList(), planThreads = true).single()
+        assertEquals(SlashCommands.HELD_BACK_PLAN, plan)
+        assertEquals("Not available here", plan.detail)
+        assertEquals("a bare /plan says why rather than going out", SlashCommands.HELD_BACK_PLAN, SlashCommands.builtIn(held, "/plan", planThreads = true))
+        assertEquals(SlashCommands.PLAN_COMMAND, SlashCommands.list(Bot("b", "Bot"), "plan", emptyList(), planThreads = true).single())
     }
 
     @Test fun `a thread lists the skills and the agent's commands, not Codync's own, and its bubbles draw them`() {

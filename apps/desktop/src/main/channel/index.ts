@@ -61,7 +61,7 @@ function subscription(path: string): { sub: 'events' | 'term'; body: unknown } |
 
 function openStream(account: AccountService, sender: WebContents, id: string, computerId: string, signKey: string, path: string) {
   const send = (channel: string, payload: unknown) => {
-    if (!sender.isDestroyed()) sender.send(channel, id, payload)
+    if (!sender.isDestroyed()) sender.send(channel, id, payload, Date.now())
   }
   const end = (error: ChannelError | null) => {
     if (!streams.delete(id)) return

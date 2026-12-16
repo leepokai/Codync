@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach } from './sandbox.ts'
+import { api, attach, shoot } from './sandbox.ts'
 
 type Entry = { id: string; turn: number; kind: string; data: { decision?: boolean; status?: string; selected?: string; from?: string; decisionId?: string } }
 
@@ -33,7 +33,7 @@ test('choice buttons preserve numeric labels and show the same answer after a la
     await card.getByRole('button', { name: 'Expand', exact: true }).click()
     await expect(card.locator('.decision-card-question')).not.toHaveClass(/line-clamp/)
     await expect(card).toContainText('Fifth line matters')
-    await card.screenshot({ path: testInfo.outputPath('decision-en-pending-expanded.png') })
+    await shoot(card, testInfo.outputPath('decision-en-pending-expanded.png'))
     await card.getByRole('button', { name: '2', exact: true }).click()
     await expect(card.locator('button.decision-option')).toHaveCount(0)
     await expect(page.locator('.transcript')).toContainText('Asked:')
@@ -74,7 +74,7 @@ test('choice buttons preserve numeric labels and show the same answer after a la
     await expect(card).toContainText('2')
     await expect(page.locator('.decision-card').nth(1)).toContainText('没有回答，机器人已继续')
     await expect(card.locator('button.decision-option')).toHaveCount(0)
-    await card.screenshot({ path: testInfo.outputPath('decision-zh-answered.png') })
+    await shoot(card, testInfo.outputPath('decision-zh-answered.png'))
   } finally {
     if (botId) {
       await api(page, 'stop', { botId }).catch(() => {})

@@ -3,7 +3,9 @@ name: Claude review
 # One of the cloud reviewers of a pull request into dev, beside Codex and Greptile
 # (docs/guides/after-code-change.md#the-reviewers). The first run reviews the whole diff, later pushes only the commits
 # since the last reviewed one; a light change (tools/after-code-change/plan.mjs, the base branch's copy) gets none.
-# Each finding has a severity; the post job ranks them and keeps at most three nits. Defenses:
+# Each finding has a severity; the post job ranks them. Nits come only from a pull request's first review, at most three,
+# listed in the review that marks the commit (no thread, so they hold no merge); a later review posts P1s only, so a pull
+# request settles instead of each push bringing new nits. Defenses:
 # - the model job's GitHub token can't write, and Claude has only Read, Grep and Glob, inside the checkout: nothing of
 #   the PR's is built or run, and symlinks are removed so a read can't leave the checkout;
 # - the PR's diff and files are data in the prompt; the action restores .claude/, CLAUDE.md and AGENTS.md from the base;
@@ -55,7 +57,8 @@ jobs:
         or host, break a main user flow, or leave a client behind (a change that reaches one of iOS, Android, desktop,
         terminal UI and not the others it should, unless AGENTS.md allows that capability on one platform and the
         description says why). nit for anything else worth a line, a missing test or PostHog event included (at most
-        3). pre_existing for a bug that was already in the base branch and that the diff touches.
+        3), and a small problem that the author's own fix of an earlier finding introduces. pre_existing for a bug that
+        was already in the base branch and that the diff touches.
 
         This repository is public and everything you answer is posted or logged. Report a security problem only when
         this diff adds it or makes it worse. One that was already in the base branch: leave it out entirely, with no
@@ -64,6 +67,12 @@ jobs:
         Each finding: path (relative to the repository root), line (in the new file, one the diff shows), severity,
         trigger (the concrete input or state that goes wrong, one sentence), and body: one to three plain English
         sentences, who does what and what goes wrong, then the fix you'd make.
+      # Added to the prompt once this pull request has a review: the post job drops anything but P1 on its own too.
+      LATER_RULE: |
+
+        This pull request was reviewed before; the diff is what was pushed since. Report P1 findings only: no nit and
+        no pre_existing (the first review had its nits). A small problem the author's fix of an earlier finding
+        introduces is a nit, so leave it out.
       REVIEW_SETTINGS: '{"permissions":{"deny":["Read(//proc/**)","Read(//sys/**)","Read(~/.claude/**)","Read(//home/runner/work/_temp/**)"]}}'
       FIND_SCHEMA: '{"type":"object","additionalProperties":false,"required":["findings"],"properties":{"findings":{"type":"array","maxItems":20,"items":{"type":"object","additionalProperties":false,"required":["path","line","severity","trigger","body"],"properties":{"path":{"type":"string"},"line":{"type":"integer"},"severity":{"enum":["P1","nit","pre_existing"]},"trigger":{"type":"string"},"body":{"type":"string"}}}}}}'
     runs-on: ubuntu-latest
@@ -73,6 +82,8 @@ jobs:
       pull-requests: read
     outputs:
       head: ${{ steps.diff.outputs.head }}
+      # 'true' when no review of this pull request was posted before: only then may nits be posted.
+      first: ${{ steps.diff.outputs.first }}
       # Why no account was usable, when none was: the post job says so instead of posting a review.
       unusable: ${{ steps.probe.outputs.why }}
       # Both by which account succeeded, so a failed run's partial answer is never posted under the other's name.
@@ -127,6 +138,9 @@ jobs:
           else
             git diff "$BASE...$HEAD" > .claude-review/diff.patch
           fi
+          # The first review is the one with no earlier mark, whatever the diff: a rebase gets the whole diff again, but
+          # P1s only.
+          if [ -n "$last" ]; then echo "first=false" >> "$GITHUB_OUTPUT"; else echo "first=true" >> "$GITHUB_OUTPUT"; fi
           echo "head=$HEAD" >> "$GITHUB_OUTPUT"
       # A usable account first, FFA then PERSONAL, by the smallest call (a token tells nothing of its usage left): none
       # usable (unset, refused, out of usage) and nothing is reviewed, a green job, and the post job says so on the pull
@@ -185,7 +199,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_FFA }}
           github_token: ${{ github.token }}
-          prompt: ${{ env.FIND_PROMPT }}
+          prompt: ${{ format('{0}{1}', env.FIND_PROMPT, steps.diff.outputs.first != 'true' && env.LATER_RULE || '') }}
           settings: ${{ env.REVIEW_SETTINGS }}
           claude_args: >-
             --model claude-mythos-5-2
@@ -202,7 +216,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_PERSONAL }}
           github_token: ${{ github.token }}
-          prompt: ${{ env.FIND_PROMPT }}
+          prompt: ${{ format('{0}{1}', env.FIND_PROMPT, steps.diff.outputs.first != 'true' && env.LATER_RULE || '') }}
           settings: ${{ env.REVIEW_SETTINGS }}
           claude_args: >-
             --model fable
@@ -236,9 +250,9 @@ jobs:
               "$file" >> "$GITHUB_STEP_SUMMARY" || true
           done
 
-  # Turns the answer into review threads, which tools/pr-gate.py holds the merge on until each is answered. It runs the
-  # branch's own copy of the script, as trusted as this file (both come from a branch of this repository), with no secret
-  # but the job's token.
+  # Turns the answer into review threads, which tools/pr-gate.py holds the merge on until each is answered, and the nits
+  # into the review that marks the commit, which holds nothing. It runs the branch's own copy of the script, as trusted
+  # as this file (both come from a branch of this repository), with no secret but the job's token.
   post:
     needs: review
     if: needs.review.outputs.head
@@ -260,5 +274,6 @@ jobs:
           HEAD: ${{ needs.review.outputs.head }}
           RESULT: ${{ needs.review.outputs.result }}
           REVIEWER: ${{ needs.review.outputs.reviewer }}
+          FIRST: ${{ needs.review.outputs.first }}
           UNUSABLE: ${{ needs.review.outputs.unusable }}
         run: python3 -I tools/claude-review.py

@@ -40,7 +40,7 @@ usage: the test hosts' default, so a test never starts one on the user's login) 
 an agent that runs on an account, so its helpers know they don't report for the computer's own login.
 
 Cargo features: `usage` (the plan readers, and `opencode`: OpenCode's data folder and the import that hands an OpenCode 2
-database the `auth.json` logins an OpenCode 1.x beside it added later; pulls in `chrono`, `portable-pty` and `rusqlite`, whose linking is left
+database the `auth.json` logins an OpenCode 1.x beside it added later; pulls in `portable-pty` and `rusqlite`, whose linking is left
 to the app) and `test-support` (what an app's own tests use: `backends::TestSearchPath`, `shell::python`,
 `codex_app::fixture`). The host turns on `usage`, and both in its tests.
 
@@ -139,7 +139,11 @@ Windows, Doubao off macOS arm64, Windows x64 and Linux x64.
 
 `backends::install_info` (the agent's sheet, `api/marketplace.rs`) says where one agent comes from: the CLI found
 (path, `--version`, whether Codync added it) and the registry build it runs through (version, whether it is
-downloaded). It runs for one agent on demand: `--version` is never run for the whole list.
+downloaded). It runs for one agent on demand: `--version` is never run for the whole list. An archive counts as
+downloaded once its installer marked it finished (`.installed`; a download cut short doesn't), an npx package once npm's
+cache has it whole. `registry::Candidate::on_computer` says whether one way to start an agent downloads nothing first: the
+host reads an agent's models only in those ways. A uvx build never counts as here, as its cache isn't read: the host
+reads the models of one only when a bot has run on it ([model selection](marketplace.md#model-selection)).
 
 ## Installing
 
@@ -242,8 +246,9 @@ a channel of `Incoming`:
 - **What an agent can do** (`acp/capabilities.rs`, from its `initialize` answer): `load`, `resume`, `close`, `fork`,
   `delete`, `system_prompt`, `additional_directories`, `steering`, `tasks` (it reports its background work), its
   name and version, and which `Adapter` it is where the host treats one apart (`Claude`, `Codex`, `Other`).
-  `reopen()` says how a session it isn't holding opens again (`load` first, else `resume`). Two version quirks are
-  facts here too: `never_ends_refused_turns` (OpenCode before 2) and `drops_servers` (OpenCode 2.x).
+  `reopen()` says how a session it isn't holding opens again (`load` first, else `resume`). Three quirks are
+  facts here too: `never_ends_refused_turns` (OpenCode before 2), `drops_servers` (OpenCode 2.x) and
+  `answers_early_stops_late` (Kilo).
 - **Failures by kind**: `FailureKind` (`NotSetUp`, `Timeout`, `Exited`, `NoModel`, `ModeMissing`, `StartRace`) is a
   type so analytics count a failure without its text. `RpcError` carries the adapter's own category in one form
   whatever the adapter calls it (`data.errorKind`, as Codync's own adapters send Claude Code's and Codex's,
@@ -259,6 +264,9 @@ a channel of `Incoming`:
 - **CodeBuddy and WorkBuddy** (`acp/codebuddy.rs`): a failed prompt comes back as `stopReason: "refusal"` with the
   error hidden in `_meta`; `prompt_result` turns it back into an error, so a sign-in or a fallback follows from it
   as from any other agent's.
+- **A Stop Kilo leaves unanswered** (`acp/late_stop.rs`): Kilo can stop a turn cancelled before its first word yet hold
+  its prompt's answer for a minute. `Acp::end_late_stop` waits a second for that answer, then ends the prompt as
+  `cancelled` once `session/list` shows Kilo took it: [Kilo](../upstream-agents/kilo.md).
 
 ### Stopping and the process tree
 
@@ -365,12 +373,6 @@ Default / Auto review / Full access), read from its `mode` config option or the 
   the bot's (the freest that is no freer), and `under(wanted, Ceiling)` the mode a turn runs in under a
   [network ceiling](codync-network.md#ceilings-auto-and-ask) (`Ask` or `Auto`) or a plan thread (`ReadOnly`: only a
   read-only or plan mode, `read_only(mode)`), never freer than the bot is set.
-- **Read only** (`readonly.rs`): `hold(backend)` says what keeps an agent from changing files while it only reads
-  and plans (`Hold::Mode` its own read-only mode: Claude Code, Codex, Copilot; `Hold::Gate` its asking mode, every
-  request answered by the app: OpenCode, Antigravity; `Hold::Copy` a throwaway copy of the folder: every agent no
-  check has placed), and `claude_settings`, `codex_config` and `opencode_config` the config such a session starts
-  with. Used by [plan threads](../plans/plan-threads.md#what-each-agent-gets); each agent's check is its page's
-  "Read only" section in [upstream agents](../upstream-agents/README.md).
 - `switch` gives a session the bot's mode: its own id, or its stand-in (`Modes::stand_in`, the freest of its modes no freer than the bot's, same rank included) on an agent without it. `models_chain::Family` names Claude Code's model families and the order they stand in for one whose own limit is used up (Fable → Opus → Sonnet), and which usage windows are one model's own (`is_scoped`).
 
 In the apps: [agent modes](marketplace.md#agent-modes).

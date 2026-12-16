@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { api, attach, echoBot, openDetails, openPage, sandbox } from './sandbox.ts'
+import { api, attach, echoBot, openDetails, openPage, sandbox, shoot } from './sandbox.ts'
 import { moveComputerTo } from './app-model.ts'
 
 type View = { networks: { id: string; name: string }[]; assistants?: boolean }
@@ -42,7 +42,7 @@ test("bot settings' Activity shows the network and cloud assistant switches as r
     // One switch per row: the two were once squeezed side by side into a single row.
     await expect(offered.getByText('Reachable by cloud assistants')).toHaveCount(0)
     await expect(offered.getByRole('switch')).toHaveCount(1)
-    await activity.screenshot({ path: test.info().outputPath('activity.png') })
+    await shoot(activity, test.info().outputPath('activity.png'))
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     if (made) await api(page, 'networkLeave', { network: made }).catch(() => {})

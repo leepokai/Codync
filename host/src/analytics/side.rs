@@ -25,7 +25,7 @@ pub enum SideUnavailable {
     NoSandbox,
     /// The agent runs its tools outside its own process (`codync_agent::footprint::sandbox_gap`).
     Agent,
-    /// The bot's folder is inside a temporary folder, which the sandbox leaves writable.
+    /// The bot's folder is one the sandbox leaves writable: inside a temporary folder or the agent's own.
     Folder,
 }
 

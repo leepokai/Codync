@@ -135,8 +135,9 @@ routine takes a waiting run out of the box. Stop in the chat doesn't cancel it.
 **Runs in a row are one line.** Every run still writes its own notice; each client draws notices of one routine that
 follow each other in the chat as one line with a count ("Routine · <name> (13)", under the latest name), which on
 iOS, Android and the desktop opens the routine like a single one (in the terminal it is text only). Anything else the chat shows ends it (a reply, the user's message, another routine, a
-failure or "Trying again" notice, "Updated routine"), and so does a pause of over 65 minutes (past the chat's hourly
-time separator, so an hourly routine's runs stay together). A run's notice is told apart from the others that carry a
+failure or "Trying again" notice, "Updated routine"); a pause alone doesn't, so a routine that runs twice a day stays
+on one line for days. The line stands where its latest run would: the time separator before it shows that run's time
+(the desktop, iOS and Android; the terminal draws none). A run's notice is told apart from the others that carry a
 `routineId` by its fields: it has a `runId`, no `retry` key and isn't `error` style (hosts before 2.21 wrote failures without `retry`). `routine_notice_opened` reports each tap with the line's
 `count`.
 
@@ -197,6 +198,23 @@ host checks the run's turn (its thread's) for a tool call whose ACP kind isn't `
   so failed webhook payloads can't pile up; deleting the routine (or its bot) drops the
   event and the button. A retry while a run of the routine is under way queues behind
   it; while 16 wait it is refused (busy); a paused routine is refused until it's resumed.
+
+### Runs and other bots
+
+A run may ask another bot with `message_bot` (it acts as its bot), and the answer comes back to the run's thread,
+not the bot's chat (`work::run_reply`, analytics `run_replied`). While the run works, the answer reaches its next
+step; a run that ended without waiting for it (its last message was its result) is reopened in the same session by
+the answer, as a message to it reopens it, and what it comes to then is reported to the bot's chat
+(`sources::run_over`). A run waiting on its answer counts as asking: it isn't nudged as finished meanwhile. The wait
+counts toward the run's time limit, from its start: a run past it ends timed out, and an answer that comes after
+reopens it as above. The answer is quoted in the thread as words passed on by Codync, framed as another bot's answer,
+never the user's. Its round counts toward **Limit bot-to-bot rounds** as a chat's reply turn does: a request the run
+sends after it is one more round. An answer a network rule holds to a ceiling, from another computer under `auto` or
+`ask`, still goes to the chat, whose turn works under that ceiling; the run is only told it went there. A run that was
+stopped, or whose thread is gone, leaves the answer to the chat. A request to a session, an agent on another
+computer that isn't a Codync bot, or an assistant isn't waited on (it may never answer); its answer, when it comes,
+reaches the run too, and leaves the run waiting for the others (each wait is kept by its request's id). A host restart
+keeps the wait of a run that resumes for each request to a bot here still open.
 
 Each run has a timeout (default one hour, configurable from 1 to 86400 seconds).
 A hung agent is terminated so subsequent work can proceed (a run in the box: its thread is stopped, and its process

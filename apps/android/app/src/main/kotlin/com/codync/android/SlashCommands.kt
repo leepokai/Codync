@@ -3,6 +3,7 @@ package com.codync.android
 import com.codync.android.core.Bot
 import com.codync.android.core.CommandSource
 import com.codync.android.core.InstalledSkill
+import com.codync.android.core.PlanUnavailable
 import com.codync.android.core.runningAgent
 
 /**
@@ -197,8 +198,9 @@ internal object SlashCommands {
     fun builtIn(bot: Bot, draft: String, planThreads: Boolean = false): SlashCommand? =
         query(draft.trim())?.let { name -> builtIn(bot, planThreads).firstOrNull { it.name == name } }
 
-    /** In a bot's own chat, a side question, a new session and, on a host with plan threads ([planThreads]), a plan; a group has
-     *  none. Fast mode isn't one: the model panel and the bot's settings set it. */
+    /** In a bot's own chat, a side question, a new session and, on a host with plan threads ([planThreads]), a plan (held back
+     *  where its chat opens none, `planUnavailable`); a group has none. Fast mode isn't one: the model panel and the bot's
+     *  settings set it. */
     private fun builtIn(bot: Bot, planThreads: Boolean): List<SlashCommand> {
         if (bot.kind == "group") return emptyList()
         // A host command: one read-only question from the chat so far, in the OS sandbox; a group has no single chat to ask
@@ -208,12 +210,15 @@ internal object SlashCommands {
         // The bot menu's New session, typed: no confirm, typing it is the ask.
         val newSession = SlashCommand("new", "arrow.counterclockwise", "New session",
             "Start over with a fresh context; the messages above stay in the chat", newSession = true)
-        return listOf(side, newSession) + listOfNotNull(PLAN_COMMAND.takeIf { planThreads })
+        return listOf(side, newSession) + listOfNotNull((if (bot.planUnavailable == null) PLAN_COMMAND else HELD_BACK_PLAN).takeIf { planThreads })
     }
 
     /** `/plan <topic>`: a plan thread that reads and plans with the user before any work starts. */
-    private val PLAN_COMMAND = SlashCommand("plan", "list.bullet.clipboard", "Plan",
+    val PLAN_COMMAND = SlashCommand("plan", "list.bullet.clipboard", "Plan",
         "Plan it in a read-only thread before any work starts")
+
+    /** `/plan` where the bot's chat opens no plan thread: still listed, saying so; picking it shows why (iOS `heldBackPlan`). */
+    val HELD_BACK_PLAN = PLAN_COMMAND.copy(detail = PlanUnavailable.ITEM_DETAIL)
 }
 
 /**

@@ -327,6 +327,30 @@ async fn a_kept_turn_that_cant_be_taken_over_stops_its_agent_and_resumes() {
 }
 
 #[tokio::test]
+async fn a_plan_threads_agent_kept_by_an_earlier_host_is_stopped_not_taken_over() {
+    if common::python_missing() {
+        return;
+    }
+    // An earlier host may have run a plan thread's agent outside the OS sandbox: this one never takes it over, and the
+    // turn goes on only as a new start would, which plan mode refuses where the sandbox can't hold it.
+    let mut host = kept_host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    let pid = starts(&folder)[0].clone();
+
+    host.restart(|home| {
+        let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+        let plan = "UPDATE bots SET config = json_set(config, '$.plan', json('true')) WHERE id = ?1";
+        assert_eq!(db.execute(plan, [&bot]).unwrap(), 1);
+    })
+    .await;
+    common::eventually("the kept agent stops", Duration::from_mins(1), async || !common::alive(&pid)).await;
+    assert!(!entries(&host, &bot).await.iter().any(says("Resumed.")), "no agent outside the sandbox goes on");
+    assert_eq!(starts(&folder).len(), 1, "no agent starts where the sandbox can't hold a plan");
+}
+
+#[tokio::test]
 async fn a_taken_over_turn_keeps_its_number_past_a_queued_message() {
     if common::python_missing() {
         return;

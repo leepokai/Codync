@@ -216,7 +216,7 @@ fn a_routines_runs_in_a_row_are_one_counted_line() {
         app.on_msg(crate::tui::app::Msg::Event(json!({"type": "entry", "entry": {
             "id": format!("n{seq}"), "botId": "a", "seq": seq, "kind": kind, "turn": 1, "createdAt": seq, "data": data}})));
     }
-    // A moment over an hour after the one before it (an hourly routine), then well over.
+    // Runs an hour and then hours after the one before them still join its line.
     for (seq, at) in [(98, 3_600_500), (99, 8_000_000)] {
         app.on_msg(crate::tui::app::Msg::Event(json!({"type": "entry", "entry": {"id": format!("n{seq}"),
             "botId": "a", "seq": seq, "kind": "notice", "turn": 1, "createdAt": at, "data": run("a", "Scout").1}})));
@@ -237,8 +237,7 @@ fn a_routines_runs_in_a_row_are_one_counted_line() {
             "· Routine · Scout",
             "· Updated routine: Scout",
             "× Routine could not finish: old",
-            "· Routine · Scout (2)",
-            "· Routine · Scout",
+            "· Routine · Scout (3)",
         ]
     );
 }

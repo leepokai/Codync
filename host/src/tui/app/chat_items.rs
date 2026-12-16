@@ -3,10 +3,6 @@
 
 use super::{Entry, Kind};
 
-/// The longest pause within one line of a routine's runs: over an hour, so an hourly routine's runs, which start a
-/// moment more or less than an hour apart, stay together.
-const ROUTINE_RUN_GAP_MS: i64 = 65 * 60_000;
-
 /// One chat row: an entry, two or more runs of one routine in a row, or the requests in a row in one conversation.
 #[derive(Debug)]
 pub enum Item<'a> {
@@ -29,8 +25,8 @@ fn is_visible(e: &Entry) -> bool {
     }
 }
 
-/// Adds `e` to the line of the same routine's runs at the end of `out`, if there is one and the pause since is at most
-/// [`ROUTINE_RUN_GAP_MS`].
+/// Adds `e` to the line of the same routine's runs at the end of `out`, if there is one, however long ago its last run
+/// was.
 fn joins_runs<'a>(out: &mut [Item<'a>], e: &'a Entry) -> bool {
     let Some(routine) = e.routine_run() else { return false };
     let Some(item) = out.last_mut() else { return false };
@@ -39,7 +35,7 @@ fn joins_runs<'a>(out: &mut [Item<'a>], e: &'a Entry) -> bool {
         Item::Runs { last, count } => (*last, *count),
         Item::Conversation(_) => return false,
     };
-    if last.routine_run() != Some(routine) || e.created_at - last.created_at > ROUTINE_RUN_GAP_MS {
+    if last.routine_run() != Some(routine) {
         return false;
     }
     *item = Item::Runs { last: e, count: count + 1 };
@@ -119,6 +115,27 @@ mod tests {
             ["Created routine: A", "Could not finish", "Cleaned 3 worktrees", "Workflow · Release"]
         );
         assert_eq!(texts(true).len(), 6);
+    }
+
+    #[test]
+    fn a_twice_daily_routines_runs_days_apart_are_one_row() {
+        const HOUR: i64 = 3_600_000;
+        let notice =
+            |data, created_at| Entry { id: String::new(), seq: 0, turn: 0, kind: Kind::Notice, data, created_at };
+        let run = |at| notice(json!({"text": "Routine · Check in", "routineId": "c", "runId": "r"}), at);
+        // 5 PM and 2 AM for six days, then a change to the routine, then one more run.
+        let mut entries: Vec<Entry> = (0..13).map(|i| run((i + 1) / 2 * 9 * HOUR + i / 2 * 15 * HOUR)).collect();
+        entries.push(notice(json!({"text": "Updated routine: Check in", "routineId": "c"}), 145 * HOUR));
+        entries.push(run(150 * HOUR));
+        let refs: Vec<&Entry> = entries.iter().collect();
+        let counts: Vec<usize> = group(&refs, true)
+            .iter()
+            .map(|item| match item {
+                Item::Runs { count, .. } => *count,
+                Item::Entry(_) | Item::Conversation(_) => 1,
+            })
+            .collect();
+        assert_eq!(counts, [13, 1, 1]);
     }
 
     #[test]

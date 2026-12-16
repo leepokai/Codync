@@ -65,6 +65,16 @@ to `custom` sends the approval policy, reviewer and sandbox the thread opened wi
 a ceiling's return to it. Clients aren't offered `custom` (`Modes::catalog`): not every session has it, and Ask me
 already means it. A question's options are titled "label: description" on its card and answered with the label. Why Fast mode is off travels after " — " in the option's description, where `config.rs` reads it.
 
+## Stopping
+
+The host stops an adapter by closing its stdin, and kills what is left of it 10 s later (`acp::EXIT_GRACE`). On Unix
+the CLI behind it runs in a session of its own, which that kill doesn't reach, so the adapter has to be done first.
+Both adapters stop their CLI with `Process::stop_nested` (`host/crates/agent/src/process.rs`): its stdin closes, it and
+what it started in its session get 5 s (`NESTED_GRACE`) to end by themselves, then what is left is ended, and killed
+outright if that isn't over 7 s after the start (`NESTED_DEADLINE`). Codex goes through `Acp::kill_nested`, its
+sign-in check (`backends/codex_login.rs`) too. Code that runs inside an adapter never stops a CLI with `Acp::kill`,
+which takes the host's 10 s.
+
 ## Analytics
 
 `turn_finished` carries `adapter` (`codync-claude`, `codync-codex`), so these adapters' failures read apart

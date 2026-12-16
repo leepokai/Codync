@@ -17,7 +17,7 @@ are Claude Code's own behavior; the adapter is ours, so a defect of the adapter 
 | In `bypassPermissions` it still asks about a shell command its parser can't read the way the shell will, e.g. any zsh parameter-expansion flag (`files=(${(f)"$(grep -rl …)"}); echo ${#files}` asks; the same with `files=$(…)` doesn't): `can_use_tool` with `decision_reason_type: "safetyCheck"`, `classifier_approvable: false`, `suppress_always_allow_rule: true` and "Claude Code can't be sure it read this command the way the shell will, so it can't rule out a dangerous removal" (its `removalCheckedWhenRun` check, bypass-immune by design; 2.1.337, 2026-12-10). The card offers only Allow / Reject and doesn't say why | none: the adapter (`native/claude/session.rs`, `permission`) passes it on as a card and drops `decision_reason`. Auto-allowing it is not safe: it is Claude Code's last guard against an `rm` it couldn't read | none (deliberate) | Claude Code parses zsh expansion flags |
 | `claude auth status` still says signed in when the token was revoked | `host/crates/agent/src/backends/sign_in.rs`, `host/src/agent/bot/sign_in.rs`: a prompt refused for auth wins until a sign-in finishes | none | The status check notices |
 | A process keeps the credentials it started with | `host/src/agent/bot/sign_in.rs`: restart after a turn that failed signing in | none | Claude Code reads them again |
-| Killed during an OAuth refresh, it loses the new refresh token and with it the login | `host/crates/agent/src/acp.rs`: close stdin first, 10 s `EXIT_GRACE` | none | Keep: a graceful stop costs nothing |
+| Killed during an OAuth refresh, it loses the new refresh token and with it the login | `host/crates/agent/src/process.rs` (`stop_nested`): the adapter closes its stdin first and gives it 5 s (`NESTED_GRACE`) to exit ([stopping](../architecture/native-adapters.md#stopping)) | none | Keep: a graceful stop costs nothing |
 | An API it can't reach (the computer offline, a firewall) arrives as `server_error`, "API Error: Connection refused … (ECONNREFUSED)" (seen through claude-agent-acp 0.114.0), the same category as an overload | `host/src/agent/fallback/network.rs`, `host/src/agent/bot/fallback.rs` (`went_offline`): before moving on, the host checks the network itself; offline, the turn waits for it on the same chain | none | A distinct `errorKind` for a connection failure |
 | A usage limit arrives as `rate_limit` / `billing_error` text | `host/src/agent/fallback/reason.rs`: matches the Agent SDK's usage-limit prefixes | none | A distinct `errorKind` |
 | Behind a gateway, a stream's start (`message_start` / `response.created`) becomes a `usage_update` with `used: 0` before the model answers ([#496](https://github.com/leepokai/Codync/issues/496)) | `host/src/agent/bot/compaction.rs`: `record_usage` ignores a zero, so it is neither a fall read as a compaction nor the saved baseline | none | The adapter sends usage only once the model reports it |
@@ -109,12 +109,3 @@ session that starts with a copy of the original's history. The original stays un
 the fork knew everything said up to then, saw that call as interrupted (and said so when asked what was unfinished),
 and the command and the source's turn finished as usual. The fork's first turn read 42,054 of 42,381 input tokens from
 the cache through Codync's adapter. A source Claude Code doesn't have fails with `No conversation found`.
-
-## Read only (plan threads)
-
-Checked 2026-12-05 through claude-agent-acp 0.114.0 (Claude Code behavior, not the adapter's) for [plan threads](../plans/plan-threads.md#what-each-agent-gets) (`hold: mode`).
-Plan mode stops edits, but runs read-only commands (`ls`, `git status`) and any command an `allow` rule covers without
-asking, in Plan and Manual alike. A session `_meta.settings` with `permissions.ask: ["Bash"]` makes every command ask
-(an `ask` rule beats an `allow` from the same settings), and `permissions.deny` for `Edit`/`Write` removes those tools.
-Leaving Plan (ExitPlanMode) asks as a permission request of kind `switch_mode`, titled "Approve Plan" (the native adapter keeps both, `native/claude.rs`); refusing it ends
-the turn with `stopReason: cancelled`. A project's `.claude` settings are ignored in a folder Claude Code doesn't trust.

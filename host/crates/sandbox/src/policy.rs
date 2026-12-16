@@ -33,6 +33,12 @@ pub struct Policy {
     pub network: Network,
     /// Environment variables dropped before the tree starts.
     pub env: EnvFilter,
+    /// Keeps the OS keyring in reach for a tree whose sign-in is in it. Only Linux under bubblewrap hides it (with the
+    /// session bus): there the tree gets the session's secret store and nothing else on the bus, through
+    /// `xdg-dbus-proxy`, which only [`crate::exec`] runs ([`crate::wrap`] refuses it there); [`crate::keyring_gap`]
+    /// says when that can't run. Where no proxy runs (Landlock; bubblewrap with no runtime folder) the tree reaches the
+    /// bus as it is, at an abstract address too.
+    pub keyring: bool,
 }
 
 impl Policy {
@@ -101,6 +107,7 @@ impl Policy {
             readable: dedup(all(&self.readable)?),
             network: self.network,
             env: self.env.clone(),
+            keyring: self.keyring,
         })
     }
 }

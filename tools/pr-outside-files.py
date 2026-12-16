@@ -125,13 +125,14 @@ def report(found, repo):
         f"Please take them out of this pull request and open an issue saying what you need ({issues}); the maintainer "
         f"will make that change, and this pull request can then build on it. Why: {guide}",
     ]
-    print("\n".join(lines))
+    text = "\n".join(lines)
+    print(text)
     # One annotation for the whole message, its line breaks escaped as workflow commands want.
-    print("::error::" + "\n".join(lines).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
+    print("::error::" + text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as out:
-            out.write("\n".join(lines) + "\n")
+            out.write(text + "\n")
 
 
 def gh(*args):

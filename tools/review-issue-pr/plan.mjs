@@ -27,8 +27,8 @@ export const RUNS_CODE = new RegExp(String.raw`^\.github/|^\.githooks/|(^|/)tool
   String.raw`(^|/)(yarn\.lock|\.yarnrc(\.yml)?|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.pnpmfile\.cjs|bun\.lockb?|bunfig\.toml|npm-shrinkwrap\.json)$|^host/vendor/|^packaging/|\.xcodeproj/|\.xcworkspace/|` +
   String.raw`(^|/)Makefile$|\.mk$|(^|/)\.git(attributes|modules)$|(^|/)\.(husky|devcontainer|vscode)/|(^|/)lefthook[^/]*$|` +
   String.raw`(^|/)\.envrc$|(^|/)\.pre-commit-config\.yaml$`)
-const STEERS_AGENTS_ANY_CASE = new RegExp(STEERS_AGENTS.source, 'i')
-const RUNS_CODE_ANY_CASE = new RegExp(RUNS_CODE.source, 'i')
+// Either list, any case: what tools/pr-outside-files.py blocks for an outside author.
+const OUTSIDE_BLOCKED = new RegExp(`${STEERS_AGENTS.source}|${RUNS_CODE.source}`, 'i')
 // Trust boundaries (docs/guides/security-check.md): device permissions, approvals, pairing, the vault, keys and
 // tokens, accounts and logins, crypto, signing, the relay, the cloud and the network between computers; a word in
 // any folder or file name counts.
@@ -100,8 +100,7 @@ export const planItem = (kind, number, meta) => {
   const steersAgents = paths.some((p) => STEERS_AGENTS.test(p)) || (meta.changedFiles ?? 0) > files.length
   // What CI's outside-files check (tools/pr-outside-files.py) fails an outside PR on; a package.json there is read key by
   // key, so only CI can say, and its plain paths alone are named (no text from the item reaches an agent).
-  const outsideBlocked = paths.filter((p) => plain(p) && !/(^|\/)package\.json$/i.test(p) &&
-    (STEERS_AGENTS_ANY_CASE.test(p) || RUNS_CODE_ANY_CASE.test(p)))
+  const outsideBlocked = paths.filter((p) => plain(p) && !/(^|\/)package\.json$/i.test(p) && OUTSIDE_BLOCKED.test(p))
   const base = { ...item, head_sha: meta.headRefOid, size, hasTest, steersAgents, outsideBlocked }
   if (why.length) return shaped(base, 'full', why.map((w) => `full: ${w}`))
   if (codeLines <= LITE_CODE_LINES && total <= LITE_TOTAL_LINES && files.length <= LITE_FILES && areas.length <= 1) {

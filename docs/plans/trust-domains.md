@@ -48,7 +48,7 @@ down can't ask for an answer). Nothing is refused for being lower; it is handled
 | App X → a thread of this computer, X at Allow | always, no card, marked as X's words | its own mode | yes |
 | App X → a thread of this computer, X at Auto or Ask | always, no card, marked as X's words | `min`: Auto or Ask for that turn | yes |
 | App X's thread on bot A → bot B (`message_bot`) | as X's row for **bot B** says (not its row for A) | `min` with X's row for B | yes |
-| App X → app Y's thread | only through an app-to-app rule; none yet: a card | `min` | yes |
+| App X → app Y's thread | always, no card, unless an app-to-app row denies it | `min`, the row included when there is one | yes |
 | App X's thread → another of X's threads | always | its own mode | yes |
 | Read or Deny | refused | — | yes |
 
@@ -80,7 +80,7 @@ An outside app X:
   agent is switched to its asking mode for that turn, so every command it wants to run is a card in Ann's chat, and
   it may call only the host tools that read or answer the user, plus the messaging ones below. Once that turn ends,
   "Fix login" is in Bypass again.
-- **X at Auto.** As at Ask, but the turn runs in the agent's own auto mode ([open decision 1](#open-decisions)).
+- **X at Auto.** As at Ask, but the turn runs in the agent's own auto mode, in the sandbox or not (decided).
 - **An answer back.** "Fix login" (Allow) asks X's thread (Ask) with `reply`. Today that is refused (`one_way`). Now
   X's thread answers, and "Fix login" handles the answer in a turn held to Ask.
 - **X asks the bot.** X's thread on Ann, at Ask, calls `ask_chat("Has the user picked a database?")`. Ann's chat
@@ -88,11 +88,10 @@ An outside app X:
   the risk known: [what stays open](#what-stays-open)). After that turn Ann's chat works in its own mode again.
 - **X asks another bot.** X's thread on Ann, at Ask, calls `message_bot(Bob, …)`. X's row for Bob is Allow: Bob works
   on it as it is set. Were X's row for Bob Read or Deny, the call would be refused, whatever X's row for Ann.
-- **Two apps.** X's thread tells Y's thread something, and no rule lets X reach Y. The message is held and the user
-  gets a card: "App X's thread "Sync docs" wants to send app Y's thread "Write tests": …", with **This time**,
-  **Always** and **Decline**. This time delivers that message. Always delivers it and writes the row `app:X → app:Y`
-  to the access rules, where the user can change or delete it. Decline refuses it, and X's thread hears so. A message
-  from Y back to X is the other direction and needs its own rule ([open decision 3](#open-decisions)).
+- **Two apps.** X's thread tells Y's thread something. No card: it is delivered, and Y's thread handles it at the lower
+  of X's level for that bot and its own. The user wants X kept away from Y and adds the row `app:X → app:Y` at Deny: from
+  then on it is refused. A row at Ask would let it through and hold the turn to Ask. The other direction, Y to X, has
+  its own row, and X can't ask Y for a `reply` while Y → X is denied.
 
 ## Domains
 
@@ -102,10 +101,10 @@ A **trust domain** is a set of senders the host treats as one party: inside it n
 |---|---|---|
 | **This computer** | the user, every bot's chat, group chats and two-bot conversations, threads the user, a bot or a routine started, routine runs | Allow |
 | **One outside app** (per MCP client id, `app:<id>`) | its own calls and every thread it started (`Task::started_by.client`) | its row for that bot (`Principal::level_in`), narrowed by the call's `accessLimit` |
-| **One coding agent session**, **one cloud assistant**, **one other computer** | as today | their rows and network rules, unchanged ([open decision 5](#open-decisions)) |
+| **One coding agent session**, **one cloud assistant**, **one other computer** | as today | their rows and network rules, unchanged |
 
 The 2026-12-17 decisions name outside apps. Sessions and cloud assistants start threads over the same MCP tools, so
-this plan treats them as apps, each its own domain (proposed, open decision 5). That needs a key of its own per
+this plan treats them as apps, each its own domain. That needs a key of its own per
 session: `StartedBy` gains the sender's kind and a session's address, since `client` alone is `local` for every session
 without a token, and "no check inside one app" would take them all for one. Another computer keeps its network
 rules as they are: a request from there still holds every later turn of its conversation to its ceiling
@@ -122,10 +121,10 @@ its own bot's chat may get the chat's private content (decided).
 | `answer_thread` refuses a thread the user started (`users`) | it answers any thread's open question; telling such a thread anything else stays refused |
 | `message_bot` from a thread only for a routine's run (`work::acting_as`, `work::run_reply`) | from any thread; the answer goes back to that thread |
 | An app's thread below Allow can't reach a thread without a ceiling, and an app's `thread_send` is refused above its level (`access::within`, `mode_escalation_denied`) | its message is delivered, held to `min`; `thread_steer`, `thread_interrupt` and answering cards keep `within` |
-| Two apps' threads at the same level talk freely | only through an app-to-app rule, a card first |
-| Overlap notice: the higher of two levels is told, the lower isn't | proposed: the later-started thread is told, as at one level; where that is an app's thread that may not list the other, the other is told instead ([below](#who-sees-whom)) |
+| Two apps' threads at the same level talk freely | they still talk, the turn held to `min`; an app-to-app row can lower or deny one direction |
+| Overlap notice: the higher of two levels is told, the lower isn't | the later-started thread is told, always; an app's thread that may not see the other's title is told without it ([below](#who-sees-whom)) |
 | A turn under a ceiling can't call `ask_chat`, `message_bot` or `answer_thread` (`UNDER_CEILING`) | an app's thread, and a turn held by a message's level, can; what it sends carries the level ([below](#what-a-held-turn-sends-on)). A turn held by its conversation still can't |
-| Sessions without a token are one principal (`local`) | proposed ([open decision 5](#open-decisions)): each session its own domain, keyed by its address (`Sender::Session`) |
+| Sessions without a token are one principal (`local`) | each session its own domain, keyed by its address (`Sender::Session`) |
 | Network rules, letter ceilings, conversations with other computers | unchanged |
 
 ## How the host does it
@@ -141,7 +140,8 @@ Proposed throughout, unless marked decided.
 - **What a message carries** is the lower of:
   - the sender's domain level toward the recipient's bot: Allow for this computer; for app X its row for that bot,
     read when the message is sent (decided: the row for the bot the message reaches, not the one the thread is on),
-    as the app's own `message_bot` reads it (`Asker::level_on`); and
+    as the app's own `message_bot` reads it (`Asker::level_on`), and, to another app's thread, the app-to-app row
+    when there is one; and
   - the **carried level** of the sending turn: the lowest level among the messages that turn is handling, Allow when
     it handles none (below).
 
@@ -235,27 +235,23 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
 ### Who sees whom
 
 - `work_status` lists, for a thread of this computer, every working thread of its bot, an app's included. For an app's
-  thread, it lists that app's threads on the bot, and this computer's only when the app has the `allThreads` scope,
-  which already lets the app itself see them (`threads::sees`): a title is the user's words. The scope limits what is
-  listed, not what is delivered: a message to a thread whose id X has (it wrote to X's thread first) goes
-  through. Another app's threads are listed only once a rule lets them through ([open decision 4](#open-decisions)).
-- The overlap notice follows the same lines: the later-started thread is told, as at one level today. When
-  that one is an app's thread that may not list the other, the notice goes to the other instead; between two apps that
-  may not list each other, neither is told and whoever merges second resolves it.
+  thread, it lists that app's threads on the bot, and the others only when the app has the `allThreads` scope, which
+  already lets the app itself see them (`threads::sees`). Another app's threads are listed with their id and the app's
+  name only, no title (decided). The scope limits what is listed, not what is delivered: a message to a thread whose id
+  X has (it wrote to X's thread first) goes through.
+- The overlap notice always goes to the later-started thread (decided). An app's thread that may not see the other's
+  title gets the notice without it: the files and the other thread's id.
 
-### App-to-app rules (decided; the details proposed)
+### App-to-app rows (decided)
 
-- **The row**: `app:X → app:Y` in the access rules, one direction per row. No row: a card. A row at Deny: refused
-  without a card. What a row allows: [open decision 2](#open-decisions).
+- **No row: it goes through**, at the one rule's `min`. No card is ever raised for it.
+- **A row `app:X → app:Y`** in the access rules, one direction each, takes the same levels as an app's row. It only
+  makes things stricter: its level joins the `min`. At Read or Deny that direction is closed, answers included.
 - **Where it applies**: X's thread to Y's thread (`tell_thread`, `reply` answers), and X's own `thread_send` to Y's
   thread through its `allThreads` scope.
-- **The card** is an approval card in the bot's chat, from the receiving thread: the sender and its level, the
-  receiving thread, the message quoted. It is never a choice card, which an app could answer itself (`thread_pending`,
-  `tasks/update`), and it is never answered through MCP. **This time** delivers that message. **Always** delivers it
-  and has the host write the row (the clients' `setAccessRules` stays loopback only). **Decline** refuses it.
-- **While the card waits**, X's call returns at once with `needs_card`, and a second message from X to Y is refused
-  with `needs_card` too. A host restart ends the card and X hears that nothing was sent.
-- Clients show the rows in the app group of **Who may do what here**, beside the app → bot rows, to change or delete.
+- **`reply` is checked when asked**: X can't ask Y for an answer while Y → X is closed; it is refused at once, rather
+  than leaving X's thread waiting for an answer that can't come.
+- An `app:` target never matches a bot, and a row to a bot never matches an app.
 
 ### Agents that can't hold the ceiling
 
@@ -274,7 +270,6 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
   entries, the running mark (`Inflight`) keeps the turn's ceiling, and the turn resumes under it. A thread's turn that
   was handling X's message is resumed held, not ended as lost.
 - A waiting message fails at restart, as in a chat; its sender hears so, as a request's sender does.
-- An open app-to-app card ends (above).
 
 ## What stays open
 
@@ -283,8 +278,9 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
   app at a low level a careful mode of its own, or end it and start another.
 - **X may read the user's private chat** (decided): the chat answering X's thread answers from its session, the
   user's private chat with that bot included. An app gets only what the chat says in its answer, at X's level.
-- **Auto rests on the agent's auto mode** where the receiving turn isn't sandboxed ([open decision 1](#open-decisions)):
-  this computer's threads and chats don't run in the sandbox.
+- **The receiving turn relies on its ceiling alone** (decided): a message at Auto runs at Auto in this computer's
+  threads and chats, which aren't in the sandbox. Nothing but the agent's own auto mode and the tool list holds it
+  there. An app's own thread still drops to Ask where its sandbox can't run (#1036).
 - **A careful bot asking a free one** (one domain): a bot in an asking mode that reads untrusted text can still be
   told by that text to `message_bot` a bot in Bypass, which acts without asking. Give a bot that reads untrusted
   content a careful mode and no peers in Bypass, or keep it in a group the user reads.
@@ -295,8 +291,7 @@ Stage 0 is built: #1036 (merged 2026-12-14) runs an outside app's threads below 
 scoped to the thread; where the sandbox can't run, an Auto thread's turns run at Ask. That plan's principle, outside text sandboxed at every
 level, doesn't reach this computer's threads and chats, which run outside the sandbox: a message from an app, at Allow
 too, is held there by its level only. The rest of the sandbox plan is
-[sandbox for outside sources](external-sandbox.md). Whether these stages wait for it is
-[open decision 6](#open-decisions).
+[sandbox for outside sources](external-sandbox.md). These stages don't wait for it (decided).
 
 ## UI
 
@@ -308,11 +303,11 @@ An HTML design comes before any UI code; this lists what it must show.
   without a level.
 - **A held turn**: the turn shows its ceiling while it runs ("Held to Ask: App X's message"), where the clients show a
   turn's status, and its cards say so.
-- **A thread's question in the chat**: the chat's turn names the thread that asked, and whose it is (yours, the bot's,
-  app X's).
-- **The app-to-app card** (This time, Always, Decline) on every client, TUI `y` / `a` / `n`. The rows in the access
-  rules sheet: desktop `AccessRulesCard`, `AccessRuleSheet`; TUI MCP access sheet; iPhone and Android `NetworkSheet`
-  (read-only).
+- **A thread's question in the chat**: the chat's turn names the thread that asked and whose it is, for the threads the
+  user or an outside app started (decided); one the chat handed out shows no row.
+- **A held turn's cards** offer no "Always allow" (decided).
+- **App-to-app rows** in the access rules sheet: desktop `AccessRulesCard`, `AccessRuleSheet`; TUI MCP access sheet;
+  iPhone and Android `NetworkSheet` (read-only).
 - **Requests from threads**: the conversation's link row names the thread ("· ↪ thread "Fix login"").
 - Website mockups that show a thread or the access rules (`web/app/components/`) change with the clients.
 
@@ -321,13 +316,12 @@ An HTML design comes before any UI code; this lists what it must show.
 Feature use only, never content:
 
 - `cross_domain_message`: `from`, `to` (`local`, `app`, `session`, `cloud`), `via` (`tell`, `ask_chat`, `request`,
-  `answer`, `thread_send`), `level`, `outcome` (`sent`, `carded`, `once`, `always`, `declined`, `refused`,
-  `cant_hold`).
+  `answer`, `thread_send`), `level`, `outcome` (`sent`, `refused`, `cant_hold`).
 - `turn_finished` gains `ceilingFrom: message` beside its `ceiling`; `message_steered` gains `held` for a message that
   waited rather than join a freer turn.
-- `thread_messaged` loses `above` and `one_way`, gains `needs_card` and `cant_hold`; `chat_asked` gains `from` (`bot`,
+- `thread_messaged` loses `above` and `one_way`, gains `app_rule` and `cant_hold`; `chat_asked` gains `from` (`bot`,
   `user`, `app`); `run_replied` becomes `thread_replied` with the thread's `source`.
-- `access_rules_changed` counts app → app rows; `app_rule_card` (`outcome`: `once`, `always`, `declined`, `expired`).
+- `access_rules_changed` counts app → app rows.
 - Failure events for the Bug fixes dashboard where a stage replaces a check (`above`, `one_way`, `not_handed_out`).
 
 ## Tests
@@ -341,27 +335,25 @@ Feature use only, never content:
   messages a Bypass thread, whose turn asks a card and whose next turn doesn't; X's thread's `ask_chat` holds the
   chat's turn and the chat is free after it; X's thread messages bot B under its row for B; an agent without a careful
   mode refuses the message and the thread goes on; a restart mid-held-turn resumes it held.
-- App-to-app: the card, This time, Always (a row written), Decline, Deny without a card, a restart ending the card.
-- Clients: Playwright (desktop) and Maestro (phones) for the source chip, the held turn and the card; TUI snapshot.
+- App-to-app, two clients on a real host: through without a row at `min`; a row at Ask holds the turn; Deny closes one
+  direction and its answers; `reply` refused while the way back is closed.
+- Clients: Playwright (desktop) and Maestro (phones) for the source chip, the held turn and the rows; TUI snapshot.
 
 ## Stages
 
 0. **Sandbox for app threads**: built (#1036).
 1. **Levels on messages** (host): stamp levels, the turn's ceiling from them, the queue and steering rules, the
-   restart mark; `StartedBy` tells sessions apart (open decision 5); `above` and `one_way` give way to `min`, between this computer's threads and app threads both ways.
-   Minor; `hello.messageLevels`.
+   restart mark, levels on reports and answers; `StartedBy` tells sessions apart. Then `above` and `one_way` give way
+   to `min`.
 2. **This computer's threads ask**: `ask_chat` from the user's threads, `answer_thread` to them, `message_bot` from every
    thread with `thread_reply`, one conversation per pair with each request naming its thread, the prompt rule.
 3. **Apps**: X's messages delivered under `min` (`thread_send`, `tell_thread`), X's `ask_chat`, X's thread's
    `message_bot` (its `team` server and grant), `work_status` by scope, the analytics.
-4. **App-to-app rules**: the rows, the card, the access rules sheet.
-5. **Clients and docs**: the chip, the held turn, the card on iOS, Android, desktop and the TUI; website mockups;
+4. **App-to-app rows** (host): the rows, their storage and API.
+5. **Clients and docs**: the chip, the held turn, the rows in the access rules sheet on iOS, Android, desktop and the TUI; website mockups;
    [permissions](../architecture/permissions.md), [work](../features/work.md), [bot collaboration](../features/bot-collaboration.md),
    [MCP access](../features/mcp-access.md), [thread communication](../design/thread-communication.md) and the user
    manual (`web/content/docs/`). Each stage's built part moves to `docs/features/` as it lands.
-
-A new card kind is additive: no `minApp` raise ([compatibility](../reference/compatibility.md)); older clients need
-to show it as an approval they can answer, which stage 4 checks on each.
 
 ## Why this model
 
@@ -375,20 +367,6 @@ that asked.
 
 ## Open decisions
 
-The owner decided the rules above on 2026-12-17. These remain; recommended answers in bold.
-
-1. **Auto into a turn that isn't sandboxed.** Today an app's thread runs at Auto only inside the OS sandbox, else at
-   Ask (`work::ceiling_of`). This computer's working threads and chats never run in it, so `min` makes X's message at Auto run
-   at Auto outside the sandbox. Options: (a) Auto as decided; (b) **Ask until [sandbox for outside sources](external-sandbox.md)
-   covers such turns**, as the app's own threads do today; (c) refuse until then.
-2. **What an app → app row allows.** (a) **Through or not (Allow or Deny, as a row to a session's mailbox); the turn
-   runs at `min` of X's own row for the bot and Y's level**; (b) a level per row, a third input to `min`.
-3. **Answers between two apps.** A row is one direction. Does Y's answer to X's `reply` question go back without a
-   row Y → X? (a) **Yes, one answer to each question X asked**; anything else from Y needs its own row; (b) no, a
-   second card.
-4. **Seeing another app's threads.** Nothing lists them until a rule exists, so X's thread rarely has an id to raise
-   the first card with. (a) **List them to an app's thread with `allThreads`, by id and app name, no title**; (b) list
-   nothing; the user passes the id on.
-5. **Sessions and cloud assistants**: each its own domain, under the rules for apps? **Yes.**
-6. **Order with the sandbox plan**: wait for [sandbox for outside sources](external-sandbox.md), or ship on its own?
-   **On its own**, with decision 1's (b).
+None. The owner settled the last ones on 2026-12-17: Auto runs at Auto whether or not the receiving turn is sandboxed;
+apps reach each other without a card, with an optional row per direction; sessions and cloud assistants are each their
+own domain; these stages don't wait for the sandbox plan.

@@ -97,7 +97,8 @@ All four clients show the same things; layout follows each platform.
     only cancels that, and the artifact stays open. Left open, it is there again when its conversation (a bot's chat, a
     thread on the Threads page) comes back, with the panel beside it, at once and without taking the focus, until it is
     closed or the app quits (`store/side-panels.ts`); its page loads again. What arrives in the conversation under it
-    stays unread until it closes. The phones' viewer covers the whole screen and the terminal opens the browser, so
+    stays unread until it closes. A thread shown as a tab of the details panel or beside a workflow keeps none: its
+    artifact closes when it leaves the view. The phones' viewer covers the whole screen and the terminal opens the browser, so
     neither has one to bring back.
   - Bottom: a message box, "Message about “<title>”", that sends a reply to the artifact's card (`entryId`) to its
     bot. It keeps a draft of its own (`<bot>/artifact/<id>`), apart from the chat's. The viewer stays open; when the bot publishes the artifact again, it reloads. An artifact without a card

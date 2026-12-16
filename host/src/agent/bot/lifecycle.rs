@@ -363,11 +363,18 @@ impl Actor {
             return true;
         }
         #[cfg(windows)]
-        if crate::dev_servers::agent_blocks_reopen(&conn.acp, &self.cfg.backend, &conn.command).await {
-            if let Some(reopen) = self.conn.as_mut().and_then(|conn| conn.unprepared_reopen.as_mut()) {
-                report_server_deferral(&self.hub, reopen);
+        match crate::dev_servers::agent_blocks_reopen(&conn.acp, &self.cfg.backend, &conn.command).await {
+            Ok(true) => {
+                if let Some(reopen) = self.conn.as_mut().and_then(|conn| conn.unprepared_reopen.as_mut()) {
+                    report_server_deferral(&self.hub, reopen);
+                }
+                return true;
             }
-            return true;
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(error = format!("{error:#}"), "keeping the agent because its shell server check failed");
+                return true;
+            }
         }
         // The process checks can yield while more live updates reach the inbox.
         self.drain_failed_reopen_inbox(requests).await;

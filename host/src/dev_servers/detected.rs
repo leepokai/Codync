@@ -181,11 +181,32 @@ pub(super) async fn serves(agent: &RunningAgent) -> bool {
 
 /// A failed reopen must not end a shell server in the Windows job.
 #[cfg(windows)]
-pub(crate) async fn agent_blocks_reopen(acp: &Acp, backend: &str, command: &str) -> bool {
-    let Some(own_program) = own_program() else { return false };
-    let Ok(Ok(listening)) = tokio::task::spawn_blocking(ports::listening).await else { return false };
-    let Ok(tree) = acp.job_processes().await else { return false };
-    shell_server_blocks_reopen(&tree, &own_program, &agent_programs(backend, command), &listening, acp.pid(), command)
+pub(crate) async fn agent_blocks_reopen(acp: &Acp, backend: &str, command: &str) -> Result<bool> {
+    let own_program = own_program().context("couldn't identify the host program")?;
+    let programs = agent_programs(backend, command);
+    retry_reopen_scan(async || {
+        let listening = tokio::task::spawn_blocking(ports::listening)
+            .await
+            .context("couldn't join the listening port scan")?
+            .context("couldn't read listening ports")?;
+        let tree = acp.job_processes().await.context("couldn't read the agent's process list")?;
+        Ok(shell_server_blocks_reopen(&tree, &own_program, &programs, &listening, acp.pid(), command))
+    })
+    .await
+}
+
+#[cfg(any(windows, test))]
+async fn retry_reopen_scan(scan: impl AsyncFn() -> Result<bool>) -> Result<bool> {
+    match scan().await {
+        Ok(blocks_reopen) => Ok(blocks_reopen),
+        Err(error) => {
+            tracing::warn!(
+                error = format!("{error:#}"),
+                "retrying a failed shell server check before restarting the agent"
+            );
+            scan().await
+        }
+    }
 }
 
 #[cfg(any(windows, test))]
@@ -319,4 +340,43 @@ async fn agent_trees(agents: &[RunningAgent]) -> Option<Vec<Vec<JobProcess>>> {
 #[cfg(windows)]
 async fn agent_tree(agent: &RunningAgent) -> Result<Vec<JobProcess>> {
     agent.acp.job_processes().await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[tokio::test]
+    async fn reopening_retries_a_failed_server_scan_once() {
+        let attempts = Cell::new(0);
+        let found = retry_reopen_scan(async || {
+            attempts.set(attempts.get() + 1);
+            if attempts.get() == 1 {
+                bail!("couldn't read listening ports");
+            }
+            Ok(true)
+        })
+        .await;
+        assert!(found.unwrap());
+        assert_eq!(attempts.get(), 2);
+
+        attempts.set(0);
+        let unavailable = retry_reopen_scan(async || {
+            attempts.set(attempts.get() + 1);
+            bail!("couldn't read the agent's process list");
+        })
+        .await;
+        assert!(unavailable.is_err());
+        assert_eq!(attempts.get(), 2);
+
+        attempts.set(0);
+        let clear = retry_reopen_scan(async || {
+            attempts.set(attempts.get() + 1);
+            Ok(false)
+        })
+        .await;
+        assert!(!clear.unwrap());
+        assert_eq!(attempts.get(), 1);
+    }
 }

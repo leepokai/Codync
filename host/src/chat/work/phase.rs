@@ -36,6 +36,8 @@ pub enum Await {
     Chat,
     /// Another thread's answer to its message (`tell_thread`'s `reply`).
     Thread,
+    /// Another bot's answer to a routine run's `message_bot` (`run_reply`).
+    Bot,
     /// Its turn waits to go out again: a usage limit's reset, the network.
     Resend,
 }
@@ -52,6 +54,8 @@ pub enum Next {
     Chat,
     /// Another thread's: a message to send back.
     OtherThread,
+    /// Another bot's: a request to answer.
+    OtherBot,
     /// The host's: a timer of its own (a limit's reset, the report's deadline).
     Host,
 }
@@ -101,6 +105,7 @@ impl Phase {
             Self::Awaiting(Await::User) => Next::User,
             Self::Awaiting(Await::Chat) => Next::Chat,
             Self::Awaiting(Await::Thread) => Next::OtherThread,
+            Self::Awaiting(Await::Bot) => Next::OtherBot,
             Self::Awaiting(Await::Resend) | Self::Settling => Next::Host,
         }
     }
@@ -131,10 +136,13 @@ pub struct Facts {
     pub resend: bool,
     pub turn: bool,
     pub background: bool,
+    /// Another bot's answer is still to come: a run may go on working meanwhile, so its own work comes first.
+    pub bot: bool,
 }
 
 /// The phase `facts` make, the first that holds: the report asked for (its turn reports), a resend (a usage limit's
-/// wait shows as needing the user too), the user, the chat, a turn, background work. None: nothing would move it.
+/// wait shows as needing the user too), the user, the chat, a turn, background work, another bot's answer. None:
+/// nothing would move it.
 pub fn decide(f: Facts) -> Option<Phase> {
     Some(if f.settling {
         Phase::Settling
@@ -148,6 +156,8 @@ pub fn decide(f: Facts) -> Option<Phase> {
         Phase::Turn
     } else if f.background {
         Phase::Background
+    } else if f.bot {
+        Phase::Awaiting(Await::Bot)
     } else {
         return None;
     })
@@ -172,15 +182,16 @@ pub(super) fn of(hub: &Hub, task: &Task) -> Option<Phase> {
         // A message waiting for its turn (the user's, the host's request) starts one next.
         turn: rt.status == BotStatus::Working || super::thread::unheard(&hub.store, thread),
         background: !rt.background.is_empty(),
+        bot: super::run_reply::waits(hub, thread),
     })
 }
 
-/// Whether something of `thread` runs or waits on someone (a turn, a card or a sign-in, a resend, a question to its
-/// chat): a settling thread's deadline holds while it does ([`Settling::overdue`]).
+/// Whether something of `thread` runs or waits on someone (a turn, a card or a sign-in, a resend, an answer to its
+/// question): a settling thread's deadline holds while it does ([`Settling::overdue`]).
 pub(super) fn busy(hub: &Hub, thread: &str) -> bool {
     matches!(hub.runtime(thread).status, BotStatus::Working | BotStatus::NeedsYou)
         || crate::agent::fallback::resend::waits(&hub.store, thread)
-        || hub.work.questions.locked().contains_key(thread)
+        || super::ask_chat::waits(hub, thread)
 }
 
 /// `thread_phase_invalid`: a working task's thread `thread` is in no phase, as `found_by` found it.
@@ -196,14 +207,17 @@ mod tests {
     #[test]
     fn the_first_fact_that_holds_is_the_phase() {
         let asked = Some(Await::Chat);
-        let all = Facts { settling: true, needs_user: true, asked, resend: true, turn: true, background: true };
+        let all =
+            Facts { settling: true, needs_user: true, asked, resend: true, turn: true, background: true, bot: true };
         assert_eq!(decide(all), Some(Phase::Settling), "the turn asked for the report reports");
         assert_eq!(decide(Facts { settling: false, ..all }), Some(Phase::Awaiting(Await::Resend)), "a limit's wait");
         let card = Facts { needs_user: true, asked, turn: true, ..Facts::default() };
         assert_eq!(decide(card), Some(Phase::Awaiting(Await::User)), "a card mid-turn");
-        let turn = Facts { turn: true, background: true, ..Facts::default() };
+        let turn = Facts { turn: true, background: true, bot: true, ..Facts::default() };
         assert_eq!(decide(turn), Some(Phase::Turn), "work running beside a turn is the turn's");
         assert_eq!(decide(Facts { background: true, ..Facts::default() }), Some(Phase::Background));
+        let bot = Facts { bot: true, ..Facts::default() };
+        assert_eq!(decide(bot), Some(Phase::Awaiting(Await::Bot)), "a run between turns waits for another bot");
         assert_eq!(decide(Facts::default()), None, "nothing would move it");
     }
 
@@ -212,6 +226,7 @@ mod tests {
         assert_eq!(Phase::Background.next(), Next::Thread);
         assert_eq!(Phase::Awaiting(Await::User).next(), Next::User);
         assert_eq!(Phase::Awaiting(Await::Chat).next(), Next::Chat);
+        assert_eq!(Phase::Awaiting(Await::Bot).next(), Next::OtherBot);
         assert_eq!(Phase::Settling.next(), Next::Host);
         let mut row = json!({});
         Phase::Awaiting(Await::Resend).put(&mut row);

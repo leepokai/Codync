@@ -197,18 +197,12 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
     let steer = tasks::change(hub, &owner.id, |tasks| {
         let sender = mine(&owner, tasks, &me.id)?;
         let (sender_id, sender_by) = (sender.id.clone(), sender.started_by.clone());
-        let mut from = json!({"taskId": sender.id, "title": sender.title});
-        if let Some(by) = &sender_by {
-            from["app"] = json!({"label": by.label, "client": by.client, "from": by.from});
-        }
-        if let Some(exchange) = overlap::exchange(hub, &sender_id, id) {
-            from["overlap"] = json!(exchange);
-        }
         let sent = sender.messaged;
         let Some(target) = tasks.iter().find(|t| t.id == id) else {
             return Err(refused("unknown", "no working thread has that id: work_status lists them".into()));
         };
         let target_by = target.started_by.clone();
+        let target_label = visible_label(hub, sender, target);
         let domain = msg_level::domain_on_owner(hub, &owner, sender_by.as_ref());
         let level = access::stricter(domain.access(), carried);
         if !domain.sends() || level == codync_network::Access::Deny {
@@ -217,13 +211,15 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
             return Err(refused("denied", why));
         }
         let reach = Reach { owner: &owner, sender: &sender_id };
-        check_target(target, &reach, sent, owner.limits.cap(LimitKey::ThreadMessages))?;
+        check_target(target, &reach, &target_label, sent, owner.limits.cap(LimitKey::ThreadMessages))?;
         let thread = thread_of(&hub.store, target)?;
-        let target_label = if sees_title(hub, sender, target) {
-            format!("\"{}\"", target.title)
-        } else {
-            format!("thread {}", target.id)
-        };
+        let mut from = json!({"taskId": sender.id, "title": visible_title(hub, target, sender)});
+        if let Some(by) = &sender_by {
+            from["app"] = json!({"label": by.label, "client": by.client, "from": by.from});
+        }
+        if let Some(exchange) = overlap::exchange(hub, &sender_id, id) {
+            from["overlap"] = json!(exchange);
+        }
         if !hub.ceilings.can_hold(&hub.store, &thread, level) {
             msg_level::record_cross_domain(
                 hub,
@@ -283,11 +279,12 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
             data["ask"] = true.into();
         }
         let ask = reply.then(|| {
-            let on = On::Thread { thread: thread.id.clone(), task: target.id.clone(), title: target.title.clone() };
+            let title = visible_title(hub, sender, target);
+            let on = On::Thread { thread: thread.id.clone(), task: target.id.clone(), title };
             Waiting { task: sender_id.clone(), on }
         });
         // The waits change before the message goes out: the turn it starts must find them so.
-        let answered = open_wait(&mut hub.work.questions.locked(), &me.id, &thread.id, &target.title, ask)?;
+        let answered = open_wait(&mut hub.work.questions.locked(), &me.id, &thread.id, &target_label, ask)?;
         let was_answer = answered.is_some();
         let (entry, queued) = post_to(hub, &thread, data).inspect_err(|_| {
             let mut waits = hub.work.questions.locked();
@@ -319,15 +316,30 @@ struct Reach<'a> {
     sender: &'a str,
 }
 
+/// How `target` is named to `viewer`: its title when `viewer` may see it (`sees_title`), else its app's name or id.
+fn visible_title(hub: &Hub, viewer: &Task, target: &Task) -> String {
+    if sees_title(hub, viewer, target) {
+        target.title.clone()
+    } else if let Some(by) = &target.started_by {
+        format!("{} thread {}", by.label, target.id)
+    } else {
+        format!("thread {}", target.id)
+    }
+}
+
+/// How `target` is quoted in a refusal message to `viewer`: `"<title>"` when visible, else `thread <id>`.
+fn visible_label(hub: &Hub, viewer: &Task, target: &Task) -> String {
+    if sees_title(hub, viewer, target) { format!("\"{}\"", target.title) } else { format!("thread {}", target.id) }
+}
+
 /// Whether `target` takes a message from `from`, which sent `sent` so far, at most `most`.
-fn check_target(target: &Task, from: &Reach, sent: u32, most: Option<u32>) -> Result<()> {
+fn check_target(target: &Task, from: &Reach, label: &str, sent: u32, most: Option<u32>) -> Result<()> {
     let refused = |category, why: String| Err(Refused::error(category, why));
-    let title = &target.title;
     if target.id == from.sender {
         return refused("self", "that is your own thread".into());
     }
     if !takes_part(from.owner, target) {
-        return refused("excluded", format!("\"{title}\" takes no messages from threads"));
+        return refused("excluded", format!("{label} takes no messages from threads"));
     }
     let gone = match target.status {
         Status::Working | Status::NeedsYou => None,
@@ -336,7 +348,7 @@ fn check_target(target: &Task, from: &Reach, sent: u32, most: Option<u32>) -> Re
         Status::Stopped => Some(("stopped", "was stopped")),
     };
     if let Some((category, how)) = gone {
-        return refused(category, format!("\"{title}\" {how}: nothing was sent"));
+        return refused(category, format!("{label} {how}: nothing was sent"));
     }
     if let Some(most) = most.filter(|most| sent >= *most) {
         let why = format!(
@@ -348,13 +360,13 @@ fn check_target(target: &Task, from: &Reach, sent: u32, most: Option<u32>) -> Re
     Ok(())
 }
 
-/// The waits as thread `me`'s message to thread `to` (titled `title`) leaves them: `ask`, when `me` wants an answer,
+/// The waits as thread `me`'s message to thread `to` (named `label`) leaves them: `ask`, when `me` wants an answer,
 /// is its new wait. Returns `to`'s wait when this message is the answer it waited for.
 fn open_wait(
     waits: &mut HashMap<String, Waiting>,
     me: &str,
     to: &str,
-    title: &str,
+    label: &str,
     ask: Option<Waiting>,
 ) -> Result<Option<Waiting>> {
     let to_waits_on = waits.get(to).and_then(|w| match &w.on {
@@ -368,7 +380,7 @@ fn open_wait(
             return Err(Refused::error("busy", why.to_owned()));
         }
         if !answers && to_waits_on.is_some() {
-            let why = format!("\"{title}\" waits on another thread itself: tell it without reply");
+            let why = format!("{label} waits on another thread itself: tell it without reply");
             return Err(Refused::error("target_waits", why));
         }
     }
@@ -432,7 +444,6 @@ pub fn cant_hold(hub: &Arc<Hub>, me: &BotConfig, entries: &[String], idle: bool)
     let tasks = tasks::load(&hub.store, me.owner());
     let my_task = tasks::of_thread(&tasks, &me.id);
     let my_id = my_task.map_or("", |t| t.id.as_str());
-    let my_title = my_task.map_or("", |t| t.title.as_str());
     let mut told_senders = std::collections::HashSet::new();
     for id in entries {
         let Some(mut entry) = hub.store.entry(id) else { continue };
@@ -453,6 +464,7 @@ pub fn cant_hold(hub: &Arc<Hub>, me: &BotConfig, entries: &[String], idle: bool)
             .locked()
             .get(sender_thread)
             .is_some_and(|w| matches!(&w.on, On::Thread { thread, .. } if thread == &me.id));
+        let my_title = my_task.map_or_else(String::new, |t| visible_title(hub, sender_task, t));
         let notice = json!({
             "text": "Its agent couldn't hold the access level your message needed, so it wasn't handled.",
             "from": "host",
@@ -831,5 +843,50 @@ mod tests {
         }
         assert_eq!(refusal(say(&hub, "thread-1", "b", false)), "limit");
         say(&hub, "thread-3", "b", false).expect("each task has its own count");
+    }
+
+    #[tokio::test]
+    async fn refusals_and_delivered_messages_redact_hidden_thread_titles() {
+        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        // Add an ended local thread (`z`) and another app's waiting thread (`y`).
+        let mut tasks = tasks::load(&hub.store, "b1");
+        let ended_local: Task = serde_json::from_value(json!({
+            "id": "z", "title": "Private salary fix", "brief": "x", "status": "done", "order": 1,
+            "createdAt": 0, "startedAt": 1, "endedAt": 2, "thread": "thread-z",
+        }))
+        .expect("task");
+        let other_app: Task = serde_json::from_value(json!({
+            "id": "y", "title": "Secret roadmap", "brief": "x", "status": "working", "order": 1,
+            "createdAt": 0, "startedAt": 1, "thread": "thread-y", "source": {"kind": "user"},
+            "startedBy": {"client": "other", "label": "Linear", "level": "auto", "from": "app:other"},
+        }))
+        .expect("task");
+        tasks.push(ended_local);
+        tasks.push(other_app);
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!(tasks).to_string()).expect("saved");
+        hub.store.save_bot(&BotConfig { thread_of: Some("b1".into()), ..bot("thread-y", "Mika", "/tmp") }).expect("b");
+
+        // App thread `thread-e` (without `allThreads`) gets an error on ended local task `z`: title is redacted.
+        let err = say(&hub, "thread-e", "z", false).expect_err("ended");
+        assert!(!err.to_string().contains("Private salary fix"), "redacted in check_target: {err}");
+        assert!(err.to_string().contains("thread z"), "{err}");
+
+        // Target `y` waits on `a`: `thread-e` asking `y` with `reply: true` gets `target_waits` with redacted title.
+        say(&hub, "thread-y", "a", true).expect("y waits on a");
+        // Even after granting `allThreads` to app `c`, other apps' titles stay redacted in `open_wait`.
+        let clients = json!([{
+            "id": "c", "label": "App", "scopes": ["threads", "allThreads"], "bots": ["*"],
+            "plainThreads": true, "createdAt": 0, "expiresAt": i64::MAX, "tokenHash": "h",
+        }]);
+        hub.store.kv_set("mcp.clients", &clients.to_string()).expect("saved");
+        let err = say(&hub, "thread-e", "y", true).expect_err("target waits");
+        assert!(!err.to_string().contains("Secret roadmap"), "redacted in open_wait: {err}");
+        assert!(err.to_string().contains("thread y"), "{err}");
+
+        // Cross-app delivery redacts the sender's title in `fromThread.title` too.
+        say(&hub, "thread-e", "y", false).expect("delivered");
+        let got = hub.store.history("thread-y", i64::MAX, 10).expect("read");
+        let data = &got.iter().find(|e| from_thread(&e.data)).expect("posted").data;
+        assert_ne!(data[FROM]["title"], "Editor", "sender title redacted across apps: {data}");
     }
 }

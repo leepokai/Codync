@@ -710,7 +710,7 @@ mod tests {
 
     #[test]
     fn busy_run_keeps_one_pending_wake_and_interval_cadence() {
-        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let store = Store::open(Path::new(":memory:")).unwrap();
         let routines = Routines::default();
         let routine = super::super::tests::routine();
         routines
@@ -732,7 +732,7 @@ mod tests {
 
     #[test]
     fn a_queued_delivery_doesnt_take_the_scheduled_wake() {
-        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let store = Store::open(Path::new(":memory:")).unwrap();
         let routines = Routines::default();
         let routine = super::super::tests::routine();
         routines
@@ -753,7 +753,7 @@ mod tests {
 
     #[test]
     fn one_time_wake_is_not_lost_while_previous_run_is_running() {
-        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let store = Store::open(Path::new(":memory:")).unwrap();
         let routines = Routines::default();
         let mut routine = super::super::tests::routine();
         routine.triggers = vec![super::super::Trigger::Once { at: 60_000 }];
@@ -776,7 +776,7 @@ mod tests {
 
     #[test]
     fn a_retry_waits_for_its_time_unless_a_scheduled_fire_comes_first() {
-        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let store = Store::open(Path::new(":memory:")).unwrap();
         let routines = Routines::default();
         let routine = super::super::tests::routine();
         routines

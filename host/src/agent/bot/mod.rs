@@ -878,6 +878,7 @@ for line in sys.stdin:
             reports: Vec::new(),
             prompt_call: None,
             seg: Seg::None,
+            streamed: crate::routines::Streamed::default(),
             tools: std::collections::HashMap::new(),
             detached_before: None,
             agent_turn: None,

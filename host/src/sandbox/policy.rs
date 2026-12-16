@@ -371,8 +371,8 @@ mod tests {
         let policy = build(Profile::AppThread, &cfg, &[], None);
         assert!(policy.writable.contains(&worktree), "its folder");
         assert!(policy.writable.contains(&common), "where its commits go");
-        assert!(policy.locked.contains(&worktree.join(".claude")));
-        assert!(policy.locked.contains(&worktree.join(".git")), "its `.git` file names where its commits go");
+        assert!(locks(&policy, &worktree.join(".claude")));
+        assert!(locks(&policy, &worktree.join(".git")), "its `.git` file names where its commits go");
         assert!(policy.locked.contains(&common.join("hooks")) && policy.locked.contains(&common.join("config")));
         assert!(policy.locked.contains(&common.join("modules")), "a submodule's own hooks");
         // Where the kernel can't keep them read only (Landlock, Windows), the project's locks are copied before the
@@ -403,6 +403,12 @@ mod tests {
         policy
     }
 
+    /// Whether `policy` locks `path`, both resolved: git names a folder in its own form (Windows: the long name,
+    /// with `/`), not always the one the test made it by.
+    fn locks(policy: &Policy, path: &Path) -> bool {
+        policy.locked.iter().any(|locked| real(locked) == real(path))
+    }
+
     #[test]
     fn the_hooks_folder_and_config_files_a_repositorys_config_names_are_locked() {
         let root = scratch("hooks-path");
@@ -415,17 +421,17 @@ mod tests {
         git(&repo, &["config", "includeIf.onbranch:never.path", "../later.cfg"]);
         git(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
         let policy = app_thread(&repo);
-        assert!(policy.locked.contains(&repo.join(".githooks")), "named, not made yet: {:?}", policy.locked);
-        assert!(policy.locked.contains(&repo.join(".git/shared.cfg")), "an include, beside the file naming it");
-        assert!(policy.locked.contains(&repo.join("later.cfg")), "an include that doesn't apply yet");
-        assert!(policy.locked.contains(&repo.join(".git/config.worktree")));
+        assert!(locks(&policy, &repo.join(".githooks")), "named, not made yet: {:?}", policy.locked);
+        assert!(locks(&policy, &repo.join(".git/shared.cfg")), "an include, beside the file naming it");
+        assert!(locks(&policy, &repo.join("later.cfg")), "an include that doesn't apply yet");
+        assert!(locks(&policy, &repo.join(".git/config.worktree")));
 
         // A linked worktree: its own config, and a relative hooks folder in its own checkout.
         git(&repo, &["worktree", "add", "-q", "../wt"]);
         let worktree = root.join("wt");
         let policy = app_thread(&worktree);
-        assert!(policy.locked.contains(&worktree.join(".githooks")));
-        assert!(policy.locked.contains(&repo.join(".git/worktrees/wt/config.worktree")));
+        assert!(locks(&policy, &worktree.join(".githooks")));
+        assert!(locks(&policy, &repo.join(".git/worktrees/wt/config.worktree")));
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -435,10 +441,8 @@ mod tests {
         git(&root, &["init", "-q"]);
         git(&root, &["config", "core.hooksPath", "."]);
         let policy = app_thread(&root);
-        assert!(
-            policy.locked.contains(&root.join("pre-commit")) && policy.locked.contains(&root.join("post-checkout"))
-        );
-        assert!(!policy.locked.contains(&root), "the project stays writable");
+        assert!(locks(&policy, &root.join("pre-commit")) && locks(&policy, &root.join("post-checkout")));
+        assert!(!locks(&policy, &root), "the project stays writable");
         std::fs::remove_dir_all(&root).unwrap();
     }
 

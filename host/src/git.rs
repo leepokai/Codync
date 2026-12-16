@@ -9,9 +9,14 @@ use std::time::{Duration, Instant};
 
 /// git, where running it can't open macOS's "install the command line tools" prompt.
 pub async fn program() -> Option<PathBuf> {
+    tokio::task::spawn_blocking(blocking_program).await.ok().flatten()
+}
+
+/// [`program`], on a thread that may block.
+pub fn blocking_program() -> Option<PathBuf> {
     let git = codync_agent::backends::which("git")?;
     if cfg!(target_os = "macos") && git == Path::new("/usr/bin/git") {
-        let tools = tokio::process::Command::new("/usr/bin/xcode-select").arg("-p").output().await.ok()?;
+        let tools = std::process::Command::new("/usr/bin/xcode-select").arg("-p").output().ok()?;
         if !tools.status.success() {
             return None;
         }

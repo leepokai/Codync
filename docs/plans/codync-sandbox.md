@@ -166,8 +166,10 @@ policy:
   folder, `~/` under the home, from any config file; locked whether or not it exists yet; one that holds a writable
   folder, such as `core.hooksPath = .`, gets each of git's hooks locked instead), every config file git reads, every
   file an `include.path` or `includeIf.*.path` names (whether or not it applies yet), and the worktree's
-  `config.worktree`. A config git can't read stops the start (`sandbox_start_failed`, `failure: git_config`), and an
-  outside app's thread then runs at Ask;
+  `config.worktree`. A config git can't read stops the start (`sandbox_start_failed`, `failure: git_config`); where
+  git isn't installed (on macOS, `/usr/bin/git` without the command line tools) nothing more is locked. git runs
+  once per agent start, off the host's async workers (`sandbox::ready`), not in the check that picks an outside
+  app's thread's profile;
 - shell rc files are **hidden, not only locked** (`policy::SHELL_RC`: `.zshrc`, `.zprofile`, `.zshenv`, `.zlogin`,
   `.bashrc`, `.bash_profile`, `.bash_login`, `.profile`, `.config/fish`, `.config/zsh`, PowerShell's `profile.ps1`
   files; zsh's also under `ZDOTDIR` when the host's environment has it, PowerShell's also under the real Documents

@@ -78,7 +78,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
     }
     let (mut env, grants) = crate::agent::auth::launch_env(&hub.store, &cfg.backend, login)?;
     let ready = match profile.filter(|p| *p != Profile::Off) {
-        Some(profile) => Some(crate::sandbox::ready(hub, profile, cfg, &mut env, None)?),
+        Some(profile) => Some(crate::sandbox::ready(hub, profile, cfg, &mut env, None).await?),
         None => None,
     };
     let policy = ready.as_ref().map(|r| &r.policy);

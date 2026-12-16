@@ -49,8 +49,12 @@ pub(crate) struct Named {
 }
 
 /// What git's config names for the repository `dir` is in (or, outside one, the user's and the system's config).
-/// Nothing when git isn't installed. An error when git can't read the config: the caller can't know what to lock.
+/// Nothing when git isn't installed (on macOS, `/usr/bin/git` without the command line tools: it would only offer to
+/// install them). An error when git can't read the config: the caller can't know what to lock.
 pub(crate) fn named(dir: &Path) -> Result<Named> {
+    if crate::git::blocking_program().is_none() {
+        return Ok(Named::default());
+    }
     let listed = match crate::git::blocking_reader(dir).args(["config", "--list", "--show-origin", "-z"]).output() {
         Ok(out) if out.status.success() => out.stdout,
         Ok(out) => bail!("git couldn't read the config: {}", String::from_utf8_lossy(&out.stderr).trim()),

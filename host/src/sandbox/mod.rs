@@ -82,8 +82,7 @@ impl Profile {
 fn locks_copied(cfg: &BotConfig) -> bool {
     // ponytail: copies them on each check (16 MiB at most, nothing on macOS or under bubblewrap); a size-only walk if
     // that ever shows.
-    let mut policy = build(Profile::AppThread, cfg, &[], None);
-    policy::lock_git(&mut policy, Path::new(&cfg.cwd)).is_ok() && codync_sandbox::snapshot_locked(&policy).is_ok()
+    codync_sandbox::snapshot_locked(&build(Profile::AppThread, cfg, &[], None)).is_ok()
 }
 
 /// The git config of the agent's folder couldn't be read, so what it names (a hooks folder) can't be locked: the
@@ -107,18 +106,31 @@ pub(crate) struct Ready {
 }
 
 /// Readies a sandboxed start of `cfg`'s agent under `profile` (not [`Profile::Off`]): [`prepare`], then a snapshot of
-/// what it locks. A failure is reported (`sandbox_start_failed`) and the agent doesn't start.
-pub(crate) fn ready(
+/// what it locks, off the async workers (it runs git and copies files). A failure is reported
+/// (`sandbox_start_failed`) and the agent doesn't start.
+pub(crate) async fn ready(
     hub: &Hub,
     profile: Profile,
     cfg: &BotConfig,
     env: &mut Vec<(String, String)>,
     original: Option<&Path>,
 ) -> Result<Ready> {
-    let ready = prepare(profile, cfg, env, original).and_then(|policy| {
-        let locks = codync_sandbox::snapshot_locked(&policy).map_err(anyhow::Error::from)?;
-        Ok(Ready { policy, locks: Arc::new(locks) })
-    });
+    let (cfg, mut given, original) = (cfg.clone(), std::mem::take(env), original.map(Path::to_path_buf));
+    let readied = tokio::task::spawn_blocking(move || {
+        let ready = prepare(profile, &cfg, &mut given, original.as_deref()).and_then(|policy| {
+            let locks = codync_sandbox::snapshot_locked(&policy).map_err(anyhow::Error::from)?;
+            Ok(Ready { policy, locks: Arc::new(locks) })
+        });
+        (ready, given)
+    })
+    .await;
+    let ready = match readied {
+        Ok((ready, given)) => {
+            *env = given;
+            ready
+        }
+        Err(e) => Err(anyhow::Error::from(e).context("readying the sandbox")),
+    };
     ready.inspect_err(|e| crate::analytics::sandbox_failed(hub, profile, e))
 }
 

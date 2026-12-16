@@ -10,7 +10,7 @@ use crate::project_config::{Category, ITEMS};
 use std::path::{Component, Path, PathBuf};
 
 /// The skills folders under the user's home, per agent (the ids in [`crate::backends`]).
-const USER_DIRS: &[(&str, &str)] = &[("claude", ".claude/skills"), ("codex", ".codex/skills")];
+const USER_DIRS: &[(&str, &str)] = &[("claude", ".claude/skills"), ("codex", ".codex/skills"), ("dsh", ".dsh/skills")];
 
 /// The Agent Skills convention's folder, in a project and under the user's home.
 const SHARED_DIR: &str = ".agents/skills";
@@ -323,6 +323,46 @@ mod tests {
         .unwrap();
         assert_eq!(find("codex", &project, &home, "tools:lint"), Some(bundled.join("1.10.0/skills/lint/SKILL.md")));
         assert_eq!(find("custom", &project, &home, "eli5:eli5"), None, "an agent without plugins Codync knows");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn dsh_skills_follow_project_then_user_precedence_with_dsh_before_shared() {
+        let root = std::env::temp_dir().join(format!("codync-skill-files-dsh-{}", uuid::Uuid::new_v4()));
+        let (project, home) = (root.join("project"), root.join("home"));
+        for dir in [
+            project.join(".dsh/skills/all-four"),
+            project.join(".agents/skills/all-four"),
+            home.join(".dsh/skills/all-four"),
+            home.join(".agents/skills/all-four"),
+            project.join(".agents/skills/proj-shared"),
+            home.join(".dsh/skills/proj-shared"),
+            home.join(".dsh/skills/user-both"),
+            home.join(".agents/skills/user-both"),
+            home.join(".dsh/skills/dsh-only"),
+            home.join(".agents/skills/shared-only"),
+            home.join(".claude/skills/claude-only"),
+        ] {
+            skill(&dir);
+        }
+        assert_eq!(
+            find("dsh", &project, &home, "all-four"),
+            Some(project.join(".dsh/skills/all-four/SKILL.md")),
+            "project .dsh/skills comes first"
+        );
+        assert_eq!(
+            find("dsh", &project, &home, "proj-shared"),
+            Some(project.join(".agents/skills/proj-shared/SKILL.md")),
+            "project .agents/skills beats user .dsh/skills"
+        );
+        assert_eq!(
+            find("dsh", &project, &home, "user-both"),
+            Some(home.join(".dsh/skills/user-both/SKILL.md")),
+            "user .dsh/skills beats user .agents/skills"
+        );
+        assert_eq!(find("dsh", &project, &home, "dsh-only"), Some(home.join(".dsh/skills/dsh-only/SKILL.md")));
+        assert_eq!(find("dsh", &project, &home, "shared-only"), Some(home.join(".agents/skills/shared-only/SKILL.md")));
+        assert_eq!(find("dsh", &project, &home, "claude-only"), None);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

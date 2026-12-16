@@ -87,6 +87,7 @@ pub const ITEMS: &[Item] = &[
     item(".cursor/mcp.json", "cursor", Kind::File, Category::Mcp),
     item(".cursor/rules", "cursor", Kind::Entries, Category::Rules),
     item("opencode.json", "opencode", Kind::File, Category::Settings),
+    item(".dsh/skills", "dsh", Kind::Entries, Category::Skills),
 ];
 
 /// The item at `path`.
@@ -189,6 +190,25 @@ mod tests {
             ]
         );
         assert_eq!(find(&project.join("missing")), [] as [Found; 0]);
+        std::fs::remove_dir_all(project).expect("cleanup");
+    }
+
+    #[test]
+    fn finds_dsh_project_skills_as_entries() {
+        let project = std::env::temp_dir().join(format!("codync-agent-project-dsh-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(project.join(".dsh/skills/triage")).expect("skills");
+        std::fs::create_dir_all(project.join(".dsh/skills/review")).expect("skills");
+        std::fs::write(project.join(".dsh/skills/.DS_Store"), "x").expect("hidden");
+        let found = find(&project);
+        let summary: Vec<(&str, &str, &str, Kind, Category)> =
+            found.iter().map(|f| (f.path.as_str(), f.name(), f.item.agent, f.item.kind, f.item.category)).collect();
+        assert_eq!(
+            summary,
+            [
+                (".dsh/skills/review", "review", "dsh", Kind::Entries, Category::Skills),
+                (".dsh/skills/triage", "triage", "dsh", Kind::Entries, Category::Skills),
+            ]
+        );
         std::fs::remove_dir_all(project).expect("cleanup");
     }
 }

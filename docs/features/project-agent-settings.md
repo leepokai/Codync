@@ -25,6 +25,7 @@ the ones that are its own (a Claude Code bot that falls back to Codex finds Code
 | Gemini CLI | `GEMINI.md`, `.gemini/settings.json` | links |
 | Cursor | `.cursor/mcp.json`, `.cursor/rules/*` | links |
 | OpenCode | `opencode.json` | link |
+| DeepSeek Harness | `.dsh/skills/*` | one link per entry |
 
 - **Links** are symlinks (on Windows, file and folder symlinks: they need Developer Mode or the right to make them; a
   link that can't be made is left out, counted (`project_settings_link_failed`) and recorded, and settings show it as

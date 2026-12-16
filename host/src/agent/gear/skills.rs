@@ -1,6 +1,6 @@
 //! Skill folders an agent keeps in the user's home. A symlink to a folder is followed;
-//! `MAX_DEPTH` stops a loop. Claude reads `~/.claude/skills` only. Codex and Cursor also
-//! read `~/.agents/skills`. Copilot keeps its own `~/.copilot/skills`.
+//! `MAX_DEPTH` stops a loop. Claude reads `~/.claude/skills` only. Codex, Cursor and
+//! `DeepSeek` Harness also read `~/.agents/skills`. Copilot keeps its own `~/.copilot/skills`.
 
 use std::path::Path;
 
@@ -34,6 +34,9 @@ fn roots(backend: &str) -> &'static [&'static str] {
         "claude" => &[".claude/skills"],
         "copilot" => &[".copilot/skills"],
         "codex" => &[".codex/skills", ".agents/skills"],
+        // `.dsh/skills` comes after `.agents/skills` because `super::dedupe` keeps the later entry,
+        // matching `dsh`'s own precedence where `~/.dsh/skills` overrides `~/.agents/skills`.
+        "dsh" => &[".agents/skills", ".dsh/skills"],
         "grok" => &[".grok/skills", ".agents/skills"],
         "codebuddy" | "workbuddy" => &[".codebuddy/skills", ".claude/skills", ".agents/skills"],
         "gemini" | "antigravity" => &[".gemini/skills", ".agents/skills"],
@@ -143,6 +146,39 @@ mod tests {
         let skills = list("claude", &home);
         assert_eq!(skills.len(), 1);
         assert_eq!(skills[0].name, "notes");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn dsh_reads_its_own_and_shared_skills_with_dsh_taking_precedence() {
+        let root = scratch();
+        let home = root.join("home");
+        std::fs::create_dir_all(home.join(".dsh/skills/dsh-only")).expect("dsh-only");
+        std::fs::create_dir_all(home.join(".dsh/skills/shared")).expect("dsh shared");
+        std::fs::create_dir_all(home.join(".agents/skills/shared")).expect("agents shared");
+        std::fs::create_dir_all(home.join(".agents/skills/agents-only")).expect("agents-only");
+        std::fs::create_dir_all(home.join(".claude/skills/other")).expect("claude");
+        std::fs::write(home.join(".dsh/skills/dsh-only/SKILL.md"), "---\nname: dsh-only\ndescription: From dsh\n---\n")
+            .expect("dsh-only");
+        std::fs::write(home.join(".dsh/skills/shared/SKILL.md"), "---\nname: shared\ndescription: DSH override\n---\n")
+            .expect("dsh shared");
+        std::fs::write(
+            home.join(".agents/skills/shared/SKILL.md"),
+            "---\nname: shared\ndescription: Shared fallback\n---\n",
+        )
+        .expect("agents shared");
+        std::fs::write(
+            home.join(".agents/skills/agents-only/SKILL.md"),
+            "---\nname: agents-only\ndescription: From agents\n---\n",
+        )
+        .expect("agents-only");
+        std::fs::write(home.join(".claude/skills/other/SKILL.md"), "---\nname: other\ndescription: No\n---\n")
+            .expect("other");
+
+        let skills = list("dsh", &home);
+        let mut pairs: Vec<(&str, &str)> = skills.iter().map(|s| (s.name.as_str(), s.description.as_str())).collect();
+        pairs.sort_unstable();
+        assert_eq!(pairs, [("agents-only", "From agents"), ("dsh-only", "From dsh"), ("shared", "DSH override")]);
         let _ = std::fs::remove_dir_all(root);
     }
 }

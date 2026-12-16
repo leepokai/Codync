@@ -756,6 +756,54 @@ func aReplacementComposerSendsIndependentlyOfTheOriginalThreadsUncertainEdit(rel
     #expect(await editWrites(fake) == ["uploadToExpectedThread", "sendToExpectedThread", "send"])
 }
 
+@MainActor @Test(arguments: [false, true], [false, true])
+func reopeningBeforeTheFirstEditReplyRecoversItsNonceFromHistory(newerText: Bool, newerFiles: Bool) async throws {
+    let fixture = EditFixture()
+    defer { fixture.erase() }
+    let first = FakeRemote(.ready(.direct))
+    let store = try await fixture.open(first)
+    defer { if !store.retired { store.retire() } }
+    try await fixture.recall(in: store, on: first)
+    await first.holdNextThreadSend()
+    #expect(!store.sendComposerDraft(to: thread.botId, draft: thread.draftKey, thread: thread))
+    try #require(await until { await first.hasHeldThreadSend })
+    let nonce = try #require(await first.bodies["sendToExpectedThread"]?["clientNonce"])
+    defer { Task { await first.answerThreadSend(#"{"entry":\#(editReceipt(nonce, status: "queued"))}"#) } }
+    let nextFile = OutgoingFile(name: "next.txt", data: Data([9]))
+    if newerText { store.setComposerDraft("Newer typing", for: thread.draftKey) }
+    if newerFiles {
+        store.removeComposerFile(fixture.file.id, for: thread.draftKey)
+        store.addComposerFiles([nextFile], for: thread.draftKey)
+        let copy = fixture.storage.draftFilesFolder(fixture.computer.id).appending(path: nextFile.id.uuidString)
+        try #require(await until { FileManager.default.fileExists(atPath: copy.path()) })
+    }
+    #expect(store.localThreadSend(nonce, thread: thread.threadId)?.data.status == "sending")
+    store.retire()
+
+    let fake = FakeRemote(.ready(.direct))
+    let reopened = try await fixture.open(fake, rev: 11)
+    defer { reopened.retire() }
+    let kept = try #require(reopened.localThreadSend(nonce, thread: thread.threadId))
+    #expect(kept.data.status == "failed")
+    #expect(reopened.recalledThreadSends[nonce]?.thread == thread)
+    #expect(reopened.recalledThreadSends[nonce]?.recalls.first?.hostId == "h1")
+    #expect(reopened.outgoingFiles[nonce]?.map(\.name) == ["host.txt", "local.txt"])
+    #expect(reopened.outgoingFiles[nonce]?.last?.data == fixture.file.data)
+
+    await fake.setThreadEntries(#"{"entries":[\#(editReceipt(nonce, status: "queued"))]}"#)
+    let rows = try await reopened.fetchThreadEntries(thread.botId, thread: thread.threadId)
+    #expect(reopened.visibleThreadEntries(in: thread.threadId, fetched: rows).map(\.id) == ["edited-entry"])
+    #expect(reopened.localThreadSend(nonce, thread: thread.threadId) == nil)
+    #expect(!reopened.threadDraftBusy(thread))
+    #expect(await editWrites(fake).isEmpty)
+    #expect(reopened.composerDraft(for: thread.draftKey) == (newerText ? "Newer typing" : newerFiles ? edited : ""))
+    let files = reopened.composerFiles(for: thread.draftKey)
+    let expectedFiles = newerFiles ? ["host.txt", "next.txt"] : newerText ? ["host.txt", "local.txt"] : []
+    #expect(files.map(\.name) == expectedFiles)
+    if newerFiles { #expect(files.last?.data == nextFile.data) }
+    #expect(fixture.storage.threadEditRetries[fixture.computer.id]?.isEmpty != false)
+}
+
 private enum SavedEditReceipt: String, CaseIterable, Sendable {
     case legacy, queued, sent, completed, failed, cancelled, pending, newerFailure
     case anotherNonce, anotherThread, anotherBot, anotherHost, removed, staleStream

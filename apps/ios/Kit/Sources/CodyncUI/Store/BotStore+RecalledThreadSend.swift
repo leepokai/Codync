@@ -79,21 +79,18 @@ extension BotStore {
         storage.threadEditRetries[computer.id, default: [:]][attempt.outboxKey] = attempt.retry
     }
 
-    private func keepRecalledOutbox(_ destination: String, from key: String, recalls: [ThreadDraftRecall]) {
-        composerDrafts[destination] = composerDrafts[key]
+    private func saveRecalledOutbox(_ attempt: RecalledThreadSend) {
+        let key = attempt.outboxKey
+        composerDrafts[key] = composerDrafts[attempt.thread.draftKey]
         persistComposerDrafts()
-        copyComposerFiles(from: key, to: destination)
-        composerDraftRecalls[destination] = recalls
+        copyComposerFiles(from: attempt.thread.draftKey, to: key)
+        storage.threadEditRetries[computer.id, default: [:]][key] = attempt.retry
+        composerDraftRecalls[key] = attempt.recalls
         storage.composerDraftRecalls[computer.id] = composerDraftRecalls
-        clearComposerDraft(key)
     }
 
     private func preserveRecalledComposer(_ attempt: RecalledThreadSend, nonce: String) {
-        let key = attempt.thread.draftKey
-        guard let snapshot = attempt.snapshot, matchesDraftSnapshot(snapshot, recalls: attempt.recalls, key: key) else { return }
-        keepRecalledOutbox(attempt.outboxKey, from: key, recalls: attempt.recalls)
-        recalledThreadSends[nonce]?.snapshot = nil
-        if let held = recalledThreadSends[nonce] { persistRetry(held) }
+        if releaseRecalledComposer(attempt) { recalledThreadSends[nonce]?.snapshot = nil }
     }
 
     func hasHeldEdit(forDraftKey key: String) -> Bool {
@@ -218,11 +215,21 @@ extension BotStore {
                 let ids = try await uploadEditedFiles(nonce, thread: thread, link: link) {
                     try self.requireCurrentDraft(draft, thread: thread)
                 }
+                do {
+                    if let files = outgoingFiles[nonce], files.contains(where: { !$0.uploaded }) {
+                        try await saveOutboxFiles(files)
+                    }
+                } catch {
+                    throw RecalledDraftBlock.uploadFailed
+                }
                 try requireCurrentDraft(draft, thread: thread)
                 guard holdsThreadSend(local) else { return }
-                recalledThreadSends[nonce] = RecalledThreadSend(thread: thread, recalls: draft.recalls, outboxKey: outboxPrefix + nonce,
-                                                               retry: SavedThreadEditRetry(nonce: nonce), snapshot: draft.snapshot,
-                                                               checkedOn: link.draftStamp, sentOn: link.draftStamp)
+                var retry = SavedThreadEditRetry(nonce: nonce)
+                retry.shadowsComposer = true
+                let attempt = RecalledThreadSend(thread: thread, recalls: draft.recalls, outboxKey: outboxPrefix + nonce,
+                                                 retry: retry, snapshot: draft.snapshot, checkedOn: link.draftStamp, sentOn: link.draftStamp)
+                saveRecalledOutbox(attempt)
+                recalledThreadSends[nonce] = attempt
                 try await writeEditedMessage(local, thread: thread, nonce: nonce, attachments: ids, link: link)
             } catch {
                 guard holdsThreadSend(local) else { return }
@@ -231,7 +238,7 @@ extension BotStore {
                     if transferred {
                         markEditedSendFailed(local, nonce: nonce)
                     } else {
-                        recalledThreadSends[nonce] = nil
+                        if let attempt = recalledThreadSends.removeValue(forKey: nonce) { clearRecalledOutbox(attempt) }
                         discard(local, in: thread)
                     }
                     if !transferred || isCurrentDraftTarget(thread) { blockRecalledDraft(reason) }
@@ -304,15 +311,10 @@ extension BotStore {
         if confirmAcceptedEditEvent(local, nonce: nonce, stamp: link.draftStamp) { return }
         let rows = try await editedRetryRows(recalledThreadSends[nonce] ?? attempt, link: link, requireCurrent: requireCurrent)
         if recoverEditedReceipt(rows, local: local, attempt: attempt, on: link.draftStamp) { return }
-        if let current = recalledThreadSends[nonce], retryRowId(rows, attempt: current) != nil,
-           composerDraftRecalls[current.outboxKey] == nil, let files = outgoingFiles[nonce], !files.isEmpty {
-            try await saveOutboxFiles(files)
-            guard await stillHasThreadWriteGeneration(link) else { throw RecalledDraftBlock.unconfirmed }
-        }
         try requireCurrent()
         try Task.checkCancellation()
         if confirmAcceptedEditEvent(local, nonce: nonce, stamp: link.draftStamp) { return }
-        let rotation = prepareEditedRetry(local, rows: rows, nonce: nonce)
+        let rotation = prepareEditedRetry(rows, nonce: nonce)
         let sending = rotation.map { replaceThreadNonce(local, with: $0.freshNonce) } ?? local
         let sendingNonce = rotation?.freshNonce ?? nonce
         recalledThreadSends[sendingNonce]?.state = .writing
@@ -355,23 +357,12 @@ extension BotStore {
         return rows
     }
 
-    private func prepareEditedRetry(_ local: Entry, rows: [Entry], nonce: String) -> EditedRetryRotation? {
+    private func prepareEditedRetry(_ rows: [Entry], nonce: String) -> EditedRetryRotation? {
         guard var previous = recalledThreadSends[nonce], let id = retryRowId(rows, attempt: previous) else { return nil }
-        let files = outgoingFiles[nonce] ?? []
         if let row = confirmedEditFailure(rows, attempt: previous) {
             previous.retry.failure = SavedThreadEditRetry.Failure(entryId: row.id, revision: row.rev)
         }
 
-        if composerDraftRecalls[previous.outboxKey] == nil {
-            let key = previous.thread.draftKey
-            previous.retry.shadowsComposer = previous.snapshot.map { matchesDraftSnapshot($0, recalls: previous.recalls, key: key) } == true
-            composerDrafts[previous.outboxKey] = previous.retry.shadowsComposer ? composerDrafts[key] : local.data.text
-            persistComposerDrafts()
-            setOutboxFiles(files, for: previous.outboxKey)
-            storage.threadEditRetries[computer.id, default: [:]][previous.outboxKey] = previous.retry
-            composerDraftRecalls[previous.outboxKey] = previous.recalls
-            storage.composerDraftRecalls[computer.id] = composerDraftRecalls
-        }
         let fresh = UUID().uuidString
         var rotated = previous
         rotated.retry.nonce = fresh

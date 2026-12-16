@@ -136,16 +136,15 @@ pub fn temp_folders() -> Vec<PathBuf> {
 /// Those of `paths` that are symlinks, each as the link itself: its folder resolved, its own name kept. None on
 /// Windows, where a link can't be put back ([`crate::Snapshot`] refuses one), so locking it would stop the start.
 fn links(paths: &[PathBuf]) -> Result<Vec<PathBuf>, crate::Error> {
-    let mut links = Vec::new();
     if cfg!(windows) {
-        return Ok(links);
+        return Ok(Vec::new());
     }
-    for path in paths.iter().filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())) {
-        if let (Some(above), Some(name)) = (path.parent(), path.file_name()) {
-            links.push(resolve(above)?.join(name));
-        }
-    }
-    Ok(links)
+    paths
+        .iter()
+        .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()))
+        .filter_map(|path| Some((path.parent()?, path.file_name()?)))
+        .map(|(above, name)| Ok(resolve(above)?.join(name)))
+        .collect()
 }
 
 /// `path` made absolute with symlinks resolved; the part that doesn't exist yet is appended unchanged.

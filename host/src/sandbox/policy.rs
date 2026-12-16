@@ -206,8 +206,8 @@ pub(crate) fn lock_git(policy: &mut Policy, cwd: &Path) -> Result<(), super::Git
     let mut locks = Vec::new();
     for hooks in named.hooks {
         if roots.iter().any(|root| root.starts_with(real(&hooks))) {
-            let names = super::git_config::HOOKS.iter().flat_map(|hook| hook_files(hook));
-            locks.extend(names.map(|name| hooks.join(name)));
+            locks
+                .extend(super::git_config::HOOKS.iter().flat_map(|hook| hook_files(hook)).map(|name| hooks.join(name)));
         } else {
             locks.push(hooks);
         }
@@ -235,12 +235,8 @@ pub(crate) fn named_by_git(cwd: &Path, paths: &[PathBuf]) -> usize {
 }
 
 /// The files git may run for `hook`: Git for Windows also runs `<hook>.exe`.
-fn hook_files(hook: &str) -> Vec<String> {
-    let mut files = vec![hook.to_owned()];
-    if cfg!(windows) {
-        files.push(format!("{hook}.exe"));
-    }
-    files
+fn hook_files(hook: &str) -> impl Iterator<Item = String> {
+    std::iter::once(hook.to_owned()).chain(cfg!(windows).then(|| format!("{hook}.exe")))
 }
 
 /// `path` with links resolved as far as it exists, the rest appended as named.

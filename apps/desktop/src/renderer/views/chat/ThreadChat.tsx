@@ -107,9 +107,9 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
     return () => controller.abort()
   }, [store, bot.id, task.id, task.status, historyStream])
   const [artifactId, setArtifactId] = useState<string | null>(null)
-  const threadDraftKey = `${bot.id}/thread/${task.id}`
+  const sidePanelKey = `${bot.id}/thread/${task.id}`
   const view = useRef<HTMLDivElement>(null)
-  const panel = useSidePanel(view, keepsPanel ? threadDraftKey : null)
+  const panel = useSidePanel(view, keepsPanel ? sidePanelKey : null)
   const { pane, change: changePanel } = panel
   const setPane = (next: Pane) => changePanel({ pane: next })
   // Its terminals end when the thread leaves the window, and their tabs with them; its other tabs stay for next time.
@@ -267,7 +267,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
           {artifactId ? null : (
             <>
               <BackgroundCapsule task={task} />
-              {!covered ? <MovedThreadEdits key={JSON.stringify([bot.id, task.id, threadId])} thread={thread} threadId={threadId} /> : null}
+              {!panel.covered ? <MovedThreadEdits key={JSON.stringify([bot.id, task.id, threadId])} thread={thread} threadId={threadId} /> : null}
               {task.talk ? (
                 <Composer
                   botId={bot.id}

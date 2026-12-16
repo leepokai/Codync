@@ -201,10 +201,16 @@ impl Routines {
                 r.report_pending = r.result.is_some() || failed;
                 r.archive_pending = r.result.is_some();
                 // A turn cut off by `watch` can account its last segments before `complete` saves the
-                // run; those segments aren't in `done.streamed`, so they merge rather than overwrite.
-                match (&mut r.streamed, &done.streamed) {
-                    (Some(kept), Some(late)) => kept.merge(late),
-                    (slot, incoming) => slot.clone_from(incoming),
+                // run; those segments aren't in `done.streamed`, so they merge chronologically (earlier
+                // turns first, the late segment last) rather than overwrite the late tail.
+                if let Some(incoming) = &done.streamed {
+                    if let Some(kept) = &mut r.streamed {
+                        let mut merged = incoming.clone();
+                        merged.merge(kept);
+                        *kept = merged;
+                    } else {
+                        r.streamed = Some(incoming.clone());
+                    }
                 }
                 if failed {
                     withdrawn = retry::after_failure(s, i, safe, now);
@@ -444,7 +450,7 @@ pub fn start(hub: &Arc<Hub>) {
                 break;
             }
             hub.update_keep_awake();
-            if let Err(error) = tick(&hub).await {
+            if let Err(error) = tick(&hub) {
                 tracing::error!(error = format!("{error:#}"), "routine scheduler failed");
             }
         }
@@ -452,7 +458,7 @@ pub fn start(hub: &Arc<Hub>) {
     *hub.routines.scheduler.locked() = Some(task);
 }
 
-async fn tick(hub: &Arc<Hub>) -> Result<()> {
+fn tick(hub: &Arc<Hub>) -> Result<()> {
     if let Err(error) = hub.routines.publish(hub) {
         tracing::error!(error = format!("{error:#}"), "routine result publication will retry");
     }
@@ -583,7 +589,7 @@ mod tests {
             })
             .unwrap();
         let id = hub.routines.state.locked().runs[0].id.clone();
-        let mut streamed = crate::routines::Streamed::default();
+        let mut streamed = Streamed::default();
         streamed.account("GO: warmup clean");
         hub.routines
             .complete(
@@ -679,15 +685,19 @@ mod tests {
 
         // A stuck disk holds the single-flight guard for the whole tick.
         let stuck = Arc::clone(&hub.routines.archiving.pass).try_lock_owned().expect("no pass running");
-        tick(&hub).await.unwrap();
+        tick(&hub).unwrap();
 
-        let state = hub.routines.state.locked();
-        assert_eq!(state.routines[0].next_runs[0], Some(now + 59_999), "the due schedule fired");
-        let run = state.runs.iter().find(|r| r.id == finished_id).expect("run kept");
-        assert!(!run.report_pending, "chat publication didn't wait for the archive");
-        assert!(run.archive_pending, "the stuck pass hasn't archived it yet");
-        assert!(state.runs.iter().any(|r| r.boxed && r.status == Status::Pending), "the due run is in the bot's box");
-        drop(state);
+        {
+            let state = hub.routines.state.locked();
+            assert_eq!(state.routines[0].next_runs[0], Some(now + 59_999), "the due schedule fired");
+            let run = state.runs.iter().find(|r| r.id == finished_id).expect("run kept");
+            assert!(!run.report_pending, "chat publication didn't wait for the archive");
+            assert!(run.archive_pending, "the stuck pass hasn't archived it yet");
+            assert!(
+                state.runs.iter().any(|r| r.boxed && r.status == Status::Pending),
+                "the due run is in the bot's box"
+            );
+        }
         assert!(matches!(rx.try_recv(), Ok(crate::agent::bot::Cmd::FollowUp(id)) if id == "fu-due"));
 
         drop(stuck);
@@ -784,7 +794,7 @@ mod tests {
             })
             .unwrap();
         let id = hub.routines.state.locked().runs[0].id.clone();
-        let mut streamed = crate::routines::Streamed::default();
+        let mut streamed = Streamed::default();
         streamed.account("Lanzo la generación en segundo plano y, mientras tanto, actualizo el estado.");
         hub.routines
             .complete(
@@ -804,6 +814,46 @@ mod tests {
         assert_eq!(streamed.segments, 1);
         assert!(streamed.chars > 0);
         assert!(!dir.join(format!("{id}.md")).exists(), "the fingerprint carries the trace");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_late_streamed_segment_survives_completion_with_or_without_prior_turns() {
+        for prior_turns in [false, true] {
+            let hub = test_hub("late-streamed");
+            let routine = super::super::tests::routine();
+            hub.routines
+                .change(&hub.store, |s| {
+                    let mut run = new_run(&routine, Value::Null, None);
+                    run.status = Status::Running;
+                    s.routines.push(routine);
+                    s.runs.push(run);
+                    Ok(())
+                })
+                .unwrap();
+            let id = hub.routines.state.locked().runs[0].id.clone();
+            let mut late = Streamed::default();
+            late.account("the last segment before the timeout");
+            hub.routines.account_streamed(&hub.store, &id, &late).unwrap();
+            let previous = prior_turns.then(|| {
+                let mut streamed = Streamed::default();
+                streamed.account("an earlier turn");
+                streamed.account("a second segment");
+                streamed
+            });
+            hub.routines
+                .complete(
+                    &hub,
+                    &id,
+                    &Completion { status: Status::Failed, detail: None, text: None, streamed: previous.clone() },
+                    &Ran { timed_out: true, thread: None },
+                )
+                .unwrap();
+            let state = hub.routines.state.locked();
+            let got = state.runs[0].streamed.as_ref().expect("fingerprint kept");
+            assert_eq!(got.segments, late.segments + previous.as_ref().map_or(0, |p| p.segments));
+            assert_eq!(got.chars, late.chars + previous.as_ref().map_or(0, |p| p.chars));
+            assert_eq!(got.tail, late.tail, "the late segment's checksum wins, not the earlier turns'");
+        }
     }
 
     #[test]

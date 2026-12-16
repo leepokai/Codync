@@ -380,6 +380,9 @@ sandbox could stop the write:
 
 ### 3. Bot Sandbox switch (next)
 
+Planned in full in [sandbox for outside sources](external-sandbox.md) (2026-12-15): the switch is on by default and
+gates outside sources, which run sandboxed whatever their level; that page supersedes the default below.
+
 `BotConfig.sandbox` (`{enabled, writable}`; default off); `hello` carries the probe (`sandbox: {support, reason}`).
 Bot settings on iOS, Android, desktop and the terminal get a Sandbox section: the switch, the writable folders (the
 bot's project and its own folder, listed and not removable; more can be added), one line "Limits which files the

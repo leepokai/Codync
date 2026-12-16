@@ -342,9 +342,10 @@ Feature use only, never content:
 ## Stages
 
 0. **Sandbox for app threads**: built (#1036).
-1. **Levels on messages** (host): stamp levels, the turn's ceiling from them, the queue and steering rules, the
-   restart mark, levels on reports and answers; `StartedBy` tells sessions apart. Then `above` and `one_way` give way
-   to `min`.
+1. **Levels on messages** (host): **built.** Stamp levels, the turn's ceiling from them, the queue and steering rules,
+   the restart mark, levels on reports and answers; `StartedBy` tells sessions apart; `above` and `one_way` give way to
+   `min`; `thread_send` delivered under `min`; held permission cards drop `allow_always`; `work_status` scopes and
+   title redaction; overlap notice notifies the later-started thread.
 2. **This computer's threads ask**: `ask_chat` from the user's threads, `answer_thread` to them, `message_bot` from every
    thread with `thread_reply`, one conversation per pair with each request naming its thread, the prompt rule.
 3. **Apps**: X's messages delivered under `min` (`thread_send`, `tell_thread`), X's `ask_chat`, X's thread's

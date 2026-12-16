@@ -105,7 +105,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Bot messaging limits](plans/bot-messaging-limits.md) (what the `message_bot` slots, hops and usage guard each protect against; slots bound only requests waiting to start, built; the rest proposed)
 - [Roster sections](plans/roster-sections.md) (user-made sections in the bot roster)
 - [Cloud assistants on the Network](plans/cloud-assistant-addresses.md) (addresses and mailboxes; A to C built, D waits) and [requests from other computers: what's left](plans/network-request-trust.md)
-- [Trust domains](plans/trust-domains.md) (no level checks on this computer; checks only between it and outside apps, sessions and computers, and between apps; planned)
+- [Trust domains](plans/trust-domains.md) (no checks on this computer; a message from an outside app is handled in a turn held to the lower of its level and the recipient's mode; app-to-app rules; planned)
 - [Sandbox for outside sources](plans/external-sandbox.md) (outside apps, sessions, assistants and computers run sandboxed whatever their level; planned)
 - [Require sign-in](plans/require-sign-in.md) (built; [optional sign-in](plans/optional-sign-in.md) changed it)
 - [Optional sign-in](plans/optional-sign-in.md) (signed-out phones, computers in no account, the relay only within an account; built, the rollout steps remain)

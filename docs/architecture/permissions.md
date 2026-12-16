@@ -105,8 +105,9 @@ only threads at its level or below (next section).
 
 ## Who talks to whom
 
-Planned: [trust domains](../plans/trust-domains.md) replace the level rules between this computer's own threads
-and bots with checks only across domains.
+Planned: under [trust domains](../plans/trust-domains.md) a message is no longer refused for its level; it carries its
+source's level, and the turn that handles it is held to the lower of that and the recipient's own mode. Below is what
+holds today.
 
 Between threads of one bot (`work::peer`, [details](../features/work.md#who-talks-to-whom)):
 

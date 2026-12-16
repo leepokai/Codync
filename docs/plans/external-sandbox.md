@@ -65,7 +65,7 @@ and the same mechanism per OS. Where it differs:
 |---|---|---|
 | An app (Ask, Auto or Allow) → `thread_launch` | the outside profile: the thread's folder and its `.git` writable, plus the user's folders; a token scoped to the thread | refused (`sandbox_off`); Read still works |
 | An app → `message_bot` | the whole two-bot conversation (`groupchat-*`, its own process) runs the outside profile | refused |
-| An app, even at Allow → `thread_send` to a thread of this computer | that thread has no sandbox | refused, until [trust domains](trust-domains.md)' card |
+| An app, even at Allow → `thread_send` to a thread of this computer | that thread has no sandbox | refused, until [trust domains](trust-domains.md#the-one-rule) deliver it under the app's level ([open](trust-domains.md#open-decisions) for Auto) |
 | A session without a token | as an app | refused |
 | A cloud assistant (a thread or a letter) | as an app | refused |
 | Another computer's bot → a request | the conversation runs the outside profile; the ceiling follows the network rule | refused; the letter returns `sandbox_off` |
@@ -323,8 +323,8 @@ on a bot set to Not isolated returns a `warning` saying so.
 
 ## Order
 
-1. **#1036** (open, the first step of [trust domains](trust-domains.md#the-sandbox-comes-first)): app threads below
-   Allow run sandboxed by host policy, with no setting; where that can't run, Auto falls back to Ask. Merge it as it is.
+1. **#1036** (merged 2026-12-14, stage 0 of [trust domains](trust-domains.md#stages)): app threads below Allow run
+   sandboxed by host policy, with no setting; where that can't run, Auto falls back to Ask.
 2. **This plan**: the bot's setting, Allow included, conversations, sessions, cloud assistants and other computers;
    unsupported means refused.
 
@@ -348,7 +348,8 @@ Recommended answers in bold; "owner" where it waits for the owner.
 4. Your own other computers (network rule `allow`) too? **Yes, one rule**; with the default on, little changes.
 5. An "also on this computer" choice? **Yes, default outside only.**
 6. Can an outside turn write the bot's memory and instruction files? **No, locked.**
-7. Can an app `thread_send` to a thread of this computer? **No, until the trust-domain card.**
+7. Can an app `thread_send` to a thread of this computer? **No, until [trust domains](trust-domains.md#the-one-rule)
+   deliver it under the app's level** (decided there on 2026-12-17, without a card).
 8. User-added hidden paths (`.env`) in v1? **Not yet; with the network allow list.**
 9. Unverified agents (Cursor, custom commands)? **Allowed, marked unverified.**
 10. #1036 as it is, or changed to refuse first? **As it is; part 3 changes it to refuse.**

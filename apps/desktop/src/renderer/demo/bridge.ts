@@ -188,7 +188,7 @@ const bridge: CodyncBridge = {
 // previous visit, onboarding done, no GitHub star ask, Ko-fi invitation or What's new over the demo.
 try {
   for (const key of Object.keys(localStorage)) if (key.startsWith('codync-')) localStorage.removeItem(key)
-  for (const key of ['hiddenComputers', 'computerOrder', 'collapsedComputerSections', 'hiddenAgents']) localStorage.removeItem(key)
+  for (const key of ['hiddenComputers', 'computerOrder', 'collapsedComputerSections', 'hiddenAgents', 'knownDefaultAgentLogins']) localStorage.removeItem(key)
   indexedDB.deleteDatabase(draftFilesDatabase)
   localStorage.setItem('macAccountOnboardingCompleted', 'true')
   localStorage.setItem('computerAccessSetup', JSON.stringify('later'))

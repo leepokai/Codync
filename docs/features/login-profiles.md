@@ -20,8 +20,9 @@ removal and the processes that run on a profile; `login_profiles/account.rs` hol
 sign-in, `login_profiles/keys.rs` an API key profile's variables and the import from the login shell. The `codync-agent` crate's `accounts` module (`host/crates/agent/src/accounts.rs`) holds what is true of the
 agents and no app, for the account kind: `agents.rs` (how each agent keeps a login in a folder), `slot.rs` (what a
 slot shares), `identity.rs` (who a login is) and the `Account` record. Clients: on the desktop, a **Login profiles** tab of
-Extensions (`LoginProfilesPanel.tsx`). It shows the configured agents that are visible on this desktop. The same
-choice filters the conversation's model panel, which offers only logins the host can run and keeps showing the current
+Extensions (`LoginProfilesPanel.tsx`). It shows the configured agents that are visible on this desktop. For default
+CLI logins the desktop also keeps prior host confirmations and saved bot choices, so an agent whose CLI cannot report
+its sign-in after a host restart stays in the list. The same choice filters the conversation's model panel, which offers only logins the host can run and keeps showing the current
 model in the message box even when its agent is hidden. **Add agent** opens the full Agents catalog. Use **Hide from
 list** beside the agent's name in Login profiles and **Unhide** beside the agent in the catalog. These actions are
 display preferences. The desktop keeps them per computer and leaves every login and conversation as it was.

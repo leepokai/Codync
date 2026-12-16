@@ -21,7 +21,7 @@ import { ChatLog, useDockHeight } from './ChatLog'
 import { Composer } from './Composer'
 import { ModelPicker } from '../bots/ModelPicker'
 import { readySeats } from '../bots/seats'
-import { chatLogins, useAgentVisibility } from '../bots/agent-visibility'
+import { useAgentVisibility } from '../bots/agent-visibility'
 import { Option } from './RunOptions'
 import { useModeMenu } from '../bots/mode-menu'
 import { defaultFolder, modePlace, offersPlace, sentSetup, threadFolders } from './thread-folders'
@@ -83,7 +83,7 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
   }, [store, bot])
   const [failed, setFailed] = useState('')
   const [browsing, setBrowsing] = useState(false)
-  const { visible } = useAgentVisibility()
+  const { visible, chatLogins } = useAgentVisibility()
   // A host that can't start a thread on a login is sent none: each agent stays on its default login, the bot's on its own.
   const logins = store.startsThreadsOnLogins
   const ready = visible.flatMap((b) => chatLogins(b).filter((id) => logins || id === null).map((id) => ({ backend: b.id, loginProfile: id })))

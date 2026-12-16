@@ -13,7 +13,7 @@ import type { ModelPick } from '@shared/models'
 import { CompactionMenu, CustomSizeDialog, compactionShown, type Compaction } from './CompactionMenu'
 import { modelChoices, type AgentModelsState } from './agent-models'
 import type { Seat } from './seats'
-import { chatLogins, useAgentVisibility } from './agent-visibility'
+import { useAgentVisibility } from './agent-visibility'
 import './model-picker.css'
 
 /** The model setting that is its effort (how hard it thinks), listed in the panel's own column. */
@@ -75,7 +75,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, c
   const tr = useTr()
   const store = useStore()
   const openExtensions = useContext(OpenExtensions)
-  const { visible } = useAgentVisibility()
+  const { visible, chatLogins } = useAgentVisibility()
   const [open, setOpen] = useState(startOpen)
   const [query, setQuery] = useState('')
   /** The footer's Custom size, while its dialog is open. */

@@ -27,7 +27,7 @@ import { usePlugins } from './plugins'
 import { useTr } from '../../lib/use-language'
 import { pageIcon } from '../NavRail'
 import { fill } from '@shared/fill'
-import { configuredAgent } from '../bots/agent-visibility'
+import { useAgentVisibility } from '../bots/agent-visibility'
 
 /**
  * Extensions for the bots on one computer (the store in context): Agents, Connectors
@@ -41,6 +41,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
   const app = useApp()
   const tr = useTr()
   const plugins = usePlugins(store)
+  const { configured } = useAgentVisibility()
   useScreenViewed('marketplace')
   const [search, setSearch] = useState('')
   const [catalog] = useState(() => new ConnectorCatalog<MarketConnector>(
@@ -74,7 +75,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
 
   const query = search.trim()
   const matches = (text: string | null | undefined) => (text ?? '').toLowerCase().includes(query.toLowerCase())
-  const allAgents = (store.hello?.backends ?? []).filter((b) => b.available || b.installed === true || b.curated === true || configuredAgent(b))
+  const allAgents = (store.hello?.backends ?? []).filter((b) => b.available || b.installed === true || b.curated === true || configured(b))
   const agents = query ? allAgents.filter((b) => matches(b.name)) : allAgents
   const shownSkills = query ? skills.filter((s) => matches(s.name) || matches(s.description)) : skills
   const installedCount = plugins.installedConnectors.length + plugins.installedSkills.length

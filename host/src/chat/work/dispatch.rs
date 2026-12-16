@@ -395,7 +395,13 @@ pub(super) fn run<'a>(hub: &Arc<Hub>, bot: &str, over: impl Fn() -> Option<&'a s
         let named = tasks::load(&hub.store, bot).iter().any(|i| i.thread.as_deref() == Some(&thread));
         if !named
             && can_end(hub, &thread, over())
-            && hub.store.bot(&thread).is_ok_and(|row| row.is_some_and(|row| !row.deleted))
+            && hub
+                .store
+                .bot(&thread)
+                .inspect_err(|error| {
+                    tracing::warn!(thread, error = format!("{error:#}"), "couldn't read a thread before removing it");
+                })
+                .is_ok_and(|row| row.is_some_and(|row| !row.deleted))
             && let Err(error) = hub.delete_bot(&thread)
         {
             tracing::warn!(thread, error = format!("{error:#}"), "couldn't remove a thread");

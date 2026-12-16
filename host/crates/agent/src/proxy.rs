@@ -7,15 +7,20 @@
 //! launchd has none, so a system SOCKS proxy (Clash, Surge, `V2rayU`) sent that local connection to SOCKS, which fails
 //! without the `python-socks` package: "connecting through a SOCKS proxy requires python-socks" on every session.
 //!
-//! So: with a proxy in the environment, loopback is added to `no_proxy`. With none, the macOS system proxy is passed
-//! on as variables (its HTTP and HTTPS proxies, its bypass list plus loopback), so the agent's traffic out still goes
-//! through it and loopback doesn't. It is read when the agent starts: an agent keeps the proxy it started with until
-//! its process is started again (a new session keeps the process; restarting the host starts it again).
+//! On Windows, a host started by the per-user Run key likewise has no `*_proxy` variables, while Node.js, Rust, Go
+//! and curl-based agents ignore the `WinINet` system proxy unless it is passed on as variables.
+//!
+//! So: with a proxy in the environment, loopback is added to `no_proxy`. With none, the macOS or Windows system proxy
+//! is passed on as variables (its HTTP and HTTPS proxies, its bypass list plus loopback), so the agent's traffic out
+//! still goes through it and loopback doesn't. It is read when the agent starts: an agent keeps the proxy it started
+//! with until its process is started again (a new session keeps the process; restarting the host starts it again).
 
 use std::ffi::OsStr;
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(any(windows, test))]
+mod windows;
 
 /// Hosts that are always this computer.
 const LOOPBACK: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
@@ -25,7 +30,7 @@ const NO_PROXY: &[&str] = &["no_proxy", "NO_PROXY"];
 #[cfg(windows)]
 const NO_PROXY: &[&str] = &["no_proxy"];
 
-/// The computer's own proxy settings (macOS System Settings → Network → Proxies).
+/// The computer's own proxy settings (macOS System Settings → Network → Proxies, Windows `WinINet` Internet Settings).
 #[derive(Debug, Default, PartialEq, Eq)]
 struct SystemProxy {
     /// `host:port` of the web (HTTP) proxy, when on.
@@ -46,8 +51,8 @@ impl SystemProxy {
 }
 
 /// `host:port` of the proxies an agent started now would reach the internet through, as `apply` gives them: the
-/// environment's HTTPS and catch-all ones, or with no proxy there, the system's HTTP and HTTPS proxies (macOS). For a
-/// caller that checks the agent's way out. An agent's own command or login profile may set others.
+/// environment's HTTPS and catch-all ones, or with no proxy there, the system's HTTP and HTTPS proxies (macOS and
+/// Windows). For a caller that checks the agent's way out. An agent's own command or login profile may set others.
 pub fn addresses() -> Vec<String> {
     let environment = own_environment();
     if has_proxy(&environment) {
@@ -138,10 +143,14 @@ fn system_vars(environment: &[(String, String)], system: &SystemProxy) -> Vec<(S
 }
 
 /// A `<scheme>_proxy` variable with a value (the ones `urllib.request.getproxies` reads), `no_proxy` aside.
+/// Non-scheme flags that happen to end in `_proxy` (such as Node.js's `NODE_USE_ENV_PROXY=1`) are ignored.
 fn has_proxy(environment: &[(String, String)]) -> bool {
     environment.iter().any(|(name, value)| {
         let name = name.to_ascii_lowercase();
-        !value.is_empty() && name.ends_with("_proxy") && name != "no_proxy"
+        let Some(scheme) = name.strip_suffix("_proxy") else { return false };
+        let valid_scheme = scheme.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+            && scheme.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'));
+        !value.is_empty() && scheme != "no" && valid_scheme
     })
 }
 
@@ -187,9 +196,11 @@ fn exception(entry: &str) -> Option<String> {
 #[cfg(target_os = "macos")]
 use macos::system;
 
-/// Elsewhere Python reads only the environment (Linux), or a bypass list that already covers loopback (Windows'
-/// `<local>`).
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+use windows::system;
+
+/// On Linux agents read only the environment.
+#[cfg(not(any(target_os = "macos", windows)))]
 fn system() -> Option<SystemProxy> {
     None
 }
@@ -297,5 +308,10 @@ mod tests {
     #[test]
     fn an_empty_proxy_variable_is_no_proxy() {
         assert!(!has_proxy(&env(&[("HTTPS_PROXY", ""), ("no_proxy", "x")])));
+    }
+
+    #[test]
+    fn a_non_scheme_proxy_flag_is_no_proxy() {
+        assert!(!has_proxy(&env(&[("NODE_USE_ENV_PROXY", "1")])));
     }
 }

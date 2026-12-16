@@ -13,6 +13,9 @@ export function stopDictation() {
   active?.cancel()
 }
 
+/** An open microphone usually delivers its first sound well within this; one that takes longer loses words if the pill already runs. */
+export const SOUND_LATE_MS = 500
+
 /** What dictation reaches outside itself: `dictation-platform.ts` wires the real ones, tests stub them. */
 export interface DictationPlatform {
   /** The on-device speech helper (macOS), or null without one. */
@@ -34,6 +37,8 @@ export interface DictationPlatform {
   transcribe(provider: VoiceProvider, piece: Int16Array): Promise<string>
   /** Seconds sent to `provider`, for this month's usage. */
   count(seconds: number, provider: VoiceProvider): void
+  /** The open microphone's first sound took `delay` ms, `SOUND_LATE_MS` or more; `pillShown`: it said listening before that. */
+  soundLate(delay: number, pillShown: boolean): void
   /** Shows an error, every time (even the same one again). */
   report(message: string): void
   /** What the voice input shortcut's tap after its double tap does (Settings → General). */
@@ -45,6 +50,8 @@ interface Recording {
   provider: VoiceProvider
   pcm: Int16Array[]
   stopMic: (() => void) | null
+  /** When the microphone was open (ms since the epoch); null until then. */
+  openedAt: number | null
 }
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -108,7 +115,7 @@ export class Dictation extends Observable {
     const { speech } = this.platform
     const provider = this.platform.host ? this.platform.provider() : null
     if (provider) {
-      this.recording = { provider, pcm: [], stopMic: null }
+      this.recording = { provider, pcm: [], stopMic: null, openedAt: null }
       return void this.record(this.recording, ++this.generation)
     }
     if (!speech) return this.fail(trNow('{error} Pick OpenAI or Gemini beside the mic.').replaceAll('{error}', () => this.platform.noSpeech))
@@ -190,15 +197,23 @@ export class Dictation extends Observable {
         return
       }
       const stop = await this.platform.microphone((pcm, level) => {
+        if (recording === this.recording && recording.pcm.length === 0) this.firstSound(recording)
         recording.pcm.push(pcm)
         this.level = level
         if (!this.listening && recording === this.recording) this.listen()
       })
       if (generation !== this.generation) return stop()
       recording.stopMic = stop
+      recording.openedAt = Date.now()
     } catch (e) {
       if (generation === this.generation) this.fail(messageOf(e))
     }
+  }
+
+  /** Reports a first sound that came late after the microphone opened. */
+  private firstSound({ openedAt }: Recording) {
+    const delay = openedAt === null ? 0 : Date.now() - openedAt
+    if (delay >= SOUND_LATE_MS) this.platform.soundLate(delay, this.listening)
   }
 
   /**

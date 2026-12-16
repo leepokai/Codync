@@ -309,6 +309,11 @@ pub enum Reported {
     ChannelVersionRefused {
         needs: VersionNeeds,
     },
+    /// A change waited over 5 s for the desktop window to take it in (once per run): the window can't keep up, or hung.
+    /// Bots writing faster than it drew left it answering nothing until 2.64.0.
+    WindowFellBehind {
+        seconds: u32,
+    },
     /// The Bots list's Hidden section was unfolded (`open`) or folded, on this device.
     HiddenSectionToggled {
         open: bool,
@@ -338,6 +343,16 @@ pub enum Reported {
     /// Settings → Chat → Show routine runs was switched on this device: off hides routines' run lines in the chats.
     RoutineRunsShown {
         on: bool,
+    },
+    /// A bot's fallbacks (or its threads') were put in another order in its settings form: how.
+    FallbackReordered {
+        via: ReorderVia,
+    },
+    /// The Plan command was picked in a chat whose bot has no plan mode here (`planUnavailable`): why (the host's
+    /// `reason`) and where it was picked (`menu`); never the folder or the text.
+    PlanUnavailable {
+        reason: PlanReason,
+        at: PlanPickedAt,
     },
 }
 
@@ -380,6 +395,43 @@ pub enum UnhideSource {
 pub enum ChipPlace {
     Start,
     Text,
+    #[serde(other)]
+    Other,
+}
+
+/// How a list was put in another order (`Reported::FallbackReordered`): a row dragged, stepped with the keyboard, or
+/// moved with a screen reader's action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReorderVia {
+    Drag,
+    Keyboard,
+    Accessibility,
+    #[serde(other)]
+    Other,
+}
+
+/// Why a bot has no plan mode here (`Reported::PlanUnavailable`; the host's `sandbox::Why`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanReason {
+    Agent,
+    Computer,
+    TempFolder,
+    AgentFolder,
+    DataFolder,
+    #[serde(other)]
+    Other,
+}
+
+/// Where a client found plan mode unavailable (`Reported::PlanUnavailable`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanPickedAt {
+    /// The composer's + menu (the phones).
+    Menu,
+    /// The `/` list's Plan, or a bare `/plan` sent.
+    Command,
     #[serde(other)]
     Other,
 }
@@ -1202,9 +1254,14 @@ mod tests {
                 json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),
                 Event::ChannelVersionRefused,
             ),
+            (json!({"event": "window_fell_behind", "app": "desktop", "seconds": 12}), Event::WindowFellBehind),
             (json!({"event": "hidden_section_toggled", "app": "desktop", "open": true}), Event::HiddenSectionToggled),
             (json!({"event": "bot_unhidden", "app": "tui", "source": "palette"}), Event::BotUnhidden),
             (json!({"event": "skill_chip_removed", "app": "tui", "place": "text"}), Event::SkillChipRemoved),
+            (
+                json!({"event": "plan_unavailable", "app": "desktop", "reason": "temp_folder", "at": "menu"}),
+                Event::PlanUnavailable,
+            ),
             (
                 json!({"event": "command_bubble_unresolved", "app": "desktop", "where": "thread"}),
                 Event::CommandBubbleUnresolved,
@@ -1218,6 +1275,7 @@ mod tests {
                 Event::DesktopNotificationOpened,
             ),
             (json!({"event": "routine_runs_shown", "app": "tui", "on": false}), Event::RoutineRunsShown),
+            (json!({"event": "fallback_reordered", "app": "desktop", "via": "keyboard"}), Event::FallbackReordered),
             (
                 json!({"event": "join_offer_answered", "app": "desktop", "outcome": "kept_out"}),
                 Event::JoinOfferAnswered,

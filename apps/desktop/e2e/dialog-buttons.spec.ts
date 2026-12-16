@@ -1,6 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { join } from 'node:path'
-import { animationsDone, api, attach, echoBot, frames } from './sandbox.ts'
+import { animationsDone, api, attach, echoBot, frames, shoot } from './sandbox.ts'
 
 // A confirmation dialog's answers sit in one row, Cancel first, each on its own fill and the same height
 // (docs/design/ui-conventions.md): a long answer ("Delete bot and its conversation") widens the card instead of
@@ -24,7 +24,7 @@ async function checkRow(page: Page, dialog: Locator, answer: string, shot: strin
       // The buttons' fill fades between schemes (`--hover`): a frame for the transition to start, then its end.
       await frames(page, 2)
       await animationsDone(dialog)
-      await dialog.screenshot({ path: join(dir, `${shot}-${scheme}.png`) })
+      await shoot(dialog, join(dir, `${shot}-${scheme}.png`))
     }
     await page.emulateMedia({ colorScheme: null })
   }

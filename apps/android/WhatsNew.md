@@ -7,6 +7,16 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.64.0
+### zh-Hant
+- Bot 設定裡的備用 agent 改成按住整列拖曳排序，每列直接有垃圾桶可以刪除；「使用中」標記會跟著那個 agent 移動。
+- Windows 11 的計畫 thread 也由作業系統沙箱保持唯讀；沙箱保不住時（如 Hermes、Cline 等 agent）不再提供計畫模式，並說明原因。
+- Artifact 頁面的內容現在會延伸到頂部標題列下方，往下捲時在標題列後面模糊淡出，跟聊天一樣；一打開時頁面最上方仍完整顯示在標題列下面。
+### en-US
+- Hold and drag to reorder fallbacks.
+- Windows 11 plan threads run in the OS sandbox too; where it can't hold the agent, Plan is unavailable and says why.
+- An open artifact now runs under its title bar and blurs away behind it as you scroll, like the chat; when it opens, the top of the page still shows in full below the bar.
+
 ## 2.63.0
 ### zh-Hant
 - 在 Mac 和 Linux 上，計畫 thread 和 /side 問題由作業系統沙箱保持唯讀，照 Bot 的權限工作，要求會成為卡片；Antigravity 的計畫也能存下了。無法用沙箱時會說明原因。

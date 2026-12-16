@@ -6,6 +6,16 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.64.0
+### zh-Hant
+- Bot 設定裡的備用 agent 改成按住整列拖曳排序，每列直接有垃圾桶可以刪除；「使用中」標記會跟著那個 agent 移動。
+- Windows 11 上的計畫 thread 現在也由作業系統沙箱保持唯讀。計畫模式只在沙箱保得住 agent 的電腦和 agent 上提供（Mac、Windows 11、大部分 Linux；Hermes、Cline 等會把工作交給其他程式的 agent 不提供）：其他地方不再用 agent 的唯讀模式或複本代替，「計畫」選項會標示無法使用並說明原因。
+- Artifact 頁面的內容現在會延伸到頂部標題列下方，往下捲時在標題列後面模糊淡出，跟聊天一樣；一打開時頁面最上方仍完整顯示在標題列下面。
+### en-US
+- Reorder a bot's fallbacks by touching and holding a row and dragging it; each row has its own trash button, and "In use" stays with its agent.
+- On Windows 11, plan threads are now held read only by the OS sandbox too. Plan mode is offered only where the sandbox holds the agent (a Mac, Windows 11, most Linux computers; not for agents that hand work to other programs, such as Hermes and Cline): elsewhere it no longer falls back to the agent's read-only mode or a copy, and the Plan item shows it's unavailable and says why.
+- An open artifact now runs under its title bar and blurs away behind it as you scroll, like the chat; when it opens, the top of the page still shows in full below the bar.
+
 ## 2.63.0
 ### zh-Hant
 - 在 Mac 和 Linux 上，計畫 thread 改由作業系統沙箱保持唯讀：agent 照 Bot 自己的權限工作，仍無法更改你的檔案，Antigravity 的計畫 thread 也能存下計畫了。點「規劃中 · 唯讀」可以看到是什麼保持它唯讀；電腦無法使用沙箱時會說明原因。

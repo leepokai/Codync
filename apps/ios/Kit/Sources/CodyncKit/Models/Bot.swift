@@ -175,6 +175,9 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     }
     /// Whether the computer has git. Nil from an older host: it reads as installed.
     public var gitInstalled: Bool?
+    /// Why its chat opens no plan thread here (the OS sandbox can't hold its agent there): its Plan items show it
+    /// instead. Nil where plans open, and from an older host.
+    public var planUnavailable: PlanUnavailable?
     /// How it stands outside its chat (`Bot.Outside`). Nil from an older host: the chat's own status.
     public var outside: Outside?
     public var unread: Int
@@ -362,6 +365,8 @@ extension Bot {
         sharedFolders = try? c.decodeIfPresent([String: [String]].self, forKey: .sharedFolders)
         projectSettings = try? c.decodeIfPresent(ProjectSettings.self, forKey: .projectSettings)
         gitInstalled = try? c.decodeIfPresent(Bool.self, forKey: .gitInstalled)
+        // One this app can't read (no text) offers plans as before: the host still refuses one with its notice.
+        planUnavailable = (try? c.decodeIfPresent(PlanUnavailable.self, forKey: .planUnavailable)).flatMap { $0 }
         outside = try? c.decodeIfPresent(Outside.self, forKey: .outside)
         unread = try c.decodeIfPresent(Int.self, forKey: .unread) ?? 0
         waiting = try c.decodeIfPresent(Int.self, forKey: .waiting) ?? 0

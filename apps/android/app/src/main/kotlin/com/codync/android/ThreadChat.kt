@@ -68,6 +68,7 @@ import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
 import com.codync.android.core.TaskKind
 import com.codync.android.core.planContext
+import com.codync.android.core.planHoldExplanation
 import com.codync.android.core.planLinks
 import com.codync.android.core.savedPlan
 import com.codync.android.core.fill
@@ -365,7 +366,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
                 groupLine(task, translator(), state.bots)?.let { Text(it, style = Type.footnote, color = Palette.tertiary, maxLines = 1) }
                 if (showsWhere) whereLine(task, state.home)?.let { WherePath(it, Modifier.weight(1f, fill = false)) }
             }
-            PlanLines(task.kind == TaskKind.Plan, task.hold, task.sandboxReason, planLinks(task, bot.work), openThread)
+            PlanLines(task.kind == TaskKind.Plan, task.planHoldExplanation, planLinks(task, bot.work), openThread)
         }
         pr?.let { PullChip(it) }
         ThreadBarActions(bot, task, actions, showUsage, showPlan)

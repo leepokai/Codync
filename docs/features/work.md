@@ -317,7 +317,8 @@ chat's own queue: nothing here is a second copy of it.
   the user wrote to it while it ran heads the run's result, quoted under `While it ran, you wrote to it:`
   (`prompts::run_result`, as a task's report carries `told`; an outside app's messages aren't the user's and stay
   out, and the run's own words come last, so a `(pass)` run stays silent); what the chat passed on before it started follows the
-  routine's prompt (`prompts::run_prompt`). Once its result is posted, a message reopens it as any task, and what it
+  routine's prompt (`prompts::run_prompt`). Another bot's answer to its `message_bot` comes back to it too ([runs and other
+  bots](routines.md#runs-and-other-bots)). Once its result is posted, a message reopens it as any task, and what it
   comes to then is reported to the bot's chat as the bot's own work is (`sources::run_over`: asked for a report
   when it says nothing, and never silent). A run whose result its routine couldn't save yet (the next host start
   tries again) stays ended until then (`"<title>"'s result isn't saved yet: write to it once Codync has restarted`). The host says so in `hello.routineRunsTalk`; clients show `Read only: a
@@ -582,10 +583,11 @@ which says whose move it is (`next`). The host derives it each time it is read f
 that holds: `settling` (saved on the task, `Task::settling`), `awaiting` (`user`: a card or a sign-in, runtime
 `needsYou`; `chat`: its `ask_chat` question waits for the bot's answer; `thread`: it waits for
 [another thread](#threads-talking-to-each-other)'s message; `resend`: its turn waits for a usage limit's reset or
-the network), `turn` (a turn runs, or a message waits for one), `background` (work its turn left runs). The wire row
-carries `phase`, `awaiting` and `next` (`thread` | `user` | `chat` | `otherThread` | `host`), additive; `work_status` too. Every client
+the network), `turn` (a turn runs, or a message waits for one), `background` (work its turn left runs), then `awaiting`
+with `bot`: a routine run between turns waits for another bot's answer to its `message_bot`. The wire row
+carries `phase`, `awaiting` and `next` (`thread` | `user` | `chat` | `otherThread` | `otherBot` | `host`), additive; `work_status` too. Every client
 shows it as the working task's line, between turns: **In the background**, **Needs you**, **Waiting for the chat's
-answer**, **Waiting for another thread**, **Waiting to resend**, **Writing its report**; during a turn the activity, as before.
+answer**, **Waiting for another thread**, **Waiting for another bot**, **Waiting to resend**, **Writing its report**; during a turn the activity, as before.
 
 - **`settling`.** When nothing of a thread runs or waits and it hasn't reported, the host asks it for its report once,
   right then (`work::settle`, `prompts::settle`: the chat sees only that message, so it says everything again):

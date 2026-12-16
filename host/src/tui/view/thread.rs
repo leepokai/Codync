@@ -53,21 +53,18 @@ fn window_title(label: &str) -> &str {
     label.split_once(" · ").map_or(label, |(_, model)| model)
 }
 
-/// A plan thread's heading lines under how it stands: that it only reads and what holds it; then, on a plan or a
-/// working thread started from one, a line per link (`picked`: the one `l` picked, which `↵` opens).
+/// A plan thread's heading lines under how it stands: that it only reads, and that the OS sandbox holds it where its
+/// host says so; then, on a plan or a working thread started from one, a line per link (`picked`: the one `l` picked,
+/// which `↵` opens).
 fn plan_heading(task: &WorkTask, links: &[PlanLink], picked: Option<usize>) -> Vec<Line<'static>> {
     let t = theme();
     let mut out = vec![];
     if task.is_plan() {
         let mut line = vec![Span::styled(format!("▤ {}", tr("Planning · read only")), t.secondary.patch(t.panel))];
-        if let Some(hold) = task.hold {
-            line.push(Span::styled(format!(" · {}", tr(hold.explained())), t.dim.patch(t.panel)));
+        if task.sandboxed {
+            line.push(Span::styled(format!(" · {}", tr(super::super::app::PLAN_HOLD)), t.dim.patch(t.panel)));
         }
         out.push(Line::from(line));
-        if let Some(reason) = &task.sandbox_reason {
-            let text = fill(super::super::app::UNISOLATED, &[("reason", reason)]);
-            out.push(Line::from(Span::styled(format!("  {}", tr(&text)), t.dim.patch(t.panel))));
-        }
     }
     for (i, link) in links.iter().enumerate() {
         let on = picked == Some(i);
@@ -921,7 +918,7 @@ mod tests {
         bot(
             &mut app,
             &json!([{"id": "p", "title": "Plan login", "status": "needsYou", "thread": "thread-p", "talk": true,
-                "kind": "plan", "hold": "gate", "started": ["w"], "startCard": true,
+                "kind": "plan", "hold": "sandbox", "started": ["w"], "startCard": true,
                 "planDoc": {"version": 2, "title": "Login", "savedAt": 5}},
             {"id": "w", "title": "Fix login", "status": "working", "thread": "thread-w",
                 "fromPlan": {"task": "p", "version": 2}}]),
@@ -960,8 +957,8 @@ mod tests {
         let mut plan =
             ThreadSheet { fetched: Fetched::Loaded, ..ThreadSheet::new("a".into(), "p".into(), "thread-p".into()) };
         let lines = draw(&app, &plan);
-        let read_only =
-            at(&lines, "▤ Planning · read only · Codync answers every request").expect("the read-only line");
+        let read_only = at(&lines, "▤ Planning · read only · The OS sandbox keeps it from changing your files")
+            .expect("the read-only line");
         assert_eq!(at(&lines, "↳ Working · Fix login"), Some(read_only + 1), "its working thread: {lines:?}");
         let keys = lines.iter().find(|line| line.contains("T full")).cloned().unwrap_or_default();
         assert!(keys.contains("P the plan · l picks a link"), "{keys}");
@@ -979,6 +976,27 @@ mod tests {
         let lines = draw(&app, &ThreadSheet::new("a".into(), "w".into(), "thread-w".into()));
         assert!(at(&lines, "↳ From plan · Plan login · v2").is_some(), "{lines:?}");
         assert!(at(&lines, "Planning").is_none());
+    }
+
+    #[test]
+    fn a_plan_says_the_os_sandbox_holds_it_only_where_its_host_does() {
+        let heading = |hold: Option<serde_json::Value>| {
+            let mut row = json!({"id": "p", "title": "Plan login", "status": "working", "kind": "plan"});
+            if let Some(hold) = hold {
+                row["hold"] = hold;
+            }
+            plan_heading(&WorkTask::parse(&row).expect("a plan"), &[], None)
+                .iter()
+                .map(Line::to_string)
+                .collect::<Vec<_>>()
+        };
+        let held = heading(Some(json!("sandbox")));
+        assert!(held[0].contains("read only · The OS sandbox keeps it from changing your files"), "{held:?}");
+        // Hosts before 2.64.0 also held plans by the agent's mode, Codync's checks or a copy, or named no hold.
+        for hold in [json!("mode"), json!("gate"), json!("copy"), json!("vault"), json!(7), json!(null)] {
+            assert_eq!(heading(Some(hold.clone())), ["▤ Planning · read only"], "{hold}");
+        }
+        assert_eq!(heading(None), ["▤ Planning · read only"]);
     }
 
     #[test]

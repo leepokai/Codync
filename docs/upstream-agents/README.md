@@ -37,6 +37,7 @@ qwen-code 0.26.5.
 | Antigravity | [antigravity.md](antigravity.md) |
 | DeepSeek Harness | [deepseek-harness.md](deepseek-harness.md) |
 | Doubao | [doubao.md](doubao.md) |
+| GitHub Copilot CLI | [copilot.md](copilot.md) |
 | Gemini CLI | [gemini-cli.md](gemini-cli.md) |
 | Grok Build | [grok-build.md](grok-build.md) |
 | Hermes | [hermes.md](hermes.md) |
@@ -45,6 +46,7 @@ qwen-code 0.26.5.
 | oh-my-pi | [oh-my-pi.md](oh-my-pi.md) |
 | OpenCode | [opencode.md](opencode.md) |
 | Qwen Code | [qwen-code.md](qwen-code.md) |
+| siGit Code | [sigit.md](sigit.md) |
 | Gaps in ACP itself, covered for every agent | [acp-protocol.md](acp-protocol.md) |
 
 ## Rules

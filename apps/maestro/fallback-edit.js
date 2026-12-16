@@ -14,9 +14,15 @@ const api = (method, body) => {
 if (typeof CLEANUP !== 'undefined') {
   if (output.bot) api('deleteBot', { botId: output.bot.id })
 } else if (typeof STEP !== 'undefined') {
-  const chain = api('updateBot', { id: output.bot.id }).bot.fallbacks.map((f) => `${f.backend}:${f.model || ''}`).join(',')
   const expected = STEP === 'added' ? /^codex:,gemini:,[^,:]+:$/ : /^codex:,gemini:$/
-  if (!expected.test(chain)) throw new Error(`the fallbacks are ${chain}, not ${expected}`)
+  // The details sheet saves a moment after the tap (its autosave waits for edits to settle): read until it lands.
+  for (let tries = 0; ; tries++) {
+    const chain = api('updateBot', { id: output.bot.id }).bot.fallbacks.map((f) => `${f.backend}:${f.model || ''}`).join(',')
+    if (expected.test(chain)) break
+    if (tries === 50) throw new Error(`the fallbacks are ${chain}, not ${expected}`)
+    const until = Date.now() + 100
+    while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 5 s
+  }
 } else {
   const name = `Fallback edit ${Math.random().toString(36).slice(2, 6)}`
   const bot = api('createBot', {

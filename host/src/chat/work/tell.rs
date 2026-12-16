@@ -61,12 +61,30 @@ pub enum Ended {
 /// no running turn to answer from, so it takes the words as told and answers in its report. A plan thread never
 /// reports: an ended one answers the question as a working one does, and a waiting one refuses it.
 pub fn tell(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, now: bool, passed: Passed, ended: Ended) -> Result<Told> {
+    tell_closing(hub, bot, id, &Words { text, now, passed, ended }, || {})
+}
+
+/// What [`tell`] passes on, and how.
+pub(super) struct Words<'a> {
+    pub text: &'a str,
+    pub now: bool,
+    pub passed: Passed,
+    pub ended: Ended,
+}
+
+/// [`tell`] with an answer the thread waits for: `close` ends that wait under the box's lock, just before the answer is
+/// posted there. Before it, so the turn the answer starts doesn't find the wait still open; under one lock with it, so a
+/// turn that ends meanwhile (`work::finished`, which takes that lock) finds the answer waiting and never ends the task
+/// without it.
+pub(super) fn tell_closing(hub: &Arc<Hub>, bot: &str, id: &str, words: &Words, close: impl FnOnce()) -> Result<Told> {
+    let Words { text, now, passed, ended } = *words;
     let owner = hub.store.bot(bot)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
     let id = match ended {
         Ended::Reopen => out_of_archive(hub, &owner, id)?,
         Ended::Refuse => id.to_owned(),
     };
     let (told, steer) = tasks::change(hub, bot, |tasks| {
+        close();
         let id = goes_to(tasks, &id, ended)?;
         let task = tasks::find(tasks, &id)?;
         match task.status {
@@ -185,24 +203,26 @@ pub(super) fn named(args: &Value) -> Result<&str> {
     named.ok_or_else(|| Refused::error("invalid", why.to_owned()))
 }
 
-/// What the bot's chat posts to a thread, as its transcript marks it: `from: host` and `relay`, with `ask` for a
-/// question.
+/// What the host posts to a thread for its bot, as its transcript marks it: `from: host` and `relay`, with `ask` for
+/// a question; `botReply` for another bot's answer to a routine run's `message_bot` (`super::run_reply`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Passed {
     /// Words passed on (`tell_thread`), which the task keeps.
     Told,
     /// The bot's question (`tell_thread`'s `reply`), which the thread's next message answers.
     Asked,
+    /// Another bot's answer to the `message_bot` request a routine's run sent (`super::run_reply`), never kept.
+    Replied,
 }
 
 impl Passed {
     /// `text` posted so.
     pub(super) fn data(self, text: &str) -> Value {
-        let mut data = json!({"text": text, "from": "host", "relay": true});
-        if self == Self::Asked {
-            data["ask"] = true.into();
+        match self {
+            Self::Told => json!({"text": text, "from": "host", "relay": true}),
+            Self::Asked => json!({"text": text, "from": "host", "relay": true, "ask": true}),
+            Self::Replied => json!({"text": text, "from": "host", "botReply": true}),
         }
-        data
     }
 
     /// How many of a task's kept words (`Task::relayed`) the words passed on among `posted` (transcript entries'
@@ -217,6 +237,9 @@ impl Passed {
 
     /// What a transcript entry's `data` the bot's chat posted is, if it posted it.
     pub fn of(data: &Value) -> Option<Self> {
+        if data["botReply"] == true {
+            return Some(Self::Replied);
+        }
         (data["relay"] == true).then(|| if data["ask"] == true { Self::Asked } else { Self::Told })
     }
 }
@@ -241,6 +264,7 @@ fn pass_on(
             note(&mut task.relayed, text);
             post_to(hub, thread, passed.data(text))
         }
+        Passed::Replied => post_to(hub, thread, passed.data(text)),
     }
 }
 
@@ -256,7 +280,7 @@ fn resume(hub: &Arc<Hub>, owner: &BotConfig, tasks: &mut [Task], id: &str, text:
     let task = tasks::find(tasks, id)?;
     reopen(hub, owner, task, &mut thread)?;
     task.hops = hops;
-    let passed = if task.kind == Kind::Plan { passed } else { Passed::Told };
+    let passed = if task.kind == Kind::Plan || passed == Passed::Replied { passed } else { Passed::Told };
     pass_on(hub, &owner.id, task, &thread, text, passed)?;
     Ok(Told::Reopened { kind: task.kind })
 }

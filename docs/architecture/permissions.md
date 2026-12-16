@@ -13,6 +13,35 @@ Two things are kept apart throughout:
   on comes from someone trusted less than the user. Under a ceiling the agent's mode is no freer than it, nothing is
   approved for it, and it calls only the host tools that read or answer the user.
 
+A third thing sits under both: **the OS sandbox** ([Codync sandbox](../plans/codync-sandbox.md), `host/src/sandbox/`),
+which holds what the agent's processes can touch on the computer, whatever its mode or ceiling allow. Today it holds
+plan threads only (`Profile::PlanReadOnly`): nothing of the user's writable, Codync's data folder, credentials and
+shell rc files hidden. Inside it the agent's Codync MCP servers call the host with a token of their own
+(`sandbox::token_for`), bound to that thread and allowed only `chatCall`, `memoryCall`, `computerCall` and
+`computerTools` as that thread (`api::http::scoped`), so the agent can't change a bot or act as another one through
+them. A per-bot sandbox comes with its setting (that page's part 3).
+
+**A level is how far the user trusts one source (an app, a session, a cloud assistant, another computer, or this
+computer itself) on one bot; it belongs to who asked, not to the agent.** It does two jobs:
+
+1. **A ceiling** (`Level::ceiling`): a turn that source starts runs at the stricter of that ceiling and the agent's
+   mode. The mode is lowered to one no freer than the ceiling, never raised (`codync_agent::modes::Modes::under`).
+2. **A gate**: which threads the source may act on (`access::within`, `threads::resolve_to_act`) and which threads a
+   thread may message (`peer::check_target`, [below](#who-talks-to-whom)).
+
+| | Level | Mode |
+|---|---|---|
+| Belongs to | who asked (a source, per bot) | the agent's session (a bot, thread setting or thread) |
+| Set by | the user, in the computer's access rules; the user's own work is Allow | the user, per bot, per thread setting or per thread |
+| Decides | the ceiling of that source's turns, and what it may act on or message | what the agent asks the user before it acts |
+| Example | app X is at Ask on bot A | bot A runs in Bypass permissions |
+
+In that example a thread app X starts on bot A runs at Ask: every request is a card, though the bot's chat asks
+nothing. The other way round, the user starts two threads on one bot, one in Bypass permissions and one in the
+agent's ask-first mode: neither came from an app, so both are Allow (`work::external::level_of`), take no ceiling and
+can `tell_thread` each other both ways, with `reply`. The ask-first thread still shows an approval card before it
+acts, because its own mode asks.
+
 ## Levels
 
 `deny < read < ask < auto < allow` (`crate::access::Level`). As a ceiling (`Level::ceiling`,
@@ -22,7 +51,7 @@ Two things are kept apart throughout:
 |---|---|---|
 | Deny, Read | (no turn: nothing to run) | — |
 | Ask | `Access::Ask` | every request the agent makes is an approval card; host tools: only [those that read or answer](#host-tools-under-a-ceiling) |
-| Auto | `Access::Auto` | the agent's own auto mode, anything it asks is a card; host tools: the same short list |
+| Auto | `Access::Auto` | the agent's own auto mode, anything it asks is a card; host tools: the same short list. An app's thread gets it only inside the OS sandbox (next section) |
 | Allow | none | the bot's mode (or the one the call picked); every host tool |
 
 ## Outside sources
@@ -49,10 +78,17 @@ so a host restart doesn't widen it.
 
 | The thread was started by | Its level | Its turns run under |
 |---|---|---|
-| An outside app (`thread_launch`) | the level the call acted at (`StartedBy::level`) | that level's ceiling: Ask, Auto or none at Allow |
+| An outside app (`thread_launch`) | the level the call acted at (`StartedBy::level`) | that level's ceiling: Ask, Auto (Ask where the OS sandbox can't hold its agent) or none at Allow |
 | The user, in a mode they picked or in the agent's default mode | Allow | no ceiling; its agent's mode decides what it asks |
 | The bot's chat (`add_task`) | Allow | no ceiling; the bot's thread mode |
 | A routine's run | Allow | no ceiling; it acts as the bot (`routines`, `team`) |
+
+An outside app's thread below Allow runs in the OS sandbox (`sandbox::Profile::AppThread`, details in
+[MCP access](../features/mcp-access.md#levels)): only its folder writable, Codync's data folder hidden, and its Codync
+servers reach the host with a token bound to it (`sandbox::Grant`, kind `app`) that the host takes only for those
+servers' methods and always as that thread. So whatever its agent runs, it reaches the host only as that thread, under
+its ceiling. Where the sandbox can't hold it, an Auto thread's turns run at Ask (`work::ceiling_of`), where every
+command waits for the user.
 
 A thread that isn't an outside app's has no ceiling, whatever its agent's mode, so it counts as Allow: an app or an
 app's thread below Allow can't reach it.
@@ -93,7 +129,9 @@ Bots and other bots (`message_bot`, [bot collaboration](../features/bot-collabor
 - From a bot's chat on this computer: the recipient works in its own conversation chat with its own folder, tools,
   memory and mode. No ceiling: both are the user's bots, and the sender's own turn ran at Allow.
 - From a thread: only a routine's run may (it acts as the bot); any other thread is refused (`work::acting_as`). A
-  thread under a ceiling is refused before that (`message_bot` isn't in `UNDER_CEILING`).
+  thread under a ceiling is refused before that (`message_bot` isn't in `UNDER_CEILING`). The answer goes back to the
+  run's thread (`work::run_reply`), which works at the bot's level like the chat it would otherwise reach; an answer a
+  network rule holds to a ceiling still goes to the chat, whose turn takes that ceiling, and the run is only told so.
 - From an outside app, session or cloud assistant: it needs Ask or more on that bot, and the recipient's turn runs
   under that row's level as its ceiling.
 - From another computer: the recipient's turn runs under the stricter of what that request was asked with and the
@@ -108,6 +146,7 @@ Bots and other bots (`message_bot`, [bot collaboration](../features/bot-collabor
 | An app at Ask | `thread_send` to the bot's own thread | refused (`mode_escalation_denied`) | that thread runs at Allow |
 | An app at Allow | `thread_launch` with no mode | Allow, the bot's thread mode | a Bypass bot's thread asks nothing |
 | An app at Allow, `accessLimit: ask` | `thread_launch` | Ask | the limit narrows the call |
+| An app at Auto | `thread_launch` | Auto inside the OS sandbox; Ask where it can't run | its agent changes only its folder |
 | An app's thread at Ask | `ask_chat` to the Bypass bot's chat | refused (ceiling, and `not_handed_out`) | the chat does nothing for it |
 | An app's thread at Ask | `tell_thread` to the chat's own thread | refused (`above`) | that thread runs at Allow |
 | An app's thread at Ask | `tell_thread` to another app's thread at Ask | sent; the other runs at Ask | same level, both ways |

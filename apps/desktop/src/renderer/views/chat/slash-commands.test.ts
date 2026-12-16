@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { normalizeBot } from '../../../shared/models.ts'
-import { agentMark, builtInCommand, capsules, isChatCommand, markedAgent, offeredAt, returnRuns, slashCommands } from './slash-commands.ts'
+import { agentMark, builtInCommand, capsules, isChatCommand, markedAgent, offeredAt, PLAN_UNAVAILABLE_DETAIL, returnRuns, slashCommands } from './slash-commands.ts'
 
 const installed = [
   { id: 'pdf', name: 'PDF', description: 'PDFs' },
@@ -138,4 +138,16 @@ test('plan is listed beside side only on a host with plan threads, in a bot chat
   assert.equal(slashCommands(group, 'plan', [], [], true).length, 0)
   assert.equal(builtInCommand(bot, '/plan', true)?.action.kind, 'plan')
   assert.equal(builtInCommand(bot, '/plan'), null)
+})
+
+test('without plan mode here, plan is still listed but unavailable, says why, and a typed /plan goes to the host', () => {
+  const planUnavailable = { reason: 'computer' as const, text: "Plan mode isn't available here: this computer can't run the OS sandbox." }
+  const bot = normalizeBot({ id: 'b', fastModeSupport: 'unsupported', planUnavailable })
+  const plan = slashCommands(bot, 'plan', [], [], true)[0]!
+  assert.equal(plan.name, 'plan')
+  assert.equal(plan.detail, PLAN_UNAVAILABLE_DETAIL)
+  assert.deepEqual(plan.unavailable, planUnavailable, 'picking it shows the host\'s words')
+  assert.equal(capsules([plan]).get('plan')?.title, 'Plan', 'a sent /plan still draws its capsule')
+  assert.equal(builtInCommand(bot, '/plan', true), null, 'sent as typed: the host refuses it with its notice')
+  assert.equal(slashCommands(normalizeBot({ id: 'b' }), 'plan', [], [], true)[0]!.unavailable, undefined, 'available elsewhere')
 })

@@ -1,8 +1,8 @@
 # Codync sandbox
 
-**Status: in progress** (2026-12-13). Part 1 (the `codync-sandbox` crate) is built for macOS, Linux and Windows
-(part 4's crate backend), and part 2 for plan threads on macOS and Linux; part 3 and the host's Windows wiring are
-next.
+**Status: in progress** (2026-12-14). Part 1 (the `codync-sandbox` crate) is built for macOS, Linux and Windows
+(part 4's crate backend), and part 2 for plan threads and outside apps' threads on macOS, Linux and Windows; part 3 (the Bot profile, its
+switch and its UI) is next.
 
 The owner asked for one OS sandbox that holds plan threads read only for every agent, and a per-bot Sandbox
 setting that lets a bot work (Bypass included) while it can only change the folders it was given
@@ -104,13 +104,14 @@ for the first ones), not 1–6 ms: fine for an agent that starts once per sessio
 VM, so a native ARM64 or x64 build on real hardware should be faster. The Windows test's bound is
 sandboxed < plain + 200 ms.
 
-The crate isn't published (`publish = false`): only the host depends on it, and `codync-agent` stays free of it, so
-it doesn't have to be on crates.io first. It follows the agent crate's publishing pattern once its API settles.
+The crate ships like `codync-agent` ([crate releases](../guides/development.md#crate-releases)): mirrored read-only to
+[leepokai/codync-sandbox](https://github.com/leepokai/codync-sandbox) and published on crates.io with the release
+that carries it, 0.1.0 first. Only the host depends on it; `codync-agent` stays free of it.
 
 ### 2. Host integration: plan threads (built)
 
-Built for plan threads only (2026-12-13); the `Bot` profile, its setting and its limits ship with the switch (part 3),
-so no API field ships without its UI.
+Built for plan threads only (macOS and Linux 2026-12-13, Windows 2026-12-14); the `Bot` profile, its setting and its
+limits ship with the switch (part 3), so no API field ships without its UI.
 
 **How a sandboxed agent starts.** The host prefixes the agent's command line with its own helper:
 `codync-host sandbox-run <policy JSON> -- /bin/sh -c 'exec <agent command>'`. `sandbox-run` drops the filtered
@@ -121,20 +122,26 @@ own main thread and waits, so `--die-with-parent` (which follows the thread that
 the helper, not to whichever thread of the host or shim started it (an idle `spawn_blocking` thread ends and took the
 tree with it). Pinned by `a_tree_started_through_exec_outlives_the_thread_that_started_it` (fails with the helper
 exec'ing into `bwrap`); CI runs it under bubblewrap. On Windows `sandbox-run` doesn't replace itself either: it
-starts the agent in the MXC container, waits and exits with its code, and must run in the signed-in user's session
-(the host does, from its sign-in Run entry); the host doesn't use it there yet. The host keeps the `Snapshot` of the
-locked paths and restores them after each turn and when the agent exits (Linux), and then says so in the chat
+starts the agent in the MXC container, waits and exits with its code (the host's job object holds the helper, whose
+own job holds the container, so stopping the agent ends both). There the line is `codync-host sandbox-run --env`, and
+the policy and the agent's command line go in its launch environment (`CODYNC_SANDBOX_POLICY`,
+`CODYNC_SANDBOX_COMMAND`, taken out again by the helper): `cmd` can't quote JSON, and a policy can be longer than a
+`cmd` line may be (8191 characters). The helper runs the command line with `cmd` inside the container, as the host
+runs any agent's (`codync_agent::shell::line`). The agent's own command line, not the helper's, is what Turbo and dev
+servers are read off (`Conn.command`). The host keeps the `Snapshot` of the
+locked paths and restores them after each turn and when the agent exits (Linux and Windows), and then says so in the chat
 (`sandbox::restore`: a notice naming the files, and an error notice naming any it couldn't put back; `side: true` for a side question's). Known limit, accepted by the
 owner (2026-12-14): the restore compares with the snapshot, not who wrote, so a change the user or another agent made
 to one of those files while the sandboxed agent ran (a plan thread's turn, a side question waiting on a card) is undone
 too; the notice says so. macOS (Seatbelt refuses those writes) never restores.
 
-**`Profile`** (`host/src/sandbox/`): `Off`, `PlanReadOnly` for a plan thread on a computer whose probe is usable, or
-`SideReadOnly` (`Profile::side`) for a [side question](../features/marketplace.md#commands): the same policy in the
-bot's own folder. A side question's agent starts through `chat::oneshot` with the same steps as a thread's
-(`sandbox::ready`: `prepare`, then the lock snapshot; `wrap_command`; `sandbox::restore` once it ends), in the bot's own
-permission mode, and its requests are approval cards the user answers (`chat/side/cards.rs`); where `unavailable_for`
-gives a reason, side questions don't run and the bot carries that reason (`sideUnavailable`). The policy:
+**`Profile`** (`host/src/sandbox/`): `Off`, `PlanReadOnly` for every plan thread (one the sandbox can't hold gets no
+turn: below), or `SideReadOnly` (`Profile::side`) for a [side question](../features/marketplace.md#commands): the same
+policy in the bot's own folder. A side question's agent starts through `chat::oneshot` with the same steps as a
+thread's (`sandbox::ready`: `prepare`, then the lock snapshot; `wrap_command`; `sandbox::restore` once it ends), in the
+bot's own permission mode, and its requests are approval cards the user answers (`chat/side/cards.rs`); where
+`unavailable_for` gives a reason, side questions don't run and the bot carries that reason (`sideUnavailable`). The
+policy:
 
 - writable: temp folders + the agent's state folders (from its footprint, or the login profile's folder when one is
   in use); nothing of the user's;
@@ -149,7 +156,24 @@ gives a reason, side questions don't run and the bot carries that reason (`sideU
   and can't write the original by its absolute path);
 - locked: the agent's own settings and hooks in its state folder (Claude Code's `.claude.json` and Gemini's
   `trustedFolders.json` too: the MCP servers and trusted folders in them take effect outside the sandbox later; Claude
-  works without writing `~/.claude.json`, which stays read only); shell rc files;
+  works without writing `~/.claude.json`, which stays read only); git's global config, launchd/systemd/autostart
+  entries (`footprint::HOME_LOCKED` less the shell rc files);
+- shell rc files are **hidden, not only locked** (`policy::SHELL_RC`: `.zshrc`, `.zprofile`, `.zshenv`, `.zlogin`,
+  `.bashrc`, `.bash_profile`, `.bash_login`, `.profile`, `.config/fish`, `.config/zsh`, PowerShell's `profile.ps1`
+  files; zsh's also under `ZDOTDIR` when the host's environment has it, PowerShell's also under the real Documents
+  folder). A `ZDOTDIR` elsewhere that only an rc file sets isn't known to a host started by the service manager, so
+  its files stay readable (`~/.config/zsh`, the usual place, is hidden anyway; inside the sandbox zsh can't read
+  `~/.zshenv` to learn it). People
+  keep API keys in them in plain text (a security audit found one in `~/.zshrc`), and with the network on a plan thread
+  that can read a key can send it. Hiding them costs the agent's shell little: the host reads the login shell's `PATH`
+  outside the sandbox when it starts (`backends::hydrate_path`) and every agent and shell inherits it, and an agent's
+  sign-in is in its launch environment. A shell that can't read one starts without it: zsh says nothing, bash prints
+  one line ("Operation not permitted" under Seatbelt, "Permission denied" under Landlock), under bubblewrap it reads as
+  empty (measured on macOS with the real rc files: `node`, `npx`, `git`, `cargo` resolve the same with them hidden;
+  only a `python3` an rc file put first on `PATH` resolved to the system one; on Ubuntu 24.04 under Landlock `bash
+  -lic` still finds `cargo`; in the Windows VM a PowerShell profile read from inside was denied). What the agent loses is the user's aliases and functions, and variables only an rc file
+  sets. A hidden path can't be written either, so they stay as locked as before (and a lock on a hidden file would bind
+  it back readable under bubblewrap, so they aren't locked as well);
 - env: secret-looking names dropped; kept: the variables Codync sets for the agent, the model providers' sign-in and
   endpoint variables (`footprint::PROVIDER_ENV`: `ANTHROPIC_*`, `OPENAI_*`, `GEMINI_API_KEY`…), and an agent's own
   (Copilot's GitHub token; `AWS_*` for Claude Code on Bedrock). Without them an agent signed in by its environment
@@ -158,18 +182,17 @@ gives a reason, side questions don't run and the bot carries that reason (`sideU
 
 **The agent keeps its own permission profile.** The owner decided (2026-12-13) that agents start and ask only the
 official way and Codync never answers an agent's requests on its behalf: a plan thread in the sandbox starts as its
-bot's agent does, in the bot's mode, without the read-only layers (Claude Code's deny rules, Codex's `read-only`
-config, OpenCode's config), and its permission requests reach the user as any thread's do; the gate doesn't answer
-them. Only the agent's own sandbox is turned off (Claude Code's `sandbox.enabled`, Codex's sandbox through
+bot's agent does, in the bot's mode, and its permission requests reach the user as any thread's do (the read-only
+layers and the gate that answered them before are gone). Only the agent's own sandbox is turned off (Claude Code's `sandbox.enabled`, Codex's sandbox through
 `CODYNC_AGENT_OUTER_SANDBOX`): Seatbelt can't nest. A write the user allows still fails: the sandbox holds it.
-Which of the two holds a turn is read off the process, never the config (`Conn::sandboxed`): an agent started outside
-the sandbox (kept by its shim through an update) keeps the gate and is started again before the plan thread's next
+Whether a running agent is held is read off the process, never the config (`Conn::sandboxed`): one started outside
+the sandbox (kept by its shim through an update) is stopped and started again in it before the plan thread's next
 turn.
 
 **What it doesn't stop**: the sandbox holds files, not actions that leave the computer. With the network on and the
 user's own credentials reachable where the agent's tools reach them (the macOS keychain's git helper, an ssh agent's
 socket), a plan thread can `git push`, call `gh` or send a request when the user allows it on its card (or its bot
-runs in Bypass). Without the sandbox the gate refused those; with it they are the user's call, as in any thread.
+runs in Bypass): they are the user's call, as in any thread.
 
 **The MCP token.** Codync's MCP servers run inside, so they can't read `~/.codync/token` (it is hidden). The host
 gives each sandboxed plan thread's servers a token of their own (`CODYNC_TOKEN`, an HMAC of the host's token, so it
@@ -177,6 +200,16 @@ survives a restart and nothing is stored), bound to that thread and allowed only
 `computerCall` and `computerTools`, always as that thread (`api::http`, `scoped`). The host refuses a plan thread the
 writes among them itself (its `chat` tools are the plan tools, `edit_memory`, the computer's actions). With it an
 agent can't call `updateBot` or act as another bot.
+
+**Outside apps' threads** (built 2026-12-15): a thread an app starts below Allow runs under `Profile::AppThread`, the
+plan policy with its folder and its repository's `.git` writable (a worktree's common one, only the folder that holds its
+`worktrees/<name>`, or the one above a subfolder) and `footprint::project_locked` locked in both, each submodule's `modules` too. It is host
+policy, not a setting: no API field or UI. Its token is of kind `app` (`sandbox::Grant`, signed with its kind), which
+also takes `workflowCall`; it gets no connectors, `composio`, `manage`, `team` or `routines` server. Where
+`unavailable_for` names a reason, or its locked paths are too large to copy where the kernel can't lock them
+(Landlock, Windows), the thread runs unsandboxed and an Auto thread's turns run at Ask
+(`work::ceiling_of`, `app_thread_ask_without_sandbox`). Walked on macOS (Seatbelt): the data folder and its token
+can't be read or listed, the project is writable, `.git/hooks` and paths outside it aren't.
 
 **Host hardening** (the host is the trusted program outside): every git the host runs gets
 `-c core.hooksPath=/dev/null -c core.fsmonitor=false` (`host/src/git.rs`, and the bot-folder versions, whose
@@ -192,16 +225,22 @@ user's own edits between turns stay, and nothing the agent left running can chan
 can't reopen its session keeps running and keeps the first baseline. Runs that overlap (several plan threads at
 once, on one bot or bots sharing an agent's folder) share one baseline per locked path, the first live run's
 (`codync_sandbox::Snapshot`), dropped when the last of them ends: a run never takes another run's changes as its own.
-Older kernels without bubblewrap keep the gate.
+Older kernels without bubblewrap have no plan mode.
 
-**Where it can't run** (Windows, until the host's Windows wiring; Linux with neither bubblewrap nor Landlock ABI 3;
-`CODYNC_SANDBOX=off`; a project inside a folder the agent writes, such as a `CODEX_HOME` above it, checked again
-with a login profile's folders when the agent starts; and for an agent whose tools run in a process outside its own, shared by its other runs,
-which a sandboxed run would hand its commands to: Hermes's gateway, Cline's hub, `codync_agent::footprint::sandbox_gap`): the
-plan thread keeps the holds it had (`codync_agent::readonly`, the gate, a throwaway copy),
-unchanged, and every client says so under the thread's read-only line with the host's reason (`sandboxReason` on the
-plan's row: "bubblewrap isn't installed (`sudo apt install bubblewrap`)", …). With the sandbox the row's `hold` is
-`sandbox`.
+**Where it can't hold a plan, there is no plan mode** (the owner's call, 2026-12-14; `sandbox::unavailable_for`):
+for an agent whose tools run in a process outside its own, shared by its other runs, which a sandboxed run would
+hand its commands to (`codync_agent::footprint::sandbox_gap`, `reason: agent`); on a computer where the sandbox can't
+run (Windows with the host in session 0, a service or SSH, where agents' Node and PowerShell can't start in the
+container; Linux with neither bubblewrap nor Landlock ABI 3; a home folder inside a temporary folder;
+`CODYNC_SANDBOX=off`: `computer`); for a project inside a temporary folder where the sandbox can't hide the original
+from its copy (Landlock, and MXC, which refuses to: `temp_folder`); on Windows, for a project inside Codync's data
+folder, such as a bot's own folder (`data_folder`: Windows PowerShell can't make a folder its location when a folder
+above it is denied, even one revealed for reading, and starts in `C:\`); and for a project inside a folder the agent
+writes, such as a `CODEX_HOME` above it, read from the agent's launch variables on its login profile (`agent_folder`). Every
+client shows Plan as unavailable with the host's words (`planUnavailable` on the bot: "Plan mode isn't available
+here: bubblewrap isn't installed (`sudo apt install bubblewrap`)", …), and the host refuses a plan thread there, a
+turn of one opened before included ([plan threads](plan-threads.md#read-only-enforcement)). The row's `hold` is
+always `sandbox`.
 
 **Which agents it holds.** The upstream check's `plan` scenario (`tools/agent-upstream`, [upstream
 agents](../guides/test-stack.md#upstream-agents)) runs each agent against a scripted model: a plan thread whose
@@ -215,8 +254,8 @@ command can't be checked: the host knows nothing of what they write or start.
 | Claude Code, Codex, Copilot, pi, OpenCode, oh-my-pi, DeepSeek Harness, Antigravity (`agy` and `antigravity-acp`) | Verified: the write refused, the plan saved | CI's upstream check on PR #1004's branch (`ubuntu-latest` runner; Linux Landlock inferred, the workflow sets up no bubblewrap); also macOS Seatbelt for Claude Code, DeepSeek Harness and both Antigravity servers |
 | Grok Build | Verified, known harness gap: the write refused (read-only file system), but `save_plan` sits behind Grok's `search_tool` / `use_tool`, which the scripted model doesn't follow ([grok-build.md](../upstream-agents/grok-build.md)) | CI's upstream check on PR #1004's branch (`ubuntu-latest` runner; Linux Landlock inferred) |
 | Gemini CLI (0.71.1 on macOS, 0.73.0 on Linux), Qwen Code 0.29.10, Kilo (7.8.40 on macOS, 7.8.32 on Linux), goose 1.63.0, Kimi Code 2.10.0 (Kimi CLI, the registry's `kimi`, not run) | Verified: the write refused, the plan saved, also after an ordinary turn. Gemini only with folder trust off or the folder trusted: otherwise it starts none of Codync's MCP servers, so it can't save a plan in any thread ([gemini-cli.md](../upstream-agents/gemini-cli.md)) | macOS Seatbelt (Mac mini, macOS 27.2); Linux Landlock (Ubuntu 24.04, Linux 6.8); Linux bubblewrap 0.9 (the same VM, AppArmor's user-namespace restriction lifted) |
-| Hermes | Gap, never sandboxed: its tools run in its profile's gateway, a daemon outside the agent's process tree ([hermes.md](../upstream-agents/hermes.md)) | `sandbox_gap`; the plan thread keeps its throwaway copy |
-| Cline 3.0.76 | Gap, never sandboxed: `cline --acp` runs its sessions in Cline's hub, a daemon an earlier run started; a sandboxed plan thread's write landed through it ([cline.md](../upstream-agents/cline.md)) | Escape seen on macOS Seatbelt; `sandbox_gap`, the plan thread keeps its throwaway copy |
+| Hermes | Gap, never sandboxed: its tools run in its profile's gateway, a daemon outside the agent's process tree ([hermes.md](../upstream-agents/hermes.md)) | `sandbox_gap`: plan mode unavailable |
+| Cline 3.0.76 | Gap, never sandboxed: `cline --acp` runs its sessions in Cline's hub, a daemon an earlier run started; a sandboxed plan thread's write landed through it ([cline.md](../upstream-agents/cline.md)) | Escape seen on macOS Seatbelt; `sandbox_gap`: plan mode unavailable |
 | Devin CLI 3000.17.16 | Gap, never sandboxed: `devin acp` relays its session to the daemon `devin` commands share (`devin daemon`, `--process-model daemon`, or `process_model` in its `config.json`), which an earlier run left running; a second run reused the first one's daemon ([devin.md](../upstream-agents/devin.md)) | Reuse seen on macOS (no turn run: no sign-in); `sandbox_gap` |
 | Cursor | Unverified: its CLI speaks Cursor's own protobuf RPC to Cursor's backend, which the scripted model can't stand in for | — |
 | WorkBuddy, Doubao | Unverified: WorkBuddy ships only inside its desktop app; Doubao isn't in the upstream check ([doubao.md](../upstream-agents/doubao.md)) | — |
@@ -240,34 +279,55 @@ Kilo's XDG folders and `~/.local/state/kilo-sandbox-policy`, goose's XDG data an
 
 **Antigravity's plan threads** never saved their plan: its `plan` mode refuses MCP tools, and its `call_mcp_tool`
 asks permission as `execute` with no command line, which the gate refused. In the sandbox it works in the bot's own
-mode and its `save_plan` goes through as in any thread; without the sandbox it still can't save (no stand-in
-answers): rows on [Antigravity](../upstream-agents/antigravity.md).
+mode and its `save_plan` goes through as in any thread; where the sandbox can't run there is no plan mode: rows on
+[Antigravity](../upstream-agents/antigravity.md).
 
 **Analytics** ([events](../reference/analytics-events.md)): `sandbox_started` (`kind`: `plan`; `agent`, `backend`,
-`support`), `sandbox_start_failed` (`failure`), `sandbox_lock_restored` (`count`, `failed`; Linux); the Antigravity `save_plan`
+`support`), `sandbox_start_failed` (`failure`), `sandbox_lock_restored` (`count`, `failed`; Linux and Windows), `plan_unavailable`
+(`reason`, and where: [plan threads](plan-threads.md#analytics)); the Antigravity `save_plan`
 bug: `plan_saved` by agent, and its *Bug fixes* insight.
 
 **Tests**: unit tests for the policy builder, the scoped token and which plan threads the sandbox holds; the crate's
 escape tests on macOS and both Ubuntu VMs; the `agent-upstream` `plan` scenario, which allows every card the agent
-raises and still finds the project untouched, with the plan saved. Host e2e tests run with `CODYNC_SANDBOX=off`:
-their scripted agents log into the folder they work in.
+raises and still finds the project untouched, with the plan saved. Host e2e tests run with `CODYNC_SANDBOX=off`
+(their scripted agents log into the folder they work in), so there plan mode is unavailable; `sandboxed_host`
+(`host/tests/work_e2e.rs`) starts one with it on, its home outside the temporary folders, where a plan thread's write
+is refused and its plan saved. The `plan`, `turn` and `mcp` scenarios pass for Claude Code on macOS (Seatbelt) and
+Ubuntu 24.04 (Landlock, the Lima VM; 2026-12-14); Windows was checked by hand in the VM (below; [Windows
+testing](../guides/windows-testing.md#a-sandboxed-plan-thread)). Bubblewrap runs in CI's escape tests only: no local VM
+has a bubblewrap that AppArmor lets run.
 
-**Left for later**: an agent adopted by a restarted host has no lock snapshot until it restarts (Linux); Unix sockets
+**Left for later**: Unix sockets
 aren't limited on Linux; under bubblewrap the agent's tree is in a session of its own (`--new-session`), so stopping
 it goes through the helper's death rather than a graceful interrupt, and the host doesn't see the background
 processes it starts as its own; Claude Code's statusline under the sandbox isn't checked.
 
-**Windows, still to do** (what part 4 measured; [the table](#4-windows-built)):
+**Windows** (built 2026-12-14; what part 4 measured is in [the table](#4-windows-built)). Measured in the UTM VM
+(Windows 11 26H2 ARM64, build 26300), the host swapped for this build and started in the signed-in session, Claude
+Code (claude-acp 0.108.0, registry build, x64 under Prism) pointed at aimock on the Mac, its bot in Bypass so only the
+sandbox could stop the write:
 
-- **The host runs in the signed-in user's session**, never as a service or over SSH (session 0): there PowerShell,
-  and x64 programs on ARM64 Windows, can't start in the container (`STATUS_DLL_INIT_FAILED`). The host already starts
-  from the user's sign-in Run entry; `sandbox-run` must be spawned from it, and `probe()` names the gap when it isn't.
-- **Missing settings read "access denied", not "not found"** (to verify): a locked path that doesn't exist yet is a
-  denied path, so an agent reading its missing project settings (`.claude\settings.json`, `.vscode\…`) gets "access
-  denied". Check each agent still starts, and if one fails, lock those paths through the `Snapshot` instead of a deny.
+- **A plan thread in a project folder**: the agent's `PowerShell` tool wrote `notes.txt` and got "Access to the path …
+  is denied"; the file kept its contents; `save_plan` through Codync's chat server saved version 1 (its scoped token
+  works there). In Claude's Auto mode its own classifier stopped the write first.
+- **Session 0**: `support()` answers `Unsupported` when the host has no signed-in desktop (a service, SSH:
+  `codync_sandbox::without_desktop`), so plan mode is unavailable there and says why, rather than failing every turn on
+  an agent that can't start.
+- **Missing settings read "access denied"**: Claude Code started and worked with its project settings
+  (`.claude\settings.json` in the project) missing, so denied. Only Claude Code was measured (the VM has no internet
+  for the other agents' downloads).
+- **PowerShell in the container** prints "Attempting to perform the InitializeDefaultDrives operation on the
+  'FileSystem' provider failed." on every start, with any policy, and still works in its folder. It can't make a
+  folder its location when a folder above it is denied, though, even one revealed for reading: it starts in `C:\`,
+  and relative paths miss (`cmd` and the process's own folder are fine). So on Windows the sandbox doesn't hold a plan
+  working inside Codync's data folder (a bot's own folder; `sandbox::unavailable_for`), and such a plan gets the answer
+  it gets without the sandbox: "give it a project folder to plan in" (measured). Side questions aren't walked in the
+  Windows sandbox yet, so on Windows they stay unavailable (`chat::side::profile`, `sideUnavailable`), as before.
 - **No links inside the sandbox**: hard links, symlinks and junctions can't be made, even in writable folders, so
   tools that link (pnpm, `npm link`, a package manager's junctioned `node_modules`) fail under a sandboxed bot. The
-  Sandbox section says so on Windows, from the probe's gaps.
+  Sandbox section says so on Windows, from the probe's gaps (part 3).
+- Docker on Windows listens on a named pipe, which MXC doesn't limit by path: the daemon sockets hidden on macOS and
+  Linux have no Windows counterpart.
 
 ### 3. Bot Sandbox switch (next)
 
@@ -338,5 +398,5 @@ How to run them there: cross-build on the Mac (`cargo test -p codync-sandbox --t
 process exit) from Windows *release* builds that embed its signed telemetry component, which its build script does
 when `MXC_TELEMETRY_COMPONENT_PATH` is unset; no Codync setting can turn them off at run time. Debug builds (tests)
 never route. The repository's `.cargo/config.toml` sets `MXC_TELEMETRY_COMPONENT_PATH` to an empty value, so no build
-of it (CI, the desktop app's host, a worktree) sends them: decided off by the owner (2026-12-13). Not yet checked in
-a Windows release build: none links the crate before part 2.
+of it (CI, the desktop app's host, a worktree) sends them: decided off by the owner (2026-12-13). The host links the
+crate from part 2 on; whether a Windows release build of it routes nothing hasn't been checked on the wire yet.

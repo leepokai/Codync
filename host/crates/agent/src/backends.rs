@@ -235,7 +235,14 @@ pub fn installed(id: &str) -> bool {
 
 // MARK: listing + launching
 
-/// Every harness the phone can pick, installed ones first.
+/// [`list`] off the async threads, once a new host's first registry download has ended (or takes too long).
+pub async fn list_async() -> anyhow::Result<Vec<Value>> {
+    registry::first_download().await;
+    Ok(tokio::task::spawn_blocking(list).await?)
+}
+
+/// Every harness the phone can pick, installed ones first. Async host code uses [`list_async`]: this one may run
+/// `agy --version` on the calling thread.
 pub fn list() -> Vec<Value> {
     let registry = registry::agents();
     let mut out: Vec<Value> = HARNESSES
@@ -245,7 +252,10 @@ pub fn list() -> Vec<Value> {
             let path = installed_cli(h);
             let reg = h.registry.and_then(|id| registry.iter().find(|a| a["id"] == id));
             let native = path.is_some() && h.local.is_some();
-            let runnable = native || reg.is_some_and(|a| registry::launch_kind(a).is_some());
+            let build = reg.is_some_and(|a| registry::launch_kind(a).is_some());
+            // As its launch decides ([`antigravity_candidates`]): an `agy` too old for `agy acp` needs the registry
+            // build, which isn't known until the registry's first download ends.
+            let runnable = build || if h.id == "antigravity" { antigravity::cli().is_ok() } else { native };
             let needs_node = if native { workbuddy::runs_on_node(h.id) } else { reg.is_some_and(registry::needs_node) };
             let node = if needs_node { node::state() } else { None };
             json!({

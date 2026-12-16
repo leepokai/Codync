@@ -137,6 +137,20 @@ pub const PROVIDER_ENV: &[&str] = &[
     "CURSOR_API_KEY",
 ];
 
+/// The launch variables [`footprint`] reads to find an agent's own folders: what the host passes it to tell where an
+/// agent writes before starting it.
+pub const FOLDER_VARS: &[&str] = &[
+    "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME",
+    "GEMINI_HOME",
+    "GEMINI_CLI_HOME",
+    "XDG_DATA_HOME",
+    "XDG_STATE_HOME",
+    "PI_CODING_AGENT_DIR",
+    "KIMI_CODE_HOME",
+    "KIMI_SHARE_DIR",
+];
+
 pub fn footprint(backend: &str, env: &[(String, String)]) -> Footprint {
     let Some(home) = dirs::home_dir() else { return Footprint::default() };
     // A launch variable first, else the one the agent inherits from the host.
@@ -301,6 +315,15 @@ mod tests {
         let state = footprint("kilo", &[]).state;
         for dir in [".local/share/kilo", ".local/state/kilo", ".cache/kilo", ".local/state/kilo-sandbox-policy"] {
             assert!(state.contains(&home.join(dir)), "{dir}");
+        }
+    }
+
+    #[test]
+    fn every_folder_variable_the_footprint_reads_is_listed() {
+        let source = include_str!("footprint.rs");
+        for read in source.split("var(\"").skip(1) {
+            let name = read.split('"').next().unwrap_or_default();
+            assert!(FOLDER_VARS.contains(&name), "{name} is read by footprint() but missing from FOLDER_VARS");
         }
     }
 

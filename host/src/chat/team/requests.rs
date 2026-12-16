@@ -169,7 +169,7 @@ impl Requests {
     /// Whether a request `bot` sent from `conversation` to a bot here is still open.
     pub(super) fn sent_from(&self, bot: &str, conversation: &str) -> bool {
         self.0.locked().open.iter().any(|(r, _)| {
-            matches!(&r.lifetime.back, Back::Local { sender, origin } if sender == bot && origin.as_deref() == Some(conversation))
+            matches!(&r.lifetime.back, Back::Local { sender, origin, .. } if sender == bot && origin.as_deref() == Some(conversation))
         })
     }
 

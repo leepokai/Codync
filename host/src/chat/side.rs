@@ -48,7 +48,7 @@ pub fn handle(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) {
     } else if question.is_empty() {
         notice(hub, cfg, "Write a question after `/side`.", NoticeStyle::Info);
     } else {
-        match profile(cfg) {
+        match profile(&hub.store, cfg) {
             // A reply's quote may be older than the snapshot: the side agent needs it to know what "this" is.
             Ok(profile) => start(hub, cfg, profile, question, e.data["replyTo"]["text"].as_str()),
             Err((text, why)) => {
@@ -61,27 +61,37 @@ pub fn handle(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) {
 
 /// Why `cfg`'s bot can't take side questions on this computer, as every client shows it (`sideUnavailable`), or
 /// `None` where it can.
-pub fn unavailable(cfg: &BotConfig) -> Option<String> {
-    profile(cfg).err().map(|(text, _)| text)
+pub fn unavailable(store: &Store, cfg: &BotConfig) -> Option<String> {
+    profile(store, cfg).err().map(|(text, _)| text)
 }
 
 /// The sandbox profile a side question of `cfg`'s bot runs under, or why none holds it here. The unit tests' fixture
 /// agent stands in for a sandboxed one: the test binary can't run the sandbox (`crate::sandbox::support`).
-fn profile(cfg: &BotConfig) -> Result<Profile, (String, SideUnavailable)> {
+fn profile(store: &Store, cfg: &BotConfig) -> Result<Profile, (String, SideUnavailable)> {
+    use crate::sandbox::{Start, Why};
     if cfg!(test) && cfg.backend == "fixture" {
         return Ok(Profile::Off);
     }
-    let Some(reason) = crate::sandbox::unavailable_for(&cfg.backend, std::path::Path::new(&cfg.cwd)) else {
+    // Plan threads were walked in the Windows sandbox; side questions weren't yet, so they wait for that.
+    if cfg!(windows) {
+        return Err((
+            "Side questions run in the OS sandbox, which this Codync doesn't use for them on Windows yet.".into(),
+            SideUnavailable::NoSandbox,
+        ));
+    }
+    let folder = std::path::Path::new(&cfg.cwd);
+    let Some(u) =
+        crate::sandbox::unavailable_in(store, &cfg.backend, cfg.login_profile.as_deref(), folder, Start::InPlace)
+    else {
         return Ok(Profile::SideReadOnly);
     };
-    let why = if !crate::sandbox::usable() {
-        SideUnavailable::NoSandbox
-    } else if codync_agent::footprint::sandbox_gap(&cfg.backend).is_some() {
-        SideUnavailable::Agent
-    } else {
-        SideUnavailable::Folder
+    let why = match u.why {
+        Why::Computer => SideUnavailable::NoSandbox,
+        Why::Agent => SideUnavailable::Agent,
+        Why::TempFolder | Why::AgentFolder | Why::DataFolder => SideUnavailable::Folder,
     };
-    Err((format!("Side questions run in the OS sandbox, which can't hold this bot's agent here: {reason}."), why))
+    let text = format!("Side questions run in the OS sandbox, which can't hold this bot's agent here: {}.", u.text);
+    Err((text, why))
 }
 
 /// The chat's last [`SNAPSHOT_LINES`] messages, oldest first: what the side agent and a plan thread opened from the

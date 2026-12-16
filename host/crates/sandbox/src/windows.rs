@@ -150,7 +150,7 @@ fn local_volumes() -> Vec<PathBuf> {
 /// Whether this process runs in session 0 (services, SSH), which has no interactive desktop. Measured on Windows 11
 /// 26H2 ARM64: there PowerShell and x64 programs fail to start in the container (`STATUS_DLL_INIT_FAILED`), while
 /// `cmd.exe` and native tools run; from the signed-in user's session all of them do.
-fn in_session_zero() -> bool {
+pub(crate) fn in_session_zero() -> bool {
     use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
     let mut session = u32::MAX;
     // SAFETY: a valid out pointer for the duration of the call.

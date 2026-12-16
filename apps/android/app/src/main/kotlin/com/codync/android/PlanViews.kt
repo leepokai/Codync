@@ -28,8 +28,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.PlanDoc
-import com.codync.android.core.PLAN_UNISOLATED
-import com.codync.android.core.PlanHold
 import com.codync.android.core.PlanLinks
 import com.codync.android.core.PlanText
 import com.codync.android.core.fill
@@ -65,14 +63,14 @@ import kotlinx.coroutines.CancellationException
 }
 
 /**
- * Under a plan thread's title: `Planning · read only` ([planning]), which explains on a tap what holds it ([hold]); then a
- * plan's `Working · <title>` line per thread started from it, or a working thread's `From plan · <title> · v3`, each
- * opening that thread ([open], a task id of the same bot).
+ * Under a plan thread's title: `Planning · read only` ([planning]), which explains on a tap what holds it ([hold]; no tap
+ * where the host doesn't say the OS sandbox does); then a plan's `Working · <title>` line per thread started from it, or a
+ * working thread's `From plan · <title> · v3`, each opening that thread ([open], a task id of the same bot).
  */
-@Composable internal fun PlanLines(planning: Boolean, hold: PlanHold?, sandboxReason: String?, links: PlanLinks, open: (String) -> Unit) {
+@Composable internal fun PlanLines(planning: Boolean, hold: String?, links: PlanLinks, open: (String) -> Unit) {
     var explaining by remember { mutableStateOf(false) }
     if (planning) PlanLine("lock.fill", tr("Planning · read only"), Modifier.testTag("thread-plan-read-only"),
-        action = { explaining = true }.takeIf { hold != null })
+        action = hold?.let { { explaining = true } })
     for (task in links.working) PlanLine("arrow.triangle.branch", fill(tr("Working · {title}"), "title" to task.title), Modifier.testTag("thread-plan-working")) {
         open(task.id)
     }
@@ -80,9 +78,7 @@ import kotlinx.coroutines.CancellationException
         PlanLine("list.bullet.clipboard", fill(tr("From plan · {title} · v{version}"), "title" to plan.title, "version" to "$version"),
             Modifier.testTag("thread-from-plan")) { open(plan.id) }
     }
-    // What holds it, and why the OS sandbox doesn't on this computer, where it doesn't.
-    val unisolated = sandboxReason?.let { fill(tr(PLAN_UNISOLATED), "reason" to it) }
-    NoticeDialog("Planning · read only", explaining, { explaining = false }, hold?.let { listOfNotNull(tr(it.explanation), unisolated).joinToString("\n\n") })
+    if (hold != null) NoticeDialog("Planning · read only", explaining, { explaining = false }, hold)
 }
 
 /** One of [PlanLines]: a quiet line, a tap away from [action] when there is one. */

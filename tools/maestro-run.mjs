@@ -7,6 +7,7 @@
 //   CI (.github/workflows/android-e2e.yml) adds: --all (every flow), --ci (leave out the flows whose header says
 //   `# maestro-run: not in CI`), --state clearing|keeping (only the flows that do or don't clear the app's state),
 //   --shard 2/6 (every sixth flow, from the second), --retries 1 (run the flows that failed once more),
+//   --repeat 3 (every flow that many times, for a burn-in: docs/guides/test-stack.md#burn-in),
 //   --results <file> (append each flow's outcome per attempt, a JSON line, for tools/ci-e2e-summary.mjs) and
 //   --not-run <why> (run nothing: note each flow as not run, and why, in the results, and exit 1).
 //
@@ -15,7 +16,8 @@
 //   run, so flows naming the same variable for different scripts (FIXTURE_AGENT) go in runs of their own.
 // - Flows that clear the app's state (`clearState: true`: welcome, continue-without-account, sign-in-cancel, …) sign the
 //   phone out and unpair it, which every other flow needs: they run last, in a run of their own, after the iPhone
-//   simulators' Keychain is emptied (clearing the app keeps its Keychain on iOS, and with it the sign-in).
+//   simulators' Keychain is emptied (clearing the app keeps its Keychain on iOS, and with it the sign-in), with those
+//   simulators' Reduce Motion on (the welcome screen they open never stops moving).
 // - Flows whose header says `# maestro-run: alone` (they read state of the host's that the other phone's flows change,
 //   such as Claude Code's usage) run on one phone at a time, with nothing beside them, after the shared runs.
 // - A flow whose header names a setup script (`# maestro-run: setup chain-continue-setup.mjs`, beside the flow) gets a
@@ -38,6 +40,8 @@ const root = resolve(import.meta.dirname, '..')
 const flowsDir = join(root, 'apps/maestro')
 /** The iPhone app the flows drive (`appId` in their headers). */
 const IOS_APP = 'com.pokai.Codync.ios.dev'
+/** iOS's Reduce Motion setting, as `defaults` names it (`simctl ui` has no switch for it). */
+const REDUCE_MOTION = ['com.apple.Accessibility', 'ReduceMotionEnabled']
 
 /**
  * A flow's tags, the `-e` variables its header names (KEY → value, null when a person must give it), whether it clears
@@ -100,6 +104,12 @@ export function needsReboot(left, reached, report) {
 export function retryCount(value = '0') {
   if (!/^\d+$/.test(value)) throw new Error(`--retries is a whole number from 0, not ${value}.`)
   return Number(value)
+}
+
+/** `runs`, `--repeat` times over (once without it). */
+export function repeated(runs, value = '1') {
+  if (!/^[1-9]\d*$/.test(value)) throw new Error(`--repeat is a whole number from 1, not ${value}.`)
+  return Array.from({ length: Number(value) }, () => runs).flat()
 }
 
 /**
@@ -166,6 +176,26 @@ function resetKeychains(ids) {
     spawnSync('xcrun', ['simctl', 'terminate', id, IOS_APP], { stdio: 'ignore' })
     execFileSync('xcrun', ['simctl', 'keychain', id, 'reset'], { stdio: 'inherit' })
   }
+}
+
+/** The `defaults` arguments that put iOS's Reduce Motion back to `before`, what `defaults read` printed (null: never set). */
+export function reduceMotionBack(before) {
+  return before === null ? ['delete', ...REDUCE_MOTION] : ['write', ...REDUCE_MOTION, '-bool', before.trim() === '1' ? 'true' : 'false']
+}
+
+/**
+ * Turns Reduce Motion on for the iPhone simulators among `ids`; returns what puts each back. The flows that clear the
+ * app sit on the welcome screen, whose bots never stop moving: without a GPU (CI's macOS runners) drawing them took the
+ * whole machine, and one look at that screen up to three minutes (sign-in-cancel, 2026-12-16). Apps read it at launch.
+ */
+function stillWelcome(ids) {
+  const defaults = (id, args, options) => spawnSync('xcrun', ['simctl', 'spawn', id, 'defaults', ...args], { encoding: 'utf8', ...options })
+  const before = simulators(ids).map((id) => {
+    const read = defaults(id, ['read', ...REDUCE_MOTION])
+    defaults(id, ['write', ...REDUCE_MOTION, '-bool', 'true'], { stdio: 'inherit' })
+    return [id, read.status === 0 ? read.stdout : null]
+  })
+  return () => before.forEach(([id, value]) => defaults(id, reduceMotionBack(value), { stdio: 'inherit' }))
 }
 
 /**
@@ -312,7 +342,7 @@ function lock() {
 async function main() {
   const text = { type: 'string' }
   const flag = { type: 'boolean' }
-  const { values } = parseArgs({ options: { tags: text, flows: text, devices: text, state: text, shard: text, retries: text, results: text, 'not-run': text, all: flag, ci: flag, 'dry-run': flag } })
+  const { values } = parseArgs({ options: { tags: text, flows: text, devices: text, state: text, shard: text, retries: text, repeat: text, results: text, 'not-run': text, all: flag, ci: flag, 'dry-run': flag } })
   const list = (value) => (value ?? '').split(',').map((t) => t.trim()).filter(Boolean)
   const tags = list(values.tags)
   const files = list(values.flows)
@@ -333,7 +363,7 @@ async function main() {
   const box = sandbox()
   const ids = values.devices ? values.devices.split(',') : devices(box.name)
   if (!ids.length) throw new Error(process.platform === 'darwin' ? `No booted simulator "Codync ${box.name}": boot it first (docs/guides/dev-app.md#worktree-sandboxes).` : `No running emulator "${avdName(box.name)}": \`node tools/android-emulator.mjs start ${box.name}\` boots it (docs/guides/dev-app.md#worktree-sandboxes).`)
-  const runs = planRuns(flows)
+  const runs = repeated(planRuns(flows), values.repeat)
   const release = values['dry-run'] ? () => {} : lock()
   let failed = 0
   try {
@@ -354,6 +384,7 @@ async function main() {
         : [['--device', ids.join(','), 'test', '--shard-all', String(ids.length), ...envArgs]]
       const note = run.clearsState ? ' (clears the apps\' state: last)' : run.alone ? ' (alone: one phone at a time)' : run.setup ? ` (after ${run.setup})` : ''
       console.log(`\n== Maestro run ${i + 1}/${runs.length}${note}: ${run.flows.map((f) => f.file).join(', ')}`)
+      const motionBack = run.clearsState && !values['dry-run'] ? stillWelcome(ids) : () => {}
       try {
         for (const args of commands) {
           console.log(`maestro ${[...args, ...files].map((a) => (a.startsWith('HOST_TOKEN=') ? 'HOST_TOKEN=…' : a)).join(' ')}`)
@@ -362,6 +393,7 @@ async function main() {
           if (!maestro(args, files, retries, values.results)) failed += 1
         }
       } finally {
+        motionBack()
         await setup?.stop()
       }
     }

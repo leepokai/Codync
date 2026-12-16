@@ -64,7 +64,7 @@ mod quality;
 mod signaling;
 mod viewer;
 
-pub use computer::{computer, computer_tools, read_only as computer_tool_reads};
+pub use computer::{computer, computer_tools};
 #[cfg(unix)]
 pub use helper::PeerSide;
 pub use helper::serve_helpers;

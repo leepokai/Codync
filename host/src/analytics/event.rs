@@ -95,16 +95,14 @@ pub enum Event {
     /// A sent message that starts with a `/command` found no bot to read its commands from, so its bubble drew them
     /// as plain text (`where`: `chat` | `thread`; a thread's entry carries the thread's id, not its bot's).
     CommandBubbleUnresolved,
-    /// A plan thread opened (`chat::work::plan`): `via`, `agent`, `hold`, `snapshot`.
+    /// A plan thread opened (`chat::work::plan`): `via`, `agent`, `hold` (always `sandbox`), `snapshot`.
     PlanOpened,
     /// A plan thread wasn't opened (`reason`).
     PlanOpenRefused,
     /// A plan thread saved a version of its plan (`version`, `size`).
     PlanSaved,
-    /// The read-only gate answered a plan thread's permission request (`kind`, `verdict`, `reason`).
-    PlanRequestGated,
-    /// A plan thread's agent left its read-only mode mid-session and was put back (`agent`).
-    PlanModeRestored,
+    /// Plan mode wasn't available: the sandbox can't hold the agent in its folder here (`reason`, `agent`, `at`).
+    PlanUnavailable,
     /// A plan thread's agent proposed starting work (`version`, `parts`).
     PlanWorkProposed,
     /// A start card ended (`outcome`).
@@ -125,6 +123,8 @@ pub enum Event {
     SandboxStartFailed,
     /// Locked paths a sandboxed agent changed were put back after its turn (Linux): how many.
     SandboxLockRestored,
+    /// An outside app's thread at Auto took a turn at Ask: the OS sandbox can't hold its agent here.
+    AppThreadAskWithoutSandbox,
     /// A dreaming run failed (`chat::memory::dream`): its category and how many runs in a row have (#772).
     DreamFailed,
     /// A dreaming run ended (`chat::memory::dream`): its outcome, what it wrote, how long it took.
@@ -355,6 +355,8 @@ pub enum Event {
     /// X-Wing handshake; `app`, this app is below the computer's `minApp`). Reported by the desktop through `track`,
     /// and by iOS and Android themselves.
     ChannelVersionRefused,
+    /// The desktop window took in a change over 5 s after it came (`seconds`).
+    WindowFellBehind,
     /// A thread's pull request was looked up and came out otherwise than its last look (`outcome`: `found`, `none`,
     /// `no_gh`, `signed_out`, `not_github`, `failed`; `source`: `reported`, `known`, `branch`; `state`).
     ThreadPrChecked,
@@ -391,6 +393,9 @@ pub enum Event {
     /// A thread's open `ask_chat` question closed (`outcome`): its bot's `answer_thread` reached it, or its task ended
     /// first.
     ChatAnswered,
+    /// Another bot answered a routine run's `message_bot` request (`outcome`): it went to the run, reopened it, or, as
+    /// the run couldn't take it, to the bot's chat.
+    RunReplied,
     /// A bot's `answer_thread` came out (`outcome`): it answered its thread's question (`question`), answered the
     /// thread's choice card for the user on their word (`card`), passed words on (`told`), or was refused (`error`:
     /// why; `awaits_user` is a thread waiting on the user that a plain answer doesn't reach, the old silent no-op).
@@ -569,6 +574,8 @@ pub enum Event {
     DesktopNotificationOpened,
     /// Show routine runs (Settings → Chat) was switched on this device.
     RoutineRunsShown,
+    /// A bot's fallbacks (or its threads') were put in another order in its settings form (`via`).
+    FallbackReordered,
     /// A Codync Cloud computer's host started: how its keeper stood, and whether its agents could still use sudo.
     CloudKeeperChecked,
     /// A Codync Cloud computer's host, idle long enough, asked the cloud to put it to sleep (`remote::managed`).
@@ -669,8 +676,7 @@ impl Event {
             Self::PlanOpened => "plan_opened",
             Self::PlanOpenRefused => "plan_open_refused",
             Self::PlanSaved => "plan_saved",
-            Self::PlanRequestGated => "plan_request_gated",
-            Self::PlanModeRestored => "plan_mode_restored",
+            Self::PlanUnavailable => "plan_unavailable",
             Self::PlanWorkProposed => "plan_work_proposed",
             Self::PlanWorkAnswered => "plan_work_answered",
             Self::PlanWorkStarted => "plan_work_started",
@@ -681,6 +687,7 @@ impl Event {
             Self::SandboxStarted => "sandbox_started",
             Self::SandboxStartFailed => "sandbox_start_failed",
             Self::SandboxLockRestored => "sandbox_lock_restored",
+            Self::AppThreadAskWithoutSandbox => "app_thread_ask_without_sandbox",
             Self::DreamFailed => "dream_failed",
             Self::DreamRan => "dream_ran",
             Self::MemoryTool => "memory_tool",
@@ -778,6 +785,7 @@ impl Event {
             Self::ChannelHandshakeFailed => "channel_handshake_failed",
             Self::PushTrimmed => "push_trimmed",
             Self::ChannelVersionRefused => "channel_version_refused",
+            Self::WindowFellBehind => "window_fell_behind",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
             Self::ToolTitleFallback => "tool_title_fallback",
@@ -792,6 +800,7 @@ impl Event {
             Self::ThreadWaitEnded => "thread_wait_ended",
             Self::ChatAsked => "chat_asked",
             Self::ChatAnswered => "chat_answered",
+            Self::RunReplied => "run_replied",
             Self::ThreadAnswered => "thread_answered",
             Self::WorktreeFillFailed => "worktree_fill_failed",
             Self::WorktreeRemoveFailed => "worktree_remove_failed",
@@ -887,6 +896,7 @@ impl Event {
             Self::NotificationLevelSet => "notification_level_set",
             Self::DesktopNotificationOpened => "desktop_notification_opened",
             Self::RoutineRunsShown => "routine_runs_shown",
+            Self::FallbackReordered => "fallback_reordered",
             Self::CloudKeeperChecked => "cloud_keeper_checked",
             Self::CloudSleepAsked => "cloud_sleep_asked",
             Self::JoinFromPhoneAnswered => "join_from_phone_answered",

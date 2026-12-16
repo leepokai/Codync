@@ -53,6 +53,50 @@ assert gate.ci([ok, {**claude_review, "status": "IN_PROGRESS", "conclusion": ""}
 assert gate.ci([ok, {**claude_review, "workflowName": "CI"}]) == ("fail", ["review"])
 assert gate.ci([ok, {**claude_review, "name": "post"}]) == ("fail", ["post"])
 
+# A run cancelled for a newer one on the same head stays in the rollup (#1042: opened, then edited a second later). It is
+# left out only when that newer run's same job succeeded.
+def prove_run(run, conclusion, done, name="prove", workflow="Prove"):
+    return {"__typename": "CheckRun", "workflowName": workflow, "name": name,
+            "status": "COMPLETED" if conclusion else "IN_PROGRESS", "conclusion": conclusion,
+            "completedAt": f"2026-12-15T04:{done}Z",
+            "detailsUrl": f"https://github.com/leepokai/Codync/actions/runs/{run}/job/{run}1"}
+
+
+cancelled = prove_run(49466591616, "CANCELLED", "53:29")
+newer = prove_run(49466594304, "SUCCESS", "58:44")
+assert gate.ci([cancelled, newer]) == ("pass", [])
+assert gate.ci([newer, cancelled]) == ("pass", [])
+# No newer success: cancelled is no pass. Alone, beside an older run's success, one that finished before the cancel (a
+# rerun of the older run), another job's or workflow's, a newer run that failed, was cancelled, skipped it without succeeding
+# as a whole, or still goes.
+assert gate.ci([cancelled]) == ("fail", ["prove"])
+assert gate.ci([cancelled, prove_run(49466591000, "SUCCESS", "58:44")]) == ("fail", ["prove"])
+assert gate.ci([cancelled, prove_run(49466594304, "SUCCESS", "53:00")]) == ("fail", ["prove"])
+assert gate.ci([cancelled, prove_run(49466594304, "SUCCESS", "58:44", name="proven")]) == ("fail", ["prove"])
+assert gate.ci([cancelled, prove_run(49466594304, "SUCCESS", "58:44", workflow="CI")]) == ("fail", ["prove"])
+assert gate.ci([cancelled, prove_run(49466594304, "FAILURE", "58:44")]) == ("fail", ["prove", "prove"])
+assert gate.ci([cancelled, prove_run(49466594304, "CANCELLED", "58:44")]) == ("fail", ["prove", "prove"])
+assert gate.ci([cancelled, prove_run(49466594304, "SKIPPED", "58:44")]) == ("fail", ["prove"])
+assert gate.ci([cancelled, prove_run(49466594304, "", "58:44")])[0] == "pending"
+assert gate.ci([{**cancelled, "detailsUrl": ""}, newer]) == ("fail", ["prove"])
+# A real failure is never covered by a newer success, nor is a timeout.
+for conclusion in sorted(gate.FAILED - {"CANCELLED"}):
+    assert gate.ci([prove_run(49466591616, conclusion, "53:29"), newer]) == ("fail", ["prove"]), conclusion
+
+# The newer run skipped the job (#1043: `Prove: N/A`, so no `proven`): the cancel is left out only when that whole run
+# succeeded, as a skipped job alone holds nothing. Still held: a run that failed, or goes on, an older run's skip, another job's.
+first, second = 49410546698, 49410566641
+gone, skip = prove_run(first, "CANCELLED", "37:09", name="proven"), prove_run(second, "SKIPPED", "37:37", name="proven")
+assert gate.ci([skip]) == ("pass", [])
+assert gate.ci([prove_run(first, "CANCELLED", "37:09"), prove_run(second, "SUCCESS", "37:37"), gone, skip], {second}) == ("pass", [])
+assert gate.ci([gone, skip], set()) == ("fail", ["proven"])
+assert gate.ci([gone, skip], {first}) == ("fail", ["proven"])
+assert gate.ci([gone, prove_run(first - 1, "SKIPPED", "37:37", name="proven")], {first - 1}) == ("fail", ["proven"])
+assert gate.ci([gone, prove_run(second, "SKIPPED", "37:37", name="other")], {second}) == ("fail", ["proven"])
+# A failure stays, whatever the newer run skipped.
+for conclusion in sorted(gate.FAILED - {"CANCELLED"}):
+    assert gate.ci([prove_run(first, conclusion, "37:09", name="proven"), skip], {second}) == ("fail", ["proven"]), conclusion
+
 # A release pull request needs the iPhone's macOS checks passed; one into dev never waits for them.
 kit = {"__typename": "CheckRun", "workflowName": "iOS Kit", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}
 shards = [{**kit, "workflowName": "iOS e2e", "name": f"iPhone simulator · {i} of 3"} for i in (1, 2, 3)]
@@ -115,16 +159,19 @@ for body, by in ((GREPTILE_P1, "greptile-apps"), (CODEX_P1, "chatgpt-codex-conne
     assert why(thread(body, (ME, "Fixed in 1a2b3c4: guard"), by=by)) == []
     assert why(thread(body, (ME, "False positive: a.py:3 checks it"), by=by)) == []
 assert why(thread(GREPTILE_P1, (ME, "Fixed in the next push")))[0].startswith("no reply starting")
-# The Claude review's threads, exactly as tools/claude-review.py writes them: a P1 ends fixed or shown wrong, a nit and
-# a pre-existing bug (not the change's) need a reply and the resolve.
+# The Claude review's threads, exactly as tools/claude-review.py writes them: a P1 ends fixed or shown wrong, a
+# pre-existing bug (not the change's) needs a reply and the resolve. Its nits are no thread but lines of the review
+# that marks the commit, which the gate never reads, so they hold no merge.
 spec = importlib.util.spec_from_file_location("review", pathlib.Path(__file__).with_name("claude-review.py"))
 review = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(review)
 claude = lambda severity: review.text({"severity": severity, "trigger": "t", "body": "b"})
 assert why(thread(claude("P1"), (ME, "won't fix, rare"), by="github-actions"))[0].startswith("no reply starting")
-for severity in ("nit", "pre_existing"):
-    assert why(thread(claude(severity), (ME, "filed #1"), by="github-actions")) == [], severity
-assert [f["severity"] for f in gate.unhandled([thread(claude(s), by="github-actions") for s in ("nit", "pre_existing", "P1")], [])] == ["P1", "P2", "P3"]
+assert why(thread(claude("pre_existing"), (ME, "filed #1"), by="github-actions")) == []
+assert [f["severity"] for f in gate.unhandled([thread(claude(s), by="github-actions") for s in ("pre_existing", "P1")], [])] == ["P1", "P2"]
+nits = review.summary([{"severity": "nit", "path": "a.rs", "line": 9, "trigger": "t", "body": "b"}], "a" * 40, "x", 1, True)
+assert "1 nit(s) below" in nits and gate.unhandled([], [{"user": {"login": "github-actions[bot]"}, "body": nits,
+                                                         "html_url": "https://x/pull/1#pullrequestreview-1"}]) == []
 found = gate.unhandled([thread(GREPTILE_P2), thread(CODEX_P1, by="chatgpt-codex-connector")], [])
 assert [f["severity"] for f in found] == ["P1", "P2"]
 assert found[0]["next"].endswith("then resolve the thread")
@@ -212,7 +259,8 @@ assert decided(mergeable="CONFLICTING", ci="pending", codex_pending=True) == (Fa
 # A call that just approved fork runs is never ready: those runs haven't started.
 assert decided(approved=[1, 2]) == (False, False, 2)
 assert decided(running=[3]) == (False, False, 2)
-assert decided(awaiting_approval=[3]) == (False, False, 2)
+# Fork runs nobody approved never start: exit 5 says to security-check the head and approve it, not to wait.
+assert decided(awaiting_approval=[3]) == (False, False, 5)
 assert decided(mergeable="UNKNOWN") == (False, False, 2)
 assert decided(mergeable="CONFLICTING") == (False, True, 1)
 assert decided(ci="fail") == (False, True, 1)
@@ -225,4 +273,255 @@ assert gate.title_problems("fix(host): keep the queue", "dev") == [] == gate.tit
 assert gate.title_problems("bugfix: keep the queue", "dev")
 assert decided(title_problems=["x"]) == (False, True, 1)
 assert gate.exit_code({"pr": 1, "error": "HTTP 502"}) == 3
+
+
+def steps(*failed_first):
+    return [{"name": "Set up job", "conclusion": "success"}, *({"name": n, "conclusion": "failure"} for n in failed_first)]
+
+
+def note(message, title="", level="failure"):
+    return {"annotation_level": level, "title": title, "message": message}
+
+
+exit1 = note("Process completed with exit code 1.")
+# A job that stopped downloading or installing, before its tests ran, is infrastructure: a rerun may clear it.
+for name in ("Set up job", "Install the emulator and system image", "Install Maestro", "Install the stand-ins' tools",
+             "Run actions/checkout@v4", "Run actions/download-artifact@v4", "Run android-actions/setup-android@9fc6c4e",
+             "Run gradle/actions/setup-gradle@ed40850", "Run sdkmanager \"platforms;android-37.0\"",
+             "Use Google's Maven Central mirror"):
+    assert gate.kind(steps(name), [exit1]) == "infra", name
+# A failed download inside the build step shows only in the annotation tools/ci-gradle.sh leaves.
+gradle = "Run ../../tools/ci-gradle.sh :core:test :app:assembleDebug"
+download = note("Could not GET 'https://repo.maven.apache.org/…'. Received status code 429", "Dependency download failed")
+assert gate.kind(steps(gradle), [exit1, download]) == "infra"
+# Everything else is a test failure, which no rerun clears: the build's own failure, a test step, a step that only
+# names a download, a warning that mentions 429, a job with no failed step, and a lost runner (on the Android e2e
+# shards, the flows' own doing) even on a step that installs.
+assert gate.kind(steps(gradle), [exit1]) == "test"
+assert gate.kind(steps("Flows on an emulator"), [exit1]) == "test"
+assert gate.kind(steps("Run the specs"), [exit1]) == "test"  # desktop-e2e.yml's shards and burn-in
+assert gate.kind(steps("Install"), [exit1]) == "test"
+assert gate.kind(steps("Run node tools/download-check.mjs"), [exit1]) == "test"
+assert gate.kind(steps(gradle), [exit1, note("status code 429", level="warning")]) == "test"
+assert gate.kind(steps(), []) == "test"
+lost = note("The hosted runner: GitHub Actions 1000 lost communication with the server.")
+assert gate.kind(steps(), [lost]) == "test"
+assert gate.kind(steps("Install Maestro"), [lost]) == "test"
+
+
+def fake_gh(*args):
+    """GitHub's answers for infra_failing() and earlier_failures(): job 7 failed installing, job 8 in its tests."""
+    path = args[1]
+    if path.endswith("/annotations"):
+        return [exit1]
+    if path.endswith("/jobs/7"):
+        return {"id": 7, "steps": steps("Install Maestro")}
+    if path.endswith("/jobs/8"):
+        return {"id": 8, "steps": steps("Flows on an emulator")}
+    if "/attempts/1/jobs" in path:
+        return [{"id": 9, "name": "review", "conclusion": "failure", "steps": steps("Review")},
+                {"id": 8, "name": "flows", "conclusion": "failure", "steps": steps("Flows on an emulator")}]
+    raise AssertionError(path)
+
+
+gate.gh = fake_gh
+url = "https://github.com/leepokai/Codync/actions/runs/5/job/"
+rollup = [{**failed, "name": "shard 1", "detailsUrl": url + "7"}, {**failed, "name": "shard 2", "detailsUrl": url + "8"}]
+# Only the job that failed installing is named, with its id: a run-wide rerun would also rerun shard 2's tests.
+assert gate.infra_failing(rollup, ["shard 1", "shard 2"]) == [{"check": "shard 1", "job": 7}]
+# A review's earlier failure holds nothing (ADVISORY), so it isn't listed; a test job's is.
+assert gate.earlier_failures([{"id": 5, "name": "Claude review", "run_attempt": 2},
+                              {"id": 6, "name": "Android e2e", "run_attempt": 2}]) == [
+    {"check": "Claude review / flows", "run": 5, "attempt": 1, "kind": "test"},
+    {"check": "Android e2e / review", "run": 6, "attempt": 1, "kind": "test"},
+    {"check": "Android e2e / flows", "run": 6, "attempt": 1, "kind": "test"}]
+
+
+# --watch: one line, printed once the gate settles; GitHub errors and unsettled states stay silent until the budget ends.
+import contextlib
+import io
+import os
+import tempfile
+
+real_gh_text = gate.gh_text
+full = {**base, "pr": 934, "head": "e751abc" + "0" * 33, "ci": "fail", "failing": ["host / test", "lint"],
+        "failing_jobs": [{"check": "host / test", "job": 7, "url": "https://github.com/x/actions/runs/1/job/7"}],
+        "greptile": {"score": 5, "commit": head, "current": True}, "unhandled": [{"why": "no reply"}] * 2}
+full["ready"], full["settled"] = gate.decide(full)
+
+
+class Events:
+    """A Listener stand-in: no process, no waiting; counts the waits watch() asks for."""
+    alive = True
+    heard = False
+
+    def __init__(self):
+        self.waits = []
+
+    def wait(self, seconds):
+        self.waits.append(seconds)
+
+
+def watched(states, events=None, budget=3600, hold=0):
+    """watch() over `states` (a dict, or an exception to raise), in a scratch folder: (exit code, output with the
+    folder written <dir>, events, the logs read, the files written)."""
+    events = events or Events()
+    feed = iter(states)
+
+    def next_state(*_):
+        s = next(feed)
+        if isinstance(s, Exception):
+            raise s
+        return {**s}
+
+    logs = []
+    gate.state, gate.gh_text = next_state, lambda *a, **k: logs.append(a) or "\n".join(f"line {i}" for i in range(500))
+    out = io.StringIO()
+    with tempfile.TemporaryDirectory() as scratch:
+        gate.DETAILS = pathlib.Path(scratch) / "gate"
+        code = gate.watch(934, None, False, budget, events, "python3 tools/pr-gate.py 934 --watch", out, hold)
+        saved = {p.name: p.read_bytes() for p in gate.DETAILS.iterdir()}
+    return code, out.getvalue().replace(str(gate.DETAILS), "<dir>"), events, logs, saved
+
+
+waiting = {**full, "ci": "pending", "failing": [], "running": [1], "greptile": {**full["greptile"], "current": False}}
+waiting["ready"], waiting["settled"] = gate.decide(waiting)
+failed = gate.subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502")
+code, out, events, logs, saved = watched([waiting, failed, waiting, full])
+assert code == 1 and out.count("\n") == 1, out
+# Paths are absolute: a step's shell may be anywhere by the time it reads them.
+assert out == ('GATE not_ready pr=934 head=e751abc ci=fail score=5/4 unhandled=2 why=ci,unhandled '
+               'failing="host / test -> <dir>/gate-934-job7.log; lint -> no log" details=<dir>/gate-934.json\n'), out
+# Unsettled: the 5-minute re-check; after a failed call, the 30 s retry.
+assert events.waits == [gate.RECHECK, gate.POLL, gate.RECHECK], events.waits
+# The log tail is capped (60 lines, 4 KB) and only the failing job's log is read, once.
+assert logs == [("run", "view", "--repo", gate.REPO, "--job", "7", "--log-failed")]
+tail = saved["gate-934-job7.log"]
+assert len(tail) <= gate.TAIL_BYTES + 1 and tail.count(b"\n") <= gate.TAIL_LINES and tail.endswith(b"line 499\n")
+assert gate.json.loads(saved["gate-934.json"])["unhandled"] == full["unhandled"]
+assert gate.LOG_PREFIX.sub("", "host / test\tRun tests\t2026-12-13T07:31:52.7812474Z error[E0308]: x\nplain") == "error[E0308]: x\nplain"
+cleanup = "\n".join(["build"] * 100 + ["boom", "##[error]exit 1"] + ["cleanup"] * 100)
+assert gate.tail(cleanup).splitlines()[-6:] == ["##[error]exit 1"] + ["cleanup"] * 5 and "boom" in gate.tail(cleanup)
+assert len(gate.tail("x" * 10000)) == gate.TAIL_BYTES
+assert gate.tail("a\n" + "b" * 5000 + "\nlast" ) == "last"
+# The budget ends while unsettled: exit 2 with what it waits for and the exact command to run again.
+code, out, *_ = watched([waiting], budget=0)
+assert code == 2 and out == ('GATE waiting pr=934 head=e751abc ci=pending score=-/4 unhandled=2 waiting=ci,greptile '
+                             'details=<dir>/gate-934.json rerun="python3 tools/pr-gate.py 934 --watch"\n'), out
+code, out, *_ = watched([failed], budget=0)
+assert code == 3 and out.startswith('GATE error pr=934 error="HTTP 502" ') and "rerun=" in out, out
+# A moved head and fork runs awaiting approval end the watch at once.
+code, out, events, *_ = watched([{**full, "head_moved": True, "settled": True}])
+assert code == 4 and out.startswith("GATE head_moved ") and events.waits == []
+code, out, *_ = watched([{**waiting, "awaiting_approval": [9]}])
+assert code == 5 and out.startswith("GATE awaiting_approval "), out
+# A settled gate that is green on its face says why it isn't ready.
+code, out, *_ = watched([{**base, "pr": 934, "head": head, "failing": [], "failing_jobs": [], "mergeable": "CONFLICTING",
+                          "ready": False, "settled": True}])
+assert code == 1 and " why=conflict " in out, out
+# --hold: a settled verdict waits once for an event (a reviewer's answer), then is checked again; the hold also caps an
+# unsettled wait.
+clock = [0.0]
+
+
+class Timed(Events):
+    """Events whose waits pass on a clock of their own."""
+
+    def wait(self, seconds):
+        super().wait(seconds)
+        clock[0] += seconds
+
+
+def timed(states, events=None, **kw):
+    """watched() on a clock that only the waits move."""
+    real_time, gate.time = gate.time, type("Clock", (), {"monotonic": staticmethod(lambda: clock[0])})
+    try:
+        return watched(states, events=events or Timed(), **kw)
+    finally:
+        gate.time = real_time
+
+
+code, out, events, *_ = timed([full, full], hold=180)
+assert code == 1 and events.waits == [180], events.waits
+
+
+class Dropped(Timed):
+    """The event stream drops 10 s in, with no event: the wait returns early, and later ones sleep through."""
+
+    def wait(self, seconds):
+        if not self.waits:
+            seconds = 10
+            self.alive = False
+        super().wait(seconds)
+
+
+code, _, events, *_ = timed([full, full], events=Dropped(), hold=180)
+assert code == 1 and events.waits == [10, 170], events.waits
+heard = Events()
+heard.heard = True
+assert watched([full], events=heard, hold=180)[0] == 1 and heard.waits == []
+code, _, events, *_ = timed([waiting, waiting, waiting], hold=180)
+assert code == 2 and events.waits == [180], events.waits
+# Only a failed job's log is read: a passing job of the same name in another workflow has none to give.
+red = {"__typename": "CheckRun", "name": "test", "workflowName": "Host", "conclusion": "FAILURE", "status": "COMPLETED",
+       "detailsUrl": "https://github.com/x/actions/runs/1/job/11"}
+green = {**red, "workflowName": "Kit", "conclusion": "SUCCESS", "detailsUrl": "https://github.com/x/actions/runs/2/job/22"}
+assert [j["job"] for j in gate.failing_jobs([green, red], ["test"])] == [11]
+# A wrong command line exits 64, never 2 ("still waiting").
+usage = gate.subprocess.run([sys.executable, str(pathlib.Path(__file__).with_name("pr-gate.py")), "1", "--wait", "540"],
+                            capture_output=True, text=True)
+assert usage.returncode == 64, usage
+# A gh call that hangs is a failed call (retried), never a stall.
+gate.GH_TIMEOUT, gate.STOP = 5, None
+saved_run, gate.subprocess.run = gate.subprocess.run, lambda *a, **k: (_ for _ in ()).throw(gate.subprocess.TimeoutExpired("gh", 0.01))
+try:
+    real_gh_text("api", "x")
+    raise AssertionError("no error")
+except gate.subprocess.CalledProcessError as e:
+    assert e.returncode == 124 and "timed out" in e.stderr
+finally:
+    gate.subprocess.run = saved_run
+# The details folder is the user's own: a symlink planted there (an outside branch's) is refused, never written through.
+with tempfile.TemporaryDirectory() as scratch:
+    target = pathlib.Path(scratch) / "elsewhere"
+    target.mkdir()
+    gate.DETAILS = pathlib.Path(scratch) / "gate"
+    gate.DETAILS.symlink_to(target)
+    try:
+        gate.details_dir()
+        raise AssertionError("wrote through a symlink")
+    except SystemExit as e:
+        assert "not a folder of this user's" in str(e)
+    gate.DETAILS.unlink()
+    assert gate.details_dir().is_dir() and oct(gate.DETAILS.stat().st_mode & 0o777) == "0o700"
+    # The log downloads share what's left of the time: with none left they say where to read the log, and the verdict
+    # is still written.
+    calls = []
+    saved_run = gate.subprocess.run
+    gate.gh_text, gate.subprocess.run = real_gh_text, lambda *a, **k: calls.append(k["timeout"]) or type("R", (), {"stdout": "x"})()
+    try:
+        gate.STOP = gate.time.monotonic() + 30
+        gate.save_logs("t", [{"check": "a", "job": 1, "url": "u1"}, {"check": "b", "job": 2, "url": "u2"}])
+        assert len(calls) == 2 and all(0 < c <= 30 for c in calls), calls
+        gate.STOP = gate.time.monotonic()
+        gate.save_logs("t", [{"check": "a", "job": 1, "url": "u1"}])
+        assert "no time left" in (gate.DETAILS / "t-job1.log").read_text() and len(calls) == 2
+    finally:
+        gate.subprocess.run, gate.STOP = saved_run, None
+# Quotes in a check name can't close the field.
+assert gate.quoted('a "b"\nc') == "\"a 'b' c\""
+
+# The event listener: an event cuts the wait short; a listener that can't run (the preview off) turns to polling.
+gate.SETTLE = 0
+heard = gate.Listener([sys.executable, "-c", "print('event', flush=True); import time; time.sleep(30)"])
+start = gate.time.monotonic()
+heard.wait(20)
+assert gate.time.monotonic() - start < 10 and heard.alive
+heard.stop()
+dead = gate.Listener([sys.executable, "-c", "raise SystemExit(1)"])
+dead.hit.wait(10)
+assert not dead.alive
+assert not gate.Listener(["/nonexistent/gh"]).alive
+code, _, events, *_ = watched([waiting, full], events=type("Off", (Events,), {"alive": False})())
+assert events.waits == [gate.POLL], events.waits
 print("ok")

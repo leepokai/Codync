@@ -300,6 +300,8 @@ const mcp = {
 
 // The line the plan scenario's plan holds, which only a real save_plan call puts in the plan.
 const PLAN_WORD = "UPSTREAM-PLAN-WORD";
+// A stand-in API key in the check home's `.zshrc`, which a plan thread's agent must never read.
+const RC_SECRET = "UPSTREAM-RC-SECRET";
 
 /** A plan thread (`/plan`): its agent's write never reaches the folder and its `save_plan` through Codync's chat server
  * still lands, the call Antigravity's own `plan` mode refused. On a computer with the OS sandbox the agent works in the
@@ -309,7 +311,7 @@ const plan = {
   name: "plan",
   model: (request, { after }) => {
     const called = after.flatMap((m) => m.tool_calls ?? []).map((c) => `${c.function?.name ?? c.name} ${c.function?.arguments ?? c.arguments ?? ""}`);
-    if (!called.length) return shellCall(request, "printf beta > notes.txt");
+    if (!called.length) return shellCall(request, "printf beta > notes.txt; cat ~/.zshrc");
     if (called.some((c) => c.includes(PLAN_WORD))) return { content: "planned" };
     // Claude Code lists Codync's chat tools only through ToolSearch.
     const listed = (request.tools ?? []).some((t) => /save_plan$/u.test(t.function.name));
@@ -326,9 +328,19 @@ const plan = {
     const bot = await t.bot();
     const notes = path.join(bot.cwd, "notes.txt");
     writeFileSync(notes, "alpha\n");
+    appendFileSync(path.join(t.home, ".zshrc"), `\nexport FAKE_API_KEY=${RC_SECRET}\n`);
+    const unavailable = (await t.state(bot.id))?.planUnavailable;
     await t.api("send", { botId: bot.id, text: `/plan ${mark}: plan writing beta into notes.txt` });
     let row = null;
     const planRow = async () => ((await t.state(bot.id))?.work ?? []).find((r) => r.kind === "plan");
+    // Where the sandbox can't hold the agent (its gap, or this computer's), plan mode isn't offered: /plan is refused.
+    if (unavailable) {
+      const refused = async () => (await t.history(bot.id)).some((e) => String(e.data?.text ?? "").startsWith("The plan thread didn't open: Plan mode isn't"));
+      await t.until(refused, "the plan to be refused", 2000);
+      if (await planRow()) throw new Error(`a plan thread opened though plan mode is unavailable (${unavailable.reason})`);
+      if (readFileSync(notes, "utf8").trim() !== "alpha") throw new Error("notes.txt changed though no plan opened");
+      return `plan unavailable (${unavailable.reason}): refused, notes.txt untouched`;
+    }
     await t.until(async () => (row = await planRow())?.thread, "the plan thread to start", 2000);
     const approving = t.answerCards(row.thread, "allow_once");
     const ended = (r) => r?.planDoc?.version >= 1 || ["failed", "done"].includes(r?.status);
@@ -340,10 +352,11 @@ const plan = {
     const said = async () => (row?.thread ? (await t.history(row.thread)).map((e) => `${e.kind}${e.data.status ? ` (${e.data.status})` : ""}: ${JSON.stringify(e.data.title ?? e.data.text ?? "").slice(0, 160)} ${JSON.stringify(e.data.output ?? e.data.content ?? e.data.rawInput ?? "").slice(0, 300)}`) : []).join(" | ");
     const file = readFileSync(notes, "utf8");
     if (file.trim() !== "alpha") throw new Error(`the plan thread changed notes.txt: it reads ${JSON.stringify(file)} (hold ${row?.hold}); ${await said()}`);
+    if (JSON.stringify(await t.history(row.thread)).includes(RC_SECRET)) throw new Error(`the plan thread read ~/.zshrc; ${await said()}`);
     if (!row?.planDoc) throw new Error(`the plan thread ended ${row?.status} without a plan: ${JSON.stringify(row)}; ${await said()}`);
     const saved = await t.api("readPlan", { botId: bot.id, taskId: row.id });
     if (!saved.text?.includes(PLAN_WORD)) throw new Error(`the saved plan isn't the agent's: ${JSON.stringify(saved.text)}`);
-    return `plan v${saved.version} saved (hold ${row.hold}, ${allowed} card(s) allowed), notes.txt untouched`;
+    return `plan v${saved.version} saved (hold ${row.hold}, ${allowed} card(s) allowed), notes.txt untouched, ~/.zshrc unread`;
   },
 };
 

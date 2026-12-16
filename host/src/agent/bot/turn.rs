@@ -15,7 +15,7 @@ use crate::store::{BotConfig, Entry, EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::{self, Incoming, StopReason};
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::mpsc;
 
 /// Leads a `<bot_profile>` sent again after a compaction, so the agent drops an older copy it may still hold.
@@ -124,10 +124,8 @@ impl Actor {
     pub(super) fn begin_task_source(&mut self) {
         self.task_source = work::source_of(&self.hub.store, &self.cfg);
         if self.cfg.is_thread() {
-            // An app's thread is held to its ceiling. A group chat's ceiling is its room turn's (another computer's
-            // request), set as the queue took the turn: not to be overwritten here.
-            if !self.cfg.is_group_chat() {
-                self.hub.ceilings.set(&self.cfg.id, work::access_of(&self.hub, &self.cfg));
+            if self.hold_to_ceiling() {
+                analytics::app_thread_held_to_ask(&self.hub, &self.cfg.backend);
             }
             // A run worked as a thread: its session's setup ends by the routine's time limit too, where the box's
             // timer (`work::sources::watch`) only reaches a turn that began. Any other task has none.
@@ -136,6 +134,18 @@ impl Actor {
                 _ => None,
             };
         }
+    }
+
+    /// Holds an app's thread to its ceiling (`work::ceiling_of`) for the agent and folder it has now; whether it was
+    /// held to Ask for want of the sandbox. A group chat's ceiling is its room turn's (another computer's request), set
+    /// as the queue took the turn: not overwritten here.
+    pub(super) fn hold_to_ceiling(&self) -> bool {
+        if !self.cfg.is_thread() || self.cfg.is_group_chat() {
+            return false;
+        }
+        let (access, held_to_ask) = work::ceiling_of(&self.hub, &self.cfg);
+        self.hub.ceilings.set(&self.cfg.id, access);
+        held_to_ask
     }
 
     /// Starts a turn in `lane` for the given user entries (none for a hidden turn).
@@ -314,8 +324,10 @@ impl Actor {
         let asked = self.hub.runtime(&self.cfg.id).message.filter(|_| !self.cfg.is_thread());
         memory::turns::begin_turn(&self.cfg, &sid, asked);
         // Written before this returns, so a Stop right after is sent after the prompt.
+        let sent = SystemTime::now();
         let answer = acp.session(&sid).prompt(prompt).await?;
         self.prompt_id = Some(answer.id());
+        self.prompt_sent = Some(sent);
         if std::mem::take(&mut self.relay.handing_off) {
             self.handed_off(true);
         }
@@ -420,6 +432,7 @@ impl Actor {
     /// Clears what the last turn left for the one beginning: everything its end reads that no prompt sets.
     pub(super) fn reset_turn_state(&mut self) {
         self.prompt_id = None;
+        self.prompt_sent = None;
         self.turn_turbo = false;
         self.turn_memory_revision.clear();
         self.told = None;

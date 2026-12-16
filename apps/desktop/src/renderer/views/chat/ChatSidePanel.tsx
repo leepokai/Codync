@@ -76,9 +76,10 @@ export function useSidePanelWidth(view: RefObject<HTMLElement | null>, keep: num
 }
 
 /**
- * The side panel of the conversation `id` in `view` and the artifact over it, as the user left them (`SidePanels`); without `id` they start closed
- * and are forgotten with the view. Coming back to one that would cover the conversation for lack of room shows the
- * conversation first: the panel stays away until it is opened again, or the conversation is next shown with room.
+ * The side panel of the conversation `id` in `view` and the artifact over it, as the user left them (`SidePanels`);
+ * without `id` they start closed and are forgotten with the view. Coming back to a panel that would cover the
+ * conversation for lack of room shows the conversation first: the panel stays away until it is opened again, or the
+ * conversation is next shown with room.
  */
 export function useSidePanel(view: RefObject<HTMLElement | null>, id: string | null) {
   const store = useStoreRef()
@@ -108,7 +109,10 @@ export function useSidePanel(view: RefObject<HTMLElement | null>, id: string | n
     /** The artifact was there when the conversation came back, not opened since. */
     artifactKept,
     /** Opens it over the conversation: a panel that covers that goes back beside it, or closes when there is no room. */
-    openArtifact: useCallback((artifact: string) => change({ artifact, ...(putAway ? {} : beside ? { filled: false } : { filled: false, open: false }) }), [change, putAway, beside]),
+    openArtifact: useCallback((artifact: string) => {
+      if (putAway) change({ artifact })
+      else change(beside ? { artifact, filled: false } : { artifact, filled: false, open: false })
+    }, [change, putAway, beside]),
     closeArtifact: useCallback(() => change({ artifact: null }), [change]),
     toggle: useCallback(() => change({ open: !open }), [change, open]),
     covered,

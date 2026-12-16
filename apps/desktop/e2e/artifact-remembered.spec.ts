@@ -11,6 +11,8 @@ const layer = (page: Page) => shown(page).locator('.artifact-layer')
 const heading = (page: Page) => layer(page).locator('iframe').contentFrame().locator('h1')
 const closeArtifact = (page: Page) => layer(page).getByRole('button', { name: 'Close artifact', exact: true })
 
+const twoNames = (label: string) => ['A', 'B'].map((n) => `${label} ${n} ${Date.now()}`) as [string, string]
+
 async function show(page: Page, name: string) {
   await rosterRow(page, name).click()
   await expect(page.locator('.window-bar-title')).toContainText(name)
@@ -55,7 +57,7 @@ async function openArtifact(page: Page, botId: string) {
 }
 
 test('a bot keeps its artifact open through another bot, and closed once closed', async ({}, info) => {
-  const [a, b] = ['A', 'B'].map((n) => `Kept artifact ${n} ${Date.now()}`) as [string, string]
+  const [a, b] = twoNames('Kept artifact')
   await withBots([a, b], async (page, [id]) => {
     await show(page, a)
     await openArtifact(page, id!)
@@ -102,7 +104,7 @@ test('a bot keeps its artifact open through another bot, and closed once closed'
 })
 
 test('the artifact and the panel beside it come back together', async ({}, info) => {
-  const [a, b] = ['A', 'B'].map((n) => `Artifact panel ${n} ${Date.now()}`) as [string, string]
+  const [a, b] = twoNames('Artifact panel')
   await withBots([a, b], async (page, [id]) => {
     await show(page, a)
     await openDetails(page, 'Details')
@@ -119,7 +121,7 @@ test('the artifact and the panel beside it come back together', async ({}, info)
 })
 
 test('an artifact opened while a narrow window puts the panel away leaves the panel for when there is room', async () => {
-  const [a, b] = ['A', 'B'].map((n) => `Artifact narrow ${n} ${Date.now()}`) as [string, string]
+  const [a, b] = twoNames('Artifact narrow')
   await withBots([a, b], async (page, [id], resize) => {
     await show(page, a)
     await openDetails(page, 'Details')
@@ -137,7 +139,7 @@ test('an artifact opened while a narrow window puts the panel away leaves the pa
 })
 
 test('a reply under the artifact stays unread on coming back, until the artifact closes', async () => {
-  const [a, b] = ['A', 'B'].map((n) => `Artifact unread ${n} ${Date.now()}`) as [string, string]
+  const [a, b] = twoNames('Artifact unread')
   await withBots([a, b], async (page, [id]) => {
     const dot = rosterRow(page, a).locator('[data-dot="unread"]')
     await show(page, a)

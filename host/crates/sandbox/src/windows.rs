@@ -127,7 +127,9 @@ fn request(policy: &Policy, argv: &[OsString]) -> Result<v1::ContainerRequest, E
 }
 
 /// The roots of the local drives (fixed, removable, RAM disks). Network drives aren't readable unless a rule names
-/// them: probing a disconnected share would stall the start (Codex leaves them out too).
+/// them: probing a disconnected share would stall the start (Codex leaves them out too). A removable drive with
+/// nothing in it (an empty card reader) is left out too, as Codex leaves out a volume it can't open: no rule is
+/// made for a root that isn't there.
 fn local_volumes() -> Vec<PathBuf> {
     use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
     const REMOVABLE: u32 = 2;
@@ -141,7 +143,11 @@ fn local_volumes() -> Vec<PathBuf> {
         .filter(|root| {
             let wide: Vec<u16> = root.encode_utf16().chain([0]).collect();
             // SAFETY: a NUL-terminated wide string that outlives the call.
-            matches!(unsafe { GetDriveTypeW(wide.as_ptr()) }, REMOVABLE | FIXED | RAMDISK)
+            match unsafe { GetDriveTypeW(wide.as_ptr()) } {
+                FIXED | RAMDISK => true,
+                REMOVABLE => std::fs::metadata(root).is_ok(),
+                _ => false,
+            }
         })
         .map(PathBuf::from)
         .collect()

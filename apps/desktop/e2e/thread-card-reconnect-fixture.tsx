@@ -1,5 +1,5 @@
 import { MIN_HOST } from '../src/shared/compat'
-import type { Entry } from '../src/shared/models'
+import type { Bot, Entry } from '../src/shared/models'
 import type { HostTransport } from '../src/renderer/client/host-client'
 import { BotStore } from '../src/renderer/store/bot-store'
 import { StoreContext } from '../src/renderer/store/context'
@@ -29,14 +29,20 @@ export async function mount() {
   }
   const store = new BotStore({ id: 'thread-card-reconnect-fixture', name: 'Fixture', signKey: '', urls: [] }, false, () => transport, MIN_HOST)
   const send = (event: object) => receive(JSON.stringify(event))
-  await reconnect(2)
-  send({ type: 'bot', bot: { id: card.botId, rev: 2, kind: 'agent', name: 'Fixture bot',
-    work: [{ id: taskId, title: 'Needs you', status: 'needsYou', thread: 'fixture-thread' }] } })
-  send({ type: 'entry', entry: recent })
-  const bot = store.bots.get(card.botId)!
-  const unmount = mountOverlay('e2e-thread-card-reconnect', <StoreContext.Provider value={store}>
-    <ThreadChat bot={bot} task={bot.work[0]!} openChat={() => {}} />
-  </StoreContext.Provider>, 'display:grid;')
+  let unmount: () => void
+  try {
+    await reconnect(2)
+    send({ type: 'bot', bot: { id: card.botId, rev: 2, kind: 'agent', name: 'Fixture bot',
+      work: [{ id: taskId, title: 'Needs you', status: 'needsYou', thread: 'fixture-thread' }] } })
+    send({ type: 'entry', entry: recent })
+    const bot = await waitForInitialBot()
+    unmount = mountOverlay('e2e-thread-card-reconnect', <StoreContext.Provider value={store}>
+      <ThreadChat bot={bot} task={bot.work[0]!} openChat={() => {}} />
+    </StoreContext.Provider>, 'display:grid;')
+  } catch (error) {
+    store.retire()
+    throw error
+  }
   return {
     reads: () => reads.length,
     drop: () => end(null),
@@ -46,6 +52,29 @@ export async function mount() {
     reconnect: () => reconnect(1),
     finishReplay: () => send({ type: 'icons', icons: {} }),
     unmount: () => { unmount(); store.retire() },
+  }
+
+  function waitForInitialBot() {
+    return new Promise<Bot>((resolve, reject) => {
+      const deadline = AbortSignal.timeout(10_000)
+      const cleanup = () => {
+        unsubscribe()
+        deadline.removeEventListener('abort', fail)
+      }
+      const fail = () => {
+        cleanup()
+        reject(new Error('Initial bot and recent entry did not reach the fixture store'))
+      }
+      const check = () => {
+        const bot = store.bots.get(card.botId)
+        if (!store.historyStream?.caughtUp || !bot || !store.allEntries(card.botId).some((entry) => entry.id === recent.id)) return
+        cleanup()
+        resolve(bot)
+      }
+      const unsubscribe = store.subscribe(check)
+      deadline.addEventListener('abort', fail, { once: true })
+      check()
+    })
   }
 
   async function reconnect(catchUp: number) {

@@ -101,10 +101,11 @@ impl Policy {
     /// (`/tmp` is `/private/tmp` on macOS). A path that doesn't exist yet keeps its missing tail.
     pub(crate) fn resolved(&self) -> Result<Self, crate::Error> {
         let all = |paths: &[PathBuf]| paths.iter().map(|p| resolve(p)).collect::<Result<Vec<_>, _>>();
+        let host = HOST_HIDDEN.iter().map(PathBuf::from).filter(|p| p.exists());
         Ok(Self {
             writable: dedup(all(&self.writable)?),
             locked: dedup(all(&self.locked)?.into_iter().chain(links(&self.locked)?).collect()),
-            hidden: dedup(all(&self.hidden)?),
+            hidden: dedup(all(&self.hidden)?.into_iter().chain(host).collect()),
             readable: dedup(all(&self.readable)?),
             network: self.network,
             env: self.env.clone(),
@@ -112,6 +113,11 @@ impl Policy {
         })
     }
 }
+
+/// Hidden from every tree, where they exist: under WSL2, its bridge to Windows (`/run/WSL`, the sockets through which
+/// a Linux program starts a Windows one, outside any sandbox) and `WSLg`'s second view of the whole distribution
+/// (`/mnt/wslg/distro`, where every hidden path would be readable again), as Codex hides them.
+const HOST_HIDDEN: &[&str] = if cfg!(target_os = "linux") { &["/run/WSL", "/mnt/wslg/distro"] } else { &[] };
 
 /// The per-user temporary folders every process expects to write: `$TMPDIR` (`%TEMP%` on Windows), `/tmp`, and on
 /// macOS the user's `/var/folders/…` parent (it holds the user's cache folder `C` next to `T`).

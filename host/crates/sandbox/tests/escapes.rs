@@ -520,6 +520,23 @@ fn bubblewrap_refuses_x32_sockets_with_the_network_off() {
     assert_eq!(out.trim(), libc::EPERM.to_string(), "{out}");
 }
 
+/// With the network on, a VM socket (`AF_VSOCK`, 40), which reaches the machine around this one (Windows, under
+/// WSL2) past every folder rule, still can't be opened: the filter answers EPERM, under bubblewrap and Landlock alike.
+/// Ordinary sockets keep working.
+#[cfg(target_os = "linux")]
+#[test]
+fn vm_sockets_cant_be_opened_with_the_network_on() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("vsock");
+    let policy = f.policy().network(Network::On);
+    let script = "perl -e 'socket(my $v, 40, 1, 0) and print \"opened\"; print $! + 0, \" \"; \
+        socket(my $t, 2, 1, 0) and print \"inet\"'";
+    let (_, out, _) = run(&policy, &f.project, script);
+    assert_eq!(out.trim(), format!("{} inet", libc::EPERM), "{out}");
+}
+
 /// `--die-with-parent` follows the thread that spawned `bwrap`: a tree whose spawning thread ends while it runs is
 /// killed, which is why [`codync_sandbox::wrap`] asks for a thread that outlives the tree.
 #[cfg(target_os = "linux")]

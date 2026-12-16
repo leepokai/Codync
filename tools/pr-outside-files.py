@@ -106,8 +106,12 @@ def problems(files, read):
         whole = [p for p in paths if blocked_path(p)]
         if whole:
             found.append((whole[0], "runs at install or build time, changes dependencies, CI or hooks, or steers agents"))
+        elif len(paths) > 1 and any(PACKAGE_JSON.search(p) for p in paths):
+            # A package.json moved, copied, or made from another file: where its dependencies and install scripts
+            # apply changes, whatever its keys say.
+            found.append((f["filename"], "moves or copies a package.json, or renames a file to or from one"))
         elif any(PACKAGE_JSON.search(p) for p in paths):
-            before = read(paths[-1], "base") if f["status"] != "added" else None
+            before = read(f["filename"], "base") if f["status"] != "added" else None
             after = read(f["filename"], "head") if f["status"] != "removed" else None
             changed = package_changes(before, after)
             if changed:

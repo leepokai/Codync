@@ -26,7 +26,7 @@ export const RUNS_CODE = new RegExp(String.raw`^\.github/|^\.githooks/|(^|/)tool
   String.raw`(^|/)build\.rs$|(^|/)buildSrc/|(^|/)gradlew$|(^|/)gradle/wrapper/|(^|/)binding\.gyp$|` +
   String.raw`(^|/)(yarn\.lock|\.yarnrc(\.yml)?|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.pnpmfile\.cjs|bun\.lockb?|bunfig\.toml|npm-shrinkwrap\.json)$|^host/vendor/|^packaging/|\.xcodeproj/|\.xcworkspace/|` +
   String.raw`(^|/)Makefile$|\.mk$|(^|/)\.git(attributes|modules)$|(^|/)\.(husky|devcontainer|vscode)/|(^|/)lefthook[^/]*$|` +
-  String.raw`(^|/)\.envrc$|(^|/)\.pre-commit-config\.yaml$`)
+  String.raw`(^|/)\.envrc$|(^|/)\.pre-commit-config\.yaml$|(^|/)electron-builder[^/]*$`)
 // Either list, any case: what tools/pr-outside-files.py blocks for an outside author.
 const OUTSIDE_BLOCKED = new RegExp(`${STEERS_AGENTS.source}|${RUNS_CODE.source}`, 'i')
 // Trust boundaries (docs/guides/security-check.md): device permissions, approvals, pairing, the vault, keys and

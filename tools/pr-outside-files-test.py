@@ -71,6 +71,13 @@ try:
     raise AssertionError("a broken package.json passed")
 except guard.Incomplete:
     pass
+# A package.json renamed or copied, or a file renamed to or from one, is blocked whole: unchanged keys or not, where
+# its dependencies and install scripts apply moves.
+for old, new in [("apps/desktop/manifest.json", desktop), (desktop, "apps/desktop/manifest.json"),
+                 (desktop, "web/package.json")]:
+    for status in ("renamed", "copied"):
+        assert check([{"filename": new, "previous_filename": old, "status": status}], {old: json.dumps(PACKAGE)},
+                     {new: json.dumps(PACKAGE)}) == [new], (old, new, status)
 # A package.json in a folder that is blocked anyway (tools/) is blocked whole.
 assert check([modified("tools/agent-upstream/package.json")]) == ["tools/agent-upstream/package.json"]
 
@@ -90,7 +97,8 @@ for path in ["apps/desktop/package-lock.json", "marketing/app-store-screenshots/
              "AGENTS.md", "web/AGENTS.md", "CLAUDE.md", "REVIEW.md", ".greptile/config.json", ".claude/settings.json",
              ".agents/skills/x/SKILL.md", ".mcp.json", ".codex/config.toml", "ci/run.sh", ".GitHooks/pre-commit",
              "apps/desktop/npm-shrinkwrap.json", "marketing/app-store-screenshots/bunfig.toml", "web/.pnpmfile.cjs",
-             "pnpm-workspace.yaml", ".yarnrc.yml",
+             "pnpm-workspace.yaml", ".yarnrc.yml", "apps/desktop/electron-builder.yml",
+             "apps/desktop/electron-builder.dev.yml",
              # Symlinks named like a blocked folder.
              "host/.cargo", ".githooks", "apps/desktop/tools", ".claude"]:
     for status in ("added", "modified", "removed"):

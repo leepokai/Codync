@@ -183,7 +183,7 @@ goes in our own pull request, never pushed onto theirs.
   `pnpm-workspace.yaml`), `Cargo.toml`, `Package.swift`, Gradle files, `libs.versions.toml` and the Gradle wrapper,
   vendored crates (`host/vendor/`), `.npmrc`, toolchain files;
 - build-time code and settings: `build.rs`, `buildSrc/`, `binding.gyp`, `*.config.{js,ts,mjs,cjs}` (Vite, Next,
-  ESLint, Playwright, …), `apps/project.yml` and the Xcode project and schemes, `wrangler.toml`, Makefiles, shell
+  ESLint, Playwright, …), `electron-builder*.yml` (its `beforePack`/`afterPack` hooks), `apps/project.yml` and the Xcode project and schemes, `wrangler.toml`, Makefiles, shell
   and batch scripts, `packaging/`, every `tools/` folder (the desktop app's npm scripts and CI run them), `.cargo/`;
 - CI, hooks and editor automation: `.github/`, `.githooks/`, `.husky/`, lefthook, `.pre-commit-config.yaml`,
   `.vscode/`, `.devcontainer/`, `.envrc`, `.gitattributes` (it can hide a file's diff) and `.gitmodules`, the
@@ -196,7 +196,8 @@ counts but one to a script npm runs only when asked (any but the `pre…`/`post�
 `prepublish(Only)`, `publish`, `pack`, `uninstall`, `version` and `dependencies`), so a PR may still edit, say, the
 `test` script's list of folders, or its words about the package (`description`, `keywords`, `author`,
 `contributors`, `maintainers`, `homepage`, `repository`, `bugs`, `license`, `funding`); a key the check doesn't know (electron-builder's `build` hooks, bun's
-`trustedDependencies`, a version) counts. A new or removed `package.json`, or one in a blocked folder, is blocked whole.
+`trustedDependencies`, a version) counts. A new, removed, renamed or copied `package.json` (a file renamed to or from one included), or one in a blocked
+folder, is blocked whole.
 A path is also tried as a folder, so a symlink named `.cargo` or `.githooks` is blocked too.
 
 **How it stays safe**: `pull_request_target`, so the script and the list are `dev`'s copy and a fork can't edit them

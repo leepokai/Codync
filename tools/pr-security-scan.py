@@ -33,7 +33,7 @@ RUNS_CODE = re.compile(
     r"(^|/)build\.rs$|(^|/)buildSrc/|(^|/)gradlew$|(^|/)gradle/wrapper/|(^|/)binding\.gyp$|"
     r"(^|/)(yarn\.lock|\.yarnrc(\.yml)?|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.pnpmfile\.cjs|bun\.lockb?|bunfig\.toml|npm-shrinkwrap\.json)$|^host/vendor/|^packaging/|\.xcodeproj/|\.xcworkspace/|"
     r"(^|/)Makefile$|\.mk$|(^|/)\.git(attributes|modules)$|(^|/)\.(husky|devcontainer|vscode)/|(^|/)lefthook[^/]*$|"
-    r"(^|/)\.envrc$|(^|/)\.pre-commit-config\.yaml$"
+    r"(^|/)\.envrc$|(^|/)\.pre-commit-config\.yaml$|(^|/)electron-builder[^/]*$"
 )
 
 

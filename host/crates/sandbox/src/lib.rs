@@ -233,6 +233,12 @@ pub fn wrap(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
     if let Support::Unsupported(reason) = support {
         return Err(Error::Unsupported(reason));
     }
+    #[cfg(target_os = "linux")]
+    if policy.keyring && backend() == Backend::Bubblewrap {
+        return Err(Error::Unsupported(
+            "the keyring is kept in reach only through `exec`, which runs its proxy".into(),
+        ));
+    }
     let policy = policy.resolved()?;
     let started = std::time::Instant::now();
     let wrapped = wrap_resolved(&policy, argv)?;
@@ -285,17 +291,18 @@ pub fn exec(policy: &Policy, argv: &[OsString]) -> Error {
 fn run_bubblewrap(policy: &Policy, argv: &[OsString]) -> Error {
     let mut policy = policy.clone();
     let proxy = if policy.keyring {
-        match keyring::start(&std::env::temp_dir()) {
+        match keyring::start() {
             Ok(proxy) => proxy,
             Err(e) => return e,
         }
     } else {
         None
     };
-    // The proxy's folder is bound in, so the tree reaches its socket even where its temporary folder is hidden.
+    // The proxy's folder is bound back in for this tree alone; the runtime folder around it stays hidden.
     if let Some(proxy) = &proxy {
         policy.writable.push(proxy.dir().to_path_buf());
     }
+    policy.keyring = false;
     let wrapped = match wrap(&policy, argv) {
         Ok(wrapped) => wrapped,
         Err(e) => return e,

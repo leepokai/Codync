@@ -208,7 +208,8 @@ manager, keyrings and agents' sockets) and container daemons' sockets.
 **The keyring on Linux.** Antigravity, Codex, Copilot CLI and Goose may keep their login in the Secret Service
 (`codync_agent::footprint` `keyring`; the policy's `keyring`), on the session bus the runtime folder holds. Under
 bubblewrap the sandbox's helper starts `xdg-dbus-proxy` (Flatpak's filtering proxy) beside their tree, on a socket in
-a private folder of its own, and points `DBUS_SESSION_BUS_ADDRESS` at it: the tree talks to
+a private folder inside the user's runtime folder (hidden from every other tree; a shared temporary folder
+would hand it to all of them), and points `DBUS_SESSION_BUS_ADDRESS` at it: the tree talks to
 `org.freedesktop.secrets` and to nothing else on the bus (`codync-sandbox`'s `keyring`). The proxy stops when the
 helper ends (`--fd`). Where the session has a bus and `xdg-dbus-proxy` isn't installed, those agents get no plan or
 side question (`unavailable_for`, `reason: computer`, naming `sudo apt install xdg-dbus-proxy`). Landlock can't hide

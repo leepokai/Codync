@@ -84,12 +84,20 @@ pub(crate) fn gap() -> Option<String> {
     })
 }
 
-/// Starts the proxy in a new private folder under `temp`, once it listens; `None` when this session has no bus.
-pub(crate) fn start(temp: &Path) -> Result<Option<Proxy>, Error> {
+/// Starts the proxy in a new private folder in the user's runtime folder, once it listens; `None` when this session has
+/// no bus. The runtime folder is the one place a caller hides from every tree (it holds the bus itself), so only the
+/// tree this proxy is for, which gets its folder bound back, reaches it; a shared temporary folder would hand it to
+/// every tree.
+pub(crate) fn start() -> Result<Option<Proxy>, Error> {
     let Some(bus) = session_bus() else { return Ok(None) };
     let Some(bin) = bin() else { return Err(Error::Unsupported(gap().unwrap_or_default())) };
+    let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|dir| dir.is_dir()) else {
+        return Err(Error::Unsupported(
+            "the keyring proxy needs the session's runtime folder (XDG_RUNTIME_DIR)".into(),
+        ));
+    };
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
-    let dir = temp.join(format!("codync-keyring-{}-{nanos}", std::process::id()));
+    let dir = runtime.join(format!("codync-keyring-{}-{nanos}", std::process::id()));
     std::fs::DirBuilder::new().mode(0o700).create(&dir).map_err(|e| Error::Io(dir.clone(), e))?;
     let started = spawn(&bin, &bus, &dir);
     if started.is_err()

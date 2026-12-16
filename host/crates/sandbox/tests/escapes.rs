@@ -751,20 +751,26 @@ fn only_the_keyring_is_in_reach_on_the_session_bus() {
         return;
     }
     let f = Fixture::new("keyring-proxy");
-    let inside = |script: &str| {
-        let out = Command::new(std::env::current_exe().expect("test binary"))
+    let helper = |script: &str, keyring: bool| {
+        let mut command = Command::new(std::env::current_exe().expect("test binary"));
+        command
             .args(["--exact", "exec_helper", "--nocapture", "--test-threads=1"])
             .env(HELPER_PROJECT, &f.project)
             .env(HELPER_SCRIPT, script)
-            .env(HELPER_HIDE, &runtime)
-            .env(HELPER_KEYRING, "1")
-            .output()
-            .expect("helper");
+            .env(HELPER_HIDE, &runtime);
+        if keyring {
+            command.env(HELPER_KEYRING, "1");
+        }
+        command
+    };
+    let output = |mut command: Command| {
+        let out = command.output().expect("helper");
         (
             out.status.success(),
             format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)),
         )
     };
+    let inside = |script: &str| output(helper(script, true));
     let (ok, out) = inside(&systemd);
     assert!(!ok, "reached the service manager: {out}");
     let (ok, out) =
@@ -776,4 +782,35 @@ fn only_the_keyring_is_in_reach_on_the_session_bus() {
     } else {
         eprintln!("no secret store answers here: only the service manager's refusal was checked");
     }
+    // Another tree, which didn't ask for the keyring, finds no proxy while this one's runs.
+    let mut asking = helper("sleep 3", true).spawn().expect("helper");
+    let proxies = || {
+        fs::read_dir(&runtime)
+            .expect("runtime")
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with("codync-keyring-"))
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !proxies() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(proxies(), "the proxy never started");
+    let (ok, out) = output(helper(
+        &format!("ls -d /tmp/codync-keyring-* {}/codync-keyring-* 2>/dev/null", runtime.display()),
+        false,
+    ));
+    asking.wait().expect("helper");
+    assert!(!ok, "another tree found the keyring proxy: {out}");
+}
+
+/// [`codync_sandbox::wrap`] refuses the keyring under bubblewrap instead of dropping it: only `exec` runs its proxy.
+#[cfg(target_os = "linux")]
+#[test]
+fn wrap_refuses_the_keyring_under_bubblewrap() {
+    if !bubblewrap() {
+        return;
+    }
+    let mut policy = Policy::read_only();
+    policy.keyring = true;
+    assert!(wrap(&policy, &["/bin/true".into()]).is_err(), "wrap dropped the keyring");
 }

@@ -191,8 +191,8 @@ Every way a held turn's words leave it carries its level, or is refused:
 | `add_task`, `edit_memory`, routines, follow-ups, dev servers, skills, the bot's profile, `manage` | refused, as under every ceiling (`UNDER_CEILING`) |
 
 `UNDER_CEILING` (`chat/team/ceilings.rs`) gains `ask_chat`, `message_bot` and `answer_thread` for turns whose ceiling
-comes from a message's level only. A turn held by another computer's network rule keeps today's list: its rule says
-nothing of carrying levels, and it is unchanged. The refusal text (`Ceilings::check_tool`) and the prompt's caution
+comes from a message's level only. A turn held by its conversation (another computer's network rule, app X ⇄ bot B)
+keeps today's list, so what is asked there stops there. The refusal text (`Ceilings::check_tool`) and the prompt's caution
 (`team::caution`, "a computer the user trusts less") also name an outside app.
 
 ### Asking the bot's chat (decided)
@@ -206,7 +206,7 @@ nothing of carrying levels, and it is unchanged. The refusal text (`Ceilings::ch
 - `answer_thread` (`ask_chat::route`, `tools::the_bots`) answers any thread's **open** question. Telling a thread the
   user or an app started anything else, and `forUser`, stay refused.
 - The chat may answer from its own session, the user's private chat with it included (decided). Only for app X's
-  threads on that bot; a bot's conversation with X (`message_bot`) still never starts as a copy of the chat.
+  threads on that bot; a bot's conversation with X below Allow (`message_bot`) still never starts as a copy of the chat.
 
 ### Messaging another bot from a thread (decided)
 
@@ -223,8 +223,8 @@ nothing of carrying levels, and it is unchanged. The refusal text (`Ceilings::ch
   knowledge or information to go on, never for progress or as an FYI (decided: a prompt rule, no host check).
 - **App X's thread**: its `message_bot` goes the way of the app's own `message_bot` (`assistant::message`): X is the
   sender, X's row for bot B decides (decided), and the conversation is X ⇄ B, X's own with B, never A ⇄ B. That keeps
-  X's words out of the conversation between your two bots, and keeps today's rule that a conversation with X never
-  starts as a copy of B's chat. The answer goes to the thread instead of X's mailbox (`Back::Assistant` gains the
+  X's words out of the conversation between your two bots, and keeps today's rules for a
+  conversation with X: below Allow it never starts as a copy of B's chat, and every turn there stays held to X's level. The answer goes to the thread instead of X's mailbox (`Back::Assistant` gains the
   thread). Today an app's thread below Allow has neither the `team` server nor a grant for it (`app_server`,
   `sandbox::Grant::allows`); both widen to `message_bot` and `list_bots` only, with the call checked again as X on the
   host.

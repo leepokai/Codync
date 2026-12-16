@@ -1,11 +1,30 @@
+import { isRecall, type RecalledThreadEntry } from '../../shared/composer-drafts.ts'
 import type { OutgoingFile } from './outgoing-files'
 
-/** Where one computer's draft files are kept: a record of files per draft. */
+/** One computer's persisted draft files and recalled edit attempts. */
 export interface DraftFileShelf {
   load(): Promise<Array<[string, unknown]>>
-  put(draft: string, files: OutgoingFile[]): Promise<void>
+  put(draft: string, value: OutgoingFile[] | SavedThreadEdit): Promise<void>
   delete(draft: string): Promise<void>
   clear(): Promise<void>
+}
+
+export interface SavedThreadEdit {
+  nonce: string
+  text: string
+  files: OutgoingFile[]
+  recalls: readonly RecalledThreadEntry[]
+  createdAt: number
+}
+
+const editPrefix = '/recalled-thread-send/'
+
+function isThreadEdit(value: unknown): value is SavedThreadEdit {
+  if (!value || typeof value !== 'object') return false
+  const { nonce, text, files, recalls, createdAt } = value as Partial<SavedThreadEdit>
+  return typeof nonce === 'string' && !!nonce && typeof text === 'string' && typeof createdAt === 'number' &&
+    Array.isArray(files) && files.every(isFile) && (!!text.trim() || files.length > 0) &&
+    Array.isArray(recalls) && recalls.length > 0 && recalls.every(isRecall)
 }
 
 const none: OutgoingFile[] = []
@@ -26,9 +45,11 @@ export class DraftFiles {
   private listeners = new Set<() => void>()
   private retired = false
   private loaded = false
+  get hasLoaded() { return this.loaded }
   /** Drafts emptied (sent, or their chips removed) before the saved files arrived: those stay out. */
   private emptied = new Set<string>()
   readonly ready: Promise<void>
+  readonly savedThreadEdits = new Map<string, SavedThreadEdit>()
   private shelf: DraftFileShelf | null
   private onSaveError: () => void
   private onLost: (files: number) => void
@@ -47,6 +68,11 @@ export class DraftFiles {
     if (this.retired) return
     let lost = 0
     for (const [draft, saved] of rows) {
+      if (draft.startsWith(editPrefix)) {
+        if (isThreadEdit(saved)) this.savedThreadEdits.set(draft.slice(editPrefix.length), saved)
+        else lost++
+        continue
+      }
       if (this.emptied.has(draft)) continue
       const list: unknown[] = Array.isArray(saved) ? saved : [saved]
       const files = list.filter(isFile)
@@ -74,8 +100,20 @@ export class DraftFiles {
     if (!this.loaded && !files.length) this.emptied.add(draft)
     if (files.length) this.values.set(draft, files)
     else this.values.delete(draft)
-    this.persist(draft)
+    const saved = this.persist(draft)
     this.notify()
+    return saved
+  }
+
+  async keepThreadEdit(slot: string, edit: SavedThreadEdit) {
+    if (this.retired || !this.shelf) throw new Error('Draft storage is unavailable')
+    await this.shelf.put(editPrefix + slot, edit)
+  }
+
+  async removeThreadEdit(slot: string) {
+    if (this.retired || !this.shelf) return
+    try { await this.shelf.delete(editPrefix + slot) }
+    catch { if (!this.retired) this.onSaveError() }
   }
 
   /** The chat's draft files and its artifacts' and threads' (their keys start with the bot's id). */
@@ -108,8 +146,9 @@ export class DraftFiles {
   private persist(draft: string) {
     if (!this.shelf) return
     const files = this.values.get(draft)
-    void (files ? this.shelf.put(draft, files) : this.shelf.delete(draft)).catch(() => {
+    return (files ? this.shelf.put(draft, files) : this.shelf.delete(draft)).then(() => true, () => {
       if (!this.retired) this.onSaveError()
+      return false
     })
   }
 
@@ -143,7 +182,8 @@ export function indexedDbShelf(scope: string): DraftFileShelf | null {
   const opening = indexedDB.open(draftFilesDatabase, 1)
   opening.onupgradeneeded = () => { opening.result.createObjectStore(table) }
   const db = request(opening)
-  const store = async (mode: IDBTransactionMode) => (await db).transaction(table, mode).objectStore(table)
+  const store = async (mode: IDBTransactionMode, options?: IDBTransactionOptions) =>
+    (await db).transaction(table, mode, options).objectStore(table)
   const range = IDBKeyRange.bound([scope], [scope, []])
   return {
     load: async () => {
@@ -151,9 +191,9 @@ export function indexedDbShelf(scope: string): DraftFileShelf | null {
       const [keys, values] = await Promise.all([request(s.getAllKeys(range)), request(s.getAll(range))])
       return keys.map((k, i) => [String((k as unknown[])[1]), values[i]])
     },
-    put: async (draft, files) => {
-      const s = await store('readwrite')
-      s.put(files, [scope, draft])
+    put: async (draft, value) => {
+      const s = await store('readwrite', draft.startsWith(editPrefix) ? { durability: 'strict' } : undefined)
+      s.put(value, [scope, draft])
       await committed(s.transaction)
     },
     clear: async () => {

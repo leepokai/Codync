@@ -1516,7 +1516,9 @@ for (const timing of ['event first', 'reply first', 'catch-up'] as const) {
   })
 }
 
-async function startThreadEdit(t: TestContext, { legacy = false, text = reportText } = {}) {
+async function startThreadEdit(t: TestContext, { legacy = false, text = reportText, beforeEditSave }: {
+  legacy?: boolean; text?: string; beforeEditSave?: () => Promise<void>;
+} = {}) {
   const thread = { botId: 'a', taskId: 'task' }
   const threadId = 'original-thread'
   const draftKey = 'a/thread/task'
@@ -1532,10 +1534,15 @@ async function startThreadEdit(t: TestContext, { legacy = false, text = reportTe
   const uploads: DeferredCall<object>[] = []
   const sends: DeferredCall<{ entry: Entry }>[] = []
   const pages: DeferredCall<{ threads: object[]; more: boolean }>[] = []
-  const savedFiles = new Map<string, OutgoingFile[]>()
+  const savedFiles = new Map<string, unknown>()
+  let threadHistory: Entry[] | undefined
+  const setThreadHistory = (entries: Entry[]) => { threadHistory = entries }
   const shelf: DraftFileShelf = {
     load: async () => structuredClone([...savedFiles]),
-    put: async (key, files) => { savedFiles.set(key, structuredClone(files)) },
+    put: async (key, value) => {
+      if (!Array.isArray(value)) await beforeEditSave?.()
+      savedFiles.set(key, structuredClone(value))
+    },
     delete: async (key) => { savedFiles.delete(key) },
     clear: async () => { savedFiles.clear() },
   }
@@ -1561,6 +1568,8 @@ async function startThreadEdit(t: TestContext, { legacy = false, text = reportTe
         case 'send':
           calls.push({ method, body })
           return new Promise<{ entry: Entry }>((reply, reject) => sends.push({ body, reply, reject }))
+        case 'threadEntries':
+          return { entries: threadHistory ?? [] }
         case 'olderThreads':
           return new Promise<{ threads: object[]; more: boolean }>((reply, reject) => pages.push({ body, reply, reject }))
         default:
@@ -1582,7 +1591,7 @@ async function startThreadEdit(t: TestContext, { legacy = false, text = reportTe
   assert.equal(previous.store.recallQueued(original, { thread, draftKey }), true)
   await nextTurn()
   assert.deepEqual(recalls[0]?.body, { ...thread, expectedThreadId: threadId, entryId: original.id, via: 'button', draftMerged: false })
-  return { open, previous, original, emit, calls, reads, fileReads, recalls, uploads, sends, pages, thread, threadId, draftKey, computer }
+  return { open, previous, original, emit, setThreadHistory, calls, reads, fileReads, recalls, uploads, sends, pages, thread, threadId, draftKey, computer }
 }
 
 async function recalledEdit(t: TestContext, options?: Parameters<typeof startThreadEdit>[1]) {
@@ -1716,6 +1725,98 @@ test('a fresh thread Edit sends recalled and new files only through guarded writ
   assert.deepEqual(store.threadEntriesOf(threadId).find(({ id }) => id === saved.id), saved)
   assert.equal(store.composerDrafts.get(draftKey), '')
 })
+
+test('reopening before the first guarded reply keeps the attempted edit and bytes under its original nonce', async (t) => {
+  const { previous: { store }, reopen, thread, threadId, draftKey, draft, files, uploads, sends, reads } = await recalledEdit(t)
+  const added = [...files, reportFile]
+  store.draftFiles.set(draftKey, added)
+  const submitting = store.submitThreadDraft(thread, threadId, draftKey, draft, added)
+  await nextTurn()
+  uploads[0]!.reply({})
+  assert.equal(await submitting, true)
+  const original = sends[0]!.body
+  assert.ok(original.clientNonce)
+  await nextTurn()
+
+  const { store: reopened } = await reopen()
+  const held = reopened.threadEntriesOf(threadId).find(({ data }) => data.clientNonce === original.clientNonce)
+  assert.equal(held?.data.text, draft, 'the composer was cleared but the attempted text must survive')
+  assert.equal(held?.data.status, 'failed')
+  assert.equal(sends.length, 1, 'reopening never dispatches automatically')
+
+  const newer = { ...reportFile, id: 'next-file', data: Uint8Array.of(5) }
+  reopened.composerDrafts.set(draftKey, 'Newer typing')
+  reopened.draftFiles.set(draftKey, [newer])
+  reopened.resendToThread(thread, held!)
+  assert.equal(reads.length, 1)
+  reads[0]!.reply({ entries: [] })
+  await nextTurn()
+  assert.equal(sends.length, 1, 'a restored retry checks the original first')
+  reopened.resendToThread(thread, held!)
+  await nextTurn()
+  assert.equal(uploads[1]?.body.data, 'AEH/', 'the newly attached file must retain its exact bytes on disk')
+  uploads[1]!.reply({})
+  await nextTurn()
+  assert.deepEqual(sends[1]?.body, { ...original, attachments: [reportAttachment.id, uploads[1]!.body.uploadId] })
+  sends[1]!.reply({ entry: {
+    ...restoredEntry('edited-entry', 132, draft, String(original.clientNonce)), botId: threadId, seq: 13,
+  } })
+  await nextTurn()
+  assert.equal(reopened.composerDrafts.get(draftKey), 'Newer typing')
+  assert.deepEqual(reopened.draftFiles.get(draftKey), [newer])
+  assert.ok(reopened.threadEntriesOf(threadId).some(({ id }) => id === 'edited-entry'))
+})
+
+test('a recalled edit waits for its durable copy and does not consume input changed during the write', async (t) => {
+  let finishSave!: () => void
+  const commit = new Promise<void>((resolve) => { finishSave = resolve })
+  t.after(finishSave)
+  let started = false
+  const { previous: { store }, reopen, thread, threadId, draftKey, draft, files, sends } = await recalledEdit(t, {
+    beforeEditSave: () => { started = true; return commit },
+  })
+  const pending = store.submitThreadDraft(thread, threadId, draftKey, draft, files)
+  await nextTurn()
+  assert.ok(started)
+  assert.equal(sends.length, 0)
+  assert.equal(store.composerDrafts.get(draftKey), draft)
+  assert.deepEqual(store.draftFiles.get(draftKey), files)
+
+  const newer = [reportFile]
+  store.composerDrafts.set(draftKey, 'Changed while saving')
+  store.draftFiles.set(draftKey, newer)
+  finishSave()
+  assert.equal(await pending, false)
+  const { store: reopened } = await reopen()
+  assert.equal(reopened.composerDrafts.get(draftKey), 'Changed while saving')
+  assert.deepEqual(reopened.draftFiles.get(draftKey), newer)
+  assert.deepEqual(reopened.threadEntriesOf(threadId), [])
+  assert.equal(sends.length, 0)
+})
+
+for (const host of ['host', 'replacement-host']) {
+  test(`a reopened edit is reconciled only by its original host's history (${host})`, async (t) => {
+    const { previous: { store }, reopen, setThreadHistory, thread, threadId, draftKey, draft, files, sends } = await recalledEdit(t)
+    assert.equal(await store.submitThreadDraft(thread, threadId, draftKey, draft, files), true)
+    const nonce = String(sends[0]?.body.clientNonce)
+    const entry = { ...restoredEntry('accepted-edit', 130, draft, nonce), botId: threadId, seq: 13 }
+    const { store: reopened } = await reopen(host)
+    assert.equal(reopened.threadEntriesOf(threadId).some(({ data }) => data.clientNonce === nonce), host === 'host')
+    reopened.composerDrafts.set(draftKey, 'New typing')
+    reopened.draftFiles.set(draftKey, [reportFile])
+    setThreadHistory([entry])
+    await reopened.loadThread(thread.botId, threadId)
+    assert.deepEqual(reopened.threadEntriesOf(threadId), [entry])
+    assert.equal(reopened.composerDrafts.get(draftKey), 'New typing')
+    assert.deepEqual(reopened.draftFiles.get(draftKey), [reportFile])
+    assert.equal(sends.length, 1)
+    if (host === 'host') {
+      reopened.retire()
+      const { store: again } = await reopen()
+      assert.deepEqual(again.threadEntriesOf(threadId), [], 'an acknowledged edit is no longer in the outbox')
+    }
+  })
+}
 
 for (const unsupported of [true, false]) {
   test(`a refused thread recall leaves the queued original and other drafts alone (${unsupported ? 'old Host' : 'moved task'})`, async (t) => {

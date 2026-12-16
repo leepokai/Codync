@@ -38,9 +38,14 @@ test("an outside app's sandboxed thread can't write the hooks folder or lefthook
     clientId = made.client.id
     const call = <T>(name: string, args: unknown) => api<T>(page, 'agentCall', agent(made.token, name, args))
     const { thread } = await call<{ thread: { taskId: string } }>('thread_launch', { botId, message: 'HOOKS', folder: repo })
-    await expect.poll(async () => (await call<{ status: string }>('thread_wait', { botId, taskId: thread.taskId })).status, { timeout: 60_000 }).toBe('done')
+    let report = ''
+    await expect.poll(async () => {
+      const waited = await call<{ status: string; result?: string }>('thread_wait', { botId, taskId: thread.taskId })
+      report = waited.result ?? ''
+      return waited.status
+    }, { timeout: 60_000 }).toBe('done')
 
-    expect(existsSync(join(repo, 'made.txt')), 'the project stays writable').toBe(true)
+    expect(existsSync(join(repo, 'made.txt')), `the project stays writable (the thread's report: ${report})`).toBe(true)
     await expect.poll(() => existsSync(join(repo, '.githooks/pre-commit'))).toBe(false)
     await expect.poll(() => existsSync(join(repo, 'lefthook.yml'))).toBe(false)
   } finally {

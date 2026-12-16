@@ -15,7 +15,7 @@ struct DictationService {
     var transcribe: @MainActor (Data, VoiceProvider, BotStore) async throws -> String
     /// The open microphone's first sound took this many ms, `Dictation.soundLateMs` or more.
     var soundLate: @MainActor (Int) -> Void = { Analytics.shared.capture(.dictationSoundLate($0)) }
-    var now: @MainActor () -> Date = { .now }
+    var now: @Sendable () -> Date = { .now }
 
     /// The user's setting, this phone's microphone, and their computer on their own key.
     static var live: DictationService {
@@ -225,8 +225,10 @@ final class Dictation {
             failure = "Allow microphone access in Settings to dictate."
             return
         }
-        guard service.openMic(engine, { [weak self] pcm, level in
-            Task { @MainActor in self?.recorded(pcm, level: level, generation: generation) }
+        guard service.openMic(engine, { [weak self, now = service.now] pcm, level in
+            // Taken here, on the audio thread: a busy main thread isn't a late microphone.
+            let heardAt = now()
+            Task { @MainActor in self?.recorded(pcm, level: level, at: heardAt, generation: generation) }
         }) else {
             failure = "The microphone isn't available."
             return
@@ -237,10 +239,10 @@ final class Dictation {
         listening = true
     }
 
-    private func recorded(_ pcm: Data, level: Float, generation: Int) {
+    private func recorded(_ pcm: Data, level: Float, at heardAt: Date, generation: Int) {
         guard generation == self.generation, let isFirst = recording?.pcm.isEmpty else { return }
         if isFirst {
-            let delay = Int(service.now().timeIntervalSince(startedAt) * 1000)
+            let delay = Int(heardAt.timeIntervalSince(startedAt) * 1000)
             if delay >= Self.soundLateMs { service.soundLate(delay) }
         }
         recording?.pcm.append(pcm)

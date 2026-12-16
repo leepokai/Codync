@@ -186,7 +186,11 @@ internal class Dictation(private val context: Context, private val scope: Corout
         val microphone = service.openMic()
         val take = Recording(provider, service)
         try {
-            microphone.start({ pcm, heard -> scope.launch { if (asked == generation && recording === take) recorded(take, pcm, heard) } }) {
+            microphone.start({ pcm, heard ->
+                // Taken here, on the microphone's thread: a busy main thread isn't a late microphone.
+                val heardAt = clock()
+                scope.launch { if (asked == generation && recording === take) recorded(take, pcm, heard, heardAt) }
+            }) {
                 scope.launch { if (asked == generation) { failure = "The microphone isn't available."; stop() } }
             }
         } catch (cancelled: CancellationException) { throw cancelled }
@@ -199,8 +203,8 @@ internal class Dictation(private val context: Context, private val scope: Corout
         listening = true
     }
 
-    private fun recorded(take: Recording, pcm: ByteArray, heard: Float) {
-        val delay = clock() - startedAt
+    private fun recorded(take: Recording, pcm: ByteArray, heard: Float, heardAt: Long) {
+        val delay = heardAt - startedAt
         if (take.pcm.size() == 0 && delay >= SOUND_LATE_MS) take.service.soundLate(delay)
         take.pcm.write(pcm)
         level = heard

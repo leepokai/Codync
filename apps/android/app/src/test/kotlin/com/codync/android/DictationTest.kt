@@ -65,6 +65,8 @@ class DictationTest {
                 for (level in listOf(0.5f, 0.7f)) {
                     now += wait
                     mic.heard?.invoke(ByteArray(2), level)
+                    // The main thread gets to the sound only later: that isn't the microphone being late.
+                    now += 10_000
                     assertTrue(until { dictation.level == level })
                 }
                 dictation.stop()

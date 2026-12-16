@@ -86,7 +86,7 @@ private struct Offline: LocalizedError {
                                    },
                                    transcribe: { _, _, _ in try await transcript.call() },
                                    soundLate: { late.reported.append($0) },
-                                   now: { late.now })
+                                   now: { MainActor.assumeIsolated { late.now } })
     await body(Dictation(service: service), store)
 }
 
@@ -109,6 +109,8 @@ func aLateFirstSoundIsReportedOnce(wait: Int, reported: [Int]) async {
         for level: Float in [0.5, 0.7] {
             late.now += TimeInterval(wait) / 1000
             mic.heard?(Data(count: 2), level)
+            // The main thread gets to the sound only later: that isn't the microphone being late.
+            late.now += 10
             #expect(await until { dictation.level == level })
         }
         dictation.stop()

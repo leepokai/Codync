@@ -100,6 +100,42 @@ class RecalledThreadOutboxTest {
         assertTrue(store.withoutThreadSend(task.id, draft.nonce).drafts.isEmpty())
     }
 
+    @Test fun `an incomplete edit stays held without an exact current failure for every nonce`() {
+        val prior = UUID.randomUUID().toString()
+        val saved = attempt.copy(priorThreadSends = mapOf(prior to "prior-entry"),
+            threadEditFailure = ThreadEditFailure("receipt", 11))
+        val store = reopened(saved).connected()
+        val sync = requireNotNull(store.threadRetrySync())
+        val send = store.threadSends.getValue(task.id).single()
+        val failed = receipt("failed")
+        val earlier = receipt("failed", nonce = prior).copy(id = "prior-entry", seq = 3)
+        val readable = saved.files.drop(1)
+        val exact = listOf(failed, earlier)
+
+        for (rows in listOf(emptyList(), listOf(failed), listOf(earlier), listOf(failed.copy(rev = 10), earlier),
+            listOf(failed, earlier.copy(id = "unknown-entry")), listOf(failed, earlier.copy(botId = "replacement")),
+            exact + receipt("pending"), exact + receipt("sending", nonce = prior).copy(id = earlier.id, rev = 12))) {
+            assertEquals(store, store.recoveringIncompleteThreadEdit(task.id, send, saved, sync, rows, readable))
+        }
+        for (state in listOf(store.connected(), store.connected("other-host"), store.resetConversationHistory(),
+            store.copy(threadEntries = mapOf(thread to listOf(receipt("pending").copy(rev = 12)))),
+            store.copy(bots = listOf(bot.copy(work = listOf(task.copy(thread = "replacement"))))),
+            store.holdingThreadSend(task.id, send.copy(status = SendStatus.Sending)))) {
+            assertEquals(state, state.recoveringIncompleteThreadEdit(task.id, send, saved, sync, exact, readable))
+        }
+        val recovered = store.recoveringIncompleteThreadEdit(task.id, send, saved, sync, exact, readable)
+        assertNull(recovered.threadAttempt(saved.nonce))
+        assertNull(recovered.threadSends[task.id])
+        val restored = recovered.drafts.getValue(target.draftKey)
+        assertEquals(draft.text, restored.text)
+        assertEquals(readable, restored.files)
+        assertEquals(draft.pasted, restored.pasted)
+        assertEquals(draft.threadRecalls, restored.threadRecalls)
+        assertTrue(restored.nonce != draft.nonce)
+        assertTrue(restored.priorThreadSends.isEmpty())
+        assertNull(restored.threadEditFailure)
+    }
+
     @Test fun `only the replacement of the same task can review the original text and files without a pending row`() {
         val current = replaced()
         val scope = requireNotNull(current.reviewScope())

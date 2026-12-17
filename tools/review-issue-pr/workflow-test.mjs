@@ -1,4 +1,5 @@
 // Self-check for the review-issue-pr workflow's routing, with canned agent results: node tools/review-issue-pr/workflow-test.mjs
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { parseItems, planItem } from './plan.mjs'
 
@@ -11,7 +12,9 @@ const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', 'wor
 const run = async (args, given) => {
   // Unless a case answers for the planner itself, it answers: a standard tier that leaves what steers agents alone.
   const planned = parseItems(typeof args === 'string' ? args : args.items).map((it) => ({ ...it, tier: 'standard', afterCodeChangeAtLeast: 'standard', steersAgents: false, reasons: [] }))
-  const answers = { plan: { items: planned }, ...given }
+  const answers = { plan: { items: planned }, 'scan:': (_, opts) => scanRun({ pr: Number(opts.label.split('#')[1]) }), ...given }
+  // What each PR's scan step returned: a lens that doesn't name its own scan_sha256 hashed that same file.
+  const scanFiles = {}
   const calls = []
   const prompts = {}
   const models = {}
@@ -21,7 +24,11 @@ const run = async (args, given) => {
     models[opts.label] = opts.model
     const key = Object.keys(answers).filter((k) => opts.label.startsWith(k)).sort((a, b) => b.length - a.length)[0]
     const a = key ? answers[key] : null
-    return typeof a === 'function' ? a(prompt, opts) : a
+    const answer = typeof a === 'function' ? a(prompt, opts) : a
+    const n = opts.label.split('#')[1]
+    if (opts.label.startsWith('scan:')) scanFiles[n] = answer?.file ?? ''
+    if (opts.label.startsWith('security:') && answer && !('scan_sha256' in answer)) return { ...answer, scan_sha256: sha(scanFiles[n] ?? '') }
+    return answer
   }
   const parallel = (thunks) => Promise.all(thunks.map((t) => t().catch(() => null)))
   const passed = {}
@@ -34,6 +41,12 @@ let failures = 0
 const check = (ok, what) => { if (!ok) { failures++; console.error('FAIL', what) } }
 
 const head = 'a'.repeat(40)
+// security-scan.py's result file for a PR (canonical JSON: sorted keys, no spaces), as the scan step returns it.
+const sortKeys = (v) => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])])) : v)
+const sha = (text) => createHash('sha256').update(text).digest('hex')
+const scanResult = (over = {}) => ({ pr: 1, head: 'a'.repeat(40), merge_base: 'm'.repeat(40), base_branch: 'dev', base_commit: 'd'.repeat(40), base_live: 'd'.repeat(40),
+  script: 'f'.repeat(40), script_at_dev: 'f'.repeat(40), exit: 0, tools: { gitleaks: 'ran', semgrep: 'ran' }, findings: [], ...over })
+const scanRun = (over, exit = 0) => ({ exit, file: JSON.stringify(sortKeys(scanResult(over))) })
 const facts = { title: 't', author: 'someone', external: true, head_sha: head, head_ref: 'fix/x', base: 'dev', cross_repository: true, maintainer_can_modify: true }
 const clean = { verdict: 'clean', findings: [], scan: [], checked: 'x', facts }
 const bug = { kind: 'bug_fix', approach: 'sound', deviations: [], excessive_reasons: [], status: 'open', contribution: 'real', reasons: '', author_owes: [], summary: 's', drafts: { merged: 'thanks', changes: 'please change', decide: 'closing or asking' } }
@@ -41,7 +54,7 @@ const feature = { ...bug, kind: 'feature', excessive_reasons: ['feature'] }
 const real = { problem: 'real', evidence: 'e', test: 't', test_proves: false, greptile_ok: false, blocked: 'none', worktree: '/w', branch: 'pr-1' }
 const done = { pr: { merged: true }, blocked: null, next: 'merged' }
 const pr = { 'security:': clean, 'judge:': bug, 'confirm:': real, afterCodeChange: done, 'shortcut:': { status: 'merged', detail: '' } }
-const agents = ['plan', 'baseline', 'security:', 'judge:', 'confirm:', 'shortcut:', 'vm-copy:']
+const agents = ['plan', 'baseline', 'scan:', 'security:', 'judge:', 'confirm:', 'shortcut:', 'vm-copy:']
 
 // A routine bug-fix PR without a test that proves it goes to after-code-change, which pushes to its branch and merges it.
 let x = await run('pr 1', pr)
@@ -94,7 +107,7 @@ for (const [what, change] of [['files GitHub did not list', unlisted], ['no plan
   x = await run('pr 1', { ...short, ...change })
   check(x.outcome === 'ask' && !x.ran('confirm:') && !x.ran('workflow:'), `${what}: waits for the maintainer: ${x.outcome} ${x.calls}`)
 }
-x = await run('pr 1', { ...short, ...steering, 'security:': { ...clean, scan: [{ tool: 'gitleaks', where: 'a.ts:3', level: 'high', real: true, why: 'an AWS key' }] } })
+x = await run('pr 1', { ...short, ...steering, 'scan:': scanRun({ findings: [{ id: 'S1', tool: 'gitleaks', level: 'high', where: 'a.ts:3', rule: 'r', message: 'm' }] }), 'security:': { ...clean, scan: [{ id: 'S1', real: true, why: 'an AWS key' }] } })
 check(x.outcome === 'ask' && x.results[0].why.includes('gitleaks a.ts:3') && x.results[0].why.includes('steers agents'), `one ask names both holds: ${x.results[0].why}`)
 x = await run({ items: 'pr 1', approved: [1] }, { ...short, ...unlisted })
 check(x.outcome === 'merged' && x.ran('workflow:') && !x.ran('shortcut:'), `an approved PR with unlisted files goes on without the shortcut: ${x.calls}`)
@@ -112,21 +125,47 @@ x = await run('pr 1', { ...short, ...lockfile, 'security:': { ...clean, facts: {
 check(x.outcome === 'merged', `the maintainer's lockfile change goes on: ${x.outcome}`)
 x = await run('pr 1', { ...short, ...steering, 'security:': { ...clean, facts: { ...facts, external: false } } })
 check(x.outcome === 'merged', `the maintainer's own PR is not held: ${x.outcome}`)
-// The security scan: a high finding the lens judged real holds even a bug fix for the maintainer; a false positive or a
-// warning doesn't. Once approved, the finding goes on after-code-change's must-check list.
-const scanned = (level, real) => ({ ...clean, scan: [{ tool: 'gitleaks', where: 'a.ts:3', level, real, why: 'an AWS key' }] })
-x = await run('pr 1', { ...short, 'security:': scanned('high', true) })
+// The security scan: the hold comes from its result file, never from the lens's retelling. A high finding holds even a
+// bug fix for the maintainer unless the lens showed it false; a warning doesn't. Once approved, the finding goes on
+// after-code-change's must-check list.
+const key = { id: 'S1', tool: 'gitleaks', level: 'high', where: 'a.ts:3', rule: 'aws-access-token', message: 'AWS key' }
+const withFinding = (level) => ({ 'scan:': scanRun({ findings: [{ ...key, level }], exit: level === 'high' ? 2 : 1 }) })
+const judged = (real) => ({ 'security:': { ...clean, scan: [{ id: 'S1', real, why: real ? 'an AWS key' : 'a made-up key in a test fixture' }] } })
+x = await run('pr 1', { ...short, ...withFinding('high'), ...judged(true) })
 check(x.outcome === 'ask' && !x.ran('confirm:') && x.results[0].why.includes('gitleaks a.ts:3'), `a real high scan finding asks: ${x.outcome}`)
 for (const [level, real] of [['high', false], ['warn', true]]) {
-  x = await run('pr 1', { ...short, 'security:': scanned(level, real) })
+  x = await run('pr 1', { ...short, ...withFinding(level), ...judged(real) })
   check(x.outcome === 'merged', `a ${level} finding judged ${real ? 'real' : 'false'} goes on: ${x.outcome}`)
 }
-x = await run({ items: 'pr 1', approved: [1] }, { ...pr, 'security:': scanned('high', true) })
+// A lens that leaves a high finding out, or calls it false with no reason, doesn't clear it.
+for (const [what, scan] of [['left out', []], ['false with no reason', [{ id: 'S1', real: false, why: ' ' }]]]) {
+  x = await run('pr 1', { ...short, ...withFinding('high'), 'security:': { ...clean, scan } })
+  check(x.outcome === 'ask' && x.results[0].why.includes('gitleaks a.ts:3'), `a high finding ${what} still holds: ${x.outcome}`)
+}
+x = await run({ items: 'pr 1', approved: [1] }, { ...pr, ...withFinding('high'), ...judged(true) })
 check(x.outcome === 'merged' && x.passed['after-code-change'].check.some((c) => c.startsWith('security scan: gitleaks')), `approved: the reviewer must settle it: ${x.passed['after-code-change']?.check}`)
-check(x.prompts['security:code:pr#1'].includes('tools/security-scan.py 1 --head'), 'the code lens runs the scanners first')
-const { scan: _, ...unscanned } = clean
-x = await run('pr 1', { ...short, 'security:': unscanned })
-check(!x.ran('confirm:') && !x.ran('shortcut:') && x.outcome !== 'merged', `a lens without its scan results stops: ${x.outcome}`)
+x = await run('pr 1', short)
+check(x.prompts['scan:pr#1'].includes('git show origin/dev:tools/security-scan.py') && x.prompts['scan:pr#1'].includes('security-scan.py" 1 --head'), `the scan step runs dev's copy at the planned head: ${x.prompts['scan:pr#1']}`)
+check(x.prompts['security:both:pr#1'].includes('shasum -a 256') && x.prompts['security:both:pr#1'].includes(`security-scan.py" 1 --head ${head}`), 'the code lens runs the scan again and hashes its file')
+// No usable result file, or one that isn't this scan's, stops the item before anything runs: never read as clean.
+for (const [what, change] of [
+  ['no result file', { 'scan:': { exit: 3, file: '' } }],
+  ['no scan step', { 'scan:': null }],
+  ['a file that is not JSON', { 'scan:': { exit: 0, file: 'all clean' } }],
+  ['another PR\'s file', { 'scan:': scanRun({ pr: 2 }) }],
+  ['a head other than the lenses read', { 'scan:': scanRun({ head: 'b'.repeat(40) }) }],
+  ['a stale dev', { 'scan:': scanRun({ base_live: 'e'.repeat(40) }) }],
+  ['a script that is not dev\'s', { 'scan:': scanRun({ script: 'e'.repeat(40) }) }],
+  ['a file the lens did not hash', { 'security:': { ...clean, scan_sha256: sha('{}') } }],
+  ['a lens with no hash', { 'security:': { ...clean, scan_sha256: undefined } }],
+]) {
+  x = await run('pr 1', { ...short, ...change })
+  check(x.results[0].security.verdict === 'incomplete' && !x.ran('confirm:') && !x.ran('shortcut:') && x.outcome !== 'merged', `${what}: incomplete: ${x.outcome} ${x.results[0].security.why}`)
+}
+// Edited in transit: the scan step drops the finding, the code lens hashed the real file.
+const real1 = scanRun({ findings: [key], exit: 2 }).file
+x = await run('pr 1', { ...short, 'scan:': scanRun({}), 'security:': { ...clean, scan_sha256: sha(real1) } })
+check(x.results[0].security.verdict === 'incomplete', `a result that lost a finding on the way is caught: ${x.results[0].security.why}`)
 x = await run('pr 1', { ...short, 'shortcut:': { status: 'not_ready', detail: 'greptile 3/5' } })
 check(x.outcome === 'merged' && x.ran('workflow:'), `a gate that fails takes the full way: ${x.calls}`)
 for (const answer of [{ status: 'head_moved', detail: 'new commit' }, null]) {
@@ -218,7 +257,7 @@ check(x.outcome === 'merged,unfinished', `dead judge: ${x.outcome}`)
 x = await run('pr 9, issue 10', { ...pr, 'judge:': feature })
 const at = (p) => x.calls.findIndex((c) => c.startsWith(p))
 const lastSecurity = x.calls.findLastIndex((c) => c.startsWith('security:'))
-check(x.calls.slice(0, 2).join() === 'plan,baseline' && x.calls.slice(2, 5).every((c) => c.startsWith('security:')), `security first: ${x.calls}`)
+check(x.calls.slice(0, 2).join() === 'plan,baseline' && x.calls.slice(2, 6).every((c) => c.startsWith('security:') || c.startsWith('scan:')), `security first: ${x.calls}`)
 check(at('judge:pr#9') > at('security:injection:pr#9') && at('judge:issue#10') > at('security:issue:issue#10') && lastSecurity > 0, `judges after their checks: ${x.calls}`)
 x = await run('pr 9, pr 10', pr)
 check(x.calls.findIndex((c) => c.startsWith('confirm:')) > x.calls.findLastIndex((c) => c.startsWith('security:')), `no worktree before every check: ${x.calls}`)

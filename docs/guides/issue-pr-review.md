@@ -75,11 +75,11 @@ codebase, then labels, closes or follows up.
 ## Steps
 
 1. **Security** (read-only, every item at once). Follow the [security check](security-check.md). A PR gets two
-   lenses: its code (first the [security scanners](security-check.md#tools), `python3 tools/security-scan.py <n>
-   --head <sha>`, each of whose findings the lens judges real or a false positive it can show from the code; then
+   lenses: its code (first the [security scanners](security-check.md#tools), whose [result file](#the-scan-result)
+   the lens judges finding by finding, real or a false positive it can show from the code; then
    `python3 tools/pr-security-scan.py <n>` and the whole diff) and prompt injection (its text, comments, commits and
-   the strings inside its diff); a lite PR gets both from one reader. A scanner's high finding judged real holds
-   the item for the maintainer (outcome `ask`), even a routine bug fix; once they approve it, it goes on
+   the strings inside its diff); a lite PR gets both from one reader. A scanner's high finding holds the item for the
+   maintainer (outcome `ask`), even a routine bug fix, unless the lens showed it is a false positive; once they approve it, it goes on
    `after-code-change`'s reviewer's must-check list. An outside PR whose paths couldn't all be read (the plan's
    `steersAgents`: a file GitHub didn't list, or a plan script that didn't answer) is held the same way, whatever kind
    of change it is, until the maintainer approves it; one that changes what CI's outside-files check blocks (the plan's
@@ -133,6 +133,26 @@ codebase, then labels, closes or follows up.
 
 Items run their security checks and judgments together (all read-only) and the rest one at a time, because
 proving and after-code-change drive the real apps.
+
+### The scan result
+
+The workflow, not a lens, decides what the [security scanners](security-check.md#tools) found. Before the lenses, a
+step that does nothing else fetches dev and runs dev's copy of the script (`git show origin/dev:tools/security-scan.py`,
+run from a temporary folder) on the PR, at the planned head when the plan has one. The script writes its result to
+`<git common dir>/codync-security-scan/pr-<n>.json`, deleting any earlier one first, and the step returns that file
+as it is. The file holds the PR's number and head, the base commit the configs came from and that branch's commit on
+GitHub when the scan ended, the script's own blob and dev's, each tool's state (ran, skipped, partial, failed,
+missing) and every finding with an id (`S1`, `S2`, ...). The code lens (or a lite PR's single lens) runs the same
+command again, hashes the file it leaves (`shasum -a 256`), and judges each finding by its id.
+
+The security check stops as incomplete when the file is missing or isn't JSON, names another PR, has a head other
+than the one the lenses read, has a base commit GitHub has moved past, came from a script that isn't dev's, or
+doesn't hash to what the code lens reported. Each high finding in the file holds the item unless the lens judged it a
+false positive with a reason; a high finding the lens left out holds it too. Warnings never hold an item, and a tool
+that didn't run is the lens's to check by hand. Neither agent can clear the scan alone: a result that differs from
+the file the other one made by its own run is no result. The lens still judges which findings are false positives,
+and both agents still run the commands they are given, since a workflow script can't run a program or read a file
+itself.
 
 ## Tiers
 

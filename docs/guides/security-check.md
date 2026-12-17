@@ -28,9 +28,12 @@ runs nothing from the PR: it fetches the head without a checkout, writes the cha
 scratch folder as plain files (no archive attributes, so `export-ignore` can't hide one, and no symlinks), and reads every config from the PR's base branch (`origin/dev`), so a PR can't tune the scan of
 itself. Exit 0 is clean, 1 warnings only, 2 a high finding, 3 the scan itself broke (a crash, or a PR whose head moved
 off the `--head` given); a missing or failing tool, or a file Semgrep could not finish, is a warning that its check didn't run. It takes about 5
-seconds, up to 20 when lockfiles change (osv-scanner asks osv.dev). The `review-issue-pr` code lens runs it before
-anything else and judges each finding real or a false positive it can show from the code; a real high finding holds
-the item for the maintainer ([steps](issue-pr-review.md#steps)). CI's *Security scan* (`.github/workflows/security.yml`,
+seconds, up to 20 when lockfiles change (osv-scanner asks osv.dev). Run on a PR (`<pr>`), it also writes its result as JSON
+to `<git common dir>/codync-security-scan/pr-<n>.json` (the PR, its head, the base commit and dev's copy of the
+script it ran, each tool's state and every finding with an id). `review-issue-pr` runs it in a step of its own before
+anything else and decides from that file: a missing, foreign or stale result stops the check, and a high finding
+holds the item for the maintainer unless the code lens shows it is a false positive ([the scan
+result](issue-pr-review.md#the-scan-result)). CI's *Security scan* (`.github/workflows/security.yml`,
 `pull_request`, read-only token, no secrets) runs the same script on every pull request: a high finding fails it, the
 warnings are in the run's summary and its SARIF in the run's artifacts. On an outside PR that run uses the PR's own copy
 of the script, so it is only a second opinion.

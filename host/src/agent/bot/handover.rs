@@ -23,6 +23,13 @@ impl<T> Handover<T> {
     pub fn claim(self) -> Option<oneshot::Sender<Result<T>>> {
         (!self.settled.swap(true, Ordering::AcqRel)).then_some(self.reply)
     }
+
+    /// Claims it and answers with what `act` does; a command taken back is never acted on.
+    pub fn answer(self, act: impl FnOnce() -> Result<T>) {
+        if let Some(reply) = self.claim() {
+            let _ = reply.send(act());
+        }
+    }
 }
 
 /// What a caller handed over; `bot_send_withdrawn`'s `tool`.

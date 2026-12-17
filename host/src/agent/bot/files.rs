@@ -63,18 +63,14 @@ impl Actor {
         let voice = text.is_some();
         if let Err(error) = self.can_send_file() {
             self.report_file(voice, Some(&error));
-            if let Some(reply) = reply.claim() {
-                let _ = reply.send(Err(error));
-            }
+            reply.answer(|| Err(error));
             return;
         }
         self.files.pending.retain(|flag| !flag.load(Ordering::Acquire));
         if self.files.pending.len() >= 4 {
             let error = Refused::error("busy", "too many pending file shares");
             self.report_file(voice, Some(&error));
-            if let Some(reply) = reply.claim() {
-                let _ = reply.send(Err(error));
-            }
+            reply.answer(|| Err(error));
             return;
         }
         self.files.pending.push(cancelled.clone());

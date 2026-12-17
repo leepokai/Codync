@@ -68,9 +68,7 @@ impl Actor {
             Cmd::Prompt { text, call } => self.enqueue(Queued::Prompt { text, call }, done_tx).await,
             // Each is claimed first: one whose call gave up waiting was told it failed, and never happens.
             Cmd::SendToUser { text, quote, reply } => {
-                if let Some(reply) = reply.claim() {
-                    let _ = reply.send(self.send_to_user(text, quote));
-                }
+                reply.answer(|| self.send_to_user(text, quote));
             }
             Cmd::Ask { data, started_at, reply } => {
                 // A call gone since it was claimed was never told the card is up: it comes down again.
@@ -81,34 +79,27 @@ impl Actor {
                 }
             }
             Cmd::Decision { entry_id, choice, by, reply } => {
-                if let Some(reply) = reply.claim() {
+                reply.answer(|| {
                     // `request_decision`'s card is open: a press on it is the asker's next message.
                     self.expire_abandoned_decisions();
-                    let answer = if self.open_card.as_ref().is_some_and(|card| card.id == entry_id) {
+                    if self.open_card.as_ref().is_some_and(|card| card.id == entry_id) {
                         self.answer_open_card(&entry_id, &choice, by.as_ref().map_or(Picked::User, Picked::App))
                     } else {
                         self.decided(&entry_id, &choice, None, by.as_ref())
-                    };
-                    let _ = reply.send(answer);
-                }
+                    }
+                });
             }
             Cmd::AnswerForUser { answer, message, reply } => {
-                if let Some(reply) = reply.claim() {
-                    let _ = reply.send(self.answer_for_user(&answer, &message));
-                }
+                reply.answer(|| self.answer_for_user(&answer, &message));
             }
             Cmd::React { emoji, to, reply } => {
-                if let Some(reply) = reply.claim() {
-                    let _ = reply.send(self.react(&emoji, to.as_deref()));
-                }
+                reply.answer(|| self.react(&emoji, to.as_deref()));
             }
             Cmd::SendFile { path, name, text, quote, cancelled, reply } => {
                 self.begin_file(path, name, text, quote, cancelled, reply);
             }
             Cmd::PostArtifact { data, reply } => {
-                if let Some(reply) = reply.claim() {
-                    let _ = reply.send(self.post_artifact(data));
-                }
+                reply.answer(|| self.post_artifact(data));
             }
             Cmd::Stop => self.stop().await,
             Cmd::StopHung { step } => {

@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.createBitmap
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
@@ -285,7 +286,7 @@ internal enum class CameraStandIn(val wire: String) {
 }
 
 /** The stand-in's picture: an orange disc on teal, 600 × 800, as on iOS. */
-private fun standInPicture(): Bitmap = Bitmap.createBitmap(600, 800, Bitmap.Config.ARGB_8888).also { bitmap ->
+private fun standInPicture(): Bitmap = createBitmap(600, 800).also { bitmap ->
     val canvas = Canvas(bitmap)
     canvas.drawColor(0xFF30B0C7.toInt())
     canvas.drawCircle(300f, 400f, 150f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF9500.toInt() })

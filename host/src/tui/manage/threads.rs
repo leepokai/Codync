@@ -32,39 +32,75 @@ use recalled_draft::{DraftRecall, DraftSend};
 
 /// Each thread's transcript by thread id, apart from every chat: its entries by `seq`, with the `rev` they came at.
 #[derive(Default)]
-pub struct ThreadEntries(HashMap<String, BTreeMap<i64, (i64, Entry)>>);
+pub struct ThreadEntries {
+    rows: HashMap<String, BTreeMap<i64, ThreadRow>>,
+    removals: HashMap<String, PendingThreadRemoval>,
+}
+
+struct ThreadRow {
+    entry: Entry,
+    // Point history can hide a stale queue copy without fabricating a Host removal event.
+    absent: bool,
+}
+
+impl ThreadRow {
+    fn stale_queue_copy(&self, row: &Entry) -> bool {
+        self.absent && self.entry.id == row.id && row.queued() && row.data["removed"] != true
+    }
+}
+
+struct PendingThreadRemoval {
+    thread: String,
+    seq: i64,
+    epoch: u64,
+    connection: u64,
+    check: Option<Uuid>,
+}
 
 impl ThreadEntries {
     fn keep(&mut self, thread: &str, e: Entry) {
         let rev = e.rev.unwrap_or(0);
-        let held = self.0.entry(thread.to_owned()).or_default();
-        if held.get(&e.seq).is_none_or(|(known, row)| {
-            *known < rev
-                || (*known == rev
-                    && !intentional_recall(&e)
-                    && (row.data["removed"] != true || e.data["removed"] == true))
+        let held = self.rows.entry(thread.to_owned()).or_default();
+        if held.get(&e.seq).is_none_or(|held| {
+            let known = held.entry.rev.unwrap_or(0);
+            !held.stale_queue_copy(&e)
+                && (known < rev
+                    || (known == rev
+                        && !intentional_recall(&e)
+                        && (held.entry.data["removed"] != true || e.data["removed"] == true)))
         }) {
-            held.insert(e.seq, (rev, e));
+            if (!e.queued() || e.data["removed"] == true)
+                && self.removals.get(&e.id).is_some_and(|r| r.thread == thread && r.seq == e.seq)
+            {
+                self.removals.remove(&e.id);
+            }
+            held.insert(e.seq, ThreadRow { entry: e, absent: false });
         }
     }
 
     fn accepts_removal(&self, thread: &str, row: &Entry) -> bool {
-        self.0.get(thread).and_then(|rows| rows.get(&row.seq)).is_none_or(|(rev, known)| {
-            *rev < row.rev.unwrap_or(0)
-                || (*rev == row.rev.unwrap_or(0) && known.id == row.id && known.data["removed"] == true)
+        self.rows.get(thread).and_then(|rows| rows.get(&row.seq)).is_none_or(|held| {
+            let rev = held.entry.rev.unwrap_or(0);
+            rev < row.rev.unwrap_or(0)
+                || (rev == row.rev.unwrap_or(0) && held.entry.id == row.id && held.entry.data["removed"] == true)
         })
     }
 
     fn agrees_with(&self, thread: &str, row: &Entry) -> bool {
-        self.0.get(thread).and_then(|rows| rows.get(&row.seq)).is_none_or(|(rev, known)| {
-            *rev < row.rev.unwrap_or(0) || (known.id == row.id && known.data["removed"] != true)
+        self.rows.get(thread).and_then(|rows| rows.get(&row.seq)).is_none_or(|held| {
+            !held.stale_queue_copy(row)
+                && (held.entry.rev.unwrap_or(0) < row.rev.unwrap_or(0)
+                    || (held.entry.id == row.id && held.entry.data["removed"] != true))
         })
     }
 
     /// `thread`'s entries, oldest first, without a message the user took back.
     pub fn of(&self, thread: &str) -> impl Iterator<Item = &Entry> {
-        let held = self.0.get(thread).into_iter().flat_map(|held| held.values().map(|(_, e)| e));
-        held.filter(|e| e.data["removed"] != true)
+        self.rows
+            .get(thread)
+            .into_iter()
+            .flat_map(BTreeMap::values)
+            .filter_map(|row| (!row.absent && row.entry.data["removed"] != true).then_some(&row.entry))
     }
 
     /// The user's messages that wait for their turn in `thread`'s thread, oldest (the next to go) first. What the
@@ -74,7 +110,12 @@ impl ThreadEntries {
     }
 
     fn forget(&mut self, thread: &str) {
-        self.0.remove(thread);
+        self.rows.remove(thread);
+        self.removals.retain(|_, removal| removal.thread != thread);
+    }
+
+    pub(in crate::tui) fn discard_removals(&mut self) {
+        self.removals.clear();
     }
 }
 
@@ -575,6 +616,88 @@ impl App {
         }
     }
 
+    pub(in crate::tui) fn check_thread_removals(&mut self) {
+        if !self.thread_drafts_confirmed() {
+            return;
+        }
+        let connection = self.mirror_connection();
+        for (id, removal) in &mut self.thread_entries.removals {
+            if removal.connection == connection {
+                continue;
+            }
+            let request = Uuid::new_v4();
+            removal.connection = connection;
+            removal.check = Some(request);
+            self.client.spawn_call(
+                "history",
+                json!({"botId": removal.thread, "entryId": id, "beforeSeq": removal.seq.saturating_add(1), "limit": 1}),
+                After::History(removal.thread.clone(), request),
+                self.tx.clone(),
+            );
+        }
+    }
+
+    pub(in crate::tui) fn thread_removal_checked(
+        &mut self,
+        thread: &str,
+        request: Uuid,
+        answer: &Result<Value, String>,
+    ) -> bool {
+        let Some((id, check)) =
+            self.thread_entries.removals.iter_mut().find(|(_, r)| r.thread == thread && r.check == Some(request))
+        else {
+            return false;
+        };
+        check.check = None;
+        let (id, seq, epoch, connection) = (id.clone(), check.seq, check.epoch, check.connection);
+        if self.accepts_mirror_reply(epoch)
+            && self.thread_drafts_confirmed()
+            && self.rpc_mirror_connection() == Some(connection)
+        {
+            self.reconcile_thread_removal(thread, &id, seq, connection, answer);
+        }
+        true
+    }
+
+    fn reconcile_thread_removal(
+        &mut self,
+        thread: &str,
+        id: &str,
+        seq: i64,
+        connection: u64,
+        answer: &Result<Value, String>,
+    ) {
+        let entries = match answer {
+            Ok(value) => value["entries"].as_array().map(Vec::as_slice),
+            Err(error) => {
+                tracing::debug!(error, "couldn't check the thread queue after reconnect");
+                return;
+            }
+        };
+        match entries {
+            Some([]) if self.send_receipts.accept_rpc_revision(connection, 0) => {
+                if let Some(row) = self.thread_entries.rows.get_mut(thread).and_then(|rows| rows.get_mut(&seq))
+                    && row.entry.id == id
+                    && row.entry.queued()
+                {
+                    row.absent = true;
+                }
+                self.thread_entries.removals.remove(id);
+            }
+            Some([entry]) => {
+                if let Some((owner, row)) = Entry::parse(entry)
+                    && owner == thread
+                    && row.id == id
+                    && row.seq == seq
+                    && self.send_receipts.accept_rpc_revision(connection, row.rev.unwrap_or_default())
+                {
+                    self.keep_thread_row(thread, row, true, Some(connection));
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub(in crate::tui) fn streamed_thread_send_due(&self) -> bool {
         self.due_streamed_thread_sends().next().is_some()
     }
@@ -905,10 +1028,10 @@ impl App {
                 if self.client.rev.load(std::sync::atomic::Ordering::Relaxed) >= revision
                     && self
                         .thread_entries
-                        .0
+                        .rows
                         .get(sent.confirmation_thread())
                         .and_then(|rows| rows.get(&row.seq))
-                        .is_some_and(|(_, held)| sent.matches(held))
+                        .is_some_and(|held| !held.absent && sent.matches(&held.entry))
                 {
                     s.finish_send();
                 }
@@ -996,8 +1119,21 @@ impl App {
             Queued::SendNow => queued.first(),
             Queued::Remove => queued.last(),
         };
-        let id = picked.map(|e| e.id.clone());
-        self.on_queued(act, json!({"botId": s.bot, "taskId": s.task}), id);
+        let picked = picked.map(|row| (row.id.clone(), row.seq));
+        let connection = self.thread_drafts_confirmed().then(|| self.mirror_connection());
+        if self.on_queued(act, json!({"botId": s.bot, "taskId": s.task}), picked.as_ref().map(|(id, _)| id.as_str()))
+            && let (Queued::Remove, Some((id, seq)), Some(connection)) = (act, picked, connection)
+            && self.thread_draft_host().is_some()
+        {
+            let removal = PendingThreadRemoval {
+                thread: s.thread.clone(),
+                seq,
+                epoch: self.mirror_epoch(),
+                connection,
+                check: None,
+            };
+            self.thread_entries.removals.insert(id, removal);
+        }
     }
 
     /// `E`: the thread's last waiting message comes back to its box to edit.

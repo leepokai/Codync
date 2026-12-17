@@ -507,6 +507,18 @@ export interface ConversationLink {
   incoming?: boolean
 }
 
+/** notice in a bot's chat: a thread the user or an outside app started asked the chat something; it opens that thread. */
+export interface ThreadAsk {
+  taskId: string
+  title: string
+  /** The outside app whose thread it is. */
+  app?: { label: string }
+  /** queued | working | done | failed */
+  status: string
+  /** The level the chat's turn was lowered to for it (`ask`, `auto`); none when it wasn't. */
+  held?: string
+}
+
 /** When Codync summarizes a bot's chat ahead of time: a preset, or at a size in tokens. */
 export type CompactionThreshold = 'early' | 'nearLimit' | 'off' | number
 
@@ -591,6 +603,7 @@ export interface ToolLabel {
 
 export interface EntryData {
   conversation?: ConversationLink
+  threadAsk?: ThreadAsk
   /** notice: why a turn ended early (`cancelled`: the user stopped it). */
   stopReason?: string
   /** notice: the agent summarized its context; kept out of the chat. */
@@ -690,8 +703,13 @@ export interface EntryData {
   /** user: `voice` when a call's voice wrote it for the user (`send_to_bot`), `host` when the host did (what a
    * thread was told). */
   from?: string
-  /** user, in a thread: the thread that sent it (its task's id and title; `ended`: it ended without answering). */
-  fromThread?: { taskId: string; title: string; ended?: boolean }
+  /** user, in a thread: the thread that sent it (its task's id and title; `ended`: it ended without answering), `app`
+   * the outside app that started it, `titleHidden`: `title` is the host's stand-in and isn't shown. */
+  fromThread?: { taskId: string; title: string; ended?: boolean; titleHidden?: boolean; app?: { label: string } }
+  /** user, in a thread: the chat passed it on. */
+  relay?: boolean
+  /** user, in a thread: the level the turn that read it was lowered to (`ask`, `auto`); none when it wasn't. */
+  held?: string
   /** user: the outside app that wrote it over MCP (host `work::external`). */
   mcp?: { label: string; client: string }
   /** The thread this chat entry comes from (its approval card): its id, and the title of the task it works on. */

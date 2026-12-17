@@ -76,10 +76,13 @@ internal fun SharedFile.imageSource(entryId: String, store: AppStore) = ImageSou
 @Composable internal fun SharedImage(file: SharedFile, entryId: String, maxPixels: Int, state: AppState, store: AppStore, modifier: Modifier) =
     RemoteImage(file.imageSource(entryId, store), maxPixels, state, modifier, ContentScale.Fit)
 
-/** A picture from the computer (iOS `AttachmentImage`); a placeholder until it's here. */
-@Composable private fun RemoteImage(source: ImageSource, maxPixels: Int, state: AppState, modifier: Modifier, scale: ContentScale) {
+/** A picture from the computer (iOS `AttachmentImage`); a placeholder until it's here. One box holds both, so `modifier`'s
+ *  tap goes on when the picture takes the placeholder's place under the finger. */
+@Composable internal fun RemoteImage(source: ImageSource, maxPixels: Int, state: AppState, modifier: Modifier, scale: ContentScale) {
     val bitmap = rememberRemoteImage(source, maxPixels, state)
-    if (bitmap != null) Image(bitmap, contentDescription = null, modifier = modifier, contentScale = scale) else ImagePlaceholder(modifier)
+    Box(modifier, propagateMinConstraints = true) {
+        if (bitmap != null) Image(bitmap, contentDescription = null, contentScale = scale) else ImagePlaceholder()
+    }
 }
 
 /** `source`'s picture, fetched from the computer into the cache and decoded to at most `maxPixels` a side; null until then. */

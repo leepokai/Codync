@@ -385,6 +385,14 @@ impl Store {
         Ok(rows)
     }
 
+    /// When `bot_id`'s chat last gained or changed an entry, however far back the changed one is. None: it has none.
+    pub fn last_change(&self, bot_id: &str) -> Result<Option<i64>> {
+        Ok(self
+            .db
+            .locked()
+            .query_row("SELECT MAX(updated_at) FROM entries WHERE bot_id = ?1", [bot_id], |r| r.get(0))?)
+    }
+
     /// The chat's last `limit` messages with text, the user's and the bot's (narration too), oldest first: what a
     /// `/side` question is answered from (`chat::side`), without steps or earlier asides.
     pub fn recent_talk(&self, bot_id: &str, limit: i64) -> Result<Vec<Entry>> {
@@ -751,6 +759,21 @@ mod tests {
         let zero = s.entry(&add(EntryKind::User, 0, "answer on a go-on")).unwrap();
         add(EntryKind::Agent, 4, "four's answer");
         assert_eq!(texts(s.rewind_entries("b", zero.seq, zero.turn).unwrap()), ["answer on a go-on", "four's answer"]);
+    }
+
+    #[test]
+    fn a_chats_last_change_is_seen_on_an_old_entry_too() {
+        let s = temp_store();
+        assert_eq!(s.last_change("b").unwrap(), None);
+        let add = |text: &str| s.insert_entry(&Lane::main("b"), EntryKind::Tool, 1, &json!({"title": text})).unwrap();
+        let long = add("a long call");
+        for i in 0..60 {
+            add(&format!("call {i}"));
+        }
+        let before = s.last_change("b").unwrap().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        s.update_entry(&long.id, &json!({"title": "a long call", "output": "more"})).unwrap();
+        assert!(s.last_change("b").unwrap().unwrap() > before);
     }
 
     #[test]

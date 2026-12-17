@@ -103,6 +103,12 @@ impl Actor {
                 let _ = reply.send(self.post_artifact(data));
             }
             Cmd::Stop => self.stop().await,
+            Cmd::StopHung { step } => {
+                if self.turn.is_some() && self.queue.is_empty() && work::hung_at(&self.hub, &self.cfg.id, step) {
+                    self.hub.end_turn(&self.cfg.id);
+                    self.cancel_turn().await;
+                }
+            }
             // A thread whose card is in the thread itself (a plan's) keeps it open: the user is there to answer it.
             Cmd::TaskOver if self.cfg.cards_in_chat() => {
                 self.expire_open_card(crate::chat::decision::Expiry::TaskEnded);

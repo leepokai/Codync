@@ -537,18 +537,39 @@ private struct ToldFold: View {
     }
 }
 
-/// The host's words to the thread: quiet, and not a bubble, since the user didn't type them.
+/// Whose words a quote is (`Entry.toldLine`): on one line where it fits, else what follows the source goes under it, whole.
+private struct ToldSource: View {
+    let line: [String]
+
+    var body: some View {
+        if let who = line.first {
+            let rest = line.dropFirst().map { "· \($0)" }.joined(separator: " ")
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Image(systemName: "arrow.turn.down.right")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) { words(who, rest) }
+                    VStack(alignment: .leading, spacing: 2) { words(who, rest) }
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(Palette.tertiary)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    @ViewBuilder private func words(_ who: String, _ rest: String) -> some View {
+        Text(who).lineLimit(1)
+        if !rest.isEmpty { Text(rest) }
+    }
+}
+
+/// Words the thread was told: quiet, and not a bubble, since the user didn't type them.
 private struct ToldText: View {
     let entry: Entry
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            // Another thread's message says whose it is above its words.
-            if let sender = entry.data.fromThread {
-                Label(L10n.fill(L10n.tr("From thread {name}"), ["name": sender.title]), systemImage: "arrow.turn.down.right")
-                    .font(.caption)
-                    .foregroundStyle(Palette.tertiary)
-            }
+            ToldSource(line: entry.toldLine)
             Text(entry.data.text ?? "")
                 .font(.subheadline)
                 .foregroundStyle(Palette.secondary)

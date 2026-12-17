@@ -208,7 +208,10 @@ the agent signed in, or a turn of the agent finishes (signed in outside Codync),
 every pending card for it completes, its messages go out again and bots that moved on to a
 fallback while it was signed out come back on their next message;
 a chat's message older than 24 hours isn't sent again (a thread's goes as long as its task still works). The card
-itself doesn't expire.
+itself doesn't expire. When the user moves the bot off that login (another agent or login profile, from its settings
+or the chat's agent picker), the bot's own cards for it in its chat are `cancelled`, so its Needs you clears, and
+the messages they held go out again on the new login (`agent_sign_in::login_changed`); a new bot moved before its
+check finished gets no card. Its threads' cards wait on their own logins and stay.
 
 MCP connection requests and runtime secret retrieval are loopback-only. Authorized
 Control devices may submit or cancel requests. No endpoint exposes a generic

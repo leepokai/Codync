@@ -115,6 +115,15 @@ pub fn on_other_bot(hub: &Hub, owner: &BotConfig, target: &BotConfig, by: &Start
     level.min(by.limit.unwrap_or(Level::Allow))
 }
 
+/// How far the user lets messages from `from`'s app go in a thread of `to`'s app, when a row says so
+/// (`access::between_apps`): it joins the `min`, and below Ask closes that direction. Allow without one.
+pub fn between(hub: &Hub, from: Option<&StartedBy>, to: Option<&StartedBy>) -> Level {
+    let (Some(from), Some(to)) = (from.and_then(StartedBy::sender), to.and_then(StartedBy::sender)) else {
+        return Level::Allow;
+    };
+    access::between_apps(&access::load(&hub.store), &from, &to).unwrap_or(Level::Allow)
+}
+
 /// Whether `by`'s outside app has the `allThreads` scope on this host.
 pub fn has_all_threads(hub: &Hub, by: &StartedBy) -> bool {
     let Some(Sender::App(id)) = by.sender() else { return false };

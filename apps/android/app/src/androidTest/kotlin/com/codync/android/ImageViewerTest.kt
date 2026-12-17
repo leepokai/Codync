@@ -78,6 +78,16 @@ class ImageViewerTest {
     /** Above the picture at fit (a wide picture leaves room over it), inside it once zoomed in 2.5x. */
     private fun zoomedIn() = colorAt(0.5f, 0.15f) == blue
 
+    /**
+     * The check mark shows for `ImageCopy.FLASH_MS` (1.5 s), then gives way to the button again. That wait runs on the
+     * test's clock, which only moves a frame at a time while the test waits: on a busy emulator 1.5 s of frames took longer
+     * than the wait, so the clock is moved past it first.
+     */
+    private fun checkMarkGivesWayToTheButton() {
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.waitUntil(5_000) { viewerOpen() }
+    }
+
     private fun openViewer() {
         thumbnail.performClick()
         compose.waitUntil(15_000) { viewerOpen() && colorAt(0.5f, 0.5f) == blue }
@@ -104,8 +114,7 @@ class ImageViewerTest {
         assertNotNull(uri)
         assertEquals("image/png", context.contentResolver.getType(uri!!))
         assertArrayEquals(bytes, context.contentResolver.openInputStream(uri)!!.use { it.readBytes() })
-        // The check mark gives way to the button again.
-        compose.waitUntil(5_000) { viewerOpen() }
+        checkMarkGivesWayToTheButton()
     }
 
     @Test fun aCopyStartedInTheViewerFinishesAfterItCloses() {
@@ -150,7 +159,7 @@ class ImageViewerTest {
         picture.performTouchInput { longClick() }
         compose.onNodeWithText("Copy image").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Copied").fetchSemanticsNodes().isNotEmpty() }
-        compose.waitUntil(5_000) { viewerOpen() }
+        checkMarkGivesWayToTheButton()
         picture.performTouchInput { longClick() }
         compose.onNodeWithText("Reply").performClick()
         compose.waitUntil(5_000) { !viewerOpen() }

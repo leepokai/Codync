@@ -4,6 +4,7 @@ use super::{Event, capture};
 use crate::agent::bot::SegKind;
 use crate::hub::Hub;
 use crate::store::BotConfig;
+use codync_agent::registry::FirstDownload;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -517,6 +518,18 @@ pub fn context_compacted(
     capture(hub, Event::ContextCompacted, p.as_object().cloned().unwrap_or_default());
 }
 
+/// `context_rolled_over`: a full chat is offered a new conversation instead of another compaction, and what ruled that
+/// out. `little_gained` is also where a size from before a compaction, taken for what it left, would show.
+pub fn context_rolled_over(
+    hub: &Hub,
+    agent: &str,
+    threshold: codync_mem::compaction::Threshold,
+    reason: codync_mem::compaction::LoopGuard,
+) {
+    let p = json!({"agent": agent, "threshold": threshold.kind(), "reason": reason});
+    capture(hub, Event::ContextRolledOver, p.as_object().cloned().unwrap_or_default());
+}
+
 /// Why a compaction came to nothing or to less than it should (`context_compaction_failed`): one Codync ran with the
 /// agent's command, or for `NoSummary` any compaction Claude Code reported.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -699,6 +712,18 @@ pub fn agent_skills_remarked(hub: &Hub, bots: usize, marked: usize, unmarked: us
 /// skills (chips), commands, or `unknown`: found neither where the plugin is installed, the failure.
 pub fn plugin_skills_checked(hub: &Hub, skills: usize, commands: usize, unknown: usize) {
     capture(hub, Event::PluginSkillsChecked, obj(json!({"skills": skills, "commands": commands, "unknown": unknown})));
+}
+
+/// `agent_registry_missing`: the first download of the ACP registry failed on a host with no saved copy, or a later try
+/// got it.
+pub fn agent_registry_missing(hub: &Hub, first: FirstDownload) {
+    let p = match first {
+        FirstDownload::Failed(error) => json!({"outcome": "failed", "error": error}),
+        FirstDownload::Recovered { attempts, waited } => {
+            json!({"outcome": "recovered", "attempts": attempts, "seconds": waited.as_secs()})
+        }
+    };
+    capture(hub, Event::AgentRegistryMissing, obj(p));
 }
 
 #[cfg(test)]

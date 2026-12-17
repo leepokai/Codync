@@ -248,6 +248,16 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("from" to from.json, "files" to JsonPrimitive(files),
             "outcome" to JsonPrimitive(if (failure == null) "attached" else "failed")) + listOfNotNull(failure?.let { "error" to it.json })
     }
+    /** The message box's camera card opened, + → Camera (iOS `composerCameraOpened`). */
+    data object ComposerCameraOpened : AnalyticsEvent("composer_camera_opened")
+    /**
+     * The camera card closed: a photo attached, cancelled, or why it took none (access off, no camera, a failure's category),
+     * with the lens it was on; never the photo (iOS `composerCameraClosed`).
+     */
+    data class ComposerCameraClosed(val ending: CameraEnding, val lens: CameraLens) : AnalyticsEvent("composer_camera_closed") {
+        override val properties get() = mapOf("outcome" to ending.outcome.json, "lens" to lens.json) +
+            listOfNotNull(ending.failure?.let { "error" to it.json })
+    }
     /** A message box's saved draft came back without [files] of its files: their copies were gone (iOS `draftFilesRestoreFailed`). */
     data class DraftFilesRestoreFailed(val files: Int) : AnalyticsEvent("draft_files_restore_failed") {
         override val properties get() = mapOf("files" to JsonPrimitive(files))
@@ -570,6 +580,18 @@ internal enum class VoiceNoteFailure(override val wire: String) : CatalogValue {
 
 internal enum class PasteFrom(override val wire: String) : CatalogValue { Field("field"), Menu("menu") }
 internal enum class PasteFailure(override val wire: String) : CatalogValue { Unreadable("unreadable") }
+
+/** How a visit to the composer's camera card ended (`composer_camera_closed`'s `outcome`). */
+internal enum class CameraOutcome(override val wire: String) : CatalogValue {
+    Attached("attached"), Cancelled("cancelled"), Denied("denied"), Unavailable("unavailable"), Failed("failed")
+}
+/** The camera card's lens (`composer_camera_closed`'s `lens`). */
+internal enum class CameraLens(override val wire: String) : CatalogValue { Back("back"), Front("front") }
+/**
+ * Why the camera card gave no photo (`composer_camera_closed`'s `error`): the camera wouldn't start, the shot failed, it
+ * couldn't become a JPEG, or it is past the attachment limit.
+ */
+internal enum class CameraFailure(override val wire: String) : CatalogValue { Start("start"), Capture("capture"), Encode("encode"), TooLarge("too_large") }
 
 internal enum class ShareOutcome(override val wire: String) : CatalogValue { Sent("sent"), Queued("queued"), Failed("failed") }
 

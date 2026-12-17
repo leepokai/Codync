@@ -232,10 +232,14 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 // A conversation's other side elsewhere isn't a bot here.
                 None => (app.author_name(e.data["author"].as_str()), "gray"),
             };
-            out.lines.push(Line::from(vec![
+            let mut head = vec![
                 Span::styled(format!(" {name}"), name_style(color)),
                 Span::styled(format!(" {}", clock(e.created_at)), t.dim),
-            ]));
+            ];
+            if b.group {
+                head.extend(asking_thread(out, e, head.iter().map(|s| w(&s.content)).sum(), width));
+            }
+            out.lines.push(Line::from(head));
             // What a thread shares through the chat (a file, a voice note, an artifact) says where it comes from.
             if let Some(from) = background_line(e) {
                 out.lines
@@ -524,6 +528,20 @@ fn conversation_line(out: &mut Built, app: &App, b: &Bot, run: &[&Entry], width:
     line.insert(0, Span::styled(mark, tone));
     out.lines.push(Line::from(line));
     out.messages.push((first.id.clone(), from, out.lines.len()));
+}
+
+/// After the author's name (the first `at` columns) in a conversation between bots: the thread of theirs that asked
+/// (" ↪ From thread Fix login ›"). A click or `o` opens it, where the host says whose it is.
+fn asking_thread(out: &mut Built, e: &Entry, at: usize, width: usize) -> Option<Span<'static>> {
+    let source = e.data["fromThread"].is_object().then(|| super::thread::told_by(&e.data)).flatten()?;
+    let opens = e.asking_thread();
+    let end = if opens.is_some() { " ›" } else { "" };
+    let text = format!("↪ {}{end}", truncate(&source, width.saturating_sub(at + 6)));
+    if let Some((bot, task)) = opens {
+        let click = Click::ThreadAsk { bot: bot.to_owned(), task: task.to_owned() };
+        out.buttons.push((out.lines.len(), u(at + 1), u(w(&text)), click));
+    }
+    Some(Span::styled(format!(" {text}"), theme().dim))
 }
 
 /// A thread's question to this chat (`threadAsk`) as one compact line, two where it doesn't fit ("· Message from ↪ Fix login · Cursor ›"): who,

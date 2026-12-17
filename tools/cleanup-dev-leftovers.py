@@ -23,7 +23,7 @@ Each step is safe to run again, and daily as a routine:
 3. `npm run dev -- --prune` (dry run: `--list`): the sandboxes whose worktree is gone, with their Clerk test account,
    iPhone simulator and Android emulator.
 4. iPhone simulators named `Codync <task id>` and Android emulators (AVDs) named `codync-<task id>` with no sandbox
-   folder (a sandbox that still has one is step 3's).
+   folder (a sandbox that still has one is step 3's), no worktree of that name left and not running (booted).
 5. Test devices no session holds (docs/guides/dev-app.md#worktree-sandboxes): the Lima VMs `codync-linux` and
    `codync-untrusted` stop once their lock is free or stale (the lock is taken while stopping them; `codync-untrusted`
    first deletes pull request copies unused for a week, `tools/untrusted-vm.py prune`); a `Codync <name>`
@@ -361,24 +361,35 @@ def stray_processes(procs, roots, exists=os.path.exists):
     ]
 
 
-def orphan_simulators(devices, has_sandbox):
-    """`Codync <task id>` simulators whose sandbox has no folder (`has_sandbox(name)`): one that has is `--prune`'s."""
-    return [
-        device
-        for device in devices
-        if device["name"].startswith(SIMULATOR_PREFIX)
-        and UUID.match(sandbox := device["name"][len(SIMULATOR_PREFIX):])
-        and not has_sandbox(sandbox)
-    ]
+def device_keep(name, worktrees, running):
+    """Why the test device of the sandbox `name` (a task id) with no sandbox folder stays, "" for an orphan: a worktree
+    of that name is still there (`worktrees`: a task that tests a phone without `npm run dev` has no sandbox, and
+    tools/android-emulator.mjs names its emulator after the worktree's folder), or it is running (`running`: a test
+    is using it)."""
+    if name in worktrees:
+        return "its worktree is still there"
+    return "it is running" if running else ""
 
 
-def orphan_avds(avds, has_sandbox):
-    """`codync-<task id>` AVDs whose sandbox has no folder (`has_sandbox(name)`): one that has is `--prune`'s."""
-    return [
-        avd
-        for avd in avds
-        if avd.startswith(AVD_PREFIX) and UUID.match(sandbox := avd[len(AVD_PREFIX):]) and not has_sandbox(sandbox)
-    ]
+def orphans(devices, name_of, has_sandbox, keep):
+    """The task devices of `devices` (`name_of(device)`: the task id it is named after, else None) with no sandbox
+    folder (`has_sandbox(name)`: one that has is `--prune`'s) that nothing keeps (`keep(name, device)`: [`device_keep`]'s
+    reason), and the kept ones with their reason."""
+    gone, kept = [], []
+    for device in devices:
+        name = name_of(device)
+        if name is None or not UUID.match(name) or has_sandbox(name):
+            continue
+        reason = keep(name, device)
+        if reason:
+            kept.append((device, reason))
+        else:
+            gone.append(device)
+    return gone, kept
+
+
+def task_of(name, prefix):
+    return name[len(prefix):] if name.startswith(prefix) else None
 
 
 def stale(path, hours, now):
@@ -548,17 +559,24 @@ def half_removed(roots, live, common):
     folder a running task uses stays, and so does one whose record is another repository's: that one moved or sits on
     a volume that isn't there (`git worktree repair` brings it back)."""
     found = []
+    for folder in root_folders(roots):
+        if str(folder) in live or folder.name in live:
+            continue
+        dotgit = folder / ".git"
+        record = checkout_record(dotgit) if dotgit.is_file() else None
+        if not dotgit.exists() or (record and record.is_relative_to(common) and not record.exists()):
+            found.append(folder)
+    return found
+
+
+def root_folders(roots):
+    """The worktree folders in `roots` (each root with how deep a worktree sits in it), whatever is in them."""
+    found = []
     for root, depth in roots:
         folders = [root]
         for _ in range(depth):
             folders = [f for parent in folders if parent.is_dir() for f in parent.iterdir() if f.is_dir() and not f.is_symlink()]
-        for folder in folders:
-            if str(folder) in live or folder.name in live:
-                continue
-            dotgit = folder / ".git"
-            record = checkout_record(dotgit) if dotgit.is_file() else None
-            if not dotgit.exists() or (record and record.is_relative_to(common) and not record.exists()):
-                found.append(folder)
+        found += folders
     return found
 
 
@@ -592,43 +610,74 @@ def prune_sandboxes(r, main):
         r.fail("npm run dev -- --prune", (done.stderr or "exit " + str(done.returncode)).strip())
 
 
+def sandbox_dir(name):
+    return HOME / (SANDBOX_PREFIX + name)
+
+
+def has_sandbox(name):
+    return sandbox_dir(name).exists()
+
+
+def worktree_names():
+    """The folder names of the worktrees still on this computer: git's of this repository, every folder in the
+    worktree roots (a Codync task's worktree of any project is `<bot>/<task id>`), and the tasks a Codync host may
+    still be working on. A test device named after one is in use."""
+    main = main_checkout()
+    listed = parse_worktrees(git(main, "worktree", "list", "--porcelain").stdout)
+    names = {wt["path"].name for wt in listed if wt["path"].exists()}
+    return names | {f.name for f in root_folders(worktree_roots(main))} | {Path(task).name for task in live_task_paths()}
+
+
 def clean_simulators(r):
+    """Deletes the `Codync <task id>` simulators nothing keeps ([`device_keep`]): never a booted one."""
     if sys.platform != "darwin" or run(["xcrun", "--find", "simctl"], check=False).returncode != 0:
         return
     listed = json.loads(run(["xcrun", "simctl", "list", "devices", "--json"]).stdout)["devices"]
-    for device in orphan_simulators(
-        [d for ds in listed.values() for d in ds], lambda name: (HOME / (SANDBOX_PREFIX + name)).exists()
-    ):
+    worktrees = worktree_names()
+    gone, kept = orphans(
+        [d for ds in listed.values() for d in ds],
+        lambda device: task_of(device["name"], SIMULATOR_PREFIX),
+        has_sandbox,
+        lambda name, device: device_keep(name, worktrees, device["state"] != "Shutdown"),
+    )
+    for device, reason in kept:
+        print(f"keep simulator {device['name']} ({device['udid']}): {reason}")
+    for device in gone:
+        r.do(f"delete simulator {device['name']} ({device['udid']})", lambda d=device: run(["xcrun", "simctl", "delete", d["udid"]]))
 
-        def delete(device=device):
-            if device["state"] != "Shutdown":
-                run(["xcrun", "simctl", "shutdown", device["udid"]], check=False)
-            run(["xcrun", "simctl", "delete", device["udid"]])
 
-        r.do(f"delete simulator {device['name']} ({device['udid']}, {device['state']})", delete)
+def avd_home():
+    return Path(os.environ.get("ANDROID_AVD_HOME") or HOME / ".android/avd")
 
 
 def avd_names():
-    home = Path(os.environ.get("ANDROID_AVD_HOME") or HOME / ".android/avd")
+    home = avd_home()
     return sorted(p.name.removesuffix(".ini") for p in home.glob(f"{AVD_PREFIX}*.ini")) if home.is_dir() else []
 
 
-def clean_avds(r):
-    """Deletes `codync-<task id>` AVDs with no sandbox folder, stopping the one that runs."""
+def running_avds():
+    """The AVDs whose emulator runs: those adb lists, and those an emulator process was started with (`-avd <name>`,
+    tools/android-emulator.mjs), so a missing or failing adb never makes a running one look stopped."""
     tool = adb()
-    for avd in orphan_avds(avd_names(), lambda name: (HOME / (SANDBOX_PREFIX + name)).exists()):
+    listed = set(running_emulators(tool).values()) if tool else set()
+    started = {m.group(1) for p in processes() if (m := re.search(r"(?:^|\s)-avd\s+(\S+)", p["command"]))}
+    return listed | started
+
+
+def clean_avds(r):
+    """Deletes the `codync-<task id>` AVDs nothing keeps ([`device_keep`]): never one that runs."""
+    running = running_avds()
+    worktrees = worktree_names()
+    gone, kept = orphans(avd_names(), lambda avd: task_of(avd, AVD_PREFIX), has_sandbox,
+                         lambda name, avd: device_keep(name, worktrees, avd in running))
+    for avd, reason in kept:
+        print(f"keep Android emulator {avd}: {reason}")
+    for avd in gone:
 
         def delete(avd=avd):
-            for serial, name in (running_emulators(tool) if tool else {}).items():
-                if name == avd:
-                    run([tool, "-s", serial, "emu", "kill"])
-                    for _ in range(30):
-                        if serial not in running_emulators(tool):
-                            break
-                        time.sleep(1)
-                    else:
-                        raise RuntimeError(f"{avd} ({serial}) is still running after emu kill")
-            home = Path(os.environ.get("ANDROID_AVD_HOME") or HOME / ".android/avd")
+            if avd in running_avds():
+                raise RuntimeError(f"{avd} started meanwhile: kept")
+            home = avd_home()
             shutil.rmtree(home / f"{avd}.avd", ignore_errors=True)
             (home / f"{avd}.ini").unlink(missing_ok=True)
 
@@ -764,7 +813,7 @@ def idle_simulators(devices, sandbox_port, answers):
 
 
 def sandbox_port(name):
-    record = HOME / (SANDBOX_PREFIX + name) / "sandbox.json"
+    record = sandbox_dir(name) / "sandbox.json"
     return json.loads(record.read_text()).get("port", 0) if record.exists() else None
 
 

@@ -278,7 +278,7 @@ fn not_handed_out() -> anyhow::Error {
 fn level(hub: &Hub, thread: &str, owner: &BotConfig, task: &Task) -> Result<Access> {
     let by = task.started_by.as_ref();
     let domain = msg_level::domain_on_owner(hub, owner, by);
-    let access = access::stricter(domain.ceiling(), hub.ceilings.access(thread));
+    let access = access::stricter(domain.ceiling(), hub.ceilings.passes_on(thread));
     let refuse = |category, outcome, why: &str| {
         msg_level::record_cross_domain(hub, by, None, "ask_chat", domain, outcome);
         Err(Refused::error(category, why.to_owned()))

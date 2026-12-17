@@ -186,9 +186,9 @@ fn home_cmd(hub: &Hub, bot: &str, cmd: Cmd) {
 fn hand_home(hub: &Hub, bot: &str, group: &str, reports: Vec<Report>) {
     for report in reports {
         ended_line(hub, bot, group, &report);
-        let outcome = report.outcome.clone();
+        let (outcome, access) = (report.outcome.clone(), report.access());
         home_cmd(hub, bot, Cmd::TaskReport(report));
-        team::conversation::work_over(hub, bot, group, &outcome);
+        team::conversation::work_over(hub, bot, group, &outcome, access);
     }
 }
 

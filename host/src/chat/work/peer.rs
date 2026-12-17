@@ -34,7 +34,7 @@ pub const STATUS: &str = "work_status";
 
 /// The field of a message's `data` that says which thread sent it: `{taskId, title, titleHidden?, ended?, app?}`
 /// ([`named`]).
-pub(super) const FROM: &str = "fromThread";
+pub const FROM: &str = "fromThread";
 
 /// How a thread's wait for another thread ended: `thread_wait_ended`'s `outcome`.
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -334,9 +334,14 @@ fn named(hub: &Hub, viewer: &Task, other: &Task) -> Value {
         from["titleHidden"] = true.into();
     }
     if let Some(by) = &other.started_by {
-        from["app"] = json!({"label": by.label, "client": by.client, "from": by.from});
+        from["app"] = app(by);
     }
     from
+}
+
+/// How a message names the outside app that started the thread it is from.
+pub(super) fn app(by: &super::external::StartedBy) -> Value {
+    json!({"label": by.label, "client": by.client, "from": by.from})
 }
 
 /// How `target` is quoted in a refusal message to `viewer`: `"<title>"` when visible, else `thread <id>`.

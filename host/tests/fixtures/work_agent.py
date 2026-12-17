@@ -6,7 +6,7 @@ In the chat: `ADD title|brief[|hold][|after=<title>][|folder=<path>][|place=<her
 works until a `release-<name>` file is in its folder, `PERMISSION` asks for an approval (`PERMISSION:<name>`: once
 `release-<name>` is there), `ASK` asks the user to
 choose, `SHARE` sends a file (`QUOTE`: quoting the chat message that added the task), `ARTIFACT` publishes one,
-`NEST` tries what a thread may not, `CHATQ:<question>;` asks its chat (`ask_chat`, its result logged to `ask_chat.jsonl`), `REMEMBER` adds a line to `MEMORY.md` with `edit_memory` and `FORGET` tries to take
+`NEST` tries what a thread may not, `BOTQ:<bot id> <words>;` asks another bot (`message_bot`, its result logged to `message_bot.jsonl`), `CHATQ:<question>;` asks its chat (`ask_chat`, its result logged to `ask_chat.jsonl`), `REMEMBER` adds a line to `MEMORY.md` with `edit_memory` and `FORGET` tries to take
 one out (both once it is released), `REMOVE` deletes its folder once released (as a project's rules may ask of a
 worktree), `TOUCH` writes `made.txt` in its folder, `DETACH:<name>` starts a command in a
 session of its own (its pid in `detached.pid`) that writes `detached-done` once `release-<name>` is there, and ends its
@@ -237,7 +237,19 @@ def elsewhere(kind, text):
         arguments = {"minutes": 5, "note": "look again"}
         notes.append(said(server_tool("routines", "follow_up", arguments), "Follow-up: ")[:60])
     hold(text)
+    # A word the thread that asked doesn't hold on itself.
+    hold(text, "PAUSE")
     return "(pass)" if "PASS" in text else f"{kind} done: " + "; ".join(notes)
+
+
+def ask_bot(words):
+    """`BOTQ:<bot id> <words>;` in a thread's words: asks that bot, whose answer comes later."""
+    bot = re.search(r"BOTQ:(\S+) ([^;]+);", words)
+    if not bot:
+        return []
+    result = server_tool("team", "message_bot", {"botId": bot.group(1), "message": bot.group(2)})
+    log("message_bot.jsonl", result)
+    return [said(result, "Asked bot: ")[:200]]
 
 
 def tell_sibling(thread, words, reply=False):
@@ -274,6 +286,7 @@ def work(text, session):
         listed = json.loads(chat_tool("work_status", {})["content"][0]["text"])["working"]
         thread = next(line.split(" · ")[0] for line in listed.splitlines() if sibling.group(1) in line)
         notes.append(tell_sibling(thread, "what will you change?", reply=True))
+    notes.extend(ask_bot(brief))
     if "ASK" in brief:
         notes.append(ask())
     if "SHARE" in brief:
@@ -454,6 +467,7 @@ def thread(text, session):
     notes = ["picked up" if "in a session that can't be picked up" in text else "same session"]
     if any("NEST" in word for word in words):
         notes.append(said(chat_tool("add_task", {"title": "Inner", "brief": "x"}), "Nested: ")[:60])
+    notes.extend(ask_bot(joined_words))
     asked = re.search(r"CHATQ:([^;]+);", joined_words)
     if asked:
         notes.append(said(chat_tool("ask_chat", {"question": asked.group(1)}), "Chat said: ")[:120])
@@ -594,6 +608,8 @@ def answer(text, session):
         return relayed(text)
     if has(text, "thread_message"):
         return heard_sibling(text)
+    if has(text, "bot_reply") and note(text, "bot_replies") is None:
+        return "Heard bot: " + " ".join(first(text, "bot_reply").lines())
     # A waiting task's first turn carries what was passed on to it after its brief: that turn is the task's.
     if has(text, "passed_on") and not (has(text, "task_brief", turn="first") or has(text, "task_brief", turn="next")):
         return "Heard " + words_of(text)[-1]

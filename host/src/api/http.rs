@@ -348,7 +348,7 @@ mod tests {
     fn an_app_threads_token_reaches_the_host_only_as_that_thread() {
         use crate::sandbox::{Grant, GrantKind};
         let grant = Grant { bot: "thread-1".into(), kind: GrantKind::App };
-        for method in ["agentCall", "networkHook", "teamCall", "manageCall", "updateBot", "setAccessRules"] {
+        for method in ["agentCall", "networkHook", "manageCall", "updateBot", "setAccessRules"] {
             let refused = scoped(&grant, method, json!({})).err().map(|e| e.0);
             assert_eq!(refused, Some(StatusCode::FORBIDDEN), "{method}");
         }

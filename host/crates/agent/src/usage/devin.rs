@@ -34,10 +34,8 @@ pub async fn collect(env: Vec<(String, String)>) -> Option<Vec<Window>> {
 }
 
 /// The same reading, telling the app whether it read or where it stopped.
-pub async fn collect_reporting(app: &dyn App, env: Vec<(String, String)>) -> Option<Vec<Window>> {
-    let outcome = read(env).await;
-    reading::report(app, "devin", &outcome);
-    outcome.ok()
+pub async fn collect_reporting(app: &dyn App, guard_key: &str, env: Vec<(String, String)>) -> Option<Vec<Window>> {
+    reading::guarded_for(app, guard_key, "devin", read(env)).await
 }
 
 async fn read(env: Vec<(String, String)>) -> Result<Vec<Window>, Stage> {
@@ -299,6 +297,11 @@ mod tests {
         }
     }
 
+    /// Serializes the tests that read under the default `devin` key: the reading guard is process-wide.
+    static DEFAULT_KEY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    fn default_key() -> std::sync::MutexGuard<'static, ()> {
+        DEFAULT_KEY.lock().unwrap_or_else(|error| error.into_inner())
+    }
     impl App for Recorder {
         fn start<'a>(
             &'a self,
@@ -538,6 +541,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_live_shaped_answer_is_read_through_the_connect_endpoint() {
+        let _key = default_key();
         let body = status(&json!({
             "planInfo": {"planName": "Pro", "billingStrategy": "BILLING_STRATEGY_QUOTA"},
             "dailyQuotaRemainingPercent": 90,
@@ -549,7 +553,7 @@ mod tests {
         let (server, task) = serve_once("200 OK", &body).await;
         let (root, env) = login_env(&server);
         let app = Recorder::default();
-        let windows = collect_reporting(&app, env).await.unwrap();
+        let windows = collect_reporting(&app, "devin", env).await.unwrap();
         let request = task.await.unwrap();
         let _ = std::fs::remove_dir_all(root);
         assert_eq!(app.reports(), [Ok(())]);
@@ -562,6 +566,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_refused_login_clears_the_reading_but_a_server_failure_keeps_it() {
+        let _key = default_key();
         for status in ["401 Unauthorized", "403 Forbidden"] {
             let (server, task) = serve_once(status, "{}").await;
             let windows = collect_against(server).await;
@@ -572,7 +577,7 @@ mod tests {
         let (server, task) = serve_once("500 Internal Server Error", "{}").await;
         let (root, env) = login_env(&server);
         let app = Recorder::default();
-        assert_eq!(collect_reporting(&app, env).await, None);
+        assert_eq!(collect_reporting(&app, "devin", env).await, None);
         let _ = task.await.unwrap();
         let _ = std::fs::remove_dir_all(root);
         assert_eq!(app.reports(), [Err(Stage::Request)]);
@@ -580,20 +585,21 @@ mod tests {
 
     #[tokio::test]
     async fn credential_and_answer_failures_report_their_safe_category() {
+        let _key = default_key();
         let root = std::env::temp_dir().join(format!("codync-devin-usage-{}", uuid::Uuid::new_v4()));
         let dir = root.join("data/devin");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("credentials.toml"), "not [toml\n").unwrap();
         let env = vec![("XDG_DATA_HOME".to_owned(), root.join("data").to_string_lossy().into_owned())];
         let app = Recorder::default();
-        assert_eq!(collect_reporting(&app, env).await, None);
+        assert_eq!(collect_reporting(&app, "devin", env).await, None);
         assert_eq!(app.reports(), [Err(Stage::Credentials)]);
         let _ = std::fs::remove_dir_all(root);
 
         let (server, task) = serve_once("200 OK", "not json").await;
         let (root, env) = login_env(&server);
         let app = Recorder::default();
-        assert_eq!(collect_reporting(&app, env).await, None);
+        assert_eq!(collect_reporting(&app, "devin", env).await, None);
         let _ = task.await.unwrap();
         let _ = std::fs::remove_dir_all(root);
         assert_eq!(app.reports(), [Err(Stage::Parse)]);
@@ -604,5 +610,44 @@ mod tests {
         let root = std::env::temp_dir().join(format!("codync-devin-usage-{}", uuid::Uuid::new_v4()));
         let env = vec![("XDG_DATA_HOME".to_owned(), root.to_string_lossy().into_owned())];
         assert_eq!(collect(env).await, Some(vec![]));
+    }
+
+    #[tokio::test]
+    async fn a_busy_default_key_skips_the_reading_without_reporting() {
+        let _key = default_key();
+        let body = status(&json!({
+            "planInfo": {"planName": "Pro", "billingStrategy": "BILLING_STRATEGY_QUOTA"},
+            "weeklyQuotaRemainingPercent": 93,
+            "weeklyQuotaResetAtUnix": "1793000000"
+        }))
+        .to_string();
+        let (server, _task) = serve_once("200 OK", &body).await;
+        let (root, env) = login_env(&server);
+        let app = Recorder::default();
+        let _reading = reading::Reading::start("devin").expect("nothing is reading devin");
+        assert_eq!(collect_reporting(&app, "devin", env).await, None);
+        assert!(app.reports().is_empty(), "a skipped reading reports nothing");
+        drop(_reading);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn a_busy_profile_key_does_not_block_another_profile() {
+        let body = status(&json!({
+            "planInfo": {"planName": "Pro", "billingStrategy": "BILLING_STRATEGY_QUOTA"},
+            "weeklyQuotaRemainingPercent": 93,
+            "weeklyQuotaResetAtUnix": "1793000000"
+        }))
+        .to_string();
+        let (server, task) = serve_once("200 OK", &body).await;
+        let (root, env) = login_env(&server);
+        let app = Recorder::default();
+        let _reading = reading::Reading::start(&reading::profile_key("devin", "p1")).expect("nothing is reading p1");
+        let windows = collect_reporting(&app, &reading::profile_key("devin", "p2"), env).await;
+        assert!(windows.is_some_and(|w| !w.is_empty()));
+        assert_eq!(app.reports(), [Ok(())]);
+        drop(_reading);
+        let _ = task.await.unwrap();
+        let _ = std::fs::remove_dir_all(root);
     }
 }

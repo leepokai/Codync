@@ -389,6 +389,7 @@ class VoiceEnginesTest {
             suspend fun until(check: (VoiceState) -> Boolean) = withTimeout(5_000) { engine.state.first(check) }
             assertEquals("/live?access_token=token%2F1", mock.takeRequest().path)
             withTimeout(5_000) { opened.await() }
+            val socket = requireNotNull(server)
             val setup = next()["setup"]!!.jsonObject
             assertEquals("models/gemini-live-test", setup["model"]!!.jsonPrimitive.content)
             assertEquals("Puck", setup["generationConfig"]!!.jsonObject["speechConfig"]!!.jsonObject["voiceConfig"]!!.jsonObject["prebuiltVoiceConfig"]!!.jsonObject["voiceName"]!!.jsonPrimitive.content)
@@ -398,35 +399,35 @@ class VoiceEnginesTest {
             assertEquals("You are the voice relay for Ada", setup["systemInstruction"]!!.jsonObject["parts"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content)
             assertTrue("inputAudioTranscription" in setup && "outputAudioTranscription" in setup)
             engine.speak("Queued before setup")
-            server!!.send("""{"setupComplete":{}}""")
+            socket.send("""{"setupComplete":{}}""")
             assertEquals("[Ada replied] Queued before setup", next()["clientContent"]!!.jsonObject["turns"]!!.jsonArray[0].jsonObject["parts"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content)
             assertEquals(VoicePhase.Starting, engine.state.value.phase) // Connecting until the microphone delivers.
             withTimeout(5_000) { while (mic.frames == null) delay(10) }
             mic.frames!!(byteArrayOf(1, 2), .5f)
             until { it.phase == VoicePhase.Listening }
             assertNull(engine.state.value.searchResult)
-            server!!.send("""{"serverContent":{"outputTranscription":{"text":"A grounded answer."}}}""")
-            server!!.send("""{"serverContent":{"groundingMetadata":{"searchEntryPoint":{"renderedContent":"<p>Search suggestions</p>"}},"turnComplete":true}}""")
+            socket.send("""{"serverContent":{"outputTranscription":{"text":"A grounded answer."}}}""")
+            socket.send("""{"serverContent":{"groundingMetadata":{"searchEntryPoint":{"renderedContent":"<p>Search suggestions</p>"}},"turnComplete":true}}""")
             until { it.searchResult != null }
             assertEquals(CallSearchResult("<p>Search suggestions</p>", "A grounded answer."), engine.state.value.searchResult)
-            server!!.send("""{"serverContent":{"outputTranscription":{"text":" Late piece."}}}""")
+            socket.send("""{"serverContent":{"outputTranscription":{"text":" Late piece."}}}""")
             until { it.searchResult?.text == "A grounded answer. Late piece." }
             assertEquals("<p>Search suggestions</p>", engine.state.value.searchResult?.html)
-            server!!.send("""{"serverContent":{"modelTurn":{"parts":[]},"outputTranscription":{"text":"Another answer"},"turnComplete":true}}""")
+            socket.send("""{"serverContent":{"modelTurn":{"parts":[]},"outputTranscription":{"text":"Another answer"},"turnComplete":true}}""")
             until { it.searchResult == null }
 
             assertEquals("audio/pcm;rate=16000", next()["realtimeInput"]!!.jsonObject["audio"]!!.jsonObject["mimeType"]!!.jsonPrimitive.content)
             val audio = Base64.getEncoder().encodeToString(ByteArray(480))
-            server!!.send("""{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"$audio"}}]}}}""")
+            socket.send("""{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"$audio"}}]}}}""")
             until { it.phase == VoicePhase.Speaking }
-            server!!.send("""{"serverContent":{"turnComplete":true}}""")
+            socket.send("""{"serverContent":{"turnComplete":true}}""")
             requireNotNull(player.chunks.poll(5, TimeUnit.SECONDS))()
             until { it.phase == VoicePhase.Listening }
-            server!!.send("""{"toolCall":{"functionCalls":[{"id":"f1","name":"bot_status","args":{}}]}}""")
+            socket.send("""{"toolCall":{"functionCalls":[{"id":"f1","name":"bot_status","args":{}}]}}""")
             val response = next()["toolResponse"]!!.jsonObject["functionResponses"]!!.jsonArray[0].jsonObject
             assertEquals("f1", response["id"]!!.jsonPrimitive.content)
             assertEquals("idle", response["response"]!!.jsonObject["result"]!!.jsonObject["status"]!!.jsonPrimitive.content)
-            server!!.close(1008, "API key not valid")
+            socket.close(1008, "API key not valid")
             until { it.phase == VoicePhase.Failed }
             assertEquals("API key not valid", engine.state.value.error)
             withTimeout(5_000) { engine.awaitEnd() }

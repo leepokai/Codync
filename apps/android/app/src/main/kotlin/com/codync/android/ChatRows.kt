@@ -118,13 +118,13 @@ internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: B
         val conversation = (slot as? Entry)?.conversationLink?.id
         val run = out.lastOrNull() as? ChatItem.Conversation
         if (conversation != null && run != null && run.entries.first().conversationLink?.id == conversation) {
-            out[out.lastIndex] = run.copy(entries = run.entries + slot as Entry)
+            out[out.lastIndex] = run.copy(entries = run.entries + slot)
             last = at
             continue
         }
         if (last == null || at - last > HOUR_MS) { out += ChatItem.Separator("sep-$id", at); author = null }
         last = at
-        if (conversation != null) { out += ChatItem.Conversation(id, listOf(slot as Entry)); author = null; continue }
+        if (conversation != null) { out += ChatItem.Conversation(id, listOf(slot)); author = null; continue }
         when (slot) {
             is Entry -> {
                 val who = when (slot.kind) { "user" -> "user"; "agent" -> "agent:" + slot.data.text("author").orEmpty(); else -> slot.kind }
@@ -164,7 +164,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (group && groupStart) entry.data.text("author").let { author ->
                 // The other side of a conversation may not be a bot of this computer.
-                AuthorLabel(author, state, chat?.conversation?.peer?.takeIf { it.id == author }?.name)
+                AuthorLabel(author, state, chat.conversation?.peer?.takeIf { it.id == author }?.name)
             }
             AgentBubble(entry, state, store, openTrace, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
             Box(Modifier.padding(start = if (group) 34.dp else 0.dp)) { ReactionsRow(entry, state, store) }
@@ -181,7 +181,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
         } else if (entry.data["connectionRequest"] is JsonObject) Box(Modifier.padding(top = 12.dp)) {
             ConnectionRequestCard(entry, state, store, connect.openApp, connect.install)
         } else if (entry.data["newSession"]?.jsonPrimitive?.booleanOrNull == true) Box(Modifier.padding(top = 10.dp)) {
-            SessionDivider(entry.text ?: "New session")
+            SessionDivider(entry.text)
         } else if (entry.data["agentSwitch"] is JsonObject) Box(Modifier.padding(top = 10.dp)) {
             val change = entry.data["agentSwitch"] as JsonObject
             // A switch the user made is a divider of its own.

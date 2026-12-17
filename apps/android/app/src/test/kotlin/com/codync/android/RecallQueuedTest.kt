@@ -1,7 +1,6 @@
 package com.codync.android
 
 import com.codync.android.core.WireJson
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -9,7 +8,7 @@ import org.junit.Test
 
 /** `recallQueued`'s answer, read for the message box: files that stay on the computer, or why the message stays queued. */
 class RecallQueuedTest {
-    private fun read(json: String) = recalled(WireJson.parseToJsonElement(json).jsonObject as JsonObject)
+    private fun read(json: String) = recalled(WireJson.parseToJsonElement(json).jsonObject)
 
     @Test fun aRecalledMessageBringsItsFilesBackByTheirUploadIds() {
         val back = read("""{"text":"update the README","attachments":[{"id":"u1","name":"shot.png","size":12}],

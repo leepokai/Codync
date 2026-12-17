@@ -2437,6 +2437,7 @@ test('an unstreamed edit recovered as Resend still checks its original after a r
   const { store } = await acceptRestore()
   const pending = store.threadEntriesOf(threadId).find(({ data }) => data.clientNonce === nonce)!
   assert.equal(pending.data.status, 'failed')
+  assert.deepEqual(store.movedThreadEdits(thread, threadId), [], 'the original thread already offers Resend')
   store.resendToThread(thread, pending)
   assert.deepEqual(reads[0]?.body, { botId: threadId, beforeSeq: original.seq + 1, limit: 1 })
   reads[0]!.reply({ entries: [{ ...original, data: { ...original.data, status: 'sent' } }] })
@@ -2574,6 +2575,71 @@ test('Draft kept recovers an accepted recall after a same-Host task move and reo
   assert.equal(again.store.composerDrafts.get(draftKey), newerText)
   assert.deepEqual(again.store.draftFiles.get(draftKey), [newerFile])
   assert.deepEqual(calls.map(({ method }) => method), ['recallQueuedForEdit', 'readUpload'])
+})
+
+test('Draft kept recovers a parked recall on the original thread after a same-Host restore', async (t) => {
+  t.mock.method(analytics, 'track', (_event: AnalyticsEvent) => {})
+  const text = '  Original text\n\n🙂\n '
+  const { previous, open, emit, original, thread, threadId, computer, draftKey, recalls, calls, fileReads, setThreadHistory } =
+    await startThreadEdit(t, { text })
+  const replacement = 'replacement-thread'
+  emit({ ...original, rev: 131, data: { ...original.data, removed: true, recalled: 1 } })
+  previous.send(writableThread(replacement, 132))
+  recalls[0]!.reply({ text, attachments: [reportAttachment] })
+  await nextTurn()
+  previous.store.retire()
+
+  const { store, connect, send, requests } = open()
+  await connect(132, 1, 'host', computer)
+  send(writableThread(replacement, 132))
+  await store.draftFiles.ready
+  const moved = store.openMovedThreadEdits(thread, replacement)
+  assert.ok(moved, 'the recall was parked and persisted')
+  const [parked] = moved.entries()
+  assert.ok(parked)
+  const draft = 'Unsent typing'
+  store.composerDrafts.set(draftKey, draft)
+
+  const epoch = store.syncEpoch
+  setThreadHistory([original])
+  await connect(129, 0, 'host', computer)
+  await nextTurn()
+  send({ type: 'hello', hostId: 'host', computerId: computer, rev: 129, catchUp: 1 })
+  send(writableThread(threadId, 128))
+  assert.deepEqual(requests.slice(-2), [132, 0])
+  assert.ok(store.syncEpoch > epoch, 'the earlier same-Host revision was accepted as a restore')
+  assert.deepEqual(await store.loadThread(thread.botId, threadId), [original])
+
+  const [entry] = store.movedThreadEdits(thread, threadId)
+  assert.ok(entry, 'Draft kept must list the parked recall on the restored original thread')
+  assert.equal(entry.data.text, text)
+  assert.deepEqual(entry.data.attachments, [reportAttachment])
+  const recovery = store.openMovedThreadEdits(thread, threadId)
+  assert.ok(recovery)
+  assert.deepEqual(recovery.entries(), [entry])
+  assert.equal(store.composerDrafts.get(draftKey), draft)
+  assert.deepEqual(store.composerDrafts.threadRecalls(draftKey), [])
+  assert.deepEqual(store.draftFiles.get(draftKey), [])
+  moved.discard(parked)
+  await nextTurn()
+  assert.deepEqual(recovery.entries(), [entry], 'the old recovery cannot discard the restored draft')
+
+  t.mock.method(store.fileDownloads, 'saveBytes', async (_key: string, file: typeof reportAttachment, bytes: Uint8Array) => {
+    assert.deepEqual(file, reportAttachment)
+    assert.deepEqual(bytes, reportFile.data)
+    return 'saved' as const
+  })
+  const save = recovery.saveFile(entry, reportAttachment.id, new AbortController().signal)
+  assert.deepEqual(fileReads[0]?.body, { botId: threadId, uploadId: reportAttachment.id, offset: 0 })
+  fileReads[0]!.reply({ data: 'AEH/', size: reportFile.data.length })
+  assert.equal(await save, 'saved')
+
+  recovery.discard(entry)
+  await nextTurn()
+  assert.deepEqual(recovery.entries(), [])
+  assert.deepEqual(store.threadEntriesOf(threadId), [original], 'the restored original stays queued')
+  assert.equal(store.composerDrafts.get(draftKey), draft)
+  assert.deepEqual(calls.map(({ method }) => method), ['recallQueuedForEdit', 'readUpload'], 'recovery never sends or recalls again')
 })
 
 test('Draft kept does not park a recall refused after the task moves', async (t) => {

@@ -1283,7 +1283,7 @@ export class BotStore extends BotSync {
     return matchesRecallHost(origin, link) && origin.botId === thread.botId && origin.taskId === thread.taskId && origin.threadId === threadId
   }
 
-  /** Draft kept reviews prior-thread edits without filling or sending from the replacement's composer. */
+  /** Draft kept presents saved edits for manual recovery. */
   movedThreadEdits(thread: ThreadRef, threadId: string) {
     const link = this.acceptedThreadLink()
     return link ? this.movedThreadEditsOn(thread, threadId, link) : []
@@ -1291,25 +1291,27 @@ export class BotStore extends BotSync {
 
   private movedThreadEditsOn(thread: ThreadRef, threadId: string, link: ThreadDraftLink) {
     if (!threadId || !sameDraftLink(this.acceptedThreadLink(), link) || this.currentDraftTask(thread, link)?.thread !== threadId) return []
-    const isMoved = (recalls: readonly RecalledThreadEntry[]) => {
+    const matchingOrigin = (recalls: readonly RecalledThreadEntry[]) => {
       const original = recalls[0]
-      return !!original && original.threadId !== threadId &&
-        recalls.every((origin) => this.matchesThreadRecall(origin, thread, original.threadId, link))
+      if (original && recalls.every((origin) => this.matchesThreadRecall(origin, thread, original.threadId, link))) return original
     }
     const edits: Entry[] = []
     for (const [nonce, recalls] of this.threadEditSends) {
-      if (!isMoved(recalls)) continue
-      const originalThread = recalls[0]!.threadId
+      const original = matchingOrigin(recalls)
+      if (!original || original.threadId === threadId) continue
+      const originalThread = original.threadId
       const local = this.threadEntriesOf(originalThread).find((entry) =>
         entry.botId === originalThread && entry.id === localEntryId(nonce) && entry.data.clientNonce === nonce && entry.kind === 'user' &&
         entry.rev === 0 && entry.data.status === 'failed' && !entry.data.removed)
       if (local) edits.push(local)
     }
     for (const [slot, edit] of this.draftFiles.savedThreadEdits) {
-      if (edit.kind !== 'moved-recall' || !isMoved(edit.recalls)) continue
+      if (edit.kind !== 'moved-recall') continue
+      const original = matchingOrigin(edit.recalls)
+      if (!original) continue
       let row = this.parkedRecallRows.get(edit)
       if (!row) {
-        row = this.threadDraftEntry(edit.recalls[0]!.threadId, edit.text, edit.files, slot, edit.createdAt)
+        row = this.threadDraftEntry(original.threadId, edit.text, edit.files, slot, edit.createdAt)
         this.parkedRecallRows.set(edit, row)
       }
       edits.push(row)

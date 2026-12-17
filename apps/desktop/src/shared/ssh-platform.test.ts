@@ -67,7 +67,9 @@ test('Windows orphan cleanup recognizes only this variant and its native ssh exe
   const dir = 'C:\\Users\\Test User\\.codync'
   const options = String.raw`"UserKnownHostsFile=\"C:/Users/Test User/.ssh/known_hosts\" \"C:/Users/Test User/.codync/ssh_known_hosts\""`
   const owned = { ProcessId: 123, ExecutablePath: binary, CommandLine: `"${binary}" -N -T -o ${options} -L 127.0.0.1:19333:127.0.0.1:19222 -- test-host` }
+  const sentinel = { ...owned, CommandLine: `"${binary}" -N -T -o ${options} -- test-host` }
   assert.equal(ownsWindowsTunnel(owned, binary, dir), true)
+  assert.equal(ownsWindowsTunnel(sentinel, binary, dir), true)
   assert.equal(ownsWindowsTunnel(owned, binary, `${dir}-dev`), false)
   assert.equal(ownsWindowsTunnel(owned, binary, dir.replace('Test User', 'Other User')), false)
   assert.equal(ownsWindowsTunnel({ ...owned, ExecutablePath: 'C:\\Other\\ssh.exe' }, binary, dir), false)

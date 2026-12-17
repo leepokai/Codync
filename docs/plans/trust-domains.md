@@ -1,6 +1,6 @@
 # Trust domains
 
-**Status: planned**, not built. Who may talk to whom was decided by the owner on 2026-12-17; how the host does it is
+**Status: being built** (what is built: [stages](#stages)). Who may talk to whom was decided by the owner on 2026-12-17; how the host does it is
 proposed here and checked against the code on `dev` (2026-12-17). Each point is marked **decided** (the owner's) or
 **proposed** (this plan's, open to change). This page covers only how threads, chats and bots talk to each other. The
 sandbox is out of its scope ("先暫時不管 Sandbox 規劃，純粹管 thread to bot 和 bot 之間的溝通"); its plan is
@@ -14,7 +14,7 @@ and [asking from a thread](../features/work.md#asking-and-sharing-from-a-thread)
 [codync-network access rules](../features/codync-network.md#access-rules) and
 [ceilings](../features/codync-network.md#ceilings-auto-and-ask), [thread communication](../design/thread-communication.md),
 [compatibility](../reference/compatibility.md), [analytics](../features/analytics.md#adding-a-feature). Code:
-`host/src/chat/work/{peer,external,ask_chat,run_reply,tools,overlap,tell}.rs`,
+`host/src/chat/work/{peer,external,ask_chat,thread_reply,tools,overlap,tell}.rs`,
 `host/src/chat/team/{ceilings,conversation,assistant}.rs`, `host/src/agent/bot/{queue,turn,steer,modes}.rs`.
 
 ## The one rule
@@ -119,7 +119,7 @@ its own bot's chat may get the chat's private content (decided).
 | A thread messages only threads at its level or below (`above`); down, it can't ask for an answer (`one_way`) | any thread of the bot, both ways; the recipient's turn is held to `min` |
 | `ask_chat` only for a task the chat handed out (`not_handed_out`); not under a ceiling | also threads the user opened or an app started; under a ceiling it carries the level, and the chat's turn is held to it |
 | `answer_thread` refuses a thread the user started (`users`) | it answers any thread's open question; telling such a thread anything else stays refused |
-| `message_bot` from a thread only for a routine's run (`work::acting_as`, `work::run_reply`) | from any thread; the answer goes back to that thread |
+| `message_bot` from a thread only for a routine's run (`work::acting_as`, `work::thread_reply`) | from any thread; the answer goes back to that thread |
 | An app's thread below Allow can't reach a thread without a ceiling, and an app's `thread_send` is refused above its level (`access::within`, `mode_escalation_denied`) | its message is delivered, held to `min`; `thread_steer`, `thread_interrupt` and answering cards keep `within` |
 | Two apps' threads at the same level talk freely | they still talk, the turn held to `min`; an app-to-app row can lower or deny one direction |
 | Overlap notice: the higher of two levels is told, the lower isn't | the later-started thread is told, always; an app's thread that may not see the other's title is told without it ([below](#who-sees-whom)) |
@@ -217,8 +217,8 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
   a routine's run. The thread then needs the `team` server, which a thread on the bot's own work or the user's doesn't
   get today (`session.rs`, `bots_own`): it gets that server with `message_bot` and `list_bots` only. What a run does
   today generalizes: the request keeps the thread's task (`Record::run` becomes `Record::thread`), the thread waits for
-  the answer as for `ask_chat` (`run_reply::waits`), the answer reaches it as a message and reopens it once it ended
-  (`run_reply` becomes `thread_reply`). The time limit and the brake on rounds stay as for a run.
+  the answer as for `ask_chat` (`thread_reply::waits`), the answer reaches it as a message and reopens it once it ended
+  (`thread_reply`). The time limit and the brake on rounds stay as for a run.
 - **One conversation**: every thread of A asking B uses the one A ⇄ B conversation (decided). B answers one request
   at a time, as it does today; each request names the thread that asked (`Record::thread`, in B's prompt and in the
   link rows).
@@ -255,6 +255,8 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
 
 ### Agents that can't hold the ceiling
 
+- A task keeps words passed on for a session that starts it again, and those have no level. So held words are never
+  kept: a working thread only gets the message, and a held answer to a task set aside goes to its bot's chat.
 - An agent with no mode careful enough fails the turn today (`sync_mode_under`), and a thread's failed start ends its
   task (`start_failed` → `end_task`). A message must never fail the recipient's task. So the host checks before it
   delivers (`Modes::under` on the agent's known modes) and refuses with `cant_hold`. Found only at the turn's start (a
@@ -313,16 +315,35 @@ An HTML design comes before any UI code; this lists what it must show.
 - **Requests from threads**: the conversation's link row names the thread ("· ↪ thread "Fix login"").
 - Website mockups that show a thread or the access rules (`web/app/components/`) change with the clients.
 
+### Fields the clients read
+
+What the host sends for the screens above. All are additive: an older client ignores them, and a client on an older
+host finds them missing.
+
+| Stage | Where | Shape | Means |
+|---|---|---|---|
+| 1 | a user entry of a thread's transcript (`data`) | `fromThread: {taskId, title, titleHidden?, ended?, app?: {label, client, from}}` | another thread sent it; `app`: an outside app started that thread; `titleHidden`: `title` is a stand-in, not the thread's |
+| 1 | the same | `mcp: {label, from, …}` | an outside app sent it itself (`thread_send`) |
+| 1 | the same | `relay: true` (`ask: true`: it wants an answer) | from the bot's chat: what it passed on, or its answer to the thread's question |
+| 1 | the same | `level`: `ask`, `auto`, `allow` | the level it came with; not for show by itself |
+| 1 | the same | `held`: `ask` or `auto` | the turn that handled it really ran in a more careful mode because of it; missing when nothing was lowered |
+| 2 | a notice in the bot's chat (`data`) | `threadAsk: {taskId, title, app?: {label}, status, held?}`, `status`: `queued`, `working`, `done`, `failed` | a question of a thread the user or an app started; none for a task the chat handed out |
+| 3 | the request's entry in the two bots' conversation, and the bots' link rows (`data`) | `fromThread: {taskId, title, botId, app?, toChat?}` | the thread of bot `botId` that asked; never `titleHidden` |
+| 3 | a message in the asking thread (`data`) | `botReply: true` | another bot's answer |
+| 4 | `networkView` `accessRules`, the group of `kind: "app"` | a row `{from: "app:X", to: "app:Y", access, levels, label, toLabel, toKind: "app"}`; the group's `targets: [{id: "app:Y", label}]` | a rule between two apps, and the apps a new one can name |
+| 4 | `setAccessRules {rows}` | `{from: "app:X", to: "app:Y", access}` among the whole table's rows | writes it: on the computer only, as every row; one app on each side, not the same one, never `*` |
+
 ## Analytics
 
 Feature use only, never content:
 
-- `cross_domain_message`: `from`, `to` (`local`, `app`, `session`, `cloud`), `via` (`tell`, `ask_chat`, `request`,
+- `cross_domain_message`: `from`, `to` (`local`, `app`, `session`, `cloud`), `via` (`tell`, `ask_chat`, `message_bot`,
   `answer`, `thread_send`), `level`, `outcome` (`sent`, `refused`, `cant_hold`).
 - `turn_finished` gains `ceilingFrom: message` beside its `ceiling`; `message_steered` gains `held` for a message that
   waited rather than join a freer turn.
 - `thread_messaged` loses `above` and `one_way`, gains `app_rule` and `cant_hold`; `chat_asked` gains `from` (`bot`,
-  `user`, `app`); `run_replied` becomes `thread_replied` with the thread's `source`.
+  `user`, `app`); `run_replied` gains the thread's `source` (`thread_replied` is already the event of `tell_thread`'s
+  answers).
 - `access_rules_changed` counts app → app rows.
 - Failure events for the Bug fixes dashboard where a stage replaces a check (`above`, `one_way`, `not_handed_out`).
 
@@ -348,10 +369,13 @@ Feature use only, never content:
    the restart mark, levels on reports and answers; `StartedBy` tells sessions apart; `above` and `one_way` give way to
    `min`; `thread_send` delivered under `min`; held permission cards drop `allow_always`; `work_status` scopes and
    title redaction; overlap notice notifies the later-started thread.
-2. **This computer's threads ask**: `ask_chat` from the user's threads, `answer_thread` to them, `message_bot` from every
-   thread with `thread_reply`, one conversation per pair with each request naming its thread, the prompt rule.
-3. **Apps**: X's messages delivered under `min` (`thread_send`, `tell_thread`), X's `ask_chat`, X's thread's
-   `message_bot` (its `team` server and grant), `work_status` by scope, the analytics.
+2. **Threads ask their bot's chat**: **built.** `ask_chat` from the user's threads and an app's, its level on the chat's
+   turn, `answer_thread` to them, the question's row in the chat (`threadAsk`), `held` on a message and `titleHidden`.
+3. **Threads ask other bots**: **built** ([asking another bot](../features/work.md#asking-another-bot)). `message_bot`
+   from every thread but a plan thread, the answer back to the thread that asked (`thread_reply`), one conversation a
+   pair with each request naming its thread (`data.fromThread`), the prompt rule. For an app's thread: its `team` server
+   and grant, and the app's rule for the target bot. A network-held answer now reaches the thread at its level too,
+   where it went to the chat before.
 4. **App-to-app rows** (host): the rows, their storage and API.
 5. **Clients and docs**: the chip, the held turn, the rows in the access rules sheet on iOS, Android, desktop and the TUI; website mockups;
    [permissions](../architecture/permissions.md), [work](../features/work.md), [bot collaboration](../features/bot-collaboration.md),

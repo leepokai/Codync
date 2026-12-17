@@ -256,12 +256,13 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let (cols, rows) = term_size(&b);
             // Node.js belongs to the computer, not to one agent.
             let backend = if step == crate::agent::term::Step::Node { "" } else { str_arg(&b, "backend")? };
+            let mode = crate::agent::term::LoginMode::asked(caller, &b);
             let term = match b["loginProfile"].as_str().filter(|_| step == crate::agent::term::Step::Login) {
                 Some(id) => {
-                    let command = crate::agent::login_profiles::login_command(&hub.store, id).await?;
-                    hub.terms.sign_in_account(backend, id, &command, cols, rows)?
+                    let command = crate::agent::login_profiles::login_command(&hub.store, id, mode).await?;
+                    hub.terms.sign_in_account(backend, id, mode, &command, (cols, rows))?
                 }
-                None => hub.terms.start(backend, step, b["method"].as_str(), cols, rows).await?,
+                None => hub.terms.start(backend, step, b["method"].as_str(), mode, (cols, rows)).await?,
             };
             json!({"term": term})
         }

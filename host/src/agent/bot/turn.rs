@@ -204,6 +204,7 @@ impl Actor {
         self.reset_turn_state();
         let hops = self.reply_hops.or_else(|| self.active_group.as_ref().map(|g| g.asked.hops));
         self.hub.team.start_turn(&self.cfg.id, hops.unwrap_or(0));
+        work::thread_turn_starts(&self.hub, &self.cfg, entry_ids);
         if hidden {
             self.hidden_turn();
         } else {
@@ -249,6 +250,7 @@ impl Actor {
         self.hub.set_runtime(&self.id(), |r| r.session.clone_from(&session));
         if let Some(sid) = session {
             self.sync_mode(&sid).await?;
+            self.mark_held(entry_ids);
             self.turn_turbo = self.conn.as_ref().is_some_and(|c| c.turbo);
             self.sync_fast_mode(&sid).await;
         }

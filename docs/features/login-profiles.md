@@ -40,7 +40,7 @@ documentation gives for several accounts.
 | Agent | Points at the slot | Signs in | Where the login lives | Checked |
 |---|---|---|---|---|
 | Claude Code | `CLAUDE_CONFIG_DIR` | its CLI, in a terminal | macOS: a Keychain entry named after the folder's path, so each slot has its own. Linux, Windows: `.credentials.json` in the slot | A second account signed in and ran beside the computer's own (macOS, 2.1.323) |
-| Codex | `CODEX_HOME` | its CLI | `auth.json` in the slot | A new slot reads as signed out beside a signed-in computer login (macOS, 0.167.0) |
+| Codex | `CODEX_HOME` | its CLI, [in the browser or with a device code](#where-a-sign-in-ends) | `auth.json` in the slot | A new slot reads as signed out beside a signed-in computer login (macOS, 0.167.0) |
 | OpenCode | `XDG_DATA_HOME`, `XDG_STATE_HOME`; `OPENCODE_AUTH_CONTENT` cleared | its CLI | `opencode/auth.json` in the data folder (its database in 2.x) | The same (macOS, 1.19.5) |
 | Pi | `PI_CODING_AGENT_DIR` | its CLI (`/login`) | `auth.json` in the slot | The slot lists only what its own logins offer (macOS) |
 | Google Antigravity | `GEMINI_HOME`, `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`, `AGY_ACP_FORCE_FILE_STORAGE=1` | its ACP server (`authenticate`: a browser on the computer) | `antigravity-acp/antigravity-oauth-token` or `jetski-cli-oauth-token` for `agy`, and `antigravity-acp/acp_token.json` or `acp_business_token.json` for the legacy `.par`; without the storage variables, the Keychain | The server answers "Authentication required" on a new slot beside a signed-in own login (macOS, server 1.5.0); no second Google account signed in yet |
@@ -195,6 +195,17 @@ none for an empty slot, so they really come with the account. Codex was read on 
   turn ends), while its usage is being checked (up to a minute) and while its sign-in is open, in a terminal or in the agent's own browser flow. Otherwise an account's
   CLI signs it out and the slot is deleted; an API key profile's vault record is deleted, which needs no open vault. While that
   cleanup runs the profile already counts as gone, so no bot is set to it meanwhile.
+
+### Where a sign-in ends
+
+`codex login` ends in a browser that reaches a port on the computer itself; `codex login --device-auth` ends on any
+device, but a ChatGPT Team, Business or Enterprise workspace can turn device codes off. So `agentSetup` takes
+`loginMode: "browser"` (`term::LoginMode`, for the default login and a login profile alike), and only a client drawn
+on the computer's own screen sends it: the desktop app for its own computer (`store === app.local`, not a computer
+over SSH, which is loopback too), and the terminal UI without `--url` or `--token`, outside SSH and, on Linux, with a
+display. Everyone else, older clients and phones included, gets the device code, and the host ignores `browser` from
+a device. A browser sign-in that is open is never handed to a phone: it gets a terminal of its own. Only Codex has two
+ways (`backends::browser_login_command`). Someone on a phone whose workspace refuses device codes finishes on the computer.
 
 API: `addLoginProfile` (with `kind`), `renameLoginProfile`, `removeLoginProfile`, `setLoginProfileKeys`,
 `loginShellVariables`; `agentSetup` (a terminal sign-in), `agentAuthenticate` (the agent's own, for an agent whose

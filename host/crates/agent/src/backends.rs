@@ -432,11 +432,21 @@ pub fn login_available(id: &str) -> bool {
     })
 }
 
-/// Codync's own sign-in command for `id`, with `{bin}` resolved.
+/// Codync's own sign-in command for `id`, with `{bin}` resolved. It can be finished from any device.
 pub async fn login_command(id: &str) -> anyhow::Result<String> {
-    let (h, login) = harness(id)
-        .and_then(|h| h.login.map(|login| (h, login)))
-        .ok_or_else(|| anyhow::anyhow!("no sign-in command for {id}"))?;
+    let login = harness(id).and_then(|h| h.login);
+    resolved_login(id, login).await
+}
+
+/// [`login_command`] for someone sitting at this computer: through its browser, which the agent sends back to a port
+/// on this computer, for an agent whose other sign-in some accounts refuse (`ChatGPT` workspaces can turn device
+/// codes off).
+pub async fn browser_login_command(id: &str) -> anyhow::Result<String> {
+    if id == "codex" { resolved_login(id, Some("{bin} login")).await } else { login_command(id).await }
+}
+
+async fn resolved_login(id: &str, login: Option<&str>) -> anyhow::Result<String> {
+    let (h, login) = harness(id).zip(login).ok_or_else(|| anyhow::anyhow!("no sign-in command for {id}"))?;
     let bin = match installed_cli(h) {
         Some(p) => shell::quote(&p.to_string_lossy()),
         None => match registry_cli(h) {

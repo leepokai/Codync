@@ -38,7 +38,7 @@ pub enum Why {
     /// The reply to a request it sent from a conversation.
     Reply(Box<BotReply>),
     /// A thread it started in a conversation asks it something.
-    Question { prompt: String, hops: u8, access: codync_network::Access },
+    Question { prompt: String, hops: u8, access: codync_network::Access, asked: work::ask_chat::Question },
 }
 
 impl Why {
@@ -126,8 +126,16 @@ pub fn reply(hub: &Hub, group: &str, bot: &str, reply: BotReply) {
 }
 
 /// A thread `bot` started in conversation `group` asks it `prompt`.
-pub fn question(hub: &Hub, group: &str, bot: &str, prompt: String, hops: u8, access: codync_network::Access) {
-    place(hub, group, Speak { member: bot.to_owned(), why: Why::Question { prompt, hops, access } });
+pub fn question(
+    hub: &Hub,
+    group: &str,
+    bot: &str,
+    prompt: String,
+    hops: u8,
+    access: codync_network::Access,
+    asked: work::ask_chat::Question,
+) {
+    place(hub, group, Speak { member: bot.to_owned(), why: Why::Question { prompt, hops, access, asked } });
 }
 
 /// Queues `speak` in `group`'s room, starting its turn when none runs.
@@ -162,8 +170,8 @@ fn fall_back(hub: &Hub, group: &str, speak: Speak, outcome: Outcome) {
         // Dropped, it is cancelled.
         Why::Request(id) => drop(hub.team.take(&id)),
         Why::Reply(reply) => home_cmd(hub, &speak.member, Cmd::BotReply(*reply)),
-        Why::Question { prompt, hops, access } => {
-            home_cmd(hub, &speak.member, Cmd::TaskAnswer { prompt, hops, access });
+        Why::Question { prompt, hops, access, asked } => {
+            home_cmd(hub, &speak.member, Cmd::TaskAnswer { prompt, hops, access, question: Some(asked) });
         }
     }
 }
@@ -178,9 +186,9 @@ fn home_cmd(hub: &Hub, bot: &str, cmd: Cmd) {
 fn hand_home(hub: &Hub, bot: &str, group: &str, reports: Vec<Report>) {
     for report in reports {
         ended_line(hub, bot, group, &report);
-        let outcome = report.outcome.clone();
+        let (outcome, access) = (report.outcome.clone(), report.access());
         home_cmd(hub, bot, Cmd::TaskReport(report));
-        team::conversation::work_over(hub, bot, group, &outcome);
+        team::conversation::work_over(hub, bot, group, &outcome, access);
     }
 }
 
@@ -230,7 +238,7 @@ fn asked(hub: &Hub, speak: &Speak) -> Result<Option<Asked>> {
             asked.delivers = reply.entry().map(str::to_owned);
             Some(asked)
         }
-        Why::Question { prompt, hops, access } => {
+        Why::Question { prompt, hops, access, .. } => {
             let mut asked = Asked::of(TurnKind::Question, Some(prompt.clone()), *hops);
             asked.access = *access;
             Some(asked)
@@ -281,8 +289,8 @@ pub(super) async fn run(
             }
         }
         Why::Reply(reply) if outcome == Outcome::Failed => home_cmd(hub, &member.id, Cmd::BotReply(*reply)),
-        Why::Question { prompt, hops, access } if outcome == Outcome::Failed => {
-            home_cmd(hub, &member.id, Cmd::TaskAnswer { prompt, hops, access });
+        Why::Question { prompt, hops, access, asked } if outcome == Outcome::Failed => {
+            home_cmd(hub, &member.id, Cmd::TaskAnswer { prompt, hops, access, question: Some(asked) });
         }
         Why::Reports(reports) => match &answer {
             // Its turn failed or never ran: it may never have seen them, so its own chat gets them.

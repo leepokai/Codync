@@ -223,7 +223,7 @@ async fn a_routines_run_gets_its_answer_and_writes_its_result_from_it() {
 }
 
 /// A routine run's request a restart cut off still answers the run, not the bot's chat: the request keeps which run
-/// asked, and the run, ended by the restart, is reopened with it.
+/// asked, and the run waits for it in its session.
 #[tokio::test]
 async fn a_runs_request_cut_off_by_a_restart_answers_the_run() {
     let mut host = Host::start().await;

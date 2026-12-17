@@ -119,18 +119,19 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
 A turn under a ceiling calls only the host tools in `UNDER_CEILING` (`host/src/chat/team/ceilings.rs`):
 `send_message`, `send_file`, `request_decision`, `react`, `publish_artifact`, and tools that only read (`list_*`,
 `work_status`, `recall_task`, `read_progress`, `search_memory`, `search_history`, `read_memory`). When a ceiling came
-from a thread's or message's level rather than a network-conversation rule (`!Hold::conversation`), `ask_chat` and
-`answer_thread` (`MESSAGING_UNDER_CEILING`) are also checked by their own rules and carry the turn's ceiling forward
-(`message_bot` joins in Stage 2/3 once `chat::team` carries the ceiling). Every other tool (`edit_memory`, routines, follow-ups, dev servers, the bot's profile, skills or
-fallbacks) is refused, and so is any tool added later until it is listed. The check runs on every bot tool call
+from a thread's or message's level rather than a network-conversation rule (`!Hold::conversation`), `ask_chat`,
+`answer_thread` and `message_bot` (`MESSAGING_UNDER_CEILING`) are let through too: their own rules check them, and they
+carry the turn's level on. `message_bot` then reaches only bots on this computer, since a letter to another one carries
+no level. Every other tool (`edit_memory`, routines, follow-ups, dev servers, the bot's profile, skills or fallbacks) is
+refused, and so is any tool added later until it is listed. The check runs on every bot tool call
 (`api::bots::call`, `Ceilings::check_tool`). A thread's own `tell_thread` and `work_status` carry the sender's level
 rather than being blocked by `Ceilings::check_tool`.
 
 ## Who talks to whom
 
 Under [trust domains](../plans/trust-domains.md) a message carries its source's level, and the turn that handles it is
-held to `min(source level, recipient mode)`. Stage 1 (message levels, `tell_thread`, `thread_send`) is built; Stages 2–4
-(`ask_chat` from user/app threads, `message_bot` from threads, app-to-app access rows) follow.
+held to `min(source level, recipient mode)`. Message levels (`tell_thread`, `thread_send`), and `ask_chat` and
+`message_bot` from threads are built; app-to-app access rows follow.
 
 Between threads of one bot (`work::peer`, [details](../features/work.md#who-talks-to-whom)):
 
@@ -142,23 +143,34 @@ Between threads of one bot (`work::peer`, [details](../features/work.md#who-talk
 
 A thread and its bot's chat:
 
-- **`ask_chat`** (a thread asks its chat) is only for a task the chat handed out (`Source::Bot`,
-  `ask_chat::put`, refused `not_handed_out` otherwise), and it is not a host tool allowed under a ceiling. An outside
-  app's thread can't call it at any level: its task isn't the chat's. Those of the chat's own tasks all run at Allow,
-  as the chat does, so the chat never answers a thread below its own level.
+- **`ask_chat`** (a thread asks its chat) works for a task the chat handed out and a thread the user or an outside app
+  started (`ask_chat::may_ask`; a routine's run, a plan thread and a thread without a bot are refused,
+  `not_handed_out`). The question carries the stricter of what the app's rule lets it do with that bot now and what
+  its turn is held to (`ask_chat::level`), and the chat's turn runs at `min` of that and its own mode. An app's rule at
+  Read or Deny, or an app no longer let in there, refuses it (`denied`), and so does a bot whose agent can't be held to it (`cant_hold`).
+- **The chat's answer** (`answer_thread`) goes to any thread's open question, at the level of the chat's turn. An
+  app gets what the chat says in its answer, which may come from the user's private chat with that bot. The chat can
+  tell a thread the user or an app started nothing else (`users`).
 - **Reports**: what an outside app's or the user's thread comes to is reported nowhere: it never becomes a turn of
   the chat (`work::deliver`). A routine's run reports to the routine; the chat's own tasks report to the chat.
-- **The chat acting for a thread**: the chat takes a turn only for its own tasks' reports and questions, which run at
-  its level. Nothing a thread below Allow sends reaches the chat.
+- **The chat acting for a thread**: the chat takes a turn only for its own tasks' reports and for threads' questions;
+  one from a held turn holds the chat's turn to the same level.
+- **What the clients show**: a message whose turn really runs in a more careful mode for it says so (`data.held`:
+  `ask` or `auto`, the level it runs at, `Actor::lowered_to`); none where the recipient was as careful already.
 
 Bots and other bots (`message_bot`, [bot collaboration](../features/bot-collaboration.md#how-a-message-runs)):
 
 - From a bot's chat on this computer: the recipient works in its own conversation chat with its own folder, tools,
   memory and mode. No ceiling: both are the user's bots, and the sender's own turn ran at Allow.
-- From a thread: only a routine's run may (it acts as the bot); any other thread is refused (`work::acting_as`). A
-  thread under a ceiling is refused before that (`message_bot` isn't in `UNDER_CEILING`). The answer goes back to the
-  run's thread (`work::run_reply`), which works at the bot's level like the chat it would otherwise reach; an answer a
-  network rule holds to a ceiling still goes to the chat, whose turn takes that ceiling, and the run is only told so.
+- From a thread on the bot's work, the user's or a routine's (not a plan thread): it asks as its bot
+  (`work::acting_as`), in the two bots' one conversation, and the request names the thread. A request from a held turn
+  holds the recipient's turn to the same level. The answer goes back to that thread alone (`work::thread_reply`), whose
+  turn on it is held to the level it came with: the recipient's turn's, or the network rule's for another computer's.
+- From an outside app's thread: it asks as the app, never as the bot it runs on. The app's rule for **the bot asked**
+  decides (`work::level::on_other_bot`), narrowed by what the app held its own call to (`accessLimit`, a lower
+  `approval`: `StartedBy::limit`), which stays whatever the rules become; a bot the app wasn't given, Read and Deny
+  are refused. The conversation is the app's own with that bot, held to that level, and the answer comes back to the
+  thread instead of the app's inbox. It reaches only bots on this computer, and their chats, never another bot's thread.
 - From an outside app, session or cloud assistant: it needs Ask or more on that bot, and the recipient's turn runs
   under that row's level as its ceiling.
 - From another computer: the recipient's turn runs under the stricter of what that request was asked with and the
@@ -174,7 +186,8 @@ Bots and other bots (`message_bot`, [bot collaboration](../features/bot-collabor
 | An app at Allow | `thread_launch` with no mode | Allow, the bot's thread mode | a Bypass bot's thread asks nothing |
 | An app at Allow, `accessLimit: ask` | `thread_launch` | Ask | the limit narrows the call |
 | An app at Auto | `thread_launch` | Auto inside the OS sandbox; Ask where it can't run | its agent changes only its folder |
-| An app's thread at Ask | `ask_chat` to the Bypass bot's chat | refused (`not_handed_out`) until Stage 3 | the chat does nothing for it |
+| An app's thread at Ask | `ask_chat` to the Bypass bot's chat | Ask for that turn; the chat's next one runs free | the chat answers, its every request a card |
+| A thread the user opened | `ask_chat` | the chat answers at its own mode | both run at Allow |
 | An app's thread at Ask | `tell_thread` to the chat's own thread | sent; recipient's turn runs at Ask (`min`) | next turn on that thread runs free again |
 | An app's thread at Ask | `tell_thread` to another app's thread at Ask | sent; the other runs at Ask | same level, both ways |
 | An app's thread at Ask | `edit_memory`, `start_dev_server` | refused (ceiling) | it says in its last message what it would do |
@@ -182,5 +195,7 @@ Bots and other bots (`message_bot`, [bot collaboration](../features/bot-collabor
 | The chat's own thread | `tell_thread` to an app's thread at Ask | sent, with or without `reply` | recipient runs at Ask, answer back holds the asker's turn to Ask |
 | The chat's own thread | `ask_chat` | the chat answers at its own mode | both run at Allow |
 | A bot's chat on this computer | `message_bot` to another bot | the recipient's own mode | a Bypass recipient asks nothing |
+| A thread the user opened | `message_bot` to another bot | the recipient's own mode | the answer comes back to that thread, not its bot's chat |
+| An app's thread (Allow on its own bot) | `message_bot` to a bot the app has at Ask | Ask | the app's rule for the bot asked decides; the answer comes back at Ask |
 | A session at Auto | `message_bot` to a bot | Auto | the recipient's requests are cards |
 | Another computer under an `ask` rule | a request to a bot | Ask | it can't call `message_bot` from there |

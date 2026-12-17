@@ -18,6 +18,10 @@ The same levels cover messaging a bot (the way a [cloud assistant](/docs/cloud-a
 
 A level is not the bot's mode. The level is how much you trust the app on that bot; the mode (Bypass permissions, Auto, ask first…) is how the bot's agent works. A thread an app starts follows whichever of the two is stricter.
 
+A thread an app started can ask your bot's chat a question while it works, and the chat shows a line for it. The bot answers no more freely than the app's level, but from what it knows, which includes what you told it in that chat. Give an app access only to bots whose chats it may learn from.
+
+It can also ask another of your bots on this computer, when it needs what that bot knows. The app's level for the bot it asks counts, not the one for the bot its thread is on: a bot you didn't give the app can't be asked.
+
 Threads you start yourself aren't held to a level: they work in the mode you picked for them. A thread you start in an ask-first mode still asks you before it acts.
 
 A thread keeps the level it was started at. An app can't act on a thread that works more freely than the app is allowed to.

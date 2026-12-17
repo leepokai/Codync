@@ -11,9 +11,11 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ### zh-Hant
 - 備用 agent 不再限制最多 3 個，Bot 的設定和 Thread 設定裡都能加任意多個。
 - 同一個登入可以再加一次，搭配還沒用過的模型；清單裡已用掉的模型會標示為無法選擇。
+- 模型非常多的 agent（例如 Devin）現在也能載入模型清單，不會再等到逾時；來不及讀到設定的模型仍然可以選。
 ### en-US
 - Add as many fallbacks as you like, for a bot and for its threads; the limit of 3 is gone.
 - Add the same login again with a model it doesn't use yet; models already in the list can't be picked twice.
+- Agents with a very long model list, such as Devin, now load it instead of timing out; a model whose settings couldn't be read in time can still be picked.
 
 ## 2.64.0
 ### zh-Hant

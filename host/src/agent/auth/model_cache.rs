@@ -1,7 +1,7 @@
 //! The model lists this computer read, kept per agent and login profile (`kv` `models.<backend>/<profile>`): reading
 //! one starts the agent and switches it to each model (seconds), so a model panel opens on the kept one at once.
 
-use super::models::models;
+use super::models::{TimedOut, models};
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::store::{Store, now_ms};
@@ -84,9 +84,12 @@ async fn fetch(
         let properties = json!({
             "agent": backend,
             "outcome": match &answer {
+                // Handled: too many models to read each one's settings in time.
+                Ok(list) if list["settingsUnread"].is_u64() => "partial",
                 Ok(_) => "loaded",
                 // Handled: the agent isn't installed, so it wasn't started.
                 Err(error) if error.is::<super::NotDownloaded>() => "not_installed",
+                Err(error) if error.is::<TimedOut>() => "timed_out",
                 Err(_) => "failed",
             },
             "background": background,

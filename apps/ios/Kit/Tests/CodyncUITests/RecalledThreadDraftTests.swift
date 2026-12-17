@@ -282,6 +282,50 @@ private func aConfirmedRecallFromAnotherDeviceStaysInDraftKeptAfterTheTaskMoves(
     #expect(try Data(contentsOf: localCopy) == replacementFile.data)
 }
 
+@MainActor @Test(arguments: [false, true])
+func forgettingAComputerClearsMovedRecallText(withIndexedRecalls: Bool) throws {
+    let fixture = EditFixture()
+    defer { fixture.erase() }
+    let storage = fixture.storage
+    let computer = fixture.computer
+    let other = randomComputer("Other Mac")
+    let savedPrefix = "/recalled-thread-send/moved-recall/"
+    let legacyKey = savedPrefix + UUID().uuidString
+    let indexedKey = savedPrefix + UUID().uuidString
+    let ordinaryDrafts = [thread.botId: "Keep typing"]
+
+    func saveDrafts(on computer: Computer, indexed: Bool) throws {
+        let recall = ThreadDraftRecall(computerId: computer.id, hostId: "h1", thread: thread, entryId: recalledEntryId, seq: 12)
+        let source = String(decoding: try JSONEncoder().encode(recall), as: UTF8.self)
+        var drafts = ordinaryDrafts
+        for key in indexed ? [legacyKey, indexedKey] : [legacyKey] {
+            drafts[key] = #"{"source":\#(source),"entry":\#(originalRow(id: key))}"#
+        }
+        if indexed {
+            drafts[thread.draftKey] = "Indexed edit"
+            storage.composerDraftRecalls[computer.id] = [indexedKey: [recall], thread.draftKey: [recall]]
+        }
+        storage.composerDrafts[computer.id] = drafts
+    }
+
+    storage.computers = [computer, other]
+    try saveDrafts(on: computer, indexed: withIndexedRecalls)
+    try saveDrafts(on: other, indexed: true)
+    let otherDrafts = storage.composerDrafts[other.id]
+    let otherRecalls = storage.composerDraftRecalls[other.id]
+    let account = AccountStore(storage: storage, cloud: nil) { computer in
+        BotStore(computer: computer, storage: storage) { _ in FakeRemote(.ready(.direct)) }
+    }
+    defer { account.retire() }
+
+    account.forget(computer.id)
+
+    #expect(storage.composerDrafts[computer.id] == ordinaryDrafts)
+    #expect(storage.composerDraftRecalls[computer.id] == nil)
+    #expect(storage.composerDrafts[other.id] == otherDrafts)
+    #expect(storage.composerDraftRecalls[other.id] == otherRecalls)
+}
+
 private enum UnconfirmedMovedRecall: CaseIterable, Sendable {
     case refused, missingAttachments, missingOriginalFile, invalidUpload, oldEpoch, differentHost
 

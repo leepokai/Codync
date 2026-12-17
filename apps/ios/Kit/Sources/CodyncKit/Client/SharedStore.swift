@@ -19,6 +19,9 @@ public enum SharedStore {
     /// The APNs push relay (relay/ in this repo).
     public static let relayURL = "https://push.codync.dev"
 
+    package static let recalledThreadSendPrefix = "/recalled-thread-send/"
+    package static let movedThreadRecallPrefix = recalledThreadSendPrefix + "moved-recall/"
+
     /// The App Group's shared defaults, read by the app, its widgets and its notification extension alike.
     public static var defaults: UserDefaults { UserDefaults(suiteName: appGroup) ?? .standard }
 
@@ -139,8 +142,12 @@ public enum SharedStore {
 
         /// A forgotten computer's draft files and edits tied to its Host.
         public func eraseDrafts(_ computer: ComputerID) {
-            if let recalls = composerDraftRecalls[computer] {
-                composerDrafts[computer] = composerDrafts[computer]?.filter { recalls[$0.key] == nil }
+            if let drafts = composerDrafts[computer] {
+                let recalls = composerDraftRecalls[computer]
+                // Older moved recalls may have been saved without a recall index.
+                composerDrafts[computer] = drafts.filter { key, _ in
+                    recalls?[key] == nil && !key.hasPrefix(SharedStore.movedThreadRecallPrefix)
+                }
             }
             composerDraftFiles[computer] = nil
             composerDraftRecalls[computer] = nil

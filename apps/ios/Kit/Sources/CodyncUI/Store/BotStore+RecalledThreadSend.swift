@@ -36,8 +36,7 @@ struct MovedThreadEdit: Identifiable {
     var id: String { entry.id }
 }
 
-private let outboxPrefix = "/recalled-thread-send/"
-private let movedRecallPrefix = outboxPrefix + "moved-recall/"
+private let outboxPrefix = SharedStore.recalledThreadSendPrefix
 
 private struct SavedMovedThreadRecall: Codable {
     let source: ThreadDraftRecall
@@ -53,7 +52,7 @@ private struct EditedRetryRotation {
 
 extension BotStore {
     static func isRecalledOutboxKey(_ key: String) -> Bool { key.hasPrefix(outboxPrefix) }
-    static func isMovedThreadRecallKey(_ key: String) -> Bool { key.hasPrefix(movedRecallPrefix) }
+    static func isMovedThreadRecallKey(_ key: String) -> Bool { key.hasPrefix(SharedStore.movedThreadRecallPrefix) }
 
     func restoreRecalledThreadOutbox(incomplete: [String: Set<UUID>], savedDraftFiles: [String: [SavedDraftFile]]) {
         let saved = storage.threadEditRetries[computer.id] ?? [:]
@@ -141,7 +140,7 @@ extension BotStore {
               answer.attachments.allSatisfy({ $0.size >= 0 }) else {
             throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Incomplete recalled draft"))
         }
-        let key = movedRecallPrefix + UUID().uuidString
+        let key = SharedStore.movedThreadRecallPrefix + UUID().uuidString
         var data = EntryData(text: answer.text)
         data.replyTo = answer.replyTo
         data.attachments = answer.attachments

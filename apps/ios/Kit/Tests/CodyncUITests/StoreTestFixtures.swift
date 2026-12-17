@@ -48,7 +48,7 @@ actor FakeRemote: RemoteTransport {
 
     func setReadFailure(_ fail: Bool) { failReadReceipts = fail }
     private(set) var calls: [String] = []
-    /// What the newest call of each method carried, where it was all text.
+    /// The string fields of each method's latest request.
     private(set) var bodies: [String: [String: String]] = [:]
     /// What the newest call of each method carried, as sent.
     private(set) var rawBodies: [String: Data] = [:]
@@ -252,7 +252,8 @@ actor FakeRemote: RemoteTransport {
         guard !isShutdown else { throw HostError.unreachable }
         calls.append(method)
         record(.called(method))
-        bodies[method] = (try? JSONSerialization.jsonObject(with: body)) as? [String: String]
+        let fields = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+        bodies[method] = fields?.compactMapValues { $0 as? String }
         rawBodies[method] = body
         if method == "upload" || method == "uploadToExpectedThread" { uploadBodies.append(body) }
         if let error = refusals[method] { throw error }

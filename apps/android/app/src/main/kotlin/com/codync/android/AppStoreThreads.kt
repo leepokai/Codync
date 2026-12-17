@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -43,11 +44,12 @@ internal suspend fun AppStore.loadThread(botId: String, threadId: String,
     mutableState.update { it.copy(threadEntries = it.threadEntries + (threadId to it.threadEntries[threadId].orEmpty())) }
     val link = acceptedThreadDraftLink() ?: if (state.value.drafts.values.any { draft ->
             draft.threadSendTarget?.let { it.botId == botId && it.threadId == threadId } == true
-        }) acceptedLink() else null
+        } || threadUnqueues.values.any { it.target.botId == botId && it.target.threadId == threadId }) acceptedLink() else null
     val epoch = link?.sync?.epoch ?: state.value.threadHistoryEpoch
     val request = body("botId" to botId, "threadId" to threadId)
     val entries = entriesOf(link?.write?.invoke("threadEntries", 20_000) { request } ?: hostCall("threadEntries", request, 20_000))
     receiveThreadHistory(threadId, epoch, entries, link)
+    if (link != null) recoverThreadUnqueues(botId, threadId, entries, link)
 }
 
 internal suspend fun AppStore.receiveThreadHistory(threadId: String, epoch: Int, entries: List<Entry>, link: ThreadDraftLink? = null) {
@@ -63,7 +65,7 @@ internal suspend fun AppStore.receiveThreadHistory(threadId: String, epoch: Int,
 internal fun AppState.receivingThreadHistory(threadId: String, epoch: Int, entries: List<Entry>, accepted: Boolean = false): AppState {
     if (threadHistoryEpoch != epoch) throw CancellationException("Thread history was reset")
     val held = threadEntries[threadId] ?: return this
-    val current = entries.filter { it.botId == threadId && !threadEntryWasRemoved(it) }
+    val current = entries.filter { it.botId == threadId && !threadEntryWasRemoved(it) && !staleQueuedCopy(it) }
     return copy(threadEntries = threadEntries + (threadId to mergeThreadEntries(held, current)),
         threadHistoryRevision = maxOf(threadHistoryRevision, current.maxOfOrNull { it.rev } ?: 0))
         .observingThreadSends(threadId, current, live = false, acceptedHistory = accepted)
@@ -78,7 +80,8 @@ internal fun AppState.resetConversationHistory(hostRev: Long? = null, knownThrea
     if (hostRev != null && hostRev >= (knownThreadRevision ?: threadRevisionForHello)) return this
     return copy(historyEnd = if (hostRev == null) emptyMap() else historyEnd,
         threadEntries = threadEntries.mapValues { emptyList() }, threadHistoryEpoch = threadHistoryEpoch + 1,
-        threadHistoryRevision = 0, threadSendEvidence = emptyMap(), threadSendRemovals = emptyMap())
+        threadHistoryRevision = 0, threadSendEvidence = emptyMap(), threadSendRemovals = emptyMap(),
+        threadQueueAbsences = emptyMap())
 }
 
 internal fun AppStore.resetThreadHistoryIfNeeded(
@@ -88,6 +91,7 @@ internal fun AppStore.resetThreadHistoryIfNeeded(
 ) {
     val before = state.value
     val after = mutableState.updateAndGet { it.resetConversationHistory(hostRev, knownThreadRevision) }
+    if (after.threadHistoryEpoch != before.threadHistoryEpoch) threadUnqueues.clear()
     if (after.threadHistoryEpoch != before.threadHistoryEpoch && ThreadSendEvidence.History in before.threadSendEvidence.values) {
         capture(AnalyticsEvent.ThreadSendHistoryObservationReset)
     } else if (hostRev != null && knownThreadRevision != null && hostRev >= knownThreadRevision && hostRev < before.threadRevisionForHello) {
@@ -121,7 +125,10 @@ internal fun AppStore.watchThread(threadId: String) = threadViews.open(threadId)
 
 /** A thread chat of [threadId] closed: its transcript is let go once none holds it. */
 internal fun AppStore.closeThread(threadId: String) {
-    if (threadViews.close(threadId)) mutableState.update { it.copy(threadEntries = it.threadEntries - threadId) }
+    if (threadViews.close(threadId)) {
+        mutableState.update { it.copy(threadEntries = it.threadEntries - threadId, threadQueueAbsences = it.threadQueueAbsences - threadId) }
+        threadUnqueues.values.removeAll { it.entry.botId == threadId }
+    }
 }
 
 /** A thread chat of [threadId] came on screen: it is read while it stays, as a chat is, and its white or red dot goes
@@ -137,7 +144,7 @@ internal fun AppStore.receiveThreads(events: List<MirrorEvent>) = updateThreadRe
 
 internal fun AppState.receivingThreadEvents(events: List<MirrorEvent>): AppState {
     val threadEvents = events.filterIsInstance<MirrorEvent.ThreadEntryChanged>()
-        .filter { it.entry.botId == it.thread && !threadEntryWasRemoved(it.entry) }
+        .filter { it.entry.botId == it.thread && !threadEntryWasRemoved(it.entry) && !staleQueuedCopy(it.entry) }
     val received = threadEntries.receivingThreads(threadEvents)
     val updated = if (received === threadEntries) this else copy(threadEntries = received)
     if (threadSends.isEmpty()) return updated
@@ -248,6 +255,7 @@ private suspend fun AppStore.retryRemovedThreadSend(taskId: String, send: Pendin
 internal fun AppStore.updateThreadReceipts(streamReceipt: Boolean = false, update: (AppState) -> AppState): AppState {
     val before = state.value
     val after = mutableState.updateAndGet(update)
+    threadUnqueues.values.removeAll { !it.isHeld(after) }
     if (before.threadSendEvidence.any { (nonce, evidence) ->
             evidence is ThreadSendEvidence.Live && after.threadSendEvidence[nonce] !is ThreadSendEvidence.Live &&
                 after.threadSends.values.any { sends -> sends.any { it.nonce == nonce } }
@@ -287,10 +295,81 @@ private suspend fun AppStore.discardUnownedThreadFiles(files: List<OutgoingFile>
 internal fun AppStore.steerThread(botId: String, taskId: String, entry: Entry) =
     command("steer", body("botId" to botId, "taskId" to taskId, "entryId" to entry.id), queuedKey(entry))
 
-/** A message waiting in [taskId]'s thread never goes out: its row leaves when the computer says so (`removed`), its
- *  buttons waiting meanwhile. */
-internal fun AppStore.unqueueThread(botId: String, taskId: String, entry: Entry) =
-    command("unqueue", body("botId" to botId, "taskId" to taskId, "entryId" to entry.id), queuedKey(entry))
+internal data class ThreadUnqueue(val target: ThreadDraftTarget, val sync: ThreadRetrySync, val entry: Entry) {
+    fun isHeld(state: AppState): Boolean =
+        state.threadHistoryEpoch == sync.epoch && entry in state.threadEntries[target.threadId].orEmpty()
+}
+
+/** The row leaves on the Host's removal event, or when exact history confirms it is gone after reconnect. */
+internal fun AppStore.unqueueThread(botId: String, taskId: String, entry: Entry,
+    acceptedLink: () -> ThreadDraftLink? = { acceptedThreadDraftLink() },
+) {
+    val request = body("botId" to botId, "taskId" to taskId, "entryId" to entry.id)
+    val now = state.value
+    val link = acceptedLink()
+    val target = now.threadDraftTarget(botId, taskId, entry.botId)
+    if (link == null || target == null) {
+        command("unqueue", request, queuedKey(entry))
+        return
+    }
+    if (!entry.isQueued || entry.isRemoved || entry.isToldToThread || entry.id.isBlank() || entry.seq <= 0) return
+    val check = ThreadUnqueue(target, link.sync, entry)
+    action(queuedKey(entry)) {
+        link.write("unqueue", 20_000) {
+            if (!isCurrentThreadUnqueue(check, link, state.value)) throw IOException("The thread changed. Retry the action.")
+            val prior = threadUnqueues[entry.id]
+            if (prior == null || prior.target != target || prior.entry != entry) threadUnqueues[entry.id] = check
+            request
+        }
+    }
+}
+
+private fun AppStore.isCurrentThreadUnqueue(check: ThreadUnqueue, link: ThreadDraftLink, now: AppState): Boolean =
+    link.isCurrent() && now.threadRetrySync() == link.sync && check.isHeld(now) && check.target.computerId == id &&
+        now.matchesThreadSendTarget(check.target)
+
+private suspend fun AppStore.recoverThreadUnqueues(botId: String, threadId: String, page: List<Entry>, link: ThreadDraftLink) {
+    if (threadUnqueues.isEmpty()) return
+    val listed = page.filter { it.botId == threadId }.mapTo(mutableSetOf(), Entry::id)
+    val checks = threadUnqueues.values.filter {
+        it.target.botId == botId && it.target.threadId == threadId && it.sync != link.sync && it.entry.id !in listed
+    }
+    for (check in checks) recoverThreadUnqueue(check, link)
+}
+
+private suspend fun AppStore.recoverThreadUnqueue(check: ThreadUnqueue, link: ThreadDraftLink) {
+    val entry = check.entry
+    fun current(now: AppState) = threadUnqueues[entry.id] === check && isCurrentThreadUnqueue(check, link, now)
+    if (!current(state.value)) return
+    // A partial transcript omits older rows as well as removed ones; ask for this id alone.
+    val reply = link.write("history", 20_000) {
+        buildJsonObject { put("botId", entry.botId); put("entryId", entry.id); put("limit", 1) }
+    }
+    if (!current(state.value)) return
+    val rows = reply.jsonObject["entries"] as? JsonArray ?: throw IOException("Couldn't check the removed message.")
+    val found = rows.singleOrNull()?.let { Entry.decode(it.jsonObject) }
+    if (rows.isNotEmpty() && (found == null || found.botId != entry.botId || found.id != entry.id ||
+            found.seq != entry.seq || found.kind != entry.kind || found.rev < entry.rev)) return
+    historyChanges.withLock {
+        currentCoroutineContext().ensureActive()
+        updateThreadReceipts(streamReceipt = true) { now ->
+            when {
+                !current(now) -> now
+                found != null -> now.receivingThreadHistory(entry.botId, link.sync.epoch, listOf(found), accepted = true)
+                else -> now.withoutStaleQueuedCopy(entry)
+            }
+        }
+    }
+}
+
+private fun AppState.withoutStaleQueuedCopy(entry: Entry): AppState {
+    val copies = threadQueueAbsences[entry.botId].orEmpty() + (entry.id to entry.rev)
+    return copy(threadEntries = threadEntries + (entry.botId to (threadEntries.getValue(entry.botId) - entry)),
+        threadQueueAbsences = threadQueueAbsences + (entry.botId to copies))
+}
+
+private fun AppState.staleQueuedCopy(entry: Entry): Boolean =
+    entry.isQueued && !entry.isRemoved && threadQueueAbsences[entry.botId]?.get(entry.id)?.let { entry.rev <= it } == true
 
 /** [send] among [taskId]'s messages on their way, in the place it had. */
 internal fun AppState.holdingThreadSend(taskId: String, send: PendingSend): AppState {
@@ -533,6 +612,7 @@ private fun AppState.threadEntryWasRemoved(entry: Entry): Boolean {
 /** A message to a thread as `send` answered it, in that thread's transcript (the entry's `botId`) when that is open: there before its event. */
 internal fun AppState.receivingThreadEntry(entry: Entry): AppState {
     val held = threadEntries[entry.botId] ?: return this
+    if (staleQueuedCopy(entry)) return this
     return copy(threadEntries = threadEntries + (entry.botId to mergeThreadEntries(held, listOf(entry))))
 }
 

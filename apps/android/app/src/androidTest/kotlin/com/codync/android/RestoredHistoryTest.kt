@@ -20,7 +20,9 @@ import com.codync.android.core.ThreadSendOutcome
 import com.codync.android.core.WireJson
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
+import com.codync.android.core.queue
 import com.codync.android.core.threadDraftKey
+import com.codync.android.core.threadTranscript
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -923,6 +925,140 @@ class RestoredHistoryTest {
                     assertEquals(held, state.value.threadAttempt(held.nonce))
                 }
             }
+        }
+
+    private enum class UnqueueReply { Early, Late, Lost }
+
+    @Test fun aMissedRemovalClearsOnlyTheExactlyConfirmedQueueRowAfterCatchUp() {
+        for (ack in UnqueueReply.entries) withStore(query = { page() }, chatOpen = false) {
+            val (task, queued) = openQueuedThread()
+            val other = queued.copy(id = "other-queued", seq = queued.seq + 1, rev = 305)
+            val recent = List(500) { row(800L + it, 310L + it).copy(botId = queued.botId, kind = "agent") }
+            val removed = CompletableDeferred<Unit>()
+            val releaseReply = CompletableDeferred<Unit>()
+            val requests = mutableListOf<String>()
+            withHistoryStream(305, 0) {
+                state.first { it.threadRetrySync() != null }
+                val link = threadRpc { method, request ->
+                    assertEquals("unqueue", method)
+                    assertEquals(body("botId" to BOT, "taskId" to task.id, "entryId" to queued.id), request)
+                    requests += method
+                    removed.complete(Unit)
+                    if (ack == UnqueueReply.Late) releaseReply.await()
+                    if (ack == UnqueueReply.Lost) throw IOException("Connection dropped after Remove")
+                    JsonObject(emptyMap())
+                }
+                unqueueThread(BOT, task.id, queued) { link }
+                removed.await()
+                if (ack != UnqueueReply.Late) actions[queuedKey(queued)]?.join()
+                receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(other.botId, other)))
+                assertEquals(listOf(queued, other), threadTranscript(state.value.threadEntries.getValue(queued.botId)).queue(true))
+            }
+
+            withHistoryStream(810, 1) { events ->
+                events.send(workEvent(task, 810))
+                state.first { it.threadRetrySync() != null && it.mirrorRevision == 810L }
+                val link = threadRpc { method, request ->
+                    requests += method
+                    when (method) {
+                        "threadEntries" -> {
+                            assertEquals(body("botId" to BOT, "threadId" to queued.botId), request)
+                            page(*recent.toTypedArray())
+                        }
+                        "history" -> {
+                            assertEquals(queued.botId, request.text("botId"))
+                            assertEquals(queued.id, request.text("entryId"))
+                            assertEquals(listOf(queued, other), threadTranscript(state.value.threadEntries.getValue(queued.botId)).queue(true))
+                            page()
+                        }
+                        else -> error("Unexpected request: $method")
+                    }
+                }
+                loadThread(BOT, queued.botId) { link }
+                val held = state.value.threadEntries.getValue(queued.botId)
+                assertEquals(listOf(other), threadTranscript(held).queue(true))
+                assertEquals(listOf(other) + recent, held)
+                assertEquals(listOf("unqueue", "threadEntries", "history"), requests)
+                receiveThreadHistory(queued.botId, link.sync.epoch, listOf(queued), link)
+                receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(queued.botId, queued)))
+                assertEquals(held, state.value.threadEntries[queued.botId])
+                releaseReply.complete(Unit)
+                actions[queuedKey(queued)]?.join()
+                assertEquals(held, state.value.threadEntries[queued.botId])
+            }
+        }
+    }
+
+    private enum class RemovalCheck { LookupSent, LiveSent, TaskMoved, ComputerChanged, StreamReplaced }
+
+    @Test fun exactRemovalChecksKeepSentRowsAndCannotApplyOutsideTheirScope() {
+        for (change in RemovalCheck.entries) withStore(query = { page() }, chatOpen = false) {
+            val (task, queued) = openQueuedThread()
+            val sent = queued.copy(rev = 310, data = buildJsonObject { put("status", "sent") })
+            withHistoryStream(305, 0) {
+                state.first { it.threadRetrySync() != null }
+                val link = threadRpc { method, _ ->
+                    assertEquals("unqueue", method)
+                    JsonObject(emptyMap())
+                }
+                unqueueThread(BOT, task.id, queued) { link }
+                actions[queuedKey(queued)]?.join()
+            }
+            val asked = CompletableDeferred<Unit>()
+            val answer = CompletableDeferred<JsonElement>()
+            val read = CompletableDeferred<Result<Unit>>()
+            fun expected() = if (change in listOf(RemovalCheck.LookupSent, RemovalCheck.LiveSent)) sent else queued
+            suspend fun finish() {
+                answer.complete(if (change == RemovalCheck.LookupSent) page(sent) else page())
+                read.await().getOrThrow()
+                assertEquals(listOf(expected()), state.value.threadEntries[queued.botId])
+            }
+            coroutineScope {
+                val reads = this
+                withHistoryStream(310, 0) { events ->
+                    state.first { it.threadRetrySync() != null }
+                    val link = threadRpc { method, _ ->
+                        when (method) {
+                            "threadEntries" -> page()
+                            "history" -> { asked.complete(Unit); answer.await() }
+                            else -> error("Unexpected request: $method")
+                        }
+                    }
+                    reads.launch { read.complete(runCatching { loadThread(BOT, queued.botId) { link } }) }
+                    asked.await()
+                    when (change) {
+                        RemovalCheck.LiveSent -> receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(queued.botId, sent)))
+                        RemovalCheck.TaskMoved -> {
+                            events.send(workEvent(task.copy(thread = "replacement-thread"), 311))
+                            state.first { it.threadDraftTask(BOT, task.id)?.thread == "replacement-thread" }
+                        }
+                        RemovalCheck.ComputerChanged -> mutableState.update { it.copy(computer = it.computer.copy(id = "other-computer")) }
+                        else -> Unit
+                    }
+                    if (change != RemovalCheck.StreamReplaced) finish()
+                }
+                if (change == RemovalCheck.StreamReplaced) withHistoryStream(310, 0) {
+                    state.first { it.threadRetrySync() != null }
+                    finish()
+                }
+            }
+        }
+    }
+
+    private suspend fun AppStore.openQueuedThread(): Pair<WorkTask, Entry> {
+        val task = WorkTask("task-1", "Fix login", WorkStatus.Working, thread = "thread-1", talk = true)
+        val queued = row(31, 303).copy(botId = requireNotNull(task.thread), data = buildJsonObject { put("status", "queued") })
+        applyMirrorBatch(listOf(MirrorEvent.BotChanged(Bot(BOT, "Bot", rev = 304, work = listOf(task)))))
+        refresh()
+        watchThread(queued.botId)
+        mutableState.update { it.copy(actualConnection = LinkState.Ready(HostRoute.Direct), threadEntries = mapOf(queued.botId to emptyList())) }
+        receiveThreads(listOf(MirrorEvent.ThreadEntryChanged(queued.botId, queued)))
+        return task to queued
+    }
+
+    private fun AppStore.threadRpc(call: suspend (String, JsonObject) -> JsonElement): ThreadDraftLink =
+        ThreadDraftLink(requireNotNull(state.value.threadRetrySync()), { true }) { method, _, request ->
+            call(method, request().jsonObject)
         }
 
     @Test fun onlyAConfirmedDeletePurgesSavedEditsOfThatComputerHostAndBot() = withStore(query = { page() }) {

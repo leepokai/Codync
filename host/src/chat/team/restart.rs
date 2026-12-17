@@ -6,8 +6,8 @@
 
 use super::conversation::{self, End, Record};
 use super::{
-    Back, BotReply, BotRequest, Hold, MessageLifetime, REQUEST_QUOTE_BYTES, RequestStatus, answer_hold, answer_row,
-    relayed, relaying_key, request_prompt, send_reply, visible_bot,
+    Back, BotReply, BotRequest, Hold, MessageLifetime, REQUEST_QUOTE_BYTES, RequestStatus, answer_hold, relayed,
+    relaying_key, request_prompt, send_reply, under_row, visible_bot,
 };
 use crate::access::Level;
 use crate::analytics::errors::host_error;
@@ -24,6 +24,16 @@ const RECIPIENT_GONE: &str = "The recipient was deleted or hidden before it coul
 
 /// Why a request isn't sent again once the user closed messages between this computer's bots.
 const CLOSED: &str = "The user closed messages between this computer's bots before it was sent.";
+
+/// Why a request failed, where the reason itself may quote the recipient's agent and this computer's own row limits what
+/// its bots say to each other ([`super::under_row`]).
+pub(super) const WITHHELD: &str =
+    "It did not finish; partial work may have happened. The user sees why in the conversation.";
+
+/// Whether `why` a request ended is the host's own fixed words, with nothing in them of the recipient's agent.
+pub(super) fn is_host_word(why: &str) -> bool {
+    [RECIPIENT_GONE, CLOSED, INTERRUPTED, WITHHELD].contains(&why)
+}
 
 /// At host start, after the bots' actors and boxes: replies first, so a request this ends isn't relayed twice.
 pub fn restore(hub: &Arc<Hub>) {
@@ -129,12 +139,12 @@ fn relay(hub: &Hub, entry: &Entry) {
     } else {
         Err(record.detail.unwrap_or_else(|| "it ended without a reply".to_owned()))
     };
+    let (outcome, row) = under_row(outcome, row);
     let reply = BotReply {
         request_id: record.id,
         quote: truncate(entry.data["text"].as_str().unwrap_or_default(), REQUEST_QUOTE_BYTES),
         from_name: hub.bot_name(&record.to),
-        hold: answer_hold(conversation::carry(hub, &entry.id, record.origin.as_deref()), level)
-            .with_row(answer_row(&outcome, row)),
+        hold: answer_hold(conversation::carry(hub, &entry.id, record.origin.as_deref()), level).with_row(row),
         outcome,
         hops: record.hops,
         entry: Some(entry.id.clone()),

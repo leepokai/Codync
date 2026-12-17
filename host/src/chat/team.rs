@@ -192,9 +192,9 @@ impl BotReply {
     }
 
     /// Whether one of this computer's own bots answered, so its own access row holds the turn that reads it. Not the
-    /// host's word that no answer comes ([`answer_row`]).
+    /// host's own word that no answer comes ([`under_row`]).
     pub fn is_from_here(&self) -> bool {
-        self.entry.is_some() && self.outcome.is_ok()
+        self.entry.is_some() && !self.outcome.as_ref().is_err_and(|why| restart::is_host_word(why))
     }
 
     /// The reply's words, as a thread that asked shows them and hears them in its `<bot_reply>`
@@ -443,11 +443,12 @@ impl MessageLifetime {
             Back::Local { sender, origin, asker } => {
                 let origin = origin.as_deref();
                 let access = self.entry.as_deref().map_or(Access::Allow, |e| conversation::carry(&self.hub, e, origin));
+                let (outcome, row) = under_row(outcome, self.row);
                 let reply = BotReply {
                     request_id: self.request_id.clone(),
                     quote: self.quote.clone(),
                     from_name: self.target_name.clone(),
-                    hold: answer_hold(access, self.level).with_row(answer_row(&outcome, self.row)),
+                    hold: answer_hold(access, self.level).with_row(row),
                     outcome,
                     hops: self.hops,
                     entry: self.entry.clone(),
@@ -468,10 +469,18 @@ fn answer_hold(conversation: Access, level: Access) -> Hold {
     if conversation.is_ceiling() { Hold::all(access::stricter(conversation, level)) } else { Hold::message(level) }
 }
 
-/// What this computer's own row holds the turn that hears `outcome` to: `row` for an answer, nothing for the host's word
-/// that none comes, which a sender whose agent has no careful mode must hear too.
-fn answer_row(outcome: &std::result::Result<String, String>, row: Access) -> Access {
-    if outcome.is_ok() { row } else { Access::Allow }
+/// `outcome` as its sender hears it under this computer's own `row`, and what the row holds that turn to: an answer is
+/// held to it; that none comes is the host's own word, held to nothing, since a sender whose agent has no careful mode
+/// must hear it too. Why it failed may quote the recipient's agent, so under a row only the host's own reasons pass.
+fn under_row(
+    outcome: std::result::Result<String, String>,
+    row: Access,
+) -> (std::result::Result<String, String>, Access) {
+    match outcome {
+        Err(why) if row.is_ceiling() && !restart::is_host_word(&why) => (Err(restart::WITHHELD.into()), Access::Allow),
+        Err(why) => (Err(why), Access::Allow),
+        answer => (answer, row),
+    }
 }
 
 /// What taking a request up tells the others, run outside the open requests' lock (`MessageLifetime::mark_started`).

@@ -109,7 +109,8 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
   bots and threads. It holds only the turn that handles the message: the reports and answers that turn sends don't carry
   it, unlike an outside source's level. A restart takes the stricter of the stored level and the row as it is now.
   A chat's `message_bot` is refused at send when the sender's own agent has no mode that can hold the answer to the row.
-  The host's own word that no answer comes (a failure, a stop) isn't held to it, so the sender always hears it.
+  That no answer comes (a failure, a stop) is the host's own word and isn't held to it, so the sender always hears it;
+  a reason that may quote the recipient's agent is left out then, and stays in the conversation (`team::under_row`).
 - Queued messages, reports and answers batch only when their holds match; a stricter message never joins or interrupts a
   freer running turn (`steer`: `Steer::Held`) and instead waits for its own held turn.
 - Before delivering a message that requires a ceiling, the host checks that the recipient's agent has a mode that can

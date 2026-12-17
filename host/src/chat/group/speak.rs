@@ -234,8 +234,7 @@ fn asked(hub: &Hub, speak: &Speak) -> Result<Option<Asked>> {
         Why::Reply(reply) => {
             let prompt = team::reply_prompt(std::slice::from_ref(&**reply), reply.access());
             let mut asked = Asked::of(TurnKind::Reply, Some(prompt), reply.hops());
-            let hold = reply.hold();
-            asked.hold = team::Hold::message(hold.without_row()).with_row(hold.row);
+            asked.hold = reply.hold().of_answer();
             asked.delivers = reply.entry().map(str::to_owned);
             Some(asked)
         }

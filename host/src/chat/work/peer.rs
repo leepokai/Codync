@@ -209,8 +209,7 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
         let domain = msg_level::domain_on_owner(hub, &owner, sender_by.as_ref()).min(row);
         let level = access::stricter(domain.access(), held);
         // Between this computer's own threads, its own row, the same both ways.
-        let ours = sender_by.is_none() && target_by.is_none();
-        let local = if ours { access::local_level(&hub.store) } else { Level::Allow };
+        let local = msg_level::own_row(hub, &[sender_by.as_ref(), target_by.as_ref()]);
         if !local.sends() {
             let why = "the user closed messages between this computer's bots and threads: nothing was sent".to_owned();
             return Err(refused("local_rule", why));
@@ -285,9 +284,7 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
         if level.is_ceiling() || sender_by.is_some() {
             msg_level::stamp(&mut data, level);
         }
-        if local.is_ceiling() {
-            data[msg_level::ROW] = Level::of(local).word().into();
-        }
+        msg_level::stamp_row(&mut data, local);
         if carried.is_ceiling() {
             data[msg_level::CARRIED] = true.into();
         }

@@ -203,21 +203,14 @@ async fn a_held_turn_goes_on_held_after_a_host_restart() {
         heard.iter().any(|p| p["text"].as_str().is_some_and(|t| t.contains("HOLD:cut"))).then_some(())
     })
     .await;
-    assert_eq!(modes(&host, &mika, "HOLD:cut").last().unwrap(), "default");
-    let before = host.log(&mika, "modes.jsonl").len();
+    let before = modes(&host, &mika, "HOLD:cut");
+    assert_eq!(before.last().unwrap(), "default");
     host.restart(|_| {}).await;
     release(&host, &mika, "cut");
     release(&host, &mika, "asker");
     task(&host, &mika, "Target", "done", |_| true).await;
-    let after = &host.log(&mika, "modes.jsonl")[before..];
-    let session = host
-        .log(&mika, "prompts.jsonl")
-        .into_iter()
-        .find(|p| p["text"].as_str().is_some_and(|t| t.contains("HOLD:cut")))
-        .unwrap()["session"]
-        .clone();
-    let after: Vec<_> = after.iter().filter(|m| m["session"] == session).map(|m| m["mode"].clone()).collect();
-    assert!(!after.contains(&json!(BYPASS)), "never freer than it was: {after:?}");
+    let after = &modes(&host, &mika, "HOLD:cut")[before.len()..];
+    assert!(!after.iter().any(|m| m == BYPASS), "never freer than it was: {after:?}");
     let view = host.call("networkStatus", json!({})).await;
     assert_eq!(view["accessRules"].as_array().unwrap().last().unwrap()["access"], "ask", "kept");
 }

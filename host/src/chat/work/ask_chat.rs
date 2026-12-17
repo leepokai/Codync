@@ -294,12 +294,12 @@ fn not_handed_out() -> anyhow::Error {
 }
 
 /// What holds the chat's turn on the question of `thread`, on `task` of `owner`'s: the stricter of what its turn carries
-/// and what the access rules let its app do with the bot now, or for this computer's own thread its row. Refused where they let it send nothing, or where the bot's
-/// agent can't be held to it.
+/// and what the access rules let its app do with the bot now, or for this computer's own thread its row. Refused where
+/// they let it send nothing, or where the bot's agent can't be held to it.
 fn level(hub: &Hub, thread: &str, owner: &BotConfig, task: &Task) -> Result<Hold> {
     let by = task.started_by.as_ref();
     let domain = msg_level::domain_on_owner(hub, owner, by);
-    let row = if by.is_none() { access::local_level(&hub.store) } else { Level::Allow };
+    let row = msg_level::own_row(hub, &[by]);
     let access = access::stricter(domain.ceiling(), hub.ceilings.passes_on(thread));
     let hold = Hold::message(access).with_row(row.ceiling());
     let refuse = |category, outcome, why: &str| {
@@ -488,6 +488,7 @@ mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::chat::team::control::clients;
+    use codync_network::Access;
 
     fn boxed(hub: &Hub) {
         hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
@@ -585,20 +586,20 @@ mod tests {
         let owner = hub.store.bot("b1").expect("read").expect("b1").config;
         let tasks = tasks::load(&hub.store, "b1");
         let of = |id: &str| tasks.iter().find(|t| t.id == id).expect("task");
-        assert_eq!(level(&hub, "thread-u", &owner, of("u")).expect("sent").access(), codync_network::Access::Allow);
-        assert_eq!(level(&hub, "thread-x", &owner, of("x")).expect("sent").access(), codync_network::Access::Ask);
+        assert_eq!(level(&hub, "thread-u", &owner, of("u")).expect("sent").access(), Access::Allow);
+        assert_eq!(level(&hub, "thread-x", &owner, of("x")).expect("sent").access(), Access::Ask);
         // The user's thread, handling an app's message: what it asks carries that message's level.
-        hub.ceilings.hold("thread-u", Hold::message(codync_network::Access::Auto));
-        assert_eq!(level(&hub, "thread-u", &owner, of("u")).expect("sent").access(), codync_network::Access::Auto);
+        hub.ceilings.hold("thread-u", Hold::message(Access::Auto));
+        assert_eq!(level(&hub, "thread-u", &owner, of("u")).expect("sent").access(), Access::Auto);
         // This computer's own row holds the chat's turn on its threads' questions, not on an app's.
         let row = |id: &str| level(&hub, &format!("thread-{id}"), &owner, of(id));
         hub.ceilings.hold("thread-u", Hold::FREE);
         access::set_local(&hub.store, Level::Ask).expect("saved");
-        assert_eq!(row("u").expect("sent"), Hold::FREE.with_row(codync_network::Access::Ask));
+        assert_eq!(row("u").expect("sent"), Hold::FREE.with_row(Access::Ask));
         access::set_local(&hub.store, Level::Deny).expect("saved");
         let refused = row("u").expect_err("closed");
         assert_eq!(refused.downcast_ref::<Refused>().map(|r| r.category), Some("local_rule"));
-        assert_eq!(row("x").expect("sent").access(), codync_network::Access::Ask);
+        assert_eq!(row("x").expect("sent").access(), Access::Ask);
         // An app disconnected while its thread works asks nothing more.
         clients::let_in(&hub.store, &[], &[]);
         let refused = level(&hub, "thread-x", &owner, of("x")).expect_err("no longer let in");

@@ -133,6 +133,11 @@ impl Hold {
         crate::access::stricter(self.own, self.carried)
     }
 
+    /// What holds the turn another bot's answer held to `self` is read in: its level as a message's, and the row.
+    pub fn of_answer(self) -> Self {
+        Self::message(self.without_row()).with_row(self.row)
+    }
+
     /// Whether `self` is already at least as strict as `other` in every part: then a message requiring `other` may
     /// join a turn running under `self` without widening its permissions. A row holds the turn alone, so whatever
     /// holds it as strictly covers one.

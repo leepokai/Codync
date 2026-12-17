@@ -137,7 +137,7 @@ pub fn closed(hub: &Hub, thread: &str, request: &str) {
 /// by `hold`. False when the thread can't take it and its bot's chat should.
 pub fn answer(hub: &Arc<Hub>, asker: &Asker, request: &str, text: &str, hops: u8, hold: Hold) -> bool {
     let (bot, id) = (asker.bot_id.as_str(), asker.task_id.as_str());
-    let hold = Hold::message(hold.without_row()).with_row(hold.row);
+    let hold = hold.of_answer();
     let task = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == id);
     let thread = task.as_ref().and_then(|t| t.thread.clone());
     let words = Words { text, now: true, passed: Passed::Replied, ended: Ended::Reopen, hold };
@@ -193,6 +193,7 @@ mod tests {
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::chat::work::phase::{self, Await, Phase};
     use crate::store::{EntryKind, Lane};
+    use codync_network::Access;
 
     /// `b1`'s box: a routine's run at `status` on `thread-r`, and the bot's own task on `thread-1`.
     fn boxed(status: &str) -> Arc<Hub> {
@@ -334,7 +335,7 @@ mod tests {
         hub.ceilings.note_modes(&thread, None);
         sent(&hub, "thread-1", "q1");
         let users = Asker { to_chat: false, ..asker("a") };
-        assert!(answer(&hub, &users, "q1", "Rev replied: secret", 1, Hold::message(codync_network::Access::Ask)));
+        assert!(answer(&hub, &users, "q1", "Rev replied: secret", 1, Hold::message(Access::Ask)));
         assert!(!waits(&hub, "thread-1"));
         let heard = hub.store.history("thread-1", i64::MAX, 5).expect("read");
         let texts: Vec<&str> = heard.iter().filter_map(|e| e.data["text"].as_str()).collect();
@@ -355,7 +356,7 @@ mod tests {
         .expect("saved");
         let relayed = || tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "a").expect("the task").relayed;
         assert!(
-            !answer(&hub, &asker("a"), "q1", "Rev replied: held", 1, Hold::message(codync_network::Access::Ask)),
+            !answer(&hub, &asker("a"), "q1", "Rev replied: held", 1, Hold::message(Access::Ask)),
             "the chat takes it"
         );
         assert_eq!(relayed(), Vec::<String>::new());
@@ -372,7 +373,7 @@ mod tests {
             now: false,
             passed: Passed::Told,
             ended: Ended::Refuse,
-            hold: Hold::message(codync_network::Access::Ask),
+            hold: Hold::message(Access::Ask),
         };
         tell::tell_closing(&hub, "b1", "a", &words, || {}).expect("told");
         let docs = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "a").expect("the task");

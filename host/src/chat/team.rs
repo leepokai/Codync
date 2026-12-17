@@ -726,7 +726,7 @@ fn request_level(
     target: &BotConfig,
     by: Option<&StartedBy>,
 ) -> Result<Hold> {
-    let row = if by.is_none() { access::local_level(&hub.store) } else { access::Level::Allow };
+    let row = msg_level::own_row(hub, &[by]);
     if !row.sends() {
         bail!(
             "the user closed messages between this computer's bots and threads (Network, Who may do what here): nothing \

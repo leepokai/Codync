@@ -40,9 +40,20 @@ pub fn stamp_hold(data: &mut Value, hold: Hold) {
         stamp(data, hold.carried);
         data[CARRIED] = true.into();
     }
-    if hold.row.is_ceiling() {
-        data[ROW] = Level::of(hold.row).word().into();
+    stamp_row(data, hold.row);
+}
+
+/// Keeps what this computer's own row holds the message `data` to on it.
+pub fn stamp_row(data: &mut Value, row: Access) {
+    if row.is_ceiling() {
+        data[ROW] = Level::of(row).word().into();
     }
+}
+
+/// This computer's own row (`access::local_level`) for a message between `parties`: Allow where an app started one of
+/// them, which goes by the apps' rows instead.
+pub fn own_row(hub: &Hub, parties: &[Option<&StartedBy>]) -> Level {
+    if parties.iter().all(Option::is_none) { access::local_level(&hub.store) } else { Level::Allow }
 }
 
 /// What this computer's own row held the message `data` to; a word this host doesn't know is Ask.

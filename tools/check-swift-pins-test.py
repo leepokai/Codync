@@ -47,6 +47,29 @@ assert [(p.url, p.requirement, p.line) for p in yml] == [
     ("https://github.com/a/minor", "upToNextMinor 1.2.0", 20),
 ], yml
 
+# Trailing YAML comments, on the heading or a value, are dropped; github: shorthand is a GitHub URL; local
+# packages are listed by path.
+COMMENTED = """packages: # Swift dependencies
+  WebRTC: # Codync Screen
+    url: https://github.com/stasel/WebRTC # the Mac
+    exactVersion: 153.0.0 # held for Codync Screen
+  Short:
+    github: a/short
+    from: 1.0.0
+  CodyncKit:
+    path: ios/Kit
+"""
+remote, local_paths = pins.project_packages(COMMENTED)
+assert [(p.url, p.requirement) for p in remote] == [
+    ("https://github.com/stasel/WebRTC", "exact 153.0.0"), ("https://github.com/a/short", "from 1.0.0"),
+], remote
+assert local_paths == ["ios/Kit"], local_paths
+try:
+    pins.project_pins("packages:\n  A:\n    exactVersion: 1.0.0\n")
+    raise AssertionError("a package with no url, github or path should stop the check")
+except SystemExit as stop:
+    assert "no url, github or path" in str(stop)
+
 # A block it can't read stops it rather than being misread.
 try:
     pins.project_pins("packages:\n  - url: x\n")
@@ -95,6 +118,18 @@ assert pins.mismatches(yml, {webrtc: "153.0.0"}) == []
 stale = pins.mismatches(yml, {webrtc: "152.0.0"})
 assert len(stale) == 1 and "resolves" in stale[0][1] and "152.0.0" in stale[0][1]
 
+# Every package the Xcode project resolves (apps/project.yml's and its local packages') needs an entry, and the file
+# must exist; other Package.swift files (a separate SwiftPM build) don't.
+used = {"apps/project.yml", "Kit/Package.swift"}
+everything = {pins.normalize(p.url): p.requirement.split(" ", 1)[1] for p in yml + swift}
+assert pins.mismatches(yml + swift, everything, used) == []
+missing = pins.mismatches(yml + swift, {k: v for k, v in everything.items() if k != webrtc}, used)
+assert len(missing) == 1 and "no entry for https://github.com/stasel/WebRTC" in missing[0][1], missing
+assert pins.mismatches(swift, {}, {"apps/project.yml"}) == []
+gone = pins.mismatches(yml + swift, None, used)
+assert len(gone) == 1 and "is missing" in gone[0][1], gone
+assert pins.mismatches(swift, None, {"apps/project.yml"}) == []
+
 NOW = datetime.datetime(2026, 12, 17, 15, 0, tzinfo=datetime.UTC)
 
 
@@ -141,5 +176,6 @@ assert "by hand" in pins.updates([other], fetch=None, now=NOW)[0][1]
 
 # The repository's own pins agree (what CI and the pre-commit hook run).
 assert quiet(lambda: pins.main(["--offline"])) == 0
+assert quiet(lambda: pins.main(["--offline", "--staged"])) == 0
 
 print("check-swift-pins: ok")

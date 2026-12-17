@@ -98,9 +98,11 @@ WebRTC for Codync Screen on the Mac) get no pull requests. `tools/check-swift-pi
 
 - **Agreement (fails)**: a package URL pinned in more than one place, `apps/project.yml` and every tracked
   `Package.swift` (WebRTC is in `apps/ios/Kit/Package.swift` too), must have the same requirement everywhere, and the
-  tracked `Package.resolved` of `apps/Codync.xcodeproj` must hold each exact pin's version. `.git`, case and a trailing
-  slash in the URL don't count. It runs offline in the pre-commit hook when a commit changes `apps/project.yml`, a
-  `Package.swift` or a `Package.resolved`, and in CI's *Repository lint* on every pull request and push to `dev`, so a
+  tracked `Package.resolved` of `apps/Codync.xcodeproj` must exist and hold every package the project resolves
+  (`apps/project.yml`'s and those of its local packages, `apps/ios/Kit`), at each exact pin's version. `.git`, case and
+  a trailing slash in the URL don't count; a trailing `# comment` in `apps/project.yml` is ignored, and a block it
+  can't read stops it with a message. It runs offline on the staged copies in the pre-commit hook when a commit
+  changes `apps/project.yml`, a `Package.swift` or a `Package.resolved`, and in CI's *Repository lint* on every pull request and push to `dev`, so a
   Dependabot bump of `apps/ios/Kit` that leaves `apps/project.yml` behind fails until both move.
 - **Newer releases (warns)**: for each remote package in `apps/project.yml`, the highest GitHub release that is no
   draft, no prerelease and no suffixed tag (`-beta`), compared as numbers (WebRTC's `159.0.0`), once it is 7 days old

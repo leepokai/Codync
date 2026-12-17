@@ -5,6 +5,7 @@ import com.codync.android.core.HostClient
 import com.codync.android.core.HostError
 import com.codync.android.core.LinkState
 import com.codync.android.core.PendingSend
+import com.codync.android.core.ReplyQuote
 import com.codync.android.core.SendStatus
 import com.codync.android.core.ThreadSendOutcome
 import com.codync.android.core.WorkTask
@@ -33,7 +34,8 @@ data class ThreadDraftTarget(val computerId: String, val hostId: String, val bot
 // Only the original entry survives a relaunch; a new stream must confirm its delivery again.
 @Serializable
 data class ThreadDraftRecall(val target: ThreadDraftTarget, val entryId: String, val seq: Long,
-    @Transient internal val recalledOn: ThreadRetrySync? = null, @Transient internal val checkedOn: ThreadRetrySync? = null)
+    @Transient internal val recalledOn: ThreadRetrySync? = null, @Transient internal val checkedOn: ThreadRetrySync? = null,
+    val replyTo: ReplyQuote? = null)
 
 data class ThreadDraftNotice(val key: String, val message: String)
 

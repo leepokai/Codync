@@ -7,6 +7,7 @@ import com.codync.android.core.PendingSend
 import com.codync.android.core.SendStatus
 import com.codync.android.core.threadDraftKey
 import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -15,6 +16,16 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 internal fun threadAttemptKey(nonce: String) = "/recalled-thread-send/$nonce"
+
+private fun parkedRecallKey(nonce: String) = "/parked-thread-recall/$nonce"
+
+private val ComposerDraft.parkedThreadRecall: ThreadDraftRecall?
+    get() = threadRecalls.singleOrNull()?.takeIf { botId == parkedRecallKey(nonce) && threadSendAt == null }
+
+internal fun Recalled.asParkedThreadRecall(original: ThreadDraftRecall): ComposerDraft {
+    val nonce = UUID.randomUUID().toString()
+    return ComposerDraft(parkedRecallKey(nonce), text, files, nonce, pasted, listOf(original.copy(replyTo = reply)))
+}
 
 internal val ThreadDraftTarget.draftKey get() = threadDraftKey(botId, taskId)
 
@@ -48,7 +59,7 @@ internal fun AppState.restoringUnsentThreadRetry(taskId: String, fresh: PendingS
 
 internal fun AppState.deletingBotThreadAttempts(computerId: String, hostId: String, botId: String): AppState =
     drafts.values.fold(this) { state, draft ->
-        val target = draft.threadSendTarget
+        val target = draft.threadSendTarget ?: draft.parkedThreadRecall?.target
         if (target?.computerId != computerId || target.hostId != hostId || target.botId != botId) return@fold state
         val next = state.withoutThreadSend(target.taskId, draft.nonce)
         next.copy(drafts = next.drafts - draft.botId)
@@ -83,7 +94,7 @@ internal fun AppState.movedThreadEditScope(botId: String, taskId: String, thread
 internal fun AppState.movedThreadEdits(scope: MovedThreadEditScope): List<ComposerDraft> {
     val replacement = scope.replacement
     if (movedThreadEditScope(replacement.botId, replacement.taskId, replacement.threadId) != scope) return emptyList()
-    return threadSends[replacement.taskId].orEmpty().mapNotNull { send ->
+    val failed = threadSends[replacement.taskId].orEmpty().mapNotNull { send ->
         if (send.status != SendStatus.Failed || send.botId != replacement.botId || threadEdits[send.nonce]?.action in busy) return@mapNotNull null
         val draft = threadAttempt(send.nonce) ?: return@mapNotNull null
         val original = draft.threadSendTarget ?: return@mapNotNull null
@@ -92,10 +103,18 @@ internal fun AppState.movedThreadEdits(scope: MovedThreadEditScope): List<Compos
                 original == replacement.copy(threadId = original.threadId)
         }
     }
+    val parked = drafts.values.filter { draft ->
+        val original = draft.parkedThreadRecall?.target ?: return@filter false
+        original.threadId.isNotBlank() && original == replacement.copy(threadId = original.threadId)
+    }
+    return failed + parked
 }
 
-internal fun AppState.discardingMovedThreadEdit(scope: MovedThreadEditScope, nonce: String): AppState =
-    if (movedThreadEdits(scope).any { it.nonce == nonce }) withoutThreadSend(scope.replacement.taskId, nonce) else this
+internal fun AppState.discardingMovedThreadEdit(scope: MovedThreadEditScope, nonce: String): AppState {
+    val draft = movedThreadEdits(scope).firstOrNull { it.nonce == nonce } ?: return this
+    return if (draft.parkedThreadRecall != null) copy(drafts = drafts - draft.botId)
+    else withoutThreadSend(scope.replacement.taskId, nonce)
+}
 
 internal fun AppStore.discardMovedThreadEdit(scope: MovedThreadEditScope, nonce: String) {
     val link = acceptedThreadDraftLink() ?: return
@@ -128,7 +147,7 @@ internal suspend fun AppStore.shareMovedThreadEditFile(
             check(AttachmentFiles.inOutgoing(local.directory, source.path) && source.isFile && source.length() == file.size)
             check(source.copyTo(destination).length() == file.size)
         } else {
-            val original = requireNotNull(draft.threadSendTarget)
+            val original = requireNotNull(draft.threadSendTarget ?: draft.parkedThreadRecall?.target)
             val files = HostFiles { method, body, timeout ->
                 withContext(Dispatchers.Main.immediate) {
                     link.write(method, timeout) { requireCurrent(); body }

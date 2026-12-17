@@ -315,10 +315,14 @@ function ChatSplitView() {
     setPage('threads')
   }
   /** Task `taskId` of the bot `ref` names, on the Threads page. */
-  const openTask = useCallback((ref: BotRef, taskId: string) => {
-    setPicked({ ref, taskId })
-    setPage('threads')
-  }, [])
+  const openTask = useCallback(async (ref: BotRef, taskId: string) => {
+    const found = await app.store(ref.computerId)?.findThread(ref.botId, taskId) ?? false
+    if (found) {
+      setPicked({ ref, taskId })
+      setPage('threads')
+    }
+    return found
+  }, [app])
   /** A bot's chat, on the Bots page. */
   const openBot = (ref: BotRef) => {
     app.select(ref)

@@ -93,8 +93,11 @@ public extension Bot {
 }
 
 public extension Entry {
-    /// What a thread was told (its task, or what came later): the host wrote it, the user didn't type it.
-    var isToldToThread: Bool { kind == "user" && data.from == "host" }
+    /// What a thread was told (its task, another thread's words, an outside app's): the user didn't type it.
+    var isToldToThread: Bool { kind == "user" && (data.from == "host" || data.mcp != nil) }
+
+    /// Told by another thread, an outside app or the chat, rather than by the host itself.
+    internal var isPassedOn: Bool { data.fromThread != nil || data.mcp != nil || data.relay == true }
 
     /// The id of a message shown before the computer has it, by the nonce it was sent with.
     static func localId(_ nonce: String) -> String { "local-\(nonce)" }
@@ -126,8 +129,9 @@ public extension Array where Element == Entry {
     /// A message the user took back is in neither part.
     var threadTranscript: ThreadTranscript {
         let shown = filter { $0.data.removed != true }
-        // Another thread's message is never what it was told first, even where the transcript starts with one.
-        let told = shown.first { $0.isToldToThread && $0.data.fromThread == nil }
+        // Another thread's message, an outside app's or the chat's answer is never what it was told first, even where
+        // the transcript starts with one.
+        let told = shown.first { $0.isToldToThread && !$0.isPassedOn }
         return ThreadTranscript(told: told, rest: shown.filter { $0.id != told?.id }.cardsLast)
     }
 

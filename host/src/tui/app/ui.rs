@@ -600,6 +600,11 @@ pub enum Click {
     Steps,
     /// A conversation of two bots, by its id.
     Conversation(String),
+    /// The thread whose question the chat's row tells of, by its bot and its task's id.
+    ThreadAsk {
+        bot: String,
+        task: String,
+    },
     /// The port in the chat's header: opens the bot's dev servers.
     DevServers,
     /// A section's label (its name): folds or unfolds it, like `z`.

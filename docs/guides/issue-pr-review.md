@@ -11,6 +11,9 @@ with the [security and prompt-injection check](security-check.md); what comes ne
 - **The exception**: when the maintainer names a pull request they want merged itself, `mergePr` opens the
   [full path](#merging-a-pull-request-itself) for that one. It is off by default, and no other argument turns it on.
 
+Dependabot's pull requests are not outside ones: they go through after-code-change as our own
+([dependency updates](dependency-updates.md#processing-a-dependabot-pull-request)), never this workflow.
+
 Release pull requests into `main` go through the `release-pr` workflow
 ([GitHub releases](development.md#github-releases)). In Claude Code, run the `review-issue-pr` workflow
 (`.claude/workflows/review-issue-pr.js`) from the main checkout:
@@ -56,7 +59,8 @@ ends in `startup_failure`, with the reason only on the run's web page. The repos
 added to the policy's paths, and a new trigger of those three to its events. That is why the outside-files check
 below is a job of `pr-validation.yml`, not a workflow of its own.
 
-An outside PR (its author isn't `leepokai`) also gets the *PR validation* `outside-files` job: it fails when the PR
+An outside PR (its author isn't `leepokai`; Dependabot's is checked only for files that steer agents,
+[dependency updates](dependency-updates.md#security)) also gets the *PR validation* `outside-files` job: it fails when the PR
 changes dependencies, lockfiles, build scripts and settings, CI, hooks or agent instructions, and asks the author to
 open an issue instead ([build and dependency changes from outside](security-check.md#build-and-dependency-changes-from-outside)).
 The review doesn't argue it away or push such a file onto their branch: a needed change of that kind is the

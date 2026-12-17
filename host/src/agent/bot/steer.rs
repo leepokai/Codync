@@ -70,6 +70,9 @@ impl Actor {
                 analytics::message_steered(&self.hub, &self.cfg.backend, Steer::Held);
                 return;
             }
+            if own {
+                self.hub.ceilings.joined(&self.cfg.id, msg_hold);
+            }
         }
         if own && self.hand_to_agent(entry_id.clone(), &text) {
             return;

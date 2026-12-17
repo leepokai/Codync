@@ -73,7 +73,7 @@ pub fn hold<'a>(by: Option<&StartedBy>, entries: impl IntoIterator<Item = &'a Va
 
 /// Combines a thread's own ceiling (`work::ceiling_of`) with the hold from the entries its turn handles.
 pub fn for_thread(own_ceiling: Access, entries_hold: Hold) -> Hold {
-    Hold::thread(access::stricter(own_ceiling, entries_hold.own), entries_hold.carried)
+    entries_hold.under(own_ceiling)
 }
 
 /// The level `by` (none: this computer, Allow) holds on `owner` right now: `by.level` narrowed by any live access
@@ -179,7 +179,12 @@ mod tests {
         // This computer's thread: an app's words are carried, whoever wrote them.
         assert_eq!(hold(None, [&own]).carried, Access::Ask);
         assert_eq!(hold(None, [&user]), Hold::FREE);
-        assert_eq!(for_thread(Access::Auto, Hold::message(Access::Ask)), Hold::thread(Access::Auto, Access::Ask));
+        assert_eq!(
+            for_thread(Access::Auto, Hold::message(Access::Ask)),
+            Hold::message(Access::Ask).under(Access::Auto)
+        );
+        // Its own ceiling alone (Ask for want of a sandbox) isn't the level of any words.
+        assert_eq!(for_thread(Access::Ask, Hold::thread(Access::Auto, Access::Allow)).said, Access::Auto);
     }
 
     #[test]

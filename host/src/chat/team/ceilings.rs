@@ -53,6 +53,10 @@ pub struct Hold {
     /// Who the bot is: an outside app's thread at its level (with the app's own words in it), or a conversation or
     /// another computer's rule.
     pub own: Access,
+    /// The level of its own app's words the turn handles, below the thread's when the app held them lower
+    /// (`accessLimit`). Apart from `own`, which is also Ask where Auto has no sandbox to run in: that is about this
+    /// thread's agent, not about what the words may ask of another.
+    pub said: Access,
     /// The levels of other parties' messages the turn handles (docs/plans/trust-domains.md): what it sends on carries
     /// it, so a message never reaches further than its sender could.
     pub carried: Access,
@@ -62,11 +66,12 @@ pub struct Hold {
 }
 
 impl Hold {
-    pub const FREE: Self = Self { own: Access::Allow, carried: Access::Allow, conversation: false };
+    pub const FREE: Self =
+        Self { own: Access::Allow, said: Access::Allow, carried: Access::Allow, conversation: false };
 
     /// Held all through to `access` by a conversation or network rule: what it sends on carries it too.
     pub const fn all(access: Access) -> Self {
-        Self { own: access, carried: access, conversation: matches!(access, Access::Ask | Access::Auto) }
+        Self { own: access, said: access, carried: access, conversation: matches!(access, Access::Ask | Access::Auto) }
     }
 
     /// Clamps `Access::Deny` to `Access::Ask` so a message/thread hold never fails open as unheld.
@@ -79,12 +84,18 @@ impl Hold {
 
     /// Held by a message, report or question carried into a turn: messaging tools stay open and carry `access` on.
     pub const fn message(access: Access) -> Self {
-        Self { own: Access::Allow, carried: Self::clamp_ceiling(access), conversation: false }
+        Self { own: Access::Allow, said: Access::Allow, carried: Self::clamp_ceiling(access), conversation: false }
     }
 
-    /// Held in a thread by its own level (`own`) and the messages it handles (`carried`).
-    pub const fn thread(own: Access, carried: Access) -> Self {
-        Self { own: Self::clamp_ceiling(own), carried: Self::clamp_ceiling(carried), conversation: false }
+    /// Held in a thread by its own app's words (`said`) and the others' messages it handles (`carried`).
+    pub const fn thread(said: Access, carried: Access) -> Self {
+        let said = Self::clamp_ceiling(said);
+        Self { own: said, said, carried: Self::clamp_ceiling(carried), conversation: false }
+    }
+
+    /// Held by the thread's own level `own` too.
+    pub fn under(self, own: Access) -> Self {
+        Self { own: crate::access::stricter(self.own, Self::clamp_ceiling(own)), ..self }
     }
 
     pub fn access(self) -> Access {
@@ -173,6 +184,20 @@ impl Ceilings {
     /// The level what `bot`'s turn sends on carries: its messages' (`Allow` for none).
     pub fn carried(&self, bot: &str) -> Access {
         self.held(bot).carried
+    }
+
+    /// The level what `bot`'s turn tells another party goes at, beside what the rules give its app there: the
+    /// strictest of the words it handles, its own app's included.
+    pub fn passes_on(&self, bot: &str) -> Access {
+        let held = self.held(bot);
+        crate::access::stricter(held.said, held.carried)
+    }
+
+    /// The message that holds a turn to `hold` joins `bot`'s running one, which covers it.
+    pub fn joined(&self, bot: &str, hold: Hold) {
+        if let Some(held) = self.holds.locked().get_mut(bot) {
+            held.said = crate::access::stricter(held.said, hold.said);
+        }
     }
 
     /// Whether `bot` works under a ceiling.

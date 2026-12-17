@@ -167,18 +167,18 @@ pub async fn kill(socket: &Path) -> Left {
         while lines.next_line().await?.is_some() {}
         anyhow::Ok(())
     };
-    let grace = match tokio::time::timeout(stop_grace(), stopped).await {
-        Ok(Ok(())) => stop_grace(),
+    // A shim that took no app may still be stopping the agent.
+    let mut grace = stop_grace();
+    match tokio::time::timeout(grace, stopped).await {
+        Ok(Ok(())) => {}
         Ok(Err(_)) => {
             let _ = std::fs::remove_file(socket);
-            // It may still be stopping the agent: it takes no new app then.
-            stop_grace()
         }
         Err(_) => {
             tracing::warn!(socket = %socket.display(), "an agent's shim didn't stop in time");
-            Duration::ZERO
+            grace = Duration::ZERO;
         }
-    };
+    }
     record::end(&record::path(socket), grace).await
 }
 

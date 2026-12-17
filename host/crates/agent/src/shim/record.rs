@@ -48,9 +48,11 @@ impl Noted {
     /// A line `note` wrote; `None` for one cut short.
     fn parse(line: &str) -> Option<Self> {
         let mut fields = line.split(' ');
-        let role = [Role::Shim, Role::Agent].into_iter().find(|role| fields.clone().next() == Some(role.name()))?;
-        let pid = fields.nth(1)?.parse().ok()?;
-        Some(Self { role, pid, start: fields.next().filter(|start| !start.is_empty())?.to_owned() })
+        let name = fields.next()?;
+        let role = [Role::Shim, Role::Agent].into_iter().find(|role| role.name() == name)?;
+        let pid = fields.next()?.parse().ok()?;
+        let start = fields.next().filter(|start| !start.is_empty())?.to_owned();
+        Some(Self { role, pid, start })
     }
 
     fn runs(&self) -> bool {

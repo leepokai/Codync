@@ -150,7 +150,9 @@ impl Process {
             record: None,
         };
         #[cfg(unix)]
-        owned.child.id().into_iter().for_each(record::note_own);
+        if let Some(pid) = owned.child.id() {
+            record::note_own(pid);
+        }
         #[cfg(windows)]
         super::process_windows::resume(&owned.child)?;
         Ok(owned)
@@ -160,7 +162,9 @@ impl Process {
     /// sessions of their own.
     #[cfg(unix)]
     pub(crate) fn keep_record(&mut self, record: std::path::PathBuf) {
-        self.child.id().into_iter().for_each(|pid| record::note(&record, Role::Agent, pid));
+        if let Some(pid) = self.child.id() {
+            record::note(&record, Role::Agent, pid);
+        }
         self.record = Some(record);
     }
 
@@ -170,8 +174,9 @@ impl Process {
         let Some((record, leader)) = self.record.as_ref().zip(self.child.id()) else { return };
         match sessions_under(leader).await {
             Ok(sessions) => {
-                let leaders = sessions.into_iter().filter_map(|sid| u32::try_from(sid).ok());
-                leaders.for_each(|pid| record::note(record, Role::Agent, pid));
+                for pid in sessions.into_iter().filter_map(|sid| u32::try_from(sid).ok()) {
+                    record::note(record, Role::Agent, pid);
+                }
             }
             Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't list what an agent's adapter runs"),
         }

@@ -5,7 +5,8 @@ folder and signs in in a terminal, which is all a stand-in needs to be:
 
 - `devin auth login` waits for Enter, then writes the login file of the login profile it was started on. It writes
   nothing on the computer's own login.
-- `devin acp` answers each message with the login it runs on."""
+- `devin acp` answers each message with the login it runs on. A login profile with a `many-models` file beside its
+  login file lists as many models as the file says, as the real one lists over a thousand."""
 
 import json
 import time
@@ -17,6 +18,8 @@ PROFILE = os.environ.get("CODYNC_AGENT_ACCOUNT")
 # The login file of that login profile. None on the computer's own login, whose files the stand-in never reads or
 # writes: a real Devin's login there must not count.
 LOGIN = os.path.join(os.environ["XDG_DATA_HOME"], "devin", "credentials.toml") if PROFILE else None
+# A number of models to list, written there by a spec.
+MANY_MODELS = os.path.join(os.path.dirname(LOGIN), "many-models") if LOGIN else None
 
 
 def sign_in():
@@ -46,6 +49,21 @@ def ask():
             return
 
 
+def effort(level):
+    return {"id": "effort", "name": "Effort", "category": "thought_level", "type": "select", "currentValue": level,
+            "options": [{"value": "medium", "name": "Medium"}, {"value": "high", "name": "High"}]}
+
+
+def new_session():
+    if not MANY_MODELS or not os.path.isfile(MANY_MODELS):
+        return {"sessionId": "s1"}
+    with open(MANY_MODELS, encoding="utf-8") as f:
+        options = [{"value": f"variant-{i}", "name": f"Variant {i}"} for i in range(int(f.read()))]
+    model = {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "variant-0",
+             "options": options}
+    return {"sessionId": "s1", "configOptions": [model, effort("medium")]}
+
+
 def acp():
     for line in sys.stdin:
         message = json.loads(line)
@@ -55,7 +73,10 @@ def acp():
         if method == "initialize":
             send({"id": rid, "result": {"protocolVersion": 1, "agentCapabilities": {}}})
         elif method == "session/new":
-            send({"id": rid, "result": {"sessionId": "s1"}})
+            send({"id": rid, "result": new_session()})
+        elif method == "session/set_config_option":
+            time.sleep(0.1)  # sleep-ok: a switch is a network call of the agent's own
+            send({"id": rid, "result": {"configOptions": [effort("high")]}})
         elif method == "session/prompt":
             said = " ".join(b.get("text", "") for b in message.get("params", {}).get("prompt", []))
             if "[fail]" in said:

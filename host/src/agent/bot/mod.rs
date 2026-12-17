@@ -61,7 +61,7 @@ pub(crate) use inflight::{forget_running_turn, resumable};
 pub(crate) use launch::{
     Background, launch_commands, resolve_candidate, select_model, start_agent, start_first, system_prompt,
 };
-pub(crate) use modes::{antigravity_cli_usable, mode_request};
+pub(crate) use modes::{antigravity_cli_usable, apply_turbo_flag, ceiling, mode_request, turbo_process_allowed};
 pub(crate) use recall::sweep_loop as recall_sweep_loop;
 pub use recall::{RecallAsk, RecallRefused, RecallVia, Recalled};
 pub use rewind::{Rewound, point as rewind_point};

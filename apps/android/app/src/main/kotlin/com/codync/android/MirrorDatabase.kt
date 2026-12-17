@@ -76,8 +76,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
      * The rows the last snapshot handed out, by id, until one is written again: the next snapshot hands out the same
      * ones, so a refresh (one for every event) doesn't hold each loaded chat twice while it decodes it again.
      */
-    private var decoded: Map<String, Entry> = emptyMap()
-    private val rewritten = mutableSetOf<String>()
+    private var decoded = HashMap<String, Entry>()
 
     /** Per chat, the oldest row the mirror held when this event stream began, set by its hello (iOS `windowFloors`). */
     private var streamFloors: Map<String, Long> = emptyMap()
@@ -119,7 +118,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         return MirrorSnapshot(
             rows(db, "SELECT payload FROM bots WHERE deleted=0") { WireJson.decodeFromString<Bot>(it) }
                 .map { it.copy(customIcon = icons["bot:${it.id}"]) },
-            entries(db, residency).also { rows -> decoded = rows.associateBy { it.id }; rewritten.clear() },
+            entries(db, residency).also { rows -> decoded = rows.associateByTo(HashMap()) { it.id } },
             pending(db, "ORDER BY created"),
             meta(db, "rev")?.toLong() ?: 0,
             meta(db, "usage")?.let { WireJson.parseToJsonElement(it).jsonObject } ?: JsonObject(emptyMap()),
@@ -279,7 +278,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         val revision = db.rawQuery("SELECT rev FROM entries WHERE id=?", arrayOf(entry.id)).use { if (it.moveToFirst()) it.getLong(0) else -1 }
         if (revision > entry.rev) return
         if (live && revision < 0 && streamFloors[entry.botId]?.let { entry.seq < it } == true) return
-        rewritten += entry.id
+        decoded.remove(entry.id)
         check(db.insertWithOnConflict("entries", null, ContentValues().apply {
             put("id", entry.id); put("bot_id", entry.botId)
             put("seq", entry.seq); put("rev", entry.rev); put("payload", WireJson.encodeToString(entry))
@@ -348,9 +347,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
             read(generateSequence {
                 if (!cursor.moveToNext()) return@generateSequence null
                 val id = cursor.getString(0)
-                StoredRow(cursor.getInt(1)) {
-                    decoded[id].takeIf { id !in rewritten } ?: WireJson.decodeFromString<Entry>(cursor.getString(2))
-                }
+                StoredRow(cursor.getInt(1)) { decoded[id] ?: WireJson.decodeFromString<Entry>(cursor.getString(2)) }
             })
         }
 

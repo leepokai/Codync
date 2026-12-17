@@ -16,6 +16,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Bot 換到另一個 agent 或登入後，舊的登入卡片和「需要你」標記會自動消失。
 - 同一個 routine 連續的執行，不論相隔多久（例如一天兩次），都會合併成一行並顯示次數，例如「Routine · Check in (13)」，上方時間是最近一次執行的時間。
 - 很多 Bot 同時處理很長的聊天時，電腦也會繼續回應訊息。
+- 模型非常多的 agent（例如 Devin）現在也能載入模型清單，不會再等到逾時；來不及讀到設定的模型仍然可以選。
 ### en-US
 - Add as many fallbacks as you like, for a bot and for its threads; the limit of 3 is gone.
 - Add the same login again with a model it doesn't use yet; models already in the list can't be picked twice.
@@ -25,6 +26,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - When a bot moves to another agent or login, its old sign-in card and "Needs you" badge go away.
 - A routine's runs in a row now share one counted line however far apart they are (twice a day, say), such as "Routine · Check in (13)", under the time of its latest run.
 - The computer keeps answering when many bots work on long chats at once.
+- Agents with a very long model list, such as Devin, now load it instead of timing out; a model whose settings couldn't be read in time can still be picked.
 
 ## 2.64.0
 ### zh-Hant

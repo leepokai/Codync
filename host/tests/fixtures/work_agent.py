@@ -453,6 +453,12 @@ def thread(text, session):
     notes = ["picked up" if "in a session that can't be picked up" in text else "same session"]
     if any("NEST" in word for word in words):
         notes.append(said(chat_tool("add_task", {"title": "Inner", "brief": "x"}), "Nested: ")[:60])
+    asked = re.search(r"CHATQ:([^;]+);", joined_words)
+    if asked:
+        notes.append(said(chat_tool("ask_chat", {"question": asked.group(1)}), "Chat said: ")[:120])
+    relayed = first(text, "passed_on")
+    if relayed:
+        notes.append("Heard " + relayed.lines()[0])
     if any("ASK" in word for word in words):
         notes.append(ask())
     if any("HOOKS" in word for word in words):
@@ -489,6 +495,9 @@ def chat_answer(text):
     task, question = asked.get("task"), asked.lines()[1]
     if "QUIET" in question:
         return "(pass)"
+    hold(question, "PAUSE")
+    if cancel.is_set():
+        return ""
     answer = "Chat: " + question
     if "DECIDE" in question:
         log("chat_decision.jsonl", chat_tool("request_decision", {"question": "Deploy?", "options": ["Yes", "No"]}))

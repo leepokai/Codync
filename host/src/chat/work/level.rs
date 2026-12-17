@@ -8,6 +8,7 @@ use crate::access::{self, Level, Sender};
 use crate::analytics::{self, Event};
 use crate::chat::team::Hold;
 use crate::chat::team::control::access::Scope;
+use crate::chat::team::control::clients;
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use codync_network::Access;
@@ -35,9 +36,11 @@ pub fn of(data: &Value) -> Access {
     }
 }
 
-/// Whether an outside app wrote the message `data`, or one of its threads sent it.
+/// Whether an outside app wrote the message `data`, or one of its threads sent it. The host's own word that such a
+/// thread ended isn't the app's.
 fn outside(data: &Value) -> bool {
-    data["mcp"].is_object() || data[super::peer::FROM]["app"].is_object()
+    let from = &data[super::peer::FROM];
+    data["mcp"].is_object() || (from["app"].is_object() && from["ended"] != true)
 }
 
 /// Who wrote the message `data`, when an outside party did (`StartedBy::mark` or `peer::deliver`). Returns `None`
@@ -76,10 +79,15 @@ pub fn for_thread(own_ceiling: Access, entries_hold: Hold) -> Hold {
 
 /// The level `by` (none: this computer, Allow) holds on `owner` right now: `by.level` narrowed by any live access
 /// rule matching `by` on `owner`, so lowering or revoking a rule takes effect immediately while an `accessLimit`
-/// kept in `by.level` still holds.
+/// kept in `by.level` still holds. An app that was disconnected, expired or isn't let at `owner` any more: Deny.
 pub fn domain_on_owner(hub: &Hub, owner: &BotConfig, by: Option<&StartedBy>) -> Level {
     let Some(by) = by else { return Level::Allow };
     let Some(who) = by.sender() else { return by.level };
+    if let Sender::App(id) = &who
+        && !clients::reaches(&hub.store, id, &owner.id)
+    {
+        return Level::Deny;
+    }
     let rows = access::rows_for(hub, &who);
     let handle = hub.network.handle_of(&owner.id);
     access::on_bot_in(&rows, &who, owner, handle.as_deref()).min(by.level)
@@ -88,7 +96,7 @@ pub fn domain_on_owner(hub: &Hub, owner: &BotConfig, by: Option<&StartedBy>) -> 
 /// Whether `by`'s outside app has the `allThreads` scope on this host.
 pub fn has_all_threads(hub: &Hub, by: &StartedBy) -> bool {
     let Some(Sender::App(id)) = by.sender() else { return false };
-    crate::chat::team::control::clients::has_scope(&hub.store, &id, Scope::AllThreads)
+    clients::has_scope(&hub.store, &id, Scope::AllThreads)
 }
 
 /// What trust domain `by` belongs to, for `cross_domain_message` analytics.
@@ -149,6 +157,8 @@ mod tests {
         assert_eq!(of(&json!({"text": "hi", "mcp": {"label": "X"}})), Access::Ask);
         assert_eq!(of(&json!({"text": "hi", "fromThread": {"taskId": "t", "app": {"label": "X"}}})), Access::Ask);
         assert_eq!(of(&json!({"text": "hi", "level": "sometimes"})), Access::Ask);
+        let ended = json!({"text": "Ended.", "fromThread": {"taskId": "t", "app": {"label": "X"}, "ended": true}});
+        assert_eq!(of(&ended), Access::Allow, "Codync's word that it ended, not the app's");
         let mut data = json!({"text": "hi"});
         stamp(&mut data, Access::Auto);
         assert_eq!(data["level"], "auto");

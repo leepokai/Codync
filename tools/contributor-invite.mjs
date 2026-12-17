@@ -52,10 +52,10 @@ export function invite(pr, { repo, gh = run('gh'), git = run('git'), dryRun = fa
       if (!user) { count('unknown_account'); continue }
       if (user.login === owner) { count('maintainer'); continue }
       if (user.type !== 'User') { count('bot'); continue }
-      // Credited before in a commit on dev, other than this pull request's own: invited then.
-      const earlier = git(['log', '--format=%H%x00%B%x1e', '--fixed-strings', `--grep=<${id}+`, pull.merge_commit_sha])
-        .split('\x1e').map((entry) => entry.trim().split('\x00'))
-        .some(([sha, body]) => sha && !own.has(sha) && coAuthorIds(body).includes(id))
+      // Credited before in a commit on dev, other than this pull request's own: invited then. NUL (-z) is the one
+      // byte a commit message can't hold.
+      const earlier = git(['log', '-z', '--format=%H%n%B', '--fixed-strings', `--grep=<${id}+`, pull.merge_commit_sha])
+        .split('\0').some((entry) => !own.has(entry.split('\n', 1)[0]) && coAuthorIds(entry).includes(id))
       const invitedBefore = posted.has(message(user.login)) || earlier || Number(gh(['pr', 'list', '--repo', repo, '--author', user.login, '--state', 'merged', '--limit', '1', '--json', 'number', '--jq', 'length'])) > 0
       if (invitedBefore) { count('already_invited'); continue }
       if (!dryRun) gh(['api', `repos/${repo}/issues/${pr}/comments`, '-f', `body=${message(user.login)}`])

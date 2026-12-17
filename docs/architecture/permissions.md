@@ -129,8 +129,8 @@ rather than being blocked by `Ceilings::check_tool`.
 ## Who talks to whom
 
 Under [trust domains](../plans/trust-domains.md) a message carries its source's level, and the turn that handles it is
-held to `min(source level, recipient mode)`. Stage 1 (message levels, `tell_thread`, `thread_send`) is built; Stages 2–4
-(`ask_chat` from user/app threads, `message_bot` from threads, app-to-app access rows) follow.
+held to `min(source level, recipient mode)`. Message levels (`tell_thread`, `thread_send`) and `ask_chat` from
+every thread on the bot's or the user's work are built; `message_bot` from threads and app-to-app access rows follow.
 
 Between threads of one bot (`work::peer`, [details](../features/work.md#who-talks-to-whom)):
 
@@ -142,14 +142,20 @@ Between threads of one bot (`work::peer`, [details](../features/work.md#who-talk
 
 A thread and its bot's chat:
 
-- **`ask_chat`** (a thread asks its chat) is only for a task the chat handed out (`Source::Bot`,
-  `ask_chat::put`, refused `not_handed_out` otherwise), and it is not a host tool allowed under a ceiling. An outside
-  app's thread can't call it at any level: its task isn't the chat's. Those of the chat's own tasks all run at Allow,
-  as the chat does, so the chat never answers a thread below its own level.
+- **`ask_chat`** (a thread asks its chat) works for a task the chat handed out and a thread the user or an outside app
+  started (`ask_chat::may_ask`; a routine's run, a plan thread and a thread without a bot are refused,
+  `not_handed_out`). The question carries the stricter of what the app's rule lets it do with that bot now and what
+  its turn is held to (`ask_chat::level`), and the chat's turn runs at `min` of that and its own mode. An app's rule at
+  Read or Deny, or an app no longer let in there, refuses it (`denied`), and so does a bot whose agent can't be held to it (`cant_hold`).
+- **The chat's answer** (`answer_thread`) goes to any thread's open question, at the level of the chat's turn. An
+  app gets what the chat says in its answer, which may come from the user's private chat with that bot. The chat can
+  tell a thread the user or an app started nothing else (`users`).
 - **Reports**: what an outside app's or the user's thread comes to is reported nowhere: it never becomes a turn of
   the chat (`work::deliver`). A routine's run reports to the routine; the chat's own tasks report to the chat.
-- **The chat acting for a thread**: the chat takes a turn only for its own tasks' reports and questions, which run at
-  its level. Nothing a thread below Allow sends reaches the chat.
+- **The chat acting for a thread**: the chat takes a turn only for its own tasks' reports and for threads' questions;
+  one from a held turn holds the chat's turn to the same level.
+- **What the clients show**: a message whose turn really runs in a more careful mode for it says so (`data.held`:
+  `ask` or `auto`, the level it runs at, `Actor::lowered_to`); none where the recipient was as careful already.
 
 Bots and other bots (`message_bot`, [bot collaboration](../features/bot-collaboration.md#how-a-message-runs)):
 
@@ -174,7 +180,8 @@ Bots and other bots (`message_bot`, [bot collaboration](../features/bot-collabor
 | An app at Allow | `thread_launch` with no mode | Allow, the bot's thread mode | a Bypass bot's thread asks nothing |
 | An app at Allow, `accessLimit: ask` | `thread_launch` | Ask | the limit narrows the call |
 | An app at Auto | `thread_launch` | Auto inside the OS sandbox; Ask where it can't run | its agent changes only its folder |
-| An app's thread at Ask | `ask_chat` to the Bypass bot's chat | refused (`not_handed_out`) until Stage 3 | the chat does nothing for it |
+| An app's thread at Ask | `ask_chat` to the Bypass bot's chat | Ask for that turn; the chat's next one runs free | the chat answers, its every request a card |
+| A thread the user opened | `ask_chat` | the chat answers at its own mode | both run at Allow |
 | An app's thread at Ask | `tell_thread` to the chat's own thread | sent; recipient's turn runs at Ask (`min`) | next turn on that thread runs free again |
 | An app's thread at Ask | `tell_thread` to another app's thread at Ask | sent; the other runs at Ask | same level, both ways |
 | An app's thread at Ask | `edit_memory`, `start_dev_server` | refused (ceiling) | it says in its last message what it would do |

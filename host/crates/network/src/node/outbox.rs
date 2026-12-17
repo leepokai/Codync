@@ -8,6 +8,7 @@ use iroh::EndpointId;
 use std::collections::HashSet;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant, SystemTime};
+use tokio::task::JoinHandle;
 
 /// A letter for a computer that is away waits this long, then goes.
 const KEEP_FOR: Duration = Duration::from_hours(24);
@@ -85,30 +86,35 @@ impl Inner {
 ///
 /// Waking from sleep lets the kept connections go (the other computers gave them up meanwhile,
 /// and a letter would wait on one until it timed out) and asks at every look for a while, since
-/// the network takes a few seconds to come back.
-pub(super) async fn retry_loop(inner: Weak<Inner>) {
+/// the network takes a few seconds to come back. The asking runs beside the looks, so a sleep
+/// while it waits on a computer that is away is noticed too. `clock` is the wall clock.
+pub(super) async fn retry_loop(inner: Weak<Inner>, clock: impl Fn() -> SystemTime) {
     let mut synced = Instant::now();
     let mut tried = Instant::now();
+    let mut trying: Option<JoinHandle<()>> = None;
     let mut woke: Option<Instant> = None;
     loop {
-        // Read again at every look, so a slow pass isn't a sleep.
-        let looked = SystemTime::now();
+        let looked = clock();
         tokio::time::sleep(LOOK_EVERY).await;
         let Some(inner) = inner.upgrade() else { return };
-        if slept(looked, SystemTime::now()) {
+        if slept(looked, clock()) {
             tracing::info!("the computer woke up: connecting to the others again");
             inner.let_go();
             woke = Some(Instant::now());
+            // What it asked before the sleep runs out by itself; it asks anew now.
+            trying = None;
         }
-        if tried.elapsed() < RETRY_EVERY && woke.is_none_or(|at| at.elapsed() >= RETRY_EVERY) {
+        if trying.as_ref().is_some_and(|asking| !asking.is_finished())
+            || tried.elapsed() < RETRY_EVERY && woke.is_none_or(|at| at.elapsed() >= RETRY_EVERY)
+        {
             continue;
         }
         if synced.elapsed() >= RESYNC_EVERY {
             synced = Instant::now();
             inner.clone().hello_all();
         }
-        inner.retry().await;
         tried = Instant::now();
+        trying = Some(tokio::spawn(async move { inner.retry().await }));
     }
 }
 
@@ -119,7 +125,12 @@ fn slept(before: SystemTime, now: SystemTime) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Node;
+    use super::super::testing::until;
     use super::*;
+    use crate::types::Connector;
+    use crate::wire;
+    use std::sync::atomic::{AtomicU64, Ordering};
 
     #[test]
     fn a_look_that_comes_much_later_than_planned_means_the_computer_slept() {
@@ -127,5 +138,41 @@ mod tests {
         assert!(!slept(before, before + LOOK_EVERY + Duration::from_secs(2)), "a look a little late");
         assert!(slept(before, before + Duration::from_hours(8)));
         assert!(!slept(before, before - Duration::from_hours(1)), "the clock was set back");
+    }
+
+    #[tokio::test]
+    async fn a_sleep_while_it_still_asks_a_computer_that_is_away_is_noticed() {
+        let root = std::env::temp_dir().join(format!("codync-network-nap-{}", wire::random_hex(8)));
+        let (desk, _) = Node::start(&root.join("desk"), &Connector::Private).await.expect("desk starts");
+        desk.create("desk").expect("a network");
+        let (away, _) = Node::start(&root.join("away"), &Connector::Private).await.expect("away starts");
+        away.join(&desk.invite().expect("an invite"), "away").await.expect("joined");
+        let (laptop, _) = Node::start(&root.join("laptop"), &Connector::Private).await.expect("laptop starts");
+        laptop.join(&desk.invite().expect("an invite"), "laptop").await.expect("joined");
+        laptop.peers().await.expect("the laptop knows both");
+        assert!(laptop.inner.others().contains(&away.id()));
+        away.shutdown().await;
+        laptop.inner.let_go();
+
+        let naps = Arc::new(AtomicU64::new(0));
+        let clock = {
+            let naps = naps.clone();
+            move || SystemTime::now() + Duration::from_hours(naps.load(Ordering::Relaxed))
+        };
+        let looks = tokio::spawn(retry_loop(Arc::downgrade(&laptop.inner), clock));
+        let connection = || laptop.inner.open(desk.id()).map(|conn| conn.stable_id());
+        tokio::task::yield_now().await;
+        naps.store(1, Ordering::Relaxed);
+        until("a connection after the first sleep", || connection().is_some()).await;
+        let before = connection();
+
+        // It still waits for the computer that is away.
+        naps.store(2, Ordering::Relaxed);
+        until("a new connection after the second", || connection().is_some_and(|id| Some(id) != before)).await;
+
+        looks.abort();
+        desk.shutdown().await;
+        laptop.shutdown().await;
+        let _ = std::fs::remove_dir_all(root);
     }
 }

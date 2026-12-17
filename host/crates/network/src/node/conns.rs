@@ -78,7 +78,7 @@ impl Inner {
         self.others().into_iter().filter(|id| self.open(*id).is_none()).collect()
     }
 
-    fn open(&self, id: EndpointId) -> Option<Connection> {
+    pub(super) fn open(&self, id: EndpointId) -> Option<Connection> {
         locked(&self.conns).get(&id).filter(|c| c.close_reason().is_none()).cloned()
     }
 

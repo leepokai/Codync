@@ -379,6 +379,11 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
 - **Account invariants**: `cloud:` rows apply only while this computer is in the Codync account
   (`assistantsAvailable`); `setAccessRules` refuses one above `deny` otherwise, and a state pull with no owner
   removes every cloud row above `deny` (`access::reset_cloud`), so the next account is asked again.
+- **App to app** (`app:X → app:Y`, a row with `toKind: "app"`): no row by default, and a row only lowers the sender's
+  own level, in that direction. `deny` or `read` closes it altogether, answers to what Y asked X included; a message the
+  other way still goes, and its sender hears at once that no answer can come back. The app group's `targets` are the
+  apps a rule can name; a host that sends none can't take such a rule, so the clients don't offer one. The desktop and
+  the terminal UI add and change them; phones show them.
 - **API**: `networkView` carries `accessRules`, groups in order (`cloud`, `session`, `app`, then one `computer`
   group per network with its `network`, `name` and `defaultAccess`), each with the `levels` a new row can take and
   its `rows`, each row with its own `levels`, `label` (`chatgpt@cloud`, an app's name) and `toLabel` (a bot's

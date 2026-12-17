@@ -65,6 +65,29 @@ class AttachmentFiles(private val context: Context, private val directory: File)
         } catch (error: Throwable) { destination.delete(); throw error }
     }
 
+    /**
+     * A camera card's [shot] as an attachment named [name] (iOS `OutgoingFile.cameraPhoto`): upright (its EXIF turn applied),
+     * at most about 4096 pixels on its long side and JPEG, as a converted HEIC is. The shot itself is left for the caller.
+     */
+    suspend fun importPhoto(shot: File, name: String): OutgoingFile = withContext(Dispatchers.IO) {
+        check(outgoing.mkdirs() || outgoing.isDirectory)
+        val used = outgoing.listFiles().orEmpty().sumOf { it.length() }
+        require(outgoing.listFiles().orEmpty().size < 200 && used < 512L * 1024 * 1024) {
+            "Attachment storage is full. Send or remove older files first."
+        }
+        val bitmap = thumbnail(shot, 4096)
+        val destination = File(outgoing, UUID.randomUUID().toString())
+        try {
+            destination.outputStream().use { target -> check(bitmap.compress(Bitmap.CompressFormat.JPEG, 85, target)); target.fd.sync() }
+            if (destination.length() > MAX_FILE_BYTES) throw PhotoTooLarge()
+            OutgoingFile(destination.path, cleanName(name), destination.length())
+        } catch (error: Throwable) { destination.delete(); throw error }
+        finally { bitmap.recycle() }
+    }
+
+    /** A camera shot past the 100 MiB attachment limit. */
+    class PhotoTooLarge : IllegalArgumentException("The photo is larger than 100 MB.")
+
     fun discard(file: OutgoingFile) {
         if (inOutgoing(directory, file.path)) File(file.path).delete()
     }

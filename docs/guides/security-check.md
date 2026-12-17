@@ -135,7 +135,8 @@ Agents post their [comments to authors](issue-pr-review.md#comments-to-authors) 
 only ever written for an item whose check passed, by a step told what must stay out. `tools/post-comment.py` refuses one
 that holds a secret or a path of this computer, or differs from the text that step wrote, and posts nothing once someone
 wrote after the check. Whether a comment describes an [older hole](#older-holes-stay-private) no script can tell: that stays an
-instruction.
+instruction, as does leaving out an @mention. Replies in reviewers' threads don't go through the script
+([what it does not cover](issue-pr-review.md#comments-to-authors)).
 
 ## Older holes stay private
 
@@ -195,7 +196,7 @@ time, under the lock folder `/private/tmp/claude-$(id -u)/lima-codync-untrusted.
 when nobody holds it. `setup --recreate` starts it over from nothing, for example after a PR that looked deliberate.
 
 **Its disk** (100 GiB). Each PR's copy is `/home/pr/work/<worktree folder name>`, and its `node_modules` and `target`
-stay between runs. `review-issue-pr` deletes a PR's copy once its review is over (merged, sent back, or replied to:
+stay between runs. `review-issue-pr` deletes a PR's copy once its review is over (merged, sent back, replied to, or closed as already fixed:
 `untrusted-vm.py remove pr-<N>`, which leaves the copy to `prune` and exits 3 while the VM is stopped). One it keeps
 for a rerun, or a PR closed before that, goes with `prune`: every `run` (keeping its own copy) and the daily cleanup
 (under the lock, before stopping the VM, which stops even when the prune fails) delete the copies not synced or run

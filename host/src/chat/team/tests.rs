@@ -728,6 +728,28 @@ async fn a_reply_waiting_for_a_busy_sender_survives_a_restart() {
     f.shutdown().await;
 }
 
+/// An answer still waiting for its sender as the host stopped is read under this computer's own row as it is now: a
+/// row the user lowered meanwhile holds that turn.
+#[tokio::test]
+async fn a_restart_holds_a_waiting_answer_to_the_row_the_user_lowered_meanwhile() {
+    let f = Fixture::new();
+    let modes =
+        json!({"modes": {"currentModeId": "default", "availableModes": [{"id": "default", "name": "Default"}]}});
+    std::fs::write(f.dir.join("a/modes.json"), modes.to_string()).unwrap();
+    f.send_to("a", "BLOCK user work").await;
+    f.until(|| f.prompts_of("a").len() == 1).await;
+    let receipt = f.message("work").unwrap();
+    f.until(|| f.ended(&receipt, "completed")).await;
+    assert_eq!(f.hub.store.unrelayed_replies().unwrap().len(), 1, "it waits for a's turn");
+    crate::access::set_local(&f.hub.store, crate::access::Level::Ask).unwrap();
+    let f = f.restart().await;
+    let relayed = |p: &String| p.contains("b replied to your message_bot request");
+    f.until(|| f.idle("a") && f.prompts_of("a").iter().any(relayed)).await;
+    let read = f.prompts_of("a").into_iter().find(relayed).unwrap();
+    assert!(read.contains("access rules hold this turn to a lower level"), "read freely: {read}");
+    f.shutdown().await;
+}
+
 /// The sender's reply turn takes its replies and is marked running in one write: a crash between the two would
 /// otherwise neither relay nor resume them, or (the other way round) do both.
 /// A reply to a request sent from a conversation is read there even when the room stopped waiting for its turn (ten

@@ -78,9 +78,8 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
     lifetime.entry = Some(entry.id.clone());
     lifetime.admitted = true;
     let level = crate::access::stricter(record.access(), conversation::ceiling(&hub.store, &entry.bot_id));
-    // This computer's own row holds it as strictly as when it was asked, and as it does now.
     let local = peer.is_none().then(|| crate::access::local_level(&hub.store));
-    let row = crate::access::stricter(record.row(), local.map_or(Access::Allow, Level::ceiling));
+    let row = row_now(&record, local);
     let hold = Hold::message(level).with_row(row);
     (lifetime.level, lifetime.row) = (record.access(), row);
     let started = record.status == RequestStatus::Sent;
@@ -111,12 +110,20 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
     }
 }
 
+/// What this computer's own row holds `record`'s request and its answer to after a restart: as strictly as when it was
+/// asked, and as the row `local` does now (none: not between this computer's own bots).
+fn row_now(record: &Record, local: Option<Level>) -> Access {
+    crate::access::stricter(record.row(), local.map_or(Access::Allow, Level::ceiling))
+}
+
 /// An outcome the sender's turn never took goes to that turn again, as kept.
 fn relay(hub: &Hub, entry: &Entry) {
     let Some(record) = conversation::record(hub, &entry.id) else { return };
     let asker = conversation::asker(hub, &entry.id);
     let sender = sender(&record, asker.as_ref()).to_owned();
-    let (level, row) = (record.access(), record.row());
+    let peer = conversation::get(&hub.store, &entry.bot_id).and_then(|c| c.conversation).and_then(|c| c.peer);
+    let local = peer.is_none().then(|| crate::access::local_level(&hub.store));
+    let (level, row) = (record.access(), row_now(&record, local));
     let outcome = if record.status == RequestStatus::Completed {
         Ok(hub.store.kv_get(&relaying_key(&entry.id)).unwrap_or_default())
     } else {

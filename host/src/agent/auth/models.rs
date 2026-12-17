@@ -2,7 +2,7 @@
 
 use super::{Started, probe_dir, start_downloaded};
 use crate::LockExt;
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use codync_agent::acp::Incoming;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -40,6 +40,18 @@ impl InFlight {
     }
 }
 
+/// The agent gave no list within the minute it has (`model_list_fetched`'s `timed_out`).
+#[derive(Debug)]
+pub struct TimedOut;
+
+impl std::fmt::Display for TimedOut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the agent's model list timed out")
+    }
+}
+
+impl std::error::Error for TimedOut {}
+
 /// Discover the agent's advertised models in an isolated, prompt-free session.
 /// This uses the same credentials as actual bot sessions and never reads project files, and doesn't install the agent.
 pub async fn models(hub: &crate::hub::Hub, backend: &str, login_profile: Option<&str>) -> Result<Value> {
@@ -67,7 +79,7 @@ pub async fn models(hub: &crate::hub::Hub, backend: &str, login_profile: Option<
     .await;
     acp.kill().await;
     drop(running);
-    let mut catalog = result.context("the agent's model list timed out")??;
+    let mut catalog = result.map_err(|_| TimedOut)??;
     offer_own_modes(&mut catalog);
     Ok(catalog)
 }

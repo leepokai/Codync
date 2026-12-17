@@ -488,6 +488,8 @@ pub enum Event {
     VoiceCallFinished,
     /// How one engine of a call fared (time to ready, reconnects, a phase stuck, failure).
     VoiceCallQuality,
+    /// A transcription or a text to speech request failed; one that worked reports nothing.
+    VoiceRequestFailed,
     /// A desktop window's crashed page loaded again, or crashed too often and stays down.
     WindowRecovery,
     /// A disconnected SSH computer's connection attempt reached a step it no longer shows (desktop).
@@ -881,6 +883,7 @@ impl Event {
             Self::VoiceCallStarted => "voice_call_started",
             Self::VoiceCallFinished => "voice_call_finished",
             Self::VoiceCallQuality => "voice_call_quality",
+            Self::VoiceRequestFailed => "voice_request_failed",
             Self::WindowRecovery => "window_recovery",
             Self::SshStepAfterDisconnect => "ssh_step_after_disconnect",
             Self::SshConnectProblem => "ssh_connect_problem",

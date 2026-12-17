@@ -1,6 +1,6 @@
 # Accounts, device approval and SSH
 
-The iOS app uses the official ClerkKit SDK (1.5.6). The desktop app talks to Clerk's
+The iOS app uses the official ClerkKit SDK (1.8.1). The desktop app talks to Clerk's
 Frontend API directly, the way ClerkKit does on native apps (`apps/desktop/src/main/account.ts`):
 a device token kept encrypted with Electron `safeStorage`, OAuth in the system browser.
 

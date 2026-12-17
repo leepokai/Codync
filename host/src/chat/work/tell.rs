@@ -307,6 +307,7 @@ fn resume(
     let task = tasks::find(tasks, id)?;
     reopen(hub, owner, task, &mut thread)?;
     task.hops = hops;
+    hub.work.carry(&thread.id, hops);
     let passed = if task.kind == Kind::Plan || passed == Passed::Replied { passed } else { Passed::Told };
     pass_on(hub, &owner.id, task, &thread, text, passed, level)?;
     Ok(Told::Reopened { kind: task.kind })

@@ -85,3 +85,12 @@ test('requests in a row in one conversation between bots are one line', () => {
   const entries = [asked('dex'), asked('dex'), asked('owen'), asked('dex')]
   assert.deepEqual(buildChat(entries).flatMap((item) => (item.kind === 'conversation' ? [item.entries.length] : [])), [2, 1, 1])
 })
+
+test('a chat and a thread of one bot asking in a row each get their own name over them', () => {
+  const says = (author: string, taskId?: string) => {
+    seq += 1
+    return { id: `e${seq}`, seq, kind: 'agent', createdAt: seq, data: { text: 'Is it safe?', final: true, author, ...(taskId ? { fromThread: { taskId, title: 'Fix login', botId: author } } : {}) } } as unknown as Entry
+  }
+  const named = buildChat([says('a'), says('a'), says('a', 't1'), says('a', 't1'), says('a', 't2'), says('b')]).flatMap((item) => (item.kind === 'entry' ? [item.groupStart] : []))
+  assert.deepEqual(named, [true, false, true, false, true, true])
+})

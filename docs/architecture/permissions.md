@@ -131,13 +131,16 @@ rather than being blocked by `Ceilings::check_tool`.
 
 Under [trust domains](../plans/trust-domains.md) a message carries its source's level, and the turn that handles it is
 held to `min(source level, recipient mode)`. Message levels (`tell_thread`, `thread_send`), and `ask_chat` and
-`message_bot` from threads are built; app-to-app access rows follow.
+`message_bot` from threads are built, and so are the rows between two outside apps.
 
 Between threads of one bot (`work::peer`, [details](../features/work.md#who-talks-to-whom)):
 
 - Every working thread of a bot can message every other working thread of that bot (`tell_thread`), with or without
   `reply`. The recipient's turn that handles the message runs at `min(sender level, recipient mode)`, and any answer or
   downstream report carries that lower level.
+- Between two outside apps' threads the user may add an [access rule](../features/codync-network.md#access-rules)
+  `app:X → app:Y`: it joins the `min`, and at Read or Deny closes that direction, answers included (`app_rule`). It
+  holds the app's own `thread_send` there too. Without a row the message goes through, and no card asks about it.
 - An outside app's thread only lists other threads in `work_status` when its app has the `allThreads` scope, and sees
   other apps' threads by id and app label only (never their titles).
 
@@ -190,6 +193,7 @@ Bots and other bots (`message_bot`, [bot collaboration](../features/bot-collabor
 | A thread the user opened | `ask_chat` | the chat answers at its own mode | both run at Allow |
 | An app's thread at Ask | `tell_thread` to the chat's own thread | sent; recipient's turn runs at Ask (`min`) | next turn on that thread runs free again |
 | An app's thread at Ask | `tell_thread` to another app's thread at Ask | sent; the other runs at Ask | same level, both ways |
+| App X's thread | `tell_thread` to app Y's, with a row X → Y at Read or Deny | refused (`app_rule`) | Y's to X still goes through; with `reply` it is refused, since no answer could come |
 | An app's thread at Ask | `edit_memory`, `start_dev_server` | refused (ceiling) | it says in its last message what it would do |
 | An app's thread at Ask | `send_file`, `request_decision` | at Ask: shown to the user | the user decides on the card |
 | The chat's own thread | `tell_thread` to an app's thread at Ask | sent, with or without `reply` | recipient runs at Ask, answer back holds the asker's turn to Ask |

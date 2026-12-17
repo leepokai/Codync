@@ -90,9 +90,9 @@ only, and for a security update of a folder with a `target-branch` the folder's 
 
 Dependabot's pull requests are dependency changes we asked for, not an outside contributor's: they go through
 **after-code-change**, as our own, never `review-issue-pr` (whose outside-PR path closes the pull request and
-rebuilds it, or squash-merges it with replies left as drafts and no dependency file of ours allowed on the branch).
-List them with `gh pr list --author app/dependabot` (base `dev`; one still on `main` is a security update the
-`to-dev` job didn't move: move it by hand first), oldest first, one at a time:
+rebuilds it, or squash-merges it with no dependency file of ours allowed on the branch).
+List them with `gh pr list --base dev --author app/dependabot`, oldest first, one at a time (a security update still
+on `main` is one the `to-dev` job didn't move: move it by hand first):
 
 1. **Read the diff before anything runs.** Which packages moved, from what to what; in the lockfile, a new package,
    a resolved URL outside the usual registry, a new install script, or a package that changed owner. Read each
@@ -122,3 +122,13 @@ List them with `gh pr list --author app/dependabot` (base `dev`; one still on `m
 A pull request that can't be made to pass in two rounds stays open with a comment saying why, and is reported to the
 maintainer. To skip a version for good, comment `@dependabot ignore this major version` (or `minor`/`dependency`) and
 say why in the report.
+
+## Peer ranges held open
+
+- **`web/` on ESLint 10.** `eslint-config-next` bundles `eslint-plugin-react` 7.37, `eslint-plugin-import` 2.32 and
+  `eslint-plugin-jsx-a11y` 6.10, whose `eslint` peer range stops at 9. `web/package.json`'s `overrides` point those
+  three plugins' `eslint` at ours (`$eslint`), so `npm ci` resolves. Every rule the site's config turns on runs on 10;
+  a few it leaves off (`react/jsx-equals-spacing`, `react/jsx-tag-spacing`, `react/jsx-curly-spacing`,
+  `react/jsx-one-expression-per-line`, `import/order`) call APIs ESLint 10 removed and crash, so they stay off
+  (`web/eslint.config.mjs`). When a bump brings versions of those plugins whose peer range includes ESLint 10, delete
+  the overrides and that comment in the same pull request.

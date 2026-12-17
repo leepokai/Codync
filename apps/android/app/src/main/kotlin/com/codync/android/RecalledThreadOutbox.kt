@@ -3,6 +3,7 @@ package com.codync.android
 import com.codync.android.core.Attachment
 import com.codync.android.core.Entry
 import com.codync.android.core.HostFiles
+import com.codync.android.core.OutgoingFile
 import com.codync.android.core.PendingSend
 import com.codync.android.core.SendStatus
 import com.codync.android.core.threadDraftKey
@@ -35,6 +36,35 @@ internal fun AppState.restoringThreadAttempts(): AppState = drafts.values.fold(t
 
 internal fun AppState.matchesThreadSendTarget(target: ThreadDraftTarget): Boolean =
     threadRetrySync() != null && threadDraftTarget(target.botId, target.taskId, target.threadId) == target
+
+internal suspend fun ComposerDraft.readableThreadEditFiles(directory: File): List<OutgoingFile> = withContext(Dispatchers.IO) {
+    files.filter { file ->
+        file.upload != null || File(file.path).let { it.isFile && it.canRead() && AttachmentFiles.inOutgoing(directory, it.path) }
+    }
+}
+
+internal fun AppState.recoveringIncompleteThreadEdit(taskId: String, send: PendingSend, saved: ComposerDraft,
+    sync: ThreadRetrySync, rows: List<Entry>, readable: List<OutgoingFile>): AppState {
+    val attempt = threadAttempt(send.nonce) ?: return this
+    val target = attempt.threadSendTarget ?: return this
+    if (attempt != saved.copy(threadEditFailure = attempt.threadEditFailure) || threadRetrySync() != sync ||
+        taskId != target.taskId || send.botId != target.botId || send.expectedThreadId != target.threadId ||
+        target.threadId !in threadEntries || send.status != SendStatus.Failed ||
+        send !in threadSends[taskId].orEmpty() || send.nonce in threadEdits ||
+        readable == attempt.files || (attempt.text.isBlank() && readable.isEmpty()) ||
+        !hasFailedEditReceipts(attempt, rows)) return this
+
+    val composer = drafts[target.draftKey]
+    if (composer != null && (composer.text.isNotEmpty() || composer.files.isNotEmpty())) {
+        // Keep the older edit in its separate outbox row instead of replacing the composer.
+        return holdingThreadSend(taskId, send.copy(files = readable, error = null))
+            .copy(drafts = drafts + (attempt.botId to attempt.copy(files = readable)))
+    }
+    val recovered = ComposerDraft(target.draftKey, attempt.text, readable, pasted = attempt.pasted, threadRecalls = attempt.threadRecalls)
+    return withoutThreadSend(taskId, send.nonce).let {
+        it.copy(drafts = it.drafts + (recovered.botId to recovered), lastRecall = Recall(target.draftKey, null))
+    }
+}
 
 internal fun AppState.restoringUnsentThreadRetry(taskId: String, fresh: PendingSend, original: PendingSend,
     saved: ComposerDraft, sync: ThreadRetrySync, removal: ThreadSendEvidence.Removed?): AppState {

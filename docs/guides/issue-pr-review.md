@@ -209,7 +209,8 @@ What happens to every outside pull request once the review has listed it
 2. **The issue comes first.** For each one they picked, reuse the open issue about the same problem, or open ours: the problem and how it
    shows on `dev`, what of the approach is worth using, where it goes, and a link to the pull request.
 3. **Close the pull requests**: the picked ones with the comment that says the problem is on our list, the others with
-   the one that doesn't, an already fixed one with the judge's comment naming the commit or PR that fixed it.
+   the one that says it is not planned and why, an already fixed one with the judge's comment naming the commit or PR
+   that fixed it.
 4. **Build it as our own change**, from `origin/dev` in its own worktree, starting by proving the problem there, through [after-code-change](after-code-change.md) to the merge.
 5. **Credit.** Every commit that uses their approach, not only one that reuses their code, names them in its last
    paragraph, beside any other trailer: `Co-authored-by: <name> <ID+login@users.noreply.github.com>`, the ID from
@@ -236,14 +237,30 @@ For a pull request they picked:
 > The problem you raised is on our list. If we use your approach, our commit will name you as a co-author and link back
 > here. If you have more details or ideas, please add them here or open an issue.
 
-For one they didn't pick, which must not say it is on our list:
+For one we won't build (they didn't pick it, or what it is about is gone), which says so and never that it is on our list:
 
-> Thanks for the work you put into this. We've changed how we handle pull requests from outside: for security, and so we
-> can test every change in each app ourselves, we now usually write our own version instead of merging. So I'm closing
-> this one, and it isn't a judgement on your work.
+> Thanks for the work you put into this. This isn't something we're planning to add to Codync, so I'm closing this pull
+> request as not planned. It isn't a judgement on your work.
 >
-> If we use your approach, our commit will name you as a co-author and link back here. If you have more details or
-> ideas, please add them here or open an issue.
+> <one sentence: why, in plain words>
+>
+> If you think we've missed something, please open an issue that describes the problem you're running into, and we'll
+> take another look.
+
+For an issue we decline, closed with `gh issue close <n> --reason "not planned"`:
+
+> Thanks for taking the time to write this. This isn't something we're planning to add to Codync, so I'm closing this
+> issue as not planned. It isn't a judgement on your report.
+>
+> <one sentence: why, in plain words>
+>
+> If you think we've missed something, please add a comment here that describes the problem you're running into, and
+> we'll take another look.
+
+The judge drafts the sentence for each item (`not_planned_why`), in its own words. It is public, so it never describes a
+security hole: one that is part of the reason goes to the maintainer only. The maintainer reads the filled-in comment,
+which comes with the list, before it is posted. One already fixed gets the judge's comment naming the commit or PR
+instead.
 
 ## Outcomes
 
@@ -251,9 +268,9 @@ For one they didn't pick, which must not say it is on our list:
 | --- | --- | --- |
 | `skip` | Closed, merged, or a draft at planning | Nothing: nothing was read or run. |
 | `listed` | An outside PR that passed its security check, with the suggestion *worth doing*, *not worth doing* or *already fixed* | Show the maintainer the list, then [our own version](#our-own-version). |
-| `close` | An issue (or a PR being merged itself) the judge found already fixed on dev, superseded by merged work (never by an open PR) or obsolete | Check the named evidence, post the drafted comment and close the item. |
+| `close` | An issue (or a PR being merged itself) the judge found already fixed on dev, superseded by merged work (never by an open PR) or obsolete | Check the named evidence, post the drafted comment and close the item (an obsolete issue as *not planned*). |
 | `stop` | Prompt injection, something that looks deliberate, a security check that didn't finish or read another head than planned, commits or text newer than the check, or a PR not into `dev` | Tell the maintainer why, quoting the evidence. Nothing else happens with the item; one that changed gets a fresh run. |
-| `ask` | An issue asking for something excessive or that isn't a bug fix, a marginal or farming report, or a PR being merged itself with [a hold](#merging-a-pull-request-itself) | Ask the maintainer with the judge's summary and reasons. The draft for the author is posted only if they agree. |
+| `ask` | An issue asking for something excessive or that isn't a bug fix, a marginal or farming report, or a PR being merged itself with [a hold](#merging-a-pull-request-itself) | Ask the maintainer with the judge's summary and reasons. The drafts for the author (one for taking it, one for [declining it](#closing-comments)) are posted only once they have answered; a declined issue is closed as *not planned*. |
 | `reply` | Not reproduced on `dev`, not a bug, already fixed, or the report lacks what's needed | Post the drafted reply. |
 | `changes` | Only a PR being [merged itself](#merging-a-pull-request-itself): it changes what CI's outside-files check blocks ([why](security-check.md#build-and-dependency-changes-from-outside)), its approach is wrong, it conflicts with `dev`, it is more than a routine bug fix and below its Greptile score, with unanswered reviewer findings or with defects of its own, or it is on a fork we can't push to and the shortcut didn't merge it | Post the drafted review requesting changes. |
 | `merged` | The PR, or the issue's fix, is on `dev` | Post the thank-you or issue comment, then close the linked issues: a fix merged into `dev` closes its issue. |

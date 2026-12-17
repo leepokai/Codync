@@ -52,9 +52,9 @@ test('an agent with over a thousand models lists them all, and one whose setting
     await page.keyboard.press('Escape')
     await expect(page.locator('.thread-option[title="Model"]').first()).toContainText(`Variant ${COUNT - 1}`)
 
-    // The agent starts on it.
+    // The agent starts on it, at its own effort (the session opens on variant-0 at medium).
     await typeMessage(page, 'hi')
-    await expect(page.getByRole('log', { name: 'Messages' }).getByText(`Devin stand-in on ${loginProfile}, signed in`)).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('log', { name: 'Messages' }).getByText(`Devin stand-in on ${loginProfile}, signed in, variant-${COUNT - 1} at high effort`)).toBeVisible({ timeout: 30_000 })
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     if (profileId) await dropLoginProfile(page, profileId)

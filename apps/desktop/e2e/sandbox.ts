@@ -347,6 +347,17 @@ export async function dragRow(page: Page, held: string, target: string) {
   await page.mouse.up()
 }
 
+/** Drags the resize handle `handle` (a list's or a panel's edge) by `dx`. */
+export async function dragEdge(handle: Locator, dx: number) {
+  const { mouse } = handle.page()
+  const box = (await handle.boundingBox())!
+  const [x, y] = [box.x + box.width / 2, box.y + 200]
+  await mouse.move(x, y)
+  await mouse.down()
+  await mouse.move(x + dx, y, { steps: 8 })
+  await mouse.up()
+}
+
 /** The side panel shown (a hidden one stays in the page, inert). */
 export const sidePanel = (page: Page) => page.locator('.side-panel:not([inert])').filter({ visible: true })
 
@@ -532,11 +543,15 @@ export async function shoot(target: Locator, path?: string) {
 }
 
 /** Emulates a `width` × `height` window (layout only, not the OS window's bounds), then waits two painted frames for the
-    app's resize observers to re-render. Clear it with `Emulation.clearDeviceMetricsOverride` when the spec ends. */
+    app's resize observers to re-render, and for the list, which narrows and widens with the window, to stop sliding:
+    Chromium gives a click on an embedded page that is still moving to the app around it. Only the list's own animations
+    count: one inside it follows the scroll and never ends. Clear it with `Emulation.clearDeviceMetricsOverride` when the
+    spec ends. */
 export async function setViewport(cdp: CDPSession, width: number, height: number) {
   await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
   await cdp.send('Runtime.evaluate', {
-    expression: 'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))',
+    expression: `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))).then(() =>
+      Promise.allSettled(document.querySelector('.sidebar')?.getAnimations().map((a) => a.finished) ?? []))`,
     awaitPromise: true,
   })
 }

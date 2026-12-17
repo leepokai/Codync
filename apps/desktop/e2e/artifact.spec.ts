@@ -1,7 +1,7 @@
 import { test, expect, type Locator } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, shoot } from './sandbox.ts'
+import { api, attach, setViewport, shoot } from './sandbox.ts'
 
 // Publish through the real host/MCP path, so the viewer has the same card and reply target as a real artifact.
 test('artifact keyboard navigation preserves renaming, menus and the message box', async () => {
@@ -159,4 +159,43 @@ test("an artifact's absolutely placed page starts below the viewer header", () =
     expect(await frame.locator('#page').evaluate((page) => page.getBoundingClientRect().bottom - innerHeight)).toBe(0)
     expect(await top('#first'), 'what it holds moves with it, once').toBe(60)
     expect(await top('#skip'), 'a link hidden above the top stays hidden').toBe(-40)
+  }))
+
+// The message box sits below the page, not over it: what the page has at its bottom can be clicked, however tall the box gets.
+test("an artifact's bottom buttons stay above the message box", () =>
+  inViewer('Artifact bottom', 'bottom-artifact', async (layer) => {
+    const page = layer.page()
+    const cdp = await page.context().newCDPSession(page)
+    const frame = layer.locator('iframe').contentFrame()
+    const composer = layer.locator('.composer .composer-input')
+    const dock = layer.locator('.composer-dock')
+    const clickBoth = async () => {
+      for (const id of ['#pinned', '#last']) {
+        const button = frame.locator(id)
+        await button.evaluate((el) => { el.textContent = 'Ready' })
+        await frame.locator('html').evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+        // A real click: it fails when anything of the app's lies over the button.
+        await button.click()
+        await expect(button).toHaveText('Clicked')
+      }
+      const view = (await layer.locator('iframe').boundingBox())!
+      const box = (await dock.boundingBox())!
+      expect(view.y + view.height, 'the page ends where the message box starts').toBeCloseTo(box.y, 0)
+      return box.height
+    }
+    try {
+      await setViewport(cdp, 1180, 760)
+      await expect(composer).toBeVisible()
+      const oneLine = await clickBoth()
+      await shoot(layer, test.info().outputPath('artifact-bottom.png'))
+      await composer.fill(Array.from({ length: 8 }, (_, line) => `Line ${line}`).join('\n'))
+      await expect.poll(async () => (await dock.boundingBox())!.height).toBeGreaterThan(oneLine + 40)
+      await clickBoth()
+      await shoot(layer, test.info().outputPath('artifact-bottom-tall-box.png'))
+      await setViewport(cdp, 720, 520)
+      await clickBoth()
+      await shoot(layer, test.info().outputPath('artifact-bottom-small-window.png'))
+    } finally {
+      await cdp.send('Emulation.clearDeviceMetricsOverride')
+    }
   }))

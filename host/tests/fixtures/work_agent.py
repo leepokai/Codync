@@ -6,13 +6,13 @@ In the chat: `ADD title|brief[|hold][|after=<title>][|folder=<path>][|place=<her
 works until a `release-<name>` file is in its folder, `PERMISSION` asks for an approval (`PERMISSION:<name>`: once
 `release-<name>` is there), `ASK` asks the user to
 choose, `SHARE` sends a file (`QUOTE`: quoting the chat message that added the task), `ARTIFACT` publishes one,
-`NEST` tries what a thread may not, `CHATQ:<question>;` asks its chat (`ask_chat`, its result logged to `ask_chat.jsonl`), `REMEMBER` adds a line to `MEMORY.md` with `edit_memory` and `FORGET` tries to take
+`NEST` tries what a thread may not, `BOTQ:<bot id> <words>;` asks another bot (`message_bot`, its result logged to `message_bot.jsonl`), `CHATQ:<question>;` asks its chat (`ask_chat`, its result logged to `ask_chat.jsonl`), `REMEMBER` adds a line to `MEMORY.md` with `edit_memory` and `FORGET` tries to take
 one out (both once it is released), `REMOVE` deletes its folder once released (as a project's rules may ask of a
 worktree), `TOUCH` writes `made.txt` in its folder, `DETACH:<name>` starts a command in a
 session of its own (its pid in `detached.pid`) that writes `detached-done` once `release-<name>` is there, and ends its
 turn while that command still runs: asked by the host for its report once that command ended, it reports, or (`AGAIN`
 in its brief) answers only "Still waiting for it". `SILENT` ends its turn without a word, then reports when the host
-asks for it, or (`MUTE`) says nothing again. `WORKFLOW:<name>` (to a host that asked for
+asks for it, or (`MUTE`) says nothing again, or (`HANG`) makes a tool call that never ends. `WORKFLOW:<name>` (to a host that asked for
 `asyncTasks` in `initialize`, which `initialize.jsonl` logs, of an agent started with `tasks`) starts a workflow the way Claude's adapter reports one and
 ends its turn; once `release-<name>` is there the workflow ends and the agent begins a turn by itself that reports
 (`AFTER:<seconds>` in the brief: it ends after that long; `GAP:<seconds>`: the agent's own turn begins that long
@@ -236,7 +236,19 @@ def elsewhere(kind, text):
         arguments = {"minutes": 5, "note": "look again"}
         notes.append(said(server_tool("routines", "follow_up", arguments), "Follow-up: ")[:60])
     hold(text)
+    # A word the thread that asked doesn't hold on itself.
+    hold(text, "PAUSE")
     return "(pass)" if "PASS" in text else f"{kind} done: " + "; ".join(notes)
+
+
+def ask_bot(words):
+    """`BOTQ:<bot id> <words>;` in a thread's words: asks that bot, whose answer comes later."""
+    bot = re.search(r"BOTQ:(\S+) ([^;]+);", words)
+    if not bot:
+        return []
+    result = server_tool("team", "message_bot", {"botId": bot.group(1), "message": bot.group(2)})
+    log("message_bot.jsonl", result)
+    return [said(result, "Asked bot: ")[:200]]
 
 
 def tell_sibling(thread, words, reply=False):
@@ -273,6 +285,7 @@ def work(text, session):
         listed = json.loads(chat_tool("work_status", {})["content"][0]["text"])["working"]
         thread = next(line.split(" · ")[0] for line in listed.splitlines() if sibling.group(1) in line)
         notes.append(tell_sibling(thread, "what will you change?", reply=True))
+    notes.extend(ask_bot(brief))
     if "ASK" in brief:
         notes.append(ask())
     if "SHARE" in brief:
@@ -363,7 +376,7 @@ def work(text, session):
     if AGENT:
         notes.append("on " + AGENT)
     if "SILENT" in brief:
-        left.update(title=title, silent=True, mute="MUTE" in brief)
+        left.update(title=title, silent=True, mute="MUTE" in brief, hang="HANG" in brief)
         return ""
     return f"Report {title}: " + "; ".join(notes)
 
@@ -453,6 +466,13 @@ def thread(text, session):
     notes = ["picked up" if "in a session that can't be picked up" in text else "same session"]
     if any("NEST" in word for word in words):
         notes.append(said(chat_tool("add_task", {"title": "Inner", "brief": "x"}), "Nested: ")[:60])
+    notes.extend(ask_bot(joined_words))
+    asked = re.search(r"CHATQ:([^;]+);", joined_words)
+    if asked:
+        notes.append(said(chat_tool("ask_chat", {"question": asked.group(1)}), "Chat said: ")[:120])
+    relayed = first(text, "passed_on")
+    if relayed:
+        notes.append("Heard " + relayed.lines()[0])
     if any("ASK" in word for word in words):
         notes.append(ask())
     if any("HOOKS" in word for word in words):
@@ -489,6 +509,9 @@ def chat_answer(text):
     task, question = asked.get("task"), asked.lines()[1]
     if "QUIET" in question:
         return "(pass)"
+    hold(question, "PAUSE")
+    if cancel.is_set():
+        return ""
     answer = "Chat: " + question
     if "DECIDE" in question:
         log("chat_decision.jsonl", chat_tool("request_decision", {"question": "Deploy?", "options": ["Yes", "No"]}))
@@ -497,8 +520,13 @@ def chat_answer(text):
     return "(pass)"
 
 
-def settled(text):
+def settled(text, session):
     """The host asked for its report (`settling`): what it says, by why it was asked."""
+    if left.get("hang"):
+        send({"method": "session/update", "params": {"sessionId": session, "update": {
+            "sessionUpdate": "tool_call", "toolCallId": "hang", "title": "Wait for ever", "status": "in_progress"}}})
+        cancel.wait()
+        return ""
     if "was stopped before it finished" in text:
         return "Report after the stop"
     if "Nothing of yours runs" in text:
@@ -566,7 +594,7 @@ def answer(text, session):
     if "PLAN:" in text:
         return plan(text, session)
     if "the chat is waiting for your report" in text:
-        return settled(text)
+        return settled(text, session)
     if asked_of(text):
         # An agent that can't take it mid-turn: the question is a turn of its own.
         return "Answer: " + asked_of(text)
@@ -580,6 +608,8 @@ def answer(text, session):
         return relayed(text)
     if has(text, "thread_message"):
         return heard_sibling(text)
+    if has(text, "bot_reply") and note(text, "bot_replies") is None:
+        return "Heard bot: " + " ".join(first(text, "bot_reply").lines())
     # A waiting task's first turn carries what was passed on to it after its brief: that turn is the task's.
     if has(text, "passed_on") and not (has(text, "task_brief", turn="first") or has(text, "task_brief", turn="next")):
         return "Heard " + words_of(text)[-1]

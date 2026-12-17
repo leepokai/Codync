@@ -481,6 +481,21 @@ export class BotStore extends BotSync {
       .catch((e: unknown) => this.setError(errorText(e)))
   }
 
+  /** Whether the Threads page can show `botId`'s thread `taskId`: in the bot's work, else found among the older threads;
+   * one that is gone says so. */
+  async findThread(botId: string, taskId: string): Promise<boolean> {
+    if (this.bots.get(botId)?.work.some((t) => t.id === taskId)) return true
+    try {
+      const found = this.hello?.threadKeepDays !== undefined && await this.olderThreads.find(taskId, async (before) =>
+        (await this.ready()).call('olderThreads', { botId, ...(before === undefined ? {} : { before }) }))
+      if (!found) this.setError(trNow('That thread is no longer here'))
+      return found
+    } catch (e) {
+      this.setError(errorText(e))
+      return false
+    }
+  }
+
   /** The user's name for this computer, empty for its hostname (a cloud computer is named in Codync Cloud). */
   async setComputerName(name: string) {
     try {

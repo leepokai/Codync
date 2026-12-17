@@ -1,0 +1,94 @@
+import { test, expect, type Page } from '@playwright/test'
+import { fixtureCommand } from './fixture-command.ts'
+import { api, attach, openPage, useEnglish, workAgent } from './sandbox.ts'
+
+useEnglish()
+
+// Whose words a thread got, and which thread asked the chat (docs/features/work.md, docs/features/mcp-access.md): an outside
+// app's message is a quote naming the app, with the level its turn was lowered to only when it was, and a question from a
+// thread the user started leaves a row in the bot's chat. host/tests/fixtures/work_agent.py with `modes` lists Claude's
+// modes, so the host can hold a Bypass thread's turn to Ask.
+
+const call = (mcpToken: string, name: string, args: unknown) => ({
+  agent: { kind: 'codex', session: `sources-e2e-${Date.now()}`, process: '1-e2e', cwd: '/work/api' },
+  mcpToken, name, arguments: args,
+})
+
+async function app(page: Page, label: string, access: string) {
+  return api<{ token: string; client: { id: string } }>(page, 'mcpClientCreate', { label, access, scopes: ['threads', 'allThreads'] })
+}
+
+async function bypassBot(page: Page, name: string) {
+  const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+    name, backend: 'custom', command: `${fixtureCommand(workAgent)} modes steer`, connectors: [], skills: [], notify: false,
+  })
+  await api(page, 'updateBot', { id: bot.id, mode: 'bypassPermissions' })
+  return bot.id
+}
+
+async function openThread(page: Page, botId: string, title: string) {
+  const { taskId } = await api<{ taskId: string }>(page, 'startThread', { botId, text: title })
+  await openPage(page, 'Threads')
+  await page.locator(`[data-thread-row="${title}"]`).click()
+  return taskId
+}
+
+test("an outside app's message is a quote that names the app, and says when its turn was lowered", async () => {
+  test.setTimeout(90_000)
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const made: string[] = []
+  let botId: string | undefined
+  try {
+    const [cursor, zed] = [await app(page, `Cursor ${stamp}`, 'ask'), await app(page, `Zed ${stamp}`, 'allow')]
+    made.push(cursor.client.id, zed.client.id)
+    botId = await bypassBot(page, `Sources e2e ${stamp}`)
+    const taskId = await openThread(page, botId, `Fix login ${stamp}`)
+    const quote = (text: string) => page.locator('.chat-row', { has: page.locator('.work-thread-quote', { hasText: text }) })
+
+    await api(page, 'agentCall', call(cursor.token, 'thread_send', { botId, taskId, message: 'PERMISSION PERM_ALWAYS renamed' }))
+    const held = quote('PERM_ALWAYS renamed')
+    await expect(held).toContainText(`From Cursor ${stamp}`)
+    await expect(held).toContainText('Held to Ask for this turn')
+    await expect(page.locator('.message.user', { hasText: 'renamed' })).toHaveCount(0)
+    const card = page.locator('.permission-card')
+    await expect(card).toBeVisible()
+    await expect(card.getByRole('button', { name: /always/i })).toHaveCount(0)
+    await page.screenshot({ path: test.info().outputPath('held.png') })
+    await card.getByRole('button', { name: 'Allow', exact: true }).click()
+
+    await api(page, 'agentCall', call(zed.token, 'thread_send', { botId, taskId, message: 'the changelog is out' }))
+    await expect(quote('the changelog is out')).toContainText(`From Zed ${stamp}`)
+    await expect(quote('the changelog is out')).not.toContainText('Held to')
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    for (const id of made) await api(page, 'mcpClientRevoke', { id }).catch(() => {})
+    await openPage(page, 'Bots').catch(() => {})
+    await browser.close()
+  }
+})
+
+test("a question from a thread the user started leaves a row in the bot's chat that opens the thread", async () => {
+  test.setTimeout(90_000)
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const name = `Asked e2e ${stamp}`
+  let botId: string | undefined
+  try {
+    botId = await bypassBot(page, name)
+    await openThread(page, botId, `CHATQ:Keep redirect ${stamp}?; Fix login`)
+    await expect(page.locator('.work-thread-source', { hasText: 'From the chat' })).toBeVisible()
+
+    await openPage(page, 'Bots')
+    await page.locator('.roster-row', { hasText: name }).click()
+    const row = page.locator('.transcript .conversation-link', { hasText: 'Message from' })
+    await expect(row).toContainText(`CHATQ:Keep redirect ${stamp}?`)
+    await expect(row).not.toContainText('Working')
+    await page.screenshot({ path: test.info().outputPath('asked.png') })
+    await row.click()
+    await expect(page.locator('.work-thread-source', { hasText: 'From the chat' })).toBeVisible()
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})

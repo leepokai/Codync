@@ -5,6 +5,7 @@ import com.codync.android.core.OlderThreads
 import com.codync.android.core.WireJson
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -52,6 +53,20 @@ class ThreadKeepDaysTest {
         assertEquals(true, forgot.droppedOlderThreadsSince(listed.olderThreadsGeneration))
         assertEquals(true, forgot.wantsFirstOlderThreads)
         assertEquals(false, listed.copy(olderThreads = listed.olderThreads?.copy(stale = false)).wantsFirstOlderThreads)
+    }
+
+    @Test fun aThreadPastItsBotsWorkIsFoundPagesBack() = runBlocking {
+        val asked = mutableListOf<Long?>()
+        val page = { id: String, at: Int, more: Boolean -> hello("""{"threads":[{"botId":"b1","id":"$id","status":"done","endedAt":$at}],"more":$more}""") }
+        val query: suspend (Long?) -> JsonObject = { before -> asked += before; if (before == null) page("new", 200, true) else page("old", 100, false) }
+        val found = findOlderThread("old", query)
+        assertEquals("old", found?.task?.id)
+        assertEquals(listOf<Long?>(null, 200), asked)
+        assertNull("gone", findOlderThread("gone", query))
+        // Held where its page reads it, and the Threads list still asks for its first page.
+        val state = AppState(Computer("fixture", "Studio", "fixture"), olderThreads = OlderThreads(stale = true).found(found!!))
+        assertEquals(listOf("old"), state.olderThreads?.of("b1")?.map { it.id })
+        assertEquals(true, state.wantsFirstOlderThreads)
     }
 
     @Test fun aLaterPageThatFailsAfterACleanupAsksTheFirstPageAgain() = runBlocking {

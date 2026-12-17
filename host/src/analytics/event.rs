@@ -19,6 +19,11 @@ pub enum Event {
     HostRestartedStuck,
     /// The relay stopped answering on a connection that looked open (`after`, `relay`).
     RelayConnectionDead,
+    /// `host.log` passed its 10 MB while the host ran and moved to `host.log.1` (`logging::rotate_loop`).
+    HostLogRotated,
+    /// The host answered its own probe over 5 s late, once per run: it can't keep up with its bots
+    /// (`watchdog::fell_behind`).
+    HostFellBehind,
     /// A program on this computer sent the API a token this host doesn't hold, such as another user's terminal UI
     /// on the same port; once per host run.
     LocalTokenRejected,
@@ -334,6 +339,10 @@ pub enum Event {
     /// A new bot's agent said it isn't signed in, so its chat asks to sign in before the first message (`agent`;
     /// Codex on a config provider that needs no ChatGPT login wrongly said so, fixed in 2.58.1).
     SignInAskedBeforeFirst,
+    /// A bot's sign-in card waited on an agent the bot no longer runs as its own, and was cancelled (`agent`: the
+    /// card's; `stage`: `switched` when the bot moved to another agent or login, `answered` when its own agent answered
+    /// with the card still there, which is bug #1118, fixed in 2.64.3).
+    StaleSignInCard,
     ConnectionRequestExpired,
     /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
     /// `unread`, `failed`).
@@ -370,7 +379,7 @@ pub enum Event {
     ToolTitleFallback,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,
-    /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`,
+    /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`, `hung`,
     /// `reported`, `no_report`, `ended`, `background`, `overdue`; `why`: `no_text`, `background_ended`,
     /// `background_stopped`, `detached_ended`, `invalid`; `agent`).
     ThreadSettled,
@@ -514,7 +523,8 @@ pub enum Event {
     /// Every saved credential deleted, for a computer whose key is gone (`outcome`).
     CredentialsReset,
     AgentSetupStarted,
-    /// An install (or Codync's Node.js) ended, with or without a client watching (`step`, `outcome`, `agent`).
+    /// An install (or Codync's Node.js) or a terminal sign-in (`loginMode`) ended, with or without a client watching
+    /// (`step`, `outcome`, `agent`).
     AgentSetupFinished,
     /// A bot's terminal opened (or shown again) in its folder.
     BotTerminalOpened,
@@ -630,6 +640,8 @@ impl Event {
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",
             Self::RelayConnectionDead => "relay_connection_dead",
+            Self::HostLogRotated => "host_log_rotated",
+            Self::HostFellBehind => "host_fell_behind",
             Self::LocalTokenRejected => "local_token_rejected",
             Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",
@@ -785,6 +797,7 @@ impl Event {
             Self::ConnectorHealthChanged => "connector_health_changed",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::SignInAskedBeforeFirst => "sign_in_asked_before_first",
+            Self::StaleSignInCard => "stale_sign_in_card",
             Self::ConnectionRequestExpired => "connection_request_expired",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",

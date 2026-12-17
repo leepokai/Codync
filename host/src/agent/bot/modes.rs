@@ -11,6 +11,8 @@
 
 use super::Actor;
 use super::fast_mode::Listing;
+use crate::access::Level;
+use crate::chat::team::Hold;
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use anyhow::{Result, anyhow, bail};
@@ -289,6 +291,29 @@ impl Actor {
             .map_err(|e| e.context(format!("Couldn't switch the agent to {}, so this turn didn't start", mode.name)))
     }
 
+    /// The level the running turn was really lowered to: none where the session would run in this mode without the
+    /// messages the turn handles (no ceiling of theirs, or the bot's mode or the thread's own level is as careful).
+    pub(super) fn lowered_to(&self) -> Option<Level> {
+        let hold = self.hub.ceilings.held(&self.cfg.id);
+        let modes = self.conn.as_ref()?.modes.get(self.turn_session.as_ref()?)?;
+        let turbo = codync_agent::turbo::is_mode(&self.cfg.backend, self.cfg.mode.as_deref());
+        lowered(modes, self.cfg.mode.as_deref(), turbo, hold)
+    }
+
+    /// Says on each of `entries` another party's level lowered this turn for (`data.held`), as the clients show it.
+    pub(super) fn mark_held(&self, entries: &[String]) {
+        let Some(level) = self.lowered_to() else { return };
+        for id in entries.iter().filter(|id| self.entries_hold(std::slice::from_ref(id)).carried.is_ceiling()) {
+            let marked = self.hub.edit_entry(id, |e| {
+                e.data["held"] = level.word().into();
+                Ok(true)
+            });
+            if let Err(error) = marked {
+                tracing::warn!(entry = id, error = format!("{error:#}"), "couldn't mark a held message");
+            }
+        }
+    }
+
     /// The user picked another mode: the running turn's session switches now, so what the turn still does is asked
     /// about as the new mode says (agents apply it to their next tool call; one that can't keeps its mode until the
     /// turn ends), and every other live session before its next turn. A switch that fails, or that the agent doesn't
@@ -307,6 +332,35 @@ impl Actor {
     }
 }
 
+/// What [`Actor::lowered_to`] says of a session listing `modes`, held by `hold`, of a bot that wants `wanted` (`turbo`:
+/// Antigravity's launch flag, freer than any mode).
+fn lowered(modes: &Modes, wanted: Option<&str>, turbo: bool, hold: Hold) -> Option<Level> {
+    ceiling(hold.carried)?;
+    let held = ceiling(hold.access())?;
+    let careful = if turbo { None } else { wanted };
+    let under = |ceiling| modes.under(careful, ceiling).or_else(|| modes.under(careful, Ceiling::Ask));
+    let runs = under(held)?;
+    let mut unset = modes.clone();
+    unset.current = None;
+    let alone = match ceiling(hold.own) {
+        Some(own) => under(own),
+        None if turbo => None,
+        // Read off a session in no mode yet, so the bot's own is what it would switch to.
+        None => match switch(Some(&unset), wanted) {
+            Switch::To(mode) | Switch::StandIn(mode) => Some(mode),
+            Switch::Stay | Switch::Missing => {
+                modes.under(careful, held).filter(|m| Some(&m.id) == modes.opening.as_ref())
+            }
+        },
+    };
+    if alone.is_some_and(|mode| mode.id == runs.id) {
+        return None;
+    }
+    // Held to Auto, an agent without it runs in its asking mode.
+    let asks = modes.under(careful, Ceiling::Ask).is_some_and(|mode| mode.id == runs.id);
+    Some(if asks { Level::Ask } else { Level::Auto })
+}
+
 /// The request that puts session `sid` in mode `id`: through the `config` option where the agent has one.
 pub(crate) fn mode_request(sid: &str, config: Option<&str>, id: &str) -> (&'static str, Value) {
     match config {
@@ -320,6 +374,30 @@ mod tests {
     use super::*;
     use codync_agent::modes::BYPASS;
     use codync_network::Access;
+
+    #[test]
+    fn a_message_is_held_only_where_its_turn_runs_in_another_mode_for_it() {
+        let listed = |ids: &[&str], opening: &str| {
+            let list: Vec<Value> = ids.iter().map(|id| json!({"id": id, "name": id})).collect();
+            let session = json!({"modes": {"currentModeId": opening, "availableModes": list}});
+            Modes::from_session(&session, "claude").expect("modes")
+        };
+        let all = listed(&["default", "auto", BYPASS], "default");
+        let ask = Hold::message(Access::Ask);
+        assert_eq!(lowered(&all, Some(BYPASS), false, ask), Some(Level::Ask));
+        assert_eq!(lowered(&all, Some(BYPASS), false, Hold::message(Access::Auto)), Some(Level::Auto));
+        assert_eq!(lowered(&all, Some("default"), false, ask), None, "as careful already");
+        assert_eq!(lowered(&all, None, false, ask), None, "its agent's own mode asks");
+        assert_eq!(lowered(&all, Some(BYPASS), false, Hold::FREE), None);
+        // An app's thread at its own level; another app's stricter message lowers it.
+        assert_eq!(lowered(&all, Some(BYPASS), false, Hold::thread(Access::Ask, Access::Allow)), None);
+        assert_eq!(lowered(&all, Some(BYPASS), false, Hold::thread(Access::Ask, Access::Ask)), None);
+        assert_eq!(lowered(&all, Some(BYPASS), false, Hold::thread(Access::Auto, Access::Ask)), Some(Level::Ask));
+        // Without an Auto mode the turn asks, and says so.
+        let no_auto = listed(&["default", BYPASS], "default");
+        assert_eq!(lowered(&no_auto, Some(BYPASS), false, Hold::message(Access::Auto)), Some(Level::Ask));
+        assert_eq!(lowered(&all, None, true, ask), Some(Level::Ask), "Turbo is freer than any mode");
+    }
 
     #[test]
     fn a_network_rule_holds_a_turn_to_ask_or_auto() {

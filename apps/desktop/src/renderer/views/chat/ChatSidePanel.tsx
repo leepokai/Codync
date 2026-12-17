@@ -72,7 +72,11 @@ export function useSidePanelWidth(view: RefObject<HTMLElement | null>, keep: num
     return () => observer.disconnect()
   }, [view, keep])
   const fit = (w: number) => fitPanel(w, room.current, keep)
-  return { measured: shown !== '', beside: fitsBeside(room.current, keep), width: fit(wanted), max: fit(Infinity), fit }
+  const width = fit(wanted)
+  /** The width to keep for a drag to `w`: the one wanted while the panel doesn't move (pushed against a narrow view's
+   * limit), so the panel gets it back with the room. */
+  const dragged = (w: number) => (fit(w) === width ? wanted : fit(w))
+  return { measured: shown !== '', beside: fitsBeside(room.current, keep), width, max: fit(Infinity), dragged }
 }
 
 /**
@@ -87,7 +91,7 @@ export function useSidePanel(view: RefObject<HTMLElement | null>, id: string | n
   const key = id ?? ''
   const state = useModel(panels).get(key)
   const [wanted, setWanted] = usePref(prefs.detailsPanelWidth)
-  const { measured, beside, width, max, fit } = useSidePanelWidth(view, CONVERSATION_MIN, wanted)
+  const { measured, beside, width, max, dragged } = useSidePanelWidth(view, CONVERSATION_MIN, wanted)
   const [putAway, setPutAway] = useState(false)
   const [artifactKept, setArtifactKept] = useState(state.artifact !== null)
   useLayoutEffect(() => {
@@ -120,6 +124,6 @@ export function useSidePanel(view: RefObject<HTMLElement | null>, id: string | n
     reading: measured && !covered && state.artifact === null,
     setFilled: beside ? (on: boolean) => change({ filled: on }) : undefined,
     /** `ChatSidePanel`'s; null until measured. */
-    frame: measured ? { open, filled, width, max, onResize: (w: number) => setWanted(fit(w)) } : null,
+    frame: measured ? { open, filled, width, max, onResize: (w: number) => setWanted(dragged(w)) } : null,
   }
 }

@@ -80,6 +80,8 @@ export function DefaultRow({ line, detail, defaultLevel, ...level }: Level & { l
       </VStack>
       <LevelPicker {...level} defaultLevel={defaultLevel} />
       {changed && !disabled ? <IconButton title="Restore default" icon="arrow.uturn.backward" onClick={() => change(defaultLevel)} /> : null}
+      {/* Its place kept, so the levels line up with the rows that have a button. */}
+      {!changed && !disabled ? <span className="access-tail" aria-hidden /> : null}
     </HStack>
   )
 }

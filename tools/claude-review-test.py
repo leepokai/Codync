@@ -104,26 +104,39 @@ find_schema = json.loads(re.search(r"FIND_SCHEMA: '(.+)'", workflow).group(1))
 assert set(find_schema["properties"]["findings"]["items"]["properties"]["severity"]["enum"]) == set(review.RANK)
 # A pull request with an earlier review gets the P1-only rule in both prompts and in the post job; the first one is the
 # one with no earlier mark, also when a rebase makes the diff whole again. A small slip in a fix is a nit.
-assert workflow.count("steps.diff.outputs.first != 'true' && env.LATER_RULE") == 2
+assert workflow.count("steps.diff.outputs.first != 'true' && env.LATER_RULE") == workflow.count("id: find_")
 assert "Report P1 findings only" in workflow.split("LATER_RULE: |", 1)[1][:400]
 assert 'if [ -n "$last" ]; then echo "first=false"' in workflow
 assert "first: ${{ steps.diff.outputs.first }}" in workflow and "FIRST: ${{ needs.review.outputs.first }}" in workflow
 assert "small problem that the author's own fix of an earlier finding introduces" in workflow
-# Account FFA runs only Mythos and account PERSONAL only Fable, in that order, each on the one prompt and schema; the
-# second only after the first failed or isn't set, a red job when neither reviewed, and the posted review names the one
-# that did.
-ffa = workflow.index("secrets.CLAUDE_CODE_OAUTH_TOKEN_FFA }}", workflow.index("id: find_ffa"))
-personal = workflow.index("secrets.CLAUDE_CODE_OAUTH_TOKEN_PERSONAL }}", workflow.index("id: find_personal"))
-assert ffa < workflow.index("--model claude-mythos-5-2") < personal < workflow.index("--model fable")
+# The accounts in order, each with the one model it runs, on the one prompt and schema: an account's step gets only its
+# own token and runs only after every one before it failed or isn't set.
+accounts = [("ffa", "claude-mythos-5-2"), ("personal", "fable"), ("personal_school", "fable")]
+steps = {part.split("\n", 1)[0]: part for part in workflow.split("        id: ")[1:]}
+find = [steps[f"find_{id}"].split("      - name: ", 1)[0] for id, _ in accounts]
+assert [name for name in steps if name.startswith("find_")] == [f"find_{id}" for id, _ in accounts]
+for at, ((id, model), step) in enumerate(zip(accounts, find)):
+    assert re.findall(r"secrets\.(\w+)", step) == [f"CLAUDE_CODE_OAUTH_TOKEN_{id.upper()}"] and f"--model {model}\n" in step, id
+    assert "${{ env.FIND_SCHEMA }}" in step and "env.LATER_RULE" in step and '--tools "Read,Grep,Glob"' in step, id
+    condition = re.search(r"if: (.+)", step).group(1)
+    assert re.findall(r"steps\.find_(\w+)\.outcome != 'success'", condition) == [before for before, _ in accounts[:at]], id
+    # It runs when the probe picked it or one before it, never when the probe found a later one first.
+    if at:
+        assert json.loads(re.search(r"fromJSON\('(.+?)'\)", condition).group(1)) == [i for i, _ in accounts[: at + 1]], id
+        assert f"env.HAS_{id.upper()} == 'true'" in condition, id
 assert "secrets.CLAUDE_CODE_OAUTH_TOKEN }}" not in workflow and "opus" not in workflow.lower()
-assert workflow.count("${{ env.FIND_SCHEMA }}") == 2 and "steps.find_ffa.outcome != 'success' && env.HAS_PERSONAL == 'true'" in workflow
-assert "steps.find_ffa.outcome != 'success' && steps.find_personal.outcome != 'success'" in workflow and "exit 1" in workflow
-assert "steps.find_ffa.outcome == 'success' && 'FFA, claude-mythos-5-2' || 'PERSONAL, fable'" in workflow
+# Red when none reviewed; the answer posted and the name on it are those of the account that succeeded.
+fail = workflow.split("name: Fail when no account reviewed", 1)[1].split("      # ", 1)[0]
+assert all(f"steps.find_{id}.outcome != 'success'" in fail and f"${id.upper()}" in fail for id, _ in accounts) and "exit 1" in fail
+for output, value in (("result", "steps.find_{0}.outputs.structured_output"), ("reviewer", "'{1}, {2}'")):
+    values = [value.format(id, id.upper(), model) for id, model in accounts]
+    chain = [f"steps.find_{id}.outcome == 'success' && {v}" for (id, _), v in zip(accounts[:-1], values)] + values[-1:]
+    assert f"      {output}: ${{{{ {' || '.join(chain)} }}}}\n" in workflow, output
 # The tier comes from the base branch's plan, read before the checkout is changed.
 plan = workflow.index('git show "$BASE:tools/after-code-change/plan.mjs"')
 assert plan < workflow.index("find . -type l") < workflow.index("rm -rf .claude-review")
 # The account probe, run with a stand-in `claude`: the first usable account wins; a refused token or an exhausted plan on
-# both skips the review with a green job and says why; any other failure (an outage, no answer) on both is red.
+# all skips the review with a green job and says why; any other failure (an outage, no answer) with none usable is red.
 probe = workflow.split("      - name: Find a usable account\n", 1)[1].split("        run: |\n", 1)[1].split("\n      # ", 1)[0]
 probe = "\n".join(line[10:] for line in probe.splitlines())
 # The CLI is installed by a step of its own, out of reach of the tokens (its package runs an install script).
@@ -145,34 +158,40 @@ with tempfile.TemporaryDirectory() as tmp:
                     + " *) echo crashed;;\nesac\n")
     fake.chmod(0o755)
 
-    def probed(ffa, personal):
+    def probed(ffa, personal, school=""):
         out, summary = pathlib.Path(tmp, "out"), pathlib.Path(tmp, "summary")
         out.write_text("")
         summary.write_text("")
         code = subprocess.run(["bash", "-c", probe], capture_output=True, env={
             **os.environ, "RUNNER_TEMP": tmp, "GITHUB_OUTPUT": str(out),
-            "GITHUB_STEP_SUMMARY": str(summary), "FFA_TOKEN": ffa, "PERSONAL_TOKEN": personal}).returncode
+            "GITHUB_STEP_SUMMARY": str(summary), "FFA_TOKEN": ffa, "PERSONAL_TOKEN": personal,
+            "PERSONAL_SCHOOL_TOKEN": school}).returncode
         return code, dict(line.split("=", 1) for line in out.read_text().splitlines()), summary.read_text()
 
     assert probed("good", "bad")[:2] == (0, {"account": "ffa"})
     assert probed("bad", "good")[:2] == (0, {"account": "personal"})
     assert probed("down", "good")[:2] == (0, {"account": "personal"})
-    code, outputs, summary = probed("", "limit")
-    assert code == 0 and outputs["account"] == "none" and "FFA: secret not set; PERSONAL: 429" in outputs["why"]
+    # The third account only when neither of the first two answers; a usable one before it wins.
+    assert probed("limit", "limit", "good")[:2] == (0, {"account": "personal_school"})
+    assert probed("limit", "down", "good")[:2] == (0, {"account": "personal_school"})
+    assert probed("limit", "good", "good")[:2] == (0, {"account": "personal"})
+    assert probed("limit", "limit", "down")[0] == 1
+    code, outputs, summary = probed("", "limit", "bad")
+    assert code == 0 and outputs["account"] == "none"
+    assert re.search("FFA: secret not set; PERSONAL: 429 .+; PERSONAL_SCHOOL: 401 ", outputs["why"])
     assert "No usable Claude token, so no Claude review this time" in summary
     assert probed("bad", "")[1]["account"] == "none"
     # An error text of several lines stays one output line: the step's output file takes one `name=value` per line.
     code, outputs, _ = probed("", "lines")
-    assert code == 0 and set(outputs) == {"why", "account"} and outputs["why"].endswith("usage limit reached resets=3pm"), outputs
+    assert code == 0 and set(outputs) == {"why", "account"} and "usage limit reached resets=3pm; PERSONAL_SCHOOL: secret not set" in outputs["why"], outputs
     assert probed("down", "bad")[0] == 1 and probed("crashed", "limit")[0] == 1
     # An error that only mentions a limit is no exhausted plan: red, not skipped.
     assert probed("big", "big")[0] == 1
 # With none usable, no review runs, nothing fails, and the post job says the commits went unreviewed.
-for step in ("id: find_personal", "name: Fail when no account reviewed"):
-    assert "contains(fromJSON('[\"ffa\",\"personal\"]'), steps.probe.outputs.account)" in workflow.split(step, 1)[1][:400], step
+assert "if: steps.probe.outputs.account && steps.probe.outputs.account != 'none' &&" in fail
 assert "if: steps.probe.outputs.account == 'ffa'" in workflow
 assert "unusable: ${{ steps.probe.outputs.why }}" in workflow and "UNUSABLE: ${{ needs.review.outputs.unusable }}" in workflow
 # The job outlasts every run stalling to its limit, so the step that says why nobody reviewed still runs.
-job, *runs = (int(m) for m in re.findall(r"timeout-minutes: (\d+)", workflow)[:5])
+job, *runs = (int(m) for m in re.findall(r"timeout-minutes: (\d+)", workflow)[:3 + len(accounts)])
 assert job > sum(runs), (job, runs)
 print("ok")

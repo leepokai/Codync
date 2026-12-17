@@ -202,10 +202,11 @@ extension AppLanguageTests {
         let key = AppLanguage.storageKey
         let before = AppLanguage.defaults.string(forKey: key)
         defer { AppLanguage.defaults.set(before, forKey: key) }
-        AppLanguage.defaults.set(AppLanguage.ko.rawValue, forKey: key)
-        #expect(AppLanguage.preference() == .ko)
-        UserDefaults(suiteName: SharedStore.appGroup)?.set(AppLanguage.de.rawValue, forKey: key)
-        #expect(AppLanguage.preference() == .de)
+        // Both read as English: the tests beside this one read the same store.
+        AppLanguage.defaults.set(AppLanguage.en.rawValue, forKey: key)
+        #expect(AppLanguage.preference() == .en)
+        UserDefaults(suiteName: SharedStore.appGroup)?.set(AppLanguage.system.rawValue, forKey: key)
+        #expect(AppLanguage.preference() == .system)
     }
 
     @Test func followUpNoticesTranslateAroundTheWaitAndKeepTheNote() {

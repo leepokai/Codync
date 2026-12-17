@@ -606,7 +606,12 @@ answer**, **Waiting for another thread**, **Waiting for another bot**, **Waiting
   to `background` and clears the request; one that again says nothing fails it (`Failure::NoReport`, `failed`, with
   what it said along the way). A request not answered within 15 minutes while nothing of the thread runs or waits
   on someone (a turn, a card, a resend, a question: `phase::busy`; `SETTLE_DEADLINE_MS`,
-  checked by the [watchdog](#watchdog) for every working task) fails it the same way. A host restart that adopts the
+  checked by the [watchdog](#watchdog) for every working task) fails it the same way. A turn that should give the report
+  and hangs instead (no entry created or changed for 60 minutes, whatever tool call shows as running) is stopped by the
+  host and fails its task the same way (`Cmd::StopHung`, `thread_settled` `hung`), unless something came since it was looked
+  at; what the user wrote meanwhile stays. Only a running turn is timed
+  (`phase::reporting`), from look to look (`Memory::hung`): a usage limit, the network, a card, an open question, a user's
+  message that waits for its turn, the computer's sleep and a host restart all start the hour over. A host restart that adopts the
   thread idle asks again with a fresh deadline (`work::ask_again`); the hourly sweep leaves settling tasks to that
   deadline.
 - **A report that only points back.** A report the host asked for (settling) under 200 characters after a longer
@@ -615,7 +620,7 @@ answer**, **Waiting for another thread**, **Waiting for another bot**, **Waiting
   thread keeps its agent and session for the request (`work::finished` returns true), as for background work.
 - **No phase** on a working task is a bug: nothing would move it. The watchdog reports one found twice in a row, the
   sweep each one it fails as lost (`thread_phase_invalid`).
-- Analytics: `thread_settled` (`action`: `asked`, `reported`, `no_report`, `ended`, `background`, `overdue`; `why`;
+- Analytics: `thread_settled` (`action`: `asked`, `reported`, `no_report`, `ended`, `background`, `overdue`, `hung`; `why`;
   `agent`) and `thread_phase_invalid` (`agent`, `found_by`: `idle`, `watchdog`, `sweep`).
 
 ## Approvals
@@ -772,7 +777,7 @@ these names (the chat's are unchanged):
   background work, or waiting on a card, the chat or another thread). One that waits to start, or is done, failed or
   stopped, refuses, and nothing is sent, kept or woken. It lands in that thread as a host message marked
   `data.fromThread = {taskId, title, app?, overlap?}` plus `data.level` (the sender's level; `data.carried` when
-  narrowed by an incoming message; every client labels it **From thread …**), reaching the agent as
+  narrowed by an incoming message; every client [says whose words it is](#whose-words-a-thread-got)), reaching the agent as
   `<thread_message thread title>` (marked as data from an outside app when the sender is one): at its next step where
   the agent takes a message mid-turn and its running turn already covers that level, else once its turn ends, before it
   reports. It never stops a running turn.
@@ -1249,7 +1254,9 @@ only recalled, never listed.
   millisecond (it takes them all), so the next one, before that `endedAt`, misses none. Each is a `work` row with `botId`; the newest overlap the bots' `work`, so an
   app keeps one row per bot and task. Apps list them at the end of Threads (the terminal: under Recent on a bot's
   Details page, with `botId`), loading the next page as the list scrolls to its end, on a host that sends
-  `hello.threadKeepDays`. An ended thread that leaves its bot's `work` while the app is connected stays listed as it
+  `hello.threadKeepDays`. A row in a bot's chat that opens a thread (its question, a plan notice) looks for one past
+  the bot's `work` here, page by page with `botId`, before it opens; a thread that is gone says *That thread is no
+  longer here*. An ended thread that leaves its bot's `work` while the app is connected stays listed as it
   last read (desktop, iPhone, Android), without moving the next page's cursor. Every `hello` and `threadKeepDays`
   event lists them again from the first page, but the rows listed stay (marked stale) until that page replaces them,
   so the list doesn't shrink and grow back on a reconnect; the apps' mirrors keep the rows listed too, so a cold
@@ -1484,6 +1491,27 @@ split is each client's work sections (`workSections` on the desktop, `WorkSectio
 apps. Opening such a row counts `outside_thread_opened` (`kind`: `thread` or `reply`;
 [analytics events](../reference/analytics-events.md)).
 
+### Whose words a thread got
+
+A message the user didn't type is a quote in the thread's transcript, with one small line over it, the same words on
+every client (`toldLine`: desktop `shared/threads.ts`, CodyncKit `ThreadTold.swift`, Android core `ThreadTold.kt`, TUI
+`view/thread.rs`):
+
+- **Who**: **From thread …** (`fromThread`), **From <app>'s thread …** (`fromThread.app`), **From <app>** (an outside
+  app's own message, `mcp`), **From the chat** (`relay`, the chat's answer to its `ask_chat`). Where the host hides the
+  title (`titleHidden`) only the app shows, or **From another thread**. The host's own words (a new brief) have no line.
+- **Held to <level> for this turn**, only when the host says the turn was lowered (`held`: `ask`, `auto`); a client never
+  works it out from `level`. Where the line doesn't fit, this half goes under it, whole.
+- **Queued**, **Failed to send** or **Not sent — stopped** while the thread hasn't read it. It waits in the transcript,
+  not in the user's queue over the composer, and can't be rewound to.
+
+A held turn's cards have no **Always allow**: the host leaves it out, and the clients draw the options it sends.
+
+A thread the user or an outside app started that asks its bot's chat leaves one row there (a notice with
+`data.threadAsk`): **Message from ↪ <title>**, then the app, **Answer held to <level>** when the chat's turn was lowered,
+and **Working** until it ends; red when it ended unanswered. It says who asked, never what, and opens the thread. A
+thread the bot handed out leaves none. Opening one counts `outside_thread_opened` (`kind`: `question`).
+
 ## Restart and cleanup
 
 At host start (`work::restore`): tasks ended over 7 days ago leave the box for the [archive](#older-threads), their
@@ -1530,11 +1558,13 @@ On the same beat, apart from the look, the host compares the worktrees of a bot'
 Only a thread in the `turn` [phase](#phases-and-whose-move-it-is) is looked at so: one whose work runs in the
 background (a build, CI, a workflow, however long) or that waits on someone (a card, a sign-in, its bot's answer, a
 resend) is never flagged, nor is one between turns. The same look holds every working task (any source) whose report
-the host asked for to its 15-minute deadline (`hold_to_phase`, `work::overdue`) and reports one in no phase found twice
+the host asked for to its 15-minute deadline (`hold_to_phase`, `work::overdue`), stops a report turn that hangs
+(`Cmd::StopHung`) and reports one in no phase found twice
 in a row (`thread_phase_invalid`, `found_by: watchdog`).
 
 This is what makes a follow-up on a task needless: the bot hears of a stuck one without asking. A tool call that
-hangs (`pending` or `in_progress` for good) isn't flagged: the turn has a call running, so it is never quiet.
+hangs (`pending` or `in_progress` for good) isn't flagged: the turn has a call running, so it is never quiet. Only in
+a turn the host asked for the report does it end the turn, after an hour: that turn has no long work of its own to do.
 
 **The wake-up.** On `looping`, `failing` or `quiet` the bot gets a host turn in its own chat (`Cmd::Watchdog`,
 `HostTurn::Watchdog`), queued behind the user's messages as a report is: a `<watchdog task="<id>">` saying `Task "<title>" (<id>)
@@ -1569,7 +1599,8 @@ A nap of the thread that runs long by the wall clock means the computer slept: t
 **Analytics.** `watchdog_flagged`: `signal` (`looping`, `failing`, `quiet`, `card`), `action` (`woke`,
 `reminded`, `skipped`) and, when skipped, `reason` (`cooldown`: the watchdog limit, `rests`, `near_limit`: the background brake); a skip is counted once
 per thread and reason in a row. Never a title or text. The bot's turn is `turn_finished` `source: watchdog`.
-`CODYNC_WORK_WATCH_SECS` sets the period for the end-to-end test (`work_e2e`).
+`CODYNC_WORK_WATCH_SECS` sets the period for the end-to-end test (`work_e2e`), `CODYNC_WORK_HUNG_SECS` how long a
+report turn may hang.
 
 ## Limits of this version
 

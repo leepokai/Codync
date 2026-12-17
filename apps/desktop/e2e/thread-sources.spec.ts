@@ -92,3 +92,34 @@ test("a question from a thread the user started leaves a row in the bot's chat t
     await browser.close()
   }
 })
+
+test("a thread that asks another bot is named over its question in the bots' conversation, and opens from there", async () => {
+  test.setTimeout(90_000)
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const [asker, reviewer] = [`Asker e2e ${stamp}`, `Reviewer e2e ${stamp}`]
+  const bots: string[] = []
+  try {
+    bots.push(await bypassBot(page, asker), await bypassBot(page, reviewer))
+    const title = `Fix login ${stamp}`
+    const taskId = await openThread(page, bots[0]!, title)
+    await api(page, 'send', { botId: bots[0], taskId, text: `BOTQ:${bots[1]} is the redirect safe?;`, clientNonce: `n${stamp}` })
+    const asked = page.locator('.conversation-link', { hasText: 'Messaged' })
+    await expect(asked).toContainText(reviewer)
+    await asked.click()
+    const thread = page.locator('.author-label', { hasText: asker }).locator('button.asking-thread')
+    await expect(thread).toContainText(`From thread ${title}`)
+    await page.screenshot({ path: test.info().outputPath('asker.png') })
+
+    // From the other bot's chat too, where the thread isn't beside it.
+    await openPage(page, 'Bots')
+    await page.locator('.roster-row', { hasText: reviewer }).click()
+    await page.locator('.transcript .conversation-link', { hasText: 'Message from' }).click()
+    await thread.last().click()
+    await expect(page.locator('.message.user', { hasText: title })).toBeVisible()
+    await expect(page.locator('.work-thread-source', { hasText: 'From another bot' })).toBeVisible()
+  } finally {
+    for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})

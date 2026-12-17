@@ -205,10 +205,15 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
         };
         let target_by = target.started_by.clone();
         let target_label = visible_label(hub, sender, target);
-        let domain = msg_level::domain_on_owner(hub, &owner, sender_by.as_ref());
+        let row = msg_level::between(hub, sender_by.as_ref(), target_by.as_ref());
+        let domain = msg_level::domain_on_owner(hub, &owner, sender_by.as_ref()).min(row);
         let level = access::stricter(domain.access(), held);
         if !domain.sends() || level == codync_network::Access::Deny {
             msg_level::record_cross_domain(hub, sender_by.as_ref(), target_by.as_ref(), "tell", domain, "refused");
+            if !row.sends() {
+                let why = format!("the user closed messages from your app to {target_label}'s: nothing was sent");
+                return Err(refused("app_rule", why));
+            }
             let why = "this thread's access rules don't allow it to send messages here: nothing was sent".to_owned();
             return Err(refused("denied", why));
         }
@@ -236,7 +241,8 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
         }
         // If we ask for a reply, check that the target may answer back and our own agent can hold its level.
         if reply {
-            let back_domain = msg_level::domain_on_owner(hub, &owner, target_by.as_ref());
+            let back_row = msg_level::between(hub, target_by.as_ref(), sender_by.as_ref());
+            let back_domain = msg_level::domain_on_owner(hub, &owner, target_by.as_ref()).min(back_row);
             if !back_domain.sends() {
                 msg_level::record_cross_domain(
                     hub,
@@ -248,7 +254,7 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
                 );
                 let why =
                     format!("{target_label}'s access rules don't allow it to send an answer back: send without reply");
-                return Err(refused("denied", why));
+                return Err(refused(if back_row.sends() { "denied" } else { "app_rule" }, why));
             }
             let back_level = access::stricter(back_domain.ceiling(), level);
             if back_level.is_ceiling() && !hub.ceilings.can_hold(&hub.store, me, back_level) {
@@ -736,6 +742,44 @@ mod tests {
         hub.ceilings.hold("thread-e", crate::chat::team::Hold::FREE.under(Access::Ask));
         say(&hub, "thread-e", "b", false).expect("sent");
         assert_eq!(last("thread-2"), Access::Allow);
+    }
+
+    /// A row between two apps only makes one direction stricter; at Read or Deny it closes it, answers included, so a
+    /// question that couldn't be answered is refused at once.
+    #[tokio::test]
+    async fn a_row_between_two_apps_holds_or_closes_one_direction() {
+        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-y", "Mika", "/tmp") };
+        hub.store.save_bot(&thread).expect("saved");
+        tasks::change(&hub, "b1", |tasks| {
+            let mut other = tasks::find(tasks, "e")?.clone();
+            (other.id, other.thread) = ("y".into(), Some("thread-y".into()));
+            let by = other.started_by.as_mut().expect("an app's");
+            (by.client, by.label, by.from, by.level) = ("o".into(), "Linear".into(), "app:o".into(), Level::Allow);
+            tasks.push(other);
+            Ok(())
+        })
+        .expect("saved");
+        let rule = |from: &str, to: &str, access: &str| {
+            let rows =
+                json!([{"from": from, "to": to, "access": access}, {"from": "app:*", "to": "*", "access": "allow"}]);
+            hub.store.kv_set(access::KV, &rows.to_string()).expect("saved");
+        };
+        let last = || {
+            let got = hub.store.history("thread-e", i64::MAX, 10).expect("its transcript");
+            got.iter().rfind(|e| from_thread(&e.data)).map(|e| msg_level::of(&e.data)).expect("posted")
+        };
+        rule("app:c", "app:o", "deny");
+        say(&hub, "thread-y", "e", false).expect("the other direction is open");
+        assert_eq!(last(), codync_network::Access::Allow);
+        assert_eq!(refusal(say(&hub, "thread-y", "e", true)), "app_rule", "no answer could come");
+        assert_eq!(refusal(say(&hub, "thread-e", "y", false)), "app_rule");
+        say(&hub, "thread-e", "a", false).expect("the user's own threads are another matter");
+        rule("app:o", "app:c", "read");
+        assert_eq!(refusal(say(&hub, "thread-y", "e", false)), "app_rule", "read sends nothing");
+        rule("app:o", "app:c", "ask");
+        say(&hub, "thread-y", "e", true).expect("sent, stricter");
+        assert_eq!(last(), codync_network::Access::Ask);
     }
 
     #[tokio::test]

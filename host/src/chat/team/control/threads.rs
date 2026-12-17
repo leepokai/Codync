@@ -67,8 +67,21 @@ pub(super) fn resolve(hub: &Hub, p: &Principal, args: &Value) -> Result<(BotConf
 /// [`resolve`], for a call that acts on the thread: its level must be within the caller's there.
 pub(super) fn resolve_to_act(hub: &Hub, me: &Caller, args: &Value) -> Result<(BotConfig, String, Target)> {
     let found = resolve(hub, me.principal, args)?;
-    within(found.2.level, me.ceiling_in(Some(&found.0)), "That thread")?;
+    may_act(hub, me, &found.0, &found.2)?;
     Ok(found)
+}
+
+/// Refuses acting on the thread `target` of `cfg` (steering, stopping or answering it) when it works above the caller's
+/// level there.
+pub(super) fn may_act(hub: &Hub, me: &Caller, cfg: &BotConfig, target: &Target) -> Result<()> {
+    within(target.level, level_on(hub, me, cfg, target), "That thread")
+}
+
+/// The caller's level on the thread `target` of `cfg`: on the bot, and, for a thread another app started, what the row
+/// between the two apps leaves of it.
+fn level_on(hub: &Hub, me: &Caller, cfg: &BotConfig, target: &Target) -> Level {
+    let level = me.ceiling_in(Some(cfg));
+    level.min(work::level::between(hub, Some(&by(me, Some(cfg), level)), target.started_by.as_ref()))
 }
 
 /// The caller as what it starts or writes on `cfg` (none: where no bot's row applies) at `level` keeps it.
@@ -106,7 +119,7 @@ fn message(args: &Value) -> Result<String> {
 
 pub async fn send(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {
     let (cfg, task, target) = resolve(hub, me.principal, args)?;
-    let ceiling = me.ceiling_in(Some(&cfg));
+    let ceiling = level_on(hub, me, &cfg, &target);
     if !ceiling.sends() {
         work::level::record_cross_domain(
             hub,
@@ -117,7 +130,7 @@ pub async fn send(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value
             "refused",
         );
         return Err(denied(format!(
-            "thread_send changes things, and this app may only read or is denied on {}. {ACT_DIRECTLY}",
+            "thread_send changes things, and this app may only read or is denied on that thread of {}. {ACT_DIRECTLY}",
             cfg.name
         )));
     }
@@ -318,7 +331,7 @@ pub async fn pending(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Va
         "list" => Ok(json!({"pending": cards.iter().map(card).collect::<Vec<_>>()})),
         "read" => Ok(card(named()?)),
         "answer" => {
-            within(target.level, me.ceiling_in(Some(&cfg)), "That thread")?;
+            may_act(hub, me, &cfg, &target)?;
             let found = named()?;
             if !crate::chat::decision::is_card(found) {
                 return Err(denied(format!(

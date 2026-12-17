@@ -804,6 +804,38 @@ func reopeningBeforeTheFirstEditReplyRecoversItsNonceFromHistory(newerText: Bool
     #expect(fixture.storage.threadEditRetries[fixture.computer.id]?.isEmpty != false)
 }
 
+@MainActor @Test(arguments: [false, true])
+func aMissingDraftFileDoesNotBringBackTheOldEditAfterDelivery(newerText: Bool) async throws {
+    let fixture = EditFixture()
+    defer { fixture.erase() }
+    let first = FakeRemote(.ready(.direct))
+    let store = try await fixture.open(first)
+    defer { if !store.retired { store.retire() } }
+    try await fixture.recall(in: store, on: first)
+    await first.holdNextThreadSend()
+    #expect(!store.sendComposerDraft(to: thread.botId, draft: thread.draftKey, thread: thread))
+    try #require(await until { await first.hasHeldThreadSend })
+    let nonce = try #require(await first.bodies["sendToExpectedThread"]?["clientNonce"])
+    defer { Task { await first.answerThreadSend(#"{"entry":\#(editReceipt(nonce, status: "queued"))}"#) } }
+    if newerText { store.setComposerDraft("Newer typing", for: thread.draftKey) }
+    store.retire()
+    let copy = fixture.storage.draftFilesFolder(fixture.computer.id).appending(path: fixture.file.id.uuidString)
+    try FileManager.default.removeItem(at: copy)
+
+    let fake = FakeRemote(.ready(.direct))
+    let reopened = try await fixture.open(fake, rev: 11)
+    defer { reopened.retire() }
+    #expect(reopened.recalledThreadSends[nonce]?.thread == thread)
+    #expect(reopened.outgoingFiles[nonce] == nil)
+    await fake.setThreadEntries(#"{"entries":[\#(editReceipt(nonce, status: "queued"))]}"#)
+    let rows = try await reopened.fetchThreadEntries(thread.botId, thread: thread.threadId)
+    #expect(reopened.visibleThreadEntries(in: thread.threadId, fetched: rows).map(\.id) == ["edited-entry"])
+    #expect(reopened.localThreadSend(nonce, thread: thread.threadId) == nil)
+    #expect(reopened.composerDraft(for: thread.draftKey) == (newerText ? "Newer typing" : ""))
+    #expect(reopened.composerFiles(for: thread.draftKey).map(\.name) == (newerText ? ["host.txt"] : []))
+    #expect(await editWrites(fake).isEmpty)
+}
+
 private enum SavedEditReceipt: String, CaseIterable, Sendable {
     case legacy, queued, sent, completed, failed, cancelled, pending, newerFailure
     case anotherNonce, anotherThread, anotherBot, anotherHost, removed, staleStream

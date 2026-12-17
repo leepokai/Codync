@@ -255,8 +255,9 @@ public final class BotStore {
         usage = storage.usage[computer.id] ?? Usage()
         composerDrafts = Self.chatDrafts(storage.composerDrafts[computer.id] ?? [:])
         composerDraftRecalls = storage.composerDraftRecalls[computer.id] ?? [:]
-        let incomplete = restoreComposerFiles()
-        restoreRecalledThreadOutbox(incomplete: incomplete)
+        let savedDraftFiles = storage.composerDraftFiles[computer.id] ?? [:]
+        let incomplete = restoreComposerFiles(savedDraftFiles)
+        restoreRecalledThreadOutbox(incomplete: incomplete, savedDraftFiles: savedDraftFiles)
         loadCache()
     }
 

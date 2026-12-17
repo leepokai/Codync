@@ -92,12 +92,12 @@ extension BotStore {
 
     /// The saved drafts' files, mapped from their copies (nothing is read until sent or shown). A copy that is gone
     /// (iOS emptied the caches, or it was never written) is left out and counted; copies no draft names are deleted.
-    func restoreComposerFiles() -> Set<String> {
+    func restoreComposerFiles(_ savedDraftFiles: [String: [SavedDraftFile]]) -> Set<String> {
         let folder = draftFilesFolder
         var lost = 0
         var incomplete: Set<String> = []
         var restored: [String: [OutgoingFile]] = [:]
-        for (key, saved) in storage.composerDraftFiles[computer.id] ?? [:] {
+        for (key, saved) in savedDraftFiles {
             let files = saved.compactMap { file -> OutgoingFile? in
                 let bytes = try? Data(contentsOf: folder.appending(path: file.id.uuidString), options: .mappedIfSafe)
                 let stillUploaded = composerDraftRecalls[key] != nil && file.uploaded == true

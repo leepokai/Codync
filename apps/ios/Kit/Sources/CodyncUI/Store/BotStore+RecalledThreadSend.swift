@@ -41,7 +41,7 @@ private struct EditedRetryRotation {
 extension BotStore {
     static func isRecalledOutboxKey(_ key: String) -> Bool { key.hasPrefix(outboxPrefix) }
 
-    func restoreRecalledThreadOutbox(incomplete: Set<String>) {
+    func restoreRecalledThreadOutbox(incomplete: Set<String>, savedDraftFiles: [String: [SavedDraftFile]]) {
         let saved = storage.threadEditRetries[computer.id] ?? [:]
         for (key, recalls) in composerDraftRecalls where Self.isRecalledOutboxKey(key) {
             let retry = saved[key] ?? SavedThreadEditRetry(nonce: String(key.dropFirst(outboxPrefix.count)))
@@ -57,7 +57,7 @@ extension BotStore {
             recalledThreadSends[nonce] = RecalledThreadSend(thread: thread, recalls: recalls, outboxKey: key, retry: retry, state: .restored)
             let draft = thread.draftKey
             if retry.shadowsComposer, composerDraftRecalls[draft] == recalls, composerDraft(for: draft) == composerDraft(for: key),
-               composerFiles(for: draft).map(\.id) == files.map(\.id) {
+               savedDraftFiles[draft, default: []].map(\.id) == savedDraftFiles[key, default: []].map(\.id) {
                 clearComposerDraft(draft)
             }
             failThreadSend(local)

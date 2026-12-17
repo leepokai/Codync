@@ -370,6 +370,7 @@ for (const text of [x.closing.picked, x.list[0].drafts[0].text, declined?.text ?
 }
 check(x.closing.picked.includes('is on our list') && Object.keys(x.closing).length === 1, 'only a picked PR is told it is on our list')
 check(x.prompts['judge:pr#78'].includes('leave the hole out'), 'the public reason never describes a security hole')
+check(x.prompts['judge:pr#78'].includes("never about the state of the author's code"), 'the reason is why we don\'t want it, not what is wrong with the branch')
 x = await run('pr 78', { ...listing, 'judge:': { ...read, not_planned_why: ' ' } })
 check(!x.list[0].drafts.length, 'without a reason there is no comment, never one with a hole in it')
 x = await run('issue 79', { ...issue, 'judge:': { ...bug, status: 'obsolete', status_evidence: 'gone in abc' } })

@@ -115,6 +115,8 @@ enum Keys {
     Typing,
     /// What the thread put in the chat is picked: `opens` an artifact, `saves` its file or artifact.
     Picked { opens: bool, saves: bool },
+    /// What the thread asked another bot is picked: `↵` opens their conversation.
+    Conversation,
     /// A link of the heading is picked.
     Link,
     /// The page's, with `tab` when it has such entries.
@@ -176,6 +178,7 @@ fn thread_keys(
             let save = if saves { "f saves · " } else { "" };
             return format!(" {open}{save}↵ shows it in the chat · tab ⇧tab another · esc");
         }
+        Keys::Conversation => return format!(" {} · tab ⇧tab {} · esc", tr("↵ opens"), tr("another")),
         Keys::Link => return format!(" {} · l {} · esc", tr("↵ opens"), tr("another")),
         Keys::Reading { lines } => lines,
     };
@@ -348,11 +351,15 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         Keys::Typing
     } else if s.link.is_some_and(|at| at < links.len()) {
         Keys::Link
-    } else if let Some(e) = app.shared(&s.bot, &s.thread).into_iter().find(|e| s.pick.as_ref() == Some(&e.id)) {
-        let opens = e.artifact().is_some();
-        Keys::Picked { opens, saves: opens || e.data["files"].as_array().is_some_and(|f| !f.is_empty()) }
+    } else if let Some(e) = app.pickable(&s.bot, &s.thread).into_iter().find(|e| s.pick.as_ref() == Some(&e.id)) {
+        if e.conversation_link().is_some() {
+            Keys::Conversation
+        } else {
+            let opens = e.artifact().is_some();
+            Keys::Picked { opens, saves: opens || e.data["files"].as_array().is_some_and(|f| !f.is_empty()) }
+        }
     } else {
-        Keys::Reading { lines: !app.shared(&s.bot, &s.thread).is_empty() }
+        Keys::Reading { lines: !app.pickable(&s.bot, &s.thread).is_empty() }
     };
     put(
         buf,
@@ -452,12 +459,16 @@ fn detail_lines(app: &App, s: &ThreadSheet, width: usize) -> (Vec<Line<'static>>
                 picked = Some(out.len());
             }
             out.extend(shared_entry_lines(app, b, e, width));
-        } else if e.kind == Kind::Decision
+        } else if (e.kind == Kind::Decision || e.conversation_link().is_some())
             && let Some(b) = app.bots.get(&s.bot)
         {
-            // A plan thread's own card (its start card, its questions): drawn and answered as the chat's.
+            // A plan thread's own card (its start card, its questions), and what it asked another bot: drawn and
+            // answered as the chat's.
             if !out.is_empty() {
                 out.push(Line::default());
+            }
+            if s.pick.as_ref() == Some(&e.id) {
+                picked = Some(out.len());
             }
             out.extend(shared_entry_lines(app, b, e, width));
         } else if e.told() {
@@ -510,7 +521,7 @@ fn told_line(data: &serde_json::Value) -> Vec<String> {
 }
 
 /// Who told the thread. A title the host hides never shows.
-fn told_by(data: &serde_json::Value) -> Option<String> {
+pub(super) fn told_by(data: &serde_json::Value) -> Option<String> {
     let from = &data["fromThread"];
     let app = from["app"]["label"].as_str().or_else(|| data["mcp"]["label"].as_str());
     let title = from["title"].as_str().filter(|_| from["titleHidden"] != true);

@@ -286,7 +286,7 @@ public struct ChatView: View {
             }
             .padding(.top, 12)
         case .conversation(let entries):
-            ConversationLinkRow(entries: entries) { openConversation($0) }
+            ConversationLinkRow(botId: botId, entries: entries) { openConversation($0) }
         case .routineRuns(let e, let routine, let count):
             RoutineNoticeRow(entry: e, count: count) { openRoutine(routine) }
         case .entry(let e, let groupStart):
@@ -304,7 +304,8 @@ public struct ChatView: View {
                         openCall: { openCall = e },
                         openQuote: { showQuoted($0) },
                         openPlanThread: { openThread($0, opened: $1) },
-                        openGroupTask: { openGroupTask($0) })
+                        openGroupTask: { openGroupTask($0) },
+                        openAsker: { pushedThread = $0 })
                     .equatable()
             }
         }
@@ -507,8 +508,8 @@ struct ChatItem: Identifiable {
                 default: break
                 }
             }
-            // In a group each bot is its own author.
-            let author = e.kind == "user" ? "user" : e.kind == "agent" ? "agent:\(e.data.author ?? "")" : e.kind
+            // In a group each bot is its own author, and each thread of its that asks.
+            let author = e.kind == "user" ? "user" : e.kind == "agent" ? "agent:\(e.data.author ?? ""):\(e.data.fromThread?.taskId ?? "")" : e.kind
             out.append(ChatItem(id: id, kind: .entry(e, groupStart: author != lastAuthor)))
             lastAuthor = (author == "user" || e.kind == "agent") ? author : nil
         }

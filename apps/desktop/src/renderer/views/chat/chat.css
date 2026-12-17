@@ -503,6 +503,13 @@
 }
 
 /* Requests between bots in a bot's chat, as one centered line: opens their conversation. */
+.asking-thread {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--tertiary);
+}
 .conversation-link {
   display: flex;
   align-items: center;

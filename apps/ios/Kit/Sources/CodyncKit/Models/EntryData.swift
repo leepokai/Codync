@@ -325,6 +325,8 @@ public extension EntryData {
 public struct ThreadSender: Codable, Hashable, Sendable {
     public var taskId: String
     public var title: String
+    /// The bot whose work the thread is, on a message in a conversation between bots.
+    public var botId: String?
     /// `title` is the host's stand-in for one the reader may not see: it never shows.
     public var titleHidden: Bool?
     /// The outside app that started the thread.

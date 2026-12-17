@@ -231,7 +231,9 @@ async fn a_held_turn_goes_on_held_after_a_host_restart() {
 /// row as it is now, also where its agent worked on in its shim.
 #[tokio::test]
 async fn a_turn_goes_on_under_the_row_as_it_is_after_a_host_restart() {
-    for shims in ["off", "on"] {
+    // Windows has no shim (docs/architecture/agent-shim.md): its agent always ends with the host.
+    let shims: &[&str] = if cfg!(windows) { &["off"] } else { &["off", "on"] };
+    for &shims in shims {
         let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new(shims))]).await;
         let mika = cut_in_a_held_turn(&host, "allow").await;
         let before = modes(&host, &mika, "HOLD:cut");

@@ -25,7 +25,7 @@ opens the pull requests every week (`.github/dependabot.yml`), and a bot of ours
   also the least zizmor's `dependabot-cooldown` audit accepts. It applies to version updates only; a security fix
   can still be taken at once by hand.
 - **Not covered**: the Swift packages pinned in `apps/project.yml` (Clerk, WebRTC; Dependabot can't read XcodeGen
-  specs, so they are bumped by hand), the Rust toolchain files, Node and Java versions in CI, and `host/vendor/`
+  specs, so [a script of ours checks them](#swift-packages-in-appsprojectyml)), the Rust toolchain files, Node and Java versions in CI, and `host/vendor/`
   (a patched copy, not a dependency). `cloud/machines` and `apps/desktop/src` have no dependencies.
 - **When it starts**: Dependabot reads `.github/dependabot.yml` only from the default branch, `main`, so a change to it
   takes effect with the next release. Its first run after that opens pull requests for every folder at once, not at
@@ -72,8 +72,8 @@ List them with `gh pr list --base dev --author app/dependabot`, oldest first, on
    .claude/worktrees/deps-<n> origin/<headRef>`, so the open pull request is reused and no new one opened.
 4. **Make it work there.** A major bump's migration (API changes, config renames, new lint errors) is done in the same
    pull request, as is anything that must move with it: WebRTC is pinned in both `apps/ios/Kit/Package.swift` and
-   `apps/project.yml` (then `xcodegen generate --spec apps/project.yml`), the two `rust-toolchain.toml` files move
-   together. Fix what the bump breaks; never pin an old version to dodge a migration.
+   `apps/project.yml` (then `xcodegen generate --spec apps/project.yml`; `tools/check-swift-pins.py` fails until they
+   agree), the two `rust-toolchain.toml` files move together. Fix what the bump breaks; never pin an old version to dodge a migration.
 5. **Version bump**: when the update reaches shipped code (`apps/`, `host/`, `packaging/`) and the version equals the
    latest `v*` tag, `tools/bump-version.py patch` (a crate's own version too, per AGENTS.md "Versioning & releases").
    Most weeks `dev` is already ahead and nothing is needed.
@@ -90,3 +90,27 @@ List them with `gh pr list --base dev --author app/dependabot`, oldest first, on
 A pull request that can't be made to pass in two rounds stays open with a comment saying why, and is reported to the
 maintainer. To skip a version for good, comment `@dependabot ignore this major version` (or `minor`/`dependency`) and
 say why in the report.
+
+## Swift packages in apps/project.yml
+
+Dependabot can't read XcodeGen specs, so the remote packages pinned in `apps/project.yml` (Clerk for the iPhone app,
+WebRTC for Codync Screen on the Mac) get no pull requests. `tools/check-swift-pins.py` covers them:
+
+- **Agreement (fails)**: a package URL pinned in more than one place, `apps/project.yml` and every tracked
+  `Package.swift` (WebRTC is in `apps/ios/Kit/Package.swift` too), must have the same requirement everywhere, and the
+  tracked `Package.resolved` of `apps/Codync.xcodeproj` must hold each exact pin's version. `.git`, case and a trailing
+  slash in the URL don't count. It runs offline in the pre-commit hook when a commit changes `apps/project.yml`, a
+  `Package.swift` or a `Package.resolved`, and in CI's *Repository lint* on every pull request and push to `dev`, so a
+  Dependabot bump of `apps/ios/Kit` that leaves `apps/project.yml` behind fails until both move.
+- **Newer releases (warns)**: for each remote package in `apps/project.yml`, the highest GitHub release that is no
+  draft, no prerelease and no suffixed tag (`-beta`), compared as numbers (WebRTC's `159.0.0`), once it is 7 days old
+  (the same cooldown as Dependabot's; a younger one is listed as a note with the day it's offered). A newer one is a
+  warning annotation on the pin's line; a network error or GitHub's rate limit is a warning too, never a failure. CI
+  passes the workflow's `GITHUB_TOKEN`; locally `GH_TOKEN=$(gh auth token)` raises the rate limit.
+
+The weekly routine that processes Dependabot's pull requests also runs
+`GH_TOKEN=$(gh auth token) python3 tools/check-swift-pins.py`, and for each warning upgrades that package itself, as
+a change of our own from a worktree of `origin/dev`: the version in every place it is pinned,
+`xcodegen generate --spec apps/project.yml`, the packages resolved again
+(`xcodebuild -resolvePackageDependencies -project apps/Codync.xcodeproj`, which rewrites the tracked
+`Package.resolved`), the release notes read as in steps 1 and 2 above, then steps 5 and 6.

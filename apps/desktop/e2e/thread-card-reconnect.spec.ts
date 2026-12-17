@@ -71,3 +71,45 @@ test('a queued thread message disappears after its removal is confirmed on recon
     await browser.close()
   }
 })
+
+test('an offline thread keeps its exact draft copyable and read-only during recovery', async () => {
+  const { browser, page } = await attach()
+  const draft = '  /plan Review the report\n\nKeep this line.  '
+  try {
+    await page.evaluate(async ({ path, draft }) => {
+      const { mount } = await import(path) as typeof import('./thread-card-reconnect-fixture.tsx')
+      window.threadCardReconnect = await mount({ draft })
+    }, { path: fixture, draft })
+    const dock = page.locator('.e2e-thread-card-reconnect .thread-chat .composer-dock')
+    const retry = dock.getByRole('button', { name: 'Try again', exact: true })
+    await expect(retry).toBeEnabled()
+    await page.evaluate(() => window.threadCardReconnect!.goOffline())
+    await expect.poll(() => page.evaluate(() => window.threadCardReconnect!.isOffline()), { timeout: 10_000 }).toBe(true)
+    await expect(retry).toBeDisabled()
+    await expect(dock.getByText("Couldn't restore the saved draft. Sending is paused.", { exact: true })).toBeVisible()
+
+    const preview = dock.getByRole('textbox', { name: 'Message this thread', exact: true })
+    await expect(preview).toBeVisible()
+    await expect(preview).toHaveValue(draft)
+    await expect(preview).toBeEnabled()
+    await expect(preview).not.toBeEditable()
+    await preview.evaluate((field) => {
+      if (!(field instanceof HTMLTextAreaElement)) throw new Error('Expected a draft textarea')
+      field.addEventListener('copy', (event) => {
+        // Check the selected text without overwriting the system clipboard.
+        event.preventDefault()
+        field.dataset.copiedDraft = field.value.slice(field.selectionStart, field.selectionEnd)
+      }, { once: true })
+    })
+    await preview.press('ControlOrMeta+a')
+    await preview.press('ControlOrMeta+c')
+    await expect(preview).toHaveAttribute('data-copied-draft', draft)
+    await preview.press('ArrowRight')
+    await preview.press('Enter')
+    await expect(preview).toHaveValue(draft)
+    expect(await page.evaluate(() => window.threadCardReconnect!.sends())).toEqual({ calls: 0, messages: 0 })
+  } finally {
+    await page.evaluate(() => window.threadCardReconnect?.unmount())
+    await browser.close()
+  }
+})

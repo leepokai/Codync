@@ -157,12 +157,12 @@ import kotlinx.coroutines.withContext
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             CameraControl("Close camera", "chevron.left", action = close)
             Spacer(Modifier.weight(1f))
-            if (phase in listOf(CameraPhase.Starting, CameraPhase.Live, CameraPhase.Capturing)) {
+            if (phase.showsCamera) {
                 Shutter(enabled = phase.canShoot, action = ::shoot)
                 Spacer(Modifier.weight(1f))
                 val items = cameraOptions(canSwitch, lens, hasFlash, flash, { lens = lens.flipped }, { flash = it })
                 if (items.isEmpty()) Spacer(Modifier.size(CONTROL))
-                else DropdownMenu({ cameraOptions(canSwitch, lens, hasFlash, flash, { lens = lens.flipped }, { flash = it }) },
+                else DropdownMenu({ items },
                     Modifier.size(CONTROL).glass(Capsule()), label = "Camera options") {
                     Symbol("ellipsis", size = 20.dp, tint = Palette.text)
                 }

@@ -14,6 +14,8 @@ internal sealed interface CameraPhase {
     data class Failed(val failure: CameraFailure) : CameraPhase
 
     val canShoot get() = this == Live
+    /** The camera's picture is on the card, with the shutter and "…" under it. */
+    val showsCamera get() = this == Starting || this == Live || this == Capturing
 
     companion object {
         /** Where the card starts: no camera, or access refused, before anything is started. */

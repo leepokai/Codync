@@ -101,18 +101,11 @@ struct CameraCard: View {
     /// Back, the shutter and "…" along the bottom, over the picture.
     private var controls: some View {
         HStack {
-            Button(action: close) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Palette.text)
-                    .frame(width: controlSize, height: controlSize)
-                    .glass(in: Circle())
-                    .contentShape(Circle())
-            }
+            Button(action: close) { controlLabel("chevron.left") }
             .buttonStyle(PressScale())
             .accessibilityLabel(L10n.tr("Close camera"))
             Spacer()
-            if camera.phase.canShoot || camera.phase == .capturing || camera.phase == .starting {
+            if camera.phase.showsCamera {
                 shutter
                 Spacer()
                 options
@@ -143,16 +136,19 @@ struct CameraCard: View {
         if items.isEmpty {
             Color.clear.frame(width: controlSize, height: controlSize)
         } else {
-            DropdownMenu { optionItems } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Palette.text)
-                    .frame(width: controlSize, height: controlSize)
-                    .glass(in: Circle())
-                    .contentShape(Circle())
-            }
-            .accessibilityLabel(L10n.tr("Camera options"))
+            DropdownMenu { items } label: { controlLabel("ellipsis") }
+                .accessibilityLabel(L10n.tr("Camera options"))
         }
+    }
+
+    /// Back's and "…"'s look: a symbol in a glass circle over the picture.
+    private func controlLabel(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(Palette.text)
+            .frame(width: controlSize, height: controlSize)
+            .glass(in: Circle())
+            .contentShape(Circle())
     }
 
     private var optionItems: [MenuItem] {

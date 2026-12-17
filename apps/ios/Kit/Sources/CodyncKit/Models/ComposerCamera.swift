@@ -62,6 +62,8 @@ public enum CameraPhase: Equatable, Sendable {
     }
 
     public var canShoot: Bool { self == .live }
+    /// The camera's picture is on the card, with the shutter and "…" under it.
+    public var showsCamera: Bool { self == .starting || self == .live || self == .capturing }
 }
 
 /// How a visit to the camera card ended (`composer_camera_closed`).

@@ -96,6 +96,19 @@ pub fn asking(hub: &Hub, turn: &str) -> Option<Asker> {
     })
 }
 
+/// Routine run `task_id` of `bot_id` as the thread that asked: what a request a host before 2.64.3 left open names
+/// (`request.run`). A run's answer goes to its bot's chat when the run can't take it.
+pub fn of_run(hub: &Hub, bot_id: &str, task_id: &str) -> Asker {
+    let title = tasks::load(&hub.store, bot_id).into_iter().find(|t| t.id == task_id).map(|t| t.title);
+    Asker {
+        task_id: task_id.to_owned(),
+        title: title.unwrap_or_default(),
+        bot_id: bot_id.to_owned(),
+        app: None,
+        to_chat: true,
+    }
+}
+
 /// `thread` sent `request`, which it waits for the answer to. Called before the request can be answered, so an answer
 /// that comes at once still finds it.
 pub fn sent(hub: &Hub, thread: &str, request: &str) {

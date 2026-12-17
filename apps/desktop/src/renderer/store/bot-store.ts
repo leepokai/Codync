@@ -19,7 +19,7 @@ import {
 } from '@shared/models'
 import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
-import { localEntryId, unsentEntries } from '@shared/threads'
+import { isTold, localEntryId, unsentEntries } from '@shared/threads'
 import { OLD_MAX_THREADS, pendingCards, type ThreadModel, type ThreadOptions, type ThreadSetup } from '@shared/work'
 import { normalizePlanText, type PlanText } from '@shared/plans'
 import type { Login } from '@shared/fallbacks'
@@ -106,7 +106,7 @@ interface ThreadSendReceipt {
   checkedOn?: Readonly<EventStream>
 }
 
-interface ThreadSendRemoval {
+interface ThreadSendRejection {
   entry: Entry
   stream: Readonly<EventStream>
 }
@@ -154,6 +154,20 @@ function matchesThreadSend(entry: Entry, threadId: string, nonce: string) {
     Number.isSafeInteger(entry.seq) && entry.seq > 0 && entry.data?.clientNonce === nonce
 }
 
+function acceptsThreadEdit(entry: Entry) {
+  if (!entry.data) return false
+  const status = entry.data.status
+  return !entry.data.removed && (status == null || status === 'queued' || status === 'sent' || status === 'completed')
+}
+
+function matchesSavedThreadEdit(entry: Entry, edit: SavedThreadEdit, slot: string) {
+  const nonce = entry.data?.clientNonce
+  if (!nonce || isTold(entry) || !matchesThreadSend(entry, edit.recalls[0]!.threadId, nonce)) return false
+  if (nonce === edit.nonce) return true
+  const prior = edit.prior?.find((row) => row.nonce === nonce)
+  return acceptsThreadEdit(entry) && (prior ? prior.entryId === entry.id && prior.seq === entry.seq : nonce === slot)
+}
+
 /**
  * One computer's mirror (bots, transcripts), kept by one events stream (catch-up since
  * `rev`, then live). Port of kit's `BotStore`.
@@ -167,7 +181,7 @@ export class BotStore extends BotSync {
   override retire() {
     this.pendingSends.clear()
     this.threadSendReceipts.clear()
-    this.threadSendRemovals.clear()
+    this.threadSendRejections.clear()
     this.threadEditSends.clear()
     this.threadEditSlots.clear()
     this.threadRecallReceipts.clear()
@@ -180,7 +194,7 @@ export class BotStore extends BotSync {
   private outgoingFiles = new Map<string, OutgoingFile[]>()
   private readonly pendingSends = new Map<string, PendingSend>()
   private readonly threadSendReceipts = new Map<string, ThreadSendReceipt>()
-  private readonly threadSendRemovals = new Map<string, ThreadSendRemoval>()
+  private readonly threadSendRejections = new Map<string, ThreadSendRejection>()
   private readonly unstreamedSends = new Map<string, UnstreamedSend>()
   // A removal only proves the current stream; no confirmation is saved on disk.
   private readonly threadDraftProofs = new WeakMap<RecalledThreadEntry, ThreadDraftLink>()
@@ -246,7 +260,7 @@ export class BotStore extends BotSync {
   protected override latestHostRevision(): number {
     let latest = super.latestHostRevision()
     for (const { rev } of this.unstreamedSends.values()) latest = Math.max(latest, rev)
-    for (const { entry } of this.threadSendRemovals.values()) latest = Math.max(latest, entry.rev)
+    for (const { entry } of this.threadSendRejections.values()) latest = Math.max(latest, entry.rev)
     return latest
   }
 
@@ -277,6 +291,8 @@ export class BotStore extends BotSync {
       return
     }
     const stream = this.currentEventStream
+    if (stream && this.reconcileSavedThreadEdit(entry, stream, { live: true })) return
+    if (this.threadEditSlots.has(nonce)) return
     if (stream && !this.matchesEditReceiptScope(nonce, stream)) return
     const backup = this.unstreamedSends.get(nonce)
     const held = backup?.local.botId === threadId && backup.thread?.entryId === entry.id && backup.thread.seq === entry.seq
@@ -300,7 +316,7 @@ export class BotStore extends BotSync {
         if (held.thread?.recalls) this.threadEditSends.set(nonce, held.thread.recalls)
         analytics.track({ event: 'thread_send_reply_superseded_by_removal' })
       }
-      this.threadSendRemovals.set(nonce, { entry, stream })
+      this.threadSendRejections.set(nonce, { entry, stream })
       this.threadSendReceipts.delete(nonce)
       this.markThreadSendFailed(failed)
     } else if (local) {
@@ -346,17 +362,25 @@ export class BotStore extends BotSync {
 
   protected override clearDrafts() {
     this.threadRecallReceipts.clear()
-    for (const [nonce, recalls] of this.threadEditSends) {
-      const local = this.threadEntriesOf(recalls[0]!.threadId).find(({ id }) => id === localEntryId(nonce))
-      if (local) this.discardFromThread(local)
-    }
+    this.discardThreadEdits()
     super.clearDrafts()
+  }
+
+  private discardThreadEdits(botId?: string) {
+    for (const [nonce, recalls] of this.threadEditSends) {
+      const origin = recalls[0]!
+      if (botId !== undefined && origin.botId !== botId) continue
+      const local = this.threadEntriesOf(origin.threadId).find(({ id }) => id === localEntryId(nonce))
+      this.unstreamedSends.delete(nonce)
+      if (local) this.discardFromThread(local)
+      else this.forgetThreadSend(nonce)
+    }
   }
 
   protected override clearSyncedChats(restoredThrough?: number) {
     if (restoredThrough !== undefined) {
       for (const [nonce, { rev, local, files, thread }] of this.unstreamedSends) {
-        if (rev <= restoredThrough) continue
+        if (rev <= restoredThrough && !this.threadEditSlots.has(nonce)) continue
         if (files) this.outgoingFiles.set(nonce, files)
         if (thread) {
           if (thread.recalls) this.threadEditSends.set(nonce, thread.recalls)
@@ -368,7 +392,7 @@ export class BotStore extends BotSync {
     this.unstreamedSends.clear()
     this.pendingSends.clear()
     this.threadSendReceipts.clear()
-    this.threadSendRemovals.clear()
+    this.threadSendRejections.clear()
     super.clearSyncedChats()
   }
 
@@ -379,6 +403,7 @@ export class BotStore extends BotSync {
     for (const entry of this.entries.get(id) ?? []) {
       if (entry.id.startsWith('local-') && entry.data.clientNonce) this.forgetPendingSend(entry.data.clientNonce)
     }
+    this.discardThreadEdits(id)
     super.clearDeletedBot(id)
   }
 
@@ -1317,7 +1342,8 @@ export class BotStore extends BotSync {
     if (this.retired || shelf !== this.draftFiles || this.restoredEditShelf === shelf || !link) return
     this.restoredEditShelf = shelf
     const claims = new Set<string>()
-    for (const [slot, { nonce, text, recalls, files, createdAt }] of shelf.savedThreadEdits) {
+    for (const [slot, edit] of shelf.savedThreadEdits) {
+      const { nonce, text, recalls, files, createdAt } = edit
       const origin = recalls[0]!
       const { threadId } = origin
       if (!recalls.every((recall) => this.matchesThreadRecall(recall, origin, threadId, link))) continue
@@ -1332,11 +1358,10 @@ export class BotStore extends BotSync {
         this.clearClaimedEdit(key, slot)
       }
       const local = this.threadSendEntry(threadId, text, files, nonce, createdAt, 'failed')
-      const saved = this.threadEntriesOf(threadId).find((row) => matchesThreadSend(row, threadId, nonce) && !row.data.removed)
-      if (saved) this.forgetThreadSend(nonce)
-      else this.threadTranscripts.keepLocal(local)
+      const saved = this.threadEntriesOf(threadId).find((row) => matchesSavedThreadEdit(row, edit, slot) && !row.data.removed)
+      this.threadTranscripts.keepLocal(local)
+      if (saved) this.reconcileSavedThreadEdit(saved, link.stream)
     }
-    shelf.savedThreadEdits.clear()
     this.composerDrafts.releaseUnmatchedEditClaims(claims)
     this.changed()
   }
@@ -1346,6 +1371,44 @@ export class BotStore extends BotSync {
     return !origin || (origin.hostId === stream.hostId &&
       origin.computerId === (stream.computerId ?? this.hello?.computerId ?? this.computer.id) &&
       (botId === undefined || origin.botId === botId))
+  }
+
+  private reconcileSavedThreadEdit(entry: Entry, stream: Readonly<EventStream>, { live = false, botId }: { live?: boolean; botId?: string } = {}) {
+    for (const [nonce, slot] of this.threadEditSlots) {
+      const edit = this.draftFiles.savedThreadEdits.get(slot)
+      if (!edit || !matchesSavedThreadEdit(entry, edit, slot) || !this.matchesEditReceiptScope(nonce, stream, botId)) continue
+      if (!stream.caughtUp || this.threadRowSuperseded(entry)) return true
+      const local = this.threadEntriesOf(entry.botId).find((row) => row.id === localEntryId(nonce) && !row.data.removed) ??
+        this.unstreamedSends.get(nonce)?.local ?? this.threadSendEntry(entry.botId, edit.text, edit.files, nonce, edit.createdAt, 'failed')
+      this.threadSendReceipts.delete(nonce)
+      if (!acceptsThreadEdit(entry)) {
+        this.unstreamedSends.delete(nonce)
+        const cancelled = entry.data.status === 'cancelled' && (live || !entry.data.removed)
+        if (cancelled || (entry.data.removed && typeof entry.data.recalled === 'number')) {
+          this.mergeThread(entry.botId, [entry])
+          this.discardFromThread(local)
+          return true
+        }
+        if (entry.data.removed || (entry.data.status === 'failed' && !entry.data.steering &&
+            !('planFeedback' in entry.data) && !('planFeedbackSending' in entry.data))) {
+          this.threadSendRejections.set(nonce, { entry, stream })
+        }
+        this.threadTranscripts.keepLocal({ ...local, data: { ...local.data, status: 'failed' } }, entry.id)
+      } else {
+        this.threadSendRejections.delete(nonce)
+        if (live && entry.data.status !== 'queued') {
+          this.unstreamedSends.delete(nonce)
+          this.forgetThreadSend(nonce)
+        } else {
+          this.keepUnstreamedSend(entry, local, stream, edit.recalls[0]!.botId)
+        }
+        noteActiveDay()
+        this.threadTranscripts.keepLocal(entry, local.id)
+      }
+      this.changed()
+      return true
+    }
+    return false
   }
 
   private keepThreadDraft(key: string, message: string): false {
@@ -1415,7 +1478,7 @@ export class BotStore extends BotSync {
     return { id: localEntryId(nonce), seq: Number.MAX_SAFE_INTEGER, botId: threadId, rev: 0, kind: 'user', turn: 0, data, createdAt, updatedAt: 0 }
   }
 
-  private deliverToThread(thread: ThreadRef, local: Entry, files: OutgoingFile[], nonce: string, guardNextAttempt: boolean, removal?: ThreadSendRemoval, prepared?: PreparedThreadSend) {
+  private deliverToThread(thread: ThreadRef, local: Entry, files: OutgoingFile[], nonce: string, guardNextAttempt: boolean, removal?: ThreadSendRejection, prepared?: PreparedThreadSend) {
     if (this.retired) return
     const threadId = local.botId
     const epoch = this.mirrorEpoch
@@ -1442,7 +1505,7 @@ export class BotStore extends BotSync {
       const stream = this.currentEventStream
       if (stream?.client !== c) throw HostError.unreachable()
       if (prepared && !this.threadDraftLinkCurrent(thread, threadId, prepared.link)) throw HostError.unreachable()
-      if (removal?.stream === stream && stream.caughtUp && this.threadSendRemovals.get(nonce) === removal) {
+      if (removal?.stream === stream && stream.caughtUp && this.threadSendRejections.get(nonce) === removal) {
         const old = local
         const fresh = crypto.randomUUID()
         local = { ...old, id: localEntryId(fresh), data: { ...old.data, clientNonce: fresh } }
@@ -1498,10 +1561,12 @@ export class BotStore extends BotSync {
   }
 
   private threadRowSuperseded(entry: Entry) {
-    const removal = entry.data.clientNonce && this.threadSendRemovals.get(entry.data.clientNonce)?.entry
+    const rejection = entry.data.clientNonce ? this.threadSendRejections.get(entry.data.clientNonce) : undefined
+    const rejected = rejection?.stream === this.currentEventStream ? rejection?.entry : undefined
     const held = this.threadEntriesOf(entry.botId).find(({ id }) => id === entry.id)
-    return [removal, held].some((row) => row && row.botId === entry.botId && row.id === entry.id && row.seq === entry.seq &&
-      (row.rev > entry.rev || (row.rev === entry.rev && row.data.removed && !entry.data.removed)))
+    return [rejected, held].some((row) => row && row.botId === entry.botId && row.id === entry.id && row.seq === entry.seq &&
+      (row.rev > entry.rev || (row.rev === entry.rev &&
+        ((row.data.removed && !entry.data.removed) || (row === rejected && row.data.status === 'failed' && acceptsThreadEdit(entry))))))
   }
 
   private holdsThreadSend(local: Entry) {
@@ -1511,21 +1576,26 @@ export class BotStore extends BotSync {
   private forgetThreadSend(nonce: string) {
     const slot = this.threadEditSlots.get(nonce)
     if (slot) {
+      const edit = this.draftFiles.savedThreadEdits.get(slot)
+      for (const prior of edit?.prior ?? []) this.threadSendRejections.delete(prior.nonce)
+      this.threadSendRejections.delete(slot)
       this.threadEditSlots.delete(nonce)
       void this.draftFiles.removeThreadEdit(slot)
     }
     this.outgoingFiles.delete(nonce)
     this.threadSendReceipts.delete(nonce)
-    this.threadSendRemovals.delete(nonce)
+    this.threadSendRejections.delete(nonce)
     this.threadEditSends.delete(nonce)
   }
 
   private finishThreadReceipt(botId: string, local: Entry, nonce: string, entry: Entry, stream: Readonly<EventStream>) {
+    if (this.reconcileSavedThreadEdit(entry, stream, { botId })) return
+    if (this.threadEditSlots.has(nonce)) return this.markThreadSendFailed(local)
     if (this.threadRowSuperseded(entry)) return this.markThreadSendFailed(local)
     if (entry.data.removed) {
       this.mergeThread(local.botId, [entry])
       if (typeof entry.data.recalled === 'number') return this.discardFromThread(local)
-      this.threadSendRemovals.set(nonce, { entry, stream })
+      this.threadSendRejections.set(nonce, { entry, stream })
       return this.markThreadSendFailed(local)
     }
     this.keepUnstreamedSend(entry, local, stream, botId)
@@ -1541,7 +1611,7 @@ export class BotStore extends BotSync {
     else this.setError(message)
   }
 
-  /** Resend to the original thread and keep the nonce unless the current link confirms removal. */
+  /** Resend to the original thread, reusing the nonce while the previous attempt is uncertain. */
   resendToThread(thread: ThreadRef, entry: Entry) {
     const held = this.threadEntriesOf(entry.botId).find((e) => e.id === entry.id && e.rev === 0 && e.data.status === 'failed' && !e.data.removed)
     const nonce = held?.data.clientNonce
@@ -1550,7 +1620,38 @@ export class BotStore extends BotSync {
     if (!files) return this.setError(trNow("This message's files aren't on this device anymore. Delete it and attach them again."))
     const recalls = this.threadEditSends.get(nonce)
     if (recalls) return void this.resendThreadEdit(thread, held, files, nonce, recalls)
-    this.deliverToThread(thread, { ...held, data: { ...held.data, status: 'sending' } }, files, nonce, true, this.threadSendRemovals.get(nonce))
+    this.deliverToThread(thread, { ...held, data: { ...held.data, status: 'sending' } }, files, nonce, true, this.threadSendRejections.get(nonce))
+  }
+
+  private async previousThreadEditReceipt(thread: ThreadRef, link: ThreadDraftLink, slot: string, edit: SavedThreadEdit, current: () => boolean) {
+    const threadId = edit.recalls[0]!.threadId
+    const client = link.stream.client
+    const matches = (row: Entry) => acceptsThreadEdit(row) && matchesSavedThreadEdit(row, edit, slot) && !this.threadRowSuperseded(row)
+    const { entries } = await client.call<{ entries: Entry[] }>('threadEntries', { botId: thread.botId, threadId })
+    if (!current()) throw new Error(DRAFT_UNCONFIRMED)
+    const recent = entries.find(matches)
+    if (recent) return recent
+
+    for (const prior of edit.prior ?? []) {
+      if (entries.some((row) => row.id === prior.entryId && row.seq === prior.seq)) continue
+      const rows = await client.history(threadId, prior.seq + 1, 1)
+      if (!current()) throw new Error(DRAFT_UNCONFIRMED)
+      const earlier = rows.find((row) => row.id === prior.entryId && row.seq === prior.seq && matches(row))
+      if (earlier) return earlier
+    }
+
+    // Existing rotated edits have their first nonce in the slot but may lack its row identity.
+    if (slot === edit.nonce || edit.prior?.some((row) => row.nonce === slot)) return
+    let before = Math.min(...entries.map((row) => row.seq))
+    while (Number.isSafeInteger(before) && before > 1) {
+      const rows = await client.history(threadId, before, 100)
+      if (!current()) throw new Error(DRAFT_UNCONFIRMED)
+      const earlier = rows.find(matches)
+      if (earlier) return earlier
+      const next = Math.min(...rows.map((row) => row.seq))
+      if (next >= before) break
+      before = next
+    }
   }
 
   private async resendThreadEdit(thread: ThreadRef, held: Entry, files: OutgoingFile[], nonce: string, recalls: readonly RecalledThreadEntry[]) {
@@ -1566,6 +1667,17 @@ export class BotStore extends BotSync {
       this.holdsThreadSend(held) && this.threadEditSends.get(nonce) === recalls
     this.threadDraftBusy.add(key)
     try {
+      const heldSlot = this.threadEditSlots.get(nonce)
+      const slot = heldSlot ?? nonce
+      const shelf = this.draftFiles
+      const saved = shelf.savedThreadEdits.get(slot)
+      if (saved && (saved.prior?.length || slot !== nonce)) {
+        const previous = await this.previousThreadEditReceipt(thread, link, slot, saved, current)
+        if (previous) {
+          this.reconcileSavedThreadEdit(previous, link.stream, { botId: thread.botId })
+          return
+        }
+      }
       const status = await this.checkThreadRecalls(key, link, recalls, current)
       if (status) {
         return this.setThreadDraftStatus(key, status === 'checked' ? 'Message kept. Press Resend to retry.' :
@@ -1575,26 +1687,29 @@ export class BotStore extends BotSync {
       if (!current()) throw new Error(DRAFT_UNCONFIRMED)
       const prepared = await this.prepareThreadEdit(thread, threadId, files, { link, recalls }, current)
       if (!current()) throw new Error(DRAFT_UNCONFIRMED)
-      const removal = this.threadSendRemovals.get(nonce)
-      const retryNonce = removal?.stream === link.stream ? crypto.randomUUID() : nonce
-      const heldSlot = this.threadEditSlots.get(nonce)
-      const slot = heldSlot ?? nonce
-      const shelf = this.draftFiles
-      if (!heldSlot || retryNonce !== nonce) {
-        const edit = { nonce, text: held.data.text ?? '', files, recalls, createdAt: held.createdAt }
-        await shelf.keepThreadEdit(slot, { ...edit, nonce: retryNonce })
-        if (!current() || (retryNonce !== nonce && this.threadSendRemovals.get(nonce) !== removal)) {
+      const rejection = this.threadSendRejections.get(nonce)
+      const replacement = rejection?.stream === link.stream ? rejection : undefined
+      const retryNonce = replacement ? crypto.randomUUID() : nonce
+      if (!saved || replacement) {
+        const edit = saved ?? { nonce, text: held.data.text ?? '', files, recalls, createdAt: held.createdAt }
+        const next = replacement ? {
+          ...edit, nonce: retryNonce,
+          prior: [...(edit.prior ?? []), { nonce, entryId: replacement.entry.id, seq: replacement.entry.seq }],
+        } : edit
+        await shelf.keepThreadEdit(slot, next)
+        if (!current() || (replacement && this.threadSendRejections.get(nonce) !== replacement)) {
           if (this.threadEditSlots.get(nonce) === heldSlot) {
-            if (heldSlot) await shelf.keepThreadEdit(slot, edit)
+            if (saved) await shelf.keepThreadEdit(slot, saved)
             else await shelf.removeThreadEdit(slot)
           }
           throw new Error(DRAFT_UNCONFIRMED)
         }
       }
       const sending = { ...held, id: localEntryId(retryNonce), data: { ...held.data, status: 'sending', clientNonce: retryNonce } }
-      if (retryNonce !== nonce) {
+      if (replacement) {
         this.threadEditSlots.delete(nonce)
         this.forgetThreadSend(nonce)
+        this.threadSendRejections.set(nonce, replacement)
         this.threadTranscripts.keepLocal(sending, held.id)
       }
       this.threadEditSlots.set(retryNonce, slot)
@@ -1794,11 +1909,12 @@ export class BotStore extends BotSync {
     this.restoreThreadEdits(this.draftFiles)
     const entries = res.entries.map((e) => ({ ...e, data: e.data ?? {} }))
     const accepted = entries.filter((e) => !this.threadRowSuperseded(e) &&
-      (!stream || !e.data.clientNonce || this.matchesEditReceiptScope(e.data.clientNonce, stream, botId)))
+      (!stream || ((!e.data.clientNonce || this.matchesEditReceiptScope(e.data.clientNonce, stream, botId)) &&
+        !this.reconcileSavedThreadEdit(e, stream, { botId }))))
     if (stream) {
       for (const local of unsentEntries(this.threadEntriesOf(threadId))) {
         const nonce = local.data.clientNonce
-        if (!nonce) continue
+        if (!nonce || this.threadEditSlots.has(nonce)) continue
         const saved = accepted.find((entry) => matchesThreadSend(entry, threadId, nonce) && !entry.data.removed)
         if (saved) {
           this.keepUnstreamedSend(saved, local, stream, botId)

@@ -1794,6 +1794,167 @@ test('a recalled edit waits for its durable copy and does not consume input chan
   assert.equal(sends.length, 0)
 })
 
+test('an interrupted edit returned in history stays available for explicit retry after reopening', async (t) => {
+  const { previous: { store }, reopen, setThreadHistory, thread, threadId, draftKey, draft, files, sends, reads } = await recalledEdit(t)
+  assert.equal(await store.submitThreadDraft(thread, threadId, draftKey, draft, files), true)
+  const nonce = String(sends[0]!.body.clientNonce)
+  const failed: Entry = {
+    ...restoredEntry('interrupted-edit', 130, draft, nonce), botId: threadId, seq: 13,
+    data: { text: draft, clientNonce: nonce, status: 'failed', attachments: [reportAttachment] },
+  }
+  const { store: reopened } = await reopen()
+  setThreadHistory([failed])
+  await reopened.loadThread(thread.botId, threadId)
+
+  const retry = reopened.threadEntriesOf(threadId).find((entry) => entry.rev === 0 && entry.data.clientNonce === nonce)
+  assert.equal(retry?.data.text, draft)
+  assert.equal(retry?.data.status, 'failed')
+  assert.deepEqual(retry?.data.attachments?.map(({ id }) => id), [reportAttachment.id])
+  assert.equal(sends.length, 1, 'reading history must not resend the edit')
+
+  reopened.resendToThread(thread, retry!)
+  assert.equal(reads.length, 1, 'retry first checks the original recall on this stream')
+  reads[0]!.reply({ entries: [] })
+  await nextTurn()
+  reopened.resendToThread(thread, retry!)
+  await nextTurn()
+  assert.equal(sends.length, 2)
+  assert.notEqual(sends[1]!.body.clientNonce, nonce, 'a confirmed failed row needs a fresh nonce for retry')
+  assert.deepEqual(sends[1]!.body.attachments, [reportAttachment.id])
+})
+
+test('reopening after an early guarded reply keeps the edit until live delivery', async (t) => {
+  const { previous: { store }, reopen, thread, threadId, draftKey, draft, files, uploads, sends } = await recalledEdit(t)
+  const added = [...files, reportFile]
+  store.draftFiles.set(draftKey, added)
+  const submitting = store.submitThreadDraft(thread, threadId, draftKey, draft, added)
+  await nextTurn()
+  uploads[0]!.reply({})
+  assert.equal(await submitting, true)
+  const nonce = String(sends[0]!.body.clientNonce)
+  const row: Entry = {
+    ...restoredEntry('accepted-edit', 132, draft, nonce), botId: threadId, seq: 13,
+    data: { text: draft, clientNonce: nonce, status: 'sent' },
+  }
+  sends[0]!.reply({ entry: row })
+  await nextTurn()
+  assert.deepEqual(store.threadEntriesOf(threadId).find(({ id }) => id === row.id), row)
+
+  const reopened = await reopen()
+  assert.equal(reopened.store.threadEntriesOf(threadId)[0]?.data.clientNonce, nonce)
+  assert.equal(reopened.store.threadEntriesOf(threadId)[0]?.data.status, 'failed')
+  assert.deepEqual(reopened.store.draftFiles.savedThreadEdits.get(nonce)?.files[1]?.data, reportFile.data)
+  const queued = { ...row, rev: 131, data: { ...row.data, status: 'queued' } }
+  reopened.send({ type: 'threadEntry', thread: threadId, entry: queued })
+  await nextTurn()
+  assert.deepEqual(reopened.store.threadEntriesOf(threadId), [queued])
+  reopened.store.retire()
+  const waiting = await reopen()
+  assert.equal(waiting.store.threadEntriesOf(threadId)[0]?.data.clientNonce, nonce, 'a live queue entry is not delivery')
+  waiting.send({ type: 'threadEntry', thread: threadId, entry: row })
+  await nextTurn()
+  assert.deepEqual(waiting.store.threadEntriesOf(threadId), [row])
+  waiting.store.retire()
+  const again = await reopen()
+  assert.deepEqual(again.store.threadEntriesOf(threadId), [], 'live delivery can remove the durable edit')
+  assert.equal(sends.length, 1)
+})
+
+test('a live removal discards an edited message without restoring it for retry', async (t) => {
+  const { previous: { store }, reopen, emit, thread, threadId, draftKey, draft, files, sends } = await recalledEdit(t)
+  assert.equal(await store.submitThreadDraft(thread, threadId, draftKey, draft, files), true)
+  const nonce = String(sends[0]!.body.clientNonce)
+  const queued: Entry = {
+    ...restoredEntry('edited-entry', 132, draft, nonce), botId: threadId, seq: 13,
+    data: { text: draft, clientNonce: nonce, status: 'queued', attachments: [reportAttachment] },
+  }
+  sends[0]!.reply({ entry: queued })
+  emit(queued)
+  await nextTurn()
+  assert.ok(store.draftFiles.savedThreadEdits.has(nonce))
+
+  store.unqueue(queued, thread)
+  emit({ ...queued, rev: 133, data: { ...queued.data, status: 'cancelled', removed: true } })
+  await nextTurn()
+  assert.deepEqual(store.threadEntriesOf(threadId).filter((entry) => !entry.data.removed), [])
+  assert.equal(store.draftFiles.savedThreadEdits.has(nonce), false)
+
+  const { store: reopened } = await reopen()
+  assert.deepEqual(reopened.threadEntriesOf(threadId), [])
+  assert.equal(sends.length, 1)
+})
+
+test('a stopped edited message in accepted history clears the saved retry', async (t) => {
+  const { previous: { store }, reopen, setThreadHistory, thread, threadId, draftKey, draft, files, sends } = await recalledEdit(t)
+  assert.equal(await store.submitThreadDraft(thread, threadId, draftKey, draft, files), true)
+  const nonce = String(sends[0]!.body.clientNonce)
+  const stopped: Entry = {
+    ...restoredEntry('stopped-edit', 133, draft, nonce), botId: threadId, seq: 13,
+    data: { text: draft, clientNonce: nonce, status: 'cancelled', attachments: [reportAttachment] },
+  }
+  const { store: reopened } = await reopen()
+  assert.ok(reopened.draftFiles.savedThreadEdits.has(nonce))
+  setThreadHistory([stopped])
+  await reopened.loadThread(thread.botId, threadId)
+  await nextTurn()
+
+  assert.deepEqual(reopened.threadEntriesOf(threadId).filter((entry) => !entry.data.removed), [stopped])
+  assert.equal(reopened.draftFiles.savedThreadEdits.has(nonce), false)
+  assert.equal(sends.length, 1)
+})
+
+
+test('a same-host rewind restores an unconfirmed edit even below an unrelated revision', async (t) => {
+  const { previous, thread, threadId, draftKey, draft, files, sends, computer } = await recalledEdit(t)
+  const { store } = previous
+  assert.equal(await store.submitThreadDraft(thread, threadId, draftKey, draft, files), true)
+  const nonce = String(sends[0]!.body.clientNonce)
+  const row = { ...restoredEntry('accepted-edit', 132, draft, nonce), botId: threadId, seq: 13 }
+  sends[0]!.reply({ entry: row })
+  await nextTurn()
+  previous.update('other', 150, 'idle', null)
+
+  const epoch = store.syncEpoch
+  await previous.connect(135, 0, 'host', computer)
+  assert.ok(store.syncEpoch > epoch)
+  const retry = store.threadEntriesOf(threadId).find((entry) => entry.rev === 0 && entry.data.clientNonce === nonce)
+  assert.equal(retry?.data.text, draft)
+  assert.equal(retry?.data.status, 'failed')
+  assert.equal(sends.length, 1)
+})
+
+test('retry after reopening checks the earlier edit row before sending with a rotated nonce', async (t) => {
+  const { previous: { store }, reopen, thread, threadId, draftKey, draft, files, sends, reads } = await recalledEdit(t)
+  assert.equal(await store.submitThreadDraft(thread, threadId, draftKey, draft, files), true)
+  const first = String(sends[0]!.body.clientNonce)
+  const row: Entry = { ...restoredEntry('first-edit', 130, draft, first), botId: threadId, seq: 13 }
+  sends[0]!.reply({ entry: { ...row, rev: 132, data: { ...row.data, removed: true, status: 'cancelled' } } })
+  await nextTurn()
+  const failed = store.threadEntriesOf(threadId).find((entry) => entry.rev === 0 && entry.data.clientNonce === first)
+  assert.ok(failed)
+  store.resendToThread(thread, failed)
+  await nextTurn()
+  const rotated = sends[1]?.body.clientNonce
+  assert.ok(rotated && rotated !== first)
+
+  const reopened = await reopen()
+  const retry = reopened.store.threadEntriesOf(threadId).find((entry) => entry.rev === 0 && entry.data.clientNonce === rotated)
+  assert.ok(retry)
+  reopened.store.resendToThread(thread, retry)
+  await nextTurn()
+  assert.deepEqual(reads[0]?.body, { botId: threadId, beforeSeq: row.seq + 1, limit: 1 })
+  reads[0]!.reply({ entries: [row] })
+  await nextTurn()
+  assert.deepEqual(reopened.store.threadEntriesOf(threadId), [row])
+  assert.equal(sends.length, 2, 'a restored earlier edit must stop the new retry')
+
+  reopened.send({ type: 'threadEntry', thread: threadId, entry: row })
+  await nextTurn()
+  reopened.store.retire()
+  const again = await reopen()
+  assert.deepEqual(again.store.threadEntriesOf(threadId), [], 'live confirmation also settles an earlier nonce')
+})
+
 for (const host of ['host', 'replacement-host']) {
   test(`a reopened edit is reconciled only by its original host's history (${host})`, async (t) => {
     const { previous: { store }, reopen, setThreadHistory, thread, threadId, draftKey, draft, files, sends } = await recalledEdit(t)
@@ -1812,8 +1973,11 @@ for (const host of ['host', 'replacement-host']) {
     assert.equal(sends.length, 1)
     if (host === 'host') {
       reopened.retire()
-      const { store: again } = await reopen()
-      assert.deepEqual(again.threadEntriesOf(threadId), [], 'an acknowledged edit is no longer in the outbox')
+      const again = await reopen()
+      assert.equal(again.store.threadEntriesOf(threadId)[0]?.data.clientNonce, nonce, 'history alone does not clear the outbox')
+      again.send({ type: 'threadEntry', thread: threadId, entry })
+      await nextTurn()
+      assert.deepEqual(again.store.threadEntriesOf(threadId), [entry])
     }
   })
 }

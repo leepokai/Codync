@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DraftFiles, type DraftFileShelf } from './draft-files.ts'
+import { DraftFiles, type DraftFileShelf, type SavedThreadEdit } from './draft-files.ts'
 import type { OutgoingFile } from './outgoing-files.ts'
 
 function shelf(saved: Array<[string, unknown]> = []) {
@@ -65,6 +65,24 @@ test('files added before the saved ones arrive go after them; a deleted bot take
   await settle()
   assert.deepEqual([...rows.keys()], ['other'])
   assert.equal(drafts.get('bot').length, 0)
+})
+
+test('deleting a bot clears its saved recalled edits and leaves other bots’ edit files', async () => {
+  const edit = (nonce: string, botId: string): SavedThreadEdit => ({
+    nonce, text: 'Edited report', files: [file(nonce)], createdAt: 1,
+    recalls: [{ botId, taskId: 'task', threadId: 'thread', entryId: 'entry', seq: 1, computerId: 'computer', hostId: 'host' }],
+  })
+  const kept = edit('kept', 'bot/other')
+  const { rows, disk } = shelf([
+    ['/recalled-thread-send/restored', edit('restored', 'bot')],
+    ['/recalled-thread-send/kept', kept],
+  ])
+  const drafts = new DraftFiles(disk, () => assert.fail('valid files'), () => assert.fail('save failed'))
+  await drafts.ready
+  await drafts.keepThreadEdit('new', edit('new', 'bot'))
+  drafts.removeBot('bot')
+  await settle()
+  assert.deepEqual([...rows], [['/recalled-thread-send/kept', kept]])
 })
 
 test('a draft emptied before the saved files arrive stays empty', async () => {

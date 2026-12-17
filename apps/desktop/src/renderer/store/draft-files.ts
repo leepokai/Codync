@@ -15,16 +15,20 @@ export interface SavedThreadEdit {
   files: OutgoingFile[]
   recalls: readonly RecalledThreadEntry[]
   createdAt: number
+  prior?: readonly { nonce: string; entryId: string; seq: number }[]
 }
 
 const editPrefix = '/recalled-thread-send/'
 
 function isThreadEdit(value: unknown): value is SavedThreadEdit {
   if (!value || typeof value !== 'object') return false
-  const { nonce, text, files, recalls, createdAt } = value as Partial<SavedThreadEdit>
+  const { nonce, text, files, recalls, createdAt, prior } = value as Partial<SavedThreadEdit>
   return typeof nonce === 'string' && !!nonce && typeof text === 'string' && typeof createdAt === 'number' &&
     Array.isArray(files) && files.every(isFile) && (!!text.trim() || files.length > 0) &&
-    Array.isArray(recalls) && recalls.length > 0 && recalls.every(isRecall)
+    Array.isArray(recalls) && recalls.length > 0 && recalls.every(isRecall) &&
+    (prior === undefined || (Array.isArray(prior) && prior.every((row) => row &&
+      typeof row.nonce === 'string' && !!row.nonce && typeof row.entryId === 'string' && !!row.entryId &&
+      Number.isSafeInteger(row.seq) && row.seq > 0)))
 }
 
 const none: OutgoingFile[] = []
@@ -106,19 +110,41 @@ export class DraftFiles {
   }
 
   async keepThreadEdit(slot: string, edit: SavedThreadEdit) {
+    await this.ready
     if (this.retired || !this.shelf) throw new Error('Draft storage is unavailable')
-    await this.shelf.put(editPrefix + slot, edit)
+    const previous = this.savedThreadEdits.get(slot)
+    this.savedThreadEdits.set(slot, edit)
+    try {
+      await this.shelf.put(editPrefix + slot, edit)
+    } catch (error) {
+      if (this.savedThreadEdits.get(slot) === edit) {
+        if (previous) this.savedThreadEdits.set(slot, previous)
+        else this.savedThreadEdits.delete(slot)
+      }
+      throw error
+    }
   }
 
   async removeThreadEdit(slot: string) {
+    await this.ready
     if (this.retired || !this.shelf) return
-    try { await this.shelf.delete(editPrefix + slot) }
-    catch { if (!this.retired) this.onSaveError() }
+    const edit = this.savedThreadEdits.get(slot)
+    try {
+      await this.shelf.delete(editPrefix + slot)
+      if (this.savedThreadEdits.get(slot) === edit) this.savedThreadEdits.delete(slot)
+    } catch {
+      if (!this.retired) this.onSaveError()
+    }
   }
 
-  /** The chat's draft files and its artifacts' and threads' (their keys start with the bot's id). */
+  /** The chat's draft files, including attachments saved for pending thread edits. */
   removeBot(bot: string) {
     this.drop((draft) => draft === bot || draft.startsWith(`${bot}/`))
+    void this.ready.then(() => {
+      for (const [slot, edit] of this.savedThreadEdits) {
+        if (edit.recalls.some((recall) => recall.botId === bot)) void this.removeThreadEdit(slot)
+      }
+    })
   }
 
   clear() {

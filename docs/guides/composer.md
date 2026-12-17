@@ -128,6 +128,10 @@ and display an error. Desktop/iOS submission transfers the text to their existin
 message/outbox flow and clears only that destination's draft.
 On iPhone, a recalled edit handed to the outbox keeps its files, original thread and send identifier
 across a relaunch. It isn't resent automatically or transferred to a replacement thread.
+Desktop keeps a submitted thread edit and its files across a relaunch until it can confirm delivery.
+A failed edit stays available for Resend. When the Host confirms Remove or Stop, Desktop clears the
+saved attempt. After a Host backup restore, Desktop checks earlier attempts before sending the edit
+again.
 
 Drafts are local to each client, not synchronized between devices.
 

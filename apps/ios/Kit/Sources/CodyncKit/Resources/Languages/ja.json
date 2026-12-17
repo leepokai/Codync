@@ -2772,6 +2772,7 @@
   "Refuse the bot's requests to other bots while this many wait to start.": "この数の依頼が開始待ちの間、他のボットへの依頼を断ります。",
   "From thread {name}": "スレッド「{name}」から",
   "Waiting for another thread": "別のスレッドの返答を待っています",
+  "Waiting for another bot": "別の Bot の返答を待っています",
   "Limit messages between threads": "スレッド間のメッセージを制限",
   "One task's thread can't send the bot's other threads more than this many messages.": "1つのタスクのスレッドがボットの他のスレッドに送れるメッセージはこの数までです。",
   "Limit waiting tasks": "待機中のタスクを制限",
@@ -3023,5 +3024,7 @@
   "Each device's own setting": "各スマートフォン・コンピュータの設定に従う",
   "No alerts on this computer": "このコンピュータでは通知を表示しない",
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "Codync を入れたスマートフォンにも同じ通知が届くため、初期設定はオフです。チャットを開いている間は表示しません。",
-  "Quiet updates": "サイレント更新"
+  "Quiet updates": "サイレント更新",
+  "Model list not loaded": "モデル一覧を読み込んでいません",
+  "Already in this list": "このリストに追加済み"
 }

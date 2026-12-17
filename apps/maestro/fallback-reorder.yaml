@@ -41,7 +41,7 @@ onFlowComplete:
 - runScript:
     file: fallback-reorder.js
     env:
-      ORDER: gemini,grok,droid
+      ORDER: gemini,grok,droid,codex,qwen
 # A swipe over the rows scrolls the page; the order stays.
 - swipe:
     from: "Grok Build.*"
@@ -49,4 +49,4 @@ onFlowComplete:
 - runScript:
     file: fallback-reorder.js
     env:
-      ORDER: gemini,grok,droid
+      ORDER: gemini,grok,droid,codex,qwen

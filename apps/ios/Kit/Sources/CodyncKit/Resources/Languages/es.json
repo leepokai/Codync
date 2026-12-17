@@ -2772,6 +2772,7 @@
   "Refuse the bot's requests to other bots while this many wait to start.": "Rechazar las solicitudes del bot a otros bots mientras esta cantidad espera a empezar.",
   "From thread {name}": "Del hilo «{name}»",
   "Waiting for another thread": "Esperando a otro hilo",
+  "Waiting for another bot": "Esperando a otro bot",
   "Limit messages between threads": "Limitar los mensajes entre hilos",
   "One task's thread can't send the bot's other threads more than this many messages.": "El hilo de una tarea no puede enviar más de esta cantidad de mensajes a los otros hilos del bot.",
   "Limit waiting tasks": "Limitar tareas en espera",
@@ -3023,5 +3024,7 @@
   "Each device's own setting": "El ajuste de cada dispositivo",
   "No alerts on this computer": "Sin avisos en este ordenador",
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "Un teléfono con Codync recibe los mismos avisos, por eso está desactivado al principio. No aparece nada con el chat abierto.",
-  "Quiet updates": "Novedades silenciosas"
+  "Quiet updates": "Novedades silenciosas",
+  "Model list not loaded": "Lista de modelos sin cargar",
+  "Already in this list": "Ya está en esta lista"
 }

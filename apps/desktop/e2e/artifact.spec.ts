@@ -94,6 +94,13 @@ async function inViewer(label: string, prompt: string, check: (layer: Locator) =
 // The viewer's header is the chat's blurred edge over the artifact: the page starts below it and scrolls under it.
 test('an artifact starts below the viewer header and scrolls under its blur', () =>
   inViewer('Artifact header', 'tall-artifact', async (layer) => {
+    // CI's macOS runners have Reduce transparency on, which leaves the blur out. Ends with the connection.
+    const page = layer.page()
+    const cdp = await page.context().newCDPSession(page)
+    const transparency = (value: string) => cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value }] })
+    await transparency('reduce')
+    await expect(layer.locator('.top-chrome .scroll-edge')).toHaveCSS('backdrop-filter', 'none')
+    await transparency('no-preference')
     const frame = layer.locator('iframe')
     const header = await layer.locator('.top-chrome-row').boundingBox()
     const body = await frame.boundingBox()
@@ -141,4 +148,15 @@ test("an artifact's own layout survives the viewer header", () =>
     await expect(frame.locator('#pin')).toHaveCSS('top', '48px')
     await frame.locator('#pin').evaluate((pin) => pin.classList.remove('low'))
     await expect(frame.locator('#pin')).toHaveCSS('top', '60px')
+  }))
+
+// A full-page element placed from the window, with no positioned ancestor, doesn't follow the page's margin by itself.
+test("an artifact's absolutely placed page starts below the viewer header", () =>
+  inViewer('Artifact absolute', 'absolute-artifact', async (layer) => {
+    const frame = layer.locator('iframe').contentFrame()
+    const top = (id: string) => frame.locator(id).evaluate((el) => el.getBoundingClientRect().top)
+    await expect.poll(() => top('#page')).toBe(60)
+    expect(await frame.locator('#page').evaluate((page) => page.getBoundingClientRect().bottom - innerHeight)).toBe(0)
+    expect(await top('#first'), 'what it holds moves with it, once').toBe(60)
+    expect(await top('#skip'), 'a link hidden above the top stays hidden').toBe(-40)
   }))

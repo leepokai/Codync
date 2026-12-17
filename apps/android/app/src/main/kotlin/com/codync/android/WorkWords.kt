@@ -148,6 +148,7 @@ internal fun phaseWords(task: WorkTask): String? = when (task.phase) {
         ThreadAwaiting.User -> "Needs you"
         ThreadAwaiting.Chat -> "Waiting for the chat's answer"
         ThreadAwaiting.Thread -> "Waiting for another thread"
+        ThreadAwaiting.Bot -> "Waiting for another bot"
         ThreadAwaiting.Resend -> "Waiting to resend"
         null -> null
     }

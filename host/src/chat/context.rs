@@ -241,7 +241,8 @@ on with your task.";
 
 /// What a thread the user opened with the bot is told of where it is.
 const USER: &str = "The user opened this thread to work with you directly. It starts without \
-your chat's conversation; the user reads your answers here and may write to you again. When they must choose before \
+your chat's conversation; the user reads your answers here and may write to you again. What your chat with them may \
+know and you don't, ask it with ask_chat: its answer comes later as a message. When they must choose before \
 you can go on, call request_decision; to hand over a file or a page, send_file or publish_artifact.";
 
 /// What a thread on a routine's run is told of where it is.

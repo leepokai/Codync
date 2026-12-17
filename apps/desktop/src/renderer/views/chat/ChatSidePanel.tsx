@@ -76,9 +76,10 @@ export function useSidePanelWidth(view: RefObject<HTMLElement | null>, keep: num
 }
 
 /**
- * The side panel of the conversation `id` in `view`, as the user left it (`SidePanels`); without `id` it starts closed
- * and is forgotten with the view. Coming back to one that would cover the conversation for lack of room shows the
- * conversation first: the panel stays away until it is opened again, or the conversation is next shown with room.
+ * The side panel of the conversation `id` in `view` and the artifact over it, as the user left them (`SidePanels`);
+ * without `id` they start closed and are forgotten with the view. Coming back to a panel that would cover the
+ * conversation for lack of room shows the conversation first: the panel stays away until it is opened again, or the
+ * conversation is next shown with room.
  */
 export function useSidePanel(view: RefObject<HTMLElement | null>, id: string | null) {
   const store = useStoreRef()
@@ -88,6 +89,7 @@ export function useSidePanel(view: RefObject<HTMLElement | null>, id: string | n
   const [wanted, setWanted] = usePref(prefs.detailsPanelWidth)
   const { measured, beside, width, max, fit } = useSidePanelWidth(view, CONVERSATION_MIN, wanted)
   const [putAway, setPutAway] = useState(false)
+  const [artifactKept, setArtifactKept] = useState(state.artifact !== null)
   useLayoutEffect(() => {
     // 0: behind another page, where its room isn't known.
     const room = view.current?.clientWidth ?? 0
@@ -99,16 +101,23 @@ export function useSidePanel(view: RefObject<HTMLElement | null>, id: string | n
   const covered = open && filled
   const change = useCallback((next: Partial<SidePanelState>) => {
     if (next.open !== undefined) setPutAway(false)
+    if (next.artifact !== undefined) setArtifactKept(false)
     panels.set(key, next)
   }, [panels, key])
   return {
     ...state, open, change, beside,
+    /** The artifact was there when the conversation came back, not opened since. */
+    artifactKept,
+    /** Opens it over the conversation: a panel that covers that goes back beside it, or closes when there is no room. */
+    openArtifact: useCallback((artifact: string) => {
+      if (putAway) change({ artifact })
+      else change(beside ? { artifact, filled: false } : { artifact, filled: false, open: false })
+    }, [change, putAway, beside]),
+    closeArtifact: useCallback(() => change({ artifact: null }), [change]),
     toggle: useCallback(() => change({ open: !open }), [change, open]),
     covered,
-    /** Shows the conversation: the panel goes back beside it, or closes when there is no room. */
-    uncover: useCallback(() => change(beside ? { filled: false } : { filled: false, open: false }), [change, beside]),
-    /** The conversation can be read: not before the first measure says whether the panel covers it. */
-    reading: measured && !covered,
+    /** The conversation can be read: not before the first measure says whether the panel covers it, nor under an artifact. */
+    reading: measured && !covered && state.artifact === null,
     setFilled: beside ? (on: boolean) => change({ filled: on }) : undefined,
     /** `ChatSidePanel`'s; null until measured. */
     frame: measured ? { open, filled, width, max, onResize: (w: number) => setWanted(fit(w)) } : null,

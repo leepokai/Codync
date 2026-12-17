@@ -1,8 +1,6 @@
+import { listedModels, type AgentModels } from './agent-models.ts'
 import { clockTime } from './clock-time.ts'
 import { isGroup, type Backend, type Bot, type BotDraft, type CompactionThreshold, type Fallback, type FallbackReason, type ModelFallback, type ModelPick, type Resend, type Resting } from './models.ts'
-
-/** The host refuses more. */
-export const MAX_FALLBACKS = 3
 
 /** A login of the chain: an agent on one of its login profiles, or (none) on the login the computer already has. */
 export type Login = { backend: string; loginProfile?: string | null }
@@ -63,23 +61,49 @@ export const stepOn = (agent: Backend, taken: Login[], own: Fallback | null = nu
     ? own
     : { backend: agent.id, loginProfile: freeLogins(agent, taken)[0] ?? null, model: null, modelOptions: {} }
 
+/** A login's model list as the computer gave it last; null while it hasn't come. */
+export type ModelsOf = (login: Login) => AgentModels | null
+
+/** The step `login` can take in a chain that has `taken`: `keep` there (its model and settings) where no step has that
+ *  model, else the agent's default on a login the chain doesn't have, else the first listed model it doesn't run yet (the
+ *  default last). `used`: it runs every model it lists; `unknown`: its list hasn't come, or is empty, so nobody can say. */
+export function freeStep(login: Login, taken: Step[], models: AgentModels | null, keep: Fallback | null = null): Fallback | 'used' | 'unknown' {
+  const on = { ...keep, backend: login.backend, loginProfile: login.loginProfile ?? null }
+  const free = (model: string | null) => !taken.some((t) => sameStep(t, { ...on, model }))
+  if (keep && free(keep.model ?? null)) return { ...keep, ...on }
+  const listed = listedModels(models)
+  const model = taken.some((t) => sameLogin(t, on)) ? [...listed, null].find(free) : null
+  if (model !== undefined) return { ...on, model, modelOptions: {} }
+  return listed.length ? 'used' : 'unknown'
+}
+
 /** One choice of the fallback editor's +: the step it adds, and whether it is suggested (another login of the head's
- *  agent, which picks up the same session, so nothing of the conversation is lost). One that isn't opens on its pickers. */
-export interface AddChoice { step: Fallback; suggested: boolean }
+ *  agent, which picks up the same session, so nothing of the conversation is lost). One that isn't opens on its pickers.
+ *  `unknown`: the login runs its default model already and its list hasn't come, so it can't be added yet. */
+export interface AddChoice { step: Fallback; suggested: boolean; unknown?: boolean }
 
 /** What the fallback editor's + offers: first the head's agent on its other signed-in logins the chain (`taken`) doesn't
- *  have, each on the head's model; then the head's own login again, on another model (the agent's default, for the user
- *  to pick: a plan that counts each model's usage apart, Opus then Sonnet); then every other installed agent, on its
- *  first login the chain doesn't have. None the chain has already. */
-export function addChoices(backends: Backend[], head: Step & { modelOptions?: Record<string, string> }, taken: Step[]): AddChoice[] {
-  const own = backends.find((b) => b.id === head.backend)
+ *  have, each on the head's model; then that agent's logins the chain has, each on a model it doesn't run yet (a plan that
+ *  counts each model's usage apart: Opus, then Sonnet); then every other installed agent's, the logins the chain doesn't
+ *  have first. A login that runs all its models already isn't offered; one whose list hasn't come comes last. */
+export function addChoices(backends: Backend[], head: Step & { modelOptions?: Record<string, string> }, taken: Step[], models: ModelsOf): AddChoice[] {
+  const own = backends.find((b) => b.id === head.backend && b.id !== 'custom')
   // The computer's own login of the agent is offered only while it's signed in.
   const logins = own ? freeLogins(own, taken).filter((p) => p !== null || own.signedIn !== false) : []
   const suggested = logins.map((loginProfile) => ({ step: { backend: head.backend, loginProfile, model: head.model ?? null, modelOptions: head.modelOptions ?? {} }, suggested: true }))
-  const again = own && head.backend !== 'custom' ? [{ step: { backend: head.backend, loginProfile: head.loginProfile ?? null, model: null, modelOptions: {} }, suggested: false }] : []
-  const others = backends.filter((b) => b.id !== head.backend && b.available).map((b) => ({ step: stepOn(b, taken), suggested: false }))
-  // A step the chain has already (the head's own login on its own model, an agent with no login left) the host would drop.
-  return [...suggested, ...again, ...others].filter((c) => !taken.some((t) => sameStep(t, c.step)))
+  const onLogin = (backend: string, loginProfile: string | null): AddChoice[] => {
+    const step = freeStep({ backend, loginProfile }, taken, models({ backend, loginProfile }))
+    if (step === 'used') return []
+    return [step === 'unknown' ? { step: { backend, loginProfile, model: null, modelOptions: {} }, suggested: false, unknown: true } : { step, suggested: false }]
+  }
+  const again = (b: Backend, all: (string | null)[]) => all.filter((p) => !freeLogins(b, taken).includes(p))
+  const rest = [
+    ...(own ? again(own, stepLogins(own, head)).flatMap((p) => onLogin(own.id, p)) : []),
+    ...backends.filter((b) => b.id !== head.backend && b.available)
+      .flatMap((b) => [...freeLogins(b, taken), ...again(b, agentLogins(b))].flatMap((p) => onLogin(b.id, p))),
+  ]
+  // The ones that can't be added yet go last.
+  return [...suggested, ...rest.filter((c) => !c.unknown), ...rest.filter((c) => c.unknown)]
 }
 
 /** The agent a bot runs on right now: its fallback's while it's on one. */

@@ -1,5 +1,6 @@
 //! The readers on lines the real CLIs wrote (`fixtures/`, recorded against a scripted model server: Claude Code
-//! 2.1.337 running `Bash` after a permission request, Codex 0.174.0 running a command).
+//! 2.1.337 running `Bash` after a permission request, Claude Code 2.1.345 running `/compact` (cut from a real run),
+//! Codex 0.174.0 running a command).
 
 use super::*;
 use crate::events::{ToolContent, TurnEnd, TurnOutcome};
@@ -366,6 +367,45 @@ fn claudes_compaction_summary_finishes_the_compaction_instead_of_reading_as_the_
     assert!(
         matches!(&events[..], [Event::Compaction(c)] if c.done && c.summary.as_deref().is_some_and(|s| s.starts_with("This session"))),
         "{events:?}"
+    );
+}
+
+/// The summary a boundary names finishes the compaction, even without `isCompactSummary`.
+#[test]
+fn claudes_streamed_summary_named_by_the_boundary_finishes_the_compaction() {
+    let events = claude_events(lines(include_str!("fixtures/claude-2.1.345-compact.jsonl")));
+    let summaries: Vec<&str> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Compaction(c) if c.done => c.summary.as_deref(),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        matches!(&summaries[..], [s] if s.starts_with("This session is being continued") && s.contains("Summary:")),
+        "{events:?}"
+    );
+    assert!(
+        !events.iter().any(|e| matches!(e, Event::UserText { text } if text.starts_with("This session"))),
+        "the summary isn't the user's words: {events:?}"
+    );
+}
+
+/// A boundary that keeps no messages names no anchor: the summary is the synthetic user line that follows it.
+#[test]
+fn claudes_summary_after_a_boundary_without_an_anchor_finishes_the_compaction() {
+    let events = claude_events(lines(include_str!("fixtures/claude-2.1.345-compact-no-anchor.jsonl")));
+    let summaries: Vec<&str> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Compaction(c) if c.done => c.summary.as_deref(),
+            _ => None,
+        })
+        .collect();
+    assert!(matches!(&summaries[..], [s] if s.contains("Summary:")), "{events:?}");
+    assert!(
+        !events.iter().any(|e| matches!(e, Event::UserText { text } if text.starts_with("This session"))),
+        "the summary isn't the user's words: {events:?}"
     );
 }
 

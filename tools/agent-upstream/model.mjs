@@ -60,7 +60,9 @@ export function mcpCall(request, server, tool, args) {
   // Antigravity lists them behind its own `call_mcp_tool`.
   if (tools.some((t) => t.name === "call_mcp_tool")) return toolCall(request, /^call_mcp_tool$/u, { ServerName: server, ToolName: tool, Arguments: args });
   const system = systemText(request);
-  if (tools.some((t) => t.name === "execute") && system.includes("# Code Mode") && system.includes(`- ${server} (`)) {
+  // OpenCode's Code Mode catalog lists each MCP server as a namespace line: `- memory (4 tools, none shown)` up to
+  // 2.5, a bare `- memory` (or `- memory // what it is`) since 2.6.
+  if (tools.some((t) => t.name === "execute") && system.includes("# Code Mode") && new RegExp(`^- ${server}(?: |$)`, "mu").test(system)) {
     return toolCall(request, /^execute$/u, { code: `return await tools.${server}.${tool}(${JSON.stringify(args)});` });
   }
   const hermes = tools.find((t) => t.name === "tool_search")?.description?.match(new RegExp(`mcp__\\w+?__${tool}`, "u"))?.[0];

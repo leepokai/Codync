@@ -30,13 +30,34 @@ class RoutineRunsTest {
         assertEquals(scouts.first().id, chatItems(scouts, emptyList()).last().id)
     }
 
-    @Test fun `anything between them, and a gap over an hour, starts a new line`() {
+    @Test fun `anything between them starts a new line, and a pause alone does not`() {
         val entries = listOf(run("a", "A"), run("a", "A"), run("b", "B"), run("a", "A"),
             notice("Routine could not finish: no", "a", runId + ("retry" to JsonPrimitive(false))), run("a", "A"),
             notice("Updated routine: A", "a"), run("a", "A"),
             run("a", "A", after = 4_000_000))
         assertEquals(listOf("—", "Routine · A (2)", "Routine · B", "Routine · A", "Routine could not finish: no", "Routine · A",
-            "Updated routine: A", "Routine · A", "—", "Routine · A"), lines(entries))
+            "Updated routine: A", "—", "Routine · A (2)"), lines(entries))
+        assertEquals("sep-${entries[7].id}", chatItems(entries, emptyList()).let { it[it.lastIndex - 1].id })
+    }
+
+    private fun checkIn(i: Int, at: Long) = Entry("c$i", i.toLong(), "b", i.toLong(), "notice", 1, JsonObject(mapOf(
+        "text" to JsonPrimitive("Routine · Check in"), "routineId" to JsonPrimitive("c"), "runId" to JsonPrimitive("r$i"))), createdAt = at)
+
+    @Test fun `a twice-daily routine's runs, days apart, are one line under the latest run's separator`() {
+        val hour = 3_600_000L
+        // 5 PM and 2 AM, from Dec 10 5 PM to Dec 16 5 PM.
+        val start = 1_796_922_000_000L
+        val runs = List(13) { i -> checkIn(i, start + (i + 1) / 2 * 9 * hour + i / 2 * 15 * hour) }
+        assertEquals(listOf(ChatItem.Separator("sep-c0", runs.last().createdAt), ChatItem.Message("c0", runs.last(), true, runs = 13)),
+            chatItems(runs, emptyList()))
+    }
+
+    @Test fun `a line that starts within the hour of a message gets its own separator once a later run joins it`() {
+        val said = Entry("said", 0, "b", 0, "user", 1, JsonObject(mapOf("text" to JsonPrimitive("hi"))), createdAt = 0)
+        val later = checkIn(1, 9 * 3_600_000L)
+        val items = chatItems(listOf(said, checkIn(0, 60_000), later), emptyList())
+        assertEquals(listOf("sep-said", "said", "sep-c0", "c0"), items.map { it.id })
+        assertEquals(later.createdAt, (items[2] as ChatItem.Separator).at)
     }
 
     @Test fun `an older host's failure notice, which has no retry key, stays its own line`() {
@@ -54,10 +75,6 @@ class RoutineRunsTest {
             workflow)
         assertEquals(listOf("Created routine: A", "Routine could not finish: timed out", "Workflow · Release"),
             entries.filterNot { it.isRoutineStatus }.map { it.text })
-    }
-
-    @Test fun `an hourly routine's runs, a moment over an hour apart, stay on one line`() {
-        assertEquals(listOf("—", "Routine · A (2)"), lines(listOf(run("a", "A"), run("a", "A", after = 3_599_500))))
     }
 
     @Test fun `requests in a row in one conversation between bots are one line`() {

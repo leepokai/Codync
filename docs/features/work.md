@@ -180,8 +180,15 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   doesn't depend on it, or ends its turn: a turn that ends while its question is open doesn't end the task, which
   waits for the answer (phase `awaiting`, `chat`; the agent's `Held::Question`) and goes on with it in the same
   session. `answer_thread` closes the question first, so the turn it starts never finds it still open. An answer to a
-  task that ended is refused (`ended`). Only for the bot's own tasks, one question at a time a thread (a second is
-  refused, `busy`); it goes when its task ends or is set aside, and with the host process. Counted in `chat_asked`
+  task that ended is refused (`ended`). For a task the chat handed out and a thread the user or an
+  outside app started, one question at a time a thread (a second is
+  refused, `busy`); it goes when its task ends or is set aside, and with the host process. An app's question carries its
+  level, and the chat's turn is held to it ([permissions](../architecture/permissions.md#who-talks-to-whom)). A question
+  from a thread the user or an app started also leaves a row in the chat, a notice with `threadAsk: {taskId, title,
+  app?: {label}, status, held?}` (`status`: `queued`, `working`, `done`, or `failed` when it closed unanswered, a host
+  restart included; `held`: the level the chat's turn was lowered to). When the chat's turn on any question is
+  stopped, or fails with no fallback agent left, before it answers, the question closes and its thread is told to go on
+  without it (`ask_chat::unheard`). Counted in `chat_asked`
   and `chat_answered`. A thread whose choice card waits for the user in the chat (a pending decision card
   of its own; an approval, a usage limit or a sign-in doesn't count) and has no question open refuses a plain `answer_thread` (`awaits_user`): before 2.58.3 the words were passed on as told and
   the call returned `working` while the card kept waiting, so the chat stopped the task and started a new one, losing
@@ -583,10 +590,11 @@ which says whose move it is (`next`). The host derives it each time it is read f
 that holds: `settling` (saved on the task, `Task::settling`), `awaiting` (`user`: a card or a sign-in, runtime
 `needsYou`; `chat`: its `ask_chat` question waits for the bot's answer; `thread`: it waits for
 [another thread](#threads-talking-to-each-other)'s message; `resend`: its turn waits for a usage limit's reset or
-the network), `turn` (a turn runs, or a message waits for one), `background` (work its turn left runs). The wire row
-carries `phase`, `awaiting` and `next` (`thread` | `user` | `chat` | `otherThread` | `host`), additive; `work_status` too. Every client
+the network), `turn` (a turn runs, or a message waits for one), `background` (work its turn left runs), then `awaiting`
+with `bot`: a routine run between turns waits for another bot's answer to its `message_bot`. The wire row
+carries `phase`, `awaiting` and `next` (`thread` | `user` | `chat` | `otherThread` | `otherBot` | `host`), additive; `work_status` too. Every client
 shows it as the working task's line, between turns: **In the background**, **Needs you**, **Waiting for the chat's
-answer**, **Waiting for another thread**, **Waiting to resend**, **Writing its report**; during a turn the activity, as before.
+answer**, **Waiting for another thread**, **Waiting for another bot**, **Waiting to resend**, **Writing its report**; during a turn the activity, as before.
 
 - **`settling`.** When nothing of a thread runs or waits and it hasn't reported, the host asks it for its report once,
   right then (`work::settle`, `prompts::settle`: the chat sees only that message, so it says everything again):
@@ -649,6 +657,12 @@ computer's, so the chat and every thread skip a resting login together.
   (the apps check it against the chat). The host keeps one card per login per thread (`data.thread.id`), apart from
   the chat's own; the thread's next task takes it over. The thread's own transcript gets one line, `Asked in the chat to sign in to <agent>.`. A failure
   that offers **Add a fallback** goes to the chat the same way; the transcript keeps the failure.
+- **A card waits only on the bot's own login.** When a bot's own agent or login changes (its chat's model panel,
+  `setChatModel`, or its settings, both through `Hub::update_bot`), the bot's pending sign-in cards for any other login
+  are cancelled (`agent_sign_in::agent_changed`) and the messages they held go out again to the agent it runs on now;
+  its fallbacks post their own when they need signing in. A new bot's
+  check that ends after such a move posts nothing, and a turn of the bot's own agent cancels a *before your first
+  message* card left on another login (`stale_sign_in_card`, #1118). A thread's cards (`data.thread`) are its own.
 - **A task waits for the sign-in.** When no agent of the chain can take the turn and the card holds the task's
   message, the task doesn't fail: it stays working on its thread, reads `needsYou` with the activity
   `Needs <agent> sign-in`, and a needs-you alert goes to the bot's chat. Once that login is signed in, the held
@@ -749,21 +763,24 @@ Two threads of one bot talk directly (`chat/work/peer.rs`), without the bot's ch
 something the other must follow, needs to agree on a conflict Codync told it about, or needs a fact the other has. A thread's `chat` server has its own two tools of
 these names (the chat's are unchanged):
 
-- `work_status {}` → `{working, note}`: the other threads that are working now and that it may reach (its
-  [level](#who-talks-to-whom) or below), one a line: `<taskId> · <title> · <branch>` (no branch outside a worktree). Ended work isn't listed and a thread has no `recall_task`: what earlier threads did
-  is in the project's docs and the bot's memory, which keeps a thread's context small.
+- `work_status {}` → `{working, note}`: the other threads that are working now and that it may list, one a line:
+  `<taskId> · <title> · <branch>` (no branch outside a worktree). An outside app's thread lists other threads only when
+  its app has the `allThreads` scope, and sees another app's thread by id and app label only (no title). Ended work
+  isn't listed and a thread has no `recall_task`: what earlier threads did is in the project's docs and the bot's
+  memory, which keeps a thread's context small.
 - `tell_thread {thread, text, reply?}` → `{thread, note}`: sends a message to a **working** thread (a turn running,
   background work, or waiting on a card, the chat or another thread). One that waits to start, or is done, failed or
   stopped, refuses, and nothing is sent, kept or woken. It lands in that thread as a host message marked
-  `data.fromThread = {taskId, title, overlap?, oneWay?}` (every client labels it **From thread …**), reaching the agent as
-  `<thread_message thread title>`: at its next step where the agent takes a message mid-turn, else once its turn ends,
-  before it reports. It never stops a running turn.
+  `data.fromThread = {taskId, title, app?, overlap?}` plus `data.level` (the sender's level; `data.carried` when
+  narrowed by an incoming message; every client labels it **From thread …**), reaching the agent as
+  `<thread_message thread title>` (marked as data from an outside app when the sender is one): at its next step where
+  the agent takes a message mid-turn and its running turn already covers that level, else once its turn ends, before it
+  reports. It never stops a running turn.
 - Between the two threads of an [overlap notice](#overlap-notice) a conversation is one round at most, by prompt
   alone (no host block): `overlap: "opened"` marks the told thread's message to the earlier one, which hears it may
   answer at most once (agree, or say what it does and why) or not at all; `overlap: "answered"` marks the earlier
   thread's message back, which hears it doesn't answer, and whatever is left the one that merges second resolves. A
-  `reply` ask is still answered. `oneWay: true` marks a message to a thread at a lower level, which hears it can't
-  send anything back and decides on its own.
+  `reply` ask is still answered.
 - With `reply` the call still returns at once; a thread whose turn then ends waits (`awaiting: thread`, **Waiting for
   another thread**) until the other one sends it any message, or that task ends or is set aside (it is told **Ended
   without answering**). One wait at a time (an open `ask_chat` question counts), and a thread that itself waits on
@@ -774,19 +791,19 @@ these names (the chat's are unchanged):
 
 Every working thread of one bot takes part, whoever started it: the bot's chat (`add_task`), the user, or an outside
 app over [MCP](mcp-access.md) that picked this bot, or a routine's run. Not a plan thread (it only reads), another
-bot's threads (a thread the bot handed out reaches another bot through its chat, `ask_chat`; an outside app's
-thread can't call it: its ceiling holds it back, and its task isn't the chat's), and never
+bot's threads (a thread reaches another bot through its own bot's chat, `ask_chat`), and never
 threads without a bot, which don't talk to each other at all (`peer::takes_part`; refused as `excluded`).
 
-Each thread works at one access level (`peer::level`, the same as `external::level_of`): an app's thread at its
-app's, any other at Allow. A thread reaches only threads at its own level or below (`above` otherwise, without naming
-the thread), and a message down can't ask for an answer (`one_way`). The levels and what runs at which:
+Each thread works at its domain level (`work::level::domain_on_owner`, combined with its turn's carried ceiling): an
+app's thread at its app's row for the bot (and its own level), any local thread at Allow. Any working thread of the bot
+can message any other (`tell_thread`, with or without `reply`): the message carries the sender's level, and the
+recipient's turn that handles it runs at `min(sender level, recipient mode)` (refused `cant_hold` when the recipient's
+agent has no mode that can hold that ceiling). The levels and what runs at which:
 [permissions](../architecture/permissions.md#who-talks-to-whom). These are
 host checks, a boundary, not a brake: unlike the limit below they can't be turned off. So the ceiling an app's thread
 works under (`Ceilings`) doesn't hold a thread's own `tell_thread` and `work_status` (`api::bots`).
 **Limit messages between threads** (`limits.threadMessages`, off by default, 20 a task) refuses a task's messages
-past that many. Analytics: `thread_messaged` (`fromApp`, `toApp`: an app's thread refused a thread without a ceiling
-shows as `above` with `fromApp` and not `toApp`), `thread_wait_ended`.
+past that many. Analytics: `thread_messaged` (`fromApp`, `toApp`, `cant_hold`), `cross_domain_message`, `thread_wait_ended`.
 
 When to talk is in the prompts: the chat queues two tasks that will change the same code (`after`), or says in each
 brief what the other is doing; a thread tells the others only when it changed something they must follow. Claude
@@ -811,9 +828,8 @@ Every working thread of the bot is compared, as [above](#who-talks-to-whom): the
 thread working in the project's own folder, as the first one does side by side, counts too: its uncommitted changes
 are its own (all of them, the user's own included, and not its commits there, which look like the project's).
 
-Of two threads at one access level the one that started later is told; of two at different levels the higher one,
-whoever started first, and the lower one isn't told (the notice names the other thread and its files). The higher may
-`tell_thread` down once and the lower can't answer: it decides on its own. Told once per file, as a quiet host message in its thread
+Of any two overlapping threads, the one that started later is told (for an outside app's thread, the notice omits the
+other thread's title unless the app may see it under `peer::sees_title`). Told once per file, as a quiet host message in its thread
 (`<codync_note kind="overlap">`): which thread, which files, and that no answer is needed. Only when its change goes
 the opposite way to the other's, not merely through the same lines (one splits a function the other folds back), does
 it `tell_thread` once, with what it does and why; otherwise the one that merges second resolves the conflict
@@ -1521,6 +1537,9 @@ the runtime and the hub's emit lock every 10 seconds, and an OS thread outside t
 the process; the service starts it again (launchd `KeepAlive`, systemd `Restart=always`, `codync-hostw` on Windows),
 whose start reports `host_restarted_stuck` and keeps the time as `watchdog.last`. A stall within 30 minutes of that
 restart only logs, so a hang that returns at start can't restart the host, and resume its turns, every few minutes.
+A beat that came 5 seconds or more after it was due is a host that can't keep up with its bots: logged and counted
+once per run (`host_fell_behind`), never restarted. On Windows, whose clock runs on while the computer sleeps, only the
+wait for the emit lock counts, not blocked workers.
 A nap of the thread that runs long by the wall clock means the computer slept: the wait starts over.
 `CODYNC_WATCHDOG_STALL_SECS` sets the stall and turns the watchdog on outside the service; a debug build with
 `CODYNC_WATCHDOG_TEST_HANG` stops beating (`watchdog_e2e`).
@@ -1604,7 +1623,7 @@ known after its earlier task is gone (`known`) (`worktree.rs`), how a bot stands
 (`dispatch.rs`), the watchdog's signals (looping, failing, quiet, a card overdue), its hourly hold and its reasons,
 only the bot's own tasks watched, a wake-up dropped once its task moved on and its analytics (`watch.rs`), the host
 watchdog's verdict, a computer that slept and the mark reported once (`watchdog.rs`), `recall_task` by id, query and
-latest, its pages of steps and 30 days (`recall.rs`), `ask_chat` refused outside a handed-out task and while a question waits, its answer passed on as words and closing it, and its end with its task (`ask_chat.rs`), a task ended over a week ago leaving the box for the archive
+latest, its pages of steps and 30 days (`recall.rs`), `ask_chat` refused in a routine's run and a plan thread and while a question waits, its answer passed on as words and closing it, and its end with its task (`ask_chat.rs`), a task ended over a week ago leaving the box for the archive
 at host start (`mod.rs`), the archive, parked threads coming back in their session, `threadKeepDays`, paging and an
 older host's past tasks (`archive.rs`, `store/archive.rs`), the terminal's Delete old threads choices and older pages
 (`tui/app/thread_keep.rs`, `tui/manage/older.rs`), the user's words a dropped turn gave back heard once (`thread.rs`), the agent a new thread starts on (`agent/fallback/mod.rs`), a thread's held message sent again however

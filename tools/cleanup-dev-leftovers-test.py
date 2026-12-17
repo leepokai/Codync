@@ -29,21 +29,29 @@ assert mod.parse_worktrees(listed) == [
 ]
 
 # A worktree goes only when nothing holds it.
-ok = {"locked": False, "live_task": False, "agent": "", "dirty": False, "merged": True, "idle": 10.0}
+ok = {"locked": False, "live_task": False, "agent": "", "dirty": [], "merged": True, "idle": 10.0}
 assert mod.worktree_verdict(ok, 6) is None
 for key, value, reason in [
     ("locked", True, "locked"),
     ("live_task", True, "its task is still running"),
     ("agent", "claude", "an agent works in it (claude)"),
-    ("dirty", True, "uncommitted or untracked changes"),
-    ("merged", False, "commits not in origin/dev"),
+    ("dirty", ["a.rs"], "uncommitted or untracked changes (a.rs)"),
+    ("dirty", list("abcde"), "uncommitted or untracked changes (a, b, c and 2 more)"),
+    ("merged", False, "commits not in origin/dev, and no merged pull request into dev has its HEAD"),
     ("idle", 1.0, "git used it 1.0 h ago"),
 ]:
     assert mod.worktree_verdict({**ok, key: value}, 6) == reason, key
 
-# Codync's own skill file in a worktree isn't anyone's work; anything else is.
-assert not mod.dirty("?? skills/system/run-workflow/SKILL.md\n")
-assert mod.dirty("?? skills/system/run-workflow/SKILL.md\n?? notes.md\n") and mod.dirty(" M host/a.rs\n")
+# --after-merge: idle hours don't count, its own agent and running task are waited out, anything else keeps it.
+assert mod.after_merge_verdict({**ok, "idle": 0.1}) == "remove"
+assert mod.after_merge_verdict({**ok, "live_task": True, "agent": "claude", "idle": 0.1}) == "wait"
+assert mod.after_merge_verdict({**ok, "agent": "claude", "merged": False}).startswith("commits not in origin/dev")
+assert mod.after_merge_verdict({**ok, "live_task": True, "dirty": ["x"]}) == "uncommitted or untracked changes (x)"
+assert mod.after_merge_verdict({**ok, "locked": True}) == "locked"
+
+# Codync's own skill file in a worktree isn't anyone's work; anything else is, listed.
+assert mod.dirty("?? skills/system/run-workflow/SKILL.md\n") == []
+assert mod.dirty("?? skills/system/run-workflow/SKILL.md\n?? notes.md\n M host/a.rs\n") == ["notes.md", "host/a.rs"]
 
 # Agents and their ACP adapters, by program name or a folder of it (one run by the node it ships with).
 named = lambda command: {"name": P(command.split(" ")[0]).name, "command": command, "cwd": "/"}  # noqa: E731
@@ -239,6 +247,43 @@ with tempfile.TemporaryDirectory() as scratch:
     assert mod.idle_hours(merged) < 1
     mod.remove_worktree({"path": merged, "branch": "codync/merged"}, repo, [])
     assert not merged.exists()
+    # Merged by GitHub as other commits: squash-merged, and a branch that merged dev into itself first. Git alone can't
+    # tell; a merged pull request into dev whose head is HEAD, or after it, can.
+    def commit(path, file):
+        (path / file).write_text(file)
+        git(path, "add", file)
+        git(path, "commit", "-qm", file)
+
+    # Two commits each: squashed into one, no patch of theirs is in dev as it is.
+    squashed = worktree("squashed", "s")
+    commit(squashed, "s1")
+    git(repo, "merge", "-q", "--squash", "codync/squashed")
+    git(repo, "commit", "-qm", "squashed (#1)")
+    synced = worktree("synced", "y")
+    commit(synced, "y1")
+    commit(repo, "d")
+    git(synced, "merge", "-q", "--no-edit", "dev")
+    git(repo, "merge", "-q", "--squash", "codync/synced")
+    git(repo, "commit", "-qm", "synced (#2)")
+    assert not mod.merged(squashed, "dev") and not mod.merged(synced, "dev")
+    head = lambda path: git(path, "rev-parse", "HEAD").strip()  # noqa: E731
+    pulls = {head(squashed): [(1, head(squashed))], head(synced): [(2, head(synced))]}
+    asked = lambda _path, sha: pulls.get(sha, [])  # noqa: E731
+    assert mod.merged_pull(squashed, asked) == 1 and mod.merged_pull(synced, asked) == 2
+    # HEAD before the pull request's head (the PR got a later commit elsewhere): nothing here is lost.
+    earlier = head(squashed)
+    commit(squashed, "s2")
+    pulls[earlier] = [(1, head(squashed))]
+    git(squashed, "checkout", "-q", earlier)
+    assert mod.merged_pull(squashed, asked) == 1
+    # A commit made after the merge: GitHub doesn't know it, and an older pull request's head isn't after it.
+    git(squashed, "checkout", "-q", "codync/squashed")
+    assert mod.merged_pull(squashed, asked) is None
+    pulls[head(squashed)] = [(1, earlier)]
+    assert mod.merged_pull(squashed, asked) is None
+    # A pull request GitHub didn't merge, or none at all: kept.
+    assert mod.merged_pull(unmerged, asked) is None
+
     # One a removal left half done (tracked files deleted) is finished.
     half = worktree("half", "h")
     git(repo, "merge", "-q", "--ff-only", "codync/half")
@@ -246,5 +291,38 @@ with tempfile.TemporaryDirectory() as scratch:
     assert not mod.dirty(git(half, "status", "--porcelain"))
     mod.remove_worktree({"path": half, "branch": "codync/half"}, repo, [])
     assert not half.exists()
+
+    # --after-merge on a worktree another removed first (a Codync host removes its task's): what the removal left is
+    # still cleaned, and a step that fails says so.
+    cleaned = []
+    after = {name: getattr(mod, name) for name in ("clean_processes", "prune_sandboxes", "clean_simulators", "clean_avds")}
+    for name in after:
+        setattr(mod, name, lambda *_, n=name: cleaned.append(n))
+    try:
+        assert mod.after_merge_step(half, repo) == "gone" and cleaned == list(after), cleaned
+        mod.prune_sandboxes = lambda *_: 1 / 0
+        assert mod.after_merge_step(half, repo) == "failed"
+    finally:
+        for name, real in after.items():
+            setattr(mod, name, real)
+
+    # The background waiter runs a copy outside the worktree, in the main checkout: a host stops what runs a program
+    # out of a worktree, or works there, when its task ends, and removing the worktree would take the script.
+    started = []
+    # Only the script's own Popen is replaced: its git calls go through subprocess.run, which uses the real one.
+    mod.subprocess = type("Sub", (), {"Popen": staticmethod(lambda argv, **kw: started.append((argv, kw))), "__getattr__": lambda _, name: getattr(subprocess, name)})()
+    try:
+        assert mod.wait_in_background(unmerged, repo) == 0
+    finally:
+        mod.subprocess = subprocess
+    [(argv, kw)] = started
+    copy, real_repo = P(argv[2]), repo.resolve()
+    assert copy == real_repo / ".git/cleanup-after-merge.py" and argv[3:] == ["--after-merge", str(unmerged), "--waiting"], argv
+    assert P(kw["cwd"]).resolve() == real_repo and not mod.under(copy, [(unmerged.resolve(), 0)])
+    assert copy.read_bytes() == (ROOT / "tools/cleanup-dev-leftovers.py").read_bytes()
+    waiter_spec = importlib.util.spec_from_file_location("waiter", copy)
+    waiter = importlib.util.module_from_spec(waiter_spec)
+    waiter_spec.loader.exec_module(waiter)
+    assert waiter.HERE == real_repo and waiter.main_checkout().resolve() == real_repo, waiter.HERE
 
 print("cleanup-dev-leftovers: ok")

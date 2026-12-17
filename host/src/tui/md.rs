@@ -1,6 +1,8 @@
 //! Text layout for the terminal: a Markdown subset to styled lines, and wrapping
 //! that counts display width (CJK and emoji take two cells).
 
+use std::collections::HashMap;
+
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthChar;
@@ -130,6 +132,84 @@ fn is_web_link(dest: &str) -> bool {
     ["http:", "https:", "mailto:"].iter().any(|p| dest.get(..p.len()).is_some_and(|head| head.eq_ignore_ascii_case(p)))
 }
 
+/// The punctuation prose never intends as part of a URL, however legal inside one (the GFM autolink rule).
+const TRAILING_PUNCTUATION: [char; 10] = ['?', '!', '.', ',', ':', ';', '*', '_', '~', '\''];
+
+/// How much of a greedily scanned bare URL is the URL itself, in chars: trailing punctuation and closing
+/// brackets the URL doesn't open stay outside (`…/A_(b)` keeps its balanced final `)`). The same rule as
+/// the desktop's `bareUrlLength` and iOS `MarkdownBareLinks`.
+fn bare_url_len(scanned: &[char]) -> usize {
+    let mut counts = bracket_counts(scanned);
+    let mut end = scanned.len();
+    loop {
+        let before = end;
+        while end > 0 && TRAILING_PUNCTUATION.contains(&scanned[end - 1]) {
+            end -= 1;
+        }
+        while end > 0 && scanned[end - 1] == '>' {
+            end -= 1;
+        }
+        for (open, close) in [('(', ')'), ('[', ']'), ('{', '}')] {
+            while end > 0
+                && scanned[end - 1] == close
+                && counts.get(&close).copied().unwrap_or_default() > counts.get(&open).copied().unwrap_or_default()
+            {
+                if let Some(count) = counts.get_mut(&close) {
+                    *count -= 1;
+                }
+                end -= 1;
+            }
+        }
+        if end == before {
+            return end;
+        }
+    }
+}
+
+fn bracket_counts(scanned: &[char]) -> HashMap<char, usize> {
+    let mut counts = HashMap::new();
+    for &c in scanned {
+        if matches!(c, '(' | ')' | '[' | ']' | '{' | '}') {
+            *counts.entry(c).or_insert(0) += 1;
+        }
+    }
+    counts
+}
+
+/// The end (exclusive) of the usable bare `http(s)` URL starting at `start`: the scan ends at whitespace,
+/// `<`, a backtick or a quote, and the host starts with a letter, digit or `[` (IPv6).
+fn scan_bare_link(chars: &[char], start: usize) -> Option<usize> {
+    let matches = |scheme: &str| {
+        chars.len() >= start + scheme.len()
+            && scheme.chars().enumerate().all(|(i, c)| chars[start + i].to_ascii_lowercase() == c)
+    };
+    let scheme = if matches("https://") {
+        8
+    } else if matches("http://") {
+        7
+    } else {
+        return None;
+    };
+    // Only a glued ASCII letter or digit keeps it plain (`xhttps://…` is a word, not a URL); glued CJK or
+    // punctuation links, as Android's autolink library treats them — CJK prose doesn't space before a URL.
+    if start > 0 && chars[start - 1].is_ascii_alphanumeric() {
+        return None;
+    }
+    let mut end = start + scheme;
+    while end < chars.len() && !chars[end].is_whitespace() && !['<', '`', '"'].contains(&chars[end]) {
+        end += 1;
+    }
+    if end == start + scheme {
+        return None;
+    }
+    let host = chars[start + scheme];
+    if !(host.is_alphanumeric() || host == '[') {
+        return None;
+    }
+    let len = bare_url_len(&chars[start..end]);
+    (len > scheme).then_some(start + len)
+}
+
 /// Inline Markdown: `code`, **bold**, *italic* / _italic_, [text](url).
 pub fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
     let t = theme();
@@ -198,6 +278,17 @@ pub fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
             let s = style(bold, italic);
             out.push(Span::styled(label, if is_web_link(&dest) { s.add_modifier(Modifier::UNDERLINED) } else { s }));
             i = end + 1;
+            continue;
+        }
+        // A bare `http(s)` URL underlines like a Markdown link (the terminals that detect URLs open them);
+        // its trimmed trailing punctuation is ordinary text, scanned again from the URL's end.
+        if (c == 'h' || c == 'H')
+            && let Some(end) = scan_bare_link(&chars, i)
+        {
+            flush(&mut run, &mut out, style(bold, italic));
+            let url: String = chars[i..end].iter().collect();
+            out.push(Span::styled(url, style(bold, italic).add_modifier(Modifier::UNDERLINED)));
+            i = end;
             continue;
         }
         run.push(c);
@@ -326,6 +417,82 @@ mod tests {
             .collect();
         assert_eq!(underlined, ["web", "mail"]);
         assert!(s.iter().any(|s| s.content == "report"));
+    }
+
+    fn underlined(source: &str) -> Vec<String> {
+        inline(source, Style::default())
+            .iter()
+            .filter(|s| s.style.add_modifier.contains(Modifier::UNDERLINED))
+            .map(|s| s.content.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn bare_web_urls_underline_like_markdown_links() {
+        assert_eq!(underlined("see https://codync.dev/docs end"), ["https://codync.dev/docs"]);
+        assert_eq!(underlined("http://localhost:3000/a?b=1&c=2#d"), ["http://localhost:3000/a?b=1&c=2#d"]);
+        assert_eq!(
+            underlined("https://a.dev and HTTPS://b.dev/x"),
+            ["https://a.dev", "HTTPS://b.dev/x"],
+            "several in one message, either case"
+        );
+    }
+
+    #[test]
+    fn a_bare_url_leaves_its_trailing_punctuation_out() {
+        assert_eq!(underlined("see https://a.dev/x."), ["https://a.dev/x"]);
+        assert_eq!(underlined("(https://a.dev/x)"), ["https://a.dev/x"]);
+        assert_eq!(underlined("https://a.dev/x)!"), ["https://a.dev/x"]);
+        assert_eq!(
+            underlined("https://en.wikipedia.org/wiki/A_(b)"),
+            ["https://en.wikipedia.org/wiki/A_(b)"],
+            "balanced parens keep"
+        );
+        assert_eq!(underlined("https://en.wikipedia.org/wiki/A_(b))"), ["https://en.wikipedia.org/wiki/A_(b)"]);
+        let s = inline("see https://a.dev/x. next", Style::default());
+        assert_eq!(s.iter().map(|s| s.content.as_ref()).collect::<Vec<_>>(), ["see ", "https://a.dev/x", ". next"]);
+    }
+
+    #[test]
+    fn a_long_suffix_of_closing_brackets_trims_without_recounting_it() {
+        let suffix = ")".repeat(5_000);
+        let scanned: Vec<char> = format!("https://a.dev/{suffix}").chars().collect();
+        assert_eq!(bare_url_len(&scanned), "https://a.dev/".chars().count());
+    }
+
+    #[test]
+    fn no_bare_link_in_code_or_inside_a_word() {
+        assert_eq!(underlined("`https://a.dev`"), Vec::<String>::new(), "a code span stays code");
+        assert_eq!(underlined("xhttps://a.dev"), Vec::<String>::new());
+        assert_eq!(underlined("1https://a.dev"), Vec::<String>::new());
+        assert_eq!(underlined("见https://a.dev"), ["https://a.dev"], "glued CJK links: its prose has no spaces");
+        assert_eq!(
+            underlined("ftp://a.dev javascript:alert(1) file:///etc/passwd"),
+            Vec::<String>::new(),
+            "other schemes never scan"
+        );
+        assert_eq!(
+            underlined("https:// then https://. then https://a.dev"),
+            ["https://a.dev"],
+            "a hostless one isn't one"
+        );
+    }
+
+    #[test]
+    fn a_bare_url_inside_emphasis_or_a_link_label_stays_sane() {
+        assert_eq!(underlined("**https://a.dev**"), ["https://a.dev"], "bold around it still shows");
+        assert_eq!(
+            underlined("[https://a.dev](https://b.dev)"),
+            ["https://a.dev"],
+            "a Markdown link is one span, not nested"
+        );
+        let s = inline("[docs](https://b.dev) https://a.dev", Style::default());
+        let u: Vec<&str> = s
+            .iter()
+            .filter(|s| s.style.add_modifier.contains(Modifier::UNDERLINED))
+            .map(|s| s.content.as_ref())
+            .collect();
+        assert_eq!(u, ["docs", "https://a.dev"]);
     }
 
     #[test]

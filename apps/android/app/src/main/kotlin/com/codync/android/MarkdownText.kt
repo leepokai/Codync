@@ -40,6 +40,8 @@ import com.codync.android.core.MarkdownBlocks
 import com.codync.android.core.MarkdownBlocks.Block
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
+import org.commonmark.ext.autolink.AutolinkExtension
+import org.commonmark.ext.autolink.AutolinkType
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
 import org.commonmark.node.Code
@@ -112,7 +114,10 @@ val LocalNetworkImages = staticCompositionLocalOf<ImageLoader> { error("Missing 
     }
 }
 
-private val inlineParser = Parser.builder().extensions(listOf(StrikethroughExtension.create()))
+// Bare URLs link like Markdown ones through commonmark-java's autolink (URLs only, no www/emails);
+// a scheme that can't open (`ftp:`…) stays plain through `isWebLink` below, as on the other clients.
+private val inlineParser = Parser.builder()
+    .extensions(listOf(StrikethroughExtension.create(), AutolinkExtension.builder().linkTypes(AutolinkType.URL).build()))
     .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES).build()
 
 /**

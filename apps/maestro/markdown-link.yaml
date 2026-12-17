@@ -55,6 +55,9 @@ onFlowComplete:
     commands:
       - assertVisible:
           id: "https://codync\\.dev/robots\\.txt"
+      # The bare URL links too, its trailing comma outside: on iOS the link is an accessibility element named by it.
+      - assertVisible:
+          id: "https://codync.dev/bare"
       - assertNotVisible:
           id: ".*report\\.md"
 # The path's label opens nothing: the chat stays.
@@ -62,6 +65,8 @@ onFlowComplete:
 - waitForAnimationToEnd
 - assertVisible: "Open report"
 - assertVisible: "Done, see the docs."
+# The bare URL's line shows whole, its comma still plain text.
+- assertVisible: "Bare https://codync.dev/bare, as written."
 # The web link (the end of its line) opens the browser over the app. It is a page of plain text: the home page's
 # animation is drawn by the CPU on a CI phone. A busy CI simulator took 40 s to bring Safari up (2026-12-16).
 - tapOn:

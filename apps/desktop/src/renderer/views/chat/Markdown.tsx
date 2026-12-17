@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from 'react'
-import { isWebLink } from '@shared/links'
+import { bareLinkPattern, bareUrlLength, isBareWebUrl, isWebLink } from '@shared/links'
 import { parseMarkdown, type Block } from './markdown-blocks.ts'
 import { boldMarkerBesideCode, parseInline, type Inline } from './markdown-inline.ts'
 import { openLink, reportMarkdownMarker } from '../../store/analytics'
@@ -19,10 +19,42 @@ export function inline(text: string, key = 'i'): ReactNode[] {
   return pieces.map((piece, i) => draw(piece, `${key}${i}`))
 }
 
-function draw(piece: Inline, key: string): ReactNode {
-  if (typeof piece === 'string') return piece
+/** A link in a reply opens in the browser, counted as `markdown` whichever Markdown shape wrote it. */
+function linkNode(url: string, label: ReactNode, key: string): ReactNode {
+  return (
+    <a key={key} href={url} title={url} className="md-link" onClick={(e) => { e.preventDefault(); openLink(url, 'markdown') }}>
+      {label}
+    </a>
+  )
+}
+
+/** A plain run of text with its bare URLs linkified: trailing punctuation stays outside the address. */
+function bareLinks(text: string, key: string): ReactNode {
+  const out: ReactNode[] = []
+  let rest = text
+  let n = 0
+  while (rest) {
+    const bare = bareLinkPattern.exec(rest)
+    if (!bare) {
+      out.push(rest)
+      break
+    }
+    if (bare.index > 0) out.push(rest.slice(0, bare.index))
+    const scanned = bare[0]
+    const length = bareUrlLength(scanned)
+    const url = scanned.slice(0, length)
+    const valid = isBareWebUrl(url)
+    out.push(valid ? linkNode(url, url, `${key}b${n++}`) : scanned)
+    rest = rest.slice(bare.index + (valid ? length : scanned.length))
+  }
+  return out.length === 1 ? out[0] : out
+}
+
+function draw(piece: Inline, key: string, inLink = false): ReactNode {
+  // No nested links: a bare URL in a link's label stays text inside it.
+  if (typeof piece === 'string') return inLink ? piece : bareLinks(piece, key)
   if (piece.kind === 'code') return <code key={key} className="md-code-span">{piece.text}</code>
-  const children = piece.children.map((child, i) => draw(child, `${key}-${i}`))
+  const children = piece.children.map((child, i) => draw(child, `${key}-${i}`, inLink || piece.kind === 'link'))
   switch (piece.kind) {
     case 'strong':
       return <strong key={key} className="md-strong">{children}</strong>

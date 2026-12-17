@@ -1,8 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { api, attach, echoBot } from './sandbox.ts'
 
-type Entry = { id: string; botId: string; seq: number; data: { text?: string } }
-type Cache = { stamp: string; entries: Entry[] }
+type Cache = { entries: { botId: string; data: { text?: string } }[] }
 
 /** The saved copy of the conversation holding `botId`'s chat with `text` in it, once saved. */
 const savedChat = (page: Page, botId: string, text: string) => page.evaluate(([botId, text]) => {
@@ -39,9 +38,11 @@ test('a failed message offers Try again under it and Delete in its menu', async 
     await api(page, 'send', { botId, text: 'Hello' })
     await page.locator('.roster-row', { hasText: name }).click()
     const chat = page.getByRole('log', { name: 'Messages' })
-    await expect(chat.getByText('mode read-only · Hello')).toBeVisible({ timeout: 20_000 })
-    await expect.poll(() => savedChat(page, bot.id, 'mode read-only · Hello')).not.toBeNull()
-    const key = (await savedChat(page, bot.id, 'mode read-only · Hello'))!
+    // The scripted agent answers with what it was given, the message last.
+    const answer = (text: string) => chat.locator('.message.agent', { hasText: new RegExp(`${text}$`) })
+    await expect(answer('Hello')).toBeVisible({ timeout: 20_000 })
+    await expect.poll(() => savedChat(page, bot.id, 'Hello')).not.toBeNull()
+    const key = (await savedChat(page, bot.id, 'Hello'))!
 
     // Delete, from the message's menu: the row under it has none.
     await failedMessage(page, key, bot.id, 'Delete me')
@@ -58,7 +59,7 @@ test('a failed message offers Try again under it and Delete in its menu', async 
     await expect(deleted).toHaveCount(0)
 
     // A message that went has no Delete in its menu.
-    await chat.locator('.message.user', { hasText: 'Hello' }).locator('.bubble').click({ button: 'right' })
+    await chat.locator('.message.user', { hasText: /^Hello$/ }).locator('.bubble').click({ button: 'right' })
     await expect(page.getByRole('menuitem', { name: 'Copy' })).toBeVisible()
     await expect(page.getByRole('menuitem', { name: 'Delete', exact: true })).toHaveCount(0)
     await page.keyboard.press('Escape')
@@ -68,7 +69,7 @@ test('a failed message offers Try again under it and Delete in its menu', async 
     await page.locator('.roster-row', { hasText: name }).click()
     const again = chat.locator('.message.user', { hasText: 'Again please' })
     await again.getByRole('button', { name: 'Try again' }).click()
-    await expect(chat.getByText('mode read-only · Again please')).toBeVisible({ timeout: 20_000 })
+    await expect(answer('Again please')).toBeVisible({ timeout: 20_000 })
     await expect(again.getByText('Failed to send')).toHaveCount(0)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})

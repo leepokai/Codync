@@ -4,7 +4,7 @@ use super::{Event, capture};
 use crate::agent::bot::SegKind;
 use crate::hub::Hub;
 use crate::store::BotConfig;
-use codync_agent::registry::{DownloadError, FirstDownload};
+use codync_agent::registry::FirstDownload;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -706,15 +706,7 @@ pub fn plugin_skills_checked(hub: &Hub, skills: usize, commands: usize, unknown:
 /// got it.
 pub fn agent_registry_missing(hub: &Hub, first: FirstDownload) {
     let p = match first {
-        FirstDownload::Failed(error) => {
-            let error = match error {
-                DownloadError::Timeout => "timeout",
-                DownloadError::Connect => "connect",
-                DownloadError::Status => "status",
-                DownloadError::Other => "other",
-            };
-            json!({"outcome": "failed", "error": error})
-        }
+        FirstDownload::Failed(error) => json!({"outcome": "failed", "error": error}),
         FirstDownload::Recovered { attempts, waited } => {
             json!({"outcome": "recovered", "attempts": attempts, "seconds": waited.as_secs()})
         }

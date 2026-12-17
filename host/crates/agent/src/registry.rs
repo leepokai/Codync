@@ -8,6 +8,7 @@
 use crate::LockExt;
 use crate::shell;
 use anyhow::{Context, Result, anyhow, bail};
+use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -91,7 +92,8 @@ pub enum FirstDownload {
 }
 
 /// Why a registry download failed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DownloadError {
     Timeout,
     Connect,

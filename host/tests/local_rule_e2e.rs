@@ -4,6 +4,7 @@
 
 use common::host::Host;
 use serde_json::{Value, json};
+use std::ffi::OsStr;
 use std::time::{Duration, Instant};
 
 const BYPASS: &str = "bypassPermissions";
@@ -184,33 +185,60 @@ async fn at_read_and_deny_messages_are_refused_and_handed_out_work_goes_on() {
     assert!(host.log(&mika, "modes.jsonl").iter().all(|m| m["mode"] == BYPASS), "and nothing was lowered");
 }
 
-/// A host restart in the middle of a held turn: it goes on held, and the row itself is still set.
-#[tokio::test]
-async fn a_held_turn_goes_on_held_after_a_host_restart() {
-    let mut host = Host::start().await;
-    let mika = bot(&host, "Mika").await;
-    set(&host, "ask").await;
+/// With the row at `level`, one of Mika's threads is in the middle of a turn on another's `HOLD:cut`: Mika's id.
+async fn cut_in_a_held_turn(host: &Host, level: &str) -> String {
+    let mika = bot(host, "Mika").await;
+    set(host, level).await;
     host.reply(&mika, "ADD Asker|HOLD:asker").await;
-    let asker = task(&host, &mika, "Asker", "working", |_| true).await;
+    let asker = task(host, &mika, "Asker", "working", |_| true).await;
     host.reply(&mika, "ADD Target|HOLD:target").await;
-    let target = task(&host, &mika, "Target", "working", |t| t["thread"].is_string()).await;
+    let target = task(host, &mika, "Target", "working", |t| t["thread"].is_string()).await;
     let tell = json!({"botId": asker["thread"], "name": "tell_thread",
         "arguments": {"thread": target["id"], "text": "HOLD:cut"}});
     host.call("chatCall", tell).await;
-    release(&host, &mika, "target");
+    release(host, &mika, "target");
     wait("the held turn", async || {
         let heard = host.log(&mika, "prompts.jsonl");
         heard.iter().any(|p| p["text"].as_str().is_some_and(|t| t.contains("HOLD:cut"))).then_some(())
     })
     .await;
+    mika
+}
+
+/// The cut-off turn of [`cut_in_a_held_turn`] ends: the modes it was put in since the `before` first ones.
+async fn finish_cut_turn(host: &Host, mika: &str, before: usize) -> Vec<String> {
+    release(host, mika, "cut");
+    release(host, mika, "asker");
+    task(host, mika, "Target", "done", |_| true).await;
+    modes(host, mika, "HOLD:cut")[before..].to_vec()
+}
+
+/// A host restart in the middle of a held turn: it goes on held, and the row itself is still set.
+#[tokio::test]
+async fn a_held_turn_goes_on_held_after_a_host_restart() {
+    let mut host = Host::start().await;
+    let mika = cut_in_a_held_turn(&host, "ask").await;
     let before = modes(&host, &mika, "HOLD:cut");
     assert_eq!(before.last().unwrap(), "default");
     host.restart(|_| {}).await;
-    release(&host, &mika, "cut");
-    release(&host, &mika, "asker");
-    task(&host, &mika, "Target", "done", |_| true).await;
-    let after = &modes(&host, &mika, "HOLD:cut")[before.len()..];
+    let after = finish_cut_turn(&host, &mika, before.len()).await;
     assert!(!after.iter().any(|m| m == BYPASS), "never freer than it was: {after:?}");
     let view = host.call("networkStatus", json!({})).await;
     assert_eq!(view["accessRules"].as_array().unwrap().last().unwrap()["access"], "ask", "kept");
+}
+
+/// The user lowers the row while a turn on such a message runs at Allow, then the host restarts: the turn goes on under the
+/// row as it is now, also where its agent worked on in its shim.
+#[tokio::test]
+async fn a_turn_goes_on_under_the_row_as_it_is_after_a_host_restart() {
+    for shims in ["off", "on"] {
+        let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new(shims))]).await;
+        let mika = cut_in_a_held_turn(&host, "allow").await;
+        let before = modes(&host, &mika, "HOLD:cut");
+        assert_eq!(before.last().unwrap(), BYPASS);
+        set(&host, "ask").await;
+        host.restart(|_| {}).await;
+        let after = finish_cut_turn(&host, &mika, before.len()).await;
+        assert_eq!(after.first().map(String::as_str), Some("default"), "shims {shims}: {after:?}");
+    }
 }

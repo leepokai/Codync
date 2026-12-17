@@ -191,6 +191,11 @@ impl BotReply {
         self.hops
     }
 
+    /// Whether one of this computer's own bots answered, so its own access row holds the turn that reads it.
+    pub fn is_from_here(&self) -> bool {
+        self.entry.is_some()
+    }
+
     /// The reply's words, as a thread that asked shows them and hears them in its `<bot_reply>`
     /// (`work::thread_reply::framed`).
     fn words(&self) -> String {

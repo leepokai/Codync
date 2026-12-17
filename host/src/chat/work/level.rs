@@ -56,6 +56,14 @@ pub fn own_row(hub: &Hub, parties: &[Option<&StartedBy>]) -> Level {
     if parties.iter().all(Option::is_none) { access::local_level(&hub.store) } else { Level::Allow }
 }
 
+/// Whether the message `data`, in a thread `by` started, is from another of this computer's own bots or threads
+/// ([`own_row`]), whatever the row was as it was sent. The host's own word that a thread ended isn't.
+pub fn from_own(by: Option<&StartedBy>, data: &Value) -> bool {
+    let from = &data[super::peer::FROM];
+    let thread = from.is_object() && from["app"].is_null() && from["ended"] != true;
+    by.is_none() && (thread || data["botReply"] == true)
+}
+
 /// What this computer's own row held the message `data` to; a word this host doesn't know is Ask.
 fn row_of(data: &Value) -> Access {
     let known = |word: &str| Level::parse(word).map_or(Access::Ask, Level::ceiling);

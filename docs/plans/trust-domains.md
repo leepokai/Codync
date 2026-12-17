@@ -271,6 +271,8 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
 - A turn under a ceiling isn't resumed today: the ceiling lived in memory (`Actor::resumes`). With the level on the
   entries, the running mark (`Inflight`) keeps the turn's ceiling, and the turn resumes under it. A thread's turn that
   was handling X's message is resumed held, not ended as lost.
+- A turn on a message between this computer's own threads and bots resumes at the stricter of its mark and this computer's
+  own row as it is now.
 - A waiting message goes to its thread or chat again, still at its level (`messages::hand_on_queued`). Only one whose
   thread no longer works on its task fails; the thread that sent it hears so (`peer::undelivered`), as it does when a
   Stop drops its message.

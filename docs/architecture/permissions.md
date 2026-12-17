@@ -116,7 +116,9 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
 - A held turn's permission cards strip `allow_always` (`updates::hold_permission_card`) so approving one request never
   widens later turns.
 - A host restart (`Inflight::hold`, `adopt::restore_turn`) preserves a held turn's ceiling across restart and shim
-  adoption.
+  adoption. A turn on a message between the user's own bots and threads is marked so at Allow too
+  (`Inflight::own_row`), and resumes under the row as it is now when that is stricter (`Inflight::under_row_now`); its
+  kept agent, still in the freer mode, is stopped rather than taken over (`row_lowered`).
 
 ## Host tools under a ceiling
 

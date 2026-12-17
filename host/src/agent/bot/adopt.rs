@@ -75,6 +75,10 @@ impl Actor {
             return Err(Unkept::PlanThread);
         }
         let marked = Inflight::load(&self.hub.store, &self.cfg.id).ok_or(Unkept::NoMark)?;
+        if marked.under_row_now(&self.hub.store).hold != marked.hold {
+            // Its session still runs in the freer mode: stopped, the turn is resumed under the row as it is now.
+            return Err(Unkept::RowLowered);
+        }
         let (Some(prompt), Some(turn)) = (kept.prompt, kept.turn) else { return Err(Unkept::NoMark) };
         let Attached { acp, inbox, answer } = attach(kept, Some(prompt), &self.cfg.id).await?;
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
@@ -111,6 +115,7 @@ impl Actor {
             self.turn_carried = Some(hold);
             self.hub.ceilings.hold(&self.cfg.id, hold);
         }
+        self.own_row = marked.own_row;
         self.begin_task_source();
         if let Some(chain) = marked.follow_up {
             // Still the follow-up's turn, as `resume_interrupted` keeps it.

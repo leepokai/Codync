@@ -62,6 +62,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -86,18 +87,18 @@ internal fun List<ChatItem>.rowOf(target: String?): Int? =
             (row is ChatItem.Conversation && row.entries.any { it.id == target })
     }.takeIf { it >= 0 }
 
-/** The longest pause within one line of a routine's runs: over the separator's hour, so an hourly routine's runs, which
- *  start a moment more or less than an hour apart, stay together. */
-private const val ROUTINE_RUN_GAP_MS = 65 * 60_000L
+private const val HOUR_MS = 3_600_000L
 
 /** Chat-visible entries plus time separators (gaps over an hour) and author grouping. Requests in a row in one
- *  conversation between bots are one line, and so are one routine's runs in a row (up to [ROUTINE_RUN_GAP_MS] apart,
- *  with no separator between them). While the bot is [busy], queued
+ *  conversation between bots are one line, and so are one routine's runs in a row however far apart: the line stands
+ *  where its latest run would, with that run's separator before it. While the bot is [busy], queued
  *  messages wait above the composer instead ([queuedMessages]); the send each came from doesn't show again either. */
 internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: Boolean = false): List<ChatItem> {
     val out = mutableListOf<ChatItem>()
     var last: Long? = null
     var author: String? = null
+    // What came before the routine line at the end of `out`, for its separator.
+    var beforeLine: Long? = null
     val shown = if (busy) entries.filterNot(Entry::isQueued) else entries
     val slots: List<Pair<Long, Any>> = shown.map { it.createdAt to it } +
         pending.filter { send -> entries.none { it.clientNonce == send.nonce } }.map { it.createdAt to it }
@@ -105,12 +106,15 @@ internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: B
         val id = when (slot) { is Entry -> slot.clientNonce?.takeIf { slot.kind == "user" && it.isNotEmpty() }?.let { "user-$it" } ?: slot.id
             else -> "user-" + (slot as PendingSend).nonce }
         val previous = out.lastOrNull() as? ChatItem.Message
-        if (slot is Entry && previous != null && slot.routineRun != null && previous.entry.routineRun == slot.routineRun &&
-            at - previous.entry.createdAt <= ROUTINE_RUN_GAP_MS) {
+        if (slot is Entry && previous != null && slot.routineRun != null && previous.entry.routineRun == slot.routineRun) {
             out[out.lastIndex] = previous.copy(entry = slot, runs = previous.runs + 1)
+            val before = out.getOrNull(out.lastIndex - 1)
+            if (before is ChatItem.Separator) out[out.lastIndex - 1] = before.copy(at = at)
+            else if (beforeLine.let { it == null || at - it > HOUR_MS }) out.add(out.lastIndex, ChatItem.Separator("sep-${previous.id}", at))
             last = at
             continue
         }
+        if ((slot as? Entry)?.routineRun != null) beforeLine = last
         val conversation = (slot as? Entry)?.conversationLink?.id
         val run = out.lastOrNull() as? ChatItem.Conversation
         if (conversation != null && run != null && run.entries.first().conversationLink?.id == conversation) {
@@ -118,7 +122,7 @@ internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: B
             last = at
             continue
         }
-        if (last == null || at - last > 3_600_000) { out += ChatItem.Separator("sep-$id", at); author = null }
+        if (last == null || at - last > HOUR_MS) { out += ChatItem.Separator("sep-$id", at); author = null }
         last = at
         if (conversation != null) { out += ChatItem.Conversation(id, listOf(slot as Entry)); author = null; continue }
         when (slot) {
@@ -263,7 +267,7 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
         if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, menu, state, store)
         val quote = entry.replyTo
         val owner = state.bots.firstOrNull { it.id == entry.botId }
-        val (leading, marks) = sentCommands(entry, owner, state, inThread = false)
+        val marks = sentCommands(entry, owner, state, inThread = false)
         // A command with no bot to read it from shows as text: counted once per message, so a later version shows whether it still happens.
         LaunchedEffect(entry.id) {
             if (entry.text.startsWith("/") && owner == null && unresolvedReported.add(entry.id)) Analytics.capture(AnalyticsEvent.CommandBubbleUnresolved)
@@ -271,22 +275,17 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
         if (entry.text.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleUser)
             .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { SelectionContainer { UserText(entry.text, quote) } }) {
                 menu.textItems(textCopyItem(context, entry.text))
-            }) { UserText(entry.text, quote, openQuote, leading, marks) { agentRegistry(state, it) } }
+            }) { UserText(entry.text, quote, openQuote, marks) { agentRegistry(state, it) } }
         SendStatusLine(entry.status)
     }
 }
 
-/** [marks]: the commands [text] names where they act ([SlashCommands.marks]); a leading one is [leading]. */
-@Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null, leading: LeadingCommand? = null,
+/** [marks]: the commands [text] names where they act ([SlashCommands.marks]), drawn inline in its words. */
+@Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null,
     marks: List<CommandMark> = emptyList(), agentRegistry: (String) -> String = { it }) {
     Column(Modifier.background(Palette.bubbleUser).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (quote != null) QuoteLine(quote.text, open = openQuote?.let { open -> { open(quote.id) } })
-        if (leading != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            CommandCapsule(leading.command, agentRegistry, Modifier.alignByBaseline())
-            val lead = text.length - leading.rest.length
-            val later = marks.drop(1).map { it.copy(range = (it.range.first - lead)..(it.range.last - lead)) }
-            if (leading.rest.isNotEmpty()) CapsuleWords(leading.rest, later, agentRegistry, Modifier.alignByBaseline())
-        } else if (text.isNotEmpty()) CapsuleWords(text, marks, agentRegistry)
+        if (text.isNotEmpty()) CapsuleWords(text, marks, agentRegistry)
     }
 }
 
@@ -323,9 +322,9 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
  * composer showed it; a skill later on is set off in the text. [bot]'s commands count ([inThread]: as its threads offer them; a
  * thread's entry carries the thread's id, not its bot's).
  */
-internal fun sentCommands(entry: Entry, bot: Bot?, state: AppState, inThread: Boolean): Pair<LeadingCommand?, List<CommandMark>> {
+internal fun sentCommands(entry: Entry, bot: Bot?, state: AppState, inThread: Boolean): List<CommandMark> {
     val commands = if ('/' in entry.text && bot != null) SlashCommands.all(bot, state, inThread) else emptyList()
-    return SlashCommands.leading(entry.text, commands) to SlashCommands.marks(entry.text, commands, later = entry.userWrote)
+    return SlashCommands.marks(entry.text, commands, later = entry.userWrote)
 }
 
 /** The messages [AnalyticsEvent.CommandBubbleUnresolved] was sent for this run: a row comes back as it scrolls into view. */
@@ -347,9 +346,9 @@ private val unresolvedReported = mutableSetOf<String>()
         if (user) {
             val attachments = entry.attachments
             if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, MessageMenu.copyOnly, state, store)
-            val (leading, marks) = sentCommands(entry, bot, state, inThread = true)
+            val marks = sentCommands(entry, bot, state, inThread = true)
             if (entry.text.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(18.dp)).contextActions(items = menu)) {
-                UserText(entry.text, leading = leading, marks = marks) { agentRegistry(state, it) }
+                UserText(entry.text, marks = marks) { agentRegistry(state, it) }
             }
             SendStatusLine(entry.status)
         } else Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
@@ -715,3 +714,7 @@ internal fun timerText(millis: Long): String {
 }
 
 internal fun JsonObject.text(key: String): String? = this[key]?.jsonPrimitive?.contentOrNull
+
+/** A permission or choice card's data: the last host's card, expired as the host restarted, whose request the agent
+ *  sent again to the next one (iOS `EntryData.askedAgain`): its new card is below. */
+internal val JsonObject.askedAgain: Boolean get() = (this["askedAgain"] as? JsonPrimitive)?.booleanOrNull == true

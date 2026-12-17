@@ -160,9 +160,12 @@ pub enum Declined {
     Options,
 }
 
-/// Records what the agent was told about one question, content-free.
-pub fn report(hub: &Hub, reply: &Value, declined: Option<Declined>) {
-    let mut properties = Map::from_iter([("action".into(), reply["action"].clone())]);
+/// Records what agent `backend` was told about one question, content-free.
+pub fn report(hub: &Hub, backend: &str, reply: &Value, declined: Option<Declined>) {
+    let mut properties = Map::from_iter([
+        ("action".into(), reply["action"].clone()),
+        ("agent".into(), codync_agent::backends::agent_id(backend).into()),
+    ]);
     if let Some(reason) = declined {
         properties.insert("reason".into(), json!(reason));
     }

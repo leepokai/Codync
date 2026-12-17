@@ -184,7 +184,8 @@ internal fun permissionOutcomeLabel(d: JsonObject, translate: (String) -> String
         }
     }
     "cancelled" -> translate("Cancelled")
-    else -> translate("Expired — the agent moved on")
+    // The last host's card, whose request the agent sent again to the next one: its new card is below.
+    else -> if (d.askedAgain) translate("Asked again below") else translate("Expired — the agent moved on")
 }
 
 @Composable private fun outcome(d: JsonObject): String = permissionOutcomeLabel(d, translator())

@@ -146,7 +146,8 @@ impl Requests {
         Some((request.lifetime.mark_started(), asked))
     }
 
-    pub(super) fn is_open(&self, id: &str) -> bool {
+    /// Whether request `id` still waits for its answer.
+    pub fn is_open(&self, id: &str) -> bool {
         self.0.locked().open.iter().any(|(r, _)| r.lifetime.request_id == id)
     }
 
@@ -168,7 +169,7 @@ impl Requests {
     /// Whether a request `bot` sent from `conversation` to a bot here is still open.
     pub(super) fn sent_from(&self, bot: &str, conversation: &str) -> bool {
         self.0.locked().open.iter().any(|(r, _)| {
-            matches!(&r.lifetime.back, Back::Local { sender, origin } if sender == bot && origin.as_deref() == Some(conversation))
+            matches!(&r.lifetime.back, Back::Local { sender, origin, .. } if sender == bot && origin.as_deref() == Some(conversation))
         })
     }
 

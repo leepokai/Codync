@@ -3,6 +3,7 @@
 //! turn it can't take over is resumed as before (`resume_interrupted`), with the kept agent stopped first, so no
 //! session ever has two.
 
+use super::updates::Answer as CardAnswer;
 use super::{Actor, Conn, Done, HostTurn, Inflight, Seg};
 use crate::agent::shim::{self, Keeping, Kept, OpenSeg, Tie, Unkept};
 use crate::chat::handoff;
@@ -46,8 +47,12 @@ impl Actor {
         if kept.backend != self.cfg.backend {
             return Err(Unkept::AgentChanged);
         }
+        if self.cfg.plan {
+            return Err(Unkept::PlanThread);
+        }
         let Attached { acp, inbox, .. } = attach(kept, None, &self.cfg.id).await?;
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
+        self.asked_again(&kept.cards);
         Ok(())
     }
 
@@ -67,11 +72,15 @@ impl Actor {
         if kept.backend != self.cfg.backend {
             return Err(Unkept::AgentChanged);
         }
+        if self.cfg.plan {
+            return Err(Unkept::PlanThread);
+        }
         let marked = Inflight::load(&self.hub.store, &self.cfg.id).ok_or(Unkept::NoMark)?;
         let (Some(prompt), Some(turn)) = (kept.prompt, kept.turn) else { return Err(Unkept::NoMark) };
         let Attached { acp, inbox, answer } = attach(kept, Some(prompt), &self.cfg.id).await?;
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
         self.restore_turn(lane, kept, (prompt, turn), &marked);
+        self.asked_again(&kept.cards);
         await_answer(answer, done_tx);
         Ok(())
     }
@@ -118,7 +127,9 @@ impl Actor {
             self.automatic_handoff = Some(kept.session.clone());
             self.automatic_handoff_carried = kept.automatic_handoff_carried;
         }
+        self.turn_turbo = self.conn.as_ref().is_some_and(|c| c.turbo);
         self.hidden_turn();
+        self.relay_restored(lane, self.kept_turn());
         self.tools.clone_from(&kept.tools);
         self.plan_entry.clone_from(&kept.plan_entry);
         self.sent.clone_from(&kept.sent);
@@ -154,6 +165,11 @@ impl Actor {
     /// (with what it runs in the background), when nothing tying it to this process is lost. Whether it did; if not,
     /// the agent is stopped as before, and why is logged and reported (`turn_kept` `failed`).
     pub(super) async fn leave_running(&mut self) -> bool {
+        if self.turn.is_some() && (self.stop_requested || self.cancel_deadline.is_some()) {
+            // What the user stopped (or a rewind did) ends with this host, whether its agent runs in a shim or not:
+            // the next one doesn't resume it.
+            self.set_inflight(false);
+        }
         let Some(conn) = &self.conn else { return false };
         if !self.hub.is_stopping() {
             return false;
@@ -169,6 +185,8 @@ impl Actor {
         } else if conn.acp.holds() {
             // A cloud computer's keeper grants end with this process.
             Err(Unkept::Tied(Tie::Grants))
+        } else if self.cfg.plan {
+            Err(Unkept::Tied(Tie::Sandbox))
         } else if idle {
             self.leave_idle().await
         } else {
@@ -186,6 +204,9 @@ impl Actor {
     async fn leave_turn(&mut self) -> Result<(), Unkept> {
         let tie = if !self.resumes() {
             Some(Tie::NotResumable)
+        } else if self.stop_requested || self.cancel_deadline.is_some() {
+            // The user stopped it (or a rewind did): the next host would let it go on.
+            Some(Tie::Cancel)
         } else if self.compacting.is_some() {
             Some(Tie::Compaction)
         } else if self.agent_turn.is_some() {
@@ -219,25 +240,18 @@ impl Actor {
 
     /// What ties an agent no turn runs on to this process ([`Self::leave_idle`]), if anything.
     fn idle_tie(&self, conn: &Conn) -> Option<Tie> {
-        if !self.perms.is_empty() || !self.asked.is_empty() {
-            Some(Tie::Card)
-        } else if self.active_group.is_some() || self.active_workflow.is_some() {
-            Some(Tie::Request)
-        } else if self.compacting.is_some() {
-            Some(Tie::Compaction)
-        } else if self.agent_turn.is_some() {
-            Some(Tie::AgentTurn)
-        } else if self.held_done.is_some() || !self.steers_in_flight.is_empty() {
-            Some(Tie::Steer)
-        } else if self.cancel_deadline.is_some() {
-            Some(Tie::Cancel)
-        } else if self.restart_after_turn || self.restart_before_turn || conn.spent {
-            Some(Tie::Restart)
-        } else if conn.opening {
-            Some(Tie::Opening)
-        } else {
-            None
-        }
+        idle_tie(&IdleWaits {
+            // The agent's own requests and questions don't: the shim asks the next host again.
+            cards: self.perms.values().any(|answer| matches!(answer, CardAnswer::Codync(_))),
+            request: self.active_group.is_some() || self.active_workflow.is_some(),
+            ceiling: self.hub.ceilings.holds(&self.cfg.id),
+            compaction: self.compacting.is_some(),
+            agent_turn: self.agent_turn.is_some(),
+            steer: self.held_done.is_some() || !self.steers_in_flight.is_empty(),
+            cancel: self.cancel_deadline.is_some(),
+            restart: self.restart_after_turn || self.restart_before_turn || conn.spent,
+            opening: conn.opening,
+        })
     }
 
     /// Leaves an agent no turn runs on, in the bot's own session, unless something waits on this process: a card, a
@@ -291,6 +305,7 @@ impl Actor {
             mode_set: conn.mode_set.contains(&session),
             bot_mode: self.cfg.mode.clone(),
             fast_option: conn.fast_options.get(&session).cloned(),
+            cards: self.agents_cards(),
             session,
         };
         let idle = turn.is_none();
@@ -306,6 +321,28 @@ impl Actor {
         Ok(())
     }
 
+    /// The cards waiting on the agent's own requests: its permission requests and its questions.
+    fn agents_cards(&self) -> Vec<String> {
+        let perms = self.perms.iter().filter(|(_, answer)| matches!(answer, CardAnswer::Agent(_))).map(|(id, _)| id);
+        perms.chain(self.asked.keys()).cloned().collect()
+    }
+
+    /// The cards the last host left waiting on the agent's requests, which the shim sends again to this host (new
+    /// cards beside them): expired at start (`Store::expire_pending`), they now say they were asked again below.
+    fn asked_again(&self, cards: &[String]) {
+        for id in cards {
+            let Some(mut e) = self.hub.store.entry(id) else { continue };
+            e.data["askedAgain"] = true.into();
+            self.hub.set_entry(id, &e.data);
+            let kind = if e.kind == crate::store::EntryKind::Permission.as_str() {
+                crate::analytics::CardKind::Permission
+            } else {
+                crate::analytics::CardKind::Question
+            };
+            crate::analytics::card_asked_again(&self.hub, kind);
+        }
+    }
+
     /// Whether this is a thread whose task still works.
     pub(super) fn task_works(&self) -> bool {
         self.cfg.is_thread() && crate::chat::work::works_on(&self.hub.store, &self.cfg)
@@ -314,6 +351,41 @@ impl Actor {
     fn report_kept(&self, keeping: Keeping) {
         shim::report(&self.hub, keeping, Some(&self.cfg.backend));
     }
+}
+
+/// What waits on this process for an agent no turn runs on ([`idle_tie`]).
+#[derive(Default)]
+struct IdleWaits {
+    /// A card or question waiting on the user.
+    cards: bool,
+    /// A group turn or a workflow step it answers.
+    request: bool,
+    /// A network rule's ceiling over the work it goes on with: memory only, so the next host would answer its requests
+    /// under the bot's own mode.
+    ceiling: bool,
+    compaction: bool,
+    agent_turn: bool,
+    steer: bool,
+    cancel: bool,
+    restart: bool,
+    opening: bool,
+}
+
+/// What of `w` ties the agent to this process, if anything; the first that does.
+fn idle_tie(w: &IdleWaits) -> Option<Tie> {
+    [
+        (w.cards, Tie::Card),
+        (w.request, Tie::Request),
+        (w.ceiling, Tie::Ceiling),
+        (w.compaction, Tie::Compaction),
+        (w.agent_turn, Tie::AgentTurn),
+        (w.steer, Tie::Steer),
+        (w.cancel, Tie::Cancel),
+        (w.restart, Tie::Restart),
+        (w.opening, Tie::Opening),
+    ]
+    .into_iter()
+    .find_map(|(holds, tie)| holds.then_some(tie))
 }
 
 /// The kept session's modes and Fast mode option, as the last host held them: the agent doesn't list them again.
@@ -380,5 +452,11 @@ mod tests {
         assert_eq!(at(0), now, "no turn recorded");
         assert_eq!(now.duration_since(at(1_000_000 - 420_000)), Duration::from_mins(7));
         assert_eq!(at(1_000_000 + 60_000), now, "a turn in the future, from a clock that moved back");
+    }
+
+    #[test]
+    fn an_idle_agent_under_a_network_rules_ceiling_stops_with_the_host() {
+        assert_eq!(idle_tie(&IdleWaits::default()), None);
+        assert_eq!(idle_tie(&IdleWaits { ceiling: true, ..IdleWaits::default() }), Some(Tie::Ceiling));
     }
 }

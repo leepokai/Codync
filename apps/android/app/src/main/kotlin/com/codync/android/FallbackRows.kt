@@ -1,26 +1,44 @@
 package com.codync.android
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.codync.android.core.AgentStep
 import com.codync.android.core.Bot
 import com.codync.android.core.Fallback
@@ -28,7 +46,6 @@ import com.codync.android.core.Login
 import com.codync.android.core.MAX_FALLBACKS
 import com.codync.android.core.fill
 import com.codync.android.core.login
-import com.codync.android.core.moved
 import com.codync.android.core.restOf
 import com.codync.android.core.stepBannerPhrase
 import com.codync.android.core.stepLogins
@@ -37,6 +54,9 @@ import com.codync.android.core.suggestedLogins
 import com.codync.android.core.stepLoginIds
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
+import com.kyant.shapes.RoundedRectangle
+import java.util.UUID
+import kotlinx.coroutines.launch
 
 // A bot's fallbacks in its Agent card: the agents that carry on, in order, when its own can't answer.
 
@@ -61,16 +81,35 @@ private fun taken(own: Login, list: List<Fallback>, but: Int): List<Login> = lis
     }
 }
 
-/** The Fallbacks header (ⓘ and "+"), a row per fallback picked in place like the bot's own agent, and what they do. Changes
- *  go into the form like any other. [threads]: Thread settings', after the threads' own agent ([own]). */
+/** The Fallbacks header (ⓘ and "+"), a row per fallback picked in place like the bot's own agent, touched and held to drag it
+ *  to another place (TalkBack: Move up / Move down) and removed with its trash, and what they do. Changes go into the form
+ *  like any other. [threads]: Thread settings', after the threads' own agent ([own]). */
 @Composable internal fun FallbackList(state: AppState, store: AppStore, own: Login, list: List<Fallback>, bot: Bot?, change: (List<Fallback>) -> Unit,
     modifier: Modifier = Modifier, threads: Boolean = false) {
     var about by remember { mutableStateOf(false) }
+    // Each row's id, which stays with its step as it moves (a step has none of its own); a list that changed length
+    // elsewhere (the form reset) starts afresh. Not state: every change to it comes with a change to [list].
+    val ids = remember { mutableListOf<String>() }
+    if (ids.size != list.size) { ids.clear(); repeat(list.size) { ids += UUID.randomUUID().toString() } }
     // The step "+" just added: it opens on its pickers.
-    var added by remember { mutableStateOf<Int?>(null) }
-    // Bumped when a move or removal renumbers the rows, so each starts afresh on the step now in its place.
-    var order by remember { mutableIntStateOf(0) }
-    fun renumber(next: List<Fallback>) { added = null; order++; change(next) }
+    var added by remember { mutableStateOf<String?>(null) }
+    // The steps in the rows' new order.
+    fun reorderTo(next: List<String>, via: ReorderVia) {
+        val from = next.map(ids::indexOf)
+        ids.clear(); ids += next
+        change(from.map(list::get))
+        Analytics.capture(AnalyticsEvent.FallbackReordered(via))
+    }
+    val haptics = LocalHapticFeedback.current
+    val reorder = remember { ListReorder() }
+    val positions = remember { mutableStateMapOf<String, Float>() }
+    reorder.names = ids.toList()
+    reorder.position = { positions[it] ?: 0f }
+    reorder.beforeSwap = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    reorder.save = { reorderTo(it, ReorderVia.Drag) }
+    // The step the chat runs on, by its login and model, so "In use" goes with it when it moves; Thread settings' threads
+    // each run their own.
+    val running = bot?.agentStep?.takeUnless { threads }?.let { Fallback(it.agent, model = it.model, loginProfile = it.loginProfile) }
     Column(modifier.fillMaxWidth().animateContentSize(Motion.layoutSize), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr(if (threads) "Threads' fallbacks" else "Fallbacks"), style = Type.body, color = Palette.text)
@@ -84,34 +123,103 @@ private fun taken(own: Login, list: List<Fallback>, but: Int): List<Login> = lis
             val agent = free.firstOrNull { it.available && it.id != own.backend } ?: free.firstOrNull { it.available } ?: free.firstOrNull()
             val step = sameAgent?.let { Fallback(it.backend, loginProfile = it.loginProfile) } ?: agent?.stepOn(chain)
             if (list.size < MAX_FALLBACKS && step != null) IconButton("Add fallback", "plus") {
-                added = list.size
+                val id = UUID.randomUUID().toString()
+                ids += id
+                added = id
                 change(list + step)
             }
         }
         if (list.isEmpty()) Text(tr("No fallbacks yet."), style = Type.subheadline, color = Palette.secondary)
-        // By place, not login: picking another agent keeps the row (and its open picker) where it is.
-        for ((index, fallback) in list.withIndex()) key(order, index) {
-            // The chat's step; Thread settings' threads each run their own.
-            // By its place: two steps on one login are two models.
-            FallbackRow(state, store, index + 1, fallback, own, taken(own, list, index), bot, !threads && bot?.agentStep?.step == index + 1, added == index,
-                { change(list.toMutableList().apply { set(index, it) }) }) { buildList {
-                if (index > 0) add(MenuItem("Move up", icon = "arrow.up") { renumber(list.moved(index, -1)) })
-                if (index < list.lastIndex) add(MenuItem("Move down", icon = "arrow.down") { renumber(list.moved(index, 1)) })
-                add(MenuItem("Remove", icon = "trash", destructive = true, divider = true) { renumber(list - fallback) })
-            } }
+        // By the row's id, not its login: picking another agent keeps the row (and its open picker) where it is.
+        if (list.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val shown = reorder.shown
+            for ((place, id) in shown.withIndex()) key(id) {
+                val index = ids.indexOf(id)
+                val fallback = list.getOrNull(index)
+                if (fallback != null) {
+                    val lifted = reorder.dragged == id
+                    val translate = translator()
+                    DisposableEffect(id) { onDispose { reorder.released(id) } }
+                    Box(Modifier.onPlaced { positions[id] = it.positionInParent().y }.onSizeChanged { reorder.heights[id] = it.height }
+                        .then(if (lifted) Modifier.zIndex(1f) else Modifier.makingWay())
+                        .holdToDrag(list.size > 1) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); reorder.handle(id) }
+                        .semantics(mergeDescendants = true) { if (list.size > 1) customActions = moveActions(translate) { by -> shift(ids, list, id, by, ::reorderTo) } }) {
+                        // Lifted by its shadow alone: scaled up, the card around the list would clip its place number.
+                        Box(Modifier.graphicsLayer { translationY = reorder.translation(id) }.then(if (lifted) Modifier.shadow(6.dp, RoundedRectangle(14.dp)).background(Palette.surface, RoundedRectangle(14.dp)) else Modifier)) {
+                            FallbackRow(state, store, place + 1, fallback, own, taken(own, list, index), bot, running?.sameStep(fallback) == true, added == id,
+                                { change(list.toMutableList().apply { set(index, it) }) }) {
+                                added = null
+                                ids.removeAt(index)
+                                change(list.filterIndexed { i, _ -> i != index })
+                            }
+                        }
+                    }
+                }
+            }
         }
-        Text(tr(if (threads) "If {agent} runs out of usage or can't answer, threads carry on with the next one."
+        Text((tr(if (threads) "If {agent} runs out of usage or can't answer, threads carry on with the next one."
             else "If {agent} runs out of usage or can't answer, the bot carries on with the next one. Chat, memory and workspace carry over.")
-            .replace("{agent}", backendName(state, own.backend)), style = Type.caption, color = Palette.secondary)
+            .replace("{agent}", backendName(state, own.backend))) + (if (list.size > 1) " " + tr("Touch and hold to reorder.") else ""),
+            style = Type.caption, color = Palette.secondary)
     }
     NoticeDialog("Fallbacks", about, { about = false }, ABOUT_FALLBACKS)
 }
 
+/** TalkBack's Move up / Move down: row [id] one place ([by]). */
+private fun shift(ids: List<String>, list: List<Fallback>, id: String, by: Int, reorder: (List<String>, ReorderVia) -> Unit) {
+    val at = ids.indexOf(id)
+    if (at + by !in ids.indices || list.size != ids.size) return
+    reorder(ids.toMutableList().apply { add(at + by, removeAt(at)) }, ReorderVia.Accessibility)
+}
+
+/** A row other than the held one slides from where it was to its new place as the held one passes it. */
+@Composable private fun Modifier.makingWay(): Modifier {
+    val shift = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var last by remember { mutableStateOf<Float?>(null) }
+    val still = reduceMotion()
+    return onPlaced {
+        val y = it.positionInParent().y
+        val was = last
+        last = y
+        if (was != null && was != y && !still) scope.launch {
+            shift.snapTo(shift.value + was - y)
+            shift.animateTo(0f, spring(Spring.DampingRatioNoBouncy, stiffness = 440f))
+        }
+    }.graphicsLayer { translationY = shift.value }
+}
+
+/** Touch and hold (the system's long-press time), then drag: once it holds, every touch after it is the drag's, so the row's
+ *  picker or trash under the finger never sees a tap; moving past the touch slop before that leaves the touch to the scroll. */
+private fun Modifier.holdToDrag(enabled: Boolean, lift: () -> ContextDrag): Modifier = if (!enabled) this else pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        // Let go, moved or taken by another gesture first: not a hold.
+        val early = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            do {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+            } while (change != null && change.pressed && !change.isConsumed &&
+                (change.position - down.position).getDistance() <= viewConfiguration.touchSlop)
+        }
+        if (early != null) return@awaitEachGesture
+        val drag = lift()
+        drag.start()
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == down.id }
+            event.changes.forEach { it.consume() }
+            if (change == null) return@awaitEachGesture (drag.cancel ?: drag.end)()
+            if (!change.pressed) return@awaitEachGesture drag.end()
+            drag.move(change.position.y - change.previousPosition.y)
+        }
+    }
+}
+
 /** One fallback: its place, its agent, model and login picked in place ([taken] is the rest of the chain's logins; the other
  *  logins of the chain's first agent, [head]'s, are suggested first), whether
- *  it's resting or in use ([inUse]: the bot runs on it right now), and its menu. */
+ *  it's resting or in use ([inUse]: the bot runs on it right now), and its trash. */
 @Composable private fun FallbackRow(state: AppState, store: AppStore, number: Int, fallback: Fallback, head: Login, taken: List<Login>, bot: Bot?, inUse: Boolean,
-    expanded: Boolean, edit: (Fallback) -> Unit, menu: () -> List<MenuItem>) {
+    expanded: Boolean, edit: (Fallback) -> Unit, remove: () -> Unit) {
     // The step as it was on its own agent while another is picked: picking that agent again brings back its model and login.
     var own by remember { mutableStateOf<Fallback?>(null) }
     val choices = agentBackends(state)
@@ -121,7 +229,6 @@ private fun taken(own: Login, list: List<Fallback>, but: Int): List<Login> = lis
         if (backend.id == fallback.backend) backend.stepLogins(fallback.login)
         else before?.takeIf { it.backend == backend.id }?.let { backend.stepLogins(it.login) } ?: backend.stepLoginIds
     }
-    val name = agents.firstOrNull { it.login == fallback.login }?.name ?: backendName(state, fallback.backend)
     val rest = bot?.restOf(fallback.login)
     // The other logins of the chain's first agent, this step's own among them.
     val suggested = agentBackends(state).firstOrNull { it.id == head.backend }?.suggestedLogins(head, taken).orEmpty() +
@@ -144,12 +251,7 @@ private fun taken(own: Login, list: List<Fallback>, but: Int): List<Login> = lis
             }
             if (inUse) Text("In use", Modifier.padding(top = 6.dp).clip(Capsule()).background(Palette.accentFill)
                 .padding(horizontal = 8.dp, vertical = 3.dp), style = Type.caption.medium, color = Palette.onAccent)
-            // A menu of one action (Remove, for the only fallback) shows as that action.
-            val only = menu().singleOrNull()
-            if (only != null) IconButton(only.title, only.icon ?: "trash") { only.action() }
-            else DropdownMenu(menu, label = "$name actions") {
-                Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { Symbol("ellipsis", size = 18.dp, tint = Palette.secondary) }
-            }
+            IconButton("Remove", "trash", action = remove)
         }
         if (rest != null) Text(tr(rest.line(RelativeTime.clock(rest.until))), style = Type.caption, color = Palette.secondary)
     }

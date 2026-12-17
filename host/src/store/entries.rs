@@ -10,6 +10,8 @@ use std::fmt::Write as _;
 
 fn row_entry(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
     let data: String = r.get(6)?;
+    let mut data = serde_json::from_str(&data).unwrap_or(Value::Null);
+    crate::chat::files::stamp_previews(&mut data);
     Ok(Entry {
         seq: r.get(0)?,
         id: r.get(1)?,
@@ -17,7 +19,7 @@ fn row_entry(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
         rev: r.get(3)?,
         kind: r.get(4)?,
         turn: r.get(5)?,
-        data: serde_json::from_str(&data).unwrap_or(Value::Null),
+        data,
         created_at: r.get(7)?,
         updated_at: r.get(8)?,
     })
@@ -175,15 +177,18 @@ impl Store {
 
     /// A rewind (`agent::bot::rewind`): takes back every entry of `bot_id`'s chat from `from_seq` on, in one
     /// transaction, each stamped with the next rev and marked `removed` (what every client already hides, and no
-    /// bot, model or list reads) and `rewound`. The entries as updated, oldest first.
-    pub fn rewind_entries(&self, bot_id: &str, from_seq: i64) -> Result<Vec<Entry>> {
+    /// bot, model or list reads) and `rewound`. The entries as updated, oldest first. Of those, entries of a turn before
+    /// `from_turn` stay: a message queued while the turn before ran is stored before that turn's later steps and
+    /// reply. The host's own messages of turn 0 (a sign-in's go-on, `market::requests`) and their replies go.
+    pub fn rewind_entries(&self, bot_id: &str, from_seq: i64, from_turn: i64) -> Result<Vec<Entry>> {
         let mut c = self.db.locked();
         let tx = c.transaction()?;
         let ids: Vec<String> = {
             let mut st = tx.prepare(&format!(
-                "SELECT id FROM entries WHERE bot_id = ?1 AND seq >= ?2 AND {NOT_REMOVED} ORDER BY seq"
+                "SELECT id FROM entries WHERE bot_id = ?1 AND {NOT_REMOVED}
+                   AND seq >= ?2 AND (turn >= ?3 OR turn = 0) ORDER BY seq"
             ))?;
-            st.query_map(params![bot_id, from_seq], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+            st.query_map(params![bot_id, from_seq, from_turn], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
         };
         let mut updated = Vec::with_capacity(ids.len());
         for id in ids {
@@ -578,15 +583,27 @@ impl Store {
         Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Permission and choice cards left `pending` (and sends left `queued`) by a crash or restart
-    /// can never be honored; returns how many were closed out. Requests between bots are left to
-    /// `chat::team::restart`, which sends them again or tells their senders.
+    /// The user's messages left `queued` behind a turn by the last host, oldest first: the next host hands them to
+    /// their bots again (`chat::messages::hand_on_queued`), since the queue itself lived in the last one's memory. Not
+    /// a removed copy: one written again below a *New session* divider is in the chat as its newer entry.
+    pub fn queued_at_start(&self) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE kind = 'user' AND json_extract(data, '$.status') = 'queued'
+               AND {NOT_REMOVED}
+              ORDER BY seq"
+        ))?;
+        Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Permission and choice cards left `pending` by a crash or restart can never be honored; returns how many were
+    /// closed out. The user's queued messages stay queued ([`Self::queued_at_start`]); requests between bots are left
+    /// to `chat::team::restart`, which sends them again or tells their senders.
     pub fn expire_pending(&self) -> Result<Expired> {
         let ids: Vec<String> = {
             let c = self.db.locked();
             let mut st = c.prepare(&format!(
                 "SELECT id FROM entries WHERE {OPEN_CARD}
-                  OR (kind = 'user' AND json_extract(data, '$.status') = 'queued')
                   OR (kind = 'notice' AND json_extract(data, '$.delegationId') IS NOT NULL
                       AND json_extract(data, '$.status') IN ('queued', 'sent'))"
             ))?;
@@ -611,8 +628,6 @@ impl Store {
                     e.data["text"] = format!("{heading}\n{INTERRUPTED}").into();
                     e.data["style"] = "error".into();
                     "failed"
-                } else if e.kind == EntryKind::User.as_str() {
-                    "failed"
                 } else {
                     "expired"
                 };
@@ -634,6 +649,36 @@ mod tests {
     use super::*;
     use crate::store::tests::temp_store;
     use serde_json::json;
+
+    #[test]
+    fn a_rewind_takes_back_what_came_after_the_message_but_the_turn_before() {
+        let s = temp_store();
+        let main = Lane::main("b");
+        let add = |kind, turn, text: &str| s.insert_entry(&main, kind, turn, &json!({"text": text})).unwrap().id;
+        let texts = |v: Vec<Entry>| -> Vec<String> {
+            v.into_iter().map(|e| e.data["text"].as_str().unwrap().to_owned()).collect()
+        };
+        add(EntryKind::User, 1, "one");
+        // Queued while turn 1 ran, so stored before that turn's reply, which stays.
+        let queued = s.entry(&add(EntryKind::User, 2, "queued")).unwrap();
+        add(EntryKind::Agent, 1, "one's answer");
+        add(EntryKind::Agent, 2, "queued's answer");
+        add(EntryKind::User, 0, "go on after the sign-in");
+        add(EntryKind::Agent, 0, "went on");
+        let gone = texts(s.rewind_entries("b", queued.seq, queued.turn).unwrap());
+        assert_eq!(gone, ["queued", "queued's answer", "go on after the sign-in", "went on"]);
+
+        // A choice pressed late on an older turn's card: what came before it stays, whatever its turn.
+        add(EntryKind::User, 3, "three");
+        let choice = s.entry(&add(EntryKind::User, 1, "picked A")).unwrap();
+        add(EntryKind::Agent, 3, "three's answer");
+        assert_eq!(texts(s.rewind_entries("b", choice.seq, choice.turn).unwrap()), ["picked A", "three's answer"]);
+        // A turn-0 point takes back everything after it.
+        add(EntryKind::User, 4, "four");
+        let zero = s.entry(&add(EntryKind::User, 0, "answer on a go-on")).unwrap();
+        add(EntryKind::Agent, 4, "four's answer");
+        assert_eq!(texts(s.rewind_entries("b", zero.seq, zero.turn).unwrap()), ["answer on a go-on", "four's answer"]);
+    }
 
     #[test]
     fn history_search_matches_every_term_in_chat_messages() {
@@ -743,15 +788,32 @@ mod tests {
     }
 
     #[test]
-    fn restart_expires_pending_cards_and_queued_sends() {
+    fn restart_expires_pending_cards_but_keeps_queued_messages_for_the_next_host() {
         let s = temp_store();
         s.insert_entry(&Lane::main("b1"), EntryKind::Permission, 1, &serde_json::json!({"status": "pending"})).unwrap();
-        let q =
+        let first =
             s.insert_entry(&Lane::main("b1"), EntryKind::User, 2, &serde_json::json!({"status": "queued"})).unwrap();
+        let second =
+            s.insert_entry(&Lane::main("b2"), EntryKind::User, 1, &serde_json::json!({"status": "queued"})).unwrap();
         s.insert_entry(&Lane::main("b1"), EntryKind::User, 1, &serde_json::json!({"status": "sent"})).unwrap();
-        assert_eq!(s.expire_pending().unwrap().closed, 2);
-        assert_eq!(s.entry(&q.id).unwrap().data["status"], "failed");
+        assert_eq!(s.expire_pending().unwrap().closed, 1);
+        assert_eq!(s.entry(&first.id).unwrap().data["status"], "queued");
+        let queued: Vec<String> = s.queued_at_start().unwrap().into_iter().map(|e| e.id).collect();
+        assert_eq!(queued, [first.id, second.id], "oldest first");
         assert_eq!(s.expire_pending().unwrap().closed, 0, "idempotent");
+    }
+
+    /// A queued message written again below a *New session* divider leaves a removed copy behind: only the copy the
+    /// chat shows goes to the bot at the next start, or the bot would get the message twice.
+    #[test]
+    fn a_removed_copy_of_a_queued_message_isnt_handed_on_at_start() {
+        let s = temp_store();
+        let lane = Lane::main("b1");
+        let gone = serde_json::json!({"status": "queued", "removed": true});
+        s.insert_entry(&lane, EntryKind::User, 2, &gone).unwrap();
+        let moved = s.insert_entry(&lane, EntryKind::User, 2, &serde_json::json!({"status": "queued"})).unwrap();
+        let queued: Vec<String> = s.queued_at_start().unwrap().into_iter().map(|e| e.id).collect();
+        assert_eq!(queued, [moved.id]);
     }
 
     #[test]

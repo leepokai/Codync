@@ -19,8 +19,11 @@ const ACTION_PATIENCE = 20_000
 const MISMATCH_RECHECK = 30_000
 /** The mismatch recheck while an update asked from here runs, so the notice leaves soon after. */
 const UPDATE_RECHECK = 5_000
-/** Raise when the app starts to need a field the rows it cached may lack (4: the work rows' `origin` and `dot`). */
-const MIRROR_FORMAT = 4
+/** An event that waited this long for the window: it can't draw as fast as its bots write. */
+const FELL_BEHIND = 5_000
+/** Raise when the app starts to need a field the rows it cached may lack (4: the work rows' `origin` and `dot`;
+ *  5: a plan's `hold`, whose `sandbox` older apps left out of their copy). */
+const MIRROR_FORMAT = 5
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const same = (a: Connection, b: Connection) => a.kind === b.kind && JSON.stringify(a) === JSON.stringify(b)
@@ -63,6 +66,8 @@ export class BotSync extends BotMirror {
   private eventsLoop = 0
   private paused = false
   private rewound = false
+  /** `window_fell_behind` went out. */
+  private fellBehind = false
   /** The `since` the current events connection asked for, and the per-bot floors snapshotted at its `hello`. */
   private requestedSince = 0
   private floors = new Map<string, number>()
@@ -221,8 +226,9 @@ export class BotSync extends BotMirror {
           this.closeEvents = client.events(
             this.requestedSince,
             'desktop',
-            (event) => {
+            (event, late) => {
               if (!alive()) return
+              this.noteLate(late)
               this.setConnection({ kind: 'online' })
               backoff = 1000
               this.apply(event)
@@ -255,6 +261,13 @@ export class BotSync extends BotMirror {
       void attempt()
     }
     void attempt()
+  }
+
+  /** Reported once per run for this computer: the window fell behind what the computer sends. */
+  private noteLate(late: number) {
+    if (this.fellBehind || late < FELL_BEHIND) return
+    this.fellBehind = true
+    analytics.track({ event: 'window_fell_behind', seconds: Math.round(late / 1000) })
   }
 
   /** Resubscribes from the current `rev` on the same link. */
@@ -335,7 +348,7 @@ export class BotSync extends BotMirror {
         for (const task of event.bot.work) if (task.thread && clearsOnOpen(task.dot)) this.acknowledgeVisible(task.thread)
         break
       case 'botDeleted':
-        this.forgetDrafts(event.id)
+        this.forgetConversations(event.id)
         this.bots.delete(event.id)
         this.entries.delete(event.id)
         this.floors.delete(event.id)

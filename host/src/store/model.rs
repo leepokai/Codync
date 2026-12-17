@@ -5,6 +5,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+/// How much a device, or a bot on every device, sounds for. Off isn't one: that device unregisters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NotificationLevel {
+    All,
+    /// What the user waits for and what needs them; the rest arrives silently.
+    Important,
+    /// Only what needs the user (questions, approvals, sign-ins, failures); the rest arrives silently.
+    Needed,
+}
+
 /// Transcript entry kinds (the `kind` column / wire field).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryKind {
@@ -171,7 +182,7 @@ pub struct BotConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow: Option<String>,
     /// A plan thread (`chat::plan`): it reads and plans, never changes anything; copied from its task so every
-    /// actor-side check (its `chat` tools, its mode, the read-only gate) reads it here.
+    /// actor-side check (its `chat` tools, its mode, the OS sandbox) reads it here.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub plan: bool,
     /// The roster section it shows in; none when unset. Trimmed and checked (`hub::sections`).
@@ -179,6 +190,9 @@ pub struct BotConfig {
     pub section: Option<String>,
     #[serde(default)]
     pub notify: Option<bool>,
+    /// This bot's level on every device that notifies; unset follows each device's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notification_level: Option<NotificationLevel>,
     /// Connector ids (MCP servers) handed to the agent; see `market`.
     #[serde(default)]
     pub connectors: Vec<String>,

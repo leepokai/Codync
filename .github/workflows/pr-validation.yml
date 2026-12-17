@@ -3,9 +3,13 @@ name: PR validation
 # Every pull request but a bot's, the maintainer's own included, must have a Conventional Commit title (release PRs into
 # main excepted; tools/commit-msg.mjs), fill in the template's Validation section: every item of the
 # template kept and ticked, and what the author ran described; it may not commit screenshots (images or videos outside the asset
-# folders) or carry a secret in its body or added lines (tools/pr-validation.py). pull_request_target runs this file and the script
+# folders), change a client's UI with no screenshot in its body (unless the UI item says N/A) or carry a secret in its body or
+# added lines (tools/pr-validation.py). pull_request_target runs this file and the script
 # from the default branch, never the PR's code, so fork PRs are checked without waiting for CI approval; the title and body only go in as env
 # variables, and the changed files are read through the API.
+# The outside-files job fails an outside pull request (author not the repository's owner) that changes what runs at
+# install or build time, dependencies, CI, hooks or agent instructions (tools/pr-outside-files.py,
+# docs/guides/security-check.md#build-and-dependency-changes-from-outside); it reads the PR the same way.
 on:
   pull_request_target:
     types: [opened, edited, reopened, synchronize]
@@ -34,3 +38,19 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/pr-validation.py
+
+  outside-files:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            tools/pr-outside-files.py
+            tools/pr-security-scan.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I tools/pr-outside-files.py

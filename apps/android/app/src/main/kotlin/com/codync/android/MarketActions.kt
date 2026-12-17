@@ -49,7 +49,8 @@ internal suspend fun AppStore.skillDetails(id: String?, source: String?): String
         .jsonObject.getValue("markdown").jsonPrimitive.content
 
 /**
- * Signs in to a connector and waits while the browser finishes it (the store catches the return);
+ * Signs in to a connector and waits while the browser finishes it (the store catches the return) until the installed
+ * list shows it signed in and no longer needing Reconnect ([signInFinished]);
  * false when the store reports a failure or ten minutes pass. Cancel on a sign-in code ends it
  * quietly: it throws [CancellationException], which callers pass on.
  */
@@ -57,7 +58,8 @@ internal suspend fun AppStore.signInConnector(id: String, requestId: String? = n
     clearError()
     val declined = CompletableDeferred<Unit>()
     connectorSignIn(id, requestId, declined)
-    fun signedIn(s: AppState) = s.plugins?.connectors?.any { it.id == id && it.auth == "signedIn" } == true
+    // A refused OAuth connector is still signed in: wait for the new sign-in to clear its Reconnect.
+    fun signedIn(s: AppState) = s.plugins?.connectors?.any { it.id == id && signInFinished(it) } == true
     // The code's dialog closing changes the state, so `first` sees a Cancel at once.
     val settled = withTimeoutOrNull(600_000) { state.first { signedIn(it) || it.error != null || declined.isCompleted } } ?: return false
     if (declined.isCompleted) throw CancellationException("The sign-in was cancelled.")

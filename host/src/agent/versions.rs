@@ -30,7 +30,8 @@ const AS_CODYNC: [&str; 12] = [
     "-c",
     "commit.gpgsign=false",
     "-c",
-    "core.hooksPath=.git/no-hooks",
+    // Not a folder in the repository, which its bot's agent can write.
+    crate::git::NO_HOOKS,
     "-c",
     "core.fsmonitor=false",
     "-c",

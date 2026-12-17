@@ -776,6 +776,8 @@ impl Actor {
         self.compacting_sessions.insert(sid.clone(), idle);
         self.compaction_notice.remove(&sid);
         self.raw_prompt = true;
+        // A compaction has no messages to send again: nothing of an earlier turn is restored into it.
+        self.forget_tried();
         if let Err(e) = self.start_turn(Lane::main(&self.cfg.id), &[], &command, true, done_tx).await {
             self.compacting = None;
             self.start_failed(&e);

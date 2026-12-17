@@ -15,7 +15,6 @@ use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::{self, Incoming};
 use codync_agent::events::{Event, Task, TaskChange, Update};
 use codync_agent::mcp_names::{self, Renamed};
-use codync_agent::readonly;
 use codync_agent::registry::Candidate;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -145,9 +144,12 @@ impl Actor {
         if self.cfg.plain {
             return Ok(json!([crate::mcp::acp_server("workflows", &exe, &["workflows", "--bot", &self.cfg.id], port)]));
         }
+        // An outside app's sandboxed thread gets only the servers its token can call (`sandbox::Grant::allows`).
+        let app = crate::sandbox::Profile::of_in(&self.hub.store, &self.cfg) == crate::sandbox::Profile::AppThread;
         let mut servers: Vec<Value> =
-            // A plan thread gets none of the user's connectors: their tools may write elsewhere.
-            (if self.cfg.connectors.is_empty() || self.cfg.plan { Vec::new() } else { crate::market::connectors(&self.hub.store)? })
+            // A plan thread gets none of the user's connectors: their tools may write elsewhere. Nor does an app's
+            // sandboxed thread: their secrets stay outside its sandbox.
+            (if self.cfg.connectors.is_empty() || self.cfg.plan || app { Vec::new() } else { crate::market::connectors(&self.hub.store)? })
                 .iter()
                 .filter(|c| self.cfg.connectors.contains(&c.id))
                 .filter(|c| !crate::market::unavailable::left_out(&self.hub, &self.cfg.id, c))
@@ -162,7 +164,7 @@ impl Actor {
         // Off beside the harness's own memory, Codync's tools would be a second memory. Read off the bot as saved, as
         // the tools and dreaming are: a fallback agent without that switch changes nothing.
         let memory = || memory::on(&self.base);
-        let gets = |name: &str| gets_server(name, &self.cfg, bots_own, composio, memory);
+        let gets = |name: &str| gets_server(name, &self.cfg, bots_own, composio, memory) && (!app || app_server(name));
         for name in crate::mcp::BUILTIN_SERVERS.into_iter().filter(|name| gets(name)) {
             // A thread's `memory` server is the thread's too: it reads and writes its bot's memory (`memory::tool_call`),
             // and what it writes is its own turn's.
@@ -213,21 +215,52 @@ impl Actor {
         candidate: Candidate,
         mut env: Vec<(String, String)>,
         budget: Duration,
+        sandbox: Option<&codync_sandbox::Policy>,
         progress: impl Fn(&str),
     ) -> Result<Conn> {
-        let (cmd, server) = resolve_candidate(&self.cfg, candidate, &env, progress).await?;
+        let (mut cmd, server) = resolve_candidate(&self.cfg, candidate, &env, progress).await?;
+        // Turbo is a launch flag on the official CLI only: the registry fallback has no such flag and a custom
+        // command is the user's own. The bot's mode and this turn's ceiling are checked again before every turn.
+        let turbo_flag =
+            server == codync_agent::backends::Server::Cli && super::modes::turbo_process_allowed(&self.cfg, &self.hub);
+        if turbo_flag {
+            if !cmd.args.is_empty() {
+                cmd.args.push(' ');
+            }
+            cmd.args.push_str(codync_agent::turbo::SKIP_PERMISSIONS);
+        }
         let mut command = [cmd.acp()];
         // A user-scope `codync` network server the agent loads knows it serves a bot.
         env.push((crate::mcp::BOT_ENV.into(), self.cfg.id.clone()));
         self.hub.set_runtime(&self.id(), |r| r.activity = "Starting agent…".into());
         own_memory::apply(&self.cfg, &mut env, &mut command).await;
+        // The agent's own line, not the sandbox's helper in front of it: what Turbo and dev servers are read off.
+        let agent_line = command[0].clone();
+        if let Some(policy) = sandbox {
+            let exe = std::env::current_exe()?;
+            command[0] = crate::sandbox::wrap_command(&exe, &command[0], policy, &mut env)?;
+        }
         let background = if self.cfg.is_thread() { Background::Reported } else { Background::Unreported };
-        let conn = start_agent(&self.cfg.backend, server, &command[0], &self.cfg.cwd, &env, budget, background)
-            .await
-            .inspect_err(|e| {
-            tracing::info!(command = command[0].as_str(), error = format!("{e:#}"), "agent failed to start");
-        })?;
-        self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &command[0]);
+        let conn =
+            match start_agent(&self.cfg.backend, server, &command[0], &self.cfg.cwd, &env, budget, background).await {
+                Ok(mut conn) => {
+                    conn.command.clone_from(&agent_line);
+                    // Only the flag Codync added is Turbo's: one in the user's own command is theirs to keep.
+                    conn.turbo = turbo_flag;
+                    if turbo_flag {
+                        analytics::turbo_launch(&self.hub, analytics::TurboLaunch::Started);
+                    }
+                    conn
+                }
+                Err(e) => {
+                    tracing::info!(command = command[0].as_str(), error = format!("{e:#}"), "agent failed to start");
+                    if turbo_flag {
+                        analytics::turbo_launch(&self.hub, analytics::TurboLaunch::Failed(&e));
+                    }
+                    return Err(e);
+                }
+            };
+        self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &agent_line);
         crate::agent::shim::started(&self.hub, &self.cfg.backend, &conn.acp);
         Ok(conn)
     }
@@ -265,8 +298,27 @@ impl Actor {
                 self.kill_agent().await;
             }
         }
+        // A plan thread runs only in the OS sandbox: one it can't hold here (an agent switched to, another computer's
+        // thread, a sandbox gone) gets no turn. An outside app's thread below Allow runs in it where it can hold it
+        // (else its Auto turns run at Ask: `work::ceiling_of`). An agent that started otherwise (kept by its shim
+        // through an update) stops first.
+        let sandbox = crate::sandbox::Profile::of_in(&self.hub.store, &self.cfg);
+        // The agent the turn settled on (a fallback's) may not be the one its ceiling was set for.
+        self.hold_to_ceiling();
+        if self.conn.as_ref().is_some_and(|c| c.sandboxed() != (sandbox != crate::sandbox::Profile::Off)) {
+            self.kill_agent().await;
+        }
+        if self.cfg.plan {
+            let (backend, at) = (&self.cfg.backend, crate::chat::work::plan::At::Turn);
+            let folder = std::path::Path::new(&self.cfg.cwd);
+            crate::chat::work::plan::available(&self.hub, backend, self.cfg.login_profile.as_deref(), folder, at)?;
+        }
         let mut servers = self.mcp_servers()?;
         self.add_project_servers(&mut servers).await;
+        // Codync's servers run inside the agent's sandbox, where the data folder's token is hidden.
+        if let Ok(exe) = std::env::current_exe() {
+            crate::sandbox::give_token(&self.hub.token, sandbox, &self.cfg, &exe, &mut servers);
+        }
         // pi gets its servers when it starts (`codync_agent::pi`), so they take pi's names before that.
         let pi = self.cfg.backend == "pi";
         let mut renamed =
@@ -282,24 +334,37 @@ impl Actor {
             let profile = self.cfg.login_profile.as_deref();
             let on_profile = crate::agent::login_profiles::prepare(&self.hub, &self.cfg.backend, profile).await?;
             let (mut env, grants) = crate::agent::auth::launch_env(&self.hub.store, &self.cfg.backend, profile)?;
-            // A plan thread's own config wins over one saved for the agent: it holds the session read only.
-            if self.cfg.backend == "codex" && (self.cfg.plan || !env.iter().any(|(k, _)| k == readonly::CODEX_CONFIG)) {
-                env.retain(|(k, _)| k != readonly::CODEX_CONFIG);
-                env.push((readonly::CODEX_CONFIG.into(), codex_config(&self.cfg).to_string()));
-            }
-            if self.cfg.plan {
-                readonly::launch_env(&self.cfg.backend, &mut env);
+            if self.cfg.backend == "codex" && !env.iter().any(|(k, _)| k == codync_agent::native::codex::CODEX_CONFIG) {
+                env.push((codync_agent::native::codex::CODEX_CONFIG.into(), codex_config(&self.cfg).to_string()));
             }
             if pi {
                 let dir = crate::service::data_dir().join("pi");
                 env.extend(codync_agent::pi::env(dir, crate::agent::APP, &servers, PI_CALL_TIMEOUT).await?);
             }
+            let ready = match sandbox {
+                crate::sandbox::Profile::Off => None,
+                profile => Some(
+                    crate::sandbox::ready(
+                        &self.hub,
+                        profile,
+                        &self.cfg,
+                        &mut env,
+                        crate::chat::work::plan::copied_from(&self.hub.store, &self.cfg).as_deref(),
+                    )
+                    .await?,
+                ),
+            };
+            let policy = ready.as_ref().map(|r| &r.policy);
             let mut conn = start_first(&self.hub, &self.cfg, candidates, &env, |candidate, env, fallback_left| {
                 // A local CLI too old for ACP just hangs; don't make the user wait long before the fallback.
                 let budget = Duration::from_secs(if fallback_left { 20 } else { 180 });
-                self.start_candidate(candidate, env, budget, &progress)
+                self.start_candidate(candidate, env, budget, policy, &progress)
             })
             .await?;
+            if policy.is_some() {
+                analytics::sandbox_started(&self.hub, sandbox, &self.cfg.backend);
+            }
+            conn.locks = ready.map(|r| r.locks);
             grants.held_by(&conn.acp);
             conn.on_profile = on_profile;
             conn.codex_home =
@@ -349,7 +414,7 @@ impl Actor {
             };
             let mut params = self.session_params(&servers, Some(&sid));
             if let Some(s) = &snapshot {
-                merge_session_meta(&mut params, &claude_meta(&self.cfg, &s.system));
+                merge_session_meta(&mut params, &claude_meta(&self.cfg, self.in_sandbox(), &s.system));
             }
             if instructions == Instructions::SystemPrompt {
                 params["systemPrompt"] = system_prompt(&self.snapshot(&sid).await?.system);
@@ -463,10 +528,15 @@ impl Actor {
         Ok(())
     }
 
+    /// Whether the agent's process runs in Codync's OS sandbox.
+    fn in_sandbox(&self) -> bool {
+        self.conn.as_ref().is_some_and(Conn::sandboxed)
+    }
+
     /// Puts the bot's instructions in a session request's `params`, for an agent that takes them there.
     fn instruct(&self, params: &mut Value, instructions: Instructions, system: &str) {
         match instructions {
-            Instructions::ClaudeMeta => merge_session_meta(params, &claude_meta(&self.cfg, system)),
+            Instructions::ClaudeMeta => merge_session_meta(params, &claude_meta(&self.cfg, self.in_sandbox(), system)),
             Instructions::SystemPrompt => params["systemPrompt"] = system_prompt(system),
             Instructions::FirstMessage => {}
         }
@@ -583,6 +653,12 @@ fn gets_server(name: &str, cfg: &BotConfig, bots_own: bool, composio: bool, memo
         "memory" => memory(),
         _ => true,
     }
+}
+
+/// Whether an outside app's sandboxed thread gets Codync's server `name`: one its token may call
+/// (`sandbox::Grant::allows`), never one that reaches the user's connectors or other bots.
+fn app_server(name: &str) -> bool {
+    matches!(name, "chat" | "memory" | "computer" | "workflows")
 }
 
 /// Marks Codync's MCP servers seen once a session opened with them shows them under the agent (`ServerWatch`).

@@ -15,9 +15,11 @@ fun AppStore.syncPush() = action("push") {
 }
 
 /** Saved with the computer on this phone (iOS `AccountStore.setNotifications`). */
-fun AppStore.notifications(enabled: Boolean) = action("notificationSettings") {
-    changeComputer { it.copy(notifications = enabled) }
-    Analytics.capture(AnalyticsEvent.SettingChanged(PhoneSetting.Push, enabled))
-    if (!enabled) NotificationDisplay.cancel(application, 1, "${local.referenceId}/$id/")
+fun AppStore.notificationLevel(level: NotificationLevel) = action("notificationSettings") {
+    changeComputer { it.copy(notificationLevel = level) }
+    // An older host's switch only takes on or off.
+    Analytics.capture(if (state.value.notificationLevels) AnalyticsEvent.NotificationLevelSet(level)
+        else AnalyticsEvent.SettingChanged(PhoneSetting.Push, level != NotificationLevel.Off))
+    if (level == NotificationLevel.Off) NotificationDisplay.cancel(application, 1, "${local.referenceId}/$id/")
     syncPush(); PushDelivery.schedule(application)
 }

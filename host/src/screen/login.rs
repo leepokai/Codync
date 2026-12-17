@@ -1,9 +1,10 @@
 //! `type_login`: types a saved login only into its own site or app, and a password only into a
 //! password field, so a misled bot can't paste it into a page or chat that would show it.
 //! Before typing, the focused field is read from accessibility (which app, which web pages,
-//! whether it's secure): by Codync Screen on macOS and Linux, which then has the driver type; by
-//! the host on Windows, which writes into the very control it checked (`focus_windows.rs`).
-//! Anything unreadable refuses.
+//! whether it's secure): by Codync Screen on macOS and by the host over AT-SPI on Linux
+//! (`focus_linux.rs`), then the driver (or on Linux desktops it doesn't support, Codync Screen)
+//! types; by the host on Windows, which writes into the very control it checked
+//! (`focus_windows.rs`). Anything unreadable refuses.
 
 #[cfg(not(windows))]
 use super::cua;
@@ -69,7 +70,7 @@ pub(super) struct Field {
     pub(super) app: String,
     pub(super) pid: Option<i64>,
     /// The web pages the control sits in: none outside a page, more than one for a frame in a
-    /// page (Windows reports each; the helpers only the nearest).
+    /// page (Windows reports each; macOS and Linux only the nearest).
     pub(super) pages: Vec<String>,
     pub(super) secure: bool,
 }
@@ -153,13 +154,19 @@ fn typed(app: &str) -> Value {
     json!({"content": [{"type": "text", "text": format!("Typed the saved value into {app}. Take a fresh look to check it landed.")}]})
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 async fn focused_field(screen: &Screen, pid: Option<i64>) -> Result<Field, Refused> {
     let read = async { screen.link()?.request("focusedField", json!({"pid": pid})).await };
     Ok(from_helper(&read.await.map_err(|e| Outcome::Unreadable.refused(e))?))
 }
 
-#[cfg(not(windows))]
+/// Linux has one focus, in the active window, so `pid` can't pick another app.
+#[cfg(target_os = "linux")]
+async fn focused_field(_screen: &Screen, _pid: Option<i64>) -> Result<Field, Refused> {
+    super::focus_linux::focused_field().await
+}
+
+#[cfg(target_os = "macos")]
 fn from_helper(focus: &Value) -> Field {
     Field {
         app: focus["app"].as_str().unwrap_or_default().to_owned(),

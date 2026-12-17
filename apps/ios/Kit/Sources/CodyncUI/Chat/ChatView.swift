@@ -26,6 +26,7 @@ public struct ChatView: View {
     @State var details: DetailsRequest?
     /// A picture in the chat, full size.
     @State var viewingImage: ImageViewing?
+    @State var previewing: FilePreviewing?
     @State var calling = false
     @State var callSpeaking = false
     @State var interruptCall: (() -> Void)?
@@ -156,8 +157,9 @@ public struct ChatView: View {
                 if model.takeVoiceCallRequest(for: botId) { startShortcutCall() }
             }
             // The details sheet's Library and the picture viewer present their own downloads.
-            .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil)
+            .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil && previewing == nil)
             .imageViewer($viewingImage)
+            .filePreviewer($previewing)
             .rewindDialog($rewinding)
             .codyncSheet(isPresented: $showTrace) {
                 TraceView(botId: botId)
@@ -251,6 +253,7 @@ public struct ChatView: View {
         editingGroup = false
         details = nil
         viewingImage = nil
+        previewing = nil
         if model.fileDownloads.export?.botId == botId { model.fileDownloads.dismissExport() }
         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { calling = true }
     }
@@ -426,18 +429,17 @@ struct ChatItem: Identifiable {
     let id: String
     let kind: Kind
 
-    /// The longest pause within one line of a routine's runs: over the separator's hour, so an hourly routine's runs,
-    /// which start a moment more or less than an hour apart, stay together.
-    private static let routineRunGap: TimeInterval = 65 * 60
-
     /// Chat-visible entries plus time separators (gaps > 1 h) and author grouping. A bot's
     /// messages arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Requests in a row
     /// in one conversation between bots fold into one item, so do approvals in a row that ended alike, and one
-    /// routine's runs in a row (up to `routineRunGap` apart, with no separator between them).
+    /// routine's runs in a row however far apart: the line stands where its latest run would, with that run's
+    /// separator before it.
     static func build(_ entries: [Entry]) -> [ChatItem] {
         var out: [ChatItem] = []
         var lastDate: Date?
         var lastAuthor: String?
+        // What came before the routine line at the end of `out`, for its separator.
+        var dateBeforeLine: Date?
         for e in entries where e.isChat {
             let date = e.date
             // Bot-originated messages carry an empty nonce. Their entry IDs
@@ -449,12 +451,18 @@ struct ChatItem: Identifiable {
                 case .routineRuns(let prev, _, let count): (prev, count)
                 default: nil
                 }
-                if let line, line.latest.routineRun == routine, date.timeIntervalSince(line.latest.date) <= routineRunGap {
+                if let line, line.latest.routineRun == routine {
                     out[out.count - 1] = ChatItem(id: last.id, kind: .routineRuns(latest: e, routine: routine, count: line.count + 1))
+                    if out.count > 1, case .separator = out[out.count - 2].kind {
+                        out[out.count - 2] = ChatItem(id: out[out.count - 2].id, kind: .separator(date))
+                    } else if dateBeforeLine.map({ date.timeIntervalSince($0) > 3600 }) ?? true {
+                        out.insert(ChatItem(id: "sep-\(last.id)", kind: .separator(date)), at: out.count - 1)
+                    }
                     lastDate = date
                     continue
                 }
             }
+            if e.routineRun != nil { dateBeforeLine = lastDate }
             let conversation = e.kind == "notice" ? e.data.conversation?.id : nil
             if let conversation, let last = out.last, case .conversation(let run) = last.kind,
                run.first?.data.conversation?.id == conversation {

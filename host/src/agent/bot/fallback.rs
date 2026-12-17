@@ -12,7 +12,7 @@ mod tried;
 pub(super) use handoff::carries_session;
 pub(crate) use handoff::{owe_move, owe_switch};
 pub(super) use park::resume_step;
-pub(crate) use park::{kept_step, leave_fallback};
+pub(crate) use park::{kept_step, leave_fallback, on_fallback};
 
 use super::held::Held;
 use super::{Actor, Done, NoticeStyle};
@@ -21,6 +21,7 @@ use crate::agent::fallback::carry::Change;
 use crate::agent::fallback::{self, Reason, carry, rest};
 use crate::agent::login_profiles::Login;
 use crate::analytics::Carried;
+use crate::prompt::{self, NoteKind};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store, now_ms};
 use codync_agent::models_chain::Family;
 use serde_json::{Value, json};
@@ -30,6 +31,8 @@ use tokio::sync::mpsc;
 const LINE_CARRIED: usize = 8_000;
 /// Chat messages read for a recap or a catch-up.
 const READ: i64 = 120;
+/// What the next agent hears when the one before failed in a turn it began by itself.
+const OWN_TURN_NOTE: &str = "The work run in the background ended, and the agent before you stopped while answering it. Check what it left and finish the task; your last message is the report.";
 
 /// The context window the agent on `login` last reported in `bot`'s own chat, in tokens (`note_agent_window`).
 /// Deleted with the bot's other `fallback.` records.
@@ -188,6 +191,28 @@ impl Actor {
         fallback::first_step(&self.hub.store, &self.base, now, |key| self.passed(key))
     }
 
+    /// A turn the agent began by itself: no prompt of its own to send again, so the next agent is asked for the
+    /// report instead.
+    pub(super) fn relay_own_turn(&mut self) {
+        self.relay.tried.clear();
+        self.relay.failed.clear();
+        self.relay.signed_out.clear();
+        self.relay.stopped = None;
+        self.relay.held = None;
+        self.relay.new_attempt();
+        self.relay.line = None;
+        let text = prompt::note(NoteKind::ReportDue, OWN_TURN_NOTE);
+        self.relay.attempt = Some(Attempt { lane: self.lane.clone(), entries: Vec::new(), text });
+    }
+
+    /// A turn of before the host restarted, taken over or resumed: as it was, so it can still move on.
+    pub(super) fn relay_restored(&mut self, lane: &Lane, turn: Option<tried::Turn>) {
+        let Some(turn) = turn else { return };
+        self.turn_entries.clone_from(&turn.entries);
+        self.relay.tried = turn.tried;
+        self.relay.attempt = Some(Attempt { lane: lane.clone(), entries: turn.entries, text: turn.text });
+    }
+
     /// `start_turn`, once the turn has its lane and number: picks the agent. Not for hidden turns.
     pub(super) async fn relay_turn(&mut self, lane: &Lane, entries: &[String], text: &str) {
         if !std::mem::take(&mut self.relay.retrying) {
@@ -201,6 +226,7 @@ impl Actor {
         self.relay.new_attempt();
         self.relay.line = None;
         self.relay.attempt = Some(Attempt { lane: lane.clone(), entries: entries.to_vec(), text: text.to_owned() });
+        self.keep_turn();
         let now = now_ms();
         let target = self.pick_step(now);
         self.left_signed_out_before(target, now);
@@ -263,6 +289,7 @@ impl Actor {
         if let Some(attempt) = &mut self.relay.attempt {
             attempt.entries.push(entry_id.to_owned());
             attempt.text = format!("{}\n\n{text}", attempt.text);
+            self.keep_turn();
         }
     }
 
@@ -515,7 +542,7 @@ impl Actor {
     }
 
     /// The ledger of what agents did in the main chat after `after`, before this turn (`carry::ledger`).
-    fn ledger(&self, after: i64) -> Option<crate::prompt::Element> {
+    fn ledger(&self, after: i64) -> Option<prompt::Element> {
         let bot = &self.base.id;
         // This turn's own calls go with the takeover (`so_far`). A room's turns are numbered apart from the main
         // chat's, and their calls aren't in it.
@@ -571,7 +598,11 @@ impl Actor {
         if self.went_offline(reason).await {
             return false;
         }
-        let (Some(mut reason), Some(attempt)) = (reason, self.relay.attempt.clone()) else {
+        let Some(mut reason) = reason else { return false };
+        let Some(attempt) = self.relay.attempt.clone() else {
+            if !self.base.fallbacks.is_empty() {
+                crate::analytics::fallback_missed(&self.hub, &self.cfg.backend, crate::analytics::Missed::NoAttempt);
+            }
             return false;
         };
         let mut start_error: Option<anyhow::Error> = None;
@@ -592,7 +623,7 @@ impl Actor {
                 self.relay.skipped.push(passed.clone());
             }
             self.relay.tried.push(passed);
-            self.keep_tried(&attempt.entries);
+            self.keep_turn();
             let failed = start_error.as_ref().unwrap_or(error);
             let Some(next) = self.next_step(now) else {
                 self.relay.exhausted = true;
@@ -634,7 +665,14 @@ impl Actor {
             self.close_attempt(true);
             self.relay.retrying = true;
             match self.start_turn(attempt.lane.clone(), &attempt.entries, &attempt.text, false, done_tx).await {
-                Ok(()) => return true,
+                Ok(()) => {
+                    // No messages: what goes out is the host's note, never the user's words for memory. A room
+                    // turn's are the room's, as `start_turn` reads them.
+                    if attempt.entries.is_empty() {
+                        self.turn_text = self.room_words();
+                    }
+                    return true;
+                }
                 Err(e) => {
                     let Some(r) = fallback::reason::of(&e) else {
                         self.start_failed(&e);
@@ -711,10 +749,8 @@ impl Actor {
             return self.offline_notice(data, text);
         }
         // Every agent rests: the turn waits for the first to recover and goes out again then (`fallback::resend`).
-        let resend = self.resend_at();
-        if let Some(at) = resend {
-            data["resend"] = json!(fallback::resend::Notice { at, state: fallback::resend::State::Pending });
-        }
+        // The notice says so once it joins the wait (`wait_for_reset`): one a dead host left out of it says nothing.
+        let resend = self.resend_at().filter(|at| self.hold_until(*at));
         match fallback::reason::of(error) {
             Some(Reason::UsageLimit | Reason::OutOfCredits | Reason::RateLimited | Reason::Overloaded)
                 if self.base.fallbacks.is_empty() =>
@@ -855,5 +891,80 @@ mod tests {
         let mut next = fallback::effective(&sonnet, 0);
         keep_settled_model(&old, &sonnet, &on_opus, &mut next);
         assert_eq!(next.model.as_deref(), Some("sonnet"), "the user picked another model");
+    }
+
+    /// A host killed between a failed turn's notice and the turn's end used to resume the turn and send it again too.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_turn_that_waits_to_go_out_again_is_not_resumed_by_a_restart_too() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        for offline in [false, true] {
+            let dir = std::env::temp_dir().join(format!("codync-resend-{}", uuid::Uuid::new_v4()));
+            let cfg = turbo_cfg("resends", &dir, None, false);
+            let hub = crate::chat::calls::context::tests::hub();
+            let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
+            let actor = &mut fixture.actor;
+            actor.turn = Some(1);
+            actor.relay.attempt =
+                Some(Attempt { lane: actor.lane.clone(), entries: vec!["e1".into()], text: "go".into() });
+            actor.relay.exhausted = !offline;
+            actor.relay.offline = offline;
+            let (store, id) = (&hub.store, actor.cfg.id.clone());
+            let login = fallback::login::of(&actor.cfg);
+            rest::record(store, &login, Reason::UsageLimit, now_ms(), Some(now_ms() + 3_600_000));
+            actor.set_inflight(true);
+            assert!(crate::agent::bot::resumable(store, &id), "the turn runs");
+
+            actor.failure_notice(&anyhow::anyhow!("out of usage"), "The agent failed", "error");
+            let notices = hub.store.history(&id, i64::MAX, 10).expect("the chat reads");
+            let state = notices.iter().find_map(|e| e.data["resend"]["state"].as_str());
+            assert_eq!(state, (!offline).then_some("pending"), "its notice says when a limit's wait ends");
+            assert!(fallback::resend::waits(store, &id), "its messages go out again");
+            assert!(!crate::agent::bot::resumable(store, &id), "so a restart doesn't resume it as well");
+        }
+    }
+
+    /// A sign-in that sends the turn just before its notice joins the wait used to make it wait, and go out, again.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_turn_sent_before_its_notice_joined_the_wait_doesnt_wait_again() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-resend-{}", uuid::Uuid::new_v4()));
+        let hub = crate::chat::calls::context::tests::hub();
+        let cfg = turbo_cfg("resends", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        actor.relay.attempt = Some(Attempt { lane: actor.lane.clone(), entries: vec!["e1".into()], text: "go".into() });
+        let notice = hub.add_entry(&actor.lane, EntryKind::Notice, 1, &json!({"text": "out of usage"}));
+        let notice = notice.expect("a notice").id;
+
+        // Nothing waits any more: the sign-in took the waiting turn and sent it.
+        actor.wait_for_reset(now_ms() + 3_600_000, Some(notice.clone()));
+        assert!(!fallback::resend::waits(&hub.store, &actor.cfg.id), "its messages went out already");
+        assert_eq!(hub.store.entry(&notice).expect("kept").data["resend"]["state"], "sent");
+    }
+
+    /// `resumed_too` is the bug of one turn both resumed and sent again, not a newer turn cut off while one waits.
+    #[tokio::test]
+    async fn only_a_waiting_turn_that_is_also_resumed_is_reported() {
+        crate::agent::init_runtime();
+        for (started_after, reported) in [(-1, 1), (1, 0)] {
+            let hub = crate::chat::calls::context::tests::hub();
+            let cfg = crate::chat::calls::context::tests::bot("b", "B", "/tmp");
+            hub.store.save_bot(&cfg).expect("saved");
+            let notice = hub.add_entry(&Lane::main("b"), EntryKind::Notice, 1, &json!({"text": "out of usage"}));
+            let notice = notice.expect("a notice");
+            let wait = json!({"at": now_ms() + 3_600_000, "entries": ["e1"], "notices": [notice.id]});
+            hub.store.kv_set_json("fallback.resend.b", &wait).expect("it waits");
+            let started = (notice.created_at + started_after).to_string();
+            hub.store.kv_set("turn.inflight.b", &started).expect("a turn runs");
+
+            crate::agent::bot::spawn(hub.clone(), cfg).task.abort();
+            let events = hub.analytics.take_events();
+            let twice = |e: &&Value| e["event"] == "resend" && e["properties"]["outcome"] == "resumed_too";
+            assert_eq!(events.iter().filter(twice).count(), reported, "{events:?}");
+        }
     }
 }

@@ -8,7 +8,7 @@ on:
     branches: [dev]
     paths: ["host/**", "apps/screen-linux/**", "packaging/**", ".github/workflows/host.yml"]
   pull_request:
-    paths: ["host/**", "packaging/updates/**", "docs/reference/fixtures/remote-relay-vectors.json", "apps/ios/Kit/Sources/CodyncKit/Resources/Languages/**", "apps/ios/Kit/Sources/CodyncUI/Resources/Announcements/**", ".github/workflows/host.yml"]
+    paths: ["host/**", "packaging/updates/**", "docs/reference/fixtures/remote-relay-vectors.json", "apps/ios/Kit/Sources/CodyncKit/Resources/Languages/**", "apps/ios/Kit/Sources/CodyncUI/Resources/Announcements/**", "apps/project.yml", ".github/workflows/release-desktop.yml", ".github/workflows/host.yml"]
 
 # A newer push to the same PR supersedes the run in progress; tag and dev runs always finish (dev runs queue, so
 # channel uploads never overlap).
@@ -65,6 +65,17 @@ jobs:
       # on a retry shows as FLAKY instead of failing the run. The host has no doctests. In an empty home of
       # their own (tools/temp-home.mjs), never the runner's: the host's `tests_run_in_a_temporary_home` checks it.
       - run: node ../tools/temp-home.mjs cargo nextest run --workspace --profile ci
+      # The run above has the runner's default Linux sandbox, Landlock: Ubuntu 24.04's AppArmor refuses bubblewrap's
+      # user namespaces. The sandbox's tests again under bubblewrap, where they fail instead of skipping without it.
+      - name: Sandbox tests under bubblewrap
+        if: runner.os == 'Linux'
+        env:
+          CODYNC_TEST_BUBBLEWRAP: "1"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          node ../tools/temp-home.mjs cargo nextest run -p codync-sandbox --profile ci
 
   # Tags publish to GitHub's releases; dev pushes publish the same archives, signed alike, to the dev channel (R2),
   # from this repository only (a fork has neither key). Each platform builds with no secret and a read-only token;

@@ -334,7 +334,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
 
     /// Whom a thread in `Phase.awaiting` waits on.
     public enum Awaiting: String, Codable, Hashable, Sendable {
-        case user, chat, thread, resend
+        case user, chat, thread, bot, resend
     }
     /// A plan thread's (`PlanThread.swift`), or ordinary work; work from an older host.
     public var kind: Kind
@@ -344,8 +344,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var started: [String]
     /// A working task started from a plan: that plan and the version.
     public var fromPlan: FromPlan?
-    /// What keeps a plan read only; nil for work, and where the host didn't say.
-    public var hold: PlanHold?
+    /// What holds a plan's agent read only, the host's word as sent (`planHoldExplanation` reads it); nil for work.
+    public var hold: String?
     /// A plan's start card is open (its status then reads `needsYou`).
     public var startCard: Bool
     /// A plan whose turn ended with no work started from it yet: still open, never done (the host's `planOpen`).
@@ -401,8 +401,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
                 startedBy: StartedBy? = nil, group: FromGroup? = nil, model: ThreadSetup.Model? = nil, loginProfile: String? = nil, background: [BackgroundTask] = [], pr: PullRequest? = nil,
                 context: Context? = nil, origin: ThreadOrigin? = nil, dot: NotificationDot? = nil, pinned: Bool = false,
                 permissions: Permissions? = nil, fastMode: Bool = false, compaction: CompactionThreshold? = nil, fallback: Fallback? = nil, phase: Phase? = nil, awaiting: Awaiting? = nil, kind: Kind = .work,
-                planDoc: PlanVersion? = nil, started: [String] = [], fromPlan: FromPlan? = nil, hold: PlanHold? = nil,
-                startCard: Bool = false, planOpen: Bool = false, card: Card? = nil) {
+                planDoc: PlanVersion? = nil, started: [String] = [], fromPlan: FromPlan? = nil,
+                hold: String? = nil, startCard: Bool = false, planOpen: Bool = false, card: Card? = nil) {
         self.id = id
         self.title = title
         self.status = status
@@ -500,7 +500,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         planDoc = (try? c.decodeIfPresent(PlanVersion.self, forKey: .planDoc)).flatMap { $0 }
         started = (try? c.decodeIfPresent([String].self, forKey: .started)).flatMap { $0 } ?? []
         fromPlan = (try? c.decodeIfPresent(FromPlan.self, forKey: .fromPlan)).flatMap { $0 }
-        hold = (try? c.decodeIfPresent(PlanHold.self, forKey: .hold)).flatMap { $0 }
+        hold = (try? c.decodeIfPresent(String.self, forKey: .hold)).flatMap { $0 }
         startCard = (try? c.decodeIfPresent(Bool.self, forKey: .startCard)).flatMap { $0 } ?? false
         planOpen = (try? c.decodeIfPresent(Bool.self, forKey: .planOpen)).flatMap { $0 } ?? false
     }
@@ -515,9 +515,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         return (text, first.startedAt)
     }
 
-    /// The user may rename it: the bot's own work and the threads the user started, not a routine's run or another
-    /// bot's request, whose owner named it.
-    public var canRename: Bool { source == nil }
+    /// The user may rename it: any thread, a routine's run too; not another bot's request, whose owner named it.
+    public var canRename: Bool { source?.kind != .request }
 
     /// It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card.
     public var asksInChat: Bool { status == .needsYou && wait?.kind != .limitReset }
@@ -566,6 +565,7 @@ public extension WorkTask {
         case (.awaiting, .user): "Needs you"
         case (.awaiting, .chat): "Waiting for the chat's answer"
         case (.awaiting, .thread): "Waiting for another thread"
+        case (.awaiting, .bot): "Waiting for another bot"
         case (.awaiting, .resend): "Waiting to resend"
         case (.settling, _): "Writing its report"
         case (.turn, _), (.awaiting, nil), (nil, _): nil

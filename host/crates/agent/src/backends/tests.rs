@@ -154,6 +154,41 @@ fn claude_code_and_codex_start_only_through_codyncs_own_adapter() {
     }
 }
 
+/// What each way to start an agent would download first: its registry build that isn't here yet, also behind an
+/// installed CLI. Claude Code and Codex without their CLI have no way to start, so nothing promises a download.
+#[test]
+fn only_a_missing_registry_build_is_not_on_this_computer() {
+    let dir = TempDir::new();
+    write_cli(&dir.0, "cursor-agent");
+    let _path = TestSearchPath::set(dir.0.clone());
+    let binary = json!({registry::platform().expect("a platform with builds"): {"archive": "x", "cmd": "./x"}});
+    let builds = ["claude-acp", "codex-acp", "cursor", "unknown-agent"]
+        .map(|id| json!({"id": id, "version": "not-here", "distribution": {"binary": binary}}));
+    registry::set_cache(Some(json!({"agents": builds})));
+    let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+    let found = ["claude", "codex", "cursor", "unknown-agent"].map(|id| {
+        launch_candidates(id).ok().map(|ways| ways.iter().map(|way| runtime.block_on(way.on_computer())).collect())
+    });
+    registry::set_cache(None);
+    assert_eq!(found, [None, None, Some(vec![true, false]), Some(vec![false])]);
+}
+
+/// Whether a uvx package is in uv's cache isn't known, so it isn't said to be here. A build this computer can't run
+/// downloads nothing: its start says what it needs.
+#[test]
+fn a_uvx_build_is_not_known_to_be_on_this_computer() {
+    let dir = TempDir::new();
+    write_cli(&dir.0, "uvx");
+    let _path = TestSearchPath::set(dir.0.clone());
+    let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+    let here = |distribution: Value| {
+        let build = registry::Candidate::Build(json!({"id": "a", "version": "1", "distribution": distribution}));
+        runtime.block_on(build.on_computer())
+    };
+    assert!(!here(json!({"uvx": {"package": "a==1"}})));
+    assert!(here(json!({"npx": {"package": "a@1"}})), "no Node.js here");
+}
+
 #[test]
 fn doubao_uses_its_own_acp_server() {
     let h = harness("doubao").expect("Doubao is in the catalog");
@@ -196,10 +231,19 @@ fn antigravity_listing_and_candidates_agree_on_minimum_cli_version() {
     let dir = TempDir::new();
     let agy = write_versioned_cli(&dir.0, "agy", "1.4.9");
     let _path = TestSearchPath::set(dir.0.clone());
-    registry::set_cache(Some(json!({"agents": [{"id": "antigravity-acp"}]})));
+    let antigravity_entry = || list().into_iter().find(|item| item["id"] == "antigravity").unwrap();
 
-    // An older agy still means Antigravity is set up, as before `agy acp`: it runs on the registry build.
-    let old_entry = list().into_iter().find(|item| item["id"] == "antigravity").unwrap();
+    // Until the registry's first download ends there is no build for an older agy to run on.
+    registry::set_cache(Some(json!({"agents": []})));
+    let early_entry = antigravity_entry();
+    assert_eq!((&early_entry["installed"], &early_entry["available"]), (&json!(true), &json!(false)));
+    assert!(launch_candidates("antigravity").is_err());
+
+    // With it, an older agy still means Antigravity is set up, as before `agy acp`: it runs on the registry build.
+    registry::set_cache(Some(json!({"agents": [{"id": "antigravity-acp", "distribution": {"binary": {
+        registry::platform().unwrap(): {"archive": "x", "cmd": "./x"}
+    }}}]})));
+    let old_entry = antigravity_entry();
     assert_eq!(old_entry["installed"], true);
     assert_eq!(old_entry["available"], true);
     assert_eq!(old_entry["path"], agy.to_string_lossy().as_ref());
@@ -221,7 +265,9 @@ fn antigravity_listing_and_candidates_agree_on_minimum_cli_version() {
     assert_eq!(LaunchTrail::new("codex", None).gave_up(), None, "one server, nothing to report");
 
     let _ = write_versioned_cli(&dir.0, "agy", "1.5.25");
-    let new_entry = list().into_iter().find(|item| item["id"] == "antigravity").unwrap();
+    // An agy with `agy acp` needs no build.
+    registry::set_cache(Some(json!({"agents": []})));
+    let new_entry = antigravity_entry();
     assert_eq!(new_entry["installed"], true);
     assert_eq!(new_entry["available"], true);
     assert_eq!(new_entry["path"], agy.to_string_lossy().as_ref());
@@ -233,6 +279,48 @@ fn antigravity_listing_and_candidates_agree_on_minimum_cli_version() {
     ));
 
     registry::set_cache(None);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_list_asked_for_during_the_first_registry_download_holds_what_it_adds() {
+    let dir = TempDir::new();
+    write_versioned_cli(&dir.0, "agy", "1.4.9");
+    let _path = TestSearchPath::set(dir.0.clone());
+    registry::set_cache(Some(json!({"agents": []})));
+    registry::set_first_download(true);
+
+    let mut asked = std::pin::pin!(list_async());
+    let early = tokio::time::timeout(std::time::Duration::from_millis(200), &mut asked).await;
+    assert!(early.is_err(), "the list waits for the download");
+
+    registry::set_cache(Some(json!({"agents": [{"id": "antigravity-acp", "distribution": {"binary": {
+        registry::platform().unwrap(): {"archive": "x", "cmd": "./x"}
+    }}}]})));
+    registry::set_first_download(false);
+    let agents = asked.await.unwrap();
+    registry::set_cache(None);
+    assert_eq!(agents.iter().find(|a| a["id"] == "antigravity").unwrap()["available"], true);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_refresh_loop_leaves_reading_the_saved_registry_to_its_task_and_lists_wait_for_it() {
+    let _path = TestSearchPath::set(std::env::temp_dir());
+    registry::set_cache(Some(json!({"agents": [{"id": "saved"}]})));
+    let moment = std::time::Duration::from_millis(50);
+
+    let refresh = registry::refresh_loop();
+    let early = tokio::time::timeout(moment, registry::first_download()).await;
+    // Dropped at the first of the two to end, so the loop's download never gets to replace the registry.
+    let waited = tokio::select! {
+        waited = tokio::time::timeout(std::time::Duration::from_secs(4), registry::first_download()) => waited,
+        () = refresh => unreachable!("the loop never ends"),
+    };
+    registry::set_first_download(false);
+    registry::set_cache(None);
+    assert!(early.is_err(), "nothing is read before the loop's task runs");
+    assert!(waited.is_ok(), "a saved registry ends the wait without a download");
 }
 
 #[cfg(unix)]

@@ -29,7 +29,7 @@ test('main and fallback model dropdowns refresh with the selected loginProfile a
 
     // Initial mount fetches default (no loginProfile) for main picker, and pro-7 for fallback #1 (order between parent/child effects is not significant).
     await expect.poll(async () => (await calls()).length).toBe(2)
-    expect(await calls()).toContainEqual({ backend: 'antigravity' })
+    expect(await calls()).toContainEqual({ backend: 'antigravity', botId: 'bot-1' })
     expect(await calls()).toContainEqual({ backend: 'antigravity', loginProfile: 'pro-7' })
 
     // Fallback row #1 starts on Pro #7 (walked first: the bot moving onto its login would drop it, a login is in the chain once); opening it shows Pro #7's models, switching to Ultra #8 refreshes it, and Refresh keeps Ultra #8.
@@ -62,7 +62,7 @@ test('main and fallback model dropdowns refresh with the selected loginProfile a
     // Switch main Login profile to Pro #7 (free now that the fallback is on Ultra #8) -> triggers agentModels with loginProfile: 'pro-7' and refreshes dropdown.
     await seat('Pro #7').click()
     await expect.poll(async () => (await calls()).slice(4)).toEqual([
-      { backend: 'antigravity', loginProfile: 'pro-7' },
+      { backend: 'antigravity', loginProfile: 'pro-7', botId: 'bot-1' },
     ])
     await expect(list).toContainText('Gemini 4 Argon')
     await expect(list).not.toContainText('Gemini 4 Carbon')
@@ -70,7 +70,7 @@ test('main and fallback model dropdowns refresh with the selected loginProfile a
     // Switch main Login profile to Ultra #8 -> triggers agentModels with loginProfile: 'ultra-8' and adds Gemini 4 Carbon (the fallback on it goes).
     await seat('Ultra #8').click()
     await expect.poll(async () => (await calls()).slice(5)).toEqual([
-      { backend: 'antigravity', loginProfile: 'ultra-8' },
+      { backend: 'antigravity', loginProfile: 'ultra-8', botId: 'bot-1' },
     ])
     await expect(list).toContainText('Gemini 4 Carbon')
     await expect(list).not.toContainText('Gemini 4 Argon')
@@ -78,13 +78,13 @@ test('main and fallback model dropdowns refresh with the selected loginProfile a
     // Clicking Refresh model list keeps Ultra #8 loginProfile.
     await panel.getByRole('button', { name: 'Refresh model list' }).click()
     await expect.poll(async () => (await calls()).slice(6)).toEqual([
-      { backend: 'antigravity', loginProfile: 'ultra-8', refresh: true },
+      { backend: 'antigravity', loginProfile: 'ultra-8', refresh: true, botId: 'bot-1' },
     ])
 
     // Switch main Login profile back to Default -> omits loginProfile and reverts dropdown.
     await seat('Default login profile').click()
     await expect.poll(async () => (await calls()).slice(7)).toEqual([
-      { backend: 'antigravity' },
+      { backend: 'antigravity', botId: 'bot-1' },
     ])
     await expect(list).toContainText('Gemini 3.8 Flash')
     await expect(list).not.toContainText('Gemini 4 Carbon')

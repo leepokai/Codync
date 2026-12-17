@@ -78,10 +78,28 @@ All four clients show the same things; layout follows each platform.
   touchscreen tap in the artifact never reaches the main process, so it opens nothing).
   - Header: close (`xmark`, "Close artifact"), the title in the middle (tapping it renames the artifact: "Rename
     artifact", "Artifact title"), and a share action: desktop "Save as HTML" and "Open in browser"; iPhone and Android
-    the system share sheet with `<title>.html`.
+    the system share sheet with `<title>.html`. On the iPhone these sit in the sheet's system bar (`ModalHeader`: the
+    system Close, share as a system glass button); Android draws them as glass buttons at the same corners.
+    The artifact runs under the header, which blurs it there as it scrolls (the chat's soft scroll edge: the iPhone's
+    system bar, Android's `ScrollEdge` in a `GlassStage`, the desktop's `.scroll-edge`), and its page starts below the
+    header: the iPhone through the web view's content inset, Android and the desktop through what the viewer adds after
+    the page's doctype and any comments before it (`artifact-viewer-inset.ts`, mirrored by Android's
+    `ArtifactViewerInset.kt`; the card and the saved or shared file are unchanged): a top margin, and a script that moves
+    what the page pins to its top (`position: fixed`, or `sticky` against the page's own scroll, at `top: 0`) below the
+    header, as WebKit does by itself on the iPhone; a bar sticky inside its own scrolling box, or fixed inside a box that
+    holds it (a transform, a filter, containment), stays put. A box the page places from its window's top with no
+    positioned ancestor (`position: absolute`, such as a full-page `main` at `inset: 0`) moves down too. A page sized to the window (`html, body { height: 100% }`)
+    shrinks by the header so its bottom stays in view, and what the script writes goes back before each recheck, so a
+    later class, media query or the page's own value takes effect. Android draws the viewer's web view in a hardware
+    layer, since drawn straight into the blur's backdrop it left parts of the page unpainted.
   - Desktop: the viewer takes focus when it opens, so `Tab` reaches its close key and `Escape` closes it back to the
     chat. A field (the title being renamed, the message box) and the share menu keep `Escape` for themselves: there it
-    only cancels that, and the artifact stays open.
+    only cancels that, and the artifact stays open. Left open, it is there again when its conversation (a bot's chat, a
+    thread on the Threads page) comes back, with the panel beside it, at once and without taking the focus, until it is
+    closed or the app quits (`store/side-panels.ts`); its page loads again. What arrives in the conversation under it
+    stays unread until it closes. A thread shown as a tab of the details panel or beside a workflow keeps none: its
+    artifact closes when it leaves the view. The phones' viewer covers the whole screen and the terminal opens the browser, so
+    neither has one to bring back.
   - Bottom: a message box, "Message about “<title>”", that sends a reply to the artifact's card (`entryId`) to its
     bot. It keeps a draft of its own (`<bot>/artifact/<id>`), apart from the chat's. The viewer stays open; when the bot publishes the artifact again, it reloads. An artifact without a card
     has no message box: there is nothing to reply to. The message goes to the

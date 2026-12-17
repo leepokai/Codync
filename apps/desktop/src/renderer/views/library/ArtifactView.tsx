@@ -14,14 +14,17 @@ import { ArtifactFrame, artifactShareItems, renameArtifact, TitleField } from '.
 /**
  * An artifact full size over its chat (Grok Bot's artifact view): close, its title (click to rename) and share on top, and a
  * message box for its bot at the bottom. It shows the newest version, so an artifact the bot changes reloads here.
+ * `kept`: left open, it comes back with its conversation, at once and without taking the focus (the arrows may be going
+ * through the bot list).
  */
-export function ArtifactView({ botId, artifactId, close }: { botId: string; artifactId: string; close: () => void }) {
+export function ArtifactView({ botId, artifactId, kept = false, close }: { botId: string; artifactId: string; kept?: boolean; close: () => void }) {
   const tr = useTr()
   const store = useStore()
   const back = useRef<HTMLDivElement>(null)
   const focusLayer = useCallback(() => back.current?.focus({ preventScroll: true }), [])
   // Take focus when the artifact opens: Escape and Tab then act on the artifact, not on the chat it covers.
-  useEffect(() => { focusLayer() }, [focusLayer])
+  const [cameBack] = useState(kept)
+  useEffect(() => { if (!cameBack) focusLayer() }, [cameBack, focusLayer])
   const [error, setError] = useState<string | null>(null)
   const artifact = store.artifacts.byId.get(artifactId)
   const html = store.artifacts.html.get(artifactId)
@@ -30,7 +33,7 @@ export function ArtifactView({ botId, artifactId, close }: { botId: string; arti
   useEffect(() => store.artifacts.load(store.client, botId, artifactId), [store, store.client, botId, artifactId, newest])
   useScreenViewed('artifact', artifactId)
   return (
-    <div ref={back} tabIndex={-1} className="artifact-layer fade-in" onKeyDown={(e) => {
+    <div ref={back} tabIndex={-1} className={cameBack ? 'artifact-layer' : 'artifact-layer fade-in'} onKeyDown={(e) => {
       // Escape leaves the artifact. A sheet, dialog or menu opened on top runs its own Escape first and
       // prevents this one (Base UI stops the key), and typing fields keep Escape for themselves.
       if (e.key !== 'Escape' || e.defaultPrevented) return
@@ -40,6 +43,7 @@ export function ArtifactView({ botId, artifactId, close }: { botId: string; arti
       close()
     }}>
       <div className="top-chrome">
+        <div className="scroll-edge top top-fade" />
         <div className="top-chrome-row">
           <MacChatButton className="ringed" title="Close artifact" icon="xmark" direction={[-1, 0]} onClick={close} />
           <Spacer />

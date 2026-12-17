@@ -9,10 +9,17 @@ struct ComposerText {
     /// `old` takes the whole word, as the desktop's capsule goes. Returns where the command stood.
     @discardableResult
     mutating func edited(from old: String, commands: [SlashCommand]) -> AnalyticsEvent.ChipPlace? {
-        guard let (rest, caret) = SlashCommands.wholeCommandDeleted(old: old, new: text, commands: commands, later: true) else { return nil }
+        guard let (rest, caret) = SlashCommands.wholeCommandDeleted(old: old, new: text, caret: editCaret, commands: commands,
+                                                                     later: true) else { return nil }
         replace(with: rest)
         selection = TextSelection(insertionPoint: rest.index(rest.startIndex, offsetBy: caret))
         return caret == 0 ? .start : .text
+    }
+
+    /// Where the field put the caret, in characters, when it reports one with nothing selected.
+    private var editCaret: Int? {
+        guard case .selection(let range) = selection?.indices, range.isEmpty, range.upperBound <= text.endIndex else { return nil }
+        return text.distance(from: text.startIndex, to: range.lowerBound)
     }
 
     mutating func replace(with replacement: String) {

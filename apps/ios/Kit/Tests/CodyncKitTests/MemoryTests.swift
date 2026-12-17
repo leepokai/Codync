@@ -13,16 +13,14 @@ import Testing
 @Test func theMemoryScreenDecodesTheHostsView() throws {
     let json = """
     {"shared": true,
-     "yours": {"entries": [{"id": 1, "bot": null, "state": "active", "text": "Lives in Taipei", "author": "user",
-        "authorBot": null, "pinned": false, "supersededBy": null, "room": null, "evidence": [], "createdAt": 1,
-        "updatedAt": 2, "rev": 3}], "used": 4, "cap": 400},
-     "bot": {"entries": [], "used": 0, "cap": 1200},
+     "yours": {"used": 4, "cap": 400},
+     "bot": {"used": 0, "cap": 1200},
      "dreams": [{"id": 7, "bot": "b", "at": 5, "undone": false, "added": [{"id": 1, "text": "Lives in Taipei"}], "archived": []}],
      "dreamFailure": {"at": 5, "error": "Not logged in", "failures": 3},
      "projectMemory": null, "memoryRev": 9}
     """
     let view = try JSONDecoder().decode(MemoryView.self, from: Data(json.utf8))
-    #expect(view.yours.entries.first?.text == "Lives in Taipei")
+    #expect(view.yours.used == 4)
     #expect(view.dreams.first?.added.count == 1)
     #expect(view.dreamFailure == DreamFailure(at: 5, error: "Not logged in", failures: 3))
     #expect(view.projectMemory == nil)
@@ -52,7 +50,7 @@ import Testing
 
 @Test func memoryFilesDecode() throws {
     let json = """
-    {"shared": false, "yours": {"entries": [], "used": 0, "cap": 400}, "bot": {"entries": [], "used": 0, "cap": 1200},
+    {"shared": false, "yours": {"used": 0, "cap": 400}, "bot": {"used": 0, "cap": 1200},
      "dreams": [{"id": 1, "bot": "b", "at": 5, "undone": false, "added": [], "archived": [],
         "files": [{"name": "people.md", "shared": false, "version": 3}]}],
      "projectMemory": null,
@@ -87,13 +85,23 @@ import Testing
     #expect(conflict.conflict == MemoryConflict(file: "MEMORY.md", content: "- Lives in Taipei\n", hash: "cd"))
 }
 
-@Test func aFactCarriesTheMessageItWasLearnedFrom() throws {
-    let json = """
-    {"id": 1, "bot": null, "state": "active", "text": "Lives in Taipei", "author": "user", "authorBot": null,
-     "pinned": false, "updatedAt": 2, "source": {"text": "I live in Taipei", "at": 5, "botId": "b", "entryId": "e"}}
-    """
-    let entry = try JSONDecoder().decode(MemoryEntry.self, from: Data(json.utf8))
-    #expect(entry.source?.text == "I live in Taipei")
+@Test func notesShowAsClosedFoldersThatOpen() throws {
+    let file = { (name: String) in
+        try JSONDecoder().decode(MemoryFile.self, from: Data(#"{"name":"\#(name)","tokens":1,"deleted":false,"updatedAt":0}"#.utf8))
+    }
+    let files = try ["z.md", "codync/decisions.md", "codync/feedback/b.md", "codync/feedback/a.md"].map(file)
+    #expect(memoryTree(files, open: []).map(\.id) == ["codync/", "z.md"])
+    #expect(memoryTree(files, open: ["codync/"]).map(\.id) == ["codync/", "codync/feedback/", "codync/decisions.md", "z.md"])
+    #expect(memoryTree(files, open: ["codync/", "codync/feedback/"]).map(\.id)
+        == ["codync/", "codync/feedback/", "codync/feedback/a.md", "codync/feedback/b.md", "codync/decisions.md", "z.md"])
+    guard case let .folder(_, name, count, depth) = memoryTree(files, open: [])[0] else { return }
+    #expect(name == "codync" && count == 3 && depth == 0)
+}
+
+@Test func aLinePointsToTheNoteItEndsWith() {
+    #expect(memoryPointer("- Opens a PR → codync/feedback/pr.md") == "codync/feedback/pr.md")
+    #expect(memoryPointer("- A → B means it") == nil)
+    #expect(memoryPointer("## codync") == nil)
 }
 
 @Test func importNotesGroupByTypeAndSkipWhatCameInBefore() throws {

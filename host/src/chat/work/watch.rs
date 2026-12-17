@@ -171,20 +171,29 @@ pub(super) struct Memory {
 struct ActiveWork {
     done_ms: i64,
     since: Option<i64>,
+    /// When the last look saw this task: what a sleep banks a stretch up to, so work counted before it is kept and
+    /// only the time asleep itself is not work.
+    seen_at: i64,
 }
 
 impl ActiveWork {
     /// This look's `phase` at `now` (`awake`: since when the computer has been awake, so time asleep, when nothing
     /// ran, is not counted either): the active milliseconds seen so far.
     fn observe(&mut self, phase: Option<Phase>, awake: i64, now: i64) -> i64 {
+        if self.since.is_some() && self.seen_at < awake {
+            let since = self.since.expect("some");
+            self.done_ms += self.seen_at - since;
+            self.since = None;
+        }
+        self.seen_at = now;
         if matches!(phase, Some(Phase::Turn | Phase::Background)) {
             if self.since.is_none() {
-                let _ = self.since.insert(now);
+                let _ = self.since.insert(now.max(awake));
             }
         } else if let Some(since) = self.since.take() {
-            self.done_ms += now - since.max(awake);
+            self.done_ms += now - since;
         }
-        self.done_ms + self.since.map_or(0, |since| now - since.max(awake))
+        self.done_ms + self.since.map_or(0, |since| now - since)
     }
 }
 
@@ -870,7 +879,10 @@ mod tests {
         // Time asleep isn't work either.
         let mut slept = ActiveWork::default();
         assert_eq!(slept.observe(Some(Phase::Turn), START, START), 0);
-        assert_eq!(slept.observe(Some(Phase::Turn), at(180), at(190)), 10 * MINUTE, "three hours asleep");
+        assert_eq!(slept.observe(Some(Phase::Turn), START, at(100)), 100 * MINUTE);
+        // Asleep until +400, looking again at +410: the hundred minutes worked before the sleep still count.
+        assert_eq!(slept.observe(Some(Phase::Turn), at(400), at(410)), 100 * MINUTE, "work before sleep is kept");
+        assert_eq!(slept.observe(Some(Phase::Turn), at(400), at(440)), 130 * MINUTE, "and the new stretch runs on");
     }
 
     #[test]
@@ -896,7 +908,7 @@ mod tests {
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([task]).to_string()).expect("saved");
         let mut memory = hub.work.watch.locked();
         memory.budgeted.insert("i1".into());
-        memory.active.insert("i2".into(), ActiveWork { done_ms: 3 * HOUR, since: None });
+        memory.active.insert("i2".into(), ActiveWork { done_ms: 3 * HOUR, since: None, seen_at: 0 });
         drop(memory);
         look(&hub, 0);
         assert_eq!(

@@ -28,11 +28,6 @@ extension BotStore {
         }.value
     }
 
-    func setOutboxFiles(_ files: [OutgoingFile], for key: String) {
-        composerFiles[key] = files.isEmpty ? nil : files
-        persistComposerFiles()
-    }
-
     /// `files` join draft `key` (`first`: before those there); their copies are written off the main thread.
     func addComposerFiles(_ files: [OutgoingFile], for key: String, first: Bool = false) {
         guard !retired, !files.isEmpty else { return }

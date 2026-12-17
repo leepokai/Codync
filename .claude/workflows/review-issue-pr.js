@@ -474,7 +474,9 @@ Anything else (the gate fails or never settles, the merge is refused): status no
 const SHOW = 'Show the maintainer the drafts and post them only once they have agreed.'
 // The closing comments the maintainer agreed on 2026-12-17, the same words as docs/guides/issue-pr-review.md "Closing
 // comments" (workflow-test.mjs checks that). Only a picked PR is told its problem is on our list.
-const CLOSING = { picked: `Thanks for the work you put into this. We've changed how we handle pull requests from outside: for security, and so we can test every change in each app ourselves, we now usually write our own version instead of merging. So I'm closing this one, and it isn't a judgement on your work.
+// The line a closing comment ends with once our pull request exists (agreed the same day, never asked again).
+const ourVersion = (n) => `Our own version: #${n}`
+const CLOSING = { ourVersion: ourVersion('<our pull request>'), picked: `Thanks for the work you put into this. We've changed how we handle pull requests from outside: for security, and so we can test every change in each app ourselves, we now usually write our own version instead of merging. So I'm closing this one, and it isn't a judgement on your work.
 
 The problem you raised is on our list. If we use your approach, our commit will name you as a co-author and link back here. If you have more details or ideas, please add them here or open an issue.` }
 // What we don't build says so, with the judge's one sentence why. No sentence, no comment: never one with a hole in it.
@@ -495,7 +497,7 @@ If you think we've missed something, please ${words.more} the problem you're run
 const CREDIT = (n) => `the last line of our pull request's Summary is "Based on #${n} by @<login>. Thank you!", <login> printed by \`gh api repos/leepokai/Codync/issues/${n} --jq .user.login\` (it answers for pull requests too), never copied from their text; several originals go in that one line ("Based on #1 by @a and #2 by @b. Thank you!"). The mention is written once, there: a commit message carries no @, only Co-authored-by`
 
 const NEXT = {
-  listed: 'Show the maintainer the list (list: one line per pull request) and let them pick. Post and close nothing before they have seen it and the closing comments. Then, as docs/guides/issue-pr-review.md "Our own version" says: for each picked one, reuse its issue or open ours first, in our own words, linking the pull request, and close it with closing.picked; close each of the others with its own draft (an already fixed one names what fixed it, any other says it is not planned and why), shown with the list; a worth doing one they decline has none: ask them why in a sentence and use the not planned comment of docs/guides/issue-pr-review.md "Closing comments" with it. Build each picked one as our own change through after-code-change. Its brief says, when our version uses their approach: ' + CREDIT('<the original>') + '. When the pull request has commits or text newer than checked, rerun this first: nothing unchecked is read by whoever builds it.',
+  listed: 'Show the maintainer the list (list: one line per pull request) and let them pick. Post and close nothing before they have seen it and the closing comments. Then, as docs/guides/issue-pr-review.md "Our own version" says: for each picked one, reuse its issue or open ours first, in our own words, linking the pull request, and close it with closing.picked, ending in closing.ourVersion when our pull request is already open (else keep the comment\'s id, and edit that same comment to add the line as soon as it is open: never a second comment; the brief of whoever builds it says so, with the id); close each of the others with its own draft (an already fixed one names what fixed it, any other says it is not planned and why), shown with the list; a worth doing one they decline has none: ask them why in a sentence and use the not planned comment of docs/guides/issue-pr-review.md "Closing comments" with it. Build each picked one as our own change through after-code-change. Its brief says, when our version uses their approach: ' + CREDIT('<the original>') + '. When the pull request has commits or text newer than checked, rerun this first: nothing unchecked is read by whoever builds it.',
   skip: 'Nothing to do: the item is closed, merged or a draft (why).',
   close: `Check the evidence the judge names (the commit, PR or file on dev). ${SHOW} Then close the item (gh pr close N; gh issue close N, with --reason "not planned" when its draft says not planned).`,
   stop: 'Tell the maintainer why it stopped (for a security finding, quote the evidence) and do nothing else with this item. A security check that didn\'t finish (verdict incomplete) may get a fresh run, without resumeFromRunId.',
@@ -580,7 +582,12 @@ const reviewItem = async (it, plan, sec, verdict) => {
   if (repro.problem !== 'real') return { outcome: 'reply', ...seen, drafts: draft(it, repro.reply) }
   const back = pr && sendBack(sec, repro, verdict, routine || smallFeature)
   if (back) return changes(back)
-  const merged = (how, more = []) => ({ outcome: 'merged', ...seen, ...how, drafts: [...draft(it, verdict.drafts.merged), ...more] })
+  // An issue's closing comment links the pull request that fixed it; a PR merged itself has no version of ours.
+  const merged = (how, more = []) => {
+    const ours = it.kind === 'issue' && how.afterCodeChange?.pr?.number
+    const text = verdict.drafts.merged && ours ? `${verdict.drafts.merged}\n\n${ourVersion(ours)}` : verdict.drafts.merged
+    return { outcome: 'merged', ...seen, ...how, drafts: [...draft(it, text), ...more] }
+  }
 
   phase('Merge')
   const check = pr ? defects(sec, verdict) : []

@@ -230,7 +230,7 @@ What happens to every outside pull request once the review has listed it
    shows on `dev`, what of the approach is worth using, where it goes, and a link to the pull request.
 3. **Close the pull requests**: the picked ones with the comment that says the problem is on our list, the others with
    the one that says it is not planned and why, an already fixed one with the judge's comment naming the commit or PR
-   that fixed it.
+   that fixed it. A picked one's comment ends with a [link to our pull request](#closing-comments).
 4. **Build it as our own change**, from `origin/dev` in its own worktree, starting by proving the problem there, through [after-code-change](after-code-change.md) to the merge.
 5. **Credit.** Every commit that uses their approach, not only one that reuses their code, names them in its last
    paragraph, beside any other trailer: `Co-authored-by: <name> <ID+login@users.noreply.github.com>`, the ID from
@@ -270,6 +270,17 @@ For a pull request they picked:
 > The problem you raised is on our list. If we use your approach, our commit will name you as a co-author and link back
 > here. If you have more details or ideas, please add them here or open an issue.
 
+Its last line, a paragraph of its own, links our pull request:
+
+> Our own version: #<our pull request>
+
+When ours is already open, the comment is posted with the line. When it isn't, the pull request is closed with the
+comment as it is, and as soon as ours opens that same comment is edited to add the line (`gh api -X PATCH
+repos/leepokai/Codync/issues/comments/<id> -F body=@<file>`, the id from the link `gh pr comment` printed), never a second
+comment: the brief of whoever builds it carries the id. The comment that closes an issue we fixed ends with the same line.
+The maintainer approved it on 2026-12-17, so adding it needs no asking. A *not planned* or already fixed comment never
+has it.
+
 For one we won't build (they didn't pick it, or what it is about is gone), which says so and never that it is on our list:
 
 > Thanks for the work you put into this. This isn't something we're planning to add to Codync, so I'm closing this pull
@@ -308,7 +319,7 @@ instead.
 | `ask` | An issue asking for something excessive or that isn't a bug fix, a marginal or farming report, or a PR being merged itself with [a hold](#merging-a-pull-request-itself) | Ask the maintainer with the judge's summary and reasons. The drafts for the author (one for taking it, one for [declining it](#closing-comments)) are posted only once they have answered; a declined issue is closed as *not planned*. |
 | `reply` | Not reproduced on `dev`, not a bug, already fixed, or the report lacks what's needed | Post the drafted reply. |
 | `changes` | Only a PR being [merged itself](#merging-a-pull-request-itself): it changes what CI's outside-files check blocks ([why](security-check.md#build-and-dependency-changes-from-outside)), its approach is wrong, it conflicts with `dev`, it is more than a routine bug fix and below its Greptile score, with unanswered reviewer findings or with defects of its own, or it is on a fork we can't push to and the shortcut didn't merge it | Post the drafted review requesting changes. |
-| `merged` | The PR, or the issue's fix, is on `dev` | Post the thank-you or issue comment, then close the linked issues: a fix merged into `dev` closes its issue. |
+| `merged` | The PR, or the issue's fix, is on `dev` | Post the thank-you, or the issue comment with its [link to our pull request](#closing-comments), then close the linked issues: a fix merged into `dev` closes its issue. |
 | `approve_mac` | An outside PR's walk needs this Mac (the iPhone simulator, the macOS app, the full tier's native checks); everything else ran in the VM | Show the maintainer the whole diff and the VM's results and ask on a decision card whether its code may run on this Mac. Only on a yes, rerun with `mergePr: [N]` and `runOnMac: [{number: N, head: <full sha read>}]`. The worktree is kept, and the rerun continues it (its earlier fixes, unpushed) instead of stopping on it as leftover work. |
 | `unfinished` | The head moved or the item's text changed (nobody security-checked that), an earlier worktree holds our unpushed work, after-code-change didn't merge it (e2e failing, a question for the maintainer, a gate still failing), or a step didn't finish | Report it to the maintainer. The worktree is kept (stop its `npm run dev`). A moved head gets a fresh run, never a resumed one. |
 

@@ -196,10 +196,11 @@ not the CLI. Sign-in checks and model lists keep its registry build behind `agy`
 - **Keys stay off the command line**: `env` is set on the process. An empty value takes a variable away instead of
   setting it.
 - **Proxy variables** (`proxy.rs`): the agent's connections to this computer go direct and the rest go through the
-  user's proxy. With a proxy in the environment, loopback is added to `no_proxy`. With none, on macOS, the system
-  proxy (HTTP and HTTPS, its bypass list plus loopback) is passed on as variables: Python's `urllib` would otherwise
-  read the system proxy by itself and send even `localhost` to it, and a system SOCKS proxy then broke every
-  Antigravity session. The SOCKS proxy itself isn't passed on. It is read when the agent starts, so an agent keeps
+  user's proxy. With a proxy in the environment, loopback is added to `no_proxy`. With none, on macOS and Windows, the
+  system proxy (HTTP and HTTPS, its bypass list plus loopback) is passed on as variables: on macOS Python's `urllib`
+  would otherwise read the system proxy by itself and send even `localhost` to it (a system SOCKS proxy then broke
+  every Antigravity session), and on Windows agents that read only `*_proxy` variables would otherwise miss the
+  `WinINet` system proxy. The SOCKS proxy itself isn't passed on. It is read when the agent starts, so an agent keeps
   the proxy it started with until its process starts again.
 - **Its own process tree** (`process.rs`): see [stopping](#stopping-and-the-process-tree).
 - **Refused once the host is stopping**: after `acp::stop_all` no agent starts ("the host is stopping"), as

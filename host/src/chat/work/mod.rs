@@ -241,6 +241,8 @@ pub struct Work {
     replies: Mutex<HashMap<String, reply::Pending>>,
     /// Thread → its question that waits for the answer: to its bot (`ask_chat`) or another thread (`peer`).
     questions: Mutex<HashMap<String, ask_chat::Waiting>>,
+    /// Threads whose turn the host stops because it hung instead of reporting (`watch`), until it ended.
+    hung: Mutex<HashSet<String>>,
     /// Thread → its `message_bot` requests that wait for their answer (`thread_reply`).
     bot_asks: Mutex<HashMap<String, HashSet<String>>>,
     /// Thread → its pull request's last look (`pull`).
@@ -545,6 +547,9 @@ pub fn turn_over(hub: &Arc<Hub>, bot: &str, stopped: bool) {
 /// are, and what the turn said is kept as progress. Nor when the turn said nothing to report: the host asks for the
 /// report once ([`phase::Phase::Settling`]). Whether its agent and session stay for either.
 pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
+    let hung = hub.work.hung.locked().remove(&cfg.id);
+    // The host stopped it, not the user: its task owes a report and has none. One that came after all stands.
+    let outcome = if hung && !matches!(outcome, Outcome::Done(Some(_))) { Outcome::Done(None) } else { outcome };
     // A group chat has no task: its room turn's end is the room's (`chat::group`).
     let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return false };
     let (owner, thread) = (bot.to_owned(), cfg.id.clone());
@@ -599,6 +604,7 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
     if let (Some(why), Ok(Some((task, _)))) = (asked, &ended) {
         let action = match (task.status, task.failure) {
             (Status::Done, _) => "reported",
+            (_, Some(Failure::NoReport)) if hung => "hung",
             (_, Some(Failure::NoReport)) => "no_report",
             _ => "ended",
         };
@@ -674,6 +680,19 @@ fn overdue(hub: &Arc<Hub>, bot: &str, thread: &str) {
     }
 }
 
+/// Whether `thread`'s turn still hangs where the watch found it, its transcript last changed at `step`: then its end
+/// fails the task (`NoReport`, [`finished`]), with what it said along the way. Asked by its actor as it stops the turn
+/// (`Cmd::StopHung`), so a step, a message or a card that came
+/// meanwhile keeps it going.
+pub(crate) fn hung_at(hub: &Hub, thread: &str, step: i64) -> bool {
+    let hung = phase::reporting(hub, thread) && watch::last_step(hub, thread) == Some(step);
+    if hung {
+        tracing::warn!(thread, "a thread's turn hung instead of reporting: stopping it");
+        hub.work.hung.locked().insert(thread.to_owned());
+    }
+    hung
+}
+
 /// Whether thread `cfg` still works on a task of its bot's.
 pub fn works_on(store: &Store, cfg: &BotConfig) -> bool {
     task_of(store, cfg).is_some()
@@ -697,7 +716,7 @@ fn ask_for_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) -> bool {
 
 /// `thread_settled`: what came of the host's request for thread `cfg`'s report (`action`: `asked`, `reported`,
 /// `no_report`, `ended` otherwise (failed, stopped), `background` when the asked turn left work running instead,
-/// `overdue` when its deadline passed).
+/// `overdue` when its deadline passed, `hung` when the turn that should have given it made no progress and was stopped).
 fn settled_event(hub: &Hub, cfg: &BotConfig, why: SettleWhy, action: &str) {
     let properties = json!({"action": action, "why": why, "agent": cfg.backend});
     analytics::capture(hub, Event::ThreadSettled, properties.as_object().cloned().unwrap_or_default());

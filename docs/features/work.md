@@ -644,7 +644,12 @@ answer**, **Waiting for another thread**, **Waiting for another bot**, **Waiting
   to `background` and clears the request; one that again says nothing fails it (`Failure::NoReport`, `failed`, with
   what it said along the way). A request not answered within 15 minutes while nothing of the thread runs or waits
   on someone (a turn, a card, a resend, a question: `phase::busy`; `SETTLE_DEADLINE_MS`,
-  checked by the [watchdog](#watchdog) for every working task) fails it the same way. A host restart that adopts the
+  checked by the [watchdog](#watchdog) for every working task) fails it the same way. A turn that should give the report
+  and hangs instead (no entry created or changed for 60 minutes, whatever tool call shows as running) is stopped by the
+  host and fails its task the same way (`Cmd::StopHung`, `thread_settled` `hung`), unless something came since it was looked
+  at; what the user wrote meanwhile stays. Only a running turn is timed
+  (`phase::reporting`), from look to look (`Memory::hung`): a usage limit, the network, a card, an open question, a user's
+  message that waits for its turn, the computer's sleep and a host restart all start the hour over. A host restart that adopts the
   thread idle asks again with a fresh deadline (`work::ask_again`); the hourly sweep leaves settling tasks to that
   deadline.
 - **A report that only points back.** A report the host asked for (settling) under 200 characters after a longer
@@ -653,7 +658,7 @@ answer**, **Waiting for another thread**, **Waiting for another bot**, **Waiting
   thread keeps its agent and session for the request (`work::finished` returns true), as for background work.
 - **No phase** on a working task is a bug: nothing would move it. The watchdog reports one found twice in a row, the
   sweep each one it fails as lost (`thread_phase_invalid`).
-- Analytics: `thread_settled` (`action`: `asked`, `reported`, `no_report`, `ended`, `background`, `overdue`; `why`;
+- Analytics: `thread_settled` (`action`: `asked`, `reported`, `no_report`, `ended`, `background`, `overdue`, `hung`; `why`;
   `agent`) and `thread_phase_invalid` (`agent`, `found_by`: `idle`, `watchdog`, `sweep`).
 
 ## Approvals
@@ -1593,11 +1598,13 @@ On the same beat, apart from the look, the host compares the worktrees of a bot'
 Only a thread in the `turn` [phase](#phases-and-whose-move-it-is) is looked at so: one whose work runs in the
 background (a build, CI, a workflow, however long) or that waits on someone (a card, a sign-in, its bot's answer, a
 resend) is never flagged, nor is one between turns. The same look holds every working task (any source) whose report
-the host asked for to its 15-minute deadline (`hold_to_phase`, `work::overdue`) and reports one in no phase found twice
+the host asked for to its 15-minute deadline (`hold_to_phase`, `work::overdue`), stops a report turn that hangs
+(`Cmd::StopHung`) and reports one in no phase found twice
 in a row (`thread_phase_invalid`, `found_by: watchdog`).
 
 This is what makes a follow-up on a task needless: the bot hears of a stuck one without asking. A tool call that
-hangs (`pending` or `in_progress` for good) isn't flagged: the turn has a call running, so it is never quiet.
+hangs (`pending` or `in_progress` for good) isn't flagged: the turn has a call running, so it is never quiet. Only in
+a turn the host asked for the report does it end the turn, after an hour: that turn has no long work of its own to do.
 
 **The wake-up.** On `looping`, `failing` or `quiet` the bot gets a host turn in its own chat (`Cmd::Watchdog`,
 `HostTurn::Watchdog`), queued behind the user's messages as a report is: a `<watchdog task="<id>">` saying `Task "<title>" (<id>)
@@ -1632,7 +1639,8 @@ A nap of the thread that runs long by the wall clock means the computer slept: t
 **Analytics.** `watchdog_flagged`: `signal` (`looping`, `failing`, `quiet`, `card`), `action` (`woke`,
 `reminded`, `skipped`) and, when skipped, `reason` (`cooldown`: the watchdog limit, `rests`, `near_limit`: the background brake); a skip is counted once
 per thread and reason in a row. Never a title or text. The bot's turn is `turn_finished` `source: watchdog`.
-`CODYNC_WORK_WATCH_SECS` sets the period for the end-to-end test (`work_e2e`).
+`CODYNC_WORK_WATCH_SECS` sets the period for the end-to-end test (`work_e2e`), `CODYNC_WORK_HUNG_SECS` how long a
+report turn may hang.
 
 ## Limits of this version
 

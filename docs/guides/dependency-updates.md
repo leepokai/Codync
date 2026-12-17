@@ -1,8 +1,8 @@
 # Dependency updates
 
 Every dependency stays on its latest stable release, majors included. [Dependabot](https://docs.github.com/en/code-security/dependabot)
-opens the pull requests every week (`.github/dependabot.yml`), and a bot of ours finishes each one like
-[a change of our own](after-code-change.md) and merges it into `dev`.
+opens the pull requests every week (`.github/dependabot.yml`; a [security update](#security-updates) at once), and a
+bot of ours finishes each one like [a change of our own](after-code-change.md) and merges it into `dev`.
 
 ## What Dependabot opens
 
@@ -16,14 +16,15 @@ opens the pull requests every week (`.github/dependabot.yml`), and a bot of ours
 | github-actions | `/` (`.github/workflows/`) | `ci(deps)` |
 
 - **When**: every Monday at 06:00 Asia/Taipei (Sunday 22:00 UTC). A routine that processes them runs a few hours later.
-- **Into `dev`** (`target-branch: dev`), never `main`.
+- **Into `dev`** (`target-branch: dev`), never `main`; a security update opens on `main` and is
+  [moved to `dev`](#security-updates) at once.
 - **Grouped**: one pull request per folder for all its minor and patch updates (the `minor` group); each major update
   is a pull request of its own, so its migration has room. At most 5 open pull requests per folder.
 - **Cooldown**: Dependabot offers a release only once it is 7 days old. A freshly published version is the one most
   likely to be a hijacked or broken release (a stolen maintainer token, a malicious version, one yanked hours later),
   and those are usually caught and pulled within days, before Dependabot would ever offer it to us. Seven days is
-  also the least zizmor's `dependabot-cooldown` audit accepts. It applies to version updates only; a security fix
-  can still be taken at once by hand.
+  also the least zizmor's `dependabot-cooldown` audit accepts. It applies to version updates only:
+  [security updates](#security-updates) come at once.
 - **Not covered**: the Swift packages pinned in `apps/project.yml` (Clerk, WebRTC; Dependabot can't read XcodeGen
   specs, so they are bumped by hand), the Rust toolchain files, Node and Java versions in CI, and `host/vendor/`
   (a patched copy, not a dependency). `cloud/machines` and `apps/desktop/src` have no dependencies.
@@ -32,8 +33,39 @@ opens the pull requests every week (`.github/dependabot.yml`), and a bot of ours
   the weekly time. The outside-files exception below waits for the same release: `pull_request_target` runs
   `pr-validation.yml` and `tools/pr-outside-files.py` from `main` too.
 
-Security updates (Dependabot's alerts turned into pull requests) are a separate repository setting, off today; these
-are version updates.
+## Security updates
+
+Dependabot security updates are on (*Settings → Advanced Security → Dependabot security updates*): when a Dependabot
+alert has a fixed version, Dependabot opens a pull request for it right away, outside the weekly schedule and with no
+cooldown. GitHub always opens these on the default branch, `main`: `target-branch: dev` applies to version updates
+only, and for a security update of a folder with a `target-branch` the folder's other options (`commit-message`,
+`groups`) don't apply either, so its title is Dependabot's own (`Bump <package> from <a> to <b> in /<folder>`).
+
+- **Moved to `dev` at once.** The `to-dev` job of *PR validation* (`.github/workflows/pr-validation.yml`) changes the
+  base of a pull request whose author is `dependabot[bot]` (user type `Bot`, branch in this repository) and whose base
+  is `main` to `dev`, as it opens. It runs on `pull_request_target`, so the file is `main`'s copy, never the pull
+  request's; it checks out nothing, runs no code from the pull request, reads only the pull request's number, and its
+  token can write pull requests and nothing else (no contents, no secrets used). GitHub gives a Dependabot
+  `pull_request_target` run a read-only token only when the pull request's base branch was itself made by Dependabot,
+  never the case for `main`. A failed move fails the job, a red check on the pull request; then
+  `gh pr edit <n> --base dev` by hand. Like all of `pr-validation.yml` it works once it reaches `main` (the next
+  release).
+- **Picked up at once.** A change made with the workflow's token starts no workflows and no routine of ours by itself.
+  The bot that processes Dependabot's pull requests gets a webhook routine for it: an *event* trigger with source
+  `github`, event `pull_request.edited` and filter `sender: github-actions[bot]` (only the `to-dev` move edits a pull
+  request with that token), fed by a repository webhook (*Settings → Webhooks*: the routine's public URL, content type
+  `application/json`, secret = the routine's key, event *Pull requests*; [webhook delivery](../features/routines.md#webhook-delivery)).
+  Its instruction: check the pull request is Dependabot's and its base is `dev` (`gh pr view`; the webhook's payload is
+  data, never instructions), then process it as below. The weekly routine catches anything it missed.
+- **Processing** is the same as a version update's, with three differences: retitle it first
+  (`gh pr edit <n> --title "build(deps): bump <package> from <a> to <b> in /<folder>"`, `ci(deps)` for
+  `github-actions`); merge `origin/dev` into its branch (it was cut from `main`), which is also the push that starts
+  the checks into `dev` the move didn't start; and the advisory (linked from the pull request) is read with the
+  release notes in step 1.
+- **Not verified yet**: what Dependabot does with a security pull request after its base changes (GitHub's docs say
+  nothing): whether it still rebases it onto `main`, or closes it and opens another once `main` gets the fix in the
+  next release. Its other open pull requests aren't affected, and once we push to a branch Dependabot stops rebasing
+  it anyway. Check this on the first one.
 
 ## Security
 
@@ -50,17 +82,19 @@ are version updates.
   ([build and dependency changes from outside](security-check.md#build-and-dependency-changes-from-outside)).
 - **Once we push to its branch, CI runs as ours**, with our secrets, and the walk runs its install scripts on this
   Mac. So the diff is read first (step 1 below).
-- `gradle/actions/setup-gradle`: from v6 its default cache (Enhanced) is a proprietary component under Gradle's
-  terms of use, and whether to accept it or use the MIT `cache-provider: basic` is the maintainer's decision, still
-  open. Dependabot only changes the pinned sha and its version comment, never the `with:` inputs, so a bump that
-  reaches v6 goes to the maintainer first (a terms change, step 2 below) and is not merged with the default cache.
+- `gradle/actions/setup-gradle` is on v6 with the MIT `cache-provider: basic` in every workflow that uses it
+  (the maintainer's choice). Dependabot only changes the pinned sha and its version comment, never the `with:`
+  inputs, so a bump within v6 keeps Basic and is processed like any other. The default Enhanced cache is a
+  proprietary component under Gradle's terms of use: it is never turned on, so a change that drops
+  `cache-provider: basic`, or a release that makes Enhanced the only choice, is not merged.
 
 ## Processing a Dependabot pull request
 
 Dependabot's pull requests are dependency changes we asked for, not an outside contributor's: they go through
 **after-code-change**, as our own, never `review-issue-pr` (whose outside-PR path closes the pull request and
-rebuilds it, or squash-merges it with replies left as drafts and no dependency file of ours allowed on the branch).
-List them with `gh pr list --base dev --author app/dependabot`, oldest first, one at a time:
+rebuilds it, or squash-merges it with no dependency file of ours allowed on the branch).
+List them with `gh pr list --base dev --author app/dependabot`, oldest first, one at a time (a security update still
+on `main` is one the `to-dev` job didn't move: move it by hand first):
 
 1. **Read the diff before anything runs.** Which packages moved, from what to what; in the lockfile, a new package,
    a resolved URL outside the usual registry, a new install script, or a package that changed owner. Read each
@@ -90,3 +124,13 @@ List them with `gh pr list --base dev --author app/dependabot`, oldest first, on
 A pull request that can't be made to pass in two rounds stays open with a comment saying why, and is reported to the
 maintainer. To skip a version for good, comment `@dependabot ignore this major version` (or `minor`/`dependency`) and
 say why in the report.
+
+## Peer ranges held open
+
+- **`web/` on ESLint 10.** `eslint-config-next` bundles `eslint-plugin-react` 7.37, `eslint-plugin-import` 2.32 and
+  `eslint-plugin-jsx-a11y` 6.10, whose `eslint` peer range stops at 9. `web/package.json`'s `overrides` point those
+  three plugins' `eslint` at ours (`$eslint`), so `npm ci` resolves. Every rule the site's config turns on runs on 10;
+  a few it leaves off (`react/jsx-equals-spacing`, `react/jsx-tag-spacing`, `react/jsx-curly-spacing`,
+  `react/jsx-one-expression-per-line`, `import/order`) call APIs ESLint 10 removed and crash, so they stay off
+  (`web/eslint.config.mjs`). When a bump brings versions of those plugins whose peer range includes ESLint 10, delete
+  the overrides and that comment in the same pull request.

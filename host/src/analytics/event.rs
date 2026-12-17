@@ -382,6 +382,9 @@ pub enum Event {
     ThreadReplied,
     /// A thread sent another thread of its bot a message (`tell_thread` there), or was refused.
     ThreadMessaged,
+    /// A message crossed trust domains (`from`, `to`: `local` | `app` | `session` | `cloud`; `via`: `tell` |
+    /// `ask_chat` | `request` | `answer` | `thread_send`; `level`; `outcome`: `sent` | `refused` | `cant_hold`).
+    CrossDomainMessage,
     /// A thread was told its changes would conflict with another thread's (`files`).
     ThreadOverlapNoticed,
     /// Looking for threads whose changes conflict failed for a thread (`stage`), once a host run.
@@ -798,6 +801,7 @@ impl Event {
             Self::WorkTold => "work_told",
             Self::ThreadReplied => "thread_replied",
             Self::ThreadMessaged => "thread_messaged",
+            Self::CrossDomainMessage => "cross_domain_message",
             Self::ThreadOverlapNoticed => "thread_overlap_noticed",
             Self::ThreadOverlapFailed => "thread_overlap_failed",
             Self::ThreadWaitEnded => "thread_wait_ended",

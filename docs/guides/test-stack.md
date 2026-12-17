@@ -243,7 +243,7 @@ The workflow runs the base branch's copy of the script, but GitHub takes the wor
 the PR's tests run in the same job. So a PR that edits `.github/workflows/`, the script or the helpers it runs is never counted
 as proven (`PROVE_PATHS` in `tools/pr-gate.py`), and the check is a guard against tests that prove nothing, not against
 a hostile author: that is the [security check](security-check.md)'s job. `pr-gate.py` waits for the check on a `fix:`
-PR, and `--require-proven` (the [review shortcut](issue-pr-review.md#steps)) accepts only a proven one.
+PR, and `--require-proven` (the [review shortcut](issue-pr-review.md#merging-a-pull-request-itself)) accepts only a proven one.
 `node tools/pr-prove-test.mjs` tests the script.
 
 ### macOS only on release pull requests
@@ -332,7 +332,8 @@ A change is walked locally on the phone and desktop app of the computer it's dev
 | Linux | Android emulator | Linux app | iPhone: the release pull request into `main` |
 | Windows | Android emulator | Windows app | iPhone: the release pull request into `main` |
 
-An outside contributor's pull request is the exception: until the maintainer approves it for this Mac, its code is
+An outside contributor's pull request is normally only read ([our own version](issue-pr-review.md#our-own-version)). One the
+maintainer wants merged itself is the exception: until the maintainer approves it for this Mac, its code is
 built, tested and walked only in the `codync-untrusted` Lima VM (the Linux app's Playwright specs with
 `tools/untrusted-vm.py desktop-e2e`), and a walk that needs the iPhone simulator or the macOS app waits for that
 approval ([running outside code](security-check.md#running-outside-code)).

@@ -180,6 +180,15 @@ pub fn active(store: &Store) -> Vec<(String, String)> {
     load(store).into_iter().filter(|c| c.revoked_at.is_none()).map(|c| (c.id, c.label)).collect()
 }
 
+/// Whether active, non-expired app `id` has `scope`.
+pub fn has_scope(store: &Store, id: &str, scope: Scope) -> bool {
+    let now = now_ms();
+    load(store)
+        .into_iter()
+        .find(|c| c.id == id && c.revoked_at.is_none() && c.expires_at > now)
+        .is_some_and(|c| c.scopes.contains(&scope))
+}
+
 /// `mcpClients`: every app, without its token, with its level and what it did lately.
 pub fn list(store: &Store) -> Value {
     let audit = audit(store);

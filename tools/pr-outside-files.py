@@ -127,7 +127,7 @@ def report(found, repo):
         "These files are in this one:",
         *[f"- {shown(path)}: {why}" for path, why in found],
         f"Please take them out of this pull request and open an issue saying what you need ({issues}); the maintainer "
-        f"will make that change, and this pull request can then build on it. Why: {guide}",
+        f"will make that change. Why: {guide}",
     ]
     text = "\n".join(lines)
     print(text)

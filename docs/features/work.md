@@ -353,7 +353,8 @@ With the rest:
 | The thread waits on a card (`needsYou`) | It answers the card, as a typed answer does in a chat ([choice cards](chat-messages.md#choice-cards)): the open `request_decision` card closes as answered in the user's words (or the option they named) and the message reaches the agent as a turn quoting the question; the agent's own question takes it as its answer when it fits, else ends (`other_message`) and the message runs after its turn. The task no longer reads `needsYou`. What the bot or an app writes to the thread leaves the card open |
 | **Stop** on the task | The messages that waited are dropped (`cancelled`, **Not sent — stopped** in a client), as a chat's Stop drops its queue |
 | The task gives way (cut in) or gets a new brief | Its thread is closed; what waited and no turn took goes with the task as `notes`, so the session that starts it again reads it. The entries end `cancelled` |
-| Host restart | A waiting message is `failed`, as in a chat; the cut-off turn is picked up without it. The thread takes a new message afterwards |
+| Host restart | A waiting message goes to the thread again, behind the turn it picks up. One whose task no longer works is `failed` |
+| Another thread sent it, and it never goes out (a Stop, the task gave way, a restart that ended the task) | The thread that sent it, while it still works, hears so as a message (`peer::undelivered`, analytics `thread_message_undelivered`); one that waited for the answer hears that the other thread ended |
 | The task's thread is on a task that followed it (`after`) | The message goes to that session and waits behind its turn; the ended task isn't reopened |
 
 ### A thread's model

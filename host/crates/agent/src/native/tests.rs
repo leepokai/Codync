@@ -189,6 +189,40 @@ fn claude_compaction_starts_and_ends_under_one_id() {
     assert!(matches!(&end[..], [Event::Compaction(c)] if c.id == "claude-1" && c.done));
 }
 
+/// A model call that sent `context` tokens, then the end of its turn; the turn's reported context use.
+fn claude_turn_use(reader: &mut claude::Reader, context: Option<u64>) -> Option<u64> {
+    if let Some(context) = context {
+        reader.read(json!({"type": "stream_event", "event": {"type": "message_start", "message": {"usage":
+            {"input_tokens": 3, "cache_read_input_tokens": context - 3, "cache_creation_input_tokens": 0}}}}));
+    }
+    let end = reader.read(json!({"type": "result", "subtype": "success", "is_error": false,
+        "modelUsage": {"claude-opus-5-5": {"contextWindow": 1_000_000}}}));
+    end.events.into_iter().find_map(|e| match e {
+        Event::Usage(usage) => Some(usage.used),
+        _ => None,
+    })?
+}
+
+#[test]
+fn a_claude_compaction_turn_does_not_report_the_context_from_before_it() {
+    let mut reader = claude::Reader::new();
+    assert_eq!(claude_turn_use(&mut reader, Some(200_974)), Some(200_974));
+    for line in lines(include_str!("fixtures/claude-2.1.345-compact.jsonl")).filter(|l| l["type"] != "result") {
+        reader.read(line);
+    }
+    assert_eq!(claude_turn_use(&mut reader, None), None, "no model call has measured the summarized context yet");
+    assert_eq!(claude_turn_use(&mut reader, Some(59_000)), Some(59_000), "the next turn's does");
+}
+
+#[test]
+fn a_failed_claude_compaction_still_reports_the_context_it_left() {
+    let mut reader = claude::Reader::new();
+    claude_turn_use(&mut reader, Some(200_974));
+    reader.read(json!({"type": "system", "subtype": "status", "status": "compacting"}));
+    reader.read(json!({"type": "system", "subtype": "status", "status": null, "compact_result": "failed"}));
+    assert_eq!(claude_turn_use(&mut reader, None), Some(200_974));
+}
+
 #[test]
 fn a_failed_claude_result_carries_its_errors() {
     let mut reader = claude::Reader::new();

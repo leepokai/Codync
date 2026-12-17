@@ -346,6 +346,8 @@ Follow-ups run on your computer, so the host has to be running and the computer 
 
 When a conversation in a bot's own chat has grown long, Codync may start the agent over with a summary instead of carrying all of it. The chat then shows a card saying why: the conversation is long and has gone quiet, you've been away a while after several summaries, or summarizing no longer frees enough room. Your next message starts the fresh conversation.
 
+Codync learns how much a summary freed from the first reading of the chat's size after it, which with Claude Code comes at the end of the next turn. If that one turn is very large, the summary looks as if it freed little, and you may be offered a fresh conversation the next time the chat is full, when another summary would have done.
+
 An enabled Codync skill with the same name as the agent's summarizing command takes precedence when you type the command. It doesn't stop Codync from using the agent's command to summarize automatically.
 
 **What it carries** unfolds to what the new conversation begins with: the latest summary of the conversation, your last four messages word for word, the bot's last reply and its open plan. The bot can still search the earlier chat. The chat, memory, settings and files stay as they are.

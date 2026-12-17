@@ -521,6 +521,18 @@ pub fn context_compacted(
     capture(hub, Event::ContextCompacted, p.as_object().cloned().unwrap_or_default());
 }
 
+/// `context_rolled_over`: a full chat is offered a new conversation instead of another compaction, and what ruled that
+/// out. `little_gained` is also where a size from before a compaction, taken for what it left, would show.
+pub fn context_rolled_over(
+    hub: &Hub,
+    agent: &str,
+    threshold: codync_mem::compaction::Threshold,
+    reason: codync_mem::compaction::LoopGuard,
+) {
+    let p = json!({"agent": agent, "threshold": threshold.kind(), "reason": reason});
+    capture(hub, Event::ContextRolledOver, p.as_object().cloned().unwrap_or_default());
+}
+
 /// Why a compaction came to nothing or to less than it should (`context_compaction_failed`): one Codync ran with the
 /// agent's command, or for `NoSummary` any compaction Claude Code reported.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

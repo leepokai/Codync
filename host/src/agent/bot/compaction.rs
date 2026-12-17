@@ -233,6 +233,10 @@ impl Actor {
         let inferred = record_usage(&mut conn.usage, &sid, used, size);
         if !conn.reports_compaction && inferred {
             self.compacted(&format!("usage-{}", now_ms()), None);
+            // The report that showed the compaction is already from after it.
+            if let Some(conn) = self.conn.as_mut() {
+                conn.usage.insert(sid, (used, size));
+            }
         }
     }
 
@@ -254,6 +258,10 @@ impl Actor {
                 tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the compaction");
                 return;
             }
+        }
+        // Its last reading is from before the summary: the next one gives what the compaction left.
+        if let Some(conn) = self.conn.as_mut() {
+            conn.usage.remove(&sid);
         }
         if let Err(error) = memory::compacted(&self.hub.store, self.cfg.owner(), &sid) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the compaction");
@@ -341,9 +349,13 @@ impl Actor {
             Some(handoff::Reason::Long) if self.hub.store.kv_get(&long_kept_key(&self.cfg.id)) == Some(sid.clone()) => {
             }
             Some(reason) => {
-                if self.draft_handoff(&sid, reason) && reason == handoff::Reason::Long {
-                    let at = self.threshold();
-                    crate::analytics::context_compacted(&self.hub, &self.cfg.backend, false, at, CompactBy::Rollover);
+                if self.draft_handoff(&sid, reason) {
+                    let (agent, at) = (&self.cfg.backend, self.threshold());
+                    if let Decision::Rollover(guard) = decision {
+                        crate::analytics::context_rolled_over(&self.hub, agent, at, guard);
+                    } else {
+                        crate::analytics::context_compacted(&self.hub, agent, false, at, CompactBy::Rollover);
+                    }
                 }
             }
             None if decision == Decision::Compact => self.queue.push_back(Queued::Compact { idle: false }),
@@ -361,11 +373,6 @@ impl Actor {
             && self.conn.as_ref().is_some_and(|c| !c.reports_compaction);
         if unconfirmed {
             self.compacted(&format!("command-{}", now_ms()), None);
-            // The usage it last reported is from before the summary: the next report starts afresh, giving this
-            // compaction's result instead of reading as another compaction.
-            if let (Some(conn), Some(sid)) = (self.conn.as_mut(), self.turn_session.as_deref()) {
-                conn.usage.remove(sid);
-            }
         }
         let failure = match done {
             Err(_) => Some(CompactionFailure::TurnFailed),
@@ -392,7 +399,7 @@ impl Actor {
     /// an agent that lists no command for it.
     fn rollover_reason(&self, decision: Decision) -> Option<handoff::Reason> {
         match decision {
-            Decision::Rollover => Some(handoff::Reason::Full),
+            Decision::Rollover(_) => Some(handoff::Reason::Full),
             Decision::Compact if self.compact_command().is_none() => Some(handoff::Reason::Long),
             Decision::Compact | Decision::Keep => None,
         }

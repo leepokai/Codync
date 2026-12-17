@@ -5,6 +5,7 @@ its merge check and worktree removal."""
 import importlib.util
 import os
 import pathlib
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -294,6 +295,28 @@ with tempfile.TemporaryDirectory() as scratch:
     mod.remove_worktree({"path": rebased, "branch": "codync/rebased"}, repo, [])
     assert not rebased.exists() and (shared / "keep").exists(), "the main checkout's folder stays"
     assert "codync/rebased" not in git(repo, "branch", "--list")
+
+    # The worktrees a test device's name keeps it for: git's (one removed no longer), a task folder in a host's
+    # worktree root, and a host's live task (by path and by id); a finished task's doesn't.
+    host_home = scratch / "host"
+    (host_home / "worktrees/bot/task-folder").mkdir(parents=True)
+    db = sqlite3.connect(host_home / "codync.db")
+    tasks = [
+        {"id": "live-id", "status": "working", "worktree": {"path": "/elsewhere/live-path"}},
+        {"id": "done-id", "status": "done", "worktree": {"path": "/elsewhere/done-path"}},
+    ]
+    db.execute("create table kv (k text primary key, v text)")
+    db.execute("insert into kv values ('work.bot', ?)", (mod.json.dumps(tasks),))
+    db.commit()
+    db.close()
+    saved = mod.main_checkout, mod.HOST_HOMES
+    mod.main_checkout, mod.HOST_HOMES = lambda: repo, (host_home,)
+    try:
+        names = mod.worktree_names()
+    finally:
+        mod.main_checkout, mod.HOST_HOMES = saved
+    assert {"merged", "unmerged", "task-folder", "live-id", "live-path"} <= names, names
+    assert not names & {"rebased", "done-id", "done-path"}, names
     # One whose only untracked file is the skill Codync wrote there goes too (git alone would refuse it).
     skill = merged / "skills/system/run-workflow/SKILL.md"
     skill.parent.mkdir(parents=True)

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, typeMessage } from './sandbox.ts'
+import { api, attach, shoot, typeMessage } from './sandbox.ts'
 
 // Lists `review` and `compact` right after session/new, answers every prompt with `ok` (host/tests/fixtures/commands_agent.py).
 // Playwright loads specs as CommonJS here, so `__dirname` is defined.
@@ -50,7 +50,7 @@ test('the / list shows the agent\'s own commands, and one goes to the agent as t
     }).toEqual(['hello', '/review the last commit'])
     const sent = page.locator('.bubble.user').last()
     await expect(sent.locator('.command-capsule[data-command="review"][data-icon="agent:custom"]')).toHaveCount(1)
-    await sent.screenshot({ path: 'test-results/agent-command-bubble.png' })
+    await shoot(sent, 'test-results/agent-command-bubble.png')
     // Later in the text a command does nothing, so it stays text.
     await field.fill('look at /review again')
     await expect(field.locator('.command-capsule')).toHaveCount(0)
@@ -112,7 +112,7 @@ test('later in the text the / list offers the agent\'s own skills, which show as
     const bubble = page.locator('.bubble.user').last()
     await expect(bubble.locator('.command-capsule[data-command="tidy"]')).toHaveCount(1)
     await expect(bubble).toContainText('please')
-    await bubble.screenshot({ path: 'test-results/agent-skill-leading-bubble.png' })
+    await shoot(bubble, 'test-results/agent-skill-leading-bubble.png')
     await expect.poll(async () => {
       const { entries } = await api<{ entries: { kind: string; data: { text?: string } }[] }>(page, 'history', { botId })
       return entries.filter((e) => e.kind === 'user').map((e) => e.data.text).at(-1)

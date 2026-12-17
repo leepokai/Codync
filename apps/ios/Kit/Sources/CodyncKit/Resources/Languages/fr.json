@@ -2768,6 +2768,7 @@
   "Refuse the bot's requests to other bots while this many wait to start.": "Refuser les demandes du bot à d’autres bots tant que ce nombre attend de démarrer.",
   "From thread {name}": "Du fil « {name} »",
   "Waiting for another thread": "En attente d’un autre fil",
+  "Waiting for another bot": "En attente d’un autre bot",
   "Limit messages between threads": "Limiter les messages entre fils",
   "One task's thread can't send the bot's other threads more than this many messages.": "Le fil d’une tâche ne peut pas envoyer plus de messages que ce nombre aux autres fils du bot.",
   "Limit waiting tasks": "Limiter les tâches en attente",

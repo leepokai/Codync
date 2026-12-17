@@ -61,12 +61,30 @@ pub enum Ended {
 /// no running turn to answer from, so it takes the words as told and answers in its report. A plan thread never
 /// reports: an ended one answers the question as a working one does, and a waiting one refuses it.
 pub fn tell(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, now: bool, passed: Passed, ended: Ended) -> Result<Told> {
+    tell_closing(hub, bot, id, &Words { text, now, passed, ended }, || {})
+}
+
+/// What [`tell`] passes on, and how.
+pub(super) struct Words<'a> {
+    pub text: &'a str,
+    pub now: bool,
+    pub passed: Passed,
+    pub ended: Ended,
+}
+
+/// [`tell`] with an answer the thread waits for: `close` ends that wait under the box's lock, just before the answer is
+/// posted there. Before it, so the turn the answer starts doesn't find the wait still open; under one lock with it, so a
+/// turn that ends meanwhile (`work::finished`, which takes that lock) finds the answer waiting and never ends the task
+/// without it.
+pub(super) fn tell_closing(hub: &Arc<Hub>, bot: &str, id: &str, words: &Words, close: impl FnOnce()) -> Result<Told> {
+    let Words { text, now, passed, ended } = *words;
     let owner = hub.store.bot(bot)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
     let id = match ended {
         Ended::Reopen => out_of_archive(hub, &owner, id)?,
         Ended::Refuse => id.to_owned(),
     };
     let (told, steer) = tasks::change(hub, bot, |tasks| {
+        close();
         let id = goes_to(tasks, &id, ended)?;
         let task = tasks::find(tasks, &id)?;
         match task.status {

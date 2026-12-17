@@ -68,27 +68,14 @@ onFlowComplete:
 - assertVisible: "Edit group"
 - assertNotVisible: "New session"
 - tapOn: "Mark as read"
-# The chat keeps the message from before the new session, above the fresh session's answer (which repeats the profile).
+# The chat keeps the message from before the new session, above the divider and the fresh session's short answer: all of
+# it on one screen, so nothing is scrolled for.
 - tapOn: ${output.bot.name}
 - extendedWaitUntil:
     visible: "second"
     timeout: 20000
-# The answer repeats the whole profile, which can push the divider many screens above. A swipe cycle
-# on the CI emulator takes about 2.6 s. Speed 80 flings; 100 becomes a swipe that does not scroll.
-- scrollUntilVisible:
-    element: "New session"
-    direction: UP
-    visibilityPercentage: 50
-    speed: 80
-    timeout: 480000
-    waitToSettleTimeoutMs: 300
-- scrollUntilVisible:
-    element: "hello"
-    direction: UP
-    visibilityPercentage: 50
-    speed: 80
-    timeout: 120000
-    waitToSettleTimeoutMs: 300
+- assertVisible: "New session"
+- assertVisible: "hello"
 # Typed: `/ne` lists New session; a tap runs it with no confirm and sends no message.
 - tapOn: "Ask .*"
 - inputText: "/ne"

@@ -13,21 +13,27 @@
     },
     "github-copilot-cli": {
       "backend": "copilot",
-      "version": "1.0.114",
-      "mode": "auto"
+      "version": "1.0.127",
+      "mode": "auto",
+      "known": {
+        "stop-early": {
+          "reason": "copilot --acp sometimes holds a cancel written right after the prompt until the model's first answer has streamed out (1.0.125 and 1.0.126), so the host's kill ends the turn, a row of docs/upstream-agents/copilot.md",
+          "match": "s to end \\(the host's kill, not the agent\\)"
+        }
+      }
     },
     "pi-acp": {
       "backend": "pi",
-      "version": "0.0.35"
+      "version": "0.0.36"
     },
     "opencode": {
       "backend": "opencode",
-      "version": "2.4.1",
+      "version": "2.5.1",
       "mode": "build"
     },
     "grok-build": {
       "backend": "grok",
-      "version": "1.0.107",
+      "version": "1.0.114",
       "known": {
         "mcp": {
           "reason": "Codync's MCP tools sit behind Grok's own search_tool / use_tool, not in the model's tool list by name, a row of docs/upstream-agents/grok-build.md",
@@ -104,13 +110,7 @@
     },
     "kilo": {
       "backend": "kilo",
-      "version": "7.8.32",
-      "known": {
-        "stop-early": {
-          "reason": "Kilo 7.8.32 sometimes ignores a cancel sent right after the prompt, so the host's kill ends the turn, a row of docs/upstream-agents/kilo.md",
-          "match": "s to end \\(the host's kill, not the agent\\)"
-        }
-      }
+      "version": "7.8.32"
     },
     "goose": {
       "backend": "goose",

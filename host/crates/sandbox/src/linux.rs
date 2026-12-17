@@ -60,6 +60,9 @@ fn support(abi: i64) -> Support {
         "files kept read-only inside writable folders (git hooks, agent settings) are put back after each turn \
          instead of blocked"
             .to_string(),
+        "hidden sockets stay reachable: the programs listening on them (the session's services, container daemons) \
+         can act outside the sandbox"
+            .to_string(),
     ];
     if abi < 2 {
         reasons.push("moving files between folders fails (Linux 5.19 lifts this)".into());
@@ -116,6 +119,11 @@ pub(crate) fn ruleset(policy: &Policy) -> Result<OwnedFd, Error> {
         }
         ruleset = ruleset.handle_access(AccessNet::from_all(TARGET)).map_err(landlock)?;
         ruleset = ruleset.scope(Scope::from_all(TARGET)).map_err(landlock)?;
+    } else if !crate::keyring::keeps_abstract_bus(policy) {
+        // Abstract sockets (a session bus at an `abstract=` address) have no path to hide; Linux 6.12 scopes them. A tree
+        // that needs the keyring keeps them when the bus is at one: Landlock runs no proxy, so the bus is its only way to
+        // the Secret Service (and one at a path stays in reach here anyway).
+        ruleset = ruleset.scope(Scope::AbstractUnixSocket).map_err(landlock)?;
     }
     let mut created = ruleset.create().map_err(landlock)?;
     for (path, access) in grants(policy) {
@@ -124,6 +132,29 @@ pub(crate) fn ruleset(policy: &Policy) -> Result<OwnedFd, Error> {
         created = created.add_rule(PathBeneath::new(fd, access)).map_err(landlock)?;
     }
     Option::<OwnedFd>::from(created).ok_or_else(|| Error::Unsupported(support(abi).reason()))
+}
+
+/// Whether this kernel keeps a tree from connecting to abstract Unix sockets made outside it (Landlock ABI 6, Linux
+/// 6.12): they live in the network namespace, which a tree with the network on shares, so hiding a folder can't
+/// reach them.
+pub(crate) fn scopes_abstract_sockets() -> bool {
+    abi() >= 6
+}
+
+/// A ruleset that only scopes abstract Unix sockets, for a tree under bubblewrap: no file access is handled, so
+/// `bwrap` still mounts. `None` on a kernel without the scope.
+pub(crate) fn abstract_scope() -> Result<Option<OwnedFd>, Error> {
+    if !scopes_abstract_sockets() {
+        return Ok(None);
+    }
+    let landlock = |e: landlock::RulesetError| Error::Landlock(e.to_string());
+    let created = Ruleset::default()
+        .set_compatibility(CompatLevel::HardRequirement)
+        .scope(Scope::AbstractUnixSocket)
+        .map_err(landlock)?
+        .create()
+        .map_err(landlock)?;
+    Ok(Option::<OwnedFd>::from(created))
 }
 
 /// Restricts the child to `ruleset` right before it runs its program.
@@ -151,13 +182,19 @@ fn grants(policy: &Policy) -> Vec<(PathBuf, BitFlags<AccessFs>)> {
     // hidden path below one (`/dev/shm/x`) stays hidden. A hidden path that doesn't exist yet is kept too: what
     // appears there later must not be readable (its parent folder then gets no access of its own, as for any
     // hidden path).
-    let rules: Vec<(PathBuf, State)> = DEVICES
+    let mut rules: Vec<(PathBuf, State)> = DEVICES
         .iter()
         .map(|d| (PathBuf::from(d), State::Write))
         .chain(policy.readable.iter().map(|p| (p.clone(), State::Read)))
         .chain(policy.writable.iter().map(|p| (p.clone(), State::Write)))
         .chain(policy.hidden.iter().map(|p| (p.clone(), State::Hidden)))
         .collect();
+    // One rule per path, the last: an earlier one on the same path (a folder both readable and writable) would
+    // narrow the rights the folders above it share, leaving a writable folder unable to take new files.
+    let mut seen = std::collections::HashSet::new();
+    rules.reverse();
+    rules.retain(|(path, _)| seen.insert(path.clone()));
+    rules.reverse();
     let mut out = Vec::new();
     walk(Path::new("/"), &rules, &mut out);
     out
@@ -240,5 +277,6 @@ mod tests {
         assert!(reasons.iter().any(|r| r.contains("truncated")));
         let Support::Partial(reasons) = support(6) else { panic!() };
         assert!(!reasons.iter().any(|r| r.contains("truncated")));
+        assert!(reasons.iter().any(|r| r.contains("sockets")), "no Landlock version limits connecting to a socket");
     }
 }

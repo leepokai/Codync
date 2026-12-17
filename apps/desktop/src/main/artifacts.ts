@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, ipcMain, protocol, shell, webFrameMain, type WebContents, type WebFrameMain } from 'electron'
 import { isPreviewURL, previewing, PREVIEW_SCHEME } from './previews'
-import { ARTIFACT_SCHEME, followsUser, isArtifactURL, isArtifactViewer } from '../shared/artifacts'
+import { ARTIFACT_SCHEME, followsUser, isArtifactURL, isArtifactViewer, underViewerHeader } from '../shared/artifacts'
 
 /**
  * Artifacts (a bot's HTML documents, `docs/features/artifacts.md`) shown in the chat window. Each loads from
@@ -21,7 +21,9 @@ export function registerArtifacts() {
   protocol.handle(ARTIFACT_SCHEME, (request) => {
     const html = shown.get(new URL(request.url).hostname)
     if (html === undefined) return new Response('', { status: 404 })
-    return new Response(html as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+    // The viewer's artifact runs under its header; a card shows the page as it is.
+    const page = isArtifactViewer(request.url) ? underViewerHeader(html) : html
+    return new Response(page as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'text/html; charset=utf-8' } })
   })
   ipcMain.handle('artifacts:show', (_e, id: string, html: Uint8Array) => {
     check(id, html)

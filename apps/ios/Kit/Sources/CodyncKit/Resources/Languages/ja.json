@@ -2768,6 +2768,7 @@
   "Refuse the bot's requests to other bots while this many wait to start.": "この数の依頼が開始待ちの間、他のボットへの依頼を断ります。",
   "From thread {name}": "スレッド「{name}」から",
   "Waiting for another thread": "別のスレッドの返答を待っています",
+  "Waiting for another bot": "別の Bot の返答を待っています",
   "Limit messages between threads": "スレッド間のメッセージを制限",
   "One task's thread can't send the bot's other threads more than this many messages.": "1つのタスクのスレッドがボットの他のスレッドに送れるメッセージはこの数までです。",
   "Limit waiting tasks": "待機中のタスクを制限",

@@ -238,6 +238,12 @@ pub enum Reported {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<VoiceNoteFailure>,
     },
+    /// Dictation's open microphone took long to deliver its first sound. `pill_shown`: the recording pill already ran, so
+    /// what was said meanwhile was lost.
+    DictationSoundLate {
+        delay_ms: u64,
+        pill_shown: bool,
+    },
     FilePreviewOpened {
         kind: PreviewKind,
         outcome: PreviewOutcome,
@@ -308,6 +314,11 @@ pub enum Reported {
     /// A computer refused the desktop's encrypted channel (its Codync Cloud computer) for a version.
     ChannelVersionRefused {
         needs: VersionNeeds,
+    },
+    /// A change waited over 5 s for the desktop window to take it in (once per run): the window can't keep up, or hung.
+    /// Bots writing faster than it drew left it answering nothing until 2.64.0.
+    WindowFellBehind {
+        seconds: u32,
     },
     /// The Bots list's Hidden section was unfolded (`open`) or folded, on this device.
     HiddenSectionToggled {
@@ -1136,6 +1147,10 @@ mod tests {
                 Event::VoiceNotePlayed,
             ),
             (
+                json!({"event": "dictation_sound_late", "app": "desktop", "delay_ms": 900, "pill_shown": false}),
+                Event::DictationSoundLate,
+            ),
+            (
                 json!({"event": "file_preview_opened", "app": "desktop", "kind": "pdf", "outcome": "failed", "error": "content"}),
                 Event::FilePreviewOpened,
             ),
@@ -1249,6 +1264,7 @@ mod tests {
                 json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),
                 Event::ChannelVersionRefused,
             ),
+            (json!({"event": "window_fell_behind", "app": "desktop", "seconds": 12}), Event::WindowFellBehind),
             (json!({"event": "hidden_section_toggled", "app": "desktop", "open": true}), Event::HiddenSectionToggled),
             (json!({"event": "bot_unhidden", "app": "tui", "source": "palette"}), Event::BotUnhidden),
             (json!({"event": "skill_chip_removed", "app": "tui", "place": "text"}), Event::SkillChipRemoved),

@@ -287,14 +287,14 @@ impl Actor {
         conn.acp.kill().await;
         self.background_lost();
         if let Some(locks) = conn.locks {
-            crate::sandbox::restore(&self.hub, &self.cfg.id, locks, crate::sandbox::Ran::Thread).await;
+            crate::sandbox::restore(&self.hub, &self.cfg, locks, crate::sandbox::Ran::Thread).await;
         }
     }
 
     /// Puts back the locked paths the agent's sandbox couldn't block (Linux) after a turn.
     pub(super) async fn restore_locked(&self) {
         if let Some(locks) = self.conn.as_ref().and_then(|c| c.locks.clone()) {
-            crate::sandbox::restore(&self.hub, &self.cfg.id, locks, crate::sandbox::Ran::Thread).await;
+            crate::sandbox::restore(&self.hub, &self.cfg, locks, crate::sandbox::Ran::Thread).await;
         }
     }
 

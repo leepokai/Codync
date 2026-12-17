@@ -78,7 +78,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
     }
     let (mut env, grants) = crate::agent::auth::launch_env(&hub.store, &cfg.backend, login)?;
     let ready = match profile.filter(|p| *p != Profile::Off) {
-        Some(profile) => Some(crate::sandbox::ready(hub, profile, cfg, &mut env, None)?),
+        Some(profile) => Some(crate::sandbox::ready(hub, profile, cfg, &mut env, None).await?),
         None => None,
     };
     let policy = ready.as_ref().map(|r| &r.policy);
@@ -112,7 +112,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         Ok(conn) => conn,
         Err(error) => {
             if let Some(ready) = ready {
-                crate::sandbox::restore(hub, &cfg.id, ready.locks, crate::sandbox::Ran::Side).await;
+                crate::sandbox::restore(hub, cfg, ready.locks, crate::sandbox::Ran::Side).await;
             }
             return Err(error);
         }
@@ -201,7 +201,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
     }
     acp.kill().await;
     if let Some(ready) = ready {
-        crate::sandbox::restore(hub, &cfg.id, ready.locks, crate::sandbox::Ran::Side).await;
+        crate::sandbox::restore(hub, cfg, ready.locks, crate::sandbox::Ran::Side).await;
     }
     result
 }

@@ -204,13 +204,41 @@ import Testing
                    notice("Updated routine: A", routine: "a"), run("a", "A"),
                    run("a", "A", after: 4_000_000)])
         == ["—", "Routine · A (2)", "Routine · B", "Routine · A", "Routine could not finish: no", "Routine · A",
-            "Updated routine: A", "Routine · A", "—", "Routine · A"])
+            "Updated routine: A", "—", "Routine · A (2)"], "anything between runs starts a new line, a pause alone doesn't")
     // An older host's failure notice has no retry key.
     var failed = notice("Routine could not finish: old", routine: "a", runId: "r")
     failed.data.style = "error"
     #expect(lines([run("a", "A"), failed]) == ["—", "Routine · A", "Routine could not finish: old"])
-    // An hourly routine's runs start a moment over an hour apart.
-    #expect(lines([run("a", "A"), run("a", "A", after: 3_600_500)]) == ["—", "Routine · A (2)"])
+}
+
+@Test func aTwiceDailyRoutinesRunsAreOneLineUnderTheLatestRunsSeparator() {
+    func checkIn(_ i: Int64, at ms: Int64) -> Entry {
+        var data = EntryData(text: "Routine · Check in")
+        data.routineId = "c"
+        data.runId = "r\(i)"
+        return Entry(id: "c\(i)", seq: i, botId: "b", rev: i, kind: "notice", turn: 1, data: data, createdAt: ms, updatedAt: 0)
+    }
+    func shape(_ items: [ChatItem]) -> [String] {
+        items.compactMap { item -> String? in
+            switch item.kind {
+            case .separator(let date): "\(item.id) @\(Int64(date.timeIntervalSince1970 * 1000))"
+            case .routineRuns(let e, _, let count): "\(item.id) \(e.id) (\(count))"
+            case .entry(let e, _): e.id
+            default: nil
+            }
+        }
+    }
+    let hour: Int64 = 3_600_000
+    // 5 PM and 2 AM, from Dec 10 5 PM to Dec 16 5 PM.
+    let start: Int64 = 1_796_922_000_000
+    let runs = (Int64(0)..<13).map { i in checkIn(i, at: start + (i + 1) / 2 * 9 * hour + i / 2 * 15 * hour) }
+    let latest = runs[12].createdAt
+    #expect(shape(ChatItem.build(runs)) == ["sep-c0 @\(latest)", "c0 c12 (13)"])
+    // A line that starts within the hour of a message gets its own separator once a later run joins it.
+    var said = checkIn(99, at: 0)
+    said.kind = "user"
+    #expect(shape(ChatItem.build([said, checkIn(0, at: 60_000), checkIn(1, at: 9 * hour)]))
+        == ["sep-c99 @0", "c99", "sep-c0 @\(9 * hour)", "c0 c1 (2)"])
 }
 
 /// Show routine runs off hides a run's line and its automatic retry; a failure that waits on the user, "Created

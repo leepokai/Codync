@@ -12,14 +12,22 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
+use tokio::sync::watch;
 
 const URL: &str = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 /// Upstream updates hourly; once a day is plenty for picking agents.
 const REFRESH_EVERY: Duration = Duration::from_hours(24);
 
 static CACHE: Mutex<Option<Value>> = Mutex::new(None);
+
+/// How long a list of agents waits for the first download, well inside a client's 20 s for its `hello`.
+// ponytail: a first download slower than this leaves the agents that need it out of lists already sent, until the
+// client asks again; an event carrying the new list would cover it.
+const FIRST_DOWNLOAD_WAIT: Duration = Duration::from_secs(5);
+/// The first download runs, with no saved copy to answer from meanwhile.
+static FIRST_DOWNLOAD: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::Sender::new(false));
 
 /// How this machine would launch a registry agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,7 +61,35 @@ pub(crate) fn set_cache(registry: Option<Value>) {
     *CACHE.locked() = registry;
 }
 
-pub async fn refresh_loop() {
+/// For a test: what [`refresh_loop`] notes as its first download starts and ends (its caller is Unix only).
+#[cfg(all(test, unix))]
+pub(crate) fn set_first_download(running: bool) {
+    FIRST_DOWNLOAD.send_replace(running);
+}
+
+/// Waits for the first download when one runs, so a new host's first lists hold what the registry adds.
+pub(crate) async fn first_download() {
+    let mut running = FIRST_DOWNLOAD.subscribe();
+    if tokio::time::timeout(FIRST_DOWNLOAD_WAIT, running.wait_for(|running| !running)).await.is_err() {
+        tracing::warn!("the first ACP registry download is slow; listing the agents without it");
+    }
+}
+
+/// Keeps the registry fresh. The first download counts as running from this call on, not from the first poll, until
+/// a saved copy turns out to make waiting for it needless.
+pub fn refresh_loop() -> impl Future<Output = ()> + Send {
+    FIRST_DOWNLOAD.send_replace(true);
+    refresh_forever()
+}
+
+async fn refresh_forever() {
+    match tokio::task::spawn_blocking(agents).await {
+        Ok(saved) if !saved.is_empty() => {
+            FIRST_DOWNLOAD.send_replace(false);
+        }
+        Ok(_) => {}
+        Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't read the saved ACP registry"),
+    }
     loop {
         match fetch().await {
             Ok(v) => {
@@ -66,6 +102,7 @@ pub async fn refresh_loop() {
                 tracing::info!(error = format!("{error:#}"), "ACP registry refresh failed; using the cached copy");
             }
         }
+        FIRST_DOWNLOAD.send_replace(false);
         tokio::time::sleep(REFRESH_EVERY).await;
     }
 }
@@ -193,6 +230,15 @@ impl Candidate {
             Self::Build(agent) => command(&agent, progress).await,
         }
     }
+
+    /// Starting it downloads nothing first. A build that can't be told ([`downloaded`]: every uvx one) counts as not
+    /// here; one this computer can't run at all downloads nothing, and [`resolve`](Self::resolve) says what it needs.
+    pub async fn on_computer(&self) -> bool {
+        match self {
+            Self::Ready(_) => true,
+            Self::Build(agent) => launch_kind(agent).is_none() || downloaded(agent).await == Some(true),
+        }
+    }
 }
 
 /// Downloads the agent first if needed.
@@ -302,7 +348,8 @@ async fn npm_cache() -> Result<&'static Path> {
 /// cache. `None`: it isn't known (a uvx build, whose cache isn't read, or no npm to ask where its cache is).
 pub(crate) async fn downloaded(agent: &Value) -> Option<bool> {
     match launch_kind(agent)? {
-        Launch::Download => Some(binary_dir(agent).is_ok_and(|dir| dir.is_dir())),
+        // Its installer's own completion mark: a download cut short leaves the folder without it.
+        Launch::Download => Some(binary_dir(agent).is_ok_and(|dir| dir.join(".installed").is_file())),
         Launch::Npx => {
             let package = agent["distribution"]["npx"]["package"].as_str()?;
             let cache = npm_cache().await.ok()?;
@@ -519,6 +566,21 @@ mod tests {
         STARTED_FROM.locked().remove(&started);
         let _ = std::fs::remove_dir_all(&root);
         assert!(kept, "the running agent's next session needs the claude beside it");
+    }
+
+    /// A download cut short (the host stopped while it unpacked) leaves the build's folder without `.installed`: it
+    /// isn't downloaded, so reading the agent's models doesn't start it, nor its download again.
+    #[tokio::test]
+    async fn a_download_cut_short_is_not_downloaded() {
+        let id = format!("test-{}", uuid::Uuid::new_v4());
+        let agent = json!({"id": id, "version": "1.0.0", "distribution": {"binary": {platform().unwrap(): {"archive": "x", "cmd": "./x"}}}});
+        let dir = crate::setup::get().data_dir.join("agents").join(&id).join("1.0.0");
+        std::fs::create_dir_all(&dir).unwrap();
+        let cut_short = downloaded(&agent).await;
+        std::fs::write(dir.join(".installed"), "").unwrap();
+        let finished = downloaded(&agent).await;
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+        assert_eq!((cut_short, finished), (Some(false), Some(true)));
     }
 
     #[cfg(unix)]

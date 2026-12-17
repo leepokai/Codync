@@ -28,11 +28,11 @@ jobs:
       proven: ${{ steps.run.outputs.proven }}
     steps:
       # The merge commit, whose HEAD^1 is the base; the history too, which some tool tests read.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - name: The base's copy of the script
@@ -65,12 +65,12 @@ jobs:
           WORKERS: ${{ steps.plan.outputs.workers }}
         run: for dir in $WORKERS; do (cd "$dir" && npm ci); done
       - if: steps.plan.outputs.android == 'true'
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
       - if: steps.plan.outputs.android == 'true'
-        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: platform-tools
       - if: steps.plan.outputs.android == 'true'

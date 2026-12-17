@@ -1,7 +1,7 @@
 package com.codync.android
 
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.codync.android.core.CloudClient
 import com.codync.android.core.CloudError
 import com.codync.android.core.DeviceIdentity

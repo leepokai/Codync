@@ -250,6 +250,11 @@ impl Work {
         self.chain.locked().insert(bot.to_owned(), hops);
     }
 
+    /// `thread` is `hops` into its chain, or further when it already was.
+    fn carry(&self, thread: &str, hops: u8) {
+        self.chain.locked().entry(thread.to_owned()).and_modify(|at| *at = (*at).max(hops)).or_insert(hops);
+    }
+
     /// `bot`'s report turn in a group ended (`chat::group::speak`): a task it adds from now on starts a chain.
     pub fn answered(&self, bot: &str) {
         self.chain.locked().remove(bot);
@@ -287,12 +292,11 @@ pub fn reporting_to(store: &Store, bot: &str, group: &str) -> bool {
 
 /// `bot`'s thread bots, without its group chats (`chat::group::chats`), which aren't the box's.
 pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
-    let rows = store.thread_bots().unwrap_or_else(|error| {
+    let rows = store.thread_bots_of(bot).unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't list threads");
         Vec::new()
     });
-    let mut threads: Vec<BotConfig> =
-        rows.into_iter().map(|r| r.config).filter(|c| c.in_box() && c.thread_of.as_deref() == Some(bot)).collect();
+    let mut threads: Vec<BotConfig> = rows.into_iter().map(|r| r.config).filter(BotConfig::in_box).collect();
     threads.sort_by_key(|c| c.created_at);
     threads
 }
@@ -496,6 +500,19 @@ pub fn mark(store: &Store, cfg: &BotConfig) -> Option<TaskMark> {
 pub fn began(hub: &Hub, cfg: &BotConfig) {
     if cfg.is_thread() && task_of(&hub.store, cfg).is_some_and(|task| !task.began) {
         update(hub, cfg, "its start", |task| task.began = true);
+    }
+}
+
+/// A turn of thread `cfg` starts on `messages`: one the user or an app wrote starts a new chain. Any other goes on in
+/// the one it is in (`thread_reply::answer`), at least as far as its task was when it was added.
+pub fn thread_turn_starts(hub: &Hub, cfg: &BotConfig, messages: &[String]) {
+    if !cfg.is_thread() {
+        return;
+    }
+    if messages.iter().filter_map(|id| hub.store.entry(id)).any(|e| e.data["from"] != "host") {
+        hub.work.answered(&cfg.id);
+    } else if let Some(task) = task_of(&hub.store, cfg) {
+        hub.work.carry(&cfg.id, task.hops);
     }
 }
 

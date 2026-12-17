@@ -165,6 +165,8 @@ data class AppState(
     internal val threadEdits: Map<String, ThreadEditHold> = emptyMap(),
     // Thread removals outlive the transcript while there are sends to settle.
     internal val threadSendRemovals: Map<String, Map<String, Long>> = emptyMap(),
+    // Exact history can disprove a queued copy without confirming or rejecting a send.
+    internal val threadQueueAbsences: Map<String, Map<String, Long>> = emptyMap(),
     /** The user's messages to a thread awaiting delivery, by task id. Recalled edits also have a durable draft copy. */
     val threadSends: Map<String, List<PendingSend>> = emptyMap(),
     /** The computer's ended threads past the day its bots' `work` keeps, as far as the Threads list has read them; null until it does. */

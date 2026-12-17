@@ -75,14 +75,14 @@ impl App {
     pub(super) fn steer_next(&mut self) {
         let Some(bot) = self.selected.clone() else { return };
         let next = self.queued(&bot).first().map(|e| e.id.clone());
-        self.on_queued(Queued::SendNow, json!({"botId": bot}), next);
+        self.on_queued(Queued::SendNow, json!({"botId": bot}), next.as_deref());
     }
 
     /// `D`: the last queued message never goes out.
     pub(super) fn unqueue_last(&mut self) {
         let Some(bot) = self.selected.clone() else { return };
         let last = self.queued(&bot).last().map(|e| e.id.clone());
-        self.on_queued(Queued::Remove, json!({"botId": bot}), last);
+        self.on_queued(Queued::Remove, json!({"botId": bot}), last.as_deref());
     }
 
     /// Whether the host brings a queued message back to the box.
@@ -295,22 +295,24 @@ impl App {
     }
 
     /// `act` on the queued message `id` of the chat or thread `to` names (`botId`, and a `taskId` for a thread).
-    pub(in crate::tui) fn on_queued(&mut self, act: Queued, mut to: Value, id: Option<String>) {
+    pub(in crate::tui) fn on_queued(&mut self, act: Queued, mut to: Value, id: Option<&str>) -> bool {
         let Some(id) = id else {
             self.flash("No message waiting");
-            return;
+            return false;
         };
-        if self
+        if !self
             .host_supports(STEER_SINCE, "Update Codync on {host}: sending now and taking back need {version} or newer.")
         {
-            to["entryId"] = id.into();
-            let (method, done) = match act {
-                Queued::SendNow => ("steer", "Sending now…"),
-                Queued::Remove => ("unqueue", "Removed"),
-            };
-            self.call(method, to, After::Queued(self.mirror_epoch));
-            self.flash(done);
+            return false;
         }
+        to["entryId"] = id.into();
+        let (method, done) = match act {
+            Queued::SendNow => ("steer", "Sending now…"),
+            Queued::Remove => ("unqueue", "Removed"),
+        };
+        self.call(method, to, After::Queued(self.mirror_epoch));
+        self.flash(done);
+        true
     }
 }
 

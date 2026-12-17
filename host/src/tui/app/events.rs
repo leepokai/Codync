@@ -238,6 +238,7 @@ impl App {
                 }
                 self.resume_parked_thread_drafts();
                 self.resume_thread_recalls();
+                self.check_thread_removals();
                 if !self.host_version.is_empty() {
                     self.reload_thread_details();
                 }
@@ -315,6 +316,7 @@ impl App {
                 }
                 if self.stream_host.as_deref() != host || self.stream_computer.as_deref() != computer {
                     self.discard_pending_thread_recalls();
+                    self.thread_entries.discard_removals();
                     self.thread_recalls.clear();
                     self.discard_artifact_exports();
                     self.forget_offline_artifact_exports();
@@ -393,6 +395,7 @@ impl App {
         if kind == Some("hello") || catch_up_left == Some(1) {
             self.resume_parked_thread_drafts();
             self.resume_thread_recalls();
+            self.check_thread_removals();
         }
     }
 
@@ -1078,7 +1081,9 @@ impl App {
             return;
         }
         if let After::History(id, request) = after {
-            self.finish_history(&id, request, r);
+            if !self.thread_removal_checked(&id, request, &r) {
+                self.finish_history(&id, request, r);
+            }
             return;
         }
         if let After::Saved(save) = after {
@@ -5633,6 +5638,121 @@ mod tests {
             assert_eq!(sheet.draft.text, if shown { "confirmed text" } else { "" });
             assert_eq!(sheet.uploaded, if shown { vec![upload] } else { vec![] });
             assert_eq!(app.thread_recalls.len(), usize::from(moved));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_thread_remove_repairs_only_its_exact_queued_row_after_reconnect() {
+        use axum::{Json, Router, routing::post};
+        use crossterm::event::KeyCode;
+
+        async fn receive<T>(replies: &mut UnboundedReceiver<T>) -> T {
+            tokio::time::timeout(Duration::from_secs(5), replies.recv()).await.unwrap().unwrap()
+        }
+
+        async fn read_thread_page(app: &mut App, messages: &mut UnboundedReceiver<Msg>) {
+            loop {
+                let message = receive(messages).await;
+                let page =
+                    matches!(message, Msg::Reply(After::Sheet(crate::tui::manage::Reply::ThreadEntries { .. }), _));
+                app.on_msg(message);
+                if page {
+                    return;
+                }
+            }
+        }
+
+        let row = |id, seq, rev, status| {
+            json!({"id": id, "botId": "thread-1", "seq": seq, "rev": rev, "kind": "user",
+                "data": {"text": id, "status": status}})
+        };
+        let event =
+            |entry: &Value| json!({"type": "threadEntry", "thread": "thread-1", "rev": entry["rev"], "entry": entry});
+        let hello = |rev, count| json!({"type": "hello", "hostId": "host", "computerId": "computer", "rev": rev, "catchUp": count});
+        let target = row("remove", 2, 10, "queued");
+        let point = json!({"botId": "thread-1", "entryId": "remove", "beforeSeq": 3, "limit": 1});
+        for sent in [false, true] {
+            let (asked, mut removals) = unbounded_channel();
+            let (opened, mut pages) = unbounded_channel();
+            let routes = Router::new()
+                .route(
+                    "/api/threadEntries",
+                    post(move || {
+                        let (send, receive) = oneshot::channel::<Value>();
+                        opened.send(send).unwrap();
+                        async move { Json(receive.await.unwrap_or_default()) }
+                    }),
+                )
+                .route(
+                    "/api/unqueue",
+                    post(move |Json(body): Json<Value>| {
+                        let (send, receive) = oneshot::channel::<Value>();
+                        asked.send((body, send)).unwrap();
+                        async move { Json(receive.await.unwrap_or_default()) }
+                    }),
+                );
+            let (client, mut requests, mut history) = stream_with_routes("2.64.3", routes).await;
+            let (tx, mut messages) = unbounded_channel();
+            let mut app = App::new(client.clone(), tx.clone(), String::new());
+            client.spawn_stream(tx);
+            let original = expect_stream(&mut requests, 0).await;
+            original.send(hello(8, 1)).unwrap();
+            original
+                .send(json!({"type": "bot", "rev": 8, "bot": {"id": "a", "rev": 8, "work": [
+                    {"id": "1", "title": "Task", "status": "working", "thread": "thread-1", "talk": true}
+                ]}}))
+                .unwrap();
+            original.send(event(&row("other", 1, 9, "queued"))).unwrap();
+            original.send(event(&target)).unwrap();
+            read_events(&mut app, &mut messages, 4).await;
+            read_notification_support(&mut app, &mut messages).await;
+            app.open_thread("a", &app.bots["a"].work[0].clone());
+            receive(&mut pages).await.send(json!({"entries": [row("other", 1, 9, "queued"), target]})).unwrap();
+            read_thread_page(&mut app, &mut messages).await;
+            app.on_key(KeyCode::Char('D').into());
+            let (body, _unanswered) = receive(&mut removals).await;
+            assert_eq!(
+                (body["botId"].as_str(), body["taskId"].as_str(), body["entryId"].as_str()),
+                (Some("a"), Some("1"), Some("remove"))
+            );
+
+            drop(original);
+            let resumed = expect_stream(&mut requests, 10).await;
+            let epoch = app.mirror_epoch();
+            resumed.send(hello(12, 0)).unwrap();
+            read_events(&mut app, &mut messages, 1).await;
+            read_notification_support(&mut app, &mut messages).await;
+            receive(&mut pages).await.send(json!({"entries": [row("other", 1, 9, "queued")]})).unwrap();
+            read_thread_page(&mut app, &mut messages).await;
+            assert_eq!(app.thread_entries.queued("thread-1").len(), 2, "a partial transcript proves no removals");
+            let (query, abandoned) = receive(&mut history).await;
+            assert_eq!(query, point);
+
+            drop(resumed);
+            let current = expect_stream(&mut requests, 12).await;
+            abandoned.send((StatusCode::OK, json!({"entries": []}))).unwrap();
+            read_history_reply(&mut app, &mut messages).await;
+            assert_eq!(app.thread_entries.queued("thread-1").len(), 2, "an abandoned read cannot remove the row");
+            current.send(hello(12, 0)).unwrap();
+            read_events(&mut app, &mut messages, 1).await;
+            read_notification_support(&mut app, &mut messages).await;
+            assert_eq!(app.mirror_epoch(), epoch, "a normal reconnect retains the mirror");
+            let (query, reply) = receive(&mut history).await;
+            assert_eq!(query, point);
+            let stale_page = receive(&mut pages).await;
+            if sent {
+                current.send(event(&row("remove", 2, 13, "sent"))).unwrap();
+                read_events(&mut app, &mut messages, 1).await;
+            }
+            let entries = if sent { vec![target.clone()] } else { Vec::new() };
+            reply.send((StatusCode::OK, json!({"entries": entries}))).unwrap();
+            read_history_reply(&mut app, &mut messages).await;
+            stale_page.send(json!({"entries": [row("remove", 2, 11, "queued")]})).unwrap();
+            read_thread_page(&mut app, &mut messages).await;
+            let waiting = app.thread_entries.queued("thread-1");
+            assert_eq!(waiting.iter().map(|entry| entry.id.as_str()).collect::<Vec<_>>(), ["other"]);
+            assert_eq!(app.thread_entries.of("thread-1").any(|entry| entry.id == "remove"), sent);
+            assert!(removals.try_recv().is_err(), "reconnect must not replay the user's removal");
         }
     }
 

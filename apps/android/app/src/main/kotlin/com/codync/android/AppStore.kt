@@ -85,6 +85,8 @@ class AppStore internal constructor(
     internal val residents = ResidentBots()
     /** The thread chats composed, and which of them are on screen: a thread is read only while on screen. */
     internal val threadViews = ThreadViews()
+    // Remove requests whose retained queue rows may still need confirmation on a later stream.
+    internal val threadUnqueues = mutableMapOf<String, ThreadUnqueue>()
     /** Threads seen here that the mirror may still show a white or red dot for: the state leaves the dot out until the
      *  thread's bot changes again (`withSeenThreads`). */
     internal val seenThreads: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -165,6 +167,7 @@ class AppStore internal constructor(
         // A cancelled section move never heard back: it would lie over the next mirror for good.
         pendingSectionMoves.clear(); mirrorBots = emptyList(); seenThreads.clear()
         pendingRemovals.clear()
+        threadUnqueues.clear()
         pluginsRefreshAgain = false
         rewoundFor = null
         draftWriter = null; draftBook = null; savedDrafts = emptyMap()

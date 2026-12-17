@@ -26,6 +26,20 @@ struct ThreadDraftStamp: Equatable {
     let epoch: Int
 }
 
+struct ThreadQueueRemoval {
+    let thread: WorkThread
+    let entry: Entry
+    let computer: ComputerID
+    let host: String
+    let sentOn: ThreadDraftStamp
+    var checkedOn: ThreadDraftStamp?
+
+    func matches(_ row: Entry) -> Bool {
+        row.id == entry.id && row.botId == thread.threadId && row.seq == entry.seq
+            && row.kind == "user" && !row.isToldToThread && row.rev >= entry.rev
+    }
+}
+
 private enum ThreadDelivery {
     case new, retry, checkRemoval
 }
@@ -36,7 +50,9 @@ extension BotStore {
     func putThreadEntry(_ entry: Entry, thread: String) -> Bool {
         var rows = threadEntries[thread] ?? []
         if let index = rows.firstIndex(where: { $0.id == entry.id }) {
-            guard entry.rev >= rows[index].rev else { return false }
+            let previous = rows[index]
+            guard entry.rev >= previous.rev,
+                  entry.rev != previous.rev || previous.data.removed != true || entry.data.removed == true else { return false }
             rows[index] = entry
         } else {
             rows.append(entry)
@@ -58,6 +74,11 @@ extension BotStore {
 
     func receiveLiveThreadEntry(_ entry: Entry, thread: String) {
         guard entry.botId == thread, !threadEntryWasRemoved(entry) else { return }
+        defer {
+            if let removal = pendingThreadRemovals[entry.id], queuedRow(for: removal) == nil {
+                pendingThreadRemovals[entry.id] = nil
+            }
+        }
         if entry.data.removed == true {
             recordThreadSendRemoval(entry)
             return
@@ -148,6 +169,74 @@ extension BotStore {
         return threadEntries[entry.botId]?.contains {
             $0.id == entry.id && $0.botId == entry.botId && $0.data.removed == true && $0.rev > entry.rev
         } == true
+    }
+
+    func removeQueuedThreadEntry(_ entry: Entry, in thread: WorkThread, host: String, epoch: Int) async throws {
+        let computerId = computer.id
+        let link = try await readyForThreadWrite()
+        let removal = ThreadQueueRemoval(thread: thread, entry: entry, computer: computerId, host: host, sentOn: link.draftStamp)
+        guard link.epoch == epoch, acceptedDraftStamp == link.draftStamp, matchesRemovalScope(removal) else {
+            throw HostError.unreachable
+        }
+        guard queuedRow(for: removal) != nil else { return }
+        do {
+            try await link.client.unqueue(botId: thread.botId, entryId: entry.id, taskId: thread.taskId)
+        } catch let error as HostError where error.isTransient {
+            rememberThreadQueueRemoval(removal)
+            throw error
+        }
+        rememberThreadQueueRemoval(removal)
+    }
+
+    private func rememberThreadQueueRemoval(_ removal: ThreadQueueRemoval) {
+        guard matchesRemovalScope(removal), queuedRow(for: removal) != nil else { return }
+        pendingThreadRemovals[removal.entry.id] = removal
+        reconcileThreadQueueRemovals()
+    }
+
+    func reconcileThreadQueueRemovals() {
+        guard !pendingThreadRemovals.isEmpty, !unreadable, let stamp = acceptedDraftStamp, let client = live else { return }
+        let link = ThreadWriteLink(client: client, stream: stamp.stream, epoch: stamp.epoch, generation: historyLinkGeneration)
+        for (id, removal) in pendingThreadRemovals {
+            guard matchesRemovalScope(removal), let queued = queuedRow(for: removal) else {
+                pendingThreadRemovals[id] = nil
+                continue
+            }
+            guard stamp != removal.sentOn, stamp != removal.checkedOn else { continue }
+            pendingThreadRemovals[id]?.checkedOn = stamp
+            Task { await reconcileThreadQueueRemoval(removal, queued: queued, on: link) }
+        }
+    }
+
+    private func reconcileThreadQueueRemoval(_ removal: ThreadQueueRemoval, queued: Entry, on link: ThreadWriteLink) async {
+        let id = queued.id
+        let thread = removal.thread.threadId
+        // The bounded transcript may omit a queued row. Only the exact history lookup proves absence.
+        guard let rows = try? await link.client.history(botId: thread, entryId: id, threadWriteLink: link.generation),
+              (try? await link.client.threadWriteGeneration() == link.generation) == true,
+              !unreadable, acceptedDraftStamp == link.draftStamp, pendingThreadRemovals[id]?.checkedOn == link.draftStamp else { return }
+        pendingThreadRemovals[id] = nil
+        guard matchesRemovalScope(removal), queuedRow(for: removal) == queued else { return }
+        if rows.isEmpty {
+            // No removal revision was returned: hide the stale row without settling an outstanding send.
+            var removed = queued
+            removed.data.removed = true
+            putThreadEntry(removed, thread: thread)
+        } else if rows.count == 1, let row = rows.first, removal.matches(row), row.rev >= queued.rev {
+            putThreadEntry(row, thread: thread)
+            threadHistoryRevision = max(threadHistoryRevision, row.rev)
+        }
+    }
+
+    private func matchesRemovalScope(_ removal: ThreadQueueRemoval) -> Bool {
+        !retired && computer.id == removal.computer && hostId == removal.host && threadHistoryEpoch == removal.sentOn.epoch
+            && currentDraftTask(removal.thread)?.thread == removal.thread.threadId
+    }
+
+    private func queuedRow(for removal: ThreadQueueRemoval) -> Entry? {
+        guard let row = threadEntries[removal.thread.threadId]?.first(where: { $0.id == removal.entry.id }),
+              row.rev >= removal.entry.rev else { return removal.entry }
+        return removal.matches(row) && row.isQueued && row.data.removed != true ? row : nil
     }
 
     /// A message for a task's thread, with its files as in the chat: in its transcript at once, then as the computer

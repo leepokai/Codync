@@ -353,6 +353,7 @@ extension BotStore {
 
     private func resetThreadHistory() {
         if threadSendEvidence.values.contains(.history) { captureAnalytics(.threadSendHistoryObservationReset) }
+        pendingThreadRemovals.removeAll()
         threadSendEvidence.removeAll()
         threadSendRemovals.removeAll()
         checkedDraftRecalls.removeAll()
@@ -399,6 +400,7 @@ extension BotStore {
         historyStream = eventStream
         releaseReplacedThreadComposers()
         settleRecalledThreadReceipts()
+        reconcileThreadQueueRemovals()
         // `rosterIsCurrent` turned true even if no bot changed.
         onRosterChanged?()
     }

@@ -429,13 +429,11 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
     };
     let res = host_call(port, token, method, &body, timeout).await;
     let unanswered = |why: &dyn std::fmt::Display| {
-        unanswered::report(port, token, server);
-        unanswered::text(
-            server,
-            params["name"].as_str().unwrap_or_default(),
-            body["botId"].as_str().unwrap_or_default(),
-            &why.to_string(),
-        )
+        let name = params["name"].as_str().unwrap_or_default();
+        if !unanswered::reads(name) {
+            unanswered::report(port, token, server);
+        }
+        unanswered::text(server, name, body["botId"].as_str().unwrap_or_default(), &why.to_string())
     };
     let error = match res {
         Ok(r) => {

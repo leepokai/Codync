@@ -9,10 +9,32 @@ use std::time::Duration;
 /// What the agent reads for a call to `server`'s tool `name`, from `bot` (empty for a session that isn't a bot), whose
 /// answer never came (`why`).
 pub(super) fn text(server: Server, name: &str, bot: &str, why: &str) -> String {
+    if reads(name) {
+        return format!("The Codync host didn't answer ({why}). This call only reads: call it again.");
+    }
     format!(
         "The Codync host got this call but didn't answer ({why}), so it may have been done. {}",
         check(server, name, bot)
     )
+}
+
+/// Whether tool `name` only reads, so a call left unanswered changed nothing.
+pub(super) fn reads(name: &str) -> bool {
+    ["list_", "read_memory", "search_", "get_", "thread_list", "thread_read", "thread_wait"]
+        .iter()
+        .any(|start| name.starts_with(start))
+        || matches!(
+            name,
+            "work_status"
+                | "recall_task"
+                | "worker_capabilities"
+                | "routine_list"
+                | "workflow_list"
+                | "dev_server_logs"
+                | "whoami"
+                | "read_progress"
+                | "screenshot"
+        )
 }
 
 /// How to tell whether a call to `name` was done, before making it again.
@@ -25,8 +47,8 @@ fn check(server: Server, name: &str, bot: &str) -> &'static str {
         (Server::Chat, "send_message" | "send_file") => {
             "Look for it with search_history before sending it again; without that tool, don't send it again."
         }
-        (Server::Chat, "react") => "Calling it again is safe: a second reaction so soon is refused.",
-        (Server::Chat, "request_decision") => "Asking again is safe: the new card replaces one that may be up.",
+        (Server::Chat, "react") => "If it went through, the user sees it already: don't react again.",
+        (Server::Chat, "request_decision") => "Asking again is safe: while its card is up, a second one is refused.",
         (Server::Chat, "publish_artifact") => "list_artifacts shows whether it was published.",
         (Server::Chat, "start_dev_server" | "stop_dev_server") => "list_dev_servers shows whether it was done.",
         // Words to a thread, a chat or another bot.
@@ -61,4 +83,28 @@ pub(super) fn report(port: u16, token: &str, server: Server) {
             tracing::debug!(error = format!("{e:#}"), "an unanswered tool call wasn't counted");
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_that_only_reads_is_simply_made_again() {
+        let answer = text(Server::Team, "list_bots", "b1", "timed out");
+        assert!(answer.contains("call it again") && !answer.contains("may have been done"), "{answer}");
+        assert!(text(Server::Team, "message_bot", "b1", "timed out").contains("may have been done"));
+    }
+
+    #[test]
+    fn a_message_in_a_group_chat_is_never_sent_again() {
+        let group = format!("{}x", crate::store::GROUP_CHAT_PREFIX);
+        assert!(text(Server::Chat, "send_message", &group, "timed out").contains("don't send it again"));
+    }
+
+    #[test]
+    fn the_host_counts_it_from_the_track_body() {
+        let body = Track::body(App::Mcp, Reported::ToolCallUnanswered { server: Server::Chat });
+        assert_eq!(body, serde_json::json!({"app": "mcp", "event": "tool_call_unanswered", "server": "chat"}));
+    }
 }

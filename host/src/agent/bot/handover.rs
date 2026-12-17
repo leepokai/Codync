@@ -45,17 +45,32 @@ pub enum Handed {
     Answer,
 }
 
-/// The caller's end: dropped (its request gone) before the actor claimed the command, it takes it back.
-struct Waiting(Arc<AtomicBool>);
+/// The caller's end: past its time, or dropped before the actor claimed the command (the request went away: the
+/// agent cancelled it, or its MCP server gave up), it takes it back.
+struct Waiting<'a> {
+    settled: Arc<AtomicBool>,
+    hub: &'a Hub,
+    handed: Handed,
+}
 
-impl Waiting {
-    /// Whether the command was still unclaimed, and is now taken back.
+impl Waiting<'_> {
+    /// Whether the command was still unclaimed, and is now taken back (`bot_send_withdrawn`).
     fn take_back(&self) -> bool {
-        !self.0.swap(true, Ordering::AcqRel)
+        let taken_back = !self.settled.swap(true, Ordering::AcqRel);
+        if taken_back {
+            let properties = serde_json::Map::from_iter([("tool".into(), serde_json::json!(self.handed))]);
+            analytics::capture(self.hub, Event::BotSendWithdrawn, properties);
+        }
+        taken_back
+    }
+
+    /// An answer came: there is nothing left to take back.
+    fn answered(&self) {
+        self.settled.store(true, Ordering::Release);
     }
 }
 
-impl Drop for Waiting {
+impl Drop for Waiting<'_> {
     fn drop(&mut self) {
         self.take_back();
     }
@@ -72,18 +87,15 @@ pub async fn hand_over<T>(
     cmd: impl FnOnce(Handover<T>) -> Cmd,
 ) -> Result<T> {
     let settled = Arc::new(AtomicBool::new(false));
-    let waiting = Waiting(settled.clone());
     let (reply, mut answer) = oneshot::channel();
-    hub.send_cmd(bot, cmd(Handover { reply, settled }))?;
+    hub.send_cmd(bot, cmd(Handover { reply, settled: settled.clone() }))?;
+    let waiting = Waiting { settled, hub, handed };
     let answered = match tokio::time::timeout(within, &mut answer).await {
         Ok(answered) => answered,
-        Err(_) if waiting.take_back() => {
-            let properties = serde_json::Map::from_iter([("tool".into(), serde_json::json!(handed))]);
-            analytics::capture(hub, Event::BotSendWithdrawn, properties);
-            return Err(Refused::error("busy", taken_back(within)));
-        }
+        Err(_) if waiting.take_back() => return Err(Refused::error("busy", taken_back(within))),
         Err(_) => answer.await,
     };
+    waiting.answered();
     answered.map_err(|_| anyhow!("the bot stopped before it took this: nothing was done"))?
 }
 

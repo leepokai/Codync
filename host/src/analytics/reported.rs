@@ -1256,7 +1256,6 @@ mod tests {
                 Event::NetworkSetup,
             ),
             (json!({"event": "panel_split", "app": "desktop", "on": true}), Event::PanelSplit),
-            (json!({"event": "tool_call_unanswered", "app": "mcp", "server": "chat"}), Event::ToolCallUnanswered),
             (json!({"event": "panel_maximized", "app": "desktop", "on": false}), Event::PanelMaximized),
             (json!({"event": "preview_opened", "app": "desktop", "from": "dev_server"}), Event::PreviewOpened),
             (

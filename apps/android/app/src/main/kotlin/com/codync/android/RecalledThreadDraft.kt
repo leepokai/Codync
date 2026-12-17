@@ -9,6 +9,7 @@ import com.codync.android.core.ReplyQuote
 import com.codync.android.core.SendStatus
 import com.codync.android.core.ThreadSendOutcome
 import com.codync.android.core.WorkTask
+import com.codync.android.core.isToldToThread
 import com.codync.android.core.threadDraftKey
 import java.io.IOException
 import java.util.UUID
@@ -86,11 +87,11 @@ internal fun AppStore.sendRecalledThreadDraft(
     if (draft.text != text || draft.threadRecalls.isEmpty()) return@action
     withThreadDraftCheck(botId, taskId, threadId, key, draft.threadRecalls, acceptedLink,
         stillCurrent = { it.drafts[key] == draft }) { check ->
-        val repaired = draft.threadRepairFileCount
-        if (repaired != null && (draft.files.size < repaired || draft.readableThreadEditFiles(local.directory) != draft.files)) {
+        val repaired = draft.repairedThreadEdit
+        if (repaired && draft.readableThreadEditFiles(local.directory) != draft.files) {
             throw ThreadDraftBlocked(THREAD_DRAFT_MISSING_FILES)
         }
-        if (repaired != null) check.readClearPriorReceipts(draft)
+        if (repaired) check.readClearPriorReceipts(draft)
         val recalls = draft.threadRecalls.map { check.confirm(it) }
         if (recalls != draft.threadRecalls) {
             updateDraft(draft.copy(threadRecalls = recalls))
@@ -109,7 +110,7 @@ internal fun AppStore.sendRecalledThreadDraft(
         val outcome = try {
             writeCheckedThreadDraft(send, taskId, check, prepareSend = {
                 check.requireCurrent()
-                if (repaired != null) receipts = check.readClearPriorReceipts(draft)
+                if (repaired) receipts = check.readClearPriorReceipts(draft)
                 check(state.value.threadAttempt(send.nonce) == null)
                 updateDraft(attempt)
                 requireSavedDraft(attempt)
@@ -146,8 +147,7 @@ internal fun AppStore.retryRecalledThreadDraft(
         withThreadDraftCheck(send.botId, taskId, thread, key, saved.threadRecalls, acceptedLink, ::held) { check ->
             if (check.recoverIncompleteEdit(taskId, send, saved)) return@withThreadDraftCheck
             check.requireCurrent()
-            val repaired = saved.threadRepairFileCount
-            if (repaired != null && saved.files.size < repaired) throw ThreadDraftBlocked(THREAD_DRAFT_MISSING_FILES)
+            val repaired = saved.repairedThreadEdit
             if (saved.priorThreadSends.isNotEmpty() && check.readCheckedRetryReceipts(saved) == null) return@withThreadDraftCheck
             val recalls = saved.threadRecalls.map { check.confirm(it) }
             if (recalls != saved.threadRecalls) {
@@ -171,7 +171,7 @@ internal fun AppStore.retryRecalledThreadDraft(
                         removal = current.threadSendEvidence[send.nonce] as? ThreadSendEvidence.Removed
                         previous = requireNotNull(current.threadAttempt(send.nonce))
                         failed = checked.rows.firstOrNull { current.canRetryFailedEdit(previous, it, checked.rows) }
-                        if (repaired != null) {
+                        if (repaired) {
                             check.requireClearRetryReceipt(previous, removal, failed, checked, current)
                         }
                         current.retryingThreadSend(taskId, send.nonce)
@@ -181,7 +181,7 @@ internal fun AppStore.retryRecalledThreadDraft(
                     persistDrafts()
                     requireSavedDraft(requireNotNull(prepared.threadAttempt(attempt.nonce)))
                 }) {
-                    if (repaired != null) {
+                    if (repaired) {
                         val checked = requireNotNull(receipts)
                         check.requireClearPriorReceipts(previous, checked)
                         if (attempt.nonce == fresh) check.requireClearRetryReceipt(previous, removal, failed, checked)
@@ -339,7 +339,7 @@ private class ThreadDraftCheck(private val store: AppStore, private val target: 
     }
 
     suspend fun readCheckedRetryReceipts(attempt: ComposerDraft): ThreadRepairReceipts? {
-        if (attempt.threadRepairFileCount == null) return readRetryReceipts(attempt)?.let { ThreadRepairReceipts(it) }
+        if (!attempt.repairedThreadEdit) return readRetryReceipts(attempt)?.let { ThreadRepairReceipts(it) }
         val receipts = readRepairReceipts(attempt.retryIdentities())
         if (!acceptRetryReceipts(attempt.nonce, receipts.rows)) return null
         requireClearPriorReceipts(attempt, receipts)
@@ -380,7 +380,8 @@ private class ThreadDraftCheck(private val store: AppStore, private val target: 
         val limit = 500
         require(page.size <= limit)
         val rows = page.filterTo(mutableListOf(), ::relevant)
-        while (page.size == limit) {
+        val unresolvedNonces = identities.filterValues { it == null }.keys
+        while (page.size == limit && unresolvedNonces.any { nonce -> rows.none { it.clientNonce == nonce } }) {
             val before = page.minOf { it.seq }
             page = read("history", buildJsonObject { put("botId", target.threadId); put("beforeSeq", before); put("limit", limit) })
             require(page.size <= limit && page.all { it.seq < before })

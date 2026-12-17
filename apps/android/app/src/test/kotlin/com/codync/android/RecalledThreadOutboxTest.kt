@@ -163,7 +163,7 @@ class RecalledThreadOutboxTest {
         assertEquals(draft.threadRecalls, restored.threadRecalls)
         assertTrue(restored.nonce != draft.nonce)
         assertEquals(mapOf(prior to earlier.id, saved.nonce to failed.id), restored.priorThreadSends)
-        assertEquals(saved.files.size, restored.threadRepairFileCount)
+        assertTrue(restored.repairedThreadEdit)
         assertNull(restored.threadEditFailure)
     }
 

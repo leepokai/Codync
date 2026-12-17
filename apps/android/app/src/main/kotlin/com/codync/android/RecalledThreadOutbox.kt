@@ -70,7 +70,7 @@ internal fun AppState.recoveringIncompleteThreadEdit(taskId: String, send: Pendi
     if (composer != null && (composer.text.isNotEmpty() || composer.files.isNotEmpty() || composer.threadRecalls.isNotEmpty())) return this
     val recovered = ComposerDraft(target.draftKey, attempt.text, readable, pasted = attempt.pasted, threadRecalls = attempt.threadRecalls,
         priorThreadSends = attempt.priorThreadSends + (send.nonce to failed.id), priorThreadRemovals = attempt.priorThreadRemovals,
-        threadRepairFileCount = maxOf(attempt.threadRepairFileCount ?: 0, attempt.files.size))
+        repairedThreadEdit = true)
     return withoutThreadSend(taskId, send.nonce).let {
         it.copy(drafts = it.drafts + (recovered.botId to recovered), lastRecall = Recall(target.draftKey, null))
     }

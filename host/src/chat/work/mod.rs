@@ -250,6 +250,11 @@ impl Work {
         self.chain.locked().insert(bot.to_owned(), hops);
     }
 
+    /// `thread` is `hops` into its chain, or further when it already was.
+    fn carry(&self, thread: &str, hops: u8) {
+        self.chain.locked().entry(thread.to_owned()).and_modify(|at| *at = (*at).max(hops)).or_insert(hops);
+    }
+
     /// `bot`'s report turn in a group ended (`chat::group::speak`): a task it adds from now on starts a chain.
     pub fn answered(&self, bot: &str) {
         self.chain.locked().remove(bot);
@@ -496,6 +501,19 @@ pub fn mark(store: &Store, cfg: &BotConfig) -> Option<TaskMark> {
 pub fn began(hub: &Hub, cfg: &BotConfig) {
     if cfg.is_thread() && task_of(&hub.store, cfg).is_some_and(|task| !task.began) {
         update(hub, cfg, "its start", |task| task.began = true);
+    }
+}
+
+/// A turn of thread `cfg` starts on `messages`: one the user or an app wrote starts a new chain. Any other goes on in
+/// the one it is in (`thread_reply::answer`), at least as far as its task was when it was added.
+pub fn thread_turn_starts(hub: &Hub, cfg: &BotConfig, messages: &[String]) {
+    if !cfg.is_thread() {
+        return;
+    }
+    if messages.iter().filter_map(|id| hub.store.entry(id)).any(|e| e.data["from"] != "host") {
+        hub.work.answered(&cfg.id);
+    } else if let Some(task) = task_of(&hub.store, cfg) {
+        hub.work.carry(&cfg.id, task.hops);
     }
 }
 

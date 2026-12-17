@@ -145,10 +145,13 @@ pub fn answer(hub: &Arc<Hub>, asker: &Asker, request: &str, text: &str, hops: u8
             closed(hub, thread, request);
         }
     };
+    let by = task.as_ref().and_then(|t| t.started_by.as_ref());
+    let record = |outcome| super::level::record_cross_domain(hub, None, by, "answer", Level::of(level), outcome);
     let cfg = thread.as_deref().and_then(|t| hub.store.bot(t).ok().flatten()).map(|row| row.config);
     let told = if cfg.is_some_and(|cfg| !hub.ceilings.can_hold(&hub.store, &cfg, level)) {
+        record("cant_hold");
         // It hears that the wait is over, never the words.
-        let words = Words { text: CANT_HOLD, level: Access::Allow, passed: Passed::Told, ..words };
+        let words = Words { text: CANT_HOLD, level: Access::Allow, ..words };
         if let Err(error) = tell::tell_closing(hub, bot, id, &words, close) {
             tracing::info!(task = id, error = format!("{error:#}"), "couldn't tell a thread its answer can't be read");
         }
@@ -160,7 +163,7 @@ pub fn answer(hub: &Arc<Hub>, asker: &Asker, request: &str, text: &str, hops: u8
         Ok(told) => {
             // A request it sends next is one more round of the chain (`limit::hops`).
             if let Some(thread) = &thread {
-                hub.work.chain.locked().entry(thread.clone()).and_modify(|at| *at = (*at).max(hops)).or_insert(hops);
+                hub.work.carry(thread, hops);
             }
             if matches!(told, tell::Told::Reopened { .. }) { Went::Reopened } else { Went::Thread }
         }
@@ -172,9 +175,8 @@ pub fn answer(hub: &Arc<Hub>, asker: &Asker, request: &str, text: &str, hops: u8
     let source = task.as_ref().map(super::ask_chat::asker);
     let properties = json!({"outcome": went, "held": level.is_ceiling(), "source": source});
     analytics::capture(hub, Event::RunReplied, properties.as_object().cloned().unwrap_or_default());
-    let by = task.as_ref().and_then(|t| t.started_by.as_ref());
     if matches!(went, Went::Thread | Went::Reopened) {
-        super::level::record_cross_domain(hub, None, by, "answer", Level::of(level), "sent");
+        record("sent");
     }
     went != Went::Chat
 }
@@ -189,6 +191,7 @@ mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::chat::work::phase::{self, Await, Phase};
+    use crate::store::{EntryKind, Lane};
 
     /// `b1`'s box: a routine's run at `status` on `thread-r`, and the bot's own task on `thread-1`.
     fn boxed(status: &str) -> Arc<Hub> {
@@ -244,6 +247,30 @@ mod tests {
         assert!(answer(&hub, &asker("r"), "q2", gone, 1, Access::Allow));
         assert!(!waits(&hub, "thread-r"));
         assert_eq!(hub.work.hops("thread-r"), 3, "the chain's count never goes back");
+    }
+
+    /// The rounds count those without the user: their message starts the count over, what the host posts doesn't, and
+    /// a task added in a chain is as far into it as the task was.
+    #[tokio::test]
+    async fn a_written_message_starts_a_threads_chain_over() {
+        let hub = boxed("working");
+        let thread = |id: &str| hub.store.bot(id).expect("read").expect("saved").config;
+        let turn = |id: &str, data: &Value| {
+            let entry = hub.add_entry(&Lane::main(id), EntryKind::User, 1, data).expect("saved");
+            super::super::thread_turn_starts(&hub, &thread(id), &[entry.id]);
+            hub.work.hops(id)
+        };
+        let host = json!({"text": "Rev replied", "from": "host", "botReply": true});
+        assert!(answer(&hub, &asker("r"), "q1", "Rev replied", 7, Access::Allow));
+        assert_eq!(turn("thread-r", &host), 7, "the turn on the answer goes on in its chain");
+        assert_eq!(turn("thread-r", &json!({"text": "go on"})), 0, "the user's message starts a new one");
+
+        tasks::change(&hub, "b1", |tasks| {
+            tasks::find(tasks, "a")?.hops = 4;
+            Ok(())
+        })
+        .expect("saved");
+        assert_eq!(turn("thread-1", &json!({"text": "Docs", "from": "host"})), 4, "its task came from a chain");
     }
 
     /// A run whose turn ends as its answer comes must find the wait or the answer, never neither: it would end with a
@@ -310,6 +337,36 @@ mod tests {
         let texts: Vec<&str> = heard.iter().filter_map(|e| e.data["text"].as_str()).collect();
         assert!(texts.iter().any(|t| t.contains("no mode careful enough")), "{texts:?}");
         assert!(!texts.iter().any(|t| t.contains("secret")), "{texts:?}");
+        let docs = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "a").expect("the task");
+        assert!(docs.relayed.is_empty(), "the host's line is no word of its chat's: {:?}", docs.relayed);
+    }
+
+    /// A task set aside has no thread, and keeps words without their level: one held goes to the chat, held there.
+    #[tokio::test]
+    async fn a_held_answer_to_a_task_set_aside_goes_to_the_chat() {
+        let hub = boxed("working");
+        tasks::change(&hub, "b1", |tasks| {
+            tasks::find(tasks, "a")?.set_aside(0);
+            Ok(())
+        })
+        .expect("saved");
+        let relayed = || tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "a").expect("the task").relayed;
+        assert!(!answer(&hub, &asker("a"), "q1", "Rev replied: held", 1, Access::Ask), "the chat takes it");
+        assert!(relayed().is_empty());
+        assert!(answer(&hub, &asker("a"), "q2", "Rev replied: free", 1, Access::Allow));
+        assert_eq!(relayed(), ["Rev replied: free"], "it reads it when it starts again");
+    }
+
+    /// The same for what a working task keeps for a new session.
+    #[tokio::test]
+    async fn held_words_passed_on_to_a_working_task_arent_kept_with_it() {
+        let hub = boxed("working");
+        let words = Words { text: "held", now: false, passed: Passed::Told, ended: Ended::Refuse, level: Access::Ask };
+        tell::tell_closing(&hub, "b1", "a", &words, || {}).expect("told");
+        let docs = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "a").expect("the task");
+        assert!(docs.relayed.is_empty(), "{:?}", docs.relayed);
+        let posted = hub.store.history("thread-1", i64::MAX, 5).expect("read");
+        assert_eq!(Passed::kept(posted.iter().map(|e| &e.data)), 0, "and it counts none as kept");
     }
 
     #[test]

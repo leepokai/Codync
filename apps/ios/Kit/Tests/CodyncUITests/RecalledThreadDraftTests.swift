@@ -1197,6 +1197,80 @@ private func aRestoredEditWithMissingFilesNeedsCurrentFailureProofBeforeRepair(_
     }
 }
 
+@MainActor @Test
+func aReopenedRepairedEditWaitsForRemovalOfItsMissingAttachment() async throws {
+    let fixture = EditFixture()
+    defer { fixture.erase() }
+    let first = FakeRemote(.ready(.direct))
+    let store = try await fixture.open(first)
+    defer { if !store.retired { store.retire() } }
+    try await fixture.recall(in: store, on: first)
+    let key = thread.draftKey
+    let recalls = try #require(store.composerDraftRecalls[key])
+    let source = try #require(recalls.first)
+    let hostFile = try #require(store.composerFiles(for: key).first)
+    let folder = fixture.storage.draftFilesFolder(fixture.computer.id)
+    let empty = OutgoingFile(name: "empty.txt", data: Data())
+    store.addComposerFiles([empty], for: key)
+    try #require(await until { FileManager.default.fileExists(atPath: folder.appending(path: empty.id.uuidString).path()) })
+    try FileManager.default.removeItem(at: folder.appending(path: hostFile.id.uuidString))
+
+    let failedNonce = UUID().uuidString
+    let removedNonce = UUID().uuidString
+    var proof = SavedThreadEditProof(source: source)
+    proof.repaired = [failedNonce: "edited-entry", removedNonce: "removed-edit"]
+    proof.removed = [removedNonce: "removed-edit"]
+    store.saveThreadEditProof(proof, for: key)
+    let saved = try #require(fixture.storage.composerDraftFiles[fixture.computer.id]?[key])
+    let lostCopy = folder.appending(path: fixture.file.id.uuidString)
+    #expect(try Data(contentsOf: lostCopy) == fixture.file.data)
+    store.retire()
+    try FileManager.default.removeItem(at: lostCopy)
+
+    let fake = FakeRemote(.ready(.direct))
+    let failed = editReceipt(failedNonce, status: "failed")
+    await fake.setThreadEntries(#"{"entries":[\#(failed)]}"#)
+    let reopened = try await fixture.open(fake, rev: 11)
+    defer { reopened.retire() }
+    #expect(!reopened.sendComposerDraft(to: thread.botId, draft: key, thread: thread))
+    try #require(await until { !reopened.threadDraftBusy(thread) })
+    let missingMessage = L10n.tr("Some draft files are missing. Attach them again before sending.")
+    #expect(reopened.lastError == missingMessage + "\n\n" + fixture.file.name)
+    #expect(await editWrites(fake).isEmpty)
+    #expect(await fake.historyRequests.isEmpty)
+    #expect(reopened.recalledThreadSends.isEmpty)
+    #expect(reopened.composerDraft(for: key) == edited)
+    let files = reopened.composerFiles(for: key)
+    #expect(files.map(\.id) == saved.map(\.id))
+    #expect(files.map(\.name) == saved.map(\.name))
+    #expect(files.map(\.uploaded) == [true, false, false])
+    #expect(files.first?.size == hostFile.size)
+    #expect(fixture.storage.composerDrafts[fixture.computer.id]?[key] == edited)
+    #expect(fixture.storage.composerDraftFiles[fixture.computer.id]?[key] == saved)
+    #expect(fixture.storage.threadEditProofs[fixture.computer.id]?[key] == proof)
+    #expect(fixture.storage.composerDraftRecalls[fixture.computer.id]?[key] == recalls)
+
+    reopened.removeComposerFile(fixture.file.id, for: key)
+    #expect(reopened.composerFiles(for: key).map(\.id) == [hostFile.id, empty.id])
+    #expect(fixture.storage.composerDraftFiles[fixture.computer.id]?[key] == saved.filter { $0.id != fixture.file.id })
+    #expect(reopened.threadEditProofs[key] == proof)
+    reopened.lastError = nil
+    #expect(!reopened.sendComposerDraft(to: thread.botId, draft: key, thread: thread))
+    try #require(await until { !reopened.threadDraftBusy(thread) })
+    #expect(reopened.lastError == L10n.tr("Original message checked. Tap Send to send your edits."))
+    #expect(await editWrites(fake).isEmpty)
+    #expect(!reopened.sendComposerDraft(to: thread.botId, draft: key, thread: thread))
+    try #require(await until { !reopened.threadDraftBusy(thread) && reopened.composerDraft(for: key).isEmpty })
+    #expect(await editWrites(fake) == ["uploadToExpectedThread", "sendToExpectedThread"])
+    #expect(await fake.bodies["uploadToExpectedThread"]?["name"] == empty.name)
+    #expect(await fake.bodies["uploadToExpectedThread"]?["data"] == "")
+    #expect(await fake.sent == ["Original with edits"])
+    let emptyUpload = try #require(await fake.bodies["uploadToExpectedThread"]?["uploadId"])
+    let body = try #require(await fake.rawBodies["sendToExpectedThread"])
+    let request = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+    #expect(request["attachments"] as? [String] == [uploadId, emptyUpload])
+}
+
 private enum RepairedEditHistory: CaseIterable, Sendable {
     case removed, accepted, queued, pending, currentQueued, wrongTarget, wrongNonce, interrupted, failedRead, absentFailure
 }

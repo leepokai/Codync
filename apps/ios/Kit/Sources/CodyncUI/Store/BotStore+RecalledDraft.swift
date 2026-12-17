@@ -4,6 +4,7 @@ import Foundation
 enum RecalledDraftBlock: Error, Equatable {
     case unconfirmed
     case alreadySent
+    case missingFiles([String])
     case uploadFailed
     case hostNeedsUpdate
 }
@@ -92,6 +93,9 @@ extension BotStore {
     func submitRecalledDraft(_ text: String, files: [OutgoingFile], thread: WorkThread, recalls: [ThreadDraftRecall]) {
         let key = thread.draftKey
         guard !threadDraftBusy(thread) else { return }
+        if let missing = missingRepairedDraftFiles[key] {
+            return blockRecalledDraft(.missingFiles(missing.values.map(\.name).sorted()))
+        }
         guard let stamp = acceptedDraftStamp, holdsRecalledTarget(thread, recalls: recalls) else {
             return blockRecalledDraft(.unconfirmed)
         }
@@ -156,10 +160,15 @@ extension BotStore {
 
     func blockRecalledDraft(_ reason: RecalledDraftBlock) {
         guard !retired else { return }
-        if reason == .unconfirmed || reason == .alreadySent { captureAnalytics(.restoredThreadDraftDeliveryBlocked) }
+        switch reason {
+        case .unconfirmed, .alreadySent, .missingFiles: captureAnalytics(.restoredThreadDraftDeliveryBlocked)
+        case .uploadFailed, .hostNeedsUpdate: break
+        }
         lastError = switch reason {
         case .unconfirmed: L10n.tr("Couldn't confirm the original message. Your draft was kept.")
         case .alreadySent: L10n.tr("The original message was already sent. Your draft was kept.")
+        case let .missingFiles(names):
+            L10n.tr("Some draft files are missing. Attach them again before sending.") + "\n\n" + names.joined(separator: "\n")
         case .uploadFailed: L10n.tr("Couldn't send the files. Your draft was kept.")
         case .hostNeedsUpdate: L10n.tr(UpdateNeededText.how(os: hello?.os, cloud: cloudHosting != nil))
         }

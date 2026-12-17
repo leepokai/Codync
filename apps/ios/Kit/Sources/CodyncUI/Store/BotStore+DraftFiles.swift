@@ -80,7 +80,7 @@ extension BotStore {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 for file in files { try file.data.write(to: folder.appending(path: file.id.uuidString), options: .atomic) }
             } catch {
-                // The draft keeps them while the app runs; the next start leaves them out and counts them.
+                // The draft keeps the bytes only while the app runs.
                 log.error("Cannot keep a draft's files: \(error.localizedDescription)")
                 await self?.draftFilesNotKept()
             }
@@ -96,6 +96,8 @@ extension BotStore {
         let kept = files.filter { $0.id != id }
         if kept.count != files.count { noteRecalledDraftChange(key) }
         composerFiles[key] = kept.isEmpty ? nil : kept
+        missingRepairedDraftFiles[key]?[id] = nil
+        if missingRepairedDraftFiles[key]?.isEmpty == true { missingRepairedDraftFiles[key] = nil }
         persistComposerFiles()
         deleteCopies([id])
         pruneEmptyDraftRecalls(key)
@@ -106,7 +108,10 @@ extension BotStore {
         guard !retired else { return }
         let keys = composerFiles.keys.filter(gone)
         guard !keys.isEmpty else { return }
-        for key in keys { noteRecalledDraftChange(key) }
+        for key in keys {
+            noteRecalledDraftChange(key)
+            missingRepairedDraftFiles[key] = nil
+        }
         let dropped = keys.flatMap { composerFiles.removeValue(forKey: $0) ?? [] }
         persistComposerFiles()
         deleteCopies(dropped.map(\.id))
@@ -114,8 +119,13 @@ extension BotStore {
     }
 
     private func persistComposerFiles() {
-        let saved = composerFiles.mapValues {
-            $0.map { SavedDraftFile(id: $0.id, name: $0.name, uploaded: $0.uploaded ? true : nil, size: $0.uploaded ? $0.size : nil) }
+        let saved = composerFiles.reduce(into: [String: [SavedDraftFile]]()) { saved, draft in
+            let (key, files) = draft
+            let missing = missingRepairedDraftFiles[key] ?? [:]
+            saved[key] = files.map { file in
+                missing[file.id] ?? SavedDraftFile(id: file.id, name: file.name, uploaded: file.uploaded ? true : nil,
+                                                  size: file.uploaded ? file.size : nil)
+            }
         }
         storage.composerDraftFiles[computer.id] = saved.isEmpty ? nil : saved
     }
@@ -130,14 +140,15 @@ extension BotStore {
         }
     }
 
-    /// The saved drafts' files, mapped from their copies (nothing is read until sent or shown). A copy that is gone
-    /// (iOS emptied the caches, or it was never written) is left out and counted; copies no draft names are deleted.
+    /// Missing copies remain as references for repaired composers and outboxes, but not for ordinary drafts.
     func restoreComposerFiles(_ savedDraftFiles: [String: [SavedDraftFile]]) -> [String: Set<UUID>] {
         let folder = draftFilesFolder
         var lost = 0
         var missing: [String: Set<UUID>] = [:]
         var restored: [String: [OutgoingFile]] = [:]
         for (key, saved) in savedDraftFiles {
+            let outbox = Self.isRecalledOutboxKey(key)
+            let repaired = !outbox && threadEditProofs[key]?.repaired != nil
             let files = saved.compactMap { file -> OutgoingFile? in
                 if Self.isMovedThreadRecallKey(key) {
                     return OutgoingFile(id: file.id, name: file.name, data: Data())
@@ -147,9 +158,9 @@ extension BotStore {
                 if bytes == nil && !stillUploaded {
                     lost += 1
                     missing[key, default: []].insert(file.id)
+                    if repaired { missingRepairedDraftFiles[key, default: [:]][file.id] = file }
                 }
-                // A missing outbox file must still block a partial retry after a relaunch.
-                guard let data = bytes ?? (stillUploaded || Self.isRecalledOutboxKey(key) ? Data() : nil) else { return nil }
+                guard let data = bytes ?? (stillUploaded || repaired || outbox ? Data() : nil) else { return nil }
                 return OutgoingFile(id: file.id, name: file.name, data: data, uploaded: file.uploaded == true, size: file.size)
             }
             if !files.isEmpty { restored[key] = files }

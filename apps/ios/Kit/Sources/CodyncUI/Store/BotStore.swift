@@ -140,6 +140,7 @@ public final class BotStore {
     @ObservationIgnored var recalledDraftVersions: [String: UUID] = [:]
     /// Files going out with each draft's next message (`BotStore+DraftFiles`).
     var composerFiles: [String: [OutgoingFile]] = [:]
+    @ObservationIgnored var missingRepairedDraftFiles: [String: [UUID: SavedDraftFile]] = [:]
     /// What was pasted into each draft, sent along so memory never takes it as the user's own words.
     @ObservationIgnored var composerPasted: [String: [String]] = [:]
     public let fileDownloads = FileDownloads()

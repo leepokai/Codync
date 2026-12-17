@@ -119,8 +119,7 @@ def swift_pins(text, file):
             kind = "from" if kind == "upToNextMajor" else kind
             requirement = f"{kind} {requirement[2] or requirement[4]}"
         else:
-            upper = "..<" if requirement[6] == "..<" else "..."
-            requirement = f"range {requirement[5]}{upper}{requirement[7]}"
+            requirement = f"range {requirement[5]}{requirement[6]}{requirement[7]}"
         pins.append(Pin(match[1], requirement, file, text.count("\n", 0, match.start()) + 1))
     return pins
 

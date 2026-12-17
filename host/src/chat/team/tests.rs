@@ -701,7 +701,7 @@ async fn a_restart_doesnt_send_a_waiting_request_the_user_closed_meanwhile() {
     f.message("BLOCK active message").unwrap();
     f.until(|| f.prompts().len() == 1).await;
     let queued = f.message("queued message").unwrap();
-    crate::access::set_local(&f.hub.store, crate::access::Level::Deny).unwrap();
+    access::set_local(&f.hub.store, access::Level::Deny).unwrap();
     let f = f.restart().await;
     f.until(|| f.idle("a") && f.prompts_of("a").join("\n").contains("The user closed messages")).await;
     assert!(f.ended(&queued, "failed"));
@@ -735,7 +735,7 @@ async fn a_sender_that_couldnt_read_the_answer_under_the_row_is_refused_when_it_
     let f = Fixture::new();
     f.send_to("a", "BLOCK user work").await;
     f.until(|| f.prompts_of("a").len() == 1).await;
-    crate::access::set_local(&f.hub.store, crate::access::Level::Ask).unwrap();
+    access::set_local(&f.hub.store, access::Level::Ask).unwrap();
     let refused = f.message("work").expect_err("its answer would be lost");
     assert!(refused.to_string().contains("nothing was sent"), "{refused}");
     assert!(f.prompts().is_empty(), "b never heard it");
@@ -755,7 +755,7 @@ async fn a_restart_holds_a_waiting_answer_to_the_row_the_user_lowered_meanwhile(
     let receipt = f.message("work").unwrap();
     f.until(|| f.ended(&receipt, "completed")).await;
     assert_eq!(f.hub.store.unrelayed_replies().unwrap().len(), 1, "it waits for a's turn");
-    crate::access::set_local(&f.hub.store, crate::access::Level::Ask).unwrap();
+    access::set_local(&f.hub.store, access::Level::Ask).unwrap();
     let f = f.restart().await;
     let relayed = |p: &String| p.contains("b replied to your message_bot request");
     f.until(|| f.idle("a") && f.prompts_of("a").iter().any(relayed)).await;

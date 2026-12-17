@@ -17,9 +17,10 @@ import './controls.css'
 
 export const IconButton = IconButtonBase
 
-/** The filled call-to-action (`.primary`) or the quieter filled one (`.secondary`). */
+/** The filled call-to-action (`.primary`), the quieter filled one (`.secondary`), or words alone in the accent ink
+ * (`.link`, a text link inside a line: a failed message's Try again). */
 export function Button({ kind = 'primary', children, onClick, disabled, className, title, label }: {
-  kind?: 'primary' | 'secondary' | 'destructive'
+  kind?: 'primary' | 'secondary' | 'destructive' | 'link'
   children: ReactNode
   onClick?: () => void
   disabled?: boolean

@@ -10,8 +10,10 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ## 2.65.0
 ### zh-Hant
 - 「+」→「相機」直接在訊息框拍照並附加到訊息。
+- 沒送出的訊息下方改成「傳送失敗 · 再試一次」，點「再試一次」就重送；要刪除時長按那則訊息，選「刪除」。
 ### en-US
 - + → Camera takes a photo in the message box.
+- A message that didn't send now reads "Failed to send · Try again": tap Try again to send it again, or touch and hold the message to delete it.
 
 ## 2.64.3
 ### zh-Hant

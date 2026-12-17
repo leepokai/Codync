@@ -500,7 +500,7 @@ extension BotStore {
         if attempt.retry.prior.keys.contains(where: { acceptedEditEvent($0, thread: attempt.thread.threadId, stamp: stamp) }) {
             return true
         }
-        switch attempt.state {
+        return switch attempt.state {
         case .writing: false
         case .reply: true
         case .failed, .restored:

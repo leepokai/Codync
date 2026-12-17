@@ -632,7 +632,7 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
         // `empty`, `too_long`: the name it was given.
         // An artifact's `input` (no path or title), `unknown_artifact` (an id it doesn't have), `unreadable` (the HTML
         // file).
-        // A voice request's `timeout`, `unreachable`, `refused` (answered with an error).
+        // A voice request's `timeout`, `unreachable`, `busy` (503 or 429), `refused` (another error).
         Event::LoginProfileChanged
         | Event::WorkMessaged
         | Event::ThreadModelSwitched

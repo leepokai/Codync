@@ -12,16 +12,22 @@ use crate::store::Store;
 use anyhow::{Result, anyhow, bail};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use keys::{Access, Upstream};
+use reqwest::header::{HeaderMap, RETRY_AFTER};
 use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::Duration;
+use tokio::time::Instant;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// Writing out or reading aloud takes a model longer than the other requests.
 const GENERATE_TIMEOUT: Duration = Duration::from_secs(60);
 /// The apps wait 60 s for a transcription: ending just before them, the user gets this computer's answer.
 const TRANSCRIBE_TIMEOUT: Duration = Duration::from_secs(55);
+/// The waits before a busy provider is asked again, when it doesn't say how long (`retry_after`).
+const RETRY_WAITS: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(2)];
+/// A provider that asks for a longer wait isn't asked again: the person hears so now.
+const LONGEST_WAIT: Duration = Duration::from_secs(5);
 /// Speech to text: keep the speaker's language and script, and coding terms as written.
 const TRANSCRIBE_HINT: &str = "Keep the speaker's language and script. Keep code, file and product names as written.";
 
@@ -122,22 +128,57 @@ fn unanswered(who: &str, error: &reqwest::Error) -> anyhow::Error {
 fn refused(who: &str, status: StatusCode, body: &[u8]) -> anyhow::Error {
     let v: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let message = v["error"]["message"].as_str().map_or_else(|| format!("{who} answered {status}."), str::to_owned);
-    Refused::error("refused", message)
+    Refused::error(if is_busy(status) { "busy" } else { "refused" }, message)
 }
 
-/// The body of `who`'s answer: the provider, or the user's own server (`Access::name`). A request without a time
-/// limit of its own gets `TIMEOUT`.
+/// The body of `who`'s answer: the provider, or the user's own server (`Access::name`). A busy one is asked
+/// again, all within the request's own time limit (`TIMEOUT` for one without).
 async fn answer(who: &str, req: reqwest::RequestBuilder) -> Result<Vec<u8>> {
     let (client, req) = req.build_split();
     let mut req = req.map_err(|e| unanswered(who, &e))?;
-    req.timeout_mut().get_or_insert(TIMEOUT);
-    let res = client.execute(req).await.map_err(|e| unanswered(who, &e))?;
-    let status = res.status();
-    let body = res.bytes().await;
-    if !status.is_success() {
-        return Err(refused(who, status, &body.unwrap_or_default()));
+    let limit = *req.timeout_mut().get_or_insert(TIMEOUT);
+    let deadline = Instant::now() + limit;
+    let mut waits = RETRY_WAITS.into_iter();
+    loop {
+        let again = req.try_clone();
+        let res = client.execute(req).await.map_err(|e| unanswered(who, &e))?;
+        let status = res.status();
+        let asked = retry_after(res.headers());
+        let body = res.bytes().await;
+        if status.is_success() {
+            return Ok(body.map_err(|e| unanswered(who, &e))?.into());
+        }
+        let error = refused(who, status, &body.unwrap_or_default());
+        let (true, Some(next), Some(usual)) = (is_busy(status), again, waits.next()) else { return Err(error) };
+        let wait = asked.unwrap_or(usual);
+        // A third of the limit is the least worth asking with again.
+        if wait > LONGEST_WAIT || Instant::now() + wait + limit / 3 > deadline {
+            return Err(error);
+        }
+        tokio::time::sleep(wait).await;
+        // Read after the wait, which can end late.
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(error);
+        }
+        req = next;
+        *req.timeout_mut() = Some(left);
     }
-    Ok(body.map_err(|e| unanswered(who, &e))?.into())
+}
+
+/// Too many people ask at once, or this key did: the same request can work a moment later.
+fn is_busy(status: StatusCode) -> bool {
+    matches!(status, StatusCode::SERVICE_UNAVAILABLE | StatusCode::TOO_MANY_REQUESTS)
+}
+
+/// How long a busy provider asks to be left alone: seconds, or the time to come back. `None` when it doesn't say.
+fn retry_after(headers: &HeaderMap) -> Option<Duration> {
+    let value = headers.get(RETRY_AFTER)?.to_str().ok()?;
+    if let Ok(seconds) = value.parse() {
+        return Some(Duration::from_secs(seconds));
+    }
+    let at = chrono::DateTime::parse_from_rfc2822(value).ok()?;
+    Some((at.to_utc() - chrono::Utc::now()).to_std().unwrap_or_default())
 }
 
 /// `answer`, read as JSON.
@@ -569,6 +610,7 @@ fn wav(pcm: &[u8], rate: u32) -> Vec<u8> {
 mod tests {
     use super::*;
     use crate::analytics::category;
+    use tokio::time::Instant;
 
     #[test]
     fn status_says_calls_can_use_google_search() {
@@ -591,9 +633,14 @@ mod tests {
 
     /// A scripted provider: request `n` gets `answers[n]`, as (seconds it takes, status, `Retry-After`). The
     /// seconds pass on tokio's clock only, so no test waits for them. Also returns how many requests arrived.
-    async fn provider(
-        answers: &'static [(u64, u16, Option<&'static str>)],
-    ) -> (Access, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    async fn provider(answers: Answers) -> (Access, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let (url, hits) = serve(answers).await;
+        (Access::direct(Provider::OpenAi, "key", Some(url)), hits)
+    }
+
+    type Answers = &'static [(u64, u16, Option<&'static str>)];
+
+    async fn serve(answers: Answers) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
         use axum::{Json, Router, http::HeaderMap};
         use std::sync::atomic::{AtomicUsize, Ordering};
         let hits = std::sync::Arc::new(AtomicUsize::new(0));
@@ -617,7 +664,55 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, Router::new().fallback(answer)).await.unwrap() });
-        (Access::direct(Provider::OpenAi, "key", Some(url)), hits)
+        (url, hits)
+    }
+
+    /// What asking a provider for its models ends in (the error's category, or `ok`) and after how many requests,
+    /// having waited at least `seconds`.
+    async fn asked(answers: Answers, seconds: u64) -> (&'static str, usize) {
+        let (access, hits) = provider(answers).await;
+        let started = Instant::now();
+        let ended = send("OpenAI", access.request(Provider::OpenAi, Method::GET, "/v1/models")).await;
+        let outcome = ended.as_ref().map_or_else(category, |_| "ok");
+        assert!(started.elapsed() >= Duration::from_secs(seconds), "{answers:?}: {:?}", started.elapsed());
+        (outcome, hits.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    #[tokio::test]
+    async fn a_busy_provider_is_asked_twice_more() {
+        assert_eq!(asked(&[(0, 503, None), (0, 429, None), (0, 200, None)], 3).await, ("ok", 3));
+        assert_eq!(asked(&[(0, 503, None), (0, 503, None), (0, 503, None)], 3).await, ("busy", 3));
+        assert_eq!(asked(&[(0, 500, None)], 0).await, ("refused", 1));
+    }
+
+    #[tokio::test]
+    async fn a_busy_provider_is_asked_again_when_it_says() {
+        assert_eq!(asked(&[(0, 429, Some("2")), (0, 200, None)], 2).await, ("ok", 2));
+        assert_eq!(asked(&[(0, 429, Some("soon")), (0, 200, None)], 1).await, ("ok", 2), "unreadable: the usual wait");
+        assert_eq!(asked(&[(0, 503, Some("Wed, 21 Oct 2015 07:28:00 GMT")), (0, 200, None)], 0).await, ("ok", 2));
+        // Longer than a person waits: the error now, not a retry too early.
+        assert_eq!(asked(&[(0, 429, Some("6"))], 0).await, ("busy", 1));
+        assert_eq!(asked(&[(0, 429, Some("Fri, 01 Jan 2100 00:00:00 GMT"))], 0).await, ("busy", 1));
+    }
+
+    #[tokio::test]
+    async fn asking_again_stays_within_the_requests_own_time_limit() {
+        assert_eq!(asked(&[(12, 503, None)], 12).await, ("busy", 1), "too little of 15 s left");
+        let (access, _) = provider(&[(16, 503, None), (16, 200, None)]).await;
+        send("Gemini", gemini_generate(&access, "gemini-x")).await.expect("60 s hold both");
+        let (access, _) = provider(&[(30, 503, None), (31, 200, None)]).await;
+        let late = send("Gemini", gemini_generate(&access, "gemini-x")).await.unwrap_err();
+        assert_eq!(category(&late), "timeout", "60 s in all, not for each request");
+    }
+
+    #[tokio::test]
+    async fn speech_from_a_busy_openai_is_asked_for_again() {
+        let (url, _) = serve(&[(0, 503, None), (0, 200, None)]).await;
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        keys::save(&store, Provider::OpenAi, "key").unwrap();
+        server::save(&store, Some(&url)).unwrap();
+        let spoken = speak(&store, Provider::OpenAi, "tts-1", "alloy", "Hi").await.unwrap();
+        assert_eq!(spoken["audio"], STANDARD.encode(r#"{"text":"hello"}"#));
     }
 
     #[tokio::test]

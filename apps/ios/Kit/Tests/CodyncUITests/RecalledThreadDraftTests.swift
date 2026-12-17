@@ -6,11 +6,14 @@ import Testing
 private let thread = WorkThread(botId: "b1", taskId: "task", threadId: "thread-1")
 private let edited = "  Original with edits\n"
 private let uploadId = "04d1783b-a6fa-4a6b-a1e7-9b962353ae3b"
-private let recallReply = #"{"text":"Original","attachments":[{"id":"\#(uploadId)","name":"host.txt","size":3}]}"#
+private let recalledAttachment = #"{"id":"\#(uploadId)","name":"host.txt","size":3}"#
+private let recallReply = #"{"text":"Original","attachments":[\#(recalledAttachment)]}"#
 private let recalledEntryId = "original-entry"
 
-private func originalRow(status: String = "queued", id: String = recalledEntryId, removed: Bool = false, rev: Int = 5) -> String {
-    #"{"id":"\#(id)","seq":12,"botId":"thread-1","rev":\#(rev),"kind":"user","turn":1,"data":{"text":"Original","status":"\#(status)","removed":\#(removed),"clientNonce":"old"},"createdAt":1,"updatedAt":1}"#
+private func originalRow(status: String = "queued", id: String = recalledEntryId, removed: Bool = false, rev: Int = 5,
+                         withAttachment: Bool = false) -> String {
+    let files = withAttachment ? #","attachments":[\#(recalledAttachment)]"# : ""
+    return #"{"id":"\#(id)","seq":12,"botId":"thread-1","rev":\#(rev),"kind":"user","turn":1,"data":{"text":"Original","status":"\#(status)","removed":\#(removed),"clientNonce":"old"\#(files)},"createdAt":1,"updatedAt":1}"#
 }
 
 private func editReceipt(_ nonce: String, id: String = "edited-entry", removed: Bool = false, status: String? = nil,
@@ -38,13 +41,14 @@ private struct EditFixture {
 
     init() { (storage, suite) = context() }
 
-    func open(_ fake: FakeRemote, rev: Int = 10, host: String = "h1",
+    func open(_ fake: FakeRemote, rev: Int = 10, host: String = "h1", threadId: String = thread.threadId,
+              computer: Computer? = nil,
               capture: @escaping @MainActor (AnalyticsEvent) -> Void = { _ in }) async throws -> BotStore {
-        let store = BotStore(computer: computer, storage: storage, captureAnalytics: capture) { _ in fake }
+        let store = BotStore(computer: computer ?? self.computer, storage: storage, captureAnalytics: capture) { _ in fake }
         store.setActive(true)
         try #require(await until { await fake.subscribed })
         await fake.emit(#"{"type":"hello","hostId":"\#(host)","rev":\#(rev),"catchUp":1}"#)
-        await fake.emit(threadRoster(rev: rev))
+        await fake.emit(threadRoster(rev: rev, threadId: threadId))
         try #require(await until { store.rosterIsCurrent && store.rev == rev })
         return store
     }
@@ -101,6 +105,172 @@ private struct EditFixture {
         storage.erase()
         UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
     }
+}
+
+@MainActor @Test(arguments: [false, true])
+func aConfirmedRecallFromAnotherDeviceStaysInDraftKeptAfterTheTaskMoves(awaitingReplacement: Bool) async throws {
+    let fixture = EditFixture()
+    defer { fixture.erase() }
+    let fake = FakeRemote(.ready(.direct))
+    let store = try await fixture.open(fake)
+    defer { if !store.retired { store.retire() } }
+    let replacement = WorkThread(botId: thread.botId, taskId: thread.taskId, threadId: "thread-2")
+    let text = "  Original text\n\n🙂\n "
+    let quote = ReplyQuote(id: "quoted", author: "b1", text: "Quoted excerpt", artifact: "doc", part: true)
+    let encodedQuote = String(decoding: try JSONEncoder().encode(quote), as: UTF8.self)
+    let encodedText = String(decoding: try JSONEncoder().encode(text), as: UTF8.self)
+    await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(originalRow(withAttachment: true))}"#)
+    try #require(await until { store.threadEntries[thread.threadId]?.first?.id == recalledEntryId })
+    let original = try #require(store.threadEntries[thread.threadId]?.first)
+    #expect(original.data.clientNonce == "old")
+    #expect(store.localThreadSend("old", thread: thread.threadId) == nil)
+    #expect(store.outgoingFiles.isEmpty)
+
+    await fake.holdNextRecall()
+    store.recallQueued(original, in: thread)
+    try #require(await until { await fake.hasHeldRecall })
+    defer { Task { await fake.answerRecall(.failure(.unreachable)) } }
+    #expect(await fake.bodies["recallQueuedForEdit"]?["botId"] == thread.botId)
+    #expect(await fake.bodies["recallQueuedForEdit"]?["entryId"] == original.id)
+    #expect(await fake.bodies["recallQueuedForEdit"]?["expectedThreadId"] == thread.threadId)
+    #expect(await fake.bodies["recallQueuedForEdit"]?["taskId"] == thread.taskId)
+    let tombstone = originalRow(status: "cancelled", removed: true, rev: 11)
+        .replacingOccurrences(of: #""removed":true"#, with: #""removed":true,"recalled":1710000000000"#)
+    await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(tombstone)}"#)
+    if awaitingReplacement {
+        await fake.emit(#"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":12,"work":[]}}"#)
+        try #require(await until { store.rev == 12 && store.currentDraftTask(thread) == nil })
+    } else {
+        await fake.emit(threadRoster(rev: 12, threadId: replacement.threadId))
+        try #require(await until { store.rev == 12 && store.isCurrentDraftTarget(replacement) })
+    }
+    store.setComposerDraft("Replacement typing", for: replacement.draftKey)
+    store.addComposerFiles([fixture.file], for: replacement.draftKey)
+    let localCopy = fixture.storage.draftFilesFolder(fixture.computer.id).appending(path: fixture.file.id.uuidString)
+    try #require(await until { FileManager.default.fileExists(atPath: localCopy.path()) })
+    let answer = #"{"text":\#(encodedText),"attachments":[\#(recalledAttachment)],"replyTo":\#(encodedQuote)}"#
+    await fake.answerRecall(.success(answer))
+    try #require(await until { store.answering[original.id] == nil })
+
+    if awaitingReplacement {
+        await fake.emit(threadRoster(rev: 13, threadId: replacement.threadId))
+        try #require(await until { store.rev == 13 && store.isCurrentDraftTarget(replacement) })
+    }
+
+    let kept = try #require(store.movedThreadEdits(for: replacement).first)
+    #expect(store.composerDraftRecalls.isEmpty)
+    #expect(kept.original == thread && kept.text == text && kept.entry.seq == original.seq)
+    #expect(kept.entry.data.replyTo == quote)
+    #expect(store.lastRecall == nil && store.lastError == nil)
+    #expect(store.recalledThreadSends.isEmpty)
+    #expect(store.outgoingFiles.isEmpty)
+    #expect(store.composerDraft(for: replacement.draftKey) == "Replacement typing")
+    #expect(store.composerFiles(for: replacement.draftKey).map(\.id) == [fixture.file.id])
+    #expect(await fake.calls.filter { $0 == "recallQueuedForEdit" } == ["recallQueuedForEdit"])
+    #expect(await editWrites(fake).isEmpty)
+    store.retire()
+
+    let reopenedHost = FakeRemote(.ready(.direct))
+    let reopened = try await fixture.open(reopenedHost, rev: 13, threadId: replacement.threadId)
+    defer { if !reopened.retired { reopened.retire() } }
+    let drafts = reopened.movedThreadEdits(for: replacement)
+    #expect(drafts.map(\.id) == [kept.id])
+    let draft = try #require(drafts.first)
+    #expect(draft.original == thread && draft.text == text)
+    #expect(draft.entry.data.replyTo == quote)
+    #expect(draft.entry.data.attachments == [Attachment(id: uploadId, name: "host.txt", size: 3)])
+    let file = try #require(draft.files.first)
+    #expect(draft.files.count == 1)
+    #expect(file.uploaded && file.data.isEmpty)
+    #expect(file.id.uuidString.lowercased() == uploadId)
+    #expect(reopened.composerDraft(for: replacement.draftKey) == "Replacement typing")
+    #expect(reopened.composerFiles(for: replacement.draftKey).map(\.data) == [fixture.file.data])
+    #expect(reopened.threadEntries[thread.threadId]?.contains { $0.id.hasPrefix("local-") } != true)
+    #expect(reopened.recalledThreadSends.isEmpty)
+    #expect(!reopened.threadDraftBusy(replacement))
+    #expect(reopened.movedThreadEdits(for: thread).isEmpty)
+    let otherTask = WorkThread(botId: thread.botId, taskId: "other", threadId: replacement.threadId)
+    await reopenedHost.emit(#"""
+        {"type":"bot","bot":{"id":"b1","name":"Bot","rev":14,"work":[
+            {"id":"task","title":"Fix login","status":"working","thread":"thread-2","talk":true},
+            {"id":"other","title":"Another task","status":"working","thread":"thread-2","talk":true}
+        ]}}
+        """#)
+    try #require(await until { reopened.isCurrentDraftTarget(otherTask) })
+    #expect(reopened.movedThreadEdits(for: otherTask).isEmpty)
+    reopened.discardMovedThreadEdit(draft.id, for: otherTask)
+
+    await reopenedHost.setReadUpload(#"{"data":"BAUG","size":3}"#)
+    #expect(try await reopened.movedThreadEditFile(file.id, edit: draft.id, for: replacement) == Data([4, 5, 6]))
+    let read = try #require(await reopenedHost.bodies["readUpload"])
+    #expect(read["botId"] == thread.threadId && read["uploadId"] == uploadId)
+    #expect(await editWrites(reopenedHost).isEmpty)
+    #expect(!(await reopenedHost.calls).contains("recallQueuedForEdit"))
+    reopened.retire()
+
+    let other = try await fixture.open(FakeRemote(.ready(.direct)), rev: 13,
+                                       threadId: replacement.threadId, computer: randomComputer("Other Mac"))
+    #expect(other.movedThreadEdits(for: replacement).isEmpty)
+    other.retire()
+    let sameHost = try await fixture.open(FakeRemote(.ready(.direct)), rev: 15)
+    defer { sameHost.retire() }
+    #expect(sameHost.movedThreadEdits(for: thread).map(\.id) == [draft.id])
+    #expect(sameHost.composerDraft(for: thread.draftKey) == "Replacement typing")
+    if awaitingReplacement {
+        sameHost.removeRecalledOutboxes(for: thread.botId)
+    } else {
+        sameHost.discardMovedThreadEdit(draft.id, for: thread)
+    }
+    #expect(sameHost.movedThreadEdits(for: thread).isEmpty)
+    #expect(fixture.storage.composerDraftRecalls[fixture.computer.id] == nil)
+    #expect(fixture.storage.composerDrafts[fixture.computer.id] == [thread.draftKey: "Replacement typing"])
+}
+
+private enum UnconfirmedMovedRecall: CaseIterable, Sendable {
+    case refused, missingAttachments, missingOriginalFile, invalidUpload, oldEpoch, differentHost
+
+    var answer: String {
+        switch self {
+        case .refused: #"{"refused":"sent","text":"Original","attachments":[]}"#
+        case .missingAttachments: #"{"text":"Original"}"#
+        case .missingOriginalFile: #"{"text":"Original","attachments":[]}"#
+        case .invalidUpload: #"{"text":"Original","attachments":[{"id":"not-a-uuid","name":"file","size":3}]}"#
+        case .oldEpoch, .differentHost: recallReply
+        }
+    }
+}
+
+@MainActor @Test(arguments: UnconfirmedMovedRecall.allCases)
+private func anUnconfirmedRecallAfterATaskMoveDoesNotCreateADraft(_ result: UnconfirmedMovedRecall) async throws {
+    let fixture = EditFixture()
+    defer { fixture.erase() }
+    let fake = FakeRemote(.ready(.direct))
+    let store = try await fixture.open(fake)
+    defer { store.retire() }
+    let replacement = WorkThread(botId: thread.botId, taskId: thread.taskId, threadId: "thread-2")
+    let original = originalRow(withAttachment: result == .missingOriginalFile)
+    await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(original)}"#)
+    try #require(await until { store.threadEntries[thread.threadId]?.first?.id == recalledEntryId })
+    let row = try #require(store.threadEntries[thread.threadId]?.first)
+    await fake.holdNextRecall()
+    store.recallQueued(row, in: thread)
+    try #require(await until { await fake.hasHeldRecall })
+    defer { Task { await fake.answerRecall(.failure(.unreachable)) } }
+    if result == .oldEpoch || result == .differentHost {
+        try await fixture.restore(store, on: fake, host: result == .differentHost ? "h2" : "h1", threadId: replacement.threadId)
+    } else {
+        await fake.emit(threadRoster(rev: 11, threadId: replacement.threadId))
+    }
+    try #require(await until { store.isCurrentDraftTarget(replacement) })
+    store.setComposerDraft("Keep typing", for: replacement.draftKey)
+    await fake.answerRecall(.success(result.answer))
+    try #require(await until { store.answering[row.id] == nil })
+    #expect(store.lastRecall == nil)
+    #expect(store.movedThreadEdits(for: replacement).isEmpty)
+    #expect(store.composerDraftRecalls.isEmpty)
+    #expect(fixture.storage.composerDrafts[fixture.computer.id] == [replacement.draftKey: "Keep typing"])
+    #expect(await fake.calls.filter { $0 == "recallQueuedForEdit" } == ["recallQueuedForEdit"])
+    #expect(await editWrites(fake).isEmpty)
 }
 
 private enum RestoredOriginal: CaseIterable, Sendable {

@@ -91,7 +91,7 @@ test('each bot keeps its panel as it was left: open, maximized or closed', async
 test('in a window too narrow for both, coming back shows the conversation, and the panel again once there is room', async ({}, info) => {
   const { browser, page } = await attach()
   const cdp = await page.context().newCDPSession(page)
-  const restore = await withPrefs(page, { ...PREFS, sidebarWidth: 240 })
+  const restore = await withPrefs(page, { ...PREFS, desktopSidebarWidth: 240 })
   const [a, b] = ['A', 'B'].map((n) => `Narrow ${n} ${Date.now()}`) as [string, string]
   const ids: string[] = []
   try {

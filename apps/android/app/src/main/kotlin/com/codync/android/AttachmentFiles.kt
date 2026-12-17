@@ -16,6 +16,7 @@ import androidx.core.content.FileProvider
 import com.codync.android.core.*
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -68,8 +69,19 @@ class AttachmentFiles(private val context: Context, private val directory: File)
     /**
      * A camera card's [shot] as an attachment named [name] (iOS `OutgoingFile.cameraPhoto`): upright (its EXIF turn applied),
      * at most about 4096 pixels on its long side and JPEG, as a converted HEIC is. The shot itself is left for the caller.
+     * Cancelled meanwhile (the card closed), the converted file is deleted again: the return to the caller throws.
      */
-    suspend fun importPhoto(shot: File, name: String): OutgoingFile = withContext(Dispatchers.IO) {
+    suspend fun importPhoto(shot: File, name: String): OutgoingFile {
+        var made: OutgoingFile? = null
+        try {
+            return withContext(Dispatchers.IO) { convertPhoto(shot, name).also { made = it } }
+        } catch (error: CancellationException) {
+            made?.let(::discard)
+            throw error
+        }
+    }
+
+    private fun convertPhoto(shot: File, name: String): OutgoingFile {
         check(outgoing.mkdirs() || outgoing.isDirectory)
         val used = outgoing.listFiles().orEmpty().sumOf { it.length() }
         require(outgoing.listFiles().orEmpty().size < 200 && used < 512L * 1024 * 1024) {
@@ -77,7 +89,7 @@ class AttachmentFiles(private val context: Context, private val directory: File)
         }
         val bitmap = thumbnail(shot, 4096)
         val destination = File(outgoing, UUID.randomUUID().toString())
-        try {
+        return try {
             destination.outputStream().use { target -> check(bitmap.compress(Bitmap.CompressFormat.JPEG, 85, target)); target.fd.sync() }
             if (destination.length() > MAX_FILE_BYTES) throw PhotoTooLarge()
             OutgoingFile(destination.path, cleanName(name), destination.length())

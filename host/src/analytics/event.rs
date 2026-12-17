@@ -17,6 +17,8 @@ pub enum Event {
     HostStarted,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
+    /// `host.log` passed its 10 MB while the host ran and moved to `host.log.1` (`logging::rotate_loop`).
+    HostLogRotated,
     /// The host answered its own probe over 5 s late, once per run: it can't keep up with its bots
     /// (`watchdog::fell_behind`).
     HostFellBehind,
@@ -653,6 +655,7 @@ impl Event {
             Self::DraftFilesRestoreFailed => "draft_files_restore_failed",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",
+            Self::HostLogRotated => "host_log_rotated",
             Self::HostFellBehind => "host_fell_behind",
             Self::LocalTokenRejected => "local_token_rejected",
             Self::LoginPathUnreadable => "login_path_unreadable",

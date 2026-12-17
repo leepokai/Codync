@@ -285,7 +285,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::model::{BotKind, EntryKind, Lane};
+    use crate::store::model::{BotKind, Entry, EntryKind, Lane};
     use crate::store::tests::temp_store;
 
     #[test]
@@ -398,6 +398,45 @@ mod tests {
             add(&other, EntryKind::Permission, &card);
         }
         assert_eq!(work(), before, "badge, waiting cards, threads");
+    }
+
+    /// Issue #1117: one of these read every entry, under the lock all else waits for, and took a host on a busy disk
+    /// down for minutes. The sign-in cards of a bot are read as each of its turns ends.
+    #[test]
+    fn what_waits_on_the_user_is_found_without_reading_the_chats() {
+        let s = temp_store();
+        let add = |kind, data: Value| s.insert_entry(&Lane::main("b1"), kind, 1, &data).unwrap().id;
+        let request = |kind: &str| {
+            serde_json::json!({"connectionRequest":
+                {"kind": kind, "status": "pending", "backend": "claude", "botId": "b1"}})
+        };
+        let sign_in = add(EntryKind::Notice, request("agent"));
+        let secret = add(EntryKind::Notice, request("secret"));
+        let open = add(EntryKind::Permission, serde_json::json!({"status": "pending", "thread": {"id": "t"}}));
+        for kind in ["agent", "secret"] {
+            let mut rewound = request(kind);
+            rewound["removed"] = true.into();
+            add(EntryKind::Notice, rewound);
+        }
+        let ids = |found: Result<Vec<Entry>>| found.unwrap().into_iter().map(|e| e.id).collect::<Vec<_>>();
+        let work = || {
+            assert_eq!(ids(s.pending_sign_ins("claude")), [sign_in.as_str()]);
+            assert_eq!(ids(s.pending_sign_ins_of("b1")), [sign_in.as_str()]);
+            assert_eq!(ids(s.requests_waiting_since_before(i64::MAX)), [secret.as_str()]);
+            assert_eq!(ids(s.open_cards("b1", "t")), [open.as_str()]);
+            [
+                steps(&s, |s| drop(s.pending_sign_ins("claude").unwrap())),
+                steps(&s, |s| drop(s.pending_sign_ins_of("b1").unwrap())),
+                steps(&s, |s| drop(s.requests_waiting_since_before(i64::MAX).unwrap())),
+                steps(&s, |s| drop(s.open_cards("b1", "t").unwrap())),
+            ]
+        };
+        let before = work();
+        for _ in 0..100 {
+            add(EntryKind::Agent, serde_json::json!({"text": "read", "final": true}));
+            add(EntryKind::Notice, serde_json::json!({"text": "done"}));
+        }
+        assert_eq!(work(), before, "sign-ins, a bot's sign-ins, requests, a thread's cards");
     }
 
     #[test]

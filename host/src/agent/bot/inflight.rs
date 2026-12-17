@@ -11,7 +11,8 @@ pub(super) struct Inflight {
     pub(super) started: i64,
     /// A follow-up's turn: how many follow-ups led to it.
     pub(super) follow_up: Option<u32>,
-    /// The hold of a turn held by its thread's level or a message's (`None` when unheld).
+    /// The hold of a turn held by its thread's level or a message's (`None` when unheld): its messages' part, since
+    /// the thread's own level is worked out again (`hold_to_ceiling`).
     pub(super) hold: Option<Hold>,
 }
 
@@ -40,9 +41,9 @@ impl Inflight {
                     follow_up = Some(parts.next()?.parse().ok()?);
                 }
                 Self::HOLD if hold.is_none() => {
-                    let own = Level::parse(parts.next()?)?.ceiling();
+                    let said = Level::parse(parts.next()?)?.ceiling();
                     let carried = Level::parse(parts.next()?)?.ceiling();
-                    hold = Some(Hold::thread(own, carried));
+                    hold = Some(Hold::thread(said, carried));
                 }
                 _ => return None,
             }
@@ -57,7 +58,7 @@ impl Inflight {
             let _ = write!(out, " {} {chain}", Self::FOLLOW_UP);
         }
         if let Some(hold) = self.hold.filter(|h| *h != Hold::FREE) {
-            let _ = write!(out, " {} {} {}", Self::HOLD, Level::of(hold.own).word(), Level::of(hold.carried).word());
+            let _ = write!(out, " {} {} {}", Self::HOLD, Level::of(hold.said).word(), Level::of(hold.carried).word());
         }
         out
     }

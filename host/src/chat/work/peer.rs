@@ -193,8 +193,8 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
         return Err(refused("invalid", format!("text is at most {MAX_BRIEF} bytes")));
     }
     let owner = hub.store.bot(me.owner())?.ok_or_else(|| anyhow!("unknown bot"))?.config;
-    // All its turn is held to, its own app's words included: an app's `accessLimit` ask must not go on at Allow.
-    let (held, carried) = (hub.ceilings.access(&me.id), hub.ceilings.carried(&me.id));
+    // Its own app's words count too: what the app held to Ask (`accessLimit`) must not go on at Allow.
+    let (held, carried) = (hub.ceilings.passes_on(&me.id), hub.ceilings.carried(&me.id));
     let steer = tasks::change(hub, &owner.id, |tasks| {
         let sender = mine(&owner, tasks, &me.id)?;
         let (sender_id, sender_by) = (sender.id.clone(), sender.started_by.clone());
@@ -711,7 +711,8 @@ mod tests {
         hub.ceilings.hold("thread-e", crate::chat::team::Hold::thread(Access::Ask, Access::Allow));
         say(&hub, "thread-e", "a", false).expect("sent");
         assert_eq!(last("thread-1"), Access::Ask);
-        hub.ceilings.hold("thread-e", crate::chat::team::Hold::FREE);
+        // Its own Ask for want of a sandbox holds its agent, not what it says.
+        hub.ceilings.hold("thread-e", crate::chat::team::Hold::FREE.under(Access::Ask));
         say(&hub, "thread-e", "b", false).expect("sent");
         assert_eq!(last("thread-2"), Access::Allow);
     }

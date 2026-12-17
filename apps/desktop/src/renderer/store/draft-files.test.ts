@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DraftFiles, type DraftFileShelf, type SavedThreadEdit } from './draft-files.ts'
+import { DraftFiles, indexedDbShelf, type DraftFileShelf, type SavedThreadEdit } from './draft-files.ts'
 import type { OutgoingFile } from './outgoing-files.ts'
 
 function shelf(saved: Array<[string, unknown]> = []) {
@@ -53,6 +53,44 @@ test('a shelf that cannot be read reports it, and files added meanwhile stay', a
   await drafts.ready
   assert.equal(lost, 0)
   assert.deepEqual(drafts.get('bot').map((f) => f.id), ['a'])
+})
+
+test('the same IndexedDB shelf can open again after its first open request rejects', async (t) => {
+  const scope = '["account","computer"]'
+  const range = { lower: [scope], upper: [scope, []] }
+  const attachment = file('saved')
+  const request = <T>(result: T, error?: DOMException) => {
+    const req = { result, error, onsuccess: () => {}, onerror: () => {} }
+    queueMicrotask(() => error ? req.onerror() : req.onsuccess())
+    return req
+  }
+  const db = {
+    transaction: () => ({
+      objectStore: () => ({
+        getAllKeys: (within: unknown) => { assert.deepEqual(within, range); return request([[scope, 'bot']]) },
+        getAll: (within: unknown) => { assert.deepEqual(within, range); return request([[attachment]]) },
+      }),
+    }),
+  }
+  let opens = 0
+  const factory = {
+    open: () => ++opens === 1 ? request(undefined, new DOMException('open failed', 'UnknownError')) : request(db),
+  }
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: factory })
+  Object.defineProperty(globalThis, 'IDBKeyRange', { configurable: true, value: {
+    bound: (lower: unknown, upper: unknown) => ({ lower, upper }),
+  } })
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'indexedDB')
+    Reflect.deleteProperty(globalThis, 'IDBKeyRange')
+  })
+
+  const disk = indexedDbShelf(scope)!
+  await assert.rejects(disk.load(), { name: 'UnknownError' })
+  await assert.rejects(disk.put('bot', [file('new')]), { name: 'UnknownError' })
+  assert.deepEqual(await disk.load(), [['bot', [attachment]]])
+  assert.deepEqual(await disk.load(), [['bot', [attachment]]])
+  assert.equal(opens, 2, 'the successful open is reused')
 })
 
 test('files added before the saved ones arrive go after them; a deleted bot takes its drafts files', async () => {

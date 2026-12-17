@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { draftOf, type Bot, type BotDraft } from '@shared/models'
 import { isTold } from '@shared/threads'
@@ -83,8 +83,21 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   const threadId = task.thread ?? ''
   const thread = useMemo<ThreadRef>(() => ({ botId: bot.id, taskId: task.id }), [bot.id, task.id])
   const draftKey = threadDraftKey(thread)
+  const shelf = store.draftFiles
+  const shelfState = useSyncExternalStore(shelf.subscribe, () => shelf.loadState)
+  const restoringDraft = store.threadDraftRestorePending(draftKey)
+  const draftStatus = store.threadDraftStatus(draftKey)
+  const draftRecovery = useRef<AbortController | null>(null)
   useScreenViewed('thread', threadId)
-  useEffect(() => store.watchThread(threadId), [store, threadId])
+  useEffect(() => {
+    const controller = new AbortController()
+    draftRecovery.current = controller
+    const unwatch = store.watchThread(threadId)
+    return () => {
+      controller.abort()
+      unwatch()
+    }
+  }, [store, threadId])
   const pr = useThreadPr(bot, task)
   const { entries, told, rest, fetched, failed, error, retry } = useThreadEntries(thread, task)
   const chatOf = () => buildChat(told ? [told, ...rest] : rest)
@@ -126,7 +139,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   const [stopping, setStopping] = useState(false)
   const [rewinding, setRewinding] = useState<RewindTarget | null>(null)
   // The user's messages to a thread they can write to offer going back to them, on a computer that rewinds.
-  const rewinds = task.talk && store.hostSupported
+  const rewinds = task.talk && store.hostSupported && !restoringDraft
   // Esc twice stops the thread's task, as its stop button does (the double press is the confirmation).
   useDoubleEsc(live, () => store.stopWork(bot.id, task.id, 'doubleEsc'))
   const bar = useContext(WindowBarSlots)
@@ -262,17 +275,27 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
             <>
               <BackgroundCapsule task={task} />
               {!panel.covered ? <MovedThreadEdits key={JSON.stringify([bot.id, task.id, threadId])} thread={thread} threadId={threadId} /> : null}
-              {task.talk ? (
+              {task.talk && restoringDraft ? (
+                <HStack gap={8} justify="center" className="work-thread-note">
+                  <Text size="footnote" tone="secondary" role="status">{draftStatus}</Text>
+                  {shelfState === 'failed' || shelfState === 'retrying' ? (
+                    <IconButton title="Try again" icon="arrow.clockwise" size={24}
+                      disabled={!store.canRetryThreadDraft(thread, threadId)}
+                      onClick={() => void store.retryThreadDraft(thread, threadId, draftRecovery.current?.signal)} />
+                  ) : null}
+                  {isLive(task) ? <IconButton title="Stop" icon="stop.fill" size={24} disabled={store.isOffline} onClick={() => setStopping(true)} /> : null}
+                </HStack>
+              ) : task.talk ? (
                 <Composer
                   botId={bot.id}
                   thread={{
                     // ponytail: a draft left for a task that is gone stays saved until then; drop it with the task if they pile up.
                     draftKey,
-                    draftFiles: { owner: store.draftFiles, key: draftKey },
+                    draftFiles: { owner: shelf, key: draftKey },
                     placeholder: tr('Message this thread'),
                     working: isLive(task),
                     files: task.talkFiles,
-                    status: store.threadDraftStatus(draftKey),
+                    status: draftStatus,
                     send: (text, files) => store.submitThreadDraft(thread, threadId, draftKey, text, files),
                     stop: () => setStopping(true),
                     recallLast: () => store.recallLast(lastQueued(entries), { thread, draftKey: draftKey }),

@@ -1795,6 +1795,104 @@ test('a recalled edit waits for its durable copy and does not consume input chan
   assert.equal(sends.length, 0)
 })
 
+async function storeWithUnreadableDraftClaim(t: TestContext, text = '') {
+  const thread = { botId: 'a', taskId: 'task' }
+  const threadId = 'original-thread'
+  const draftKey = 'a/thread/task'
+  const computer = 'claimed-draft'
+  const nonce = 'saved-edit'
+  const origin = { ...thread, threadId, computerId: computer, hostId: 'host', entryId: 'original', seq: 12 }
+  const key = `codync-drafts-v1-${JSON.stringify(['local', computer])}`
+  storage.set(key, JSON.stringify([[draftKey, text, [origin], nonce]]))
+  t.after(() => void storage.delete(key))
+  const draftCalls: string[] = []
+  const fixture = storeWithStream(t, async (method) => {
+    if (/^(send|upload|recall|history)/.test(method)) draftCalls.push(method)
+    return { ...hostHello, computerId: computer }
+  }, computer)
+  const { store, connect, send } = fixture
+  const saved: Array<[string, unknown]> = [
+    [draftKey, [reportFile]],
+    [`/recalled-thread-send/${nonce}`, { nonce, text, files: [reportFile], recalls: [origin], createdAt: 1 }],
+  ]
+  const attempts: Array<{ succeed: () => void; fail: () => void }> = []
+  const lost: number[] = []
+  const shelf = new DraftFiles({
+    load: () => new Promise((resolve, reject) => {
+      attempts.push({ succeed: () => resolve(structuredClone(saved)), fail: () => reject(new Error('shelf unavailable')) })
+    }),
+    put: async () => {},
+    delete: async () => {},
+    clear: () => assert.fail('recovery must not erase the shelf'),
+  }, (files) => lost.push(files), () => assert.fail('save failed'))
+  store.draftFiles = shelf
+  attempts[0]!.fail()
+  t.after(store.watchThread(threadId))
+  await connect(130, 1, 'host', computer)
+  send(writableThread(threadId, 130))
+  await shelf.ready
+  // This assertion uses the status the composer already rendered at the published head.
+  assert.match(store.threadDraftStatus(draftKey) ?? '', /Couldn't restore the saved draft/)
+  return { ...fixture, thread, threadId, draftKey, nonce, shelf, attempts, lost, draftCalls }
+}
+
+test('an unreadable attachment-only draft claim is visible and can recover without sending', async (t) => {
+  const { store, send, thread, threadId, draftKey, nonce, shelf, attempts, lost, draftCalls } = await storeWithUnreadableDraftClaim(t)
+  assert.equal(store.threadDraftStatus('other/thread/task'), undefined)
+  assert.equal(store.composerDrafts.get(draftKey), '')
+  assert.deepEqual(shelf.get(draftKey), [])
+  assert.ok(store.canRetryThreadDraft(thread, threadId))
+  const failed = store.retryThreadDraft(thread, threadId)
+  const duplicate = store.retryThreadDraft(thread, threadId)
+  assert.equal(attempts.length, 2, 'only one read is in flight')
+  attempts[1]!.fail()
+  await Promise.all([failed, duplicate])
+  assert.deepEqual(lost, [0, 0])
+  await store.forgetEmptyThreadDraft(draftKey)
+  assert.ok(store.composerDrafts.claimsEdit(draftKey, nonce))
+  assert.ok(store.canRetryThreadDraft(thread, threadId))
+
+  const receipt = { ...restoredEntry('accepted-edit', 131, '', nonce), botId: threadId, seq: 13 }
+  send({ type: 'threadEntry', thread: threadId, entry: receipt })
+  const retry = store.retryThreadDraft(thread, threadId)
+  assert.ok(store.composerDrafts.claimsEdit(draftKey, nonce))
+  attempts[2]!.succeed()
+  await retry
+  await nextTurn()
+  assert.equal(store.draftFiles, shelf)
+  assert.equal(store.threadDraftStatus(draftKey), undefined)
+  assert.equal(store.composerDrafts.hasEditClaim(draftKey), false)
+  assert.deepEqual(store.threadEntriesOf(threadId), [receipt], 'the already delivered edit is reconciled, not added as a second row')
+  assert.deepEqual(draftCalls, [])
+})
+
+test('a moved task ignores an in-flight draft read and a fresh retry preserves newer input', async (t) => {
+  const text = 'Edited report'
+  const { store, send, thread, threadId, draftKey, nonce, shelf, attempts, draftCalls } = await storeWithUnreadableDraftClaim(t, text)
+  const stale = store.retryThreadDraft(thread, threadId)
+  assert.equal(await store.submitThreadDraft(thread, threadId, draftKey, text, shelf.get(draftKey)), false)
+  send(writableThread('new-thread', 131))
+  attempts[1]!.succeed()
+  await stale
+  assert.equal(shelf.hasLoaded, false)
+  assert.ok(store.composerDrafts.claimsEdit(draftKey, nonce))
+  assert.equal(store.threadEntriesOf(threadId).length, 0)
+  assert.equal(store.threadEntriesOf('new-thread').length, 0)
+  assert.equal(store.canRetryThreadDraft(thread, threadId), false)
+
+  send(writableThread(threadId, 132))
+  const retry = store.retryThreadDraft(thread, threadId)
+  const newer = { ...reportFile, id: 'newer' }
+  store.composerDrafts.set(draftKey, 'Newer typing')
+  shelf.set(draftKey, [newer])
+  attempts[2]!.succeed()
+  await retry
+  assert.equal(store.composerDrafts.get(draftKey), 'Newer typing')
+  assert.ok(shelf.get(draftKey).includes(newer))
+  assert.equal(store.threadEntriesOf(threadId).find((entry) => entry.data.clientNonce === nonce)?.data.status, 'failed')
+  assert.deepEqual(draftCalls, [])
+})
+
 test('an interrupted edit returned in history stays available for explicit retry after reopening', async (t) => {
   const { previous: { store }, reopen, setThreadHistory, thread, threadId, draftKey, draft, files, sends, reads } = await recalledEdit(t)
   assert.equal(await store.submitThreadDraft(thread, threadId, draftKey, draft, files), true)

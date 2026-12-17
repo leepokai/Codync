@@ -51,11 +51,15 @@ export class DraftFiles {
   private values = new Map<string, OutgoingFile[]>()
   private listeners = new Set<() => void>()
   private retired = false
-  private loaded = false
-  get hasLoaded() { return this.loaded }
+  private state: 'loading' | 'loaded' | 'failed' | 'retrying' | 'unavailable'
+  get loadState() { return this.state }
+  get hasLoaded() { return this.state === 'loaded' }
   /** Drafts emptied (sent, or their chips removed) before the saved files arrived: those stay out. */
   private emptied = new Set<string>()
-  readonly ready: Promise<void>
+  // A retry can read back local additions that have since been removed from the composer.
+  private touchedFiles = new Map<string, Set<string>>()
+  private reading: Promise<void>
+  get ready() { return this.reading }
   readonly savedThreadEdits = new Map<string, SavedThreadEdit>()
   private shelf: DraftFileShelf | null
   private onSaveError: () => void
@@ -65,14 +69,41 @@ export class DraftFiles {
     this.shelf = shelf
     this.onSaveError = onSaveError
     this.onLost = onLost
-    this.ready = shelf ? shelf.load().then((rows) => this.restore(rows, onLost), () => {
-      if (!this.retired) onLost(0)
-    }) : Promise.resolve()
+    this.state = shelf ? 'loading' : 'unavailable'
+    this.reading = shelf ? this.read(shelf) : Promise.resolve()
   }
 
-  private restore(rows: Array<[string, unknown]>, onLost: (files: number) => void) {
-    this.loaded = true
+  retryLoad(current: () => boolean) {
+    if (!this.shelf || this.retired || this.state !== 'failed' || !current()) return
+    this.state = 'retrying'
+    this.reading = this.read(this.shelf, current)
+    this.notify()
+    return this.reading
+  }
+
+  private async read(shelf: DraftFileShelf, current = () => true) {
+    let rows: Array<[string, unknown]>
+    try {
+      rows = await shelf.load()
+    } catch {
+      if (this.retired) return
+      this.state = 'failed'
+      if (current()) this.onLost(0)
+      this.notify()
+      return
+    }
     if (this.retired) return
+    if (current()) this.restore(rows)
+    else {
+      this.state = 'failed'
+      this.notify()
+    }
+  }
+
+  private restore(rows: Array<[string, unknown]>) {
+    const retrying = this.state === 'retrying'
+    const writes = new Set(retrying ? this.touchedFiles.keys() : [])
+    this.state = 'loaded'
     let lost = 0
     for (const [draft, saved] of rows) {
       if (draft.startsWith(editPrefix)) {
@@ -86,10 +117,15 @@ export class DraftFiles {
       lost += list.length - files.length
       // Files added before the saved ones arrived go after them.
       const added = this.values.get(draft) ?? none
-      if (files.length) this.values.set(draft, [...files, ...added])
-      if (files.length !== list.length || added.length) this.persist(draft)
+      const touched = retrying ? this.touchedFiles.get(draft) : undefined
+      const restored = touched ? files.filter(({ id }) => !touched.has(id)) : files
+      if (restored.length) this.values.set(draft, [...restored, ...added])
+      if (restored.length !== list.length || added.length) writes.add(draft)
     }
-    if (lost) onLost(lost)
+    this.emptied.clear()
+    this.touchedFiles.clear()
+    for (const draft of writes) void this.persist(draft)
+    if (lost) this.onLost(lost)
     this.notify()
   }
 
@@ -104,7 +140,12 @@ export class DraftFiles {
 
   set(draft: string, files: OutgoingFile[]) {
     if (this.retired) return
-    if (!this.loaded && !files.length) this.emptied.add(draft)
+    if (this.shelf && !this.hasLoaded) {
+      if (!files.length) this.emptied.add(draft)
+      const touched = this.touchedFiles.get(draft) ?? new Set<string>()
+      for (const { id } of files) touched.add(id)
+      this.touchedFiles.set(draft, touched)
+    }
     if (files.length) this.values.set(draft, files)
     else this.values.delete(draft)
     const saved = this.persist(draft)
@@ -210,14 +251,26 @@ function committed(tx: IDBTransaction): Promise<void> {
 /** The shelf in this window's IndexedDB, one per account context and computer (`scope`); null where there is none. */
 export function indexedDbShelf(scope: string): DraftFileShelf | null {
   if (typeof indexedDB === 'undefined') return null
-  const opening = indexedDB.open(draftFilesDatabase, 1)
-  opening.onupgradeneeded = () => { opening.result.createObjectStore(table) }
-  const db = request(opening)
+  let db: Promise<IDBDatabase> | undefined
+  let openFailed = false
+  const open = async () => {
+    const opening = indexedDB.open(draftFilesDatabase, 1)
+    opening.onupgradeneeded = () => { opening.result.createObjectStore(table) }
+    return request(opening)
+  }
   const store = async (mode: IDBTransactionMode, options?: IDBTransactionOptions) =>
-    (await db).transaction(table, mode, options).objectStore(table)
+    (await (db ??= open().catch((error: unknown) => {
+      openFailed = true
+      throw error
+    }))).transaction(table, mode, options).objectStore(table)
   const range = IDBKeyRange.bound([scope], [scope, []])
   return {
     load: async () => {
+      // A failed open stays failed for writes until a read explicitly retries it.
+      if (openFailed) {
+        db = undefined
+        openFailed = false
+      }
       const s = await store('readonly')
       const [keys, values] = await Promise.all([request(s.getAllKeys(range)), request(s.getAll(range))])
       return keys.map((k, i) => [String((k as unknown[])[1]), values[i]])

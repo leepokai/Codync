@@ -650,6 +650,7 @@ export class BotStore extends BotSync {
    *  every client, and its text goes back to the message box (`draftKey`). With `folder`, the bot's folder goes back
    *  too; when it couldn't, the dialog says so. */
   rewind(entry: Entry, { folder, thread, draftKey }: { folder: boolean; thread?: ThreadRef; draftKey: string }): Promise<boolean> {
+    if (thread && this.threadDraftRestorePending(draftKey)) return Promise.resolve(false)
     return this.perform(async (c) => {
       const res = await c.call<{ text: string; folder: RewindFolder }>('rewind', { botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id, folder })
       this.composerDrafts.set(draftKey, refilled(res.text, this.composerDrafts.get(draftKey)))
@@ -1045,7 +1046,8 @@ export class BotStore extends BotSync {
   }
 
   private recallThreadQueued(entry: Entry, thread: ThreadRef, draftKey: string, via: 'button' | 'key') {
-    if (this.threadDraftBusy.has(draftKey) || this.answering.has(entry.id) || this.threadUnqueuePending(entry)) return false
+    if (this.threadDraftRestorePending(draftKey) || this.threadDraftBusy.has(draftKey) ||
+        this.answering.has(entry.id) || this.threadUnqueuePending(entry)) return false
     const threadId = entry.botId
     const link = this.threadDraftLink(thread, threadId)
     const held = this.composerDrafts.threadRecalls(draftKey)
@@ -1231,7 +1233,47 @@ export class BotStore extends BotSync {
     }
   }
 
-  threadDraftStatus(key: string) { return this.threadDraftStatuses.get(key) }
+  threadDraftRestorePending(key: string) {
+    return this.restoredEditShelf !== this.draftFiles && this.composerDrafts.hasEditClaim(key)
+  }
+
+  threadDraftStatus(key: string) {
+    if (this.threadDraftRestorePending(key)) {
+      switch (this.draftFiles.loadState) {
+        case 'failed':
+        case 'unavailable':
+          return trNow("Couldn't restore the saved draft. Sending is paused.")
+        case 'retrying':
+          return trNow('Retrying…')
+        default:
+          return trNow('Loading…')
+      }
+    }
+    return this.threadDraftStatuses.get(key)
+  }
+
+  private draftRecoveryLink(thread: ThreadRef, threadId: string) {
+    if (!this.retired && this.draftFiles.loadState === 'failed' && this.threadDraftRestorePending(threadDraftKey(thread))) {
+      return this.threadDraftLink(thread, threadId)
+    }
+  }
+
+  canRetryThreadDraft(thread: ThreadRef, threadId: string) {
+    return !!this.draftRecoveryLink(thread, threadId)
+  }
+
+  async retryThreadDraft(thread: ThreadRef, threadId: string, signal?: AbortSignal) {
+    const shelf = this.draftFiles
+    const link = this.draftRecoveryLink(thread, threadId)
+    if (!link) return
+    const current = () => !signal?.aborted && !this.retired && this.draftFiles === shelf &&
+      this.threadDraftLinkCurrent(thread, threadId, link)
+    const retry = shelf.retryLoad(current)
+    if (retry) {
+      await retry
+      if (current()) this.restoreThreadEdits(shelf)
+    }
+  }
 
   private setThreadDraftStatus(key: string, message?: string) {
     if (this.retired) return
@@ -1246,7 +1288,7 @@ export class BotStore extends BotSync {
     const shelf = this.draftFiles
     await shelf.ready
     if (this.retired || shelf !== this.draftFiles || this.composerDrafts.threadRecalls(key) !== recalls ||
-        this.composerDrafts.get(key) || shelf.get(key).length) return
+        this.threadDraftRestorePending(key) || this.composerDrafts.get(key) || shelf.get(key).length) return
     this.composerDrafts.remove(key)
     this.recalledPasted.delete(key)
     this.setThreadDraftStatus(key)
@@ -1368,7 +1410,7 @@ export class BotStore extends BotSync {
   submitThreadDraft(thread: ThreadRef, threadId: string, key: string, text: string, files: OutgoingFile[]) {
     if (key !== threadDraftKey(thread) || this.retired || this.threadDraftBusy.has(key) || (!text.trim() && !files.length) ||
         this.composerDrafts.get(key) !== text || this.draftFiles.get(key) !== files) return Promise.resolve(false)
-    if (this.composerDrafts.hasEditClaim(key) && this.restoredEditShelf !== this.draftFiles) return Promise.resolve(false)
+    if (this.threadDraftRestorePending(key)) return Promise.resolve(false)
     const recalls = this.composerDrafts.threadRecalls(key)
     if (recalls?.length === 0) return this.sendToThread(thread, threadId, text, { files })
     return this.submitThreadEdit(thread, threadId, key, text, files, recalls)
@@ -1431,7 +1473,6 @@ export class BotStore extends BotSync {
     if (!shelf.hasLoaded) return
     const link = this.acceptedThreadLink()
     if (this.retired || shelf !== this.draftFiles || this.restoredEditShelf === shelf || !link) return
-    this.restoredEditShelf = shelf
     const claims = new Set<string>()
     for (const [slot, edit] of shelf.savedThreadEdits) {
       if (edit.kind === 'moved-recall') continue
@@ -1455,6 +1496,7 @@ export class BotStore extends BotSync {
       if (saved) this.reconcileSavedThreadEdit(saved, link.stream)
     }
     this.composerDrafts.releaseUnmatchedEditClaims(claims)
+    this.restoredEditShelf = shelf
     this.changed()
   }
 

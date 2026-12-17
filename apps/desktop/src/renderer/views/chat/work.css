@@ -173,6 +173,17 @@
   overflow-wrap: anywhere;
 }
 /* What the host told it later: a quote, as in a message. */
+/* Whose words a quote is: the source gives way, what follows it wraps whole and is never cut. */
+.work-thread-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 4px;
+  color: var(--tertiary);
+}
+.work-thread-source > span {
+  max-width: calc(100% - 15px);
+}
 .work-thread-quote {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

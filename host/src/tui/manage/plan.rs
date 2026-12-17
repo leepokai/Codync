@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use super::super::app::{App, Overlay, PlanDoc, WorkTask};
 use super::super::l10n::{fill, tr};
 use super::{Reply, ThreadSheet, ctrl};
+use crate::analytics::reported::{OutsideThread, Reported};
 
 /// What `readPlan` answers: one version of the plan, and every version, newest first.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -107,6 +108,12 @@ impl App {
             Some(_) => self.flash("It hasn't started yet"),
             None => self.flash("That thread is no longer here"),
         }
+    }
+
+    /// The row a thread's question left in `bot`'s chat: opens that thread.
+    pub(in crate::tui) fn open_thread_ask(&mut self, bot: &str, task: &str) {
+        self.track(Reported::OutsideThreadOpened { kind: OutsideThread::Question });
+        self.open_plan_thread(bot, task);
     }
 
     /// `P` on a plan thread's sheet: its latest plan over it.

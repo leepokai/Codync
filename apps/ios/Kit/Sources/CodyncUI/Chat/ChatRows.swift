@@ -25,7 +25,7 @@ struct ChatRow: View {
     var openCall: (() -> Void)?
     /// A tap on the message's quote: brings the quoted message (its id) into view.
     var openQuote: ((String) -> Void)?
-    /// A `Planning · …` or `Working from plan · …` notice: its plan thread, by task id.
+    /// A `Planning · …` or `Working from plan · …` notice, or a thread's question: that thread, by task id.
     var openPlanThread: ((String) -> Void)?
     /// A `Plan saved · v3 · …` row in a plan thread: that version of the plan.
     var openPlanVersion: ((Int) -> Void)?
@@ -94,6 +94,11 @@ struct ChatRow: View {
                 ContinueChainRow(entry: entry).padding(.top, 10)
             } else if entry.data.projectSettings != nil {
                 ProjectSettingsOfferRow(entry: entry).padding(.top, 10)
+            } else if let ask = entry.data.threadAsk {
+                ThreadAskRow(ask: ask, open: openPlanThread.map { open in {
+                    Analytics.shared.capture(.outsideThreadOpened(.question))
+                    open(ask.taskId)
+                } })
             } else if let link = entry.data.planThread, !link.id.isEmpty, let openPlanThread {
                 PlanNoticeRow(text: L10n.tr(entry.data.text ?? ""), icon: SlashCommands.plan.icon) { openPlanThread(link.id) }
                     .padding(.top, 10)

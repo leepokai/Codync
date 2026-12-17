@@ -358,7 +358,9 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
                     val routine = item.entry.data.text("routineId").takeIf { item.entry.kind == "notice" }
                     // `Planning · …` and `Working from plan · …` open the plan thread, in the bot's details.
                     val plan = item.entry.planLink.takeIf { item.entry.kind == "notice" && bot.kind != "group" }
-                    if (plan != null) PlanNotice(item.entry.text, "list.bullet.clipboard") { openThread(plan.id) }
+                    val ask = item.entry.threadAsk
+                    if (ask != null) ThreadAskRow(ask) { openThread(ask.taskId) }
+                    else if (plan != null) PlanNotice(item.entry.text, "list.bullet.clipboard") { openThread(plan.id) }
                     else if (routine != null) RoutineNotice(item.entry, item.runs, retrying = "retry:" + item.entry.id in state.busy,
                         retry = { store.retryRoutineRun(item.entry) }) { openRoutine(routine) }
                     else if (item.entry.kind == "notice" && item.entry.call != null) Box(Modifier.padding(top = 6.dp)) {

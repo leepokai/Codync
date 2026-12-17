@@ -172,6 +172,30 @@ fn a_request_between_bots_links_to_their_conversation_and_says_how_it_stands() {
 }
 
 #[test]
+fn a_threads_question_leaves_a_line_that_opens_the_thread() {
+    let app = app_with_bots();
+    let render = |ask: serde_json::Value| {
+        let mut row = link_entry("completed");
+        row.data = serde_json::json!({"text": "Message from Release note", "threadAsk": ask});
+        let mut out = Built::default();
+        entry_lines(&mut out, &app, &app.bots["a"], &row, &HashMap::new(), 80);
+        out
+    };
+    let mut ask = serde_json::json!({"taskId": "t1", "title": "Release note", "status": "working", "held": "ask",
+        "app": {"label": "Cursor"}});
+    let open = render(ask.clone());
+    assert_eq!(open.lines[0].to_string(), " · Message from ↪ Release note · Cursor · Answer held to Ask · Working ›");
+    assert!(
+        matches!(open.buttons.as_slice(), [(_, 3, _, Click::ThreadAsk { bot, task })] if bot == "a" && task == "t1")
+    );
+    assert_eq!(open.messages.len(), 1, "it can be picked");
+    ask["status"] = "failed".into();
+    assert!(render(ask).lines[0].to_string().starts_with(" × Message from"));
+    let plain = render(serde_json::json!({"taskId": "t1", "title": "Release note", "status": "done"}));
+    assert_eq!(plain.lines[0].to_string(), " · Message from ↪ Release note ›");
+}
+
+#[test]
 fn memory_lines_and_kept_handoffs_stay_out_of_the_chat() {
     let app = app_with_bots();
     let mut line = link_entry("completed");

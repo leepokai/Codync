@@ -40,9 +40,9 @@ impl ThreadEntries {
     }
 
     /// The user's messages that wait for their turn in `thread`'s thread, oldest (the next to go) first. What the
-    /// host wrote there (a task, as the thread is told it) is no message of theirs.
+    /// thread was told there (its task, another thread's or an outside app's words) is no message of theirs.
     pub fn queued(&self, thread: &str) -> Vec<&Entry> {
-        self.of(thread).filter(|e| e.queued() && e.data["from"] != "host").collect()
+        self.of(thread).filter(|e| e.queued() && !e.told()).collect()
     }
 
     fn forget(&mut self, thread: &str) {

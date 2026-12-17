@@ -320,6 +320,10 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 conversation_line(out, app, b, &[e], width);
                 return;
             }
+            if e.thread_ask().is_some() {
+                thread_ask_line(out, b, e, width);
+                return;
+            }
             let text = if let Some(status) = e.data["connectionRequest"]["status"].as_str() {
                 let hint = if e.data["connectionRequest"]["kind"] == "agent" { "C signs in" } else { "C connects" };
                 format!(
@@ -520,6 +524,39 @@ fn conversation_line(out: &mut Built, app: &App, b: &Bot, run: &[&Entry], width:
     line.insert(0, Span::styled(mark, tone));
     out.lines.push(Line::from(line));
     out.messages.push((first.id.clone(), from, out.lines.len()));
+}
+
+/// A thread's question to this chat (`threadAsk`) as one compact line ("· Message from ↪ Fix login · Cursor ›"): who,
+/// never what. A click or `↵` opens the thread.
+fn thread_ask_line(out: &mut Built, b: &Bot, e: &Entry, width: usize) {
+    let ask = &e.data["threadAsk"];
+    let (Some(task), Some(title)) = (ask["taskId"].as_str(), ask["title"].as_str()) else { return };
+    let t = theme();
+    gap(out);
+    let from = out.lines.len();
+    let failed = ask["status"] == "failed";
+    let working = matches!(ask["status"].as_str(), Some("queued" | "working"));
+    let details = [
+        ask["app"]["label"].as_str().map(str::to_owned),
+        super::thread::held_line("Answer held to {level}", &ask["held"]),
+        working.then(|| tr("Working").into_owned()),
+    ];
+    let details = details.into_iter().flatten().fold(String::new(), |all, part| all + " · " + &part);
+    let lead = format!("{} ↪ ", tr("Message from"));
+    // What follows the title is never cut off: the title gives way to it.
+    let room = width.saturating_sub(w(&lead) + w(&details) + 6);
+    let (mark, tone) = if failed { (" × ", t.red) } else { (" · ", t.secondary) };
+    let line = vec![
+        Span::styled(mark, tone),
+        Span::styled(lead, tone),
+        Span::styled(truncate(title, room), if failed { t.red } else { t.bold }),
+        Span::styled(details, t.secondary),
+        Span::styled(" ›", t.dim),
+    ];
+    let wide = u(line.iter().skip(1).map(|s| w(&s.content)).sum());
+    out.buttons.push((from, 3, wide, Click::ThreadAsk { bot: b.id.clone(), task: task.to_owned() }));
+    out.lines.push(Line::from(line));
+    out.messages.push((e.id.clone(), from, out.lines.len()));
 }
 
 /// A message's reactions, under it: the user's, then the bots', each emoji with who chose it.

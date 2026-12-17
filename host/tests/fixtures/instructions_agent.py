@@ -36,7 +36,9 @@ def compact(session):
     if mode == "claude":
         completed["summary"] = [{"type": "text", "text": f"Summary {compactions}: the user is planning a trip."}]
     update(session, completed)
-    update(session, {"sessionUpdate": "usage_update", "used": 20000, "size": 1000000})
+    # Claude Code measures its context only when the model is next called: its compaction's turn reports no use.
+    if mode != "claude":
+        update(session, {"sessionUpdate": "usage_update", "used": 20000, "size": 1000000})
 
 
 for line in sys.stdin:

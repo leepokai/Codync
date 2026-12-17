@@ -78,8 +78,8 @@ export function buildChat(entries: Entry[]): ChatItem[] {
       lastDate = e.createdAt
       continue
     }
-    // In a group each bot is its own author.
-    const author = e.kind === 'user' ? 'user' : e.kind === 'agent' ? `agent:${e.data.author ?? ''}` : e.kind
+    // In a group each bot is its own author, and each thread of its that asks.
+    const author = e.kind === 'user' ? 'user' : e.kind === 'agent' ? `agent:${e.data.author ?? ''}:${e.data.fromThread?.taskId ?? ''}` : e.kind
     out.push({ id, kind: 'entry', entry: e, groupStart: author !== lastAuthor })
     lastAuthor = author === 'user' || e.kind === 'agent' ? author : null
     lastDate = e.createdAt

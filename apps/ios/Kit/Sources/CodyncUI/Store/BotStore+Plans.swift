@@ -22,10 +22,13 @@ public extension BotStore {
     /// `work`. nil once it is gone, or on a host that keeps none.
     func findTask(_ taskId: String, of botId: String) async throws -> WorkTask? {
         if let held = task(taskId, of: botId) { return held }
+        let generation = olderThreadsGeneration
         var before: Int64?
         while hello?.threadKeepDays != nil {
             let asked = before
             let page = try await withLink(replay: true) { try await $0.olderThreads(before: asked, of: botId) }
+            // The computer deleted old threads meanwhile: this page may hold one that went.
+            guard generation == olderThreadsGeneration else { return try await findTask(taskId, of: botId) }
             if let found = page.threads.first(where: { $0.task.id == taskId }) { return found.task }
             before = page.threads.compactMap(\.task.endedAt).min()
             guard page.more, before != nil, before != asked else { return nil }

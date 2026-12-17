@@ -291,6 +291,7 @@ impl Actor {
             tracing::error!(error = format!("{error:#}"), "couldn't drop queued follow-ups");
         }
         // Queued messages are dropped too: Stop means "stop everything".
+        let mut dropped = Vec::new();
         for queued in std::mem::take(&mut self.queue) {
             match queued {
                 Queued::WorkflowStep(step) => {
@@ -305,11 +306,13 @@ impl Actor {
                         e.data["status"] = "cancelled".into();
                         self.hub.set_entry(&entry_id, &e.data);
                         work::reply::withdrawn(&self.hub, &self.cfg, &e.data);
+                        dropped.push(e.data);
                     }
                 }
                 _ => {}
             }
         }
+        work::peer::undelivered(&self.hub, &self.cfg.id, &dropped, work::peer::Undelivered::Stop);
         self.cancel_turn().await;
         // A thread whose task waited for a sign-in has no turn to cancel: it no longer needs the user, and its box is
         // looked over again (its task stopped or gave way, so the thread ends).

@@ -76,6 +76,9 @@ pub enum Event {
     NeedsYouOpened,
     BotCreated,
     BotUpdated,
+    /// A manager changed another bot's setup through `update_bot` (the audit trail: actor, target, the fields
+    /// that moved and how the change was approved). Never for a validateOnly check or a refusal.
+    BotConfigChanged,
     BotsReordered,
     SectionRenamed,
     ComputerRenamed,
@@ -673,6 +676,7 @@ impl Event {
             Self::NeedsYouOpened => "needs_you_opened",
             Self::BotCreated => "bot_created",
             Self::BotUpdated => "bot_updated",
+            Self::BotConfigChanged => "bot_config_changed",
             Self::TurboLaunch => "turbo_launch",
             Self::BypassMigrated => "bypass_migrated",
             Self::BotsReordered => "bots_reordered",

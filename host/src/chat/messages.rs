@@ -67,7 +67,18 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
     } else {
         // `/skill …` reaches the agent as "read this skill first"; the chat keeps what was typed.
         let prompt = crate::chat::prompt::of_entry(hub, cfg, e);
-        hub.send_cmd(&cfg.id, Cmd::Send { lane, entry_id: e.id.clone(), text: prompt })?;
+        // The owner's pause as the message arrives, read once. A thread has no pause generation of its own.
+        let arrived = hub.pause.arrival(cfg.owner());
+        hub.send_cmd(
+            &cfg.id,
+            Cmd::Send {
+                lane,
+                entry_id: e.id.clone(),
+                text: prompt,
+                arrived_epoch: arrived.epoch,
+                arrived_blocked: arrived.blocked,
+            },
+        )?;
     }
     Ok(())
 }
@@ -106,7 +117,19 @@ fn hand_on_again(hub: &Hub, e: &Entry) -> analytics::QueuedRestore {
         return analytics::QueuedRestore::TaskEnded;
     }
     let prompt = crate::chat::prompt::of_entry(hub, &cfg, e);
-    let sent = hub.send_cmd(&cfg.id, Cmd::Send { lane: Lane::main(&cfg.id), entry_id: e.id.clone(), text: prompt });
+    // The message was left queued, so it was never refused: a pause this host reclosed before the bot's actor ran
+    // (`Hub::start`) must not cancel it as if it had reached a paused bot. A thread has no pause generation of its own.
+    let arrived = hub.pause.restored(cfg.owner());
+    let sent = hub.send_cmd(
+        &cfg.id,
+        Cmd::Send {
+            lane: Lane::main(&cfg.id),
+            entry_id: e.id.clone(),
+            text: prompt,
+            arrived_epoch: arrived.epoch,
+            arrived_blocked: arrived.blocked,
+        },
+    );
     match sent {
         Ok(()) => analytics::QueuedRestore::Sent,
         Err(error) => {

@@ -290,6 +290,8 @@ pub enum Field {
     Permissions(Scope),
     /// When Codync summarizes the chat's (or with Thread settings the threads') conversation.
     Compaction(Scope),
+    /// Paused: it answers nothing and spends nothing until it is resumed.
+    Paused,
     Notify,
     NotifyLevel,
     Computer,
@@ -310,7 +312,7 @@ pub enum Scope {
     Threads,
 }
 
-pub const FIELDS: [Field; 46] = [
+pub const FIELDS: [Field; 47] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -352,6 +354,8 @@ pub const FIELDS: [Field; 46] = [
     Field::Limit(LimitKey::CreatedBots),
     Field::Limit(LimitKey::CreatedRoutines),
     Field::Limit(LimitKey::WatchdogWakes),
+    // Execution brake, not a usage limit: it answers nothing and spends nothing until it is resumed.
+    Field::Paused,
     Field::Notify,
     Field::NotifyLevel,
     Field::Computer,
@@ -427,6 +431,8 @@ pub struct Form {
     pub project: usize,
     /// A shared folder's name being typed.
     pub shared_name: Editor,
+    /// Paused: it answers nothing and spends nothing until it is resumed.
+    pub paused: bool,
     pub notify: bool,
     pub notification_level: Option<crate::store::NotificationLevel>,
     pub computer: bool,

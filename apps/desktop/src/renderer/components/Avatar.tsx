@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { isGroup, type Bot } from '@shared/models'
 import { outsideStatus } from '@shared/work'
+import { crownSize, needsYouDisc, pauseMarkSize, pauseMarkTop, statusBadgeBottom } from '../lib/avatar-marks'
 import { dotGrid, dotRadius } from '../lib/dot-grid'
 import { avatarColor, palette, useDark, usePixelRatio, useReduceMotion } from '../lib/theme'
 import { Icon } from './Icon'
@@ -311,8 +312,11 @@ const characterFace: AvatarFace = { kind: 'character' }
 
 /** Avatar with the needs-you badge (the row's notification dot says what is unread), around its `face`. */
 export function AvatarWithStatus({ bot, members = [], size = 44, face = characterFace }: { bot: Bot; members?: Bot[]; size?: number; face?: AvatarFace }) {
+  const lead = bot.lead === true
+  const paused = bot.paused === true && !isGroup(bot)
+  const attentionSize = needsYouDisc(size)
   return (
-    <div className={`avatar-frame ${bot.lead ? 'lead-avatar' : ''}`} style={{ width: size, height: size }}>
+    <div className={`avatar-frame ${lead ? 'lead-avatar' : ''}`} style={{ width: size, height: size }}>
       {face.kind === 'picture' ? (
         <AgentIcon registry={face.registry} size={size} />
       ) : face.kind === 'groupPictures' ? (
@@ -325,9 +329,14 @@ export function AvatarWithStatus({ bot, members = [], size = 44, face = characte
           <AgentIcon registry={face.registry} size={size * 0.28} />
         </span>
       ) : null}
-      {bot.lead ? <LeadAgentBadge size={Math.max(12, size * 0.34)} /> : null}
+      {lead ? <LeadAgentBadge size={crownSize(size)} /> : null}
+      {paused ? (
+        <span className="avatar-paused" style={{ top: pauseMarkTop(size, lead) }} aria-hidden="true">
+          <Icon name="pause.circle" size={pauseMarkSize(size)} weight="semibold" color="var(--warning)" scaled={false} />
+        </span>
+      ) : null}
       {outsideStatus(bot) === 'needsYou' ? (
-        <div className="avatar-badge needs-you" style={{ width: size * 0.36, height: size * 0.36 }}>
+        <div className="avatar-badge needs-you" style={{ width: attentionSize, height: attentionSize, bottom: statusBadgeBottom(size, attentionSize, lead, paused) }}>
           <Icon name="exclamationmark" size={size * 0.2} weight="black" scaled={false} />
         </div>
       ) : null}

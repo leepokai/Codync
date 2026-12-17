@@ -736,6 +736,10 @@ pub enum ListOption {
     Computer,
     Status,
     Activity,
+    /// The desktop sends `freezeLead`. `rename_all = "snake_case"` would emit `freeze_lead`, which
+    /// would not match that wire value and would fall through to `Other`.
+    #[serde(rename = "freezeLead")]
+    FreezeLead,
     #[serde(other)]
     Other,
 }
@@ -1275,6 +1279,10 @@ mod tests {
             (
                 json!({"event": "command_bubble_unresolved", "app": "desktop", "where": "thread"}),
                 Event::CommandBubbleUnresolved,
+            ),
+            (
+                json!({"event": "list_layout_changed", "app": "desktop", "list": "bots", "option": "freezeLead", "on": true}),
+                Event::ListLayoutChanged,
             ),
             (
                 json!({"event": "notification_level_set", "app": "desktop", "level": "important"}),

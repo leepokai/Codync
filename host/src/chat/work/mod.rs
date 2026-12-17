@@ -265,6 +265,28 @@ impl Work {
     }
 }
 
+/// The bot was just paused: a routine task whose run the pause cancelled leaves the box. The threads already
+/// working it stop through their own actors.
+pub fn paused(hub: &Hub, bot: &str) {
+    // One change of the box, so a pass that is checking the pause generation cannot land between the snapshot
+    // and the removal.
+    let cleared = tasks::change(hub, bot, |tasks| {
+        tasks.retain(|task| {
+            if task.status != Status::Waiting {
+                return true;
+            }
+            match &task.source {
+                Source::Routine { run, .. } => hub.routines.waits(run),
+                Source::Bot | Source::User => true,
+            }
+        });
+        Ok(())
+    });
+    if let Err(error) = cleared {
+        host_error!(hub, "couldn't clear a paused bot's box", bot, error = format!("{error:#}"));
+    }
+}
+
 /// Whether the host message `data` waits for the running turn to end rather than stop it.
 pub fn never_interrupts(data: &Value) -> bool {
     peer::from_thread(data) || data[overlap::FIELD] == true
@@ -297,6 +319,16 @@ pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
         Vec::new()
     });
     let mut threads: Vec<BotConfig> = rows.into_iter().map(|r| r.config).filter(BotConfig::in_box).collect();
+    threads.sort_by_key(|c| c.created_at);
+    threads
+}
+
+/// Every thread a pause of `bot` has to reach: its box's threads, and its group chats, which aren't the
+/// box's (`chat::group::chats`). A group turn runs in its member's chat there, so a pause that reached only the
+/// box left an in-flight group turn running. `of` stays the box's own list for the callers that work its tasks.
+pub fn pause_targets(store: &Store, bot: &str) -> Vec<BotConfig> {
+    let mut threads = of(store, bot);
+    threads.extend(crate::chat::group::chats::all(store).into_iter().filter(|c| c.thread_of.as_deref() == Some(bot)));
     threads.sort_by_key(|c| c.created_at);
     threads
 }
@@ -530,7 +562,7 @@ pub fn turn_over(hub: &Arc<Hub>, bot: &str, stopped: bool) {
             tracing::warn!(bot, error = format!("{error:#}"), "couldn't drop a stopped turn's work");
         }
     }
-    dispatch::run(hub, bot, Some(bot));
+    dispatch::run(hub, bot, Some(bot), None);
 }
 
 /// Thread `cfg`'s turn ended: its task says how, its result goes where its source reads it (the bot's own work: a
@@ -544,7 +576,7 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
     // A group chat has no task: its room turn's end is the room's (`chat::group`).
     let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return false };
     let (owner, thread) = (bot.to_owned(), cfg.id.clone());
-    let next = move |hub: &Arc<Hub>| dispatch::run(hub, &owner, Some(&thread));
+    let next = move |hub: &Arc<Hub>| dispatch::run(hub, &owner, Some(&thread), None);
     let left = matches!(outcome, Outcome::Waiting { .. });
     let mut goes_on = false;
     let mut settled = None;
@@ -661,7 +693,7 @@ fn overdue(hub: &Arc<Hub>, bot: &str, thread: &str) {
                 settled_event(hub, &row.config, why, "overdue");
             }
             let (owner, thread) = (bot.to_owned(), thread.to_owned());
-            close(hub, bot, over, move |hub| dispatch::run(hub, &owner, Some(&thread)));
+            close(hub, bot, over, move |hub| dispatch::run(hub, &owner, Some(&thread), None));
         }
         Ok(None) => {}
         Err(error) => {
@@ -1119,6 +1151,21 @@ mod tests {
         let ids = |tasks: Vec<Task>| tasks.into_iter().map(|i| i.id).collect::<Vec<_>>();
         assert_eq!(ids(tasks::load(&hub.store, "b1")), ["new"]);
         assert_eq!(ids(archive::recent(&hub.store, "b1", 0, 10)), ["old"]);
+    }
+
+    /// A plan thread runs turns of its own on the bot's agent, so a pause of the bot has to reach it too:
+    /// it is a thread in the bot's box (`in_box`), which is what `pause_targets` starts from.
+    #[test]
+    fn a_plan_thread_is_a_pause_target_of_its_bot() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let plan = BotConfig { id: "thread-plan".into(), thread_of: Some("b1".into()), plan: true, ..cfg.clone() };
+        hub.store.save_bot(&plan).expect("saved");
+
+        let targets: Vec<String> = pause_targets(&hub.store, "b1").into_iter().map(|c| c.id).collect();
+        assert!(targets.contains(&"thread-plan".to_string()), "a plan thread is not a pause target: {targets:?}");
     }
 
     #[test]

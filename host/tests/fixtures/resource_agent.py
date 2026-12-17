@@ -13,7 +13,21 @@ import uuid
 
 root = pathlib.Path.cwd()
 state_file = root / 'resource-sessions.json'
-sessions = json.loads(state_file.read_text()) if state_file.exists() else {}
+
+
+def read_state():
+    """What earlier processes recorded, tolerating a file a kill left mid-write.
+
+    Saves are replaced in one step below, so this should not see half a file; a record left by an older version of
+    this fixture, or a kill between the temporary file's write and the replace, still must not fail a start.
+    """
+    try:
+        return json.loads(state_file.read_text() or '{}')
+    except (ValueError, OSError):
+        return {}
+
+
+sessions = read_state()
 workers = {}
 
 
@@ -23,6 +37,7 @@ def save_sessions():
     tmp = state_file.with_name(f'{state_file.name}.{os.getpid()}')
     tmp.write_text(json.dumps(sessions))
     os.replace(tmp, state_file)
+
 
 
 def log(event, **fields):

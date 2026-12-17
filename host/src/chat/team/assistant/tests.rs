@@ -350,6 +350,44 @@ async fn a_session_on_this_computer_asks_without_the_cloud_and_reads_only_its_ow
 }
 
 #[tokio::test]
+async fn a_request_received_while_the_target_is_paused_is_refused_at_capture() {
+    let f = Fixture::new();
+    let claude = session(AgentKind::ClaudeCode, "s1");
+    allow(&f.hub, "session:*").await;
+    f.hub.update_bot(&json!({"id":"b", "paused":true})).unwrap();
+    let result = local_call(
+        &f.hub,
+        &claude,
+        None,
+        "message_bot",
+        &json!({"botId":"b", "message":"SHOULD_NOT_ADMIT"}),
+        Shape::Result,
+    )
+    .await;
+    assert!(result.unwrap_err().to_string().contains("b is paused"));
+
+    f.hub.update_bot(&json!({"id":"b", "paused":false})).unwrap();
+    let sent = local_call(
+        &f.hub,
+        &claude,
+        None,
+        "message_bot",
+        &json!({"botId":"b", "message":"after resume"}),
+        Shape::Result,
+    )
+    .await
+    .unwrap();
+    let request = sent["requestId"].as_str().unwrap().to_owned();
+    let read = |c: &Caller| reply(&f.hub, &c.key(), &request);
+    f.until(|| read(&claude).is_some_and(|m| m.status == Some(RequestStatus::Completed))).await;
+    let folder = f.hub.store.bot("b").unwrap().unwrap().config.cwd;
+    let prompts = std::fs::read_to_string(std::path::Path::new(&folder).join("prompts.jsonl")).unwrap();
+    assert!(!prompts.contains("SHOULD_NOT_ADMIT"));
+    assert!(prompts.contains("after resume"));
+    f.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_session_sends_to_another_only_as_its_rows_for_that_address_say() {
     use codync_network::AgentKind::{ClaudeCode, Codex};
     let f = Fixture::new();

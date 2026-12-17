@@ -10,6 +10,7 @@ import { ThinkingOrb } from '../components/ThinkingOrb'
 import { NotificationDot } from '../components/NotificationDot'
 import { messagePreview } from '../lib/message-preview'
 import { useModel } from '../lib/observable'
+import { prefs, usePref } from '../lib/prefs'
 import { useTr } from '../lib/use-language'
 import type { BotStore } from '../store/bot-store'
 
@@ -20,13 +21,16 @@ import type { BotStore } from '../store/bot-store'
 export const BotRow = memo(function BotRow({ bot, store, usingComputer, members, agent, portrait = false }: { bot: Bot; store: BotStore; usingComputer: boolean; members: Bot[]; agent: string | null; portrait?: boolean }) {
   // The cached roster paints before hello names the agents. Follow the store so that arrival replaces "Custom agent".
   useModel(store)
+  const paused = bot.paused && !isGroup(bot)
+  // The row's icon follows the user's size choice (Settings › Appearance); 30 is the default.
+  const [iconSize] = usePref(prefs.rosterIconSize)
   return (
-    <HStack gap={10} className="bot-row">
-      <AvatarWithStatus bot={bot} members={members} size={30} face={rowFace(bot, members, store, agent, portrait)} />
+    <HStack gap={10} className={`bot-row${paused ? ' paused' : ''}`}>
+      <AvatarWithStatus bot={bot} members={members} size={iconSize} face={rowFace(bot, members, store, agent, portrait)} />
       <VStack gap={2} className="bot-row-text">
         <HStack align="baseline" gap={4} shrink>
           {bot.pinned ? <Icon name="pin.fill" size={10} color="var(--tertiary)" /> : null}
-          <Text size="body" weight={bot.dot ? 'semibold' : 'medium'} tone="text" truncate>{bot.name}</Text>
+          <Text size="body" weight={bot.lead ? 'bold' : bot.dot ? 'semibold' : 'medium'} tone="text" truncate>{bot.name}</Text>
           {usingComputer ? <Icon name="cursorarrow.motionlines" size={10} color="var(--accent)" title="Using the computer" /> : null}
         </HStack>
         <HStack gap={6} shrink>
@@ -46,6 +50,9 @@ function Preview({ bot, store }: { bot: Bot; store: BotStore }) {
   const tr = useTr()
   const place = folderName(bot, tr)
   const line = rosterLine(bot, tr)
+  if (bot.paused && !isGroup(bot)) {
+    return <Text size="callout" tone="secondary" truncate>{tr(`Paused`)}</Text>
+  }
   if (line?.kind === 'needsYou') {
     return (
       <HStack as="span" gap={6} shrink>

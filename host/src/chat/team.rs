@@ -119,6 +119,9 @@ pub mod no_reply {
 pub struct BotRequest {
     /// What the recipient's turn is asked.
     lead: String,
+    /// The recipient's pause generation when the request was made. A pause after that refuses it even if a resume
+    /// reaches its actor first.
+    pub pause_epoch: u64,
     /// What this computer's rules allow its sender: the ceiling its turn works under (`Ceilings::set`).
     access: Access,
     /// The bot asked, and the conversation it works on the request in.
@@ -334,6 +337,8 @@ struct MessageLifetime {
     /// The request's message in the conversation.
     entry: Option<String>,
     target_name: String,
+    /// The recipient's pause generation when the request was made (see [`BotRequest::pause_epoch`]).
+    pause_epoch: u64,
     /// The chain's handoffs so far; the reply carries them into the sender's turn, so the chain stays bounded.
     hops: u8,
     /// The level it was asked at and, once answered, its answer's too if stricter: the answer goes back at it.
@@ -346,8 +351,16 @@ struct MessageLifetime {
 }
 
 impl MessageLifetime {
-    /// A request's lifetime before its message is saved: dropped early, it ends it if it was.
-    fn new(hub: &Arc<Hub>, request_id: &str, message: &str, back: Back, target_name: &str, hops: u8) -> Self {
+    /// A request's lifetime before its notices: dropped early, it ends the ones saved by then.
+    fn new(
+        hub: &Arc<Hub>,
+        request_id: &str,
+        message: &str,
+        back: Back,
+        target_name: &str,
+        pause_epoch: u64,
+        hops: u8,
+    ) -> Self {
         Self {
             hub: hub.clone(),
             request_id: request_id.to_owned(),
@@ -356,6 +369,7 @@ impl MessageLifetime {
             back,
             entry: None,
             target_name: target_name.to_owned(),
+            pause_epoch,
             hops,
             level: Access::Allow,
             started: false,
@@ -377,6 +391,7 @@ impl MessageLifetime {
             access,
             member: target.to_owned(),
             conversation: conversation.to_owned(),
+            pause_epoch: self.pause_epoch,
             lifetime: self,
         };
         hub.team.push(request, false);
@@ -750,6 +765,16 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
     }
     let by = app_of(hub, turn);
     let target = recipient_bot(hub, to)?;
+    // Paused: the target answers nothing and spends nothing, so the sender hears so instead of a turn starting. The
+    // transition is held while its generation is read: a pause that starts after this point refuses the request at
+    // the recipient even if a resume reaches its actor first.
+    let target_epoch = {
+        let _transition = hub.pause.transition();
+        if hub.paused(&target.id) {
+            bail!("{} is paused", target.name);
+        }
+        hub.pause.epoch(&target.id)
+    };
     let level = request_level(hub, source, turn, &target, by.as_ref())?;
     // An outside app's thread asks in the app's own conversation with that bot: its words stay out of the two bots'.
     let app = by.as_ref().map(|by| assistant::party(hub, by)).transpose()?;
@@ -760,7 +785,7 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
     let origin = conversation::at(hub, turn).map(|c| c.id);
     // From here on the lifetime gives the reservation back, also when the message can't be saved.
     let back = Back::Local { sender: source.id.clone(), origin: origin.clone(), asker: asker.clone() };
-    let mut lifetime = MessageLifetime::new(hub, &id, message, back, &target.name, hops);
+    let mut lifetime = MessageLifetime::new(hub, &id, message, back, &target.name, target_epoch, hops);
     lifetime.level = level;
     let conversation = if let Some((id, _)) = &app {
         let conversation = conversation::between(hub, &target, from)?;

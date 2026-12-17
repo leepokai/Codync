@@ -355,7 +355,10 @@ impl Actor {
                     crate::analytics::context_compacted(&self.hub, &self.cfg.backend, false, at, CompactBy::Rollover);
                 }
             }
-            None if decision == Decision::Compact => self.queue.push_back(Queued::Compact { idle: false }),
+            // A compaction the agent can run stays on this queue. `queued` keeps the admission generation.
+            None if decision == Decision::Compact && self.compact_command().is_some() => {
+                self.queue.push_back(self.queued(Queued::Compact { idle: false }));
+            }
             None => {}
         }
     }
@@ -420,7 +423,7 @@ impl Actor {
         let life = self.cache_life();
         let at = self.threshold();
         if self.compacts_here() && rules::while_idle(&c, at, life, now) == Decision::Compact {
-            self.queue.push_back(Queued::Compact { idle: true });
+            self.queue.push_back(self.queued(Queued::Compact { idle: true }));
         } else if rules::rollover_due(&c, at, life, now) && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
             let reason = if now - c.last_turn >= life.ms() { handoff::Reason::Cold } else { handoff::Reason::Away };
             self.draft_handoff(&sid, reason);
@@ -499,7 +502,8 @@ impl Actor {
         self.raw_prompt = true;
         // A compaction has no messages to send again: nothing of an earlier turn is restored into it.
         self.forget_tried();
-        if let Err(e) = self.start_turn(Lane::main(&self.cfg.id), &[], &command, true, done_tx).await {
+        let epoch = self.hub.pause.epoch(self.cfg.owner());
+        if let Err(e) = self.start_turn(Lane::main(&self.cfg.id), &[], &command, true, done_tx, epoch).await {
             self.compacting = None;
             self.start_failed(&e);
         }

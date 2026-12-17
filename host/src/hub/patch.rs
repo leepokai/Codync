@@ -1,4 +1,10 @@
 //! An edit to a bot's settings: the fields a client sends, laid over what is saved.
+//!
+//! One exception to "a field the patch leaves out keeps its saved value": a model or agent change starts that model's
+//! settings afresh (`modelOptions` is cleared), because a setting belongs to the model it was picked for. A client that
+//! represents the agent's default by its advertised id and one that leaves `model` out are the same choice to the user,
+//! but this patch has no model catalog and cannot tell them apart, so switching between those two spellings clears the
+//! settings as well; a client that keeps the id it was given keeps its settings.
 
 use crate::store::BotConfig;
 use anyhow::{Result, bail};
@@ -39,7 +45,10 @@ pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
     if cfg.name != stored.name && patch.get("autoName").is_none() {
         cfg.auto_name = false;
     }
-    // Options belong to one model; an app that doesn't know them can't clear them itself.
+    // A model option belongs to one model: another model has its own, and carrying one's setting onto it is
+    // what the host would refuse if it were sent. So a model or backend the patch changes starts that model's
+    // settings afresh, and a patch that changes it and wants a setting sends `modelOptions` with the change.
+    // Every other field the patch leaves out keeps its saved value.
     if (cfg.model != stored.model || cfg.backend != stored.backend) && patch.get("modelOptions").is_none() {
         cfg.model_options.clear();
     }
@@ -160,16 +169,31 @@ mod tests {
     }
 
     #[test]
-    fn a_new_model_keeps_only_the_options_sent_with_it() {
+    fn a_model_change_clears_the_saved_options_unless_the_patch_sets_them() {
         let stored: BotConfig = serde_json::from_value(
             json!({"id": "a", "name": "a", "backend": "claude", "model": "opus", "modelOptions": {"effort": "low"}}),
         )
         .expect("a bot config");
         let effort = |patch| patched(&stored, &patch).expect("a valid patch").model_options.get("effort").cloned();
-        assert_eq!(effort(json!({"model": "sonnet"})), None, "left out: the new model's defaults");
+        assert_eq!(effort(json!({"model": "sonnet"})), None, "left out: the new model's defaults, not the old model's");
         let sent = json!({"model": "sonnet", "modelOptions": {"effort": "medium"}});
         assert_eq!(effort(sent).as_deref(), Some("medium"));
+        assert_eq!(effort(json!({"backend": "codex"})), None, "another agent: its own defaults");
         assert_eq!(effort(json!({"name": "b"})).as_deref(), Some("low"), "same model: kept");
+        let cleared = patched(&stored, &json!({"model": "sonnet", "modelOptions": {}})).expect("a valid patch");
+        assert!(cleared.model_options.is_empty(), "an empty object the patch sends is a clear");
+    }
+
+    #[test]
+    fn a_patch_leaves_the_paused_flag_alone_unless_the_patch_passes_it() {
+        let stored: BotConfig = serde_json::from_value(
+            json!({"id": "a", "name": "a", "backend": "claude", "paused": true, "fallbacks": [{"backend": "codex"}]}),
+        )
+        .expect("a bot config");
+        let cfg = |patch| patched(&stored, &patch).expect("a valid patch");
+        assert!(cfg(json!({"model": "sonnet"})).paused, "a model change does not resume the bot");
+        assert_eq!(cfg(json!({"model": "sonnet"})).fallbacks.len(), 1, "left out: kept");
+        assert!(!cfg(json!({"paused": false})).paused, "an explicit false resumes it");
     }
 
     #[test]

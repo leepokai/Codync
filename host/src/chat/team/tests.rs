@@ -367,7 +367,7 @@ async fn a_request_stopped_while_it_starts_never_runs() {
     let (starting, asked) = f.hub.team.mark_started(id).expect("still open");
     f.stop(&waiting);
     assert!(f.hub.team.taken_up(id, starting, asked).is_none(), "begin hands its turn nothing to run");
-    assert!(f.hub.team.begin(id).is_none());
+    assert!(f.hub.team.begin(&f.hub, id).is_none());
     f.until(|| f.hub.team.0.locked().messages == 0).await;
     assert!(f.ended(&running, "cancelled"));
     assert!(f.ended(&waiting, "cancelled"));
@@ -576,6 +576,55 @@ async fn a_usage_pause_leaves_the_user_a_notice() {
     assert_eq!(continues()[1].data["continueChain"], false, "a saved message never brings the button back");
     assert!(press(&notices[1].id).await.is_err());
     assert_eq!(sent(), 2, "one for each notice");
+    f.shutdown().await;
+}
+
+/// A user pause is not the usage brake. Continue must refuse before it clears the notice, or the one
+/// button is spent on a message the pause cancels (`queue::cancel_paused_message`).
+#[tokio::test]
+async fn a_user_pause_does_not_consume_the_continue_button() {
+    let f = Fixture::new();
+    let lead = f.hub.store.bot("a").unwrap().unwrap().config;
+    f.hub.store.save_bot(&BotConfig { backend: "claude".into(), pause_near_limit: true, ..lead }).unwrap();
+    f.hub.claude_usage_for_test(95.0);
+    f.hub.team.start_turn("a", 1);
+    assert!(f.message("one more handoff").unwrap_err().to_string().contains("near its usage limit"));
+    let notice = f
+        .hub
+        .store
+        .history("a", i64::MAX, 100)
+        .unwrap()
+        .into_iter()
+        .find(|e| e.kind == "notice" && e.data["continueChain"] == true)
+        .expect("the usage notice");
+    let mut paused = f.hub.store.bot("a").unwrap().unwrap().config;
+    paused.paused = true;
+    f.hub.store.save_bot(&paused).unwrap();
+
+    let refused = crate::api::dispatch(
+        &f.hub,
+        &crate::api::devices::Caller::Local,
+        "continueChain",
+        json!({"entryId": notice.id}),
+    )
+    .await
+    .expect_err("a paused bot does not take Continue")
+    .to_string();
+    assert!(refused.contains("paused"), "{refused}");
+    assert_eq!(
+        f.hub.store.entry(&notice.id).unwrap().data["continueChain"],
+        true,
+        "the button stays until the user resumes the bot"
+    );
+    let sent = f
+        .hub
+        .store
+        .history("a", i64::MAX, 100)
+        .unwrap()
+        .iter()
+        .filter(|e| e.kind == "user" && e.data["text"] == "Continue")
+        .count();
+    assert_eq!(sent, 0, "no Continue message is saved while the bot is paused");
     f.shutdown().await;
 }
 
@@ -884,6 +933,41 @@ fn restart_closes_the_notices_an_older_host_left_open() {
     assert_eq!(store.entry(&open.id).unwrap().data["status"], "failed");
     assert_eq!(store.entry(&done.id).unwrap().data["status"], "completed");
     assert!(store.open_requests().unwrap().is_empty());
+}
+
+/// A paused bot answers nothing and spends nothing: `message_bot` is refused to the sender, and a message of the
+/// user's is cancelled with a notice instead of a turn; resumed, it works again.
+#[tokio::test]
+async fn a_paused_bot_is_not_messaged_and_answers_nothing() {
+    let f = Fixture::new();
+    f.hub.update_bot(&json!({"id": "c", "paused": true})).unwrap();
+    let refused =
+        call(&f.hub, "a", "a", "message_bot", &json!({"botId": "c", "message": "work"})).unwrap_err().to_string();
+    assert!(refused.contains("c is paused"), "{refused}");
+    assert!(f.prompts_of("c").is_empty(), "nothing was spent");
+
+    // The user's message in its chat is cancelled with a notice, and no turn starts.
+    f.send_to("c", "hello?").await;
+    let paused_line = |history: &[crate::store::Entry]| {
+        history.iter().any(|e| e.kind == "notice" && e.data["text"].as_str().is_some_and(|t| t.contains("paused")))
+    };
+    f.until(|| {
+        let history = f.hub.store.history("c", i64::MAX, 50).unwrap();
+        paused_line(&history)
+    })
+    .await;
+    let history = f.hub.store.history("c", i64::MAX, 50).unwrap();
+    let user = history.iter().find(|e| e.kind == "user" && e.data["text"] == "hello?").unwrap();
+    assert_eq!(user.data["status"], "cancelled");
+    assert!(paused_line(&history));
+    assert!(f.prompts_of("c").is_empty(), "nothing was spent");
+
+    // Resumed, it works again: a message that comes now is answered.
+    f.hub.update_bot(&json!({"id": "c", "paused": false})).unwrap();
+    f.send_to("c", "now?").await;
+    f.until(|| f.idle("c") && f.prompts_of("c").len() == 1).await;
+    assert_eq!(f.finals("c").last().map(String::as_str), Some("reply: now?"));
+    f.shutdown().await;
 }
 
 /// Past the limit the user set, a chain of messages between bots stops; the user's own turn starts a new one.

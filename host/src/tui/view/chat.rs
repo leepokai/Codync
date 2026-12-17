@@ -61,12 +61,17 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
             (true, false) => " · ⚡ fast",
             _ => "",
         };
+        let paused = if b.paused { format!(" · {}", tr("Paused")) } else { String::new() };
         // On a fallback, the agent it runs on and why ("↪ Using Codex: Claude Code reached its usage limit, resets 15:00").
         let agent = super::fallbacks::chat_step_title(app, &b).unwrap_or_else(|| b.backend.clone());
-        let cwd = truncate(&b.folder(&app.home), usize::from(room).saturating_sub(w(&agent) + w(mode) + w(fast) + 6));
-        put(buf, x, r.y, room, &format!("{agent} · {cwd} · {mode}{fast}"), t.secondary);
+        let cwd = truncate(
+            &b.folder(&app.home),
+            usize::from(room).saturating_sub(w(&agent) + w(mode) + w(fast) + w(&paused) + 6),
+        );
+        put(buf, x, r.y, room, &format!("{agent} · {cwd} · {mode}{fast}{paused}"), t.secondary);
     } else if let Some(title) = super::fallbacks::chat_step_title(app, &b) {
-        put(buf, x, r.y, room, &truncate(&title, usize::from(room)), t.secondary);
+        let paused = if b.paused { format!(" · {}", tr("Paused")) } else { String::new() };
+        put(buf, x, r.y, room, &truncate(&format!("{title}{paused}"), usize::from(room)), t.secondary);
     }
     let mut top = r.y + 1;
     if !narrow {

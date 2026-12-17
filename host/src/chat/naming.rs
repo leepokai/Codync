@@ -47,11 +47,30 @@ pub async fn observe(hub: &Arc<Hub>, bot_id: &str, turn: Turn) -> Result<()> {
     if turns.len() < NAME_AFTER {
         return Ok(());
     }
-    let raw = crate::chat::oneshot::one_shot(hub, &cfg, SYSTEM_PROMPT, &user_prompt(&turns)).await?;
+    // Paused: naming spends, so the turns stay recorded and the bot is named after a resume instead.
+    if hub.paused(bot_id) {
+        return Ok(());
+    }
+    let raw = match crate::chat::oneshot::one_shot(hub, &cfg, SYSTEM_PROMPT, &user_prompt(&turns)).await {
+        Ok(raw) => raw,
+        // A pause landed while the namer's agent or its session was set up: nothing was spent, and the turns stay
+        // for the next conversation after the resume.
+        Err(error) if error.downcast_ref::<crate::chat::oneshot::Paused>().is_some() => return Ok(()),
+        Err(error) => return Err(error),
+    };
     let Some(name) = parse(&raw) else {
         tracing::info!(bot = %bot_id, "purpose not clear yet; naming later");
         return Ok(());
     };
+    // The namer answered for a bot that has since been paused: it is named after a resume, from the turns still kept.
+    // The check reads the saved flag and the admission bit a pause closes first. It is a snapshot, not a ticket: a
+    // pause that begins between it and the update below can still land the rename (nothing is spent — the one-shot's
+    // own generation gate covers the agent, session and prompt — and the bot is then named during the pause rather
+    // than after the resume). A ticket here would invert the lock: `update_bot` takes the pause transition itself, so
+    // a held ticket would have each side waiting for the other.
+    if hub.paused(bot_id) || hub.pause.blocked(bot_id) {
+        return Ok(());
+    }
     // The user may have renamed it while the namer ran.
     if !hub.store.bot(bot_id)?.is_some_and(|b| !b.deleted && b.config.auto_name) {
         return Ok(());
@@ -94,6 +113,9 @@ fn parse(raw: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hub::Hub;
+    use crate::remote::identity::Identity;
+    use crate::store::{BotConfig, Store};
 
     #[test]
     fn names_are_parsed() {
@@ -107,5 +129,34 @@ mod tests {
         assert_eq!(parse("name: NONE"), None);
         assert_eq!(parse("name: "), None);
         assert_eq!(parse(&format!("name: {}", "x".repeat(41))), None);
+    }
+
+    /// A paused bot is not named: naming spends, so the turns stay recorded for the namer to pick up after a
+    /// resume. The backend here cannot launch, so reaching the namer at all would surface as its error.
+    #[tokio::test]
+    async fn a_paused_bot_is_not_named_and_its_turns_wait() {
+        let dir = std::env::temp_dir().join(format!("codync-naming-paused-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let hub = Hub::new(store, "naming-paused".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b",
+            "name": PLACEHOLDER,
+            "backend": "not-an-agent",
+            "cwd": dir,
+            "autoName": true,
+            "paused": true,
+        }))
+        .unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+
+        for i in 0..NAME_AFTER {
+            let turn = Turn { user: format!("user {i}"), agent: format!("agent {i}") };
+            observe(&hub, "b", turn).await.unwrap();
+        }
+
+        assert_eq!(hub.store.bot("b").unwrap().unwrap().config.name, PLACEHOLDER, "a paused bot keeps its name");
+        assert_eq!(pending(&hub.store, "b").len(), NAME_AFTER, "the turns wait for the resume");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

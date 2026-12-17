@@ -384,6 +384,7 @@ mod tests {
             plain: false,
             plan: false,
             workflow: None,
+            paused: false,
             section: None,
             notify: None,
             notification_level: None,

@@ -96,6 +96,12 @@ pub fn continue_chain(hub: &Arc<Hub>, entry_id: &str) -> Result<Value> {
     if !row.config.is_group() && !hub.has_actor(&row.config.id) {
         bail!("that bot isn't running");
     }
+    // A user pause is a different control from this usage brake. The transition is held through the send, so a
+    // pause that starts now cannot clear the button and then cancel the message (`queue::cancel_paused_message`).
+    let _transition = hub.pause.transition();
+    if hub.paused(&row.config.id) || hub.pause.blocked(row.config.owner()) {
+        bail!("{} is paused", row.config.name);
+    }
     // The button goes before the message does: left on after a send, another press would send a second one.
     notice.data["continueChain"] = false.into();
     hub.set_entry(entry_id, &notice.data).ok_or_else(|| anyhow!("couldn't save the notice"))?;

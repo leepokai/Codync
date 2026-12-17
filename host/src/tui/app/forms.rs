@@ -73,6 +73,7 @@ impl App {
             shared_folders: (self.projects && self.worktree_fill).then(|| b.shared_folders.clone()),
             project: 0,
             shared_name: Editor::default(),
+            paused: b.paused,
             notify: b.notify,
             notification_level: b.notification_level,
             computer: b.computer,
@@ -240,6 +241,7 @@ impl App {
                         | Field::WorktreeMode
                         | Field::ProjectSettings
                         | Field::Permissions(_)
+                        | Field::Paused
                         | Field::Compaction(_)
                         | Field::Notify
                         | Field::NotifyLevel
@@ -312,6 +314,7 @@ impl App {
                     // Unlimited or a number (typed), on a host that has Unlimited.
                     Field::MaxThreads if self.unlimited_threads => f.max_threads = f.max_threads.map(Threads::toggled),
                     Field::Permissions(scope) => self.cycle_mode(&mut f, scope, d),
+                    Field::Paused => f.paused = !f.paused,
                     Field::Compaction(scope) => f.cycle_compaction(scope, d),
                     Field::Notify => f.notify = !f.notify,
                     Field::NotifyLevel => f.notification_level = super::notify_level::step(f.notification_level, d),
@@ -384,10 +387,18 @@ impl App {
             return;
         }
         let mut body = f.changes();
-        body["id"] = f.bot_id.clone().into();
+        // Checked at send, not when the form opened: the connection can change. An unsupported host
+        // never receives `paused`, so the rest of the profile can still save.
+        if !self.bot_pause {
+            body.as_object_mut().map(|fields| fields.remove("paused"));
+        }
+        // The save expects back exactly what it sent, so it reads the flag off the outgoing body.
+        let pause = body.get("paused").and_then(Value::as_bool);
+        let id = f.bot_id.clone();
+        body["id"] = id.clone().into();
         f.saving = true;
         f.error = None;
-        self.call("updateBot", body, After::Saved);
+        self.call("updateBot", body, After::BotSaved { id, pause });
     }
 
     /// Whether bot `id` runs on a fallback now.
@@ -430,6 +441,7 @@ impl Form {
             "fastMode": self.chat.fast,
             "fallbacks": self.fallbacks,
             "selfFallbacks": self.self_fallbacks,
+            "paused": self.paused,
             "notify": self.notify,
             "notificationLevel": self.notification_level,
             "computer": self.computer,
@@ -771,8 +783,8 @@ mod tests {
         let f = press(&mut app, f, [KeyCode::Tab]);
         assert_eq!(
             f.field,
-            at + 13,
-            "past the fields it doesn't have: Worktree per thread, this one, the two usage brakes and the ten limits"
+            at + 14,
+            "past the fields it doesn't have: Worktree per thread, this one, the two usage brakes, the ten limits and Paused"
         );
         let f = press(&mut app, f, [KeyCode::BackTab]);
         assert_eq!((f.field, f.changes()), (folder, json!({})));
@@ -873,6 +885,55 @@ mod tests {
         assert!(request.contains(r#""loginProfile":"pro-7""#), "{request}");
         assert!(matches!(app.models_for("claude", Some("pro-7")), Some(None)), "its list is loading");
         assert!(app.models_for("claude", None).is_none(), "the default login's list is another one");
+    }
+
+    #[tokio::test]
+    async fn pause_is_hidden_without_bot_pause_and_a_missing_echo_stays_on_the_form() {
+        use super::super::Msg;
+        let mut app = test_app();
+        let bot = json!({"id": "b", "name": "B", "backend": "claude", "paused": false});
+        app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(f)) = app.overlays.pop() else { panic!("the editor opens") };
+        assert!(!app.field_shown(&f, Field::Paused), "hello has not said botPause");
+        app.bot_pause = true;
+        assert!(app.field_shown(&f, Field::Paused));
+        let mut f = f;
+        f.paused = true;
+        app.overlays.push(Overlay::Form(f));
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert!(matches!(app.overlays.last(), Some(Overlay::Form(f)) if f.saving));
+        app.on_msg(Msg::Reply(
+            After::BotSaved { id: "b".into(), pause: Some(true) },
+            Ok(json!({"bot": {"id": "b", "name": "B"}})),
+        ));
+        let Some(Overlay::Form(f)) = app.overlays.last() else { panic!("the form stays open") };
+        assert_eq!(f.error.as_deref(), Some("Not applied on this computer"));
+        assert!(!f.paused, "a missing flag is not a confirmed pause");
+        assert!(!f.saving);
+    }
+
+    /// A form opened on an unpaused bot that another client pauses meanwhile cannot resume it: `changes` diffs
+    /// the form against the snapshot it opened on, so an untouched `paused` is never sent (and a `paused: false`
+    /// the user did not type would be a resume).
+    #[tokio::test]
+    async fn a_save_from_an_older_form_does_not_resume_a_bot_paused_elsewhere() {
+        let mut app = test_app();
+        app.bot_pause = true;
+        let paused = |paused: bool| {
+            Bot::parse(&json!({"id": "b", "name": "B", "backend": "claude", "paused": paused})).expect("a bot")
+        };
+        app.bots.insert("b".into(), paused(false));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+        // The roster is paused by another client while this form is open; the form still holds its own snapshot.
+        app.bots.insert("b".into(), paused(true));
+        f.name.text = "B2".into();
+        let body = f.changes();
+        assert_eq!(body["name"], "B2", "the edit the user made: {body}");
+        assert_eq!(body.get("paused"), None, "an untouched pause is sent, which would resume the bot: {body}");
     }
 
     #[tokio::test]

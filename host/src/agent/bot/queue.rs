@@ -1,7 +1,10 @@
 //! Commands from clients and the queue of turns waiting for the bot.
 
 use super::decisions::Picked;
-use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, Queued, RESUME_PROMPT, Seg, StartedBy};
+use super::{
+    Actor, Admitted, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, PAUSED_NOTICE, Queued, RESUME_PROMPT,
+    Seg, StartedBy,
+};
 use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
 use crate::chat::group::TurnKind;
@@ -9,10 +12,11 @@ use crate::chat::memory;
 use crate::chat::work::{self, Failure, Outcome};
 use crate::hub::BotStatus;
 use crate::prompt::{self, NoteKind};
-use crate::store::{Lane, now_ms};
+use crate::store::{EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::StoppedPrompt;
 use codync_network::Access;
+use serde_json::json;
 use std::time::Instant;
 use tokio::sync::mpsc;
 
@@ -23,22 +27,65 @@ impl Actor {
             Cmd::KeeperRestarted => self.keeper_restarted().await,
             Cmd::FollowUp(id) => self.enqueue(Queued::FollowUp(id), done_tx).await,
             Cmd::TaskReport(report) => self.enqueue(Queued::TaskReport(report), done_tx).await,
-            Cmd::WorkflowStep { step_id } => self.enqueue(Queued::WorkflowStep(step_id), done_tx).await,
+            Cmd::WorkflowStep { step_id, sent_epoch, sent_blocked } => {
+                let current = self.hub.pause.generation(self.cfg.owner());
+                if sent_blocked || current.epoch != sent_epoch {
+                    // Sent before this pause, or while admission was closed. Stop it here so a resume
+                    // cannot start it under the generation read at dequeue time.
+                    self.hub.workflows.finish(&self.hub, &step_id, None, None, true);
+                } else {
+                    // The check above is not the stamp. A pause can move the epoch before `queued` reads it.
+                    super::race_gate::wait("before_workflow_step_stamp").await;
+                    self.enqueue(Queued::WorkflowStep { id: step_id, sent_epoch }, done_tx).await;
+                    // The step is in `self.queue` and has not started. A later pause can still see it.
+                    super::race_gate::wait("workflow_step_queued").await;
+                }
+            }
             Cmd::WorkflowStop { step_id } => self.stop_workflow(&step_id).await,
             Cmd::Watchdog(stuck) => {
                 // A newer look at the thread stands for one still waiting.
-                self.queue.retain(|q| !matches!(q, Queued::Watchdog(s) if s.thread() == stuck.thread()));
+                self.queue.retain(|q| !matches!(&q.item, Queued::Watchdog(s) if s.thread() == stuck.thread()));
                 self.enqueue(Queued::Watchdog(stuck), done_tx).await;
             }
             Cmd::TaskAnswer { prompt, hops, access, question } => {
                 self.enqueue(Queued::TaskAnswer { prompt, hops, access, question }, done_tx).await;
             }
-            Cmd::Send { lane, entry_id, mut text } => {
-                // What the user writes where a card waits answers it (a thread's too): the agent reads it.
-                if !self.try_decision_message(&lane, &entry_id, &mut text) {
+            Cmd::Send { lane, entry_id, mut text, arrived_epoch, arrived_blocked } => {
+                // Arrival is the snapshot from `hand_on` (`Pause::arrival`), not `paused()` now. A resume does not
+                // move the epoch, so an equal epoch is not proof the message arrived afterwards: `arrived_blocked`
+                // is that fact. A message that arrived while admission was open — or while a pause was only saving,
+                // which may still be refused — is held when this actor only reads it after a later pause began.
+                //
+                // Wait for a save still in flight first: while it saves, admission is closed and a message must not be
+                // left queued behind a pause the bot never got. The message's own generation is what it arrived with.
+                self.hub.pause.settled(self.cfg.owner()).await;
+                let pause_began_after_arrival = self.hub.pause.epoch(self.cfg.owner()) != arrived_epoch;
+                if arrived_blocked {
+                    // A message that reached the paused bot is cancelled whatever it says. It must not
+                    // answer a card first: `try_decision_message` would release the asker into a turn
+                    // the pause is stopping, which is a reply and a spend during the pause.
+                    self.cancel_paused_message(&entry_id);
+                } else {
+                    let open = self.open_card.as_ref().map(|card| card.epoch);
+                    let has_card = open.is_some() || !self.asked.is_empty();
+                    if has_card && !pause_began_after_arrival {
+                        let hub = self.hub.clone();
+                        // The words and the card must belong to the same open generation.
+                        if card_epoch(open, self.turn, self.turn_epoch, arrived_epoch) == Some(arrived_epoch)
+                            && let Some(_ticket) = hub.pause.admit_prompt(self.cfg.owner(), arrived_epoch)
+                            && self.try_decision_message(&lane, &entry_id, &mut text)
+                        {
+                            return true;
+                        }
+                    }
+                    // A message from before a pause waits as ordinary input, even after resume.
+                    if pause_began_after_arrival {
+                        tracing::debug!(arrived_epoch, "holding a message that arrived before this pause");
+                    }
                     self.enqueue(Queued::User { lane, entry_id, text }, done_tx).await;
                 }
             }
+
             Cmd::Steer { entry_id } => self.steer(entry_id).await,
             Cmd::PeerGone { thread, data } => work::peer::told_gone(&self.hub, &self.cfg, &thread, data),
             Cmd::Steered { entry_id, outcome } => self.steer_answered(&entry_id, &outcome, done_tx).await,
@@ -50,7 +97,7 @@ impl Actor {
                 // The room asks again: this turn answers for any still waiting there, but not a request, a reply or a
                 // thread's question, which only a turn of its own delivers.
                 self.queue.retain(
-                    |q| !matches!(q, Queued::Group(g) if g.lane == turn.lane && !g.asked.kind.keeps_its_place()),
+                    |q| !matches!(&q.item, Queued::Group(g) if g.lane == turn.lane && !g.asked.kind.keeps_its_place()),
                 );
                 self.enqueue(Queued::Group(turn), done_tx).await;
             }
@@ -59,7 +106,7 @@ impl Actor {
             Cmd::CancelGroup { .. } if self.cfg.is_group_chat() => self.stop().await,
             Cmd::CancelGroup { chat } => {
                 // Dropping a queued turn's reply tells the room it won't come.
-                self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane.chat == chat));
+                self.queue.retain(|q| !matches!(&q.item, Queued::Group(g) if g.lane.chat == chat));
                 if self.active_group.as_ref().is_some_and(|g| g.lane.chat == chat) {
                     self.cancel_turn().await;
                 }
@@ -76,7 +123,22 @@ impl Actor {
                 }
             }
             Cmd::Decision { entry_id, choice, by, reply } => {
-                if !reply.is_closed() {
+                // A card a running turn raised belongs to that turn, so the press is admitted against **its**
+                // generation: a pause since the turn started — and a resume that follows it, which does not move the
+                // epoch — refuses the press, and a pause that begins from here waits for the answer it admits. A card
+                // no running turn owns (a plan's, kept open after its task, or one a host turn raised before a turn
+                // began) is admitted against the generation now: `turn_epoch` outlives its turn and would otherwise
+                // refuse the press long after a resume. `request_decision`'s card outlives its turn too, so it records
+                // the generation it was raised in (`OpenCard::epoch`): a pause since then ended its offer, and a press
+                // after the resume that follows is refused.
+                let hub = self.hub.clone();
+                let owner = self.cfg.owner().to_owned();
+                let open = self.open_card.as_ref().filter(|card| card.id == entry_id).map(|card| card.epoch);
+                let admitted = card_epoch(open, self.turn, self.turn_epoch, hub.pause.epoch(&owner))
+                    .and_then(|epoch| hub.pause.admit_prompt(&owner, epoch));
+                if !reply.is_closed() && admitted.is_none() {
+                    let _ = reply.send(Err(anyhow!("a pause ended this card")));
+                } else if !reply.is_closed() {
                     // `request_decision`'s card is open: a press on it is the asker's next message.
                     self.expire_abandoned_decisions();
                     let answer = if self.open_card.as_ref().is_some_and(|card| card.id == entry_id) {
@@ -86,11 +148,26 @@ impl Actor {
                     };
                     let _ = reply.send(answer);
                 }
+                drop(admitted);
             }
             Cmd::AnswerForUser { answer, message, reply } => {
+                // A bot answering its thread's card for the user belongs to the generation the card was raised in, as
+                // a press does (`card_epoch`): a pause since then ended the offer, and the thread's task must not go on
+                // from the paused period. Without this the new `answer_thread(forUser:)` path was the one card answer
+                // the pause rule did not cover.
+                let hub = self.hub.clone();
+                let owner = self.cfg.owner().to_owned();
+                let open = self.open_card.as_ref().map(|card| card.epoch);
+                let admitted = card_epoch(open, self.turn, self.turn_epoch, hub.pause.epoch(&owner))
+                    .and_then(|epoch| hub.pause.admit_prompt(&owner, epoch));
                 if !reply.is_closed() {
-                    let _ = reply.send(self.answer_for_user(&answer, &message));
+                    let answer = match &admitted {
+                        Some(_ticket) => self.answer_for_user(&answer, &message),
+                        None => Err(anyhow!("a pause ended this card")),
+                    };
+                    let _ = reply.send(answer);
                 }
+                drop(admitted);
             }
             Cmd::React { emoji, to, reply } => {
                 let _ = reply.send(self.react(&emoji, to.as_deref()));
@@ -107,7 +184,22 @@ impl Actor {
                 self.expire_open_card(crate::chat::decision::Expiry::TaskEnded);
             }
             Cmd::TaskOver => {}
-            Cmd::Permission { entry_id, option_id } => self.answer_permission(&entry_id, option_id).await,
+            // A click is answered only for the turn that raised the card, and the ticket makes the pause wait for the
+            // answer it admits: a pause since that turn started — and a resume after it — refuses the click, and a
+            // pause that begins from here waits for the response to reach the agent. Without a ticket the click is
+            // dropped; the pause's own cleanup answers the card as cancelled.
+            Cmd::Permission { entry_id, option_id } => {
+                let hub = self.hub.clone();
+                let owner = self.cfg.owner().to_owned();
+                // The card belongs to the running turn; with none, the click is admitted against the generation now
+                // (`turn_epoch` outlives its turn).
+                let admitted = card_epoch(None, self.turn, self.turn_epoch, hub.pause.epoch(&owner))
+                    .and_then(|epoch| hub.pause.admit_prompt(&owner, epoch));
+                if admitted.is_some() {
+                    self.answer_permission(&entry_id, option_id).await;
+                }
+                drop(admitted);
+            }
             Cmd::Approve { title, detail, reply } => self.ask_approval(&title, &detail, reply),
             Cmd::NewSession(by) => {
                 // Only the running turn stops: queued messages and follow-ups run in the new session; queued
@@ -128,6 +220,7 @@ impl Actor {
                 // Retain and summarize completed exchanges even when the user starts afresh.
                 let _ = self.dreamer.send(memory::DreamEvent::Flush);
             }
+            Cmd::Paused { paused, pause_epoch } => self.pause_changed(paused, pause_epoch, done_tx).await,
             Cmd::Rewind { entry_id, folder, reply } => self.rewind(&entry_id, folder, reply).await,
             Cmd::RecallStopped { ask, reply } => {
                 let _ = reply.send(self.recall_stopped(ask).await);
@@ -151,6 +244,11 @@ impl Actor {
                 if self.cfg.in_box() {
                     base.cwd.clone_from(&self.base.cwd);
                 }
+                // The flag is not this snapshot's: a whole snapshot can be built before a pause (a lead change, a
+                // thread save, a fallback switch) and arrive after it, or built during one and arrive after its
+                // resume, where the pause generation is equal and cannot tell the two apart. A pause travels only
+                // on `Cmd::Paused`, from the save that changed it, so no snapshot can move the flag either way.
+                base.paused = self.base.paused;
                 let old = std::mem::replace(&mut self.base, *base);
                 self.versions.ready(&self.hub, &self.base);
                 // On its own agent the bot takes the new one; on a fallback it keeps that agent (its step may have
@@ -239,10 +337,25 @@ impl Actor {
                     self.restart_agent().await;
                 }
                 self.settle_chain(&old).await;
+                // A pause is not this command's: it stops the running turn (nothing more is spent), cancels every
+                // run of its routines and closes what waits on it, but it arrives as `Cmd::Paused`.
             }
             Cmd::Shutdown => return false,
         }
         true
+    }
+
+    /// The pause generation to store with `item`.
+    pub(super) fn queued(&self, item: Queued) -> Admitted {
+        let epoch = match &item {
+            // A fresh read here would admit a step under a pause that landed after its guard.
+            Queued::WorkflowStep { sent_epoch, .. } => *sent_epoch,
+            // A request keeps the generation its admission compared (`Requests::begin`): a pause and a resume that
+            // both finished while its room turn waited must refuse it, where a fresh read would admit it.
+            Queued::Group(turn) => turn.asked.pause_epoch.unwrap_or_else(|| self.hub.pause.epoch(self.cfg.owner())),
+            _ => self.hub.pause.epoch(self.cfg.owner()),
+        };
+        Admitted { item, epoch }
     }
 
     /// A turbo process is a permission boundary: a turn may only reuse it while the bot's mode and this turn's
@@ -267,13 +380,15 @@ impl Actor {
 
     /// Queues `item`, and starts it right away when the bot is free.
     async fn enqueue(&mut self, item: Queued, done_tx: &mpsc::UnboundedSender<Done>) {
-        self.queue.push_back(item);
+        self.queue.push_back(self.queued(item));
         if self.turn.is_none() {
             self.next_in_queue(done_tx).await;
         }
     }
 
     pub(super) async fn stop(&mut self) {
+        // `Hub::end_turn` drops the request turn and gives the computer back. `team.end_turn` alone
+        // leaves the screen lock held until the cancelled turn finishes (`CANCEL_GRACE`, 15s).
         self.hub.end_turn(&self.cfg.id);
         // A thread whose task waits between turns for an answer (its card's, its chat's) has no turn to cancel.
         let waited = self.turn.is_none()
@@ -281,17 +396,28 @@ impl Actor {
             && (self.open_card.is_some() || work::ask_chat::waits(&self.hub, &self.cfg.id));
         // Stop means "stop everything": the question the bot left open goes too.
         self.expire_open_card(crate::chat::decision::Expiry::Stopped);
+        if let Err(error) = self.hub.routines.cancel_for_stop(&self.hub.store, &self.cfg.id) {
+            tracing::error!(error = format!("{error:#}"), "couldn't cancel queued routines");
+        }
         if let Err(error) = self.hub.routines.drop_queued_follow_ups(&self.hub, &self.cfg.id) {
             tracing::error!(error = format!("{error:#}"), "couldn't drop queued follow-ups");
         }
-        // Queued messages are dropped too: Stop means "stop everything".
-        for queued in std::mem::take(&mut self.queue) {
-            match queued {
-                Queued::WorkflowStep(step) => {
+        // Queued messages are dropped too: Stop means "stop everything". A group turn isn't here: it is queued on
+        // its group chat's actor (`chat::group::chats`), so this member's Stop doesn't drop it.
+        for admitted in std::mem::take(&mut self.queue) {
+            let epoch = admitted.epoch;
+            match admitted.item {
+                Queued::WorkflowStep { id: step, .. } => {
                     self.hub.workflows.finish(&self.hub, &step, None, None, true);
                 }
                 // A task's report, and a thread's answer to the bot's question, are news the user still wants.
-                Queued::TaskReport(_) | Queued::TaskAnswer { .. } => self.queue.push_back(queued),
+                Queued::TaskReport(report) => {
+                    self.queue.push_back(Admitted { item: Queued::TaskReport(report), epoch });
+                }
+                Queued::TaskAnswer { prompt, hops, access, question } => {
+                    self.queue
+                        .push_back(Admitted { item: Queued::TaskAnswer { prompt, hops, access, question }, epoch });
+                }
                 // Its notice keeps the outcome; a host restart doesn't bring back what the user stopped.
                 Queued::BotReply(reply) => crate::chat::team::relayed(&self.hub, std::slice::from_ref(&reply), &[]),
                 Queued::User { entry_id, .. } => {
@@ -327,7 +453,7 @@ impl Actor {
     }
 
     async fn stop_workflow(&mut self, step_id: &str) {
-        self.queue.retain(|queued| !matches!(queued, Queued::WorkflowStep(id) if id == step_id));
+        self.queue.retain(|queued| !matches!(&queued.item, Queued::WorkflowStep { id, .. } if id == step_id));
         if self.active_workflow.as_deref() == Some(step_id) {
             self.cancel_turn().await;
         } else {
@@ -377,27 +503,50 @@ impl Actor {
         if self.turn.is_none() && std::mem::take(&mut self.restart_after_turn) {
             self.restart_agent().await;
         }
+        // Paused: no turn starts, so nothing is spent. What is already queued stays for resume, except the
+        // kinds `refuse_paused` drops. A user message that arrives while paused never reaches this queue.
+        if self.paused() {
+            self.refuse_paused();
+            return;
+        }
         let main = Lane::main(&self.cfg.id);
         while self.turn.is_none() && !self.queue.is_empty() {
+            // The check above is not enough for a pause that lands while the turn it let through is setting
+            // up: the refused turn clears `self.turn`, and this loop comes round again with the queue still
+            // full. What waits there arrived before the pause, so it keeps waiting for the resume: starting
+            // it now would cancel or spend it during the pause.
+            if self.paused() {
+                self.refuse_paused();
+                return;
+            }
             // What the rest of the queue works on is the user's, or this computer's own: only bot replies, held
             // reports/answers or restricted messages carry a ceiling. Don't retire a process here before the item's
             // own access is known (a restricted Group, BotReply, TaskReport, TaskAnswer or thread sets it below).
             self.turn_carried = None;
             self.hub.ceilings.hold(&self.cfg.id, crate::chat::team::Hold::FREE);
-            match self.queue.front() {
-                Some(Queued::WorkflowStep(_)) => {
-                    let Some(Queued::WorkflowStep(id)) = self.queue.pop_front() else {
+            match self.queue.front().map(|queued| &queued.item) {
+                Some(Queued::WorkflowStep { .. }) => {
+                    let Some(Admitted { item: Queued::WorkflowStep { id, .. }, epoch }) = self.queue.pop_front() else {
                         unreachable!("front is a workflow step")
                     };
                     self.active_workflow = Some(id.clone());
                     match crate::workflows::agent_begin(&self.hub, &id) {
                         Ok(Some(prepared)) => {
                             self.routine_deadline = Some(Instant::now() + prepared.timeout);
-                            let result = self.start_turn(prepared.lane, &[], &prepared.prompt, false, done_tx).await;
+                            let result =
+                                self.start_turn(prepared.lane, &[], &prepared.prompt, false, done_tx, epoch).await;
                             if let Err(error) = result {
                                 self.routine_deadline = None;
-                                self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
+                                // Admission rejected the carried epoch. Stopping the step is the same end as
+                                // `WorkflowStop`. Recording the error would mark it failed, and reading a fresh
+                                // epoch here would reopen the race the carried epoch closes.
+                                let paused = error.to_string() == super::PAUSED_BEFORE_PROMPT;
+                                let why = (!paused).then(|| format!("{error:#}"));
+                                self.hub.workflows.finish(&self.hub, &id, None, why.as_deref(), paused);
                                 self.active_workflow = None;
+                                if paused {
+                                    self.start_error(error, done_tx).await;
+                                }
                             } else if let Err(error) = crate::workflows::agent_mark_started(&self.hub, &id) {
                                 tracing::warn!(error = format!("{error:#}"), "couldn't mark a workflow step started");
                             }
@@ -413,21 +562,23 @@ impl Actor {
                 Some(Queued::BotReply(_)) => {
                     // Replies that came in while the bot worked are one turn, as the user's messages are, those a
                     // network rule holds to the same level: a turn that can't start under a ceiling takes no other
-                    // bot's reply down with it.
+                    // bot's reply down with it. The oldest generation in the batch is the one admission uses.
                     let mut replies: Vec<crate::chat::team::BotReply> = Vec::new();
-                    while let Some(Queued::BotReply(next)) = self.queue.front()
+                    let mut epoch = u64::MAX;
+                    while let Some(Queued::BotReply(next)) = self.queue.front().map(|queued| &queued.item)
                         && replies.first().is_none_or(|first| first.hold() == next.hold())
                     {
-                        if let Some(Queued::BotReply(reply)) = self.queue.pop_front() {
-                            replies.push(reply);
-                        }
+                        let Some(Admitted { item, epoch: queued }) = self.queue.pop_front() else { break };
+                        let Queued::BotReply(reply) = item else { break };
+                        epoch = epoch.min(queued);
+                        replies.push(reply);
                     }
                     let hold = replies.first().map_or(crate::chat::team::Hold::FREE, crate::chat::team::BotReply::hold);
                     self.hub.ceilings.hold(&self.cfg.id, hold);
                     self.enforce_turn_turbo_boundary().await;
                     self.reply_hops = replies.iter().map(crate::chat::team::BotReply::hops).max();
                     let prompt = crate::chat::team::reply_prompt(&replies, hold.access());
-                    let result = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await;
+                    let result = self.start_turn(main.clone(), &[], &prompt, false, done_tx, epoch).await;
                     let started = result.is_ok();
                     if let Err(e) = result {
                         self.start_error(e, done_tx).await;
@@ -441,14 +592,16 @@ impl Actor {
                 }
                 Some(Queued::TaskReport(_)) => {
                     // Reports that came in while the bot worked are one turn, as replies are: those at the same
-                    // carried level only, so a restricted report never lowers or mixes with an unheld one.
+                    // carried level only, so a restricted report never lowers or mixes with an unheld one. The actor
+                    // decides to deliver them now, including after a resume, so admission reads the generation at
+                    // this start.
                     let mut reports: Vec<work::Report> = Vec::new();
-                    while let Some(Queued::TaskReport(next)) = self.queue.front()
+                    while let Some(Queued::TaskReport(next)) = self.queue.front().map(|queued| &queued.item)
                         && reports.first().is_none_or(|first| first.access() == next.access())
                     {
-                        if let Some(Queued::TaskReport(report)) = self.queue.pop_front() {
-                            reports.push(report);
-                        }
+                        let Some(Admitted { item, .. }) = self.queue.pop_front() else { break };
+                        let Queued::TaskReport(report) = item else { break };
+                        reports.push(report);
                     }
                     let access = reports.first().map_or(Access::Allow, work::Report::access);
                     self.hub.ceilings.hold(&self.cfg.id, crate::chat::team::Hold::message(access));
@@ -457,7 +610,8 @@ impl Actor {
                     let hops = reports.iter().map(|r| r.hops).max().unwrap_or(0);
                     let prompt = work::report_prompt(&reports);
                     self.reports = reports;
-                    match self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
+                    let epoch = self.hub.pause.epoch(self.cfg.owner());
+                    match self.start_turn(main.clone(), &[], &prompt, false, done_tx, epoch).await {
                         // A task this turn adds carries the chain on.
                         Ok(()) => self.hub.work.answering(&self.cfg.id, hops),
                         Err(e) => self.start_error(e, done_tx).await,
@@ -465,13 +619,14 @@ impl Actor {
                     continue;
                 }
                 Some(Queued::Watchdog(_)) => {
-                    let Some(Queued::Watchdog(stuck)) = self.queue.pop_front() else {
+                    let Some(Admitted { item: Queued::Watchdog(stuck), .. }) = self.queue.pop_front() else {
                         unreachable!("front is the watchdog's")
                     };
                     // The task ended or was set aside while this waited: nothing is left to look at.
                     let Some((prompt, hops)) = stuck.turn(&self.hub.store, &self.cfg.id) else { continue };
                     self.host_turn = Some(HostTurn::Watchdog);
-                    match self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
+                    let epoch = self.hub.pause.epoch(self.cfg.owner());
+                    match self.start_turn(main.clone(), &[], &prompt, false, done_tx, epoch).await {
                         // A task this turn adds carries the chain on, as a report's turn does.
                         Ok(()) => self.hub.work.answering(&self.cfg.id, hops),
                         Err(e) => self.start_error(e, done_tx).await,
@@ -479,14 +634,17 @@ impl Actor {
                     continue;
                 }
                 Some(Queued::TaskAnswer { .. }) => {
-                    let Some(Queued::TaskAnswer { prompt, hops, access, question }) = self.queue.pop_front() else {
+                    let Some(Admitted { item: Queued::TaskAnswer { prompt, hops, access, question }, .. }) =
+                        self.queue.pop_front()
+                    else {
                         unreachable!("front is a thread's answer")
                     };
                     self.hub.ceilings.hold(&self.cfg.id, crate::chat::team::Hold::message(access));
                     self.enforce_turn_turbo_boundary().await;
                     self.host_turn = Some(HostTurn::TaskAnswer);
                     self.question = question;
-                    match self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
+                    let epoch = self.hub.pause.epoch(self.cfg.owner());
+                    match self.start_turn(main.clone(), &[], &prompt, false, done_tx, epoch).await {
                         // A task this turn adds carries the chain on, as a report's turn does.
                         Ok(()) => self.hub.work.answering(&self.cfg.id, hops),
                         Err(e) => self.start_error(e, done_tx).await,
@@ -498,24 +656,25 @@ impl Actor {
                     continue;
                 }
                 Some(Queued::Prompt { .. }) => {
-                    let Some(Queued::Prompt { text, call }) = self.queue.pop_front() else {
+                    let Some(Admitted { item: Queued::Prompt { text, call }, epoch }) = self.queue.pop_front() else {
                         unreachable!("front is a prompt")
                     };
                     self.host_turn = Some(HostTurn::Opening);
                     self.prompt_call = call;
-                    if let Err(e) = self.start_turn(main.clone(), &[], &text, false, done_tx).await {
+                    if let Err(e) = self.start_turn(main.clone(), &[], &text, false, done_tx, epoch).await {
                         self.start_error(e, done_tx).await;
                     }
                     continue;
                 }
                 Some(Queued::FollowUp(_)) => {
-                    let Some(Queued::FollowUp(id)) = self.queue.pop_front() else {
+                    let Some(Admitted { item: Queued::FollowUp(id), .. }) = self.queue.pop_front() else {
                         unreachable!("front is a follow-up")
                     };
                     match self.hub.routines.begin_follow_up(&self.hub, &self.cfg.id, &id) {
                         Ok(Some(prompt)) => {
                             self.host_turn = Some(HostTurn::FollowUp);
-                            if let Err(e) = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
+                            let epoch = self.hub.pause.epoch(self.cfg.owner());
+                            if let Err(e) = self.start_turn(main.clone(), &[], &prompt, false, done_tx, epoch).await {
                                 self.start_error(e, done_tx).await;
                             }
                         }
@@ -528,7 +687,7 @@ impl Actor {
                     continue;
                 }
                 Some(Queued::Group(_)) => {
-                    let Some(Queued::Group(mut turn)) = self.queue.pop_front() else {
+                    let Some(Admitted { item: Queued::Group(mut turn), epoch }) = self.queue.pop_front() else {
                         unreachable!("front is a group turn")
                     };
                     // A newer message in the room (or Stop) ended the room turn that queued this. A request, a reply
@@ -570,8 +729,8 @@ impl Actor {
                     }
                     self.enforce_turn_turbo_boundary().await;
                     self.active_group = Some(turn);
-                    match self.start_turn(lane, &[], &prompt, false, done_tx).await {
-                        // A task such a turn adds carries the chain on, as in the bot's own chat.
+                    match self.start_turn(lane, &[], &prompt, false, done_tx, epoch).await {
+                        // A task a report's turn adds carries the chain on, as in the bot's own chat.
                         Ok(()) => {
                             if let Some(entry) = delivers {
                                 crate::chat::team::delivered(&self.hub, &entry);
@@ -585,7 +744,7 @@ impl Actor {
                     continue;
                 }
                 Some(Queued::Compact { .. }) => {
-                    let Some(Queued::Compact { idle }) = self.queue.pop_front() else {
+                    let Some(Admitted { item: Queued::Compact { idle }, .. }) = self.queue.pop_front() else {
                         unreachable!("front is a compaction")
                     };
                     self.start_compaction(idle, done_tx).await;
@@ -596,17 +755,20 @@ impl Actor {
             // Messages sent while the agent worked go out together as its next turn
             // without crossing a bot request or reply, another lane, or a different message level: each gets its own
             // turn so a user's waiting message and an outside app's never open one turn together.
-            let Some(Queued::User { lane, entry_id, .. }) = self.queue.front() else { continue };
+            let Some(Queued::User { lane, entry_id, .. }) = self.queue.front().map(|queued| &queued.item) else {
+                continue;
+            };
             let lane = lane.clone();
             let first_hold = self.entries_hold(std::slice::from_ref(entry_id));
             let mut batch = Vec::new();
-            while let Some(Queued::User { lane: l, entry_id: next_id, .. }) = self.queue.front()
+            while let Some(Queued::User { lane: l, entry_id: next_id, .. }) =
+                self.queue.front().map(|queued| &queued.item)
                 && *l == lane
                 && self.entries_hold(std::slice::from_ref(next_id)) == first_hold
             {
-                if let Some(Queued::User { entry_id, text, .. }) = self.queue.pop_front() {
-                    batch.push((entry_id, text));
-                }
+                let Some(Admitted { item, .. }) = self.queue.pop_front() else { break };
+                let Queued::User { entry_id, text, .. } = item else { break };
+                batch.push((entry_id, text));
             }
             let ids: Vec<String> = batch.iter().map(|(id, _)| id.clone()).collect();
             let text = batch.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join("\n\n");
@@ -615,8 +777,115 @@ impl Actor {
             if lane == main {
                 self.handoff = self.take_handoff().or_else(|| self.handoff.take());
             }
-            if let Err(e) = self.start_turn(lane, &ids, &text, false, done_tx).await {
+            // The generation stored at enqueue is the one from before a pause, and admission would reject it
+            // after resume. This start is the actor deciding to run the message now, so it reads the generation
+            // here, as a task report does. A pause during setup still rejects the prompt: the read is not repeated
+            // at the write.
+            let epoch = self.hub.pause.epoch(self.cfg.owner());
+            if let Err(e) = self.start_turn(lane, &ids, &text, false, done_tx, epoch).await {
                 self.start_error(e, done_tx).await;
+            }
+        }
+    }
+
+    /// The owner's pause changed: a pause stops a thread's running turn too, not only the bot's own, and a resume
+    /// lets what was already waiting go on. The host's pause transaction already cancelled its routine runs, so a
+    /// delayed notification cannot cancel work admitted after a resume.
+    async fn pause_changed(&mut self, paused: bool, notice_epoch: u64, done_tx: &mpsc::UnboundedSender<Done>) {
+        // The actor's own copy follows the notice: nothing else may move the flag (see `Cmd::Reconfigure`).
+        self.base.paused = paused;
+        if paused {
+            // `notice_epoch` is the generation committed for this pause. A turn admitted
+            // at that generation or a later one started after the pause: a resume does not move the
+            // generation. Cancelling it drops work a newer resume already started, and `cancel_turn`
+            // does not put the message back.
+            if !self.stale_pause_notice(notice_epoch) {
+                self.cancel_turn().await;
+                // `request_decision`'s card outlives its turn, but not a pause: the offer it made ended with the turn
+                // the pause stopped, and answering it after the resume would send the asker into work that no longer
+                // stands. (A press already read is refused by `card_epoch`, which recorded the card's generation.)
+                self.expire_open_card(crate::chat::decision::Expiry::Stopped);
+                self.stop_paused_background(notice_epoch).await;
+            }
+            // The running turn is stopped. A resume can admit new work before the queue is refused.
+            super::race_gate::wait("before_refuse_paused").await;
+            self.refuse_paused();
+        } else {
+            self.next_in_queue(done_tx).await;
+            if !self.cfg.is_thread() {
+                work::dispatch(&self.hub, &self.cfg.id);
+            }
+        }
+        // After the notice's effects, so a test can tell the backlog has been applied.
+        super::race_gate::wait("after_pause_changed").await;
+    }
+
+    /// A pause notice from `notice_epoch` is older than the running turn. It must not cancel it.
+    fn stale_pause_notice(&self, notice_epoch: u64) -> bool {
+        self.turn.is_some() && self.turn_epoch.is_some_and(|started| notice_epoch <= started)
+    }
+
+    /// Between turns the task can still own work on its agent. A delayed notice must spare a resumed task.
+    async fn stop_paused_background(&mut self, notice_epoch: u64) {
+        if self.turn.is_some() || self.agent_turn.is_some() || self.conn.is_none() || !self.cfg.in_box() {
+            return;
+        }
+        let owner = self.cfg.owner();
+        // A workflow that just ended leaves `background` empty while `own_turn_due` waits for the agent's own turn.
+        let pending_own_turn = self.own_turn_due.is_some();
+        if self.turn_epoch.is_some_and(|started| started >= notice_epoch)
+            || (!pending_own_turn && self.hub.runtime(&self.cfg.id).background.is_empty())
+            || !self.hub.paused(owner)
+            || self.hub.pause.epoch(owner) != notice_epoch
+            || !work::thread_works(&self.hub.store, owner, &self.cfg.id)
+        {
+            return;
+        }
+        self.own_turn_due = None;
+        // As on user Stop, claim the reported work before teardown. Otherwise background_lost settles it as failed.
+        self.hub.set_runtime(&self.cfg.id, |r| r.background.clear());
+        self.kill_agent().await;
+        self.turn_over(Outcome::Stopped);
+    }
+
+    /// A user message that reached an already-paused bot. It was not waiting in the queue, so it does not run
+    /// on resume. The chat keeps it, marked cancelled, with the same notice as before.
+    fn cancel_paused_message(&mut self, entry_id: &str) {
+        if let Some(mut entry) = self.hub.store.entry(entry_id) {
+            entry.data["status"] = "cancelled".into();
+            self.hub.set_entry(entry_id, &entry.data);
+        }
+        self.add_between_turns(EntryKind::Notice, &json!({"text": PAUSED_NOTICE, "style": "info"}));
+    }
+
+    /// Paused: what waits on this bot hears so now, and nothing of theirs is spent. A user message already in
+    /// this queue keeps waiting and runs when the bot is resumed. A message that arrives while paused is refused
+    /// at `Cmd::Send` instead. Replies go to their notices, a room's turn is dropped with why, a workflow step is
+    /// stopped, and a call's opening is not spoken. Host turns (a task's report, the watchdog, a due follow-up) and
+    /// compactions stay queued: they run when it is resumed. A due routine run is cancelled instead (see below): its
+    /// schedule continues from the next trigger after the resume.
+    pub(super) fn refuse_paused(&mut self) {
+        let (kept, refused): (Vec<_>, Vec<_>) = std::mem::take(&mut self.queue).into_iter().partition(|q| {
+            !matches!(
+                &q.item,
+                Queued::BotReply(_) | Queued::Group(_) | Queued::WorkflowStep { .. } | Queued::Prompt { .. }
+            )
+        });
+        self.queue = kept.into_iter().collect();
+        for item in refused {
+            match item.item {
+                Queued::BotReply(reply) => crate::chat::team::relayed(&self.hub, std::slice::from_ref(&reply), &[]),
+                Queued::Group(turn) => {
+                    let _ = turn.reply.send(Err(anyhow!("this bot is paused")));
+                }
+                // The same end as `stop` and `WorkflowStop`: stopped, not failed at the next admission.
+                Queued::WorkflowStep { id: step, .. } => {
+                    self.hub.workflows.finish(&self.hub, &step, None, None, true);
+                }
+                // A call opening speaks on the call. Stop drops one that is still queued; a pause does too,
+                // so it is not started later with the epoch from before the pause.
+                Queued::Prompt { .. } => {}
+                _ => unreachable!("only the queued kinds above are refused"),
             }
         }
     }
@@ -729,7 +998,7 @@ impl Actor {
             let waiting: Vec<&str> = self
                 .queue
                 .iter()
-                .filter_map(|queued| match queued {
+                .filter_map(|queued| match &queued.item {
                     Queued::Group(group) => group.asked.request.as_deref(),
                     _ => None,
                 })
@@ -769,14 +1038,15 @@ impl Actor {
         } else {
             prompt::note(NoteKind::Restart, RESUME_PROMPT)
         };
+        let epoch = self.hub.pause.epoch(self.cfg.owner());
         let cut_off = self.kept_turn();
-        match self.start_turn(lane.clone(), &[], &prompt, true, done_tx).await {
+        match self.start_turn(lane.clone(), &[], &prompt, true, done_tx, epoch).await {
             // Still the cut-off turn's messages: it moves on as it would have.
-            Ok(()) if self.turn.is_some() => self.relay_restored(&lane, cut_off),
+            Ok(()) if self.turn.is_some() => self.relay_restored(&lane, cut_off, epoch),
             Ok(()) => {}
             // It couldn't start: the cut-off turn is restored all the same, so the chain can still move it on.
             Err(e) => {
-                self.relay_restored(&lane, cut_off);
+                self.relay_restored(&lane, cut_off, epoch);
                 self.start_error(e, done_tx).await;
             }
         }
@@ -812,6 +1082,193 @@ impl Actor {
             Inflight { started: now_ms(), follow_up, hold }
         });
         Inflight::row(&self.cfg.id, turn)
+    }
+}
+
+/// The pause generation a press or a grant against a card is admitted under (`Cmd::Decision`, `Cmd::Permission`).
+///
+/// A card raised by a turn belongs to that turn's generation, and a pause since it began — a resume after it too,
+/// which does not move the epoch — refuses the answer. `request_decision`'s card outlives its turn, so it passes the
+/// generation it recorded when it asked (`open`). A card no turn of this actor owns (a plan's, kept open after its
+/// task, or one a host turn raised before a turn began) is admitted against the generation now (`now`).
+///
+/// `None` — refused — when a running turn recorded no generation. Admitting it against `now` is exactly what let a
+/// restored turn's card through after a pause: `adopt::restore_turn` set `turn` without `turn_epoch`, so the grant
+/// matched `(Some, None)`, took the current epoch, and reached the agent while pause cleanup found no card to cancel.
+fn card_epoch(open: Option<u64>, turn: Option<i64>, turn_epoch: Option<u64>, now: u64) -> Option<u64> {
+    match (open, turn) {
+        (Some(epoch), _) => Some(epoch),
+        (None, Some(_)) => turn_epoch,
+        (None, None) => Some(now),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Cmd, card_epoch};
+    use crate::hub::{BotStatus, Hub};
+    use crate::store::{BotConfig, Store};
+    use serde_json::json;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    #[test]
+    fn a_card_is_admitted_under_the_generation_its_own_turn_was_raised_in() {
+        // A running turn's card: its turn's generation, not the one now.
+        assert_eq!(card_epoch(None, Some(7), Some(3), 9), Some(3));
+        // `request_decision`'s card records its own, even with no turn running (it outlives the turn).
+        assert_eq!(card_epoch(Some(4), None, None, 9), Some(4));
+        assert_eq!(card_epoch(Some(4), Some(7), Some(3), 9), Some(4), "the open card's own generation wins");
+        // A card no turn of this actor owns is admitted against the generation now.
+        assert_eq!(card_epoch(None, None, None, 9), Some(9));
+        assert_eq!(card_epoch(None, None, Some(3), 9), Some(9), "`turn_epoch` outlives its turn");
+        // A running turn with no recorded generation is refused, never admitted against the generation now: a
+        // restored or agent-begun turn used to answer a pause's card that way.
+        assert_eq!(card_epoch(None, Some(7), None, 9), None);
+    }
+
+    /// A host on a temp store with one bot on the work fixture agent, started as a host starts it: it logs each prompt
+    /// to `prompts.jsonl`, and `HOLD:<name>` keeps its turn open until the test writes `release-<name>`.
+    fn fixture() -> (Arc<Hub>, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("codync-pause-snapshot-{}", uuid::Uuid::new_v4()));
+        let cwd = dir.join("b");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let store = Store::open(&dir.join("test.db")).unwrap();
+        let agent = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/work_agent.py");
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b", "name": "b", "backend": "fixture", "cwd": cwd,
+            "command": codync_agent::shell::python(&agent), "notify": false,
+        }))
+        .unwrap();
+        store.save_bot(&cfg).unwrap();
+        let hub = Hub::new(
+            store,
+            "test-host".into(),
+            crate::remote::identity::Identity::load_or_create(&dir).unwrap(),
+            "test-token".into(),
+            0,
+        );
+        hub.start().unwrap();
+        (hub, dir)
+    }
+
+    async fn send(hub: &Arc<Hub>, text: &str) {
+        crate::api::dispatch(hub, &crate::api::devices::Caller::Local, "send", json!({"botId": "b", "text": text}))
+            .await
+            .unwrap();
+    }
+
+    async fn until(what: &str, condition: impl Fn() -> bool) {
+        let ran = tokio::time::timeout(Duration::from_secs(30), async {
+            while !condition() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        assert!(ran.is_ok(), "timed out waiting for {what}");
+    }
+
+    /// The agent has the prompt: the turn is past setup, with its prompt out.
+    fn prompted(dir: &std::path::Path, text: &str) -> bool {
+        std::fs::read_to_string(dir.join("b").join("prompts.jsonl")).is_ok_and(|log| log.contains(text))
+    }
+
+    fn idle(hub: &Hub) -> bool {
+        hub.runtime("b").status == BotStatus::Idle
+    }
+
+    /// The user's message sits behind a running turn.
+    fn queued(hub: &Hub, text: &str) -> bool {
+        history(hub).iter().any(|e| e.kind == "user" && e.data["text"] == text && e.data["status"] == "queued")
+    }
+
+    /// How many turns a pause stopped: each leaves one `Stopped.` notice in the bot's chat.
+    fn stopped(hub: &Hub) -> usize {
+        history(hub).iter().filter(|e| e.data["text"] == "Stopped.").count()
+    }
+
+    /// What the bot's agent answered in its chat, as the user sees it.
+    fn replies(hub: &Hub) -> Vec<String> {
+        history(hub)
+            .into_iter()
+            .filter(|e| e.kind == "agent" && e.data["final"] == true)
+            .map(|e| e.data["text"].as_str().unwrap_or_default().to_owned())
+            .collect()
+    }
+
+    fn history(hub: &Hub) -> Vec<crate::store::Entry> {
+        hub.store.history("b", i64::MAX, 200).unwrap()
+    }
+
+    fn pause(hub: &Arc<Hub>, paused: bool) {
+        hub.update_bot(&json!({"id": "b", "paused": paused})).unwrap();
+    }
+
+    /// A whole config snapshot is not a pause, in either direction: the flag travels only on `Cmd::Paused`, from the
+    /// save that changed it. A lead, fallback or thread save builds one snapshot and delivers it later; here it is
+    /// built before the pause and delivered after it, while the newer pause stands.
+    #[tokio::test]
+    async fn a_snapshot_built_before_a_pause_cannot_resume_the_bot() {
+        let (hub, dir) = fixture();
+        send(&hub, "HOLD:first").await;
+        until("the first turn's prompt", || prompted(&dir, "HOLD:first")).await;
+        send(&hub, "keep me").await;
+        until("the second message to queue behind the turn", || queued(&hub, "keep me")).await;
+        // The snapshot a lead, fallback or thread save builds now: before the pause, so it says unpaused.
+        let stale = hub.store.bot("b").unwrap().unwrap().config;
+        pause(&hub, true);
+        until("the pause to stop the first turn", || idle(&hub)).await;
+        assert_eq!(stopped(&hub), 1, "the pause did not stop the running turn");
+        // Delivered after the pause. Queued right behind it, so the actor reads the snapshot while the bot is paused:
+        // the newer pause is the one that stands, in the saved config and at the gate.
+        hub.send_cmd("b", Cmd::Reconfigure(Box::new(stale))).unwrap();
+        assert!(hub.store.bot("b").unwrap().unwrap().config.paused, "a snapshot unpaused the saved config");
+        assert!(hub.paused("b") && hub.pause.blocked("b"), "a snapshot opened the gate");
+        // And it is not a pause of its own: the resume that follows it in the queue still starts the message that
+        // waited through the pause.
+        pause(&hub, false);
+        until("the message queued through the pause to reach the agent", || prompted(&dir, "keep me")).await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The equal-generation case: a snapshot built during a pause says paused, and arrives after the resume, where
+    /// the pause generation is the same. It must not pause the bot: it would leave the actor's flag set, so the next
+    /// pause would look unchanged and stop nothing.
+    #[tokio::test]
+    async fn a_snapshot_built_during_a_pause_cannot_pause_a_resumed_bot() {
+        let (hub, dir) = fixture();
+        send(&hub, "HOLD:first").await;
+        until("the first turn's prompt", || prompted(&dir, "HOLD:first")).await;
+        pause(&hub, true);
+        until("the pause to stop the first turn", || idle(&hub)).await;
+        assert_eq!(stopped(&hub), 1, "the pause did not stop the running turn");
+        // The snapshot a lead, fallback or thread save builds now: during the pause, so it says paused.
+        let stale = hub.store.bot("b").unwrap().unwrap().config;
+        assert!(stale.paused, "the snapshot was not built during the pause");
+        pause(&hub, false);
+        send(&hub, "HOLD:second").await;
+        until("the resumed bot's second turn's prompt", || prompted(&dir, "HOLD:second")).await;
+        hub.send_cmd("b", Cmd::Reconfigure(Box::new(stale))).unwrap();
+        // Nothing cancelled it, so the turn answers once it is let go.
+        std::fs::write(dir.join("b").join("release-second"), "").unwrap();
+        until("the second turn to end", || idle(&hub)).await;
+        assert_eq!(stopped(&hub), 1, "a snapshot built during the pause stopped the turn the resume started");
+        assert!(
+            replies(&hub).iter().any(|reply| reply.contains("HOLD:second")),
+            "the second turn's answer is missing: {:?}",
+            replies(&hub)
+        );
+        assert!(
+            !hub.store.bot("b").unwrap().unwrap().config.paused && !hub.pause.blocked("b"),
+            "a snapshot built during the pause paused the resumed bot"
+        );
+        // The next pause is the actor's own flag's business, and still stops a running turn.
+        send(&hub, "HOLD:third").await;
+        until("the third turn's prompt", || prompted(&dir, "HOLD:third")).await;
+        pause(&hub, true);
+        until("the second pause to stop the third turn", || idle(&hub)).await;
+        assert_eq!(stopped(&hub), 2, "the next pause did not stop the running turn");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -913,6 +1370,7 @@ mod turbo_tests {
                 access,
                 fallback: None,
                 request: None,
+                pause_epoch: None,
                 delivers: None,
                 lead: None,
                 hops: 0,
@@ -957,7 +1415,14 @@ mod turbo_tests {
         fixture.actor.hub.ceilings.set(&fixture.actor.cfg.id, access);
         fixture
             .actor
-            .start_turn(fixture.actor.lane.clone(), &[], "a restricted request", false, &done_tx)
+            .start_turn(
+                fixture.actor.lane.clone(),
+                &[],
+                "a restricted request",
+                false,
+                &done_tx,
+                fixture.actor.hub.pause.epoch(fixture.actor.cfg.owner()),
+            )
             .await
             .expect("restricted turn starts");
         wait_for_exit(old).await;
@@ -982,7 +1447,8 @@ mod turbo_tests {
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
         let old = pid(&fixture);
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
-        fixture.actor.queue.push_back(Queued::BotReply(reply(access)));
+        let admitted = fixture.actor.queued(Queued::BotReply(reply(access)));
+        fixture.actor.queue.push_back(admitted);
         fixture.actor.next_in_queue(&done_tx).await;
         wait_for_exit(old).await;
         let log = wait_for_prompts(&fixture.log, 1, "restricted reply").await;
@@ -1006,7 +1472,8 @@ mod turbo_tests {
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
         let old = pid(&fixture);
         let turn = group_turn(&fixture, access);
-        fixture.actor.queue.push_back(Queued::Group(turn));
+        let admitted = fixture.actor.queued(Queued::Group(turn));
+        fixture.actor.queue.push_back(admitted);
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         fixture.actor.next_in_queue(&done_tx).await;
         wait_for_exit(old).await;
@@ -1034,7 +1501,14 @@ mod turbo_tests {
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         fixture
             .actor
-            .start_turn(thread, &[], "a restricted thread turn", false, &done_tx)
+            .start_turn(
+                thread,
+                &[],
+                "a restricted thread turn",
+                false,
+                &done_tx,
+                fixture.actor.hub.pause.epoch(fixture.actor.cfg.owner()),
+            )
             .await
             .expect("thread turn starts");
         wait_for_exit(old).await;
@@ -1063,7 +1537,14 @@ mod turbo_tests {
         // Unit tests never sandbox: the plan turn is refused, and the process that started outside it stops.
         let refused = fixture
             .actor
-            .start_turn(fixture.actor.lane.clone(), &[], "a plan turn", false, &done_tx)
+            .start_turn(
+                fixture.actor.lane.clone(),
+                &[],
+                "a plan turn",
+                false,
+                &done_tx,
+                fixture.actor.hub.pause.epoch(fixture.actor.cfg.owner()),
+            )
             .await
             .expect_err("a plan turn outside the sandbox is refused");
         assert!(format!("{refused:#}").contains("Plan mode isn't available"), "{refused:#}");
@@ -1087,7 +1568,14 @@ mod turbo_tests {
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         fixture
             .actor
-            .start_turn(fixture.actor.lane.clone(), &[], "a turn on the user's own command", false, &done_tx)
+            .start_turn(
+                fixture.actor.lane.clone(),
+                &[],
+                "a turn on the user's own command",
+                false,
+                &done_tx,
+                fixture.actor.hub.pause.epoch(fixture.actor.cfg.owner()),
+            )
             .await
             .expect("the turn starts");
         assert!(!fixture.actor.conn.as_ref().expect("a process").turbo, "the user's own flag isn't Turbo's");
@@ -1107,7 +1595,14 @@ mod turbo_tests {
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         fixture
             .actor
-            .start_turn(fixture.actor.lane.clone(), &[], "a turbo turn", false, &done_tx)
+            .start_turn(
+                fixture.actor.lane.clone(),
+                &[],
+                "a turbo turn",
+                false,
+                &done_tx,
+                fixture.actor.hub.pause.epoch(fixture.actor.cfg.owner()),
+            )
             .await
             .expect("turbo turn starts");
         assert!(fixture.actor.turn.is_some(), "the turn is running");
@@ -1214,7 +1709,14 @@ mod turbo_tests {
         fixture.actor.hub.ceilings.set(&fixture.actor.cfg.id, Access::Ask);
         fixture
             .actor
-            .start_turn(fixture.actor.lane.clone(), &[], "a restricted turn", false, &done_tx)
+            .start_turn(
+                fixture.actor.lane.clone(),
+                &[],
+                "a restricted turn",
+                false,
+                &done_tx,
+                fixture.actor.hub.pause.epoch(fixture.actor.cfg.owner()),
+            )
             .await
             .expect("restricted turn starts");
         wait_for_exit(old).await;
@@ -1238,7 +1740,14 @@ mod turbo_tests {
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         fixture
             .actor
-            .start_turn(fixture.actor.lane.clone(), &[], "a turbo turn that crashes", false, &done_tx)
+            .start_turn(
+                fixture.actor.lane.clone(),
+                &[],
+                "a turbo turn that crashes",
+                false,
+                &done_tx,
+                fixture.actor.hub.pause.epoch(fixture.actor.cfg.owner()),
+            )
             .await
             .expect("turbo turn starts");
         assert!(fixture.actor.turn_turbo);
@@ -1263,7 +1772,14 @@ mod turbo_tests {
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         fixture
             .actor
-            .start_turn(fixture.actor.lane.clone(), &[], "a turbo turn force-stopped", false, &done_tx)
+            .start_turn(
+                fixture.actor.lane.clone(),
+                &[],
+                "a turbo turn force-stopped",
+                false,
+                &done_tx,
+                fixture.actor.hub.pause.epoch(fixture.actor.cfg.owner()),
+            )
             .await
             .expect("turbo turn starts");
         assert!(fixture.actor.turn_turbo);
@@ -1289,7 +1805,14 @@ mod turbo_tests {
         fixture.actor.hub.ceilings.set(&fixture.actor.cfg.id, Access::Ask);
         fixture
             .actor
-            .start_turn(fixture.actor.lane.clone(), &[], "a restricted turn", false, &done_tx)
+            .start_turn(
+                fixture.actor.lane.clone(),
+                &[],
+                "a restricted turn",
+                false,
+                &done_tx,
+                fixture.actor.hub.pause.epoch(fixture.actor.cfg.owner()),
+            )
             .await
             .expect("restricted turn starts");
         assert!(!fixture.actor.turn_turbo);

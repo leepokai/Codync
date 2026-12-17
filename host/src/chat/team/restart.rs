@@ -62,6 +62,10 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
     let text = entry.data["text"].as_str().unwrap_or_default();
     let recipient = visible_bot(hub, &record.to);
     let name = recipient.as_ref().map_or_else(|_| hub.bot_name(&record.to), |cfg| cfg.name.clone());
+    let target_epoch = {
+        let _transition = hub.pause.transition();
+        recipient.as_ref().map_or(0, |cfg| hub.pause.epoch(&cfg.id))
+    };
     let sender = sender(&record, asker.as_ref()).to_owned();
     hub.team.readmit(&sender);
     // A thread that resumed still waits for its answer; one this ends at once is answered here and stops waiting.
@@ -69,7 +73,7 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
         thread_reply::rewait(hub, asker, &record.id);
     }
     let back = Back::Local { sender, origin: record.origin.clone(), asker: asker.clone() };
-    let mut lifetime = MessageLifetime::new(hub, &record.id, text, back, &name, record.hops);
+    let mut lifetime = MessageLifetime::new(hub, &record.id, text, back, &name, target_epoch, record.hops);
     lifetime.entry = Some(entry.id.clone());
     lifetime.admitted = true;
     let level = crate::access::stricter(record.access(), conversation::ceiling(&hub.store, &entry.bot_id));
@@ -88,6 +92,7 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
                 access: level,
                 member: cfg.id,
                 conversation: entry.bot_id.clone(),
+                pause_epoch: target_epoch,
                 lifetime,
             };
             hub.team.push(request, true);

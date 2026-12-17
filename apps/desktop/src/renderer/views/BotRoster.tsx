@@ -181,8 +181,8 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
     if (current.refused !== refused) drag.current = { ...current, refused }
     if (refused) return
     // A row still sliding out of the way would be hit again where it was.
-    if (sameRef(item.ref, current.item.ref) || !sameRosterGroup(item.bot, current.item.bot, roster.statusOf) || row.getAnimations().length) return
-    setBotDrag({ ...current, refused, keys: moveInOrder(current.keys, refKey(current.item.ref), key) })
+    if (sameRef(item.ref, current.item.ref) || !sameRosterGroup(item.bot, current.item.bot, roster.statusOf, roster.freezeLead) || row.getAnimations().length) return
+    setBotDrag({ ...current, refused, keys: roster.moveKeys(current.keys, refKey(current.item.ref), key) })
   }
 
   const endDrag = () => {
@@ -229,11 +229,13 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
     const name = mark.agent ? `${item.bot.name}, ${item.store.backendName(mark.agent)}` : item.bot.name
     const heading = many ? `${item.bot.name} · ${item.store.hostName}` : item.bot.name
     const tip = rosterTip(item.bot, heading, item.store.hello?.backends ?? [], (id) => item.store.backendName(id))
+    // The row's own text says Paused, but a button's label replaces it for a screen reader: say it here too.
+    const spoken = item.bot.paused && !isGroup(item.bot) ? `${name}, ${tr('Paused')}` : name
     return (
       <RosterRow
         key={key}
         hovered={hovered === key || held}
-        label={many ? `${name}, on ${item.store.hostName}` : name}
+        label={many ? `${spoken}, on ${item.store.hostName}` : spoken}
         title={tip}
         selected={isSelected}
         dragKey={key}
@@ -243,7 +245,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
         onContext={(x, y) => onContext(item.bot, item.store, x, y)}
         lifted={held && lift !== null}
         dimmed={hidden}
-        drag={hidden ? undefined : pointerDrag({ start: (from) => liftRow(item, scope, siblings, from), over: dragOver, drop, cancel: endDrag })}
+        drag={hidden || (roster.freezeLead && item.bot.lead) ? undefined : pointerDrag({ start: (from) => liftRow(item, scope, siblings, from), over: dragOver, drop, cancel: endDrag })}
       >
         <RosterBotRow item={item} agent={mark.agent} portrait={mark.portrait} />
       </RosterRow>
@@ -265,7 +267,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
     const index = roster.sections.findIndex((s) => s.computer.id === computer.id)
     const notice = store.mismatch ? <StoreContext.Provider value={store}><UpdateNeededCard /></StoreContext.Provider> : null
     const pins = canOpenWorkflows(store) ? <WorkflowPins store={store} onOpen={(id) => openWorkflows(computer.id, id)} /> : null
-    const rows = <SectionRoster computerId={computer.id} items={ordered(computer.id, items)} statusOf={roster.statusOf}
+    const rows = <SectionRoster computerId={computer.id} items={ordered(computer.id, items)} statusOf={roster.statusOf} freezeLead={roster.freezeLead}
       folded={roster.folded} order={roster.sectionOrders[computer.id] ?? []}
       save={(names) => roster.orderSections(computer.id, names)} toggle={roster.toggleFold}
       onContext={(name, x, y) => onSectionContext(name, store, x, y)} row={(item) => row(item, computer.id, items)} />
@@ -294,7 +296,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
   })
   // With Group by computer off, every computer's bots are one list: rows move across computers, same-named sections are one.
   const all = roster.merged
-  const merged = all ? <SectionRoster computerId={MERGED} items={ordered(MERGED, all)} statusOf={roster.statusOf}
+  const merged = all ? <SectionRoster computerId={MERGED} items={ordered(MERGED, all)} statusOf={roster.statusOf} freezeLead={roster.freezeLead}
     folded={roster.folded} order={roster.sectionOrders[MERGED] ?? []}
     save={(names) => roster.orderSections(MERGED, names)} toggle={roster.toggleFold}
     onContext={(name, x, y) => {

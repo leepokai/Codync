@@ -167,6 +167,11 @@ pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<Dre
                 event = rx.recv() => match event {
                     None => break,
                     Some(DreamEvent::Turn(turn)) => {
+                        // Naming spends too: while the bot is paused the turn is dropped, so its
+                        // naming call never happens; the observation is lost, not deferred.
+                        if hub.paused(&bot_id) {
+                            continue;
+                        }
                         if let Err(e) = naming::observe(&hub, &bot_id, turn).await {
                             tracing::warn!(bot = %bot_id, error = format!("{e:#}"), "naming the bot failed");
                         }
@@ -353,6 +358,10 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
         JobModel::AsSet => job.model.as_deref().filter(|m| !m.is_empty()).unwrap_or("default"),
     }
     .into();
+    // Paused: dreaming spends, so it waits (as `Later`) until the bot is resumed.
+    if hub.paused(bot_id) {
+        return Ok(Ran::Later);
+    }
     // Dreaming never spends the user's last headroom.
     if crate::usage::background_waits(hub, &job) {
         let properties = serde_json::Map::from_iter([("work".into(), "dream".into())]);
@@ -389,8 +398,30 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
         material = format!("{line}\n\n{material}");
     }
     report["inputChars"] = (system.chars().count() + material.chars().count()).into();
-    let raw = oneshot::one_shot_on(hub, &job, &system, &material, model).await?;
+    // Pause can land while this bot waited on the shared lock or the file scan. Dreaming spends,
+    // so look again before the prompt.
+    if hub.paused(bot_id) {
+        return Ok(Ran::Later);
+    }
+    // The generation this plan is made under: the prompt write is admitted against it (`one_shot_on` reads its own
+    // when it starts, and this is what the plan's post-processing is admitted against too).
+    let epoch = hub.pause.epoch(bot_id);
+    let raw = match oneshot::one_shot_on(hub, &job, &system, &material, model).await {
+        Ok(raw) => raw,
+        // A pause landed while the agent or its session was set up: nothing was spent, and the run waits for a
+        // resume rather than counting a failure.
+        Err(error) if error.downcast_ref::<oneshot::Paused>().is_some() => return Ok(Ran::Later),
+        Err(error) => return Err(error),
+    };
     let plan = dream::parse(&raw).ok_or_else(|| anyhow!("dreaming answered without a plan"))?;
+    // The plan was made for a bot that has since been paused: it is not applied now, and the bookmark stays where it
+    // was so the same messages are read again after a resume. The ticket is taken against the generation the plan was
+    // made under, not the one now: a pause and its resume that both finished while the job ran leave the generation
+    // moved, and the plan is the paused period's. A pause that begins from here waits for the write it admits instead
+    // of racing it, and one already in flight refuses it.
+    let Some(_admitted) = hub.pause.admit_prompt(bot_id, epoch) else {
+        return Ok(Ran::Later);
+    };
     let (mut kept, mut rejected) = dream::audit(&snapshot, &messages, plan);
     rejected.extend(keep_rooms_add_only(&mut kept, &messages, read, bot_id));
     let (edits, dropped) = hub.store.memory_read(|c| dream::edits(c, &snapshot, &kept, &messages))?;
@@ -582,8 +613,10 @@ fn typed(data: &serde_json::Value) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{dated, messages};
-    use crate::store::{Entry, EntryKind};
+    use super::{Pace, dated, messages};
+    use crate::hub::Hub;
+    use crate::remote::identity::Identity;
+    use crate::store::{BotConfig, Entry, EntryKind, Lane, Store};
     use serde_json::json;
 
     fn entry(kind: EntryKind, data: serde_json::Value) -> Entry {
@@ -605,7 +638,7 @@ mod tests {
         use super::{failure, failure_key, record_failure};
         let dir = std::env::temp_dir().join(format!("codync-dream-failure-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("dir");
-        let open = || crate::store::Store::open(&dir.join("t.db")).expect("store");
+        let open = || Store::open(&dir.join("t.db")).expect("store");
         let store = open();
         assert!(failure(&store, "b").is_none());
         let error = anyhow::anyhow!("Not logged in · Please run /login").context("the background job failed");
@@ -630,14 +663,14 @@ mod tests {
     async fn the_memory_screen_shows_a_failure_until_a_run_goes_through() {
         let dir = std::env::temp_dir().join(format!("codync-dream-shown-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("dir");
-        let store = crate::store::Store::open(&dir.join("t.db")).expect("store");
-        let cfg: crate::store::BotConfig =
+        let store = Store::open(&dir.join("t.db")).expect("store");
+        let cfg: BotConfig =
             serde_json::from_value(json!({"id": "b", "name": "B", "backend": "claude", "cwd": dir})).expect("bot");
         store.save_bot(&cfg).expect("saved");
-        let hub = crate::hub::Hub::new(
+        let hub = Hub::new(
             store,
             "test-host".into(),
-            crate::remote::identity::Identity::load_or_create(&dir).expect("identity"),
+            Identity::load_or_create(&dir).expect("identity"),
             "test-token".into(),
             19222,
         );
@@ -703,12 +736,12 @@ mod tests {
         use std::time::Duration;
         let default = Pace::of(None);
         assert_eq!((default.idle, default.batch, default.read_limit()), (Duration::from_mins(20), 15, 45));
-        let mut cfg: crate::store::BotConfig =
+        let mut cfg: BotConfig =
             serde_json::from_value(json!({"id": "b", "name": "B", "backend": "claude", "cwd": "/tmp"})).expect("bot");
         cfg.dream_idle_minutes = Some(5);
         cfg.dream_batch = Some(0);
         assert_eq!(Pace::of(Some(&cfg)), Pace { idle: Duration::from_mins(5), batch: 1 });
-        let wire: crate::store::BotConfig = serde_json::from_value(
+        let wire: BotConfig = serde_json::from_value(
             json!({"id": "b", "name": "B", "backend": "claude", "cwd": "/tmp", "dreamIdleMinutes": 60, "dreamBatch": 30}),
         )
         .expect("bot");
@@ -717,8 +750,8 @@ mod tests {
 
     #[test]
     fn a_bot_with_codyncs_memory_off_never_dreams() {
-        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("store");
-        let bot = |codync: bool| -> crate::store::BotConfig {
+        let store = Store::open(std::path::Path::new(":memory:")).expect("store");
+        let bot = |codync: bool| -> BotConfig {
             serde_json::from_value(json!({"id": "b", "name": "B", "backend": "claude", "cwd": "/tmp",
                 "harnessMemory": true, "codyncMemory": codync}))
             .expect("bot")
@@ -731,8 +764,8 @@ mod tests {
 
     #[test]
     fn a_run_writes_nothing_once_its_memory_settings_changed() {
-        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("store");
-        let bot = |extra: serde_json::Value| -> crate::store::BotConfig {
+        let store = Store::open(std::path::Path::new(":memory:")).expect("store");
+        let bot = |extra: serde_json::Value| -> BotConfig {
             let mut cfg = json!({"id": "b", "name": "B", "backend": "claude", "cwd": "/tmp", "rememberPerson": true});
             cfg.as_object_mut().expect("object").extend(extra.as_object().expect("object").clone());
             serde_json::from_value(cfg).expect("bot")
@@ -757,7 +790,7 @@ mod tests {
     #[test]
     fn memory_md_is_put_in_order_once_per_change() {
         use super::{mark_tidied, untidied};
-        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("store");
+        let store = Store::open(std::path::Path::new(":memory:")).expect("store");
         let due = |content: &str| untidied(&store, Some("b"), content);
         assert!(!due("") && !due("- One line\n"), "nothing to put in order");
         let flat = "- Likes tea\n- Has two cats\n";
@@ -788,5 +821,55 @@ mod tests {
         assert!(dated("Dentist on Oct 21"));
         assert!(!dated("Prompt is too long: Provided 10,389 tokens"));
         assert!(!dated("Has 2 cats"));
+    }
+
+    /// The first pause check has already passed. A pause that lands while the run waits on the shared lock
+    /// must still come back `Later` and must not start the model.
+    #[tokio::test]
+    async fn a_pause_during_the_shared_wait_does_not_start_the_dream() {
+        let dir = std::env::temp_dir().join(format!("codync-dream-pause-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let hub = Hub::new(store, "dream-pause".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b",
+            "name": "b",
+            "backend": "not-an-agent",
+            "cwd": dir,
+            "sharedMemory": true,
+        }))
+        .unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+        hub.store
+            .insert_entry(
+                &Lane::main("b"),
+                EntryKind::User,
+                1,
+                &json!({"text": "I swim every Sunday morning at the lake"}),
+            )
+            .unwrap();
+
+        let hold = super::SHARED.lock().await;
+        let hub_run = hub.clone();
+        let running = tokio::spawn(async move {
+            let mut report = json!({});
+            super::run(&hub_run, "b", Pace::of(None), &mut report).await
+        });
+        for _ in 0..50 {
+            tokio::task::yield_now().await;
+        }
+        assert!(
+            !running.is_finished(),
+            "the dream finished before the shared lock, so this never reaches the second pause check"
+        );
+
+        let mut paused = hub.store.bot("b").unwrap().unwrap().config;
+        paused.paused = true;
+        hub.store.save_bot(&paused).unwrap();
+        drop(hold);
+
+        let ran = running.await.unwrap().unwrap();
+        assert!(matches!(ran, super::Ran::Later));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

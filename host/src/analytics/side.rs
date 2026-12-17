@@ -16,6 +16,8 @@ pub enum SideEnd<'a> {
     CardExpired,
     /// The agent failed or ran out of time.
     Failed(&'a anyhow::Error),
+    /// The bot is paused: nothing was spent, and the question was not answered.
+    Paused,
 }
 
 /// Why a `/side` question couldn't run: the OS sandbox doesn't hold its agent here.
@@ -91,6 +93,7 @@ fn answered(agent: &str, end: &SideEnd, ms: u64) -> Value {
         SideEnd::NoAnswer => ("failed", Some("no_answer")),
         SideEnd::CardExpired => ("failed", Some("card_expired")),
         SideEnd::Failed(error) => ("failed", Some(super::turns::failure_kind(error).0)),
+        SideEnd::Paused => ("paused", None),
     };
     let mut p = json!({"agent": agent, "outcome": outcome, "ms": ms});
     if let Some(failure) = failure {

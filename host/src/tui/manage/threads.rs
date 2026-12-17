@@ -40,9 +40,9 @@ impl ThreadEntries {
     }
 
     /// The user's messages that wait for their turn in `thread`'s thread, oldest (the next to go) first. What the
-    /// host wrote there (a task, as the thread is told it) is no message of theirs.
+    /// thread was told there (its task, another thread's or an outside app's words) is no message of theirs.
     pub fn queued(&self, thread: &str) -> Vec<&Entry> {
-        self.of(thread).filter(|e| e.queued() && e.data["from"] != "host").collect()
+        self.of(thread).filter(|e| e.queued() && !e.told()).collect()
     }
 
     fn forget(&mut self, thread: &str) {
@@ -839,13 +839,15 @@ mod tests {
             "data": {"text": "Fix login", "from": "host", "status": "queued"}});
         let waits = json!({"id": "t2", "botId": "thread-1", "seq": 2, "rev": 2, "kind": "user", "turn": 2,
             "data": {"text": "also q", "status": "queued"}});
-        for entry in [&told, &waits] {
+        let app_says = json!({"id": "t3", "botId": "thread-1", "seq": 3, "rev": 3, "kind": "user", "turn": 3,
+            "data": {"text": "renamed", "mcp": {"label": "Cursor"}, "status": "queued"}});
+        for entry in [&told, &waits, &app_says] {
             app.on_msg(Msg::Event(
                 json!({"type": "threadEntry", "rev": entry["rev"], "thread": "thread-1", "entry": entry}),
             ));
         }
         let queued: Vec<&str> = app.thread_entries.queued("thread-1").iter().map(|e| e.id.as_str()).collect();
-        assert_eq!(queued, ["t2"], "what the host told the thread is no message of the user's");
+        assert_eq!(queued, ["t2"], "what the host or an outside app told the thread is no message of the user's");
         key(&mut app, 'S');
         assert_eq!(hint(&mut app), "Sending now…");
         key(&mut app, 'D');
@@ -854,7 +856,7 @@ mod tests {
         gone["rev"] = 3.into();
         gone["data"]["removed"] = true.into();
         app.on_msg(Msg::Event(json!({"type": "threadEntry", "rev": 3, "thread": "thread-1", "entry": gone})));
-        assert_eq!(app.thread_entries.of("thread-1").count(), 1, "a message taken back leaves the transcript");
+        assert_eq!(app.thread_entries.of("thread-1").count(), 2, "a message taken back leaves the transcript");
 
         // A routine's run is read, not written to.
         app.overlays.clear();

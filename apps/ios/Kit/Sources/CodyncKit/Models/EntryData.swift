@@ -105,6 +105,12 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var from: String?
     /// user, in a thread: the thread that sent it.
     public var fromThread: ThreadSender?
+    /// user, in a thread: the chat passed it on.
+    public var relay: Bool?
+    /// user, in a thread: the level the turn that read it was lowered to (`ask`, `auto`); nil when it wasn't.
+    public var held: String?
+    /// notice in a bot's chat: a thread asked the chat something (`ThreadAsk.swift`).
+    public var threadAsk: ThreadAsk?
     /// notice: what was said on a realtime call, oldest first.
     public var transcript: [CallLine]?
     /// agent: an artifact card, the bot's artifact as published then (the newest version shows).
@@ -319,4 +325,8 @@ public extension EntryData {
 public struct ThreadSender: Codable, Hashable, Sendable {
     public var taskId: String
     public var title: String
+    /// `title` is the host's stand-in for one the reader may not see: it never shows.
+    public var titleHidden: Bool?
+    /// The outside app that started the thread.
+    public var app: MCPSender?
 }

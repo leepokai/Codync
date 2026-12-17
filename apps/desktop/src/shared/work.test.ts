@@ -496,6 +496,10 @@ test("a thread's transcript folds what the host told the thread first, and leave
   assert.deepEqual(threadEntries([typed]), { told: null, rest: [typed] })
   const sibling = entry('e0', 'user', { text: 'I split auth.rs.', from: 'host', fromThread: { taskId: 't7', title: 'Refactor' } })
   assert.deepEqual(threadEntries([sibling]), { told: null, rest: [sibling] }, "another thread's message is never the brief")
+  const app = entry('e9', 'user', { text: 'Fix login', mcp: { label: 'Cursor', client: 'c' } })
+  assert.deepEqual(threadEntries([app]), { told: null, rest: [app] }, "nor is an outside app's")
+  const answer = entry('e8', 'user', { text: 'Use returnTo.', from: 'host', relay: true })
+  assert.deepEqual(threadEntries([typed, answer]), { told: null, rest: [typed, answer] }, "nor the chat's answer to a thread the user started")
   assert.deepEqual(threadEntries([]), { told: null, rest: [] })
 })
 

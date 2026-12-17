@@ -24,6 +24,13 @@ build from an older version replace a newer one). The checksum-pinned
 Gradle wrapper is checked in. `versionName` follows `apps/project.yml` and
 `versionCode` is derived from it (2.24.0 → 2024000). Feature PRs do not bump product versions.
 
+A Kotlin compiler warning fails the build in every module (`allWarningsAsErrors`): fix it at
+its root rather than `@Suppress` it. Deprecations stay warnings
+(`-Xwarning-level=DEPRECATION:warning`): most arrive with an SDK or library bump, and a
+replacement can behave differently on older Android versions, so move off one only when it
+behaves the same on every supported version. Other warnings a bump brings (nullability,
+parameter names, opt-ins) fail the build and are fixed in that bump.
+
 Release builds are signed with the Google Play upload key when `codyncUploadKeystore`
 and `codyncUploadKeystorePassword` are set (`codync.local.properties` or `-P`), and stay
 unsigned otherwise. `./gradlew :app:bundleRelease` makes the bundle Play takes; releases

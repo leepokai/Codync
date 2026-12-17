@@ -167,7 +167,12 @@ afterEvaluate {
         googleServicesJsonFiles.set(listOf(firebaseConfig))
     }
 }
-kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+kotlin.compilerOptions {
+    jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    // A Kotlin warning fails the build; a deprecation stays a warning, since its replacement can change behavior (README).
+    allWarningsAsErrors.set(true)
+    freeCompilerArgs.add("-Xwarning-level=DEPRECATION:warning")
+}
 
 dependencies {
     add(voiceModel.name, "com.alphacephei.models:vosk-model-small-en-us:0.15@zip")

@@ -158,9 +158,11 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         steers_in_flight: HashMap::new(),
         held_done: None,
         joined_failure: None,
+        active_request: None,
         task_source: crate::chat::work::Source::Bot,
         turn_carried: None,
         reply_hops: None,
+        review_refusal: None,
         host_turn: None,
         question: None,
         reports: Vec::new(),
@@ -412,6 +414,9 @@ struct Actor {
     steers_in_flight: HashMap<String, steer::InFlight>,
     /// How the running turn ended, while the agent still owes an answer to a steer (`turn_ended`).
     held_done: Option<Done>,
+    /// A lead's hop-review notice running as this chat's own turn (`BotRequest::hop_notice`), which it owns until the
+    /// turn ends or the actor does.
+    active_request: Option<crate::chat::team::BotRequest>,
     /// A thread's running turn works a task that came from here (`chat::work`): a routine's run and another bot's
     /// request keep their own rules. Anything else: the bot's own.
     task_source: crate::chat::work::Source,
@@ -420,6 +425,10 @@ struct Actor {
     turn_carried: Option<crate::chat::team::Hold>,
     /// During a turn that takes bot replies: the hops of their chain (see `chat::team::BotReply`).
     reply_hops: Option<u8>,
+    /// The hop review this turn woke for, when the host started it (`HostTurn::RemoteReview`), whether it was a
+    /// clarification wake, and the review epoch it was made in. A turn that never starts gives back only what that
+    /// wake took (`roll_back_unstarted`), never a newer approval of the same refusal.
+    review_refusal: Option<(u64, bool, u64)>,
     /// The running turn is one the host started, with no message of the user's (`Cmd::Prompt`, `Cmd::FollowUp`).
     host_turn: Option<HostTurn>,
     /// The thread's question the running turn is for (`HostTurn::TaskAnswer`), also while a fallback agent
@@ -622,6 +631,7 @@ impl Actor {
         self.leave_running().await;
         self.files.cancel();
         self.hub.end_turn(&self.cfg.id);
+        self.complete_request(Err(anyhow!("recipient shut down")), true);
         self.complete_group(Err(anyhow!("bot shut down")));
         // Its cards may sit in another chat (a group's, a thread's parent's), which outlives it.
         self.expire_perms();
@@ -889,9 +899,11 @@ for line in sys.stdin:
             queue: std::collections::VecDeque::new(),
             steers_in_flight: std::collections::HashMap::new(),
             held_done: None,
+            active_request: None,
             task_source: crate::chat::work::Source::Bot,
             turn_carried: None,
             reply_hops: None,
+            review_refusal: None,
             host_turn: None,
             question: None,
             reports: Vec::new(),

@@ -27,6 +27,7 @@ mod groups;
 mod lead;
 pub(crate) mod once;
 mod order;
+pub(crate) use order::hop_review_key;
 mod patch;
 pub(crate) mod projects;
 mod reactions;
@@ -287,6 +288,8 @@ impl Hub {
     pub fn start(self: &Arc<Self>) -> Result<()> {
         // Approval and choice cards from a previous run can't be honored anymore; queued messages go on below.
         let expired = self.store.expire_pending()?;
+        // The hop-review switch the user set survives a restart: its stored key seeds the value a send samples.
+        self.team.set_review_on(self.store.kv_get(hop_review_key()).as_deref() == Some("1"));
         let left_queued = crate::chat::messages::left_queued(self);
         for _ in 0..expired.decisions {
             crate::chat::decision::Expiry::Restart.capture(self);

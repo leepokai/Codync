@@ -237,7 +237,7 @@ impl Actor {
         idle_tie(&IdleWaits {
             // The agent's own requests and questions don't: the shim asks the next host again.
             cards: self.perms.values().any(|answer| matches!(answer, CardAnswer::Codync(_))),
-            request: self.active_group.is_some() || self.active_workflow.is_some(),
+            request: self.active_group.is_some() || self.active_request.is_some() || self.active_workflow.is_some(),
             ceiling: self.hub.ceilings.holds(&self.cfg.id),
             compaction: self.compacting.is_some(),
             agent_turn: self.agent_turn.is_some(),

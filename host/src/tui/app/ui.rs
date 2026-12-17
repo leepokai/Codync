@@ -64,6 +64,7 @@ pub enum Action {
     Analytics,
     AboutAnalytics,
     AutoOrder,
+    HopReview,
     /// "Resend when the limit resets" (`setAutoResend`).
     AutoResend,
     /// "Delete old threads" set to these days (0: keep forever).
@@ -80,7 +81,7 @@ pub enum Action {
     Appearance(super::super::appearance::Appearance),
 }
 
-pub const ACTIONS: [(&str, &str, Action); 34] = [
+pub const ACTIONS: [(&str, &str, Action); 35] = [
     ("New bot…", "n", Action::NewBot),
     ("New group chat…", "m", Action::NewGroup),
     ("Extensions: agents, connectors, skills…", "A", Action::Market),
@@ -90,6 +91,7 @@ pub const ACTIONS: [(&str, &str, Action); 34] = [
     ("New session for this bot…", "", Action::NewSession),
     ("Refresh agents", "", Action::RefreshAgents),
     ("Move active bots to the top", "", Action::AutoOrder),
+    ("Let another bot review a stopped chain.", "", Action::HopReview),
     ("Resend when the limit resets", "", Action::AutoResend),
     // Each choice its own row, as the apps' menus offer them: nothing changes on the way to another.
     ("Delete old threads: Keep forever", "", Action::ThreadKeep(0)),

@@ -399,6 +399,8 @@ public struct Hello: Codable, Sendable {
     public var canJoinAccount: Bool?
     /// A bot with a new message moves to the top of the roster (missing from older hosts).
     public var autoOrder: Bool?
+    /// Another bot may review an outbound chain stopped at 8 network hops (missing from older hosts). Off when false.
+    public var hopReview: Bool?
     /// The Threads lists show bot-started threads' status marks (`setBotThreadStatus`, off by default). Missing from
     /// older hosts, which hide nothing.
     public var botThreadStatus: Bool?

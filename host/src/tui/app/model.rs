@@ -52,6 +52,7 @@ pub enum After {
     /// asked with.
     Recalled(Value),
     AutoOrder,
+    HopReview,
     AutoResend,
     ThreadKeep,
     CredentialsReset,

@@ -49,6 +49,8 @@ tags! {
     BotReply => "bot_reply",
     /// Another bot's request, through a workflow.
     BotRequest => "bot_request",
+    /// A hop-review notice: the lead's (or blocked bot's) instructions around a refused letter, explanation or answer.
+    HopReview => "hop_review",
     /// A group's room, holding its `RoomMessage`s.
     GroupChat => "group_chat",
     /// One line of a group's room.

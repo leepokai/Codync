@@ -316,7 +316,7 @@ mod tests {
         let offered: Vec<String> = [
             crate::mcp::chat_tools(crate::mcp::ChatOf::Bot),
             crate::routines::tools(),
-            crate::chat::team::tools(),
+            crate::chat::team::tools_for(true),
             crate::chat::manage::tools(),
             crate::chat::memory::tools(),
         ]

@@ -41,6 +41,13 @@ import Testing
     #expect(HostClient.parseEvent(Data(#"{"type":"autoOrder"}"#.utf8)) == nil)
 }
 
+@Test func parsesHopReviewEvents() {
+    guard case .hopReview(true) = HostClient.parseEvent(Data(#"{"type":"hopReview","enabled":true}"#.utf8)) else {
+        Issue.record("hopReview"); return
+    }
+    #expect(HostClient.parseEvent(Data(#"{"type":"hopReview"}"#.utf8)) == nil)
+}
+
 @Test func parsesBotThreadStatusEvents() {
     guard case .botThreadStatus(true) = HostClient.parseEvent(Data(#"{"type":"botThreadStatus","enabled":true}"#.utf8)) else {
         Issue.record("botThreadStatus"); return

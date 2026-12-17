@@ -1,9 +1,9 @@
 //! The user's queued messages before their turn comes: handled now (`steer`), taken back (`unqueue`) or brought back
 //! to the message box (`recallQueued`).
 
-use super::{Actor, Cmd, Done, Queued};
+use super::{Actor, Cmd, Done, Inflight, Queued};
 use crate::analytics::{self, Steer, TurnSource};
-use crate::chat::team::RequestStatus;
+use crate::chat::team::{Hold, RequestStatus};
 use crate::chat::uploads;
 use crate::store::{EntryKind, Lane};
 use anyhow::{Result, anyhow};
@@ -46,6 +46,21 @@ impl Actor {
             && self.source() == TurnSource::User
     }
 
+    /// A message that holds a turn to `hold` joins the running one, which covers it: what the turn passes on goes no
+    /// higher than that message from here on, also after a host restart (the mark is saved before the agent has it).
+    fn join_hold(&mut self, hold: Hold) {
+        let held = self.hub.ceilings.held(&self.cfg.id);
+        let joined = held.joined(hold);
+        if joined == held {
+            return;
+        }
+        self.turn_carried = Some(self.turn_carried.unwrap_or(Hold::FREE).joined(hold));
+        self.hub.ceilings.hold(&self.cfg.id, joined);
+        if Inflight::load(&self.hub.store, &self.cfg.id).is_some() {
+            self.set_inflight(true);
+        }
+    }
+
     /// `steer`: the agent takes the message into its running turn when it can (`_session/steering`). Otherwise the
     /// user's turn stops for it, or, behind other work, it goes first in line.
     pub(super) async fn steer(&mut self, entry_id: String) {
@@ -71,7 +86,7 @@ impl Actor {
                 return;
             }
             if own {
-                self.hub.ceilings.joined(&self.cfg.id, msg_hold);
+                self.join_hold(msg_hold);
             }
         }
         if own && self.hand_to_agent(entry_id.clone(), &text) {

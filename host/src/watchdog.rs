@@ -103,7 +103,6 @@ async fn beat(hub: Weak<Hub>, stall: Duration) {
             let properties = serde_json::json!({"seconds": seconds}).as_object().cloned().unwrap_or_default();
             crate::analytics::capture(&hub, crate::analytics::Event::HostFellBehind, properties);
         }
-        drop(hub);
         if emitted.is_ok() && !hangs_for_test() {
             BEATEN.store(now_ms(), Ordering::Relaxed);
         }

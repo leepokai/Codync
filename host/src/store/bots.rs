@@ -62,7 +62,7 @@ fn badge_sql() -> String {
                 (SELECT COUNT(*) FROM entries WHERE bot_id = ?1 AND {WAITING_CARD})
                 + (SELECT COUNT(*) FROM entries WHERE {WAITING_CARD} AND EXISTS (
                      SELECT 1 FROM bots WHERE id = entries.bot_id AND deleted = 0
-                       AND json_extract(config, '$.threadOf') = ?1 AND json_extract(config, '$.plan') = 1))"
+                       AND {THREAD_OF} = ?1 AND json_extract(config, '$.plan') = 1))"
     )
 }
 

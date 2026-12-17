@@ -271,11 +271,13 @@ const canonical = (v) => (Array.isArray(v) ? `[${v.map(canonical).join(',')}]`
   : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`
     : JSON.stringify(v)).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
 
+// The scan step's file, parsed (null when missing or not JSON).
+const parseScan = (run) => {
+  try { return JSON.parse(run?.file || 'null') } catch { return null }
+}
 // Why a PR's scan result can't be trusted, or null: the file must exist, be this PR's at the head the lenses read,
 // from dev's script with its configs' base still current, and be the very file the code lens hashed on its own run.
-const scanProblem = (it, run, head, lensSha) => {
-  let r
-  try { r = JSON.parse(run?.file || 'null') } catch { r = null }
+const scanProblem = (it, run, r, head, lensSha) => {
   if (!r || typeof r !== 'object') return `the scan left no result file${run ? ` (exit ${run.exit})` : ''}`
   if (r.pr !== it.number) return `the scan result is pull request ${r.pr}'s, not #${it.number}'s`
   if (r.head !== head) return `the scan checked head ${r.head}, the lenses read ${head}`
@@ -298,8 +300,7 @@ const security = async (it, plan) => {
   const run = it.kind === 'pr'
     ? await agent(SCAN_STEP(it.number, plan.head_sha), { label: `scan:${label(it)}`, phase: 'Security', schema: SCAN_RUN, model: 'sonnet', effort: 'low' })
     : null
-  let scanned = null
-  try { scanned = JSON.parse(run?.file || 'null') } catch { scanned = null }
+  const scanned = parseScan(run)
   const scanHead = /^[0-9a-f]{40}$/.test(scanned?.head ?? '') ? scanned.head : plan.head_sha
   const checks = await parallel(lenses.map((lens) => () =>
     agent(`${lens.text(it.number, scanHead)}
@@ -321,7 +322,7 @@ Also fill in its facts (\`gh ${it.kind} view ${it.number} --json ...\`).`,
   }
   // The scan's result decides the hold, from its file: a missing, foreign, stale or unmatched one is no scan at all.
   const scanner = checks[lenses.findIndex((l) => l.scans)]
-  const problem = it.kind === 'pr' ? scanProblem(it, run, heads[0], scanner?.scan_sha256) : null
+  const problem = it.kind === 'pr' ? scanProblem(it, run, scanned, heads[0], scanner?.scan_sha256) : null
   if (problem) return { verdict: 'incomplete', why: problem, findings, facts }
   const verdict = ['stop', 'concerns', 'clean'].find((v) => checks.some((c) => c.verdict === v))
   // The scanners' high findings hold the item for the maintainer unless shown false (docs/guides/issue-pr-review.md#steps).

@@ -16,13 +16,19 @@ struct ArtifactCache {
         let sha256: String?
     }
 
+    private struct History {
+        var seen: Set<Int64> = []
+        var checkedStream: UUID?
+        var pending: UUID?
+    }
+
     enum Update { case accepted, ignored, titleRevisionRegressed }
 
     private(set) var details: [String: Artifact] = [:]
     private(set) var html: [String: HTML] = [:]
     private var streams: [String: UUID] = [:]
-    /// The newest version each artifact's cards announced (an entry can bring one the details missed while away).
-    private var announced: [String: (card: ArtifactRef, stream: UUID?)] = [:]
+    private var announced: [String: (card: ArtifactRef, stream: UUID)] = [:]
+    private var history: [String: History] = [:]
     var failures: [String: String] = [:]
     var reading: Set<String> = []
 
@@ -52,20 +58,35 @@ struct ArtifactCache {
         return artifact.updatedAt < known.updatedAt
     }
 
-    mutating func announce(_ card: ArtifactRef, stream: UUID?) {
+    mutating func announce(_ card: ArtifactRef, stream: UUID) {
         if let previous = announced[card.id], previous.stream == stream, previous.card.updatedAt > card.updatedAt { return }
         announced[card.id] = (card, stream)
     }
 
     mutating func announceFromHistory(_ card: ArtifactRef, stream: UUID?) {
-        guard streams[card.id] == nil || streams[card.id] != stream, announced[card.id]?.stream == nil else { return }
-        announce(card, stream: nil)
+        let id = card.id
+        let live = announced[id].flatMap { $0.stream == stream ? $0.card.updatedAt : nil } ?? 0
+        guard card.updatedAt > max(details[id]?.updatedAt ?? 0, live) else { return }
+        var hints = history[id] ?? History()
+        if let stream, let checked = hints.checkedStream, stream != checked { hints = History() }
+        guard hints.seen.insert(card.updatedAt).inserted else { return }
+        hints.pending = UUID()
+        history[id] = hints
     }
 
-    @discardableResult mutating func store(_ artifact: Artifact, html text: String, stream: UUID) -> Update {
+    func pendingHistory(_ id: String) -> UUID? { history[id]?.pending }
+
+    @discardableResult mutating func store(_ artifact: Artifact, html text: String, stream: UUID,
+                                          checkingHistory hint: UUID? = nil) -> Update {
+        let id = artifact.id
         let update = upsert(artifact, stream: stream)
-        if let current = details[artifact.id], current.sha256 == artifact.sha256 {
-            html[artifact.id] = HTML(updatedAt: current.updatedAt, sha256: artifact.sha256, text: text)
+        if let current = details[id], current.sha256 == artifact.sha256 {
+            html[id] = HTML(updatedAt: current.updatedAt, sha256: artifact.sha256, text: text)
+            // History asks for fresh evidence, not a publish time the host must reach after a restore.
+            if let hint, history[id]?.pending == hint {
+                history[id]?.pending = nil
+                history[id]?.checkedStream = stream
+            }
         }
         return update
     }
@@ -78,9 +99,9 @@ struct ArtifactCache {
     }
 
     func hasCurrentHTML(_ id: String) -> Bool {
+        guard pendingHistory(id) == nil, let html = html[id] else { return false }
         let version = newest(id)
-        guard let html = html[id], html.updatedAt >= version.updatedAt else { return false }
-        return version.sha256 == nil || html.sha256 == version.sha256
+        return html.updatedAt >= version.updatedAt && html.sha256 == version.sha256
     }
 
     /// The HTML held is older than the newest version known (or missing), and no read is under way.

@@ -59,8 +59,7 @@ extension BotStore {
         }
     }
 
-    /// A card on screen: the version it names is known now (history and the cache don't come as events), and the
-    /// artifact's HTML is read unless the newest version is here.
+    /// A card from history can ask for fresh HTML without declaring a version the host must serve.
     func showArtifact(_ ref: ArtifactRef, botId: String) {
         artifacts.announceFromHistory(ref, stream: eventStream)
         loadArtifact(ref.id, botId: botId)
@@ -78,7 +77,7 @@ extension BotStore {
                 try await readArtifact(id, botId: botId, epoch: epoch)
                 guard epoch == artifactEpoch else { return }
                 artifacts.reading.remove(id)
-                // A version published while this one was read is read next.
+                // A publish or history hint that arrived during the read is checked next.
                 loadArtifact(id, botId: botId)
             } catch is CancellationError {
                 guard epoch == artifactEpoch else { return }
@@ -94,9 +93,12 @@ extension BotStore {
 
     private func readArtifact(_ id: String, botId: String, epoch: Int) async throws {
         try await withArtifactLink(epoch: epoch, replay: true) {
-            try await $0.readArtifactHTML(botId: botId, artifactId: id)
-        } apply: { read, stream in
-            let update = artifacts.store(read.artifact, html: String(decoding: read.html, as: UTF8.self), stream: stream)
+            let hint = artifacts.pendingHistory(id)
+            return (hint, try await $0.readArtifactHTML(botId: botId, artifactId: id))
+        } apply: { reply, stream in
+            let (hint, read) = reply
+            let update = artifacts.store(read.artifact, html: String(decoding: read.html, as: UTF8.self),
+                                         stream: stream, checkingHistory: hint)
             if update == .titleRevisionRegressed { captureAnalytics(.libraryTitleRevisionRegressed) }
         }
     }

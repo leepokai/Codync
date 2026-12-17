@@ -31,7 +31,7 @@ struct ArtifactCard: View {
         .buttonStyle(PressScale())
         .accessibilityLabel("\(L10n.tr("Artifact")): \(model.artifacts.title(ref))")
         // Read only once the row is on screen, and again when a newer version is published.
-        .onAppear { model.showArtifact(ref, botId: botId) }
+        .onChange(of: ref, initial: true) { _, card in model.showArtifact(card, botId: botId) }
         .onChange(of: model.artifacts.newest(ref.id)) { model.loadArtifact(ref.id, botId: botId) }
         .onChange(of: model.eventStream) { if model.eventStream != nil { model.loadArtifact(ref.id, botId: botId) } }
         .onChange(of: model.artifactEpoch) { model.loadArtifact(ref.id, botId: botId) }

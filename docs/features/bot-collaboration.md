@@ -35,7 +35,12 @@ a cloud assistant). Its `name` is "A ⇄ B", kept current by the host.
 - The reply is an ordinary `agent` entry; a failure or cancellation is an error notice there.
 - Each of this computer's two bots gets a link row in its own chat: a `notice` with `data: {text, style: "info",
   conversation: {id, name, status, incoming}}` (`text` the request, shortened; `name` the other side's; `incoming` on
-  the asked bot's, so its chat reads "Message from" rather than "Messaged").
+  the asked bot's, so its chat reads "Message from" rather than "Messaged"). A thread that asks gets the row in its own
+  transcript instead of the bot's chat.
+- A thread's request names it: `data.fromThread {taskId, title, botId, titleHidden?, app?}` on the request. The clients
+  put it after the author's name in the [words a thread's own quotes use](work.md#whose-words-a-thread-got), and it
+  opens the thread (`outside_thread_opened`, `kind`: `question`), except where the host hides the title. A chat's and
+  each thread's messages in a row keep their own name over them; the answer names no thread.
 
 Notices an older host wrote (`delegationId`, `botMessage`) stay as plain text rows; nothing is migrated, and one left
 open is closed at start.

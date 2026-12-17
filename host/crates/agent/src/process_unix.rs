@@ -2,6 +2,7 @@
 
 use super::process::{JobProcess, descendants, parse_ps};
 use anyhow::{Context, Result};
+use std::time::Duration;
 use tokio::process::Child;
 
 /// Lists every process on this computer, for [`listed`].
@@ -114,6 +115,26 @@ pub(crate) async fn retain_running(sessions: &mut Vec<u32>) {
         Ok(listed) => sessions.retain(|sid| listed.iter().any(|process| runs_in(*sid, process.pid))),
         Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't list a program's processes"),
     }
+}
+
+/// When each process in session `sid` started ([`started`]); none while they can't be listed.
+pub(crate) async fn starts_in(sid: u32) -> Vec<String> {
+    let Ok(sid) = libc::pid_t::try_from(sid) else { return Vec::new() };
+    match list_processes().await {
+        Ok(listed) => listed.iter().filter(|p| in_session(sid, p.pid)).filter_map(|p| started(p.pid)).collect(),
+        Err(error) => {
+            tracing::warn!(error = format!("{error:#}"), "couldn't list a program's processes");
+            Vec::new()
+        }
+    }
+}
+
+/// Whether `later` is at most `within` after `start`, both as [`started`] tells them.
+pub(crate) fn starts_within(within: Duration, start: &str, later: &str) -> bool {
+    // Linux counts in hundredths of a second (`USER_HZ`), macOS in seconds.
+    let unit = if cfg!(target_os = "linux") { 100.0 } else { 1.0 };
+    let (Ok(start), Ok(later)) = (start.parse::<f64>(), later.parse::<f64>()) else { return false };
+    (0.0..=within.as_secs_f64()).contains(&((later - start) / unit))
 }
 
 /// Whether `pid` is in session `sid`. A session's id can't go to another process while anything is left in it.

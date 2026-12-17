@@ -5,17 +5,23 @@
 //!
 //! Each agent leads a session, which is what is ended: its MCP servers and commands may outlive it. The system gives a
 //! session's id to no new process while anything is left in it, so one an agent led stays the agent's until it is
-//! empty. One whose leader is gone already is taken for the agent's only since the same start of the system, and unless
-//! the adapter noted that it had ended it: by then the id may have gone to another.
+//! empty. Once its leader is gone and it was empty, the id may have gone to another: such a session is taken for the
+//! agent's only if something in it started right after the agent did ([`AT_START`]), since the same start of the system,
+//! and unless the adapter noted that it had ended it.
 
 use super::{Left, RECORD};
-use crate::process::{NESTED_GRACE, POLL, boot, end_session, end_tree, retain_running, sessions_under, started};
+use crate::process::{
+    NESTED_GRACE, POLL, boot, end_session, end_tree, retain_running, sessions_under, started, starts_in, starts_within,
+};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 use tokio::time::Instant;
 
+/// What starts in an agent's session this soon after it (its MCP servers) is the agent's: pids are given in turn, so the
+/// agent's own comes round again only after every other one (99,999 on macOS, 32,768 or more on Linux).
+const AT_START: Duration = Duration::from_secs(10);
 /// How long what had its moment is killed for, before it is given up on.
 const KILLING: Duration = Duration::from_secs(15);
 /// The longest [`end_agents`] takes.
@@ -71,11 +77,13 @@ impl Noted {
     }
 
     /// Whether the session it led is still its own, if anything is left in it.
-    fn owns_session(&self) -> bool {
-        match started(self.pid) {
-            Some(start) => start == self.start,
-            None => self.boot.is_some() && self.boot == boot(),
+    async fn owns_session(&self) -> bool {
+        if let Some(start) = started(self.pid) {
+            return start == self.start;
         }
+        self.boot.is_some()
+            && self.boot == boot()
+            && starts_in(self.pid).await.iter().any(|start| starts_within(AT_START, &self.start, start))
     }
 }
 
@@ -166,7 +174,12 @@ pub(super) async fn end(record: &Path, grace: Duration) -> Left {
 /// (Claude Code may be saving a refreshed sign-in).
 pub(crate) async fn end_agents(record: &Path) -> Left {
     let agents = noted(record, Role::Agent);
-    let mut left: Vec<u32> = agents.iter().filter(|agent| agent.owns_session()).map(|agent| agent.pid).collect();
+    let mut left = Vec::new();
+    for agent in agents {
+        if agent.owns_session().await {
+            left.push(agent.pid);
+        }
+    }
     gone(&mut left, Duration::ZERO).await;
     let found = left.len();
     // The commands they run in sessions of their own, which nothing leads to once an agent exits.
@@ -196,14 +209,14 @@ pub(crate) async fn end_agents(record: &Path) -> Left {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_line_cut_short_or_a_pid_another_process_took_names_nothing() {
+    #[tokio::test]
+    async fn a_line_cut_short_or_a_pid_another_process_took_names_nothing() {
         let me = std::process::id();
         let start = started(me).expect("this process runs");
         let noted = |start: &str| Noted::parse(&format!("agent {me} {start}")).expect("a whole line");
-        assert!(noted(&start).runs() && noted(&start).owns_session());
+        assert!(noted(&start).runs() && noted(&start).owns_session().await);
         let later = noted(&format!("{start}0"));
-        assert!(!later.runs() && !later.owns_session(), "another process's start");
+        assert!(!later.runs() && !later.owns_session().await, "another process's start");
         for line in ["", "agent", "agent 12", "agent 12 ", "agent x 1", "other 12 1"] {
             assert_eq!(Noted::parse(line), None, "{line:?}");
         }
@@ -255,16 +268,20 @@ mod tests {
         end_tree(command, &started(command).expect("no one's any more")).await;
     }
 
-    /// The session's id may have gone to another process by then.
+    /// Noted as ended, before a restart of the system, or long before anything in the session started.
     #[tokio::test]
-    async fn a_session_without_its_leader_noted_as_ended_or_before_a_restart_of_the_system_is_left_alone() {
+    async fn a_session_without_its_leader_that_may_be_anothers_by_now_is_left_alone() {
         let record = new_record();
         let (mut leader, [server, command]) = leaves_two(&record, "0").await;
         leader.wait().await.expect("it exits");
         let line = std::fs::read_to_string(&record).expect("noted");
         let boot = boot().expect("this system tells its starts apart");
         let pid = line.split(' ').nth(1).expect("its pid");
-        for other in [line.replace(&boot, "another"), line.replace(&boot, ""), format!("{line}{ENDED}{pid}\n")] {
+        // An agent that led it long before what is in it started: the pid came round again.
+        let start = line.split(' ').nth(2).expect("its start");
+        let reused = line.replace(start, "0");
+        let ended = format!("{line}{ENDED}{pid}\n");
+        for other in [line.replace(&boot, "another"), line.replace(&boot, ""), ended, reused] {
             std::fs::write(&record, other).expect("a record");
             assert_eq!(end_agents(&record).await, Left::default());
             assert!(started(server).is_some(), "another's by now");

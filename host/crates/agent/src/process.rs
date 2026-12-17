@@ -3,7 +3,7 @@
 #[cfg(unix)]
 use super::process_unix::{Tree, end_groups, in_session, sessions_in};
 #[cfg(unix)]
-pub(crate) use super::process_unix::{boot, end_session, end_tree, retain_running, started};
+pub(crate) use super::process_unix::{boot, end_session, end_tree, retain_running, started, starts_in, starts_within};
 #[cfg(unix)]
 pub use super::process_unix::{end_sessions_under, list_processes, session, sessions_under};
 #[cfg(unix)]

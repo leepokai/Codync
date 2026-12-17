@@ -277,8 +277,9 @@
   display: grid;
   gap: 6px;
 }
-.user-status-error {
-  margin-right: 4px;
+/* A failed message's line: its Try again link in the line's caption size. */
+.failed-send {
+  font-size: var(--text-caption);
 }
 .user-status-time {
   opacity: 0;

@@ -364,11 +364,18 @@ private val unresolvedReported = mutableSetOf<String>()
 /** A message this phone is still delivering: the same bubble, with how far it got. A failed one goes again ([retry]) or is dropped ([discard]): the chat's own sends unless said. */
 @Composable internal fun PendingBubble(send: PendingSend, groupStart: Boolean, state: AppState, store: AppStore,
     retry: () -> Unit = { store.retry(send) }, discard: () -> Unit = { store.discard(send) }) {
+    val context = LocalContext.current
+    // A message that didn't go is deleted from its long-press menu, not from a button under it.
+    val delete = { listOfNotNull(MenuItem("Delete", icon = "trash", destructive = true, action = discard).takeIf { send.status == SendStatus.Failed }) }
+    val menu = { listOfNotNull(textCopyItem(context, send.text).takeIf { send.text.isNotEmpty() }) + delete() }
     Column(Modifier.fillMaxWidth().padding(top = if (groupStart) 12.dp else 4.dp).padding(start = 56.dp),
         horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         for (file in send.files) Text(file.name + " · " + formatBytes(file.size), Modifier.clip(RoundedRectangle(14.dp))
+            .contextActions(enabled = send.status == SendStatus.Failed) { listOf(nameCopyItem(context, file.name)) + delete() }
             .background(Palette.surface).padding(horizontal = 12.dp, vertical = 8.dp), style = Type.footnote, color = Palette.text)
-        if (send.text.isNotEmpty() || send.replyTo != null) Box(Modifier.clip(RoundedRectangle(18.dp))) { UserText(send.text, send.replyTo) }
+        if (send.text.isNotEmpty() || send.replyTo != null) Box(Modifier.clip(RoundedRectangle(18.dp)).contextActions(items = menu)) {
+            UserText(send.text, send.replyTo)
+        }
         when (send.status) {
             SendStatus.Sending -> Text(state.uploadProgress[send.nonce]?.let { "Uploading files · $it%" } ?: "Sending…",
                 style = Type.caption2, color = Palette.tertiary)
@@ -379,16 +386,7 @@ private val unresolvedReported = mutableSetOf<String>()
                     Symbol("xmark.circle", size = 14.dp, tint = Palette.tertiary)
                 }
             }
-            SendStatus.Failed -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                // A refusal is a sentence: it wraps and leaves the buttons their room.
-                Text(send.error ?: "Failed to send", Modifier.weight(1f, fill = false), style = Type.caption2.bold, color = Palette.danger)
-                Box(Modifier.clickable(role = Role.Button, onClick = retry).semantics { contentDescription = "Resend" }) {
-                    Symbol("arrow.clockwise", size = 14.dp, tint = Palette.text)
-                }
-                Box(Modifier.clickable(role = Role.Button, onClick = discard).semantics { contentDescription = "Delete" }) {
-                    Symbol("trash", size = 14.dp, tint = Palette.text)
-                }
-            }
+            SendStatus.Failed -> FailedSendLine(send.error ?: "Failed to send", retry)
         }
     }
 }

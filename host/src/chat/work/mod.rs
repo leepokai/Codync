@@ -504,7 +504,7 @@ pub fn began(hub: &Hub, cfg: &BotConfig) {
 }
 
 /// A turn of thread `cfg` starts on `messages`: one the user or an app wrote starts a new chain. Any other goes on in
-/// the one it is in (`thread_reply::answer`, `tell::resume`); its first, in the one its task was added in.
+/// the one it is in (`thread_reply::answer`, `tell::resume`); a task's first, in the one it was added in (`dispatch::begin`, or here after a host restart).
 pub fn thread_turn_starts(hub: &Hub, cfg: &BotConfig, messages: &[String]) {
     if !cfg.is_thread() {
         return;

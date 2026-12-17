@@ -625,6 +625,8 @@ mod tests {
         hub.set_runtime("thread-1", |rt| rt.status = BotStatus::NeedsYou);
         look(&hub, 0);
         assert!(!timed(), "waiting on the user is no hang");
+        let step = last_step(&hub, "thread-1").unwrap();
+        assert!(!super::super::hung_at(&hub, "thread-1", step), "a card asked for as the stop was on its way stays");
         assert_eq!(task().status, Status::Working, "it waits on the user");
         hub.set_runtime("thread-1", |rt| rt.status = BotStatus::Idle);
         look(&hub, 0);

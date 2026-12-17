@@ -678,9 +678,10 @@ fn overdue(hub: &Arc<Hub>, bot: &str, thread: &str) {
 
 /// Whether `thread`'s turn still hangs where the watch found it, its transcript last changed at `step`: then its end
 /// fails the task (`NoReport`, [`finished`]), with what it said along the way. Asked by its actor as it stops the turn
-/// (`Cmd::StopHung`), so a step or a message that came meanwhile keeps it going.
+/// (`Cmd::StopHung`), so a step, a message or a card that came
+/// meanwhile keeps it going.
 pub(crate) fn hung_at(hub: &Hub, thread: &str, step: i64) -> bool {
-    let hung = watch::last_step(hub, thread) == Some(step);
+    let hung = phase::reporting(hub, thread) && watch::last_step(hub, thread) == Some(step);
     if hung {
         tracing::warn!(thread, "a thread's turn hung instead of reporting: stopping it");
         hub.work.hung.locked().insert(thread.to_owned());

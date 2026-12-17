@@ -29,8 +29,8 @@ scratch folder as plain files (no archive attributes, so `export-ignore` can't h
 itself. Exit 0 is clean, 1 warnings only, 2 a high finding, 3 the scan itself broke (a crash, or a PR whose head moved
 off the `--head` given); a missing or failing tool, or a file Semgrep could not finish, is a warning that its check didn't run. It takes about 5
 seconds, up to 20 when lockfiles change (osv-scanner asks osv.dev). Run on a PR (`<pr>`), it also writes its result as JSON
-to `<git common dir>/codync-security-scan/pr-<n>.json` (the PR, its head, the base commit and dev's copy of the
-script it ran, each tool's state and every finding with an id). `review-issue-pr` runs it in a step of its own before
+to `<git common dir>/codync-security-scan/pr-<n>.json` (the PR, its head, the base commit its configs came from, the
+script's own blob and dev's, each tool's state and every finding with an id; `--config-ref` applies only to a range). `review-issue-pr` runs it in a step of its own before
 anything else and decides from that file: a missing, foreign or stale result stops the check, and a high finding
 holds the item for the maintainer unless the code lens shows it is a false positive ([the scan
 result](issue-pr-review.md#the-scan-result)). CI's *Security scan* (`.github/workflows/security.yml`,

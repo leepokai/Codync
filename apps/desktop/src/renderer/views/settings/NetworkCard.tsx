@@ -1,10 +1,12 @@
-import type { Network, NetworkComputer, NetworkRule } from '@shared/network'
+import type { AccessLevel, Network, NetworkComputer, NetworkRule } from '@shared/network'
 import { Button, CardSection, IconButton } from '../../components/Controls'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { botsTemplate, moved, presenceTitle, roleTitle, ruleLine, rulesFooter } from '../../lib/network-copy'
+import { networkDefault } from '../../lib/access-rules'
 import { useTr } from '../../lib/use-language'
 import type { BotStore } from '../../store/bot-store'
+import { DefaultRow } from './AccessRulesCard'
 
 /** What a network card asks its section to do. */
 export interface NetworkActions {
@@ -18,6 +20,8 @@ export interface NetworkActions {
   add: (computer: BotStore) => void
   addRule: (of: RulesOf) => void
   setRules: (of: RulesOf, rules: NetworkRule[]) => void
+  /** What a computer no rule matches gets. */
+  setDefault: (of: RulesOf, access: AccessLevel) => void
 }
 
 /** A computer's own copy of a network, whose rules say who may message its bots. */
@@ -74,7 +78,7 @@ export function NetworkCard({ net, outside, rulesOf, several, disabled, act }: {
           footer={
             // ponytail: the last computer's default stands for all; computers on hosts of different versions
             // can differ, a footer per computer if that matters.
-            n === rulesOf.length - 1 ? rulesFooter(of.net) : null
+            n === rulesOf.length - 1 ? rulesFooter(of.net, tr, defaultOf(of) !== null) : null
           }
         >
           {of.net.rules.map((rule, i) => (
@@ -85,10 +89,20 @@ export function NetworkCard({ net, outside, rulesOf, several, disabled, act }: {
               <IconButton title="Delete rule" icon="trash" disabled={disabled} onClick={() => act.setRules(of, of.net.rules.filter((_, j) => j !== i))} />
             </HStack>
           ))}
+          <NetworkDefaultRow of={of} disabled={disabled} change={(level) => act.setDefault(of, level)} />
         </CardSection>
       ))}
     </VStack>
   )
+}
+
+const defaultOf = (of: RulesOf) => networkDefault(of.store.network?.accessRules ?? [], of.net.id)
+
+/** The last row: what a computer no rule matches gets. Nothing from a host that can't change it; the footer says it there. */
+function NetworkDefaultRow({ of, disabled, change }: { of: RulesOf; disabled: boolean; change: (level: AccessLevel) => void }) {
+  const tr = useTr()
+  const row = defaultOf(of)
+  return row ? <DefaultRow line={`${tr('Any computer')} → ${tr('any bot')}`} {...row} disabled={disabled} change={change} /> : null
 }
 
 function ComputerRow({ computer: c, disabled, promote, remove }: { computer: NetworkComputer; disabled: boolean; promote: () => void; remove: () => void }) {

@@ -425,10 +425,15 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
 - Clients: the cloud, session and app rows in one card, **Who may do what here**, each network's rows in its own
   card. Desktop Network page (`AccessRulesCard`, `AccessRuleSheet`: level, From, To bot); terminal UI MCP access sheet
   (cloud and session rows: ←/→ level, `a` adds one with the same three fields, `x` deletes one) and network sheet
-  (each network's rows, saved with `setNetworkRules`); iPhone and Android `NetworkSheet` (read-only), whose Network
-  page also shows when the table holds a rule of the user's (any row but one the host marks `default`). An app has
+  (each network's rows, saved with `setNetworkRules`); both also list and change the defaults (the desktop's restore button, `d` in the terminal UI); iPhone and Android `NetworkSheet` (read-only, the defaults too), whose Network
+  page also shows when the table holds a rule of the user's (any row but one the host marks `default`), or this computer's own row was changed. An app has
   one level on the clients (its row to any bot); a row for an app on one bot comes only from the API, and the desktop
   card deletes it.
+- **The defaults on the clients** come after the user's rules, marked **Default**, or **Default: …** with the level they
+  come with once changed (`defaultLevel`); the desktop's restore button and `d` in the terminal UI put one back by
+  saving that level. `inherited` rows are neither listed nor sent back, and the app → app default shows only with two
+  apps (or once changed), its `allow` as **As the sending app**. A host without `defaultLevel` keeps the older screen,
+  where the network's footer says its `defaultAccess`.
 - Analytics: `access_migrated` once and `access_rules_changed` on every change, rows by kind and level
   (`cloud_auto`, …), this computer's own row (`local`) and the networks' defaults (`network_default_<level>`), never
   whom they name.
@@ -436,8 +441,9 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   matrix, the default rows, unreadable settings), `host/tests/local_rule_e2e.rs` (this computer's own row at each
   level, and over a restart), `host/tests/network_e2e.rs` (a network's default set, kept and put back, each network's
   rows, a bot's cloud switch, an agent held to Auto working as Ask), `apps/desktop/e2e/access-rules.spec.ts` (the
-  groups, a level change, a rule added and deleted), `apps/maestro/access-rules.yaml` (the phones' card, read-only,
-  for a rule of the user's alone).
+  groups, a level change, a rule added and deleted, a rule between two apps, a default changed and put back),
+  `apps/desktop/e2e/network-rules.spec.ts` (a network's default), `apps/maestro/access-rules.yaml` (the phones' card,
+  read-only, for changed defaults alone).
 
 ### Ceilings: `auto` and `ask`
 

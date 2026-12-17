@@ -331,7 +331,7 @@ host finds them missing.
 
 ### Default rules
 
-**Built in the host** ([access rules](../features/codync-network.md#access-rules)); the clients' screens are next. Decided by the owner on 2026-12-17: the built-in defaults show in the access
+**Built**, the host and every client ([access rules](../features/codync-network.md#access-rules)). Decided by the owner on 2026-12-17: the built-in defaults show in the access
 rules, can be changed and put back; an app without a level of its own follows the Any app default, one with its own
 stays; the default for other computers can be changed; so can this computer's own row, Allow by default. All fields are
 additive.
@@ -409,8 +409,8 @@ Feature use only, never content:
 4. **App-to-app rows** (host): **built** ([access rules](../features/codync-network.md#access-rules)). The rows, their
    storage and API (`toKind`, `targets`); they hold the app's other calls on the other app's threads too
    (`thread_steer`, `thread_interrupt`, answering cards).
-5. **Clients and docs**: the source line, the held turn and the question's row are **built** on iOS, Android, desktop and
-   the TUI; left: the asking thread in the two bots' conversation and the rows in the access rules sheet;
+5. **Clients and docs**: **built** on iOS, Android, desktop and the TUI: the source line, the held turn, the question's
+   row, the asking thread in the two bots' conversation and the rows in the access rules; left to go over:
    [permissions](../architecture/permissions.md), [work](../features/work.md), [bot collaboration](../features/bot-collaboration.md),
    [MCP access](../features/mcp-access.md), [thread communication](../design/thread-communication.md) and the user
    manual (`web/content/docs/`). Each stage's built part moves to `docs/features/` as it lands.

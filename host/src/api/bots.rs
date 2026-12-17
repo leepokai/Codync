@@ -408,6 +408,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                     space.version = space.version.saturating_add(1);
                 }
                 if is_origin {
+                    if let Some(space) = prev.shared_space.as_ref() {
+                        crate::chat::group::space::mark_dissolved(hub, &space.space_id);
+                    }
                     crate::chat::group::space::sync_to_peers(hub, &prev, &remotes, true);
                 } else {
                     // Non-origin peer leaving: remove only this machine's local bots from the space roster.

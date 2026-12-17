@@ -54,7 +54,9 @@ admits it as a notice (`admit_notice`) instead of the waking burst. Inbound disp
 
 `meta.codyncSpace` names the letter (`kind`, ids, `version`, `editor`, authors). The message text, and a
 sync's name, description and roster, ride in the body. A body is at most 64 KiB (`MAX_BODY`), so a
-longer text is split into parts (`part` / `parts`) and joined before it is applied. A letter may
+longer text is split into parts (`part` / `parts`) and joined before it is applied. A buffer is
+kept per network, sender and target, so one peer cannot plant a part into another's letter. A
+later part that arrived under a different access drops the letter (`mixed_access`). A letter may
 have at most 8 parts; a larger count is dropped before any buffer is allocated. An empty
 message is one space in the body plus `emptyText`, because the wire refuses an empty body. Meta
 stays under the 16 KiB limit.
@@ -73,8 +75,11 @@ accepted only from its origin, on the network the letter names. A participant th
 origin can still edit the roster, but a computer that was not in the space yet ignores that
 letter. The origin, once it has saved the edit, sends that computer the definition. With the
 definition it sends the transcript already in the room, oldest first, so the new computer is not
-left with an empty copy. A space that was deleted is not
-created again. The roster must be non-empty and at most 32. An update that clears this computer's
+left with an empty copy. A letter the receiver refuses because its notice budget is spent is
+sent again after the wait that refusal names, so a long transcript is not dropped
+(`rate_limited` only if it is still refused after that). A space the origin deleted is not
+created again (`dissolved`). A computer that left on its own accepts a later definition from
+that origin. The roster must be non-empty and at most 32. An update that clears this computer's
 local members still applies: that is how a computer leaves. A sync that would create a space on a
 computer that has none of the roster's bots is dropped (`no_local_member`). Creating or editing a
 space also refuses more than 32 members, local and remote together, so a roster is not saved on
@@ -140,9 +145,12 @@ Allow does not lift an earlier ceiling.
 
 `deleteBot` on a computer that is not the origin removes only that computer's local bots, forgets
 their chats in the group, and syncs the roster with `deleted: false`. The space stays for everyone
-else. Deleting an ordinary bot that was a member does the same: `leave_groups` bumps `version` and
-syncs, so peers stop listing and asking it. `deleteBot` on the origin syncs `deleted: true`. Each
-peer stops the room, forgets its local members' chats there, and deletes its copy.
+else, and the origin can invite that computer again: its local row was a departure, not a
+deletion of the space. Deleting an ordinary bot that was a member does the same: `leave_groups` bumps `version` and
+syncs, so peers stop listing and asking it. `deleteBot` on the origin syncs `deleted: true` and
+remembers the space as dissolved. Each
+peer stops the room, forgets its local members' chats there, and deletes its copy. A later
+definition does not bring a dissolved space back.
 
 ## Who can be in one
 

@@ -22,6 +22,7 @@ use codync_network::{Access, Address, Letter, Message, Sent};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::sync::mpsc;
 
 /// Metadata key carrying Shared Space sync envelopes over `codync-network`.
@@ -38,10 +39,17 @@ const MAX_HELD: usize = 32;
 /// real letter fits in a handful of parts. A larger count is refused before any buffer is allocated.
 const MAX_PARTS: u64 = 8;
 
+/// One piece of a split letter, with the access that piece arrived under.
+#[derive(Clone)]
+struct HeldPart {
+    body: String,
+    access: Access,
+}
+
 /// Parts of a letter, and entries that arrived before the space they belong to.
 #[derive(Default)]
 pub struct Pending {
-    parts: HashMap<String, Vec<Option<String>>>,
+    parts: HashMap<String, Vec<Option<HeldPart>>>,
     early: Vec<EarlyEntry>,
 }
 
@@ -580,7 +588,7 @@ pub fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> bool {
     let Some(payload) = m.meta.as_ref().and_then(|v| v.get(META_KEY).cloned()) else {
         return false;
     };
-    let Some(payload) = assemble(hub, m, payload) else {
+    let Some(payload) = assemble(hub, network, m, payload) else {
         return true;
     };
     if payload.is_null() {
@@ -602,8 +610,9 @@ pub fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> bool {
 }
 
 /// Joins a multi-part body and, for a sync, copies name, description and roster out of it.
-/// `None` while a later part is still missing.
-fn assemble(hub: &Arc<Hub>, m: &Message, mut payload: Value) -> Option<Value> {
+/// `None` while a later part is still missing. Parts from another network, sender or target
+/// stay in their own buffer, and a part that arrived under a different access drops the letter.
+fn assemble(hub: &Arc<Hub>, network: &str, m: &Message, mut payload: Value) -> Option<Value> {
     let parts = payload["parts"].as_u64().unwrap_or(1).max(1);
     let part = payload["part"].as_u64().unwrap_or(0);
     if !part_count_ok(parts) {
@@ -613,27 +622,43 @@ fn assemble(hub: &Arc<Hub>, m: &Message, mut payload: Value) -> Option<Value> {
     let text = if parts == 1 {
         if payload["emptyText"] == true { String::new() } else { m.body.clone() }
     } else {
-        let key = part_key(&payload);
+        let key = part_key(network, m, &payload);
         let count = usize::try_from(parts).unwrap_or(1);
         let mut pending = hub.space_pending.locked();
         if pending.parts.len() >= MAX_HELD && !pending.parts.contains_key(&key) {
             pending.parts.clear();
         }
-        let pieces = {
+        let stored = {
             let slots = pending.parts.entry(key.clone()).or_insert_with(|| vec![None; count]);
             if slots.len() != count {
                 *slots = vec![None; count];
             }
-            if let Some(slot) = usize::try_from(part).ok().and_then(|index| slots.get_mut(index)) {
-                *slot = Some(m.body.clone());
+            if slots.iter().flatten().any(|held| held.access != m.access) {
+                Err(())
+            } else {
+                if let Some(slot) = usize::try_from(part).ok().and_then(|index| slots.get_mut(index)) {
+                    *slot = Some(HeldPart { body: m.body.clone(), access: m.access });
+                }
+                if slots.iter().any(Option::is_none) {
+                    Ok(None)
+                } else {
+                    Ok(Some(slots.iter().flatten().map(|held| held.body.clone()).collect::<Vec<_>>()))
+                }
             }
-            if slots.iter().any(Option::is_none) {
-                return None;
-            }
-            slots.iter().filter_map(Clone::clone).collect::<Vec<String>>()
         };
-        pending.parts.remove(&key);
-        if payload["emptyText"] == true { String::new() } else { pieces.concat() }
+        match stored {
+            Err(()) => {
+                pending.parts.remove(&key);
+                drop(pending);
+                capture(hub, payload["kind"].as_str().unwrap_or("unknown"), "inbound", "mixed_access");
+                return Some(Value::Null);
+            }
+            Ok(None) => return None,
+            Ok(Some(pieces)) => {
+                pending.parts.remove(&key);
+                if payload["emptyText"] == true { String::new() } else { pieces.concat() }
+            }
+        }
     };
     if payload["kind"] == "sync" {
         if let Ok(doc) = serde_json::from_str::<Value>(&text) {
@@ -649,15 +674,67 @@ fn assemble(hub: &Arc<Hub>, m: &Message, mut payload: Value) -> Option<Value> {
     Some(payload)
 }
 
-fn part_key(payload: &Value) -> String {
+/// Network, sender and target sit in the key. A peer who knows the message fields cannot plant
+/// a replacement part into someone else's letter.
+fn part_key(network: &str, m: &Message, payload: &Value) -> String {
     format!(
-        "{}:{}:{}:{}:{}",
+        "{network}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+        m.from.computer,
+        m.from.agent,
+        m.to,
         payload["kind"].as_str().unwrap_or(""),
         payload["spaceId"].as_str().unwrap_or(""),
         payload["entryId"].as_str().or_else(|| payload["stopId"].as_str()).unwrap_or(""),
         payload["version"].as_u64().unwrap_or(0),
         payload["editor"].as_str().unwrap_or("")
     )
+}
+
+const DISSOLVED_PREFIX: &str = "space.dissolved.";
+
+fn dissolved_key(space_id: &str) -> String {
+    format!("{DISSOLVED_PREFIX}{space_id}")
+}
+
+/// The origin deleted this space. A later definition, even from the origin, does not bring it back.
+pub(crate) fn mark_dissolved(hub: &Hub, space_id: &str) {
+    if let Err(error) = hub.store.kv_set(&dissolved_key(space_id), "1") {
+        tracing::warn!(error = format!("{error:#}"), "couldn't remember a dissolved shared space");
+    }
+}
+
+fn space_dissolved(hub: &Hub, space_id: &str) -> bool {
+    hub.store.kv_get(&dissolved_key(space_id)).is_some()
+}
+
+/// What an inbound definition does with a space this computer no longer lists.
+enum Reopen {
+    /// No deleted row. The definition creates the space.
+    Fresh,
+    /// This computer had left. The deleted row is gone, so the origin's definition can save it again.
+    Purged,
+    /// The origin deleted the space. It stays deleted.
+    Dissolved,
+    /// A deleted row exists, and this sender is not the origin that space was saved with.
+    Rejected,
+}
+
+/// A local departure is not the origin deleting the space. Only that origin may invite the computer back.
+fn reopen_left_space(hub: &Hub, space_id: &str, from_computer: &str) -> Reopen {
+    if space_dissolved(hub, space_id) {
+        return Reopen::Dissolved;
+    }
+    let Some(row) = hub.store.bot(&bot_id(space_id)).ok().flatten().filter(|row| row.deleted) else {
+        return Reopen::Fresh;
+    };
+    let saved_origin = row.config.shared_space.as_ref().map_or("", |space| space.origin.as_str());
+    if saved_origin.is_empty() || !from_computer.eq_ignore_ascii_case(saved_origin) {
+        return Reopen::Rejected;
+    }
+    if hub.store.purge_bot(&bot_id(space_id)).is_err() {
+        return Reopen::Rejected;
+    }
+    Reopen::Purged
 }
 
 fn handle_sync(hub: &Arc<Hub>, network: &str, m: &Message, payload: &Value) {
@@ -716,10 +793,17 @@ fn handle_sync(hub: &Arc<Hub>, network: &str, m: &Message, payload: &Value) {
             capture(hub, "sync", "inbound", "wrong_network");
             return;
         }
-        // A deleted space stays deleted. Knowing its id is not enough to put it back.
-        if hub.store.bot(&bot_id(space_id)).ok().flatten().is_some_and(|row| row.deleted) {
-            capture(hub, "sync", "inbound", "unauthorized_peer");
-            return;
+        // The origin deleting the space is permanent. A computer that only left can be invited again.
+        match reopen_left_space(hub, space_id, &m.from.computer) {
+            Reopen::Dissolved => {
+                capture(hub, "sync", "inbound", "dissolved");
+                return;
+            }
+            Reopen::Rejected => {
+                capture(hub, "sync", "inbound", "unauthorized_peer");
+                return;
+            }
+            Reopen::Fresh | Reopen::Purged => {}
         }
     }
 
@@ -740,6 +824,7 @@ fn handle_sync(hub: &Arc<Hub>, network: &str, m: &Message, payload: &Value) {
         if hub.store.delete_bot(&prev.id).is_ok() {
             hub.emit_bot(&prev.id);
         }
+        mark_dissolved(hub, space_id);
         capture(hub, "sync", "inbound", "deleted");
         return;
     }
@@ -1365,12 +1450,48 @@ fn enqueue_many(hub: &Arc<Hub>, jobs: Vec<LetterJob>) {
     tokio::spawn(async move {
         while let Some(job) = rx.recv().await {
             let outcome = send_parts(&job.node, &job.computer, &job.agent, &job.control, &job.body).await;
-            if outcome == "failed" {
-                tracing::warn!(peer = %job.computer, kind = job.kind, "shared space letter failed");
+            if outcome == "failed" || outcome == "rate_limited" {
+                tracing::warn!(peer = %job.computer, kind = job.kind, outcome, "shared space letter failed");
             }
             capture(&worker, job.kind, "outbound", outcome);
         }
     });
+}
+
+/// How many times one part is offered again after the receiver asks the sender to slow down.
+const NOTICE_TRIES: u32 = 4;
+
+/// The receiver's notice budget (`admit_notice`) says how long to wait. Anything else is a real failure.
+fn notice_pause(error: &anyhow::Error) -> Option<Duration> {
+    let text = format!("{error:#}");
+    if !text.contains("slow down") {
+        return None;
+    }
+    let secs = text
+        .split("next one in ")
+        .nth(1)
+        .and_then(|rest| rest.split(['s', ' ']).next())
+        .and_then(|n| n.trim().parse::<u64>().ok())
+        .unwrap_or(1);
+    Some(Duration::from_secs(secs.max(1)))
+}
+
+async fn deliver_notice(node: &codync_network::Node, letter: &Letter) -> &'static str {
+    for _ in 0..NOTICE_TRIES {
+        match node.send(letter.clone()).await {
+            Ok(Sent::Delivered) => return "delivered",
+            Ok(Sent::Queued) => return "queued",
+            Err(error) => {
+                if let Some(pause) = notice_pause(&error) {
+                    tokio::time::sleep(pause).await;
+                    continue;
+                }
+                tracing::warn!(error = format!("{error:#}"), "shared space letter failed");
+                return "failed";
+            }
+        }
+    }
+    "rate_limited"
 }
 
 async fn send_parts(
@@ -1391,13 +1512,10 @@ async fn send_parts(
         let mut letter =
             Letter::new(HANDLE, Address { agent: agent.to_owned(), computer: computer.to_owned() }, piece).meta(meta);
         letter.wake = false;
-        match node.send(letter).await {
-            Ok(Sent::Delivered) => {}
-            Ok(Sent::Queued) => outcome = "queued",
-            Err(error) => {
-                tracing::warn!(peer = %computer, error = format!("{error:#}"), "shared space letter failed");
-                return "failed";
-            }
+        match deliver_notice(node, &letter).await {
+            "queued" if outcome == "delivered" => outcome = "queued",
+            "delivered" | "queued" => {}
+            other => return other,
         }
     }
     outcome
@@ -1510,5 +1628,122 @@ mod tests {
         assert!(super::roster_fits(20, 12));
         assert!(!super::roster_fits(20, 13));
         assert!(!super::roster_fits(33, 0));
+    }
+
+    #[test]
+    fn fragments_from_another_sender_do_not_join_the_letter() {
+        let (hub, dir) = test_hub();
+        let first = serde_json::json!({"kind": "entry", "spaceId": "s1", "entryId": "e1", "parts": 2, "part": 0});
+        let attacker = letter("eve", "laptop", "space-bot", codync_network::Access::Allow, "poison");
+        assert!(super::assemble(&hub, "net", &attacker, first.clone()).is_none(), "the first part waits");
+        let mut last = first;
+        last["part"] = serde_json::json!(1);
+        let owner = letter("lead", "desk", "space-bot", codync_network::Access::Allow, "real");
+        assert!(super::assemble(&hub, "net", &owner, last.clone()).is_none(), "the owner's part is a different letter");
+        let tail = letter("eve", "laptop", "space-bot", codync_network::Access::Allow, "tail");
+        let done = super::assemble(&hub, "net", &tail, last).expect("the attacker's own parts complete");
+        assert_eq!(done["text"], "poisontail");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_part_under_a_different_access_drops_the_letter() {
+        let (hub, dir) = test_hub();
+        let first = serde_json::json!({"kind": "entry", "spaceId": "s1", "entryId": "e1", "parts": 2, "part": 0});
+        let asked = letter("lead", "desk", "space-bot", codync_network::Access::Ask, "aaa");
+        assert!(super::assemble(&hub, "net", &asked, first.clone()).is_none());
+        let mut last = first;
+        last["part"] = serde_json::json!(1);
+        let allowed = letter("lead", "desk", "space-bot", codync_network::Access::Allow, "bbb");
+        let done = super::assemble(&hub, "net", &allowed, last).expect("the mismatch is a finished refusal");
+        assert!(done.is_null());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_computer_that_left_can_be_invited_again_and_a_dissolved_space_cannot() {
+        let (hub, dir) = test_hub();
+        let id = super::bot_id("s1");
+        hub.store.save_bot(&space_row(&id)).expect("save");
+        hub.store.delete_bot(&id).expect("leave");
+        assert!(matches!(super::reopen_left_space(&hub, "s1", "desk"), super::Reopen::Purged));
+        assert!(hub.store.bot(&id).expect("read").is_none(), "the origin can save the space again");
+
+        hub.store.save_bot(&space_row(&id)).expect("save again");
+        hub.store.delete_bot(&id).expect("delete");
+        super::mark_dissolved(&hub, "s1");
+        assert!(matches!(super::reopen_left_space(&hub, "s1", "desk"), super::Reopen::Dissolved));
+        assert!(hub.store.bot(&id).expect("read").expect("row").deleted, "a dissolved space stays deleted");
+
+        assert!(matches!(super::reopen_left_space(&hub, "s1", "laptop"), super::Reopen::Dissolved));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_stranger_cannot_reopen_a_space_this_computer_left() {
+        let (hub, dir) = test_hub();
+        let id = super::bot_id("s1");
+        hub.store.save_bot(&space_row(&id)).expect("save");
+        hub.store.delete_bot(&id).expect("leave");
+        assert!(matches!(super::reopen_left_space(&hub, "s1", "laptop"), super::Reopen::Rejected));
+        assert!(hub.store.bot(&id).expect("read").expect("row").deleted, "the row stays until the origin invites");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_notice_budget_refusal_waits_and_another_refusal_does_not() {
+        let slow =
+            anyhow::anyhow!("desk refused it: too many messages between these two agents; slow down (next one in 2s)");
+        assert_eq!(super::notice_pause(&slow), Some(std::time::Duration::from_secs(2)));
+        let immediate = anyhow::anyhow!("slow down (next one in 0s)");
+        assert_eq!(super::notice_pause(&immediate), Some(std::time::Duration::from_secs(1)));
+        let other = anyhow::anyhow!("desk refused it: no agent called lead");
+        assert!(super::notice_pause(&other).is_none());
+    }
+
+    fn letter(
+        agent: &str,
+        computer: &str,
+        to: &str,
+        access: codync_network::Access,
+        body: &str,
+    ) -> codync_network::Message {
+        codync_network::Message {
+            id: String::new(),
+            from: codync_network::Address { agent: agent.to_owned(), computer: computer.to_owned() },
+            to: to.to_owned(),
+            body: body.to_owned(),
+            wake: false,
+            reply_to: None,
+            hops: 0,
+            meta: None,
+            access,
+        }
+    }
+
+    fn space_row(id: &str) -> crate::store::BotConfig {
+        serde_json::from_value(serde_json::json!({
+            "id": id,
+            "kind": "group",
+            "name": "work",
+            "members": ["a"],
+            "sharedSpace": {
+                "spaceId": "s1",
+                "network": "net",
+                "origin": "desk",
+                "editor": "desk",
+                "version": 1
+            }
+        }))
+        .expect("space config")
+    }
+
+    fn test_hub() -> (std::sync::Arc<crate::hub::Hub>, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("codync-space-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("store");
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).expect("identity");
+        let hub = crate::hub::Hub::new(store, "space-test".into(), identity, "test".into(), 0);
+        (hub, dir)
     }
 }

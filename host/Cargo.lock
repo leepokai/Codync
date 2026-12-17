@@ -978,7 +978,7 @@ dependencies = [
 
 [[package]]
 name = "codync-host"
-version = "2.64.3"
+version = "2.64.4"
 dependencies = [
  "anyhow",
  "atspi",

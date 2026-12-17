@@ -1,6 +1,8 @@
 """Self-check for pr-outside-files.py: python3 tools/pr-outside-files-test.py"""
 
+import contextlib
 import importlib.util
+import io
 import json
 import pathlib
 import sys
@@ -116,17 +118,30 @@ assert guard.shown("a\n::error::x\x1b") == "a?::error::x?"
 guard.fetch = lambda *a: (_ for _ in ()).throw(AssertionError("fetched a maintainer PR"))
 import os  # noqa: E402
 
-os.environ.update(GITHUB_REPOSITORY=REPO, PR_NUMBER="1", PR_AUTHOR="leepokai")
-assert guard.main() == 0
 
-# An outside PR: blocked files exit 1, a list GitHub cut short exits 2, clean files exit 0.
+def run_main():
+    """guard.main()'s exit code and output, kept off stdout: a `::error::` line printed here would become a real
+    failure annotation on this check's CI job."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = guard.main()
+    return code, out.getvalue()
+
+
+os.environ.update(GITHUB_REPOSITORY=REPO, PR_NUMBER="1", PR_AUTHOR="leepokai")
+assert run_main()[0] == 0
+
+# An outside PR: blocked files exit 1, a list GitHub cut short exits 2, clean files exit 0; the first two annotate.
 os.environ["PR_AUTHOR"] = "someone"
 os.environ.pop("GITHUB_STEP_SUMMARY", None)
 guard.fetch = lambda *a: ([modified("apps/desktop/package-lock.json")], None)
-assert guard.main() == 1
+code, out = run_main()
+assert code == 1 and "::error::Thanks for the pull request!" in out, out
 guard.fetch = lambda *a: (_ for _ in ()).throw(guard.Incomplete("GitHub listed 3000 of 3500 files"))
-assert guard.main() == 2
+code, out = run_main()
+assert code == 2 and "::error::Can't check this pull request's files: GitHub listed 3000 of 3500 files" in out, out
 guard.fetch = lambda *a: ([modified("host/src/a.rs")], None)
-assert guard.main() == 0
+code, out = run_main()
+assert code == 0 and "::error::" not in out, out
 
 print("ok")

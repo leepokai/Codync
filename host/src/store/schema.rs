@@ -417,9 +417,16 @@ impl Store {
              CREATE INDEX IF NOT EXISTS entries_rev ON entries(rev);
              CREATE INDEX IF NOT EXISTS entries_bot ON entries(bot_id, seq);",
         )?;
-        let recalled = super::entries::RECALLED;
+        let (recalled, waiting) = (super::entries::RECALLED, super::entries::WAITING_CARD);
+        let (unread, content_rev) = (super::entries::UNREAD_MESSAGE, super::entries::CONTENT_REV);
+        let thread_of = super::bots::THREAD_OF;
+        // The last three serve what every bot event reads (`Store::badge`, `waiting_cards`, `thread_bots_of`): without
+        // them each event reads the whole chat and every bot's threads (#1117).
         c.execute_batch(&format!(
-            "CREATE INDEX IF NOT EXISTS entries_recalled ON entries({recalled}) WHERE {recalled} IS NOT NULL;"
+            "CREATE INDEX IF NOT EXISTS entries_recalled ON entries({recalled}) WHERE {recalled} IS NOT NULL;
+             CREATE INDEX IF NOT EXISTS entries_waiting ON entries(bot_id, seq) WHERE {waiting};
+             CREATE INDEX IF NOT EXISTS entries_unread ON entries(bot_id, {content_rev}) WHERE {unread};
+             CREATE INDEX IF NOT EXISTS bots_thread_of ON bots({thread_of}) WHERE {thread_of} IS NOT NULL;"
         ))?;
         c.execute_batch(super::archive::TABLES)?;
         c.execute_batch(super::plans::TABLES)?;

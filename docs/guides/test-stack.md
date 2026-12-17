@@ -243,7 +243,7 @@ The workflow runs the base branch's copy of the script, but GitHub takes the wor
 the PR's tests run in the same job. So a PR that edits `.github/workflows/`, the script or the helpers it runs is never counted
 as proven (`PROVE_PATHS` in `tools/pr-gate.py`), and the check is a guard against tests that prove nothing, not against
 a hostile author: that is the [security check](security-check.md)'s job. `pr-gate.py` waits for the check on a `fix:`
-PR, and `--require-proven` (the [review shortcut](issue-pr-review.md#steps)) accepts only a proven one.
+PR, and `--require-proven` (the [review shortcut](issue-pr-review.md#merging-a-pull-request-itself)) accepts only a proven one.
 `node tools/pr-prove-test.mjs` tests the script.
 
 ### macOS only on release pull requests
@@ -266,7 +266,7 @@ Some screens need an agent the host knows by name: an agent's sheet in Extension
 
 The one stand-in so far is `host/tests/fixtures/bin/devin`, for the Devin CLI: an agent whose account login profiles sign in in a terminal and keep the login as a file in the profile's folder. What each of its commands does, and how to try one by hand, is in [`host/tests/fixtures/bin/README.md`](../../host/tests/fixtures/bin/README.md).
 
-**What runs on it.** `e2e/login-profiles.spec.ts` (with `fallback-resend.spec.ts`, through `signedInAccount` and `finishStandInSignIn`), in the whole suite every time: Add account opens the sign-in terminal and leaving it signs nothing in; the row's Sign in finishes the sign-in and the row reads Signed in; a bot on the login profile answers from it; the bot's settings move it back to the default login and its fallbacks follow; an API key login profile gets its keys from its sign-in card and its key form; and each login profile is removed once no bot uses it. A spec that needs a stand-in asks for it with `standInAgent` (`e2e/sandbox.ts`), which checks the agent's `path` in `hello` is the script and fails with the command to start the sandbox when it isn't.
+**What runs on it.** `e2e/login-profiles.spec.ts` (with `fallback-resend.spec.ts` and `agent-switch-sign-in.spec.ts`, through `signedInAccount` and `finishStandInSignIn`), in the whole suite every time: Add account opens the sign-in terminal and leaving it signs nothing in; the row's Sign in finishes the sign-in and the row reads Signed in; a bot on the login profile answers from it; the bot's settings move it back to the default login and its fallbacks follow; an API key login profile gets its keys from its sign-in card and its key form; and each login profile is removed once no bot uses it; a bot moved off a signed-out login profile from its model chip has its sign-in card cancelled. A spec that needs a stand-in asks for it with `standInAgent` (`e2e/sandbox.ts`), which checks the agent's `path` in `hello` is the script and fails with the command to start the sandbox when it isn't.
 
 **Phones.** A phone paired with a `--cdp` sandbox (as `after-code-change` pairs them) sees the stand-in Devin as installed too. The Maestro flow `apps/maestro/login-profiles.yaml` (tag `agents`) gives each phone an agent whose accounts sign in in a terminal: the iPhone the first in the host's list, which is a real agent on the computer (Claude Code when it is installed), and Android the last, which in such a sandbox is the stand-in Devin. The flow adds its login profiles through the host API and never opens a sign-in, so neither half signs an account in; the iPhone's half still runs on the real agent's CLI.
 
@@ -332,7 +332,8 @@ A change is walked locally on the phone and desktop app of the computer it's dev
 | Linux | Android emulator | Linux app | iPhone: the release pull request into `main` |
 | Windows | Android emulator | Windows app | iPhone: the release pull request into `main` |
 
-An outside contributor's pull request is the exception: until the maintainer approves it for this Mac, its code is
+An outside contributor's pull request is normally only read ([our own version](issue-pr-review.md#our-own-version)). One the
+maintainer wants merged itself is the exception: until the maintainer approves it for this Mac, its code is
 built, tested and walked only in the `codync-untrusted` Lima VM (the Linux app's Playwright specs with
 `tools/untrusted-vm.py desktop-e2e`), and a walk that needs the iPhone simulator or the macOS app waits for that
 approval ([running outside code](security-check.md#running-outside-code)).

@@ -593,7 +593,7 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
     result(&host, &id, "Heard bot:").await;
     assert_eq!(mode(), Some(json!("bypassPermissions")));
     // Held by the app itself, though no lower than its rule for Mika: that goes on to Bo.
-    let args = json!({"message": format!("BOTQ:{bo} which queue?;"), "botId": mika, "accessLimit": "auto"});
+    let args = json!({"message": format!("BOTQ:{bo} which queue?;"), "botId": mika, "approval": "auto", "accessLimit": "auto"});
     let launched = host.call("agentCall", call(&token, "thread_launch", args)).await;
     result(&host, launched["thread"]["taskId"].as_str().expect("a task id"), "Heard bot:").await;
     assert_eq!(mode(), Some(json!("auto")));

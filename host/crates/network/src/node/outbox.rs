@@ -150,9 +150,13 @@ mod tests {
         let (laptop, _) = Node::start(&root.join("laptop"), &Connector::Private).await.expect("laptop starts");
         laptop.join(&desk.invite().expect("an invite"), "laptop").await.expect("joined");
         laptop.peers().await.expect("the laptop knows both");
-        assert!(laptop.inner.others().contains(&away.id()));
+        let away_id = away.id();
+        assert!(laptop.inner.others().contains(&away_id));
         away.shutdown().await;
         laptop.inner.let_go();
+        // Connecting to it takes as long as the test.
+        let dialing = locked(&laptop.inner.dialing).entry(away_id).or_default().clone();
+        let dial = dialing.lock().await;
 
         let naps = Arc::new(AtomicU64::new(0));
         let clock = {
@@ -160,17 +164,20 @@ mod tests {
             move || SystemTime::now() + Duration::from_hours(naps.load(Ordering::Relaxed))
         };
         let looks = tokio::spawn(retry_loop(Arc::downgrade(&laptop.inner), clock));
-        let connection = || laptop.inner.open(desk.id()).map(|conn| conn.stable_id());
         tokio::task::yield_now().await;
         naps.store(1, Ordering::Relaxed);
-        until("a connection after the first sleep", || connection().is_some()).await;
-        let before = connection();
+        // The map, this test and the retry that waits for it hold it.
+        let asks = || Arc::strong_count(&dialing) == 3 && laptop.inner.open(desk.id()).is_some();
+        until("it asks the computer that is away", asks).await;
+        // Under the away computer's id, so no other connection takes its place.
+        let kept = laptop.inner.open(desk.id()).expect("a connection");
+        locked(&laptop.inner.conns).insert(away_id, kept);
 
-        // It still waits for the computer that is away.
         naps.store(2, Ordering::Relaxed);
-        until("a new connection after the second", || connection().is_some_and(|id| Some(id) != before)).await;
+        until("the kept connections to go", || !locked(&laptop.inner.conns).contains_key(&away_id)).await;
 
         looks.abort();
+        drop(dial);
         desk.shutdown().await;
         laptop.shutdown().await;
         let _ = std::fs::remove_dir_all(root);

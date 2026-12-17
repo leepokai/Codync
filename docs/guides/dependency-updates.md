@@ -59,7 +59,7 @@ are version updates.
 
 Dependabot's pull requests are dependency changes we asked for, not an outside contributor's: they go through
 **after-code-change**, as our own, never `review-issue-pr` (whose outside-PR path closes the pull request and
-rebuilds it, or squash-merges it with replies left as drafts and no dependency file of ours allowed on the branch).
+rebuilds it, or squash-merges it with no dependency file of ours allowed on the branch).
 List them with `gh pr list --base dev --author app/dependabot`, oldest first, one at a time:
 
 1. **Read the diff before anything runs.** Which packages moved, from what to what; in the lockfile, a new package,

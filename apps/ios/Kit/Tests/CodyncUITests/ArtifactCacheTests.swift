@@ -50,8 +50,79 @@ private func artifact(_ id: String = "p1", title: String = "Weekly report", upda
     let sameStream = UUID()
     cache.upsert(artifact(title: "An earlier title", updatedAt: 10, rev: 10, digest: "old"), stream: sameStream)
     #expect(!cache.needsRead("p1") && cache.html["p1"]?.text == "old HTML", "a restored title can reuse matching HTML")
+    cache.announce(ArtifactRef(id: "p1", title: "Published again", updatedAt: 11), stream: sameStream)
+    #expect(!cache.hasCurrentHTML("p1"), "the old HTML's timestamp cannot confirm a live publish after restore")
     cache.upsert(artifact(updatedAt: 32, rev: 32, digest: "next"), stream: sameStream)
     #expect(cache.needsRead("p1") && cache.html["p1"]?.text == "old HTML", "a live publish leaves the open HTML until its replacement loads")
+}
+
+@MainActor @Test func aNewerHistoryCardCannotShareCachedHTMLEvenOnTheSameStream() async throws {
+    let (storage, suite) = context()
+    defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let fake = FakeRemote(.ready(.direct))
+    let store = BotStore(computer: Computer(id: "artifacts", name: "Mac", signKey: ""), storage: storage) { _ in fake }
+    defer { store.retire() }
+    store.setActive(true)
+    try #require(await until { await fake.subscribed })
+    await fake.emit(#"{"type":"hello","hostId":"h1","rev":5,"catchUp":0}"#)
+    try #require(await until { store.eventStream != nil })
+    let stream = try #require(store.eventStream)
+    store.artifacts.store(artifact(updatedAt: 5, rev: 5, digest: "old"), html: "Old HTML", stream: stream)
+    await fake.refuse("readArtifact", "HTML is unavailable", status: 404)
+
+    store.showArtifact(ArtifactRef(id: "p1", title: "New", updatedAt: 9), botId: "b1")
+    #expect(store.artifacts.reading.contains("p1"))
+    #expect(!store.artifacts.hasCurrentHTML("p1"))
+    await #expect(throws: HostError.http(404, "HTML is unavailable")) {
+        let url = try await store.artifactFile("p1", botId: "b1")
+        store.removeArtifactFile(url)
+    }
+}
+
+@Test func aFreshReadCanConfirmARestoredArtifactDespiteNewerHistory() throws {
+    var cache = ArtifactCache()
+    let earlier = UUID(), current = UUID()
+    let restored = artifact(title: "Restored", updatedAt: 12, rev: 12, digest: "restored")
+    cache.store(artifact(title: "Discarded", updatedAt: 30, rev: 30, digest: "discarded"), html: "Discarded HTML", stream: earlier)
+    cache.upsert(restored, stream: current)
+    cache.store(restored, html: "Restored HTML", stream: current)
+    for updatedAt: Int64 in [11, 12] {
+        cache.announceFromHistory(ArtifactRef(id: "p1", title: "Old card", updatedAt: updatedAt), stream: nil)
+        #expect(cache.hasCurrentHTML("p1"), "equal and older cards keep exact HTML available offline")
+    }
+
+    let discarded = ArtifactRef(id: "p1", title: "Discarded", updatedAt: 30)
+    cache.announceFromHistory(discarded, stream: current)
+    let checking = try #require(cache.pendingHistory("p1"))
+    cache.announceFromHistory(discarded, stream: current)
+    #expect(cache.pendingHistory("p1") == checking, "the same card does not restart validation")
+    cache.store(restored, html: "Restored HTML", stream: current, checkingHistory: checking)
+    cache.announceFromHistory(discarded, stream: current)
+    #expect(!cache.needsRead("p1") && cache.hasCurrentHTML("p1"))
+    #expect(cache.title(discarded) == "Restored")
+
+    let live = ArtifactRef(id: "p1", title: "Published again", updatedAt: 20)
+    cache.announce(live, stream: current)
+    cache.announceFromHistory(ArtifactRef(id: "p1", title: "Discarded later", updatedAt: 40), stream: current)
+    cache.store(restored, html: "Restored HTML", stream: current, checkingHistory: cache.pendingHistory("p1"))
+    #expect(cache.needsRead("p1") && !cache.hasCurrentHTML("p1"), "a live card still requires its version")
+    #expect(cache.title(discarded) == live.title)
+}
+
+@Test func anArtifactReadCannotClearAHistoryHintThatArrivedDuringTheRead() throws {
+    var cache = ArtifactCache()
+    let stream = UUID()
+    let cached = artifact(updatedAt: 5, rev: 5, digest: "cached")
+    cache.store(cached, html: "Old HTML", stream: stream)
+    cache.announceFromHistory(ArtifactRef(id: "p1", title: "First hint", updatedAt: 9), stream: stream)
+    let checking = try #require(cache.pendingHistory("p1"))
+    cache.reading.insert("p1")
+    cache.announceFromHistory(ArtifactRef(id: "p1", title: "Newer hint", updatedAt: 10), stream: stream)
+    #expect(!cache.needsRead("p1"), "the in-flight read still deduplicates background loads")
+    cache.store(cached, html: "Old HTML", stream: stream, checkingHistory: checking)
+    #expect(!cache.hasCurrentHTML("p1"))
+    cache.reading.remove("p1")
+    #expect(cache.needsRead("p1"))
 }
 
 @MainActor @Test func aLibraryReadRepairsATitleAcrossReconnectWithoutRewinding() async throws {

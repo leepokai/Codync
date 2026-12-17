@@ -54,7 +54,7 @@ What their issues taught, and the answer here:
 
 ## The chain
 
-- Per bot: its agent and model (step 0), then `fallbacks`, as many as the user likes (no limit since 2.64.1), each `{backend, loginProfile, model, modelOptions}` (a
+- Per bot: its agent and model (step 0), then `fallbacks`, as many as the user likes (no limit since 2.64.3), each `{backend, loginProfile, model, modelOptions}` (a
   custom `command` is accepted on the wire, not offered in the apps). Empty by default.
 - Each step appears once, the bot's own included: a login (`fallback::login`: the agent, a custom command's own, or
   `<agent>#profile-<id>` on an [login profile](login-profiles.md)) and a model (`fallback::step_key`; none, empty and
@@ -71,7 +71,7 @@ What their issues taught, and the answer here:
   come (the rows and the head's picker load their logins' lists) and that runs its default model already is shown but
   can't be picked ("Model list not loaded"), so no step is added twice for the host to drop. In a row, the models other
   steps run on its login can't be picked, and its agent list leaves out a login whose models all run elsewhere. A host
-  from before 2.64.1 refuses a fourth fallback ("a bot has at most 3 fallbacks"); the apps show that error by the form
+  from before 2.64.3 refuses a fourth fallback ("a bot has at most 3 fallbacks"); the apps show that error by the form
   and keep the draft ([compatibility](../reference/compatibility.md)).
 - Everything else is the bot's for every step: folder, approvals, connectors, skills, computer use, memory, fast mode
   where the step's agent has it (`fallback::effective`). Its mode too ([agent modes](marketplace.md#agent-modes)):

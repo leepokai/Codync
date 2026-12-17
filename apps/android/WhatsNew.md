@@ -7,6 +7,14 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.64.3
+### zh-Hant
+- 備用 agent 不再限制最多 3 個，Bot 的設定和 Thread 設定裡都能加任意多個。
+- 同一個登入可以再加一次，搭配還沒用過的模型；清單裡已用掉的模型會標示為無法選擇。
+### en-US
+- Add as many fallbacks as you like, for a bot and for its threads; the limit of 3 is gone.
+- Add the same login again with a model it doesn't use yet; models already in the list can't be picked twice.
+
 ## 2.64.0
 ### zh-Hant
 - Bot 設定裡的備用 agent 改成按住整列拖曳排序，每列直接有垃圾桶可以刪除；「使用中」標記會跟著那個 agent 移動。

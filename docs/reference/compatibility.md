@@ -86,7 +86,7 @@ drop or paste) in a thread's box; an app from before it never attaches there. It
 Apps older than 2.39.0 don't read `removed`: a queued message taken back on a newer client (`unqueue`) stays in their
 chat as *Not sent — stopped*. Nothing breaks and the message never went out, so it raises no floor.
 
-Fallbacks have no limit from 2.64.1 (they were at most 3). A newer app on an older host still offers a fourth: the host
+Fallbacks have no limit from 2.64.3 (they were at most 3). A newer app on an older host still offers a fourth: the host
 refuses the save with "a bot has at most 3 fallbacks", which the settings form shows where it was made while the draft is
 kept, so nothing is dropped unseen; an older app on a newer host shows and saves every step it gets, only its + stops at
 three. It raises no floor.

@@ -1581,6 +1581,57 @@ class RestoredHistoryTest {
         }
     }
 
+    @Test fun deletingABotWithOnlyAParkedRecallWaitsForItsHost() = withStore(query = { page() }) {
+        val target = ThreadDraftTarget(id, "same-host", BOT, "task", "thread")
+        fun parked(forTarget: ThreadDraftTarget) =
+            Recalled("Kept edit", emptyList(), null, emptyList(), null).asParkedThreadRecall(ThreadDraftRecall(forTarget, "entry", 4))
+
+        val otherComputer = target.copy(computerId = "BBBBBBBBBBBBBBBBBBBBBB")
+        val kept = listOf(
+            parked(target.copy(hostId = "old-host")),
+            parked(target.copy(botId = "other-bot")),
+            parked(otherComputer),
+            parked(otherComputer.copy(botId = "foreign-bot")),
+            ComposerDraft("plain-bot", "Keep typing"),
+        )
+        val all = (kept + parked(target)).associateBy { it.botId }
+        all.values.forEach { updateDraft(it) }
+        draftWriter?.join()
+
+        val bot = state.value.bots.single { it.id == BOT }
+        val link = LinkState.Ready(HostRoute.Direct)
+        withHistoryStream(301, 1, link = link) { events ->
+            assertNull(state.value.historyHostId)
+            assertNull(botDeletionScope(BOT, link))
+            assertEquals(BotDeletionScope(null), botDeletionScope("plain-bot", link))
+            assertEquals(BotDeletionScope(null), botDeletionScope("foreign-bot", link))
+
+            events.send(buildJsonObject { put("type", "entry"); put("entry", WireJson.encodeToJsonElement(row(301))) })
+            state.first { it.historyHostId == target.hostId }
+            assertNull(botDeletionScope(BOT, LinkState.Ready(HostRoute.Direct)))
+            val scope = requireNotNull(botDeletionScope(BOT, link))
+            assertEquals(target.hostId, scope.hostId)
+
+            deleteBot(bot, request = { throw IOException("Delete refused") }) { error("Unexpected confirmation") }
+            actions["delete:$BOT"]?.join()
+            assertEquals("Delete refused", state.value.error)
+            assertEquals(all, state.value.drafts)
+
+            val reply = CompletableDeferred<Unit>()
+            var confirmed = false
+            deleteBot(bot, request = { reply.await(); scope.hostId }) { confirmed = true }
+            val deleting = requireNotNull(actions["delete:$BOT"])
+            assertFalse(confirmed)
+            assertEquals(all, state.value.drafts)
+            reply.complete(Unit)
+            deleting.join()
+            assertTrue(confirmed)
+            assertEquals(kept.associateBy { it.botId }, state.value.drafts)
+            draftWriter?.join()
+            assertEquals(kept.toSet(), withContext(Dispatchers.IO) { requireNotNull(draftBook).read().toSet() })
+        }
+    }
+
     private suspend fun AppStore.restoredQueuedDraft(): Triple<WorkTask, Entry, ComposerDraft> {
         val thread = "thread-1"
         val task = WorkTask("task-1", "Fix login", WorkStatus.Working, thread = thread, talk = true)
@@ -2098,12 +2149,12 @@ class RestoredHistoryTest {
     }
 
     private suspend fun <T> AppStore.withHistoryStream(
-        head: Long, count: Int, onSubscribe: suspend (Long) -> Unit = {}, hostId: String = "same-host",
+        head: Long, count: Int, onSubscribe: suspend (Long) -> Unit = {}, hostId: String = "same-host", link: LinkState.Ready? = null,
         test: suspend (Channel<JsonObject>) -> T,
     ): T = coroutineScope {
         val events = Channel<JsonObject>(Channel.UNLIMITED)
         val stream = launch {
-            consumeEvents { since -> flow { onSubscribe(since); emitAll(events.receiveAsFlow()) } }
+            consumeEvents(link) { since -> flow { onSubscribe(since); emitAll(events.receiveAsFlow()) } }
         }
         try {
             events.send(buildJsonObject { put("type", "hello"); put("hostId", hostId); put("rev", head); put("catchUp", count) })

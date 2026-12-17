@@ -91,10 +91,15 @@ internal fun AppState.restoringUnsentThreadRetry(taskId: String, fresh: PendingS
         threadSendEvidence = if (threadRetrySync() == sync && removal != null) evidence + (original.nonce to removal) else evidence)
 }
 
+private fun ComposerDraft.savedThreadEditTarget(computerId: String, botId: String): ThreadDraftTarget? =
+    (threadSendTarget ?: parkedThreadRecall?.target)?.takeIf { it.computerId == computerId && it.botId == botId }
+
+internal fun AppState.hasSavedThreadEdit(computerId: String, botId: String): Boolean =
+    drafts.values.any { it.savedThreadEditTarget(computerId, botId) != null }
+
 internal fun AppState.deletingBotThreadAttempts(computerId: String, hostId: String, botId: String): AppState =
     drafts.values.fold(this) { state, draft ->
-        val target = draft.threadSendTarget ?: draft.parkedThreadRecall?.target
-        if (target?.computerId != computerId || target.hostId != hostId || target.botId != botId) return@fold state
+        val target = draft.savedThreadEditTarget(computerId, botId)?.takeIf { it.hostId == hostId } ?: return@fold state
         val next = state.withoutThreadSend(target.taskId, draft.nonce)
         next.copy(drafts = next.drafts - draft.botId)
     }

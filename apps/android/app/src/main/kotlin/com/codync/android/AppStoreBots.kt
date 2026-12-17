@@ -163,14 +163,17 @@ internal fun AppStore.deleteBot(bot: Bot, request: suspend (String) -> String? =
     onDeleted()
 }
 
+internal data class BotDeletionScope(val hostId: String?)
+
+internal fun AppStore.botDeletionScope(botId: String, link: LinkState.Ready): BotDeletionScope? {
+    val now = state.value
+    val bound = now.historyHostId?.takeIf { historyLink === link }
+    return if (bound == null && now.hasSavedThreadEdit(id, botId)) null else BotDeletionScope(bound)
+}
+
 private suspend fun AppStore.confirmBotDeletion(botId: String): String? {
     val (active, ready, host) = waitForReady { channel, link ->
-        val now = state.value
-        val bound = now.historyHostId?.takeIf { historyLink === link }
-        val hasSavedEdit = now.drafts.values.any {
-            it.threadSendTarget?.let { target -> target.computerId == id && target.botId == botId } == true
-        }
-        if (bound == null && hasSavedEdit) null else Triple(channel, link, bound)
+        botDeletionScope(botId, link)?.let { Triple(channel, link, it.hostId) }
     }
     active.callOnLink("deleteBot", ready, 20_000) { body("botId" to botId) }
     return host ?: state.value.historyHostId?.takeIf { historyLink === ready }

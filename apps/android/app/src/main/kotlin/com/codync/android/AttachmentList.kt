@@ -77,7 +77,7 @@ internal fun SharedFile.imageSource(entryId: String, store: AppStore) = ImageSou
     RemoteImage(file.imageSource(entryId, store), maxPixels, state, modifier, ContentScale.Fit)
 
 /** A picture from the computer (iOS `AttachmentImage`); a placeholder until it's here. */
-@Composable private fun RemoteImage(source: ImageSource, maxPixels: Int, state: AppState, modifier: Modifier, scale: ContentScale) {
+@Composable internal fun RemoteImage(source: ImageSource, maxPixels: Int, state: AppState, modifier: Modifier, scale: ContentScale) {
     val bitmap = rememberRemoteImage(source, maxPixels, state)
     if (bitmap != null) Image(bitmap, contentDescription = null, modifier = modifier, contentScale = scale) else ImagePlaceholder(modifier)
 }

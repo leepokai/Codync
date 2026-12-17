@@ -67,8 +67,9 @@ extension BotStore {
         let text = composerDraft(for: key)
         let files = composerFiles(for: key)
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty else { return false }
-        if let recalls = composerDraftRecalls[key], !recalls.isEmpty {
-            if let thread {
+        let recalls = composerDraftRecalls[key] ?? []
+        if !recalls.isEmpty || threadEditProofs[key] != nil {
+            if let thread, !recalls.isEmpty {
                 submitRecalledDraft(text, files: files, thread: thread, recalls: recalls)
             } else {
                 blockRecalledDraft(.unconfirmed)

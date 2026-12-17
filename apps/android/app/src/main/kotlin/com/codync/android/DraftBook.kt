@@ -26,6 +26,8 @@ data class ComposerDraft(val botId: String, val text: String = "",
     // Superseded nonce -> Host entry ID, which can still be queued or delivered in a restored backup.
     val priorThreadSends: Map<String, String> = emptyMap(),
     val threadEditFailure: ThreadEditFailure? = null,
+    val priorThreadRemovals: Set<String> = emptySet(),
+    val repairedThreadEdit: Boolean = false,
     @Transient internal val threadSendOn: ThreadRetrySync? = null)
 
 /** One bounded draft book per account/computer; a draft's nonce also identifies its durable send. */
@@ -68,8 +70,9 @@ class DraftBook(private val directory: File, computerId: String) {
     @Synchronized fun withoutMissingFiles(drafts: List<ComposerDraft>): Pair<List<ComposerDraft>, Int> {
         // A file on the computer (`upload`) has no copy here to lose.
         val kept = drafts.map { draft ->
-            if (draft.threadSendAt != null) draft else draft.copy(files = draft.files.filter { it.upload != null || File(it.path).isFile })
-        }.filter { it.text.isNotEmpty() || it.files.isNotEmpty() || it.threadSendAt != null }
+            if (draft.threadSendAt != null || draft.repairedThreadEdit) draft
+            else draft.copy(files = draft.files.filter { it.upload != null || File(it.path).isFile })
+        }.filter { it.text.isNotEmpty() || it.files.isNotEmpty() || it.threadSendAt != null || it.repairedThreadEdit }
         val lost = drafts.sumOf { it.files.size } - kept.sumOf { it.files.size }
         if (lost > 0) save(kept)
         return kept to lost
@@ -92,8 +95,15 @@ class DraftBook(private val directory: File, computerId: String) {
             require(draft.botId.isNotBlank() && draft.botId.length <= 128)
             require(UUID.fromString(draft.nonce).toString() == draft.nonce) { "A saved draft has an invalid message ID." }
             require(draft.priorThreadSends.all { (nonce, entry) ->
-                draft.threadSendAt != null && nonce != draft.nonce && UUID.fromString(nonce).toString() == nonce && entry.isNotBlank()
+                (draft.threadSendAt != null || draft.repairedThreadEdit) &&
+                    nonce != draft.nonce && UUID.fromString(nonce).toString() == nonce && entry.isNotBlank()
             })
+            require(draft.priorThreadSends.keys.containsAll(draft.priorThreadRemovals))
+            if (draft.repairedThreadEdit) {
+                val target = requireNotNull(draft.threadRecalls.firstOrNull()).target
+                require(draft.priorThreadSends.isNotEmpty() && draft.threadRecalls.all { it.target == target })
+                require(draft.threadSendAt != null || draft.botId == target.draftKey)
+            }
             require(draft.threadEditFailure?.let { draft.threadSendAt != null && it.entryId.isNotBlank() && it.revision > 0 } != false)
             if (draft.threadSendAt != null) {
                 require(draft.botId == threadAttemptKey(draft.nonce) && draft.threadSendTarget != null)

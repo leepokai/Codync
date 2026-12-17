@@ -1,6 +1,6 @@
 # Trust domains
 
-**Status: planned**, not built. Who may talk to whom was decided by the owner on 2026-12-17; how the host does it is
+**Status: being built** (what is built: [stages](#stages)). Who may talk to whom was decided by the owner on 2026-12-17; how the host does it is
 proposed here and checked against the code on `dev` (2026-12-17). Each point is marked **decided** (the owner's) or
 **proposed** (this plan's, open to change). This page covers only how threads, chats and bots talk to each other. The
 sandbox is out of its scope ("先暫時不管 Sandbox 規劃，純粹管 thread to bot 和 bot 之間的溝通"); its plan is
@@ -348,10 +348,10 @@ Feature use only, never content:
    the restart mark, levels on reports and answers; `StartedBy` tells sessions apart; `above` and `one_way` give way to
    `min`; `thread_send` delivered under `min`; held permission cards drop `allow_always`; `work_status` scopes and
    title redaction; overlap notice notifies the later-started thread.
-2. **This computer's threads ask**: `ask_chat` from the user's threads, `answer_thread` to them, `message_bot` from every
-   thread with `thread_reply`, one conversation per pair with each request naming its thread, the prompt rule.
-3. **Apps**: X's messages delivered under `min` (`thread_send`, `tell_thread`), X's `ask_chat`, X's thread's
-   `message_bot` (its `team` server and grant), `work_status` by scope, the analytics.
+2. **Threads ask their bot's chat**: **built.** `ask_chat` from the user's threads and an app's, its level on the chat's
+   turn, `answer_thread` to them, the question's row in the chat (`threadAsk`), `held` on a message and `titleHidden`.
+3. **Threads ask other bots**: `message_bot` from every thread with `thread_reply`, one conversation per pair with each request naming its thread, the prompt rule.
+   For an app's thread: its `team` server and grant, and the app's rule for the target bot.
 4. **App-to-app rows** (host): the rows, their storage and API.
 5. **Clients and docs**: the chip, the held turn, the rows in the access rules sheet on iOS, Android, desktop and the TUI; website mockups;
    [permissions](../architecture/permissions.md), [work](../features/work.md), [bot collaboration](../features/bot-collaboration.md),

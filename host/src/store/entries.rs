@@ -404,6 +404,21 @@ impl Store {
         Ok(st.query_map([backend], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Bot `bot`'s pending agent sign-in cards, whatever agent each waits on, in any chat (a room's included), but
+    /// not its background threads' (marked as the thread's task) nor one a rewind took.
+    pub fn pending_sign_ins_of(&self, bot: &str) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE kind = 'notice'
+               AND json_extract(data, '$.connectionRequest.kind') = 'agent'
+               AND json_extract(data, '$.connectionRequest.status') = 'pending'
+               AND json_extract(data, '$.connectionRequest.botId') = ?1
+               AND json_extract(data, '$.thread.id') IS NULL AND {NOT_REMOVED}
+             ORDER BY rev"
+        ))?;
+        Ok(st.query_map([bot], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// The cards in `chat` that wait on the user, oldest first.
     // ponytail: scans the chat's entries without an index, like `badge`; add a partial index if it shows in profiles.
     pub fn waiting_cards(&self, chat: &str) -> Result<Vec<Entry>> {
@@ -575,11 +590,20 @@ impl Store {
         self.requests_where("json_extract(data, '$.request.relaying') = 1")
     }
 
-    // ponytail: scans entries without an index, once per host start.
+    /// The rows of threads' questions to their bot's chat (`chat::work::ask_chat`) the last host left open.
+    pub fn open_thread_asks(&self) -> Result<Vec<Entry>> {
+        self.entries_where("notice", "json_extract(data, '$.threadAsk.status') IN ('queued', 'working')")
+    }
+
     fn requests_where(&self, condition: &str) -> Result<Vec<Entry>> {
+        self.entries_where("agent", condition)
+    }
+
+    // ponytail: scans entries without an index, once per host start.
+    fn entries_where(&self, kind: &str, condition: &str) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st =
-            c.prepare(&format!("SELECT {ENTRY_COLS} FROM entries WHERE kind = 'agent' AND {condition} ORDER BY seq"))?;
+            c.prepare(&format!("SELECT {ENTRY_COLS} FROM entries WHERE kind = '{kind}' AND {condition} ORDER BY seq"))?;
         Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 

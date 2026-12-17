@@ -248,6 +248,7 @@ impl Actor {
                 crate::chat::work::heard(&self.hub, &self.cfg, &[words]);
             }
         }
+        self.mark_held(std::slice::from_ref(&entry_id.to_owned()));
         self.record_joined_input(entry_id, &text);
     }
 

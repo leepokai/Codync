@@ -3046,5 +3046,20 @@
   "Couldn't confirm the original message. Your message was kept.": "Die ursprüngliche Nachricht konnte nicht überprüft werden. Deine Nachricht wurde behalten.",
   "The original message was taken back again. Tap Resend to send your edits.": "Die ursprüngliche Nachricht wurde erneut aus der Warteschlange genommen. Tippe auf „Erneut senden“, um deine Änderungen zu senden.",
   "Model list not loaded": "Modellliste nicht geladen",
-  "Already in this list": "Bereits in dieser Liste"
+  "Already in this list": "Bereits in dieser Liste",
+  "Camera": "Kamera",
+  "Camera access is off": "Kamerazugriff ist aus",
+  "Allow camera access in Settings to take a photo here.": "Erlaube den Kamerazugriff in den Einstellungen, um hier ein Foto aufzunehmen.",
+  "No camera": "Keine Kamera",
+  "This device has no camera to take a photo with.": "Dieses Gerät hat keine Kamera für Fotos.",
+  "Couldn't start the camera": "Kamera konnte nicht gestartet werden",
+  "Close the camera and try again.": "Schließe die Kamera und versuche es erneut.",
+  "Close camera": "Kamera schließen",
+  "Take photo": "Foto aufnehmen",
+  "Camera options": "Kameraoptionen",
+  "Front camera": "Frontkamera",
+  "Back camera": "Rückkamera",
+  "Flash": "Blitz",
+  "The photo is larger than 100 MB.": "Das Foto ist größer als 100 MB.",
+  "Couldn't take the photo.": "Das Foto konnte nicht aufgenommen werden."
 }

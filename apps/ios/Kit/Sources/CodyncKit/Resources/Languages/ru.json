@@ -3046,5 +3046,20 @@
   "Couldn't confirm the original message. Your message was kept.": "Не удалось проверить исходное сообщение. Ваше сообщение сохранено.",
   "The original message was taken back again. Tap Resend to send your edits.": "Исходное сообщение снова убрано из очереди. Нажмите «Отправить снова», чтобы отправить изменения.",
   "Model list not loaded": "Список моделей не загружен",
-  "Already in this list": "Уже есть в этом списке"
+  "Already in this list": "Уже есть в этом списке",
+  "Camera": "Камера",
+  "Camera access is off": "Доступ к камере выключен",
+  "Allow camera access in Settings to take a photo here.": "Разрешите доступ к камере в Настройках, чтобы сделать фото здесь.",
+  "No camera": "Нет камеры",
+  "This device has no camera to take a photo with.": "На этом устройстве нет камеры для съёмки.",
+  "Couldn't start the camera": "Не удалось запустить камеру",
+  "Close the camera and try again.": "Закройте камеру и попробуйте снова.",
+  "Close camera": "Закрыть камеру",
+  "Take photo": "Сделать фото",
+  "Camera options": "Параметры камеры",
+  "Front camera": "Фронтальная камера",
+  "Back camera": "Основная камера",
+  "Flash": "Вспышка",
+  "The photo is larger than 100 MB.": "Фото больше 100 МБ.",
+  "Couldn't take the photo.": "Не удалось сделать фото."
 }

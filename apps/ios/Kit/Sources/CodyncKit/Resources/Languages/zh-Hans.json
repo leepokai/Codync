@@ -3046,5 +3046,20 @@
   "Couldn't confirm the original message. Your message was kept.": "无法确认原消息的状态。已保留你的消息。",
   "The original message was taken back again. Tap Resend to send your edits.": "已再次撤回队列中的原消息。点按「重新发送」以发送编辑后的内容。",
   "Model list not loaded": "模型列表尚未载入",
-  "Already in this list": "已在此列表中"
+  "Already in this list": "已在此列表中",
+  "Camera": "相机",
+  "Camera access is off": "相机访问已关闭",
+  "Allow camera access in Settings to take a photo here.": "请在“设置”中允许相机访问，才能在这里拍照。",
+  "No camera": "没有相机",
+  "This device has no camera to take a photo with.": "这台设备没有可拍照的相机。",
+  "Couldn't start the camera": "无法启动相机",
+  "Close the camera and try again.": "请关闭相机后再试一次。",
+  "Close camera": "关闭相机",
+  "Take photo": "拍照",
+  "Camera options": "相机选项",
+  "Front camera": "前置相机",
+  "Back camera": "后置相机",
+  "Flash": "闪光灯",
+  "The photo is larger than 100 MB.": "照片超过 100 MB。",
+  "Couldn't take the photo.": "无法拍照。"
 }

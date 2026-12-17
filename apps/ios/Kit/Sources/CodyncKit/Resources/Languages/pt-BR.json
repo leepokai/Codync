@@ -3046,5 +3046,20 @@
   "Couldn't confirm the original message. Your message was kept.": "Não foi possível verificar a mensagem original. Sua mensagem foi mantida.",
   "The original message was taken back again. Tap Resend to send your edits.": "A mensagem original foi retirada da fila novamente. Toque em Reenviar para enviar suas alterações.",
   "Model list not loaded": "Lista de modelos não carregada",
-  "Already in this list": "Já está nesta lista"
+  "Already in this list": "Já está nesta lista",
+  "Camera": "Câmera",
+  "Camera access is off": "O acesso à câmera está desativado",
+  "Allow camera access in Settings to take a photo here.": "Permita o acesso à câmera em Ajustes para tirar uma foto aqui.",
+  "No camera": "Sem câmera",
+  "This device has no camera to take a photo with.": "Este dispositivo não tem câmera para tirar fotos.",
+  "Couldn't start the camera": "Não foi possível iniciar a câmera",
+  "Close the camera and try again.": "Feche a câmera e tente novamente.",
+  "Close camera": "Fechar câmera",
+  "Take photo": "Tirar foto",
+  "Camera options": "Opções da câmera",
+  "Front camera": "Câmera frontal",
+  "Back camera": "Câmera traseira",
+  "Flash": "Flash",
+  "The photo is larger than 100 MB.": "A foto tem mais de 100 MB.",
+  "Couldn't take the photo.": "Não foi possível tirar a foto."
 }

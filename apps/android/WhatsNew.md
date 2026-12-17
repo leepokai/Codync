@@ -7,6 +7,12 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.65.0
+### zh-Hant
+- 「+」→「相機」直接在訊息框拍照並附加到訊息。
+### en-US
+- + → Camera takes a photo in the message box.
+
 ## 2.64.3
 ### zh-Hant
 - 備用 agent 不再限制 3 個；同一個登入可再加一次，搭配還沒用過的模型。

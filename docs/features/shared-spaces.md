@@ -52,7 +52,10 @@ Sync does not wake an agent. Each letter is sent as `codync-group`
 activity update set `meta.sync` true, so the network guard admits them as notices
 (`admit_notice`) instead of the waking burst. A forwarded `post` leaves `sync` false: it starts
 a room turn, so the guard admits it on the work budget (five, then one every two minutes). A
-post that still arrives as a notice is dropped (`work_limited`) and does not start the room.
+refusal of that budget is returned at once (`rate_limited`); the post is not held and tried
+again, because Stop does not cancel that wait and a later delivery would start the room after
+Stop. A post that still arrives as a notice is dropped (`work_limited`) and does not start
+the room.
 Inbound dispatch is `space::take`, before a remote group reply, from `chat::team::remote`.
 
 `meta.codyncSpace` names the letter (`kind`, ids, `version`, `editor`, authors). The message text, and a

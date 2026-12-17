@@ -1524,15 +1524,26 @@ fn notice_pause(error: &anyhow::Error) -> Option<Duration> {
     Some(Duration::from_secs(secs.max(1)))
 }
 
-async fn deliver_notice(node: &codync_network::Node, letter: &Letter) -> &'static str {
-    for _ in 0..NOTICE_TRIES {
+/// A transcript letter waits out a notice-budget refusal and tries again. A post does not: it
+/// spends the work budget, whose wait is minutes, and Stop cannot cancel a send that is asleep.
+/// Delivering it later would start the room after Stop.
+fn retries_slowdown(kind: Option<&str>) -> bool {
+    kind != Some("post")
+}
+
+async fn deliver_notice(node: &codync_network::Node, letter: &Letter, retry: bool) -> &'static str {
+    let tries = if retry { NOTICE_TRIES } else { 1 };
+    for _ in 0..tries {
         match node.send(letter.clone()).await {
             Ok(Sent::Delivered) => return "delivered",
             Ok(Sent::Queued) => return "queued",
             Err(error) => {
                 if let Some(pause) = notice_pause(&error) {
-                    tokio::time::sleep(pause).await;
-                    continue;
+                    if retry {
+                        tokio::time::sleep(pause).await;
+                        continue;
+                    }
+                    return "rate_limited";
                 }
                 tracing::warn!(error = format!("{error:#}"), "shared space letter failed");
                 return "failed";
@@ -1562,7 +1573,7 @@ async fn send_parts(
         let mut letter =
             Letter::new(HANDLE, Address { agent: agent.to_owned(), computer: computer.to_owned() }, piece).meta(meta);
         letter.wake = false;
-        match deliver_notice(node, &letter).await {
+        match deliver_notice(node, &letter, retries_slowdown(control["kind"].as_str())).await {
             "queued" if outcome == "delivered" => outcome = "queued",
             "delivered" | "queued" => {}
             other => return other,
@@ -1778,6 +1789,15 @@ mod tests {
         notice.wake = true;
         notice.meta = Some(serde_json::json!({"sync": true}));
         assert!(!super::post_on_notice_budget(&notice), "a waking letter already uses the work budget");
+    }
+
+    #[test]
+    fn a_refused_post_is_not_tried_again_after_the_work_budget() {
+        assert!(!super::retries_slowdown(Some("post")));
+        assert!(super::retries_slowdown(Some("entry")), "a transcript letter still waits");
+        assert!(super::retries_slowdown(Some("sync")));
+        assert!(super::retries_slowdown(Some("activity")));
+        assert!(super::retries_slowdown(None));
     }
 
     fn reopen(hub: &crate::hub::Hub, space_id: &str, from: &str, network_id: &str) -> super::Reopen {

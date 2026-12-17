@@ -191,9 +191,10 @@ impl BotReply {
         self.hops
     }
 
-    /// Whether one of this computer's own bots answered, so its own access row holds the turn that reads it.
+    /// Whether one of this computer's own bots answered, so its own access row holds the turn that reads it. Not the
+    /// host's word that no answer comes ([`answer_row`]).
     pub fn is_from_here(&self) -> bool {
-        self.entry.is_some()
+        self.entry.is_some() && self.outcome.is_ok()
     }
 
     /// The reply's words, as a thread that asked shows them and hears them in its `<bot_reply>`
@@ -438,9 +439,9 @@ impl MessageLifetime {
                     request_id: self.request_id.clone(),
                     quote: self.quote.clone(),
                     from_name: self.target_name.clone(),
+                    hold: answer_hold(access, self.level).with_row(answer_row(&outcome, self.row)),
                     outcome,
                     hops: self.hops,
-                    hold: answer_hold(access, self.level).with_row(self.row),
                     entry: self.entry.clone(),
                 };
                 send_reply(&self.hub, sender, origin, asker.as_ref(), reply);
@@ -457,6 +458,12 @@ impl MessageLifetime {
 /// its answer were handled at, which holds that turn alone.
 fn answer_hold(conversation: Access, level: Access) -> Hold {
     if conversation.is_ceiling() { Hold::all(access::stricter(conversation, level)) } else { Hold::message(level) }
+}
+
+/// What this computer's own row holds the turn that hears `outcome` to: `row` for an answer, nothing for the host's word
+/// that none comes, which a sender whose agent has no careful mode must hear too.
+fn answer_row(outcome: &std::result::Result<String, String>, row: Access) -> Access {
+    if outcome.is_ok() { row } else { Access::Allow }
 }
 
 /// What taking a request up tells the others, run outside the open requests' lock (`MessageLifetime::mark_started`).

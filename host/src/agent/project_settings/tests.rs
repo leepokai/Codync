@@ -150,6 +150,25 @@ fn turned_off_in_settings_the_links_go_and_the_answer_stays_for_that_project() {
 }
 
 #[test]
+fn a_projects_deepseek_harness_skills_are_linked_one_by_one() {
+    let w = world();
+    let skill = w.dir.join("project/.dsh/skills/triage");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "skill").unwrap();
+    bot(&w, "t5-dsh", Some("project"));
+    set(&w.hub, "t5-dsh", true, Via::Settings).unwrap();
+    let cfg = saved(&w, "t5-dsh");
+    let linked = Path::new(&cfg.cwd).join(".dsh/skills/triage");
+    assert!(linked.join("SKILL.md").is_file(), "dsh reads it from the folder it starts in");
+    let files = wire(&w.hub.store, &cfg)["files"].clone();
+    let shown = files.as_array().unwrap().iter().find(|f| f["agent"] == "dsh").expect("shown under its agent");
+    assert_eq!(
+        *shown,
+        json!({"path": ".dsh/skills/triage", "name": "triage", "agent": "dsh", "category": "skills", "status": "linked"})
+    );
+}
+
+#[test]
 fn only_a_claude_code_chat_gets_the_projects_mcp_servers() {
     let w = world();
     std::fs::write(w.dir.join("project/.mcp.json"), r#"{"mcpServers": {"db": {"command": "node"}}}"#).unwrap();

@@ -701,6 +701,11 @@ pub fn plugin_skills_checked(hub: &Hub, skills: usize, commands: usize, unknown:
     capture(hub, Event::PluginSkillsChecked, obj(json!({"skills": skills, "commands": commands, "unknown": unknown})));
 }
 
+/// `agent_skills_unread`: the list of what the built-in `agent` brings misses `skills` skills in its own folder.
+pub fn agent_skills_unread(hub: &Hub, agent: &str, skills: usize) {
+    capture(hub, Event::AgentSkillsUnread, obj(json!({"agent": agent, "skills": skills})));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

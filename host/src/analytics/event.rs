@@ -88,6 +88,8 @@ pub enum Event {
     /// As the host started, what the plugins' `<plugin>:<name>` commands in saved lists are: skills (chips),
     /// commands, or unknown, a plugin layout Codync doesn't read (`codync_agent::skill_files::plugin_entry`).
     PluginSkillsChecked,
+    /// An agent's own skills folder holds skills Codync doesn't read, so its list misses them (`agent::gear`).
+    AgentSkillsUnread,
     /// The user's message asked for skills by `/<id>` (`market::asked_skills`).
     SkillCommandSent,
     /// A client's message box took a picked skill out whole: its chip, or Backspace at a skill word's end.
@@ -675,6 +677,7 @@ impl Event {
             Self::AgentCommandSent => "agent_command_sent",
             Self::AgentSkillsRemarked => "agent_skills_remarked",
             Self::PluginSkillsChecked => "plugin_skills_checked",
+            Self::AgentSkillsUnread => "agent_skills_unread",
             Self::SkillCommandSent => "skill_command_sent",
             Self::SkillChipRemoved => "skill_chip_removed",
             Self::CommandBubbleUnresolved => "command_bubble_unresolved",

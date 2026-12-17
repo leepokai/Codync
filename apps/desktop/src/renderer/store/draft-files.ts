@@ -1,7 +1,7 @@
 import { isRecall, type RecalledThreadEntry } from '../../shared/composer-drafts.ts'
 import type { OutgoingFile } from './outgoing-files'
 
-/** One computer's persisted draft files and recalled edit attempts. */
+/** One computer's persisted draft files and recalled edits. */
 export interface DraftFileShelf {
   load(): Promise<Array<[string, unknown]>>
   put(draft: string, value: OutgoingFile[] | SavedThreadEdit): Promise<void>
@@ -10,6 +10,8 @@ export interface DraftFileShelf {
 }
 
 export interface SavedThreadEdit {
+  /** An accepted recall with no send attempt; only Draft kept can recover it. */
+  kind?: 'moved-recall'
   nonce: string
   text: string
   files: OutgoingFile[]
@@ -22,9 +24,10 @@ const editPrefix = '/recalled-thread-send/'
 
 function isThreadEdit(value: unknown): value is SavedThreadEdit {
   if (!value || typeof value !== 'object') return false
-  const { nonce, text, files, recalls, createdAt, prior } = value as Partial<SavedThreadEdit>
-  return typeof nonce === 'string' && !!nonce && typeof text === 'string' && typeof createdAt === 'number' &&
-    Array.isArray(files) && files.every(isFile) && (!!text.trim() || files.length > 0) &&
+  const { kind, nonce, text, files, recalls, createdAt, prior } = value as Partial<SavedThreadEdit>
+  return (kind === undefined || kind === 'moved-recall') &&
+    typeof nonce === 'string' && !!nonce && typeof text === 'string' && typeof createdAt === 'number' &&
+    Array.isArray(files) && files.every(isFile) && (kind === 'moved-recall' || !!text.trim() || files.length > 0) &&
     Array.isArray(recalls) && recalls.length > 0 && recalls.every(isRecall) &&
     (prior === undefined || (Array.isArray(prior) && prior.every((row) => row &&
       typeof row.nonce === 'string' && !!row.nonce && typeof row.entryId === 'string' && !!row.entryId &&
@@ -111,13 +114,15 @@ export class DraftFiles {
 
   async keepThreadEdit(slot: string, edit: SavedThreadEdit) {
     await this.ready
-    if (this.retired || !this.shelf) throw new Error('Draft storage is unavailable')
+    if (this.retired) throw new Error('Draft storage is unavailable')
     const previous = this.savedThreadEdits.get(slot)
     this.savedThreadEdits.set(slot, edit)
     try {
+      if (!this.shelf) throw new Error('Draft storage is unavailable')
       await this.shelf.put(editPrefix + slot, edit)
     } catch (error) {
-      if (this.savedThreadEdits.get(slot) === edit) {
+      // A recall already removed the original, so keep it in Draft kept even if the disk write fails.
+      if (edit.kind !== 'moved-recall' && this.savedThreadEdits.get(slot) === edit) {
         if (previous) this.savedThreadEdits.set(slot, previous)
         else this.savedThreadEdits.delete(slot)
       }
@@ -127,10 +132,10 @@ export class DraftFiles {
 
   async removeThreadEdit(slot: string) {
     await this.ready
-    if (this.retired || !this.shelf) return
+    if (this.retired) return
     const edit = this.savedThreadEdits.get(slot)
     try {
-      await this.shelf.delete(editPrefix + slot)
+      await this.shelf?.delete(editPrefix + slot)
       if (this.savedThreadEdits.get(slot) === edit) this.savedThreadEdits.delete(slot)
     } catch {
       if (!this.retired) this.onSaveError()

@@ -204,6 +204,7 @@ export class BotStore extends BotSync {
   private readonly threadDraftStatuses = new Map<string, string>()
   private readonly threadEditSends = new Map<string, readonly RecalledThreadEntry[]>()
   private readonly threadEditSlots = new Map<string, string>()
+  private readonly parkedRecallRows = new WeakMap<SavedThreadEdit, Entry>()
   private restoredEditShelf?: DraftFiles
 
   private checkMirror(epoch: number) {
@@ -1094,8 +1095,16 @@ export class BotStore extends BotSync {
   private offerThreadRecalls(reply?: ThreadRecallReceipt) {
     for (const receipt of this.threadRecallReceipts) {
       const { origin, answer, via, link: recalledOn } = receipt
-      const link = this.threadDraftLink(origin, origin.threadId)
+      const link = this.acceptedThreadLink()
       if (!link || !matchesRecallHost(origin, link)) continue
+      const task = this.currentDraftTask(origin, link)
+      if (!task?.thread) continue
+      if (task.thread !== origin.threadId) {
+        this.threadRecallReceipts.delete(receipt)
+        void this.parkMovedThreadRecall(origin, answer)
+        continue
+      }
+      if (!task.talk) continue
       const draftKey = threadDraftKey(origin)
       const held = this.composerDrafts.threadRecalls(draftKey)
       if (!held || held.some((recall) => !this.matchesThreadRecall(recall, origin, origin.threadId, link))) continue
@@ -1108,6 +1117,20 @@ export class BotStore extends BotSync {
       this.setThreadDraftStatus(draftKey)
       if (!uninterrupted) analytics.track({ event: 'thread_recall_recovered_after_reconnect' })
     }
+  }
+
+  private async parkMovedThreadRecall(origin: RecalledThreadEntry, answer: RecallAnswer) {
+    const shelf = this.draftFiles
+    const nonce = crypto.randomUUID()
+    try {
+      await shelf.keepThreadEdit(nonce, {
+        kind: 'moved-recall', nonce, text: answer.text ?? '', files: recalledFiles(answer), recalls: [origin], createdAt: Date.now(),
+      })
+    } catch {
+      if (this.retired || shelf !== this.draftFiles) return
+      return this.setError(trNow("Couldn't save the draft on this device. Your text is still here; keep this window open until you send or copy it."))
+    }
+    if (!this.retired && shelf === this.draftFiles) this.changed()
   }
 
   private recallOn(stream: Readonly<EventStream>, { botId, taskId, threadId, entryId }: RecalledThreadEntry, via: 'button' | 'key', draftMerged: boolean) {
@@ -1123,9 +1146,7 @@ export class BotStore extends BotSync {
     const draft = this.composerDrafts.get(draftKey)
     const text = origin ? [res.text, draft].filter(Boolean).join('\n\n') : refilled(res.text ?? '', draft)
     this.composerDrafts.set(draftKey, text, origin)
-    const back: OutgoingFile[] = (res.attachments ?? []).map((a) => ({
-      id: a.id, name: a.name, size: a.size, uploaded: true, data: attachmentCache.get(a.id) ?? new Uint8Array(),
-    }))
+    const back = recalledFiles(res, attachmentCache)
     if (back.length) this.draftFiles.set(draftKey, [...back, ...this.draftFiles.get(draftKey)])
     if (res.pasted?.length) this.recalledPasted.set(draftKey, [...(this.recalledPasted.get(draftKey) ?? []), ...res.pasted])
     if (res.replyTo && !origin) restoreReply?.(res.replyTo)
@@ -1233,6 +1254,7 @@ export class BotStore extends BotSync {
     return matchesRecallHost(origin, link) && origin.botId === thread.botId && origin.taskId === thread.taskId && origin.threadId === threadId
   }
 
+  /** Draft kept reviews prior-thread edits without filling or sending from the replacement's composer. */
   movedThreadEdits(thread: ThreadRef, threadId: string) {
     const link = this.acceptedThreadLink()
     return link ? this.movedThreadEditsOn(thread, threadId, link) : []
@@ -1240,17 +1262,36 @@ export class BotStore extends BotSync {
 
   private movedThreadEditsOn(thread: ThreadRef, threadId: string, link: ThreadDraftLink) {
     if (!threadId || !sameDraftLink(this.acceptedThreadLink(), link) || this.currentDraftTask(thread, link)?.thread !== threadId) return []
+    const isMoved = (recalls: readonly RecalledThreadEntry[]) => {
+      const original = recalls[0]
+      return !!original && original.threadId !== threadId &&
+        recalls.every((origin) => this.matchesThreadRecall(origin, thread, original.threadId, link))
+    }
     const edits: Entry[] = []
     for (const [nonce, recalls] of this.threadEditSends) {
-      const original = recalls[0]
-      if (!original || original.threadId === threadId ||
-          !recalls.every((origin) => this.matchesThreadRecall(origin, thread, original.threadId, link))) continue
-      const local = this.threadEntriesOf(original.threadId).find((entry) =>
-        entry.botId === original.threadId && entry.id === localEntryId(nonce) && entry.data.clientNonce === nonce && entry.kind === 'user' &&
+      if (!isMoved(recalls)) continue
+      const originalThread = recalls[0]!.threadId
+      const local = this.threadEntriesOf(originalThread).find((entry) =>
+        entry.botId === originalThread && entry.id === localEntryId(nonce) && entry.data.clientNonce === nonce && entry.kind === 'user' &&
         entry.rev === 0 && entry.data.status === 'failed' && !entry.data.removed)
       if (local) edits.push(local)
     }
+    for (const [slot, edit] of this.draftFiles.savedThreadEdits) {
+      if (edit.kind !== 'moved-recall' || !isMoved(edit.recalls)) continue
+      let row = this.parkedRecallRows.get(edit)
+      if (!row) {
+        row = this.threadDraftEntry(edit.recalls[0]!.threadId, edit.text, edit.files, slot, edit.createdAt)
+        this.parkedRecallRows.set(edit, row)
+      }
+      edits.push(row)
+    }
     return edits
+  }
+
+  private parkedThreadRecall(entry: Entry) {
+    const nonce = entry.data.clientNonce
+    const edit = nonce ? this.draftFiles.savedThreadEdits.get(nonce) : undefined
+    return edit && this.parkedRecallRows.get(edit) === entry ? edit : undefined
   }
 
   openMovedThreadEdits(thread: ThreadRef, threadId: string) {
@@ -1262,7 +1303,10 @@ export class BotStore extends BotSync {
     return {
       entries,
       discard: (entry: Entry) => {
-        if (entries().includes(entry)) this.discardFromThread(entry)
+        if (!entries().includes(entry)) return
+        if (entry.data.clientNonce && this.parkedThreadRecall(entry)) {
+          void this.draftFiles.removeThreadEdit(entry.data.clientNonce).then(() => this.changed())
+        } else this.discardFromThread(entry)
       },
       saveFile: (entry: Entry, id: string, signal: AbortSignal) =>
         this.saveMovedThreadEditFile(entry, id, link, () => !signal.aborted && entries().includes(entry)),
@@ -1273,7 +1317,8 @@ export class BotStore extends BotSync {
     if (!current()) return 'cancelled'
     const attachment = entry.data.attachments?.find((file) => file.id === id)
     const nonce = entry.data.clientNonce
-    const file = nonce ? this.outgoingFiles.get(nonce)?.find((file) => file.id === id) : undefined
+    const files = this.parkedThreadRecall(entry)?.files ?? (nonce ? this.outgoingFiles.get(nonce) : undefined)
+    const file = files?.find((file) => file.id === id)
     if (!attachment || !file) return 'unavailable'
     try {
       // Recalled bytes may be cached for previews by ID alone. Read them from the original thread instead.
@@ -1358,6 +1403,7 @@ export class BotStore extends BotSync {
     this.restoredEditShelf = shelf
     const claims = new Set<string>()
     for (const [slot, edit] of shelf.savedThreadEdits) {
+      if (edit.kind === 'moved-recall') continue
       const { nonce, text, recalls, files, createdAt } = edit
       const origin = recalls[0]!
       const { threadId } = origin
@@ -1486,7 +1532,11 @@ export class BotStore extends BotSync {
   }
 
   private threadSendEntry(threadId: string, text: string, files: OutgoingFile[], nonce: string, createdAt = Date.now(), status = 'sending'): Entry {
-    const data: Entry['data'] = { text: text.trim(), status, clientNonce: nonce }
+    return this.threadDraftEntry(threadId, text.trim(), files, nonce, createdAt, status)
+  }
+
+  private threadDraftEntry(threadId: string, text: string, files: OutgoingFile[], nonce: string, createdAt: number, status?: string): Entry {
+    const data: Entry['data'] = { text, status, clientNonce: nonce }
     if (files.length) {
       data.attachments = files.map((f) => ({ id: f.id, name: f.name, size: fileSize(f) }))
     }
@@ -2292,6 +2342,13 @@ export class BotStore extends BotSync {
 
 // ponytail: in-memory attachment cache; a disk cache (main process) if relaunches refetching hurts.
 const attachmentCache = new Map<string, Uint8Array>()
+
+function recalledFiles(answer: RecallAnswer, previews?: ReadonlyMap<string, Uint8Array>): OutgoingFile[] {
+  return (answer.attachments ?? []).map(({ id, name, size }) => ({
+    id, name, size, uploaded: true, data: previews?.get(id) ?? new Uint8Array(),
+  }))
+}
+
 /** Uploads `files` for one message (to the thread of `taskId` when given), each cached as sent; their upload ids. */
 async function uploadFiles(client: HostClient, botId: string, files: OutgoingFile[], thread?: ThreadUploadTarget, checkActive?: () => void): Promise<string[]> {
   const ids: string[] = []

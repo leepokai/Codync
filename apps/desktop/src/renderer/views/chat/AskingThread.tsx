@@ -25,8 +25,9 @@ export function AskingThread({ from }: { from: NonNullable<Entry['data']['fromTh
       className="press asking-thread"
       title={tr('Open thread')}
       onClick={() => {
-        analytics.track({ event: 'outside_thread_opened', kind: 'question' })
-        openThread({ computerId: store.computer.id, botId }, taskId)
+        void openThread({ computerId: store.computer.id, botId }, taskId).then((found) => {
+          if (found) analytics.track({ event: 'outside_thread_opened', kind: 'question' })
+        })
       }}
     >
       {line}

@@ -709,6 +709,8 @@ export interface EntryData {
   fromThread?: { taskId: string; title: string; botId?: string; ended?: boolean; titleHidden?: boolean; app?: { label: string } }
   /** user, in a thread: the chat passed it on. */
   relay?: boolean
+  /** user, in a thread: another bot's answer to what the thread asked it. */
+  botReply?: boolean
   /** user, in a thread: the level the turn that read it was lowered to (`ask`, `auto`); none when it wasn't. */
   held?: string
   /** user: the outside app that wrote it over MCP (host `work::external`). */

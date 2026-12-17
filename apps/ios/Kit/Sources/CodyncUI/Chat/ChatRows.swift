@@ -32,7 +32,7 @@ struct ChatRow: View {
     /// A group member's line about a task it started there: that member's thread.
     var openGroupTask: ((GroupTask) -> Void)?
     /// In a conversation between bots, the author's thread that asked.
-    var openAsker: ((PushedThread) -> Void)?
+    var openAsker: ((_ bot: String, _ task: String) -> Void)?
     @Environment(BotStore.self) private var model
     /// The thread this row shows in, whose cards a typed answer goes to; nil in a chat.
     @Environment(\.workThread) private var thread
@@ -150,7 +150,7 @@ struct AuthorLabel: View {
     let botId: String?
     /// The author's thread that asked, in a conversation between bots.
     var from: ThreadSender?
-    var openAsker: ((PushedThread) -> Void)?
+    var openAsker: ((_ bot: String, _ task: String) -> Void)?
     @Environment(BotStore.self) private var model
 
     var body: some View {

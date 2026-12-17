@@ -530,6 +530,7 @@ pub(super) fn told_by(data: &serde_json::Value) -> Option<String> {
         (Some(app), None) => fill(&tr("From {app}"), &[("app", app)]),
         (None, Some(title)) => fill(&tr("From thread {name}"), &[("name", title)]),
         (None, None) if from.is_object() => tr("From another thread").into_owned(),
+        (None, None) if data["botReply"] == true => tr("From another bot").into_owned(),
         (None, None) if data["relay"] == true => tr("From the chat").into_owned(),
         (None, None) => return None,
     })
@@ -1088,6 +1089,7 @@ mod tests {
         assert_eq!(line(json!({"level": "ask", "held": "sometimes", "mcp": {"label": "Cursor"}})), "From Cursor");
         assert_eq!(line(json!({"mcp": {"label": "Cursor"}, "status": "queued"})), "From Cursor · Queued");
         assert_eq!(line(json!({"from": "host", "relay": true})), "From the chat");
+        assert_eq!(line(json!({"from": "host", "botReply": true})), "From another bot");
         assert_eq!(line(json!({"from": "host"})), "");
     }
 }

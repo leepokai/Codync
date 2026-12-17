@@ -8,8 +8,8 @@ import { ThinkingOrb } from '../../components/ThinkingOrb'
 import { prefs, usePref } from '../../lib/prefs'
 import { useTr } from '../../lib/use-language'
 import { useFollowEnd } from './follow-end'
-import { Nested, TraceRow } from './TraceView'
-import { nestedSteps } from './trace-turns'
+import { Nested, PlanChecklist, TraceRow } from './TraceView'
+import { nestedSteps, workingPlan } from './trace-turns'
 
 /** The bot's current activity and elapsed time; with thinking details on (Settings), a click unfolds the turn's steps. */
 export function WorkingIndicator({ bot, steps }: { bot: Bot; steps: Entry[] }) {
@@ -18,6 +18,7 @@ export function WorkingIndicator({ bot, steps }: { bot: Bot; steps: Entry[] }) {
   const waiting = needsYou(bot)
   const [expanded, setExpanded] = useState(false)
   const open = details && expanded
+  const plan = workingPlan(steps)
   const status = (
     <HStack as="span" gap={8} className="working-status">
       <ThinkingOrb state={waiting ? 'listening' : 'working'} size={16} color={waiting ? 'var(--warning)' : 'var(--secondary)'} />
@@ -32,7 +33,7 @@ export function WorkingIndicator({ bot, steps }: { bot: Bot; steps: Entry[] }) {
   )
   return (
     <VStack align="flex-start" className="agent-inset">
-      <div className={open ? 'working expanded' : 'working'}>
+      <div className={['working', open ? 'expanded' : '', plan ? 'has-plan' : ''].filter(Boolean).join(' ')}>
         {details ? (
           <button className="working-toggle" onClick={() => setExpanded((x) => !x)} aria-expanded={open} title={tr(open ? 'Hide steps' : 'Show steps')}>
             {status}
@@ -40,6 +41,11 @@ export function WorkingIndicator({ bot, steps }: { bot: Bot; steps: Entry[] }) {
         ) : (
           status
         )}
+        {plan ? (
+          <div className="working-plan">
+            <PlanChecklist items={plan.items} currentIndex={plan.currentIndex} progress={`${plan.completed}/${plan.total}`} />
+          </div>
+        ) : null}
         <Reveal show={open}>
           <WorkingSteps steps={steps} />
         </Reveal>

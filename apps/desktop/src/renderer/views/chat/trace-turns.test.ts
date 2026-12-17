@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { nestedSteps, runningTurn, scrolledToEnd, subagentLine, traceTurns, workingSteps } from './trace-turns.ts'
+import { nestedSteps, planSummary, runningTurn, scrolledToEnd, subagentLine, traceTurns, workingPlan, workingSteps } from './trace-turns.ts'
 import type { Entry, EntryData } from '../../../shared/models.ts'
 
 const entry = (id: string, turn: number, kind = 'agent', status?: string, data: EntryData = {}): Entry => ({
@@ -24,6 +24,27 @@ test('the working steps are the running turn’s work, without what the chat or 
     entry('q', 3, 'user', 'queued'),
   ]
   assert.deepEqual(workingSteps(entries).map((e) => e.id), ['thinking', 'says', 'terminal', 'plan'])
+})
+
+test('the working plan is the latest plan entry, and an empty latest one hides it', () => {
+  const plan = (id: string, count: number) => entry(id, 1, 'plan', undefined, {
+    entries: Array.from({ length: count }, (_, i) => ({ content: `step ${i}`, status: 'pending' })),
+  })
+  const steps = [plan('first', 2), entry('work', 1, 'tool', 'completed', { bookkeeping: false }), plan('latest', 3)]
+  assert.equal(workingPlan(steps)?.total, 3)
+  assert.equal(workingPlan([...steps, plan('empty', 0)]), undefined)
+  assert.equal(workingPlan([entry('work', 1, 'tool', 'completed', { bookkeeping: false })]), undefined)
+})
+
+test('a plan summary counts exact states and only an explicit in-progress item is current', () => {
+  assert.deepEqual(planSummary([
+    { content: 'done', status: 'completed' },
+    { content: 'current', status: 'in_progress' },
+    { content: 'also current', status: 'in_progress' },
+    { content: 'future', status: 'pending' },
+    { content: 'unknown', status: 'future-status' },
+  ]), { completed: 1, total: 5, currentIndex: 1 })
+  assert.deepEqual(planSummary([{ content: 'future', status: 'pending' }]), { completed: 0, total: 1, currentIndex: -1 })
 })
 
 test('turns group in turn order and keep their entries in order', () => {

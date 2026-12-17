@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { isWorkingIn, type Entry, type EntryData } from '@shared/models'
+import { isWorkingIn, type Entry, type EntryData, type PlanItem } from '@shared/models'
 import { CardSection, Disclosure } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { ModalHeader, SheetPage } from '../../components/Overlay'
@@ -14,7 +14,7 @@ import { CodeBox, DiffView, ParamRows } from './PermissionCard'
 import { ToolMark } from './ToolMark'
 import { toolParams, toolTitle } from './tool-labels'
 import { useFollowEnd } from './follow-end'
-import { nestedSteps, runningTurn, subagentLine, traceTurns } from './trace-turns'
+import { nestedSteps, planSummary, runningTurn, subagentLine, traceTurns } from './trace-turns'
 import './trace.css'
 import { useTr } from '../../lib/use-language'
 
@@ -79,6 +79,42 @@ function Label({ icon, weight, tone, children }: { icon: React.ReactNode; weight
   )
 }
 
+export function PlanChecklist({ items, currentIndex, progress }: { items: PlanItem[]; currentIndex: number; progress?: string }) {
+  const tr = useTr()
+  return (
+    <VStack gap={6}>
+      <HStack as="span" align="flex-start" gap={6} className="plan-checklist-head">
+        <HStack as="span" className="trace-label-icon"><Icon name="checklist" size={11} weight="bold" /></HStack>
+        <Text size="caption" weight="bold" grow className="trace-label-text">{tr('Plan')}</Text>
+        {progress ? <Text size="caption" tone="tertiary" tabular>{progress}</Text> : null}
+      </HStack>
+      <VStack gap={6} className="plan-checklist-items">
+        {items.map((item, i) => {
+          const completed = item.status === 'completed'
+          const current = item.status === 'in_progress'
+          return (
+            <div key={i} className="plan-checklist-item" data-plan-status={item.status}>
+              <Label
+                tone="text"
+                weight={i === currentIndex ? 'semibold' : undefined}
+                icon={
+                  <Icon
+                    name={completed ? 'checkmark.circle.fill' : current ? 'circle.dotted' : 'circle'}
+                    size={10}
+                    color={completed ? 'var(--accent)' : 'var(--tertiary)'}
+                  />
+                }
+              >
+                <span className={completed ? 'trace-plan-done' : undefined}>{item.content}</span>
+              </Label>
+            </div>
+          )
+        })}
+      </VStack>
+    </VStack>
+  )
+}
+
 /** The running turn's thoughts start `unfolded`, so its reasoning reads as it comes in. */
 export function TraceRow({ entry, unfolded }: { entry: Entry; unfolded: boolean }) {
   const tr = useTr()
@@ -116,28 +152,7 @@ export function TraceRow({ entry, unfolded }: { entry: Entry; unfolded: boolean 
     case 'tool':
       return <ToolRow data={d} />
     case 'plan':
-      return (
-        <VStack gap={6}>
-          <Label icon={<Icon name="checklist" size={11} weight="bold" />} weight="bold">
-            {tr('Plan')}
-          </Label>
-          {(d.entries ?? []).map((item, i) => (
-            <Label
-              key={i}
-              tone="text"
-              icon={
-                <Icon
-                  name={item.status === 'completed' ? 'checkmark.circle.fill' : item.status === 'in_progress' ? 'circle.dotted' : 'circle'}
-                  size={10}
-                  color={item.status === 'completed' ? 'var(--accent)' : 'var(--tertiary)'}
-                />
-              }
-            >
-              <span className={item.status === 'completed' ? 'trace-plan-done' : undefined}>{item.content}</span>
-            </Label>
-          ))}
-        </VStack>
-      )
+      return <PlanChecklist items={d.entries ?? []} currentIndex={planSummary(d.entries ?? []).currentIndex} />
     case 'permission':
       return (
         <Label icon={<Icon name="hand.raised" size={11} color="var(--secondary)" />} tone="secondary">

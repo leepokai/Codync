@@ -137,9 +137,16 @@ reads as **Typing…** (`activity()` in `agent/bot/tool_entry.rs`). The activity
 animated orb, a short status and elapsed time, in a pill no wider than an agent bubble whose status
 truncates to one line. Replies arrive as complete messages.
 
+When the agent reports a working plan (its todo list), the desktop pill shows it under the status without waiting for
+thinking details: **Plan**, the count completed, and each item in order — completed items checked and struck through,
+the item in progress in semibold, pending items as open circles. The pill widens to an agent bubble's width, and a
+long plan scrolls inside the pill instead of running down the chat. This current plan stays visible whether the
+turn's steps are folded or unfolded, and the same plan entry remains in the steps and Full conversation. The phone
+apps and terminal UI still show the plan only inside the steps and trace.
+
 **Show thinking details** (Settings › Chat; each device's own choice, off by default) decides whether the pill
-unfolds; off, it stays a plain status line. On, the pill ends in a chevron, and a tap (click) unfolds the running
-turn's steps inside it:
+unfolds; off, it shows only the status and any working plan. On, the pill ends in a chevron, and a tap (click)
+unfolds the running turn's steps inside it:
 the turn's thinking text, narration (never a `(pass)`), tool calls (MCP tools included) and plan, in order, with each
 tool's output and diffs one more tap away. The pill widens to an agent bubble's width, the steps
 scroll inside it past 280 pt and follow new ones until the reader scrolls up, and each turn starts

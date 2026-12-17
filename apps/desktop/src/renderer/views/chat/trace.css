@@ -13,6 +13,17 @@
 .trace-label-text {
   min-width: 0;
 }
+.plan-checklist-head,
+.plan-checklist-items,
+.plan-checklist-item {
+  min-width: 0;
+}
+.plan-checklist-head {
+  width: 100%;
+}
+.plan-checklist-item .trace-label-text {
+  overflow-wrap: anywhere;
+}
 .trace-plan-done {
   text-decoration: line-through;
 }

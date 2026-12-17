@@ -385,7 +385,8 @@
   interpolate-size: allow-keywords;
   transition: width var(--layout);
 }
-.working.expanded {
+.working.expanded,
+.working.has-plan {
   width: 100%;
 }
 /* The steps never widen the pill themselves, so folding narrows it while they fold away. */
@@ -402,6 +403,18 @@
 .working-toggle {
   display: flex;
   text-align: left;
+}
+.working-plan {
+  width: 100%;
+  min-width: 0;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.working-plan .plan-checklist-items {
+  max-height: 168px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 /* The unfolded steps scroll inside the pill, so a long turn never runs down the chat. */
 .working-steps {

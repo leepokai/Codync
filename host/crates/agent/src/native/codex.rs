@@ -8,6 +8,7 @@
 //! own is a subagent's: its tool calls are still read, its words aren't the session's reply.
 
 pub mod agent;
+mod approval;
 mod config;
 mod input;
 mod question;

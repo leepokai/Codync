@@ -692,6 +692,9 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
             }
         }
         snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
+            // Any scroll that is not the follow effect's own is the reader's, drag or not (TalkBack, keys):
+            // its end decides, as a drag's end already did.
+            if (scrolling && !autoScrolling) touched = true
             if (!scrolling && touched) {
                 touched = false
                 follow = !list.canScrollForward

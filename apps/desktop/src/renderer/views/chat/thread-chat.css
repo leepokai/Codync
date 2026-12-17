@@ -42,12 +42,16 @@
 .thread-chat .work-thread-read-only {
   padding-top: 4px;
 }
-/* The unanswered choice card pinned over the thread's message box, in the same reading column. */
+/* The unanswered choice card pinned over the thread's message box, in the same reading column. A long card (a long
+   question, many options) scrolls inside its cap instead of pushing the message box and the thread off the screen. */
 .thread-pinned-decision {
   padding: 8px 16px 0;
   max-width: var(--column);
   margin: 0 auto;
   width: 100%;
+  max-height: min(45dvh, 480px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 /* The thread's status, after its title in the window's bar. */
 .window-bar-status {

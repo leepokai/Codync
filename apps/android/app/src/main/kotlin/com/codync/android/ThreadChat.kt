@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -22,6 +23,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -217,11 +220,15 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }
             .then(if (inDetails) Modifier else Modifier.imePadding().navigationBarsPadding())) {
             pinned?.let { card ->
-                Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
-                    androidx.compose.runtime.CompositionLocalProvider(LocalInThread provides true) {
-                        DecisionCard(card, answering = "decision:" + card.id in state.busy, respond = { store.decide(card, it) },
-                            // Own words answer the card as a message in the thread, never to its own id (iOS `send(_:to:)`).
-                            reply = { store.sendTextToThread(bot.id, task.id, it) })
+                // A long card (a long question, many options) scrolls inside its cap instead of pushing the composer
+                // and the thread off the screen.
+                BoxWithConstraints(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
+                    Box(Modifier.heightIn(max = maxHeight * 0.45f).verticalScroll(rememberScrollState())) {
+                        androidx.compose.runtime.CompositionLocalProvider(LocalInThread provides true) {
+                            DecisionCard(card, answering = "decision:" + card.id in state.busy, respond = { store.decide(card, it) },
+                                // Own words answer the card as a message in the thread, never to its own id (iOS `send(_:to:)`).
+                                reply = { store.sendTextToThread(bot.id, task.id, it) })
+                        }
                     }
                 }
             }

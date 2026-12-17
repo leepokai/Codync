@@ -403,12 +403,18 @@ struct ThreadChatView: View {
     @ViewBuilder private func footer(_ task: WorkTask, queued: [Entry], pinned: Entry?) -> some View {
         VStack(spacing: 6) {
             if let pinned {
-                DecisionCard(entry: pinned, answering: model.answering[pinned.id]) { option in
-                    model.decide(pinned, option: option)
-                } reply: { text in
-                    if let thread = task.workThread(of: botId) { model.send(text, to: thread) }
+                // A long card (a long question, many options) scrolls inside its cap instead of pushing the composer
+                // and the thread off the screen.
+                CappedHeight(max: 320) {
+                    ScrollView(.vertical) {
+                        DecisionCard(entry: pinned, answering: model.answering[pinned.id]) { option in
+                            model.decide(pinned, option: option)
+                        } reply: { text in
+                            if let thread = task.workThread(of: botId) { model.send(text, to: thread) }
+                        }
+                        .padding(.horizontal, 16)
+                    }
                 }
-                .padding(.horizontal, 16)
             }
             if let label = task.backgroundLabel {
                 BackgroundCapsule(label: label)

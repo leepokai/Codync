@@ -1963,23 +1963,30 @@ async function storeWithDeferredUnqueue(t: TestContext) {
   const thread = { botId: 'a', taskId: 'task' }
   const threadId = 'thread'
   const queued: Entry = {
-    ...restoredEntry('waiting', 131, reportText, reportNonce), botId: threadId,
+    ...restoredEntry('waiting', 131, reportText, reportNonce), botId: threadId, seq: 12,
     data: { text: reportText, clientNonce: reportNonce, status: 'queued', attachments: [reportAttachment] },
   }
   const removals: DeferredCall<object>[] = []
-  const { store, connect, send } = storeWithStream(t, async (method, raw) => {
+  const history: DeferredCall<{ entries: Entry[] }>[] = []
+  let page: Entry[] = []
+  const fixture = storeWithStream(t, async (method, raw) => {
     if (method === 'unqueue') {
       return new Promise<object>((reply, reject) => removals.push({ body: raw as Record<string, unknown>, reply, reject }))
     }
+    if (method === 'history') {
+      return new Promise<{ entries: Entry[] }>((reply, reject) => history.push({ body: raw as Record<string, unknown>, reply, reject }))
+    }
+    if (method === 'threadEntries') return { entries: page }
     return hostHello
   })
+  const { store, connect, send } = fixture
   t.after(store.watchThread(threadId))
   await connect(130, 1)
   send(writableThread(threadId, 128))
   const emit = (entry: Entry) => send({ type: 'threadEntry', rev: entry.rev, thread: threadId, entry })
   emit(queued)
   const entries = () => store.threadEntriesOf(threadId)
-  return { store, thread, queued, connect, removals, emit, entries }
+  return { ...fixture, thread, queued, removals, history, emit, entries, setPage: (rows: Entry[]) => { page = rows } }
 }
 
 test('a refused thread removal leaves the queued entry intact', async (t) => {
@@ -1994,10 +2001,13 @@ test('a refused thread removal leaves the queued entry intact', async (t) => {
   assert.equal(store.lastError, refusal)
   assert.deepEqual(entries(), [queued], 'refusal must leave the original revision and message visible')
   assert.equal(store.threadUnqueuePending(queued), false)
+  store.unqueue(queued, thread)
+  assert.equal(removals.length, 2, 'an explicit retry is allowed')
+  removals[1]!.reply({})
 })
 
 test('a thread removal needs a Host entry update, not just an RPC acknowledgement', async (t) => {
-  const { store, thread, queued, removals, emit, entries } = await storeWithDeferredUnqueue(t)
+  const { store, thread, queued, removals, history, emit, entries } = await storeWithDeferredUnqueue(t)
   store.unqueue(queued, thread)
   await nextTurn()
   assert.deepEqual(entries(), [queued], 'pending feedback does not change the transcript')
@@ -2010,10 +2020,127 @@ test('a thread removal needs a Host entry update, not just an RPC acknowledgemen
   await nextTurn()
   assert.deepEqual(entries(), [queued], 'the actor may not remove the message after accepting the command')
   assert.equal(store.threadUnqueuePending(queued), false, 'the row is actionable when the request is over')
+  assert.equal(history.length, 0, 'an uninterrupted stream does not need recovery')
 
   const removed = { ...queued, rev: 132, data: { ...queued.data, status: 'cancelled', removed: true } }
   emit(removed)
   assert.deepEqual(entries(), [removed], 'only the Host removal marks the row removed')
+})
+
+for (const outcome of ['early acknowledgement', 'late acknowledgement', 'lost reply'] as const) {
+  test(`a thread removal is recovered after catch-up skips it (${outcome})`, { timeout: 5000 }, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const { store, thread, queued, removals, history, entries, setPage, drop, nextStream } = await storeWithDeferredUnqueue(t)
+    store.unqueue(queued, thread)
+    if (outcome === 'early acknowledgement') {
+      removals[0]!.reply({})
+      await nextTurn()
+    }
+    const next = nextStream()
+    drop(new HostError(0, 'Events stream disconnected'))
+    await nextTurn()
+    t.mock.timers.tick(1000)
+    const receive = await next
+    receive({ type: 'hello', hostId: 'host', rev: 632, catchUp: 1 })
+    if (outcome === 'late acknowledgement') removals[0]!.reply({})
+    if (outcome === 'lost reply') removals[0]!.reject(new HostError(0, 'Unqueue response disconnected'))
+    assert.deepEqual(entries(), [queued])
+    assert.equal(history.length, 0, 'wait for the replacement stream to finish catch-up')
+    receive({ type: 'icons', icons: {} })
+    await nextTurn()
+
+    const newer = Array.from({ length: 500 }, (_, i): Entry => ({
+      ...queued, id: `later-${i}`, seq: queued.seq + i + 1, rev: 133 + i, data: { text: 'Later', status: 'sent' },
+    }))
+    setPage(newer)
+    await store.loadThread(thread.botId, queued.botId)
+    assert.deepEqual(entries(), [queued, ...newer], 'absence from the newest page is not proof')
+    const older = { ...queued, id: 'preceding-message', seq: queued.seq - 1, rev: 130 }
+    history[0]?.reply({ entries: outcome === 'lost reply' ? [older] : [] })
+    await nextTurn()
+
+    assert.deepEqual(entries().filter((row) => !row.data.removed), newer)
+    assert.deepEqual(history.map(({ body }) => body), [{ botId: queued.botId, beforeSeq: queued.seq + 1, limit: 1 }])
+    assert.equal(removals.length, 1, 'recovery never sends Remove again')
+    assert.equal(store.threadUnqueuePending(queued), false)
+
+    setPage([queued, ...newer.slice(0, -1)])
+    await store.loadThread(thread.botId, queued.botId)
+    assert.deepEqual(entries().filter((row) => !row.data.removed), newer, 'the old revision cannot revive the removed row')
+  })
+}
+
+test('a replacement stream applies the exact sent row and ignores stale absence from an older stream', async (t) => {
+  const { store, thread, queued, connect, removals, history, entries } = await storeWithDeferredUnqueue(t)
+  store.unqueue(queued, thread)
+  removals[0]!.reply({})
+  await nextTurn()
+  await connect(133, 0)
+  await connect(134, 0)
+  history[0]?.reply({ entries: [] })
+  await nextTurn()
+  assert.deepEqual(entries(), [queued])
+
+  const sent: Entry = { ...queued, rev: 134, data: { ...queued.data, status: 'sent' } }
+  history[1]?.reply({ entries: [sent] })
+  await nextTurn()
+  assert.deepEqual(entries(), [sent])
+  assert.equal(removals.length, 1)
+})
+
+test('a replacement stream keeps the exact queued row actionable', async (t) => {
+  const { store, thread, queued, connect, removals, history, entries } = await storeWithDeferredUnqueue(t)
+  store.unqueue(queued, thread)
+  removals[0]!.reply({})
+  await nextTurn()
+  await connect(133, 0)
+  const waiting = { ...queued, rev: 133 }
+  history[0]!.reply({ entries: [waiting] })
+  await nextTurn()
+  assert.deepEqual(entries(), [waiting])
+  assert.equal(store.threadUnqueuePending(waiting), false)
+  store.unqueue(waiting, thread)
+  assert.equal(removals.length, 2)
+  removals[1]!.reply({})
+})
+
+test('an exact absence cannot erase a newer queued event', async (t) => {
+  const { store, thread, queued, connect, removals, history, emit, entries } = await storeWithDeferredUnqueue(t)
+  store.unqueue(queued, thread)
+  removals[0]!.reply({})
+  await nextTurn()
+  await connect(133, 0)
+  const waiting = { ...queued, rev: 134 }
+  emit(waiting)
+  assert.equal(history.length, 1)
+  history[0]!.reply({ entries: [] })
+  await nextTurn()
+  assert.deepEqual(entries(), [waiting])
+  assert.equal(store.threadUnqueuePending(waiting), false)
+})
+
+test('an exact absence is ignored when catch-up moves the task to another thread', async (t) => {
+  const { store, thread, queued, connect, removals, history, entries, send } = await storeWithDeferredUnqueue(t)
+  store.unqueue(queued, thread)
+  removals[0]!.reply({})
+  await nextTurn()
+  await connect(133, 0)
+  assert.equal(history.length, 1)
+  send(writableThread('another-thread', 134))
+  history[0]!.reply({ entries: [] })
+  await nextTurn()
+  assert.deepEqual(entries(), [queued])
+  assert.equal(removals.length, 1)
+})
+
+test('a foreign computer cannot confirm a thread removal on the old host', async (t) => {
+  const { store, thread, queued, connect, removals, history, entries } = await storeWithDeferredUnqueue(t)
+  store.unqueue(queued, thread)
+  removals[0]!.reply({})
+  await nextTurn()
+  await connect(133, 0, 'host', 'another-computer')
+  assert.equal(history.length, 0)
+  assert.deepEqual(entries(), [queued])
 })
 
 test('a newer sent entry survives a late thread removal acknowledgement', async (t) => {

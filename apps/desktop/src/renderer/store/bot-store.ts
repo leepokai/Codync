@@ -124,6 +124,13 @@ interface ThreadRecallReceipt {
   link: ThreadDraftLink
 }
 
+interface ThreadUnqueue {
+  origin: RecalledThreadEntry
+  issuedOn: Readonly<EventStream>
+  requestDone: boolean
+  read?: { stream: Readonly<EventStream>; pending: boolean }
+}
+
 interface ThreadEditWrite {
   link: ThreadDraftLink
   recalls: readonly RecalledThreadEntry[]
@@ -185,6 +192,7 @@ export class BotStore extends BotSync {
     this.threadEditSends.clear()
     this.threadEditSlots.clear()
     this.threadRecallReceipts.clear()
+    this.threadUnqueues.clear()
     this.unstreamedSends.clear()
     this.outgoingFiles.clear()
     this.fileDownloads.retire()
@@ -195,7 +203,7 @@ export class BotStore extends BotSync {
   private readonly pendingSends = new Map<string, PendingSend>()
   private readonly threadSendReceipts = new Map<string, ThreadSendReceipt>()
   private readonly threadSendRejections = new Map<string, ThreadSendRejection>()
-  private readonly threadUnqueues = new WeakMap<Readonly<EventStream>, Set<string>>()
+  private readonly threadUnqueues = new Map<string, ThreadUnqueue>()
   private readonly unstreamedSends = new Map<string, UnstreamedSend>()
   // A removal only proves the current stream; no confirmation is saved on disk.
   private readonly threadDraftProofs = new WeakMap<RecalledThreadEntry, ThreadDraftLink>()
@@ -287,6 +295,12 @@ export class BotStore extends BotSync {
   }
 
   protected override applyThreadEntry(threadId: string, entry: Entry) {
+    this.applyThreadEntryAndSend(threadId, entry)
+    const removal = this.threadUnqueues.get(entry.id)
+    if (removal?.origin.threadId === threadId && !this.queuedUnqueueRow(removal.origin)) this.threadUnqueues.delete(entry.id)
+  }
+
+  private applyThreadEntryAndSend(threadId: string, entry: Entry) {
     const nonce = entry.data.clientNonce
     if (!nonce || !matchesThreadSend(entry, threadId, nonce)) {
       super.applyThreadEntry(threadId, entry)
@@ -353,6 +367,7 @@ export class BotStore extends BotSync {
       void this.settleSendReceipt(nonce, pending)
     }
     for (const [nonce, pending] of this.threadSendReceipts) void this.settleThreadSend(nonce, pending)
+    this.checkThreadUnqueues()
     this.offerThreadRecalls()
     const shelf = this.draftFiles
     void shelf.ready.then(() => this.restoreThreadEdits(shelf))
@@ -360,6 +375,7 @@ export class BotStore extends BotSync {
 
   protected override afterBotEvent() {
     this.offerThreadRecalls()
+    this.checkThreadUnqueues()
   }
 
   protected override clearDrafts() {
@@ -395,10 +411,14 @@ export class BotStore extends BotSync {
     this.pendingSends.clear()
     this.threadSendReceipts.clear()
     this.threadSendRejections.clear()
+    this.threadUnqueues.clear()
     super.clearSyncedChats()
   }
 
   protected override clearDeletedBot(id: string) {
+    for (const [entryId, { origin }] of this.threadUnqueues) {
+      if (origin.botId === id) this.threadUnqueues.delete(entryId)
+    }
     for (const [nonce, { local, thread }] of this.unstreamedSends) {
       if ((thread?.ownerBotId ?? local.botId) === id) this.unstreamedSends.delete(nonce)
     }
@@ -914,6 +934,7 @@ export class BotStore extends BotSync {
         if (!accepted || !sameDraftLink(this.acceptedThreadLink(), link)) return
         this.archivedDraftLink = link
         this.offerThreadRecalls()
+        this.checkThreadUnqueues()
         this.changed()
         this.scheduleSave()
       })
@@ -1192,7 +1213,7 @@ export class BotStore extends BotSync {
     return pasted
   }
 
-  /** Takes back a queued message. In a thread, only the computer's entry update removes it. */
+  /** Takes back a queued message. A thread waits for the computer's entry update or confirmation after reconnecting. */
   unqueue(entry: Entry, thread?: ThreadRef) {
     if (thread) {
       void this.unqueueFromThread(entry, thread)
@@ -1211,26 +1232,93 @@ export class BotStore extends BotSync {
 
   threadUnqueuePending(entry: Entry): boolean {
     const stream = this.currentEventStream
-    return !!stream && (this.threadUnqueues.get(stream)?.has(entry.id) ?? false)
+    const removal = this.threadUnqueues.get(entry.id)
+    return !!stream && !!removal && removal.origin.threadId === entry.botId && removal.origin.seq === entry.seq &&
+      ((!removal.requestDone && removal.issuedOn === stream) || (removal.read?.stream === stream && removal.read.pending))
   }
 
   private async unqueueFromThread(entry: Entry, thread: ThreadRef) {
-    const stream = this.currentEventStream
-    if (!stream || this.live !== stream.client) return this.setError(trNow('Try again'))
-    const pending = this.threadUnqueues.get(stream) ?? new Set<string>()
-    if (pending.has(entry.id) || this.answering.has(entry.id)) return
-    this.threadUnqueues.set(stream, pending)
-    pending.add(entry.id)
+    if (this.retired) return
+    const link = this.threadHostLink(this.currentEventStream)
+    if (!link) return this.setError(trNow('Try again'))
+    if (this.threadUnqueuePending(entry) || this.answering.has(entry.id)) return
+    const origin = { ...thread, threadId: entry.botId, entryId: entry.id, seq: entry.seq, hostId: link.stream.hostId, computerId: link.computerId }
+    if (!entry.id || !Number.isSafeInteger(entry.seq) || entry.seq <= 0 || entry.seq >= Number.MAX_SAFE_INTEGER ||
+        this.queuedUnqueueRow(origin)?.rev !== entry.rev) return
+    const removal: ThreadUnqueue = { origin, issuedOn: link.stream, requestDone: false }
+    this.threadUnqueues.set(entry.id, removal)
     this.changed()
     try {
-      // The actor reports any removal in an entry update.
-      await stream.client.call('unqueue', { botId: thread.botId, taskId: thread.taskId, entryId: entry.id })
+      await link.stream.client.call('unqueue', { botId: thread.botId, taskId: thread.taskId, entryId: entry.id })
     } catch (error) {
-      if (this.currentEventStream === stream) this.setError(errorText(error))
+      if (this.threadUnqueues.get(entry.id) !== removal) return
+      if (!(error instanceof HostError && error.isTransient)) this.threadUnqueues.delete(entry.id)
+      if (this.currentEventStream === link.stream) this.setError(errorText(error))
     } finally {
-      pending.delete(entry.id)
-      if (this.currentEventStream === stream) this.changed()
+      if (this.threadUnqueues.get(entry.id) === removal) {
+        removal.requestDone = true
+        void this.checkThreadUnqueue(removal)
+      }
+      if (this.currentEventStream === link.stream) this.changed()
     }
+  }
+
+  private queuedUnqueueRow({ threadId, entryId, seq }: RecalledThreadEntry) {
+    return this.threadEntriesOf(threadId).find((row) => row.id === entryId && row.botId === threadId && row.seq === seq &&
+      row.kind === 'user' && row.data.status === 'queued' && !row.data.removed)
+  }
+
+  private checkThreadUnqueues() {
+    for (const removal of this.threadUnqueues.values()) void this.checkThreadUnqueue(removal)
+  }
+
+  private async checkThreadUnqueue(removal: ThreadUnqueue) {
+    const { origin } = removal
+    const link = this.acceptedThreadLink()
+    if (!link || !matchesRecallHost(origin, link)) return
+    const task = this.currentDraftTask(origin, link)
+    const before = this.queuedUnqueueRow(origin)
+    if (!before || (task && task.thread !== origin.threadId)) {
+      this.threadUnqueues.delete(origin.entryId)
+      return
+    }
+    if (!task || !removal.requestDone || link.stream === removal.issuedOn || link.stream === removal.read?.stream) return
+    const read = { stream: link.stream, pending: true }
+    removal.read = read
+    this.changed()
+    const current = () => sameDraftLink(this.acceptedThreadLink(), link) && this.threadUnqueues.get(origin.entryId) === removal &&
+      this.currentDraftTask(origin, link)?.thread === origin.threadId
+    try {
+      // This one-row window reaches the original seq; a newest page may not.
+      const rows = await link.stream.client.history(origin.threadId, origin.seq + 1, 1)
+      const held = this.queuedUnqueueRow(origin)
+      if (!current() || !held) return
+      const delivery = originalDelivery(rows, origin)
+      if (delivery === 'unconfirmed') return
+      const row = rows[0]
+      if (row?.id === origin.entryId && this.threadRowSuperseded(row)) return
+      if (delivery === 'absent') {
+        if (held.rev !== before.rev) return
+        this.discardUnqueuedThreadRow(held)
+      } else if (row && !this.reconcileSavedThreadEdit(row, link.stream, { botId: origin.botId })) {
+        this.mergeThread(origin.threadId, [row])
+      }
+      this.threadUnqueues.delete(origin.entryId)
+    } catch (error) {
+      if (current()) console.warn('Could not confirm the thread removal', error)
+    } finally {
+      read.pending = false
+      if (this.currentEventStream === link.stream) this.changed()
+    }
+  }
+
+  private discardUnqueuedThreadRow(entry: Entry) {
+    const nonce = entry.data.clientNonce
+    const held = nonce ? this.unstreamedSends.get(nonce) : undefined
+    if (nonce && held?.local.botId === entry.botId && held.thread?.entryId === entry.id && held.thread.seq === entry.seq) {
+      this.unstreamedSends.delete(nonce)
+    }
+    this.discardFromThread({ ...entry, data: { ...entry.data, status: 'cancelled' } })
   }
 
   threadDraftRestorePending(key: string) {
@@ -1296,7 +1384,11 @@ export class BotStore extends BotSync {
 
   private acceptedThreadLink(): ThreadDraftLink | undefined {
     const stream = this.historyStream
-    if (!stream?.caughtUp || this.unreadable || typeof stream.hostId !== 'string' || !stream.hostId || this.live !== stream.client) return
+    if (stream?.caughtUp && !this.unreadable) return this.threadHostLink(stream)
+  }
+
+  private threadHostLink(stream: Readonly<EventStream> | null): ThreadDraftLink | undefined {
+    if (!stream || typeof stream.hostId !== 'string' || !stream.hostId || this.live !== stream.client) return
     const hello = this.hello
     const computerId = stream.computerId ?? hello?.computerId ?? this.computer.id
     if (!computerId || computerId !== this.computer.id || (hello?.computerId && hello.computerId !== computerId) ||

@@ -210,6 +210,7 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             Event::SessionReset
         }
         "respondPermission" => Event::PermissionAnswered,
+        "revokeAlwaysAllowedCommand" => Event::AlwaysAllowedRevoked,
         "react" => Event::ReactionAdded,
         "saveRoutine" => Event::RoutineSaved,
         "setRoutineEnabled" => {

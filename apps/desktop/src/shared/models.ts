@@ -17,6 +17,14 @@ export type BotStatus = 'idle' | 'working' | 'needsYou' | 'failed'
 export const botStatus = (raw: unknown): string =>
   raw === 'needsInput' ? 'needsYou' : raw === 'error' ? 'failed' : typeof raw === 'string' ? raw : 'idle'
 
+/** A command the user allowed with "always allow" on an approval card, remembered by the host on the bot:
+ *  it runs without asking in every thread on this backend, until revoked here. */
+export interface AlwaysAllowedCommand {
+  backend: string
+  command: string
+  cwd: string
+}
+
 export interface Bot {
   customIcon?: import('./custom-icons').CustomIcon
   id: string
@@ -39,6 +47,9 @@ export interface Bot {
   /** The agent mode it works in (Claude's Manual / Plan / Auto…): the agent's id, `auto` for its Auto mode under any
    *  id, or for an agent without modes Codync's `ask` / `approveAll`. Null keeps the agent's default. */
   mode: string | null
+  /** Commands this bot always runs without asking, from an approval card's "always allow"; empty or absent
+   *  from an older host. */
+  alwaysAllowedCommands?: AlwaysAllowedCommand[]
   model?: string | null
   /** The model's own settings (effort, fast…): agent option id → value. */
   modelOptions: Record<string, string>
@@ -208,6 +219,11 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     cwd: raw.cwd ?? '',
     managedWorkspace: raw.managedWorkspace ?? false,
     mode: raw.mode ?? null,
+    alwaysAllowedCommands: (raw.alwaysAllowedCommands ?? []).map((r) => ({
+      backend: r.backend ?? '',
+      command: r.command ?? '',
+      cwd: r.cwd ?? '',
+    })),
     model: raw.model ?? null,
     modelOptions: raw.modelOptions ?? {},
     fastMode: raw.fastMode ?? false,

@@ -100,6 +100,28 @@ export function BotSettingsPanel({ botId }: { botId: string }) {
   return draft ? <BotSettingsForm draft={draft} onChange={change} error={error} plugins={plugins} inspector /> : null
 }
 
+/** Commands this bot runs without asking, from an approval card's "always allow": listed here so the user sees
+ *  what they granted, each with its revoke. Only shown while it has any; the host keeps the list on the bot. */
+function AlwaysAllowedCommands({ bot }: { bot: Bot }) {
+  const tr = useTr()
+  const store = useStore()
+  return (
+    <CardSection title="Commands always allowed" fold="bot.alwaysAllowed">
+      <Text size="caption" tone="secondary">{tr("These commands run without asking, in this bot's chat and threads. Revoke one to ask again.")}</Text>
+      {(bot.alwaysAllowedCommands ?? []).map((rule) => {
+        const where = [rule.backend ? store.backendName(rule.backend) : '', rule.cwd ? lastPathComponent(rule.cwd) : '']
+          .filter(Boolean)
+          .join(' · ')
+        return (
+          <ValueRow key={`${rule.backend}\0${rule.command}`} label={rule.command} detail={where || null}>
+            <IconButton title="Revoke" icon="trash" onClick={() => store.revokeAlwaysAllowedCommand(bot, rule)} />
+          </ValueRow>
+        )
+      })}
+    </CardSection>
+  )
+}
+
 /** The bot that created this one with its team tools, and when. */
 function CreatedBy({ bot, creator }: { bot: Bot; creator: string }) {
   const tr = useTr()
@@ -224,6 +246,8 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
           {fallbacks}
           {threadSettings}
         </CardSection>
+        {saved?.alwaysAllowedCommands?.length ? <AlwaysAllowedCommands key="always-allowed" bot={saved} /> : null}
+
         <CardSection title="Profile" fold="bot.profile">
           <ValueRow label="Avatar">
             <button ref={avatarRef} className="avatar-button small" title={tr('Edit Bot avatar')} aria-label={tr('Edit Bot avatar')} onClick={() => setPickingAvatar((p) => !p)}>

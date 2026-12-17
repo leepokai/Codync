@@ -30,6 +30,14 @@ test('a bot without a section, or with a cleared one, has none', () => {
   assert.equal(normalizeBot({ id: 'b', section: '' }).section, undefined)
 })
 
+test('a bot keeps the commands it always allows, and an older host has none', () => {
+  const bot = normalizeBot({ id: 'b', alwaysAllowedCommands: [{ backend: 'cursor', command: 'git status', cwd: '/work' }] })
+  assert.deepEqual(bot.alwaysAllowedCommands, [{ backend: 'cursor', command: 'git status', cwd: '/work' }])
+  assert.deepEqual(normalizeBot({ id: 'b' }).alwaysAllowedCommands, [], 'an older host: none remembered')
+  assert.deepEqual(normalizeBot({ id: 'b', alwaysAllowedCommands: [{ command: 'git status' } as never] }).alwaysAllowedCommands,
+    [{ backend: '', command: 'git status', cwd: '' }], 'a grant with gaps still lists')
+})
+
 test('a host without Fast mode reads as off', () => {
   assert.equal(normalizeBot({ id: 'b' }).fastMode, false)
 })

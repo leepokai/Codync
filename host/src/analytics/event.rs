@@ -227,6 +227,9 @@ pub enum Event {
     /// `reason`), `folder` (`kept` / `restored` / `unavailable` / `failed`), `removed` entries, `stopped` a turn.
     ChatRewound,
     PermissionAnswered,
+    /// The user revoked a command a bot always allowed (`revokeAlwaysAllowedCommand`): no properties, never
+    /// the command itself.
+    AlwaysAllowedRevoked,
     DecisionAsked,
     DecisionAnswered,
     /// A choice card stopped waiting unanswered (`reason`: `chat::decision::Expiry`).
@@ -730,6 +733,7 @@ impl Event {
             Self::SessionReset => "session_reset",
             Self::ChatRewound => "chat_rewound",
             Self::PermissionAnswered => "permission_answered",
+            Self::AlwaysAllowedRevoked => "always_allowed_revoked",
             Self::DecisionAsked => "decision_asked",
             Self::DecisionAnswered => "decision_answered",
             Self::DecisionExpired => "decision_expired",

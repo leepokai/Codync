@@ -3016,5 +3016,6 @@
   "Each device's own setting": "Die Einstellung jedes Geräts",
   "No alerts on this computer": "Keine Mitteilungen auf diesem Computer",
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "Ein Telefon mit Codync bekommt dieselben Mitteilungen, daher ist dies anfangs aus. Bei offenem Chat erscheint nichts.",
-  "Quiet updates": "Stille Updates"
+  "Quiet updates": "Stille Updates",
+  "These commands run without asking, in this bot's chat and threads. Revoke one to ask again.": "Diese Befehle laufen ohne Rückfrage, im Chat und in den Threads dieses Bots. Widerrufe einen, um wieder gefragt zu werden."
 }

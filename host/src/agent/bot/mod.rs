@@ -17,6 +17,7 @@
 //! workflow step talks in its chat from a session of its own (see `session`).
 
 mod adopt;
+pub(crate) mod always_allowed;
 mod background_tasks;
 mod background_work;
 mod cmd;

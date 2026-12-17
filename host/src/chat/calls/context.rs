@@ -345,6 +345,7 @@ pub(crate) mod tests {
             login_profile: None,
             cwd: cwd.into(),
             mode: None,
+            always_allowed_commands: vec![],
             model: Some("opus".into()),
             model_options: std::collections::BTreeMap::new(),
             fast_mode: false,

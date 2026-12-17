@@ -5,7 +5,8 @@ use anyhow::{Result, bail};
 use serde_json::Value;
 
 /// `stored` with `patch` laid over it: a field the patch leaves out keeps its saved value, a `null`
-/// clears it. The id, creation, lead and project settings fields never change here.
+/// clears it. The id, creation, lead, project settings and remembered always-allowed commands fields
+/// never change here (the host remembers and revokes those itself).
 pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
     let mut merged = serde_json::to_value(stored)?;
     for (k, v) in patch.as_object().into_iter().flatten() {
@@ -16,7 +17,10 @@ pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
             for (limit, value) in sent {
                 merged[k][limit] = value.clone();
             }
-        } else if !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead" | "projectSettings") {
+        } else if !matches!(
+            k.as_str(),
+            "id" | "createdAt" | "createdBy" | "lead" | "projectSettings" | "alwaysAllowedCommands"
+        ) {
             merged[k] = v.clone();
         }
     }
@@ -71,6 +75,20 @@ mod tests {
         assert_eq!(section(json!({"id": "a", "name": "b"})).as_deref(), Some("Play"), "left out: kept");
         assert_eq!(section(json!({"id": "a", "section": null})), None, "null: out of its section");
         assert_eq!(section(json!({"id": "a", "section": "Work"})).as_deref(), Some("Work"));
+    }
+
+    #[test]
+    fn a_patch_never_changes_the_remembered_always_allowed_commands() {
+        let stored: BotConfig = serde_json::from_value(json!({"id": "a", "name": "a", "backend": "cursor",
+            "cwd": "/tmp", "alwaysAllowedCommands": [{"backend": "cursor", "command": "git status", "cwd": "/tmp"}]}))
+        .expect("a bot config");
+        let cleared =
+            patched(&stored, &json!({"id": "a", "name": "b", "alwaysAllowedCommands": []})).expect("a valid patch");
+        assert_eq!(cleared.always_allowed_commands, stored.always_allowed_commands, "a form save can't clear them");
+        let forged = patched(&stored, &json!({"id": "a", "alwaysAllowedCommands": [{"command": "rm -rf /"}]}))
+            .expect("a valid patch");
+        assert_eq!(forged.always_allowed_commands, stored.always_allowed_commands, "nor add one itself");
+        assert_eq!(cleared.name, "b", "the rest of the patch still applies");
     }
 
     #[test]

@@ -676,13 +676,17 @@ fn decode(json: &str) -> Vec<Task> {
     let all: Vec<Value> = serde_json::from_str(json)
         .inspect_err(|error| tracing::warn!(error = format!("{error:#}"), "couldn't read a bot's box"))
         .unwrap_or_default();
-    all.into_iter()
-        .filter_map(|task| {
-            serde_json::from_value(task)
-                .inspect_err(|error| tracing::warn!(error = format!("{error:#}"), "couldn't read a task"))
-                .ok()
-        })
-        .collect()
+    let mut unread = Vec::new();
+    let tasks = all
+        .into_iter()
+        .filter_map(|task| serde_json::from_value(task).map_err(|error| unread.push(error)).ok())
+        .collect();
+    // One line for the box, whatever it holds: a line per task, on each read while the host starts, once filled the
+    // log (#1117).
+    if let Some(error) = unread.first() {
+        tracing::warn!(count = unread.len(), error = format!("{error:#}"), "couldn't read some of a bot's tasks");
+    }
+    tasks
 }
 
 /// Changes `bot`'s box. One change at a time, so two can't write over each other.
@@ -1481,6 +1485,35 @@ mod tests {
         ]);
         let kept: Vec<String> = decode(&saved.to_string()).into_iter().map(|t| t.id).collect();
         assert_eq!(kept, ["a", "c"]);
+    }
+
+    /// Issue #1117: a box full of tasks from before an update logged a line for each, on every read.
+    #[test]
+    fn the_tasks_a_box_cant_read_take_one_log_line() {
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let file = log.clone();
+        let logged = tracing_subscriber::fmt().with_ansi(false).with_writer(move || Lines(file.clone())).finish();
+        let old = json!({"id": "old", "source": {"kind": "request"}});
+        tracing::subscriber::with_default(logged, || {
+            assert!(decode(&json!([old, old, old]).to_string()).is_empty());
+            assert!(decode("[]").is_empty());
+        });
+        let lines = String::from_utf8(log.locked().clone()).unwrap();
+        assert_eq!(lines.lines().count(), 1, "{lines}");
+    }
+
+    /// Where a test's log lines go.
+    struct Lines(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Lines {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.locked().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
     }
 
     #[test]

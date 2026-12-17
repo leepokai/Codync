@@ -87,7 +87,14 @@ jobs:
         with:
           packages: platform-tools
       - run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
-      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      # Basic caching: the MIT-licensed provider. The default Enhanced one is a proprietary component
+      # under Gradle's Terms of Use (gradle/actions DISTRIBUTION.md), which we don't accept.
+      # Read-only: android.yml writes the one entry Basic keys by the build files' hash (its tasks are a
+      # superset of this build's), so the two jobs don't race to save a smaller one under the same key.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-provider: basic
+          cache-read-only: true
       # Maven Central rate-limits GitHub's runners in AWS regions: its Google mirror goes first (the script says why).
       - name: Use Google's Maven Central mirror
         run: install -D "$GITHUB_WORKSPACE/.github/gradle/maven-central-mirror.init.gradle" ~/.gradle/init.d/maven-central-mirror.init.gradle
@@ -183,9 +190,11 @@ jobs:
           # TerminalSurfaceTest types on a hardware keyboard.
           enable-hw-keyboard: true
           emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim -no-snapshot-save -camera-back none -camera-front none
+          # A launcher that stopped answering just after boot leaves its dialog holding the focus: tests that read the
+          # clipboard or type then fail (tools/ci-android-no-error-dialog.sh).
           script: |
-            adb shell settings put global hide_error_dialogs 1
             adb logcat > "$RUNNER_TEMP/logcat.txt" 2>&1 &
+            tools/ci-android-no-error-dialog.sh
             tools/ci-android-instrumented.sh "$APKS/debug/app-debug.apk" "$APKS/androidTest/debug/app-debug-androidTest.apk" "$RUNNER_TEMP/instrumented.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
@@ -290,12 +299,13 @@ jobs:
           # instrumented suite above keeps the full size.
           pre-emulator-launch-script: tools/ci-android-display.sh avd
           emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim -no-snapshot-save -camera-back none -camera-front none
-          # The first line: a slow runner brings up "Process system isn't responding" over the app. The second keeps 128 MB
+          # The first line: a slow runner brings up "Process system isn't responding" or "Pixel Launcher isn't responding"
+          # over the app (tools/ci-android-no-error-dialog.sh closes one already up). The second keeps 128 MB
           # free: adb reaches this emulator over vsock, and the guest's kernel sends each 64 KB of it from one block of
           # 128 KB. Just after boot there often was none, so adb dropped while Maestro read the app's APK, and the first
           # flow failed with "Unable to launch app" (docs/guides/test-stack.md#phones-in-ci).
           script: |
-            adb shell settings put global hide_error_dialogs 1
+            tools/ci-android-no-error-dialog.sh
             adb shell su 0 sysctl -w vm.min_free_kbytes=131072
             tools/ci-android-display.sh cutout
             adb install "$APK"

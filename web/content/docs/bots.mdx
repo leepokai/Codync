@@ -135,6 +135,8 @@ Before this version a bot could live in a project folder. The first time Codync 
 
 With any setting, your agent's own settings still apply: if Claude Code's permission rules block a tool, it stays blocked. In the terminal UI this is the **Permissions** field right after **Fast mode**, and ←/→ goes through the same choices.
 
+When an approval card offers **Always allow** for a command and you pick it, this computer remembers that exact command on the bot: from then on the command runs without a card in the bot's chat and its threads too, not only in the session that asked (an agent's own always-allow lasts only for its session). The bot's settings list these commands under **Commands always allowed**, in the desktop app, with a revoke for each; revoking one makes the command ask again. A command remembered this way never runs unasked while a turn is held to **Ask** or **Auto**, or in a plan thread.
+
 Before Codync 2.57, bot settings also had a separate **Permissions** row for what Codync did with the agent's requests. It's gone, and your bots keep working as they did: a bot that approved automatically in the agent's default mode now shows **Approve automatically** (on an agent with modes, it works in its freest one, such as **Bypass permissions**); any other bot keeps its mode, which now decides alone.
 
 Before Codync 2.63, Google Antigravity had a **Bypass permissions** mode in which Codync approved every request for it. It's gone: Codync never answers an agent's requests in the agent's own modes. A bot that was in it moved to **Turbo** where Antigravity's official CLI can run it, else to Antigravity's **Default** mode, with a note in its chat saying why.

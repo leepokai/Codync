@@ -210,6 +210,15 @@ impl Actor {
             let _ = request.choose(Some(option)).await;
             return;
         }
+        // A command the user already allowed with "always allow" (in this or another thread): the host
+        // answers from the bot's remembered grants, so the thread doesn't stop for a tap again.
+        if self.remembered(&permission)
+            && let Some(option) = permission.allow()
+        {
+            self.note_auto_approved(&permission, option);
+            let _ = request.choose(Some(option)).await;
+            return;
+        }
         let tool = &permission.tool;
         let title = tool
             .title
@@ -228,6 +237,40 @@ impl Actor {
         self.show_card(&shown, data, Answer::Agent(request));
     }
 
+    /// Whether this bot already has `permission`'s command always allowed (`always_allowed`), read fresh from
+    /// the store because another thread may have remembered it since this turn started. Never in a plan thread
+    /// and never under a ceiling: there, what the agent asks still comes to the user.
+    pub(super) fn remembered(&self, permission: &Permission) -> bool {
+        if self.cfg.plan || self.hub.ceilings.holds(&self.cfg.id) {
+            return false;
+        }
+        let rules = self
+            .hub
+            .store
+            .bot(self.cfg.owner())
+            .ok()
+            .flatten()
+            .map(|row| row.config.always_allowed_commands)
+            .unwrap_or_default();
+        super::always_allowed::matches(&rules, &self.cfg.backend, permission.command.as_deref())
+    }
+
+    /// Notes a permission the host answered from a remembered grant (`via`), as a card answer is noted
+    /// (`analytics::observe`): the choice is the option's kind, never the command itself.
+    fn note_auto_approved(&self, permission: &Permission, option_id: &str) {
+        let choice = permission
+            .options
+            .iter()
+            .find(|o| o.id.as_deref() == Some(option_id))
+            .and_then(|o| o.kind.as_deref())
+            .unwrap_or("other");
+        let mut properties = serde_json::Map::new();
+        properties.insert("choice".into(), choice.into());
+        properties.insert("via".into(), "always_allowed".into());
+        crate::analytics::capture(&self.hub, crate::analytics::Event::PermissionAnswered, properties);
+        tracing::info!(bot = %self.id(), "permission answered from a remembered always-allow");
+    }
+
     /// A permission request from work the agent goes on with after its turn ended (a background subagent): no turn
     /// shows a card for it, so it is approved where the bot's mode asks nothing (`Ceilings::approves_in_background`),
     /// for one of this bot's own sessions, unless the user stopped its last turn.
@@ -241,9 +284,14 @@ impl Actor {
         }
         let Some(conn) = &self.conn else { return };
         let own = permission.session.as_deref().is_some_and(|sid| conn.loaded.contains_key(sid));
-        let pick = (self.hub.ceilings.approves_in_background(&self.cfg) && own && !self.stop_requested)
+        // Background work of this bot's own sessions also runs a command the user already allowed always.
+        let remembered = own && !self.stop_requested && self.remembered(permission);
+        let pick = ((self.hub.ceilings.approves_in_background(&self.cfg) && own && !self.stop_requested) || remembered)
             .then(|| permission.allow())
             .flatten();
+        if remembered && let Some(option) = pick {
+            self.note_auto_approved(permission, option);
+        }
         tracing::info!(bot = %self.id(), approved = pick.is_some(), title = permission.tool.title.as_deref(), "permission asked outside a turn");
         let _ = request.choose(pick).await;
     }
@@ -338,7 +386,19 @@ impl Actor {
         let mut status = if option_id.is_some() { "answered" } else { "cancelled" };
         match answer {
             Answer::Agent(request) => {
+                // An "always allow" answer is the user's grant to this bot, not only to this session: keep it
+                // on the owner bot so the next thread doesn't ask again (`revokeAlwaysAllowedCommand` undoes it).
+                let rule = option_id.as_deref().and_then(|id| {
+                    request
+                        .permission()
+                        .and_then(|p| super::always_allowed::rule_for(&self.cfg.backend, &self.cfg.cwd, &p, id))
+                });
                 let _ = request.choose(option_id.as_deref()).await;
+                if let Some(rule) = rule
+                    && let Err(e) = self.hub.remember_always_allowed(self.cfg.owner(), rule)
+                {
+                    tracing::warn!(bot = %self.id(), error = format!("{e:#}"), "couldn't remember an always-allow");
+                }
             }
             Answer::Codync(reply) => {
                 // The tool stopped waiting (see `expire_abandoned`): nothing acts on the answer.

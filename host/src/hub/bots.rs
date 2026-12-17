@@ -114,6 +114,48 @@ impl Hub {
         self.apply_bot_patch(patch, check, Source::Host)
     }
 
+    /// Remembers a command the user allowed with "always allow" on bot `bot_id`'s approval card
+    /// (`agent::bot::always_allowed`), so later threads answer it without asking. A grant the bot already
+    /// has, or a deleted bot, changes nothing; clients see it in the bot's config and can revoke it.
+    pub fn remember_always_allowed(&self, bot_id: &str, rule: crate::store::AlwaysAllowedCommand) -> Result<()> {
+        let changed = {
+            let _g = self.emit_lock.locked();
+            let Some(row) = self.store.bot(bot_id)? else { return Ok(()) };
+            if row.deleted || row.config.is_group() {
+                return Ok(());
+            }
+            let mut cfg = row.config.clone();
+            let changed = crate::agent::bot::always_allowed::remember(&mut cfg.always_allowed_commands, rule);
+            if changed {
+                self.store.save_bot(&cfg)?;
+            }
+            changed
+        };
+        if changed {
+            self.emit_bot(bot_id);
+        }
+        Ok(())
+    }
+
+    /// Revokes bot `bot_id`'s always-allow for `command` on `backend`: the command asks again from the next
+    /// request. Revoking a grant it hasn't got changes nothing.
+    pub fn revoke_always_allowed_command(&self, bot_id: &str, backend: &str, command: &str) -> Result<()> {
+        let changed = {
+            let _g = self.emit_lock.locked();
+            let row = self.store.bot(bot_id)?.filter(|b| !b.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
+            let mut cfg = row.config.clone();
+            let changed = crate::agent::bot::always_allowed::revoke(&mut cfg.always_allowed_commands, backend, command);
+            if changed {
+                self.store.save_bot(&cfg)?;
+            }
+            changed
+        };
+        if changed {
+            self.emit_bot(bot_id);
+        }
+        Ok(())
+    }
+
     fn apply_bot_patch(
         self: &Arc<Self>,
         patch: &Value,
@@ -138,6 +180,9 @@ impl Hub {
             }
             // Only the host makes the box of threads without a bot (`chat::work::plain`).
             cfg.plain = row.config.plain;
+            // A bot form never edits what its chat remembered (nor a stale copy drop it): only
+            // `remember_always_allowed` and `revoke_always_allowed_command` change these.
+            cfg.always_allowed_commands.clone_from(&row.config.always_allowed_commands);
             self.settle_config(&mut cfg, Some(&row.config))?;
             crate::agent::own_memory::settle(&mut cfg, &row.config, patch);
             self.store.save_bot(&cfg)?;

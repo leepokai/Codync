@@ -408,6 +408,16 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             )?;
             json!({})
         }
+        // The user revokes a command this bot always allows (from an approval card's "always allow"): it
+        // asks again from the next request. The grants themselves ride in the bot's config.
+        "revokeAlwaysAllowedCommand" => {
+            hub.revoke_always_allowed_command(
+                str_arg(&b, "botId")?,
+                b["backend"].as_str().unwrap_or_default(),
+                str_arg(&b, "command")?,
+            )?;
+            json!({})
+        }
         // The user makes this bot the lead, in place of the one before.
         "setLead" => {
             crate::chat::lead::set(hub, str_arg(&b, "botId")?)?;

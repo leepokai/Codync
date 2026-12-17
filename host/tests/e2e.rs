@@ -228,6 +228,111 @@ async fn turn_with_approval_reaches_a_final_reply() {
     assert_eq!(common::bot(&synced, &bot)["unread"], 1);
 }
 
+/// "Always allow" on a card is remembered on the bot, not only in the asking session: the next turn's same
+/// request is answered without a card, until the user revokes the grant and it asks again.
+#[tokio::test]
+async fn an_always_allowed_command_reaches_later_turns_until_revoked() {
+    if Command::new(common::python()).arg("--version").output().is_err() {
+        eprintln!("skipping: Python not available");
+        return;
+    }
+    let host = start_host().await;
+    let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fake_agent.py");
+    let bot = host
+        .call(
+            "createBot",
+            json!({
+                "name": "Tester", "backend": "custom", "command": common::python_agent(&agent),
+                "cwd": host.home.to_string_lossy(),
+            }),
+        )
+        .await["bot"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let entries =
+        || async { host.call("history", json!({"botId": bot})).await["entries"].as_array().expect("history").clone() };
+    let finals =
+        |entries: &[Value]| entries.iter().filter(|e| e["kind"] == "agent" && e["data"]["final"] == true).count();
+    let cards = |entries: &[Value]| entries.iter().filter(|e| e["kind"] == "permission").count();
+    let grants = || async {
+        let bots = common::snapshot(&host.base, &host.token).await;
+        // The host omits the field while the bot has no grants.
+        common::bot(&bots, &bot)["alwaysAllowedCommands"].as_array().cloned().unwrap_or_default()
+    };
+
+    // First turn: the card comes, and "always" is picked.
+    host.call("send", json!({"botId": bot, "text": "go", "clientNonce": "a1"})).await;
+    let card = host.wait_for(&bot, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
+    host.call("respondPermission", json!({"entryId": card["id"], "optionId": "always"})).await;
+
+    // The host remembers the exact command on the bot, and the turn finishes.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let grants = grants().await;
+        if grants.len() == 1 {
+            assert_eq!(grants[0]["backend"], "custom");
+            assert_eq!(grants[0]["command"], "sed -i s/x/y/ a.txt");
+            break;
+        }
+        assert!(Instant::now() < deadline, "the always-allow was never remembered: {grants:?}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let history = entries().await;
+        if finals(&history) >= 1 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the first turn never finished");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    // Second turn: the same request is answered from the grant — a reply, and still only the one card.
+    host.call("send", json!({"botId": bot, "text": "go", "clientNonce": "a2"})).await;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let history = entries().await;
+        if finals(&history) >= 2 {
+            assert_eq!(cards(&history), 1, "no second card for a remembered command: {history:?}");
+            break;
+        }
+        assert!(Instant::now() < deadline, "the second turn never finished: {history:?}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    // Revoking the grant makes the command ask again.
+    host.call(
+        "revokeAlwaysAllowedCommand",
+        json!({"botId": bot, "backend": "custom", "command": "sed -i s/x/y/ a.txt"}),
+    )
+    .await;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if grants().await.is_empty() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the grant was never revoked");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    host.call("send", json!({"botId": bot, "text": "go", "clientNonce": "a3"})).await;
+    let card = host
+        .wait_for(&bot, |e| {
+            e["kind"] == "permission" && e["data"]["status"] == "pending" && e["data"]["selected"].is_null()
+        })
+        .await;
+    assert_eq!(card["data"]["command"], "sed -i s/x/y/ a.txt");
+    host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if finals(&entries().await) >= 3 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the third turn never finished");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
 #[tokio::test]
 async fn a_deleted_bots_card_leaves_the_groups_badge() {
     // Issue #366: the card sits in the group's chat, which outlives the bot that asked.

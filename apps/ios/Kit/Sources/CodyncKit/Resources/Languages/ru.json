@@ -3016,5 +3016,6 @@
   "Each device's own setting": "Настройка каждого устройства",
   "No alerts on this computer": "Без уведомлений на этом компьютере",
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "Телефон с Codync получает те же уведомления, поэтому изначально выключено. Пока чат открыт, ничего не всплывает.",
-  "Quiet updates": "Тихие обновления"
+  "Quiet updates": "Тихие обновления",
+  "These commands run without asking, in this bot's chat and threads. Revoke one to ask again.": "Эти команды выполняются без запроса в чате и тредах этого бота. Отзовите одну, чтобы снова спрашивалось."
 }

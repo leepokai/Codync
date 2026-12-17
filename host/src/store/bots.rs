@@ -288,6 +288,7 @@ mod tests {
             login_profile: None,
             cwd: "/tmp".into(),
             mode: None,
+            always_allowed_commands: vec![],
             model: None,
             model_options: std::collections::BTreeMap::new(),
             fast_mode: false,

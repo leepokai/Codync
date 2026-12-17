@@ -79,6 +79,23 @@ pub struct ProjectChoice {
     pub on: bool,
 }
 
+/// A command the user let run without asking again: from an approval card's "always allow" answer
+/// (`agent::bot::always_allowed`), kept on the bot so every thread and agent session of its inherits it, because
+/// an agent's own always-allow lasts only for the session that asked. Only the host remembers and revokes these
+/// (`Hub::remember_always_allowed`, `Hub::revoke_always_allowed_command`), never `updateBot`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AlwaysAllowedCommand {
+    /// The agent backend the grant was for; it counts only on that backend.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub backend: String,
+    /// The exact command line allowed, whitespace-normalized (the match key, on both sides alike).
+    pub command: String,
+    /// The folder the asking bot or thread worked in, shown beside the command so the user sees where it came from.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cwd: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct BotConfig {
@@ -130,6 +147,10 @@ pub struct BotConfig {
     /// (a dev server, a team change) ask on a card unless it asks nothing (`Ceilings::approves_by_itself`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
+    /// Commands the user allowed with "always allow" on an approval card, kept across threads
+    /// (`AlwaysAllowedCommand`). Clients list and revoke them; a bot form save never changes them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub always_allowed_commands: Vec<AlwaysAllowedCommand>,
     #[serde(default)]
     pub model: Option<String>,
     /// The model's own settings (effort, fast…): ACP config option id → value.

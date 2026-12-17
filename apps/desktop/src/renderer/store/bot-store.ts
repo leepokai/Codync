@@ -4,6 +4,7 @@ import {
   needsYou,
   normalizeBot,
   unseen,
+  type AlwaysAllowedCommand,
   type Bot,
   type BotDraft,
   type DirListing,
@@ -800,6 +801,23 @@ export class BotStore extends BotSync {
     const before = bot.projectSettings
     if (before) show({ ...before, state: on ? 'on' : 'off' })
     this.perform(op, true, () => show(before))
+  }
+
+  /** Revokes one command this bot always allows (from an approval card's "always allow"): its settings row
+   *  goes at once, and a refusal puts it back. The bot's own list comes from the host, where the grant lives. */
+  revokeAlwaysAllowedCommand(bot: Bot, rule: AlwaysAllowedCommand) {
+    const show = (rules: AlwaysAllowedCommand[]) => {
+      const current = this.bots.get(bot.id)
+      if (current) this.bots.set(bot.id, { ...current, alwaysAllowedCommands: rules })
+      this.changed()
+    }
+    const before = bot.alwaysAllowedCommands ?? []
+    show(before.filter((r) => !(r.backend === rule.backend && r.command === rule.command)))
+    this.perform(
+      (c) => c.call('revokeAlwaysAllowedCommand', { botId: bot.id, backend: rule.backend, command: rule.command }),
+      true,
+      () => show(before),
+    )
   }
 
   setHidden(bot: Bot, hidden: boolean) {

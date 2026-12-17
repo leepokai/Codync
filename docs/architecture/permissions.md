@@ -54,6 +54,19 @@ acts, because its own mode asks.
 | Auto | `Access::Auto` | the agent's own auto mode, anything it asks is a card; host tools: the same short list. An app's thread gets it only inside the OS sandbox (next section) |
 | Allow | none | the bot's mode (or the one the call picked); every host tool |
 
+## Remembered always-allows
+
+An agent's `allow_always` answer lasts only for its ACP session, and each thread is a new session, so the same
+command asked again in every thread. When the user picks an approval card's `allow_always` option for a shell
+command, the host therefore also remembers that exact command line (whitespace-normalized) on the owner bot
+(`BotConfig::always_allowed_commands`, `agent::bot::always_allowed`), with the backend it was granted on. A
+later request for it is answered from the grant without a card, in any thread of the bot and in its background
+work, choosing the agent's allow option. Two guards come first: never under a ceiling, and never in a plan
+thread — there the request still comes to the user. The grants ride in the bot's config, so clients list them;
+revoking one (`revokeAlwaysAllowedCommand`) removes it in the host, and a bot form save never changes them
+(`hub::patch`). Only commands are remembered: a file edit has no command line to match on. A `reject_always`
+answer is not remembered across sessions.
+
 ## Outside sources
 
 An outside source is an MCP app with a token, a session on this computer without one, a cloud assistant, or another

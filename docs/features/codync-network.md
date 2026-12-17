@@ -154,6 +154,8 @@ that was off learns of a removal.
   writes there only this computer's bot reads.
 - Other computers' bots stay out of the apps' bot lists: a phone chats with a computer's own bots, and a bot
   elsewhere is reached by asking a local one. The network screens list them under their computer.
+- A computer that wakes from sleep drops the connections it kept (the others gave them up meanwhile) and opens new
+  ones within seconds, so letters don't wait on a dead one.
 - A letter to a computer that is away waits in the sender's outbox for up to a day, and so does one for a computer
   that has started but not offered its bots yet (it answers *later*; offering them calls everyone back). A reply
   reaches its request even when the asking bot was renamed or hidden meanwhile. The chain's hop count travels

@@ -241,7 +241,7 @@ counts but one to a script npm runs only when asked (any but the `preâ€¦`/`postâ
 folder, is blocked whole.
 A path is also tried as a folder, so a symlink named `.cargo` or `.githooks` is blocked too.
 
-**How it stays safe**: `pull_request_target`, so the script and the list are `dev`'s copy and a fork can't edit them
+**How it stays safe**: `pull_request_target`, so the script and the list are the default branch's (`main`'s) copy and a fork can't edit them
 for its own run; a read-only token, no secrets; the PR's files, the merge base and each `package.json` come from the
 GitHub API as data, and its code is never checked out or run. File names are printed with control characters
 replaced. It fails closed (exit 2) when GitHub lists fewer files than the PR changed (its 3000-file limit) or a

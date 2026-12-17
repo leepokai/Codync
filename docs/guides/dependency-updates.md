@@ -29,7 +29,8 @@ opens the pull requests every week (`.github/dependabot.yml`), and a bot of ours
   (a patched copy, not a dependency). `cloud/machines` and `apps/desktop/src` have no dependencies.
 - **When it starts**: Dependabot reads `.github/dependabot.yml` only from the default branch, `main`, so a change to it
   takes effect with the next release. Its first run after that opens pull requests for every folder at once, not at
-  the weekly time.
+  the weekly time. The outside-files exception below waits for the same release: `pull_request_target` runs
+  `pr-validation.yml` and `tools/pr-outside-files.py` from `main` too.
 
 Security updates (Dependabot's alerts turned into pull requests) are a separate repository setting, off today; these
 are version updates.
@@ -49,8 +50,9 @@ are version updates.
   ([build and dependency changes from outside](security-check.md#build-and-dependency-changes-from-outside)).
 - **Once we push to its branch, CI runs as ours**, with our secrets, and the walk runs its install scripts on this
   Mac. So the diff is read first (step 1 below).
-- `gradle/actions/setup-gradle` keeps `cache-provider: basic` (MIT) in every bump; its default Enhanced cache is a
-  proprietary component under Gradle's terms, never turned on. Dependabot only changes the pinned sha and its
+- `gradle/actions/setup-gradle`'s Enhanced cache, a proprietary component under Gradle's terms, is never turned on.
+  The pinned v5.0.2 has no `cache-provider` input; a bump to a version whose default is that cache also sets
+  `cache-provider: basic` (MIT) in each workflow that uses it, since Dependabot only changes the pinned sha and its
   version comment.
 
 ## Processing a Dependabot pull request

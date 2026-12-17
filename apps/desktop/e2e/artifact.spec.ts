@@ -1,7 +1,7 @@
 import { test, expect, type Locator } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, setViewport, shoot } from './sandbox.ts'
+import { api, attach, setViewport, shoot, withPrefs } from './sandbox.ts'
 
 // Publish through the real host/MCP path, so the viewer has the same card and reply target as a real artifact.
 test('artifact keyboard navigation preserves renaming, menus and the message box', async () => {
@@ -169,6 +169,8 @@ test("an artifact's bottom buttons stay above the message box", () =>
     const frame = layer.locator('iframe').contentFrame()
     const composer = layer.locator('.composer .composer-input')
     const dock = layer.locator('.composer-dock')
+    // The small window narrows the list, and the app keeps that width.
+    const restore = await withPrefs(page, { desktopSidebarWidth: 266 })
     const clickBoth = async () => {
       for (const id of ['#pinned', '#last']) {
         const button = frame.locator(id)
@@ -184,6 +186,7 @@ test("an artifact's bottom buttons stay above the message box", () =>
       return box.height
     }
     try {
+      await setViewport(cdp, 1180, 760)
       await expect(composer).toBeVisible()
       const oneLine = await clickBoth()
       await shoot(layer, test.info().outputPath('artifact-bottom.png'))
@@ -196,5 +199,6 @@ test("an artifact's bottom buttons stay above the message box", () =>
       await shoot(layer, test.info().outputPath('artifact-bottom-small-window.png'))
     } finally {
       await cdp.send('Emulation.clearDeviceMetricsOverride')
+      await restore()
     }
   }))

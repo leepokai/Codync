@@ -3,7 +3,7 @@ import { canRecall } from '@shared/recall'
 import type { Entry } from '@shared/models'
 import { toldLine } from '@shared/threads'
 import { isLive, threadEntries, type WorkTask } from '@shared/work'
-import { Button, IconButton, Reveal } from '../../components/Controls'
+import { Button, IconButton, Reveal, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
@@ -127,11 +127,15 @@ function MineStatus({ entry, thread, draftKey }: { entry: Entry; thread: ThreadR
       return (
         <HStack as="span" gap={2}>
           <Text size="caption2" tone="tertiary" className="work-thread-mine-status">{tr('Queued')}</Text>
-          {draftKey && canRecall(store.hostVersion?.version) ? (
-            <IconButton title="Edit" icon="pencil" size={24} disabled={busy} onClick={() => store.recallQueued(entry, { thread, draftKey })} />
-          ) : null}
-          <IconButton title="Send now" icon="arrow.turn.down.right" size={24} disabled={busy} onClick={() => store.steer(entry, thread)} />
-          <IconButton title="Remove" icon="trash" size={24} disabled={busy} onClick={() => store.unqueue(entry, thread)} />
+          {store.threadUnqueuePending(entry) ? <Spinner size={12} /> : (
+            <>
+              {draftKey && canRecall(store.hostVersion?.version) ? (
+                <IconButton title="Edit" icon="pencil" size={24} disabled={busy} onClick={() => store.recallQueued(entry, { thread, draftKey })} />
+              ) : null}
+              <IconButton title="Send now" icon="arrow.turn.down.right" size={24} disabled={busy} onClick={() => store.steer(entry, thread)} />
+              <IconButton title="Remove" icon="trash" size={24} disabled={busy} onClick={() => store.unqueue(entry, thread)} />
+            </>
+          )}
         </HStack>
       )
     case 'sending':

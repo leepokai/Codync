@@ -195,6 +195,7 @@ export class BotStore extends BotSync {
   private readonly pendingSends = new Map<string, PendingSend>()
   private readonly threadSendReceipts = new Map<string, ThreadSendReceipt>()
   private readonly threadSendRejections = new Map<string, ThreadSendRejection>()
+  private readonly threadUnqueues = new WeakMap<Readonly<EventStream>, Set<string>>()
   private readonly unstreamedSends = new Map<string, UnstreamedSend>()
   // A removal only proves the current stream; no confirmation is saved on disk.
   private readonly threadDraftProofs = new WeakMap<RecalledThreadEntry, ThreadDraftLink>()
@@ -1017,6 +1018,7 @@ export class BotStore extends BotSync {
   /** Has a queued message handled now (`steer`): the computer's update takes it out of the queue. One in a
    *  `thread` is named by its bot and task, never by its own id. */
   steer(entry: Entry, thread?: ThreadRef) {
+    if (thread && this.threadUnqueuePending(entry)) return
     this.answer(entry, 'steer', (c) => c.call('steer', { botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id }))
   }
 
@@ -1043,7 +1045,7 @@ export class BotStore extends BotSync {
   }
 
   private recallThreadQueued(entry: Entry, thread: ThreadRef, draftKey: string, via: 'button' | 'key') {
-    if (this.threadDraftBusy.has(draftKey) || this.answering.has(entry.id)) return false
+    if (this.threadDraftBusy.has(draftKey) || this.answering.has(entry.id) || this.threadUnqueuePending(entry)) return false
     const threadId = entry.botId
     const link = this.threadDraftLink(thread, threadId)
     const held = this.composerDrafts.threadRecalls(draftKey)
@@ -1188,18 +1190,45 @@ export class BotStore extends BotSync {
     return pasted
   }
 
-  /** Takes back a queued message (`unqueue`): gone at once, back if the computer refuses. */
+  /** Takes back a queued message. In a thread, only the computer's entry update removes it. */
   unqueue(entry: Entry, thread?: ThreadRef) {
+    if (thread) {
+      void this.unqueueFromThread(entry, thread)
+      return
+    }
     const show = (e: Entry) => {
-      if (thread) this.mergeThread(entry.botId, [e])
-      else this.upsert(e)
+      this.upsert(e)
       this.changed()
     }
     show({ ...entry, data: { ...entry.data, status: 'cancelled', removed: true } })
     this.performWithMirrorUndo(
-      (c) => c.call('unqueue', { botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id }),
+      (c) => c.call('unqueue', { botId: entry.botId, entryId: entry.id }),
       () => show(entry),
     )
+  }
+
+  threadUnqueuePending(entry: Entry): boolean {
+    const stream = this.currentEventStream
+    return !!stream && (this.threadUnqueues.get(stream)?.has(entry.id) ?? false)
+  }
+
+  private async unqueueFromThread(entry: Entry, thread: ThreadRef) {
+    const stream = this.currentEventStream
+    if (!stream || this.live !== stream.client) return this.setError(trNow('Try again'))
+    const pending = this.threadUnqueues.get(stream) ?? new Set<string>()
+    if (pending.has(entry.id) || this.answering.has(entry.id)) return
+    this.threadUnqueues.set(stream, pending)
+    pending.add(entry.id)
+    this.changed()
+    try {
+      // The actor reports any removal in an entry update.
+      await stream.client.call('unqueue', { botId: thread.botId, taskId: thread.taskId, entryId: entry.id })
+    } catch (error) {
+      if (this.currentEventStream === stream) this.setError(errorText(error))
+    } finally {
+      pending.delete(entry.id)
+      if (this.currentEventStream === stream) this.changed()
+    }
   }
 
   threadDraftStatus(key: string) { return this.threadDraftStatuses.get(key) }

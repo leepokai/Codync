@@ -1861,6 +1861,112 @@ test('reopening after an early guarded reply keeps the edit until live delivery'
   assert.equal(sends.length, 1)
 })
 
+async function storeWithDeferredUnqueue(t: TestContext) {
+  const thread = { botId: 'a', taskId: 'task' }
+  const threadId = 'thread'
+  const queued: Entry = {
+    ...restoredEntry('waiting', 131, reportText, reportNonce), botId: threadId,
+    data: { text: reportText, clientNonce: reportNonce, status: 'queued', attachments: [reportAttachment] },
+  }
+  const removals: DeferredCall<object>[] = []
+  const { store, connect, send } = storeWithStream(t, async (method, raw) => {
+    if (method === 'unqueue') {
+      return new Promise<object>((reply, reject) => removals.push({ body: raw as Record<string, unknown>, reply, reject }))
+    }
+    return hostHello
+  })
+  t.after(store.watchThread(threadId))
+  await connect(130, 1)
+  send(writableThread(threadId, 128))
+  const emit = (entry: Entry) => send({ type: 'threadEntry', rev: entry.rev, thread: threadId, entry })
+  emit(queued)
+  const entries = () => store.threadEntriesOf(threadId)
+  return { store, thread, queued, connect, removals, emit, entries }
+}
+
+test('a refused thread removal leaves the queued entry intact', async (t) => {
+  const { store, thread, queued, removals, entries } = await storeWithDeferredUnqueue(t)
+  store.unqueue(queued, thread)
+  await nextTurn()
+  assert.deepEqual(removals[0]?.body, { ...thread, entryId: queued.id })
+
+  const refusal = "that message isn't waiting any more"
+  removals[0]!.reject(new HostError(400, refusal))
+  await nextTurn()
+  assert.equal(store.lastError, refusal)
+  assert.deepEqual(entries(), [queued], 'refusal must leave the original revision and message visible')
+  assert.equal(store.threadUnqueuePending(queued), false)
+})
+
+test('a thread removal needs a Host entry update, not just an RPC acknowledgement', async (t) => {
+  const { store, thread, queued, removals, emit, entries } = await storeWithDeferredUnqueue(t)
+  store.unqueue(queued, thread)
+  await nextTurn()
+  assert.deepEqual(entries(), [queued], 'pending feedback does not change the transcript')
+  assert.equal(store.threadUnqueuePending(queued), true)
+  store.unqueue(queued, thread)
+  await nextTurn()
+  assert.equal(removals.length, 1, 'a pending removal cannot be submitted again')
+
+  removals[0]!.reply({})
+  await nextTurn()
+  assert.deepEqual(entries(), [queued], 'the actor may not remove the message after accepting the command')
+  assert.equal(store.threadUnqueuePending(queued), false, 'the row is actionable when the request is over')
+
+  const removed = { ...queued, rev: 132, data: { ...queued.data, status: 'cancelled', removed: true } }
+  emit(removed)
+  assert.deepEqual(entries(), [removed], 'only the Host removal marks the row removed')
+})
+
+test('a newer sent entry survives a late thread removal acknowledgement', async (t) => {
+  const { store, thread, queued, removals, emit, entries } = await storeWithDeferredUnqueue(t)
+  store.unqueue(queued, thread)
+  await nextTurn()
+  const sent = { ...queued, rev: 132, data: { ...queued.data, status: 'sent' } }
+  emit(sent)
+  removals[0]!.reply({})
+  await nextTurn()
+  assert.deepEqual(entries(), [sent])
+  assert.equal(store.threadUnqueuePending(sent), false)
+})
+
+test('a late thread removal refusal cannot revive a newer Host removal', async (t) => {
+  const { store, thread, queued, removals, emit, entries } = await storeWithDeferredUnqueue(t)
+  store.unqueue(queued, thread)
+  await nextTurn()
+  const removed = { ...queued, rev: 132, data: { ...queued.data, status: 'cancelled', removed: true } }
+  emit(removed)
+  removals[0]!.reject(new HostError(400, "that message isn't waiting any more"))
+  await nextTurn()
+  assert.deepEqual(entries(), [removed])
+  assert.equal(store.threadUnqueuePending(queued), false)
+})
+
+test('a late thread removal refusal cannot affect the replacement event stream', async (t) => {
+  const { store, thread, queued, connect, removals, emit, entries } = await storeWithDeferredUnqueue(t)
+  store.unqueue(queued, thread)
+  await nextTurn()
+
+  await connect(queued.rev, 0)
+  const waiting = { ...queued, rev: 132 }
+  emit(waiting)
+  assert.equal(store.threadUnqueuePending(waiting), false, 'the old request does not block the new stream')
+  store.unqueue(waiting, thread)
+  await nextTurn()
+  assert.equal(removals.length, 2)
+
+  removals[0]!.reject(new HostError(400, 'old stream refusal'))
+  await nextTurn()
+  assert.deepEqual(entries(), [waiting])
+  assert.equal(store.lastError, null)
+  assert.equal(store.threadUnqueuePending(waiting), true, 'the old request cannot clear the new one')
+
+  removals[1]!.reply({})
+  await nextTurn()
+  assert.deepEqual(entries(), [waiting])
+  assert.equal(store.threadUnqueuePending(waiting), false)
+})
+
 test('a live removal discards an edited message without restoring it for retry', async (t) => {
   const { previous: { store }, reopen, emit, thread, threadId, draftKey, draft, files, sends } = await recalledEdit(t)
   assert.equal(await store.submitThreadDraft(thread, threadId, draftKey, draft, files), true)

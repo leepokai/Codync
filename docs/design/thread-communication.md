@@ -9,7 +9,7 @@ Design decision (2026-12): how threads of one bot avoid breaking each other's wo
 | When | Who acts | How |
 |---|---|---|
 | The chat knows two tasks will change the same code | the chat | queues the later one with `after`; if they must run side by side, says in each brief what the other one is doing (prompt only) |
-| Two working threads' changes would conflict now | the host, in the watchdog's look | merges the two checkouts in memory (`git merge-tree`), every working thread of the bot whoever started it, one in the project's own folder too; tells the later thread once per file at one access level, the higher one at two, no reply wanted |
+| Two working threads' changes would conflict now | the host, in the watchdog's look | merges the two checkouts in memory (`git merge-tree`), every working thread of the bot whoever started it, one in the project's own folder too; tells the later thread once per file (without leaking unseen titles to an app thread), no reply wanted |
 | The told thread's change goes the opposite way to the other's (not only the same lines) | the told thread | `tell_thread` once: what it does and why. The other may answer once (agree, or its own way and why) or not at all; that answer gets none, and whatever is left the one that merges second resolves (prompt only; one round at most) |
 | A thread changed something others must follow (a function signature, a data format, a name, a repo-wide convention) | that thread | `tell_thread` to each working thread it concerns, once: what changed, from what to what, what they must do |
 | Anything else (progress, which files I touch, "FYI") | nobody | not said |
@@ -71,13 +71,10 @@ Not built, on purpose: file locks, periodic syncs, broadcasting progress, a mode
 - Counting shared files alone would warn too often (Leßenich). Requiring a real text conflict in a file both threads
   changed themselves makes each notice rarer and more exact.
 - Locks are the thing already seen failing (Cursor), so none.
-- Who may talk follows who started the thread (decided 2026-12): every working thread of one bot, the bot's, the
-  user's or an app's, but a thread reaches only threads at its own access level or below, enforced by the host (the
-  level an app's MCP call sees it at: the app's for its threads, else Allow, since only an app's thread runs under a
-  per-turn ceiling; `external::level_of`, [permissions](../architecture/permissions.md)). A
-  thread an app started at Ask telling a thread at Allow what to do would let the app act at Allow without an approval
-  (a confused deputy). So the conflict notice goes to the higher of two levels (the notice names the other thread and
-  its files, which the lower shouldn't learn), it may tell down once, and the lower decides on its own.
+- Who may talk follows the unified `min` rule ([trust domains](../plans/trust-domains.md), decided 2026-12-17): every
+  working thread of one bot takes part, and each message carries its sender's level so the recipient's turn runs at
+  `min(sender level, recipient mode)` and restores afterward. The conflict notice always goes to the later-started
+  thread, omitting the other thread's title when an outside app's thread may not see it (`peer::sees_title`).
 - Talk costs steps (CooperBench's up to 20%) without clearly raising success, so a conflict gets one round at most:
   the later thread speaks only when the two go opposite ways, the earlier answers once if at all, and the merge
   settles the rest. Prompt words, not a host block: every brake is off by default.

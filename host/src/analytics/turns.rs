@@ -114,9 +114,13 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
         TurnSource::Watchdog => "watchdog",
     };
     let mut p = json!({"agent": bot.backend, "outcome": outcome, "stop_reason": stop_reason, "source": source, "seconds": ms.max(0) / 1000, "context_bytes": context_bytes, "reminders": reminders});
-    let access = hub.ceilings.access(&bot.id);
+    let held = hub.ceilings.held(&bot.id);
+    let access = held.access();
     if access.is_ceiling() {
         p["ceiling"] = access.word().into();
+        if held.is_from_message() {
+            p["ceilingFrom"] = "message".into();
+        }
     }
     // A thread's turn: where the task it works came from, so the work a bot gave away is told from its chat.
     if bot.in_box() {
@@ -545,6 +549,8 @@ pub enum Steer {
     MovedUp,
     /// The agent refused it or didn't answer: it waits for its turn.
     Failed,
+    /// Its level is stricter than the running turn's ceiling: it waits for a turn of its own.
+    Held,
 }
 
 /// `message_steered`: the agent and what became of the message.

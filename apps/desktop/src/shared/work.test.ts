@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
 import { contextLine, contextPercent, normalizeGroupChats, planLine, groupChatLine, wireMaxThreads, withLastChoice } from './work.ts'
-import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, cardAsk, readOnlyReason, rosterLine, showsThreads, summaryLine, cardsLast, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
+import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRename, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, cardAsk, readOnlyReason, rosterLine, showsThreads, summaryLine, cardsLast, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
 
 const same = (text: string) => text
 const task = (id: string, status: WorkStatus = 'working', change: Partial<WorkTask> = {}): WorkTask => ({
@@ -447,6 +447,14 @@ test('the host says which threads take a message, and a read-only one says whose
   assert.equal(readOnlyReason(run, true), null, "a run that takes messages and has no thread yet says nothing")
   assert.equal(readOnlyReason(task('a', 'done', { source: { kind: 'request', id: null } }), true), "Read only: another bot's request")
   assert.equal(readOnlyReason(task('a', 'done'), false), null, "the bot's own task that takes none has nothing to explain")
+})
+
+test("a thread is renamed, a routine's run only where the host's runs take messages, another bot's request never", () => {
+  const run = task('a', 'done', { source: { kind: 'routine', id: 'r1' } })
+  assert.equal(canRename(task('a', 'done'), false), true)
+  assert.equal(canRename(run, true), true)
+  assert.equal(canRename(run, false), false, 'a host from before 2.63.0 refuses it as read_only')
+  assert.equal(canRename(task('a', 'done', { source: { kind: 'request', id: null } }), true), false)
 })
 
 test('a task says where its thread works: its branch in a worktree, else its folder with home as ~', () => {

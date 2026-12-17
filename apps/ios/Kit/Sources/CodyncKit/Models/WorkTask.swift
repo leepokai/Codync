@@ -515,8 +515,15 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         return (text, first.startedAt)
     }
 
-    /// The user may rename it: any thread, a routine's run too; not another bot's request, whose owner named it.
-    public var canRename: Bool { source?.kind != .request }
+    /// The user may rename it: any thread; not another bot's request, whose owner named it. A routine's run only where
+    /// the host's runs take messages (`hello.routineRunsTalk`): an older host refuses it as `read_only`.
+    public func canRename(routineRunsTalk: Bool) -> Bool {
+        switch source?.kind {
+        case .request: false
+        case .routine: routineRunsTalk
+        default: true
+        }
+    }
 
     /// It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card.
     public var asksInChat: Bool { status == .needsYou && wait?.kind != .limitReset }

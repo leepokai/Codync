@@ -699,14 +699,16 @@ class WorkTest {
             listOf(75.0, 75.5, 99.9, 100.0).map(PlanRing.Level::of))
     }
 
-    @Test fun `a thread's header offers Try again after a failure, and only routines and requests keep their names`() {
+    @Test fun `a thread's header offers Try again after a failure, and requests keep their names, a routine's run on an older host too`() {
         val failed = task("a", WorkStatus.Failed)
         assertEquals(WorkAction.Retry, quickAction(failed, listOf(failed), null))
         val working = task("b", WorkStatus.Working)
         assertNull("Stop is the composer's", quickAction(working, listOf(working), null))
-        assertTrue(failed.canRename)
-        assertTrue("a routine's run, as any thread", failed.copy(source = WorkSource(SourceKind.Routine, "r")).canRename)
-        assertFalse(failed.copy(source = WorkSource(SourceKind.Request)).canRename)
+        assertTrue(failed.canRename(routineRunsTalk = false))
+        val run = failed.copy(source = WorkSource(SourceKind.Routine, "r"))
+        assertTrue("a routine's run, as any thread", run.canRename(routineRunsTalk = true))
+        assertFalse("a host from before 2.63.0 refuses it as read_only", run.canRename(routineRunsTalk = false))
+        assertFalse(failed.copy(source = WorkSource(SourceKind.Request)).canRename(routineRunsTalk = true))
     }
 
     @Test fun `a box held for usage says so`() {

@@ -994,8 +994,11 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     #expect(WorkSections([failed]).quickAction(for: failed, maxThreads: nil) == .retry)
     let working = task("b", .working)
     #expect(WorkSections([working]).quickAction(for: working, maxThreads: nil) == nil, "Stop is the composer's")
-    #expect(failed.canRename)
-    #expect(task("c", .failed, source: WorkTask.Source(.routine, id: "r")).canRename, "a routine's run, as any thread")
+    #expect(failed.canRename(routineRunsTalk: false))
+    let run = task("c", .failed, source: WorkTask.Source(.routine, id: "r"))
+    #expect(run.canRename(routineRunsTalk: true), "a routine's run, as any thread")
+    #expect(!run.canRename(routineRunsTalk: false), "a host from before 2.63.0 refuses it as read_only")
+    #expect(!task("d", .failed, source: WorkTask.Source(.request)).canRename(routineRunsTalk: true))
 }
 
 @Test func aBoxHeldForUsageSaysSo() {

@@ -236,6 +236,7 @@ struct ThreadChatView: View {
         return ThreadMenu(
             task: task, bot: bot, home: model.hello?.home ?? "", enabled: !model.isOffline,
             details: showsDetails ? { details = DetailsRequest() } : nil,
+            routineRunsTalk: model.routineRunsTalk,
             rename: model.renamesThreads ? { renaming = ThreadRename(store: model, botId: botId, task: task) } : nil,
             openPull: { openURL.open($0.url, as: .pullRequest) },
             act: { act($0, on: task) },

@@ -2,6 +2,14 @@ import CryptoKit
 import Foundation
 import os
 
+public struct SavedThreadEditProof: Codable, Equatable, Sendable {
+    public let source: ThreadDraftRecall
+    public var repaired: [String: String]?
+    public var removed: [String: String] = [:]
+
+    public init(source: ThreadDraftRecall) { self.source = source }
+}
+
 private let log = Logger(subsystem: "com.pokai.Codync", category: "Account")
 
 /// Values shared between the app, its widgets and its notification extension through the App Group,
@@ -50,7 +58,7 @@ public enum SharedStore {
         }
 
         fileprivate static let names = ["computers", "bots", "usage", "lastComputerId", "composerDrafts", "composerDraftFiles",
-                                        "composerDraftRecalls", "threadEditRetries", "computerOrder", "shortcutLeadComputer",
+                                        "composerDraftRecalls", "threadEditRetries", "threadEditProofs", "computerOrder", "shortcutLeadComputer",
                                         "shareRecipients"]
         /// One key per computer (`pushedWaiting.<id>`), so the app and the notification extension never write over
         /// each other's: each sets or removes only its own.
@@ -117,6 +125,11 @@ public enum SharedStore {
             nonmutating set { write(newValue, "threadEditRetries") }
         }
 
+        public var threadEditProofs: [ComputerID: [String: SavedThreadEditProof]] {
+            get { read([ComputerID: [String: SavedThreadEditProof]].self, "threadEditProofs") ?? [:] }
+            nonmutating set { write(newValue, "threadEditProofs") }
+        }
+
         /// Where the copies of a computer's draft files are: in the caches, which iOS may empty when space runs short
         /// (the draft then comes back without them).
         public func draftFilesFolder(_ computer: ComputerID) -> URL {
@@ -132,6 +145,7 @@ public enum SharedStore {
             composerDraftFiles[computer] = nil
             composerDraftRecalls[computer] = nil
             threadEditRetries[computer] = nil
+            threadEditProofs[computer] = nil
             try? FileManager.default.removeItem(at: draftFilesFolder(computer))
         }
 

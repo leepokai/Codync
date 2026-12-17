@@ -43,6 +43,10 @@ def modified(name, **extra):
 # Who is outside: anyone but the repository's owner, whatever the case of the login.
 assert not guard.outside("leepokai", REPO) and not guard.outside("LeePokai", REPO)
 assert guard.outside("someone", REPO) and guard.outside("dependabot[bot]", REPO)
+# Dependabot is GitHub's app only with both its login and the Bot type: a user can't take either.
+assert guard.dependabot("dependabot[bot]", "Bot") and guard.dependabot("Dependabot[bot]", "Bot")
+assert not guard.dependabot("dependabot[bot]", "User") and not guard.dependabot("dependabot", "Bot")
+assert not guard.dependabot("renovate[bot]", "Bot")
 
 # Ordinary source, tests and docs pass.
 assert check([modified("host/src/chat/a.rs"), modified("apps/desktop/src/renderer/App.tsx"),
@@ -143,5 +147,23 @@ assert code == 2 and "::error::Can't check this pull request's files: GitHub lis
 guard.fetch = lambda *a: ([modified("host/src/a.rs")], None)
 code, out = run_main()
 assert code == 0 and "::error::" not in out, out
+
+# Dependabot's PR: its lockfiles, manifests and workflow bumps pass, and so do our fixes pushed onto its branch; a file
+# that steers agents or reviewers still fails, renamed into place or not.
+os.environ.update(PR_AUTHOR="dependabot[bot]", PR_AUTHOR_TYPE="Bot")
+guard.fetch = lambda *a: ([modified("apps/desktop/package-lock.json"), modified("apps/desktop/package.json"),
+                           modified("host/Cargo.lock"), modified(".github/workflows/host.yml"),
+                           modified("apps/android/gradle/libs.versions.toml"), modified("tools/x.mjs")], None)
+code, out = run_main()
+assert code == 0 and "::error::" not in out, out
+for steer in [modified("AGENTS.md"), modified(".claude/workflows/x.js"),
+              {"filename": "docs/x.md", "status": "renamed", "previous_filename": "REVIEW.md"}]:
+    guard.fetch = lambda *a, f=steer: ([modified("host/Cargo.lock"), f], None)
+    code, out = run_main()
+    assert code == 1 and "::error::" in out, (steer, out)
+# The same login with a user's type is anyone else's PR.
+os.environ["PR_AUTHOR_TYPE"] = "User"
+guard.fetch = lambda *a: ([modified("apps/desktop/package-lock.json")], None)
+assert run_main()[0] == 1
 
 print("ok")

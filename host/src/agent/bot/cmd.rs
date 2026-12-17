@@ -119,6 +119,11 @@ pub enum Cmd {
         chat: String,
     },
     Stop,
+    /// The thread's turn hung instead of reporting, its transcript last changed at `step` (`work::watch`): the turn
+    /// stops unless something came since. What waits behind it stays.
+    StopHung {
+        step: i64,
+    },
     /// A thread's task ended or was set aside (`work::task_over`): its open choice card in its bot's chat goes
     /// unanswered.
     TaskOver,

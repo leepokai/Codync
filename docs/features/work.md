@@ -601,7 +601,8 @@ answer**, **Waiting for another thread**, **Waiting for another bot**, **Waiting
   on someone (a turn, a card, a resend, a question: `phase::busy`; `SETTLE_DEADLINE_MS`,
   checked by the [watchdog](#watchdog) for every working task) fails it the same way. A turn that should give the report
   and hangs instead (no entry created or changed for 60 minutes, whatever tool call shows as running) is stopped by the
-  host and fails its task the same way (`work::stop_hung`, `thread_settled` `hung`). Only a running turn is timed
+  host and fails its task the same way (`Cmd::StopHung`, `thread_settled` `hung`), unless something came since it was looked
+  at; what the user wrote meanwhile stays. Only a running turn is timed
   (`phase::reporting`), from look to look (`Memory::hung`): a usage limit, the network, a card, an open question, a user's
   message that waits for its turn, the computer's sleep and a host restart all start the hour over. A host restart that adopts the
   thread idle asks again with a fresh deadline (`work::ask_again`); the hourly sweep leaves settling tasks to that
@@ -1501,7 +1502,7 @@ Only a thread in the `turn` [phase](#phases-and-whose-move-it-is) is looked at s
 background (a build, CI, a workflow, however long) or that waits on someone (a card, a sign-in, its bot's answer, a
 resend) is never flagged, nor is one between turns. The same look holds every working task (any source) whose report
 the host asked for to its 15-minute deadline (`hold_to_phase`, `work::overdue`), stops a report turn that hangs
-(`work::stop_hung`) and reports one in no phase found twice
+(`Cmd::StopHung`) and reports one in no phase found twice
 in a row (`thread_phase_invalid`, `found_by: watchdog`).
 
 This is what makes a follow-up on a task needless: the bot hears of a stuck one without asking. A tool call that

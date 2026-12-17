@@ -237,7 +237,7 @@ fn look(hub: &Arc<Hub>, awake: i64) {
 }
 
 /// Holds `task` of `bot` to its thread's `phase`: a report asked for and overdue fails the task (`work::overdue`), and
-/// a turn that hangs instead of giving it is stopped, whatever tool call it shows as running (`work::stop_hung`); no
+/// a turn that hangs instead of giving it is stopped, whatever tool call it shows as running (`Cmd::StopHung`); no
 /// phase at all, found twice in a row (a message between turns is one), is reported once as a bug. Whether to look at
 /// the thread further.
 fn hold_to_phase(
@@ -261,10 +261,13 @@ fn hold_to_phase(
                 return false;
             }
             let step = phase::reporting(hub, thread).then(|| last_step(hub, thread)).flatten();
-            if memory.hung(thread, step, awake, now, report_limit()) {
+            let hung = memory.hung(thread, step, awake, now, report_limit());
+            if let Some(step) = step.filter(|_| hung) {
                 memory.reporting.remove(thread);
                 drop(memory);
-                super::stop_hung(hub, bot, thread);
+                if let Err(error) = hub.send_cmd(thread, Cmd::StopHung { step }) {
+                    host_error!(hub, "couldn't stop a hung thread", thread, error = format!("{error:#}"));
+                }
                 return false;
             }
             true
@@ -295,14 +298,11 @@ fn report_limit() -> i64 {
 }
 
 /// When `thread`'s transcript last changed. None: it couldn't be read, and nothing is known to hang.
-fn last_step(hub: &Hub, thread: &str) -> Option<i64> {
+pub(super) fn last_step(hub: &Hub, thread: &str) -> Option<i64> {
     hub.store
-        .history(thread, i64::MAX, RECENT)
+        .last_change(thread)
         .inspect_err(|error| tracing::warn!(thread, error = format!("{error:#}"), "couldn't read a thread's steps"))
         .ok()?
-        .iter()
-        .map(|entry| entry.updated_at)
-        .max()
 }
 
 /// What looks wrong with `thread` now, in `phase`, if anything: only a running turn is looked at, the one writing its

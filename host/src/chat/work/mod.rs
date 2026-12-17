@@ -659,16 +659,16 @@ fn overdue(hub: &Arc<Hub>, bot: &str, thread: &str) {
     }
 }
 
-/// The turn thread `thread` of `bot` was asked for its report with shows no progress: the host stops it, and its end
-/// fails the task (`NoReport`, [`finished`]), with what it said along the way. An agent that ignores the stop is
-/// stopped with it, as after the user's Stop.
-fn stop_hung(hub: &Hub, bot: &str, thread: &str) {
-    tracing::warn!(bot, thread, "a thread's turn hung instead of reporting: stopping it");
-    hub.work.hung.locked().insert(thread.to_owned());
-    if let Err(error) = hub.send_cmd(thread, Cmd::Stop) {
-        hub.work.hung.locked().remove(thread);
-        host_error!(hub, "couldn't stop a hung thread", thread, error = format!("{error:#}"));
+/// Whether `thread`'s turn still hangs where the watch found it, its transcript last changed at `step`: then its end
+/// fails the task (`NoReport`, [`finished`]), with what it said along the way. Asked by its actor as it stops the turn
+/// (`Cmd::StopHung`), so a step or a message that came meanwhile keeps it going.
+pub(crate) fn hung_at(hub: &Hub, thread: &str, step: i64) -> bool {
+    let hung = watch::last_step(hub, thread) == Some(step);
+    if hung {
+        tracing::warn!(thread, "a thread's turn hung instead of reporting: stopping it");
+        hub.work.hung.locked().insert(thread.to_owned());
     }
+    hung
 }
 
 /// Whether thread `cfg` still works on a task of its bot's.

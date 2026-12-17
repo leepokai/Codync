@@ -149,7 +149,7 @@ A thread and its bot's chat:
   started (`ask_chat::may_ask`; a routine's run, a plan thread and a thread without a bot are refused,
   `not_handed_out`). The question carries the stricter of what the app's rule lets it do with that bot now and what
   its turn is held to (`ask_chat::level`), and the chat's turn runs at `min` of that and its own mode. An app's rule at
-  Read or Deny refuses it (`denied`), and so does a bot whose agent can't be held to it (`cant_hold`).
+  Read or Deny, or an app no longer let in there, refuses it (`denied`), and so does a bot whose agent can't be held to it (`cant_hold`).
 - **The chat's answer** (`answer_thread`) goes to any thread's open question, at the level of the chat's turn. An
   app gets what the chat says in its answer, which may come from the user's private chat with that bot. The chat can
   tell a thread the user or an app started nothing else (`users`).
@@ -169,7 +169,8 @@ Bots and other bots (`message_bot`, [bot collaboration](../features/bot-collabor
   holds the recipient's turn to the same level. The answer goes back to that thread alone (`work::thread_reply`), whose
   turn on it is held to the level it came with: the recipient's turn's, or the network rule's for another computer's.
 - From an outside app's thread: it asks as the app, never as the bot it runs on. The app's rule for **the bot asked**
-  decides (`work::level::on_other_bot`), narrowed by the call's `accessLimit`; a bot the app wasn't given, Read and Deny
+  decides (`work::level::on_other_bot`), narrowed by what the app held its own call to (`accessLimit`, a lower
+  `approval`: `StartedBy::limit`), which stays whatever the rules become; a bot the app wasn't given, Read and Deny
   are refused. The conversation is the app's own with that bot, held to that level, and the answer comes back to the
   thread instead of the app's inbox. It reaches only bots on this computer, and their chats, never another bot's thread.
 - From an outside app, session or cloud assistant: it needs Ask or more on that bot, and the recipient's turn runs

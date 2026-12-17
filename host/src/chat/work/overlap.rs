@@ -539,11 +539,8 @@ mod tests {
                 task["startedBy"] = json!({"client": "y", "label": "Cursor", "level": "ask", "from": "app:y"});
             }
         });
-        let clients = json!([{
-            "id": "y", "label": "Cursor", "scopes": ["threads", "allThreads"], "bots": ["*"],
-            "plainThreads": true, "createdAt": 0, "expiresAt": i64::MAX, "tokenHash": "h",
-        }]);
-        hub.store.kv_set("mcp.clients", &clients.to_string()).expect("saved");
+        use crate::chat::team::control::{access::Scope, clients};
+        clients::let_in(&hub.store, &["y"], &[Scope::Threads, Scope::AllThreads]);
         clash(&root, &root.join("a"));
         look(&hub, &owner, &tasks::load(&hub.store, "b1"));
         let told = notices(&hub, "thread-b");

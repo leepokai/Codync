@@ -196,6 +196,17 @@ fn working(store: &Store, id: &str) -> Option<Client> {
     load(store).into_iter().find(|c| c.id == id && c.revoked_at.is_none() && c.expires_at > now)
 }
 
+/// Lets in the apps `ids`, each on every bot, for a test of what their threads may do.
+#[cfg(test)]
+pub fn let_in(store: &Store, ids: &[&str], scopes: &[Scope]) {
+    let client = |id: &&str| {
+        json!({"id": id, "label": format!("App {id}"), "scopes": scopes, "bots": ["*"], "plainThreads": true,
+            "createdAt": 0, "expiresAt": i64::MAX, "tokenHash": "h"})
+    };
+    let all: Vec<Value> = ids.iter().map(client).collect();
+    store.kv_set(KV, &json!(all).to_string()).expect("saved");
+}
+
 /// `mcpClients`: every app, without its token, with its level and what it did lately.
 pub fn list(store: &Store) -> Value {
     let audit = audit(store);

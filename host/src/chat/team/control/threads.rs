@@ -81,12 +81,15 @@ pub(super) fn may_act(hub: &Hub, me: &Caller, cfg: &BotConfig, target: &Target) 
 /// between the two apps leaves of it.
 fn level_on(hub: &Hub, me: &Caller, cfg: &BotConfig, target: &Target) -> Level {
     let level = me.ceiling_in(Some(cfg));
-    level.min(work::level::between(hub, Some(&by(me, level)), target.started_by.as_ref()))
+    level.min(work::level::between(hub, Some(&by(me, Some(cfg), level)), target.started_by.as_ref()))
 }
 
-pub(super) fn by(me: &Caller, level: Level) -> StartedBy {
+/// The caller as what it starts or writes on `cfg` (none: where no bot's row applies) at `level` keeps it.
+pub(super) fn by(me: &Caller, cfg: Option<&BotConfig>, level: Level) -> StartedBy {
     let from = me.principal.sender.word();
-    StartedBy { client: me.principal.id.clone(), label: me.principal.label.clone(), level, from }
+    let rule = cfg.map_or_else(|| me.principal.level_anywhere(), |c| me.principal.level_in(c));
+    let limit = (level < rule).then_some(level);
+    StartedBy { client: me.principal.id.clone(), label: me.principal.label.clone(), level, from, limit }
 }
 
 /// How long `thread_wait` waits for `p` at most.
@@ -120,7 +123,7 @@ pub async fn send(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value
     if !ceiling.sends() {
         work::level::record_cross_domain(
             hub,
-            Some(&by(me, ceiling)),
+            Some(&by(me, Some(&cfg), ceiling)),
             target.started_by.as_ref(),
             "thread_send",
             ceiling,
@@ -144,7 +147,7 @@ pub async fn send(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value
     }
     let nonce = key.map(|k| calls::request_key(me.principal, "thread_send", k)).unwrap_or_default();
     let key = key.map(str::to_owned);
-    let (hub2, p, started) = (hub.clone(), me.principal.clone(), by(me, ceiling));
+    let (hub2, p, started) = (hub.clone(), me.principal.clone(), by(me, Some(&cfg), ceiling));
     let bot = cfg.id.clone();
     let (mut out, replayed) = tokio::task::spawn_blocking(move || -> Result<(Value, bool)> {
         let _g = calls::gate();
@@ -337,7 +340,7 @@ pub async fn pending(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Va
             }
             let option = text(args, "option")?;
             // Its choice is marked as its own, as its messages are: never taken for the user's words.
-            crate::chat::decision::respond(hub, &found.id, option, Some(by(me, target.level))).await
+            crate::chat::decision::respond(hub, &found.id, option, Some(by(me, Some(&cfg), target.level))).await
         }
         _ => Err(invalid("action: list, read or answer")),
     }

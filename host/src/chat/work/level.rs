@@ -17,6 +17,9 @@ use serde_json::{Value, json};
 /// The field of a message's `data` that holds its level.
 pub const FIELD: &str = "level";
 
+/// The field of an app's message (`data.mcp`) that says what the app itself held the call to (`StartedBy::limit`).
+pub const LIMIT: &str = "limit";
+
 /// Marks a message whose sender's turn was already carrying another party's ceiling: the recipient always carries it
 /// on too, even inside the same app.
 pub const CARRIED: &str = "carried";
@@ -59,13 +62,15 @@ pub fn is_cross_domain_mcp(by: Option<&StartedBy>, data: &Value) -> bool {
 }
 
 /// What holds a turn of the thread `by` started (none: this computer's) that handles the messages `entries`: the
-/// app's own words in its thread hold it as the thread's level does; everyone else's are carried on.
+/// app's own words in its thread hold it as the thread's level does; everyone else's are carried on, and so is what the
+/// app itself held its words to.
 pub fn hold<'a>(by: Option<&StartedBy>, entries: impl IntoIterator<Item = &'a Value>) -> Hold {
     let own = by.and_then(StartedBy::sender);
     entries.into_iter().fold(Hold::FREE, |hold, data| {
         let level = of(data);
         if own.is_some() && sender(data) == own {
-            Hold::thread(access::stricter(hold.own, level), hold.carried)
+            let limit = data["mcp"][LIMIT].as_str().and_then(Level::parse).map_or(Access::Allow, Level::ceiling);
+            Hold::thread(access::stricter(hold.own, level), access::stricter(hold.carried, limit))
         } else {
             Hold::thread(hold.own, access::stricter(hold.carried, level))
         }
@@ -79,18 +84,23 @@ pub fn for_thread(own_ceiling: Access, entries_hold: Hold) -> Hold {
 
 /// The level `by` (none: this computer, Allow) holds on `owner` right now: `by.level` narrowed by any live access
 /// rule matching `by` on `owner`, so lowering or revoking a rule takes effect immediately while an `accessLimit`
-/// kept in `by.level` still holds.
+/// kept in `by.level` still holds. An app that was disconnected, expired or isn't let at `owner` any more: Deny.
 pub fn domain_on_owner(hub: &Hub, owner: &BotConfig, by: Option<&StartedBy>) -> Level {
     let Some(by) = by else { return Level::Allow };
     let Some(who) = by.sender() else { return by.level };
+    if let Sender::App(id) = &who
+        && !clients::reaches(&hub.store, id, &owner.id)
+    {
+        return Level::Deny;
+    }
     let rows = access::rows_for(hub, &who);
     let handle = hub.network.handle_of(&owner.id);
     access::on_bot_in(&rows, &who, owner, handle.as_deref()).min(by.level)
 }
 
 /// The level `by`'s rules give it on `target`, another bot than the `owner` of its thread `thread`, as the app's own
-/// `message_bot` is held: not its rule for `owner`, unless the thread, or its running turn, was held below that rule
-/// (`accessLimit`), which then holds here too. An app that was disconnected, or isn't let at `target`, reaches nothing.
+/// `message_bot` is held: not its rule for `owner`, unless the thread, or its running turn, is held below that rule,
+/// which then holds here too, as what the app itself held the thread to always does (`StartedBy::limit`). An app that was disconnected, or isn't let at `target`, reaches nothing.
 pub fn on_other_bot(hub: &Hub, owner: &BotConfig, target: &BotConfig, by: &StartedBy, thread: &str) -> Level {
     let Some(who) = by.sender() else { return Level::Deny };
     if let Sender::App(id) = &who
@@ -101,7 +111,8 @@ pub fn on_other_bot(hub: &Hub, owner: &BotConfig, target: &BotConfig, by: &Start
     let rows = access::rows_for(hub, &who);
     let rule = |bot: &BotConfig| access::on_bot_in(&rows, &who, bot, hub.network.handle_of(&bot.id).as_deref());
     let limit = by.level.min(Level::of(hub.ceilings.held(thread).said));
-    if limit < rule(owner) { rule(target).min(limit) } else { rule(target) }
+    let level = if limit < rule(owner) { rule(target).min(limit) } else { rule(target) };
+    level.min(by.limit.unwrap_or(Level::Allow))
 }
 
 /// How far the user lets messages from `from`'s app go in a thread of `to`'s app, when a row says so
@@ -166,7 +177,40 @@ mod tests {
     use serde_json::json;
 
     fn app(id: &str) -> StartedBy {
-        StartedBy { client: id.into(), label: format!("App {id}"), level: Level::Ask, from: format!("app:{id}") }
+        StartedBy {
+            client: id.into(),
+            label: format!("App {id}"),
+            level: Level::Ask,
+            from: format!("app:{id}"),
+            limit: None,
+        }
+    }
+
+    /// What the app held its own call to stays with the thread and goes on with its words, whatever its rule for the
+    /// thread's bot becomes.
+    #[test]
+    fn what_an_app_held_its_call_to_outlives_its_rule() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let bot = |id: &str| crate::chat::calls::context::tests::bot(id, id, "/tmp");
+        clients::let_in(&hub.store, &["x"], &[]);
+        let rule = |owner: &str| {
+            let rows =
+                json!([{"from": "app:x", "to": "a", "access": owner}, {"from": "app:x", "to": "*", "access": "allow"}]);
+            hub.store.kv_set(access::KV, &rows.to_string()).expect("saved");
+        };
+        let limited = StartedBy { limit: Some(Level::Ask), ..app("x") };
+        for owner in ["allow", "ask"] {
+            rule(owner);
+            assert_eq!(on_other_bot(&hub, &bot("a"), &bot("b"), &limited, "t"), Level::Ask, "{owner}");
+        }
+        assert_eq!(
+            on_other_bot(&hub, &bot("a"), &bot("b"), &app("x"), "t"),
+            Level::Allow,
+            "only its rule for a is Ask"
+        );
+        let mut data = json!({"text": "hi"});
+        limited.mark(&mut data, "hi");
+        assert_eq!(hold(Some(&app("x")), [&data]).carried, Access::Ask);
     }
 
     #[test]
@@ -217,8 +261,20 @@ mod tests {
     fn domains_tell_apps_sessions_and_this_computer_apart() {
         let x = app("x");
         let y = app("y");
-        let s1 = StartedBy { client: "local".into(), label: "s1".into(), level: Level::Auto, from: "session:a".into() };
-        let s2 = StartedBy { client: "local".into(), label: "s2".into(), level: Level::Auto, from: "session:b".into() };
+        let s1 = StartedBy {
+            client: "local".into(),
+            label: "s1".into(),
+            level: Level::Auto,
+            from: "session:a".into(),
+            limit: None,
+        };
+        let s2 = StartedBy {
+            client: "local".into(),
+            label: "s2".into(),
+            level: Level::Auto,
+            from: "session:b".into(),
+            limit: None,
+        };
         assert!(same_domain(None, None));
         assert!(same_domain(Some(&x), Some(&x)));
         assert!(!same_domain(Some(&x), Some(&y)));

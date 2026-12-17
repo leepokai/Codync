@@ -1,9 +1,19 @@
 # Sandbox for outside sources
 
 **Status: planned** (2026-12-15), not built. Part 3 of [codync-sandbox](codync-sandbox.md#3-bot-sandbox-switch-next),
-and the boundary [trust domains](trust-domains.md) stand on. The owner's direction: a thread an outside app opens
-almost certainly runs in the sandbox, on by default; the user can turn that off, with the security risk stated
-plainly; the MCP API may say whether a call runs sandboxed and how far its rights go.
+and the boundary [trust domains](trust-domains.md) stand on. The owner's first direction (2026-12-15): a thread an
+outside app opens almost certainly runs in the sandbox, on by default; the user can turn that off, with the security
+risk stated plainly; the MCP API may say whether a call runs sandboxed and how far its rights go.
+
+**Changed 2026-12-17 (the maintainer): the Codync sandbox is off by default for every bot and every thread, outside
+apps' and other outside sources' threads included** ("統一我的 sandbox 不論是不是外部 app 都預設是關"). This reverses
+"on by default for outside sources" above and in the [principle](#principle-the-source-decides-not-the-level). The
+setting is one field per bot, Off / Codync sandbox / the agent's own sandbox
+([D8](codync-sandbox.md#open-decisions)). The rest of this page describes how an outside source's turn runs where the
+user turned the Codync sandbox on. Still open: whether shipped #1036's host-policy sandbox for app threads stays
+([D9](codync-sandbox.md#open-decisions)), how this page's Sandboxed / Not isolated / Off choices fit the one field,
+and the proposed rule that an outside source may ask nothing (Allow) only on a bot with some sandbox on
+([codync-sandbox](codync-sandbox.md#open-decisions)).
 
 Sources of truth (read them first): [codync-sandbox](codync-sandbox.md) (the crate, plan threads, Windows),
 [permissions](../architecture/permissions.md) (levels, ceilings, outside sources), [MCP access](../features/mcp-access.md),
@@ -11,7 +21,9 @@ Sources of truth (read them first): [codync-sandbox](codync-sandbox.md) (the cra
 
 ## Principle: the source decides, not the level
 
-Whether a turn runs in the sandbox depends on where its text comes from, not on its level:
+Changed 2026-12-17: the sandbox is off by default ([above](#sandbox-for-outside-sources)), so this principle holds
+only on a bot where the user turned the Codync sandbox on. There, whether a turn runs in the sandbox depends on where
+its text comes from, not on its level:
 
 - Text from outside this computer (an app, a session, a cloud assistant, another computer) runs in an agent process
   inside the sandbox, at every level, Allow included.
@@ -51,12 +63,12 @@ and the same mechanism per OS. Where it differs:
 
 | Setting | Default | Example |
 |---|---|---|
-| **Outside sources** (one choice of three): **Sandboxed**, **Not isolated**, **Off** | Sandboxed, where this computer supports it | Off: app X can no longer make this bot act, only list and read. Not isolated: app X's threads run as today, outside the sandbox |
+| **Outside sources** (one choice of three): **Sandboxed**, **Not isolated**, **Off** | Off (decided 2026-12-17; was Sandboxed); how these choices fit the one field ([D8](codync-sandbox.md#open-decisions)) is open | Off: app X can no longer make this bot act, only list and read. Not isolated: app X's threads run as today, outside the sandbox |
 | **Also on this computer** (outside only / everything) | outside only | everything: your own chat and threads may change only the listed folders too |
 | **Writable folders** | the bot's project and its own folder (listed, not removable); more can be added | add `~/notes` so the bot can keep notes |
 | Locked (not settable) | git hooks and config, agent settings, editor tasks, login items; for an outside turn also the bot's memory and instruction files | an app's thread can't change `.git/hooks/pre-commit` or the bot's `MEMORY.md` |
 | Hidden (not settable) | Codync's data folder, `~/.ssh`, `~/.aws`, shell rc files and the rest of today's list | `cat` on a file in Codync's data folder fails in an outside thread |
-| Network | no switch; the section says "network isn't limited yet" | — |
+| Network | no switch until the proxy; the section says "network isn't limited yet". With the proxy, a blocked domain asks with a card ([D2](codync-sandbox.md#open-decisions), decided) | — |
 | Probe | full / partial (its gaps listed) / unsupported (with the reason; the switch disabled) | "This Linux computer has no bubblewrap: sudo apt install bubblewrap" |
 
 ## By source
@@ -157,8 +169,9 @@ Later, a domain allow list through a proxy, as Codex and Claude Code do it:
   proxy for that sandbox; `HTTPS_PROXY`, `HTTP_PROXY` and `ALL_PROXY` point at it.
 - The proxy allows the agent's API hosts (from the agent's footprint, so a Claude Code thread reaches
   `api.anthropic.com` without being told), the package registries the user turns on (npm, crates.io, PyPI, Go, Maven),
-  `github.com` for git over HTTPS, and the domains the user adds. Everything else is refused, with a line in the
-  agent's error naming the host.
+  `github.com` for git over HTTPS, and the domains the user adds. Anything else is held while the chat asks the user
+  with a card (Allow once / for this conversation / Always allow / Deny, no time limit; decided 2026-12-17,
+  [D2](codync-sandbox.md#open-decisions)); Deny refuses it.
 - A pattern is a host or `*.suffix`. IP literals are refused unless listed. The proxy resolves names itself, so a name
   in the list can't point at a private address unless the user allows private ranges.
 - Codex: `network_access` plus the proxy's domain list. Claude Code: `sandbox.network.allowedDomains`, where a host off
@@ -215,7 +228,9 @@ host checks it when it is saved and again when each policy is built:
   carried one of those errors in a sandboxed turn: "This thread couldn't write `~/.config/foo`: outside the folders
   sandboxed work may change." The notice has a link to the bot's Sandbox settings. Locks put back after a turn keep
   today's notice (`sandbox_lock_restored`).
-- **No card that widens it.** Escalation was [decided](codync-sandbox.md#decided) out (#6). For outside text in
+- **No card that widens it** for files. (A blocked network domain does get a card, decided 2026-12-17 in
+  [D2](codync-sandbox.md#open-decisions): a connection can be held while the user answers, a file write can't; folder
+  access stays with [D4](codync-sandbox.md#open-decisions).) Escalation was [decided](codync-sandbox.md#decided) out (#6). For outside text in
   particular, a "let it write there?" card is what a prompt injection would aim for: the text asks for the write, the
   card asks the user, and the user approves a request they didn't write. Instead, a folder is added from the
   settings, by the user, deliberately, and takes effect from the thread's next turn.
@@ -339,13 +354,15 @@ and the probe's state in `hello`. Never paths.
 
 Recommended answers in bold; "owner" where it waits for the owner.
 
-1. The setting's choices and default: Sandboxed / Not isolated / Off? **All three, Sandboxed by default**: Off by
-   default would stop every app at Auto today; Not isolated is the owner's "turn it off with the risk stated".
+1. The setting's choices and default: Sandboxed / Not isolated / Off? The default is **decided: the sandbox off**
+   (the maintainer, 2026-12-17), reversing this page's earlier "Sandboxed by default". The choices themselves, and how
+   they fit the one field ([D8](codync-sandbox.md#open-decisions)), are open; so is whether #1036 stays
+   ([D9](codync-sandbox.md#open-decisions)).
 2. Does Allow run sandboxed too? **Yes**: Allow on one bot isn't Allow on the whole computer.
 3. Unsupported: refuse, fall back to Ask, or let the user choose? **Refuse by default (Off), with Not isolated
    offered**; Read still works. Cost: Windows service
    mode and agents like Hermes take no outside work.
-4. Your own other computers (network rule `allow`) too? **Yes, one rule**; with the default on, little changes.
+4. Your own other computers (network rule `allow`) too? **Yes, one rule.**
 5. An "also on this computer" choice? **Yes, default outside only.**
 6. Can an outside turn write the bot's memory and instruction files? **No, locked.**
 7. Can an app `thread_send` to a thread of this computer? **No, until [trust domains](trust-domains.md#the-one-rule)

@@ -6,21 +6,37 @@ use crate::store::BotConfig;
 use anyhow::Result;
 
 impl Hub {
-    /// A group is busy while one of its members works in it: that member's status and activity.
+    /// A group is busy while one of its members (local or remote) works in it: that member's status and activity.
     pub fn group_runtime(&self, group: &BotConfig) -> Runtime {
         let busy = {
             let runtime = self.runtime.locked();
-            // Its members answer it from their group chats there.
+            // Its local members answer it from their group chats there.
             group.members.iter().find_map(|m| {
                 let r = runtime.get(&crate::chat::group::chats::id(&group.id, m))?;
                 (r.status != BotStatus::Idle && r.lane.as_ref().is_some_and(|l| l.chat == group.id))
                     .then(|| (m.clone(), r.clone()))
             })
         };
-        let Some((member, mut r)) = busy else { return Runtime::default() };
-        let name = self.bot_name(&member);
-        r.activity = if r.activity.is_empty() { name } else { format!("{name}: {}", r.activity) };
-        r
+        if let Some((member, mut r)) = busy {
+            let name = self.bot_name(&member);
+            r.activity = if r.activity.is_empty() { name } else { format!("{name}: {}", r.activity) };
+            return r;
+        }
+        if let Some(waiting) = self.group_remote.runtime(&group.id) {
+            return waiting;
+        }
+        // An inbound turn runs in a side row, not this group's chat, so the space would otherwise look idle.
+        if let Some(started_at) = self.group_remote.inbound_room(&group.id) {
+            return Runtime {
+                status: BotStatus::Working,
+                activity: "Working…".into(),
+                started_at: Some(started_at),
+                lane: Some(crate::store::Lane::main(&group.id)),
+                ..Runtime::default()
+            };
+        }
+        // The origin told this computer the room is busy somewhere else, so Stop can show here.
+        self.group_remote.shared(&group.id).unwrap_or_default()
     }
 
     /// Takes bot `id` out of every group it was in; what it said there stays. Its conversations with one other side
@@ -39,15 +55,33 @@ impl Hub {
                 match self.store.bot(&group)?.filter(|r| !r.deleted) {
                     Some(mut row) if row.config.members.iter().any(|m| m == id) => {
                         row.config.members.retain(|m| m != id);
+                        if let Some(space) = row.config.shared_space.as_mut() {
+                            space.version = space.version.saturating_add(1);
+                            if let Some(slot) = crate::chat::group::space::slot_for_space(
+                                self,
+                                &space.network,
+                                &row.config.remote_members,
+                            ) && let Some(name) = slot.node.name()
+                            {
+                                space.editor = name;
+                            }
+                        }
+                        let saved = row.config.clone();
                         self.store.save_bot(&row.config)?;
-                        true
+                        Some(saved)
                     }
-                    _ => false,
+                    _ => None,
                 }
             };
-            if left {
+            if let Some(cfg) = left {
                 crate::chat::group::chats::forget(self, &group, id);
                 self.emit_bot(&group);
+                // Peers drop the deleted bot only when the roster they hold is replaced.
+                if cfg.is_shared_space()
+                    && let Some(hub) = self.me()
+                {
+                    crate::chat::group::space::sync_to_peers(&hub, &cfg, &cfg.remote_members, false);
+                }
             }
         }
         Ok(())

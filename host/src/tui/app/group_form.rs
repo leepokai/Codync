@@ -1,9 +1,18 @@
-//! The new/edit group chat form.
+//! The new/edit group chat & Shared Space form.
 
+use crate::store::RemoteMember;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
+use std::collections::HashSet;
 
 use super::{After, App, Bot, Editor, GroupField, GroupForm, Overlay};
+
+/// One selectable bot in the group/shared-space picker: either a local bot or a remote bot on
+/// another computer in `codync-network`.
+pub enum GroupCandidate<'a> {
+    Local(&'a Bot),
+    Remote { member: RemoteMember, online: bool },
+}
 
 impl App {
     pub(super) fn new_group(&mut self) {
@@ -12,6 +21,7 @@ impl App {
             name: Editor::default(),
             about: Editor::default(),
             members: vec![],
+            remote_members: vec![],
             limits: std::collections::BTreeMap::new(),
             field: GroupField::Bots,
             cursor: 0,
@@ -20,22 +30,86 @@ impl App {
         }));
     }
 
-    /// Bots a group can hold: the roster's agents, plus hidden ones already in it.
-    pub fn group_candidates(&self, members: &[String]) -> Vec<&Bot> {
-        let mut v: Vec<&Bot> = self.roster().into_iter().filter(|b| !b.group).collect();
-        v.extend(self.bots.values().filter(|b| b.hidden && !b.group && members.contains(&b.id)));
+    /// Bots a group or Shared Space can hold: this computer's agents (plus hidden ones already in
+    /// it), followed by offered Codync bots on peer computers in `codync-network`.
+    pub fn group_candidates(&self, members: &[String], remote_members: &[RemoteMember]) -> Vec<GroupCandidate<'_>> {
+        let mut v: Vec<GroupCandidate<'_>> =
+            self.roster().into_iter().filter(|b| !b.group).map(GroupCandidate::Local).collect();
+        v.extend(
+            self.bots.values().filter(|b| b.hidden && !b.group && members.contains(&b.id)).map(GroupCandidate::Local),
+        );
+        // An older host has no shared spaces. Offering remote bots here would save a local group and drop them.
+        if !self.shared_spaces {
+            return v;
+        }
+        let mut seen = HashSet::new();
+        if let Some(networks) = self.network["networks"].as_array() {
+            let several = networks.len() > 1;
+            for net in networks {
+                let net_name = net["name"].as_str().unwrap_or_default();
+                let Some(computers) = net["computers"].as_array() else { continue };
+                for comp in computers {
+                    if comp["me"] == true {
+                        continue;
+                    }
+                    let computer = comp["name"].as_str().unwrap_or_default();
+                    let online = comp["online"] == true;
+                    let Some(agents) = comp["agents"].as_array() else { continue };
+                    for agent in agents {
+                        let kind = agent["kind"].as_str().unwrap_or("codync");
+                        if kind != "codync" {
+                            continue;
+                        }
+                        let Some(id) = agent["id"].as_str() else { continue };
+                        let address = agent["address"].as_str().map_or_else(
+                            || {
+                                if several && !net_name.is_empty() {
+                                    format!("{id}@{computer}.{net_name}")
+                                } else {
+                                    format!("{id}@{computer}")
+                                }
+                            },
+                            str::to_owned,
+                        );
+                        if !seen.insert(address.to_ascii_lowercase()) {
+                            continue;
+                        }
+                        let (def_color, def_shape) = RemoteMember::avatar_for(&address);
+                        let member = RemoteMember {
+                            address,
+                            name: agent["name"].as_str().unwrap_or(id).to_owned(),
+                            computer: computer.to_owned(),
+                            avatar_color: agent["avatarColor"].as_str().map_or(def_color, str::to_owned),
+                            avatar_shape: agent["avatarShape"].as_str().map_or(def_shape, str::to_owned),
+                        };
+                        v.push(GroupCandidate::Remote { member, online });
+                    }
+                }
+            }
+        }
+        // Keep already-selected remote members even if their peer computer is offline or unseen right now.
+        for existing in remote_members {
+            if seen.insert(existing.address.to_ascii_lowercase()) {
+                v.push(GroupCandidate::Remote { member: existing.clone(), online: false });
+            }
+        }
         v
     }
 
     /// "Alice, Bob" when no name is typed.
-    pub fn group_default_name(&self, members: &[String]) -> String {
-        let names: Vec<&str> = members.iter().filter_map(|m| self.bots.get(m)).map(|b| b.name.as_str()).collect();
+    pub fn group_default_name(&self, members: &[String], remote_members: &[RemoteMember]) -> String {
+        let names: Vec<&str> = members
+            .iter()
+            .filter_map(|m| self.bots.get(m))
+            .map(|b| b.name.as_str())
+            .chain(remote_members.iter().map(|m| m.name.as_str()))
+            .collect();
         names.join(", ")
     }
 
     pub(super) fn group_key(&mut self, mut g: GroupForm, k: KeyEvent) -> Option<Overlay> {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
-        let n = self.group_candidates(&g.members).len();
+        let n = self.group_candidates(&g.members, &g.remote_members).len();
         match k.code {
             KeyCode::Esc => return None,
             KeyCode::Enter => self.save_group(&mut g),
@@ -56,14 +130,31 @@ impl App {
                 }
             }
             KeyCode::Char(' ') if g.field == GroupField::Bots => {
-                let id = self.group_candidates(&g.members).get(g.cursor).map(|b| b.id.clone());
-                if let Some(id) = id {
-                    g.error = None;
-                    if let Some(i) = g.members.iter().position(|m| *m == id) {
-                        g.members.remove(i);
-                    } else {
-                        g.members.push(id);
+                let picked =
+                    self.group_candidates(&g.members, &g.remote_members).into_iter().nth(g.cursor).map(|c| match c {
+                        GroupCandidate::Local(b) => Ok(b.id.clone()),
+                        GroupCandidate::Remote { member, .. } => Err(member),
+                    });
+                match picked {
+                    Some(Ok(id)) => {
+                        g.error = None;
+                        if let Some(i) = g.members.iter().position(|m| *m == id) {
+                            g.members.remove(i);
+                        } else {
+                            g.members.push(id);
+                        }
                     }
+                    Some(Err(remote)) => {
+                        g.error = None;
+                        if let Some(i) =
+                            g.remote_members.iter().position(|m| m.address.eq_ignore_ascii_case(&remote.address))
+                        {
+                            g.remote_members.remove(i);
+                        } else {
+                            g.remote_members.push(remote);
+                        }
+                    }
+                    None => {}
                 }
             }
             _ if g.field == GroupField::Name => {
@@ -81,13 +172,21 @@ impl App {
         if g.saving {
             return;
         }
-        if g.members.is_empty() {
+        let remotes = if self.shared_spaces { g.remote_members.clone() } else { Vec::new() };
+        if g.members.is_empty() && remotes.is_empty() {
             g.error = Some("Pick at least one bot.".into());
             return;
         }
         let typed = g.name.text.trim();
-        let name = if typed.is_empty() { self.group_default_name(&g.members) } else { typed.to_owned() };
-        let mut body = json!({"name": name, "members": g.members, "description": g.about.text.trim()});
+        let name = if typed.is_empty() { self.group_default_name(&g.members, &remotes) } else { typed.to_owned() };
+        let mut body = json!({
+            "name": name,
+            "members": g.members,
+            "description": g.about.text.trim(),
+        });
+        if self.shared_spaces {
+            body["remoteMembers"] = json!(remotes);
+        }
         g.saving = true;
         g.error = None;
         if let Some(id) = &g.group_id {
@@ -173,6 +272,27 @@ mod tests {
             g.limits[&crate::store::LimitKey::GroupRounds],
             crate::store::Limit { on: true, at: 10 },
             "stops at the top"
+        );
+    }
+
+    #[test]
+    fn an_older_host_does_not_offer_remote_bots() {
+        let mut app = test_app();
+        app.bots.insert("a".into(), Bot::parse(&json!({"id": "a", "name": "Ada"})).expect("a bot"));
+        app.network = json!({"networks": [{"name": "home", "computers": [
+            {"name": "desk", "me": true, "online": true, "agents": []},
+            {"name": "laptop", "me": false, "online": true, "agents": [
+                {"id": "lead", "name": "Lead", "kind": "codync"}
+            ]}
+        ]}]});
+        assert!(
+            app.group_candidates(&[], &[]).iter().all(|c| matches!(c, GroupCandidate::Local(_))),
+            "no sharedSpaces in hello"
+        );
+        app.shared_spaces = true;
+        assert!(
+            app.group_candidates(&[], &[]).iter().any(|c| matches!(c, GroupCandidate::Remote { .. })),
+            "this host offers peer bots"
         );
     }
 }

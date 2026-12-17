@@ -96,7 +96,7 @@ internal class ShareChoice(val state: AppState, val bot: Bot) {
 
 /** Recent's bots still listed (most recent first), then each computer's other bots in roster order (groups with members). */
 internal fun shareChoices(states: List<AppState>, recipients: List<ShareRecipient>): Pair<List<ShareChoice>, List<Pair<AppState, List<ShareChoice>>>> {
-    val listed = states.map { state -> state to roster(state.bots).filter { it.kind != "group" || it.members.isNotEmpty() }.map { ShareChoice(state, it) } }
+    val listed = states.map { state -> state to roster(state.bots).filter { it.kind != "group" || it.groupMemberCount > 0 }.map { ShareChoice(state, it) } }
     val all = listed.flatMap { it.second }
     val recent = recipients.mapNotNull { wanted -> all.firstOrNull { it.recipient == wanted } }
     return recent to listed.map { (state, choices) -> state to choices.filter { it !in recent } }

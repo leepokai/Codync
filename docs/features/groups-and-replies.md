@@ -16,8 +16,7 @@ quotes itself.
 
 ## Data (all over the existing sync: `bot` and `entry` events)
 
-- Bot: `kind` (`agent` | `group`), `members` (group: one or more distinct agent bot IDs on the
-  same computer; no nested groups), `workingChat` (where the running turn talks; a member's room turns run in its chat in the group, so they
+- Bot: `kind` (`agent` | `group`), `members` (group: agent bot IDs on the same computer; no nested groups), `remoteMembers` (bots on other computers in `codync-network`, `{address, name, computer, avatarColor, avatarShape}`), `sharedSpace` (`{spaceId, network?, origin, version}`, present when synchronized across participating computers as a Shared Space), `workingChat` (where the running turn talks; a member's room turns run in its chat in the group, so they
   show on the group, not on the member). A group's
   `status` / `activity` are its busy member's (`"Alice: Writing a reply…"`); its `lastMessage`
   names who spoke (`"Alice: …"`).
@@ -38,9 +37,9 @@ quotes itself.
 | Method | Body | Notes |
 |---|---|---|
 | `send` | `botId, text, clientNonce, replyTo?` | `botId` is a bot or a group. `replyTo`: the id of a user message or final reply in that chat; anything else is refused. Works in the relay mailbox too. |
-| `createBot` | `{kind:"group", name, description?, members}` | Returns the existing group when these exact bots already share one. |
-| `updateBot` | `{id, name?, members?, pinned?, hidden?, section?}` | A group can't become a bot or the reverse. `section`: a name, or `null` for none. |
-| `deleteBot` | `botId` | A group's bots stay. A deleted bot leaves its groups. |
+| `createBot` | `{kind:"group", name, description?, members, remoteMembers?}` | Returns the existing group when these exact bots already share one. Including `remoteMembers` creates a Shared Space (`sharedSpace`) and syncs it to participating computers over `codync-network`. |
+| `updateBot` | `{id, name?, members?, remoteMembers?, pinned?, hidden?, section?}` | A group can't become a bot or the reverse. `section`: a name, or `null` for none. Shared Space edits increment `sharedSpace.version` and sync to participating computers. |
+| `deleteBot` | `botId` | A group's bots stay. A deleted bot leaves its groups. On a non-origin computer of a Shared Space, deleting it removes only that computer's local bots from the space and syncs the updated roster; on the origin computer, it deletes the space across participating computers. |
 | `reorderBots` | `ids` | The roster as the user dragged it, top first; groups count as rows. See [bot order](computer-order.md#bot-order). |
 | `renameSection` | `from, to` | Every row in section `from` moves to `to`, groups too; an existing name merges them, `null` removes the section. See [bot order](computer-order.md#bot-order). |
 | `stop` | `botId` | For a group: ends its room turn and stops members working in it. |
@@ -56,8 +55,10 @@ quotes itself.
   room ("The room stopped after {count} rounds, its limit in the group's settings.", or replies) and
   `group_turn_limited`.
 - Who answers the first round: the members the user @-mentioned (full name, name without
-  spaces, or first word; `@all` / `@everyone`) or replied to, or everyone if none is. A reply to
-  a member's message counts like `@`-mentioning it.
+  spaces, or the first word when no other member's name starts with it; a remote member also by
+  its full address, and by the handle before `@` only when that handle is not followed by another
+  `@`; `@all` / `@everyone`) or replied to, or everyone if none
+  is. A reply to a member's message counts like `@`-mentioning it.
 - Typing `@` lists the group's members above the box, filtered by what follows it: each row shows
   the face, name and description, in the same list as the `/` commands
   ([marketplace](marketplace.md#commands)). On the desktop, with the caret at the end of the
@@ -131,6 +132,12 @@ quotes itself.
 - Voice calls work in a group: each final reply is read with its speaker's name, a member's
   pending permission card is announced (a group has no status of its own), and the realtime
   operator is told the room's members.
+
+## Shared spaces
+
+A group that includes bots on other computers is a [shared space](shared-spaces.md): the same room
+on every participating computer, with the origin running the turns. The `remoteMembers` and
+`sharedSpace` fields, and the `createBot` / `updateBot` / `deleteBot` rows above, are the wire.
 
 ## Two bots' conversations
 

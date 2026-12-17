@@ -31,11 +31,26 @@ fn said(text: &str) -> Entry {
     }
 }
 
+fn local_member(id: &str, name: &str) -> Participant {
+    Participant::Local(Box::new(bot(id, name)))
+}
+
+fn remote_member(address: &str, name: &str, computer: &str) -> Participant {
+    let (avatar_color, avatar_shape) = RemoteMember::avatar_for(address);
+    Participant::Remote(RemoteMember {
+        address: address.into(),
+        name: name.into(),
+        computer: computer.into(),
+        avatar_color,
+        avatar_shape,
+    })
+}
+
 #[test]
 fn mentions_pick_responders_and_no_mention_means_everyone() {
-    let members = [bot("a", "Alice Chen"), bot("b", "Bob"), bot("c", "尼采課")];
-    let ids = |m: &[BotConfig], text: &str| -> Vec<String> {
-        responders(m, &[said(text)]).into_iter().map(|b| b.id.clone()).collect()
+    let members = [local_member("a", "Alice Chen"), local_member("b", "Bob"), local_member("c", "尼采課")];
+    let ids = |m: &[Participant], text: &str| -> Vec<String> {
+        responders(m, &[said(text)]).into_iter().map(|b| b.id().to_owned()).collect()
     };
     assert_eq!(ids(&members, "hi all"), ["a", "b", "c"]);
     assert_eq!(ids(&members, "@bob can you look"), ["b"]);
@@ -45,13 +60,38 @@ fn mentions_pick_responders_and_no_mention_means_everyone() {
     assert_eq!(ids(&members, "@all go"), ["a", "b", "c"]);
     let mut reply = said("why?");
     reply.data["replyTo"] = json!({"id": "x", "author": "b", "text": "done"});
-    let replied: Vec<String> = responders(&members, &[reply]).into_iter().map(|b| b.id.clone()).collect();
+    let replied: Vec<String> = responders(&members, &[reply]).into_iter().map(|b| b.id().to_owned()).collect();
     assert_eq!(replied, ["b"], "a reply asks the bot it quotes");
 }
 
 #[test]
+fn mentions_match_remote_members_by_name_or_address() {
+    let members = [local_member("a", "Agent a"), remote_member("b@machine-b", "Agent b", "Machine B")];
+    let ids = |text: &str| -> Vec<String> {
+        responders(&members, &[said(text)]).into_iter().map(|b| b.id().to_owned()).collect()
+    };
+    assert_eq!(ids("hello both"), ["a", "b@machine-b"]);
+    assert_eq!(ids("@Agent b please check"), ["b@machine-b"]);
+    assert_eq!(ids("@agentb check"), ["b@machine-b"]);
+    assert_eq!(ids("@b@machine-b check"), ["b@machine-b"]);
+    let both = [remote_member("lead@desk", "Lead", "desk"), remote_member("lead@laptop", "Lead", "laptop")];
+    let asked = |text: &str| -> Vec<String> {
+        responders(&both, &[said(text)]).into_iter().map(|b| b.id().to_owned()).collect()
+    };
+    assert_eq!(
+        asked("@lead@laptop check"),
+        ["lead@laptop"],
+        "a full address does not also ask the same handle elsewhere"
+    );
+    let mut reply = said("follow up");
+    reply.data["replyTo"] = json!({"id": "x", "author": "b@machine-b", "text": "done"});
+    let replied: Vec<String> = responders(&members, &[reply]).into_iter().map(|b| b.id().to_owned()).collect();
+    assert_eq!(replied, ["b@machine-b"], "a reply asks the remote bot it quotes");
+}
+
+#[test]
 fn later_rounds_ask_only_the_members_another_member_mentioned() {
-    let members = [bot("a", "Alice"), bot("b", "Bob"), bot("c", "Cara")];
+    let members = [local_member("a", "Alice"), local_member("b", "Bob"), local_member("c", "Cara")];
     let by = |author: &str, text: &str, seq: i64| Entry {
         seq,
         kind: "agent".into(),
@@ -60,7 +100,7 @@ fn later_rounds_ask_only_the_members_another_member_mentioned() {
     };
     let asked_ids = |messages: &[Entry], asked: &[(&str, i64)]| -> Vec<String> {
         let asked = asked.iter().map(|(id, seq)| ((*id).to_owned(), *seq)).collect();
-        cited(&members, messages, &asked).into_iter().map(|b| b.id.clone()).collect()
+        cited(&members, messages, &asked).into_iter().map(|b| b.id().to_owned()).collect()
     };
     let ids = |messages: &[Entry]| asked_ids(messages, &[]);
     assert_eq!(ids(&[said("hi all"), by("a", "done", 2)]), Vec::<String>::new(), "nobody named: the room turn ends");
@@ -82,7 +122,7 @@ fn later_rounds_ask_only_the_members_another_member_mentioned() {
     );
     let late_turn = |late: &[Entry]| -> Vec<String> {
         let first = speakers(&members, &[said("@cara look")], Some(late), 0, &HashMap::new());
-        first.into_iter().map(|b| b.id.clone()).collect()
+        first.into_iter().map(|b| b.id().to_owned()).collect()
     };
     assert_eq!(
         late_turn(&[by("a", "@bob check", 2)]),
@@ -818,14 +858,14 @@ async fn message_bot_is_refused_in_a_group_chat_with_the_way_to_ask() {
 
 #[test]
 fn a_members_task_line_asks_nobody_into_the_room() {
-    let members = [bot("a", "Alice"), bot("b", "Bob")];
+    let members = [local_member("a", "Alice"), local_member("b", "Bob")];
     let line = |text: &str, seq: i64| Entry {
         seq,
         kind: "agent".into(),
         data: json!({"text": text, "author": "a", "final": true, "groupTask": {"bot": "a", "status": "started"}}),
         ..said(text)
     };
-    let ids = |found: Vec<&BotConfig>| -> Vec<String> { found.into_iter().map(|b| b.id.clone()).collect() };
+    let ids = |found: Vec<&Participant>| -> Vec<String> { found.into_iter().map(|b| b.id().to_owned()).collect() };
     let asked = ids(responders(&members, &[said("@alice go"), line("Started: Ask @Bob about @all", 2)]));
     assert_eq!(asked, ["a"], "a task's title names nobody");
     let cited_ids = ids(cited(&members, &[said("hi"), line("Finished: @Bob check @all", 2)], &HashMap::new()));

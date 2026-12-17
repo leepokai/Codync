@@ -6,8 +6,12 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var id: String
     /// `agent`, or `group`: several bots and the user in one chat (it has no agent, folder or harness).
     public var kind: String
-    /// A group's bots.
+    /// A group's bots on this computer.
     public var members: [String]
+    /// A group's bots on other computers (`codync-network`).
+    public var remoteMembers: [RemoteMember] = []
+    /// Present when this group is a Shared Space synchronized across computers in `codync-network`.
+    public var sharedSpace: SharedSpace?
     public var name: String
     public var description: String
     public var avatarColor: String
@@ -192,6 +196,8 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var lastAt: Int64
 
     public var isGroup: Bool { kind == "group" }
+    public var isSharedSpace: Bool { isGroup && sharedSpace != nil }
+    public var groupMemberCount: Int { members.count + remoteMembers.count }
     public var isConversation: Bool { conversation != nil }
     /// Counted and listed by the widgets and the Control Center control: a group room isn't a bot.
     public var showsInWidgets: Bool { !hidden && !isGroup }
@@ -223,6 +229,66 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
 }
 
 public extension Bot {
+    /// A bot on another computer (`codync-network`) participating in a group chat or Shared Space.
+    struct RemoteMember: Codable, Hashable, Sendable, Identifiable {
+        public var address: String
+        public var name: String
+        public var computer: String
+        public var avatarColor: String
+        public var avatarShape: String
+
+        public var id: String { address }
+
+        public init(address: String, name: String, computer: String, avatarColor: String = "blue", avatarShape: String = "blob") {
+            self.address = address
+            self.name = name
+            self.computer = computer
+            self.avatarColor = avatarColor
+            self.avatarShape = avatarShape
+        }
+    }
+
+    /// Metadata of a Shared Space synchronized across participating computers over `codync-network`.
+    struct SharedSpace: Codable, Hashable, Sendable {
+        public var spaceId: String
+        public var network: String?
+        public var origin: String
+        public var version: Int
+
+        public init(spaceId: String, network: String? = nil, origin: String, version: Int = 1) {
+            self.spaceId = spaceId
+            self.network = network
+            self.origin = origin
+            self.version = version
+        }
+    }
+
+    /// Projects a remote member into a display-only `Bot` for shared avatar, mention and author views.
+    static func remote(_ member: RemoteMember) -> Bot {
+        Bot(
+            id: member.address,
+            kind: "agent",
+            members: [],
+            name: member.name,
+            description: "",
+            avatarColor: member.avatarColor,
+            avatarShape: member.avatarShape,
+            backend: "custom",
+            cwd: member.computer,
+            pinned: false,
+            hidden: false,
+            connectors: [],
+            skills: [],
+            computer: false,
+            createdAt: 0,
+            rev: 0,
+            status: "idle",
+            activity: "",
+            unread: 0,
+            lastAt: 0
+        )
+    }
+
     struct Conversation: Codable, Hashable, Sendable {
         /// The other side when it isn't a bot of this computer (another computer's bot, a coding agent session).
         public var peer: Peer?
@@ -272,6 +338,8 @@ extension Bot {
         id = try c.decode(String.self, forKey: .id)
         kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "agent"
         members = try c.decodeIfPresent([String].self, forKey: .members) ?? []
+        remoteMembers = (try? c.decodeIfPresent([RemoteMember].self, forKey: .remoteMembers)) ?? []
+        sharedSpace = try? c.decodeIfPresent(SharedSpace.self, forKey: .sharedSpace)
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Bot"
         description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
         avatarColor = try c.decodeIfPresent(String.self, forKey: .avatarColor) ?? "blue"

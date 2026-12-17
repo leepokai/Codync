@@ -13,7 +13,7 @@ mod events;
 mod fallbacks;
 mod find;
 mod forms;
-mod group_form;
+pub(super) mod group_form;
 mod input;
 mod kofi;
 mod login_profiles;
@@ -255,6 +255,9 @@ pub struct App {
     pub routine_folder: bool,
     /// `hello.projects`: bots have a list of projects and a worktree mode, and `cwd` is always the bot's home.
     pub projects: bool,
+    /// `hello.sharedSpaces`: a group may include bots on other computers. Absent on older hosts, which
+    /// ignore `remoteMembers` and would create a local group without them.
+    pub shared_spaces: bool,
     /// `hello.worktreeFill`: a git project's shared folders are linked into each new worktree (`sharedFolders`).
     pub worktree_fill: bool,
     /// `hello.unlimitedThreads`: a bot's threads at once may be Unlimited (`maxThreads` null).
@@ -364,6 +367,7 @@ impl App {
             credentials_reset: false,
             routine_folder: false,
             projects: false,
+            shared_spaces: false,
             worktree_fill: false,
             unlimited_threads: false,
             threads_limit: 6,
@@ -471,9 +475,25 @@ impl App {
     pub fn author_name(&self, id: Option<&str>) -> String {
         id.and_then(|id| {
             let peer = || self.bots.values().filter_map(|b| b.peer.as_ref()).find(|(p, _)| p == id);
-            self.bots.get(id).map(|b| b.name.clone()).or_else(|| peer().map(|(_, name)| name.clone()))
+            let remote = || {
+                self.bots.values().flat_map(|b| b.remote_members.iter()).find(|m| m.address.eq_ignore_ascii_case(id))
+            };
+            self.bots
+                .get(id)
+                .map(|b| b.name.clone())
+                .or_else(|| peer().map(|(_, name)| name.clone()))
+                .or_else(|| remote().map(|m| format!("{} · {}", m.name, m.computer)))
         })
         .unwrap_or_else(|| "A deleted bot".into())
+    }
+
+    /// Names of every member (local and remote) in group `b`.
+    pub fn group_member_names(&self, b: &Bot) -> Vec<String> {
+        b.members
+            .iter()
+            .map(|m| self.author_name(Some(m)))
+            .chain(b.remote_members.iter().map(|m| format!("{} · {}", m.name, m.computer)))
+            .collect()
     }
 
     /// The chat's turns, oldest first: the trace steps through these.

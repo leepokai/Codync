@@ -12,6 +12,10 @@ use std::time::{Duration, Instant};
 pub const MAX_HOPS: u8 = 8;
 const BURST: f64 = 5.0;
 pub const REFILL: Duration = Duration::from_mins(2);
+/// Passive notices (`wake: false`, including shared space sync) never wake an agent or cost a turn, so they get a
+/// separate, higher burst while still blocking loops and floods.
+const NOTICE_BURST: f64 = 60.0;
+const NOTICE_REFILL: Duration = Duration::from_secs(1);
 pub const REPEAT_WINDOW: Duration = Duration::from_mins(10);
 
 /// One budget per (sending computer, sending agent, receiving agent).
@@ -44,11 +48,28 @@ pub fn check_hops(hops: u8) -> Result<(), String> {
 
 impl Guard {
     pub fn admit(&mut self, pair: String, hops: u8, said: u64, now: Instant) -> Result<(), String> {
+        self.admit_with(pair, hops, said, now, BURST, REFILL)
+    }
+
+    /// Budget for passive letters (`wake: false`) that never wake an agent.
+    pub fn admit_notice(&mut self, pair: &str, hops: u8, said: u64, now: Instant) -> Result<(), String> {
+        self.admit_with(format!("notice:{pair}"), hops, said, now, NOTICE_BURST, NOTICE_REFILL)
+    }
+
+    fn admit_with(
+        &mut self,
+        pair: String,
+        hops: u8,
+        said: u64,
+        now: Instant,
+        burst: f64,
+        refill: Duration,
+    ) -> Result<(), String> {
         check_hops(hops)?;
         // A pair quiet for this long says nothing a new one wouldn't.
         let forget = REFILL.mul_f64(BURST).max(REPEAT_WINDOW);
         self.pairs.retain(|_, p| now.duration_since(p.at) < forget);
-        let p = self.pairs.entry(pair).or_insert(Pair { tokens: BURST, at: now, last: None });
+        let p = self.pairs.entry(pair).or_insert(Pair { tokens: burst, at: now, last: None });
         if let Some((last, at)) = p.last
             && last == said
             && now.duration_since(at) < REPEAT_WINDOW
@@ -56,11 +77,11 @@ impl Guard {
             let ago = now.duration_since(at).as_secs();
             return Err(format!("the same message arrived {ago}s ago; it isn't delivered twice"));
         }
-        let refilled = now.duration_since(p.at).as_secs_f64() / REFILL.as_secs_f64();
-        p.tokens = (p.tokens + refilled).min(BURST);
+        let refilled = now.duration_since(p.at).as_secs_f64() / refill.as_secs_f64();
+        p.tokens = (p.tokens + refilled).min(burst);
         p.at = now;
         if p.tokens < 1.0 {
-            let wait = REFILL.mul_f64(1.0 - p.tokens).as_secs();
+            let wait = refill.mul_f64(1.0 - p.tokens).as_secs();
             return Err(format!("too many messages between these two agents; slow down (next one in {wait}s)"));
         }
         p.tokens -= 1.0;
@@ -71,6 +92,9 @@ impl Guard {
     /// The last message couldn't be delivered: saying it again isn't a repeat.
     pub fn forget(&mut self, pair: &str) {
         if let Some(p) = self.pairs.get_mut(pair) {
+            p.last = None;
+        }
+        if let Some(p) = self.pairs.get_mut(&format!("notice:{pair}")) {
             p.last = None;
         }
     }

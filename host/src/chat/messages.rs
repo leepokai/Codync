@@ -4,7 +4,7 @@ use crate::agent::bot::Cmd;
 use crate::analytics;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -19,6 +19,13 @@ pub fn post(hub: &Arc<Hub>, cfg: &BotConfig, data: Value) -> Result<Entry> {
 /// [`post`]'s first half, `data` saved as the user's newest message in `cfg`'s chat: for a caller to whom a message
 /// that was never saved differs from one that was saved and not taken.
 pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
+    // A file lives on this computer. Saving it as sent would show peers an empty line.
+    if cfg.is_shared_space()
+        && (data["attachments"].as_array().is_some_and(|files| !files.is_empty())
+            || data["files"].as_array().is_some_and(|files| !files.is_empty()))
+    {
+        bail!("a shared space can't send files across computers yet");
+    }
     // `/side` is answered by a throwaway agent, not a turn of the bot's own: it isn't queued behind one. Only the
     // user's own typing in a bot's or group's chat: what the host, a call or a card passes on (`from`) and a thread's
     // messages (its brief, words that reopen it) are never a command.
@@ -62,8 +69,15 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
     report_skills(hub, cfg, e);
     let lane = Lane::main(&cfg.id);
     if cfg.is_group() {
-        // Each member reads it in its room prompt (`chat::group`).
-        crate::chat::group::start(hub, cfg, lane);
+        if cfg.is_shared_space() && !crate::chat::group::space::is_origin(hub, cfg) {
+            // Peer computer: forward the post to the Shared Space's origin coordinator.
+            // The saved line is not broadcast from here: this computer is not the origin.
+            crate::chat::group::space::post_from_peer(hub, cfg, e);
+        } else {
+            // Each member reads it in its room prompt (`chat::group`). A shared space's copy
+            // of this line already went out from `Hub::add_entry`.
+            crate::chat::group::start(hub, cfg, lane);
+        }
     } else {
         // `/skill …` reaches the agent as "read this skill first"; the chat keeps what was typed.
         let prompt = crate::chat::prompt::of_entry(hub, cfg, e);

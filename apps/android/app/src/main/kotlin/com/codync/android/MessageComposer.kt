@@ -159,7 +159,11 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     RefreshSkillsOnSlash(slash, state, store)
     // The one way a group's box differs: @ asks one of its bots.
     val mentions = if (bot.kind != "group") emptyList() else mentionQuery(typed, members)?.let { query ->
-        members.filter { query.isEmpty() || it.name.contains(query, true) }
+        members.filter { member ->
+            query.isEmpty() || member.name.contains(query, true)
+                || mentionToken(member).contains(query, true)
+                || ('@' in member.id && member.cwd.contains(query, true))
+        }
     }.orEmpty()
     fun clear() = show("")
     // Why a Plan item just chosen opens no plan thread here (the bot's `planUnavailable`), shown as a notice.
@@ -176,7 +180,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     val fillPlan: (() -> Unit)? = if (planThreads && about == null) {
         { if (!holdsBackPlan(PlanUnavailableAt.Menu)) { current().let { show(if (it.startsWith("/plan ")) it else "/plan $it") }; focus.requestFocus() } }
     } else null
-    fun mention(member: Bot) = show(typed.substring(0, typed.lastIndexOf('@')) + "@${member.name} ")
+    fun mention(member: Bot) = show(typed.substring(0, typed.lastIndexOf('@')) + "@${mentionToken(member)} ")
     fun run(command: SlashCommand) {
         when {
             command.newSession -> { store.newSession(bot, NewSessionVia.Command); clear() }

@@ -314,8 +314,15 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // Only a bot's `create_bot` records who made one.
             b["createdBy"] = Value::Null;
             let cfg = crate::agent::new_bot::with_defaults(hub, b).await?;
-            let hub = hub.clone();
-            json!({"bot": tokio::task::spawn_blocking(move || hub.create_bot(cfg)).await??})
+            let hub_clone = hub.clone();
+            let bot = tokio::task::spawn_blocking(move || hub_clone.create_bot(cfg)).await??;
+            if let Some(id) = bot["id"].as_str()
+                && let Ok(Some(row)) = hub.store.bot(id)
+                && row.config.is_shared_space()
+            {
+                crate::chat::group::space::sync_to_peers(hub, &row.config, &[], false);
+            }
+            json!({"bot": bot})
         }
         // Bots from another app's export file on this computer (`import`).
         "previewImport" => crate::import::preview(&b).await?,
@@ -323,14 +330,23 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "exportBots" => crate::import::export(hub, &b).await?,
         "importSkill" => json!({"name": "codync-export", "text": crate::import::EXPORT_SKILL}),
         "updateBot" => {
-            let hub = hub.clone();
+            let id = b["id"].as_str().unwrap_or_default().to_owned();
+            let previous_remotes =
+                hub.store.bot(&id).ok().flatten().map(|r| r.config.remote_members).unwrap_or_default();
+            let hub_clone = hub.clone();
             let updated = tokio::task::spawn_blocking(move || {
-                let bot = hub.save_bot_form(&b)?;
+                let bot = hub_clone.save_bot_form(&b)?;
                 // Its `maxThreads` may have made room.
-                work::dispatch(&hub, b["id"].as_str().unwrap_or_default());
+                work::dispatch(&hub_clone, b["id"].as_str().unwrap_or_default());
                 anyhow::Ok(bot)
             });
-            json!({"bot": updated.await??})
+            let bot = updated.await??;
+            if let Ok(Some(row)) = hub.store.bot(&id)
+                && row.config.is_shared_space()
+            {
+                crate::chat::group::space::sync_to_peers(hub, &row.config, &previous_remotes, false);
+            }
+            json!({"bot": bot})
         }
         // The roster as the user dragged it, top first.
         "reorderBots" => {
@@ -380,7 +396,28 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             json!({"text": crate::dev_servers::shown_logs(hub, str_arg(&b, "botId")?, str_arg(&b, "id")?).await?})
         }
         "deleteBot" => {
-            hub.delete_bot(str_arg(&b, "botId")?)?;
+            let id = str_arg(&b, "botId")?;
+            let before = hub.store.bot(id).ok().flatten().filter(|r| !r.deleted).map(|r| r.config);
+            hub.delete_bot(id)?;
+            if let Some(mut prev) = before
+                && prev.is_shared_space()
+            {
+                let is_origin = crate::chat::group::space::is_origin(hub, &prev);
+                let remotes = prev.remote_members.clone();
+                if let Some(space) = prev.shared_space.as_mut() {
+                    space.version = space.version.saturating_add(1);
+                }
+                if is_origin {
+                    if let Some(space) = prev.shared_space.as_ref() {
+                        crate::chat::group::space::mark_dissolved(hub, &space.space_id);
+                    }
+                    crate::chat::group::space::sync_to_peers(hub, &prev, &remotes, true);
+                } else {
+                    // Non-origin peer leaving: remove only this machine's local bots from the space roster.
+                    prev.members.clear();
+                    crate::chat::group::space::sync_to_peers(hub, &prev, &remotes, false);
+                }
+            }
             json!({})
         }
         // The user's answer about using the bot's default project's own agent config in its chat (`on`), from the
@@ -479,6 +516,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // A thread is written to through its bot and task (`taskId`), never by its own id.
             let row = hub.store.bot(bot)?.filter(|r| !r.deleted && !r.config.is_thread());
             let row = row.ok_or_else(|| anyhow!("unknown bot"))?;
+            if row.config.is_shared_space() && !uploads.is_empty() {
+                bail!("a shared space can't send files across computers yet");
+            }
             // `replyTo`: the message of this chat it answers, and `replyPart` the text selected in it (`chat::replies`).
             let reply = match b["replyTo"].as_str().filter(|id| !id.is_empty()) {
                 Some(id) => Some(crate::chat::replies::quote(&hub.store, bot, id, b["replyPart"].as_str())?),

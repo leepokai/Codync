@@ -64,7 +64,7 @@ import com.kyant.shapes.RoundedRectangle
 /** The `@` list in a group: each member's face, name and description; tapping one mentions it (iOS `MentionList`). */
 @Composable internal fun MentionList(members: List<Bot>, bots: List<Bot>, mention: (Bot) -> Unit, modifier: Modifier = Modifier) {
     ComposerList(modifier) {
-        for (member in members) ComposerListRow(member.name, member.description, { mention(member) }) {
+        for (member in members) ComposerListRow(member.name, mentionDetail(member), { mention(member) }) {
             BotAvatar(member, bots, 18.dp)
         }
     }

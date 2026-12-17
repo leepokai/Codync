@@ -45,6 +45,8 @@ pub enum NoteKind {
     BotReplies,
     /// A notice from Codync Network in the user's own agent session.
     Network,
+    /// How a bot answers a shared space from its own computer.
+    RoomTurn,
     /// A thread's changes would conflict with another thread's (`work::overlap`).
     Overlap,
 }
@@ -72,6 +74,7 @@ impl NoteKind {
             Self::TaskReports => "task_reports",
             Self::BotReplies => "bot_replies",
             Self::Network => "network",
+            Self::RoomTurn => "room_turn",
             Self::Overlap => "overlap",
         }
     }

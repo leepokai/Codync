@@ -12,6 +12,7 @@ import {
   type Hello,
   type LoginProfile,
   type ModelPick,
+  type RemoteMember,
   type ReplyQuote,
   type ScreenState,
   type SharedFile,
@@ -382,6 +383,11 @@ export class BotStore extends BotSync {
   /** A routine's run takes messages here like any thread (`hello.routineRunsTalk`). */
   get routineRunsTalk() {
     return this.hello?.routineRunsTalk === true
+  }
+
+  /** A group may include bots on other computers (`hello.sharedSpaces`). Absent on older hosts. */
+  get sharedSpaces() {
+    return this.hello?.sharedSpaces === true
   }
 
   /** A routine can name the folder its runs work in here (`saveRoutine` with `folder`). */
@@ -832,9 +838,15 @@ export class BotStore extends BotSync {
     this.perform((c) => c.call('deleteBot', { botId: bot.id }), true)
   }
 
-  /** Creates a group chat (or opens the one these bots already share) and selects it. */
-  async createGroup(name: string, description: string, members: string[]) {
-    const draft: GroupDraft = { kind: 'group', name, description, members }
+  /** Creates a group chat or Shared Space (or opens the one these bots already share) and selects it. */
+  async createGroup(name: string, description: string, members: string[], remoteMembers: RemoteMember[] = []) {
+    const draft: GroupDraft = {
+      kind: 'group',
+      name,
+      description,
+      members,
+      ...(remoteMembers.length ? { remoteMembers } : {}),
+    }
     const res = await (await this.ready()).call<{ bot: Bot }>('createBot', draft)
     const bot = this.putHostBot(normalizeBot(res.bot))
     this.selection = bot.id
@@ -849,14 +861,24 @@ export class BotStore extends BotSync {
     this.changed()
   }
 
-  /** Takes one bot out of a group; an automatic "Alice, Bob" name follows the new roster. */
+  /** Takes one bot (local or remote) out of a group; an automatic "Alice, Bob" name follows the new roster. */
   removeMember(group: Bot, memberId: string) {
     const members = group.members.filter((m) => m !== memberId)
-    const autoName = (ids: string[]) => ids.map((id) => this.bots.get(id)?.name).join(', ')
-    const name = group.name === autoName(group.members) ? autoName(members) : group.name
-    this.bots.set(group.id, { ...group, name, members })
+    const remoteMembers = (group.remoteMembers ?? []).filter((m) => m.address.toLowerCase() !== memberId.toLowerCase())
+    const autoName = (ids: string[], remotes: RemoteMember[]) =>
+      [...ids.map((id) => this.bots.get(id)?.name).filter(Boolean), ...remotes.map((r) => r.name)].join(', ')
+    const name = group.name === autoName(group.members, group.remoteMembers ?? []) ? autoName(members, remoteMembers) : group.name
+    this.bots.set(group.id, { ...group, name, members, remoteMembers })
     this.changed()
-    const draft: GroupDraft = { id: group.id, kind: 'group', name, description: group.description, members, pinned: group.pinned }
+    const draft: GroupDraft = {
+      id: group.id,
+      kind: 'group',
+      name,
+      description: group.description,
+      members,
+      remoteMembers,
+      pinned: group.pinned,
+    }
     this.perform((c) => c.call('updateBot', draft), true)
   }
 

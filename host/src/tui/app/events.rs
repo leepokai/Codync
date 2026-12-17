@@ -371,6 +371,7 @@ impl App {
                 self.credentials_reset = v["credentialsReset"].as_bool().unwrap_or(false);
                 self.routine_folder = v["routineFolder"].as_bool().unwrap_or(false);
                 self.projects = v["projects"].as_bool().unwrap_or(false);
+                self.shared_spaces = v["sharedSpaces"] == true;
                 self.worktree_fill = v["worktreeFill"] == true;
                 self.unlimited_threads = v["unlimitedThreads"] == true;
                 self.threads_limit = v["maxThreadsLimit"].as_u64().and_then(|n| u8::try_from(n).ok()).unwrap_or(6);

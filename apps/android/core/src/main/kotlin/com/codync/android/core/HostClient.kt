@@ -18,6 +18,10 @@ data class Bot(
     val name: String = "",
     val kind: String = "agent",
     val members: List<String> = emptyList(),
+    /** A group's bots on other computers (`codync-network`). */
+    val remoteMembers: List<RemoteMember> = emptyList(),
+    /** Present when this group is a Shared Space synchronized across computers in `codync-network`. */
+    val sharedSpace: SharedSpace? = null,
     /** Set on a conversation between two bots, a `group` the lists don't show; null for any other chat. */
     val conversation: BotConversation? = null,
     val description: String = "",
@@ -204,8 +208,12 @@ data class Bot(
     val fastModeRefusal: String? get() = if (fastMode && fastModeSupport == "refused")
         "The agent turned it off: ${fastModeIssue ?: "not available"}. Switch it off and on to try again." else null
 
-    /** A group's bots, in member order, from [bots]. */
-    fun memberBots(bots: List<Bot>): List<Bot> = members.mapNotNull { id -> bots.firstOrNull { it.id == id } }
+    val isSharedSpace: Boolean get() = kind == "group" && sharedSpace != null
+    val groupMemberCount: Int get() = members.size + remoteMembers.size
+
+    /** A group's bots (local plus remote members on `codync-network`), in member order, from [bots]. */
+    fun memberBots(bots: List<Bot>): List<Bot> =
+        members.mapNotNull { id -> bots.firstOrNull { it.id == id } } + remoteMembers.map(RemoteMember::asBot)
 
     /** Its status outside its chat: the chat's own from a host that names none. */
     val outsideStatus: String get() = outside?.status ?: status
@@ -217,6 +225,33 @@ data class Bot(
     /** Working right now in this chat (its own, or a group it's in). */
     fun isWorking(chat: String): Boolean = isWorking && (workingChat ?: id) == chat
 }
+
+@Serializable
+data class RemoteMember(
+    val address: String,
+    val name: String = address,
+    val computer: String = "",
+    val avatarColor: String = "blue",
+    val avatarShape: String = "blob",
+) {
+    /** Projects a remote member into a display-only [Bot] for avatars, mentions and author headers. */
+    fun asBot(): Bot = Bot(
+        id = address,
+        name = name,
+        kind = "agent",
+        avatarColor = avatarColor,
+        avatarShape = avatarShape,
+        cwd = computer,
+    )
+}
+
+@Serializable
+data class SharedSpace(
+    val spaceId: String,
+    val network: String? = null,
+    val origin: String = "",
+    val version: Int = 1,
+)
 
 object HostClient {
     private val json = Json { ignoreUnknownKeys = true }

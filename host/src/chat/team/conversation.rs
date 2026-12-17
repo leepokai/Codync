@@ -37,8 +37,17 @@ fn ceiling_keys(conversation: &str) -> String {
 /// Keeps what this computer's rules allow `source`, an agent elsewhere whose message came into `conversation`, as its
 /// latest one came in. Its words stay in the conversation's session, so every turn there is held to it, the user's own
 /// messages included.
-pub(super) fn hold(store: &Store, conversation: &str, source: &str, access: Access) -> Result<()> {
+pub(crate) fn hold(store: &Store, conversation: &str, source: &str, access: Access) -> Result<()> {
     store.kv_set(&format!("{}{source}", ceiling_keys(conversation)), Level::of(access).word())
+}
+
+/// Remembers `access` without letting a later, looser letter lift what `conversation`'s session already holds.
+pub(crate) fn hold_strictest(store: &Store, conversation: &str, source: &str, access: Access) -> Result<()> {
+    let kept = crate::access::stricter(ceiling(store, conversation), access);
+    if kept.is_ceiling() {
+        hold(store, conversation, source, kept)?;
+    }
+    Ok(())
 }
 
 /// The ceiling on turns in `conversation`, the strictest of those whose words are there; `Allow` for every other chat.
@@ -547,7 +556,7 @@ mod tests {
         assert_eq!((first.id.as_str(), first.name.as_str()), (again.id.as_str(), "Ada ⇄ Bo"));
         // The user's group of the same two is another chat, and neither finds the other.
         let members = vec!["a".to_owned(), "b".to_owned()];
-        assert_eq!(crate::chat::group::with_members(&hub.store, &members).expect("read"), None);
+        assert_eq!(crate::chat::group::with_members(&hub.store, &members, &[]).expect("read"), None);
         let group = hub.create_bot(
             serde_json::from_value(json!({"id": "", "name": "Both", "kind": "group", "members": ["a", "b"]}))
                 .expect("a group"),
@@ -584,6 +593,15 @@ mod tests {
         hold(&hub.store, &away.id, "rev@laptop", Access::Allow).expect("held");
         assert_eq!(ceiling(&hub.store, &away.id), Access::Allow);
         assert!(!limited(&hub.store, &away));
+    }
+
+    #[tokio::test]
+    async fn a_later_looser_letter_does_not_lift_a_reused_sessions_ceiling() {
+        let hub = hub();
+        hold_strictest(&hub.store, "room", "laptop", Access::Ask).expect("held");
+        assert_eq!(ceiling(&hub.store, "room"), Access::Ask);
+        hold_strictest(&hub.store, "room", "laptop", Access::Allow).expect("kept");
+        assert_eq!(ceiling(&hub.store, "room"), Access::Ask);
     }
 
     #[tokio::test]

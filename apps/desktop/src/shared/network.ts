@@ -12,7 +12,7 @@ export interface NetworkComputer {
   me: boolean
   online: boolean
   /** The bots it offers, by address name and display name. */
-  agents: { id: string; name: string }[]
+  agents: { id: string; name: string; kind?: string; address?: string; avatarColor?: string; avatarShape?: string }[]
   /** What this computer may do to it; the host decides. */
   canRemove: boolean
   canPromote: boolean
@@ -74,6 +74,70 @@ export interface NetworkSession {
 }
 
 /** `networkView`, the `network` event and the stream's hello: this computer's networks, the default first, and cloud assistants. */
+/** A peer computer's offered Codync bots available to pull into a Shared Space. */
+export interface RemoteBotGroup {
+  computer: string
+  online: boolean
+  bots: import('./models').RemoteMember[]
+}
+
+/** Peer bots a group picker may offer. An older host has no shared spaces, so the picker stays local. */
+export function remoteBotsForGroup(
+  sharedSpaces: boolean | undefined,
+  network: NetworkView | null,
+  existing: import('./models').RemoteMember[] = [],
+): RemoteBotGroup[] {
+  if (sharedSpaces !== true) return []
+  return remoteBotGroups(network, existing)
+}
+
+/** Extracts peer computers' offered Codync bots from `NetworkView`, grouped by computer. */
+export function remoteBotGroups(network: NetworkView | null, existing: import('./models').RemoteMember[] = []): RemoteBotGroup[] {
+  const byComputer = new Map<string, RemoteBotGroup>()
+  const seen = new Set<string>()
+  const networks = network?.networks ?? []
+  const several = networks.length > 1
+  for (const net of networks) {
+    for (const comp of net.computers) {
+      if (comp.me) continue
+      for (const agent of comp.agents) {
+        if (agent.kind && agent.kind !== 'codync') continue
+        const address = agent.address ?? (several && net.name ? `${agent.id}@${comp.name}.${net.name}` : `${agent.id}@${comp.name}`)
+        const key = address.toLowerCase()
+        if (seen.has(key)) continue
+        seen.add(key)
+        let group = byComputer.get(comp.name)
+        if (!group) {
+          group = { computer: comp.name, online: comp.online, bots: [] }
+          byComputer.set(comp.name, group)
+        } else if (comp.online) {
+          group.online = true
+        }
+        group.bots.push({
+          address,
+          name: agent.name || agent.id,
+          computer: comp.name,
+          avatarColor: agent.avatarColor ?? 'blue',
+          avatarShape: agent.avatarShape ?? 'blob',
+        })
+      }
+    }
+  }
+  for (const member of existing) {
+    const key = member.address.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    const comp = member.computer || 'Remote'
+    let group = byComputer.get(comp)
+    if (!group) {
+      group = { computer: comp, online: false, bots: [] }
+      byComputer.set(comp, group)
+    }
+    group.bots.push(member)
+  }
+  return [...byComputer.values()]
+}
+
 export interface NetworkView {
   joined: boolean
   networks: Network[]

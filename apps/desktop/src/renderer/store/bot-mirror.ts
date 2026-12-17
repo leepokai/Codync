@@ -12,6 +12,7 @@ import {
   type ScreenState,
   type Usage,
   normalizeBot,
+  remoteMemberAsBot,
   withoutRemoved,
 } from '@shared/models'
 import type { NetworkView, RecoveryCode } from '@shared/network'
@@ -422,14 +423,36 @@ export class BotMirror extends Observable {
   }
 
   members(group: Bot) {
-    return group.members.map((id) => this.bots.get(id)).filter((b): b is Bot => !!b)
+    const local = group.members.map((id) => this.bots.get(id)).filter((b): b is Bot => !!b)
+    const remote = (group.remoteMembers ?? []).map(remoteMemberAsBot)
+    return [...local, ...remote]
+  }
+
+  /** Finds a local bot or a remote member's display bot for an entry's author id. */
+  authorBot(id: string | null | undefined): Bot | undefined {
+    if (!id) return undefined
+    const local = this.bots.get(id)
+    if (local) return local
+    const lower = id.toLowerCase()
+    for (const bot of this.bots.values()) {
+      const remote = bot.remoteMembers?.find((m) => m.address.toLowerCase() === lower)
+      if (remote) return remoteMemberAsBot(remote)
+    }
+    return undefined
   }
 
   /** A bot's name; `fallback` for one that isn't this computer's (a bot on another computer). */
   authorName(id: string | null | undefined, fallback?: string) {
     if (!id) return fallback || trNow('A deleted bot')
+    const local = this.bots.get(id)
+    if (local) return local.name
+    const lower = id.toLowerCase()
+    for (const bot of this.bots.values()) {
+      const remote = bot.remoteMembers?.find((m) => m.address.toLowerCase() === lower)
+      if (remote) return remote.computer ? `${remote.name} · ${remote.computer}` : remote.name
+    }
     // A conversation's other side may be on another computer: the conversation carries its name.
-    return this.bots.get(id)?.name || fallback || this.conversations.find((c) => c.conversation!.peer?.id === id)?.conversation!.peer!.name || trNow('A deleted bot')
+    return fallback || this.conversations.find((c) => c.conversation!.peer?.id === id)?.conversation!.peer!.name || trNow('A deleted bot')
   }
 
   get connectionLabel() {

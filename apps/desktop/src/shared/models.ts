@@ -17,12 +17,33 @@ export type BotStatus = 'idle' | 'working' | 'needsYou' | 'failed'
 export const botStatus = (raw: unknown): string =>
   raw === 'needsInput' ? 'needsYou' : raw === 'error' ? 'failed' : typeof raw === 'string' ? raw : 'idle'
 
+/** A bot on another computer (`codync-network`) participating in a group chat or Shared Space. */
+export interface RemoteMember {
+  address: string
+  name: string
+  computer: string
+  avatarColor: string
+  avatarShape: string
+}
+
+/** Shared Space metadata synchronized across participating computers over `codync-network`. */
+export interface SharedSpace {
+  spaceId: string
+  network?: string
+  origin: string
+  version: number
+}
+
 export interface Bot {
   customIcon?: import('./custom-icons').CustomIcon
   id: string
   /** `agent`, or `group`: several bots and the user in one chat. */
   kind: string
   members: string[]
+  /** Bots on other computers (`codync-network`) in this group or Shared Space. */
+  remoteMembers: RemoteMember[]
+  /** Present when this group is a Shared Space synchronized across computers in `codync-network`. */
+  sharedSpace: SharedSpace | null
   /** Set on a conversation between two bots (a group of its own kind). */
   conversation: Conversation | null
   name: string
@@ -197,6 +218,8 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     id: raw.id,
     kind: raw.kind ?? 'agent',
     members: raw.members ?? [],
+    remoteMembers: Array.isArray(raw.remoteMembers) ? raw.remoteMembers : [],
+    sharedSpace: raw.sharedSpace ?? null,
     conversation: raw.conversation ? { peer: raw.conversation.peer ?? null } : null,
     name: raw.name ?? 'Bot',
     description: raw.description ?? '',
@@ -1004,6 +1027,9 @@ export interface Hello {
   /** A routine's run takes messages like any thread (`talk` false only before its thread is there). Absent from
    *  older hosts, whose runs take none. */
   routineRunsTalk?: boolean
+  /** A group may include bots on other computers (`remoteMembers`). Absent on older hosts, which ignore that
+   *  field and would create a local group without the bots that were picked. */
+  sharedSpaces?: boolean
   /** A bot whose every agent rests sends its turn again once the first resets (`setAutoResend`; on by default).
    *  Absent from older hosts. */
   autoResend?: boolean
@@ -1259,7 +1285,25 @@ export interface GroupDraft {
   name: string
   description: string
   members: string[]
+  remoteMembers?: RemoteMember[]
   pinned?: boolean
   /** Only the limits changed here (`Bot.limits`). */
   limits?: Record<string, Limit>
+}
+
+export const isSharedSpace = (bot: Pick<Bot, 'kind' | 'sharedSpace'>): boolean =>
+  bot.kind === 'group' && bot.sharedSpace !== null
+
+export const groupMemberCount = (bot: Pick<Bot, 'members' | 'remoteMembers'>): number =>
+  bot.members.length + (bot.remoteMembers?.length ?? 0)
+
+/** Projects a `RemoteMember` into a display-only `Bot` for shared avatar, mention and author views. */
+export function remoteMemberAsBot(member: RemoteMember): Bot {
+  return normalizeBot({
+    id: member.address,
+    name: member.name,
+    avatarColor: member.avatarColor,
+    avatarShape: member.avatarShape,
+    cwd: member.computer,
+  })
 }

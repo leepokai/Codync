@@ -316,14 +316,14 @@ async fn answer_once(
     since: i64,
     asked: &mut HashMap<String, i64>,
 ) -> Result<(usize, Option<Reply>)> {
-    let members = members(hub, group);
+    let all = super::participants(hub, group);
     let said: Vec<_> = hub
         .store
         .messages_after(lane, since, super::HISTORY_LINES)?
         .into_iter()
         .filter(|e| e.kind == EntryKind::Agent.as_str() && e.data["author"] == speaker.id.as_str())
         .collect();
-    let named: Vec<BotConfig> = super::cited(&members, &said, asked).into_iter().cloned().collect();
+    let named: Vec<super::Participant> = super::cited(&all, &said, asked).into_iter().cloned().collect();
     if named.is_empty() {
         return Ok((0, None));
     }
@@ -334,7 +334,7 @@ async fn answer_once(
         return Ok((0, None));
     }
     let (mut replies, mut last) = (1, None);
-    for member in &named {
+    for participant in &named {
         if !hub.groups.current(lane, epoch) {
             break;
         }
@@ -342,9 +342,17 @@ async fn answer_once(
             super::limited(hub, &group.id, lane, LimitKey::GroupReplies, replies);
             break;
         }
-        if let Answer::Spoke(text) = ask_member(hub, group, lane, epoch, member, Asked::mentioned(), asked).await? {
+        let answer = match participant {
+            super::Participant::Local(member) => {
+                ask_member(hub, group, lane, epoch, member, Asked::mentioned(), asked).await?
+            }
+            super::Participant::Remote(remote) => {
+                super::remote::ask_remote(hub, group, &all, lane, epoch, 1, remote, asked).await?
+            }
+        };
+        if let Answer::Spoke(text) = answer {
             replies += 1;
-            last = Some(Reply::of(member, text));
+            last = Some(Reply::of_participant(participant, text));
         }
     }
     Ok((named.len(), last))

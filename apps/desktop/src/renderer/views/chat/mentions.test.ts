@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { normalizeBot } from '../../../shared/models.ts'
-import { mentionSuggestions, returnMentions, withMention } from './mentions.ts'
+import { mentionDetail, mentionSuggestions, returnMentions, withMention } from './mentions.ts'
 
 const member = (name: string) => normalizeBot({ id: name, name })
 const suggested = (draft: string, ...names: string[]) => mentionSuggestions(draft, names.map(member)).map((m) => m.name)
@@ -31,6 +31,15 @@ test('a full name and its space end the list, but a longer name can still be typ
 test('picking replaces the @partial and leaves room for the message', () => {
   assert.equal(withMention('@', member('Ada')), '@Ada ')
   assert.equal(withMention('ask me@home then @ad', member('Ada')), 'ask me@home then @Ada ')
+})
+
+test('picking a remote member inserts its address and shows its computer', () => {
+  const laptop = normalizeBot({ id: 'lead@laptop', name: 'Lead', cwd: 'laptop' })
+  const desk = normalizeBot({ id: 'lead@desk', name: 'Lead', cwd: 'desk' })
+  assert.equal(withMention('@Le', laptop), '@lead@laptop ')
+  assert.equal(mentionDetail(laptop), 'laptop')
+  assert.deepEqual(mentionSuggestions('@lead', [laptop, desk]).map((m) => m.id), ['lead@laptop', 'lead@desk'])
+  assert.deepEqual(mentionSuggestions('@lead@laptop ', [laptop, desk]), [])
 })
 
 test('Return picks a member, but sends a whole @all or @everyone', () => {

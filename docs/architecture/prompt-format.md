@@ -101,7 +101,8 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 The `codync_note` kinds are `NoteKind` in `host/src/prompt/note.rs`: `each_turn`, `event_box`, `instructions` (a
 paragraph an older session's instructions lack, `context::Missing`), `skill`, `artifact`, `voice_call`, `login`,
 `connection`, `task_rules`, `cut_in`, `report_due`, `picked_up`, `in_thread`, `worktree`, `task_reports`,
-`bot_replies`, `network`, `overlap`, `restart`.
+`bot_replies`, `network`, `overlap`, `restart`, `room_turn` (how a member is told about the room, on its own computer or from the origin;
+names, the topic and peer descriptions are data).
 
 Names the harnesses read themselves are never used, and `host/src/prompt/tests.rs` checks the list against them:
 Claude Code's `system-reminder`, `task-notification`, `command-name`, `command-message`, `local-command-stdout`,

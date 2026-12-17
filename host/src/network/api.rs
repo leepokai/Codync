@@ -27,7 +27,8 @@ pub fn emit(hub: &Hub) {
 /// grouped (`accessRules`); and the computer's limit on a session's wakes by push (`sessionWakes`, `{on, at}`). Never an
 /// invite: phones read it too.
 pub fn status(hub: &Hub) -> Value {
-    let networks: Vec<Value> = hub.network.slots().iter().filter(|s| s.node.name().is_some()).map(network).collect();
+    let networks: Vec<Value> =
+        hub.network.slots().iter().filter(|s| s.node.name().is_some()).map(|s| network(hub, s)).collect();
     json!({
         "joined": !networks.is_empty(), "networks": networks, "sessions": sessions(hub),
         "assistants": crate::access::assistants_on(&hub.store),
@@ -103,15 +104,33 @@ fn sessions(hub: &Hub) -> Vec<Value> {
         .collect()
 }
 
-fn network(slot: &Slot) -> Value {
+fn network(hub: &Hub, slot: &Slot) -> Value {
     let node = &slot.node;
     let mine = node.role();
     let computers: Vec<Value> = node
         .directory()
         .into_iter()
         .map(|p| {
-            let agents: Vec<Value> =
-                p.agents.iter().map(|a| json!({"id": a.id, "name": a.name, "kind": a.kind})).collect();
+            let agents: Vec<Value> = p
+                .agents
+                .iter()
+                .map(|a| {
+                    let target = super::Target {
+                        network: slot.id.clone(),
+                        address: codync_network::Address { agent: a.id.clone(), computer: p.name.clone() },
+                    };
+                    let address = hub.network.address_text(&target);
+                    let (avatar_color, avatar_shape) = crate::store::RemoteMember::avatar_for(&address);
+                    json!({
+                        "id": a.id,
+                        "name": a.name,
+                        "kind": a.kind,
+                        "address": address,
+                        "avatarColor": avatar_color,
+                        "avatarShape": avatar_shape,
+                    })
+                })
+                .collect();
             let may = |rule: fn(Role, Role) -> bool| !p.me && mine.is_some_and(|me| rule(me, p.role));
             json!({
                 "name": p.name, "role": p.role, "me": p.me, "online": p.online, "agents": agents,

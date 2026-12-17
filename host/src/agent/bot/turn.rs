@@ -512,6 +512,7 @@ impl Actor {
                 if self.in_routine() { crate::chat::group::ends_in_pass } else { crate::chat::group::is_pass };
             if !text.as_deref().is_none_or(pass) {
                 e.data["final"] = true.into();
+                // `set_entry` publishes a shared space's finished line, tool replies included.
                 self.hub.set_entry(&id, &e.data);
                 final_text = text;
             }
@@ -806,7 +807,10 @@ impl Actor {
             return None;
         }
         let owner = self.cfg.owner().to_owned();
-        let turn = self.active_group.as_mut().filter(|g| !g.fresh)?;
+        let turn = self
+            .active_group
+            .as_mut()
+            .filter(|g| !g.fresh && g.asked.kind != crate::chat::group::TurnKind::RemoteRoom)?;
         turn.fresh = true;
         // The turn still answers the message it began on: its call and memory were taken from it.
         let answers = turn.answers.clone();
@@ -850,7 +854,9 @@ impl Actor {
             TurnSource::Routine
         } else if let Some(group) = &self.active_group {
             match group.asked.kind {
-                crate::chat::group::TurnKind::Room | crate::chat::group::TurnKind::Mentioned => TurnSource::Group,
+                crate::chat::group::TurnKind::Room
+                | crate::chat::group::TurnKind::RemoteRoom
+                | crate::chat::group::TurnKind::Mentioned => TurnSource::Group,
                 // As the same turns in the bot's own chat.
                 crate::chat::group::TurnKind::Report | crate::chat::group::TurnKind::Question => TurnSource::Host,
                 crate::chat::group::TurnKind::Request | crate::chat::group::TurnKind::Reply => TurnSource::Bot,

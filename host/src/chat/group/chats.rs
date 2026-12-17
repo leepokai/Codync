@@ -155,6 +155,9 @@ pub fn working(hub: &Hub, member: &str) -> Value {
     rows.sort_by_key(|(_, rt)| rt.started_at);
     let rows = rows.into_iter().filter_map(|(id, rt)| {
         let group = id.strip_prefix(GROUP_CHAT_PREFIX)?.strip_suffix(&suffix)?.to_owned();
+        if group.starts_with(super::remote::REMOTE_GROUP_PREFIX) {
+            return None;
+        }
         Some(json!({"group": group, "status": rt.status, "activity": rt.activity, "startedAt": rt.started_at}))
     });
     Value::Array(rows.collect())

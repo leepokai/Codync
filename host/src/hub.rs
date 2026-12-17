@@ -148,6 +148,12 @@ pub struct Hub {
     pub control: crate::chat::team::control::Control,
     pub work: crate::chat::work::Work,
     pub groups: crate::chat::group::Rooms,
+    /// Cross-machine group turns (outbound waits and inbound remote room actors).
+    pub group_remote: crate::chat::group::remote::RemoteGroups,
+    /// Shared-space letters that arrived in parts, or before the space they belong to.
+    pub space_pending: Mutex<crate::chat::group::space::Pending>,
+    /// Outbound shared-space letters, one queue per peer computer so they leave in order.
+    pub space_outbox: crate::chat::group::space::Outbox,
     /// Held while a conversation of two bots is looked up or made (`chat::team::conversation`): one per pair.
     pub(crate) conversations: Mutex<()>,
     /// The user's other computers (codync-network), once this one is in a network.
@@ -249,6 +255,9 @@ impl Hub {
             control: crate::chat::team::control::Control::default(),
             work: crate::chat::work::Work::default(),
             groups: crate::chat::group::Rooms::default(),
+            group_remote: crate::chat::group::remote::RemoteGroups::default(),
+            space_pending: Mutex::default(),
+            space_outbox: crate::chat::group::space::Outbox::default(),
             conversations: Mutex::new(()),
             network: crate::network::Network::default(),
             waiting: crate::chat::team::remote::Waiting::default(),
@@ -405,7 +414,22 @@ impl Hub {
     // MARK: bots
 
     pub fn bot_name(&self, id: &str) -> String {
-        self.store.bot(id).ok().flatten().map_or_else(|| "A deleted bot".into(), |b| b.config.name)
+        if let Some(bot) = self.store.bot(id).ok().flatten() {
+            return bot.config.name;
+        }
+        if id.contains('@') {
+            if let Ok(bots) = self.store.bots()
+                && let Some(remote) = bots
+                    .into_iter()
+                    .filter(|r| !r.deleted && r.config.is_group())
+                    .flat_map(|r| r.config.remote_members)
+                    .find(|m| m.address.eq_ignore_ascii_case(id))
+            {
+                return remote.name;
+            }
+            return id.to_owned();
+        }
+        "A deleted bot".into()
     }
 
     /// Marks what the user has seen as read. Nothing new there is a no-op (a waiting approval card stays counted
@@ -464,16 +488,22 @@ impl Hub {
         let Some(id) = owner.as_deref().or((!thread).then_some(id)) else {
             return; // a thread bot that is gone
         };
+        let share = || crate::chat::group::space::announce_activity(self, id);
         // A reading that lands while the bot goes out moves a ring it carries: it goes out again, at most twice more.
         for _ in 0..3 {
             let g = self.emit_lock.locked();
-            let Some(v) = self.store.touch_bot(id).ok().and_then(|_| self.bot_value(id)) else { return };
+            let Some(v) = self.store.touch_bot(id).ok().and_then(|_| self.bot_value(id)) else {
+                share();
+                return;
+            };
             let _ = self.events.send(json!({"type": "bot", "rev": v["rev"], "bot": v}));
             drop(g);
             if !crate::chat::work::plan_ring::broadcast(self, id, &v["work"]) {
+                share();
                 return;
             }
         }
+        share();
     }
 
     pub fn set_runtime(&self, id: &str, f: impl FnOnce(&mut Runtime)) {
@@ -580,6 +610,9 @@ impl Hub {
         if e.waits_on_user() {
             self.cards_changed(&e.bot_id);
         }
+        if let Some(hub) = self.me() {
+            crate::chat::group::space::broadcast_saved(&hub, &e);
+        }
         Some(e)
     }
 
@@ -615,9 +648,22 @@ impl Hub {
         turn: i64,
         data: &Value,
     ) -> Result<(Entry, bool)> {
+        self.add_entry_once_at(id, lane, kind, turn, data, None)
+    }
+
+    /// [`Self::add_entry_once`] that keeps `created_at` when the line was written on another computer.
+    pub(crate) fn add_entry_once_at(
+        &self,
+        id: &str,
+        lane: &Lane,
+        kind: EntryKind,
+        turn: i64,
+        data: &Value,
+        created_at: Option<i64>,
+    ) -> Result<(Entry, bool)> {
         let (entry, added) = {
             let _guard = self.emit_lock.locked();
-            let (entry, added) = self.store.insert_entry_once(id, lane, kind, turn, data)?;
+            let (entry, added) = self.store.insert_entry_once(id, lane, kind, turn, data, created_at)?;
             if added {
                 let _ = self.events.send(entry_event(&entry));
             }
@@ -643,6 +689,9 @@ impl Hub {
         let e = self.update_entry(id, turn, data)?;
         if finishes {
             self.order_on_message(&e);
+            if let Some(hub) = self.me() {
+                crate::chat::group::space::broadcast_saved(&hub, &e);
+            }
         }
         if waited || e.waits_on_user() {
             self.cards_changed(&e.bot_id);

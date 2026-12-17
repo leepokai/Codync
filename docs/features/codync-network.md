@@ -487,6 +487,7 @@ Planned in order, with what each step touches: [what's left](../plans/codync-net
   terminal `host/src/tui/manage/network.rs` (+ `network_setup.rs`, `network_rules.rs`) and `view/network.rs`
   (+ `view/network_rules.rs`); iPhone `apps/ios/Kit/Sources/CodyncUI/NetworkSheet.swift`; Android
   `apps/android/app/.../NetworkSheet.kt`.
+- `host/src/chat/group/remote.rs`, `host/src/chat/group/space.rs`: cross-machine shared spaces and remote group turns over `codync-network` ([shared spaces](shared-spaces.md)).
 - `host/src/chat/team/remote.rs`, `directory.rs`: requests and replies across computers, `list_bots`;
   `assistant.rs`: the cloud assistant and agents that aren't bots (`codync-host mcp network`, `agentCall`).
 - `host/src/network_cli.rs`: `codync-host network`.

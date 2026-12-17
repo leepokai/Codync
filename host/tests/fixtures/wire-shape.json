@@ -376,6 +376,7 @@
     "hello.routineFolder": "bool",
     "hello.routineRunsTalk": "bool",
     "hello.schema": "number",
+    "hello.sharedSpaces": "bool",
     "hello.signKey": "string",
     "hello.startThread": "bool",
     "hello.threadAgent": "bool",

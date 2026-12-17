@@ -506,6 +506,8 @@ pub struct GroupForm {
     pub about: Editor,
     /// Picked bot ids, in the order they were picked.
     pub members: Vec<String>,
+    /// Picked remote bots on other computers, in the order they were picked.
+    pub remote_members: Vec<crate::store::RemoteMember>,
     /// Its limits, those the host has; none for a new group.
     pub limits: BTreeMap<LimitKey, crate::store::Limit>,
     pub field: GroupField,

@@ -128,9 +128,10 @@ fn intro(out: &mut Built, app: &App, b: &Bot, width: usize) {
     }
     out.lines.push(Line::from(vec![Span::raw("  "), Span::styled(b.name.clone(), t.bold)]));
     let (meta, hello) = if b.group {
-        let names: Vec<String> = b.members.iter().map(|m| app.author_name(Some(m))).collect();
+        let names = app.group_member_names(b);
+        let kind = if b.shared_space.is_some() { "shared space" } else { "group" };
         (
-            format!("group · {}", names.join(", ")),
+            format!("{kind} · {}", names.join(", ")),
             "Everyone answers in turn unless you @mention someone. Each bot works in its own folder with its own tools."
                 .to_owned(),
         )

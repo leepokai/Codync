@@ -69,6 +69,65 @@ pub struct Peer {
     pub name: String,
 }
 
+/// Metadata of a Shared Space — a cross-machine group chat synchronized across participating computers
+/// over `codync-network`. Every participating computer keeps a synced copy under `space-<space_id>`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedSpace {
+    /// Stable identifier of the shared space (identical on every participating computer).
+    pub space_id: String,
+    /// Network name/key this shared space belongs to (empty when inferred on a single-network host).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub network: String,
+    /// Computer name that coordinates room turns for this shared space.
+    pub origin: String,
+    /// Computer that wrote this version. Equal versions keep the name that sorts later, so two
+    /// edits of the same version converge instead of trading places.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub editor: String,
+    /// Monotonic metadata version for last-write-wins sync across participating computers.
+    #[serde(default = "default_space_version")]
+    pub version: u64,
+}
+
+fn default_space_version() -> u64 {
+    1
+}
+
+/// A bot on another computer (`codync-network`) participating in a group chat.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteMember {
+    /// Network address on this computer (`agent@computer` or `agent@computer.network`).
+    pub address: String,
+    /// Display name (refreshed from the network directory when seen).
+    #[serde(default)]
+    pub name: String,
+    /// Peer computer name (e.g. `mac-mini`).
+    #[serde(default)]
+    pub computer: String,
+    /// Deterministic/display avatar color (`AVATAR_COLORS`).
+    #[serde(default = "default_color")]
+    pub avatar_color: String,
+    /// Deterministic/display avatar shape (`AVATAR_SHAPES`).
+    #[serde(default = "default_shape")]
+    pub avatar_shape: String,
+}
+
+impl RemoteMember {
+    /// Deterministic avatar color and shape for a remote address so every client shows the same face.
+    pub fn avatar_for(address: &str) -> (String, String) {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in address.as_bytes() {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        let color = AVATAR_COLORS[usize::try_from(h % (AVATAR_COLORS.len() as u64)).unwrap_or(0)];
+        let shape = AVATAR_SHAPES[usize::try_from((h >> 16) % (AVATAR_SHAPES.len() as u64)).unwrap_or(0)];
+        (color.to_owned(), shape.to_owned())
+    }
+}
+
 /// A bot's answer about one project's agent config (`BotConfig::project_settings`).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -85,9 +144,15 @@ pub struct BotConfig {
     pub id: String,
     #[serde(default)]
     pub kind: BotKind,
-    /// A group's bots, in the order they were added.
+    /// A group's bots on this computer, in the order they were added.
     #[serde(default)]
     pub members: Vec<String>,
+    /// A group's bots on other computers (`codync-network`), in the order they were added.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remote_members: Vec<RemoteMember>,
+    /// Present when this group is a Shared Space synchronized across computers in `codync-network`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_space: Option<SharedSpace>,
     /// A group that is two bots' conversation; only the host makes one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation: Option<Conversation>,
@@ -377,6 +442,10 @@ pub fn is_group_chat_id(id: &str) -> bool {
 impl BotConfig {
     pub fn is_group(&self) -> bool {
         self.kind == BotKind::Group
+    }
+
+    pub fn is_shared_space(&self) -> bool {
+        self.is_group() && self.shared_space.is_some()
     }
 
     /// A side row of a bot's (`thread_of` names the bot): a task's thread, or the bot's chat in a group.

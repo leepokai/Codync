@@ -103,6 +103,13 @@ impl Actor {
                 "send_file isn't available in a routine's run: mention the file's path in your reply",
             ));
         }
+        if self.cfg.is_group_chat()
+            && let Some(group) = crate::chat::group::chats::group_id(&self.cfg.id)
+                .and_then(|id| crate::chat::group::chats::group(&self.hub.store, id))
+            && group.is_shared_space()
+        {
+            return Err(Refused::error("not_here", "a shared space can't send files across computers yet"));
+        }
         Ok(())
     }
 

@@ -199,6 +199,66 @@ public struct NetworkView: Codable, Hashable, Sendable {
     public struct Agent: Codable, Hashable, Sendable, Identifiable {
         public var id: String
         public var name: String
+        public var kind: String?
+        public var address: String?
+        public var avatarColor: String?
+        public var avatarShape: String?
+    }
+
+    /// A peer computer's offered Codync bots available to pull into a Shared Space.
+    public struct RemoteBotGroup: Hashable, Sendable, Identifiable {
+        public var computer: String
+        public var online: Bool
+        public var bots: [Bot.RemoteMember]
+
+        public var id: String { computer }
+    }
+
+    /// Peer bots a group picker may offer. An older host has no shared spaces, so `offered` is false and this is empty.
+    public func remoteBotGroups(offered: Bool, including existing: [Bot.RemoteMember] = []) -> [RemoteBotGroup] {
+        guard offered else { return [] }
+        var order: [String] = []
+        var byComputer: [String: RemoteBotGroup] = [:]
+        var seen: Set<String> = []
+        let nets = networks ?? []
+        let several = nets.count > 1
+        for net in nets {
+            for comp in net.computers ?? [] where !comp.me {
+                for agent in comp.agents ?? [] {
+                    if let kind = agent.kind, kind != "codync" { continue }
+                    let address = agent.address ?? (several && !net.name.isEmpty ? "\(agent.id)@\(comp.name).\(net.name)" : "\(agent.id)@\(comp.name)")
+                    let key = address.lowercased()
+                    guard seen.insert(key).inserted else { continue }
+                    let member = Bot.RemoteMember(
+                        address: address,
+                        name: agent.name.isEmpty ? agent.id : agent.name,
+                        computer: comp.name,
+                        avatarColor: agent.avatarColor ?? "blue",
+                        avatarShape: agent.avatarShape ?? "blob"
+                    )
+                    if var group = byComputer[comp.name] {
+                        if comp.online { group.online = true }
+                        group.bots.append(member)
+                        byComputer[comp.name] = group
+                    } else {
+                        order.append(comp.name)
+                        byComputer[comp.name] = RemoteBotGroup(computer: comp.name, online: comp.online, bots: [member])
+                    }
+                }
+            }
+        }
+        for member in existing {
+            guard seen.insert(member.address.lowercased()).inserted else { continue }
+            let comp = member.computer.isEmpty ? "Remote" : member.computer
+            if var group = byComputer[comp] {
+                group.bots.append(member)
+                byComputer[comp] = group
+            } else {
+                order.append(comp)
+                byComputer[comp] = RemoteBotGroup(computer: comp, online: false, bots: [member])
+            }
+        }
+        return order.compactMap { byComputer[$0] }
     }
 
     /// Worth showing: in a network, cloud assistants can reach this computer's bots, it has coding agents' sessions,

@@ -95,8 +95,22 @@ def readable(text):
         text = text[: request.span[0]] + said + "\n\n" + asked + text[request.span[1] :]
     return text
 
-# A request's turn in two bots' conversation: the request is the lead's last paragraph.
-REQUEST = re.compile(r"sent you this request \(id ([^)]+)\).*?A server meant to keep running can stay\.\n\n(.*)\n\nIt's your turn, [^\n]*\.", re.S)
+# A request's turn in two bots' conversation: the request is the lead's last paragraph, and the turn
+# line is the room_turn note that follows it.
+_REQUEST = re.compile(
+    r"sent you this request \(id ([^)]+)\).*?A server meant to keep running can stay\.\n\n(.*)\n\n$",
+    re.S,
+)
+
+
+def request_turn(text):
+    """The request id and its words, when a room_turn note's turn line follows them."""
+    turn = next(
+        (tag for tag in find(text, "codync_note", kind="room_turn") if tag.body.startswith("It's your turn,")),
+        None,
+    )
+    found = _REQUEST.search(text[: turn.span[0]]) if turn else None
+    return (found.group(1), found.group(2)) if found else None
 
 
 def prompt(request):
@@ -105,11 +119,11 @@ def prompt(request):
     with open("prompts.jsonl", "a") as log:
         log.write(json.dumps(text) + "\n")
     # The commands below read a request's own words, as sent.
-    found = REQUEST.search(text)
-    answering = found.group(1) if found else None
+    found = request_turn(text)
+    answering = found[0] if found else None
     if found:
         asker = re.search(r'message_bot \(botId "([^"]+)"', text)
-        text = found.group(2)
+        text = found[1]
         if text.startswith("ANSWER "):
             # Answers with the tool, then says something only the conversation keeps.
             response = mcp_call("team", "message_bot", {"botId": asker.group(1), "replyTo": answering, "message": text[7:]})
@@ -308,7 +322,7 @@ def prompt(request):
             return
         # A room turn: answer only when the user spoke last, otherwise pass.
         lines = find(room.body, "room_message")
-        by_user = bool(lines) and lines[-1].get("from") == "user"
+        by_user = bool(lines) and (lines[-1].get("from") or "").startswith("user")
         last = lines[-1].body if lines else ""
         reply = "reply: group" if by_user else "(pass)"
         if by_user and "PING" in last:

@@ -25,7 +25,17 @@ Open the group's settings to change it:
 
 In the editor you can rename the group, add or remove members, and fill in **What this group works on**. Every member reads that line, so use it to say what the room is for.
 
-**Delete group chat** removes the group and its conversation. Its bots stay. If you delete a bot, it leaves every group it was in.
+**Delete group chat** removes the group and its conversation. Its bots stay. If you delete a bot, it leaves every group it was in. Deleting a [shared space](#bots-on-other-computers) on a computer that did not create it only removes that computer's bots from the room.
+
+## Bots on other computers
+
+When this computer is in a network with other computers, a group can include their bots. The group is then a shared space: every computer that has a bot in it sees the same room and the same messages. You pick those bots in **New group chat**, listed under their computer.
+
+Anyone on a participating computer can write in the room and press **Stop**. The computer that created the space runs the turns. A message you send from another computer goes there first, and the replies come back. Each bot still runs on its own computer, with that computer's approval rules. Its permission cards stay on that computer.
+
+The computers do not have to share a Codync account. They only need to be in the same network, and every bot in the space has to be on that one network. Deleting the space on the computer that created it removes it everywhere. Deleting it on another computer only takes that computer's bots out. Deleting a bot that was in the space takes it out on the other computers too.
+
+Files can't be attached in a shared space yet. Write the message as text; the file stays on the computer that has it.
 
 ## Who answers
 
@@ -53,7 +63,7 @@ A member writes the task's brief itself from what the group decided, so the task
 
 ### @-mentions
 
-To ask just one bot, mention it: its full name, its name without spaces, or its first word all work, in any letter case. On the desktop, iPhone and Android, typing `@` in a group lists its members. On the desktop, while the caret is at the end of what you're typing, ↑ and ↓ move through the list, Return or Tab picks a member, and Esc hides it. With the caret elsewhere or text selected, the keys edit the message as usual and Return sends it. Return after `@all` or `@everyone` sends the message too.
+To ask just one bot, mention it: its full name or its name without spaces, in any letter case. Its first word works when no other member's name starts with that word. A bot on another computer also answers to its network address. On the desktop, iPhone and Android, typing `@` in a group lists its members. On the desktop, while the caret is at the end of what you're typing, ↑ and ↓ move through the list, Return or Tab picks a member, and Esc hides it. With the caret elsewhere or text selected, the keys edit the message as usual and Return sends it. Return after `@all` or `@everyone` sends the message too.
 
 Replying to a member's message counts as mentioning it. To reply, long-press the message on iPhone, use **Reply** below the message on the desktop, or press `r` in the terminal UI.
 

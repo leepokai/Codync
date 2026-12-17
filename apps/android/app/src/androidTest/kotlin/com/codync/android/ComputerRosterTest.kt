@@ -96,8 +96,12 @@ class ComputerRosterTest {
     }
 
     @Test fun aChatWhoseComputerIsRemovedSaysSoUntilBack() = compose.withPreviewAccounts(mac, linux) { accounts ->
+        val store = requireNotNull(accounts.store(linux.id))
+        // Opening a chat refreshes the mirror and drops a selection whose bot it doesn't list, so
+        // close would not see the chat. The bot has to be one the mirror already holds.
+        runBlocking(Dispatchers.IO) { requireNotNull(store.database).receive(Bot("Linux bot", "Linux bot")) }
         runBlocking(Dispatchers.Main) {
-            requireNotNull(accounts.store(linux.id)).openBot("Linux bot")
+            store.openBot("Linux bot")
             accounts.close(linux.id)
         }
         assertTrue(accounts.state.value.removedChat)

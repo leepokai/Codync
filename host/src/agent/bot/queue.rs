@@ -52,10 +52,12 @@ impl Actor {
                 );
                 self.enqueue(Queued::Group(turn), done_tx).await;
             }
+            // One remote request was replaced. Stop that request, not the newer one queued in the same chat.
+            Cmd::CancelGroup { request: Some(request), .. } => self.cancel_request(&request).await,
             // A group chat works for its room alone: the room's Stop is its Stop, which ends whatever it does
             // (the work a card it raised goes on with too) and marks what waited as cancelled.
             Cmd::CancelGroup { .. } if self.cfg.is_group_chat() => self.stop().await,
-            Cmd::CancelGroup { chat } => {
+            Cmd::CancelGroup { chat, .. } => {
                 // Dropping a queued turn's reply tells the room it won't come.
                 self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane.chat == chat));
                 if self.active_group.as_ref().is_some_and(|g| g.lane.chat == chat) {
@@ -333,6 +335,15 @@ impl Actor {
         }
     }
 
+    /// Drops the queued or running group turn that carries `request`. Any other turn in the chat stays.
+    async fn cancel_request(&mut self, request: &str) {
+        let matches = |turn: &crate::chat::group::GroupTurn| turn.asked.request.as_deref() == Some(request);
+        self.queue.retain(|queued| !matches!(queued, Queued::Group(turn) if matches(turn)));
+        if self.active_group.as_ref().is_some_and(matches) {
+            self.cancel_turn().await;
+        }
+    }
+
     /// Stops the running turn only (queued ones stay).
     pub(super) async fn cancel_turn(&mut self) {
         if self.turn.is_none() {
@@ -534,7 +545,10 @@ impl Actor {
                         );
                         continue;
                     }
-                    if let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, self.cfg.owner()) {
+                    // A remote room turn keeps the prompt it arrived with. Refreshing would rebuild it as a local room.
+                    if kind != TurnKind::RemoteRoom
+                        && let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, self.cfg.owner())
+                    {
                         tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "room turn dropped");
                         continue;
                     }
@@ -858,6 +872,7 @@ mod turbo_tests {
                 delivers: None,
                 lead: None,
                 hops: 0,
+                remote_card_title: None,
             },
             prompt: "a restricted room request".into(),
             shown: 0,

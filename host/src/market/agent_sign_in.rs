@@ -41,13 +41,7 @@ pub fn ask_before_first_message(hub: &Arc<Hub>, cfg: &BotConfig) {
     let (hub, bot, backend) = (hub.clone(), cfg.id.clone(), cfg.backend.clone());
     tokio::spawn(async move {
         let asked = match check(&hub, &backend, login.profile.as_deref()).await {
-            // The user moved the bot to another agent or login meanwhile: this one no longer needs them.
-            Ok(Some(false)) if !still_on(&hub, &bot, &login) => Ok(()),
-            Ok(Some(false)) => {
-                let props = serde_json::Map::from_iter([("agent".to_owned(), json!(backend))]);
-                analytics::capture(&hub, Event::SignInAskedBeforeFirst, props);
-                invite_saying(&hub, &bot, &Lane::main(&bot), &login, &[], None, BEFORE_FIRST)
-            }
+            Ok(Some(false)) => ask_first(&hub, &bot, &login),
             // Other chats waiting on this login go on.
             Ok(Some(true)) => signed_in(&hub, &backend, login.profile.as_deref()),
             Ok(None) => Ok(()),
@@ -62,13 +56,26 @@ pub fn ask_before_first_message(hub: &Arc<Hub>, cfg: &BotConfig) {
     });
 }
 
+/// Bot `bot`'s card asking to sign in to `login` before its first message, unless the user moved the bot to another
+/// agent or login meanwhile: checked under the lock that `agent_changed`'s cancelling takes, so a move can't slip in
+/// between.
+fn ask_first(hub: &Hub, bot: &str, login: &Login) -> Result<()> {
+    let _guard = SIGN_IN.locked();
+    if !still_on(hub, bot, login) {
+        return Ok(());
+    }
+    let props = serde_json::Map::from_iter([("agent".to_owned(), json!(login.backend))]);
+    analytics::capture(hub, Event::SignInAskedBeforeFirst, props);
+    post(hub, bot, &Lane::main(bot), login, &[], None, BEFORE_FIRST)
+}
+
 /// Bot `bot` still runs on `login` as its own agent.
 fn still_on(hub: &Hub, bot: &str, login: &Login) -> bool {
     hub.store.bot(bot).ok().flatten().is_some_and(|row| !row.deleted && Login::of(&hub.store, &row.config) == *login)
 }
 
 /// Bot `before` became `after`: when its own agent or login changed, the sign-in cards that wait on another login are
-/// cancelled, since the bot no longer runs on it (#1118). Its fallbacks post their own card when one needs signing
+/// cancelled, since the bot no longer runs on it (#1118), and the messages they held go to the new one. Its fallbacks post their own card when one needs signing
 /// in.
 pub fn agent_changed(hub: &Hub, before: &BotConfig, after: &BotConfig) {
     let own = Login::of(&hub.store, after);
@@ -80,7 +87,8 @@ pub fn agent_changed(hub: &Hub, before: &BotConfig, after: &BotConfig) {
     }
 }
 
-/// Cancels bot `bot`'s pending sign-in cards for logins other than `own` that `stale` picks, reporting each at `stage`.
+/// Cancels bot `bot`'s pending sign-in cards for logins other than `own` that `stale` picks, reporting each at `stage`;
+/// the messages a card held go out again, to the bot's agent now.
 fn cancel_others(
     hub: &Hub,
     bot: &str,
@@ -104,6 +112,11 @@ fn cancel_others(
         let props =
             serde_json::Map::from_iter([("agent".to_owned(), json!(on.backend)), ("stage".to_owned(), json!(stage))]);
         analytics::capture(hub, Event::StaleSignInCard, props);
+        // The messages it held go to the agent the bot runs on now.
+        let ids = data["connectionRequest"]["entryIds"].as_array().cloned().unwrap_or_default();
+        if let Err(error) = send_again(hub, ids.iter().filter_map(Value::as_str)) {
+            tracing::warn!(card = card.id, error = format!("{error:#}"), "couldn't send held messages again");
+        }
     }
     Ok(())
 }
@@ -162,6 +175,19 @@ fn invite_saying(
     text: &str,
 ) -> Result<()> {
     let _guard = SIGN_IN.locked();
+    post(hub, bot, lane, login, entries, task, text)
+}
+
+/// [`invite_saying`] under `SIGN_IN`, held by the caller.
+fn post(
+    hub: &Hub,
+    bot: &str,
+    lane: &Lane,
+    login: &Login,
+    entries: &[String],
+    task: Option<&TaskMark>,
+    text: &str,
+) -> Result<()> {
     let backend = login.backend.as_str();
     // In a room the card's chat is the room's: `botId` says whose it is.
     let mine = |card: &crate::store::Entry| {
@@ -457,6 +483,26 @@ mod tests {
         invite(&hub, &bot, &Lane::main(&bot), &own("devin"), &[], None).unwrap();
         hub.update_bot(&json!({"id": bot, "backend": "cline", "fallbacks": []})).unwrap();
         assert!(cards(&hub, "devin", &bot).is_empty(), "the bot's settings cancel it too");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn moving_a_bot_off_a_signed_out_agent_sends_the_messages_its_card_held_to_the_new_one() {
+        let (hub, dir) = fixture();
+        let lane = Lane::main("bot");
+        let held = message(&hub, &lane, "charlie-4");
+        invite(&hub, "bot", &lane, &own("cline"), std::slice::from_ref(&held), None).unwrap();
+        let card = cards(&hub, "cline", "bot")[0].id.clone();
+        // The bot was on cline, signed out, and the user picked the fixture agent.
+        let now = hub.store.bot("bot").unwrap().unwrap().config;
+        agent_changed(&hub, &BotConfig { backend: "cline".into(), ..now.clone() }, &now);
+        assert_eq!(hub.store.entry(&card).unwrap().data["connectionRequest"]["status"], "cancelled");
+        let prompts = dir.join("prompts.jsonl");
+        until("the held message to go out", || {
+            std::fs::read_to_string(&prompts).is_ok_and(|p| p.contains("charlie-4"))
+        })
+        .await;
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

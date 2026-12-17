@@ -652,7 +652,8 @@ computer's, so the chat and every thread skip a resting login together.
   that offers **Add a fallback** goes to the chat the same way; the transcript keeps the failure.
 - **A card waits only on the bot's own login.** When a bot's own agent or login changes (its chat's model panel,
   `setChatModel`, or its settings, both through `Hub::update_bot`), the bot's pending sign-in cards for any other login
-  are cancelled (`agent_sign_in::agent_changed`): its fallbacks post their own when they need signing in. A new bot's
+  are cancelled (`agent_sign_in::agent_changed`) and the messages they held go out again to the agent it runs on now;
+  its fallbacks post their own when they need signing in. A new bot's
   check that ends after such a move posts nothing, and a turn of the bot's own agent cancels a *before your first
   message* card left on another login (`stale_sign_in_card`, #1118). A thread's cards (`data.thread`) are its own.
 - **A task waits for the sign-in.** When no agent of the chain can take the turn and the card holds the task's

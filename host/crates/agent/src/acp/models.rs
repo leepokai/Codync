@@ -13,13 +13,13 @@ use tokio::time::Instant;
 const SETTINGS_BUDGET: Duration = Duration::from_secs(30);
 
 /// The `optionsError` of a model not reached within [`SETTINGS_BUDGET`].
-pub const UNREAD: &str = "Couldn't load model settings: the agent took too long.";
+const UNREAD: &str = "Couldn't load model settings: the agent took too long.";
 
 /// The catalog of `backend`'s models in `session` (a `session/new` answer), for an app's model settings:
 /// `{models: [{id, name, description, options}], currentModelId, defaultModelOptions, fastMode, modes}`. Settings
 /// that depend on the model are read by switching a session meant for this alone to each model in turn: never a
-/// session that does work. Models not reached within [`SETTINGS_BUDGET`] are listed without settings, counted in
-/// `settingsUnread`.
+/// session that does work. Models not reached within [`SETTINGS_BUDGET`] are listed without settings, each with
+/// `optionsUnread`, counted in `settingsUnread`.
 pub async fn catalog(acp: &Acp, session: &Value, backend: &str) -> Result<Value> {
     let options = if backend == "cursor" {
         acp.request("cursor/list_available_models", json!({})).await.unwrap_or_default()
@@ -59,7 +59,10 @@ async fn discover_options(acp: &Acp, session: &Value, catalog: &mut Value, budge
         match answer {
             Some(Ok(response)) => model["options"] = json!(reasoning_options(&response)),
             Some(Err(error)) => model["optionsError"] = format!("Couldn't load model settings: {error}").into(),
-            None => unread.push(index),
+            None => {
+                model["optionsUnread"] = true.into();
+                unread.push(index);
+            }
         }
     }
     if unread.is_empty() {
@@ -294,6 +297,7 @@ mod tests {
         let catalog = read_within(&long_list(false), Duration::ZERO).await;
         assert_eq!(catalog["settingsUnread"], 3);
         assert!(catalog["models"].as_array().unwrap().iter().all(|m| m["optionsError"].is_null()));
+        assert_eq!(catalog["models"][1]["optionsUnread"], true, "a list kept earlier may know its settings");
     }
 
     #[test]

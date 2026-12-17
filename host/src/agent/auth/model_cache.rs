@@ -6,7 +6,6 @@ use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::store::{Store, now_ms};
 use anyhow::Result;
-use codync_agent::acp::models::UNREAD;
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};
 use std::pin::Pin;
@@ -115,12 +114,13 @@ fn fill_unread(list: &mut Value, kept: &Value) {
         .filter(|m| m["options"].as_array().is_some_and(|options| !options.is_empty()))
         .filter_map(|m| Some((m["id"].as_str()?, &m["options"])))
         .collect();
-    for model in list["models"].as_array_mut().into_iter().flatten().filter(|m| m["optionsError"] == UNREAD) {
+    for model in list["models"].as_array_mut().into_iter().flatten().filter(|m| m["optionsUnread"] == true) {
         let Some(options) = model["id"].as_str().and_then(|id| known.get(id)) else { continue };
         let options = (*options).clone();
         if let Some(model) = model.as_object_mut() {
             model.insert("options".into(), options);
             model.remove("optionsError");
+            model.remove("optionsUnread");
         }
     }
 }
@@ -277,15 +277,18 @@ mod tests {
     #[test]
     fn a_slow_read_keeps_the_settings_an_earlier_one_found() {
         let effort = json!([{"id": "effort"}]);
-        let kept = json!({"models": [{"id": "a", "options": effort}, {"id": "b", "options": effort}]});
-        let mut list = json!({"settingsUnread": 2, "models": [
+        let kept = json!({"models": [{"id": "a", "options": effort}, {"id": "b", "options": effort},
+            {"id": "c", "options": effort}]});
+        let mut list = json!({"settingsUnread": 3, "models": [
             {"id": "a", "options": []},
-            {"id": "b", "options": [], "optionsError": UNREAD},
-            {"id": "new", "options": [], "optionsError": UNREAD}]});
+            {"id": "b", "options": [], "optionsUnread": true, "optionsError": "took too long"},
+            {"id": "c", "options": [], "optionsUnread": true},
+            {"id": "new", "options": [], "optionsUnread": true, "optionsError": "took too long"}]});
         fill_unread(&mut list, &kept);
         assert_eq!(list["models"][0]["options"], json!([]), "read: it has none now");
         assert_eq!(list["models"][1], json!({"id": "b", "options": effort}));
-        assert_eq!(list["models"][2]["optionsError"], UNREAD, "never read");
+        assert_eq!(list["models"][2], json!({"id": "c", "options": effort}), "no model read this time had settings");
+        assert_eq!(list["models"][3]["optionsError"], "took too long", "never read");
     }
 
     #[tokio::test]

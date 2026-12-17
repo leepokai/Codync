@@ -352,7 +352,7 @@ mod tests {
         .expect("saved");
         let relayed = || tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "a").expect("the task").relayed;
         assert!(!answer(&hub, &asker("a"), "q1", "Rev replied: held", 1, Access::Ask), "the chat takes it");
-        assert!(relayed().is_empty());
+        assert_eq!(relayed(), Vec::<String>::new());
         assert!(answer(&hub, &asker("a"), "q2", "Rev replied: free", 1, Access::Allow));
         assert_eq!(relayed(), ["Rev replied: free"], "it reads it when it starts again");
     }

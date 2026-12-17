@@ -82,7 +82,8 @@ state and photo handoff in CodyncKit's `ComposerCamera.swift`; Android: `CameraC
 - The shutter takes one photo and closes the card with it among the box's files, named `camera-<seconds>.jpg`: upright
   for how the phone was held (the EXIF turn applied), at most 4096 pixels on its long side, JPEG at 0.85 quality, as a
   Photos pick or a converted HEIC. The front camera's preview is a mirror; its photo is not, so text in it reads the
-  right way (the system Camera app's default). A shot that fails says so on the card, which stays open.
+  right way (the system Camera app's default). A shot that fails says so on the card, which stays open. One shot at a
+  time: the shutter waits until the last one is in the box, and Back while it is still being converted drops it.
 - Permission: choosing Camera asks the first time (iPhone `NSCameraUsageDescription`, Android `CAMERA` at runtime).
   Refused, the card says camera access is off and its **Camera settings** opens the app's settings; allowed there,
   Android starts the camera on return. A device with no camera says so.

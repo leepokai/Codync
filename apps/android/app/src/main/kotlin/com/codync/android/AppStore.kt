@@ -201,17 +201,25 @@ class AppStore internal constructor(
         refreshes.withLock { publishSnapshot() }
     }
 
+    /**
+     * The snapshot [residency] asks for. Past the heap, the rows paged back go and it loads once more without them, so
+     * the screen lets go of them too; null when even that doesn't fit, and the chats on screen stay as they were.
+     */
+    private suspend fun fittingSnapshot(mirror: MirrorDatabase): Pair<Residency, MirrorSnapshot>? {
+        val wanted = residency()
+        return try {
+            wanted to withContext(Dispatchers.IO) { mirror.snapshot(wanted) }
+        } catch (_: OutOfMemoryError) {
+            val paged = windows.isNotEmpty()
+            Analytics.capture(AnalyticsEvent.ChatOutOfMemory(wanted.full.size, paged))
+            windows.clear()
+            if (paged) fittingSnapshot(mirror) else null
+        }
+    }
+
     private suspend fun publishSnapshot() {
         val mirror = database ?: return
-        val wanted = residency()
-        val snapshot = try {
-            withContext(Dispatchers.IO) { mirror.snapshot(wanted) }
-        } catch (_: OutOfMemoryError) {
-            // The chats on screen stay as they were; the rows paged back go, so the next load fits.
-            Analytics.capture(AnalyticsEvent.ChatOutOfMemory(wanted.full.size, windows.isNotEmpty()))
-            windows.clear()
-            return
-        }
+        val (wanted, snapshot) = fittingSnapshot(mirror) ?: return
         // Updated in place, never emptied, so a page loading meanwhile doesn't read a chat as having no oldest row.
         val oldest = snapshot.entries.groupBy { it.botId }.mapValues { (_, rows) -> rows.minOf { it.seq } }
         floors.keys.retainAll(oldest.keys)

@@ -9,7 +9,8 @@ name: PR validation
 # variables, and the changed files are read through the API.
 # The outside-files job fails an outside pull request (author not the repository's owner) that changes what runs at
 # install or build time, dependencies, CI, hooks or agent instructions (tools/pr-outside-files.py,
-# docs/guides/security-check.md#build-and-dependency-changes-from-outside); it reads the PR the same way.
+# docs/guides/security-check.md#build-and-dependency-changes-from-outside); it reads the PR the same way. Dependabot's
+# PRs (docs/guides/dependency-updates.md) are checked only for files that steer agents and reviewers.
 on:
   pull_request_target:
     types: [opened, edited, reopened, synchronize]
@@ -52,5 +53,6 @@ jobs:
       - env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
           GH_TOKEN: ${{ github.token }}
         run: python3 -I tools/pr-outside-files.py

@@ -690,7 +690,7 @@ extension BotStore {
         let rows = page.filter { $0.botId == thread && !threadEntryWasRemoved($0) }
         threadHistoryRevision = max(threadHistoryRevision, rows.map(\.rev).max() ?? 0)
         observeThreadHistory(rows, thread: thread)
-        if let accepted { reconcileRestoredThreadSends(rows, botId: botId, thread: thread, on: accepted) }
+        if let accepted { reconcileRestoredThreadSends(page, botId: botId, thread: thread, on: accepted) }
         return rows
     }
 

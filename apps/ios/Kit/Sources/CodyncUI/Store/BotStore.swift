@@ -134,6 +134,7 @@ public final class BotStore {
     public internal(set) var historyComplete: Set<String> = []
     var composerDrafts: [String: String] = [:]
     @ObservationIgnored var composerDraftRecalls: [String: [ThreadDraftRecall]] = [:]
+    @ObservationIgnored var threadEditProofs: [String: SavedThreadEditProof] = [:]
     @ObservationIgnored var checkedDraftRecalls: [ThreadDraftRecall: RecalledDraftEvidence] = [:]
     var submittingThreadDrafts: Set<WorkThread> = []
     @ObservationIgnored var recalledDraftVersions: [String: UUID] = [:]
@@ -256,6 +257,7 @@ public final class BotStore {
         usage = storage.usage[computer.id] ?? Usage()
         composerDrafts = Self.chatDrafts(storage.composerDrafts[computer.id] ?? [:])
         composerDraftRecalls = storage.composerDraftRecalls[computer.id] ?? [:]
+        threadEditProofs = storage.threadEditProofs[computer.id] ?? [:]
         let savedDraftFiles = storage.composerDraftFiles[computer.id] ?? [:]
         let incomplete = restoreComposerFiles(savedDraftFiles)
         restoreRecalledThreadOutbox(incomplete: incomplete, savedDraftFiles: savedDraftFiles)

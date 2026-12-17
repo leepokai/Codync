@@ -736,8 +736,9 @@ async fn a_sender_that_couldnt_read_the_answer_under_the_row_is_refused_when_it_
     f.send_to("a", "BLOCK user work").await;
     f.until(|| f.prompts_of("a").len() == 1).await;
     access::set_local(&f.hub.store, access::Level::Ask).unwrap();
-    let refused = f.message("work").expect_err("its answer would be lost");
-    assert!(refused.to_string().contains("nothing was sent"), "{refused}");
+    let refused = f.message("work").expect_err("its answer would be lost").to_string();
+    assert!(refused.contains("messages between this computer's bots"), "{refused}");
+    assert!(refused.contains("nothing was sent"), "{refused}");
     assert!(f.prompts().is_empty(), "b never heard it");
     f.shutdown().await;
 }

@@ -763,7 +763,8 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
     // (`thread_reply::answer`); a chat's turn would fail to start and the answer be lost, after the work was done.
     if asker.is_none() && !hub.ceilings.can_hold(&hub.store, source, hold.row) {
         bail!(
-            "your agent has no mode careful enough to read {}'s answer at the level the user set for messages between              this computer's bots (Network, Who may do what here): nothing was sent",
+            "your agent has no mode careful enough to read {}'s answer at the level the user set for messages between \
+             this computer's bots (Network, Who may do what here): nothing was sent",
             target.name
         );
     }

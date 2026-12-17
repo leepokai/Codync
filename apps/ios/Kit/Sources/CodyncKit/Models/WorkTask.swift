@@ -559,7 +559,7 @@ public extension WorkTask {
 
     /// What a working task's thread does between turns, as its host's `phase` says: a phrase to look up. Nil during a
     /// turn (its activity says more), and from an older host.
-    public var phaseWords: String? {
+    var phaseWords: String? {
         switch (phase, awaiting) {
         case (.background, _): "In the background"
         case (.awaiting, .user): "Needs you"

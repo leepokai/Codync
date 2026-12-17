@@ -292,12 +292,9 @@ mod tests {
         let s = temp_store();
         let c = s.db.locked();
         let cards = crate::store::entries::waiting_cards_sql();
-        for (sql, args, table) in
-            [(badge_sql(), 2, " entries "), (cards, 1, " entries "), (thread_bots_of_sql(), 1, " bots ")]
-        {
+        for (sql, table) in [(badge_sql(), " entries "), (cards, " entries "), (thread_bots_of_sql(), " bots ")] {
             let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
-            let args = rusqlite::params_from_iter(["b1", "0"].into_iter().take(args));
-            let plan: Vec<String> = st.query_map(args, |r| r.get(3)).unwrap().map(Result::unwrap).collect();
+            let plan: Vec<String> = st.raw_query().mapped(|r| r.get(3)).map(Result::unwrap).collect();
             let reads: Vec<&String> = plan.iter().filter(|step| step.contains(table)).collect();
             assert!(!reads.is_empty(), "{plan:?}");
             let indexes = ["entries_unread", "entries_waiting", "bots_thread_of"];

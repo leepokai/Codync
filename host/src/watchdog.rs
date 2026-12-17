@@ -100,7 +100,7 @@ async fn beat(hub: Weak<Hub>, stall: Duration) {
         if !told && let Some(seconds) = fell_behind(asked.elapsed(), stall) {
             told = true;
             tracing::warn!(seconds, "the host fell behind its bots");
-            let properties = serde_json::json!({"seconds": seconds}).as_object().cloned().unwrap_or_default();
+            let properties = serde_json::Map::from_iter([("seconds".into(), seconds.into())]);
             crate::analytics::capture(&hub, crate::analytics::Event::HostFellBehind, properties);
         }
         if emitted.is_ok() && !hangs_for_test() {

@@ -408,6 +408,7 @@ mod tests {
             hops: 1,
             worktree: None,
             told: Vec::new(),
+            level: None,
         };
         let done = report("i1", "Fix login", Ok("All green."));
         let failed = report("i2", "Docs", Err("it was cut off"));
@@ -439,6 +440,7 @@ mod tests {
             hops: 0,
             worktree: None,
             told,
+            level: None,
         };
         let prompt = report_prompt(&[report]);
         assert!(prompt.contains(&format!(

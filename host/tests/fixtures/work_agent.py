@@ -347,16 +347,7 @@ def work(text, session):
         later = re.search(r"PERMISSION:(\w+)", brief)
         if later:
             hold("HOLD:" + later.group(1))
-    if "PERMISSION" in brief and modes.get(session) == "bypassPermissions":
-        notes.append("bypassed")
-    elif "PERMISSION" in brief:
-        send({"id": "permission", "method": "session/request_permission", "params": {
-            "sessionId": session, "toolCall": {"toolCallId": "edit", "title": "Run the tests"},
-            "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}],
-        }})
-        while not cancel.is_set() and not permission.wait(0.01):
-            pass
-        notes.append("approved")
+    ask_permission(session, brief, notes)
     hold(brief)
     if "REMEMBER" in brief:
         arguments = {"file": "MEMORY.md", "append": "- Works at night"}
@@ -423,6 +414,22 @@ def send_updates(session, updates, after=0):
         send({"method": "session/update", "params": {"sessionId": session, "update": update}})
 
 
+def ask_permission(session, text, notes):
+    if "PERMISSION" in text and modes.get(session) == "bypassPermissions":
+        notes.append("bypassed")
+    elif "PERMISSION" in text:
+        options = [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}]
+        if "PERM_ALWAYS" in text:
+            options.append({"optionId": "always", "name": "Always allow", "kind": "allow_always"})
+        send({"id": "permission", "method": "session/request_permission", "params": {
+            "sessionId": session, "toolCall": {"toolCallId": "edit", "title": "Run the tests"},
+            "options": options,
+        }})
+        while not cancel.is_set() and not permission.wait(0.01):
+            pass
+        notes.append("approved")
+
+
 def hooks():
     """Writes what git runs or reads later outside the sandbox, without asking: only the OS sandbox stops it."""
     notes = []
@@ -442,6 +449,7 @@ def thread(text, session):
     # A choice on its card quotes the card's question first.
     messages = find(text, "user_message") + find(text, "outside_app")
     words = [next(iter(m.lines()[1:] if m.get("name") else m.lines()), "") for m in messages]
+    joined_words = " ".join(words)
     notes = ["picked up" if "in a session that can't be picked up" in text else "same session"]
     if any("NEST" in word for word in words):
         notes.append(said(chat_tool("add_task", {"title": "Inner", "brief": "x"}), "Nested: ")[:60])
@@ -452,7 +460,10 @@ def thread(text, session):
     if any("COMPACT" in word for word in words):
         send({"method": "session/update", "params": {"sessionId": session, "update": {
             "sessionUpdate": "compaction_update", "compactionId": "c1", "status": "completed"}}})
-    hold(" ".join(words))
+    ask_permission(session, joined_words, notes)
+    hold(joined_words)
+    if joined:
+        notes.append("joined " + " + ".join(joined))
     return f"Thread {' + '.join(words)}: " + "; ".join(notes)
 
 

@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Mutex;
 
-const KV: &str = "access_rules";
+pub(crate) const KV: &str = "access_rules";
 /// The most rows the table holds (each network's still at most `codync_network::rules::MAX_RULES`).
 const MAX_ROWS: usize = 400;
 /// A `from` or `to`'s longest, in bytes (a cloud client id is a URL).

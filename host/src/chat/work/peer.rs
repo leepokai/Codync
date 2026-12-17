@@ -193,7 +193,8 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
         return Err(refused("invalid", format!("text is at most {MAX_BRIEF} bytes")));
     }
     let owner = hub.store.bot(me.owner())?.ok_or_else(|| anyhow!("unknown bot"))?.config;
-    let carried = hub.ceilings.carried(&me.id);
+    // All its turn is held to, its own app's words included: an app's `accessLimit` ask must not go on at Allow.
+    let (held, carried) = (hub.ceilings.access(&me.id), hub.ceilings.carried(&me.id));
     let steer = tasks::change(hub, &owner.id, |tasks| {
         let sender = mine(&owner, tasks, &me.id)?;
         let (sender_id, sender_by) = (sender.id.clone(), sender.started_by.clone());
@@ -204,7 +205,7 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
         let target_by = target.started_by.clone();
         let target_label = visible_label(hub, sender, target);
         let domain = msg_level::domain_on_owner(hub, &owner, sender_by.as_ref());
-        let level = access::stricter(domain.access(), carried);
+        let level = access::stricter(domain.access(), held);
         if !domain.sends() || level == codync_network::Access::Deny {
             msg_level::record_cross_domain(hub, sender_by.as_ref(), target_by.as_ref(), "tell", domain, "refused");
             let why = "this thread's access rules don't allow it to send messages here: nothing was sent".to_owned();
@@ -484,6 +485,8 @@ pub fn cant_hold(hub: &Arc<Hub>, me: &BotConfig, entries: &[String], idle: bool)
         }
     }
     if idle {
+        // That message was never handled: the turn that asks for the report isn't held to it.
+        hub.ceilings.hold(&me.id, crate::chat::team::Hold::FREE);
         let restored = tasks::change(hub, me.owner(), |tasks| {
             let Some(task) = tasks::of_thread_mut(tasks, &me.id) else { return Ok(false) };
             if task.source == super::Source::User {
@@ -685,6 +688,32 @@ mod tests {
         assert_eq!(msg_level::of(data), codync_network::Access::Ask);
         assert_eq!(data[msg_level::CARRIED], true);
         hub.ceilings.hold("thread-1", crate::chat::team::Hold::FREE);
+    }
+
+    /// The app may do anything with the bot, but its own words held this turn to Ask (`accessLimit`): what the turn
+    /// tells another thread goes at Ask too.
+    #[tokio::test]
+    async fn a_turn_its_own_app_held_passes_nothing_on_above_it() {
+        use codync_network::Access;
+        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        tasks::change(&hub, "b1", |tasks| {
+            let by = tasks::find(tasks, "e")?.started_by.as_mut().expect("the app's");
+            by.level = Level::Allow;
+            Ok(())
+        })
+        .expect("saved");
+        let rows = json!([{"from": "app:c", "to": "*", "access": "allow"}]);
+        hub.store.kv_set(access::KV, &rows.to_string()).expect("saved");
+        let last = |thread: &str| {
+            let got = hub.store.history(thread, i64::MAX, 10).expect("its transcript");
+            got.iter().rfind(|e| from_thread(&e.data)).map(|e| msg_level::of(&e.data)).expect("posted")
+        };
+        hub.ceilings.hold("thread-e", crate::chat::team::Hold::thread(Access::Ask, Access::Allow));
+        say(&hub, "thread-e", "a", false).expect("sent");
+        assert_eq!(last("thread-1"), Access::Ask);
+        hub.ceilings.hold("thread-e", crate::chat::team::Hold::FREE);
+        say(&hub, "thread-e", "b", false).expect("sent");
+        assert_eq!(last("thread-2"), Access::Allow);
     }
 
     #[tokio::test]

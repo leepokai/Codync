@@ -71,7 +71,8 @@ class ImageViewerTest {
     private fun drawn(node: SemanticsNodeInteraction, x: Float = 0.3f, y: Float = 0.3f): Boolean {
         val shot = try {
             node.captureToImage().asAndroidBitmap()
-        } catch (_: AssertionError) {
+        } catch (error: AssertionError) {
+            if (error.message?.contains("PixelCopy") != true) throw error
             return false
         }
         return shot.getPixel((shot.width * x).toInt(), (shot.height * y).toInt()) == blue

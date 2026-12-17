@@ -15,7 +15,7 @@ import org.junit.Test
 class ThinkingOrbGeometryTest {
     /** The fixture is written by the desktop's thinking-orb test and read by the iPhone's too. */
     @Test fun `frames match the shared fixture`() {
-        val fixture = Json.parseToJsonElement(File(System.getProperty("codync.orbs")).readText()).jsonObject
+        val fixture = Json.parseToJsonElement(File(requireNotNull(System.getProperty("codync.orbs")) { "codync.orbs isn't set" }).readText()).jsonObject
         val tolerance = fixture.getValue("tolerance").jsonPrimitive.double
         val rest = fixture.getValue("rest").jsonObject
         for (state in ThinkingOrbState.entries) {

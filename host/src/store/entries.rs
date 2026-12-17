@@ -41,10 +41,22 @@ const OPEN_CARD: &str = "(kind = 'permission' AND json_extract(data, '$.status')
 /// Every card waiting on the user: [`OPEN_CARD`] plus a sign-in, password or connector request, unless a rewind took
 /// it. The one answer to "is something waiting on the user": dots, the icon's count, Needs you and a task's card all
 /// read it. [`Entry::waits_on_user`] is the same rule for an entry in hand.
-pub(super) const WAITING_CARD: &str = "(((kind = 'permission' AND json_extract(data, '$.status') = 'pending')
-  OR (kind = 'notice' AND json_extract(data, '$.decision') = 1 AND json_extract(data, '$.status') = 'pending')
-  OR (kind = 'notice' AND json_extract(data, '$.connectionRequest.status') = 'pending'))
-  AND json_extract(data, '$.removed') IS NOT 1)";
+///
+/// The index `entries_waiting` holds only these rows; a query reads it when this is a condition of its own, not part
+/// of an `OR`. Like [`RECALLED`], it runs on every write, so a row whose data isn't JSON doesn't match instead of
+/// failing.
+pub(super) const WAITING_CARD: &str = "(kind IN ('permission', 'notice') AND CASE WHEN json_valid(data) THEN
+  ((json_extract(data, '$.status') = 'pending' AND (kind = 'permission' OR json_extract(data, '$.decision') = 1))
+    OR (kind = 'notice' AND json_extract(data, '$.connectionRequest.status') = 'pending'))
+  AND json_extract(data, '$.removed') IS NOT 1 END)";
+/// A finished agent message a chat's badge counts until it is read ([`CONTENT_REV`]). The index `entries_unread` holds
+/// only these rows, as `entries_waiting` does [`WAITING_CARD`]'s.
+pub(super) const UNREAD_MESSAGE: &str = "(kind = 'agent' AND CASE WHEN json_valid(data) THEN
+  json_extract(data, '$.final') = 1 AND json_extract(data, '$.call') IS NULL
+  AND json_extract(data, '$.reactions') IS NULL END)";
+/// The rev a message last said something new at: newer than its bot's `read_rev`, it is unread.
+pub(super) const CONTENT_REV: &str =
+    "(CASE WHEN json_valid(data) THEN COALESCE(json_extract(data, '$.contentRev'), rev) END)";
 
 /// Why a request that was running when the host stopped has no reply.
 pub const INTERRUPTED: &str = "Interrupted by host restart. Partial work may have happened; check before retrying.";
@@ -74,6 +86,11 @@ impl Entry {
                 _ => false,
             }
     }
+}
+
+/// [`Store::waiting_cards`]'s read, which every event of a bot with work runs too (`entries_waiting`).
+pub(super) fn waiting_cards_sql() -> String {
+    format!("SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND {WAITING_CARD} ORDER BY seq")
 }
 
 impl Store {
@@ -405,11 +422,9 @@ impl Store {
     }
 
     /// The cards in `chat` that wait on the user, oldest first.
-    // ponytail: scans the chat's entries without an index, like `badge`; add a partial index if it shows in profiles.
     pub fn waiting_cards(&self, chat: &str) -> Result<Vec<Entry>> {
         let c = self.db.locked();
-        let mut st =
-            c.prepare(&format!("SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND {WAITING_CARD} ORDER BY seq"))?;
+        let mut st = c.prepare(&waiting_cards_sql())?;
         Ok(st.query_map([chat], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 

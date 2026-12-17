@@ -276,12 +276,11 @@ pub fn reporting_to(store: &Store, bot: &str, group: &str) -> bool {
 
 /// `bot`'s thread bots, without its group chats (`chat::group::chats`), which aren't the box's.
 pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
-    let rows = store.thread_bots().unwrap_or_else(|error| {
+    let rows = store.thread_bots_of(bot).unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't list threads");
         Vec::new()
     });
-    let mut threads: Vec<BotConfig> =
-        rows.into_iter().map(|r| r.config).filter(|c| c.in_box() && c.thread_of.as_deref() == Some(bot)).collect();
+    let mut threads: Vec<BotConfig> = rows.into_iter().map(|r| r.config).filter(BotConfig::in_box).collect();
     threads.sort_by_key(|c| c.created_at);
     threads
 }

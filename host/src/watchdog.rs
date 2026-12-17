@@ -10,7 +10,7 @@ use crate::store::now_ms;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How often the runtime says it is alive, and how often the watchdog looks at most.
 const BEAT: Duration = Duration::from_secs(10);
@@ -20,6 +20,9 @@ const STALL: Duration = Duration::from_mins(5);
 /// A stall this soon after the watchdog's last restart only logs: a hang that comes back at start would otherwise
 /// restart the host, and resume its turns, every few minutes.
 const AGAIN: Duration = Duration::from_mins(30);
+/// A beat that took this long is the host falling behind its bots (`host_fell_behind`): every app and every agent's
+/// tool call waits as long, and `send_message` gives up soon after (#1117).
+const BEHIND: Duration = Duration::from_secs(5);
 /// Written, with the time, just before the abort. The next start reports it (`host_restarted_stuck`) and keeps the
 /// time as [`LAST`].
 const MARK: &str = "watchdog.restart";
@@ -83,18 +86,34 @@ pub fn start(hub: &Arc<Hub>, data: PathBuf, service: bool) {
     }
 }
 
-/// Beats for as long as the runtime and the hub's emit lock answer.
+/// Beats for as long as the runtime and the hub's emit lock answer. The first beat that took over [`BEHIND`] is
+/// counted, once per host run.
 async fn beat(hub: Weak<Hub>, stall: Duration) {
     let mut beat = tokio::time::interval(BEAT.min(stall / 2));
+    let mut told = false;
     loop {
         beat.tick().await;
         let Some(hub) = hub.upgrade() else { return };
         // The lock every event leaves under: one that never comes free stops the beat too.
-        let emitted = tokio::task::spawn_blocking(move || drop(hub.emit_lock.locked())).await;
+        let (asked, lock) = (Instant::now(), hub.clone());
+        let emitted = tokio::task::spawn_blocking(move || drop(lock.emit_lock.locked())).await;
+        if !told && let Some(seconds) = fell_behind(asked.elapsed(), stall) {
+            told = true;
+            tracing::warn!(seconds, "the host fell behind its bots");
+            let properties = serde_json::json!({"seconds": seconds}).as_object().cloned().unwrap_or_default();
+            crate::analytics::capture(&hub, crate::analytics::Event::HostFellBehind, properties);
+        }
+        drop(hub);
         if emitted.is_ok() && !hangs_for_test() {
             BEATEN.store(now_ms(), Ordering::Relaxed);
         }
     }
+}
+
+/// The seconds a beat that `took` this long kept everything else waiting, when the host fell behind. One as long as
+/// `stall` is a hang, which the watchdog restarts, or the computer's sleep in the middle of it.
+fn fell_behind(took: Duration, stall: Duration) -> Option<u64> {
+    (took >= BEHIND && took < stall).then_some(took.as_secs())
 }
 
 /// The watchdog's own thread, outside the runtime: looks at the last beat until the host has to restart.
@@ -151,6 +170,13 @@ mod tests {
         assert_eq!(verdict(now, now - 5 * minute, None, stall), Verdict::Restart);
         assert_eq!(verdict(now, now - 5 * minute, Some(now - 10 * minute), stall), Verdict::StuckAgain);
         assert_eq!(verdict(now, now - 5 * minute, Some(now - 31 * minute), stall), Verdict::Restart);
+    }
+
+    #[test]
+    fn a_host_that_answers_late_fell_behind_and_one_that_hangs_did_not() {
+        assert_eq!(fell_behind(Duration::from_millis(400), STALL), None);
+        assert_eq!(fell_behind(Duration::from_millis(15_200), STALL), Some(15));
+        assert_eq!(fell_behind(STALL, STALL), None, "the watchdog's, or a night asleep");
     }
 
     #[test]

@@ -1,7 +1,6 @@
 //! The `bots` table: roster rows, sessions, read marks and unread counts.
 
-use super::entries::NOT_REMOVED;
-use super::entries::WAITING_CARD;
+use super::entries::{CONTENT_REV, NOT_REMOVED, UNREAD_MESSAGE, WAITING_CARD};
 use super::model::{BotConfig, BotRow, EntryKind, LastMessage, message_text, side_ids};
 use super::{Store, logged, next_rev};
 use crate::LockExt;
@@ -46,12 +45,26 @@ impl Badge {
     }
 }
 
-/// A finished agent message the badge counts.
-const UNREAD_MESSAGE: &str =
-    "(kind = 'agent' AND json_extract(data, '$.final') = 1 AND json_extract(data, '$.call') IS NULL
-    AND json_extract(data, '$.reactions') IS NULL)";
-/// Newer than the bot's `read_rev` (`?2`).
-const UNSEEN: &str = "COALESCE(json_extract(data, '$.contentRev'), rev) > ?2";
+/// The bot a thread bot works for, as the index `bots_thread_of` holds it; null for any other bot.
+pub(super) const THREAD_OF: &str = "(CASE WHEN json_valid(config) THEN json_extract(config, '$.threadOf') END)";
+
+/// [`Store::thread_bots_of`]'s read.
+fn thread_bots_of_sql() -> String {
+    format!("SELECT {BOT_COLS} FROM bots WHERE {THREAD_OF} = ?1 AND {} AND deleted = 0", side_ids("id"))
+}
+
+/// [`Store::badge`]'s read: the unread messages, and the waiting cards. Every event that carries a bot runs it under
+/// the hub's emit lock, so it reads only the rows it counts (the indexes `entries_unread` and `entries_waiting`),
+/// however long the chat is (#1117).
+fn badge_sql() -> String {
+    format!(
+        "SELECT (SELECT COUNT(*) FROM entries WHERE bot_id = ?1 AND {UNREAD_MESSAGE} AND {CONTENT_REV} > ?2),
+                (SELECT COUNT(*) FROM entries WHERE bot_id = ?1 AND {WAITING_CARD})
+                + (SELECT COUNT(*) FROM entries WHERE {WAITING_CARD} AND EXISTS (
+                     SELECT 1 FROM bots WHERE id = entries.bot_id AND deleted = 0
+                       AND json_extract(config, '$.threadOf') = ?1 AND json_extract(config, '$.plan') = 1))"
+    )
+}
 
 impl Store {
     /// The roster's rows: bots and groups, deleted ones included. Thread bots aren't among them (`thread_bots`).
@@ -64,10 +77,20 @@ impl Store {
         self.bots_where(&format!("{} AND deleted = 0", side_ids("id")))
     }
 
+    /// `bot`'s own among [`Self::thread_bots`]: the index `bots_thread_of` finds them without reading every other
+    /// bot's, which each event of a bot with work would do (#1117).
+    pub fn thread_bots_of(&self, bot: &str) -> Result<Vec<BotRow>> {
+        self.bots_read(&thread_bots_of_sql(), [bot])
+    }
+
     fn bots_where(&self, condition: &str) -> Result<Vec<BotRow>> {
+        self.bots_read(&format!("SELECT {BOT_COLS} FROM bots WHERE {condition}"), [])
+    }
+
+    fn bots_read(&self, sql: &str, args: impl rusqlite::Params) -> Result<Vec<BotRow>> {
         let c = self.db.locked();
-        let mut st = c.prepare(&format!("SELECT {BOT_COLS} FROM bots WHERE {condition}"))?;
-        let rows = st.query_map([], row_bot)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut st = c.prepare(sql)?;
+        let rows = st.query_map(args, row_bot)?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows.into_iter().filter_map(parse_bot).collect())
     }
 
@@ -179,19 +202,10 @@ impl Store {
     /// (`contentRev`, see `Hub::bot_react`). Nor is a reply on a voice call: the user heard it.
     pub fn badge(&self, id: &str, read_rev: i64) -> Badge {
         let c = self.db.locked();
-        let badge = c.query_row(
-            &format!(
-                "SELECT COUNT(*), COALESCE(SUM(waits), 0) FROM (
-                   SELECT {WAITING_CARD} AS waits FROM entries WHERE bot_id = ?1 AND
-                     (({UNREAD_MESSAGE} AND {UNSEEN}) OR {WAITING_CARD})
-                   UNION ALL
-                   SELECT 1 FROM entries WHERE bot_id IN (SELECT id FROM bots WHERE deleted = 0
-                       AND json_extract(config, '$.threadOf') = ?1 AND json_extract(config, '$.plan') = 1)
-                     AND {WAITING_CARD})"
-            ),
-            params![id, read_rev],
-            |r| Ok(Badge { unread: r.get(0)?, waiting: r.get(1)? }),
-        );
+        let badge = c.query_row(&badge_sql(), params![id, read_rev], |r| {
+            let waiting = r.get(1)?;
+            Ok(Badge { unread: r.get::<_, i64>(0)? + waiting, waiting })
+        });
         logged("unread", badge).unwrap_or_default()
     }
 
@@ -269,6 +283,40 @@ mod tests {
         assert!(!s.bot("b1").unwrap().unwrap().deleted, "the bot stays live");
         assert_eq!(s.kv_get("fallback.on.b1").as_deref(), Some("codex"), "and keeps what it had");
         assert_eq!(s.current_rev(), rev, "no rev was taken");
+    }
+
+    /// Issue #1117: every bot event reads these under the emit lock. Reading the whole chat or every bot's threads for
+    /// it, some tens of ms in a long chat, stalled the host once many bots worked at once.
+    #[test]
+    fn what_every_bot_event_reads_never_scans_a_chat_or_the_other_bots() {
+        let s = temp_store();
+        let c = s.db.locked();
+        let cards = crate::store::entries::waiting_cards_sql();
+        for (sql, args, table) in
+            [(badge_sql(), 2, " entries "), (cards, 1, " entries "), (thread_bots_of_sql(), 1, " bots ")]
+        {
+            let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+            let args = rusqlite::params_from_iter(["b1", "0"].into_iter().take(args));
+            let plan: Vec<String> = st.query_map(args, |r| r.get(3)).unwrap().map(Result::unwrap).collect();
+            let reads: Vec<&String> = plan.iter().filter(|step| step.contains(table)).collect();
+            assert!(!reads.is_empty(), "{plan:?}");
+            let indexes = ["entries_unread", "entries_waiting", "bots_thread_of"];
+            assert!(reads.iter().all(|step| indexes.iter().any(|index| step.contains(index))), "{plan:?}");
+        }
+    }
+
+    #[test]
+    fn a_bots_threads_are_its_own_live_ones() {
+        let s = temp_store();
+        let thread = |id: &str, of: &str| -> BotConfig {
+            serde_json::from_value(serde_json::json!({"id": id, "name": id, "backend": "claude", "cwd": "/tmp",
+                "threadOf": of}))
+            .unwrap()
+        };
+        s.save_bots(&[thread("thread-1", "b1"), thread("thread-2", "b2"), thread("thread-3", "b1")]).unwrap();
+        s.delete_bot("thread-3").unwrap();
+        let ids: Vec<String> = s.thread_bots_of("b1").unwrap().into_iter().map(|row| row.config.id).collect();
+        assert_eq!(ids, ["thread-1"]);
     }
 
     #[test]

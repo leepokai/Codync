@@ -17,6 +17,9 @@ pub enum Event {
     HostStarted,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
+    /// The host answered its own probe over 5 s late, once per run: it can't keep up with its bots
+    /// (`watchdog::fell_behind`).
+    HostFellBehind,
     /// A program on this computer sent the API a token this host doesn't hold, such as another user's terminal UI
     /// on the same port; once per host run.
     LocalTokenRejected,
@@ -624,6 +627,7 @@ impl Event {
             Self::DraftFilesRestoreFailed => "draft_files_restore_failed",
             Self::HostStarted => "host_started",
             Self::HostRestartedStuck => "host_restarted_stuck",
+            Self::HostFellBehind => "host_fell_behind",
             Self::LocalTokenRejected => "local_token_rejected",
             Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",

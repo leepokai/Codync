@@ -1522,6 +1522,8 @@ the runtime and the hub's emit lock every 10 seconds, and an OS thread outside t
 the process; the service starts it again (launchd `KeepAlive`, systemd `Restart=always`, `codync-hostw` on Windows),
 whose start reports `host_restarted_stuck` and keeps the time as `watchdog.last`. A stall within 30 minutes of that
 restart only logs, so a hang that returns at start can't restart the host, and resume its turns, every few minutes.
+A beat that took 5 seconds or more but did come is a host that can't keep up with its bots: logged and counted once
+per run (`host_fell_behind`), never restarted.
 A nap of the thread that runs long by the wall clock means the computer slept: the wait starts over.
 `CODYNC_WATCHDOG_STALL_SECS` sets the stall and turns the watchdog on outside the service; a debug build with
 `CODYNC_WATCHDOG_TEST_HANG` stops beating (`watchdog_e2e`).

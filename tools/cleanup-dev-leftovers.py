@@ -610,8 +610,12 @@ def prune_sandboxes(r, main):
         r.fail("npm run dev -- --prune", (done.stderr or "exit " + str(done.returncode)).strip())
 
 
+def sandbox_dir(name):
+    return HOME / (SANDBOX_PREFIX + name)
+
+
 def has_sandbox(name):
-    return (HOME / (SANDBOX_PREFIX + name)).exists()
+    return sandbox_dir(name).exists()
 
 
 def worktree_names():
@@ -809,7 +813,7 @@ def idle_simulators(devices, sandbox_port, answers):
 
 
 def sandbox_port(name):
-    record = HOME / (SANDBOX_PREFIX + name) / "sandbox.json"
+    record = sandbox_dir(name) / "sandbox.json"
     return json.loads(record.read_text()).get("port", 0) if record.exists() else None
 
 

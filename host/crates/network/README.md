@@ -47,7 +47,8 @@ standalone crate, and it reaches [coding agents' sessions](#coding-agents) too.
   out when that computer answers again.
 - **One connection per pair, used both ways.** Two computers keep the connection either one opened and ask each
   other over it; a computer with none open to another tries again every 30 seconds, and one that wakes from sleep
-  opens new ones within seconds. Each listens on the same UDP port across restarts (kept in its state folder). So a computer whose firewall lets in only what it started
+  opens new ones within seconds. Each listens on the same UDP port across restarts (kept in its state folder).
+  So a computer whose firewall lets in only what it started
   (Windows by default) is still written to, over its own connection, also after the other one restarts.
 - **The receiver decides who writes.** Each computer keeps ordered rules of who on the others may write to which of
   its agents (`deny *@laptop → *`), the first match deciding; a sender no rule matches gets the default, `allow` unless the app sets another. A rule is `allow`, `deny`,

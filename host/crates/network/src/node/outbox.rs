@@ -90,8 +90,9 @@ pub(super) async fn retry_loop(inner: Weak<Inner>) {
     let mut synced = Instant::now();
     let mut tried = Instant::now();
     let mut woke: Option<Instant> = None;
-    let mut looked = SystemTime::now();
     loop {
+        // Read again at every look, so a slow pass isn't a sleep.
+        let looked = SystemTime::now();
         tokio::time::sleep(LOOK_EVERY).await;
         let Some(inner) = inner.upgrade() else { return };
         if slept(looked, SystemTime::now()) {
@@ -99,7 +100,6 @@ pub(super) async fn retry_loop(inner: Weak<Inner>) {
             inner.let_go();
             woke = Some(Instant::now());
         }
-        looked = SystemTime::now();
         if tried.elapsed() < RETRY_EVERY && woke.is_none_or(|at| at.elapsed() >= RETRY_EVERY) {
             continue;
         }
@@ -109,8 +109,6 @@ pub(super) async fn retry_loop(inner: Weak<Inner>) {
         }
         inner.retry().await;
         tried = Instant::now();
-        // A slow pass isn't a sleep.
-        looked = SystemTime::now();
     }
 }
 

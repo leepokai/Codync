@@ -59,7 +59,8 @@ impl CacheLife {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Conversation {
-    /// Context in use and the window's size, from the agent's last usage report.
+    /// Context in use and the window's size, from the agent's last usage report; 0 in use from a compaction until
+    /// the next report.
     pub used: u64,
     pub size: u64,
     /// When its last turn ended (ms).
@@ -70,7 +71,7 @@ pub struct Conversation {
     pub compactions: u32,
     /// When the caller compacted it, within the last day (ms).
     pub host_compactions: Vec<i64>,
-    /// Context in use just after the last compaction, once reported.
+    /// Context in use at the first report after the last compaction.
     pub after: Option<u64>,
     /// The caller compacted it while idle since its last turn.
     pub idle_compacted: bool,
@@ -83,14 +84,26 @@ pub struct Conversation {
 pub enum Decision {
     Keep,
     Compact,
-    /// Start a new conversation from a handoff.
-    Rollover,
+    /// Start a new conversation from a handoff, as compacting again wouldn't help.
+    Rollover(LoopGuard),
+}
+
+/// Why compacting a conversation again wouldn't help.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoopGuard {
+    /// Compacted too often within a day.
+    TooMany,
+    /// The last compaction left most of the context in use.
+    LittleGained,
+    /// The last compaction was only a few turns ago.
+    TooSoon,
 }
 
 impl Conversation {
     /// The agent reported its context use.
     pub fn usage(&mut self, used: u64, size: u64) {
-        if self.compactions > 0 && self.after.is_none() && self.turns_since == 0 {
+        if self.compactions > 0 && self.after.is_none() {
             self.after = Some(used);
         }
         self.used = used;
@@ -110,6 +123,7 @@ impl Conversation {
     pub fn compacted(&mut self, by_host: bool, idle: bool, now: i64) {
         self.compactions += 1;
         self.turns_since = 0;
+        self.used = 0;
         self.after = None;
         if by_host {
             self.host_compactions.retain(|at| now - at < DAY_MS);
@@ -127,12 +141,18 @@ impl Conversation {
         }
     }
 
-    /// Compacting again wouldn't help: too many today, too little gained last time, or too soon after the last.
-    fn thrashing(&self, trigger: u64, now: i64) -> bool {
+    /// Why compacting again wouldn't help, if it wouldn't.
+    fn thrashing(&self, trigger: u64, now: i64) -> Option<LoopGuard> {
         let today = self.host_compactions.iter().filter(|at| now - **at < DAY_MS).count();
-        today >= PER_DAY
-            || self.after.is_some_and(|after| after * 100 >= trigger * THRASH_PERCENT)
-            || (self.compactions > 0 && self.turns_since < THRASH_TURNS)
+        if today >= PER_DAY {
+            Some(LoopGuard::TooMany)
+        } else if self.after.is_some_and(|after| after * 100 >= trigger * THRASH_PERCENT) {
+            Some(LoopGuard::LittleGained)
+        } else if self.compactions > 0 && self.turns_since < THRASH_TURNS {
+            Some(LoopGuard::TooSoon)
+        } else {
+            None
+        }
     }
 }
 
@@ -140,11 +160,7 @@ impl Conversation {
 pub fn at_turn_end(c: &Conversation, at: Threshold, now: i64) -> Decision {
     match at.trigger(c.size) {
         Some(trigger) if c.size > 0 && c.used >= trigger => {
-            if c.thrashing(trigger, now) {
-                Decision::Rollover
-            } else {
-                Decision::Compact
-            }
+            c.thrashing(trigger, now).map_or(Decision::Compact, Decision::Rollover)
         }
         _ => Decision::Keep,
     }
@@ -165,7 +181,7 @@ pub fn idle_compaction_ahead(c: &Conversation, at: Threshold, life: CacheLife, n
         && c.used >= large
         && !c.idle_compacted
         && now - c.last_turn < life.ms()
-        && !c.thrashing(trigger, now)
+        && c.thrashing(trigger, now).is_none()
 }
 
 /// Whether the next message should start a new conversation from a handoff instead of carrying on: a large context
@@ -290,14 +306,22 @@ mod tests {
             c.turn_ended(NOW);
         }
         c.used = 210_000;
-        assert_eq!(at_turn_end(&c, E, NOW), Decision::Rollover, "the last one left 65% of the trigger");
+        assert_eq!(
+            at_turn_end(&c, E, NOW),
+            Decision::Rollover(LoopGuard::LittleGained),
+            "the last one left 65% of the trigger"
+        );
 
         let mut c = full();
         c.compacted(true, false, NOW);
         c.usage(20_000, 1_000_000);
         c.turn_ended(NOW);
         c.used = 210_000;
-        assert_eq!(at_turn_end(&c, E, NOW), Decision::Rollover, "two compactions within five turns");
+        assert_eq!(
+            at_turn_end(&c, E, NOW),
+            Decision::Rollover(LoopGuard::TooSoon),
+            "two compactions within five turns"
+        );
 
         let mut c = full();
         for hour in 0..3 {
@@ -306,8 +330,20 @@ mod tests {
         c.usage(20_000, 1_000_000);
         c.turns_since = 9;
         c.used = 210_000;
-        assert_eq!(at_turn_end(&c, E, NOW), Decision::Rollover, "three today");
+        assert_eq!(at_turn_end(&c, E, NOW), Decision::Rollover(LoopGuard::TooMany), "three today");
         assert_eq!(at_turn_end(&c, E, NOW + DAY_MS), Decision::Compact, "a day later");
+    }
+
+    #[test]
+    fn the_first_report_after_a_compaction_is_what_it_left() {
+        let mut c = full();
+        c.compacted(false, false, NOW);
+        assert_eq!(at_turn_end(&c, E, NOW), Decision::Keep, "not as full as before it");
+        assert!(!rollover_due(&c, E, CacheLife::OneHour, NOW + 2 * HOUR_MS), "nor a large context gone cold");
+        c.turn_ended(NOW);
+        c.usage(59_000, 1_000_000);
+        c.usage(150_000, 1_000_000);
+        assert_eq!((c.after, c.used), (Some(59_000), 150_000), "though its own turn ended without one");
     }
 
     #[test]

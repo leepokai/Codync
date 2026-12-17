@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { api, attach, openDetails, typeMessage } from './sandbox.ts'
@@ -249,6 +250,84 @@ test('a bot on an agent Codync does not summarize for has no Summarize long chat
     // The open panel: Settings' one fades out beside it for a moment.
     await expect(page.locator('.model-picker[data-open]')).toBeVisible()
     await expect(page.locator('.model-picker-compaction'), 'nor a menu in the model panel').toHaveCount(0)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+/** A bot of the scripted agent in `mode` with its chat open, sending through the composer. `sent` lists what its agent
+ *  was prompted with, the host's own `/compact` included. */
+async function chatWith(page: Page, name: string, mode: 'claude' | 'codex') {
+  const command = `${fixtureCommand(agent)} ${mode}`
+  const bot = (await api<{ bot: Bot & { cwd: string } }>(page, 'createBot', { name, backend: 'custom', command, connectors: [], skills: [], notify: false })).bot
+  await page.locator('.roster-row', { hasText: name }).click()
+  const replies = async () => (await api<{ entries: { data: { text?: string; final?: boolean } }[] }>(page, 'history', { botId: bot.id, limit: 100 }))
+    .entries.filter((e) => e.data.final && e.data.text === 'ok').length
+  return {
+    id: bot.id,
+    say: async (text: string) => {
+      const before = await replies()
+      await typeMessage(page, text)
+      await expect.poll(replies, { timeout: 20_000 }).toBe(before + 1)
+    },
+    sent: (method: string) => readFileSync(join(bot.cwd, 'requests.jsonl'), 'utf8').trim().split('\n')
+      .map((line) => JSON.parse(line) as { method: string; params: { prompt?: { text: string }[] } })
+      .filter((r) => r.method === method).map((r) => r.params.prompt?.[0].text ?? ''),
+  }
+}
+
+const compactions = (prompts: string[]) => prompts.filter((p) => p.startsWith('/compact')).length
+
+test('a chat that fills up again turns later is summarized again, not started over', async () => {
+  const { browser, page } = await attach()
+  let botId: string | undefined
+  try {
+    const chat = await chatWith(page, `Fills again e2e ${Date.now()}`, 'claude')
+    botId = chat.id
+    await api(page, 'updateBot', { id: botId, compaction: 'early' })
+    await chat.say('USAGE 200974 SIZE 1000000')
+    await expect.poll(() => compactions(chat.sent('session/prompt')), { timeout: 20_000 }).toBe(1)
+    for (const used of [59_000, 80_000, 110_000, 140_000, 170_000, 201_000]) await chat.say(`USAGE ${used} SIZE 1000000`)
+    await expect.poll(() => compactions(chat.sent('session/prompt')), { timeout: 20_000 }).toBe(2)
+    await chat.say('next')
+    await expect(page.locator('.handoff-card, .handoff-folded'), 'offered, or taken by the last message').toHaveCount(0)
+    expect(chat.sent('session/new'), 'the same conversation').toHaveLength(1)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test("the user's own summary of a full chat offers no new conversation", async () => {
+  const { browser, page } = await attach()
+  let botId: string | undefined
+  try {
+    const chat = await chatWith(page, `By hand e2e ${Date.now()}`, 'claude')
+    botId = chat.id
+    await chat.say('USAGE 210000 SIZE 1000000')
+    await api(page, 'updateBot', { id: botId, compaction: 'early' })
+    await chat.say('COMPACT_NOW')
+    await chat.say('next')
+    await expect(page.locator('.handoff-card, .handoff-folded'), 'offered, or taken by the last message').toHaveCount(0)
+    expect(chat.sent('session/new'), 'the same conversation').toHaveLength(1)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test('a chat full again right after its summary is still offered a new conversation', async () => {
+  const { browser, page } = await attach()
+  let botId: string | undefined
+  try {
+    const chat = await chatWith(page, `Too often e2e ${Date.now()}`, 'codex')
+    botId = chat.id
+    await api(page, 'updateBot', { id: botId, compaction: 'early' })
+    await chat.say('USAGE 210000 SIZE 1000000')
+    await expect.poll(() => compactions(chat.sent('session/prompt')), { timeout: 20_000 }).toBe(1)
+    await chat.say('USAGE 210000 SIZE 1000000')
+    await expect(page.locator('.handoff-card').getByRole('button', { name: 'Keep this conversation' })).toBeVisible({ timeout: 20_000 })
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

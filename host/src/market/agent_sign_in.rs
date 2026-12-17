@@ -75,28 +75,32 @@ fn still_on(hub: &Hub, bot: &str, login: &Login) -> bool {
 }
 
 /// Bot `before` became `after`: when its own agent or login changed, the sign-in cards that wait on another login are
-/// cancelled, since the bot no longer runs on it (#1118), and the messages they held go to the new one. Its fallbacks post their own card when one needs signing
-/// in.
-pub fn agent_changed(hub: &Hub, before: &BotConfig, after: &BotConfig) {
+/// cancelled, since the bot no longer runs on it (#1118). Gives back the messages they held, for the caller to send
+/// again once the bot's actor runs on `after` ([`send_again`]); its fallbacks post their own card when one needs
+/// signing in.
+#[must_use = "the messages the cancelled cards held go out again once the actor has the new config"]
+pub fn agent_changed(hub: &Hub, before: &BotConfig, after: &BotConfig) -> Vec<String> {
     let own = Login::of(&hub.store, after);
     if Login::of(&hub.store, before) == own {
-        return;
+        return Vec::new();
     }
-    if let Err(error) = cancel_others(hub, &after.id, &own, |_| true, "switched") {
+    cancel_others(hub, &after.id, &own, |_| true, "switched").unwrap_or_else(|error| {
         tracing::warn!(bot = %after.id, error = format!("{error:#}"), "couldn't cancel the sign-in cards");
-    }
+        Vec::new()
+    })
 }
 
-/// Cancels bot `bot`'s pending sign-in cards for logins other than `own` that `stale` picks, reporting each at `stage`;
-/// the messages a card held go out again, to the bot's agent now.
+/// Cancels bot `bot`'s pending sign-in cards for logins other than `own` that `stale` picks, reporting each at `stage`,
+/// and gives back the messages they held.
 fn cancel_others(
     hub: &Hub,
     bot: &str,
     own: &Login,
     stale: impl Fn(&crate::store::Entry) -> bool,
     stage: &str,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     let _guard = SIGN_IN.locked();
+    let mut held = Vec::new();
     for card in hub.store.pending_sign_ins_of(bot)? {
         let request = &card.data["connectionRequest"];
         let on = Login {
@@ -112,13 +116,10 @@ fn cancel_others(
         let props =
             serde_json::Map::from_iter([("agent".to_owned(), json!(on.backend)), ("stage".to_owned(), json!(stage))]);
         analytics::capture(hub, Event::StaleSignInCard, props);
-        // The messages it held go to the agent the bot runs on now.
         let ids = data["connectionRequest"]["entryIds"].as_array().cloned().unwrap_or_default();
-        if let Err(error) = send_again(hub, ids.iter().filter_map(Value::as_str)) {
-            tracing::warn!(card = card.id, error = format!("{error:#}"), "couldn't send held messages again");
-        }
+        held.extend(ids.iter().filter_map(Value::as_str).map(str::to_owned));
     }
-    Ok(())
+    Ok(held)
 }
 
 /// What the agent's own check says about the sign-in of `login_profile`, or of the computer's own login (`None`:
@@ -266,7 +267,10 @@ fn left_behind(hub: &Hub, cfg: &BotConfig) {
         // A fallback answered: the bot's own agent may still need the user.
         return;
     }
-    if let Err(error) = cancel_others(hub, &cfg.id, &own, |card| card.data["text"] == BEFORE_FIRST, "answered") {
+    // The bot's actor already runs on `own`: what the cards held goes to it now.
+    let sent = cancel_others(hub, &cfg.id, &own, |card| card.data["text"] == BEFORE_FIRST, "answered")
+        .and_then(|held| send_again(hub, held.iter().map(String::as_str)));
+    if let Err(error) = sent {
         tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't cancel the sign-in cards");
     }
 }
@@ -351,9 +355,9 @@ pub async fn sign_in_account(hub: &Hub, id: &str) -> Result<Value> {
 
 /// The messages `ids` that couldn't be answered go out again, each to the chat it was written in: a bot's own, or
 /// a background thread's (its task's message, while the thread still works on that task, however long it waited). A
-/// bot's own message older than a day doesn't, and nor does one whose chat is gone.
+/// bot's own message older than a day doesn't, nor one the user took back (a rewind), nor one whose chat is gone.
 pub fn send_again<'a>(hub: &Hub, ids: impl IntoIterator<Item = &'a str>) -> Result<()> {
-    for mut entry in ids.into_iter().filter_map(|id| hub.store.entry(id)) {
+    for mut entry in ids.into_iter().filter_map(|id| hub.store.entry(id)).filter(|e| e.data["removed"] != true) {
         let Some(bot) = hub.store.bot(&entry.bot_id)?.filter(|b| !b.deleted) else { continue };
         let goes = if bot.config.is_thread() {
             // A thread whose task was stopped, or went back to the box, has nothing to answer it in.
@@ -491,13 +495,27 @@ mod tests {
     async fn moving_a_bot_off_a_signed_out_agent_sends_the_messages_its_card_held_to_the_new_one() {
         let (hub, dir) = fixture();
         let lane = Lane::main("bot");
+        let fixture_cmd = hub.store.bot("bot").unwrap().unwrap().config.command;
+        // The bot is on cline, signed out (an agent that can't start), with a message its card holds.
+        hub.update_bot(&json!({"id": "bot", "backend": "cline", "command": "false"})).unwrap();
         let held = message(&hub, &lane, "charlie-4");
-        invite(&hub, "bot", &lane, &own("cline"), std::slice::from_ref(&held), None).unwrap();
+        // One the user took back (a rewind), with the card that held it: neither comes back.
+        let taken = hub.add_entry(&lane, EntryKind::User, 1, &json!({"text": "delta-5", "status": "sent"})).unwrap().id;
+        invite(&hub, "bot", &lane, &own("cline"), &[held, taken.clone()], None).unwrap();
         let card = cards(&hub, "cline", "bot")[0].id.clone();
-        // The bot was on cline, signed out, and the user picked the fixture agent.
-        let now = hub.store.bot("bot").unwrap().unwrap().config;
-        agent_changed(&hub, &BotConfig { backend: "cline".into(), ..now.clone() }, &now);
+        invite(&hub, "bot", &lane, &own("cortex"), std::slice::from_ref(&taken), None).unwrap();
+        let rewound = cards(&hub, "cortex", "bot")[0].clone();
+        let mut gone = rewound.data.clone();
+        gone["removed"] = json!(true);
+        hub.set_entry(&rewound.id, &gone).unwrap();
+        let mut message = hub.store.entry(&taken).unwrap().data;
+        message["removed"] = json!(true);
+        hub.set_entry(&taken, &message).unwrap();
+        // The user picks the fixture agent in the bot's settings: the message goes to it, not to cline.
+        hub.update_bot(&json!({"id": "bot", "backend": "fixture", "command": fixture_cmd})).unwrap();
         assert_eq!(hub.store.entry(&card).unwrap().data["connectionRequest"]["status"], "cancelled");
+        assert_eq!(hub.store.entry(&rewound.id).unwrap().data["connectionRequest"]["status"], "pending");
+        assert_eq!(hub.store.entry(&taken).unwrap().data["status"], "sent", "a message taken back stays back");
         let prompts = dir.join("prompts.jsonl");
         until("the held message to go out", || {
             std::fs::read_to_string(&prompts).is_ok_and(|p| p.contains("charlie-4"))

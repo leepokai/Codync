@@ -38,7 +38,7 @@ pub enum Await {
     Chat,
     /// Another thread's answer to its message (`tell_thread`'s `reply`).
     Thread,
-    /// Another bot's answer to a routine run's `message_bot` (`run_reply`).
+    /// Another bot's answer to a routine run's `message_bot` (`thread_reply`).
     Bot,
     /// Its turn waits to go out again: a usage limit's reset, the network.
     Resend,
@@ -230,7 +230,7 @@ pub(super) fn of(hub: &Hub, task: &Task) -> Option<Phase> {
         // A message waiting for its turn (the user's, the host's request) starts one next.
         turn: rt.status == BotStatus::Working || super::thread::unheard(&hub.store, thread),
         background: !rt.background.is_empty() || rt.pending_report.is_some_and(|report| report.matches(task)),
-        bot: super::run_reply::waits(hub, thread),
+        bot: super::thread_reply::waits(hub, thread),
     })
 }
 

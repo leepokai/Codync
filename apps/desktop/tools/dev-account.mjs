@@ -5,7 +5,7 @@
 // so production is never touched.
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -42,11 +42,21 @@ const deleteById = (key, id) =>
 /** This computer's id, made once and kept in Codync Dev's folder: each test account names the computer whose sandbox
  *  uses it (its public metadata), and `--prune` deletes only this computer's (dev-sandbox.ts `orphanTestAccounts`),
  *  so it never takes a live sandbox's account on another computer that uses the same Clerk key. */
-export function thisComputer() {
-  const file = join(homedir(), '.codync-dev', 'sandbox-computer-id')
-  if (existsSync(file)) return readFileSync(file, 'utf8').trim()
+export const thisComputer = () => savedId(join(homedir(), '.codync-dev', 'sandbox-computer-id'))
+
+/** The id saved in `file`, made by the first caller only: a new id is written beside it and hard-linked into place, which
+ *  fails when the file exists, so sandboxes starting together all read the one id the winner saved, never a half-written one. */
+export function savedId(file) {
   mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(file, randomUUID())
+  const draft = `${file}.${randomUUID()}`
+  writeFileSync(draft, randomUUID())
+  try {
+    linkSync(draft, file)
+  } catch (e) {
+    if (e.code !== 'EEXIST') throw e
+  } finally {
+    rmSync(draft, { force: true })
+  }
   return readFileSync(file, 'utf8').trim()
 }
 

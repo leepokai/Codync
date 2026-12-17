@@ -381,7 +381,10 @@ def orphans(devices, name_of, has_sandbox, keep):
         if name is None or not UUID.match(name) or has_sandbox(name):
             continue
         reason = keep(name, device)
-        (kept.append((device, reason)) if reason else gone.append(device))
+        if reason:
+            kept.append((device, reason))
+        else:
+            gone.append(device)
     return gone, kept
 
 
@@ -670,8 +673,9 @@ def clean_avds(r):
         def delete(avd=avd):
             if avd in running_avds():
                 raise RuntimeError(f"{avd} started meanwhile: kept")
-            shutil.rmtree(avd_home() / f"{avd}.avd", ignore_errors=True)
-            (avd_home() / f"{avd}.ini").unlink(missing_ok=True)
+            home = avd_home()
+            shutil.rmtree(home / f"{avd}.avd", ignore_errors=True)
+            (home / f"{avd}.ini").unlink(missing_ok=True)
 
         r.do(f"delete Android emulator {avd}", delete)
 

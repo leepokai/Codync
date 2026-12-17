@@ -9,6 +9,11 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 ## 2.65.0
 ### zh-Hant
 - 訊息框的「+」選單新增「相機」：直接在訊息框打開相機拍照，照片會像從相簿選的一樣附加到訊息裡；「…」可以切換前後鏡頭和閃光燈。
+### en-US
+- Camera in the message box's + menu: take a photo right in the box and it's attached like one from Photos; "…" switches between the front and back camera and sets the flash.
+
+## 2.64.3
+### zh-Hant
 - 備用 agent 不再限制最多 3 個，Bot 的設定和 Thread 設定裡都能加任意多個。
 - 同一個登入可以再加一次，搭配還沒用過的模型；清單裡已用掉的模型會標示為無法選擇。
 - thread 收到別的 thread 或外部 App 傳來的訊息時，會以引用顯示並寫明是誰傳的；那一輪因為對方權限較低而改用較嚴格的模式時也會寫出來。
@@ -19,7 +24,6 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 很多 Bot 同時處理很長的聊天時，電腦也會繼續回應訊息。
 - 模型非常多的 agent（例如 Devin）現在也能載入模型清單，不會再等到逾時；來不及讀到設定的模型仍然可以選。
 ### en-US
-- Camera in the message box's + menu: take a photo right in the box and it's attached like one from Photos; "…" switches between the front and back camera and sets the flash.
 - Add as many fallbacks as you like, for a bot and for its threads; the limit of 3 is gone.
 - Add the same login again with a model it doesn't use yet; models already in the list can't be picked twice.
 - A message from another thread or an outside app shows in a thread as a quote that says who sent it, and whether its turn ran in a stricter mode for it.

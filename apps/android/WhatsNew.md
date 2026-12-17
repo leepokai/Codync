@@ -10,6 +10,11 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ## 2.65.0
 ### zh-Hant
 - 「+」→「相機」直接在訊息框拍照並附加到訊息。
+### en-US
+- + → Camera takes a photo in the message box.
+
+## 2.64.3
+### zh-Hant
 - 備用 agent 不再限制 3 個；同一個登入可再加一次，搭配還沒用過的模型。
 - 別的 thread 或外部 App 傳來的訊息以引用顯示並寫明是誰傳的；thread 問了 Bot 的聊天時，聊天裡會留一列「訊息來自」。
 - 除了計畫 thread，任何 thread 都能詢問這台電腦上你的其他 Bot。
@@ -18,7 +23,6 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 很多 Bot 同時處理很長的聊天時，電腦也會繼續回應。
 - 模型非常多的 agent（例如 Devin）也能載入模型清單，不再逾時。
 ### en-US
-- + → Camera takes a photo in the message box.
 - No limit of 3 fallbacks; reuse a login with another model.
 - Messages from other threads or apps name the sender; a thread that asks the chat leaves a "Message from" line.
 - Any thread but a plan thread can ask your other bots on this computer.

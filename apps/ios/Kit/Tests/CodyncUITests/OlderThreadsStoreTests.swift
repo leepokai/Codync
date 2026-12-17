@@ -84,6 +84,8 @@ import Testing
     let store = BotStore(computer: randomComputer("Mac"), storage: storage) { _ in fake }
     defer { store.retire() }
     store.setActive(true)
+    #expect(await until { await fake.subscribed })
+    await fake.emit(botEvent("b1", name: "Bot", rev: 1))
     #expect(await until { store.listsOlderThreads })
     #expect(store.task("t1", of: "b1") == nil)
     #expect(try await store.findTask("t1", of: "b1")?.title == "Old")

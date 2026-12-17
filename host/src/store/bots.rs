@@ -55,14 +55,15 @@ fn thread_bots_of_sql() -> String {
 
 /// [`Store::badge`]'s read: the unread messages, and the waiting cards. Every event that carries a bot runs it under
 /// the hub's emit lock, so it reads only the rows it counts (the indexes `entries_unread` and `entries_waiting`),
-/// however long the chat is (#1117).
+/// however long the chat is (#1117). `CROSS JOIN` keeps SQLite on the bot's own threads first, then their cards: the
+/// other way round it would read every bot's waiting cards.
 fn badge_sql() -> String {
     format!(
         "SELECT (SELECT COUNT(*) FROM entries WHERE bot_id = ?1 AND {UNREAD_MESSAGE} AND {CONTENT_REV} > ?2),
                 (SELECT COUNT(*) FROM entries WHERE bot_id = ?1 AND {WAITING_CARD})
-                + (SELECT COUNT(*) FROM entries WHERE {WAITING_CARD} AND EXISTS (
-                     SELECT 1 FROM bots WHERE id = entries.bot_id AND deleted = 0
-                       AND {THREAD_OF} = ?1 AND json_extract(config, '$.plan') = 1))"
+                + (SELECT COUNT(*) FROM bots CROSS JOIN entries ON entries.bot_id = bots.id
+                   WHERE {THREAD_OF} = ?1 AND deleted = 0 AND {WAITING_CARD}
+                     AND json_extract(config, '$.plan') = 1)"
     )
 }
 
@@ -285,34 +286,67 @@ mod tests {
         assert_eq!(s.current_rev(), rev, "no rev was taken");
     }
 
+    /// The SQLite steps `read` takes: the work of its queries, the same on a busy computer.
+    fn steps(s: &Store, read: impl FnOnce(&Store)) -> u64 {
+        use rusqlite::ffi::sqlite3_progress_handler;
+        use std::ffi::{c_int, c_void};
+        unsafe extern "C" fn count(steps: *mut c_void) -> c_int {
+            // SAFETY: the counter below, which outlives the handler.
+            unsafe { *steps.cast::<u64>() += 1 };
+            0
+        }
+        let mut taken = 0_u64;
+        let counter = (&raw mut taken).cast::<c_void>();
+        // SAFETY: the store's open connection; the handler is taken off again before `taken` goes.
+        unsafe { sqlite3_progress_handler(s.db.locked().handle(), 1, Some(count), counter) };
+        read(s);
+        // SAFETY: as above; no handler.
+        unsafe { sqlite3_progress_handler(s.db.locked().handle(), 0, None, std::ptr::null_mut()) };
+        taken
+    }
+
+    fn thread(id: &str, of: &str) -> BotConfig {
+        serde_json::from_value(serde_json::json!({"id": id, "name": id, "backend": "claude", "cwd": "/tmp",
+            "threadOf": of, "plan": true}))
+        .unwrap()
+    }
+
     /// Issue #1117: every bot event reads these under the emit lock. Reading the whole chat or every bot's threads for
     /// it, some tens of ms in a long chat, stalled the host once many bots worked at once.
     #[test]
-    fn what_every_bot_event_reads_never_scans_a_chat_or_the_other_bots() {
+    fn what_every_bot_event_reads_never_grows_with_the_chat_or_the_other_bots() {
         let s = temp_store();
-        let c = s.db.locked();
-        let cards = crate::store::entries::waiting_cards_sql();
-        for (sql, table) in [(badge_sql(), " entries "), (cards, " entries "), (thread_bots_of_sql(), " bots ")] {
-            let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
-            let plan: Vec<String> = st.raw_query().mapped(|r| r.get(3)).map(Result::unwrap).collect();
-            let reads: Vec<&String> = plan.iter().filter(|step| step.contains(table)).collect();
-            assert!(!reads.is_empty(), "{plan:?}");
-            let indexes = ["entries_unread", "entries_waiting", "bots_thread_of"];
-            assert!(reads.iter().all(|step| indexes.iter().any(|index| step.contains(index))), "{plan:?}");
+        let card = serde_json::json!({"status": "pending"});
+        let add = |bot: &str, kind, data: &Value| drop(s.insert_entry(&Lane::main(bot), kind, 1, data).unwrap());
+        s.save_bots(&[thread("thread-b1", "b1"), thread("thread-b2", "b2")]).unwrap();
+        add("b1", EntryKind::Permission, &card);
+        add("thread-b1", EntryKind::Permission, &card);
+        let work = || {
+            let read_rev = s.current_rev();
+            assert_eq!(s.badge("b1", read_rev), Badge { unread: 2, waiting: 2 });
+            [
+                steps(&s, |s| _ = s.badge("b1", read_rev)),
+                steps(&s, |s| drop(s.waiting_cards("b1").unwrap())),
+                steps(&s, |s| drop(crate::chat::work::of(s, "b1"))),
+            ]
+        };
+        let before = work();
+        assert!(before.iter().all(|steps| *steps > 0), "{before:?}");
+        for n in 0..100 {
+            add("b1", EntryKind::Agent, &serde_json::json!({"text": "read", "final": true}));
+            let other = format!("thread-{n}");
+            s.save_bots(&[thread(&other, "b2")]).unwrap();
+            add(&other, EntryKind::Permission, &card);
         }
+        assert_eq!(work(), before, "badge, waiting cards, threads");
     }
 
     #[test]
     fn a_bots_threads_are_its_own_live_ones() {
         let s = temp_store();
-        let thread = |id: &str, of: &str| -> BotConfig {
-            serde_json::from_value(serde_json::json!({"id": id, "name": id, "backend": "claude", "cwd": "/tmp",
-                "threadOf": of}))
-            .unwrap()
-        };
         s.save_bots(&[thread("thread-1", "b1"), thread("thread-2", "b2"), thread("thread-3", "b1")]).unwrap();
         s.delete_bot("thread-3").unwrap();
-        let ids: Vec<String> = s.thread_bots_of("b1").unwrap().into_iter().map(|row| row.config.id).collect();
+        let ids: Vec<String> = crate::chat::work::of(&s, "b1").into_iter().map(|bot| bot.id).collect();
         assert_eq!(ids, ["thread-1"]);
     }
 

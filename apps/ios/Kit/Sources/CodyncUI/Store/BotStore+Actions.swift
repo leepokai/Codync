@@ -189,22 +189,23 @@ extension BotStore {
         answer(entry, "steer") { try await $0.steer(botId: thread?.botId ?? entry.botId, entryId: entry.id, taskId: thread?.taskId) }
     }
 
-    /// Takes back a queued message, which never goes out: gone at once, back if the computer refuses.
+    /// Takes back a queued message. A thread row leaves only when the computer says it was removed.
     public func unqueue(_ entry: Entry, in thread: WorkThread? = nil) {
-        let mark = { (removed: Bool?) in
-            if let thread {
-                var taken = entry
-                taken.data.removed = removed
-                Motion.animate { self.putThreadEntry(taken, thread: thread.threadId) }
-                return
+        if let thread {
+            guard entry.botId == thread.threadId else { return }
+            answer(entry, "unqueue", replay: false) {
+                try await $0.unqueue(botId: thread.botId, entryId: entry.id, taskId: thread.taskId)
             }
+            return
+        }
+        let mark = { (removed: Bool?) in
             guard let i = self.entries[entry.botId]?.firstIndex(where: { $0.id == entry.id }) else { return }
             Motion.animate { self.entries[entry.botId]?[i].data.removed = removed }
         }
         mark(true)
         Task {
             await attempt(undo: { mark(nil) }) {
-                try await $0.unqueue(botId: thread?.botId ?? entry.botId, entryId: entry.id, taskId: thread?.taskId)
+                try await $0.unqueue(botId: entry.botId, entryId: entry.id)
             }
         }
     }

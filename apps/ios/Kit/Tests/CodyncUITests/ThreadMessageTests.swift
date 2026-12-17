@@ -761,28 +761,44 @@ func historyShowingAThreadSendWithoutAReplyKeepsItsRetryCopy(untilLive: Bool) as
     #expect(store.outgoingFiles[nonce] == nil)
 }
 
-/// Send now and Remove on a message waiting in a thread name the task too; Remove takes it out at once.
+/// Send now and Remove name the task; only a Host removal changes the queue after Remove.
 @MainActor @Test func aWaitingMessageInAThreadIsSentNowOrTakenBackByItsTask() async throws {
     let (store, fake, suite) = await threadStore()
     defer { store.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
     await fake.emit(#"{"type":"threadEntry","rev":2,"thread":"thread-1","entry":{"id":"q1","seq":1,"botId":"thread-1","rev":2,"kind":"user","turn":1,"data":{"text":"Also the docs","status":"queued"},"createdAt":1,"updatedAt":1}}"#)
-    #expect(await until { store.threadEntries["thread-1"]?.count == 1 })
-    let queued = try #require(store.threadEntries["thread-1"]?.first)
+    try #require(await until { store.threadEntries[thread.threadId]?.count == 1 })
+    let queued = try #require(store.threadEntries[thread.threadId]?.first)
+    await fake.setThreadEntries(#"{"entries":[{"id":"q2","seq":2,"botId":"thread-1","rev":3,"kind":"user","turn":1,"data":{"text":"And the tests","status":"queued"},"createdAt":1,"updatedAt":1}]}"#)
+    let history = try await store.fetchThreadEntries(thread.botId, thread: thread.threadId)
+    let other = try #require(history.first)
+    func queue() -> [Entry] {
+        store.visibleThreadEntries(in: thread.threadId, fetched: history).threadTranscript.queue(working: true)
+    }
 
     store.steer(queued, in: thread)
     #expect(await until { await fake.bodies["steer"] == ["botId": "b1", "taskId": "i1", "entryId": "q1"] })
-    #expect(await until { store.answering["q1"] == nil })
+    try #require(await until { store.answering[queued.id] == nil })
 
     store.unqueue(queued, in: thread)
-    #expect(store.threadEntries["thread-1"]?.threadTranscript.rest.isEmpty == true)
-    #expect(await until { await fake.bodies["unqueue"] == ["botId": "b1", "taskId": "i1", "entryId": "q1"] })
-    // A refusal puts it back.
+    #expect(store.answering[queued.id] != nil)
+    #expect(queue() == [queued, other])
+    try #require(await until { store.answering[queued.id] == nil })
+    #expect(await fake.bodies["unqueue"] == ["botId": "b1", "taskId": "i1", "entryId": "q1"])
+    #expect(store.lastError == nil)
+    #expect(queue() == [queued, other])
+
+    await fake.emit(#"{"type":"threadEntry","rev":4,"thread":"thread-1","entry":{"id":"q1","seq":1,"botId":"thread-1","rev":4,"kind":"user","turn":1,"data":{"text":"Also the docs","status":"cancelled","removed":true},"createdAt":1,"updatedAt":2}}"#)
+    try #require(await until { store.threadEntries[thread.threadId]?.first?.data.removed == true })
+    #expect(queue() == [other])
+
+    let synced = store.threadEntries[thread.threadId]
     await fake.refuse("unqueue", "It was sent already")
-    var other = queued
-    other.id = "q2"
     store.unqueue(other, in: thread)
-    #expect(await until { store.lastError == "It was sent already" })
-    #expect(store.threadEntries["thread-1"]?.threadTranscript.rest.map(\.id) == ["q2"])
+    try #require(await until { store.answering[other.id] == nil })
+    #expect(await fake.bodies["unqueue"] == ["botId": "b1", "taskId": "i1", "entryId": "q2"])
+    #expect(store.lastError == "It was sent already")
+    #expect(store.threadEntries[thread.threadId] == synced)
+    #expect(queue() == [other])
 }
 
 /// A thread the computer won't take a message for says why, and the message stays to send again or delete.

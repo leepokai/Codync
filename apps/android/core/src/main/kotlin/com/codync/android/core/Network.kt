@@ -108,8 +108,11 @@ data class NetworkInfo(
     /** What a computer no rule matches gets; hosts before 2.49.0 send none and let it in at allow. */
     val defaultAccess: String = "allow",
 ) {
-    /** The rules' footer, untranslated: what decides, and what a computer no rule matches gets. */
-    val rulesFooter: String get() = if (defaultAccess == "allow") {
+    /** The rules' footer, untranslated: what decides, and what a computer no rule matches gets, unless the default has a
+     * row of its own ([listed]), which says it. */
+    fun rulesFooter(listed: Boolean): String = if (listed) {
+        "The first rule that matches decides. Answers to this computer's own messages always get in."
+    } else if (defaultAccess == "allow") {
         "The first rule that matches decides. Without rules, every computer in the network may message every bot here. Answers to this computer's own messages always get in."
     } else {
         "The first rule that matches decides. A computer no rule matches gets Auto. Answers to this computer's own messages always get in."

@@ -4,7 +4,9 @@ import { CardSection, ChoiceList, ChoicePicker, IconButton, Reveal, Spinner, Val
 import { ModalHeader, useDismiss } from '../../components/Overlay'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { ANY, levelChoices, ruleApps } from '../../lib/access-rules'
+import { ANY, defaultFor, levelChoices, levelLabel, ruleApps } from '../../lib/access-rules'
+import { fill } from '@shared/fill'
+import { useTr } from '../../lib/use-language'
 import type { BotStore } from '../../store/bot-store'
 import { network } from '../../store/network'
 import { errorText } from './parts'
@@ -13,6 +15,7 @@ import { errorText } from './parts'
  * set with the app (MCP access). */
 export function AccessRuleSheet({ store }: { store: BotStore }) {
   const dismiss = useDismiss()
+  const tr = useTr()
   const groups = store.network?.accessRules ?? []
   // Cloud assistants first while they can reach this computer, else this computer's sessions.
   const [from, setFrom] = useState(store.network?.assistantsAvailable ? 'cloud:*' : 'session:*')
@@ -41,6 +44,12 @@ export function AccessRuleSheet({ store }: { store: BotStore }) {
     if (!app && to.startsWith('app:')) setTo(ANY)
   }
 
+  const fallback = defaultFor(groups, kind)
+  // A rule for any sender and any bot is the default itself.
+  const without = fallback && !(from.endsWith(':*') && to === ANY)
+    ? [' ', fill(tr('Without this rule, the default: {level}.'), { level: tr(levelLabel(fallback.access, fallback)) })]
+    : []
+
   const save = async () => {
     if (busy) return
     setBusy(true)
@@ -67,7 +76,7 @@ export function AccessRuleSheet({ store }: { store: BotStore }) {
         <CardSection>
           <ChoiceList selection={access} options={levelChoices(kind, levels)} onChange={setAccess} />
         </CardSection>
-        <CardSection footer="The first rule that matches decides: a rule naming one sender or bot comes before the others.">
+        <CardSection footer={[tr('The first rule that matches decides: a rule naming one sender or bot comes before the others.'), ...without].join('')}>
           <ValueRow label="From">
             <ChoicePicker selection={from} options={senders} onChange={pickSender} />
           </ValueRow>

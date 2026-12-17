@@ -112,6 +112,7 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
             add: (other) => run(() => network.add(store, net, other)),
             addRule: (of) => setOpen({ kind: 'rule', of }),
             setRules: (of, rules) => run(() => network.setRules(of.store, of.net, rules)),
+            setDefault: (of, level) => run(() => network.setDefaultAccess(of.store, of.net, level)),
           }}
         />
       ))}
@@ -136,6 +137,7 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
           disabled={busy || !manageable}
           add={() => setOpen({ kind: 'access' })}
           change={(kind, at, level) => run(() => network.setAccessRow(store, kind, at, level))}
+          changeLocal={(level) => run(() => network.setLocalAccess(store, level))}
         />
       ) : null}
       {master ? null : (

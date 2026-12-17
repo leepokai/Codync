@@ -6,6 +6,7 @@ use ratatui::layout::Rect;
 use super::super::l10n::tr;
 use super::super::manage::{NetworkSheet, RuleField, RuleForm, label, level_detail, level_name};
 use super::buffer::{put, restyle};
+use super::mcp_access::{default_note, level_name as level_name_of, row as access_row};
 use super::network::{line, wrapped};
 use super::style::theme;
 
@@ -13,8 +14,15 @@ const FOOTER: &str = "The first rule that matches decides. A computer no rule ma
 /// The footer where a computer no rule matches gets in as before (`defaultAccess` allow, or a host older than it).
 const FOOTER_ALLOW: &str = "The first rule that matches decides. Without rules, every computer in the network may message every bot here. Answers to this computer's own messages always get in.";
 
-/// The rules' footer: what decides, and what a computer no rule matches gets.
+/// The footer where the default has a row of its own.
+const FOOTER_LISTED: &str =
+    "The first rule that matches decides. Answers to this computer's own messages always get in.";
+
+/// The rules' footer: what decides, and what a computer no rule matches gets unless its own row says it.
 fn footer(n: &NetworkSheet) -> &'static str {
+    if n.network_default().is_some() {
+        return FOOTER_LISTED;
+    }
     let default = n.current().and_then(|net| net["defaultAccess"].as_str()).unwrap_or("allow");
     if default == "allow" { FOOTER_ALLOW } else { FOOTER }
 }
@@ -25,7 +33,8 @@ pub(super) fn rules(buf: &mut Buffer, body: Rect, n: &NetworkSheet, at: usize) -
     // Rules belong to one network: say which.
     line(buf, body, &mut y, &format!("{} · {}", tr("Who may message bots here"), n.name()), t.bold);
     y += 1;
-    if n.rules().is_empty() {
+    let default = n.network_default();
+    if n.rules().is_empty() && default.is_none() {
         line(
             buf,
             body,
@@ -45,6 +54,19 @@ pub(super) fn rules(buf: &mut Buffer, body: Rect, n: &NetworkSheet, at: usize) -
         let base = if sel { t.sel } else { t.panel };
         put(buf, body.x, y, body.width, &format!("{:>2}  {}", i + 1, n.rule_text(rule)), t.text.patch(base));
         y += 1;
+    }
+    // Scrolled off while a rule far above it is selected.
+    if let Some(default) = default.filter(|_| n.rules().len() < off + room) {
+        let sel = at >= n.rules().len();
+        let text = format!("{} → {}", tr("Any computer"), tr("any bot"));
+        let level = level_name_of(default["defaultAccess"].as_str().unwrap_or_default());
+        access_row(buf, body, y, &text, &default_note(default, "defaultAccess"), &level, sel);
+        y += 1;
+        if sel {
+            y += 1;
+            wrapped(buf, body, &mut y, &tr(footer(n)), t.secondary);
+            return "←/→ level · d default · n add rule · esc back";
+        }
     }
     y += 1;
     wrapped(buf, body, &mut y, &tr(footer(n)), t.secondary);

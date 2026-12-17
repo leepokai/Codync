@@ -46,9 +46,11 @@ export const tierTitle = (tier: string) => ({ pull: 'Checks its mail', turn: 'To
 export const levelsFor = (session?: NetworkSession): NetworkRule['access'][] =>
   session ? (session.levels ?? ['allow', 'deny']) : ['allow', 'auto', 'ask', 'deny']
 
-/** The rules' footer, untranslated: what decides, and what a computer no rule matches gets. */
-export const rulesFooter = (net: Network) =>
-  (net.defaultAccess ?? 'allow') === 'allow'
+/** The rules' footer, untranslated: what decides, and what a computer no rule matches gets, unless its own row says it (`listed`). */
+export const rulesFooter = (net: Network, listed = false) =>
+  listed
+    ? "The first rule that matches decides. Answers to this computer's own messages always get in."
+    : (net.defaultAccess ?? 'allow') === 'allow'
     ? "The first rule that matches decides. Without rules, every computer in the network may message every bot here. Answers to this computer's own messages always get in."
     : "The first rule that matches decides. A computer no rule matches gets Auto. Answers to this computer's own messages always get in."
 

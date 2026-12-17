@@ -12,12 +12,16 @@ import Testing
     store.setActive(true)
     #expect(await until { await fake.subscribed })
     await fake.emit(#"{"type":"hello","hostId":"h1","rev":1,"catchUp":1}"#)
-    await fake.emit(#"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":1,"work":[{"id":"i1","title":"Fix login","status":"working","thread":"thread-1","talk":true}]}}"#)
+    await fake.emit(threadBotEvent(rev: 1))
     #expect(await until { store.rosterIsCurrent && store.bots["b1"]?.work.first?.talk == true })
     return (store, fake, suite)
 }
 
 private let thread = WorkThread(botId: "b1", taskId: "i1", threadId: "thread-1")
+
+private func threadBotEvent(rev: Int) -> String {
+    #"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":\#(rev),"work":[{"id":"i1","title":"Fix login","status":"working","thread":"thread-1","talk":true}]}}"#
+}
 
 private func threadWrites(_ fake: FakeRemote) async -> [String] {
     await fake.calls.filter { ["upload", "uploadToExpectedThread", "send", "sendToExpectedThread"].contains($0) }
@@ -55,10 +59,9 @@ func anOpeningHelloChecksTheThreadHistoryHeldWhenSubscribing(restored: Bool) asy
     let epoch = store.threadHistoryEpoch
     let stream = try #require(store.historyStream)
 
-    await fake.set(.connecting)
-    try #require(await until { store.live == nil })
-    await fake.set(.ready(.direct))
-    try #require(await until { await fake.eventSubscriptionCount == 2 })
+    await fake.endEvents()
+    try #require(await until { await fake.subscribed })
+    try #require(store.live != nil && store.historyStream == nil)
 
     let newer = #"{"entries":[{"id":"newer","seq":7,"botId":"thread-1","rev":7,"kind":"agent","turn":1,"data":{"text":"Newer"},"createdAt":1,"updatedAt":1}]}"#
     await fake.setThreadEntries(newer)
@@ -170,6 +173,7 @@ func anOfflineRemovedThreadRetryWaitsForTheNewStream(restored: Bool) async throw
     try #require(await until { store.threadEntries[thread.threadId]?.last?.data.status == "failed" })
     let failed = try #require(store.threadEntries[thread.threadId]?.last)
     let epoch = store.threadHistoryEpoch
+    let stream = try #require(store.historyStream)
 
     await fake.set(.connecting)
     try #require(await until { store.live == nil })
@@ -179,19 +183,25 @@ func anOfflineRemovedThreadRetryWaitsForTheNewStream(restored: Bool) async throw
     #expect(store.threadEntries[thread.threadId]?.last?.id == Entry.localId(original))
     #expect(store.threadEntries[thread.threadId]?.last?.data.status == "sending")
     #expect(store.outgoingFiles[original]?.map(\.id) == [file.id])
+    try #require(await until { store.waiting > 0 })
 
     await fake.set(.ready(.direct))
     try #require(await until { await fake.eventSubscriptionCount == 2 })
-    let revision = restored ? 4 : 7
+    let revision = restored ? 4 : 8
     await fake.emit(#"{"type":"hello","hostId":"h1","rev":\#(revision),"catchUp":1}"#)
     if restored {
         try #require(await until { await fake.eventSubscriptionCount == 3 })
         await fake.emit(#"{"type":"hello","hostId":"h1","rev":4,"catchUp":1}"#)
     }
-    try #require(await until { store.live != nil && store.historyStream == nil && store.threadHistoryEpoch == epoch + (restored ? 1 : 0) })
+    try #require(await until {
+        store.waiting == 0 && store.live != nil && store.eventStream != nil
+            && store.eventStream != stream && store.historyStream == nil
+    })
+    let openingStream = try #require(store.eventStream)
+    try #require(restored ? store.threadHistoryEpoch > epoch : store.threadHistoryEpoch == epoch)
     #expect(await threadWrites(fake) == ["upload", "send"])
-    let bot = #"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":1,"work":[{"id":"i1","title":"Fix login","status":"working","thread":"thread-1","talk":true}]}}"#
-    await fake.emit(bot)
+    await fake.emit(threadBotEvent(rev: restored ? 1 : revision))
+    try #require(await until { store.historyStream == openingStream })
     try #require(await until { await fake.hasHeldThreadSend })
     let request = try #require(await fake.rawBodies["sendToExpectedThread"])
     let body = try #require(JSONSerialization.jsonObject(with: request) as? [String: Any])
@@ -206,7 +216,7 @@ func anOfflineRemovedThreadRetryWaitsForTheNewStream(restored: Bool) async throw
     #expect(chunk["data"] as? String == file.data.base64EncodedString())
     #expect(await threadWrites(fake) == ["upload", "send", "uploadToExpectedThread", "sendToExpectedThread"])
     let receipt = restored ? saved : saved.replacingOccurrences(of: "saved", with: "replacement")
-        .replacingOccurrences(of: "original", with: nonce).replacingOccurrences(of: #""rev":4"#, with: #""rev":8"#)
+        .replacingOccurrences(of: "original", with: nonce).replacingOccurrences(of: #""rev":4"#, with: #""rev":9"#)
     await fake.answerThreadSend(#"{"entry":\#(receipt)}"#)
     try #require(await until { store.outgoingFiles[nonce] == nil })
     #expect(store.threadEntries[thread.threadId]?.threadTranscript.rest.map(\.id) == [restored ? "saved" : "replacement"])
@@ -388,8 +398,11 @@ private func editingALiveQueuedThreadMessageDoesNotLeaveAResend(_ recall: Queued
     store.addComposerFiles([draftFile], for: thread.draftKey)
     await fake.setRecallAnswer(#"{"text":"Original","attachments":[\#(attachment)]}"#)
     if recall == .eventWithoutNonceAfterPrune {
-        await fake.emit(#"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":7,"work":[]}}"#)
+        await fake.emit(#"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":6,"work":[]}}"#)
         try #require(await until { store.threadEntries[thread.threadId]?.map(\.id) == [Entry.localId(nonce)] })
+        await fake.emit(threadBotEvent(rev: 7))
+        try #require(await until { store.isCurrentDraftTarget(thread) })
+        #expect(store.threadEntries[thread.threadId]?.map(\.id) == [Entry.localId(nonce)])
     }
     store.recallQueued(row, in: thread)
     try #require(await until { store.lastRecall?.draftKey == thread.draftKey && store.answering[row.id] == nil })
@@ -640,13 +653,16 @@ func aRemovedThreadReplyStartsOneGuardedReplacementUnlessHistoryReset(restored: 
     try #require(await until { await fake.hasHeldThreadSend })
     if restored {
         let epoch = store.threadHistoryEpoch
+        await fake.emit(threadBotEvent(rev: 2))
+        try #require(await until { store.rev == 2 })
         await fake.set(.connecting)
         try #require(await until { store.live == nil })
         await fake.set(.ready(.direct))
         try #require(await until { await fake.eventSubscriptionCount == 2 })
-        await fake.emit(#"{"type":"hello","hostId":"h1","rev":0,"catchUp":0}"#)
+        await fake.emit(#"{"type":"hello","hostId":"h1","rev":1,"catchUp":0}"#)
         try #require(await until { await fake.eventSubscriptionCount == 3 })
-        await fake.emit(#"{"type":"hello","hostId":"h1","rev":0,"catchUp":0}"#)
+        await fake.emit(#"{"type":"hello","hostId":"h1","rev":1,"catchUp":1}"#)
+        await fake.emit(threadBotEvent(rev: 1))
         try #require(await until { store.threadHistoryEpoch > epoch && store.rosterIsCurrent })
     }
     await fake.answerThreadSend(#"{"entry":{"id":"taken","seq":2,"botId":"thread-1","rev":5,"kind":"user","turn":1,"data":{"clientNonce":"original","removed":true},"createdAt":1,"updatedAt":2}}"#)
@@ -655,16 +671,19 @@ func aRemovedThreadReplyStartsOneGuardedReplacementUnlessHistoryReset(restored: 
 
     await fake.refuse("uploadToExpectedThread", "unknown method", status: 404)
     store.retry(failed, in: thread)
-    let next = try #require(store.lastSentNonce)
-    #expect((next == nonce) == restored)
     try #require(await until { store.lastError != nil && store.threadEntries[thread.threadId]?.last?.data.status == "failed" })
     #expect(await threadWrites(fake) == ["upload", "send", "uploadToExpectedThread"])
-    #expect(store.outgoingFiles[next]?.map(\.id) == [file.id])
+    #expect(store.lastSentNonce == nonce)
+    #expect(store.outgoingFiles[nonce]?.map(\.id) == [file.id])
     let retained = try #require(store.threadEntries[thread.threadId]?.last)
 
     await fake.refuse("uploadToExpectedThread", nil)
     store.retry(retained, in: thread)
-    try #require(await until { store.outgoingFiles[next] == nil })
+    try #require(await until { store.threadEntries[thread.threadId]?.threadTranscript.rest.map(\.id) == ["e2"] })
+    let next = try #require(store.lastSentNonce)
+    #expect((next == nonce) == restored)
+    #expect(store.outgoingFiles[next] == nil)
+    #expect(await threadWrites(fake) == ["upload", "send", "uploadToExpectedThread", "uploadToExpectedThread", "sendToExpectedThread"])
     let request = try #require(await fake.rawBodies["sendToExpectedThread"])
     let body = try #require(JSONSerialization.jsonObject(with: request) as? [String: Any])
     #expect(body["clientNonce"] as? String == next)

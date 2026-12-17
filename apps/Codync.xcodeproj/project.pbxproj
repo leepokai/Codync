@@ -979,7 +979,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.64.4;
+				MARKETING_VERSION = 2.65.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -1077,7 +1077,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.64.4;
+				MARKETING_VERSION = 2.65.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1332,7 +1332,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "$(CODYNC_APP_NAME)";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown on your computer.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown on your computer, and take photos to send to your bots.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Codync connects to the computer running your bots on your local network.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Talk to your bots in a voice call.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Your words are transcribed on this iPhone and sent to your bot as a message.";
@@ -1420,7 +1420,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.64.4;
+				MARKETING_VERSION = 2.65.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -1444,7 +1444,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "$(CODYNC_APP_NAME)";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown on your computer.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown on your computer, and take photos to send to your bots.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Codync connects to the computer running your bots on your local network.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Talk to your bots in a voice call.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Your words are transcribed on this iPhone and sent to your bot as a message.";
@@ -1570,7 +1570,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.64.4;
+				MARKETING_VERSION = 2.65.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1613,7 +1613,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "$(CODYNC_APP_NAME)";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown on your computer.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown on your computer, and take photos to send to your bots.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Codync connects to the computer running your bots on your local network.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Talk to your bots in a voice call.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Your words are transcribed on this iPhone and sent to your bot as a message.";
@@ -1645,7 +1645,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "$(CODYNC_APP_NAME)";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown on your computer.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown on your computer, and take photos to send to your bots.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Codync connects to the computer running your bots on your local network.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Talk to your bots in a voice call.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Your words are transcribed on this iPhone and sent to your bot as a message.";

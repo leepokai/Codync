@@ -20,7 +20,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { deleteTestAccount, deleteUser, listUsers, mintTicket } from './dev-account.mjs'
+import { deleteTestAccount, deleteUser, listUsers, mintTicket, thisComputer } from './dev-account.mjs'
 import { pruneOrphanAccounts, pruneSandboxes, worktreeGone } from './prune.mjs'
 import { changesCloud, sandboxCloud } from './local-cloud.mjs'
 import { avdExists, avdName, deleteAvd, serialOf } from '../../../tools/android-emulator.mjs'
@@ -159,7 +159,7 @@ async function listAndPrune() {
     ok = (await pruneSandboxes(all.filter((s) => s.gone && !s.running), { deleteAccount: deleteTestAccount, deleteSimulators, remove, ...out })) && ok
   }
   // After the prune, so the accounts of sandboxes it kept still have their folder.
-  const accounts = await pruneOrphanAccounts(() => sandboxes().map((s) => s.name), { listUsers, deleteUser, ...out }, { dryRun: !flags.prune })
+  const accounts = await pruneOrphanAccounts(() => sandboxes().map((s) => s.name), { computer: thisComputer, listUsers, deleteUser, ...out }, { dryRun: !flags.prune })
   if (flags.prune && !(ok && accounts)) {
     console.error('The cleanup is not done (see above): a sandbox is only cleaned up once its Clerk test account is deleted.')
     process.exitCode = 1

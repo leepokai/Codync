@@ -226,9 +226,11 @@ internal fun AppState.authorName(id: String?, fallback: String? = null): String 
     val lead = fill(tr(links.lead), "count" to links.size.toString())
     // One label for the whole line (iOS `.combine`): a merged node otherwise reports only its first text.
     val label = listOfNotNull(lead, link.name, status?.let { tr(it) }).joinToString(" ")
+    // In a thread opened over a chat, maybe over this very conversation: the sheet makes way for it.
+    val closeSheet = LocalDismissModal.current
     Row(Modifier.fillMaxWidth().padding(top = 2.dp).plainButton {
         Analytics.capture(AnalyticsEvent.ConversationOpened(conversation != null))
-        if (conversation != null) store.openBot(link.id)
+        if (conversation != null) { closeSheet(); store.openBot(link.id) }
     }.clearAndSetSemantics { contentDescription = label }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
         if (failed) Symbol("exclamationmark.triangle.fill", size = 13.dp, tint = Palette.danger)

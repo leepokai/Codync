@@ -76,12 +76,14 @@ struct RunStatusRow: View {
             }
             .padding(.vertical, 8)
         }
-        .padding(.leading, 14)
+        .padding(.leading, 12)
         .padding(.trailing, 8)
         .frame(minHeight: 44)
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
+        // As wide as the model rows under it, its text in line with theirs, and a gap above the list so its fill never
+        // touches the one on the model in use.
+        .padding(.horizontal, 8)
+        .padding(.vertical, 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("run-status")
     }

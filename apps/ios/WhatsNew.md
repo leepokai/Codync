@@ -6,6 +6,12 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.64.4
+### zh-Hant
+- 模型面板頂端的「切換回去」列和下方選中的模型之間留出間距，寬度也對齊了。
+### en-US
+- In the model panel, the Switch back row now sits apart from the model in use, at the same width as the list.
+
 ## 2.64.3
 ### zh-Hant
 - 備用 agent 不再限制最多 3 個，Bot 的設定和 Thread 設定裡都能加任意多個。

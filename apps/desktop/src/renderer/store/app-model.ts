@@ -2,16 +2,19 @@ import { trackBody } from '@shared/analytics'
 import type { HostSnapshot, LocalHost } from '@shared/ipc'
 import type { AccessRequest, Bot, Computer, PairingRequest } from '@shared/models'
 import { HostError, LoopbackTransport } from '../client/host-client'
-import { refKey, type BotRef } from '../lib/bot-ref'
 import { Observable } from '../lib/observable'
 import { undoOnFailure } from '../lib/undo-on-failure'
 import { account } from './account'
 import { analytics } from './analytics'
+import { refKey, type BotRef } from './bot-ref'
 import { BotStore } from './bot-store'
 import { CloudModel } from './cloud'
 import { CloudComputerModel } from './cloud-computer'
 import { DeviceComputerOrder } from './computer-order'
 import { ComputerAccess } from './computer-access'
+
+export type { BotRef } from './bot-ref'
+export { parseRef, refKey, sameRef } from './bot-ref'
 
 export interface RosterItem {
   ref: BotRef
@@ -190,6 +193,11 @@ export class AppModel extends Observable {
   /** Every computer's visible bots, computer by computer, each in its roster order. */
   get roster(): RosterItem[] {
     return this.botsOnEveryComputer((store) => store.roster)
+  }
+
+  /** Every computer's bots hidden from the roster, computer by computer, by name. */
+  get hiddenBots(): RosterItem[] {
+    return this.botsOnEveryComputer((store) => store.hiddenBots)
   }
 
   /** Every computer's conversations between bots. */

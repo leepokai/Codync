@@ -366,6 +366,7 @@
     "hello.maxThreadsLimit": "number",
     "hello.mcpAccess": "bool",
     "hello.minApp": "string",
+    "hello.modelManagerApplyGuard": "bool",
     "hello.name": "string",
     "hello.notificationLevels": "bool",
     "hello.os": "string",

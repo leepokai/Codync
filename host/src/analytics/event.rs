@@ -574,6 +574,10 @@ pub enum Event {
     NotificationLevelSet,
     /// A desktop system notification was clicked, opening its chat.
     DesktopNotificationOpened,
+    /// The Bot Manager's apply: one agent and model applied to the bots the user checked (desktop).
+    ModelManagerApplied,
+    /// The Bot Manager paused or resumed the bots the user checked, all at once (desktop).
+    BotManagerPaused,
     /// Show routine runs (Settings → Chat) was switched on this device.
     RoutineRunsShown,
     /// A bot's fallbacks (or its threads') were put in another order in its settings form (`via`).
@@ -898,6 +902,8 @@ impl Event {
             Self::BotUnhidden => "bot_unhidden",
             Self::NotificationLevelSet => "notification_level_set",
             Self::DesktopNotificationOpened => "desktop_notification_opened",
+            Self::ModelManagerApplied => "model_manager_applied",
+            Self::BotManagerPaused => "bot_manager_paused",
             Self::RoutineRunsShown => "routine_runs_shown",
             Self::FallbackReordered => "fallback_reordered",
             Self::CloudKeeperChecked => "cloud_keeper_checked",

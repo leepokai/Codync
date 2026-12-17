@@ -2,9 +2,14 @@
 //! runs in a session of its own (`claude`, `codex app-server`), out of reach of whoever stops the adapter. The shim
 //! ends by it what its adapter left, and the next app what a killed shim left. A process is told by its pid and when it
 //! started, so one that took the pid later is never touched.
+//!
+//! Each agent leads a session, which is what is ended: its MCP servers and commands may outlive it. The system gives a
+//! session's id to no new process while anything is left in it, so one an agent led stays the agent's until it is
+//! empty. One whose leader is gone already is taken for the agent's only since the same start of the system, and unless
+//! the adapter noted that it had ended it: by then the id may have gone to another.
 
 use super::{Left, RECORD};
-use crate::process::{NESTED_GRACE, POLL, end_tree, started};
+use crate::process::{NESTED_GRACE, POLL, boot, end_session, end_tree, retain_running, sessions_under, started};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -42,7 +47,12 @@ struct Noted {
     role: Role,
     pid: u32,
     start: String,
+    /// The start of the system it ran in ([`boot`]); `None` when that couldn't be told.
+    boot: Option<String>,
 }
+
+/// Begins the line that says the agent with the pid after it was ended, with its session.
+const ENDED: &str = "ended ";
 
 impl Noted {
     /// A line `note` wrote; `None` for one cut short.
@@ -52,11 +62,20 @@ impl Noted {
         let role = [Role::Shim, Role::Agent].into_iter().find(|role| role.name() == name)?;
         let pid = fields.next()?.parse().ok()?;
         let start = fields.next().filter(|start| !start.is_empty())?.to_owned();
-        Some(Self { role, pid, start })
+        let boot = fields.next().filter(|boot| !boot.is_empty()).map(str::to_owned);
+        Some(Self { role, pid, start, boot })
     }
 
     fn runs(&self) -> bool {
         started(self.pid).as_ref() == Some(&self.start)
+    }
+
+    /// Whether the session it led is still its own, if anything is left in it.
+    fn owns_session(&self) -> bool {
+        match started(self.pid) {
+            Some(start) => start == self.start,
+            None => self.boot.is_some() && self.boot == boot(),
+        }
     }
 }
 
@@ -82,7 +101,17 @@ pub(crate) fn note_own(pid: u32) {
 pub(crate) fn note(record: &Path, role: Role, pid: u32) {
     // One that ended already has nothing to stop.
     let Some(start) = started(pid) else { return };
-    let line = format!("{} {pid} {start}\n", role.name());
+    append(record, &format!("{} {pid} {start} {}\n", role.name(), boot().unwrap_or_default()));
+}
+
+/// Notes that this process ended `pid`, an agent it started, with its session ([`keep_own`]).
+pub(crate) fn ended_own(pid: u32) {
+    if let Some(record) = OWN.get() {
+        append(record, &format!("{ENDED}{pid}\n"));
+    }
+}
+
+fn append(record: &Path, line: &str) {
     let written = std::fs::File::options()
         .create(true)
         .append(true)
@@ -93,59 +122,74 @@ pub(crate) fn note(record: &Path, role: Role, pid: u32) {
     }
 }
 
-fn running(record: &Path, role: Role) -> Vec<Noted> {
-    let noted = std::fs::read_to_string(record).unwrap_or_default();
+/// What `record` names as `role`, without what was noted as ended since.
+fn noted(record: &Path, role: Role) -> Vec<Noted> {
     let mut found: Vec<Noted> = Vec::new();
-    for noted in noted.lines().filter_map(Noted::parse).filter(|noted| noted.role == role && noted.runs()) {
-        if !found.contains(&noted) {
+    for line in std::fs::read_to_string(record).unwrap_or_default().lines() {
+        if let Some(ended) = line.strip_prefix(ENDED) {
+            found.retain(|noted| ended.parse() != Ok(noted.pid));
+        } else if let Some(noted) = Noted::parse(line).filter(|noted| noted.role == role && !found.contains(noted)) {
             found.push(noted);
         }
     }
     found
 }
 
-/// Waits until none of `left` runs, or `within` ran out.
-async fn gone(left: &mut Vec<Noted>, within: Duration) {
+/// Waits until nothing is left in any of `sessions`, or `within` ran out; keeps those with something left.
+async fn gone(sessions: &mut Vec<u32>, within: Duration) {
     let deadline = Instant::now() + within;
-    left.retain(Noted::runs);
-    while !left.is_empty() && Instant::now() < deadline {
+    retain_running(sessions).await;
+    while !sessions.is_empty() && Instant::now() < deadline {
         tokio::time::sleep(POLL).await;
-        left.retain(Noted::runs);
+        retain_running(sessions).await;
     }
 }
 
 /// Ends what `record` names for an app whose agent must be gone: its shim gets `grace` to finish stopping it, then
 /// whatever is left is ended here.
 pub(super) async fn end(record: &Path, grace: Duration) -> Left {
-    let mut shim = running(record, Role::Shim);
-    gone(&mut shim, grace).await;
-    // A shim this very process runs (a test's) isn't one to kill.
-    for stuck in shim.iter().filter(|shim| shim.pid != std::process::id()) {
-        end_tree(stuck.pid, &stuck.start).await;
+    let deadline = Instant::now() + grace;
+    for shim in noted(record, Role::Shim) {
+        while shim.runs() && Instant::now() < deadline {
+            tokio::time::sleep(POLL).await;
+        }
+        // A shim this very process runs (a test's) isn't one to kill.
+        if shim.runs() && shim.pid != std::process::id() {
+            end_tree(shim.pid, &shim.start).await;
+        }
     }
     end_agents(record).await
 }
 
-/// Ends the agents `record` names, each with everything under it, and waits until they are gone; the record goes with
-/// them. Their input closed with whoever ran them, so each gets a moment to exit by itself first (Claude Code may be
-/// saving a refreshed sign-in).
+/// Ends the agents `record` names, each with everything in its session and under it, and waits until they are gone; the
+/// record goes with them. Their input closed with whoever ran them, so each gets a moment to exit by itself first
+/// (Claude Code may be saving a refreshed sign-in).
 pub(crate) async fn end_agents(record: &Path) -> Left {
-    let mut left = running(record, Role::Agent);
+    let agents = noted(record, Role::Agent);
+    let mut left: Vec<u32> = agents.iter().filter(|agent| agent.owns_session()).map(|agent| agent.pid).collect();
+    gone(&mut left, Duration::ZERO).await;
     let found = left.len();
+    // The commands they run in sessions of their own, which nothing leads to once an agent exits.
+    for agent in left.clone() {
+        let under = sessions_under(agent).await.unwrap_or_default();
+        left.extend(under.into_iter().filter_map(|sid| u32::try_from(sid).ok()));
+    }
+    left.sort_unstable();
+    left.dedup();
     gone(&mut left, NESTED_GRACE).await;
     let deadline = Instant::now() + KILLING;
     while !left.is_empty() && Instant::now() < deadline {
-        for agent in &left {
-            end_tree(agent.pid, &agent.start).await;
+        for session in &left {
+            end_session(*session).await;
         }
         gone(&mut left, Duration::from_secs(1)).await;
     }
     if left.is_empty() {
         let _ = std::fs::remove_file(record);
     } else {
-        tracing::warn!(pids = ?left.iter().map(|agent| agent.pid).collect::<Vec<_>>(), "couldn't end an agent's processes");
+        tracing::warn!(pids = ?left, "couldn't end an agent's processes");
     }
-    Left { found, running: left.len() }
+    Left { found, running: left.len().min(found) }
 }
 
 #[cfg(test)]
@@ -156,11 +200,95 @@ mod tests {
     fn a_line_cut_short_or_a_pid_another_process_took_names_nothing() {
         let me = std::process::id();
         let start = started(me).expect("this process runs");
-        let noted = Noted::parse(&format!("agent {me} {start}")).expect("a whole line");
-        assert!(noted.runs());
-        assert!(!Noted { start: format!("{start}0"), ..noted }.runs(), "another process's start");
+        let noted = |start: &str| Noted::parse(&format!("agent {me} {start}")).expect("a whole line");
+        assert!(noted(&start).runs() && noted(&start).owns_session());
+        let later = noted(&format!("{start}0"));
+        assert!(!later.runs() && !later.owns_session(), "another process's start");
         for line in ["", "agent", "agent 12", "agent 12 ", "agent x 1", "other 12 1"] {
             assert_eq!(Noted::parse(line), None, "{line:?}");
+        }
+    }
+
+    /// An agent that runs for `secs`: it leads a session of its own and leaves a server there and a command in another
+    /// one, whose pids it returns.
+    async fn leaves_two(record: &Path, secs: &str) -> (tokio::process::Child, [u32; 2]) {
+        use tokio::io::{AsyncBufReadExt as _, BufReader};
+        let script = r#"use POSIX "setsid"; $| = 1; my ($secs) = @ARGV;
+            for my $apart (0, 1) { if (!fork) { setsid if $apart; print "$apart $$\n"; close STDOUT; sleep 60; exit } }
+            close STDOUT; sleep $secs"#;
+        let mut command = tokio::process::Command::new("perl");
+        command.args(["-e", script, secs]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped());
+        crate::process::own_tree(&mut command);
+        let mut leader = command.spawn().expect("perl runs");
+        note(record, Role::Agent, leader.id().expect("running"));
+        let mut lines = BufReader::new(leader.stdout.take().expect("piped")).lines();
+        let mut left = [0; 2];
+        for _ in 0..left.len() {
+            let line = lines.next_line().await.expect("a line").expect("a pid");
+            let (apart, pid) = line.split_once(' ').expect("which of the two");
+            left[usize::from(apart == "1")] = pid.parse().expect("a number");
+        }
+        (leader, left)
+    }
+
+    fn new_record() -> PathBuf {
+        std::env::temp_dir().join(format!("codync-record-{}.{RECORD}", uuid::Uuid::new_v4()))
+    }
+
+    #[tokio::test]
+    async fn what_an_agent_leaves_as_it_exits_in_its_grace_ends_too() {
+        let record = new_record();
+        let (_leader, left) = leaves_two(&record, "1").await;
+        assert_eq!(end_agents(&record).await.running, 0);
+        assert_eq!(left.map(|pid| started(pid).is_some()), [false; 2], "its server and its command");
+        assert!(!record.exists());
+    }
+
+    #[tokio::test]
+    async fn what_an_agent_left_before_the_cleanup_ends_too() {
+        let record = new_record();
+        let (mut leader, [server, command]) = leaves_two(&record, "0").await;
+        leader.wait().await.expect("it exits");
+        assert_eq!(end_agents(&record).await, Left { found: 1, running: 0 });
+        assert_eq!(started(server), None, "the server in its session");
+        assert!(!record.exists());
+        end_tree(command, &started(command).expect("no one's any more")).await;
+    }
+
+    /// The session's id may have gone to another process by then.
+    #[tokio::test]
+    async fn a_session_without_its_leader_noted_as_ended_or_before_a_restart_of_the_system_is_left_alone() {
+        let record = new_record();
+        let (mut leader, [server, command]) = leaves_two(&record, "0").await;
+        leader.wait().await.expect("it exits");
+        let line = std::fs::read_to_string(&record).expect("noted");
+        let boot = boot().expect("this system tells its starts apart");
+        let pid = line.split(' ').nth(1).expect("its pid");
+        for other in [line.replace(&boot, "another"), line.replace(&boot, ""), format!("{line}{ENDED}{pid}\n")] {
+            std::fs::write(&record, other).expect("a record");
+            assert_eq!(end_agents(&record).await, Left::default());
+            assert!(started(server).is_some(), "another's by now");
+        }
+        std::fs::write(&record, line).expect("a record");
+        assert_eq!(end_agents(&record).await.found, 1);
+        end_tree(command, &started(command).expect("no one's any more")).await;
+    }
+
+    /// An adapter notes each agent it starts, and takes it back once it stopped it, however that went.
+    #[tokio::test]
+    async fn an_agent_its_adapter_ended_is_noted_as_ended() {
+        let record = OWN.get_or_init(new_record);
+        for script in ["exit", "sleep 60"] {
+            let mut command = tokio::process::Command::new("perl");
+            command.args(["-e", script]).stdin(std::process::Stdio::null());
+            crate::process::own_tree(&mut command);
+            let child = command.spawn().expect("perl runs");
+            let pid = child.id().expect("running");
+            let mut process = crate::process::Process::new(child).expect("owns its tree");
+            let named = || noted(record, Role::Agent).iter().any(|agent| agent.pid == pid);
+            assert!(named(), "{script}");
+            process.stop_within(Duration::from_secs(1)).await;
+            assert!(!named(), "{script}");
         }
     }
 }

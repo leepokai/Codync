@@ -53,22 +53,66 @@ pub fn started(pid: u32) -> Option<String> {
     runs.then(|| format!("{}.{:06}", info.pbi_start_tvsec, info.pbi_start_tvusec))
 }
 
+/// What tells this start of the system (of the container, on Linux) from any other: pids begin anew with each.
+#[cfg(target_os = "linux")]
+pub(crate) fn boot() -> Option<String> {
+    let id = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+    Some(format!("{}.{}", id.trim(), started(1)?))
+}
+
+/// What tells this start of the system from any other: pids begin anew with each.
+#[cfg(target_os = "macos")]
+pub(crate) fn boot() -> Option<String> {
+    let mut id = [0_u8; 64];
+    let mut size = id.len();
+    let name = c"kern.bootsessionuuid".as_ptr();
+    // SAFETY: the name is a C string; sysctlbyname writes at most `size` bytes, into this buffer.
+    let read = unsafe { libc::sysctlbyname(name, id.as_mut_ptr().cast(), &raw mut size, std::ptr::null_mut(), 0) };
+    let id = std::ffi::CStr::from_bytes_until_nul(&id).ok().filter(|_| read == 0)?;
+    id.to_str().ok().filter(|id| !id.is_empty()).map(str::to_owned)
+}
+
 /// Ends the program `pid` leads (`own_tree`), with everything under it, whatever session it runs in; nothing when it
 /// isn't the process that started at `start` any more, or leads no session: the one it runs in would be another's.
 pub(crate) async fn end_tree(pid: u32, start: &str) {
-    let listed = match list_processes().await {
-        Ok(listed) => listed,
-        Err(error) => {
-            tracing::warn!(error = format!("{error:#}"), "couldn't list a program's processes");
-            vec![JobProcess { pid, parent: 0, name: String::new() }]
-        }
-    };
+    let listed = listed_or(pid).await;
     let own = session(pid).filter(|sid| u32::try_from(*sid) == Ok(pid));
     if started(pid).as_deref() != Some(start) || own.is_none() {
         return;
     }
     for sid in sessions_in(&listed, pid).into_iter().chain(own) {
         end_groups(sid, &listed);
+    }
+}
+
+/// Ends session `leader`, whether its leader still runs or not, with the sessions under a leader that does.
+pub(crate) async fn end_session(leader: u32) {
+    let Ok(own) = libc::pid_t::try_from(leader) else { return };
+    let listed = listed_or(leader).await;
+    for sid in sessions_in(&listed, leader).into_iter().chain([own]) {
+        end_groups(sid, &listed);
+    }
+}
+
+/// Every process on this computer, or `pid` alone when they can't be listed.
+async fn listed_or(pid: u32) -> Vec<JobProcess> {
+    list_processes().await.unwrap_or_else(|error| {
+        tracing::warn!(error = format!("{error:#}"), "couldn't list a program's processes");
+        vec![JobProcess { pid, parent: 0, name: String::new() }]
+    })
+}
+
+/// Keeps those of `sessions` with a process left in them, zombies aside; all of them while that can't be told.
+pub(crate) async fn retain_running(sessions: &mut Vec<u32>) {
+    let runs_in =
+        |sid: u32, pid: u32| libc::pid_t::try_from(sid).is_ok_and(|sid| in_session(sid, pid)) && started(pid).is_some();
+    // Listing every process is for those whose leader is gone.
+    if sessions.iter().all(|sid| runs_in(*sid, *sid)) {
+        return;
+    }
+    match list_processes().await {
+        Ok(listed) => sessions.retain(|sid| listed.iter().any(|process| runs_in(*sid, process.pid))),
+        Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't list a program's processes"),
     }
 }
 

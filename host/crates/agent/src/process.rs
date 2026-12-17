@@ -3,9 +3,9 @@
 #[cfg(unix)]
 use super::process_unix::{Tree, end_groups, in_session, sessions_in};
 #[cfg(unix)]
-pub use super::process_unix::{end_sessions_under, list_processes, session, sessions_under};
+pub(crate) use super::process_unix::{boot, end_session, end_tree, retain_running, started};
 #[cfg(unix)]
-pub(crate) use super::process_unix::{end_tree, started};
+pub use super::process_unix::{end_sessions_under, list_processes, session, sessions_under};
 #[cfg(unix)]
 use super::shim::record::{self, Role};
 use anyhow::Result;
@@ -137,20 +137,27 @@ pub struct Process {
     /// Names what it runs out of this tree's reach, ended with it ([`crate::shim::record`]).
     #[cfg(unix)]
     record: Option<std::path::PathBuf>,
+    /// Its pid, until nothing is left of it, for the record this process keeps ([`record::ended_own`]).
+    #[cfg(unix)]
+    noted: Option<u32>,
 }
 
 impl Process {
     pub fn new(child: Child) -> Result<Self> {
         let tree = Tree::new(&child)?;
+        #[cfg(unix)]
+        let noted = child.id();
         let owned = Self {
             tree,
             child,
             stopping: false,
             #[cfg(unix)]
             record: None,
+            #[cfg(unix)]
+            noted,
         };
         #[cfg(unix)]
-        if let Some(pid) = owned.child.id() {
+        if let Some(pid) = noted {
             record::note_own(pid);
         }
         #[cfg(windows)]
@@ -416,7 +423,11 @@ impl Process {
                         end_groups(session, &listed);
                     }
                 }
-                Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't list a program's processes"),
+                Err(error) => {
+                    tracing::warn!(error = format!("{error:#}"), "couldn't list a program's processes");
+                    // Something may be left of it: whoever ends what the record names looks.
+                    self.noted = None;
+                }
             }
             // Only now: a call cut short while listing (`stop_nested`) leaves the session to the next one.
             self.tree.session = None;
@@ -433,6 +444,12 @@ impl Process {
                 error = format!("{error:#}"),
                 "a program's process did not exit before the cleanup deadline"
             ),
+        }
+        #[cfg(unix)]
+        if self.child.id().is_none()
+            && let Some(pid) = self.noted.take()
+        {
+            record::ended_own(pid);
         }
         #[cfg(unix)]
         if let Some(record) = &self.record {

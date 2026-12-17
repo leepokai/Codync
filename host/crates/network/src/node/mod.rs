@@ -115,7 +115,7 @@ impl Node {
         let router = Router::builder(endpoint).accept(ALPN, inbound::Handler(inner.clone())).spawn();
         endpoint::settle(&inner.endpoint, connector).await;
         inner.locate(inner.endpoint.addr())?;
-        tokio::spawn(outbox::retry_loop(Arc::downgrade(&inner)));
+        tokio::spawn(outbox::retry_loop(Arc::downgrade(&inner), std::time::SystemTime::now));
         tokio::spawn(endpoint::follow_addr(Arc::downgrade(&inner), inner.endpoint.watch_addr()));
         Ok((Self { inner, router }, rx))
     }

@@ -40,7 +40,7 @@ Example: app X is at Allow on bot A. Its thread runs in Bypass and asks nothing.
 
 | Setting | Default | Example |
 |---|---|---|
-| **Outside sources** (one choice of three): **Sandboxed**, **Not isolated**, **Off** | Off (decided 2026-12-17; was Sandboxed); how these choices fit the one field is open (D12) | Off: app X can no longer make this bot act, only list and read. Not isolated: app X's threads run as today, outside the sandbox |
+| **Outside sources** (one choice of three): **Sandboxed**, **Not isolated**, **Off** | Was Sandboxed. Since 2026-12-17 the Codync sandbox is off by default ([decided 10](codync-sandbox.md#decided)); that isn't this row's **Off**, the gate that refuses outside sources. Which of the three choices the new default maps to is open (D12, with D9) | Off: app X can no longer make this bot act, only list and read. Not isolated: app X's threads run as today, outside the sandbox |
 | **Also on this computer** (outside only / everything) | outside only | everything: your own chat and threads may change only the listed folders too |
 | **Writable folders** | the bot's project and its own folder (listed, not removable); more can be added | add `~/notes` so the bot can keep notes |
 | Locked (not settable) | git hooks and config, agent settings, editor tasks, login items; for an outside turn also the bot's memory and instruction files | an app's thread can't change `.git/hooks/pre-commit` or the bot's `MEMORY.md` |
@@ -67,7 +67,7 @@ Cases:
 - **Unsupported computer, or an agent with gaps** (Hermes, Cline, Devin, Amp, Junie, Cortex): the switch is locked
   with its reason and the bot takes no outside work. The caller gets the reason ("bot A's agent (Hermes) can't run in
   the sandbox"). A fallback chain skips such an agent for an outside turn. Cursor and custom-command agents are
-  unverified, not gaps: allowed, listed under "partial". This replaces #1036's "Auto falls back to Ask".
+  unverified, not gaps: allowed, listed under "partial". This would replace #1036's "Auto falls back to Ask" (D9).
 - **A turn from `message_bot`**: the conversation has its own actor, process and session, so it can run sandboxed
   while the bot's own chat doesn't. `Profile::of_in` knows only threads today and needs the conversation case.
   Because the domain decides, a ceiling that moves from Ask to Allow mid-conversation needs no restart. Your own
@@ -140,7 +140,8 @@ v1 doesn't limit the network ([decided 7](codync-sandbox.md#decided)). The allow
 the card on a blocked domain ([decided 11](codync-sandbox.md#decided)) are [3b](codync-sandbox.md#3b-network-allowlist).
 For outside sources the list would start with the agent's API hosts (from its footprint), the package registries the
 user turns on (npm, crates.io, PyPI, Go, Maven) and `github.com` for git over HTTPS (D34); a domain off the list is held
-and asked about whatever the agent's mode (Claude Code's own `allowedDomains` lets Bypass through).
+and asked about whatever the agent's mode (Claude Code's own `allowedDomains` lets Bypass through). IP literals are
+refused unless listed.
 
 ### Environment
 
@@ -171,13 +172,15 @@ v1 lets the user add and remove **writable folders**, per bot and for the no-bot
 - No network or env rules until the proxy exists.
 
 Stored as `BotConfig.sandbox: {outside: Sandboxed | NotIsolated | Off, scope: Outside | All, writable: Vec<PathBuf>}`
+(this page's earlier shape; [3a](codync-sandbox.md#3a-the-field-and-writable-folders) proposes another, and which one
+holds is open, D12)
 (the no-bot box keeps the same field on its own config). A path is untrusted input (registry JSON is untrusted). The
 host checks it when it is saved and again when each policy is built:
 
 - absolute and canonical (symlinks resolved), an existing folder;
 - not `/`, not the home folder itself, not a system folder (`/System`, `/usr`, `/bin`, `C:\Windows`, `Program Files`);
 - neither inside nor containing Codync's data folder, a floor-hidden path or another bot's folder;
-- at most 16 folders;
+- at most 16 folders (3a proposes 32: open, D12);
 - set only through the host API by the user's own clients. A bot's own tools (the `manage` server included) and MCP
   apps can't change any bot's sandbox (refused `sandbox_setting_not_allowed`).
 
@@ -210,7 +213,7 @@ From [codync-sandbox](../features/codync-sandbox.md#the-crate)'s capability tabl
 | Locks inside writable folders (git hooks, agent settings, bot memory) | kernel-blocked | existing paths blocked, missing ones restored after the turn | restored after the turn | existing paths blocked, else restored |
 | A hidden path inside a writable folder | yes | refused if missing or behind a symlink | refused if missing | refused |
 | Daemon sockets hidden | yes | yes | **no** | **no** (named pipes) |
-| Network allow list (later) | yes (loopback port) | yes | TCP only, ABI 4+ | **no** |
+| Network allow list (later; [3b](codync-sandbox.md#3b-network-allowlist)'s table supersedes this row) | yes (loopback port) | yes | not offered in 3b | partial in 3b |
 | The no-bot own folder (inside the data folder) | yes | yes | yes | **no**: MXC refuses a folder inside the data folder |
 
 A rule the OS can't hold makes the probe `Partial` with that gap listed in the setting, as the plan thread probe does
@@ -278,7 +281,8 @@ Stated in the docs and in the setting's disclosure:
 
 ## Off and Not isolated
 
-The setting has three choices. **Sandboxed** runs outside work as above. **Off** is the gate: outside sources can't
+The setting has three choices (how they fit the one field and the new default is open, D12). **Sandboxed** runs
+outside work as above. **Off** here is the gate, not the sandbox being off: outside sources can't
 make the bot act (refused `sandbox_off`, Read still works), and nothing runs unsandboxed. **Not isolated** lets the
 user run outside work without the sandbox, as today, after a plain statement of the risk. The plan's defaults for
 Not isolated, each open (D12, D21, D22):

@@ -290,7 +290,7 @@ and the same mechanism per OS. Where it differs:
 | macOS | Seatbelt | Seatbelt or a container | Seatbelt | Seatbelt |
 | Linux | bubblewrap | containers (bubblewrap for tools only) | namespaces (none where AppArmor refuses them) | bubblewrap, else Landlock ([D3](codync-sandbox.md#open-decisions)) |
 | Windows | its own (MXC, elevated, unelevated) | Low integrity level | AppContainer | MXC |
-| On by default | yes (workspace) | no | the app yes; the CLI by mode (its default Auto turns it on) | no ([D6](codync-sandbox.md#open-decisions)) |
+| On by default | yes (workspace) | no | the app yes; the CLI by mode (its default Auto turns it on) | no ([decided 10](codync-sandbox.md#decided)) |
 | Network by default | off | open (`proxied` optional) | off | open ([D1](codync-sandbox.md#open-decisions)) |
 | Allowlist | experimental built-in proxy | the user writes the proxy | built-in proxy; list = `read_url` grants | built-in proxy in the host |
 | Sandbox may connect to | the proxy's localhost ports | `localhost:8877` | the proxy's port and listed local ports | the bot's proxy port and the host's port ([D7](codync-sandbox.md#open-decisions)) |

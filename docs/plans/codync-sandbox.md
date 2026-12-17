@@ -66,7 +66,8 @@ Items 1 to 8 are the principles the built sandbox follows; 9 to 12 are the maint
    through the proxy), the same for every agent; an agent's own usually holds only its commands, and its edit tools
    follow its own permissions. The two can't be combined: an agent's own sandbox can't start inside Codync's
    deny-default Seatbelt (`sandbox_apply: Operation not permitted`, tested). This changes decided 2 (the agent's own
-   sandbox is always off) for the "agent's own" choice.
+   sandbox is always off) for the "agent's own" choice. Claude Code's own sandbox wasn't part of the
+   [study](codync-sandbox-upstream.md).
    - **The agent's own settings are the source of truth** for that choice: when the user's agent already has its
      sandbox on in its own settings (Claude Code's `sandbox.enabled`, Codex's sandbox mode, Gemini CLI's flag,
      environment or settings), Codync reads the agent's effective value (the logic lives in the `codync-agent`
@@ -75,7 +76,8 @@ Items 1 to 8 are the principles the built sandbox follows; 9 to 12 are the maint
 10. **Off by default** (formerly D6's default): the Codync sandbox is off by default for every bot and every thread,
     outside apps' and other outside sources' threads included ("統一我的 sandbox 不論是不是外部 app 都預設是關"). This
     reverses the earlier "on by default for outside sources" ([sandbox for outside sources](external-sandbox.md) says
-    so). Whether shipped #1036 stays is open (D9).
+    so; with it the user's own no-bot threads aren't sandboxed by default either). Plan threads and `/side` keep their
+    read-only sandbox, which is built and isn't this setting (D11). Whether shipped #1036 stays is open (D9).
 11. **On a network block, a card, not a bare 403** (formerly D2). The proxy holds the connection and asks, as Codex
     does: **Allow once / Allow for this conversation / Always allow** (adds the domain to the bot's allowlist)
     **/ Deny**. One card per domain at a time. No time limit, like every other card
@@ -126,7 +128,9 @@ their numbers aren't reused.
   run ([permissions](../architecture/permissions.md#a-threads-level)). Decided 10 was made without that in view, and
   reads two ways: (a) 3a removes #1036's host-policy sandboxing, and every thread follows the bot's field, off by
   default; (b) #1036 stays, and only the new per-bot field defaults off. Under (a), D10 becomes the remaining guard
-  for outside sources.
+  for outside sources. The outside page's earlier recommendation, made when the sandbox was to be on by default:
+  keep #1036 as it is until part 3, which changes it to refuse where the sandbox can't run instead of dropping an Auto
+  thread to Ask.
 - **D10. An outside source that asks nothing needs a sandbox.** Proposed by the bot, awaiting the maintainer's OK: an
   outside source may be set to a level that asks nothing (Allow, [permissions](../architecture/permissions.md#levels))
   on a bot only if that bot has some sandbox on, Codync's or the agent's own; otherwise its level is capped below
@@ -143,12 +147,16 @@ their numbers aren't reused.
 The design these refer to is [sandbox for outside sources](external-sandbox.md). Recommendations in bold.
 
 - **D12. The outside-sources choices** (Sandboxed / Not isolated / Off) and how they fit the one field (decided 9).
-  The default is decided (off, decided 10). Earlier recommendation, made for a sandbox on by default: **all three**;
-  Not isolated is the owner's "turn it off with the risk stated".
+  Decided 10 turned the Codync sandbox off by default; that is not the outside page's **Off**, the gate that refuses
+  outside sources, and which of the three choices the new default maps to is open (with D9). Also to settle with it,
+  where the outside page and 3a disagree: the stored shape (`{outside, scope, writable}` there, the one field with
+  `writable`, `network`, `domains`, `localPorts` in 3a) and the cap on writable folders (16 there, 32 in 3a). Earlier
+  recommendation, made for a sandbox on by default: **all three**; Not isolated is the owner's "turn it off with the
+  risk stated".
 - **D13. Does Allow run sandboxed too**, where the sandbox is on? **Yes**: Allow on one bot isn't Allow on the whole
   computer.
-- **D14. An unsupported computer**: refuse, fall back to Ask, or let the user choose? **Refuse (Off), with Not
-  isolated offered**; Read still works. Cost: Windows service mode and agents like Hermes take no outside work.
+- **D14. An unsupported computer**, where the user turned the sandbox on for outside sources: refuse, fall back to
+  Ask, or let the user choose? **Refuse (the outside page's Off gate), with Not isolated offered**; Read still works. Cost: Windows service mode and agents like Hermes take no outside work.
 - **D15. The user's own other computers** (network rule `allow`) too? **Yes, one rule.**
 - **D16. An "also on this computer" choice?** **Yes, default outside only.**
 - **D17. Can an outside turn write the bot's memory and instruction files?** **No, locked.**
@@ -191,6 +199,9 @@ The design these refer to is [sandbox for outside sources](external-sandbox.md).
   `github.com`? **Yes**, plus the domains the user adds.
 
 ## 3a. The field and writable folders
+
+The owner's ask: a per-bot setting that lets a bot work (Bypass included) while it can only change the folders it
+was given.
 
 `BotConfig.sandbox` (`{enabled, writable}`, `enabled` becoming the one field of [decided 9](#decided); off by default); `hello` carries the probe
 (`sandbox: {support, reason}`). Bot settings on iOS, Android, desktop and the terminal get a Sandbox section: the

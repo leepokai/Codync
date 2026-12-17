@@ -541,6 +541,20 @@ async fn a_thread_that_ends_without_a_report_is_asked_for_it_at_once() {
     assert_eq!(failed["result"], "it ended without a report", "{failed}");
 }
 
+/// A thread asked for its report whose turn hangs in a tool call that never ends isn't left working for good: the host
+/// stops the turn and the task fails, so its bot hears of it.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_report_turn_that_hangs_is_stopped_and_fails_its_task() {
+    let env = [("CODYNC_WORK_WATCH_SECS", OsStr::new("1")), ("CODYNC_WORK_HUNG_SECS", OsStr::new("2"))];
+    let host = Host::start_with(&env).await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Review|SILENT HANG").await;
+    let failed = task(&host, &bot, "Review", "failed").await;
+    assert_eq!(failed["result"], "it ended without a report", "{failed}");
+    reply(&host, &bot, "Relayed:").await;
+}
+
 /// #634: a message the user wrote to the thread while its turn ran takes the next turn first, with the work it left
 /// running still its task's: once that work ends the thread is asked for its report, once, and the task ends with it.
 #[cfg(unix)]

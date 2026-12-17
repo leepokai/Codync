@@ -12,7 +12,7 @@ worktree), `TOUCH` writes `made.txt` in its folder, `DETACH:<name>` starts a com
 session of its own (its pid in `detached.pid`) that writes `detached-done` once `release-<name>` is there, and ends its
 turn while that command still runs: asked by the host for its report once that command ended, it reports, or (`AGAIN`
 in its brief) answers only "Still waiting for it". `SILENT` ends its turn without a word, then reports when the host
-asks for it, or (`MUTE`) says nothing again. `WORKFLOW:<name>` (to a host that asked for
+asks for it, or (`MUTE`) says nothing again, or (`HANG`) makes a tool call that never ends. `WORKFLOW:<name>` (to a host that asked for
 `asyncTasks` in `initialize`, which `initialize.jsonl` logs, of an agent started with `tasks`) starts a workflow the way Claude's adapter reports one and
 ends its turn; once `release-<name>` is there the workflow ends and the agent begins a turn by itself that reports
 (`AFTER:<seconds>` in the brief: it ends after that long; `GAP:<seconds>`: the agent's own turn begins that long
@@ -363,7 +363,7 @@ def work(text, session):
     if AGENT:
         notes.append("on " + AGENT)
     if "SILENT" in brief:
-        left.update(title=title, silent=True, mute="MUTE" in brief)
+        left.update(title=title, silent=True, mute="MUTE" in brief, hang="HANG" in brief)
         return ""
     return f"Report {title}: " + "; ".join(notes)
 
@@ -497,8 +497,13 @@ def chat_answer(text):
     return "(pass)"
 
 
-def settled(text):
+def settled(text, session):
     """The host asked for its report (`settling`): what it says, by why it was asked."""
+    if left.get("hang"):
+        send({"method": "session/update", "params": {"sessionId": session, "update": {
+            "sessionUpdate": "tool_call", "toolCallId": "hang", "title": "Wait for ever", "status": "in_progress"}}})
+        cancel.wait()
+        return ""
     if "was stopped before it finished" in text:
         return "Report after the stop"
     if "Nothing of yours runs" in text:
@@ -566,7 +571,7 @@ def answer(text, session):
     if "PLAN:" in text:
         return plan(text, session)
     if "the chat is waiting for your report" in text:
-        return settled(text)
+        return settled(text, session)
     if asked_of(text):
         # An agent that can't take it mid-turn: the question is a turn of its own.
         return "Answer: " + asked_of(text)

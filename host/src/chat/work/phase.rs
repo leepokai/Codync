@@ -194,6 +194,15 @@ pub(super) fn busy(hub: &Hub, thread: &str) -> bool {
         || super::ask_chat::waits(hub, thread)
 }
 
+/// Whether the turn `thread` was asked for its report with runs, waiting on no one: what can hang. While a limit, the
+/// network, a card, a question or a message of the user's holds it, it isn't its own move.
+pub(super) fn reporting(hub: &Hub, thread: &str) -> bool {
+    hub.runtime(thread).status == BotStatus::Working
+        && !crate::agent::fallback::resend::waits(&hub.store, thread)
+        && !super::ask_chat::waits(hub, thread)
+        && !super::thread::unheard(&hub.store, thread)
+}
+
 /// `thread_phase_invalid`: a working task's thread `thread` is in no phase, as `found_by` found it.
 pub(super) fn invalid(hub: &Hub, thread: &str, found_by: &str) {
     let agent = hub.store.bot(thread).ok().flatten().map(|row| row.config.backend).unwrap_or_default();

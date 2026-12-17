@@ -237,6 +237,8 @@ pub struct Work {
     replies: Mutex<HashMap<String, reply::Pending>>,
     /// Thread → its question that waits for the answer: to its bot (`ask_chat`) or another thread (`peer`).
     questions: Mutex<HashMap<String, ask_chat::Waiting>>,
+    /// Threads whose turn the host stops because it hung instead of reporting (`watch`), until it ended.
+    hung: Mutex<HashSet<String>>,
     /// A routine run's thread → its `message_bot` requests that wait for their answer (`run_reply`).
     run_asks: Mutex<HashMap<String, HashSet<String>>>,
     /// Thread → its pull request's last look (`pull`).
@@ -524,6 +526,13 @@ pub fn turn_over(hub: &Arc<Hub>, bot: &str, stopped: bool) {
 /// are, and what the turn said is kept as progress. Nor when the turn said nothing to report: the host asks for the
 /// report once ([`phase::Phase::Settling`]). Whether its agent and session stay for either.
 pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
+    let hung = hub.work.hung.locked().remove(&cfg.id);
+    // The host stopped it, not the user: its task owes a report and has none. One that came after all stands.
+    let outcome = match outcome {
+        Outcome::Done(Some(text)) => Outcome::Done(Some(text)),
+        _ if hung => Outcome::Done(None),
+        outcome => outcome,
+    };
     // A group chat has no task: its room turn's end is the room's (`chat::group`).
     let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return false };
     let (owner, thread) = (bot.to_owned(), cfg.id.clone());
@@ -578,6 +587,7 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
     if let (Some(why), Ok(Some((task, _)))) = (asked, &ended) {
         let action = match (task.status, task.failure) {
             (Status::Done, _) => "reported",
+            (_, Some(Failure::NoReport)) if hung => "hung",
             (_, Some(Failure::NoReport)) => "no_report",
             _ => "ended",
         };
@@ -653,6 +663,18 @@ fn overdue(hub: &Arc<Hub>, bot: &str, thread: &str) {
     }
 }
 
+/// The turn thread `thread` of `bot` was asked for its report with shows no progress: the host stops it, and its end
+/// fails the task (`NoReport`, [`finished`]), with what it said along the way. An agent that ignores the stop is
+/// stopped with it, as after the user's Stop.
+fn stop_hung(hub: &Hub, bot: &str, thread: &str) {
+    tracing::warn!(bot, thread, "a thread's turn hung instead of reporting: stopping it");
+    hub.work.hung.locked().insert(thread.to_owned());
+    if let Err(error) = hub.send_cmd(thread, Cmd::Stop) {
+        hub.work.hung.locked().remove(thread);
+        host_error!(hub, "couldn't stop a hung thread", thread, error = format!("{error:#}"));
+    }
+}
+
 /// Whether thread `cfg` still works on a task of its bot's.
 pub fn works_on(store: &Store, cfg: &BotConfig) -> bool {
     task_of(store, cfg).is_some()
@@ -676,7 +698,7 @@ fn ask_for_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) -> bool {
 
 /// `thread_settled`: what came of the host's request for thread `cfg`'s report (`action`: `asked`, `reported`,
 /// `no_report`, `ended` otherwise (failed, stopped), `background` when the asked turn left work running instead,
-/// `overdue` when its deadline passed).
+/// `overdue` when its deadline passed, `hung` when the turn that should have given it made no progress and was stopped).
 fn settled_event(hub: &Hub, cfg: &BotConfig, why: SettleWhy, action: &str) {
     let properties = json!({"action": action, "why": why, "agent": cfg.backend});
     analytics::capture(hub, Event::ThreadSettled, properties.as_object().cloned().unwrap_or_default());

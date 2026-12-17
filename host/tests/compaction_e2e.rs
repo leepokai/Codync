@@ -397,10 +397,11 @@ async fn a_resumed_handoff_prompt_is_not_written_again() {
     assert!(!prompts[3].contains("<handoff>"), "a settled handoff is not carried again: {}", prompts[3]);
 }
 
-/// A prompt the agent rejects before taking it in never received the handoff it carried: the next prompt in that
-/// same session carries it again.
+/// A handoff prompt the agent took in but whose turn failed (rate limit) was written to that session: the next
+/// prompt in the same session must not carry the recap again, and a successful turn there settles it. Only a
+/// prompt that never got written is carried again (see `handoff::automatic_rejected`).
 #[tokio::test]
-async fn a_rejected_handoff_prompt_carries_it_again() {
+async fn a_failed_handoff_prompt_is_not_carried_again_in_its_session() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Rejected", "instructions_agent.py", "resumable").await;
     host.reply(&bot, "USAGE 810000 SIZE 1000000").await;
@@ -421,8 +422,16 @@ async fn a_rejected_handoff_prompt_carries_it_again() {
     host.reply(&bot, "after the rejection").await;
     let prompts = host.prompts(&bot);
     assert_eq!(prompts.len(), 3, "{prompts:?}");
-    assert!(prompts[2].contains("<handoff>"), "the retry carries it again: {}", prompts[2]);
-    assert_eq!(prompts.iter().filter(|p| p.contains("<handoff>")).count(), 2, "carried once per accepted prompt");
+    assert!(
+        !prompts[2].contains("<handoff>"),
+        "the prompt reached the agent: the retry in its session must not repeat the recap: {}",
+        prompts[2]
+    );
+    assert_eq!(prompts.iter().filter(|p| p.contains("<handoff>")).count(), 1, "carried once, settled by the retry");
+    host.reply(&bot, "and again").await;
+    let prompts = host.prompts(&bot);
+    assert_eq!(prompts.len(), 4, "{prompts:?}");
+    assert!(!prompts[3].contains("<handoff>"), "a settled handoff is not carried again: {}", prompts[3]);
 }
 
 /// The crash window of an automatic rollover is handoff recorded but old session not forgotten yet. On the next

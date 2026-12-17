@@ -91,7 +91,9 @@ fn automatic_key(bot: &str) -> String {
 }
 
 /// An automatic rollover's durable handoff: the session it replaces and what the fresh one carries. `receiving` is
-/// the fresh session the handoff was last sent to, settled only once that turn's outcome is known.
+/// the fresh session the handoff was announced to (its prompt is about to be written), settled only once that
+/// turn's outcome is known. `written` is narrower: the session the prompt was actually written to. Announced is
+/// not written — a crash between the two must carry the handoff again, not skip it.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Automatic {
@@ -99,6 +101,10 @@ pub struct Automatic {
     pub text: String,
     #[serde(default)]
     pub receiving: Option<String>,
+    /// Records saved before this field existed read as unwritten, so their session carries the recap again
+    /// rather than skipping one it may never have heard.
+    #[serde(default)]
+    pub written: Option<String>,
 }
 
 /// Where the harness's last summary of a session is kept.
@@ -130,7 +136,7 @@ pub fn draft(hub: &Hub, cfg: &BotConfig, session: &str, reason: Reason) -> Resul
 pub fn automatic(hub: &Hub, cfg: &BotConfig, session: &str, reason: Reason, before_seq: Option<i64>) -> Result<String> {
     let text = build_before(&hub.store, &cfg.id, session, before_seq)?;
     // The durable record comes first: a restart after the visible card must still carry the handoff exactly once.
-    let kept = Automatic { session: session.to_owned(), text: text.clone(), receiving: None };
+    let kept = Automatic { session: session.to_owned(), text: text.clone(), receiving: None, written: None };
     hub.store.kv_set(&automatic_key(&cfg.id), &serde_json::to_string(&kept)?)?;
     let lane = Lane::main(&cfg.id);
     let data = json!({
@@ -151,23 +157,37 @@ pub fn automatic_pending(store: &Store, bot: &str) -> Option<Automatic> {
     serde_json::from_str(&stored).ok().filter(|kept: &Automatic| !kept.text.is_empty())
 }
 
-/// The handoff is going out in `session`'s prompt. It stays durable until that turn is known to have gone through,
-/// so a rejection before the model runs can't lose it.
+/// The handoff is going out in `session`'s prompt: announced, not yet written. It stays durable until that turn is
+/// known to have gone through, so a rejection before the model runs can't lose it.
 pub fn automatic_receiving(store: &Store, bot: &str, session: &str) {
     let Some(mut kept) = automatic_pending(store, bot) else { return };
     if kept.receiving.as_deref() == Some(session) {
         return;
     }
     kept.receiving = Some(session.to_owned());
+    // A new receiving session has heard nothing yet, whatever an earlier one was written.
+    kept.written = None;
     save_automatic(store, bot, &kept);
 }
 
-/// The prompt carrying the handoff was rejected before the model took it in: the retry must carry it again, even in
-/// the same session. A restart before either outcome leaves `receiving` in place, so resuming that session doesn't
-/// repeat it.
+/// The prompt carrying the handoff was written to `session` (`prompt()` returned): the session has heard it,
+/// whatever the turn's outcome, and must not carry it again.
+pub fn automatic_written(store: &Store, bot: &str, session: &str) {
+    let Some(mut kept) = automatic_pending(store, bot) else { return };
+    if kept.receiving.as_deref() != Some(session) || kept.written.as_deref() == Some(session) {
+        return;
+    }
+    kept.written = Some(session.to_owned());
+    save_automatic(store, bot, &kept);
+}
+
+/// The prompt carrying the handoff was rejected before it was written: the retry must carry it again, even in the
+/// same session. One that was written keeps its received state however the turn ends — repeating the recap in
+/// that session would duplicate it. A restart before either outcome leaves `receiving` in place, so resuming
+/// that session doesn't repeat it either; `written` is what tells a resumed unwritten prompt from a written one.
 pub fn automatic_rejected(store: &Store, bot: &str, session: &str) {
     let Some(mut kept) = automatic_pending(store, bot) else { return };
-    if kept.receiving.as_deref() != Some(session) {
+    if kept.receiving.as_deref() != Some(session) || kept.written.as_deref() == Some(session) {
         return;
     }
     kept.receiving = None;
@@ -187,9 +207,10 @@ fn save_automatic(store: &Store, bot: &str, kept: &Automatic) {
     }
 }
 
-/// The fresh session accepted the automatic handoff's prompt: it must not be carried a second time.
+/// The fresh session accepted the automatic handoff's prompt (it was written there): it must not be carried a
+/// second time. An announced-but-unwritten prompt settles nothing.
 pub fn automatic_sent(store: &Store, bot: &str, session: &str) {
-    if automatic_pending(store, bot).is_none_or(|kept| kept.receiving.as_deref() != Some(session)) {
+    if automatic_pending(store, bot).is_none_or(|kept| kept.written.as_deref() != Some(session)) {
         return;
     }
     if let Err(error) = store.kv_delete(&automatic_key(bot)) {
@@ -371,6 +392,24 @@ mod tests {
         automatic_rejected(&hub.store, "b", "s2");
         assert_eq!(automatic_pending(&hub.store, "b").unwrap().receiving, None, "a rejection sends it again");
         automatic_receiving(&hub.store, "b", "s2");
+        automatic_sent(&hub.store, "b", "s2");
+        assert!(
+            automatic_pending(&hub.store, "b").is_some(),
+            "announced is not written: a crash here must carry it again, not skip it"
+        );
+        automatic_written(&hub.store, "b", "s3");
+        assert_eq!(
+            automatic_pending(&hub.store, "b").unwrap().written,
+            None,
+            "only the receiving session's write counts"
+        );
+        automatic_written(&hub.store, "b", "s2");
+        automatic_rejected(&hub.store, "b", "s2");
+        let kept = automatic_pending(&hub.store, "b").expect("a failed turn after the write keeps it pending");
+        assert_eq!(kept.receiving.as_deref(), Some("s2"), "the prompt was accepted: not re-armed");
+        assert_eq!(kept.written.as_deref(), Some("s2"));
+        automatic_sent(&hub.store, "b", "s3");
+        assert!(automatic_pending(&hub.store, "b").is_some(), "only the session it was written to settles it");
         automatic_sent(&hub.store, "b", "s2");
         assert_eq!(automatic_pending(&hub.store, "b"), None, "accepted once, it is not carried again");
         drop(hub);

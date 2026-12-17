@@ -48,7 +48,9 @@ impl Actor {
         let Some(kept) = handoff::automatic_pending(&self.hub.store, &self.cfg.id) else {
             return (None, AutomaticLink::None);
         };
-        if kept.receiving.as_deref() == Some(sid) {
+        // Only a prompt known written to this session counts as received: announced (receiving) before a crash
+        // and never written must carry the recap again, not skip it.
+        if kept.written.as_deref() == Some(sid) {
             (None, AutomaticLink::AlreadyReceived)
         } else {
             (Some(kept.text), AutomaticLink::Carried)
@@ -393,6 +395,11 @@ impl Actor {
             handoff::automatic_rejected(&self.hub.store, &self.cfg.id, &sid);
         }
         let answer = written?;
+        // Written to this session now: whatever the turn's outcome, it has heard the handoff (see
+        // `handoff::automatic_written`).
+        if handoff_link != AutomaticLink::None {
+            handoff::automatic_written(&self.hub.store, &self.cfg.id, &sid);
+        }
         self.prompt_id = Some(answer.id());
         self.prompt_sent = Some(sent);
         if std::mem::take(&mut self.relay.handing_off) {
@@ -531,9 +538,9 @@ impl Actor {
         self.refusal_mentions_limit = false;
     }
 
-    /// An error answer rejects the prompt before the model takes it in: its retry carries the handoff again, even
-    /// in the same session. Transport failures don't: the prompt reached the agent, and repeating it would duplicate
-    /// the conversation it already has.
+    /// An error answer to a prompt that was never written re-arms the handoff: its retry carries it again, even in
+    /// the same session. One that was written — `automatic_rejected` keeps it — doesn't: the agent took it in, and
+    /// repeating the recap would duplicate the conversation it already has, however the turn failed afterwards.
     pub(super) fn note_automatic_rejection(&self, done: &Done) {
         let rejected = done.as_ref().is_err_and(|e| e.chain().any(|c| c.downcast_ref::<acp::RpcError>().is_some()));
         if rejected

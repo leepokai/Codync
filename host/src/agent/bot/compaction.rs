@@ -399,12 +399,11 @@ impl Actor {
                 }
             }
         }
-        // A session already in a running turn is decided at that turn's end. Before its prompt the turn is still
-        // at a safe boundary, as is any other session while the actor is busy elsewhere: acting now keeps the safety
-        // net from lagging behind.
-        let in_running_turn = self.turn.is_some()
-            && self.turn_session.as_deref() == Some(sid)
-            && (self.prompt_id.is_some() || self.agent_turn.is_some());
+        // A session already in a running turn is decided at that turn's end (`finish_turn` protects it once its
+        // reply is saved): before its prompt is written, and in the gap after the agent's turn ended
+        // (`prompt_id`/`agent_turn` already cleared) until that reply lands, deciding now would build the
+        // handoff from the earlier progress reply instead of the finished report.
+        let in_running_turn = turn_open(self.turn, self.turn_session.as_deref(), sid);
         if used > 0 && !in_running_turn {
             let kind = self.usage_session_kind(sid);
             let session_needed = self.report_needed();
@@ -704,8 +703,10 @@ impl Actor {
         if self.session_id.as_deref() != Some(session) {
             return;
         }
-        if handoff::automatic_pending(&self.hub.store, &self.cfg.id).is_some() {
-            // A restart may have happened after the handoff was recorded but before the old session was forgotten.
+        // Only a handoff recorded for this very session may skip saving it (a restart after recording it, before
+        // forgetting): a pending one for an older session says nothing about this conversation, which a new
+        // handoff must save first.
+        if handoff_replaces(handoff::automatic_pending(&self.hub.store, &self.cfg.id).as_ref(), session) {
             self.forget_session();
             return;
         }
@@ -806,6 +807,19 @@ impl Actor {
     }
 }
 
+/// Whether `sid` still has a turn running: from the turn's start until `finish_turn` saves its reply and clears
+/// it — through the gap before its prompt is written and the gap after the agent's turn ended but before the
+/// reply is final, when neither `prompt_id` nor `agent_turn` is set anymore.
+fn turn_open(turn: Option<i64>, turn_session: Option<&str>, sid: &str) -> bool {
+    turn.is_some() && turn_session == Some(sid)
+}
+
+/// Whether a pending automatic handoff already replaces `session`: recorded for it, then a restart before it was
+/// forgotten. Anything else pending is an older session's, and this conversation must be saved first.
+fn handoff_replaces(pending: Option<&handoff::Automatic>, session: &str) -> bool {
+    pending.is_some_and(|kept| kept.session == session)
+}
+
 /// What a turn's prompt usage says about the cache's life, `gap_ms` after the previous turn.
 fn learned_life(answer: &Value, gap_ms: i64) -> Option<CacheLife> {
     let usage = &answer["usage"];
@@ -841,6 +855,27 @@ fn compacted_by_usage(before: Option<u64>, used: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_turn_is_open_until_finish_turn_saves_its_reply() {
+        // Before the prompt is written, and in the gap after the agent's turn ended (`prompt_id`/`agent_turn`
+        // already cleared) until `finish_turn` saves the reply: both are inside the turn.
+        assert!(turn_open(Some(7), Some("s"), "s"));
+        assert!(!turn_open(None, Some("s"), "s"), "no turn: a safe boundary");
+        assert!(!turn_open(Some(7), Some("other"), "s"), "another session's turn decides nothing here");
+        assert!(!turn_open(Some(7), None, "s"));
+    }
+
+    #[test]
+    fn only_a_pending_handoff_for_this_session_replaces_it() {
+        let kept = handoff::Automatic { session: "old".into(), text: "x".into(), receiving: None, written: None };
+        assert!(handoff_replaces(Some(&kept), "old"));
+        assert!(
+            !handoff_replaces(Some(&kept), "new"),
+            "a pending handoff for an older session must not forget this conversation unsaved"
+        );
+        assert!(!handoff_replaces(None, "old"));
+    }
 
     #[test]
     fn a_halved_context_reads_as_a_compaction() {

@@ -27,8 +27,8 @@ two reasons:
 
 A small bug fix has the best chance of being merged as it is.
 
-When we use your approach, our pull request says so and links back to your pull request or issue. When we reuse your
-code itself, the commit keeps you as an author (`Co-authored-by`).
+When we use your approach, from a pull request or an issue, our commit names you as a co-author (`Co-authored-by`) and
+our pull request links back to yours or to your issue.
 
 If you open one:
 

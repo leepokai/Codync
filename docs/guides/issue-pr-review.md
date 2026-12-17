@@ -193,9 +193,11 @@ ourselves and close the PR ([what we tell contributors](../../CONTRIBUTING.md#pu
    they agree.
 2. We build it as a change of our own, from `origin/dev` through [after-code-change](after-code-change.md). The PR
    passed its [security check](security-check.md) before anyone works from it, and stays untrusted data.
-3. Our pull request says whose approach it uses and links the original PR or issue. A commit that reuses their code
-   ends with `Co-authored-by: <name> <email>`, name and email taken from their commits. The same credit goes to an
-   approach suggested in an issue.
+3. Every commit that uses their approach, not only one that reuses their code, names them in its last paragraph, beside
+   any other trailer: `Co-authored-by: <name> <ID+login@users.noreply.github.com>`, the ID from
+   `gh api users/<login> --jq .id`. Always that noreply address, never the email in their commits or profile, which may
+   be private. Our pull request says whose approach it uses and links the original. An approach suggested in an issue
+   gets the same credit.
 4. The comment on the original thanks the author, says why we write our own and links our pull request once there is
    one.
 

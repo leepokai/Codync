@@ -419,7 +419,7 @@ const reviewItem = async (it, plan, sec, verdict, baseline) => {
   if (pr && !/^[A-Za-z0-9._/-]+$/.test(sec.facts.head_ref ?? '')) return { outcome: 'unfinished', ...seen, why: 'its branch name has unusual characters' }
   const change = pr
     ? `Pull request #${it.number} ("${sec.facts.title}") by ${sec.facts.author}, checked out as branch pr-${it.number} with origin/dev merged in. ${verdict.summary} The problem it fixes, seen on dev: ${repro.evidence}. Walk, it must pass now: ${repro.test ?? 'the flows it changes'}.`
-    : `Fix for issue #${it.number} ("${sec.facts.title}") on branch ${repro.branch}: ${repro.fix ?? verdict.summary}. The pull request's body names it as "Refs #${it.number}" and says so when the fix uses the approach the issue suggests. Walk the reproduction again; it must pass now: ${repro.test ?? repro.evidence}`
+    : `Fix for issue #${it.number} ("${sec.facts.title}") on branch ${repro.branch}: ${repro.fix ?? verdict.summary}. The pull request's body names it as "Refs #${it.number}" and, when the fix uses the approach the issue suggests, says so and its commit credits the author as docs/guides/issue-pr-review.md "Our own version" says. Walk the reproduction again; it must pass now: ${repro.test ?? repro.evidence}`
   // A lite item's change gets the tier its own diff picks; other people's larger changes at least standard.
   const atLeast = e2e === 'full' ? 'full' : plan.afterCodeChangeAtLeast === 'standard' ? 'standard' : undefined
   const report = await workflow('after-code-change', {

@@ -5,6 +5,24 @@ import SwiftUI
 // and model actually running, with ↪ on a fallback and a dot once the head of its chain recovered; its panel opens on a
 // status row saying why, with Switch back (and, for a thread the user picked an agent for, Follow the bot).
 
+
+/// A compact run label with its model catalog loading while it shows: the catalog's display name and the reasoning level in use.
+struct RunModelLabel<Content: View>: View {
+    let login: AgentLogin
+    let model: String?
+    let options: [String: String]
+    @ViewBuilder let content: (String) -> Content
+    @Environment(BotStore.self) private var store
+    @State private var models = AgentModelCatalog()
+
+    var body: some View {
+        content(AgentModels.runLabel(models.catalog, model: model, options: options, defaultName: L10n.tr("Default"), defaultModelName: L10n.tr("Default · {name}")))
+            .task(id: models.key(store, backend: login.backend, loginProfile: login.loginProfile)) {
+                await models.load(store, backend: login.backend, loginProfile: login.loginProfile, animation: nil)
+            }
+    }
+}
+
 /// The model chip's label: ↪ on a fallback, the running agent's logo (with a dot once the head recovered), the login
 /// profile it runs on and the model.
 struct RunChipLabel: View {

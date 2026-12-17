@@ -232,7 +232,8 @@ public struct NewThreadView: View {
         return Button { choosingModel = true } label: {
             ChipLabel {
                 AgentIcon(registry: box.agentRegistry(agent.backend), size: 16)
-                Text(botShown.id ?? L10n.tr("Default"))
+                RunModelLabel(login: agent.login, model: botShown.id, options: botShown.options) { Text($0) }
+                    .environment(box)
             }
         }
         .buttonStyle(PressScale())
@@ -274,7 +275,8 @@ public struct NewThreadView: View {
         Button { choosingModel = true } label: {
             ChipLabel {
                 AgentIcon(registry: plain.agentRegistry(login.backend), size: 16)
-                Text(model ?? L10n.tr("Default"))
+                RunModelLabel(login: login, model: model, options: options) { Text($0) }
+                    .environment(plain)
             }
         }
         .buttonStyle(PressScale())

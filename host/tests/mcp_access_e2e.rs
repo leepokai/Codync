@@ -593,10 +593,18 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
     result(&host, &id, "Heard bot:").await;
     assert_eq!(mode(), Some(json!("bypassPermissions")));
     // Held by the app itself, though no lower than its rule for Mika: that goes on to Bo.
-    let args = json!({"message": format!("BOTQ:{bo} which queue?;"), "botId": mika, "approval": "auto", "accessLimit": "auto"});
+    let args = json!({"message": format!("BOTQ:{bo} which queue?;"), "botId": mika, "approval": "auto",
+        "accessLimit": "auto"});
     let launched = host.call("agentCall", call(&token, "thread_launch", args)).await;
     result(&host, launched["thread"]["taskId"].as_str().expect("a task id"), "Heard bot:").await;
-    assert_eq!(mode(), Some(json!("auto")));
+    let said = host.call("history", json!({"botId": conversation["id"]})).await;
+    let asked = |words: &str| {
+        let entries = said["entries"].as_array().expect("a list").iter();
+        let mut asked = entries.filter(|e| e["data"]["request"].is_object());
+        asked.find(|e| e["data"]["text"].as_str().is_some_and(|t| t.contains(words))).expect("the request").clone()
+    };
+    assert_eq!(asked("which queue?")["data"]["request"]["level"], "auto");
+    assert!(asked("which cache?")["data"]["request"]["level"].is_null(), "no limit of the app's own: Allow");
 
     // Closed to X, Bo hears nothing; and its own bot is asked with ask_chat.
     rule(&host, "read").await;

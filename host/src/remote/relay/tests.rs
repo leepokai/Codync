@@ -48,7 +48,8 @@ struct Fake {
     /// State pulls to fail (500) before answering.
     state_failures: std::sync::Mutex<u32>,
     signatures_ok: std::sync::Mutex<Vec<bool>>,
-    /// The first connection goes quiet once ready, as one whose network went away: it stays open and says nothing.
+    /// The first connection goes quiet once ready, as one whose network went away: it stays open, takes nothing and
+    /// says nothing.
     goes_quiet: std::sync::atomic::AtomicBool,
     /// Each request's path and its `Codync-Relay-Token`, in order.
     relay_tokens: std::sync::Mutex<Vec<(String, Option<String>)>>,
@@ -130,8 +131,7 @@ async fn fake_do(f: Arc<Fake>, mut ws: WebSocket) {
             }
             "ping" => json!({"t": "pong"}),
             "ready" if f.goes_quiet.swap(false, Ordering::AcqRel) => {
-                while ws.recv().await.is_some() {}
-                return;
+                return std::future::pending().await;
             }
             "ready" => {
                 let script: Vec<Value> = f.script.locked().drain(..).collect();
@@ -215,6 +215,26 @@ async fn a_connection_that_goes_quiet_is_replaced_and_one_that_answers_stays() {
     assert_eq!(connections(), 2);
     wait_for(&fake, |m| m.iter().filter(|v| v["t"] == "ping").count() >= 4).await;
     assert_eq!(connections(), 2, "a relay that answers keeps its connection");
+}
+
+#[tokio::test]
+async fn a_connection_that_takes_no_more_data_is_replaced_and_counted() {
+    let hub = temp_hub();
+    in_an_account(&hub);
+    let fake = Arc::new(Fake::default());
+    fake.goes_quiet.store(true, Ordering::Release);
+    *fake.state.locked() = json!({"owner": test_owner(), "requests": [], "grants": []});
+    let base = fake_cloud(fake.clone(), hub.clone()).await;
+    hub.store.kv_set("test_cloud_url", &base).unwrap();
+    tokio::spawn(run(hub.clone()));
+    wait_for(&fake, |m| m.iter().any(|v| v["t"] == "ready")).await;
+    // More than the socket's buffers hold, so the write waits for a relay that reads nothing.
+    hub.control.listens.pushes.send(json!({"t": "assistant.task", "task": "x".repeat(32 << 20)})).unwrap();
+    wait_for(&fake, |m| m.iter().filter(|v| v["t"] == "ready").count() == 2).await;
+    let sent = hub.analytics.take_events();
+    let dead: Vec<_> = sent.iter().filter(|e| e["event"] == "relay_connection_dead").collect();
+    assert_eq!(dead.len(), 1, "{sent:?}");
+    assert_eq!(dead[0]["properties"]["after"], "write");
 }
 
 #[tokio::test]

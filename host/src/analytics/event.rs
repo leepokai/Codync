@@ -17,7 +17,7 @@ pub enum Event {
     HostStarted,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
-    /// The relay stopped answering on a connection that looked open (`after`, `relay`).
+    /// The relay stopped answering, or taking data, on a connection that looked open (`after`, `relay`).
     RelayConnectionDead,
     /// `host.log` passed its 10 MB while the host ran and moved to `host.log.1` (`logging::rotate_loop`).
     HostLogRotated,

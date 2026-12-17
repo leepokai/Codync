@@ -39,6 +39,9 @@ const PATH: &str = "/v1/relay/host?v=1";
 /// Must be exactly this string: the relay answers it without waking up.
 const PING: &str = r#"{"t":"ping"}"#;
 const PING_EVERY: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 30 });
+/// How long the relay may leave one message untaken. Longer than a ping's answer may take: a whole chunk (about
+/// 350 KB) on a slow uplink is no dead relay.
+const WRITE_WAIT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 30 });
 const STATE_WAIT: Duration = Duration::from_secs(10);
 const STATE_EVERY: Duration = Duration::from_mins(5);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -347,7 +350,7 @@ async fn session(hub: &Arc<Hub>, address: &cloud::Address, outage: &mut Option<O
                     // Its relay may have let this connection go meanwhile, and nothing says so: ask.
                     Look::Woke => s.ping(&mut pulse).await?,
                     Look::Dead { woke } => {
-                        dead_event(hub, address, woke);
+                        dead_event(hub, address, if woke { "sleep" } else { "silence" });
                         bail!("the relay stopped answering");
                     }
                 },
@@ -366,9 +369,10 @@ async fn session(hub: &Arc<Hub>, address: &cloud::Address, outage: &mut Option<O
     ended
 }
 
-/// `relay_connection_dead`: the relay didn't answer a ping; `woke`: the one sent on waking up.
-fn dead_event(hub: &Hub, address: &cloud::Address, woke: bool) {
-    let properties = json!({"after": if woke { "sleep" } else { "silence" }, "relay": address.kind});
+/// `relay_connection_dead`: the relay didn't answer a ping (`after`: `silence`, or `sleep` for the one sent on waking
+/// up) or took no more data (`write`).
+fn dead_event(hub: &Hub, address: &cloud::Address, after: &str) {
+    let properties = json!({"after": after, "relay": address.kind});
     let properties = properties.as_object().cloned().unwrap_or_default();
     crate::analytics::capture(hub, crate::analytics::Event::RelayConnectionDead, properties);
 }
@@ -413,15 +417,23 @@ struct Session {
 
 impl Session {
     async fn send(&mut self, v: &Value) -> Result<()> {
-        self.sink.send(Message::Text(v.to_string().into())).await.context("relay socket")
+        self.write(v.to_string(), WRITE_WAIT).await
     }
 
-    /// Asks the relay for a sign of life ([`Pulse`]). Sending waits no longer than the answer may: a dead socket whose
-    /// buffer is full takes nothing more.
+    /// Every write to the relay. Nothing else runs while one waits, the heartbeat included, so a dead socket whose
+    /// buffer is full is noticed here: the connection ends after `wait`.
+    async fn write(&mut self, text: String, wait: Duration) -> Result<()> {
+        let Ok(sent) = timeout(wait, self.sink.send(Message::Text(text.into()))).await else {
+            dead_event(&self.hub, &self.address, "write");
+            bail!("the relay takes no more data");
+        };
+        sent.context("relay socket")
+    }
+
+    /// Asks the relay for a sign of life ([`Pulse`]).
     async fn ping(&mut self, pulse: &mut Pulse) -> Result<()> {
         pulse.pinged(Instant::now());
-        let sent = timeout(pulse::ANSWER, self.sink.send(Message::Text(PING.into()))).await;
-        sent.map_err(|_| anyhow!("the relay takes no more data"))?.context("relay socket")
+        self.write(PING.into(), pulse::ANSWER).await
     }
 
     fn pull(&mut self) {

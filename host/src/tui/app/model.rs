@@ -324,7 +324,7 @@ impl Entry {
     }
 
     /// Approval options in the apps' order: allow once, allow always, reject once, reject always.
-    pub fn options(&self) -> Vec<(String, String, String)> {
+    pub fn options(&self) -> Vec<(String, String, String, String)> {
         let rank = |k: &str| match k {
             "allow_once" => 0,
             "allow_always" => 1,
@@ -332,16 +332,16 @@ impl Entry {
             "reject_always" => 3,
             _ => 9,
         };
-        let mut o: Vec<(String, String, String)> = self.data["options"]
+        let mut o: Vec<(String, String, String, String)> = self.data["options"]
             .as_array()
             .into_iter()
             .flatten()
             .map(|o| {
                 let s = |k: &str| o[k].as_str().unwrap_or_default().to_owned();
-                (s("optionId"), s("name"), s("kind"))
+                (s("optionId"), s("name"), s("kind"), s("scope"))
             })
             .collect();
-        o.sort_by_key(|(_, _, k)| rank(k));
+        o.sort_by_key(|(_, _, k, _)| rank(k));
         o
     }
 }

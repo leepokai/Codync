@@ -143,7 +143,11 @@ struct PermissionCard: View {
     /// Ordered like Grok Bot: Allow once, Always allow, then Deny.
     private var ordered: [PermissionOption] {
         let rank = ["allow_once": 0, "allow_always": 1, "reject_once": 2, "reject_always": 3]
-        return (d.options ?? []).sorted { (rank[$0.kind] ?? 9) < (rank[$1.kind] ?? 9) }
+        return (d.options ?? []).enumerated().sorted {
+            let left = rank[$0.element.kind] ?? 9
+            let right = rank[$1.element.kind] ?? 9
+            return left == right ? $0.offset < $1.offset : left < right
+        }.map(\.element)
     }
 
     private var buttons: some View {

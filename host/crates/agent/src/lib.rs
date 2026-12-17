@@ -23,6 +23,7 @@ pub mod node;
 #[cfg(feature = "usage")]
 pub mod opencode;
 pub mod own_memory;
+pub mod permission;
 pub mod pi;
 pub mod process;
 pub mod project_config;

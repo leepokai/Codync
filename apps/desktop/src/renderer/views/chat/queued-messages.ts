@@ -1,4 +1,5 @@
 import type { Entry } from '../../../shared/models.ts'
+import { isTold } from '../../../shared/threads.ts'
 
 /** Whether the computer's host holds messages for a later time (`scheduleSend`). */
 export function canSchedule(hello: { scheduleSend?: boolean } | undefined | null): boolean {
@@ -46,9 +47,9 @@ export function heldOutside(entries: Entry[], botId: string, held: Entry[] | und
   )
 }
 
-/** The last of the user's messages queued in `entries`. */
+/** The last of the user's own messages queued in `entries`: never one a thread was told, which isn't theirs to edit. */
 export function lastQueued(entries: Entry[]): Entry | undefined {
-  return entries.filter(waits).at(-1)
+  return entries.filter((e) => waits(e) && !isTold(e)).at(-1)
 }
 
 /** The chat's entries without the ones the queue shows. */

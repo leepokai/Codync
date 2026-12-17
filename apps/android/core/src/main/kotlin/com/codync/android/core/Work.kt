@@ -643,17 +643,16 @@ fun gitState(bot: Bot): GitState? = when {
 /** A thread's transcript in two: what the host told the thread first (the task's prompt, folded on top; null when the transcript doesn't reach back to it) and the [rest], oldest first. */
 data class ThreadTranscript(val told: Entry?, val rest: List<Entry>)
 
-/** The host's own words to a thread (`from: host`), never a message of the user's. */
-val Entry.isToldToThread: Boolean get() = kind == "user" && data.text("from") == "host"
-
-/** The title of the task whose thread sent this message to another thread; null for any other. */
-val Entry.fromThreadTitle: String? get() = (data["fromThread"] as? JsonObject)?.text("title")
+/** What a thread was told: the host's words (`from: host`), another thread's, or an outside app's (`mcp`), never a message
+ *  of the user's. */
+val Entry.isToldToThread: Boolean get() = kind == "user" && (data.text("from") == "host" || data["mcp"] is JsonObject)
 
 /** [entries] without the messages taken back: the first thing the host told the thread, and the rest in order (what the host told it later stays in its place). */
 fun threadTranscript(entries: List<Entry>): ThreadTranscript {
     val kept = entries.filterNot(Entry::isRemoved)
-    // Another thread's message is never what it was told first, even where the transcript starts with one.
-    val told = kept.firstOrNull { it.isToldToThread && it.fromThreadTitle == null }
+    // Another thread's message, an outside app's or the chat's answer is never what it was told first, even where the
+    // transcript starts with one.
+    val told = kept.firstOrNull { it.isToldToThread && it.toldLine { phrase -> phrase }.isEmpty() }
     return ThreadTranscript(told, kept.filterNot { it === told }.cardsLast())
 }
 

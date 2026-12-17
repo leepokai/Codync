@@ -101,3 +101,9 @@ test('an open schedule sheet stays up after the last waiting row leaves', () => 
   assert.equal(scheduleSheetMount(false, false), 'hidden')
   assert.equal(scheduleSheetMount(true, false), 'tray')
 })
+
+test("only the user's own queued message comes back to the box, never one a thread was told", () => {
+  const app = { mcp: { label: 'Cursor', client: 'c' } }
+  assert.equal(lastQueued([user('mine', 'queued'), user('app', 'queued', app), user('chat', 'queued', { from: 'host', relay: true }), user('thread', 'queued', { from: 'host', fromThread: { taskId: 't7', title: 'Refactor auth' } })])?.id, 'mine')
+  assert.equal(lastQueued([user('app', 'queued', app)]), undefined)
+})

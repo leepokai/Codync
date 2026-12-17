@@ -218,6 +218,22 @@ public struct ChatView: View {
         if let shown { reveal(shown) }
     }
 
+    /// The thread a row of this chat names, an older one read from the computer first. `opened` counts once it opens.
+    private func openThread(_ id: String, opened: AnalyticsEvent?) {
+        Task {
+            do {
+                guard let task = try await model.findTask(id, of: botId) else {
+                    model.lastError = L10n.tr("That thread is no longer here")
+                    return
+                }
+                if let opened { Analytics.shared.capture(opened) }
+                pushedThread = PushedThread(botId: botId, task: task)
+            } catch {
+                model.lastError = error.localizedDescription
+            }
+        }
+    }
+
     /// A member's line about a task it started in the group: that member's thread, as a plan notice opens its own; the
     /// member's chat once the task left its work.
     private func openGroupTask(_ link: GroupTask) {
@@ -287,7 +303,7 @@ public struct ChatView: View {
                         openArtifact: { openArtifact = ArtifactTarget(botId: e.botId, id: $0.id, title: $0.title) },
                         openCall: { openCall = e },
                         openQuote: { showQuoted($0) },
-                        openPlanThread: { id in pushedThread = model.task(id, of: botId).map { PushedThread(botId: botId, task: $0) } },
+                        openPlanThread: { openThread($0, opened: $1) },
                         openGroupTask: { openGroupTask($0) })
                     .equatable()
             }

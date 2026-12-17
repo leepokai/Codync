@@ -99,11 +99,13 @@ import kotlinx.coroutines.withContext
     DisposableEffect(Unit) { onDispose { Analytics.capture(AnalyticsEvent.ComposerCameraClosed(ending.first, ending.second)) } }
     SideEffect { capture?.flashMode = flash.mode }
 
+    // A card that left adds nothing; a shot saved after Back never reaches [attach] (the card's scope is gone), so
+    // it is deleted here rather than left in the cache.
     fun hand(shot: File) = scope.launch {
         val reason = attach(shot)
         failure = reason
         if (reason == null) { attached = true; close() } else phase = CameraPhase.Live
-    }
+    }.invokeOnCompletion { if (it != null) shot.delete() }
     fun shoot() {
         if (!phase.canShoot) return
         failure = null

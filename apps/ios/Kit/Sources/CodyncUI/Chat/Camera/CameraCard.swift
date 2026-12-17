@@ -15,6 +15,8 @@ struct CameraCard: View {
     /// The last shot that gave no photo, said on the card until the next one.
     @State private var failure: CameraFailure?
     @State private var attached = false
+    /// The shot on its way, from the shutter to the box's files: one at a time, dropped when the card closes.
+    @State private var shot: Task<Void, Never>?
     @Environment(\.openURL) private var openURL
 
     private let controlSize: CGFloat = 44
@@ -33,6 +35,7 @@ struct CameraCard: View {
             await camera.start()
         }
         .onDisappear {
+            shot?.cancel()
             camera.stop()
             let outcome: CameraOutcome = attached ? .attached : failure.map(CameraOutcome.failed) ?? .closed(at: camera.phase)
             Analytics.shared.capture(.composerCameraClosed(outcome, lens: camera.lens))
@@ -125,8 +128,8 @@ struct CameraCard: View {
                 .contentShape(Circle())
         }
         .buttonStyle(PressScale())
-        .disabled(!camera.phase.canShoot)
-        .opacity(camera.phase.canShoot ? 1 : 0.5)
+        .disabled(!canShoot)
+        .opacity(canShoot ? 1 : 0.5)
         .accessibilityLabel(L10n.tr("Take photo"))
     }
 
@@ -167,12 +170,19 @@ struct CameraCard: View {
         return items
     }
 
+    private var canShoot: Bool { camera.phase.canShoot && shot == nil }
+
     private func shoot() {
-        Task {
+        guard canShoot else { return }
+        shot = Task {
+            defer { shot = nil }
             do throws(CameraFailure) {
-                let shot = try await camera.takePhoto()
+                let picture = try await camera.takePhoto()
                 // Made upright and JPEG off the main thread: a full-size photo takes a moment.
-                switch await Task.detached(operation: { OutgoingFile.cameraPhoto(shot) }).value {
+                let made = await Task.detached(operation: { OutgoingFile.cameraPhoto(picture) }).value
+                // Back closed the card meanwhile: the photo is dropped, not added behind the user's back.
+                guard !Task.isCancelled else { return }
+                switch made {
                 case .success(let file):
                     // Not attached only when the box stopped taking files meanwhile: nothing to say on the card.
                     attached = attach(file)

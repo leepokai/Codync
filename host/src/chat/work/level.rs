@@ -35,9 +35,11 @@ pub fn of(data: &Value) -> Access {
     }
 }
 
-/// Whether an outside app wrote the message `data`, or one of its threads sent it.
+/// Whether an outside app wrote the message `data`, or one of its threads sent it. The host's own word that such a
+/// thread ended isn't the app's.
 fn outside(data: &Value) -> bool {
-    data["mcp"].is_object() || data[super::peer::FROM]["app"].is_object()
+    let from = &data[super::peer::FROM];
+    data["mcp"].is_object() || (from["app"].is_object() && from["ended"] != true)
 }
 
 /// Who wrote the message `data`, when an outside party did (`StartedBy::mark` or `peer::deliver`). Returns `None`
@@ -149,6 +151,8 @@ mod tests {
         assert_eq!(of(&json!({"text": "hi", "mcp": {"label": "X"}})), Access::Ask);
         assert_eq!(of(&json!({"text": "hi", "fromThread": {"taskId": "t", "app": {"label": "X"}}})), Access::Ask);
         assert_eq!(of(&json!({"text": "hi", "level": "sometimes"})), Access::Ask);
+        let ended = json!({"text": "Ended.", "fromThread": {"taskId": "t", "app": {"label": "X"}, "ended": true}});
+        assert_eq!(of(&ended), Access::Allow, "Codync's word that it ended, not the app's");
         let mut data = json!({"text": "hi"});
         stamp(&mut data, Access::Auto);
         assert_eq!(data["level"], "auto");

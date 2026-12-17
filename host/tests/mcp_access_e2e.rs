@@ -286,6 +286,7 @@ async fn an_app_at_ask_messages_a_bypass_thread_under_min_and_later_turns_run_fr
     let entries = host.call("threadEntries", json!({"botId": bot, "threadId": thread_id, "limit": 50})).await;
     let entry = entries["entries"].as_array().unwrap().iter().find(|e| e["id"] == entry_id).expect("saved entry");
     assert_eq!(entry["data"]["level"], "ask", "{entry}");
+    assert_eq!(entry["data"]["held"], "ask", "the turn was lowered for it: {entry}");
     assert_eq!(entry["data"]["mcp"]["label"], "AppX", "{entry}");
     assert_eq!(entry["data"]["mcp"]["from"], format!("app:{client_id}"), "{entry}");
 
@@ -483,4 +484,49 @@ async fn a_host_restart_mid_held_turn_resumes_held_and_the_next_turn_runs_free()
         after_free.iter().any(|m| m["mode"] == "bypassPermissions"),
         "later turn restored bypassPermissions: {after_free:?}"
     );
+}
+
+/// The question rows (`data.threadAsk`) in the bot's chat.
+async fn question_rows(host: &Host, bot: &str) -> Vec<Value> {
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entries = history["entries"].as_array().expect("entries is a list").iter();
+    entries.filter(|e| e["data"]["threadAsk"].is_object()).map(|e| e["data"]["threadAsk"].clone()).collect()
+}
+
+#[tokio::test]
+async fn an_apps_thread_asks_the_chat_whose_turn_is_held_to_the_app_and_free_after() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "modes").await;
+    host.call("updateBot", json!({"id": bot, "mode": "bypassPermissions"})).await;
+    let (token, _) = app(&host, "AppX", "ask").await;
+
+    // X's thread at Ask asks its bot's chat, which answers it; the answer comes back to that thread.
+    let launch = json!({"message": "CHATQ:which database?;", "botId": bot});
+    let launched = host.call("agentCall", call(&token, "thread_launch", launch)).await;
+    let id = launched["thread"]["taskId"].as_str().expect("a task id").to_owned();
+    let done = task(&host, &bot, &id, |t| {
+        t["status"] == "done" && t["result"].as_str().is_some_and(|r| r.contains("Chat: which database?"))
+    })
+    .await;
+    assert_eq!(done["status"], "done", "{done}");
+
+    // The chat heard whose thread it is, in a turn held to Ask, and shows the question as the app's.
+    let read = |file: &str| std::fs::read_to_string(host.workspace(&bot).join(file)).unwrap_or_default();
+    let question = read("prompts.jsonl").lines().find(|l| l.contains("thread_question")).expect("asked").to_owned();
+    assert!(question.contains("an outside app the user connected"), "{question}");
+    let chat = serde_json::from_str::<Value>(&question).expect("json")["session"].clone();
+    let modes = || -> Vec<Value> {
+        let all = read("modes.jsonl");
+        let all = all.lines().map(|l| serde_json::from_str::<Value>(l).expect("json"));
+        all.filter(|m| m["session"] == chat).map(|m| m["mode"].clone()).collect()
+    };
+    assert_eq!(modes().last(), Some(&json!("default")), "the chat's turn was held: {:?}", modes());
+    let rows = question_rows(&host, &bot).await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["app"]["label"], "AppX", "{rows:?}");
+    assert_eq!((&rows[0]["status"], &rows[0]["held"]), (&json!("done"), &json!("ask")), "{rows:?}");
+
+    // The user's next message in the chat runs in the bot's own mode again.
+    host.reply(&bot, "hello").await;
+    assert_eq!(modes().last(), Some(&json!("bypassPermissions")), "{:?}", modes());
 }

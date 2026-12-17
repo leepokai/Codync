@@ -163,7 +163,7 @@ fn fall_back(hub: &Hub, group: &str, speak: Speak, outcome: Outcome) {
         Why::Request(id) => drop(hub.team.take(&id)),
         Why::Reply(reply) => home_cmd(hub, &speak.member, Cmd::BotReply(*reply)),
         Why::Question { prompt, hops, access } => {
-            home_cmd(hub, &speak.member, Cmd::TaskAnswer { prompt, hops, access });
+            home_cmd(hub, &speak.member, Cmd::TaskAnswer { prompt, hops, access, row: None });
         }
     }
 }
@@ -282,7 +282,7 @@ pub(super) async fn run(
         }
         Why::Reply(reply) if outcome == Outcome::Failed => home_cmd(hub, &member.id, Cmd::BotReply(*reply)),
         Why::Question { prompt, hops, access } if outcome == Outcome::Failed => {
-            home_cmd(hub, &member.id, Cmd::TaskAnswer { prompt, hops, access });
+            home_cmd(hub, &member.id, Cmd::TaskAnswer { prompt, hops, access, row: None });
         }
         Why::Reports(reports) => match &answer {
             // Its turn failed or never ran: it may never have seen them, so its own chat gets them.

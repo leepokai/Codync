@@ -575,11 +575,20 @@ impl Store {
         self.requests_where("json_extract(data, '$.request.relaying') = 1")
     }
 
-    // ponytail: scans entries without an index, once per host start.
+    /// The rows of threads' questions to their bot's chat (`chat::work::ask_chat`) the last host left open.
+    pub fn open_thread_asks(&self) -> Result<Vec<Entry>> {
+        self.entries_where("notice", "json_extract(data, '$.threadAsk.status') IN ('queued', 'working')")
+    }
+
     fn requests_where(&self, condition: &str) -> Result<Vec<Entry>> {
+        self.entries_where("agent", condition)
+    }
+
+    // ponytail: scans entries without an index, once per host start.
+    fn entries_where(&self, kind: &str, condition: &str) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st =
-            c.prepare(&format!("SELECT {ENTRY_COLS} FROM entries WHERE kind = 'agent' AND {condition} ORDER BY seq"))?;
+            c.prepare(&format!("SELECT {ENTRY_COLS} FROM entries WHERE kind = '{kind}' AND {condition} ORDER BY seq"))?;
         Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 

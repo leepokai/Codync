@@ -30,8 +30,8 @@ impl Actor {
                 self.queue.retain(|q| !matches!(q, Queued::Watchdog(s) if s.thread() == stuck.thread()));
                 self.enqueue(Queued::Watchdog(stuck), done_tx).await;
             }
-            Cmd::TaskAnswer { prompt, hops, access } => {
-                self.enqueue(Queued::TaskAnswer { prompt, hops, access }, done_tx).await;
+            Cmd::TaskAnswer { prompt, hops, access, row } => {
+                self.enqueue(Queued::TaskAnswer { prompt, hops, access, row }, done_tx).await;
             }
             Cmd::Send { lane, entry_id, mut text } => {
                 // What the user writes where a card waits answers it (a thread's too): the agent reads it.
@@ -479,7 +479,7 @@ impl Actor {
                     continue;
                 }
                 Some(Queued::TaskAnswer { .. }) => {
-                    let Some(Queued::TaskAnswer { prompt, hops, access }) = self.queue.pop_front() else {
+                    let Some(Queued::TaskAnswer { prompt, hops, access, row }) = self.queue.pop_front() else {
                         unreachable!("front is a thread's answer")
                     };
                     self.hub.ceilings.hold(&self.cfg.id, crate::chat::team::Hold::message(access));
@@ -487,8 +487,18 @@ impl Actor {
                     self.host_turn = Some(HostTurn::TaskAnswer);
                     match self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
                         // A task this turn adds carries the chain on, as a report's turn does.
-                        Ok(()) => self.hub.work.answering(&self.cfg.id, hops),
-                        Err(e) => self.start_error(e, done_tx).await,
+                        Ok(()) => {
+                            self.hub.work.answering(&self.cfg.id, hops);
+                            if let Some(row) = row {
+                                work::ask_chat::taken(&self.hub, &row, self.lowered_to());
+                            }
+                        }
+                        Err(e) => {
+                            if let Some(row) = row {
+                                work::ask_chat::unheard(&self.hub, &row);
+                            }
+                            self.start_error(e, done_tx).await;
+                        }
                     }
                     continue;
                 }

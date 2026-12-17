@@ -32,7 +32,8 @@ use std::sync::Arc;
 
 pub const STATUS: &str = "work_status";
 
-/// The field of a message's `data` that says which thread sent it: `{taskId, title, ended?, app?}`.
+/// The field of a message's `data` that says which thread sent it: `{taskId, title, titleHidden?, ended?, app?}`
+/// ([`named`]).
 pub(super) const FROM: &str = "fromThread";
 
 /// How a thread's wait for another thread ended: `thread_wait_ended`'s `outcome`.
@@ -213,10 +214,7 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
         let reach = Reach { owner: &owner, sender: &sender_id };
         check_target(target, &reach, &target_label, sent, owner.limits.cap(LimitKey::ThreadMessages))?;
         let thread = thread_of(&hub.store, target)?;
-        let mut from = json!({"taskId": sender.id, "title": visible_title(hub, target, sender)});
-        if let Some(by) = &sender_by {
-            from["app"] = json!({"label": by.label, "client": by.client, "from": by.from});
-        }
+        let mut from = named(hub, target, sender);
         if let Some(exchange) = overlap::exchange(hub, &sender_id, id) {
             from["overlap"] = json!(exchange);
         }
@@ -279,8 +277,8 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
             data["ask"] = true.into();
         }
         let ask = reply.then(|| {
-            let title = visible_title(hub, sender, target);
-            let on = On::Thread { thread: thread.id.clone(), task: target.id.clone(), title };
+            let on =
+                On::Thread { thread: thread.id.clone(), task: target.id.clone(), from: named(hub, sender, target) };
             Waiting { task: sender_id.clone(), on }
         });
         // The waits change before the message goes out: the turn it starts must find them so.
@@ -327,6 +325,19 @@ fn visible_title(hub: &Hub, viewer: &Task, target: &Task) -> String {
     }
 }
 
+/// How `viewer`'s thread and the clients are told which thread `other` is ([`FROM`]): its title, or where `viewer` may
+/// not see it, a stand-in marked `titleHidden`; and the outside app that started it.
+fn named(hub: &Hub, viewer: &Task, other: &Task) -> Value {
+    let mut from = json!({"taskId": other.id, "title": visible_title(hub, viewer, other)});
+    if !sees_title(hub, viewer, other) {
+        from["titleHidden"] = true.into();
+    }
+    if let Some(by) = &other.started_by {
+        from["app"] = json!({"label": by.label, "client": by.client, "from": by.from});
+    }
+    from
+}
+
 /// How `target` is quoted in a refusal message to `viewer`: `"<title>"` when visible, else `thread <id>`.
 fn visible_label(hub: &Hub, viewer: &Task, target: &Task) -> String {
     if sees_title(hub, viewer, target) { format!("\"{}\"", target.title) } else { format!("thread {}", target.id) }
@@ -371,7 +382,7 @@ fn open_wait(
 ) -> Result<Option<Waiting>> {
     let to_waits_on = waits.get(to).and_then(|w| match &w.on {
         On::Thread { thread, .. } => Some(thread.as_str()),
-        On::Chat => None,
+        On::Chat { .. } => None,
     });
     let answers = to_waits_on == Some(me);
     if ask.is_some() {
@@ -400,8 +411,10 @@ pub(super) fn gone(hub: &Hub, thread: &str) {
         .locked()
         .iter()
         .filter_map(|(asker, w)| match &w.on {
-            On::Thread { thread: on, task, title } if on == thread => {
-                Some((asker.clone(), json!({"taskId": task, "title": title, "ended": true})))
+            On::Thread { thread: on, from, .. } if on == thread => {
+                let mut from = from.clone();
+                from["ended"] = true.into();
+                Some((asker.clone(), from))
             }
             _ => None,
         })
@@ -443,7 +456,6 @@ pub fn told_gone(hub: &Arc<Hub>, me: &BotConfig, thread: &str, data: Value) {
 pub fn cant_hold(hub: &Arc<Hub>, me: &BotConfig, entries: &[String], idle: bool) {
     let tasks = tasks::load(&hub.store, me.owner());
     let my_task = tasks::of_thread(&tasks, &me.id);
-    let my_id = my_task.map_or("", |t| t.id.as_str());
     let mut told_senders = std::collections::HashSet::new();
     for id in entries {
         let Some(mut entry) = hub.store.entry(id) else { continue };
@@ -464,11 +476,12 @@ pub fn cant_hold(hub: &Arc<Hub>, me: &BotConfig, entries: &[String], idle: bool)
             .locked()
             .get(sender_thread)
             .is_some_and(|w| matches!(&w.on, On::Thread { thread, .. } if thread == &me.id));
-        let my_title = my_task.map_or_else(String::new, |t| visible_title(hub, sender_task, t));
+        let mut from = my_task.map_or_else(|| json!({"taskId": "", "title": ""}), |t| named(hub, sender_task, t));
+        from["ended"] = true.into();
         let notice = json!({
             "text": "Its agent couldn't hold the access level your message needed, so it wasn't handled.",
             "from": "host",
-            FROM: {"taskId": my_id, "title": my_title, "ended": true},
+            FROM: from,
         });
         if waits_on_me {
             if let Err(error) = hub.send_cmd(sender_thread, Cmd::PeerGone { thread: me.id.clone(), data: notice }) {

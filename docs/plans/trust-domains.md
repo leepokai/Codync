@@ -271,7 +271,9 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
 - A turn under a ceiling isn't resumed today: the ceiling lived in memory (`Actor::resumes`). With the level on the
   entries, the running mark (`Inflight`) keeps the turn's ceiling, and the turn resumes under it. A thread's turn that
   was handling X's message is resumed held, not ended as lost.
-- A waiting message fails at restart, as in a chat; its sender hears so, as a request's sender does.
+- A waiting message goes to its thread or chat again, still at its level (`messages::hand_on_queued`). Only one whose
+  thread no longer works on its task fails; the thread that sent it hears so (`peer::undelivered`), as it does when a
+  Stop drops its message.
 
 ## What stays open
 
@@ -368,7 +370,9 @@ Feature use only, never content:
    pair with each request naming its thread (`data.fromThread`), the prompt rule. For an app's thread: its `team` server
    and grant, and the app's rule for the target bot. A network-held answer now reaches the thread at its level too,
    where it went to the chat before.
-4. **App-to-app rows** (host): the rows, their storage and API.
+4. **App-to-app rows** (host): **built** ([access rules](../features/codync-network.md#access-rules)). The rows, their
+   storage and API (`toKind`, `targets`); they hold the app's other calls on the other app's threads too
+   (`thread_steer`, `thread_interrupt`, answering cards).
 5. **Clients and docs**: the source line, the held turn and the question's row are **built** on iOS, Android, desktop and
    the TUI; left: the asking thread in the two bots' conversation and the rows in the access rules sheet;
    [permissions](../architecture/permissions.md), [work](../features/work.md), [bot collaboration](../features/bot-collaboration.md),

@@ -43,6 +43,8 @@ usage = ["dep:portable-pty", "dep:rusqlite"]
 
 [dev-dependencies]
 rusqlite = { version = "0.41.0", features = ["bundled"] }
+# The paused clock of the registry's retry tests.
+tokio = { version = "1.53.1", features = ["test-util"] }
 
 # The system proxy agents get on macOS (`proxy`); both already come with iroh's DNS resolver.
 [target.'cfg(target_os = "macos")'.dependencies]

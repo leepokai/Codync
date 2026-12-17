@@ -495,6 +495,9 @@ def chat_answer(text):
     task, question = asked.get("task"), asked.lines()[1]
     if "QUIET" in question:
         return "(pass)"
+    hold(question, "PAUSE")
+    if cancel.is_set():
+        return ""
     answer = "Chat: " + question
     if "DECIDE" in question:
         log("chat_decision.jsonl", chat_tool("request_decision", {"question": "Deploy?", "options": ["Yes", "No"]}))

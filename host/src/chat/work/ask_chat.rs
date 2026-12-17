@@ -100,14 +100,20 @@ pub fn taken(hub: &Hub, row: &str, held: Option<Level>) {
     show(hub, row, Shown::Working);
 }
 
-/// The chat's turn for the question on `row` couldn't start: its thread stops waiting for an answer and hears why.
+/// The chat's turn for the question on `row` never started, failed or was stopped. Unless it answered first, its
+/// thread stops waiting for an answer and hears why.
 pub fn unheard(hub: &Arc<Hub>, row: &str) {
-    show(hub, row, Shown::Failed);
     let Some(entry) = hub.store.entry(row) else { return };
     let Some(task) = entry.data[ROW]["taskId"].as_str() else { return };
     let Some(thread) = tasks::thread_of_task(&hub.store, &entry.bot_id, task) else { return };
+    let asked = |w: &Waiting| matches!(&w.on, On::Chat { row: Some(open) } if open == row);
+    if !hub.work.questions.locked().get(&thread).is_some_and(asked) {
+        return;
+    }
+    show(hub, row, Shown::Failed);
     let close = || drop(hub.work.questions.locked().remove(&thread));
-    let text = "Your chat's agent couldn't start on your question, so no answer comes. Go on without it.";
+    let text = "Your chat's turn on your question was stopped or failed before it answered, so no answer comes. Go on \
+                without it.";
     let words = Words { text, now: true, passed: Passed::Told, ended: Ended::Refuse, level: Access::Allow };
     if let Err(error) = tell::tell_closing(hub, &entry.bot_id, task, &words, close) {
         tracing::warn!(task, error = format!("{error:#}"), "couldn't tell a thread its question wasn't heard");

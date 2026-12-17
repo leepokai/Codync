@@ -485,6 +485,7 @@ impl Actor {
                     self.hub.ceilings.hold(&self.cfg.id, crate::chat::team::Hold::message(access));
                     self.enforce_turn_turbo_boundary().await;
                     self.host_turn = Some(HostTurn::TaskAnswer);
+                    self.question_row.clone_from(&row);
                     match self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
                         // A task this turn adds carries the chain on, as a report's turn does.
                         Ok(()) => {
@@ -493,12 +494,7 @@ impl Actor {
                                 work::ask_chat::taken(&self.hub, &row, self.lowered_to());
                             }
                         }
-                        Err(e) => {
-                            if let Some(row) = row {
-                                work::ask_chat::unheard(&self.hub, &row);
-                            }
-                            self.start_error(e, done_tx).await;
-                        }
+                        Err(e) => self.start_error(e, done_tx).await,
                     }
                     continue;
                 }
@@ -681,9 +677,16 @@ impl Actor {
     /// with a reply of its own.
     pub(super) fn end_host_turn(&mut self, answered: bool) -> Option<HostTurn> {
         let ended = self.host_turn.take();
+        let question = self.question_row.take();
         match ended {
             Some(HostTurn::FollowUp) => self.hub.routines.end_follow_up(&self.cfg.id),
             Some(HostTurn::TaskReport) => self.reports_over(answered),
+            // One that ended by itself may still answer in a later turn (it asked the user first).
+            Some(HostTurn::TaskAnswer) if !answered => {
+                if let Some(row) = question {
+                    work::ask_chat::unheard(&self.hub, &row);
+                }
+            }
             Some(HostTurn::Opening | HostTurn::Watchdog | HostTurn::TaskAnswer) | None => {}
         }
         ended

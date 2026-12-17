@@ -3089,6 +3089,28 @@ async fn a_thread_the_user_opened_asks_the_chat_and_gets_the_answer() {
     assert!(refused.contains("one the user started"), "{refused}");
 }
 
+/// Stop in the chat while it works on the question: no answer can come, so the thread hears that and finishes.
+#[tokio::test]
+async fn a_question_whose_turn_the_user_stopped_leaves_no_thread_waiting() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "hello").await;
+    let text = "CHATQ:PAUSE:never;";
+    host.call("startThread", json!({"botId": bot, "text": text})).await;
+    let asked = async || {
+        let entries = history(&host, &bot).await;
+        entries.into_iter().map(|e| e["data"]["threadAsk"].clone()).find(Value::is_object)
+    };
+    wait("the chat's turn on it", async || asked().await.filter(|ask| ask["status"] == "working")).await;
+    host.call("stop", json!({"botId": bot})).await;
+    wait("the thread to go on", async || {
+        let row = task(&host, &bot, text, "done").await;
+        row["result"].as_str().is_some_and(|r| r.contains("no answer comes")).then_some(())
+    })
+    .await;
+    assert_eq!(asked().await.expect("its row")["status"], "failed");
+}
+
 #[tokio::test]
 async fn a_thread_asks_another_thread_waits_and_goes_on_with_its_answer() {
     let host = Host::start().await;

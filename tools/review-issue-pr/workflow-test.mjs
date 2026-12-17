@@ -339,7 +339,7 @@ for (const [what, judged, suggestion] of [
 ]) {
   x = await run('pr 71', { ...listing, 'judge:': judged })
   check(x.outcome === 'listed' && x.list[0].suggestion === suggestion && onlyRead(x), `${what}: ${x.list[0]?.suggestion}`)
-  check(x.list[0].drafts.length === 1 && saysNotPlanned(x.list[0].drafts[0]) === (suggestion !== 'already fixed'), `${what}: its line has the comment for declining it, unless dev has it: ${JSON.stringify(x.list[0].drafts)}`)
+  check(suggestion === 'worth doing' ? !x.list[0].drafts.length : x.list[0].drafts.length === 1 && saysNotPlanned(x.list[0].drafts[0]) === (suggestion === 'not worth doing'), `${what}: a not planned comment only on what we don't suggest doing: ${JSON.stringify(x.list[0].drafts)}`)
 }
 check(x.results[0].drafts[0].text === 'fixed in abc' && x.list[0].conclusion.includes('already_fixed: abc'), `a fixed one's comment names the evidence: ${JSON.stringify(x.results[0].drafts)}`)
 for (const [what, change] of [['a lockfile', lockfile], ['unlisted files', unlisted], ['no plan', { plan: null }]]) {
@@ -361,7 +361,7 @@ for (const [what, args] of [['a PR not in items', { items: 'pr 1', mergePr: [2] 
 }
 // The closing comments are the ones the guide shows, with the judge's sentence in its place.
 const guide = readFileSync(new URL('../../docs/guides/issue-pr-review.md', import.meta.url), 'utf8').replace(/^> ?/gm, '').replace(/\s+/g, ' ')
-x = await run('pr 78', listing)
+x = await run('pr 78', { ...listing, 'judge:': { ...read, ours: { ...ours, worth: false } } })
 const asked = await run('issue 79', { ...pr, 'judge:': feature })
 const declined = asked.results[0].drafts.find(saysNotPlanned)
 check(asked.outcome === 'ask' && declined?.text.includes('this issue') && asked.results[0].next.includes('--reason "not planned"'), `an issue we may decline brings its not planned comment too: ${JSON.stringify(asked.results[0].drafts)}`)
@@ -371,7 +371,7 @@ for (const text of [x.closing.picked, x.list[0].drafts[0].text, declined?.text ?
 check(x.closing.picked.includes('is on our list') && Object.keys(x.closing).length === 1, 'only a picked PR is told it is on our list')
 check(x.prompts['judge:pr#78'].includes('leave the hole out'), 'the public reason never describes a security hole')
 check(x.prompts['judge:pr#78'].includes("never about the state of the author's code"), 'the reason is why we don\'t want it, not what is wrong with the branch')
-x = await run('pr 78', { ...listing, 'judge:': { ...read, not_planned_why: ' ' } })
+x = await run('pr 78', { ...listing, 'judge:': { ...read, ours: { ...ours, worth: false }, not_planned_why: ' ' } })
 check(!x.list[0].drafts.length, 'without a reason there is no comment, never one with a hole in it')
 x = await run('issue 79', { ...issue, 'judge:': { ...bug, status: 'obsolete', status_evidence: 'gone in abc' } })
 check(x.outcome === 'close' && saysNotPlanned(x.results[0].drafts[0]), `an obsolete issue closes as not planned: ${x.outcome}`)

@@ -277,8 +277,9 @@ For an issue we decline, closed with `gh issue close <n> --reason "not planned"`
 > If you think we've missed something, please add a comment here that describes the problem you're running into, and
 > we'll take another look.
 
-The judge drafts the sentence for each item (`not_planned_why`), in its own words: why we don't want the thing itself,
-never what is wrong with the author's code. It is public, so it never describes a
+The judge drafts the sentence (`not_planned_why`) for each item it doesn't suggest doing, in its own words: why we don't
+want the thing itself, never what is wrong with the author's code. One it suggests doing that the maintainer declines
+gets the sentence from them. It is public, so it never describes a
 security hole: one that is part of the reason goes to the maintainer only. The maintainer reads the filled-in comment,
 which comes with the list, before it is posted. One already fixed gets the judge's comment naming the commit or PR
 instead.

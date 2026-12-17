@@ -14,6 +14,7 @@ use super::{Status, overlap, prompts};
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::agent::fallback;
+use crate::analytics::errors::host_error;
 use crate::analytics::{self, Event};
 use crate::hub::{BotStatus, Hub};
 use crate::remote::push::{self, AlertKind, AlertSource};

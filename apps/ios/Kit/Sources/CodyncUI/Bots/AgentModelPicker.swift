@@ -174,7 +174,7 @@ struct AgentModelPicker: View {
     }
 
     private var searchResults: some View {
-        VStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 if stage == .models, onAgentChange != nil {
                     IconButton("Back", systemImage: "chevron.left") { open(.agents) }

@@ -43,8 +43,8 @@ pub enum Cmd {
         hops: u8,
         /// Carried ceiling for the chat turn (`Allow` for this computer's own threads).
         access: codync_network::Access,
-        /// The question's row in the chat, which follows this turn (`work::ask_chat`).
-        row: Option<String>,
+        /// The thread's question, which follows this turn (`work::ask_chat`).
+        question: Option<crate::chat::work::ask_chat::Question>,
     },
     /// The thread this one waited for ended without answering (`chat::work::peer`): the message that says so.
     PeerGone {
@@ -193,7 +193,7 @@ pub(super) enum Queued {
         prompt: String,
         hops: u8,
         access: codync_network::Access,
-        row: Option<String>,
+        question: Option<crate::chat::work::ask_chat::Question>,
     },
     User {
         lane: Lane,

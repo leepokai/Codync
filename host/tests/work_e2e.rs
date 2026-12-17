@@ -3109,6 +3109,22 @@ async fn a_question_whose_turn_the_user_stopped_leaves_no_thread_waiting() {
     })
     .await;
     assert_eq!(asked().await.expect("its row")["status"], "failed");
+
+    // Work the chat handed out has no row there, and goes on all the same.
+    host.reply(&bot, "ADD Own|CHATQ:PAUSE:own;").await;
+    let prompts = host.workspace(&bot).join("prompts.jsonl");
+    wait_for_row(&host, &bot, "Own", |row| row["awaiting"] == "chat").await;
+    wait("the question's turn", async || {
+        let heard = std::fs::read_to_string(&prompts).unwrap_or_default();
+        heard.lines().any(|l| l.contains("thread_question") && l.contains("PAUSE:own")).then_some(())
+    })
+    .await;
+    host.call("stop", json!({"botId": bot})).await;
+    wait("the task to go on", async || {
+        let row = task(&host, &bot, "Own", "done").await;
+        row["result"].as_str().is_some_and(|r| r.contains("no answer comes")).then_some(())
+    })
+    .await;
 }
 
 #[tokio::test]

@@ -383,7 +383,7 @@ fn open_wait(
 ) -> Result<Option<Waiting>> {
     let to_waits_on = waits.get(to).and_then(|w| match &w.on {
         On::Thread { thread, .. } => Some(thread.as_str()),
-        On::Chat { .. } => None,
+        On::Chat(_) => None,
     });
     let answers = to_waits_on == Some(me);
     if ask.is_some() {
@@ -573,6 +573,8 @@ pub fn from_thread(data: &Value) -> bool {
 mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
+    use crate::chat::team::control::access::Scope;
+    use crate::chat::team::control::clients;
     use crate::store::Limit;
 
     /// `b1` with three threads at work, one task done, one waiting, a thread the user started, one an app started at
@@ -612,6 +614,7 @@ mod tests {
             plan,
         ]);
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
+        clients::let_in(&hub.store, &["c", "other", "o"], &[Scope::Threads]);
         hub
     }
 
@@ -760,11 +763,7 @@ mod tests {
         hub.store
             .kv_set(&format!("{}b1", tasks::PREFIX), &serde_json::to_string(&tasks).expect("json"))
             .expect("saved");
-        let clients = json!([{
-            "id": "c", "label": "App", "scopes": ["threads", "allThreads"], "bots": ["*"],
-            "plainThreads": true, "createdAt": 0, "expiresAt": i64::MAX, "tokenHash": "h",
-        }]);
-        hub.store.kv_set("mcp.clients", &clients.to_string()).expect("saved");
+        clients::let_in(&hub.store, &["c", "other"], &[Scope::Threads, Scope::AllThreads]);
         let listed = status(&hub, &config(&hub, "thread-e")).expect("listed");
         let text = listed["working"].as_str().expect("text");
         assert!(text.contains("a · OAuth"), "sees local thread titles with allThreads: {text}");
@@ -917,11 +916,7 @@ mod tests {
         // Target `y` waits on `a`: `thread-e` asking `y` with `reply: true` gets `target_waits` with redacted title.
         say(&hub, "thread-y", "a", true).expect("y waits on a");
         // Even after granting `allThreads` to app `c`, other apps' titles stay redacted in `open_wait`.
-        let clients = json!([{
-            "id": "c", "label": "App", "scopes": ["threads", "allThreads"], "bots": ["*"],
-            "plainThreads": true, "createdAt": 0, "expiresAt": i64::MAX, "tokenHash": "h",
-        }]);
-        hub.store.kv_set("mcp.clients", &clients.to_string()).expect("saved");
+        clients::let_in(&hub.store, &["c", "other"], &[Scope::Threads, Scope::AllThreads]);
         let err = say(&hub, "thread-e", "y", true).expect_err("target waits");
         assert!(!err.to_string().contains("Secret roadmap"), "redacted in open_wait: {err}");
         assert!(err.to_string().contains("thread y"), "{err}");

@@ -8,6 +8,7 @@ use crate::access::{self, Level, Sender};
 use crate::analytics::{self, Event};
 use crate::chat::team::Hold;
 use crate::chat::team::control::access::Scope;
+use crate::chat::team::control::clients;
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use codync_network::Access;
@@ -78,10 +79,15 @@ pub fn for_thread(own_ceiling: Access, entries_hold: Hold) -> Hold {
 
 /// The level `by` (none: this computer, Allow) holds on `owner` right now: `by.level` narrowed by any live access
 /// rule matching `by` on `owner`, so lowering or revoking a rule takes effect immediately while an `accessLimit`
-/// kept in `by.level` still holds.
+/// kept in `by.level` still holds. An app that was disconnected, expired or isn't let at `owner` any more: Deny.
 pub fn domain_on_owner(hub: &Hub, owner: &BotConfig, by: Option<&StartedBy>) -> Level {
     let Some(by) = by else { return Level::Allow };
     let Some(who) = by.sender() else { return by.level };
+    if let Sender::App(id) = &who
+        && !clients::reaches(&hub.store, id, &owner.id)
+    {
+        return Level::Deny;
+    }
     let rows = access::rows_for(hub, &who);
     let handle = hub.network.handle_of(&owner.id);
     access::on_bot_in(&rows, &who, owner, handle.as_deref()).min(by.level)
@@ -90,7 +96,7 @@ pub fn domain_on_owner(hub: &Hub, owner: &BotConfig, by: Option<&StartedBy>) -> 
 /// Whether `by`'s outside app has the `allThreads` scope on this host.
 pub fn has_all_threads(hub: &Hub, by: &StartedBy) -> bool {
     let Some(Sender::App(id)) = by.sender() else { return false };
-    crate::chat::team::control::clients::has_scope(&hub.store, &id, Scope::AllThreads)
+    clients::has_scope(&hub.store, &id, Scope::AllThreads)
 }
 
 /// What trust domain `by` belongs to, for `cross_domain_message` analytics.

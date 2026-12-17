@@ -13,11 +13,19 @@ use crate::market::front_matter;
 use super::Named;
 
 pub(super) fn list(backend: &str, home: &Path) -> Vec<Named> {
-    let mut out = Vec::new();
-    for root in homes(home, roots(backend)) {
-        walk(&root, 0, &mut out);
-    }
+    let mut out = read(home, roots(backend));
     super::dedupe(&mut out);
+    out
+}
+
+/// The skills in `folders`, each read up to `MAX_ITEMS` of its own, so a full one never hides another's.
+fn read(home: &Path, folders: &[&str]) -> Vec<Named> {
+    let mut out = Vec::new();
+    for root in homes(home, folders) {
+        let mut found = Vec::new();
+        walk(&root, 0, &mut found);
+        out.append(&mut found);
+    }
     out
 }
 
@@ -28,11 +36,7 @@ pub(super) fn unread(backend: &str, home: &Path) -> usize {
     if roots(backend).contains(&own.as_str()) {
         return 0;
     }
-    let mut out = Vec::new();
-    for root in homes(home, &[&own]) {
-        walk(&root, 0, &mut out);
-    }
-    out.len()
+    read(home, &[&own]).len()
 }
 
 /// Of two skills with the same name, the one in the later folder is listed (`dedupe`).
@@ -180,6 +184,23 @@ mod tests {
         skills.sort();
         let expected = [("both", "in .dsh/skills"), ("mine", "in .dsh/skills"), ("shared", "in .agents/skills")];
         assert_eq!(skills, expected.map(|(name, from)| (name.to_owned(), from.to_owned())));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_full_shared_folder_does_not_hide_the_agents_own_skills() {
+        let root = scratch();
+        let home = root.join("home");
+        let shared = (0..MAX_ITEMS).map(|n| format!(".agents/skills/shared-{n}"));
+        for folder in shared.chain([".dsh/skills/mine".to_owned(), ".codex/skills/mine".to_owned()]) {
+            std::fs::create_dir_all(home.join(&folder)).expect("folder");
+            std::fs::write(home.join(&folder).join("SKILL.md"), "# Skill").expect("skill");
+        }
+        for backend in ["dsh", "codex"] {
+            let skills = list(backend, &home);
+            assert!(skills.iter().any(|s| s.name == "mine"), "{backend}");
+            assert_eq!(skills.len(), MAX_ITEMS + 1, "{backend}");
+        }
         let _ = std::fs::remove_dir_all(root);
     }
 

@@ -68,7 +68,7 @@ fn git_copy(top: &Path, dest: &Path) -> Result<()> {
         objects / 1024 / 1024,
         MOST_BYTES / 1024 / 1024
     );
-    let index = temporary_index(top)?;
+    let index = temporary_index()?;
     let state = stash_commit(top, &index);
     clean_temporary_index(&index);
     let state = state?;
@@ -94,8 +94,8 @@ fn object_bytes(count_objects: &str) -> u64 {
 }
 
 /// A commit of `top`'s tracked files as they are now (empty when nothing changed), made on a copy of its index kept at
-/// `index`: `git stash create` writes the index, so on theirs it fails while any other git command holds
-/// `index.lock` (a bot's folder being saved after a turn).
+/// `index` and thrown away with it: `git stash create` writes the index, so on theirs it fails while any other git
+/// command holds `index.lock` (a bot's folder being saved after a turn).
 pub fn stash_commit(top: &Path, index: &Path) -> Result<String> {
     let theirs = top.join(git(top, &["rev-parse", "--git-path", "index"])?);
     let state = copy_index(&theirs, index).and_then(|()| {
@@ -105,13 +105,24 @@ pub fn stash_commit(top: &Path, index: &Path) -> Result<String> {
         stash.args(["-c", "user.name=Codync", "-c", "user.email=codync@localhost", "stash", "create"]);
         output(stash)
     });
-    // Not found: no index was copied, and git wrote none.
-    if let Err(error) = std::fs::remove_file(index)
-        && error.kind() != std::io::ErrorKind::NotFound
-    {
-        tracing::warn!(error = format!("{error:#}"), "couldn't remove the copy of a git index");
-    }
+    // Every caller hands its copy over: thrown away here, on success and on failure alike, lock included. Not
+    // found: no index was copied, and git wrote none.
+    remove_index_copy(index);
     state
+}
+
+/// Throws the copy of an index at `index` and its lock away. The lock is `.lock` appended to the index's name (the
+/// overlap check's `codync-overlap.index.lock`), not its extension replaced.
+fn remove_index_copy(index: &Path) {
+    let mut lock = index.as_os_str().to_owned();
+    lock.push(".lock");
+    for copy in [index.to_path_buf(), PathBuf::from(lock)] {
+        if let Err(error) = std::fs::remove_file(&copy)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(error = format!("{error:#}"), "couldn't remove the copy of a git index");
+        }
+    }
 }
 
 /// Copies the git index `theirs` to `index`. A repository without one (a clone with nothing checked out) gets none:
@@ -128,9 +139,10 @@ fn copy_index(theirs: &Path, index: &Path) -> Result<()> {
     copy.set_modified(written).context("dating the copy of the git index")
 }
 
-fn temporary_index(top: &Path) -> Result<PathBuf> {
-    let index = git(top, &["rev-parse", "--git-path", "index"])?;
-    let source = top.join(index);
+/// Where a copied index sits: alone in a folder only its owner can read. Nothing is made at the path:
+/// [`copy_index`] copies their index there, and a repository without one leaves it missing, which git reads as
+/// the empty index their own would be.
+fn temporary_index() -> Result<PathBuf> {
     let folder = std::env::temp_dir().join(format!("codync-plan-index-{}", uuid::Uuid::new_v4().simple()));
     #[cfg(unix)]
     let folder_builder = {
@@ -150,22 +162,16 @@ fn temporary_index(top: &Path) -> Result<PathBuf> {
             return Err(error).context("protecting the temporary index folder");
         }
     }
-    let copy = folder.join("index");
-    match std::fs::copy(&source, &copy) {
-        Ok(_) => Ok(copy),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(copy),
-        Err(error) => {
-            clean_temporary_index(&copy);
-            Err(error).with_context(|| format!("copying {}", source.display()))
-        }
-    }
+    Ok(folder.join("index"))
 }
 
+/// Throws the folder a temporary index sat in away; the index and its lock are [`stash_commit`]'s to throw away.
 fn clean_temporary_index(index: &Path) {
-    let _ = std::fs::remove_file(index);
-    let _ = std::fs::remove_file(index.with_extension("lock"));
-    if let Some(folder) = index.parent() {
-        let _ = std::fs::remove_dir_all(folder);
+    if let Some(folder) = index.parent()
+        && let Err(error) = std::fs::remove_dir_all(folder)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!(error = format!("{error:#}"), "couldn't remove the folder of a copied git index");
     }
 }
 
@@ -320,21 +326,51 @@ mod tests {
     fn the_temporary_index_copy_sits_in_an_owner_only_folder() {
         use std::os::unix::fs::PermissionsExt;
 
+        let index = temporary_index().expect("temporary index");
+        let folder = index.parent().expect("temporary index folder").to_path_buf();
+        assert!(!index.exists(), "no file is made before an index is copied to it");
+        assert_eq!(std::fs::metadata(&folder).expect("folder metadata").permissions().mode() & 0o777, 0o700);
+        clean_temporary_index(&index);
+        assert!(!folder.exists());
+    }
+
+    #[test]
+    fn stash_commit_throws_its_index_copy_and_lock_away() {
         if !crate::git::installed() {
             return;
         }
-        let repo = tempfile_dir("protected-index");
+        let repo = tempfile_dir("stash-index-copy");
         let run = |args: &[&str]| git(&repo, args).expect("git");
         run(&["init", "-q"]);
         std::fs::write(repo.join("f.txt"), "one").expect("written");
         run(&["add", "f.txt"]);
-        let index = temporary_index(&repo).expect("temporary index");
-        let folder = index.parent().expect("temporary index folder").to_path_buf();
-        assert!(index.exists());
-        assert_eq!(std::fs::metadata(&folder).expect("folder metadata").permissions().mode() & 0o777, 0o700);
-        clean_temporary_index(&index);
-        assert!(!folder.exists());
+        run(&["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "f"]);
+        std::fs::write(repo.join("f.txt"), "two").expect("written");
+        let their_index = std::fs::read(repo.join(".git/index")).expect("their index");
+        // The overlap check's own index, beside theirs in the git folder: no temporary folder to clean for it.
+        let index = repo.join(".git/codync-overlap.index");
+        let rev = stash_commit(&repo, &index).expect("stashed");
+        assert!(!rev.is_empty(), "the uncommitted change is in the stash commit");
+        assert!(!index.exists(), "the copied index is thrown away by stash_commit itself");
+        assert!(!repo.join(".git/codync-overlap.index.lock").exists(), "its lock is thrown away with it");
+        assert_eq!(std::fs::read(repo.join(".git/index")).expect("their index"), their_index, "theirs is untouched");
         let _ = std::fs::remove_dir_all(repo);
+    }
+
+    #[test]
+    fn an_index_copy_and_its_lock_are_removed_by_suffix() {
+        let folder = tempfile_dir("index-copy-lock");
+        let index = folder.join("codync-overlap.index");
+        let lock = folder.join("codync-overlap.index.lock");
+        let extension_only = folder.join("codync-overlap.lock");
+        std::fs::write(&index, "copy").expect("written");
+        std::fs::write(&lock, "").expect("written");
+        std::fs::write(&extension_only, "").expect("written");
+        remove_index_copy(&index);
+        assert!(!index.exists());
+        assert!(!lock.exists(), "the lock is the index's name with .lock appended, its extension kept");
+        assert!(extension_only.exists(), "replacing the extension would remove this instead");
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[test]

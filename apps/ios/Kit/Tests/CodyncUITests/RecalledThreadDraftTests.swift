@@ -836,6 +836,137 @@ func aMissingDraftFileDoesNotBringBackTheOldEditAfterDelivery(newerText: Bool) a
     #expect(await editWrites(fake).isEmpty)
 }
 
+private enum IncompleteEditProof: CaseIterable, Sendable {
+    case failed, liveFailure, occupiedComposer, absent, pending, staleFailure, activeFallback, anotherHost, anotherNonce
+    case priorFailed, priorDelivered, staleStream
+
+    var allowsRepair: Bool { [.failed, .liveFailure, .occupiedComposer, .priorFailed].contains(self) }
+}
+
+@MainActor @Test(arguments: IncompleteEditProof.allCases)
+private func aRestoredEditWithMissingFilesNeedsCurrentFailureProofBeforeRepair(_ proof: IncompleteEditProof) async throws {
+    let fixture = EditFixture()
+    defer { fixture.erase() }
+    let first = FakeRemote(.ready(.direct))
+    let store = try await fixture.open(first)
+    defer { if !store.retired { store.retire() } }
+    try await fixture.recall(in: store, on: first)
+    let emptyFile = OutgoingFile(name: "empty.txt", data: Data())
+    store.addComposerFiles([emptyFile], for: thread.draftKey)
+    await first.holdNextThreadSend()
+    #expect(!store.sendComposerDraft(to: thread.botId, draft: thread.draftKey, thread: thread))
+    try #require(await until { await first.hasHeldThreadSend })
+    let nonce = try #require(await first.bodies["sendToExpectedThread"]?["clientNonce"])
+    let outboxKey = try #require(store.recalledThreadSends[nonce]?.outboxKey)
+    await first.answerThreadSend(.failure(.unreachable))
+    try #require(await until { !store.submittingThreadDrafts.contains(thread) })
+    let nextFile = OutgoingFile(name: "next.txt", data: Data([9]))
+    let folder = fixture.storage.draftFilesFolder(fixture.computer.id)
+    if proof == .occupiedComposer {
+        store.setComposerDraft("Next message", for: thread.draftKey)
+        store.addComposerFiles([nextFile], for: thread.draftKey)
+        try #require(await until { FileManager.default.fileExists(atPath: folder.appending(path: nextFile.id.uuidString).path()) })
+    }
+    store.retire()
+    try FileManager.default.removeItem(at: folder.appending(path: fixture.file.id.uuidString))
+    let priorNonce = UUID().uuidString
+    let priorId = "prior-entry"
+    if proof == .priorFailed || proof == .priorDelivered {
+        fixture.storage.threadEditRetries[fixture.computer.id]?[outboxKey]?.prior[priorNonce] = priorId
+    }
+
+    let fake = FakeRemote(.ready(.direct))
+    let reopened = try await fixture.open(fake, rev: 11, host: proof == .anotherHost ? "h2" : "h1")
+    defer { reopened.retire() }
+    #expect(reopened.threadDraftBusy(thread))
+    #expect(reopened.outgoingFiles[nonce] == nil)
+    #expect(reopened.movedThreadEdits(for: thread).isEmpty)
+    reopened.retry(try #require(reopened.localThreadSend(nonce, thread: thread.threadId)), in: thread)
+    if proof == .staleFailure {
+        let newer = editReceipt(nonce, status: "pending", rev: 12)
+        await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(newer)}"#)
+        try #require(await until { reopened.rev == 12 })
+    }
+    let row = editReceipt(proof == .anotherNonce ? "unrelated" : nonce, status: proof == .pending ? "pending" : "failed",
+                          planFeedback: proof == .activeFallback)
+    let page = proof == .absent ? #"{"entries":[]}"# : #"{"entries":[\#(row)]}"#
+    await fake.setThreadEntries(page)
+    switch proof {
+    case .liveFailure:
+        await fake.emit(#"{"type":"threadEntry","thread":"thread-1","entry":\#(row)}"#)
+        try #require(await until { !reopened.threadDraftBusy(thread) })
+    case .priorFailed, .priorDelivered:
+        await fake.holdHistory(1)
+        _ = try await reopened.fetchThreadEntries(thread.botId, thread: thread.threadId)
+        try #require(await until { await fake.historyRequests == [-1] })
+        #expect(await fake.bodies["history"]?["entryId"] == priorId)
+        #expect(reopened.threadDraftBusy(thread))
+        let prior = editReceipt(priorNonce, id: priorId, status: proof == .priorFailed ? "failed" : "queued")
+        await fake.answerHistory(0, with: #"{"entries":[\#(prior)]}"#)
+        try #require(await until { !reopened.threadDraftBusy(thread) })
+    case .staleStream:
+        await fake.holdNextThreadEntries()
+        let fetch = Task { try await reopened.fetchThreadEntries(thread.botId, thread: thread.threadId) }
+        try #require(await until { await fake.hasHeldThreadEntries })
+        await fake.endEvents()
+        let disconnected = await until { reopened.acceptedDraftStamp == nil }
+        await fake.answerThreadEntries(page)
+        _ = await fetch.result
+        try #require(disconnected)
+    default:
+        _ = try await reopened.fetchThreadEntries(thread.botId, thread: thread.threadId)
+    }
+    #expect(await editWrites(fake).isEmpty)
+    #expect(reopened.threadDraftBusy(thread) == (!proof.allowsRepair && proof != .priorDelivered))
+
+    if proof == .occupiedComposer {
+        #expect(reopened.composerDraft(for: thread.draftKey) == "Next message")
+        #expect(reopened.composerFiles(for: thread.draftKey).map(\.id) == [nextFile.id])
+        let kept = try #require(reopened.movedThreadEdits(for: thread).first)
+        #expect(kept.text == edited)
+        #expect(kept.files.map(\.name) == ["host.txt", "empty.txt"])
+        #expect(try await reopened.movedThreadEditFile(emptyFile.id, edit: kept.id, for: thread).isEmpty)
+        #expect(fixture.storage.composerDrafts[fixture.computer.id]?[outboxKey] == edited)
+        reopened.clearComposerDraft(thread.draftKey)
+        _ = try await reopened.fetchThreadEntries(thread.botId, thread: thread.threadId)
+    }
+    if proof.allowsRepair {
+        #expect(reopened.composerDraft(for: thread.draftKey) == edited)
+        #expect(reopened.composerFiles(for: thread.draftKey).map(\.name) == ["host.txt", "empty.txt"])
+        #expect(reopened.composerDraftRecalls[thread.draftKey]?.first?.entryId == recalledEntryId)
+        #expect(reopened.localThreadSend(nonce, thread: thread.threadId) == nil)
+        #expect(fixture.storage.threadEditRetries[fixture.computer.id]?[outboxKey] == nil)
+        #expect(FileManager.default.fileExists(atPath: folder.appending(path: emptyFile.id.uuidString).path()))
+        reopened.setComposerDraft("Repaired edit", for: thread.draftKey)
+        reopened.addComposerFiles([nextFile], for: thread.draftKey)
+        #expect(reopened.composerDraft(for: thread.draftKey) == "Repaired edit")
+        #expect(reopened.composerFiles(for: thread.draftKey).map(\.name) == ["host.txt", "empty.txt", "next.txt"])
+    } else if proof == .priorDelivered {
+        #expect(reopened.composerDraft(for: thread.draftKey).isEmpty)
+        #expect(reopened.localThreadSend(nonce, thread: thread.threadId) == nil)
+        #expect(reopened.visibleThreadEntries(in: thread.threadId, fetched: []).map(\.id) == [priorId])
+    } else {
+        #expect(reopened.composerDraft(for: thread.draftKey).isEmpty)
+        #expect(reopened.movedThreadEdits(for: thread).isEmpty)
+        #expect(reopened.localThreadSend(nonce, thread: thread.threadId)?.data.status == "failed")
+        #expect(fixture.storage.composerDrafts[fixture.computer.id]?[outboxKey] == edited)
+    }
+    #expect(await editWrites(fake).isEmpty)
+    if proof == .failed {
+        #expect(!reopened.sendComposerDraft(to: thread.botId, draft: thread.draftKey, thread: thread))
+        try #require(await until { !reopened.threadDraftBusy(thread) })
+        #expect(await editWrites(fake).isEmpty)
+        #expect(!reopened.sendComposerDraft(to: thread.botId, draft: thread.draftKey, thread: thread))
+        try #require(await until { !reopened.threadDraftBusy(thread) && reopened.composerDraft(for: thread.draftKey).isEmpty })
+        #expect(await fake.sent == ["Repaired edit"])
+        #expect(await fake.bodies["sendToExpectedThread"]?["clientNonce"] != nonce)
+        let body = try #require(await fake.rawBodies["sendToExpectedThread"])
+        let request = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let attachments = try #require(request["attachments"] as? [String])
+        #expect(attachments.count == 3 && attachments.first == uploadId)
+    }
+}
+
 @MainActor @Test
 func confirmedBotDeletionRemovesOnlyTheMatchingHostsSavedThreadEdits() async throws {
     let fixture = EditFixture()

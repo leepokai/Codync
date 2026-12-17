@@ -19,6 +19,8 @@ struct RecalledThreadSend {
     var checkedOn: ThreadDraftStamp?
     var sentOn: ThreadDraftStamp?
     var state: State = .writing
+    var missingFiles: Set<UUID> = []
+    var repairableOn: ThreadDraftStamp?
 }
 
 struct MovedThreadEdit: Identifiable {
@@ -41,7 +43,7 @@ private struct EditedRetryRotation {
 extension BotStore {
     static func isRecalledOutboxKey(_ key: String) -> Bool { key.hasPrefix(outboxPrefix) }
 
-    func restoreRecalledThreadOutbox(incomplete: Set<String>, savedDraftFiles: [String: [SavedDraftFile]]) {
+    func restoreRecalledThreadOutbox(incomplete: [String: Set<UUID>], savedDraftFiles: [String: [SavedDraftFile]]) {
         let saved = storage.threadEditRetries[computer.id] ?? [:]
         for (key, recalls) in composerDraftRecalls where Self.isRecalledOutboxKey(key) {
             let retry = saved[key] ?? SavedThreadEditRetry(nonce: String(key.dropFirst(outboxPrefix.count)))
@@ -53,8 +55,10 @@ extension BotStore {
             let text = composerDraft(for: key).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty || !files.isEmpty else { continue }
             let local = threadSendEntry(text, thread: thread, nonce: nonce, files: files)
-            if !incomplete.contains(key) { outgoingFiles[nonce] = files }
-            recalledThreadSends[nonce] = RecalledThreadSend(thread: thread, recalls: recalls, outboxKey: key, retry: retry, state: .restored)
+            let missing = incomplete[key] ?? []
+            if missing.isEmpty { outgoingFiles[nonce] = files }
+            recalledThreadSends[nonce] = RecalledThreadSend(thread: thread, recalls: recalls, outboxKey: key, retry: retry,
+                                                          state: .restored, missingFiles: missing)
             let draft = thread.draftKey
             if retry.shadowsComposer, composerDraftRecalls[draft] == recalls, composerDraft(for: draft) == composerDraft(for: key),
                savedDraftFiles[draft, default: []].map(\.id) == savedDraftFiles[key, default: []].map(\.id) {
@@ -115,7 +119,9 @@ extension BotStore {
     }
 
     func threadDraftBusy(_ thread: WorkThread) -> Bool {
-        submittingThreadDrafts.contains(thread) || recalledThreadSends.values.contains { $0.thread == thread }
+        submittingThreadDrafts.contains(thread) || recalledThreadSends.values.contains {
+            $0.thread == thread && !canRepairIncompleteEdit($0)
+        }
     }
 
     func visibleThreadEntries(in thread: String?, fetched: [Entry]) -> [Entry] {
@@ -140,10 +146,80 @@ extension BotStore {
                   let local = localThreadSend(nonce, thread: thread), local.data.status == "failed" else { continue }
             if recoverEditedReceipt(rows, local: local, attempt: attempt, on: stamp) {
                 captureAnalytics(.threadEditOutboxReceiptRecovered)
-            } else if let failed = confirmedEditFailure(rows, attempt: attempt) {
-                rememberEditFailure(failed, nonce: nonce)
+                continue
+            }
+            if let failed = confirmedEditFailure(rows, attempt: attempt) { rememberEditFailure(failed, nonce: nonce) }
+            let knownIds = Array(attempt.retry.prior.values) + [attempt.retry.failure?.entryId].compactMap { $0 }
+            if !attempt.missingFiles.isEmpty, knownIds.contains(where: { id in !rows.contains(where: { $0.id == id }) }) {
+                checkIncompleteEdit(nonce, on: stamp)
+            } else {
+                recoverIncompleteEdit(attempt, local: local, rows: rows, on: stamp)
             }
         }
+    }
+
+    private func canRepairIncompleteEdit(_ attempt: RecalledThreadSend) -> Bool {
+        guard let stamp = attempt.repairableOn, acceptedDraftStamp == stamp, !unreadable else { return false }
+        return holdsRecalledTarget(attempt.thread, recalls: attempt.recalls)
+    }
+
+    private func recoverIncompleteEdit(_ attempt: RecalledThreadSend, local: Entry, rows: [Entry], on stamp: ThreadDraftStamp) {
+        guard !attempt.missingFiles.isEmpty, !unreadable, threadRecallSends[attempt.retry.nonce] == nil,
+              confirmedEditFailure(rows, attempt: attempt) != nil else { return }
+        let thread = attempt.thread.threadId
+        let observed = rows + (threadEntries[thread] ?? [])
+        guard !observed.contains(where: { row in
+            guard let nonce = row.data.clientNonce, nonce == attempt.retry.nonce || attempt.retry.prior[nonce] != nil else { return false }
+            return acceptsEditedThreadReceipt(row, thread: thread, nonce: nonce) && currentEditedRow(row, against: rows)
+        }),
+        attempt.retry.prior.keys.allSatisfy({ nonce in
+            confirmedEditFailure(rows, attempt: attempt, priorNonce: nonce) != nil
+        }) else { return }
+
+        let key = attempt.thread.draftKey
+        let kept = composerDraft(for: attempt.outboxKey)
+        let available = availableEditFiles(attempt)
+        if composerDrafts[key] == nil, composerFiles(for: key).isEmpty, composerDraftRecalls[key] == nil,
+           !kept.isEmpty || !available.isEmpty {
+            setComposerDraft(kept, for: key)
+            copyComposerFiles(from: attempt.outboxKey, to: key, excluding: attempt.missingFiles)
+            for recall in attempt.recalls { rememberDraftRecall(recall, verifiedOn: nil) }
+            dropThreadEntry(local.id, thread: thread)
+        } else {
+            guard attempt.repairableOn != stamp else { return }
+            recalledThreadSends[attempt.retry.nonce]?.repairableOn = stamp
+        }
+        lastError = L10n.tr("Some draft files are missing. Attach them again before sending.")
+    }
+
+    private func checkIncompleteEdit(_ nonce: String, on stamp: ThreadDraftStamp) {
+        guard let client = live, let attempt = recalledThreadSends[nonce], case .restored = attempt.state,
+              !attempt.missingFiles.isEmpty else { return }
+        let thread = attempt.thread
+        let link = ThreadWriteLink(client: client, stream: stamp.stream, epoch: stamp.epoch, generation: historyLinkGeneration)
+        Task {
+            let requireCurrent: @MainActor () throws -> Void = {
+                guard !self.unreadable, self.holdsRecalledWriteScope(link, thread: thread, recalls: attempt.recalls),
+                      let current = self.recalledThreadSends[nonce], case .restored = current.state else { throw CancellationError() }
+            }
+            do {
+                try requireCurrent()
+                let rows = try await editedRetryRows(attempt, link: link, requireCurrent: requireCurrent)
+                guard let current = recalledThreadSends[nonce],
+                      let local = localThreadSend(nonce, thread: thread.threadId), local.data.status == "failed" else { return }
+                if recoverEditedReceipt(rows, local: local, attempt: current, on: stamp) {
+                    captureAnalytics(.threadEditOutboxReceiptRecovered)
+                } else {
+                    recoverIncompleteEdit(current, local: local, rows: rows, on: stamp)
+                }
+            } catch {
+                // A failed read leaves delivery unconfirmed and the outbox intact.
+            }
+        }
+    }
+
+    private func availableEditFiles(_ attempt: RecalledThreadSend) -> [OutgoingFile] {
+        composerFiles(for: attempt.outboxKey).filter { !attempt.missingFiles.contains($0.id) }
     }
 
     func noteRecalledDraftChange(_ key: String) {
@@ -179,12 +255,12 @@ extension BotStore {
         return recalledThreadSends.compactMap { nonce, attempt -> MovedThreadEdit? in
             let original = attempt.thread
             guard original.botId == replacement.botId, original.taskId == replacement.taskId,
-                  original.threadId != replacement.threadId,
+                  original.threadId != replacement.threadId || canRepairIncompleteEdit(attempt),
                   attempt.recalls.allSatisfy({ matchesRecallScope($0, thread: original) }),
                   let local = localThreadSend(nonce, thread: original.threadId), local.data.status == "failed" else { return nil }
             let key = attempt.outboxKey
             return MovedThreadEdit(original: original, entry: local, text: composerDrafts[key] ?? local.data.text ?? "",
-                                   files: composerFiles[key] ?? outgoingFiles[nonce] ?? [])
+                                   files: composerFiles[key] == nil ? outgoingFiles[nonce] ?? [] : availableEditFiles(attempt))
         }.sorted { ($0.entry.createdAt, $0.id) < ($1.entry.createdAt, $1.id) }
     }
 
@@ -197,11 +273,7 @@ extension BotStore {
         guard let stamp = acceptedDraftStamp,
               let edit = movedThreadEdits(for: replacement).first(where: { $0.id == editId }),
               let file = edit.files.first(where: { $0.id == id }) else { throw CancellationError() }
-        if !file.data.isEmpty || file.size == 0 { return file.data }
-        if !file.uploaded {
-            guard edit.entry.data.clientNonce.flatMap({ outgoingFiles[$0] }) != nil else { throw CocoaError(.fileNoSuchFile) }
-            return file.data
-        }
+        if !file.uploaded || !file.data.isEmpty || file.size == 0 { return file.data }
         let link = try await readyForThreadWrite()
         guard link.draftStamp == stamp else { throw CancellationError() }
         let data = try await link.client.readUpload(botId: edit.original.threadId, id: id.uuidString, threadWriteLink: link.generation)
@@ -396,14 +468,17 @@ extension BotStore {
         return confirmedEditFailure(rows, attempt: attempt)?.id
     }
 
-    private func confirmedEditFailure(_ rows: [Entry], attempt: RecalledThreadSend) -> Entry? {
+    private func confirmedEditFailure(_ rows: [Entry], attempt: RecalledThreadSend, priorNonce: String? = nil) -> Entry? {
         let thread = attempt.thread.threadId
-        let nonce = attempt.retry.nonce
+        let nonce = priorNonce ?? attempt.retry.nonce
+        let saved = priorNonce == nil ? attempt.retry.failure : nil
+        let priorId = priorNonce.flatMap { attempt.retry.prior[$0] }
         return rows.first { row in
             row.matchesEditedThreadSend(thread: thread, nonce: nonce) && row.rev > 0 && row.isTerminalEditFailure
                 && planFeedbackHasEnded(row, thread: attempt.thread)
                 && !threadEntryWasRemoved(row)
-                && (attempt.retry.failure.map { $0.entryId == row.id && $0.revision <= row.rev } ?? true)
+                && (priorId.map { $0 == row.id } ?? true)
+                && (saved.map { $0.entryId == row.id && $0.revision <= row.rev } ?? true)
                 && currentEditedRow(row, against: rows)
                 && !(rows + (threadEntries[thread] ?? [])).contains {
                     $0.matchesEditedThreadSend(thread: thread, nonce: nonce) && $0.seq > row.seq
@@ -444,10 +519,11 @@ extension BotStore {
     }
 
     func receiveEditRetryRow(_ row: Entry, nonce: String) {
-        if let attempt = recalledThreadSends[nonce], acceptedDraftStamp != nil,
+        if let attempt = recalledThreadSends[nonce], let stamp = acceptedDraftStamp,
            holdsRecalledTarget(attempt.thread, recalls: attempt.recalls),
            confirmedEditFailure([row], attempt: attempt) != nil {
             rememberEditFailure(row, nonce: nonce)
+            checkIncompleteEdit(nonce, on: stamp)
         }
         guard let stream = eventStream, row.confirmsEditedThreadSend(thread: row.botId, nonce: nonce),
               recalledThreadSends.values.contains(where: { attempt in

@@ -20,6 +20,7 @@ pub fn start(hub: &Arc<Hub>) -> JoinSet<()> {
         }
     });
     tokio::spawn(remark_agent_skills(hub.clone()));
+    tokio::spawn(crate::logging::rotate_loop(hub.clone()));
     tokio::spawn(crate::icons::cleanup_loop(hub.clone()));
     tokio::spawn(market::refresh_first_page());
     tokio::spawn(market::automatic_loop(hub.clone()));

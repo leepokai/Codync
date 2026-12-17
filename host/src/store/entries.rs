@@ -415,33 +415,38 @@ impl Store {
         Ok(st.query_map([bot_id], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Cards still waiting for the user to sign in to agent `backend`, oldest first.
-    // ponytail: scans notices without an index; sign-ins are rare, add one if it shows up in profiles.
+    /// Cards still waiting for the user to sign in to agent `backend`, oldest first; not one a rewind took back.
     pub fn pending_sign_ins(&self, backend: &str) -> Result<Vec<Entry>> {
-        let c = self.db.locked();
-        let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE kind = 'notice'
-               AND json_extract(data, '$.connectionRequest.kind') = 'agent'
+        self.waiting_where(
+            "json_extract(data, '$.connectionRequest.kind') = 'agent'
                AND json_extract(data, '$.connectionRequest.status') = 'pending'
-               AND json_extract(data, '$.connectionRequest.backend') = ?1
-             ORDER BY rev"
-        ))?;
-        Ok(st.query_map([backend], row_entry)?.collect::<rusqlite::Result<_>>()?)
+               AND json_extract(data, '$.connectionRequest.backend') = ?1",
+            [backend],
+        )
     }
 
     /// Bot `bot`'s pending agent sign-in cards, whatever agent each waits on, in any chat (a room's included), but
-    /// not its background threads' (marked as the thread's task) nor one a rewind took.
+    /// not its background threads' (marked as the thread's task) nor one a rewind took. Read as each turn ends.
     pub fn pending_sign_ins_of(&self, bot: &str) -> Result<Vec<Entry>> {
-        let c = self.db.locked();
-        let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE kind = 'notice'
-               AND json_extract(data, '$.connectionRequest.kind') = 'agent'
+        self.waiting_where(
+            "json_extract(data, '$.connectionRequest.kind') = 'agent'
                AND json_extract(data, '$.connectionRequest.status') = 'pending'
                AND json_extract(data, '$.connectionRequest.botId') = ?1
-               AND json_extract(data, '$.thread.id') IS NULL AND {NOT_REMOVED}
-             ORDER BY rev"
+               AND json_extract(data, '$.thread.id') IS NULL",
+            [bot],
+        )
+    }
+
+    /// The cards waiting on the user ([`WAITING_CARD`]) that also meet `condition`, oldest first. Read through the
+    /// index, which SQLite must use or fail: a pass over every entry under the store's lock takes minutes once the
+    /// disk is busy, and everything else waits (#1117).
+    fn waiting_where(&self, condition: &str, params: impl rusqlite::Params) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT {ENTRY_COLS} FROM entries INDEXED BY entries_waiting
+             WHERE {WAITING_CARD} AND {condition} ORDER BY seq"
         ))?;
-        Ok(st.query_map([bot], row_entry)?.collect::<rusqlite::Result<_>>()?)
+        Ok(st.query_map(params, row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The cards in `chat` that wait on the user, oldest first.
@@ -453,29 +458,21 @@ impl Store {
 
     /// Password, login and connector requests still waiting since before `cutoff`. An agent's sign-in card isn't one:
     /// it waits until the agent is signed in (`market::agent_sign_in`). Nor is one a rewind took back.
-    // ponytail: a full scan, run every ten minutes; add a partial index if it shows in profiles.
     pub fn requests_waiting_since_before(&self, cutoff: i64) -> Result<Vec<Entry>> {
-        let c = self.db.locked();
-        let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE kind = 'notice' AND created_at < ?1
-               AND json_extract(data, '$.connectionRequest.status') = 'pending'
-               AND json_extract(data, '$.connectionRequest.kind') IS NOT 'agent' AND {NOT_REMOVED}"
-        ))?;
-        Ok(st.query_map([cutoff], row_entry)?.collect::<rusqlite::Result<_>>()?)
+        self.waiting_where(
+            "created_at < ?1 AND json_extract(data, '$.connectionRequest.status') = 'pending'
+               AND json_extract(data, '$.connectionRequest.kind') IS NOT 'agent'",
+            [cutoff],
+        )
     }
 
     /// The approval and choice cards thread `thread` put in `bot_id`'s chat that still wait on the user, oldest
     /// first.
-    // ponytail: scans the chat's entries without an index; the watchdog asks every few minutes, only while the thread
-    // works. Add one if it shows up in profiles.
     pub fn open_cards(&self, bot_id: &str, thread: &str) -> Result<Vec<Entry>> {
-        let c = self.db.locked();
-        let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND ({OPEN_CARD})
-               AND json_extract(data, '$.thread.id') = ?2
-             ORDER BY seq"
-        ))?;
-        Ok(st.query_map([bot_id, thread], row_entry)?.collect::<rusqlite::Result<_>>()?)
+        self.waiting_where(
+            &format!("bot_id = ?1 AND ({OPEN_CARD}) AND json_extract(data, '$.thread.id') = ?2"),
+            [bot_id, thread],
+        )
     }
 
     /// Chat-visible messages (the user's, final replies) in `bot_id`'s chat that

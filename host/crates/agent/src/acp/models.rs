@@ -5,11 +5,21 @@
 use super::{Acp, text};
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
+use std::time::Duration;
+use tokio::time::Instant;
+
+/// How long reading each model's own settings may take, within the minute a list has: Claude Code's whole list takes
+/// about 14 s, and an agent can list over a thousand models (Devin), each switch a network call of its own.
+const SETTINGS_BUDGET: Duration = Duration::from_secs(30);
+
+/// The `optionsError` of a model not reached within [`SETTINGS_BUDGET`].
+const UNREAD: &str = "Couldn't load model settings: the agent took too long.";
 
 /// The catalog of `backend`'s models in `session` (a `session/new` answer), for an app's model settings:
 /// `{models: [{id, name, description, options}], currentModelId, defaultModelOptions, fastMode, modes}`. Settings
 /// that depend on the model are read by switching a session meant for this alone to each model in turn: never a
-/// session that does work.
+/// session that does work. Models not reached within [`SETTINGS_BUDGET`] are listed without settings, each with
+/// `optionsUnread`, counted in `settingsUnread`.
 pub async fn catalog(acp: &Acp, session: &Value, backend: &str) -> Result<Value> {
     let options = if backend == "cursor" {
         acp.request("cursor/list_available_models", json!({})).await.unwrap_or_default()
@@ -19,40 +29,52 @@ pub async fn catalog(acp: &Acp, session: &Value, backend: &str) -> Result<Value>
     let mut catalog = model_catalog(session, &options);
     catalog["modes"] = crate::modes::Modes::from_session(session, backend).map_or(json!([]), |m| m.catalog());
     if backend != "cursor" {
-        discover_options(acp, session, &mut catalog).await?;
+        discover_options(acp, session, &mut catalog, SETTINGS_BUDGET).await;
     }
     Ok(catalog)
 }
 
-/// Probe model-dependent settings in the disposable discovery session, never in a bot's session.
-async fn discover_options(acp: &Acp, session: &Value, catalog: &mut Value) -> Result<()> {
-    let Some(sid) = session["sessionId"].as_str() else { return Ok(()) };
-    let Some(config) = model_config(session).and_then(|c| c["id"].as_str()) else { return Ok(()) };
+/// Probe model-dependent settings in the disposable discovery session, never in a bot's session, for `budget` at most.
+/// A model not reached keeps no settings rather than the current model's: the agent refuses to start on a level the
+/// model doesn't take.
+async fn discover_options(acp: &Acp, session: &Value, catalog: &mut Value, budget: Duration) {
+    let Some(sid) = session["sessionId"].as_str() else { return };
+    let Some(config) = model_config(session).and_then(|c| c["id"].as_str()) else { return };
     let current = catalog["currentModelId"].clone();
-    let Some(models) = catalog["models"].as_array_mut() else { return Ok(()) };
-    for model in models {
-        let response = if model["id"] == current {
-            session.clone()
+    let Some(models) = catalog["models"].as_array_mut() else { return };
+    let deadline = Instant::now() + budget;
+    let mut unread = Vec::new();
+    for (index, model) in models.iter_mut().enumerate() {
+        if model["id"] == current {
+            continue; // Already listed with the session's own settings.
+        }
+        model["options"] = json!([]);
+        // Nothing more is sent once the time is up: a timeout alone still sends each switch before it gives up.
+        let answer = if Instant::now() < deadline {
+            let params = json!({"sessionId": sid, "configId": config, "value": model["id"]});
+            tokio::time::timeout_at(deadline, acp.request("session/set_config_option", params)).await.ok()
         } else {
-            match acp
-                .request(
-                    "session/set_config_option",
-                    json!({"sessionId": sid,
-                "configId": config, "value": model["id"]}),
-                )
-                .await
-            {
-                Ok(response) => response,
-                Err(error) => {
-                    model["options"] = json!([]);
-                    model["optionsError"] = format!("Couldn't load model settings: {error}").into();
-                    continue;
-                }
-            }
+            None
         };
-        model["options"] = json!(reasoning_options(&response));
+        match answer {
+            Some(Ok(response)) => model["options"] = json!(reasoning_options(&response)),
+            Some(Err(error)) => model["optionsError"] = format!("Couldn't load model settings: {error}").into(),
+            None => {
+                model["optionsUnread"] = true.into();
+                unread.push(index);
+            }
+        }
     }
-    Ok(())
+    if unread.is_empty() {
+        return;
+    }
+    // An agent whose models have no settings (its list names a variant for each level) has nothing to say.
+    if models.iter().any(|m| m["options"].as_array().is_some_and(|o| !o.is_empty())) {
+        for &index in &unread {
+            models[index]["optionsError"] = UNREAD.into();
+        }
+    }
+    catalog["settingsUnread"] = unread.len().into();
 }
 
 /// Only reasoning belongs here: permission/mode and Fast mode have their own controls.
@@ -169,6 +191,9 @@ pub fn check_options<'a>(
     };
     let listed = entry["options"].as_array().map_or(&[][..], Vec::as_slice);
     for (id, value) in options {
+        if let Some(error) = entry["optionsError"].as_str() {
+            bail!("{id} of model {model} can't be checked: {error}");
+        }
         let Some(option) = listed.iter().find(|o| o["id"] == id) else {
             let ids: Vec<&str> = listed.iter().filter_map(|o| o["id"].as_str()).collect();
             bail!(
@@ -232,11 +257,54 @@ mod tests {
         assert_eq!(catalog["defaultModelOptions"], true);
     }
 
+    /// A session on `first` whose list goes on past the fixture's own models.
+    fn long_list(effort: bool) -> Value {
+        let models = ["first", "second", "hangs", "third"].map(|id| json!({"value": id}));
+        let mut config = vec![json!({"id": "model", "category": "model", "type": "select", "currentValue": "first",
+            "options": models})];
+        if effort {
+            config.push(json!({"id": "effort", "category": "thought_level", "type": "select",
+                "currentValue": "medium", "options": [{"value": "medium"}, {"value": "high"}]}));
+        }
+        json!({"sessionId": "s1", "configOptions": config})
+    }
+
+    async fn read_within(session: &Value, budget: Duration) -> Value {
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/model_options_agent.py");
+        let (acp, _inbox) = Acp::spawn(&crate::shell::python(&fixture), env!("CARGO_MANIFEST_DIR"), &[]).unwrap();
+        let mut catalog = model_catalog(session, &Value::Null);
+        discover_options(&acp, session, &mut catalog, budget).await;
+        acp.kill().await;
+        catalog
+    }
+
+    #[tokio::test]
+    async fn a_list_too_long_to_read_keeps_every_model_and_never_lends_one_anothers_settings() {
+        let catalog = read_within(&long_list(true), Duration::from_secs(5)).await;
+        let models = catalog["models"].as_array().unwrap();
+        assert_eq!(models.len(), 4);
+        assert_eq!(models[0]["options"][0]["default"], "medium", "the session's own");
+        assert_eq!(models[1]["options"][0]["default"], "high", "read in time");
+        for unread in &models[2..] {
+            assert_eq!(unread["options"], json!([]));
+            assert!(unread["optionsError"].as_str().unwrap().contains("took too long"));
+        }
+        assert_eq!(catalog["settingsUnread"], 2);
+    }
+
+    #[tokio::test]
+    async fn an_agent_whose_models_have_no_settings_says_nothing_about_those_it_didnt_reach() {
+        let catalog = read_within(&long_list(false), Duration::ZERO).await;
+        assert_eq!(catalog["settingsUnread"], 3);
+        assert!(catalog["models"].as_array().unwrap().iter().all(|m| m["optionsError"].is_null()));
+        assert_eq!(catalog["models"][1]["optionsUnread"], true, "a list kept earlier may know its settings");
+    }
+
     #[test]
     fn options_are_checked_against_their_models_list() {
         let catalog = json!({"currentModelId": "opus", "models": [
             {"id": "opus", "options": [{"id": "effort", "values": [{"id": "low"}, {"id": "high"}]}]},
-            {"id": "haiku", "options": []}]});
+            {"id": "haiku", "options": []}, {"id": "late", "options": [], "optionsError": UNREAD}]});
         let check =
             |model, id: &str, value: &str| check_options(&catalog, model, [(id, value)]).map_err(|e| e.to_string());
         assert!(check(None, "effort", "high").is_ok(), "the default model's");
@@ -246,6 +314,7 @@ mod tests {
             check(Some("haiku"), "effort", "low").unwrap_err(),
             "model haiku has no setting effort; it has: none"
         );
+        assert!(check(Some("late"), "effort", "low").unwrap_err().contains("took too long"), "not read, not missing");
         assert!(check(Some("gpt"), "effort", "low").unwrap_err().contains("isn't in the agent's model list"));
         assert!(check_options(&catalog, Some("gpt"), []).is_err(), "an unknown model");
         // A saved Cursor model carries its settings; the list has the bare one.

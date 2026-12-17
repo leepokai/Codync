@@ -15,13 +15,15 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Bot 換到另一個 agent 或登入後，舊的登入卡片和「需要你」標記會消失。
 - 同一個 routine 連續的執行不論相隔多久都合併成一行並顯示次數。
 - 很多 Bot 同時處理很長的聊天時，電腦也會繼續回應。
+- 模型非常多的 agent（例如 Devin）也能載入模型清單，不再逾時。
 ### en-US
-- No more limit of 3 fallbacks; add the same login again with a model not yet in the list.
-- Messages from other threads or apps show as quotes naming the sender; a thread that asks the chat leaves a "Message from" line there.
+- No limit of 3 fallbacks; reuse a login with another model.
+- Messages from other threads or apps name the sender; a thread that asks the chat leaves a "Message from" line.
 - Any thread but a plan thread can ask your other bots on this computer.
-- Moving a bot to another agent clears its old sign-in card and "Needs you" badge.
+- A bot moved to another agent drops its old sign-in card.
 - A routine's runs in a row share one counted line.
 - Stays responsive with many bots on long chats.
+- Very long model lists load instead of timing out.
 
 ## 2.64.0
 ### zh-Hant

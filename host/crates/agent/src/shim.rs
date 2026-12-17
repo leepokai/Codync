@@ -43,6 +43,18 @@ pub struct Shim {
     pub program: PathBuf,
     pub args: Vec<String>,
     pub dir: PathBuf,
+    /// The systemd slice the shims' scopes go in on Linux (`--slice`), a name [`valid_slice`] takes; `None`: the
+    /// user manager's default.
+    pub slice: Option<String>,
+}
+
+/// Whether `name` is a slice systemd takes, kept to plain names: letters, digits and `:_.-` before `.slice`, its `-`s
+/// each between two parts of the name, 255 bytes at most.
+pub fn valid_slice(name: &str) -> bool {
+    let Some(stem) = name.strip_suffix(".slice") else { return false };
+    name.len() <= 255
+        && stem.split('-').all(|part| !part.is_empty())
+        && stem.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '.' | '-'))
 }
 
 /// What the shim starts, sent on its stdin so the environment (keys) stays off its command line.
@@ -178,7 +190,7 @@ enum Launched {
 #[cfg(unix)]
 async fn launch(shim: &Shim, spec: &Spec, socket: &Path) -> Result<Launched> {
     create_private_dir(&shim.dir)?;
-    let mut command = scoped(&shim.program);
+    let mut command = scoped(&shim.program, shim.slice.as_deref());
     command.args(&shim.args).arg(socket).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     // A session of its own: the app's service manager stopping the app's process group leaves it running.
     crate::process::own_tree(&mut command);
@@ -208,16 +220,26 @@ async fn launch(shim: &Shim, spec: &Spec, socket: &Path) -> Result<Launched> {
 /// The shim's command: on a Linux host run by systemd, in a scope of its own, as stopping the host's service ends
 /// everything in its cgroup, a process in a session of its own too.
 #[cfg(unix)]
-fn scoped(program: &Path) -> tokio::process::Command {
+#[cfg_attr(not(target_os = "linux"), expect(unused_variables, reason = "only Linux runs shims in a scope"))]
+fn scoped(program: &Path, slice: Option<&str>) -> tokio::process::Command {
     #[cfg(target_os = "linux")]
     if std::env::var_os("INVOCATION_ID").is_some()
         && let Some(run) = crate::backends::which("systemd-run")
     {
         let mut command = tokio::process::Command::new(run);
-        command.args(["--user", "--scope", "--quiet", "--collect", "--"]).arg(program);
+        command.args(scope_args(slice)).arg(program);
         return command;
     }
     tokio::process::Command::new(program)
+}
+
+/// `systemd-run`'s arguments for a shim's scope, in `slice` when given.
+#[cfg(target_os = "linux")]
+fn scope_args(slice: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = ["--user", "--scope", "--quiet", "--collect"].map(String::from).into();
+    args.extend(slice.map(|slice| format!("--slice={slice}")));
+    args.push("--".into());
+    args
 }
 
 /// `dir`, made if needed, readable by this user only: a socket in it drives an agent.

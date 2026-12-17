@@ -92,7 +92,8 @@ cargo add codync-agent --features usage
 - **`shim`** (macOS and Linux) keeps an agent running while the app that drives it restarts: a small process of its own
   (your app's binary running `shim::serve`) holds the agent's stdio on a Unix socket; start it with
   `Acp::spawn_shimmed`, leave it with `Acp::detach` and reach it again from the next process with `Acp::attach`. A
-  connection that ends without `Detach` stops the agent, so a crashed app never leaves one behind.
+  connection that ends without `Detach` stops the agent, so a crashed app never leaves one behind. Under systemd on
+  Linux each shim runs in a scope of its own, in `Shim::slice` when set (a name `shim::valid_slice` takes).
 - **`modes`** reads an agent's permission modes (its Auto among them) and picks the one to switch to, the one that
   stands in on another agent, and the freest one a ceiling allows; Codync's own `ASK` (`"ask"`) and `APPROVE`
   (`"approveAll"`) keep any agent in the mode its session opened in and say whether what it asks waits for the user or

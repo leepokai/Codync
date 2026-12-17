@@ -237,7 +237,17 @@ async fn a_turn_goes_on_under_the_row_as_it_is_after_a_host_restart() {
         let before = modes(&host, &mika, "HOLD:cut");
         assert_eq!(before.last().unwrap(), BYPASS);
         set(&host, "ask").await;
-        host.restart(|_| {}).await;
+        // Two hours in: a turn its agent still worked on goes on however old it is.
+        host.restart(|home| {
+            if shims == "on" {
+                let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+                let hours_ago = chrono::Utc::now().timestamp_millis() - 2 * 60 * 60 * 1000;
+                let aged =
+                    "UPDATE kv SET v = ?1 || substr(v, instr(v, ' ')) WHERE k LIKE 'turn.inflight.%' AND v LIKE '% %'";
+                assert_eq!(db.execute(aged, [hours_ago.to_string()]).unwrap(), 1);
+            }
+        })
+        .await;
         let after = finish_cut_turn(&host, &mika, before.len()).await;
         assert_eq!(after.first().map(String::as_str), Some("default"), "shims {shims}: {after:?}");
     }

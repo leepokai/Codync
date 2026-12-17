@@ -229,7 +229,15 @@ impl BotReply {
 fn send_reply(hub: &Hub, sender: &str, origin: Option<&str>, asker: Option<&Asker>, reply: BotReply) {
     if let Some(asker) = asker
         && let Some(me) = hub.me()
-        && thread_reply::answer(&me, asker, &reply.request_id, &reply.words(), reply.hops, reply.hold())
+        && thread_reply::answer(
+            &me,
+            asker,
+            &reply.request_id,
+            &reply.words(),
+            reply.hops,
+            reply.hold(),
+            reply.is_from_here(),
+        )
     {
         // In the thread now, which keeps it: a restart doesn't send it again.
         relayed(hub, &[reply], &[]);

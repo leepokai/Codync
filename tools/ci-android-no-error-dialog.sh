@@ -7,12 +7,13 @@
 # on still opens, so this also waits until no app is stuck, closing what is up, before any test starts.
 set -euo pipefail
 adb shell settings put global hide_error_dialogs 1
-stuck() { adb shell dumpsys activity processes | grep -qE 'mNotResponding=true|mCrashing=true'; }
+stuck_apps() { adb shell dumpsys activity processes | grep -E 'mNotResponding=true|mCrashing=true'; }
+stuck() { stuck_apps > /dev/null; }
 deadline=$((SECONDS + 120))
 while stuck; do
   if [ "$SECONDS" -ge "$deadline" ]; then
     echo "An app still isn't responding after 2 minutes:" >&2
-    adb shell dumpsys activity processes | grep -E 'mNotResponding=true|mCrashing=true' >&2
+    stuck_apps >&2
     exit 1
   fi
   echo "Closing an error dialog: an app isn't responding."

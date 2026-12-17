@@ -43,20 +43,20 @@ async fn discover_options(acp: &Acp, session: &Value, catalog: &mut Value, budge
     let mut unread = Vec::new();
     for (index, model) in models.iter_mut().enumerate() {
         if model["id"] == current {
-            continue; // Listed with the session's own settings, which are its.
+            continue; // Already listed with the session's own settings.
         }
-        let switch = acp
-            .request("session/set_config_option", json!({"sessionId": sid, "configId": config, "value": model["id"]}));
-        match tokio::time::timeout_at(deadline, switch).await {
-            Ok(Ok(response)) => model["options"] = json!(reasoning_options(&response)),
-            Ok(Err(error)) => {
-                model["options"] = json!([]);
-                model["optionsError"] = format!("Couldn't load model settings: {error}").into();
-            }
-            Err(_) => {
-                model["options"] = json!([]);
-                unread.push(index);
-            }
+        model["options"] = json!([]);
+        // Nothing more is sent once the time is up: a timeout alone still sends each switch before it gives up.
+        let answer = if Instant::now() < deadline {
+            let params = json!({"sessionId": sid, "configId": config, "value": model["id"]});
+            tokio::time::timeout_at(deadline, acp.request("session/set_config_option", params)).await.ok()
+        } else {
+            None
+        };
+        match answer {
+            Some(Ok(response)) => model["options"] = json!(reasoning_options(&response)),
+            Some(Err(error)) => model["optionsError"] = format!("Couldn't load model settings: {error}").into(),
+            None => unread.push(index),
         }
     }
     if unread.is_empty() {

@@ -4,7 +4,7 @@
 // star is celebrated in #milestones.
 
 import { coAuthorIds } from "./coauthors.ts";
-import { github, githubAll, githubLogin, grant, notify, profile, roles, type Role } from "./guild.ts";
+import { type Commit, github, githubAll, githubLogin, grant, notify, owner, profile, roles, type Role } from "./guild.ts";
 import { json } from "./http.ts";
 import { verify } from "./hmac.ts";
 import type { Env } from "./index.ts";
@@ -44,7 +44,7 @@ export async function webhook(req: Request, env: Env): Promise<Response> {
     await syncIssue(env, payload.action, payload.issue).catch((e) => console.error("issue sync failed", { issue: number, error: String(e) }));
   }
   const { pull_request: pr } = payload;
-  if (event === "pull_request" && payload.action === "closed" && pr?.merged && pr.base.ref === "dev" && pr.user.login === env.REPO.split("/")[0]) {
+  if (event === "pull_request" && payload.action === "closed" && pr?.merged && pr.base.ref === "dev" && pr.user.login === owner(env)) {
     await creditCoAuthors(env, pr);
   }
   const earned = earnedBy(event, payload, env);
@@ -57,9 +57,9 @@ export async function webhook(req: Request, env: Env): Promise<Response> {
 
 /** Remembers each co-author our merged pull request names (guild.ts reads it at link time) and gives a linked one Contributor. */
 async function creditCoAuthors(env: Env, pr: Item & { merge_commit_sha: string }): Promise<void> {
-  const commits = await githubAll<{ commit: { message: string } }>(env, `pulls/${pr.number}/commits`);
+  const commits = await githubAll<Commit>(env, `pulls/${pr.number}/commits`);
   // A squash merge writes the credit into its own commit only.
-  commits.push(await json<{ commit: { message: string } }>(`https://api.github.com/repos/${env.REPO}/commits/${pr.merge_commit_sha}`, github(env)));
+  commits.push(await json<Commit>(`https://api.github.com/repos/${env.REPO}/commits/${pr.merge_commit_sha}`, github(env)));
   const [contributor] = roles(env);
   for (const id of coAuthorIds(commits.map((c) => c.commit.message).join("\n"))) {
     if (id === String(pr.user.id)) continue;

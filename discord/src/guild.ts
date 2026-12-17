@@ -23,6 +23,14 @@ export const profile = (login: string) => `[${login}](https://github.com/${login
 export const bot = (env: Env) => ({ Authorization: `Bot ${env.DISCORD_BOT_TOKEN}` });
 export const github = (env: Env) => ({ headers: { Authorization: `Bearer ${env.GITHUB_TOKEN}`, "User-Agent": "codync-discord" } });
 
+/** The maintainer's login: the repo's owner. */
+export const owner = (env: Env) => env.REPO.split("/")[0];
+
+/** A commit as GitHub's REST and search APIs return it. */
+export interface Commit {
+  commit: { message: string };
+}
+
 /** Every item of a paged GitHub list under the repo (`path` is relative to /repos/<repo>/). */
 export async function githubAll<T>(env: Env, path: string): Promise<T[]> {
   const all: T[] = [];
@@ -64,8 +72,8 @@ export async function earnedRoles(env: Env, login: string, githubId: string): Pr
  */
 async function credited(env: Env, githubId: string): Promise<boolean> {
   if (await env.LINKS.get(`coauthor:${githubId}`)) return true;
-  const q = encodeURIComponent(`repo:${env.REPO} author:${env.REPO.split("/")[0]} "${githubId}"`);
-  const { items } = await json<{ items: { commit: { message: string } }[] }>(`https://api.github.com/search/commits?q=${q}&per_page=100`, github(env));
+  const q = encodeURIComponent(`repo:${env.REPO} author:${owner(env)} "${githubId}"`);
+  const { items } = await json<{ items: Commit[] }>(`https://api.github.com/search/commits?q=${q}&per_page=100`, github(env));
   return items.some((item) => coAuthorIds(item.commit.message).includes(githubId));
 }
 

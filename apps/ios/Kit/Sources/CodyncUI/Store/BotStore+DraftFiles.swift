@@ -13,8 +13,9 @@ extension BotStore {
         composerFiles[key] ?? []
     }
 
-    func copyComposerFiles(from source: String, to key: String) {
-        composerFiles[key] = composerFiles[source]
+    func copyComposerFiles(from source: String, to key: String, excluding missing: Set<UUID> = []) {
+        let files = composerFiles(for: source).filter { !missing.contains($0.id) }
+        composerFiles[key] = files.isEmpty ? nil : files
         persistComposerFiles()
     }
 
@@ -92,10 +93,10 @@ extension BotStore {
 
     /// The saved drafts' files, mapped from their copies (nothing is read until sent or shown). A copy that is gone
     /// (iOS emptied the caches, or it was never written) is left out and counted; copies no draft names are deleted.
-    func restoreComposerFiles(_ savedDraftFiles: [String: [SavedDraftFile]]) -> Set<String> {
+    func restoreComposerFiles(_ savedDraftFiles: [String: [SavedDraftFile]]) -> [String: Set<UUID>] {
         let folder = draftFilesFolder
         var lost = 0
-        var incomplete: Set<String> = []
+        var missing: [String: Set<UUID>] = [:]
         var restored: [String: [OutgoingFile]] = [:]
         for (key, saved) in savedDraftFiles {
             let files = saved.compactMap { file -> OutgoingFile? in
@@ -103,7 +104,7 @@ extension BotStore {
                 let stillUploaded = composerDraftRecalls[key] != nil && file.uploaded == true
                 if bytes == nil && !stillUploaded {
                     lost += 1
-                    incomplete.insert(key)
+                    missing[key, default: []].insert(file.id)
                 }
                 // A missing outbox file must still block a partial retry after a relaunch.
                 guard let data = bytes ?? (stillUploaded || Self.isRecalledOutboxKey(key) ? Data() : nil) else { return nil }
@@ -119,6 +120,6 @@ extension BotStore {
         let named = Set(restored.values.joined().map(\.id.uuidString))
         let stray = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path())) ?? []).filter { !named.contains($0) }
         for name in stray { try? FileManager.default.removeItem(at: folder.appending(path: name)) }
-        return incomplete
+        return missing
     }
 }

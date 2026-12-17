@@ -48,9 +48,13 @@ internal fun AppState.restoringThreadAttempts(): AppState = drafts.values.fold(t
 internal fun AppState.matchesThreadSendTarget(target: ThreadDraftTarget): Boolean =
     threadRetrySync() != null && threadDraftTarget(target.botId, target.taskId, target.threadId) == target
 
+private fun File.isFileOfSize(size: Long) = isFile && length() == size
+
 internal suspend fun ComposerDraft.readableThreadEditFiles(directory: File): List<OutgoingFile> = withContext(Dispatchers.IO) {
     files.filter { file ->
-        file.upload != null || File(file.path).let { it.isFile && it.canRead() && AttachmentFiles.inOutgoing(directory, it.path) }
+        file.upload != null || File(file.path).let { source ->
+            source.isFileOfSize(file.size) && source.canRead() && AttachmentFiles.inOutgoing(directory, source.path)
+        }
     }
 }
 
@@ -173,7 +177,7 @@ internal suspend fun AppStore.shareMovedThreadEditFile(
         val upload = file.upload
         if (upload == null) withContext(Dispatchers.IO) {
             val source = File(file.path).canonicalFile
-            check(AttachmentFiles.inOutgoing(local.directory, source.path) && source.isFile && source.length() == file.size)
+            check(AttachmentFiles.inOutgoing(local.directory, source.path) && source.isFileOfSize(file.size))
             check(source.copyTo(destination).length() == file.size)
         } else {
             val original = requireNotNull(draft.threadSendTarget ?: draft.parkedThreadRecall?.target)

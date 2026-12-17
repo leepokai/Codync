@@ -14,6 +14,8 @@ import com.codync.android.core.WireJson
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
 import java.util.UUID
+import kotlin.io.path.createTempDirectory
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -128,6 +130,27 @@ class RecalledThreadOutboxTest {
         }
         assertEquals(store, store.withoutThreadSend("other-task", draft.nonce))
         assertTrue(store.withoutThreadSend(task.id, draft.nonce).drafts.isEmpty())
+    }
+
+    @Test fun `repair drops a truncated local file and keeps intact attachments`() = runBlocking {
+        val directory = createTempDirectory().toFile()
+        try {
+            val outgoing = AttachmentFiles.outgoingFolder(directory).apply { mkdir() }
+            fun attachment(name: String, text: String): OutgoingFile {
+                val file = outgoing.resolve(name).apply { writeText(text) }
+                return OutgoingFile(file.path, name, file.length())
+            }
+            val truncated = attachment("short.txt", "hello")
+            outgoing.resolve(truncated.name).writeText("hi")
+            val healthy = attachment("healthy.txt", "hello")
+            val empty = attachment("empty.txt", "")
+            val remote = OutgoingFile("", "original.bin", 3, "original-upload")
+            val saved = attempt.copy(files = listOf(truncated, healthy, empty, remote))
+
+            assertEquals(listOf(healthy, empty, remote), saved.readableThreadEditFiles(directory))
+        } finally {
+            directory.deleteRecursively()
+        }
     }
 
     @Test fun `an incomplete edit stays held without an exact current failure for every nonce`() {

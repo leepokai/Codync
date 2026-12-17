@@ -149,6 +149,7 @@ impl Hub {
         if cfg.backend != before.backend {
             tracing::info!(bot = %id, from = %before.backend, to = %cfg.backend, "a bot's agent changed");
         }
+        crate::market::agent_sign_in::agent_changed(self, &before, &cfg);
         projects::changed(self, &before.projects, &cfg.projects);
         if reverted {
             let properties = serde_json::Map::from_iter([("agent".to_owned(), cfg.backend.clone().into())]);

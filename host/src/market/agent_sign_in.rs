@@ -41,6 +41,8 @@ pub fn ask_before_first_message(hub: &Arc<Hub>, cfg: &BotConfig) {
     let (hub, bot, backend) = (hub.clone(), cfg.id.clone(), cfg.backend.clone());
     tokio::spawn(async move {
         let asked = match check(&hub, &backend, login.profile.as_deref()).await {
+            // The user moved the bot to another agent or login meanwhile: this one no longer needs them.
+            Ok(Some(false)) if !still_on(&hub, &bot, &login) => Ok(()),
             Ok(Some(false)) => {
                 let props = serde_json::Map::from_iter([("agent".to_owned(), json!(backend))]);
                 analytics::capture(&hub, Event::SignInAskedBeforeFirst, props);
@@ -58,6 +60,52 @@ pub fn ask_before_first_message(hub: &Arc<Hub>, cfg: &BotConfig) {
             tracing::warn!(bot, error = format!("{error:#}"), "couldn't ask to sign in");
         }
     });
+}
+
+/// Bot `bot` still runs on `login` as its own agent.
+fn still_on(hub: &Hub, bot: &str, login: &Login) -> bool {
+    hub.store.bot(bot).ok().flatten().is_some_and(|row| !row.deleted && Login::of(&hub.store, &row.config) == *login)
+}
+
+/// Bot `before` became `after`: when its own agent or login changed, the sign-in cards that wait on another login are
+/// cancelled, since the bot no longer runs on it (#1118). Its fallbacks post their own card when one needs signing
+/// in.
+pub fn agent_changed(hub: &Hub, before: &BotConfig, after: &BotConfig) {
+    let own = Login::of(&hub.store, after);
+    if Login::of(&hub.store, before) == own {
+        return;
+    }
+    if let Err(error) = cancel_others(hub, &after.id, &own, |_| true, "switched") {
+        tracing::warn!(bot = %after.id, error = format!("{error:#}"), "couldn't cancel the sign-in cards");
+    }
+}
+
+/// Cancels bot `bot`'s pending sign-in cards for logins other than `own` that `stale` picks, reporting each at `stage`.
+fn cancel_others(
+    hub: &Hub,
+    bot: &str,
+    own: &Login,
+    stale: impl Fn(&crate::store::Entry) -> bool,
+    stage: &str,
+) -> Result<()> {
+    let _guard = SIGN_IN.locked();
+    for card in hub.store.pending_sign_ins_of(bot)? {
+        let request = &card.data["connectionRequest"];
+        let on = Login {
+            backend: request["backend"].as_str().unwrap_or_default().to_owned(),
+            profile: request["loginProfile"].as_str().map(str::to_owned),
+        };
+        if on == *own || !stale(&card) {
+            continue;
+        }
+        let mut data = card.data.clone();
+        data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Cancelled)?;
+        hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("Could not cancel the sign-in request"))?;
+        let props =
+            serde_json::Map::from_iter([("agent".to_owned(), json!(on.backend)), ("stage".to_owned(), json!(stage))]);
+        analytics::capture(hub, Event::StaleSignInCard, props);
+    }
+    Ok(())
 }
 
 /// What the agent's own check says about the sign-in of `login_profile`, or of the computer's own login (`None`:
@@ -165,6 +213,7 @@ fn invite_saying(
 /// user signed in outside Codync, or since the host started): its cards complete.
 pub fn answered(hub: &Hub, cfg: &BotConfig) {
     let backend = cfg.backend.as_str();
+    left_behind(hub, cfg);
     if backends::harness(backend).is_none() {
         return;
     }
@@ -180,6 +229,19 @@ pub fn answered(hub: &Hub, cfg: &BotConfig) {
     };
     if news && let Err(error) = signed_in(hub, backend, profile) {
         tracing::warn!(backend, error = format!("{error:#}"), "couldn't complete the sign-in cards");
+    }
+}
+
+/// `cfg` answered as its bot's own agent, yet a card asking to sign in before the first message waits on another
+/// login: one the bot was moved off before Codync cancelled such cards (#1118). It is cancelled now.
+fn left_behind(hub: &Hub, cfg: &BotConfig) {
+    let own = Login::of(&hub.store, cfg);
+    if !still_on(hub, &cfg.id, &own) {
+        // A fallback answered: the bot's own agent may still need the user.
+        return;
+    }
+    if let Err(error) = cancel_others(hub, &cfg.id, &own, |card| card.data["text"] == BEFORE_FIRST, "answered") {
+        tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't cancel the sign-in cards");
     }
 }
 
@@ -358,6 +420,76 @@ mod tests {
         assert_eq!(card.data["connectionRequest"]["title"], "Kimi Code");
         assert!(cards(&hub, "qoder", &known).is_empty(), "a signed-in agent asks nothing");
         assert!(cards(&hub, "fixture-unknown", &unknown).is_empty(), "nor one Codync doesn't know");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn moving_a_bot_to_another_agent_cancels_the_card_of_the_one_it_left() {
+        use crate::chat::chat_model::{self, Pick};
+        let (hub, dir) = fixture();
+        // Harness ids no other test uses: sign-in state is per process.
+        CHECKS.locked().push(("cline", false));
+        let bot = create(&hub, "cline");
+        until("the card", || !cards(&hub, "cline", &bot).is_empty()).await;
+        let card = cards(&hub, "cline", &bot)[0].id.clone();
+        // A background thread's card in the bot's chat waits on the thread's own agent.
+        let request = json!({"kind": RequestKind::Agent, "status": RequestStatus::Pending, "title": "Cline",
+            "botId": bot, "backend": "cline", "entryIds": []});
+        let data = json!({"text": NEEDED, "connectionRequest": request, "thread": {"id": "thread-1"}});
+        hub.add_entry(&Lane::main(&bot), EntryKind::Notice, 1, &data).unwrap();
+        hub.update_bot(&json!({"id": bot, "name": "renamed"})).unwrap();
+        assert_eq!(cards(&hub, "cline", &bot).len(), 2, "a change that keeps its agent keeps its cards");
+        // The message box's agent pick (#1118): the agent it left goes first of its fallbacks.
+        let pick = Pick {
+            backend: "devin".into(),
+            login_profile: None,
+            model: None,
+            options: std::collections::BTreeMap::new(),
+        };
+        chat_model::set(&hub, &bot, &pick).unwrap();
+        let status = hub.store.entry(&card).unwrap().data["connectionRequest"]["status"].clone();
+        assert_eq!(status, "cancelled", "the agent it left no longer needs the user");
+        let left = cards(&hub, "cline", &bot);
+        assert_eq!(left.len(), 1, "the thread's card stays");
+        assert_eq!(left[0].data["thread"]["id"], "thread-1");
+        // The bot's settings, back to the agent it left: a card the new agent posts stays.
+        invite(&hub, &bot, &Lane::main(&bot), &own("devin"), &[], None).unwrap();
+        hub.update_bot(&json!({"id": bot, "backend": "cline", "fallbacks": []})).unwrap();
+        assert!(cards(&hub, "devin", &bot).is_empty(), "the bot's settings cancel it too");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_bot_moved_off_its_agent_before_the_check_ends_asks_nothing() {
+        let (hub, dir) = fixture();
+        CHECKS.locked().push(("poolside", false));
+        let bot = create(&hub, "poolside");
+        // The check runs once this test yields: the user picked another agent first.
+        hub.update_bot(&json!({"id": bot, "backend": "cortex"})).unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(cards(&hub, "poolside", &bot).is_empty());
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_turn_of_the_bots_own_agent_cancels_a_first_message_card_left_on_another() {
+        let (hub, dir) = fixture();
+        let bot = create(&hub, "minimax");
+        let lane = Lane::main(&bot);
+        // Left by a version that didn't cancel it, beside a card of a fallback that still waits on the user.
+        invite_saying(&hub, &bot, &lane, &own("cline"), &[], None, BEFORE_FIRST).unwrap();
+        let held = message(&hub, &lane, "hi");
+        invite(&hub, &bot, &lane, &own("devin"), &[held], None).unwrap();
+        let config = hub.store.bot(&bot).unwrap().unwrap().config;
+        // A fallback's answer says nothing about the bot's own agent.
+        answered(&hub, &BotConfig { backend: "cortex".into(), ..config.clone() });
+        assert_eq!(cards(&hub, "cline", &bot).len(), 1);
+        answered(&hub, &config);
+        assert!(cards(&hub, "cline", &bot).is_empty(), "the card left behind is cancelled");
+        assert_eq!(cards(&hub, "devin", &bot).len(), 1, "a card holding a message stays");
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

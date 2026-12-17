@@ -404,6 +404,21 @@ impl Store {
         Ok(st.query_map([backend], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Bot `bot`'s pending agent sign-in cards, whatever agent each waits on, in any chat (a room's included), but
+    /// not its background threads' (marked as the thread's task).
+    pub fn pending_sign_ins_of(&self, bot: &str) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE kind = 'notice'
+               AND json_extract(data, '$.connectionRequest.kind') = 'agent'
+               AND json_extract(data, '$.connectionRequest.status') = 'pending'
+               AND json_extract(data, '$.connectionRequest.botId') = ?1
+               AND json_extract(data, '$.thread.id') IS NULL
+             ORDER BY rev"
+        ))?;
+        Ok(st.query_map([bot], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// The cards in `chat` that wait on the user, oldest first.
     // ponytail: scans the chat's entries without an index, like `badge`; add a partial index if it shows in profiles.
     pub fn waiting_cards(&self, chat: &str) -> Result<Vec<Entry>> {

@@ -162,7 +162,8 @@ import kotlinx.coroutines.withContext
             if (phase.showsCamera) {
                 Shutter(enabled = phase.canShoot, action = ::shoot)
                 Spacer(Modifier.weight(1f))
-                val items = cameraOptions(canSwitch, lens, hasFlash, flash, { lens = lens.flipped }, { flash = it })
+                // The other lens only between shots (iOS `switchLens`): switching rebinds the capture a shot is using.
+                val items = cameraOptions(canSwitch, lens, hasFlash, flash, { if (phase == CameraPhase.Live) lens = lens.flipped }, { flash = it })
                 if (items.isEmpty()) Spacer(Modifier.size(CONTROL))
                 else DropdownMenu({ items },
                     Modifier.size(CONTROL).glass(Capsule()), label = "Camera options") {

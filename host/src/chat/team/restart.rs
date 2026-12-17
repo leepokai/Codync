@@ -6,8 +6,8 @@
 
 use super::conversation::{self, End, Record};
 use super::{
-    Back, BotReply, BotRequest, Hold, MessageLifetime, REQUEST_QUOTE_BYTES, RequestStatus, answer_hold, relayed,
-    relaying_key, request_prompt, send_reply, visible_bot,
+    Back, BotReply, BotRequest, Hold, MessageLifetime, REQUEST_QUOTE_BYTES, RequestStatus, answer_hold, answer_row,
+    relayed, relaying_key, request_prompt, send_reply, visible_bot,
 };
 use crate::access::Level;
 use crate::analytics::errors::host_error;
@@ -133,9 +133,10 @@ fn relay(hub: &Hub, entry: &Entry) {
         request_id: record.id,
         quote: truncate(entry.data["text"].as_str().unwrap_or_default(), REQUEST_QUOTE_BYTES),
         from_name: hub.bot_name(&record.to),
+        hold: answer_hold(conversation::carry(hub, &entry.id, record.origin.as_deref()), level)
+            .with_row(answer_row(&outcome, row)),
         outcome,
         hops: record.hops,
-        hold: answer_hold(conversation::carry(hub, &entry.id, record.origin.as_deref()), level).with_row(row),
         entry: Some(entry.id.clone()),
     };
     // A sender that was deleted has no turn to take it.

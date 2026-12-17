@@ -693,11 +693,8 @@ async fn a_restart_sends_waiting_requests_again_and_wakes_the_sender_for_the_run
 /// why, and the recipient never reads it.
 #[tokio::test]
 async fn a_restart_doesnt_send_a_waiting_request_the_user_closed_meanwhile() {
+    // a's agent has no mode that asks: the host's word that nothing was sent isn't held to the row, so a hears it.
     let f = Fixture::new();
-    // The row holds what a hears back to Ask: its agent needs a mode that asks.
-    let modes =
-        json!({"modes": {"currentModeId": "default", "availableModes": [{"id": "default", "name": "Default"}]}});
-    std::fs::write(f.dir.join("a/modes.json"), modes.to_string()).unwrap();
     f.message("BLOCK active message").unwrap();
     f.until(|| f.prompts().len() == 1).await;
     let queued = f.message("queued message").unwrap();

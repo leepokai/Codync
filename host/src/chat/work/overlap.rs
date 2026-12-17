@@ -353,6 +353,7 @@ fn git(dir: &str, args: &[&str]) -> Result<String> {
 mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
+    use crate::chat::team::control::{access::Scope, clients};
 
     fn run(dir: &Path, args: &[&str]) {
         let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false"];
@@ -539,7 +540,6 @@ mod tests {
                 task["startedBy"] = json!({"client": "y", "label": "Cursor", "level": "ask", "from": "app:y"});
             }
         });
-        use crate::chat::team::control::{access::Scope, clients};
         clients::let_in(&hub.store, &["y"], &[Scope::Threads, Scope::AllThreads]);
         clash(&root, &root.join("a"));
         look(&hub, &owner, &tasks::load(&hub.store, "b1"));

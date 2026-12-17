@@ -72,6 +72,13 @@ pub(super) fn ask(hub: &Hub, bot: &str, task: &Task, thread: &str, question: &st
     Ok(())
 }
 
+/// `thread`'s rounds start over: so does the count its answer to the bot carries on.
+pub(super) fn starts_over(hub: &Hub, thread: &str) {
+    if let Some(pending) = hub.work.replies.locked().get_mut(thread) {
+        pending.hops = 1;
+    }
+}
+
 /// The entries `entries` reached thread `cfg`'s agent (its turn began with them, or one joined it): a question of its
 /// bot's among them makes its next message the answer.
 pub fn heard(hub: &Hub, cfg: &BotConfig, entries: &[String]) {

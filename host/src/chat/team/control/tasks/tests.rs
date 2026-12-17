@@ -129,6 +129,40 @@ async fn a_choice_card_is_an_input_request_and_an_approval_only_a_status_message
     assert_eq!(code(&call(&hub, &reader, "tasks_update", &answer).await.unwrap_err()), Code::CapabilityDenied);
 }
 
+/// `tasks_update` is another way to answer a card: a rule between the two apps closes it as it does `thread_pending`.
+#[tokio::test]
+async fn a_rule_between_two_apps_holds_answers_through_tasks_update_too() {
+    use crate::access::{self, Row};
+    let hub = hub();
+    hub.store.save_bot(&bot_cfg("b1")).unwrap();
+    put_task(&hub, "b1", "theirs", "thread-y", Some(("y", Level::Ask)), json!({}));
+    let x = app("x", Level::Auto, &[Scope::Threads, Scope::AllThreads]);
+    crate::chat::team::control::clients::let_in(&hub.store, &["x", "y"], &[Scope::Threads, Scope::AllThreads]);
+    let choices = ["main".into(), "dev".into()];
+    let mut data =
+        crate::chat::decision::card("Which?", &choices, None, crate::chat::decision::Answers::OptionsOrOwnWords);
+    data["thread"] = json!({"id": "thread-y"});
+    let card = hub.add_entry(&Lane::main("b1"), EntryKind::Notice, 1, &data).unwrap().id;
+    // X wrote to Y's thread, so X has a task on it.
+    let work = Work::Thread { bot: "b1".into(), task: "theirs".into() };
+    let id = create(&hub, &x, "thread_send", &work, "e1", "Message sent").unwrap()["taskId"].clone();
+    let answer = |option: &str| json!({"taskId": id, "inputResponses": {card.clone(): {"action": "accept", "content": {"option": option}}}});
+    let rule = |from: &str, to: &str, level| {
+        access::change(&hub.store, |rows| {
+            *rows = vec![Row::new(format!("app:{from}"), format!("app:{to}"), level)];
+            Ok(())
+        })
+    };
+
+    rule("x", "y", Level::Deny).unwrap();
+    let refused = call(&hub, &x, "tasks_update", &answer("main")).await.unwrap_err();
+    assert_eq!(code(&refused), Code::ModeEscalationDenied, "{refused:#}");
+    // The other direction's row closes nothing here: the call gets as far as reading the option.
+    rule("y", "x", Level::Deny).unwrap();
+    let wrong = call(&hub, &x, "tasks_update", &answer("nope")).await.unwrap_err();
+    assert_eq!(code(&wrong), Code::InvalidRequest, "{wrong:#}");
+}
+
 #[tokio::test]
 async fn cancelling_stops_the_apps_own_thread_never_the_owners_work() {
     let hub = hub();

@@ -128,8 +128,8 @@ extension BotStore {
         }
     }
 
-    func dropThreadEntry(_ id: String, thread: String) {
-        let local = threadEntries[thread]?.first(where: { $0.id == id })?.data.clientNonce
+    func dropThreadEntry(_ id: String, thread: String, localNonce: String? = nil) {
+        let local = localNonce ?? threadEntries[thread]?.first(where: { $0.id == id })?.data.clientNonce
         threadEntries[thread]?.removeAll { $0.id == id }
         if let nonce = local, id == Entry.localId(nonce) {
             if let attempt = recalledThreadSends[nonce] { clearRecalledOutbox(attempt) }

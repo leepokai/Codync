@@ -66,12 +66,29 @@ extension BotStore {
     }
 
     func clearRecalledOutbox(_ attempt: RecalledThreadSend) {
-        if composerDraftRecalls[attempt.outboxKey] != nil {
-            removeDraftRecalls { $0 == attempt.outboxKey }
-            clearComposerDraft(attempt.outboxKey)
-        }
-        storage.threadEditRetries[computer.id]?[attempt.outboxKey] = nil
+        clearRecalledOutbox(attempt.outboxKey)
         for nonce in attempt.retry.prior.keys { threadSendEvidence[nonce] = nil }
+    }
+
+    private func clearRecalledOutbox(_ key: String) {
+        if composerDraftRecalls[key] != nil {
+            removeDraftRecalls { $0 == key }
+            clearComposerDraft(key)
+        }
+        storage.threadEditRetries[computer.id]?[key] = nil
+    }
+
+    func removeRecalledOutboxes(for botId: String) {
+        let keys = Set(composerDraftRecalls.compactMap { (key, recalls) -> String? in
+            guard Self.isRecalledOutboxKey(key), let thread = recalls.first?.thread, thread.botId == botId,
+                  recalls.allSatisfy({ matchesRecallScope($0, thread: thread) }) else { return nil }
+            return key
+        })
+        for (nonce, attempt) in recalledThreadSends where keys.contains(attempt.outboxKey) {
+            outgoingFiles[nonce] = nil
+            dropThreadEntry(Entry.localId(nonce), thread: attempt.thread.threadId, localNonce: nonce)
+        }
+        for key in keys where composerDraftRecalls[key] != nil { clearRecalledOutbox(key) }
     }
 
     private func persistRetry(_ attempt: RecalledThreadSend) {

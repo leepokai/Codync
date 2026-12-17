@@ -39,6 +39,7 @@ extension BotStore {
 
     /// The chat's draft, and the drafts of its artifacts (`artifactDraftKey`) and threads, files included.
     func removeComposerDrafts(for botId: String) {
+        removeRecalledOutboxes(for: botId)
         let gone = { (key: String) in
             (key == botId || key.hasPrefix("\(botId)/"))
                 && !self.hasHeldEdit(forDraftKey: key)

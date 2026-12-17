@@ -836,6 +836,59 @@ func aMissingDraftFileDoesNotBringBackTheOldEditAfterDelivery(newerText: Bool) a
     #expect(await editWrites(fake).isEmpty)
 }
 
+@MainActor @Test
+func confirmedBotDeletionRemovesOnlyTheMatchingHostsSavedThreadEdits() async throws {
+    let fixture = EditFixture()
+    defer { fixture.erase() }
+    let first = FakeRemote(.ready(.direct))
+    let store = try await fixture.open(first)
+    defer { if !store.retired { store.retire() } }
+    try await fixture.recall(in: store, on: first)
+    await first.holdNextThreadSend()
+    #expect(!store.sendComposerDraft(to: thread.botId, draft: thread.draftKey, thread: thread))
+    try #require(await until { await first.hasHeldThreadSend })
+    let nonce = try #require(await first.bodies["sendToExpectedThread"]?["clientNonce"])
+    await first.answerThreadSend(.failure(.unreachable))
+    try #require(await until { store.localThreadSend(nonce, thread: thread.threadId)?.data.status == "failed" })
+    let outboxKey = try #require(store.recalledThreadSends[nonce]?.outboxKey)
+    store.retire()
+
+    let computer = fixture.computer.id
+    let other = WorkThread(botId: "other-bot", taskId: "other-task", threadId: "other-thread")
+    let scopes = [("other-host", thread), ("h1", other)]
+    let kept = scopes.map { host, target in
+        let otherNonce = UUID().uuidString
+        let key = "/recalled-thread-send/\(otherNonce)"
+        let recall = ThreadDraftRecall(computerId: computer, hostId: host, thread: target, entryId: recalledEntryId, seq: 12)
+        fixture.storage.composerDraftRecalls[computer, default: [:]][key] = [recall]
+        fixture.storage.composerDrafts[computer, default: [:]][key] = "Keep this edit"
+        fixture.storage.threadEditRetries[computer, default: [:]][key] = SavedThreadEditRetry(nonce: otherNonce)
+        return (key, otherNonce)
+    }
+
+    let fake = FakeRemote(.ready(.direct))
+    let reopened = try await fixture.open(fake, rev: 11)
+    defer { reopened.retire() }
+    try #require(reopened.recalledThreadSends[nonce] != nil)
+    await fake.emit(#"{"type":"bot","bot":{"id":"b1","rev":12,"deleted":true}}"#)
+    try #require(await until { reopened.bots[thread.botId] == nil && reopened.rev == 12 })
+    #expect(reopened.localThreadSend(nonce, thread: thread.threadId) == nil)
+    #expect(reopened.recalledThreadSends[nonce] == nil)
+    #expect(reopened.outgoingFiles[nonce] == nil)
+    #expect(fixture.storage.composerDrafts[computer]?[outboxKey] == nil)
+    #expect(fixture.storage.composerDraftRecalls[computer]?[outboxKey] == nil)
+    #expect(fixture.storage.composerDraftFiles[computer]?[outboxKey] == nil)
+    #expect(fixture.storage.threadEditRetries[computer]?[outboxKey] == nil)
+    for (key, otherNonce) in kept {
+        #expect(fixture.storage.composerDrafts[computer]?[key] == "Keep this edit")
+        #expect(fixture.storage.composerDraftRecalls[computer]?[key] != nil)
+        #expect(fixture.storage.threadEditRetries[computer]?[key]?.nonce == otherNonce)
+        #expect(reopened.recalledThreadSends[otherNonce] != nil)
+    }
+    let copy = fixture.storage.draftFilesFolder(computer).appending(path: fixture.file.id.uuidString)
+    #expect(await until { !FileManager.default.fileExists(atPath: copy.path()) })
+}
+
 private enum SavedEditReceipt: String, CaseIterable, Sendable {
     case legacy, queued, sent, completed, failed, cancelled, pending, newerFailure
     case anotherNonce, anotherThread, anotherBot, anotherHost, removed, staleStream

@@ -231,7 +231,8 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
         if let Some(exchange) = overlap::exchange(hub, &sender_id, id) {
             from["overlap"] = json!(exchange);
         }
-        if !hub.ceilings.can_hold(&hub.store, &thread, access::stricter(level, local)) {
+        let held = access::stricter(level, local);
+        if !hub.ceilings.can_hold(&hub.store, &thread, held) {
             msg_level::record_cross_domain(
                 hub,
                 sender_by.as_ref(),
@@ -242,7 +243,7 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
             );
             let why = format!(
                 "{target_label}'s agent has no mode careful enough to handle a message at {}: nothing was sent",
-                Level::of(level).word()
+                Level::of(held).word()
             );
             return Err(refused("cant_hold", why));
         }
@@ -831,6 +832,10 @@ mod tests {
         say(&hub, "thread-2", "a", false).expect("Allow needs no ceiling");
         // Local asking app thread for reply when local's own agent can't hold Ask: refused with `cant_hold`.
         assert_eq!(refusal(say(&hub, "thread-1", "e", true)), "cant_hold");
+        // Held by this computer's own row: the refusal names that level, not the free one of the sender's.
+        access::set_local(&hub.store, Level::Ask).expect("saved");
+        let refused = say(&hub, "thread-2", "a", false).expect_err("it can't hold Ask");
+        assert!(refused.to_string().contains("a message at ask"), "{refused}");
     }
 
     #[tokio::test]

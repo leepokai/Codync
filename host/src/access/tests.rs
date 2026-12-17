@@ -570,6 +570,8 @@ async fn what_cant_be_read_is_never_wider_than_the_user_set() {
     for sender in [Sender::App("x".into()), Sender::Session("s".into()), cloud()] {
         assert_eq!(level(&rows, &sender, &["b1"]), Level::Deny, "{sender:?}");
     }
+    let apps = [Sender::App("x".into()), Sender::App("y".into())];
+    assert_eq!(between_apps(&rows, &apps[0], &apps[1]), Some(Level::Deny));
     assert_eq!(network_rules(&hub.store, "n"), [Rule::new(Access::Deny, ANY, ANY).unwrap()]);
     assert_eq!(local_level(&hub.store), Level::Deny);
     // The user's next change starts from what they see: everyone refused.

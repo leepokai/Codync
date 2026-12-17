@@ -369,7 +369,8 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   [message levels](../architecture/permissions.md#message-levels)). It doesn't cover what the user writes, work a chat
   hands to its threads or tells them, a thread's report, `answer_thread`, or group chats.
 - **What can't be read is `deny`**: an unreadable table, network default or own row never lets anyone in further than
-  the user set, and a change on top of an unreadable table is refused rather than written over it.
+  the user set. A change on top of a table the database can't read is refused; on one it can't understand, it starts
+  from `deny` for everyone, as shown.
 - **Between two apps**: a row `app:X → app:Y` says how far X's messages go in the threads Y started on this computer's
   bots (`access::between_apps`), one direction each. A pair without one goes by `app:* → app:*`, `allow` unless
   changed, and one app's own threads are never a pair. At `allow` they go through: the turn that handles one runs at

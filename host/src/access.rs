@@ -355,6 +355,8 @@ fn read(store: &Store) -> Result<Vec<Row>> {
 fn closed(store: &Store) -> Vec<Row> {
     let kinds = [Kind::Cloud, Kind::Session, Kind::App];
     let mut rows: Vec<Row> = kinds.iter().map(|k| Row::new(format!("{}{ANY}", k.prefix()), ANY, Level::Deny)).collect();
+    let any_app = format!("{}{ANY}", Kind::App.prefix());
+    rows.push(Row::new(any_app.as_str(), any_app.as_str(), Level::Deny));
     let networks = crate::network::saved::load(store).into_iter();
     rows.extend(networks.map(|n| Row { network: Some(n.id), ..Row::new(ANY, ANY, Level::Deny) }));
     rows

@@ -58,7 +58,8 @@ On iPhone, sending clears the message box so you can type your next message. You
 
 Use the **+** button at the bottom left of the message box.
 
-- **iPhone and Android:** **Photos**, **Files**, or **Paste** when the clipboard holds an image (Android: any file). iPhone sends photos as JPEG. Paste in the message box itself (touch and hold it, or Cmd+V / Ctrl+V on a keyboard) attaches a copied image too, and pastes text as text.
+- **iPhone and Android:** **Camera**, **Photos**, **Files**, or **Paste** when the clipboard holds an image (Android: any file). iPhone sends photos as JPEG. Paste in the message box itself (touch and hold it, or Cmd+V / Ctrl+V on a keyboard) attaches a copied image too, and pastes text as text.
+- **Camera** opens the camera right in the message box, with the chat still above it. Tap the round button to take a photo; it joins the message like a picked photo, ready to send with your text. **…** switches to the front or back camera and sets the flash, and the back arrow closes the camera without a photo. If camera access is off, the camera says so: tap **Camera settings** and allow it.
 - **Desktop:** pick files, drop them on the box, or paste a copied image or file with Cmd+V (Ctrl+V on Windows and Linux).
 - **Terminal UI:** drag a file onto the terminal to paste its path. Backspace in an empty box removes the last file.
 
@@ -184,7 +185,7 @@ A plan thread is a thread for working out a plan before anything changes. It has
 **Opening one:**
 
 - Type `/plan` and what to plan in a bot's own chat, such as `/plan move sign-in to the new API`. The message goes out right away, even while the bot is busy, and never reaches the bot; a line under it, **Planning ·** and the topic, opens the plan thread without leaving the chat (on the desktop, in the panel beside it). Reply to a message with `/plan …` to plan around that message. Not in a group: plan with one bot.
-- **iPhone and Android:** **Plan** in the message box's **+** menu (after Photos, Files and Paste) fills in `/plan ` for you. **Desktop** and **Terminal UI:** pick `/plan` in the `/` list.
+- **iPhone and Android:** **Plan** in the message box's **+** menu (after Camera, Photos, Files and Paste) fills in `/plan ` for you. **Desktop** and **Terminal UI:** pick `/plan` in the `/` list.
 - Where plan mode isn't available, **Plan** still shows, marked **Not available here**; picking it says why, and a `/plan` you type is refused with the same reason. See [when plan mode isn't available](#when-plan-mode-isnt-available).
 - Your lead bot may suggest a plan thread when a piece of work needs one: it asks first, with a card in the chat, **Open plan thread** or **Not now**. Nothing opens until you say yes.
 
@@ -345,6 +346,8 @@ Follow-ups run on your computer, so the host has to be running and the computer 
 ## Fresh conversations
 
 When a conversation in a bot's own chat has grown long, Codync may start the agent over with a summary instead of carrying all of it. The chat then shows a card saying why: the conversation is long and has gone quiet, you've been away a while after several summaries, or summarizing no longer frees enough room. Your next message starts the fresh conversation.
+
+Codync learns how much a summary freed from the first reading of the chat's size after it, which with Claude Code comes at the end of the next turn. If that one turn is very large, the summary looks as if it freed little, and you may be offered a fresh conversation the next time the chat is full, when another summary would have done.
 
 **What it carries** unfolds to what the new conversation begins with: the latest summary of the conversation, your last four messages word for word, the bot's last reply and its open plan. The bot can still search the earlier chat. The chat, memory, settings and files stay as they are.
 

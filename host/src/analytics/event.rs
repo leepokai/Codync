@@ -93,6 +93,9 @@ pub enum Event {
     /// As the host started, what the plugins' `<plugin>:<name>` commands in saved lists are: skills (chips),
     /// commands, or unknown, a plugin layout Codync doesn't read (`codync_agent::skill_files::plugin_entry`).
     PluginSkillsChecked,
+    /// A host without a saved ACP registry couldn't download it: `outcome` `failed` at the first try, `recovered` when
+    /// a later one got it (`codync_agent::registry::FirstDownload`). Before 2.64.3 the next try was a day later.
+    AgentRegistryMissing,
     /// The user's message asked for skills by `/<id>` (`market::asked_skills`).
     SkillCommandSent,
     /// A client's message box took a picked skill out whole: its chip, or Backspace at a skill word's end.
@@ -221,6 +224,8 @@ pub enum Event {
     /// A compaction Codync ran with the agent's command failed, or the agent never showed it summarized, or Claude
     /// Code's compaction left no summary (`reason`: `analytics::CompactionFailure`).
     ContextCompactionFailed,
+    /// A full chat is offered a new conversation, as compacting it again wouldn't help (`reason`: `LoopGuard`).
+    ContextRolledOver,
     UsageReadFailed,
     /// An agent's model list read from the agent (`agent::auth::model_cache`): `background` when a kept list answered.
     ModelListFetched,
@@ -400,6 +405,8 @@ pub enum Event {
     ThreadOverlapFailed,
     /// A thread's wait for another thread's answer ended.
     ThreadWaitEnded,
+    /// A thread's message never reached the thread it was for (`after`, `told`: whether the sender heard so).
+    ThreadMessageUndelivered,
     /// A thread's `ask_chat` returned (`outcome`): the question went to its bot's chat, or was refused.
     ChatAsked,
     /// A thread's open `ask_chat` question closed (`outcome`): its bot's `answer_thread` reached it, or its task ended
@@ -472,6 +479,8 @@ pub enum Event {
     VoiceCallFinished,
     /// How one engine of a call fared (time to ready, reconnects, a phase stuck, failure).
     VoiceCallQuality,
+    /// A transcription or a text to speech request failed; one that worked reports nothing.
+    VoiceRequestFailed,
     /// A desktop window's crashed page loaded again, or crashed too often and stays down.
     WindowRecovery,
     /// A disconnected SSH computer's connection attempt reached a step it no longer shows (desktop).
@@ -687,6 +696,7 @@ impl Event {
             Self::AgentCommandSent => "agent_command_sent",
             Self::AgentSkillsRemarked => "agent_skills_remarked",
             Self::PluginSkillsChecked => "plugin_skills_checked",
+            Self::AgentRegistryMissing => "agent_registry_missing",
             Self::SkillCommandSent => "skill_command_sent",
             Self::SkillChipRemoved => "skill_chip_removed",
             Self::CommandBubbleUnresolved => "command_bubble_unresolved",
@@ -739,6 +749,7 @@ impl Event {
             Self::OwnFolderSaveFailed => "own_folder_save_failed",
             Self::ContextCompacted => "context_compacted",
             Self::ContextCompactionFailed => "context_compaction_failed",
+            Self::ContextRolledOver => "context_rolled_over",
             Self::UsageReadFailed => "usage_read_failed",
             Self::ModelListFetched => "model_list_fetched",
             Self::AgentMcpRead => "agent_mcp_read",
@@ -817,6 +828,7 @@ impl Event {
             Self::ThreadOverlapNoticed => "thread_overlap_noticed",
             Self::ThreadOverlapFailed => "thread_overlap_failed",
             Self::ThreadWaitEnded => "thread_wait_ended",
+            Self::ThreadMessageUndelivered => "thread_message_undelivered",
             Self::ChatAsked => "chat_asked",
             Self::ChatAnswered => "chat_answered",
             Self::RunReplied => "run_replied",
@@ -850,6 +862,7 @@ impl Event {
             Self::VoiceCallStarted => "voice_call_started",
             Self::VoiceCallFinished => "voice_call_finished",
             Self::VoiceCallQuality => "voice_call_quality",
+            Self::VoiceRequestFailed => "voice_request_failed",
             Self::WindowRecovery => "window_recovery",
             Self::SshStepAfterDisconnect => "ssh_step_after_disconnect",
             Self::SshConnectProblem => "ssh_connect_problem",

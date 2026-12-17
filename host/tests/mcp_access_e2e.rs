@@ -629,3 +629,96 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
     let cut = result(&host, &id, "Heard bot:").await;
     assert!(cut.contains("couldn't finish your message_bot request"), "{cut}");
 }
+
+/// Two apps' threads on one bot, and the user's rows between them: none lets messages through at the stricter level;
+/// one that is closed stops that direction, its answers and the app's own `thread_send` too.
+#[tokio::test]
+async fn a_rule_between_two_apps_closes_one_direction_and_its_answers() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "modes").await;
+    host.call("updateBot", json!({"id": bot, "mode": "bypassPermissions"})).await;
+    let (token_x, x) = app_all_threads(&host, "AppX", "ask").await;
+    let (token_y, y) = app_all_threads(&host, "AppY", "allow").await;
+    let [x, y] = [x, y].map(|app| format!("app:{}", app["id"].as_str().expect("an id")));
+    let launch = async |token: &str, message: &str| {
+        let args = json!({"message": message, "botId": bot});
+        host.call("agentCall", call(token, "thread_launch", args)).await["thread"].clone()
+    };
+    let id = |thread: &Value| thread["taskId"].as_str().expect("a task id").to_owned();
+    let result = async |thread: &Value, with: &str| {
+        let has = |t: &Value| t["status"] == "done" && t["result"].as_str().is_some_and(|r| r.contains(with));
+        task(&host, &bot, &id(thread), has).await["result"].as_str().expect("text").to_owned()
+    };
+    let rule = async |from: &str, to: &str, access: &str| {
+        let rows = json!([{"from": from, "to": to, "access": access}, {"from": x, "to": "*", "access": "ask"},
+            {"from": y, "to": "*", "access": "allow"}]);
+        host.call("setAccessRules", json!({"rows": rows})).await
+    };
+
+    // No row: X's thread asks Y's, which works on it at Ask and answers.
+    let theirs = launch(&token_y, "HOLD:first").await;
+    task(&host, &bot, &id(&theirs), |t| t["status"] == "working").await;
+    let asks = launch(&token_x, "PEERQ:AppY;").await;
+    task(&host, &bot, &id(&asks), |t| t["awaiting"] == "thread").await;
+    std::fs::write(host.workspace(&bot).join("release-first"), "").expect("released");
+    result(&asks, "Heard thread: only new files").await;
+    let modes = std::fs::read_to_string(host.workspace(&bot).join("modes.jsonl")).expect("modes");
+    assert!(modes.contains("\"default\""), "Y's turn on X's message was held to Ask: {modes}");
+
+    // The apps see the row with both names, and which apps a new one can name.
+    let view = rule(&y, &x, "deny").await;
+    let groups = view["accessRules"].as_array().expect("groups");
+    let apps = groups.iter().find(|g| g["kind"] == "app").expect("the apps");
+    let row = apps["rows"].as_array().expect("rows").iter().find(|r| r["to"] == x.as_str()).expect("the row");
+    assert_eq!((&row["label"], &row["toLabel"], &row["toKind"]), (&json!("AppY"), &json!("AppX"), &json!("app")));
+    assert!(apps["targets"].as_array().expect("targets").contains(&json!({"id": y, "label": "AppY"})), "{apps}");
+
+    // Y's way to X is closed: X can tell Y's thread something, not ask it.
+    let theirs = launch(&token_y, "HOLD:second").await;
+    task(&host, &bot, &id(&theirs), |t| t["status"] == "working").await;
+    let refused = result(&launch(&token_x, "PEERQ:AppY;").await, "Refused:").await;
+    assert!(refused.contains("send an answer back"), "{refused}");
+    host.call("agentCall", call(&token_x, "thread_send", with(&theirs, json!({"message": "open this way"})))).await;
+
+    // X's way to Y is closed: neither its thread nor the app itself writes there, or stops it.
+    rule(&x, &y, "read").await;
+    let refused = result(&launch(&token_x, "PEERQ:AppY;").await, "Refused:").await;
+    assert!(refused.contains("closed messages from your app"), "{refused}");
+    let send = call(&token_x, "thread_send", with(&theirs, json!({"message": "not this way"})));
+    let refused = host.refused("agentCall", send).await;
+    assert!(refused.contains("capability_denied"), "{refused}");
+    let stop = host.refused("agentCall", call(&token_x, "thread_interrupt", theirs.clone())).await;
+    assert!(stop.contains("mode_escalation_denied"), "{stop}");
+    std::fs::write(host.workspace(&bot).join("release-second"), "").expect("released");
+    result(&theirs, "open this way").await;
+
+    // Nor does X answer a card of Y's thread.
+    let theirs = launch(&token_y, "ASK").await;
+    let pending =
+        async || host.call("agentCall", call(&token_x, "thread_pending", theirs.clone())).await["pending"].clone();
+    let mut cards = pending().await;
+    for _ in 0..100 {
+        if cards.get(0).is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        cards = pending().await;
+    }
+    let answer = json!({"action": "answer", "requestId": cards[0]["requestId"], "option": "A"});
+    let refused = host.refused("agentCall", call(&token_x, "thread_pending", with(&theirs, answer))).await;
+    assert!(refused.contains("mode_escalation_denied"), "{refused}");
+
+    // Y at Allow, held to Ask by its row with X: its message in X's thread goes at Ask.
+    rule(&y, &x, "ask").await;
+    let args = with(&asks, json!({"message": "under the row"}));
+    let entry = host.call("agentCall", call(&token_y, "thread_send", args)).await["entryId"].clone();
+    let thread = task(&host, &bot, &id(&asks), |_| true).await["thread"].clone();
+    let entries = host.call("threadEntries", json!({"botId": bot, "threadId": thread, "limit": 50})).await;
+    let sent = entries["entries"].as_array().expect("entries").iter().find(|e| e["id"] == entry).expect("sent");
+    assert_eq!(sent["data"]["level"], "ask", "{sent}");
+
+    // A disconnected app takes its rows along, both ways.
+    host.call("mcpClientRevoke", json!({"id": y.trim_start_matches("app:")})).await;
+    let left = host.call("networkView", json!({})).await["accessRules"].to_string();
+    assert!(!left.contains(&y), "{left}");
+}

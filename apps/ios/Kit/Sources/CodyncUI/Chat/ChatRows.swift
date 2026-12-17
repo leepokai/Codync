@@ -31,6 +31,8 @@ struct ChatRow: View {
     var openPlanVersion: ((Int) -> Void)?
     /// A group member's line about a task it started there: that member's thread.
     var openGroupTask: ((GroupTask) -> Void)?
+    /// In a conversation between bots, the author's thread that asked.
+    var openAsker: ((_ bot: String, _ task: String) -> Void)?
     @Environment(BotStore.self) private var model
     /// The thread this row shows in, whose cards a typed answer goes to; nil in a chat.
     @Environment(\.workThread) private var thread
@@ -48,7 +50,7 @@ struct ChatRow: View {
             .padding(.top, groupStart ? 12 : 4)
         case "agent":
             VStack(alignment: .leading, spacing: 4) {
-                if chat?.isGroup == true, groupStart { AuthorLabel(botId: entry.data.author) }
+                if chat?.isGroup == true, groupStart { AuthorLabel(botId: entry.data.author, from: entry.data.fromThread, openAsker: openAsker) }
                 AgentBubble(entry: entry, openTrace: openTrace, reply: reply, selectText: selectText, openArtifact: openArtifact, openQuote: openQuote,
                             openGroupTask: chat?.isGroup == true ? openGroupTask : nil)
                 ReactionsRow(entry: entry)
@@ -146,6 +148,9 @@ struct TimeSeparator: View {
 /// Who wrote a message in a group: their avatar and name in their color.
 struct AuthorLabel: View {
     let botId: String?
+    /// The author's thread that asked, in a conversation between bots.
+    var from: ThreadSender?
+    var openAsker: ((_ bot: String, _ task: String) -> Void)?
     @Environment(BotStore.self) private var model
 
     var body: some View {
@@ -155,6 +160,9 @@ struct AuthorLabel: View {
             Text(model.authorName(botId))
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(bot.map { AvatarPalette.color($0.avatarColor) } ?? Palette.secondary)
+                .lineLimit(1)
+                .layoutPriority(1)
+            if let from { AskingThread(from: from, open: openAsker) }
         }
     }
 }

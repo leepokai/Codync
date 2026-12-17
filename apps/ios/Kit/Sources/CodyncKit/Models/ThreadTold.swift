@@ -7,17 +7,11 @@ public extension Entry {
         return [who, data.held.flatMap(HeldLevel.init)?.fill("Held to {level} for this turn"), notRead].compactMap(\.self)
     }
 
-    /// Who told the thread. A title the host hides never shows.
+    /// Who told the thread.
     private var toldBy: String? {
-        if let from = data.fromThread {
-            let app = from.app?.label
-            if from.titleHidden == true {
-                return app.map { L10n.fill(L10n.tr("From {app}"), ["app": $0]) } ?? L10n.tr("From another thread")
-            }
-            guard let app else { return L10n.fill(L10n.tr("From thread {name}"), ["name": from.title]) }
-            return L10n.fill(L10n.tr("From {app}'s thread {name}"), ["app": app, "name": from.title])
-        }
+        if let from = data.fromThread { return from.source }
         if let mcp = data.mcp { return L10n.fill(L10n.tr("From {app}"), ["app": mcp.label]) }
+        if data.botReply == true { return L10n.tr("From another bot") }
         return data.relay == true ? L10n.tr("From the chat") : nil
     }
 
@@ -28,6 +22,17 @@ public extension Entry {
         case "cancelled": L10n.tr("Not sent — stopped")
         default: nil
         }
+    }
+}
+
+public extension ThreadSender {
+    /// Which thread wrote a message. A title the host hides never shows.
+    var source: String {
+        if titleHidden == true {
+            return app.map { L10n.fill(L10n.tr("From {app}"), ["app": $0.label]) } ?? L10n.tr("From another thread")
+        }
+        guard let app else { return L10n.fill(L10n.tr("From thread {name}"), ["name": title]) }
+        return L10n.fill(L10n.tr("From {app}'s thread {name}"), ["app": app.label, "name": title])
     }
 }
 

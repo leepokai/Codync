@@ -38,6 +38,8 @@ onFlowComplete:
 - assertVisible:
     id: "locked-permissions"
 - assertVisible: "The bot's own settings, which its fallbacks follow. Change them in Settings."
+# The status row over the list: a gap between it and the model in use, so their fills never touch.
+- takeScreenshot: fallback-composer-status
 - runFlow:
     when:
       platform: iOS

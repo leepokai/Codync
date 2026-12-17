@@ -501,6 +501,8 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
             hub.spawn_bot(saved);
             sources::watch(hub, bot, &thread.id, task);
         }
+        // The task's own chain, not the one a task before it left on this thread.
+        hub.work.answering(&thread.id, task.hops);
         let message = match task.source {
             // The first is what the thread was told, shown folded as sent; a later one is quoted where it happened,
             // in words.
@@ -848,6 +850,25 @@ mod tests {
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg };
         begin(&hub, "b1", &thread, &planned, true);
         assert!(!hub.has_actor("thread-1"), "it never starts");
+    }
+
+    /// A thread goes on with the task that follows its last one: its rounds are that task's, not what the last left.
+    #[tokio::test]
+    async fn a_following_task_brings_its_own_rounds_to_the_thread() {
+        let hub = hub();
+        let cfg = bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        crate::chat::work::put_working_for_test(&hub.store, "b1", "thread-1");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg };
+        hub.store.save_bot(&thread).expect("saved");
+        tasks::change(&hub, "b1", |tasks| {
+            tasks[0].hops = 6;
+            Ok(())
+        })
+        .expect("saved");
+        hub.work.answering("thread-1", 0);
+        begin(&hub, "b1", &thread, &tasks::load(&hub.store, "b1").remove(0), false);
+        assert_eq!(hub.work.hops("thread-1"), 6);
     }
 
     #[test]

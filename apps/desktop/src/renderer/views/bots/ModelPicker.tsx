@@ -80,10 +80,12 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   /** The footer's Custom size, while its dialog is open. */
   const [typing, setTyping] = useState<string | null>(null)
   const anchor = useRef<HTMLButtonElement>(null)
-  const { value, options, modelOptions } = modelChoices(models.catalog, model.id, tr)
+  const { value, selected, options, modelOptions } = modelChoices(models.catalog, model.id, tr)
   const chosen = (o: ModelOption) => model.options[o.id] ?? o.default ?? o.values[0]?.id
   const effort = modelOptions.find(isEffort) ?? null
   const rest = modelOptions.filter((o) => o !== effort)
+  /** Why the model shows no settings, when the computer couldn't read them. */
+  const optionsError = selected?.optionsError
   const modelName = options.find((o) => o.id === value)?.label ?? value
   const effortShown = effort ? effort.values[effortLevel(effort, model.options[effort.id])] : undefined
   const effortName = effortShown?.name ?? null
@@ -239,6 +241,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
                 <Icon name="chevron.up.chevron.down" size={9} color="var(--tertiary)" />
               </DropdownMenu>
             ))}
+            {optionsError ? <div className="model-picker-extra"><Text size="caption" tone="attention">{optionsError}</Text></div> : null}
             {children ? <div className="model-picker-extra">{children}</div> : null}
           </div>
         </div>

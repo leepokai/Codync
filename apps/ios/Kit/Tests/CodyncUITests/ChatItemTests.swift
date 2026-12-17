@@ -277,3 +277,17 @@ import Testing
     }
     #expect(runs == [["e1", "e2"], ["e3"], ["e4"]])
 }
+
+/// In a conversation between bots, one bot's chat and each thread of its ask under their own name.
+@Test func aChatAndAThreadAskingInARowAreNamedApart() {
+    let asked: [(author: String, thread: String?)] = [("a", nil), ("a", nil), ("a", "t1"), ("a", "t1"), ("a", "t2"), ("b", nil)]
+    let entries = asked.enumerated().map { index, from in
+        var data = EntryData(text: "Is it safe?")
+        data.final = true
+        data.author = from.author
+        data.fromThread = from.thread.map { ThreadSender(taskId: $0, title: "Fix login", botId: from.author) }
+        return Entry(id: "e\(index)", seq: Int64(index), botId: "c", rev: Int64(index), kind: "agent", turn: 1, data: data, createdAt: 0, updatedAt: 0)
+    }
+    let named = ChatItem.build(entries).compactMap { if case .entry(_, let groupStart) = $0.kind { groupStart } else { nil } }
+    #expect(named == [true, false, true, false, true, true])
+}

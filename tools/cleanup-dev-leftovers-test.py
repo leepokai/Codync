@@ -5,6 +5,7 @@ its merge check and worktree removal."""
 import importlib.util
 import os
 import pathlib
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -166,13 +167,67 @@ booted = [{"name": f"Codync {n}", "state": s} for n, s in [("up", "Booted"), ("d
 idle = mod.idle_simulators(booted + [{"name": "iPhone 17", "state": "Booted"}], ports.get, lambda port: port == 1)
 assert [d["name"] for d in idle] == ["Codync down"], idle
 
-# Simulators: a task id's with no sandbox folder; nothing else (a sandbox with a folder is `--prune`'s).
+# Android emulators: a task id's AVD goes only once it has no sandbox folder, no worktree and doesn't run (a running
+# task's emulator was deleted mid-test: a task that tests Android without `npm run dev` has no sandbox folder).
+running_task, worktree_task, sandbox_task, gone_task = (f"0a1b2c3d-0000-4000-8000-00000000000{i}" for i in range(1, 5))
+with tempfile.TemporaryDirectory() as home:
+    avd_home = P(home) / "avd"
+    avd_home.mkdir()
+    for name in ["codync_api36", "codync-fix-x"] + [f"codync-{t}" for t in (running_task, worktree_task, sandbox_task, gone_task)]:
+        (avd_home / f"{name}.ini").write_text("")
+        (avd_home / f"{name}.avd").mkdir()
+    (P(home) / f".codync-dev-{sandbox_task}").mkdir()
+    emulators = {"emulator-5554": f"codync-{running_task}"}
+    stubs = {
+        "HOME": P(home),
+        "adb": lambda: "adb",
+        "running_emulators": lambda tool: dict(emulators),
+        "processes": lambda: [],
+        "worktree_names": lambda: {worktree_task},
+        "run": lambda argv, check=True, **_: emulators.clear() if "kill" in argv else None,
+    }
+    saved = {k: getattr(mod, k, None) for k in stubs}
+    saved_env = os.environ.get("ANDROID_AVD_HOME")
+    os.environ["ANDROID_AVD_HOME"] = str(avd_home)
+    for key, value in stubs.items():
+        setattr(mod, key, value)
+    try:
+        mod.clean_avds(mod.Run(True))
+    finally:
+        for key, value in saved.items():
+            setattr(mod, key, value)
+        if saved_env is None:
+            os.environ.pop("ANDROID_AVD_HOME")
+        else:
+            os.environ["ANDROID_AVD_HOME"] = saved_env
+    left = sorted(p.name.removesuffix(".ini") for p in avd_home.glob("*.ini"))
+    assert left == sorted(["codync_api36", "codync-fix-x"] + [f"codync-{t}" for t in (running_task, worktree_task, sandbox_task)]), left
+    assert not (avd_home / f"codync-{gone_task}.avd").exists() and emulators, emulators
+
+# An emulator started with `-avd` runs even when adb doesn't list it.
+saved = mod.adb, mod.processes
+mod.adb, mod.processes = lambda: None, lambda: [{"command": "/sdk/emulator/qemu/qemu-system-aarch64 -avd codync-x -no-window"}]
+try:
+    assert mod.running_avds() == {"codync-x"}
+finally:
+    mod.adb, mod.processes = saved
+
+# Simulators: the same rule, with booted for running; nothing but a task id's.
 task, kept_task = "0a1b2c3d-0000-4000-8000-000000000001", "0a1b2c3d-0000-4000-8000-000000000002"
-names = ["Codync gone", f"Codync {task}", f"Codync {kept_task}", "Codync Dev", "iPhone 17", "Codync fix-x"]
-picked = [d["name"] for d in mod.orphan_simulators([{"name": n} for n in names], lambda name: name == kept_task)]
-assert picked == [f"Codync {task}"], picked
-gone_avds = mod.orphan_avds(["codync-gone", f"codync-{task}", f"codync-{kept_task}", "codync_api36", "codync_worktree", "codync-fix-x"], lambda name: name == kept_task)
-assert gone_avds == [f"codync-{task}"], gone_avds
+live_task, booted_task = "0a1b2c3d-0000-4000-8000-000000000003", "0a1b2c3d-0000-4000-8000-000000000004"
+names = ["Codync gone", f"Codync {task}", f"Codync {kept_task}", f"Codync {live_task}", f"Codync {booted_task}", "Codync Dev", "iPhone 17", "Codync fix-x"]
+devices = [{"name": n, "state": "Booted" if booted_task in n else "Shutdown"} for n in names]
+gone, kept = mod.orphans(
+    devices,
+    lambda d: mod.task_of(d["name"], mod.SIMULATOR_PREFIX),
+    lambda name: name == kept_task,
+    lambda name, d: mod.device_keep(name, {live_task}, d["state"] != "Shutdown"),
+)
+assert [d["name"] for d in gone] == [f"Codync {task}"], gone
+assert [(d["name"], why) for d, why in kept] == [
+    (f"Codync {live_task}", "its worktree is still there"),
+    (f"Codync {booted_task}", "it is running"),
+], kept
 
 if sys.platform != "darwin":
     print("cleanup-dev-leftovers: decision checks pass (process listing and the scratch repo are macOS only)")
@@ -240,6 +295,28 @@ with tempfile.TemporaryDirectory() as scratch:
     mod.remove_worktree({"path": rebased, "branch": "codync/rebased"}, repo, [])
     assert not rebased.exists() and (shared / "keep").exists(), "the main checkout's folder stays"
     assert "codync/rebased" not in git(repo, "branch", "--list")
+
+    # The worktrees a test device's name keeps it for: git's (one removed no longer), a task folder in a host's
+    # worktree root, and a host's live task (by path and by id); a finished task's doesn't.
+    host_home = scratch / "host"
+    (host_home / "worktrees/bot/task-folder").mkdir(parents=True)
+    db = sqlite3.connect(host_home / "codync.db")
+    tasks = [
+        {"id": "live-id", "status": "working", "worktree": {"path": "/elsewhere/live-path"}},
+        {"id": "done-id", "status": "done", "worktree": {"path": "/elsewhere/done-path"}},
+    ]
+    db.execute("create table kv (k text primary key, v text)")
+    db.execute("insert into kv values ('work.bot', ?)", (mod.json.dumps(tasks),))
+    db.commit()
+    db.close()
+    saved = mod.main_checkout, mod.HOST_HOMES
+    mod.main_checkout, mod.HOST_HOMES = lambda: repo, (host_home,)
+    try:
+        names = mod.worktree_names()
+    finally:
+        mod.main_checkout, mod.HOST_HOMES = saved
+    assert {"merged", "unmerged", "task-folder", "live-id", "live-path"} <= names, names
+    assert not names & {"rebased", "done-id", "done-path"}, names
     # One whose only untracked file is the skill Codync wrote there goes too (git alone would refuse it).
     skill = merged / "skills/system/run-workflow/SKILL.md"
     skill.parent.mkdir(parents=True)

@@ -29,9 +29,12 @@ runs nothing from the PR: it fetches the head without a checkout, writes the cha
 scratch folder as plain files (no archive attributes, so `export-ignore` can't hide one, and no symlinks), and reads every config from the PR's base branch (`origin/dev`), so a PR can't tune the scan of
 itself. Exit 0 is clean, 1 warnings only, 2 a high finding, 3 the scan itself broke (a crash, or a PR whose head moved
 off the `--head` given); a missing or failing tool, or a file Semgrep could not finish, is a warning that its check didn't run. It takes about 5
-seconds, up to 20 when lockfiles change (osv-scanner asks osv.dev). The `review-issue-pr` code lens runs it before
-anything else and judges each finding real or a false positive it can show from the code; a real high finding is shown
-on the pull request's line of the list, and holds one being [merged itself](issue-pr-review.md#merging-a-pull-request-itself). CI's *Security scan* (`.github/workflows/security.yml`,
+seconds, up to 20 when lockfiles change (osv-scanner asks osv.dev). Run on a PR (`<pr>`), it also writes its result as JSON
+to `<git common dir>/codync-security-scan/pr-<n>.json` (the PR, its head, the base commit its configs came from, the
+script's own blob and dev's, each tool's state and every finding with an id; `--config-ref` applies only to a range). `review-issue-pr` runs it in a step of its own before
+anything else and decides from that file: a missing, foreign or stale result stops the check, and a high finding
+holds a pull request being [merged itself](issue-pr-review.md#merging-a-pull-request-itself) unless the code lens shows it is a false positive, and is shown on a listed one's line ([the scan
+result](issue-pr-review.md#the-scan-result)). CI's *Security scan* (`.github/workflows/security.yml`,
 `pull_request`, read-only token, no secrets) runs the same script on every pull request: a high finding fails it, the
 warnings are in the run's summary and its SARIF in the run's artifacts. On an outside PR that run uses the PR's own copy
 of the script, so it is only a second opinion.

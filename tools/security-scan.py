@@ -6,8 +6,14 @@ from their blobs into a scratch folder, never checked out, and every tool's conf
 
     python3 tools/security-scan.py <pr-number> [--head SHA]     # an outside PR (fetched, not checked out)
     python3 tools/security-scan.py --base REV --head REV         # any range (CI)
-    options: --summary FILE (Markdown), --sarif FILE, --config-ref REV (where the tool configs come from: by default
-    the PR's base branch, or --base)
+    options: --summary FILE (Markdown), --sarif FILE, --config-ref REV (a range only: where the tool configs come
+    from, by default --base; a PR's always come from its base branch)
+
+A pull request's scan also leaves its result as JSON in the repository's git folder, `<git common dir>/codync-security-
+scan/pr-<n>.json` (result_path; removed first, so a scan that stops leaves none): the PR, its head, the base commit
+its configs came from and that branch's commit on GitHub when it finished, this script's blob and dev's, each tool's state and
+every finding with an id. review-issue-pr decides the hold from that file, never from an agent's retelling of it
+(docs/guides/issue-pr-review.md#the-scan-result).
 
 Exit 0: nothing found. 1: warnings only (the reviewer judges them). 2: a high finding (the item waits for the
 maintainer; CI fails). 3: the scan itself broke. A tool that is missing or fails is a warning saying the check
@@ -335,16 +341,62 @@ def sarif(findings):
 
 
 def pull_request(number, pinned):
-    """The PR's merge base with its base branch and its head, fetched without a checkout."""
+    """The PR's merge base with its base branch, its head, its base branch and that branch's commit, fetched without a
+    checkout. The commit is resolved once, here: the configs come from it and the result names it, even if another
+    fetch moves `origin/<branch>` while the scan runs."""
     about = json.loads(subprocess.run(["gh", "pr", "view", number, "--json", "headRefOid,baseRefName"],
                                       check=True, capture_output=True, text=True).stdout)
     head = about["headRefOid"]
     if pinned and pinned != head:
         print(f"the PR's head is {head}, not the pinned {pinned}: it moved; check the new head", file=sys.stderr)
         sys.exit(3)
-    git("fetch", "-q", "origin", about["baseRefName"], f"pull/{number}/head")
-    base = f"origin/{about['baseRefName']}"
-    return git("merge-base", base, head).strip(), head, base
+    # dev too: the result names dev's copy of this script, whatever the PR's base.
+    git("fetch", "-q", "origin", *sorted({about["baseRefName"], "dev"}), f"pull/{number}/head")
+    branch = about["baseRefName"]
+    base = git("rev-parse", f"origin/{branch}").strip()
+    return git("merge-base", base, head).strip(), head, branch, base
+
+
+def result_path(number):
+    """Where the scan of pull request `number` leaves its result: in the git folder all worktrees share, so it is the
+    same file whichever worktree ran it, and no branch's files can hold it."""
+    return Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()) / "codync-security-scan" / f"pr-{number}.json"
+
+
+def tool_states(findings, timings):
+    """Each tool's state: ran, partial (Semgrep could not finish some files), failed, missing, or skipped (nothing of
+    its kind changed)."""
+    states = {name: "ran" if name in timings else "skipped" for name in INSTALL}
+    for f in findings:
+        if f["tool"] in INSTALL and f["rule"] in ("missing", "error"):
+            states[f["tool"]] = "missing" if f["rule"] == "missing" else "failed" if f["where"] == "-" else "partial"
+    return states
+
+
+def scan_result(number, head, base, branch, config_ref, findings, timings, code):
+    """The machine-readable result of a pull request's scan. A key the workflow checks, each from git itself: the
+    configs' base commit against its branch on GitHub now (a stale base), and this script's blob against dev's copy (a scan
+    that didn't run dev's script)."""
+    live = git("ls-remote", "origin", f"refs/heads/{branch}").split()
+    return {
+        "pr": int(number), "head": head, "merge_base": base, "base_branch": branch,
+        "base_commit": config_ref, "base_live": live[0] if live else "",
+        "script": git("hash-object", __file__).strip(),
+        "script_at_dev": git("rev-parse", "origin/dev:tools/security-scan.py").strip(),
+        "tools": tool_states(findings, timings), "exit": code,
+        "findings": [{"id": f"S{i}", **{k: f[k] for k in ("tool", "level", "where", "rule", "message")}}
+                     for i, f in enumerate(findings, 1)],
+    }
+
+
+def write_result(path, result):
+    """Canonical JSON (sorted keys, no spaces, ASCII only), so the workflow can compare its hash with the file's. Written
+    to a file of this run's own and moved into place, so two scans of the same PR never write into each other's file:
+    the last to finish leaves its whole result."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=f"{path.stem}.", suffix=".partial", delete=False) as partial:
+        partial.write(json.dumps(result, sort_keys=True, separators=(",", ":"), ensure_ascii=True))
+    Path(partial.name).replace(path)
 
 
 def option(args, name):
@@ -352,8 +404,11 @@ def option(args, name):
 
 
 def main(args):
+    result = None
     if args and args[0].isdigit():
-        base, head, config_ref = pull_request(args[0], option(args, "--head"))
+        result = result_path(args[0])
+        result.unlink(missing_ok=True)
+        base, head, branch, config_ref = pull_request(args[0], option(args, "--head"))
         honour_markers = False
     elif option(args, "--base") and option(args, "--head"):
         config_ref, head = git("rev-parse", option(args, "--base")).strip(), git("rev-parse", option(args, "--head")).strip()
@@ -363,14 +418,20 @@ def main(args):
     else:
         print(__doc__)
         return 2
-    findings, timings, files = scan(base, head, honour_markers, option(args, "--config-ref") or config_ref)
+    # A PR's configs always come from its base: the result file records the base commit as where they came from.
+    config = config_ref if result else option(args, "--config-ref") or config_ref
+    findings, timings, files = scan(base, head, honour_markers, config)
+    code = 2 if any(f["level"] == HIGH for f in findings) else 1 if findings else 0
     text = summary(findings, timings, files, base, head)
     print(text)
     if path := option(args, "--summary"):
         Path(path).write_text(text)
     if path := option(args, "--sarif"):
         Path(path).write_text(json.dumps(sarif(findings), indent=1))
-    return 2 if any(f["level"] == HIGH for f in findings) else 1 if findings else 0
+    if result:
+        write_result(result, scan_result(args[0], head, base, branch, config_ref, findings, timings, code))
+        print(f"result: {result}")
+    return code
 
 
 if __name__ == "__main__":

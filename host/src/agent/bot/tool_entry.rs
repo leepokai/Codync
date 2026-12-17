@@ -60,6 +60,15 @@ pub(super) fn merge_subagent(data: &mut Value, parent: Option<String>, subagent:
     }
 }
 
+/// The subagent a call is mirrored from, as Devin's adapter names it (`parentAgent`, its agent id). Kept on
+/// the entry so the call can be closed when the subagent's own end arrives: the mirror never closes a call
+/// itself, so its end is the only signal the call's work is over.
+pub(super) fn merge_parent_agent(data: &mut Value, parent_agent: Option<String>) {
+    if let Some(agent) = parent_agent {
+        data["parentAgent"] = agent.into();
+    }
+}
+
 /// Changed-region summary: trims the common prefix/suffix and reports the middle.
 fn diff_summary(path: &str, old: &str, new: &str) -> Value {
     let a: Vec<&str> = old.lines().collect();

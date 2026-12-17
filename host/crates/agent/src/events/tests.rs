@@ -171,3 +171,34 @@ fn other_calls_say_nothing_about_subagents() {
     };
     assert_eq!((call.parent, call.subagent), (None, None));
 }
+
+/// What devin 3000.17.16's ACP mirror sends for a subagent's work (trimmed capture): the subagent's calls name
+/// it in `subagent_context`, arrive with neither status nor content and are never updated; the subagent's own
+/// start and end arrive as updates on its agent id, which no tool call has.
+#[test]
+fn a_mirrored_call_names_its_subagent_and_its_end_comes_on_the_agents_id() {
+    let mirrored = event(json!({"sessionUpdate": "tool_call", "toolCallId": "read:0#6c25fe",
+        "title": "Read file", "kind": "read", "rawInput": {"file_path": "notes.txt"},
+        "_meta": {"cognition.ai/inferenceToolName": "read",
+            "cognition.ai/subagent_context": {"parentAgentId": "c2a2bd0d"}}}));
+    let Event::ToolStarted(call) = mirrored else { panic!("a tool call") };
+    assert_eq!(call.parent_agent.as_deref(), Some("c2a2bd0d"));
+    assert_eq!((call.parent, call.subagent, call.subagent_end.as_ref()), (None, None, None));
+
+    let started = event(json!({"sessionUpdate": "tool_call_update", "toolCallId": "c2a2bd0d", "status": "in_progress",
+        "_meta": {"cognition.ai/subagent_started": {"agentId": "c2a2bd0d", "depth": 1}}}));
+    let Event::ToolUpdated(call) = started else { panic!("a tool call update") };
+    assert_eq!(call.subagent_end, None, "a subagent's start closes nothing");
+
+    let ended = event(json!({"sessionUpdate": "tool_call_update", "toolCallId": "c2a2bd0d", "status": "completed",
+        "_meta": {"cognition.ai/subagent_completed": {"agentId": "c2a2bd0d", "success": true, "depth": 1}}}));
+    let Event::ToolUpdated(call) = ended else { panic!("a tool call update") };
+    assert_eq!(call.id, "c2a2bd0d");
+    assert_eq!(call.subagent_end, Some(SubagentEnd { success: Some(true) }));
+
+    // The launch's own completion is an ordinary update: no end of any subagent.
+    let launch = event(json!({"sessionUpdate": "tool_call_update", "toolCallId": "run_subagent:0#2093fa",
+        "status": "completed", "_meta": {"cognition.ai/inferenceToolName": "run_subagent"}}));
+    let Event::ToolUpdated(call) = launch else { panic!("a tool call update") };
+    assert_eq!((call.parent_agent, call.subagent_end), (None, None));
+}

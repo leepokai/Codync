@@ -1,7 +1,7 @@
 # How Codex, Gemini CLI and Antigravity sandbox their agents
 
-**Status: research** (2026-12-17), for the Bot Sandbox of the [Codync sandbox](codync-sandbox.md) plan (part 3).
-Nothing here is built; the decisions it feeds are open in [part 3](codync-sandbox.md#3-bot-sandbox-switch-next).
+**Status: research** (2026-12-17), for the Bot Sandbox of the [Codync sandbox](codync-sandbox.md) plan (3a, 3b).
+Nothing here is built; the decisions it feeds are in [the plan](codync-sandbox.md#open-decisions).
 
 Sources, and how far each was checked:
 
@@ -30,7 +30,7 @@ There are two ways to sandbox a coding agent, and the three agents split between
 
 Codync can't sandbox per command: the agent runs its own tools, and Codync never sees a command before it runs. It
 can only start the whole agent inside the sandbox. That is why the Bot Sandbox's network setting needs a proxy
-([part 3](codync-sandbox.md#3-bot-sandbox-switch-next)), and why "run once outside" stays out ([decided
+([3b](codync-sandbox.md#3b-network-allowlist)), and why "run once outside" stays out ([decided
 6](codync-sandbox.md#decided)).
 
 ## Codex
@@ -254,6 +254,32 @@ Since 1.5.x `agy acp` reads the permissions saved in its `settings.json`; Codync
 2026-06-18 Gemini CLI and the Gemini Code Assist IDE extensions stop serving Google AI Pro and Ultra, and the free
 individual tier; Gemini Code Assist Standard and Enterprise, and paid API keys, keep Gemini CLI. Read as a summary.
 Codync supports both ([Antigravity](../upstream-agents/antigravity.md), [Gemini CLI](../upstream-agents/gemini-cli.md)).
+
+## Codex and Claude Code, for outside sources (2026-12-14)
+
+An earlier comparison, made for [sandbox for outside sources](external-sandbox.md).
+
+| | Codex | Claude Code |
+|---|---|---|
+| Switch | `sandbox_mode`: read-only, workspace-write, danger-full-access | `sandbox.enabled`, off by default |
+| Writable | cwd, `/tmp`, `$TMPDIR`, `writable_roots` | cwd, `$TMPDIR`, `--add-dir`, `filesystem.allowWrite` |
+| Locked inside writable roots | `.git`, `.codex`, `.agents`, `.aws` | `.claude`, `.mcp.json`, `.git/hooks`, `.git/config`, shell rc, editor settings |
+| Reading | wide; permission profiles can deny paths | wide; hides `~/.ssh`, `~/.aws`, gcloud, `~/.gnupg`; `denyRead` |
+| Network | off in workspace-write, a domain allow list through a proxy | a proxy with `allowedDomains` |
+| Approvals | a separate `approval_policy` | the permission mode first, then the sandbox |
+| Escape | the model asks to escalate; rules run some commands outside | `dangerouslyDisableSandbox`, or strict mode |
+| Wraps | tool commands only | Bash only |
+| Per OS | Seatbelt, bubblewrap + seccomp, Windows MXC | Seatbelt, bubblewrap, no native Windows |
+
+Codync takes the writable list, locked paths inside it, sandbox and approvals as two separate axes, wide reading,
+and the same mechanism per OS. Where it differs:
+
+- **Network can't be off by default.** Codync wraps the whole agent, which must reach its model's API. A switch comes
+  with a domain allow list proxy.
+- **No escalation and no "run this once outside"** ([decided 6](codync-sandbox.md#decided)): more access means another
+  writable folder.
+- **Credentials hidden by default.**
+- **A scope choice** (outside only, or everything), because what Codync mainly guards against is outside text.
 
 ## Side by side
 

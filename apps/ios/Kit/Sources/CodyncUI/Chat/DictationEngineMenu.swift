@@ -21,7 +21,7 @@ struct DictationEngineMenu: View {
                 .padding(.trailing, 6)
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel("Dictation engine")
-        .help("Dictation engine")
+        .accessibilityLabel(L10n.tr("Dictation engine"))
+        .help(L10n.tr("Dictation engine"))
     }
 }

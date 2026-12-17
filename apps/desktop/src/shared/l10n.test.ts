@@ -219,6 +219,32 @@ test('Italian resolves regional tags and keeps its native menu name', () => {
   assert.equal(resolvedLanguage('it', 'pt-BR'), 'it')
 })
 
+test('Italian workflow copy is localized', () => {
+  assert.equal(translate('Agent', 'it'), 'Agente')
+  assert.equal(translate('Workflows', 'it'), 'Workflow')
+  assert.equal(translate('New workflow', 'it'), 'Nuovo workflow')
+  assert.equal(translate('Never run', 'it'), 'Mai eseguito')
+  assert.equal(translate('Run {number}', 'it'), 'Esecuzione {number}')
+  assert.equal(translate('From step {number}', 'it').replace('{number}', '2'), 'Dal passaggio 2')
+  assert.equal(translate('Show input', 'it'), 'Mostra input')
+  assert.equal(translate('Hide output', 'it'), 'Nascondi output')
+  assert.equal(translate('A yes or no that splits into two paths.', 'it'), 'Una domanda con risposta sì o no che si divide in due percorsi.')
+  assert.equal(translate('Make a copy', 'it'), 'Crea una copia')
+  assert.equal(translate('Lock', 'it'), 'Blocca')
+  assert.equal(translate('Unlock', 'it'), 'Sblocca')
+  assert.equal(translate('Rectangle', 'it'), 'Rettangolo')
+  assert.equal(translate('Diamond', 'it'), 'Rombo')
+  assert.equal(translate('Match', 'it'), 'Corrispondenza')
+  assert.equal(translate('Regex', 'it'), 'Regex')
+  assert.equal(translate("A step can't connect to itself", 'it'), 'Un passaggio non può connettersi a se stesso')
+  assert.equal(translate('Those steps are already connected', 'it'), 'Questi passaggi sono già connessi')
+  assert.equal(translate('This condition already has a Yes line', 'it'), 'Questa condizione ha già una linea Sì')
+  assert.equal(translate('Image attachment: {name}', 'it').replace('{name}', 'plot.png'), 'Immagine allegata: plot.png')
+  assert.equal(translate('Remove {name}', 'it').replace('{name}', 'plot.png'), 'Rimuovi plot.png')
+  assert.equal(translate('Dictation engine', 'it'), 'Motore di dettatura')
+  assert.equal(translate('Stop dictating', 'it'), 'Interrompi dettatura')
+})
+
 test('bot, routine and message slots keep what the user wrote; other slots still translate', () => {
   // "connected", "Reviewer" and "Settings" are catalog phrases, but as a name or a message they stay as written.
   assert.equal(translate('Created bot connected', 'ru', false), 'Создан бот connected')

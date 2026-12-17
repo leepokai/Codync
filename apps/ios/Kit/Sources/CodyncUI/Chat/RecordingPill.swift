@@ -14,7 +14,7 @@ struct RecordingPill: View {
             if dictation.transcribing {
                 Spinner(size: 14)
                     .frame(width: height - 8, height: height - 8)
-                Text("Transcribing…")
+                Text(L10n.tr("Transcribing…"))
                     .font(.subheadline)
                     .foregroundStyle(Palette.secondary)
             } else {
@@ -26,14 +26,14 @@ struct RecordingPill: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(PressScale())
-                .accessibilityLabel("Stop dictating")
-                .help("Stop dictating")
+                .accessibilityLabel(L10n.tr("Stop dictating"))
+                .help(L10n.tr("Stop dictating"))
                 Text(timerInterval: dictation.startedAt...Date.distantFuture, countsDown: false)
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(Palette.text)
                 LevelDots(level: dictation.level, speaking: false, working: false, reduceMotion: reduceMotion)
                     .frame(width: 32, height: 12)
-                    .accessibilityLabel("Listening")
+                    .accessibilityLabel(L10n.tr("Listening"))
             }
         }
         .padding(.leading, 4)

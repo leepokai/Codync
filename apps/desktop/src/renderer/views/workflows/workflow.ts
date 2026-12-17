@@ -243,6 +243,32 @@ export function runStatusLabel(status: string | null | undefined) {
   }
 }
 
+export function stepStatusLabel(status: string | null | undefined) {
+  if (status === 'skipped') return 'Skipped'
+  return runStatusLabel(status) || (status ?? '')
+}
+
+/** The title of a run step: the host writes the raw lowercase kind for a scripted call with no canvas node,
+ * and that machine value must become the kind label before translation. A custom title stays as written. */
+export function stepTitleLabel(title: string, kind: string) {
+  return title && title !== kind ? title : nodeKindLabel(kind)
+}
+
+export function nodeKindLabel(kind: string) {
+  switch (kind) {
+    case 'trigger': return 'Trigger'
+    case 'prompt': return 'Prompt'
+    case 'agent': return 'Agent'
+    case 'condition': return 'Condition'
+    case 'approval': return 'Approval'
+    case 'output': return 'Output'
+    case 'text': return 'Text'
+    case 'note': return 'Note'
+    case 'shape': return 'Shape'
+    default: return kind
+  }
+}
+
 export function summaryLine(summary: WorkflowSummary | undefined) {
   if (!summary) return ''
   return runStatusLabel(summary.running) || runStatusLabel(summary.lastRun?.status)
@@ -339,7 +365,7 @@ export function connectionProblem(graph: Graph, fromId: string, toId: string, br
   if (from.kind === 'condition' && !branch) return 'A condition line needs a yes or no'
   if (from.kind !== 'condition' && branch) return 'Only a condition line has a yes or no'
   if (from.kind === 'condition' && graph.edges.some((edge) => edge.from === fromId && edge.branch === branch)) {
-    return `This condition already has a ${branch} line`
+    return `This condition already has a ${branch === 'yes' ? 'Yes' : 'No'} line`
   }
   if (graph.edges.some((edge) => edge.from === fromId && edge.to === toId && (edge.branch ?? null) === (branch ?? null))) {
     return 'Those steps are already connected'
@@ -385,9 +411,9 @@ export function runClock(startedAt: number, endedAt: number | null | undefined, 
 }
 
 /** A time today, otherwise a short date. */
-export function runWhen(startedAt: number, now = Date.now()) {
+export function runWhen(startedAt: number, now = Date.now(), locale?: string) {
   const date = new Date(startedAt)
   const today = new Date(now)
-  if (date.toDateString() === today.toDateString()) return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-  return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  if (date.toDateString() === today.toDateString()) return date.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
+  return date.toLocaleString(locale, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }

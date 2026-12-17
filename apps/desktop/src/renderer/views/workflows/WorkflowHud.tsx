@@ -4,7 +4,7 @@ import { Icon } from '../../components/Icon'
 import { AnchoredMenu, type MenuItem } from '../../components/Menu'
 import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { useTr } from '../../lib/use-language'
+import { useIntlLocale, useTr } from '../../lib/use-language'
 import { WorkflowTip } from './WorkflowTip'
 import { WorkflowTitleMenu } from './WorkflowTitleMenu'
 import { progressOf, runClock, runWhen, type Graph, type RunSummary, type WorkflowStep, type WorkflowVersion } from './workflow'
@@ -49,13 +49,14 @@ export function WorkflowHud({ title, enabled, graph, steps, live, runs, hasMore,
   const historyButton = useRef<HTMLButtonElement>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
   const tr = useTr()
+  const intl = useIntlLocale()
   const progress = graph ? progressOf(graph, steps) : null
   const history = (): MenuItem[] => [
     { title: 'Latest results', selected: followLive, action: onLatest },
     ...runs.map((run) => ({
       title: tr('Run {number}').replaceAll('{number}', String(run.number)),
       verbatim: true,
-      detail: runDetail(run, tr),
+      detail: runDetail(run, tr, intl),
       detailBeside: true,
       selected: viewing?.id === run.id,
       action: () => onRunOpen(run.id),
@@ -96,7 +97,7 @@ export function WorkflowHud({ title, enabled, graph, steps, live, runs, hasMore,
           <span className="workflow-viewing">
             <Icon name="clock" size={14} />
             <span>{tr('Run {number}').replaceAll('{number}', String(viewing.number))}</span>
-            <span className="workflow-viewing-time">{runWhenLabel(viewing.startedAt, tr)}</span>
+            <span className="workflow-viewing-time">{runWhenLabel(viewing.startedAt, tr, intl)}</span>
             <WorkflowTip label="Latest results" below>
               <IconButton title="Latest results" systemTip={false} icon="xmark" size={22} onClick={onLatest} />
             </WorkflowTip>
@@ -139,14 +140,14 @@ export function WorkflowHud({ title, enabled, graph, steps, live, runs, hasMore,
   )
 }
 
-function runWhenLabel(startedAt: number, tr: (text: string) => string) {
+function runWhenLabel(startedAt: number, tr: (text: string) => string, locale: string) {
   const started = new Date(startedAt)
-  const time = started.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-  return started.toDateString() === new Date().toDateString() ? tr('Today {time}').replaceAll('{time}', time) : runWhen(startedAt)
+  const time = started.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
+  return started.toDateString() === new Date().toDateString() ? tr('Today {time}').replaceAll('{time}', time) : runWhen(startedAt, Date.now(), locale)
 }
 
-function runDetail(run: RunSummary, tr: (text: string) => string) {
+function runDetail(run: RunSummary, tr: (text: string) => string, locale: string) {
   const seconds = Math.max(0, (run.endedAt ?? Date.now()) - run.startedAt) / 1000
   const duration = seconds < 60 ? tr('{seconds} s').replaceAll('{seconds}', seconds.toFixed(3)) : runClock(run.startedAt, run.endedAt)
-  return `${runWhenLabel(run.startedAt, tr)} · ${duration}`
+  return `${runWhenLabel(run.startedAt, tr, locale)} · ${duration}`
 }

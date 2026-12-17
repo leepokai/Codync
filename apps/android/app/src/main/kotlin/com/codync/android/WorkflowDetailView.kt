@@ -79,7 +79,7 @@ import kotlinx.coroutines.CancellationException
             StepSection(shown.graph, names, lines)
             TriggerSection(shown.graph, names)
             RunHistory(recent, moreRuns, { store.showWorkflow(id, it) }, showRuns)
-            Text(tr("Version {revision} · Saved {time}").replace("{revision}", shown.revision.toString()).replace("{time}", workflowStamp(shown.updatedAt)),
+            Text(tr("Version {revision} · Saved {time}").replace("{revision}", shown.revision.toString()).replace("{time}", workflowStamp(shown.updatedAt, appLocale())),
                 style = Type.caption, color = Palette.tertiary)
         }
     }
@@ -174,7 +174,7 @@ private fun stepCount(graph: Graph): Int = readingOrder(graph).count { id ->
 
 @Composable private fun runSubtitle(run: WorkflowRunSummary): String {
     val parts = mutableListOf(tr(runStatusLabel(run.status)))
-    if (run.startedAt > 0) parts += java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(run.startedAt))
+    if (run.startedAt > 0) parts += java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, appLocale()).format(java.util.Date(run.startedAt))
     run.endedAt?.let { parts += workflowDuration(run.startedAt, it) }
     return parts.joinToString(" · ")
 }

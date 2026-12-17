@@ -3039,6 +3039,7 @@
   "Quiet updates": "サイレント更新",
   "Couldn't confirm the original message. Your draft was kept.": "元のメッセージの状態を確認できませんでした。下書きは保存されています。",
   "Couldn't send the files. Your draft was kept.": "ファイルを送信できませんでした。下書きは保存されています。",
+  "Some draft files are missing. Attach them again before sending.": "下書きのファイルが一部ありません。送信する前にもう一度添付してください。",
   "Original message checked. Tap Send to send your edits.": "元のメッセージを確認しました。「送信」をタップすると編集内容を送信できます。",
   "The original message was already sent. Your draft was kept.": "元のメッセージはすでに送信されていました。下書きは保存されています。",
   "The original message was taken back again. Tap Send to send your edits.": "元のメッセージをもう一度キューから取り消しました。「送信」をタップすると編集内容を送信できます。",

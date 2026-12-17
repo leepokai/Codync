@@ -8,6 +8,7 @@ use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::store::Store;
 use anyhow::Result;
+use codync_agent::shim::Left;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -328,7 +329,10 @@ pub(crate) async fn cleared() {
 
 /// Stops the agent behind `socket`, and reports one that had outlived its shim.
 async fn end(hub: &Hub, socket: &Path) {
-    let left = codync_agent::shim::kill(socket).await;
+    report_left(hub, codync_agent::shim::kill(socket).await);
+}
+
+fn report_left(hub: &Hub, left: Left) {
     if left.found == 0 {
         return;
     }
@@ -395,5 +399,22 @@ mod tests {
         let read: Kept = serde_json::from_value(saved).unwrap();
         assert_eq!((read.prompt, read.turn), (Some(7), Some(2)));
         assert_eq!(read.background, Vec::new());
+    }
+
+    #[tokio::test]
+    async fn only_an_agent_that_outlived_its_shim_is_reported() {
+        let dir = std::env::temp_dir().join(format!("kept-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).expect("an identity");
+        let store = Store::open(Path::new(":memory:")).expect("a store");
+        let hub = Hub::new(store, "kept-unit".into(), identity, "test".into(), 0);
+        for (found, running) in [(0, 0), (2, 0), (1, 1)] {
+            report_left(&hub, Left { found, running });
+        }
+        let sent = analytics::tests::drained(&hub);
+        let orphans = sent.iter().filter(|event| event["event"] == "orphan_agents_stopped");
+        let said: Vec<_> = orphans.map(|e| (&e["properties"]["count"], &e["properties"]["outcome"])).collect();
+        assert_eq!(said, [(&json!(2), &json!("stopped")), (&json!(1), &json!("failed"))]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

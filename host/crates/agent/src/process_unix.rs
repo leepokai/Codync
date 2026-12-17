@@ -53,8 +53,8 @@ pub fn started(pid: u32) -> Option<String> {
     runs.then(|| format!("{}.{:06}", info.pbi_start_tvsec, info.pbi_start_tvusec))
 }
 
-/// Ends the program `pid` leads, with everything under it, whatever session it runs in; nothing when it isn't the
-/// process that started at `start` any more.
+/// Ends the program `pid` leads (`own_tree`), with everything under it, whatever session it runs in; nothing when it
+/// isn't the process that started at `start` any more, or leads no session: the one it runs in would be another's.
 pub(crate) async fn end_tree(pid: u32, start: &str) {
     let listed = match list_processes().await {
         Ok(listed) => listed,
@@ -63,11 +63,11 @@ pub(crate) async fn end_tree(pid: u32, start: &str) {
             vec![JobProcess { pid, parent: 0, name: String::new() }]
         }
     };
-    if started(pid).as_deref() != Some(start) {
+    let own = session(pid).filter(|sid| u32::try_from(*sid) == Ok(pid));
+    if started(pid).as_deref() != Some(start) || own.is_none() {
         return;
     }
-    let under = sessions_in(&listed, pid);
-    for sid in under.into_iter().chain(session(pid)) {
+    for sid in sessions_in(&listed, pid).into_iter().chain(own) {
         end_groups(sid, &listed);
     }
 }

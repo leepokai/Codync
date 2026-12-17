@@ -3,7 +3,7 @@
 
 use super::{Acp, Answer, Attached, Incoming, Owner, Pending, STARTED, Sink, Writer, calls, dispatch, exit};
 use crate::LockExt;
-use crate::shim::record::{self, Role};
+use crate::shim::record;
 use crate::shim::{ANSWER, FromShim, ToShim, VERSION, frame, stop_grace};
 use anyhow::{Context, Result};
 use std::collections::VecDeque;
@@ -126,21 +126,21 @@ impl Acp {
         anyhow::ensure!(!STARTED.locked().closed, "the host is stopping");
         let spec = crate::shim::Spec { command: command.to_owned(), cwd: cwd.to_owned(), env: env.to_vec() };
         let Some(socket) = crate::shim::start(shim, &spec).await? else {
-            return Self::spawn_recorded(command, cwd, env, shim);
+            return Self::spawn_recorded(command, cwd, env, shim).await;
         };
         match Self::attach(&socket, 0, None).await {
             Ok(attached) => Ok((attached.acp, attached.inbox)),
             Err(error) => {
                 tracing::warn!(error = format!("{error:#}"), "couldn't attach to a new agent's shim");
                 crate::shim::kill(&socket).await;
-                Self::spawn_recorded(command, cwd, env, shim)
+                Self::spawn_recorded(command, cwd, env, shim).await
             }
         }
     }
 
     /// [`spawn`](Self::spawn), with the agent's processes noted where a shim would note them: the app after one that
     /// was killed stops them all the same ([`crate::shim::kill`]).
-    fn spawn_recorded(
+    async fn spawn_recorded(
         command: &str,
         cwd: &str,
         env: &[(String, String)],
@@ -151,7 +151,9 @@ impl Acp {
         let mut env = env.to_vec();
         env.push((record::ENV.to_owned(), record.display().to_string()));
         let (acp, inbox) = Self::spawn(command, cwd, &env)?;
-        acp.pid.into_iter().for_each(|pid| record::note(&record, Role::Agent, pid));
+        if let Owner::Local(process) = &acp.owner {
+            process.lock().await.keep_record(record);
+        }
         Ok((acp, inbox))
     }
 

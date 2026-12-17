@@ -104,10 +104,10 @@ impl Caller {
     }
 
     /// Its MCP server's process with that process's start, which tells later whether the agent
-    /// still runs; `None` where nothing can tell (Windows).
+    /// still runs; `None` where nothing can tell (Windows). Blocking: runs `ps`.
     pub fn running(&self) -> Option<(u32, String)> {
         let pid = self.pid()?;
-        Some((pid, codync_agent::process::started(pid)?))
+        Some((pid, crate::dev_servers::process_start(pid)?))
     }
 
     /// What its agent's own files say about its session, and the address it would start from.
@@ -207,7 +207,8 @@ impl Live {
         if s.kind == AgentKind::ClaudeCode && all.iter().any(moved) {
             return Some(Self::Offline);
         }
-        let now = codync_agent::process::started(*pid);
+        // ponytail: one `ps` per session; one `ps -A` for all if listings grow long.
+        let now = crate::dev_servers::process_start(*pid);
         Some(if now.as_ref() == Some(started) { Self::Online } else { Self::Offline })
     }
 }

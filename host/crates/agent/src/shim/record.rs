@@ -3,13 +3,18 @@
 //! ends by it what its adapter left, and the next app what a killed shim left. A process is told by its pid and when it
 //! started, so one that took the pid later is never touched.
 
-use super::{ANSWER, Left, RECORD};
+use super::{Left, RECORD};
 use crate::process::{NESTED_GRACE, POLL, end_tree, started};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 use tokio::time::Instant;
+
+/// How long what had its moment is killed for, before it is given up on.
+const KILLING: Duration = Duration::from_secs(15);
+/// The longest [`end_agents`] takes.
+pub(super) const ENDING: Duration = Duration::from_secs(NESTED_GRACE.as_secs() + KILLING.as_secs());
 
 /// Names the record to the adapter a shim runs. It goes no further: what the adapter runs may be a Codync of its own.
 pub(crate) const ENV: &str = "CODYNC_AGENT_RECORD";
@@ -88,7 +93,13 @@ pub(crate) fn note(record: &Path, role: Role, pid: u32) {
 
 fn running(record: &Path, role: Role) -> Vec<Noted> {
     let noted = std::fs::read_to_string(record).unwrap_or_default();
-    noted.lines().filter_map(Noted::parse).filter(|noted| noted.role == role && noted.runs()).collect()
+    let mut found: Vec<Noted> = Vec::new();
+    for noted in noted.lines().filter_map(Noted::parse).filter(|noted| noted.role == role && noted.runs()) {
+        if !found.contains(&noted) {
+            found.push(noted);
+        }
+    }
+    found
 }
 
 /// Waits until none of `left` runs, or `within` ran out.
@@ -116,11 +127,11 @@ pub(super) async fn end(record: &Path, grace: Duration) -> Left {
 /// Ends the agents `record` names, each with everything under it, and waits until they are gone; the record goes with
 /// them. Their input closed with whoever ran them, so each gets a moment to exit by itself first (Claude Code may be
 /// saving a refreshed sign-in).
-pub(super) async fn end_agents(record: &Path) -> Left {
+pub(crate) async fn end_agents(record: &Path) -> Left {
     let mut left = running(record, Role::Agent);
     let found = left.len();
     gone(&mut left, NESTED_GRACE).await;
-    let deadline = Instant::now() + ANSWER;
+    let deadline = Instant::now() + KILLING;
     while !left.is_empty() && Instant::now() < deadline {
         for agent in &left {
             end_tree(agent.pid, &agent.start).await;

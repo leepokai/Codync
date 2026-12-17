@@ -75,19 +75,20 @@ session. What holds now:
   runs and each CLI the adapter starts (the shim hands the adapter its path in `CODYNC_AGENT_RECORD`, which goes no
   further). Each is a pid with when it started, so a process that took the pid later is never touched. An agent
   started without a shim (one that couldn't start) has a record too.
-- **The shim** stops its agent as `Acp::kill` does. An agent still at it after its 10 s is killed with whatever it runs
-  in sessions of their own. Then the shim ends what the record still names, when the adapter was killed or crashed by itself
-  too, and only then tells its host that the agent is gone and removes the record.
+- **The shim** stops its agent as `Acp::kill` does. When its 10 s run out, the sessions under the adapter are noted too and
+  the adapter is killed. However the adapter went (a crash of its own too), what the record still names is ended with it
+  (`Process::kill`), and only then does the host learn that the agent is gone. The record goes with it.
 - **The next host** goes through every socket and record no kept agent names (`shim::kill`): it waits for a shim still
-  stopping its agent (40 s at most, then kills it) and ends what is left. It answers its apps meanwhile; only starting an
+  stopping its agent (60 s at most, then kills it) and ends what is left. It answers its apps meanwhile; only starting an
   agent waits (`cleared`), for any bot, until all of it is gone. An agent found alive after its shim is reported as
   `orphan_agents_stopped`.
 - Whatever is ended this way had its input closed already and gets 5 s to exit by itself first (Claude Code may be saving
   a refreshed sign-in).
 
 Limits: a program an agent detached for good (its parent gone, in a session of its own) isn't the agent's any more and
-runs on, as after any stop. A plan thread's adapter runs in the OS sandbox, where it can't write the record: its CLI is
-ended by the shim as long as the adapter still runs then. On Windows the agent's job ends with the host, so there is no
+runs on, as after any stop. An adapter in the OS sandbox (a plan thread's) can't write the record, as Codync's data
+folder is read-only there at most: its CLI is still ended when the adapter runs out of time, but not when the adapter itself
+is killed or crashes. On Windows the agent's job ends with the host, so there is no
 record.
 
 ## Leaving an agent and taking it over

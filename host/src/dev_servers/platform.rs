@@ -1,8 +1,6 @@
 //! What differs per system: when it booted, whether a saved pid is still the same process, ending one process.
 
 #[cfg(unix)]
-use codync_agent::process::started;
-#[cfg(all(unix, not(target_os = "linux")))]
 use std::process::Command;
 
 /// Boot times read twice can differ a little (Windows derives it from an uptime counter).
@@ -38,10 +36,24 @@ pub fn boot_ms() -> Option<i64> {
     Some(crate::store::now_ms() - i64::try_from(uptime).ok()?)
 }
 
+/// What tells this process from a later one with the same pid. Blocking.
+#[cfg(unix)]
+pub fn process_start(pid: u32) -> Option<String> {
+    let out = Command::new("ps").args(["-o", "lstart=", "-p", &pid.to_string()]).output().ok()?;
+    let start = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    (!start.is_empty()).then_some(start)
+}
+
+/// Windows ends a job with the host that owns it, so nothing outlives it to check.
+#[cfg(windows)]
+pub fn process_start(_pid: u32) -> Option<String> {
+    None
+}
+
 /// Ends what a crashed host left running, if `pid` is still that process. Blocking.
 #[cfg(unix)]
 pub fn kill_if_same(pid: u32, start: &str) {
-    if started(pid).as_deref() != Some(start) {
+    if process_start(pid).as_deref() != Some(start) {
         return;
     }
     let Ok(group) = libc::pid_t::try_from(pid) else { return };

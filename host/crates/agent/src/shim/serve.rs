@@ -52,14 +52,15 @@ pub(super) fn start(spec: &Spec, socket: &Path) -> Result<(Agent, UnixListener)>
     let stdout = child.stdout.take().expect("stdout is piped");
     let stderr = child.stderr.take().expect("stderr is piped");
     let pid = child.id().unwrap_or_default();
-    let process = Arc::new(Mutex::new(Process::new(child)?));
-    let (ended, leader_ended) = oneshot::channel();
-    Process::monitor(&process, ended);
+    let mut process = Process::new(child)?;
     let _ = std::fs::remove_file(socket);
     let listener = UnixListener::bind(socket).with_context(|| format!("binding {}", socket.display()))?;
     std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))?;
     record::note(&record, Role::Shim, std::process::id());
-    record::note(&record, Role::Agent, pid);
+    process.keep_record(record);
+    let process = Arc::new(Mutex::new(process));
+    let (ended, leader_ended) = oneshot::channel();
+    Process::monitor(&process, ended);
     let agent = Agent {
         pid,
         process,
@@ -356,17 +357,17 @@ impl Agent {
             // No new app finds it from here; one already connected still gets its answer.
             let _ = std::fs::remove_file(&self.socket);
         }
-        if end == End::Stop {
-            // Closing stdin first lets it exit by itself (Claude Code mid OAuth refresh keeps its login).
-            self.stdin = None;
+        // Closing stdin first lets it exit by itself (Claude Code mid OAuth refresh keeps its login).
+        self.stdin = None;
+        {
             let mut process = self.process.lock().await;
-            if process.begin_stop() {
-                process.stop_within(crate::acp::EXIT_GRACE).await;
+            match end {
+                End::Stop if process.begin_stop() => process.stop_within(crate::acp::EXIT_GRACE).await,
+                End::Stop => {}
+                // What an adapter that died left is over too before an app learns it is gone, and starts another.
+                End::Gone => process.kill().await,
             }
         }
-        // An adapter that was killed, or ran out of time, left what it ran in a session of its own. Over before any app
-        // learns the agent is gone, and starts another on its session.
-        record::end_agents(&record::path(&self.socket)).await;
         match (end, app.as_mut().filter(|a| a.attached)) {
             (End::Stop, _) => {}
             (End::Gone, Some(a)) => {

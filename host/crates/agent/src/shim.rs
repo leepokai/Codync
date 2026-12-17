@@ -132,9 +132,11 @@ pub(crate) fn new_socket(dir: &Path) -> Option<PathBuf> {
     fits(dir).then(|| dir.join(format!("{}.sock", &name[..16])))
 }
 
-/// How long stopping an agent through its shim may take: the agent's own grace, its tree's unwinding, the shim's answer.
+/// How long stopping an agent through its shim may take: the agent's own grace, its tree's unwinding, what its adapter
+/// left, the shim's answer.
+#[cfg(unix)]
 pub(crate) fn stop_grace() -> Duration {
-    crate::acp::EXIT_GRACE + crate::process::UNWIND + ANSWER
+    crate::acp::EXIT_GRACE + crate::process::UNWIND + record::ENDING + ANSWER
 }
 
 /// The shims' sockets in `dir`, with those of shims that are gone, or going, and left a record of their agent's

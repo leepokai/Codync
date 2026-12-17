@@ -1,11 +1,13 @@
 //! Own a program's descendants (an agent's, a dev server's) even after its leader exits or its owner unwinds.
 
 #[cfg(unix)]
-pub(crate) use super::process_unix::end_tree;
-#[cfg(unix)]
 use super::process_unix::{Tree, end_groups, in_session, sessions_in};
 #[cfg(unix)]
-pub use super::process_unix::{end_sessions_under, list_processes, session, sessions_under, started};
+pub use super::process_unix::{end_sessions_under, list_processes, session, sessions_under};
+#[cfg(unix)]
+pub(crate) use super::process_unix::{end_tree, started};
+#[cfg(unix)]
+use super::shim::record::{self, Role};
 use anyhow::Result;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -31,12 +33,6 @@ const NESTED_DEADLINE: Duration = crate::acp::EXIT_GRACE.saturating_sub(Duration
 /// The console window Windows gives a process started without one: no work of its own, and no child that keeps its
 /// parent going.
 const CONSOLE_HOST: &str = "conhost.exe";
-
-/// Windows ends a job with whoever owns it, so nothing outlives its owner to be told apart.
-#[cfg(windows)]
-pub fn started(_pid: u32) -> Option<String> {
-    None
-}
 
 /// One process in an agent's tree: on Windows its job, on Unix what `ps` lists under it.
 #[derive(Clone)]
@@ -138,17 +134,47 @@ pub struct Process {
     tree: Tree,
     child: Child,
     stopping: bool,
+    /// Names what it runs out of this tree's reach, ended with it ([`crate::shim::record`]).
+    #[cfg(unix)]
+    record: Option<std::path::PathBuf>,
 }
 
 impl Process {
     pub fn new(child: Child) -> Result<Self> {
         let tree = Tree::new(&child)?;
-        let owned = Self { tree, child, stopping: false };
+        let owned = Self {
+            tree,
+            child,
+            stopping: false,
+            #[cfg(unix)]
+            record: None,
+        };
         #[cfg(unix)]
-        owned.child.id().into_iter().for_each(crate::shim::record::note_own);
+        owned.child.id().into_iter().for_each(record::note_own);
         #[cfg(windows)]
         super::process_windows::resume(&owned.child)?;
         Ok(owned)
+    }
+
+    /// Notes the program in `record`, and from now on ends what that names with it: the agents an adapter runs in
+    /// sessions of their own.
+    #[cfg(unix)]
+    pub(crate) fn keep_record(&mut self, record: std::path::PathBuf) {
+        self.child.id().into_iter().for_each(|pid| record::note(&record, Role::Agent, pid));
+        self.record = Some(record);
+    }
+
+    /// Notes what the leader runs in sessions of their own by now: an adapter in the OS sandbox can't itself.
+    #[cfg(unix)]
+    async fn note_sessions(&self) {
+        let Some((record, leader)) = self.record.as_ref().zip(self.child.id()) else { return };
+        match sessions_under(leader).await {
+            Ok(sessions) => {
+                let leaders = sessions.into_iter().filter_map(|sid| u32::try_from(sid).ok());
+                leaders.for_each(|pid| record::note(record, Role::Agent, pid));
+            }
+            Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't list what an agent's adapter runs"),
+        }
     }
 
     /// Ends what is left of the tree once its leader exits by itself, then sends `ended`; dropped unsent when the tree
@@ -313,18 +339,15 @@ impl Process {
     }
 
     /// Gives the leader and everything it started until `grace` runs out to finish by themselves,
-    /// then ends what is left from its leaves up ([`Self::unwind`]), with what a leader still at it runs in sessions of
-    /// their own (an adapter's agent, a command of the agent's). Returns as soon as nothing is left.
+    /// then ends what is left from its leaves up ([`Self::unwind`]). Returns as soon as nothing is left.
     pub(super) async fn stop_within(&mut self, grace: Duration) {
         let deadline = Instant::now() + grace;
         while !self.exited().unwrap_or(true) && Instant::now() < deadline {
             tokio::time::sleep(POLL).await;
         }
         #[cfg(unix)]
-        if let Some(leader) = self.child.id().filter(|_| !self.exited().unwrap_or(true))
-            && let Err(error) = end_sessions_under(leader, &[]).await
-        {
-            tracing::warn!(error = format!("{error:#}"), "couldn't list what a program runs in sessions of their own");
+        if !self.exited().unwrap_or(true) {
+            self.note_sessions().await;
         }
         self.unwind().await;
         #[cfg(unix)]
@@ -337,9 +360,23 @@ impl Process {
         self.kill().await;
     }
 
-    /// [`Self::stop_within`] for a program an adapter runs, over before the adapter itself is killed.
+    /// [`Self::stop_within`] for a program an adapter runs, over before the adapter itself is killed. One still at it
+    /// when its grace runs out ends with the commands it runs, each in a session of its own.
     pub(super) async fn stop_nested(&mut self) {
-        if tokio::time::timeout(NESTED_DEADLINE, self.stop_within(NESTED_GRACE)).await.is_err() {
+        let stop = async {
+            let deadline = Instant::now() + NESTED_GRACE;
+            while !self.exited().unwrap_or(true) && Instant::now() < deadline {
+                tokio::time::sleep(POLL).await;
+            }
+            #[cfg(unix)]
+            if let Some(leader) = self.child.id().filter(|_| !self.exited().unwrap_or(true))
+                && let Err(error) = end_sessions_under(leader, &[]).await
+            {
+                tracing::warn!(error = format!("{error:#}"), "couldn't end the commands an agent runs");
+            }
+            self.stop_within(deadline.saturating_duration_since(Instant::now())).await;
+        };
+        if tokio::time::timeout(NESTED_DEADLINE, stop).await.is_err() {
             self.kill().await;
         }
     }
@@ -367,7 +404,9 @@ impl Process {
         if let Some(session) = self.tree.session {
             match list_processes().await {
                 Ok(listed) => {
-                    let under = self.child.id().map(|leader| sessions_in(&listed, leader)).unwrap_or_default();
+                    // What a record names gets its moment first, below.
+                    let leader = self.child.id().filter(|_| self.record.is_none());
+                    let under = leader.map(|leader| sessions_in(&listed, leader)).unwrap_or_default();
                     for session in under.into_iter().chain([session]) {
                         end_groups(session, &listed);
                     }
@@ -389,6 +428,11 @@ impl Process {
                 error = format!("{error:#}"),
                 "a program's process did not exit before the cleanup deadline"
             ),
+        }
+        #[cfg(unix)]
+        if let Some(record) = &self.record {
+            record::end_agents(record).await;
+            self.record = None;
         }
     }
 }
@@ -495,11 +539,11 @@ mod tests {
         let _ = std::fs::remove_file(done);
     }
 
-    /// A suspended leader is taken for neither exited (macOS's `waitid` answers for it) nor stopped: it is killed, with
-    /// what it runs in a session of its own.
+    /// A suspended program isn't taken for one that exited (macOS's `waitid` answers for it): it is killed, with the
+    /// command it runs in a session of its own.
     #[cfg(unix)]
     #[tokio::test]
-    async fn a_suspended_program_is_ended_with_what_it_runs_in_another_session() {
+    async fn a_suspended_agent_is_ended_with_the_command_it_runs_in_another_session() {
         use tokio::io::{AsyncBufReadExt, BufReader};
         let mut command = tokio::process::Command::new("perl");
         let script = r#"use POSIX "setsid"; $| = 1; if (!fork) { setsid; print "$$\n"; sleep 60; exit } sleep 60"#;
@@ -516,8 +560,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert!(!process.exited().expect("its child"), "suspended, not exited");
 
-        let stop = process.stop_within(Duration::from_millis(100));
-        tokio::time::timeout(Duration::from_secs(30), stop).await.expect("the stop ends");
+        tokio::time::timeout(Duration::from_secs(30), process.stop_nested()).await.expect("the stop ends");
         assert!(process.exited().expect("reaped"));
         for _ in 0..50 {
             if session(under).is_none() {

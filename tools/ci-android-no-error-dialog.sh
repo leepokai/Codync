@@ -6,15 +6,27 @@
 # either fails. hide_error_dialogs stops new dialogs (Android then closes a stuck app itself), but one already decided
 # on still opens, so this also waits until no app is stuck, closing what is up, before any test starts.
 set -euo pipefail
-adb shell settings put global hide_error_dialogs 1
-# Sets $stuck to the stuck apps' lines of the process dump. Run outside $(...), so a failed adb call ends the script
+deadline=$((SECONDS + 120))
+# `adb shell`, again when it fails: in the first second after boot the connection can drop, and adb then exits 255 with
+# nothing printed. That ended this script, and with it the job, before any test ran (2 of 3 red runs on 2026-12-17).
+device() {
+  until adb shell "$@"; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "adb shell $1 still fails after 2 minutes." >&2
+      return 1
+    fi
+    echo "adb shell $1 failed; trying again." >&2
+    sleep 1 # sleep-ok: the poll interval of this loop, which ends the moment the device answers.
+  done
+}
+device settings put global hide_error_dialogs 1
+# Sets $stuck to the stuck apps' lines of the process dump. Run outside $(...), so a device that stays away ends the script
 # (set -e) instead of reading as "no app stuck".
 read_stuck_apps() {
   local dump
-  dump=$(adb shell dumpsys activity processes)
+  dump=$(device dumpsys activity processes)
   stuck=$(grep -E 'mNotResponding=true|mCrashing=true' <<< "$dump" || true)
 }
-deadline=$((SECONDS + 120))
 while true; do
   read_stuck_apps
   [ -z "$stuck" ] && break
@@ -24,6 +36,6 @@ while true; do
     exit 1
   fi
   echo "Closing an error dialog: an app isn't responding."
-  adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null
+  device am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null
   sleep 1 # sleep-ok: the poll interval of this loop, which ends the moment no app is stuck.
 done

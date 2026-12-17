@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,6 +38,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -210,10 +212,15 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
     leading: Boolean = false, content: @Composable () -> Unit) {
     val density = LocalDensity.current
     val margin = with(density) { 12.dp.toPx() }
+    val bars = WindowInsets.systemBars
+    // Keep tall menus clear of the status and navigation bars so their first and last rows stay tappable.
+    val topMargin = margin + bars.getTop(density)
+    val bottomMargin = margin + bars.getBottom(density)
     val gap = with(density) { 8.dp.toPx() }
     var origin by remember { mutableStateOf(TransformOrigin.Center) }
     Box(Modifier.layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val maxHeight = (constraints.maxHeight - topMargin.roundToInt() - bottomMargin.roundToInt()).coerceAtLeast(0)
+        val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxHeight = maxHeight))
         val third = width / 3
         val x = when {
             leading || anchor.center.x < third -> anchor.left
@@ -221,9 +228,9 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
             else -> anchor.center.x - placeable.width / 2f
         }.coerceIn(margin, (width - margin - placeable.width).coerceAtLeast(margin))
         val below = if (cover) anchor.top else anchor.bottom + gap
-        val y = if (below + placeable.height <= height - margin) below
+        val y = if (below + placeable.height <= height - bottomMargin) below
             else (if (cover) anchor.bottom else anchor.top - gap) - placeable.height
-        val top = y.coerceIn(margin, (height - margin - placeable.height).coerceAtLeast(margin))
+        val top = y.coerceIn(topMargin, (height - bottomMargin - placeable.height).coerceAtLeast(topMargin))
         origin = TransformOrigin(((anchor.center.x - x) / placeable.width).coerceIn(0f, 1f),
             if (top >= anchor.center.y) 0f else 1f)
         layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(x.roundToInt(), top.roundToInt()) }

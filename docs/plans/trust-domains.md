@@ -291,7 +291,9 @@ Stage 0 is built: #1036 (merged 2026-12-14) runs an outside app's threads below 
 scoped to the thread; where the sandbox can't run, an Auto thread's turns run at Ask. That plan's principle, outside text sandboxed at every
 level, doesn't reach this computer's threads and chats, which run outside the sandbox: a message from an app, at Allow
 too, is held there by its level only. The rest of the sandbox plan is
-[sandbox for outside sources](external-sandbox.md). These stages don't wait for it (decided).
+[sandbox for outside sources](external-sandbox.md). These stages don't wait for it (decided). Since 2026-12-17 the
+Codync sandbox is off by default for every bot and thread, outside sources included, and whether #1036 stays is
+open ([decided 10, D9](codync-sandbox.md#decided)).
 
 ## UI
 

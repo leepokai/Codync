@@ -142,3 +142,71 @@ public extension Backend {
         return loginProfiles?.first { $0.id == profile }?.name ?? L10n.tr("New login profile")
     }
 }
+
+/// What a login makes of a fallback step (the desktop's `freeStep`): a step on it, or none because the chain runs every
+/// model it lists (`used`), or none yet because its list hasn't come or is empty (`unknown`).
+public enum FallbackLanding: Equatable, Sendable {
+    case step(BotFallback)
+    case used
+    case unknown
+}
+
+/// One choice of the fallback editor's + (the desktop's `AddChoice`): the step it adds, whether it's suggested (another
+/// login of the head's agent: the same session carries on), and `unknown` while its login's list hasn't come.
+public struct FallbackChoice: Equatable, Sendable {
+    public var step: BotFallback
+    public var suggested: Bool
+    public var unknown: Bool
+}
+
+public extension BotFallback {
+    /// The step `login` can take in a chain that has `taken`: `keep` there (its model and settings) where no step has
+    /// that model, else the agent's default on a login the chain doesn't have, else the first listed model it doesn't
+    /// run yet (the default last).
+    static func landing(on login: AgentLogin, taken: [BotFallback], models: AgentModels?, keep: BotFallback? = nil) -> FallbackLanding {
+        var on = keep ?? BotFallback(backend: login.backend)
+        on.backend = login.backend
+        on.loginProfile = login.loginProfile
+        func free(_ model: String?) -> Bool {
+            var step = on
+            step.model = model
+            return !taken.contains(where: step.sameStep)
+        }
+        if keep != nil, free(on.model) { return .step(on) }
+        let listed = (models?.models ?? []).map(\.id).filter { $0 != models?.agentDefault?.id }
+        let used = taken.contains { $0.login == login }
+        let model: String?? = used ? (listed.map(Optional.some) + [nil]).first(where: free) : .some(nil)
+        guard let model else { return listed.isEmpty ? .unknown : .used }
+        var step = BotFallback(backend: login.backend, loginProfile: login.loginProfile, model: model)
+        step.command = on.command
+        return .step(step)
+    }
+
+    /// What the fallback editor's + offers (the desktop's `addChoices`): the head's agent on its other signed-in logins
+    /// the chain doesn't have, on the head's model; then that agent's logins the chain has, each on a model it doesn't
+    /// run yet; then every other installed agent's, the logins the chain doesn't have first. A login that runs all its
+    /// models already isn't offered; one whose list hasn't come comes last.
+    static func addChoices(_ backends: [Backend], head: BotFallback, taken: [BotFallback], models: (AgentLogin) -> AgentModels?) -> [FallbackChoice] {
+        let logins = taken.map(\.login)
+        let own = backends.first { $0.id == head.backend && $0.id != "custom" }
+        let suggested = (own?.suggestedLogins(taken: logins) ?? []).map {
+            FallbackChoice(step: BotFallback(backend: head.backend, loginProfile: $0, model: head.model, modelOptions: head.modelOptions), suggested: true, unknown: false)
+        }
+        func on(_ backend: String, _ profile: String?) -> [FallbackChoice] {
+            let login = AgentLogin(backend: backend, loginProfile: profile)
+            switch landing(on: login, taken: taken, models: models(login)) {
+            case .used: return []
+            case .unknown: return [FallbackChoice(step: BotFallback(backend: backend, loginProfile: profile), suggested: false, unknown: true)]
+            case let .step(step): return [FallbackChoice(step: step, suggested: false, unknown: false)]
+            }
+        }
+        func again(_ b: Backend, _ all: [String?]) -> [String?] { all.filter { !b.freeLogins(taken: logins).contains($0) } }
+        let ownAgain = own.map { b in again(b, b.logins(for: head.login)).flatMap { on(b.id, $0) } } ?? []
+        let others = backends.filter { $0.id != head.backend && $0.available }.flatMap { b in
+            (b.freeLogins(taken: logins) + again(b, b.stepLogins)).flatMap { on(b.id, $0) }
+        }
+        // The ones that can't be added yet go last.
+        let rest = ownAgain + others
+        return suggested + rest.filter { !$0.unknown } + rest.filter(\.unknown)
+    }
+}

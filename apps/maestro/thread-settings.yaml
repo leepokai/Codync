@@ -103,6 +103,8 @@ onFlowComplete:
 - tapOn:
     text: "Add fallback"
     below: "Threads' agent"
+# Pick the first available agent outside the threads' chain (at the top of the + menu).
+- tapOn: "${output.add.name}.*"
 - runScript:
     file: thread-settings.js
     env:

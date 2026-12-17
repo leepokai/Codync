@@ -3,8 +3,8 @@ import { loginProfileChoices, type Backend } from '../../../shared/models.ts'
 
 /** One entry of the model panel's rail: an agent on one of its logins, named on hover, its login's initials on a badge.
  *  `login`: its login profile's name, for a login beside the agent's default one; `note`: why it can't answer now
- *  ("Usage resets 3:00 PM"), said on hover. */
-export interface Seat { key: string; backend: string; loginProfile?: string | null; name: string; badge?: string; login?: string; note?: string; on: boolean; pick: () => void }
+ *  ("Usage resets 3:00 PM"), said on hover; `disabled`: it can't be picked now. */
+export interface Seat { key: string; backend: string; loginProfile?: string | null; name: string; badge?: string; login?: string; note?: string; on: boolean; disabled?: boolean; pick: () => void }
 
 /** The initials a login's badge shows. */
 export const initials = (name: string) => name.split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase()

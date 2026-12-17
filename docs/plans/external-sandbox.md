@@ -1,17 +1,30 @@
 # Sandbox for outside sources
 
-**Status: planned** (2026-12-15), not built. Part 3 of [codync-sandbox](codync-sandbox.md#3-bot-sandbox-switch-next),
-and the boundary [trust domains](trust-domains.md) stand on. The owner's direction: a thread an outside app opens
-almost certainly runs in the sandbox, on by default; the user can turn that off, with the security risk stated
-plainly; the MCP API may say whether a call runs sandboxed and how far its rights go.
+**Status: planned**, not built: the outside-source part of the [Codync sandbox plan](codync-sandbox.md), and the
+boundary [trust domains](trust-domains.md) stand on. Its decisions, decided and open, are in that plan's
+[decided](codync-sandbox.md#decided) list and [open decisions](codync-sandbox.md#open-decisions) (D9, D10, D12 to
+D34); what is built is in [Codync sandbox](../features/codync-sandbox.md).
 
-Sources of truth (read them first): [codync-sandbox](codync-sandbox.md) (the crate, plan threads, Windows),
-[permissions](../architecture/permissions.md) (levels, ceilings, outside sources), [MCP access](../features/mcp-access.md),
-[codync-network ceilings](../features/codync-network.md#ceilings-auto-and-ask), [trust domains](trust-domains.md).
+**Changed 2026-12-17 (the maintainer): the Codync sandbox is off by default for every bot and every thread, outside
+apps' and other outside sources' threads included** ("統一我的 sandbox 不論是不是外部 app 都預設是關";
+[decided 10](codync-sandbox.md#decided)). It reverses the owner's first direction (2026-12-15), that a thread an
+outside app opens almost certainly runs in the sandbox, on by default. The setting is one field per bot, Off / Codync
+sandbox / the agent's own sandbox ([decided 9](codync-sandbox.md#decided)). This page describes how an outside
+source's turn runs where the user turned the Codync sandbox on. Still open: whether shipped #1036 stays (D9), how
+this page's Sandboxed / Not isolated / Off choices fit the one field (D12), and the rule that an outside source may
+ask nothing (Allow) only on a bot with some sandbox on (D10).
+
+Sources of truth (read them first): [Codync sandbox](../features/codync-sandbox.md) (the crate, plan threads,
+Windows), [permissions](../architecture/permissions.md) (levels, ceilings, outside sources),
+[MCP access](../features/mcp-access.md), [codync-network ceilings](../features/codync-network.md#ceilings-auto-and-ask),
+[trust domains](trust-domains.md). How Codex and Claude Code compare is in
+[the study](codync-sandbox-upstream.md#codex-and-claude-code-for-outside-sources-2026-12-14).
 
 ## Principle: the source decides, not the level
 
-Whether a turn runs in the sandbox depends on where its text comes from, not on its level:
+Changed 2026-12-17: the sandbox is off by default (above), so this principle holds
+only on a bot where the user turned the Codync sandbox on. There, whether a turn runs in the sandbox depends on where
+its text comes from, not on its level:
 
 - Text from outside this computer (an app, a session, a cloud assistant, another computer) runs in an agent process
   inside the sandbox, at every level, Allow included.
@@ -23,40 +36,16 @@ Whether a turn runs in the sandbox depends on where its text comes from, not on 
 Example: app X is at Allow on bot A. Its thread runs in Bypass and asks nothing. Changing the project's files works;
 `rm -rf ~/Documents` fails.
 
-## How Codex and Claude Code do it (2026-12-14)
-
-| | Codex | Claude Code |
-|---|---|---|
-| Switch | `sandbox_mode`: read-only, workspace-write, danger-full-access | `sandbox.enabled`, off by default |
-| Writable | cwd, `/tmp`, `$TMPDIR`, `writable_roots` | cwd, `$TMPDIR`, `--add-dir`, `filesystem.allowWrite` |
-| Locked inside writable roots | `.git`, `.codex`, `.agents`, `.aws` | `.claude`, `.mcp.json`, `.git/hooks`, `.git/config`, shell rc, editor settings |
-| Reading | wide; permission profiles can deny paths | wide; hides `~/.ssh`, `~/.aws`, gcloud, `~/.gnupg`; `denyRead` |
-| Network | off in workspace-write, a domain allow list through a proxy | a proxy with `allowedDomains` |
-| Approvals | a separate `approval_policy` | the permission mode first, then the sandbox |
-| Escape | the model asks to escalate; rules run some commands outside | `dangerouslyDisableSandbox`, or strict mode |
-| Wraps | tool commands only | Bash only |
-| Per OS | Seatbelt, bubblewrap + seccomp, Windows MXC | Seatbelt, bubblewrap, no native Windows |
-
-Codync takes the writable list, locked paths inside it, sandbox and approvals as two separate axes, wide reading,
-and the same mechanism per OS. Where it differs:
-
-- **Network can't be off by default.** Codync wraps the whole agent, which must reach its model's API. A switch comes
-  with a domain allow list proxy.
-- **No escalation and no "run this once outside"** ([decided](codync-sandbox.md#decided)): more access means another
-  writable folder.
-- **Credentials hidden by default.**
-- **A scope choice** (outside only, or everything), because what Codync mainly guards against is outside text.
-
 ## The bot's Sandbox setting
 
 | Setting | Default | Example |
 |---|---|---|
-| **Outside sources** (one choice of three): **Sandboxed**, **Not isolated**, **Off** | Sandboxed, where this computer supports it | Off: app X can no longer make this bot act, only list and read. Not isolated: app X's threads run as today, outside the sandbox |
+| **Outside sources** (one choice of three): **Sandboxed**, **Not isolated**, **Off** | Was Sandboxed. Since 2026-12-17 the Codync sandbox is off by default ([decided 10](codync-sandbox.md#decided)); that isn't this row's **Off**, the gate that refuses outside sources. Which of the three choices the new default maps to is open (D12, with D9) | Off: app X can no longer make this bot act, only list and read. Not isolated: app X's threads run as today, outside the sandbox |
 | **Also on this computer** (outside only / everything) | outside only | everything: your own chat and threads may change only the listed folders too |
 | **Writable folders** | the bot's project and its own folder (listed, not removable); more can be added | add `~/notes` so the bot can keep notes |
 | Locked (not settable) | git hooks and config, agent settings, editor tasks, login items; for an outside turn also the bot's memory and instruction files | an app's thread can't change `.git/hooks/pre-commit` or the bot's `MEMORY.md` |
 | Hidden (not settable) | Codync's data folder, `~/.ssh`, `~/.aws`, shell rc files and the rest of today's list | `cat` on a file in Codync's data folder fails in an outside thread |
-| Network | no switch; the section says "network isn't limited yet" | — |
+| Network | no switch until the proxy; the section says "network isn't limited yet". With the proxy, a blocked domain asks with a card ([decided 11](codync-sandbox.md#decided)) | — |
 | Probe | full / partial (its gaps listed) / unsupported (with the reason; the switch disabled) | "This Linux computer has no bubblewrap: sudo apt install bubblewrap" |
 
 ## By source
@@ -78,7 +67,7 @@ Cases:
 - **Unsupported computer, or an agent with gaps** (Hermes, Cline, Devin, Amp, Junie, Cortex): the switch is locked
   with its reason and the bot takes no outside work. The caller gets the reason ("bot A's agent (Hermes) can't run in
   the sandbox"). A fallback chain skips such an agent for an outside turn. Cursor and custom-command agents are
-  unverified, not gaps: allowed, listed under "partial". This replaces #1036's "Auto falls back to Ask".
+  unverified, not gaps: allowed, listed under "partial". This would replace #1036's "Auto falls back to Ask" (D9).
 - **A turn from `message_bot`**: the conversation has its own actor, process and session, so it can run sandboxed
   while the bot's own chat doesn't. `Profile::of_in` knows only threads today and needs the conversation case.
   Because the domain decides, a ceiling that moves from Ask to Allow mid-conversation needs no restart. Your own
@@ -131,7 +120,7 @@ What an outside thread (`Profile::Outside`) gets. "Floor" means it holds for eve
 | The git common dir (`.git`) | **writable**; `hooks` and `config` **locked** (floor) | commits and branches need it; hooks and config would run code later as the user |
 | Agent and editor files in the project (`.claude`, `.codex`, `.mcp.json`, `.vscode`, `.envrc`, …, `PROJECT_LOCKED`) | **locked** (floor) | they configure the user's next session |
 | The bot's own folder (`bots/<id>`) | **writable**; its instructions, `MEMORY.md` and memory notes **locked** | outside text must not rewrite the bot's later behavior |
-| The home folder and everything else not listed | readable | [decided](codync-sandbox.md#decided) #3; narrowing it is an [open decision](#open-decisions) |
+| The home folder and everything else not listed | readable | [decided 3](codync-sandbox.md#decided); narrowing it is open (D27) |
 | `/tmp`, `$TMPDIR` (`temp_folders()`) | **writable**, with `TMPDIR` set to a folder of the thread's own inside it | agents and builds need temp; a private `TMPDIR` keeps most tools out of each other's files |
 | The agent's own state (`~/.claude`, `~/.codex`, … from `footprint.rs`) | **writable**; its settings, hooks, MCP, skills and rules files **locked** (floor) | sessions, transcripts and token refresh write there |
 | The agent's login (`~/.claude.json`, keychain items) | readable / reachable | the agent must sign in; listed under [what the sandbox doesn't stop](#what-the-sandbox-doesnt-stop) |
@@ -147,25 +136,12 @@ What an outside thread (`Profile::Outside`) gets. "Floor" means it holds for eve
 
 ### Network
 
-v1 doesn't limit the network ([decided](codync-sandbox.md#decided) #7). Codync wraps the whole agent, and the agent
-must reach its model's API. Seatbelt can only switch the network on or off, not filter by domain. Codex can turn the
-network off because it wraps only the tool commands, not the agent itself.
-
-Later, a domain allow list through a proxy, as Codex and Claude Code do it:
-
-- The policy turns the network off except loopback to one port, where the host runs an HTTP(S) CONNECT and SOCKS5
-  proxy for that sandbox; `HTTPS_PROXY`, `HTTP_PROXY` and `ALL_PROXY` point at it.
-- The proxy allows the agent's API hosts (from the agent's footprint, so a Claude Code thread reaches
-  `api.anthropic.com` without being told), the package registries the user turns on (npm, crates.io, PyPI, Go, Maven),
-  `github.com` for git over HTTPS, and the domains the user adds. Everything else is refused, with a line in the
-  agent's error naming the host.
-- A pattern is a host or `*.suffix`. IP literals are refused unless listed. The proxy resolves names itself, so a name
-  in the list can't point at a private address unless the user allows private ranges.
-- Codex: `network_access` plus the proxy's domain list. Claude Code: `sandbox.network.allowedDomains`, where a host off
-  the list is decided by the permission mode (Bypass lets it through). Codync refuses it whatever the mode.
-- Per OS: Seatbelt can allow only `localhost:<port>`; bubblewrap uses a network namespace with the proxy socket bound
-  in; Landlock limits TCP by port (ABI 4+); MXC denies loopback along with egress, so Windows can't use the proxy and
-  stays Partial.
+v1 doesn't limit the network ([decided 7](codync-sandbox.md#decided)). The allowlist proxy, what each OS can hold and
+the card on a blocked domain ([decided 11](codync-sandbox.md#decided)) are [3b](codync-sandbox.md#3b-network-allowlist).
+For outside sources the list would start with the agent's API hosts (from its footprint), the package registries the
+user turns on (npm, crates.io, PyPI, Go, Maven) and `github.com` for git over HTTPS (D34); a domain off the list is held
+and asked about whatever the agent's mode (Claude Code's own `allowedDomains` lets Bypass through). IP literals are
+refused unless listed.
 
 ### Environment
 
@@ -196,13 +172,15 @@ v1 lets the user add and remove **writable folders**, per bot and for the no-bot
 - No network or env rules until the proxy exists.
 
 Stored as `BotConfig.sandbox: {outside: Sandboxed | NotIsolated | Off, scope: Outside | All, writable: Vec<PathBuf>}`
+(this page's earlier shape; [3a](codync-sandbox.md#3a-the-field-and-writable-folders) proposes another, and which one
+holds is open, D12)
 (the no-bot box keeps the same field on its own config). A path is untrusted input (registry JSON is untrusted). The
 host checks it when it is saved and again when each policy is built:
 
 - absolute and canonical (symlinks resolved), an existing folder;
 - not `/`, not the home folder itself, not a system folder (`/System`, `/usr`, `/bin`, `C:\Windows`, `Program Files`);
 - neither inside nor containing Codync's data folder, a floor-hidden path or another bot's folder;
-- at most 16 folders;
+- at most 16 folders (3a proposes 32: open, D12);
 - set only through the host API by the user's own clients. A bot's own tools (the `manage` server included) and MCP
   apps can't change any bot's sandbox (refused `sandbox_setting_not_allowed`).
 
@@ -215,7 +193,9 @@ host checks it when it is saved and again when each policy is built:
   carried one of those errors in a sandboxed turn: "This thread couldn't write `~/.config/foo`: outside the folders
   sandboxed work may change." The notice has a link to the bot's Sandbox settings. Locks put back after a turn keep
   today's notice (`sandbox_lock_restored`).
-- **No card that widens it.** Escalation was [decided](codync-sandbox.md#decided) out (#6). For outside text in
+- **No card that widens it** for files. (A blocked network domain does get a card, decided 2026-12-17 in
+  [decided 11](codync-sandbox.md#decided): a connection can be held while the user answers, a file write can't; folder
+  access stays with [D4](codync-sandbox.md#open-decisions).) Escalation was [decided](codync-sandbox.md#decided) out (decided 6). For outside text in
   particular, a "let it write there?" card is what a prompt injection would aim for: the text asks for the write, the
   card asks the user, and the user approves a request they didn't write. Instead, a folder is added from the
   settings, by the user, deliberately, and takes effect from the thread's next turn.
@@ -224,7 +204,7 @@ host checks it when it is saved and again when each policy is built:
 
 ### Per OS
 
-From [codync-sandbox](codync-sandbox.md#1-codync-sandbox-built)'s capability table, applied to these rules:
+From [codync-sandbox](../features/codync-sandbox.md#the-crate)'s capability table, applied to these rules:
 
 | Rule | macOS (Seatbelt) | Linux (bubblewrap) | Linux (Landlock) | Windows (MXC) |
 |---|---|---|---|---|
@@ -233,7 +213,7 @@ From [codync-sandbox](codync-sandbox.md#1-codync-sandbox-built)'s capability tab
 | Locks inside writable folders (git hooks, agent settings, bot memory) | kernel-blocked | existing paths blocked, missing ones restored after the turn | restored after the turn | existing paths blocked, else restored |
 | A hidden path inside a writable folder | yes | refused if missing or behind a symlink | refused if missing | refused |
 | Daemon sockets hidden | yes | yes | **no** | **no** (named pipes) |
-| Network allow list (later) | yes (loopback port) | yes | TCP only, ABI 4+ | **no** |
+| Network allow list (later; [3b](codync-sandbox.md#3b-network-allowlist)'s table supersedes this row) | yes (loopback port) | yes | not offered in 3b | partial in 3b |
 | The no-bot own folder (inside the data folder) | yes | yes | yes | **no**: MXC refuses a folder inside the data folder |
 
 A rule the OS can't hold makes the probe `Partial` with that gap listed in the setting, as the plan thread probe does
@@ -242,7 +222,7 @@ today. Restoring after the turn counts as holding a lock, as it does for plan th
 - Landlock can't hide daemon sockets. An outside turn there is `Partial`, listed as "Docker and similar daemons are
   reachable".
 - Windows can't sandbox a no-bot own folder inside the data folder. Windows moves no-bot own folders out of it
-  ([open decision](#open-decisions)).
+  (D32).
 
 ### Proving the rules
 
@@ -282,7 +262,7 @@ allows it, in a folder under its `folders`, or else in an own folder at `<data>/
   app would be sandboxed or refused there ("Apps' threads here run sandboxed"), with a link to the setting. Off, on the
   no-bot box, means apps can't open no-bot threads at all, the same as turning `plain_threads` off for every app.
 - **Windows**: MXC refuses a writable folder inside the data folder, so no-bot own folders move to a folder of their
-  own outside it (`%LOCALAPPDATA%\Codync\threads`), on every OS for one rule ([open decision](#open-decisions)).
+  own outside it (`%LOCALAPPDATA%\Codync\threads`), on every OS for one rule (D32).
 
 ## What the sandbox doesn't stop
 
@@ -297,14 +277,15 @@ Stated in the docs and in the setting's disclosure:
   there outside their private `TMPDIR`.
 - **The caller isn't inside it.** A session without a token runs outside Codync; the sandbox limits only what outside
   text makes the bot's agent do.
-- **Loopback stays open** ([decided](codync-sandbox.md#decided)), and on Landlock and Windows so do daemon sockets.
+- **Loopback stays open** (the owner's 2026-12-14 call, [Codync sandbox](../features/codync-sandbox.md#host-integration)), and on Landlock and Windows so do daemon sockets.
 
 ## Off and Not isolated
 
-The setting has three choices. **Sandboxed** runs outside work as above. **Off** is the gate: outside sources can't
+The setting has three choices (how they fit the one field and the new default is open, D12). **Sandboxed** runs
+outside work as above. **Off** here is the gate, not the sandbox being off: outside sources can't
 make the bot act (refused `sandbox_off`, Read still works), and nothing runs unsandboxed. **Not isolated** lets the
 user run outside work without the sandbox, as today, after a plain statement of the risk. The plan's defaults for
-Not isolated, each an [open decision](#open-decisions):
+Not isolated, each open (D12, D21, D22):
 
 - Choosing it shows what it allows, in concrete words: "An outside app's thread will run with your full
   account: it can read and change any file you can, including other projects and keys, and run any command."
@@ -337,52 +318,5 @@ and the probe's state in `hello`. Never paths.
 
 ## Open decisions
 
-Recommended answers in bold; "owner" where it waits for the owner.
-
-1. The setting's choices and default: Sandboxed / Not isolated / Off? **All three, Sandboxed by default**: Off by
-   default would stop every app at Auto today; Not isolated is the owner's "turn it off with the risk stated".
-2. Does Allow run sandboxed too? **Yes**: Allow on one bot isn't Allow on the whole computer.
-3. Unsupported: refuse, fall back to Ask, or let the user choose? **Refuse by default (Off), with Not isolated
-   offered**; Read still works. Cost: Windows service
-   mode and agents like Hermes take no outside work.
-4. Your own other computers (network rule `allow`) too? **Yes, one rule**; with the default on, little changes.
-5. An "also on this computer" choice? **Yes, default outside only.**
-6. Can an outside turn write the bot's memory and instruction files? **No, locked.**
-7. Can an app `thread_send` to a thread of this computer? **No, until [trust domains](trust-domains.md#the-one-rule)
-   deliver it under the app's level** (decided there on 2026-12-17, without a card).
-8. User-added hidden paths (`.env`) in v1? **Not yet; with the network allow list.**
-9. Unverified agents (Cursor, custom commands)? **Allowed, marked unverified.**
-10. #1036 as it is, or changed to refuse first? **As it is; part 3 changes it to refuse.**
-11. Where Not isolated or Off is set: per bot, per app, or per app × bot? **Per bot** (owner): one setting where the
-    agent runs; per app × bot would be a column on today's app → bot access rows, if asked later.
-12. Not isolated's disclosure: how concrete, a second confirmation, a lasting "Not isolated" mark, and lowering outside
-    levels while chosen? **Concrete examples, a second confirmation, the lasting mark; no automatic lowering** (owner).
-13. Which sources: app threads only, or also `message_bot` conversations, other computers and cloud assistants?
-    **All outside sources; this computer stays out by default.**
-14. What the API returns: a boolean, or full / partial / off / unsupported with a reason? Writable and hidden paths
-    (more detail is itself a leak)? The tools it may use? Checkable before a call? In the tool descriptions? A warning
-    when off? **The state with a reason, the level, no paths, no tool list (the level implies it), `bot_list` before a
-    call, a line in the descriptions, a warning when Not isolated.**
-15. Where a no-bot thread's setting lives: the computer (the no-bot box), a choice per thread, or the last thread's?
-    **The computer**, the same field a bot has.
-16. An app's no-bot thread writes where? **The folder the app gave (within its allowed folders), else its own folder.**
-17. The user's own no-bot threads sandboxed by default? **No**, unless "also on this computer" is chosen.
-18. Where the no-bot setting shows: the New thread page or the computer's settings? **The computer's settings**, with a
-    read-only line on the New thread page.
-19. Reading for outside threads: the whole computer except hidden paths, or only the projects, the agent's files and
-    system folders? **The whole computer in v1** ([decided](codync-sandbox.md#decided) #3; toolchains read from many
-    places), a stricter read choice later.
-20. Package caches: private per sandbox, shared and writable, or shared and read only? **Private per sandbox**, the
-    user's shared caches readable.
-21. The keychain and secret service, reachable for the agent's own login? **Reachable, listed as a gap**: blocking
-    it stops Claude Code from signing in on macOS.
-22. A blocked write: a notice with a link to the settings, a card that adds the folder, or nothing? **A notice and a
-    link**, never a card ([why](#when-something-is-blocked)).
-23. The network allow list's defaults, when it comes: the agent's API, registries the user turns on, `github.com`?
-    **Yes**, plus domains the user adds.
-24. A private `TMPDIR` per thread? **Yes**, `/tmp` still writable.
-25. Windows no-bot own folders: move them out of the data folder (on every OS), or make them `Partial` on Windows?
-    **Move them, on every OS.**
-26. Who may change a bot's sandbox: only the user's clients, or also the `manage` tools and MCP apps? **Only the
-    user's clients.**
-
+In the plan's one list: [open decisions](codync-sandbox.md#open-decisions), "Outside sources" (D12 to D34), with D9
+(#1036) and D10 (no-ask needs a sandbox).

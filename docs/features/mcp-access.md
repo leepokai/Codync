@@ -62,7 +62,7 @@ A thread an app started may [ask another bot](work.md#asking-another-bot) too, w
 as the app: the app's row for the bot it asks decides, not the one for the bot its thread is on, only this computer's
 bots are in reach, and the answer comes back to the thread, not to the app's inbox.
 
-**The sandbox.** A thread an app starts below Allow runs in the OS sandbox ([Codync sandbox](../plans/codync-sandbox.md),
+**The sandbox.** A thread an app starts below Allow runs in the OS sandbox ([Codync sandbox](codync-sandbox.md),
 `sandbox::Profile::AppThread`): its folder (and its repository's `.git`, where its commits go) writable, what git,
 editors and agents run later locked in it, Codync's data folder and the user's credentials hidden. Its Codync servers (`chat`,
 `memory`, `computer`, `workflows`, and `team` for `list_bots` and `message_bot`; no connectors, `composio`, `manage` or `routines`) call the host with a

@@ -235,7 +235,7 @@ VM (26H2, build 26300.9974 on 2026-12-13) has it. Cross-build the tests on the M
 --target x86_64-pc-windows-gnu --no-run`, with the toolchain and `CC_x86_64_pc_windows_gnu` above), copy
 `escapes_windows-*.exe` in, and start it with `schtasks /it` with `CODYNC_TEST_MXC=1`, not over SSH: SSH runs in
 session 0, where PowerShell and x64 programs (the test binary itself, under Prism) can't start in the container.
-What they cover and what was measured: [Codync sandbox, part 4](../plans/codync-sandbox.md#4-windows-built).
+What they cover and what was measured: [Codync sandbox, Windows](../features/codync-sandbox.md#windows).
 
 ## A sandboxed plan thread
 

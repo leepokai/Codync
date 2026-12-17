@@ -27,6 +27,8 @@ pub enum App {
     Tui,
     /// A `codync-host` command at a terminal (`network setup`).
     Cli,
+    /// One of Codync's MCP servers an agent runs (`codync-host mcp`).
+    Mcp,
     #[serde(other)]
     Other,
 }
@@ -278,6 +280,10 @@ pub enum Reported {
         /// What refused, when it failed.
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<SetupFailure>,
+    },
+    /// A Codync tool call the host got but never answered (#1117): its server told the agent it may have been done.
+    ToolCallUnanswered {
+        server: crate::mcp::Server,
     },
     /// The desktop's details panel: split into two panes (`on`) or joined.
     PanelSplit {
@@ -1250,6 +1256,7 @@ mod tests {
                 Event::NetworkSetup,
             ),
             (json!({"event": "panel_split", "app": "desktop", "on": true}), Event::PanelSplit),
+            (json!({"event": "tool_call_unanswered", "app": "mcp", "server": "chat"}), Event::ToolCallUnanswered),
             (json!({"event": "panel_maximized", "app": "desktop", "on": false}), Event::PanelMaximized),
             (json!({"event": "preview_opened", "app": "desktop", "from": "dev_server"}), Event::PreviewOpened),
             (

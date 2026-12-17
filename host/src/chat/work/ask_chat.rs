@@ -18,7 +18,7 @@ use super::thread::Refused;
 use super::{MAX_BRIEF, prompts};
 use crate::LockExt;
 use crate::access::{self, Level};
-use crate::agent::bot::Cmd;
+use crate::agent::bot::{Cmd, Handed, hand_over};
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::store::{BotConfig, EntryKind, Lane};
@@ -444,12 +444,8 @@ async fn for_user(hub: &Arc<Hub>, thread: &str, answer: String, message: String)
     if !hub.has_actor(thread) {
         return Err(Refused::error("no_card", crate::chat::decision::NO_CARD));
     }
-    let (reply, taken) = tokio::sync::oneshot::channel();
-    hub.send_cmd(thread, Cmd::AnswerForUser { answer, message, reply })?;
-    let answered = tokio::time::timeout(TAKEN, taken)
-        .await
-        .map_err(|_| anyhow::anyhow!("the thread did not take the answer"))?
-        .map_err(|_| anyhow::anyhow!("the thread stopped before taking the answer"))??;
+    let answered =
+        hand_over(hub, thread, Handed::Answer, TAKEN, |reply| Cmd::AnswerForUser { answer, message, reply }).await?;
     Ok(answered["choice"].clone())
 }
 

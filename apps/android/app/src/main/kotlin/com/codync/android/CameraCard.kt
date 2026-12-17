@@ -62,9 +62,11 @@ import kotlinx.coroutines.withContext
     val scope = rememberCoroutineScope()
     val standIn = CameraStandIn.current
     val hardware = remember { standIn == null && context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
+    // The prompt's own answer counts at once; the settings' when the app comes back.
+    var granted by remember { mutableStateOf(false) }
     val permitted = rememberOnResume {
         ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-    }
+    } || granted
     var phase by remember {
         mutableStateOf(when (standIn) {
             CameraStandIn.Photo -> CameraPhase.Live
@@ -81,8 +83,9 @@ import kotlinx.coroutines.withContext
     // The last shot that gave no photo, said on the card until the next one; and whether one went to the box.
     var failure by remember { mutableStateOf<CameraFailure?>(null) }
     var attached by remember { mutableStateOf(false) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted && phase == CameraPhase.Starting) phase = CameraPhase.Denied
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { answer ->
+        granted = answer
+        if (!answer && phase == CameraPhase.Starting) phase = CameraPhase.Denied
     }
     // Choosing Camera is the ask: the system's prompt comes right away, over the card.
     LaunchedEffect(Unit) {

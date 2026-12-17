@@ -48,6 +48,7 @@ test('an agent with over a thousand models lists them all, and one whose setting
     await rows.click()
     await expect.poll(async () => (await saved()).model).toBe(`variant-${COUNT - 1}`)
     await expect(effort).toHaveCount(0)
+    await expect(panel.getByText("Couldn't load model settings: the agent took too long.")).toBeVisible()
     expect((await saved()).modelOptions ?? {}).toEqual({})
     await page.keyboard.press('Escape')
     await expect(page.locator('.thread-option[title="Model"]').first()).toContainText(`Variant ${COUNT - 1}`)

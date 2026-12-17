@@ -12,6 +12,9 @@ use tokio::time::Instant;
 /// about 14 s, and an agent can list over a thousand models (Devin), each switch a network call of its own.
 const SETTINGS_BUDGET: Duration = Duration::from_secs(30);
 
+/// The `optionsError` of a model not reached within [`SETTINGS_BUDGET`].
+pub const UNREAD: &str = "Couldn't load model settings: the agent took too long.";
+
 /// The catalog of `backend`'s models in `session` (a `session/new` answer), for an app's model settings:
 /// `{models: [{id, name, description, options}], currentModelId, defaultModelOptions, fastMode, modes}`. Settings
 /// that depend on the model are read by switching a session meant for this alone to each model in turn: never a
@@ -65,7 +68,7 @@ async fn discover_options(acp: &Acp, session: &Value, catalog: &mut Value, budge
     // An agent whose models have no settings (its list names a variant for each level) has nothing to say.
     if models.iter().any(|m| m["options"].as_array().is_some_and(|o| !o.is_empty())) {
         for &index in &unread {
-            models[index]["optionsError"] = "Couldn't load model settings: the agent took too long.".into();
+            models[index]["optionsError"] = UNREAD.into();
         }
     }
     catalog["settingsUnread"] = unread.len().into();
@@ -185,6 +188,9 @@ pub fn check_options<'a>(
     };
     let listed = entry["options"].as_array().map_or(&[][..], Vec::as_slice);
     for (id, value) in options {
+        if let Some(error) = entry["optionsError"].as_str() {
+            bail!("{id} of model {model} can't be checked: {error}");
+        }
         let Some(option) = listed.iter().find(|o| o["id"] == id) else {
             let ids: Vec<&str> = listed.iter().filter_map(|o| o["id"].as_str()).collect();
             bail!(
@@ -294,7 +300,7 @@ mod tests {
     fn options_are_checked_against_their_models_list() {
         let catalog = json!({"currentModelId": "opus", "models": [
             {"id": "opus", "options": [{"id": "effort", "values": [{"id": "low"}, {"id": "high"}]}]},
-            {"id": "haiku", "options": []}]});
+            {"id": "haiku", "options": []}, {"id": "late", "options": [], "optionsError": UNREAD}]});
         let check =
             |model, id: &str, value: &str| check_options(&catalog, model, [(id, value)]).map_err(|e| e.to_string());
         assert!(check(None, "effort", "high").is_ok(), "the default model's");
@@ -304,6 +310,7 @@ mod tests {
             check(Some("haiku"), "effort", "low").unwrap_err(),
             "model haiku has no setting effort; it has: none"
         );
+        assert!(check(Some("late"), "effort", "low").unwrap_err().contains("took too long"), "not read, not missing");
         assert!(check(Some("gpt"), "effort", "low").unwrap_err().contains("isn't in the agent's model list"));
         assert!(check_options(&catalog, Some("gpt"), []).is_err(), "an unknown model");
         // A saved Cursor model carries its settings; the list has the bare one.

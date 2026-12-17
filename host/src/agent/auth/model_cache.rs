@@ -6,8 +6,9 @@ use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::store::{Store, now_ms};
 use anyhow::Result;
+use codync_agent::acp::models::UNREAD;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -79,7 +80,10 @@ async fn fetch(
 ) -> Result<Value> {
     let read_and_keep = async {
         let started = Instant::now();
-        let answer = read(hub.clone(), backend.to_owned(), login_profile.map(str::to_owned)).await;
+        let mut answer = read(hub.clone(), backend.to_owned(), login_profile.map(str::to_owned)).await;
+        if let (Ok(list), Some(kept)) = (&mut answer, Kept::read(&hub.store, backend, login_profile)) {
+            fill_unread(list, &kept.list);
+        }
         keep(hub, backend, login_profile, &answer);
         let properties = json!({
             "agent": backend,
@@ -99,6 +103,26 @@ async fn fetch(
         answer
     };
     Box::pin(hub.model_lists.get(backend, login_profile, Box::pin(read_and_keep))).await
+}
+
+/// Gives the models whose settings weren't read in time this time the ones `kept` has: one slow read doesn't take
+/// away what an earlier one found.
+fn fill_unread(list: &mut Value, kept: &Value) {
+    let known: HashMap<&str, &Value> = kept["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["options"].as_array().is_some_and(|options| !options.is_empty()))
+        .filter_map(|m| Some((m["id"].as_str()?, &m["options"])))
+        .collect();
+    for model in list["models"].as_array_mut().into_iter().flatten().filter(|m| m["optionsError"] == UNREAD) {
+        let Some(options) = model["id"].as_str().and_then(|id| known.get(id)) else { continue };
+        let options = (*options).clone();
+        if let Some(model) = model.as_object_mut() {
+            model.insert("options".into(), options);
+            model.remove("optionsError");
+        }
+    }
 }
 
 /// Keeps a list just read, and sends it to open model panels when it differs from the kept one.
@@ -248,6 +272,20 @@ mod tests {
             assert!(Kept::read(&store, "claude", None).is_none(), "{junk}");
         }
         assert_ne!(key("gemini", Some("pro-7")), key("gemini", None));
+    }
+
+    #[test]
+    fn a_slow_read_keeps_the_settings_an_earlier_one_found() {
+        let effort = json!([{"id": "effort"}]);
+        let kept = json!({"models": [{"id": "a", "options": effort}, {"id": "b", "options": effort}]});
+        let mut list = json!({"settingsUnread": 2, "models": [
+            {"id": "a", "options": []},
+            {"id": "b", "options": [], "optionsError": UNREAD},
+            {"id": "new", "options": [], "optionsError": UNREAD}]});
+        fill_unread(&mut list, &kept);
+        assert_eq!(list["models"][0]["options"], json!([]), "read: it has none now");
+        assert_eq!(list["models"][1], json!({"id": "b", "options": effort}));
+        assert_eq!(list["models"][2]["optionsError"], UNREAD, "never read");
     }
 
     #[tokio::test]

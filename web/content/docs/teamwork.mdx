@@ -36,7 +36,7 @@ Bots never wait on each other. When one bot messages another:
 
 1. **The request is queued and the sender goes on at once.** It can finish its turn or keep working.
 2. **The recipient answers in the conversation**, with a session of its own for it that [starts from a copy of its chat](#how-the-recipient-works), so its own chat stays free. For longer work it starts a [task](/docs/conversations#work) from there, and the task's report and questions come back to the conversation.
-3. **The answer goes back to where the sender asked**: its chat, a thread, or a conversation. If the recipient never answers outright, its last words are the answer.
+3. **The answer goes back to where the sender asked**: its chat, a thread, or a conversation. A thread asks another bot only when it can't go on without what that bot knows, and only that thread gets the answer. If the recipient never answers outright, its last words are the answer.
 4. **The sender takes the answer as a new turn of its own** and replies to you there, with the usual "done" notification. Answers that arrive while the sender is busy are taken together in one turn. A request that failed or was cancelled comes back the same way, so the sender can tell you.
 
 Because nobody waits, there's no time limit: the recipient takes as long as the work needs.

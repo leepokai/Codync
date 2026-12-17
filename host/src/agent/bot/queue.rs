@@ -565,20 +565,19 @@ impl Actor {
                     // bot's reply down with it. The oldest generation in the batch is the one admission uses.
                     let mut replies: Vec<crate::chat::team::BotReply> = Vec::new();
                     let mut epoch = u64::MAX;
-                    while self.queue.front().is_some_and(|queued| {
-                        let Queued::BotReply(next) = &queued.item else { return false };
-                        replies.first().is_none_or(|first| first.access() == next.access())
-                    }) {
+                    while let Some(Queued::BotReply(next)) = self.queue.front().map(|queued| &queued.item)
+                        && replies.first().is_none_or(|first| first.hold() == next.hold())
+                    {
                         let Some(Admitted { item, epoch: queued }) = self.queue.pop_front() else { break };
                         let Queued::BotReply(reply) = item else { break };
                         epoch = epoch.min(queued);
                         replies.push(reply);
                     }
-                    let access = replies.first().map_or(Access::Allow, crate::chat::team::BotReply::access);
-                    self.hub.ceilings.set(&self.cfg.id, access);
+                    let hold = replies.first().map_or(crate::chat::team::Hold::FREE, crate::chat::team::BotReply::hold);
+                    self.hub.ceilings.hold(&self.cfg.id, hold);
                     self.enforce_turn_turbo_boundary().await;
                     self.reply_hops = replies.iter().map(crate::chat::team::BotReply::hops).max();
-                    let prompt = crate::chat::team::reply_prompt(&replies, access);
+                    let prompt = crate::chat::team::reply_prompt(&replies, hold.access());
                     let result = self.start_turn(main.clone(), &[], &prompt, false, done_tx, epoch).await;
                     let started = result.is_ok();
                     if let Err(e) = result {
@@ -723,10 +722,10 @@ impl Actor {
                     // and what its conversation's other side may do, whoever the turn answers.
                     let held = crate::chat::team::conversation::ceiling(&self.hub.store, &turn.lane.chat);
                     let access = crate::access::stricter(turn.asked.access, held);
-                    if !held.is_ceiling() && matches!(kind, TurnKind::Question | TurnKind::Report) {
-                        self.hub.ceilings.hold(&self.cfg.id, crate::chat::team::Hold::message(access));
-                    } else {
+                    if held.is_ceiling() {
                         self.hub.ceilings.set(&self.cfg.id, access);
+                    } else {
+                        self.hub.ceilings.hold(&self.cfg.id, crate::chat::team::Hold::message(access));
                     }
                     self.enforce_turn_turbo_boundary().await;
                     self.active_group = Some(turn);

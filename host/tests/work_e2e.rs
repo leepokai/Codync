@@ -209,7 +209,7 @@ async fn a_task_starts_from_its_brief_alone_and_its_report_comes_back_as_a_turn(
     assert!(!text.contains("Title: Mika") && !text.contains("add_task"), "nothing of the chat's: {text}");
     assert_eq!(
         servers_of(&host, &bot, thread_prompt),
-        ["connectors", "chat", "memory", "workflows"],
+        ["connectors", "chat", "team", "memory", "workflows"],
         "nor its servers"
     );
 
@@ -614,7 +614,6 @@ async fn a_threads_approval_card_is_answered_in_the_chat_and_it_cannot_add_task(
         ("chatCall", "set_name"),
         ("chatCall", "steer_task"),
         ("chatCall", "recall_task"),
-        ("teamCall", "message_bot"),
         ("routineCall", "follow_up"),
     ] {
         let refused = host.refused(method, json!({"botId": waits["thread"], "name": tool, "arguments": {}})).await;
@@ -2858,7 +2857,7 @@ async fn a_thread_the_user_starts_opens_with_their_message_and_takes_no_turn_in_
     assert!(text.contains("the user opened this thread to work with you"), "{text}");
     assert!(!host.workspace(&bot).join("forks.jsonl").exists(), "it forks nothing of the chat");
     let servers = servers_of(&host, &bot, &prompts[0]);
-    assert!(!servers.iter().any(|s| s == "routines" || s == "team"), "the chat's own servers: {servers:?}");
+    assert!(!servers.iter().any(|s| s == "routines"), "the chat's own server: {servers:?}");
 
     // What it came to is read in the thread: the chat takes no turn for it.
     tokio::time::sleep(Duration::from_millis(400)).await;
@@ -3308,6 +3307,42 @@ async fn a_thread_the_user_opened_asks_the_chat_and_gets_the_answer() {
     let more = json!({"botId": bot, "name": "answer_thread", "arguments": {"thread": done["id"], "answer": "x"}});
     let refused = host.refused("chatCall", more).await;
     assert!(refused.contains("one the user started"), "{refused}");
+}
+
+/// Two of a bot's threads ask the same other bot: both go into the two bots' one conversation, each naming its thread,
+/// and each answer comes back to the thread that asked. The bot's own chat takes no turn for them.
+#[tokio::test]
+async fn threads_ask_another_bot_and_each_gets_its_own_answer() {
+    let host = Host::start().await;
+    let ada = host.fixture_bot("Ada", "work_agent.py", "").await;
+    let bo = host.fixture_bot("Bo", "work_agent.py", "").await;
+    let briefs = ["one", "two"].map(|words| format!("BOTQ:{bo} {words};"));
+    for text in &briefs {
+        host.call("startThread", json!({"botId": ada, "text": text})).await;
+    }
+    for (text, words) in briefs.iter().zip(["one", "two"]) {
+        let row = wait("its answer", async || {
+            let row = task(&host, &ada, text, "done").await;
+            row["result"].as_str().is_some_and(|r| r.starts_with("Heard bot:")).then_some(row)
+        })
+        .await;
+        let result = row["result"].as_str().unwrap();
+        assert!(result.contains(&format!("(\"{words}\")")) && result.contains("Request done"), "{result}");
+        // The thread shows its own request, as the two bots' chats do.
+        let shown = history(&host, row["thread"].as_str().unwrap()).await;
+        let link = shown.iter().find(|e| e["data"]["conversation"].is_object()).expect("its row");
+        assert_eq!(link["data"]["conversation"]["status"], "completed", "{link}");
+    }
+    let bots = host.snapshot().await["bots"].as_array().unwrap().clone();
+    let between: Vec<&Value> = bots.iter().filter(|b| b["conversation"].is_object()).collect();
+    assert_eq!(between.len(), 1, "one conversation for both");
+    let said = history(&host, between[0]["id"].as_str().unwrap()).await;
+    let mut from: Vec<&str> = said.iter().filter_map(|e| e["data"]["fromThread"]["title"].as_str()).collect();
+    from.sort_unstable();
+    assert_eq!(from, briefs.iter().map(String::as_str).collect::<Vec<_>>());
+    let heard = logged(&host.workspace(&bo), "prompts.jsonl");
+    assert!(heard.iter().any(|p| p["text"].as_str().unwrap().contains("Ada, in its thread")), "{heard:?}");
+    assert!(history(&host, &ada).await.iter().all(|e| e["kind"] != "agent"), "Ada's chat took no turn");
 }
 
 /// Stop in the chat while it works on the question: no answer can come, so the thread hears that and finishes.

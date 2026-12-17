@@ -80,14 +80,8 @@ internal fun refusalText(refused: RecallRefused): String = when (refused) {
 internal fun AppStore.recallQueued(entry: Entry, draftKey: String, botId: String = entry.botId, taskId: String? = null,
     acceptedLink: () -> ThreadDraftLink? = { acceptedThreadDraftLink() }) =
     action(queuedKey(entry)) {
-        val before = state.value.drafts[draftKey]
-        val merged = before != null && (before.text.isNotBlank() || before.files.isNotEmpty())
-        // Checked before the host takes it out of the queue: a box that can't hold it would lose it.
-        val book = checkNotNull(draftBook) { "Wait for the account to finish opening before editing." }
-        book.validate((state.value.drafts + (draftKey to state.value.withRecalled(draftKey, recalled(entry.data)))).values, checkPaths = false)
         if (taskId == null) {
-            val request = queuedEditRequest(botId, entry.id, merged)
-            applyQueuedEdit(draftKey, recalled(hostCall("recallQueued", request) as JsonObject))
+            recallChatQueued(entry, draftKey, botId)
         } else {
             val link = acceptedLink() ?: throw recallConnectionChanged()
             recallThreadQueued(entry, draftKey, botId, taskId) { sync, checkWrite ->
@@ -95,7 +89,7 @@ internal fun AppStore.recallQueued(entry: Entry, draftKey: String, botId: String
                     val now = state.value
                     if (!link.isCurrent() || link.sync != sync || now.threadRetrySync() != sync) throw recallConnectionChanged()
                     checkWrite(now)
-                    queuedEditRequest(botId, entry.id, merged, taskId, entry.botId)
+                    queuedEditRequest(botId, entry.id, now.hasDraftContent(draftKey), taskId, entry.botId)
                 }
                 checkNotNull(threadEditAnswer(answer)) { "Couldn't confirm Edit. Your draft was kept." }
             }
@@ -144,6 +138,29 @@ private fun threadEditAnswer(payload: JsonElement): Recalled? {
 
 private fun recallConnectionChanged() = IOException("The connection changed before Edit finished.")
 
+private fun AppStore.requireRecallBook() = checkNotNull(draftBook) { "Wait for the account to finish opening before editing." }
+
+private fun AppState.hasDraftContent(draftKey: String) =
+    drafts[draftKey]?.let { it.text.isNotBlank() || it.files.isNotEmpty() } == true
+
+private suspend fun AppStore.recallChatQueued(entry: Entry, draftKey: String, botId: String) {
+    val before = state.value
+    val book = requireRecallBook()
+    val slot = book.reserveRecall(before.drafts.values, composerKey = draftKey)
+    try {
+        val preview = before.withRecalled(draftKey, recalled(entry.data))
+        book.validateUpdate((before.drafts + (draftKey to preview)).values, using = slot)
+        val request = queuedEditRequest(botId, entry.id, before.hasDraftContent(draftKey))
+        val back = recalled(hostCall("recallQueued", request) as JsonObject)
+        if (draftBook !== book) throw recallConnectionChanged()
+        back.refused?.let { throw IOException(refusalText(it)) }
+        updateDraft(state.value.withRecalled(draftKey, back), slot)
+        mutableState.update { it.copy(lastRecall = Recall(draftKey, back.reply)) }
+    } finally {
+        book.releaseRecall(slot)
+    }
+}
+
 data class ThreadEditHold(val action: String, val reply: Entry? = null, val replyEpoch: Int? = null)
 
 internal suspend fun AppStore.recallThreadQueued(
@@ -157,6 +174,8 @@ internal suspend fun AppStore.recallThreadQueued(
     val sync = before.threadRetrySync() ?: throw recallConnectionChanged()
     val target = before.threadDraftTarget(botId, taskId, entry.botId) ?: throw recallConnectionChanged()
     val original = ThreadDraftRecall(target, entry.id, entry.seq, recalledOn = sync)
+    val book = requireRecallBook()
+    val preview = recalled(entry.data)
     fun currentSync(now: AppState) = now.threadRetrySync()?.takeIf { historyLink === channel?.state?.value }
     fun checkTarget(now: AppState) {
         check(now.threadDraftTarget(botId, taskId, entry.botId) == target &&
@@ -165,16 +184,29 @@ internal suspend fun AppStore.recallThreadQueued(
             "This draft already contains a queued edit. Your draft was kept."
         }
     }
-    fun checkWrite(now: AppState) {
+    fun checkEntry(now: AppState) {
         checkTarget(now)
         check(entry.id.isNotBlank() && entry.seq in 1 until Long.MAX_VALUE && entry.rev > 0 &&
             entry.isQueued && !entry.isRemoved && !entry.isSteering && !entry.isToldToThread &&
             entry in now.threadEntries[entry.botId].orEmpty()) { refusalText(RecallRefused.Gone) }
     }
-    checkWrite(before)
+    checkEntry(before)
     val nonce = before.threadEditNonce(taskId, botId, entry)
-    if (nonce != null) mutableState.update { it.protectingThreadEdit(nonce, entry) }
+    val slot = book.reserveRecall(before.drafts.values)
+    fun checkWrite(now: AppState) {
+        if (draftBook !== book) throw recallConnectionChanged()
+        checkEntry(now)
+        book.validateUpdate(now.drafts.values)
+        val merged = now.withRecalled(draftKey, preview, original)
+        book.validateUpdate((now.drafts + (draftKey to merged)).values, using = slot)
+    }
+    var protectingSend = false
     try {
+        checkWrite(before)
+        if (nonce != null) {
+            mutableState.update { it.protectingThreadEdit(nonce, entry) }
+            protectingSend = true
+        }
         val back = dispatch(sync, ::checkWrite)
         check(back.refused != null || back.text.isNotBlank() || back.files.isNotEmpty()) { "The computer returned an empty message." }
         // Wait for the current stream, but keep the reply across stream changes within the same mirror epoch.
@@ -184,21 +216,28 @@ internal suspend fun AppStore.recallThreadQueued(
                 state.first { it.threadHistoryEpoch != sync.epoch || currentSync(it) != null }
                 applied = historyChanges.withLock {
                     val now = state.value
-                    if (now.threadHistoryEpoch != sync.epoch) throw recallConnectionChanged()
+                    if (now.threadHistoryEpoch != sync.epoch || draftBook !== book) throw recallConnectionChanged()
                     val current = currentSync(now) ?: return@withLock false
                     if (now.historyHostId != target.hostId || now.computer.id != target.computerId) throw recallConnectionChanged()
-                    val canKeepOriginal = now.bots.any { it.id == botId && !it.deleted }
-                    if (canKeepOriginal && now.threadDraftTarget(botId, taskId, target.threadId) != target) {
-                        back.refused?.let { throw IOException(refusalText(it)) }
-                        val parked = back.asParkedThreadRecall(original)
-                        updateDraft(parked)
-                        draftWriter?.join()
-                        check(savedDrafts[parked.botId] == parked) { "Couldn't save this draft. Keep the app open and retry." }
-                        settleRecalledThreadSend(taskId, nonce)
-                    } else {
+                    back.refused?.let { throw IOException(refusalText(it)) }
+                    val moved = now.bots.any { it.id == botId && !it.deleted } &&
+                        now.threadDraftTarget(botId, taskId, target.threadId) != target
+                    val merged = if (moved) null else {
                         checkTarget(now)
-                        applyQueuedEdit(draftKey, back, original, nonce)
+                        now.withRecalled(draftKey, back, original).takeIf { draft ->
+                            book.canMergeRecall((now.drafts + (draftKey to draft)).values, slot)
+                        }
                     }
+                    val draft = merged ?: back.asParkedThreadRecall(original)
+                    updateDraft(draft, slot)
+                    draftWriter?.join()
+                    if (draftBook !== book) throw recallConnectionChanged()
+                    val saved = savedDrafts[draft.botId]
+                    check(if (merged == null) saved == draft else saved?.threadRecalls?.containsAll(draft.threadRecalls) == true) {
+                        "Couldn't save this draft. Keep the app open and retry."
+                    }
+                    settleRecalledThreadSend(taskId, nonce)
+                    if (merged != null) mutableState.update { it.copy(lastRecall = Recall(draftKey, null)) }
                     if (current.stream != sync.stream) Analytics.capture(AnalyticsEvent.ThreadRecallRecoveredAfterReconnect)
                     true
                 }
@@ -207,6 +246,7 @@ internal suspend fun AppStore.recallThreadQueued(
     } catch (error: Exception) {
         if (error is HostError && error.status == 404 && error.message == "unknown method") {
             if (nonce != null && nonce !in before.threadEdits) historyChanges.withLock {
+                if (draftBook !== book) return@withLock
                 val released = updateThreadReceipts { now ->
                     val current = currentSync(now) == sync && now.threadDraftTarget(botId, taskId, entry.botId) == target
                     now.releasingUnsupportedThreadEdit(taskId, nonce, entry.botId, current)
@@ -217,18 +257,23 @@ internal suspend fun AppStore.recallThreadQueued(
             }
             throw IOException(THREAD_EDIT_UPDATE_REQUIRED)
         }
-        if (nonce != null) mutableState.update { it.recoveringThreadEdit(taskId, nonce, error.message) }
+        if (nonce != null && protectingSend && draftBook === book) {
+            mutableState.update { it.recoveringThreadEdit(taskId, nonce, error.message) }
+        }
         throw error
+    } finally {
+        book.releaseRecall(slot)
     }
 }
 
-private fun AppStore.applyQueuedEdit(draftKey: String, back: Recalled, original: ThreadDraftRecall? = null, nonce: String? = null) {
-    val taskId = original?.target?.taskId
-    back.refused?.let { throw IOException(refusalText(it)) }
-    updateDraft(state.value.withRecalled(draftKey, back, original))
-    if (taskId != null) settleRecalledThreadSend(taskId, nonce)
-    mutableState.update { it.copy(lastRecall = Recall(draftKey, back.reply.takeIf { taskId == null })) }
-}
+// The composer can change after dispatch; keep the reply separately if it no longer fits.
+private fun DraftBook.canMergeRecall(drafts: Collection<ComposerDraft>, slot: DraftBook.RecallSlot): Boolean =
+    try {
+        validateUpdate(drafts, using = slot)
+        true
+    } catch (_: IllegalArgumentException) {
+        false
+    }
 
 private fun AppStore.settleRecalledThreadSend(taskId: String, nonce: String?) {
     if (nonce == null) return

@@ -33,6 +33,23 @@ data class ComposerDraft(val botId: String, val text: String = "",
 /** One bounded draft book per account/computer; a draft's nonce also identifies its durable send. */
 class DraftBook(private val directory: File, computerId: String) {
     private val file = bookFile(directory, computerId)
+    internal class RecallSlot(val composerKey: String?)
+    // The store owns these on Main; disk snapshots contain only real records.
+    private val recallSlots = mutableSetOf<RecallSlot>()
+
+    internal fun reserveRecall(drafts: Collection<ComposerDraft>, composerKey: String? = null): RecallSlot =
+        RecallSlot(composerKey).also { slot ->
+            validateCapacity(drafts, recallSlots + slot)
+            recallSlots.add(slot)
+        }
+
+    internal fun releaseRecall(slot: RecallSlot) { recallSlots.remove(slot) }
+
+    internal fun validateUpdate(drafts: Collection<ComposerDraft>, using: RecallSlot? = null) {
+        check(using == null || using in recallSlots)
+        validateCapacity(drafts, if (using == null) recallSlots else recallSlots - using)
+        validateRecords(drafts, checkPaths = false)
+    }
 
     @Synchronized fun read(): List<ComposerDraft> = decode().also { validate(it) }
 
@@ -89,7 +106,17 @@ class DraftBook(private val directory: File, computerId: String) {
     }
 
     fun validate(drafts: Collection<ComposerDraft>, checkPaths: Boolean = true) {
-        require(drafts.unshadowedBy(drafts.threadAttempts()).size <= 64) { "Too many drafts. Send or clear an older draft first." }
+        validateCapacity(drafts, emptySet())
+        validateRecords(drafts, checkPaths)
+    }
+
+    private fun validateCapacity(drafts: Collection<ComposerDraft>, slots: Collection<RecallSlot>) {
+        val keys = drafts.unshadowedBy(drafts.threadAttempts()).mapTo(mutableSetOf()) { it.botId }
+        keys.addAll(slots.mapNotNull { it.composerKey })
+        require(keys.size + slots.count { it.composerKey == null } <= 64) { "Too many drafts. Send or clear an older draft first." }
+    }
+
+    private fun validateRecords(drafts: Collection<ComposerDraft>, checkPaths: Boolean) {
         require(drafts.map { it.botId }.distinct().size == drafts.size) { "The saved drafts contain duplicate conversations." }
         for (draft in drafts) {
             require(draft.botId.isNotBlank() && draft.botId.length <= 128)

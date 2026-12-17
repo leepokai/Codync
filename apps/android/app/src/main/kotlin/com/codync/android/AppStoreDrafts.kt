@@ -34,10 +34,11 @@ fun AppStore.removeDraftFile(botId: String, file: OutgoingFile) = action("draft-
     if (state.value.pending.none { send -> send.files.any { it.path == file.path } }) withContext(Dispatchers.IO) { attachments.discard(file) }
 }
 
-internal fun AppStore.updateDraft(draft: ComposerDraft) {
+internal fun AppStore.updateDraft(draft: ComposerDraft, slot: DraftBook.RecallSlot? = null) {
     val book = draftBook ?: return
     val drafts = if (draft.text.isEmpty() && draft.files.isEmpty()) state.value.drafts - draft.botId else state.value.drafts + (draft.botId to draft)
-    book.validate(drafts.values, checkPaths = false)
+    book.validateUpdate(drafts.values, using = slot)
+    if (slot != null) book.releaseRecall(slot)
     mutableState.update { it.copy(drafts = drafts) }
     persistDrafts()
 }

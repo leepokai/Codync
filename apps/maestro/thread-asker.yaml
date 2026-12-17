@@ -32,6 +32,11 @@ onFlowComplete:
     visible: ".*From another bot.*"
     timeout: 20000
 - takeScreenshot: thread-asker-thread
+# The line may be under the header once the answer is in: back to the transcript's start.
+- swipe:
+    start: 50%,40%
+    end: 50%,80%
+- waitForAnimationToEnd
 - tapOn: ".*Messaged.*${output.bot.name}.*"
 - extendedWaitUntil:
     visible: ".*From thread ${output.title}.*"

@@ -1493,8 +1493,8 @@ every client (`toldLine`: desktop `shared/threads.ts`, CodyncKit `ThreadTold.swi
 `view/thread.rs`):
 
 - **Who**: **From thread …** (`fromThread`), **From <app>'s thread …** (`fromThread.app`), **From <app>** (an outside
-  app's own message, `mcp`), **From the chat** (`relay`, the chat's answer to its `ask_chat`), **From another bot** (`botReply`, the answer to its
-  `message_bot`). Where the host hides the
+  app's own message, `mcp`), **From the chat** (`relay`, the chat's answer to its `ask_chat`), **From another bot**
+  (`botReply`, the answer to its `message_bot`). Where the host hides the
   title (`titleHidden`) only the app shows, or **From another thread**. The host's own words (a new brief) have no line.
 - **Held to <level> for this turn**, only when the host says the turn was lowered (`held`: `ask`, `auto`); a client never
   works it out from `level`. Where the line doesn't fit, this half goes under it, whole.

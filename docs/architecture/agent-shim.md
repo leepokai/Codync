@@ -56,12 +56,39 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
   permission request it holds (`acp::calls`), so a host that never read the call's start still shows its kind and
   diff.
 - **Only `Detach { ack }` leaves the agent running.** A connection that ends any other way (the host crashed, or
-  dropped the agent) stops it, so a crash never leaves an agent behind and the next host resumes the turn as before.
+  dropped the agent) stops it, with everything it runs ([below](#no-agent-left-behind)), and the next host resumes the
+  turn as before once it is gone.
 - A write to a host that fails as it closes reads what the host sent last first: a `Detach` still unread leaves the
   agent running.
 - A detached shim waits `UNATTENDED` (10 minutes) for a host to attach again, then stops its agent. An agent that ends
   while no host is attached is reported to the next one that attaches within that time.
 - `Kill` stops the agent and its tree, then the shim exits and removes its socket.
+
+## No agent left behind
+
+Claude Code and Codex run in a session of their own under Codync's adapter (`codync-host agent-native`), so killing the
+adapter's tree never reached them. On 2026-12-17 a Mac at a load of about 700 restarted its host three times, and three
+`claude` processes went on in their worktrees, two of them beside the agent the next host had started on the same
+session. What holds now:
+
+- **The record.** `<data dir>/shims/<id>.pids`, beside the socket (`shim/record.rs`), names the shim, the agent it
+  runs and each CLI the adapter starts (the shim hands the adapter its path in `CODYNC_AGENT_RECORD`, which goes no
+  further). Each is a pid with when it started, so a process that took the pid later is never touched. An agent
+  started without a shim (one that couldn't start) has a record too.
+- **The shim** stops its agent as `Acp::kill` does. An agent still at it after its 10 s is killed with whatever it runs
+  in sessions of their own. Then the shim ends what the record still names, when the adapter was killed or crashed by itself
+  too, and only then tells its host that the agent is gone and removes the record.
+- **The next host** goes through every socket and record no kept agent names (`shim::kill`): it waits for a shim still
+  stopping its agent (40 s at most, then kills it) and ends what is left. It answers its apps meanwhile; only starting an
+  agent waits (`cleared`), for any bot, until all of it is gone. An agent found alive after its shim is reported as
+  `orphan_agents_stopped`.
+- Whatever is ended this way had its input closed already and gets 5 s to exit by itself first (Claude Code may be saving
+  a refreshed sign-in).
+
+Limits: a program an agent detached for good (its parent gone, in a session of its own) isn't the agent's any more and
+runs on, as after any stop. A plan thread's adapter runs in the OS sandbox, where it can't write the record: its CLI is
+ended by the shim as long as the adapter still runs then. On Windows the agent's job ends with the host, so there is no
+record.
 
 ## Leaving an agent and taking it over
 
@@ -108,7 +135,7 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   them leaves the session's modes unread (`Conn::modes_unread`): the bot's mode is asked for as it is, reported as
   `approvals_sync_failed` stage `unread`.
 - **As the next host starts** (`Adoptions::restore`, before any actor): records are read, and every shim none of them
-  names is stopped, waited for before any actor starts. A record stays in kv until its actor takes it, so a kept turn counts as resumable however long
+  names is stopped, waited for before any agent starts ([no agent left behind](#no-agent-left-behind)). A record stays in kv until its actor takes it, so a kept turn counts as resumable however long
   it has run (`inflight::resumable`; cut-off turns older than an hour are otherwise dropped), for the bot and for its
   task's thread alike. A bot's actor then takes its record (`take_over`): it attaches, waits on the same
   `session/prompt` answer, and the turn goes on with what the agent says next (a thread's task finishes and reports
@@ -149,7 +176,8 @@ switch waiting for the turn to end stopping the agent with the host, an idle age
 outliving a restart and its next turn going on in it, what it asks while no host runs reaching the next one, an idle
 agent with nothing in the background starting again before its next turn, a Bypass permissions bot's kept session
 taking its next turn in that mode, from a record with its modes or without), `agent::shim`'s unit tests (the executable's copy, the sockets' folder),
-`mcp`'s `host_call` tests, plus
+`host/tests/orphan_agents_e2e.rs` (Claude Code's and Codex's adapter killed, too slow to stop its agent, or killed with
+the host and the shim: the agent and its command stop, and the turn resumes only then), `mcp`'s `host_call` tests, plus
 `work_e2e`'s `a_task_its_agent_keeps_working_on_across_a_host_restart_reports_once`,
 `a_thread_waiting_on_a_long_workflow_outlives_its_idle_stop_and_a_host_restart` and
 `a_thread_still_waiting_beside_its_server_keeps_its_agent_across_a_host_restart`.

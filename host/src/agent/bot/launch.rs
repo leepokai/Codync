@@ -251,6 +251,7 @@ pub(crate) async fn start_agent(
     budget: Duration,
     background: Background,
 ) -> Result<Conn> {
+    crate::agent::shim::cleared().await;
     let turn = acp::first_session::turn(backend).await;
     let (acp, mut rx) = match crate::agent::shim::shim() {
         Some(shim) => Acp::spawn_shimmed(command, cwd, env, shim).await?,

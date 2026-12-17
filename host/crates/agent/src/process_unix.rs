@@ -29,6 +29,49 @@ pub fn session(pid: u32) -> Option<libc::pid_t> {
     (sid >= 0).then_some(sid)
 }
 
+/// When `pid` started, as this system counts it: what tells it from a later process with the same pid. `None` once it
+/// ended, a zombie included.
+#[cfg(target_os = "linux")]
+pub fn started(pid: u32) -> Option<String> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // The name, in parentheses, may hold spaces and parentheses; the state and the 19 fields to the start follow it.
+    let mut fields = stat.rsplit_once(')')?.1.split_whitespace();
+    let ended = matches!(fields.next()?, "Z" | "X");
+    fields.nth(18).filter(|_| !ended).map(str::to_owned)
+}
+
+/// When `pid` started: what tells it from a later process with the same pid. `None` once it ended, a zombie included.
+#[cfg(target_os = "macos")]
+pub fn started(pid: u32) -> Option<String> {
+    let pid = libc::pid_t::try_from(pid).ok()?;
+    let size = libc::c_int::try_from(size_of::<libc::proc_bsdinfo>()).ok()?;
+    // SAFETY: zero is a valid proc_bsdinfo value; proc_pidinfo writes at most `size` bytes, into this object.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    // SAFETY: as above.
+    let read = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size) };
+    let runs = read == size && info.pbi_status != libc::SZOMB;
+    runs.then(|| format!("{}.{:06}", info.pbi_start_tvsec, info.pbi_start_tvusec))
+}
+
+/// Ends the program `pid` leads, with everything under it, whatever session it runs in; nothing when it isn't the
+/// process that started at `start` any more.
+pub(crate) async fn end_tree(pid: u32, start: &str) {
+    let listed = match list_processes().await {
+        Ok(listed) => listed,
+        Err(error) => {
+            tracing::warn!(error = format!("{error:#}"), "couldn't list a program's processes");
+            vec![JobProcess { pid, parent: 0, name: String::new() }]
+        }
+    };
+    if started(pid).as_deref() != Some(start) {
+        return;
+    }
+    let under = sessions_in(&listed, pid);
+    for sid in under.into_iter().chain(session(pid)) {
+        end_groups(sid, &listed);
+    }
+}
+
 /// Whether `pid` is in session `sid`. A session's id can't go to another process while anything is left in it.
 pub(super) fn in_session(sid: libc::pid_t, pid: u32) -> bool {
     session(pid) == Some(sid)
@@ -74,7 +117,7 @@ pub async fn end_sessions_under(leader: u32, kept: &[libc::pid_t]) -> Result<()>
     Ok(())
 }
 
-fn sessions_in(listed: &[JobProcess], leader: u32) -> Vec<libc::pid_t> {
+pub(super) fn sessions_in(listed: &[JobProcess], leader: u32) -> Vec<libc::pid_t> {
     let Some(own) = session(leader) else { return Vec::new() };
     let mut sessions: Vec<_> = descendants(listed, leader).iter().filter_map(|p| session(p.pid)).collect();
     sessions.sort_unstable();

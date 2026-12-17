@@ -142,7 +142,7 @@ fn stop_in(procs: &[Proc], dir: &Path, when: When) -> usize {
         return 0;
     }
     let started: Vec<(u32, Option<String>)> =
-        picked.iter().map(|&pid| (pid, crate::dev_servers::process_start(pid))).collect();
+        picked.iter().map(|&pid| (pid, codync_agent::process::started(pid))).collect();
     for &pid in &picked {
         signal(pid, libc::SIGTERM);
     }
@@ -152,7 +152,7 @@ fn stop_in(procs: &[Proc], dir: &Path, when: When) -> usize {
     }
     for (pid, start) in started {
         // Only the same process: its pid may have gone to another since.
-        if alive(pid) && start.is_some() && crate::dev_servers::process_start(pid) == start {
+        if alive(pid) && start.is_some() && codync_agent::process::started(pid) == start {
             signal(pid, libc::SIGKILL);
         }
     }

@@ -1,5 +1,6 @@
 //! The shim process: starts the agent, holds its stdio and process tree, and serves one app at a time on its socket.
 
+use super::record::{self, Role};
 use super::{ANSWER, FIRST_ATTACH, FromShim, Hello, Spec, ToShim, UNATTENDED, VERSION, frame};
 use crate::acp::calls::Calls;
 use crate::acp::exit;
@@ -44,6 +45,8 @@ pub async fn serve(socket: PathBuf) -> Result<()> {
 pub(super) fn start(spec: &Spec, socket: &Path) -> Result<(Agent, UnixListener)> {
     use std::os::unix::fs::PermissionsExt;
     let mut command = crate::acp::agent_command(&spec.command, &spec.cwd, &spec.env);
+    let record = record::path(socket);
+    command.env(record::ENV, &record);
     let mut child = command.spawn().with_context(|| format!("starting `{}`", spec.command))?;
     let stdin = child.stdin.take().expect("stdin is piped");
     let stdout = child.stdout.take().expect("stdout is piped");
@@ -55,6 +58,8 @@ pub(super) fn start(spec: &Spec, socket: &Path) -> Result<(Agent, UnixListener)>
     let _ = std::fs::remove_file(socket);
     let listener = UnixListener::bind(socket).with_context(|| format!("binding {}", socket.display()))?;
     std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))?;
+    record::note(&record, Role::Shim, std::process::id());
+    record::note(&record, Role::Agent, pid);
     let agent = Agent {
         pid,
         process,
@@ -351,15 +356,19 @@ impl Agent {
             // No new app finds it from here; one already connected still gets its answer.
             let _ = std::fs::remove_file(&self.socket);
         }
-        match (end, app.as_mut().filter(|a| a.attached)) {
-            (End::Stop, _) => {
-                // Closing stdin first lets it exit by itself (Claude Code mid OAuth refresh keeps its login).
-                self.stdin = None;
-                let mut process = self.process.lock().await;
-                if process.begin_stop() {
-                    process.stop_within(crate::acp::EXIT_GRACE).await;
-                }
+        if end == End::Stop {
+            // Closing stdin first lets it exit by itself (Claude Code mid OAuth refresh keeps its login).
+            self.stdin = None;
+            let mut process = self.process.lock().await;
+            if process.begin_stop() {
+                process.stop_within(crate::acp::EXIT_GRACE).await;
             }
+        }
+        // An adapter that was killed, or ran out of time, left what it ran in a session of its own. Over before any app
+        // learns the agent is gone, and starts another on its session.
+        record::end_agents(&record::path(&self.socket)).await;
+        match (end, app.as_mut().filter(|a| a.attached)) {
+            (End::Stop, _) => {}
             (End::Gone, Some(a)) => {
                 let _ = a.send(&FromShim::Closed).await;
             }

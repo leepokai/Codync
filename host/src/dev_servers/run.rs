@@ -125,7 +125,7 @@ async fn spawn(hub: &Arc<Hub>, saved: &Saved) -> Result<()> {
     let process = Arc::new(tokio::sync::Mutex::new(Process::new(child)?));
     logs::capture(&saved.id, stdout, stderr).await?;
     let (leader, boot_ms) = tokio::task::spawn_blocking(move || {
-        let leader = pid.and_then(|pid| Some(Leader { pid, start: platform::process_start(pid)? }));
+        let leader = pid.and_then(|pid| Some(Leader { pid, start: process::started(pid)? }));
         (leader, platform::boot_ms())
     })
     .await?;

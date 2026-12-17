@@ -11,9 +11,10 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+use tokio::sync::watch;
 
 /// A record left for a bot whose actor never starts to take it (deleted meanwhile) is let go after this.
 const UNCLAIMED: Duration = Duration::from_mins(2);
@@ -239,9 +240,9 @@ pub(crate) fn save(store: &Store, bot: &str, kept: &Kept) -> Result<()> {
 pub struct Adoptions(Arc<Mutex<HashMap<String, Kept>>>);
 
 impl Adoptions {
-    /// Reads the records the last host left, and stops every shim none of them names, before any actor starts: an
-    /// actor that resumes a turn the old way never meets an agent still on it.
-    pub async fn restore(&self, hub: &Arc<Hub>) {
+    /// Reads the records the last host left before any actor starts, and has every agent none of them names stopped
+    /// before any new one starts ([`cleared`]): a turn resumed the old way never meets an agent still on it.
+    pub fn restore(&self, hub: &Arc<Hub>) {
         let store = &hub.store;
         let mut kept = HashMap::new();
         for key in store.kv_prefix(RECORD) {
@@ -260,8 +261,8 @@ impl Adoptions {
         }
         let named: HashSet<PathBuf> = kept.values().map(|k| k.socket.clone()).collect();
         let sockets = codync_agent::shim::sockets(&dir());
-        let orphans = sockets.iter().filter(|socket| !named.contains(*socket));
-        futures::future::join_all(orphans.map(|socket| codync_agent::shim::kill(socket))).await;
+        let orphans: Vec<PathBuf> = sockets.into_iter().filter(|socket| !named.contains(socket)).collect();
+        clear(hub.clone(), orphans);
         *self.0.locked() = kept;
         let (unclaimed, hub) = (self.clone(), hub.clone());
         tokio::spawn(async move {
@@ -270,7 +271,7 @@ impl Adoptions {
             for (bot, kept) in left {
                 forget(&hub.store, &record(&bot));
                 report(&hub, Keeping::Failed(Unkept::Unclaimed), Some(&kept.backend));
-                stop(&kept).await;
+                stop(&hub, &kept).await;
             }
         });
     }
@@ -298,9 +299,43 @@ fn forget(store: &Store, key: &str) {
     }
 }
 
-/// Stops the agent `kept` names.
-pub(crate) async fn stop(kept: &Kept) {
-    codync_agent::shim::kill(&kept.socket).await;
+/// Stops the agent `kept` names, and waits until it is gone.
+pub(crate) async fn stop(hub: &Hub, kept: &Kept) {
+    end(hub, &kept.socket).await;
+}
+
+/// Open until the agents the last host left, and nobody takes over, are gone; its sender is never used.
+static CLEARING: OnceLock<watch::Receiver<()>> = OnceLock::new();
+
+/// Stops the agents behind `sockets` in the background: the host answers its apps meanwhile, and only [`cleared`] waits.
+fn clear(hub: Arc<Hub>, sockets: Vec<PathBuf>) {
+    let (clearing, gone) = watch::channel(());
+    let _ = CLEARING.set(gone);
+    tokio::spawn(async move {
+        futures::future::join_all(sockets.iter().map(|socket| end(&hub, socket))).await;
+        // Dropped on every way out, a panic's too: that is what `cleared` waits for.
+        drop(clearing);
+    });
+}
+
+/// Waits until nothing the last host left can still work in a session or a folder a new agent takes.
+/// ponytail: every bot waits for the slowest one's; per bot once the actor's row names its socket (host-handoff-state).
+pub(crate) async fn cleared() {
+    if let Some(mut gone) = CLEARING.get().cloned() {
+        let _ = gone.changed().await;
+    }
+}
+
+/// Stops the agent behind `socket`, and reports one that had outlived its shim.
+async fn end(hub: &Hub, socket: &Path) {
+    let left = codync_agent::shim::kill(socket).await;
+    if left.found == 0 {
+        return;
+    }
+    tracing::warn!(found = left.found, running = left.running, "stopped an agent that had outlived its shim");
+    let outcome = if left.running == 0 { "stopped" } else { "failed" };
+    let props = Map::from_iter([("count".to_owned(), left.found.into()), ("outcome".to_owned(), outcome.into())]);
+    analytics::capture(hub, Event::OrphanAgentsStopped, props);
 }
 
 #[cfg(test)]

@@ -282,7 +282,7 @@ fn the_apps_hear_only_of_a_change_in_what_a_session_does() {
 fn a_session_whose_process_moved_on_to_another_is_offline() {
     // This test's own process: it runs.
     let me = std::process::id();
-    let process = crate::dev_servers::process_start(me).map(|started| (me, started));
+    let process = codync_agent::process::started(me).map(|started| (me, started));
     let session = |key: &str, seen: i64| Session {
         key: key.into(),
         kind: AgentKind::ClaudeCode,

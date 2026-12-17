@@ -11,6 +11,8 @@
 #![cfg_attr(not(unix), expect(dead_code, unused_imports, reason = "Windows build: only the Unix shim uses them"))]
 
 #[cfg(unix)]
+pub(crate) mod record;
+#[cfg(unix)]
 mod serve;
 
 #[cfg(unix)]
@@ -18,6 +20,7 @@ pub use serve::serve;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -31,6 +34,8 @@ pub const UNATTENDED: Duration = Duration::from_mins(10);
 const FIRST_ATTACH: Duration = Duration::from_secs(30);
 /// How long the app waits for a shim to start its agent, or to answer on its socket.
 pub(crate) const ANSWER: Duration = Duration::from_secs(15);
+/// The extension of the record beside a socket ([`record`]).
+const RECORD: &str = "pids";
 /// The longest socket path every Unix takes (macOS's `sun_path` holds 104 bytes with its terminator).
 const MAX_SOCKET_PATH: usize = 100;
 /// A socket's name in its folder: 16 hex digits and `.sock`.
@@ -43,6 +48,15 @@ pub struct Shim {
     pub program: PathBuf,
     pub args: Vec<String>,
     pub dir: PathBuf,
+}
+
+/// What [`kill`] found still running of an agent once its shim was gone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Left {
+    /// Agents that had outlived their shim.
+    pub found: usize,
+    /// Those of them that couldn't be ended.
+    pub running: usize,
 }
 
 /// What the shim starts, sent on its stdin so the environment (keys) stays off its command line.
@@ -113,7 +127,7 @@ pub fn fits(dir: &Path) -> bool {
 
 /// A new socket path in `dir`; `None` when it would be too long to bind.
 #[cfg(unix)]
-fn new_socket(dir: &Path) -> Option<PathBuf> {
+pub(crate) fn new_socket(dir: &Path) -> Option<PathBuf> {
     let name = uuid::Uuid::new_v4().simple().to_string();
     fits(dir).then(|| dir.join(format!("{}.sock", &name[..16])))
 }
@@ -123,15 +137,26 @@ pub(crate) fn stop_grace() -> Duration {
     crate::acp::EXIT_GRACE + crate::process::UNWIND + ANSWER
 }
 
-/// The shims' sockets in `dir`.
+/// The shims' sockets in `dir`, with those of shims that are gone, or going, and left a record of their agent's
+/// processes.
 pub fn sockets(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "sock")).collect()
+    let sockets: BTreeSet<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter_map(|path| match path.extension()?.to_str()? {
+            "sock" => Some(path),
+            RECORD => Some(path.with_extension("sock")),
+            _ => None,
+        })
+        .collect();
+    sockets.into_iter().collect()
 }
 
-/// Stops the agent behind `socket` and waits for its shim to end; a socket no shim answers is removed.
+/// Stops the agent behind `socket` and waits until nothing of it runs: its shim, then whatever a shim or an adapter
+/// that was killed left of it. A socket no shim answers is removed.
 #[cfg(unix)]
-pub async fn kill(socket: &Path) {
+pub async fn kill(socket: &Path) -> Left {
     let stopped = async {
         let mut stream = tokio::net::UnixStream::connect(socket).await?;
         stream.write_all(&frame(&ToShim::Kill)).await?;
@@ -140,13 +165,19 @@ pub async fn kill(socket: &Path) {
         while lines.next_line().await?.is_some() {}
         anyhow::Ok(())
     };
-    match tokio::time::timeout(stop_grace(), stopped).await {
-        Ok(Ok(())) => {}
+    let grace = match tokio::time::timeout(stop_grace(), stopped).await {
+        Ok(Ok(())) => stop_grace(),
         Ok(Err(_)) => {
             let _ = std::fs::remove_file(socket);
+            // It may still be stopping the agent: it takes no new app then.
+            stop_grace()
         }
-        Err(_) => tracing::warn!(socket = %socket.display(), "an agent's shim didn't stop in time"),
-    }
+        Err(_) => {
+            tracing::warn!(socket = %socket.display(), "an agent's shim didn't stop in time");
+            Duration::ZERO
+        }
+    };
+    record::end(&record::path(socket), grace).await
 }
 
 /// Starts a shim that starts the agent in `spec` and listens on a new socket in `shim.dir`, which it returns once the
@@ -232,7 +263,9 @@ fn create_private_dir(dir: &Path) -> Result<()> {
 /// Windows has no shim: an app's agents end with it there.
 #[cfg(not(unix))]
 #[expect(clippy::unused_async, reason = "Windows stub: keeps the Unix shim's async signature")]
-pub async fn kill(_socket: &Path) {}
+pub async fn kill(_socket: &Path) -> Left {
+    Left::default()
+}
 
 /// Windows has no shim.
 #[cfg(not(unix))]

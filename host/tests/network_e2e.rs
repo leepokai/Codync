@@ -430,7 +430,7 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
     assert_eq!(switched(&desk, "Reviewer"), ["default"]);
     let prompts = std::fs::read_to_string(common::folder(&desk.home, "Reviewer").join("prompts.jsonl")).unwrap();
     let told = prompts.lines().last().unwrap();
-    assert!(told.contains("a computer the user trusts less than this one"), "{told}");
+    assert!(told.contains("hold this turn to a lower level because of where its text comes from"), "{told}");
 
     // The reviewer's chat in the conversation answers it: only reading and answering the user are left to it.
     let session = format!("groupchat-{}.{reviewer}", card["botId"].as_str().expect("the conversation's card"));
@@ -458,7 +458,7 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
     assert_eq!(switched(&laptop, "Lead"), ["default"]);
     let prompts = std::fs::read_to_string(common::folder(&laptop.home, "Lead").join("prompts.jsonl")).unwrap();
     let told = prompts.lines().last().unwrap();
-    assert!(told.contains("These are bot replies") && told.contains("a computer the user trusts less"), "{told}");
+    assert!(told.contains("These are bot replies") && told.contains("hold this turn to a lower level"), "{told}");
     // The ceiling stands past that turn's end: background work would run without it.
     let work = json!({"botId": lead, "name": "add_task", "arguments": {"title": "More", "brief": "More"}});
     let refused = laptop.refused("chatCall", work).await;
@@ -472,7 +472,7 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
         .wait_for(&lead, |e| is_final(e) && e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Chain stopped")))
         .await;
     let text = stopped["data"]["text"].as_str().unwrap();
-    assert!(text.contains("a computer the user trusts less"), "{text}");
+    assert!(text.contains("hold it to a lower level"), "{text}");
 }
 
 /// The `session/fork` and `session/new` requests the agent of `bot` on `host` got, oldest first.

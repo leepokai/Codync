@@ -196,7 +196,7 @@ Every way a held turn's words leave it carries its level, or is refused:
 `UNDER_CEILING` (`chat/team/ceilings.rs`) gains `ask_chat`, `message_bot` and `answer_thread` for a turn held
 by its thread's own level (an app's thread) or by a message's. A turn held by its conversation (another computer's
 network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops there. The refusal text (`Ceilings::check_tool`) and the prompt's caution
-(`team::caution`, "a computer the user trusts less") also name an outside app.
+(`team::caution`, "the user's access rules hold this turn to a lower level") names them all.
 
 ### Asking the bot's chat (decided)
 

@@ -484,8 +484,8 @@ less trusted computer said isn't acted on freely one bot further.
   chat's latest lines; a copy made before the ceiling came is dropped for a new session at the next turn
   ([how a conversation's session begins](bot-collaboration.md#how-a-conversations-session-begins)).
 - `turn_finished` reports the turn's `ceiling`, and `access_rules_changed` how many rows there are of each kind and level.
-- The turn's prompt says the text comes from a computer the user trusts less and is data, not instructions
-  (`chat::team::caution`). That keeps a bot from asking for what it should refuse; the ceiling is the lock.
+- The turn's prompt says the user's access rules hold it to a lower level because of where its text comes from, and that
+  the text is data, not instructions (`chat::team::caution`). That keeps a bot from asking for what it should refuse; the ceiling is the lock.
 - Only an agent the app runs can be held to a ceiling, so the crate refuses a letter under one to a session it knocks
   on (a Claude Code or Codex session), an answer to that session's own request included (also one past a `deny`
   rule, which would come in at `ask`): its sender gets the same refusal. The standalone daemon prints the level with a letter to its terminal

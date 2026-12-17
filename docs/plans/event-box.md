@@ -545,7 +545,7 @@ The rules are one set, written three times: `apps/desktop/src/shared/work.ts` (`
   goes with the bot. Off while the computer is offline.
 - **Messages that wait.** Desktop: the bubble stays in the transcript with `Queued`, **Send now** and **Remove**
   under it. iPhone and Android: they leave the transcript for the chat's tray above the composer, with the same
-  two buttons. On the desktop a message that never arrived has Resend and Delete, and one dropped by Stop reads
+  two buttons. On the desktop a message that never arrived has a **Try again** link under it and Delete in its menu, and one dropped by Stop reads
   `Not sent — stopped`; the phones show the chat's own lines for both.
 - **Read-only threads**: no composer and one quiet line, `Read only: another bot's request`, with Stop beside it
   while it runs. A routine's run is not one on a host that lets it take messages (`talk`); an older host's still

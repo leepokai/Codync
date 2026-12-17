@@ -3024,5 +3024,20 @@
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "Codync가 있는 휴대폰에도 같은 알림이 가므로 기본값은 꺼짐입니다. 채팅이 열려 있을 때는 띄우지 않습니다.",
   "Quiet updates": "조용한 업데이트",
   "Model list not loaded": "모델 목록을 불러오지 않음",
-  "Already in this list": "이미 이 목록에 있음"
+  "Already in this list": "이미 이 목록에 있음",
+  "Camera": "카메라",
+  "Camera access is off": "카메라 접근이 꺼져 있음",
+  "Allow camera access in Settings to take a photo here.": "여기에서 사진을 찍으려면 설정에서 카메라 접근을 허용하세요.",
+  "No camera": "카메라 없음",
+  "This device has no camera to take a photo with.": "이 기기에는 사진을 찍을 카메라가 없습니다.",
+  "Couldn't start the camera": "카메라를 시작할 수 없음",
+  "Close the camera and try again.": "카메라를 닫고 다시 시도하세요.",
+  "Close camera": "카메라 닫기",
+  "Take photo": "사진 찍기",
+  "Camera options": "카메라 옵션",
+  "Front camera": "전면 카메라",
+  "Back camera": "후면 카메라",
+  "Flash": "플래시",
+  "The photo is larger than 100 MB.": "사진이 100MB보다 큽니다.",
+  "Couldn't take the photo.": "사진을 찍을 수 없습니다."
 }

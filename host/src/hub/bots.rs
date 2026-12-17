@@ -197,7 +197,9 @@ impl Hub {
                 crate::chat::work::bot_changed(self, &cfg);
             }
             crate::chat::group::chats::follow(self, &cfg);
-            self.reconfigure(&id, cfg)?;
+            self.reconfigure(&id, cfg.clone())?;
+            // After its actor has the new login: the messages the old one's cards held go out on it.
+            crate::market::agent_sign_in::login_changed(self, &before, &cfg);
         }
         self.emit_bot(&id);
         crate::usage::bots_changed(self);

@@ -1,6 +1,7 @@
 //! The card that asks the user to sign in to a bot's own agent (Claude Code…): posted when a
 //! new bot's agent isn't signed in, or when a turn fails for that reason (also when a fallback agent
-//! takes the turn over, then holding no message), and completed once it is.
+//! takes the turn over, then holding no message), and completed once it is, or cancelled once its bot leaves that
+//! login.
 //! Only agents Codync knows by name (`backends::HARNESSES`) get one; others show the agent's error.
 use super::requests::{MAX_AGE, RequestKind, RequestStatus};
 use crate::{
@@ -12,7 +13,7 @@ use crate::{
     analytics::{self, Event},
     chat::work::TaskMark,
     hub::Hub,
-    store::{BotConfig, EntryKind, Lane, now_ms},
+    store::{BotConfig, Entry, EntryKind, Lane, now_ms},
 };
 use anyhow::{Result, anyhow};
 use codync_agent::backends;
@@ -41,11 +42,7 @@ pub fn ask_before_first_message(hub: &Arc<Hub>, cfg: &BotConfig) {
     let (hub, bot, backend) = (hub.clone(), cfg.id.clone(), cfg.backend.clone());
     tokio::spawn(async move {
         let asked = match check(&hub, &backend, login.profile.as_deref()).await {
-            Ok(Some(false)) => {
-                let props = serde_json::Map::from_iter([("agent".to_owned(), json!(backend))]);
-                analytics::capture(&hub, Event::SignInAskedBeforeFirst, props);
-                invite_saying(&hub, &bot, &Lane::main(&bot), &login, &[], None, BEFORE_FIRST)
-            }
+            Ok(Some(false)) => ask_first(&hub, &bot, &login),
             // Other chats waiting on this login go on.
             Ok(Some(true)) => signed_in(&hub, &backend, login.profile.as_deref()),
             Ok(None) => Ok(()),
@@ -58,6 +55,67 @@ pub fn ask_before_first_message(hub: &Arc<Hub>, cfg: &BotConfig) {
             tracing::warn!(bot, error = format!("{error:#}"), "couldn't ask to sign in");
         }
     });
+}
+
+/// The first card of `bot`, still on `login` once its agent was checked: a bot moved to another login (or deleted)
+/// meanwhile has nothing to ask. Checked under the cards' lock, so a move after it cancels the card (`login_changed`).
+fn ask_first(hub: &Hub, bot: &str, login: &Login) -> Result<()> {
+    let _guard = SIGN_IN.locked();
+    let row = hub.store.bot(bot)?.filter(|row| !row.deleted);
+    if row.is_none_or(|row| Login::of(&hub.store, &row.config) != *login) {
+        return Ok(());
+    }
+    let props = serde_json::Map::from_iter([("agent".to_owned(), json!(login.backend))]);
+    analytics::capture(hub, Event::SignInAskedBeforeFirst, props);
+    invite_saying(hub, bot, &Lane::main(bot), login, &[], None, BEFORE_FIRST)
+}
+
+/// Bot `cfg`'s own login changed from `before`'s (another agent, or another login of it), from its settings or its
+/// chat's pick: the sign-in cards its chat has for the login it left lose their reason to wait. They're cancelled,
+/// which clears its Needs you, and the messages they held go out again on the login it runs on now. A thread's cards
+/// wait on the thread's own login, and stay.
+pub fn login_changed(hub: &Hub, before: &BotConfig, cfg: &BotConfig) {
+    let (left, now) = (Login::of(&hub.store, before), Login::of(&hub.store, cfg));
+    if left == now || backends::harness(&left.backend).is_none() {
+        return;
+    }
+    let held = match cancel(hub, &cfg.id, &left) {
+        Ok(held) => held,
+        Err(error) => {
+            tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't cancel the sign-in cards");
+            return;
+        }
+    };
+    if let Err(error) = send_again(hub, held.iter().map(String::as_str)) {
+        tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't send held messages again");
+    }
+}
+
+/// Cancels the sign-in cards for `login` in `bot`'s own chat (not its threads'). The messages they held.
+fn cancel(hub: &Hub, bot: &str, login: &Login) -> Result<Vec<String>> {
+    let _guard = SIGN_IN.locked();
+    let mut held = Vec::new();
+    for card in hub.store.pending_sign_ins(&login.backend)? {
+        if !waits_on(&card, bot, &Lane::main(bot), login, None) {
+            continue;
+        }
+        let mut data = card.data.clone();
+        data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Cancelled)?;
+        hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("Could not cancel the sign-in request"))?;
+        let ids = data["connectionRequest"]["entryIds"].as_array().cloned().unwrap_or_default();
+        held.extend(ids.iter().filter_map(Value::as_str).map(str::to_owned));
+    }
+    Ok(held)
+}
+
+/// Whether sign-in card `card` is `bot`'s in `lane`'s chat for `login`, and the thread's that `task` marks (None: the
+/// bot's own). In a room the card's chat is the room's: `botId` says whose it is.
+fn waits_on(card: &Entry, bot: &str, lane: &Lane, login: &Login, task: Option<&TaskMark>) -> bool {
+    let request = &card.data["connectionRequest"];
+    card.bot_id == lane.chat
+        && request["botId"] == bot
+        && request["loginProfile"].as_str() == login.profile.as_deref()
+        && card.data["thread"]["id"].as_str() == task.map(TaskMark::thread)
 }
 
 /// What the agent's own check says about the sign-in of `login_profile`, or of the computer's own login (`None`:
@@ -100,10 +158,11 @@ pub fn invite(
 ) -> Result<()> {
     // A routine's, a room's or another bot's turn has no message of the user's to send again.
     let text = if entries.is_empty() { NEEDED } else { HOLDING };
+    let _guard = SIGN_IN.locked();
     invite_saying(hub, bot, lane, login, entries, task, text)
 }
 
-/// The card, saying `text` when it's new. Its title names the agent.
+/// The card, saying `text` when it's new. Its title names the agent. Called under the cards' lock (`SIGN_IN`).
 fn invite_saying(
     hub: &Hub,
     bot: &str,
@@ -113,16 +172,8 @@ fn invite_saying(
     task: Option<&TaskMark>,
     text: &str,
 ) -> Result<()> {
-    let _guard = SIGN_IN.locked();
     let backend = login.backend.as_str();
-    // In a room the card's chat is the room's: `botId` says whose it is.
-    let mine = |card: &crate::store::Entry| {
-        let request = &card.data["connectionRequest"];
-        card.bot_id == lane.chat
-            && request["botId"] == bot
-            && request["loginProfile"].as_str() == login.profile.as_deref()
-            && card.data["thread"]["id"].as_str() == task.map(TaskMark::thread)
-    };
+    let mine = |card: &Entry| waits_on(card, bot, lane, login, task);
     if let Some(card) = hub.store.pending_sign_ins(backend)?.into_iter().find(mine) {
         let mut data = card.data.clone();
         let mut ids = data["connectionRequest"]["entryIds"].as_array().cloned().unwrap_or_default();
@@ -303,7 +354,7 @@ mod tests {
         Login { backend: backend.to_owned(), profile: None }
     }
 
-    fn cards(hub: &Hub, backend: &str, bot: &str) -> Vec<crate::store::Entry> {
+    fn cards(hub: &Hub, backend: &str, bot: &str) -> Vec<Entry> {
         hub.store.pending_sign_ins(backend).unwrap().into_iter().filter(|c| c.bot_id == bot).collect()
     }
 
@@ -489,6 +540,47 @@ mod tests {
         answered(&hub, &cfg);
         assert_eq!(backends::signed_in("claude"), Some(false));
         backends::set_signed_in("claude", None);
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn moving_a_bot_off_its_signed_out_agent_cancels_its_cards_and_sends_what_they_held() {
+        let (hub, dir) = fixture();
+        // Harness ids no other test uses: sign-in state is per process.
+        CHECKS.locked().push(("cortex", false));
+        let bot = create(&hub, "cortex");
+        until("the first card", || !cards(&hub, "cortex", &bot).is_empty()).await;
+        let lane = Lane::main(&bot);
+        let held = message(&hub, &lane, "held-3");
+        invite(&hub, &bot, &lane, &own("cortex"), std::slice::from_ref(&held), None).unwrap();
+        // Another bot's card for the same agent, and a thread's in this bot's chat, wait on logins of their own.
+        invite(&hub, "other", &Lane::main("other"), &own("cortex"), &[], None).unwrap();
+        let thread_card = json!({"text": NEEDED, "author": bot, "thread": {"id": "thread-1", "title": "Run it"},
+            "connectionRequest": {"kind": "agent", "status": "pending", "title": "Cortex", "botId": bot,
+                "backend": "cortex", "entryIds": []}});
+        hub.add_entry(&lane, EntryKind::Notice, 1, &thread_card).unwrap();
+        assert_eq!(hub.store.badge(&bot, i64::MAX).waiting, 2, "Needs you: its own card and its thread's");
+        let card = cards(&hub, "cortex", &bot).into_iter().find(|c| c.data["thread"].is_null()).unwrap();
+        hub.update_bot(&json!({"id": bot, "backend": "doubao"})).unwrap();
+        let status = hub.store.entry(&card.id).unwrap().data["connectionRequest"]["status"].clone();
+        assert_eq!(status, "cancelled", "the agent it left asks nothing any more");
+        assert_eq!(hub.store.badge(&bot, i64::MAX).waiting, 1, "only the thread's card still waits");
+        assert_eq!(cards(&hub, "cortex", "other").len(), 1, "another bot's card stays");
+        assert_eq!(hub.store.entry(&held).unwrap().data["status"], "queued", "its message goes out on the new agent");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_bot_moved_off_its_agent_while_the_sign_in_is_checked_gets_no_card() {
+        let (hub, dir) = fixture();
+        CHECKS.locked().push(("poolside", false));
+        let bot = create(&hub, "poolside");
+        // The check runs in the background: the bot moves first.
+        hub.update_bot(&json!({"id": bot, "backend": "doubao"})).unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(cards(&hub, "poolside", &bot).is_empty(), "no card for the agent it left");
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

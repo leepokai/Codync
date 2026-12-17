@@ -38,14 +38,15 @@ jobs:
           node-version: 24
       - run: npm ci
         working-directory: ${{ matrix.target }}
-      # A tar, not the folder: an artifact keeps neither symlinks (node_modules/.bin) nor modes.
-      - run: tar -cf "$RUNNER_TEMP/modules.tar" -C "$TARGET" node_modules
+      # A tar, not the folder: an artifact keeps neither symlinks (node_modules/.bin) nor modes. Named for its target
+      # so the deploy job finds every tar in one folder (merge-multiple), however many targets this push builds.
+      - run: tar -cf "$RUNNER_TEMP/modules-$TARGET.tar" -C "$TARGET" node_modules
         env:
           TARGET: ${{ matrix.target }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: modules-${{ matrix.target }}
-          path: ${{ runner.temp }}/modules.tar
+          path: ${{ runner.temp }}/modules-${{ matrix.target }}.tar
           retention-days: 30 # as long as a failed run can be rerun
           if-no-files-found: error
 
@@ -71,6 +72,9 @@ jobs:
         with:
           pattern: modules-*
           path: ${{ runner.temp }}/modules
+          # download-artifact v8 unpacks a single match straight into `path` and several into a folder each, so one
+          # flat folder keeps the layout the same on dev (one target) and main (three).
+          merge-multiple: true
       - name: Check the token is set
         id: config
         env:
@@ -100,7 +104,7 @@ jobs:
         run: |
           rc_all=0
           for target in $TARGETS; do
-            tar -xf "$RUNNER_TEMP/modules/modules-$target/modules.tar" -C "$target"
+            tar -xf "$RUNNER_TEMP/modules/modules-$target.tar" -C "$target"
             rc=0
             python3 tools/release-deploy.py "$target" --env "$ENVIRONMENT" --no-install > "$RUNNER_TEMP/$target.json" || rc=$?
             cat "$RUNNER_TEMP/$target.json"

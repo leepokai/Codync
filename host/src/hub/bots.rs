@@ -267,7 +267,7 @@ impl Hub {
         // The rest goes only once its row is gone: a delete that fails leaves a live bot as it was, still under its
         // ceiling, running its routines and closed to cloud assistants (#715).
         self.end_turn(id);
-        self.ceilings.set(id, codync_network::Access::Allow);
+        self.ceilings.forget(id);
         crate::chat::group::stop(self, id);
         if let Some(group) = row.as_ref().filter(|row| row.config.is_group()) {
             for member in &group.config.members {

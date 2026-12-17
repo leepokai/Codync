@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Mutex;
 
-const KV: &str = "access_rules";
+pub(crate) const KV: &str = "access_rules";
 /// The most rows the table holds (each network's still at most `codync_network::rules::MAX_RULES`).
 const MAX_ROWS: usize = 400;
 /// A `from` or `to`'s longest, in bytes (a cloud client id is a URL).
@@ -238,6 +238,27 @@ impl Sender {
             Self::Cloud(id) => (Kind::Cloud, id),
             Self::Session(id) => (Kind::Session, id),
             Self::App(id) => (Kind::App, id),
+        }
+    }
+
+    /// How a row's `from` names it (`app:<id>`, `session:<address>`, `cloud:<client>`).
+    pub fn word(&self) -> String {
+        let (kind, id) = self.parts();
+        format!("{}{id}", kind.prefix())
+    }
+
+    /// The sender a row's `from` names, when it names one sender (not `*`, not another computer).
+    pub fn parse(word: &str) -> Option<Self> {
+        let row = Row::new(word, ANY, Level::Deny);
+        let who = row.who().to_owned();
+        if who.is_empty() || who == ANY {
+            return None;
+        }
+        match row.kind() {
+            Kind::Cloud => Some(Self::Cloud(who)),
+            Kind::Session => Some(Self::Session(who)),
+            Kind::App => Some(Self::App(who)),
+            Kind::Computer => None,
         }
     }
 

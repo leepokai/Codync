@@ -84,7 +84,8 @@ pub fn closed(hub: &Hub, thread: &str, request: &str) {
 /// it (stopped, or gone): the caller sends it to the bot's chat instead.
 pub fn answer(hub: &Arc<Hub>, bot: &str, task: &str, request: &str, text: &str, hops: u8, held: bool) -> bool {
     let thread = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == task).and_then(|t| t.thread);
-    let words = Words { text, now: true, passed: Passed::Replied, ended: Ended::Reopen };
+    let words =
+        Words { text, now: true, passed: Passed::Replied, ended: Ended::Reopen, level: codync_network::Access::Allow };
     let close = || {
         if let Some(thread) = &thread {
             closed(hub, thread, request);

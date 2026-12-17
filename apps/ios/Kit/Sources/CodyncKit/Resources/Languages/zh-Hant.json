@@ -3016,5 +3016,9 @@
   "Each device's own setting": "照每台手機、電腦自己的設定",
   "No alerts on this computer": "這台電腦不跳通知",
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "手機上的 Codync 也會收到同樣的通知，所以預設關閉。聊天開著時不跳。",
-  "Quiet updates": "靜默更新"
+  "Quiet updates": "靜默更新",
+  "€30 free to start": "起步免費 €30",
+  "Sign in, or sign up to get €30 of free usage.": "登入，或註冊以獲得 €30 的免費用量。",
+  "Create an organization named codync, then an API key in it named codync.": "建立一個名為 codync 的組織，再在其中建立一把名為 codync 的 API 金鑰。",
+  "boxd starts you with €30 of free usage. A machine hibernates while your bots are idle and wakes when you message.": "boxd 讓你以 €30 的免費用量起步。你的 bot 閒置時機器會休眠，傳訊息時會再喚醒。"
 }

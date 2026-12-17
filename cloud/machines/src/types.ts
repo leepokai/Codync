@@ -13,16 +13,19 @@ export interface HttpRequest {
   url?: string;
   /** Sent as these bytes instead of `body` as JSON. */
   raw?: Uint8Array;
+  /** A read sent as a POST (a gRPC call): it counts as a read, like a GET. */
+  read?: boolean;
 }
 
 /** What the caller got back: the status and the parsed JSON body (or `null`); a Connect stream
- * (`application/connect+json`) as the list of its messages. */
+ * (`application/connect+json`) as the list of its messages; a gRPC-Web answer (`application/grpc…`) as its messages and
+ * status (`grpcWebAnswer`). */
 export interface HttpResponse {
   status: number;
   body: unknown;
 }
 
-export type ProviderId = "boat" | "instabox" | "e2b";
+export type ProviderId = "boat" | "instabox" | "e2b" | "boxd";
 
 /** A machine's life as Codync sees it, whatever the provider calls it. `running` means usable: booted and ready. */
 export type MachineState = "starting" | "running" | "stopping" | "stopped" | "failed" | "deleted";

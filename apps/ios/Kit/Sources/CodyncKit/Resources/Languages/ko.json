@@ -3016,5 +3016,9 @@
   "Each device's own setting": "각 휴대폰·컴퓨터의 설정을 따름",
   "No alerts on this computer": "이 컴퓨터에서는 알림을 띄우지 않음",
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "Codync가 있는 휴대폰에도 같은 알림이 가므로 기본값은 꺼짐입니다. 채팅이 열려 있을 때는 띄우지 않습니다.",
-  "Quiet updates": "조용한 업데이트"
+  "Quiet updates": "조용한 업데이트",
+  "€30 free to start": "시작 시 €30 무료",
+  "Sign in, or sign up to get €30 of free usage.": "로그인하거나 가입해 €30 상당의 무료 사용량을 받으세요.",
+  "Create an organization named codync, then an API key in it named codync.": "codync라는 이름의 조직을 만들고, 그 안에 codync라는 이름의 API 키를 만드세요.",
+  "boxd starts you with €30 of free usage. A machine hibernates while your bots are idle and wakes when you message.": "boxd는 €30 상당의 무료 사용량으로 시작합니다. 봇이 쉬는 동안 머신은 최대 절전 상태가 되고, 메시지를 보내면 깨어납니다."
 }

@@ -513,7 +513,8 @@ pub fn context_compacted(
     capture(hub, Event::ContextCompacted, p.as_object().cloned().unwrap_or_default());
 }
 
-/// Why a compaction Codync ran with the agent's command came to nothing (`context_compaction_failed`).
+/// Why a compaction came to nothing or to less than it should (`context_compaction_failed`): one Codync ran with the
+/// agent's command, or for `NoSummary` any compaction Claude Code reported.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CompactionFailure {
@@ -521,6 +522,8 @@ pub enum CompactionFailure {
     TurnFailed,
     /// The turn ended, but the agent neither reported a compaction nor its context use falling: counted as one anyway.
     Unconfirmed,
+    /// Claude Code compacted, but its summary never came: the chat's line and the next handoff go without it.
+    NoSummary,
 }
 
 pub fn context_compaction_failed(hub: &Hub, agent: &str, reason: CompactionFailure) {

@@ -213,8 +213,8 @@ pub enum Event {
     OwnFolderSaveFailed,
     /// Codync started summarizing a bot's chat (`agent::bot::compaction`).
     ContextCompacted,
-    /// A compaction Codync ran with the agent's command failed, or the agent never showed it summarized
-    /// (`reason`: `analytics::CompactionFailure`).
+    /// A compaction Codync ran with the agent's command failed, or the agent never showed it summarized, or Claude
+    /// Code's compaction left no summary (`reason`: `analytics::CompactionFailure`).
     ContextCompactionFailed,
     UsageReadFailed,
     /// An agent's model list read from the agent (`agent::auth::model_cache`): `background` when a kept list answered.
